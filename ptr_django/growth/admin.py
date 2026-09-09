@@ -3,6 +3,8 @@ import csv
 from django import forms
 from django.conf import settings
 from django.contrib import admin
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.http import HttpResponse
 from django.utils.html import format_html
 
@@ -33,9 +35,28 @@ class ProductAdmin(admin.ModelAdmin):
     list_display = ["__str__", "status", "category", "created_at"]
     list_filter = ["status", "category"]
     search_fields = ["url", "name"]
-    readonly_fields = ["created_at", "updated_at", "founder_link"]
+    readonly_fields = [
+        "advertiser",
+        "receipt_enabled",
+        "receipt_disabled_at",
+        "created_at",
+        "updated_at",
+        "founder_link",
+    ]
     fieldsets = [
-        ("제출 정보", {"fields": ["url", "created_at", "founder_link"]}),
+        (
+            "제출 정보",
+            {
+                "fields": [
+                    "url",
+                    "advertiser",
+                    "receipt_enabled",
+                    "receipt_disabled_at",
+                    "created_at",
+                    "founder_link",
+                ]
+            },
+        ),
         (
             "운영팀 제품 검토",
             {"fields": ["name", "tagline", "description", "category", "target_roles", "needs"]},
@@ -51,6 +72,8 @@ class ProductAdmin(admin.ModelAdmin):
         if not obj or not obj.pk:
             return "저장 후 생성됩니다."
         url = f"{settings.PUBLIC_SITE_URL}/s/{obj.receipt_token}"
+        if obj.advertiser_id or not obj.receipt_enabled:
+            return "계정에 귀속되어 기존 링크가 비활성화됐습니다."
         return format_html('<a href="{}" target="_blank" rel="noreferrer">{}</a>', url, url)
 
 
@@ -62,6 +85,17 @@ class ExperimentAdmin(admin.ModelAdmin):
     autocomplete_fields = ["product"]
     readonly_fields = ["campaign_link", "funnel"]
     actions = ["export_results"]
+
+    def save_model(self, request, obj, form, change):
+        if obj.status != Experiment.Status.RUNNING or not obj.product.advertiser_id:
+            return super().save_model(request, obj, form, change)
+        with transaction.atomic():
+            profile = obj.product.advertiser.owner_user.account_profile
+            type(profile).objects.select_for_update().get(pk=profile.pk)
+            profile.refresh_from_db()
+            if profile.status != profile.Status.ACTIVE:
+                raise PermissionDenied("활성 광고주의 실험만 시작할 수 있습니다.")
+            return super().save_model(request, obj, form, change)
 
     def get_readonly_fields(self, request, obj=None):
         # Preserve the identity of historical recommendations and campaign links.

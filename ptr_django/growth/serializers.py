@@ -21,6 +21,7 @@ class ReceiptSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = [
+            "id",
             "url",
             "name",
             "status",
@@ -29,6 +30,11 @@ class ReceiptSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+
+class AdvertiserProductSerializer(ReceiptSerializer):
+    class Meta(ReceiptSerializer.Meta):
+        fields = ReceiptSerializer.Meta.fields
 
 
 class VisitSerializer(serializers.Serializer):

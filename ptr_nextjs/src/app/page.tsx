@@ -4,7 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 import { SubmitForm } from "@/components/submit-form";
 
 const steps = [
-  { title: "URL을 남겨주세요", description: "지금 만든 제품의 URL을 제출해주세요. 가입 없이 누구나, 무료로 제출할 수 있어요." },
+  { title: "URL을 남겨주세요", description: "지금 만든 제품의 URL을 입력해주세요. 제출은 무료예요." },
   { title: "제품을 살펴볼게요", description: "포투런의 운영팀이 직접 제품을 살펴보고, 성장 실험을 함께할 제품을 선정해요." },
   { title: "사용자와 연결해요", description: "선정된 제품은 필요로 하는 사용자에게 성장 실험을 통해 소개돼요." },
 ];

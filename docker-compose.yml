@@ -23,6 +23,15 @@ services:
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,django}
       CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:3100,http://localhost:8100}
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
+      ADVERTISER_KAKAO_ENABLED: ${ADVERTISER_KAKAO_ENABLED:-False}
+      KAKAO_APP_ID: ${KAKAO_APP_ID:-}
+      KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      KAKAO_ADMIN_KEY: ${KAKAO_ADMIN_KEY:-}
+      KAKAO_WEBHOOK_ADMIN_KEY: ${KAKAO_WEBHOOK_ADMIN_KEY:-}
+      LEGACY_RECEIPT_SUNSET_AT: ${LEGACY_RECEIPT_SUNSET_AT:-}
+      IDENTITY_HMAC_KEY: ${IDENTITY_HMAC_KEY:-local-identity-hmac-key-change-before-deployment}
+      ACCOUNT_JOB_ENCRYPTION_KEY: ${ACCOUNT_JOB_ENCRYPTION_KEY:-}
     ports: ["127.0.0.1:${DJANGO_HOST_PORT:-8100}:8000"]
     volumes: ["./ptr_django:/app"]
     depends_on:
@@ -32,6 +41,21 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+  account-worker:
+    build: ./ptr_django
+    command: python manage.py process_account_jobs --loop
+    environment:
+      DEBUG: ${DEBUG:-True}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-porturun-local-development-only}
+      DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,django}
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
+      KAKAO_APP_ID: ${KAKAO_APP_ID:-}
+      KAKAO_ADMIN_KEY: ${KAKAO_ADMIN_KEY:-}
+      IDENTITY_HMAC_KEY: ${IDENTITY_HMAC_KEY:-local-identity-hmac-key-change-before-deployment}
+    volumes: ["./ptr_django:/app"]
+    depends_on:
+      django: { condition: service_healthy }
   next:
     build:
       context: ./ptr_nextjs

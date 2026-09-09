@@ -1,0 +1,29 @@
+import { api } from "@/lib/api";
+
+export type AuthStatus = "PENDING_SIGNUP" | "ACTIVE" | "SUSPENDED" | "REAUTH_REQUIRED" | "WITHDRAWAL_PENDING" | "DELETED";
+
+export type AuthMe = {
+  authenticated: boolean;
+  user?: { id: string; display_name: string };
+  status?: AuthStatus;
+  advertiser_account?: { id: string } | null;
+  required_consents_current?: boolean;
+  next_path?: string;
+};
+
+export async function getMe() { return api<AuthMe>("auth/me/"); }
+
+export function allowedNextPath(path?: string) {
+  if (!path) return "/advertiser";
+  if (["/advertiser", "/advertiser/products/new", "/account"].includes(path)) return path;
+  if (/^\/advertiser\/products\/[0-9a-f-]{36}$/i.test(path)) return path;
+  return "/advertiser";
+}
+
+export function notifyLogout() {
+  if (typeof BroadcastChannel !== "undefined") {
+    const channel = new BroadcastChannel("porturun:auth");
+    channel.postMessage("logout");
+    channel.close();
+  }
+}

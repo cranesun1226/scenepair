@@ -1,6 +1,10 @@
-from datetime import timedelta
+import hashlib
+import json
+import uuid
+from datetime import datetime, timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponseRedirect
@@ -8,18 +12,34 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from rest_framework import status
-from rest_framework.decorators import api_view, throttle_classes
+from rest_framework.decorators import api_view, authentication_classes, throttle_classes
 from rest_framework.response import Response
 
+from accounts.authentication import AdvertiserSessionAuthentication
+from accounts.models import AccountProfile, IdempotencyRecord
+from accounts.services.consents import has_current_consents
+from accounts.services.session import authenticated_profile
+from accounts.throttles import (
+    ProductSubmissionAccountThrottle,
+    ProductSubmissionIpThrottle,
+)
+from accounts.views import api_error, csrf_failure, no_store
+
 from .models import Experiment, Product, Recommendation, Visit
-from .serializers import MatchSerializer, ReceiptSerializer, SubmissionSerializer, VisitSerializer
+from .serializers import (
+    AdvertiserProductSerializer,
+    MatchSerializer,
+    ReceiptSerializer,
+    SubmissionSerializer,
+    VisitSerializer,
+)
 from .throttles import SubmissionThrottle
 from .validators import NEEDS, ROLES
 
 
 def active_experiments():
     now = timezone.now()
-    return (
+    queryset = (
         Experiment.objects.filter(
             status=Experiment.Status.RUNNING,
             product__status=Product.Status.SELECTED,
@@ -28,6 +48,46 @@ def active_experiments():
         .filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now))
         .select_related("product")
     )
+    if settings.ADVERTISER_KAKAO_ENABLED:
+        owners = Q(
+            product__advertiser__isnull=False,
+            product__advertiser__owner_user__account_profile__status=AccountProfile.Status.ACTIVE,
+        )
+        legacy = Q(product__advertiser__isnull=True) if legacy_receipts_available() else Q(pk__isnull=True)
+        queryset = queryset.filter(owners | legacy)
+    return queryset
+
+
+def legacy_receipts_available():
+    if not settings.ADVERTISER_KAKAO_ENABLED:
+        return True
+    value = settings.LEGACY_RECEIPT_SUNSET_AT
+    if not value:
+        return False
+    try:
+        sunset = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if timezone.is_naive(sunset):
+        return False
+    return timezone.now() < sunset
+
+
+def active_advertiser(request):
+    profile = authenticated_profile(request)
+    if not profile:
+        return None, api_error("AUTH_REQUIRED", "카카오 로그인이 필요합니다.", 401)
+    if profile.status != AccountProfile.Status.ACTIVE:
+        codes = {
+            AccountProfile.Status.PENDING_SIGNUP: "SIGNUP_REQUIRED",
+            AccountProfile.Status.SUSPENDED: "ACCOUNT_SUSPENDED",
+            AccountProfile.Status.REAUTH_REQUIRED: "REAUTH_REQUIRED",
+            AccountProfile.Status.WITHDRAWAL_PENDING: "WITHDRAWAL_PENDING",
+        }
+        return None, api_error(codes.get(profile.status, "ACCOUNT_RESTRICTED"), "계정 상태를 확인해주세요.", 403)
+    if not has_current_consents(request.user):
+        return None, api_error("CONSENT_REQUIRED", "최신 필수 약관에 동의해주세요.", 403)
+    return request.user.advertiser_account, None
 
 
 @api_view(["GET"])
@@ -49,23 +109,114 @@ def options(request):
 
 @never_cache
 @api_view(["POST"])
-@throttle_classes([SubmissionThrottle])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes(
+    [SubmissionThrottle, ProductSubmissionAccountThrottle, ProductSubmissionIpThrottle]
+)
 def submit(request):
     serializer = SubmissionSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    # Always create a fresh private receipt. Never reveal someone else's token on duplicate URLs.
-    product = Product.objects.create(**serializer.validated_data)
-    return Response(
-        {"receipt_token": str(product.receipt_token), **ReceiptSerializer(product).data},
-        status=status.HTTP_201_CREATED,
-    )
+    if not settings.ADVERTISER_KAKAO_ENABLED:
+        # 계정 기능 활성화 전에는 기존 비회원 접수 계약을 유지한다.
+        product = Product.objects.create(**serializer.validated_data)
+        return Response(
+            {"receipt_token": str(product.receipt_token), **ReceiptSerializer(product).data},
+            status=status.HTTP_201_CREATED,
+        )
+    if rejected := csrf_failure(request):
+        return rejected
+    advertiser, error = active_advertiser(request)
+    if error:
+        return no_store(error)
+    try:
+        key = uuid.UUID(request.headers.get("Idempotency-Key", ""))
+    except ValueError:
+        return no_store(api_error("IDEMPOTENCY_KEY_REQUIRED", "제품 제출 키가 필요합니다.", 400))
+    canonical = json.dumps(serializer.validated_data, sort_keys=True, separators=(",", ":"))
+    request_hash = hashlib.sha256(canonical.encode()).hexdigest()
+    with transaction.atomic():
+        record, created = IdempotencyRecord.objects.get_or_create(
+            user=request.user,
+            operation="product_submission",
+            key=key,
+            defaults={
+                "request_hash": request_hash,
+                "response_status": 0,
+                "response_body": {},
+                "expires_at": timezone.now() + timedelta(hours=24),
+            },
+        )
+        record = IdempotencyRecord.objects.select_for_update().get(pk=record.pk)
+        if not created:
+            if record.request_hash != request_hash:
+                return no_store(api_error("IDEMPOTENCY_CONFLICT", "같은 제출 키의 내용이 달라요.", 409))
+            if record.response_status:
+                return no_store(Response(record.response_body, status=record.response_status))
+        product = Product.objects.create(
+            advertiser=advertiser,
+            receipt_enabled=False,
+            **serializer.validated_data,
+        )
+        body = AdvertiserProductSerializer(product).data
+        record.response_status = status.HTTP_201_CREATED
+        record.response_body = body
+        record.save(update_fields=["response_status", "response_body"])
+    return no_store(Response(body, status=status.HTTP_201_CREATED))
 
 
 @never_cache
 @api_view(["GET"])
 def receipt(request, token):
-    product = get_object_or_404(Product, receipt_token=token)
+    if not legacy_receipts_available():
+        return no_store(Response(status=404))
+    product = get_object_or_404(
+        Product,
+        receipt_token=token,
+        advertiser__isnull=True,
+        receipt_enabled=True,
+    )
     return Response(ReceiptSerializer(product).data)
+
+
+@never_cache
+@api_view(["GET"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def advertiser_products(request):
+    advertiser, error = active_advertiser(request)
+    if error:
+        return no_store(error)
+    try:
+        page = max(int(request.query_params.get("page", "1")), 1)
+    except ValueError:
+        return no_store(api_error("INVALID_PAGE", "페이지를 확인해주세요.", 400))
+    page_size = 20
+    queryset = Product.objects.filter(advertiser=advertiser).order_by("-created_at", "-id")
+    count = queryset.count()
+    start = (page - 1) * page_size
+    results = AdvertiserProductSerializer(queryset[start : start + page_size], many=True).data
+    return no_store(
+        Response(
+            {
+                "count": count,
+                "next": page + 1 if start + page_size < count else None,
+                "previous": page - 1 if page > 1 else None,
+                "results": results,
+            }
+        )
+    )
+
+
+@never_cache
+@api_view(["GET"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def advertiser_product(request, product_id):
+    advertiser, error = active_advertiser(request)
+    if error:
+        return no_store(error)
+    product = get_object_or_404(Product, id=product_id, advertiser=advertiser)
+    return no_store(Response(AdvertiserProductSerializer(product).data))
 
 
 @never_cache
