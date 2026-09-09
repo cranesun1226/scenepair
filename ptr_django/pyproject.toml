@@ -1,0 +1,23 @@
+[project]
+name = "porturun-backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "django>=5.2,<5.3",
+  "djangorestframework>=3.16,<3.17",
+  "django-environ>=0.12,<0.13",
+  "psycopg[binary]>=3.2,<4",
+  "gunicorn>=23,<24",
+  "whitenoise>=6.9,<7",
+]
+
+[dependency-groups]
+dev = ["ruff>=0.12,<1"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]
