@@ -331,6 +331,15 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .success-message { color:var(--brand-hover); }
 .danger-zone p { margin-top:10px; color:var(--muted); }
 .danger-link { color:var(--danger); }
+.reconnect-button { margin-top:36px; display:flex; }
+.withdrawal-summary { margin-top:32px; display:grid; gap:24px; }
+.withdrawal-summary dl { margin:0; border-bottom:1px solid var(--line); }
+.withdrawal-summary dl > div { min-height:56px; display:grid; grid-template-columns:1fr auto; align-items:center; border-top:1px solid var(--line); }
+.withdrawal-summary dt { color:var(--muted); }
+.withdrawal-summary dd { margin:0; font-weight:650; }
+.withdrawal-summary .notice strong { display:block; margin-bottom:6px; }
+.withdrawal-check { border:0; }
+.claim-button { width:100%; margin-top:16px; justify-content:center; }
 
 @media (max-width:767px) {
  .footer-links { flex-direction:column; gap:4px; text-align:right; }

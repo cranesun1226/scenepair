@@ -45,7 +45,7 @@ export function SignupForm() {
   }
 
   async function cancel() {
-    await api<void>("auth/logout/", { method: "POST" }).catch(() => undefined);
+    await api<void>("account/signup/", { method: "DELETE" }).catch(() => undefined);
     notifyLogout();
     router.replace("/");
   }

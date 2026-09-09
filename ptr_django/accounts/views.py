@@ -1,4 +1,6 @@
+import hmac
 import secrets
+import uuid
 from datetime import timedelta
 
 from django.conf import settings
@@ -8,22 +10,43 @@ from django.http import HttpResponseRedirect
 from django.middleware.csrf import CsrfViewMiddleware, get_token
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, throttle_classes
 from rest_framework.response import Response
+
+from growth.models import Product
 
 from .authentication import AdvertiserSessionAuthentication
 from .models import (
     AccountProfile,
     AdvertiserAccount,
     ConsentAcceptance,
+    OwnershipClaim,
+    SocialIdentity,
+    UnlinkEvent,
 )
 from .serializers import OAuthStartSerializer, ProfileSerializer, SignupSerializer
-from .services.auth import AuthFlowError, begin_oauth, complete_oauth, consume_attempt
+from .services.auth import (
+    AuthFlowError,
+    begin_oauth,
+    complete_oauth,
+    consume_attempt,
+    identity_hmac,
+)
 from .services.consents import current_consent_documents, has_current_consents
 from .services.kakao import KakaoClient, KakaoError
 from .services.session import authenticated_profile, next_path_for
+from .services.withdrawal import (
+    WithdrawalError,
+    cancel_pending_signup,
+    reconnect_account,
+    request_withdrawal,
+    restrict_from_unlink,
+)
+from .services.withdrawal import (
+    withdrawal_preview as build_withdrawal_preview,
+)
 
 
 def api_error(code, message, http_status, fields=None):
@@ -313,3 +336,169 @@ def logout_all(request):
     response = Response(status=204)
     response.delete_cookie("ptr_oauth_browser", path="/")
     return no_store(response)
+
+
+@never_cache
+@csrf_protect
+@api_view(["DELETE"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def signup_cancel(request):
+    if rejected := csrf_failure(request):
+        return rejected
+    if not authenticated_profile(request):
+        return no_store(api_error("AUTH_REQUIRED", "로그인이 필요합니다.", 401))
+    try:
+        cancel_pending_signup(request)
+    except WithdrawalError as exc:
+        return no_store(api_error(exc.code, "가입을 취소할 수 없는 상태입니다.", 409))
+    return no_store(Response({"status": "WITHDRAWAL_PENDING"}, status=202))
+
+
+@never_cache
+@csrf_protect
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def reconnect(request):
+    if rejected := csrf_failure(request):
+        return rejected
+    if not authenticated_profile(request):
+        return no_store(api_error("AUTH_REQUIRED", "로그인이 필요합니다.", 401))
+    if request.data.get("confirm") is not True:
+        return no_store(api_error("CONFIRM_REQUIRED", "재연결을 확인해주세요.", 400))
+    try:
+        next_path = reconnect_account(request)
+    except WithdrawalError as exc:
+        return no_store(api_error(exc.code, "카카오 인증을 다시 진행해주세요.", 409))
+    return no_store(Response({"next_path": next_path}))
+
+
+@never_cache
+@api_view(["GET"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def withdrawal_preview(request):
+    if not authenticated_profile(request):
+        return no_store(api_error("AUTH_REQUIRED", "로그인이 필요합니다.", 401))
+    return no_store(Response(build_withdrawal_preview(request.user)))
+
+
+@never_cache
+@csrf_protect
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def withdraw(request):
+    if rejected := csrf_failure(request):
+        return rejected
+    if not authenticated_profile(request):
+        return no_store(api_error("AUTH_REQUIRED", "로그인이 필요합니다.", 401))
+    if request.data.get("confirm") is not True:
+        return no_store(api_error("CONFIRM_REQUIRED", "탈퇴 진행 여부를 확인해주세요.", 400))
+    try:
+        uuid.UUID(request.headers.get("Idempotency-Key", ""))
+    except ValueError:
+        return no_store(api_error("IDEMPOTENCY_KEY_REQUIRED", "탈퇴 요청 키가 필요합니다.", 400))
+    try:
+        request_withdrawal(request, request.data.get("retention_notice_version"))
+    except WithdrawalError as exc:
+        message = (
+            "진행 중인 광고를 먼저 중지해주세요."
+            if exc.code == "RUNNING_EXPERIMENT"
+            else "탈퇴 조건을 다시 확인해주세요."
+        )
+        return no_store(api_error(exc.code, message, 409))
+    return no_store(Response({"status": "WITHDRAWAL_PENDING"}, status=202))
+
+
+@never_cache
+@csrf_protect
+@api_view(["POST", "GET"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def ownership_claims(request):
+    if request.method == "POST" and (rejected := csrf_failure(request)):
+        return rejected
+    account_profile = authenticated_profile(request)
+    if (
+        not account_profile
+        or account_profile.status != AccountProfile.Status.ACTIVE
+        or not has_current_consents(request.user)
+    ):
+        return no_store(api_error("AUTH_REQUIRED", "광고주 로그인이 필요합니다.", 401))
+    account = request.user.advertiser_account
+    if request.method == "GET":
+        claims = OwnershipClaim.objects.filter(claimant=account)[:20]
+        return no_store(
+            Response(
+                {
+                    "results": [
+                        {
+                            "id": str(claim.id),
+                            "status": claim.status,
+                            "created_at": claim.created_at,
+                        }
+                        for claim in claims
+                    ]
+                }
+            )
+        )
+    try:
+        token = uuid.UUID(str(request.data.get("receipt_token", "")))
+    except ValueError:
+        return no_store(api_error("INVALID_RECEIPT_TOKEN", "접수 링크를 확인해주세요.", 400))
+    product = Product.objects.filter(
+        receipt_token=token,
+        advertiser__isnull=True,
+        receipt_enabled=True,
+    ).first()
+    if not product:
+        return no_store(api_error("CLAIM_UNAVAILABLE", "관리 신청을 할 수 없는 접수입니다.", 409))
+    existing = OwnershipClaim.objects.filter(
+        product=product, status=OwnershipClaim.Status.PENDING
+    ).first()
+    if existing:
+        if existing.claimant_id != account.id:
+            return no_store(api_error("CLAIM_UNAVAILABLE", "이미 확인 중인 접수입니다.", 409))
+        claim = existing
+    else:
+        claim = OwnershipClaim.objects.create(product=product, claimant=account)
+    return no_store(
+        Response({"claim_id": str(claim.id), "status": claim.status}, status=202)
+    )
+
+
+@never_cache
+@csrf_exempt
+@api_view(["POST"])
+@authentication_classes([])
+@throttle_classes([])
+def kakao_unlink_webhook(request):
+    expected = f"KakaoAK {settings.KAKAO_WEBHOOK_ADMIN_KEY}"
+    provided = request.headers.get("Authorization", "")
+    if not settings.KAKAO_WEBHOOK_ADMIN_KEY or not hmac.compare_digest(provided, expected):
+        return no_store(api_error("WEBHOOK_UNAUTHORIZED", "인증되지 않은 요청입니다.", 401))
+    app_id = str(request.data.get("app_id", ""))
+    subject = str(request.data.get("user_id", ""))
+    referrer_type = str(request.data.get("referrer_type", ""))[:40]
+    if app_id != str(settings.KAKAO_APP_ID):
+        return no_store(api_error("WEBHOOK_APP_MISMATCH", "앱 정보가 일치하지 않습니다.", 403))
+    if not subject.isdecimal() or int(subject) <= 0 or not referrer_type:
+        return no_store(api_error("WEBHOOK_INVALID_PAYLOAD", "요청 형식을 확인해주세요.", 400))
+    with transaction.atomic():
+        event = UnlinkEvent.objects.create(
+            app_id=app_id,
+            subject=identity_hmac(subject),
+            referrer_type=referrer_type,
+        )
+        identity = SocialIdentity.objects.select_for_update().filter(
+            provider=SocialIdentity.Provider.KAKAO,
+            provider_app_id=app_id,
+            provider_subject=subject,
+        ).first()
+        result = restrict_from_unlink(identity, referrer_type) if identity else "IDENTITY_NOT_FOUND"
+        event.processed_at = timezone.now()
+        event.result_code = result
+        event.save(update_fields=["processed_at", "result_code"])
+    return no_store(Response({"status": "ok"}))

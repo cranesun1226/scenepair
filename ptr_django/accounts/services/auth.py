@@ -234,7 +234,12 @@ def complete_oauth(request, attempt, subject):
                 expires_at=timezone.now() + timedelta(minutes=5),
             )
             request.session[f"reauth_{purpose}"] = raw_proof
-        path = _destination(profile, user, attempt.return_to)
+        if purpose == ReauthProof.Purpose.WITHDRAW:
+            path = "/account/withdraw"
+        elif purpose == ReauthProof.Purpose.RECONNECT:
+            path = "/account/reconnect"
+        else:
+            path = _destination(profile, user, attempt.return_to)
         attempt.result_path = path
         attempt.save(update_fields=["result_user", "result_path"])
         if identity.unlinked_at and purpose == ReauthProof.Purpose.RECONNECT:

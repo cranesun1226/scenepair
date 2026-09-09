@@ -8,9 +8,10 @@ from django.conf import settings
 
 
 class KakaoError(Exception):
-    def __init__(self, code, message="카카오 인증을 완료하지 못했습니다."):
+    def __init__(self, code, message="카카오 인증을 완료하지 못했습니다.", provider_code=None):
         super().__init__(message)
         self.code = code
+        self.provider_code = provider_code
 
 
 @dataclass(frozen=True)
@@ -28,11 +29,12 @@ class KakaoClient:
             with urlopen(request, timeout=10) as response:
                 return response.status, json.loads(response.read(64_000))
         except HTTPError as exc:
+            provider_code = None
             try:
-                exc.read(64_000)
-            except OSError:
+                provider_code = json.loads(exc.read(64_000)).get("code")
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
                 pass
-            raise KakaoError(f"provider_http_{exc.code}") from exc
+            raise KakaoError(f"provider_http_{exc.code}", provider_code=provider_code) from exc
         except (URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise KakaoError("provider_unavailable") from exc
 
@@ -68,3 +70,18 @@ class KakaoClient:
         if not subject.isdecimal() or int(subject) <= 0:
             raise KakaoError("provider_invalid_response")
         return KakaoIdentity(subject=subject)
+
+    def unlink(self, subject):
+        request = Request(
+            self.unlink_url,
+            data=urlencode({"target_id_type": "user_id", "target_id": subject}).encode(),
+            headers={
+                "Authorization": f"KakaoAK {settings.KAKAO_ADMIN_KEY}",
+                "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
+            },
+            method="POST",
+        )
+        _, data = self._request(request)
+        if str(data.get("id")) != str(subject):
+            raise KakaoError("provider_invalid_response")
+        return True

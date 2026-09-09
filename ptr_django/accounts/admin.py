@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.utils import timezone
 
 from .models import (
     AccountJob,
@@ -11,6 +12,7 @@ from .models import (
     SocialIdentity,
     UnlinkEvent,
 )
+from .services.ownership import OwnershipError, approve_claim
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -56,9 +58,47 @@ class ConsentAcceptanceAdmin(ReadOnlyAdmin):
 
 
 @admin.register(OwnershipClaim)
-class OwnershipClaimAdmin(ReadOnlyAdmin):
+class OwnershipClaimAdmin(admin.ModelAdmin):
     list_display = ["id", "product", "claimant", "status", "created_at", "decided_at"]
     list_filter = ["status"]
+    readonly_fields = [
+        "product",
+        "claimant",
+        "status",
+        "evidence_reference",
+        "decided_by",
+        "decision_reason",
+        "created_at",
+        "decided_at",
+    ]
+    actions = ["approve_selected", "reject_selected"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.action(description="선택한 관리 신청 승인")
+    def approve_selected(self, request, queryset):
+        approved = 0
+        for claim in queryset:
+            try:
+                approve_claim(claim.id, request.user)
+                approved += 1
+            except OwnershipError:
+                continue
+        self.message_user(request, f"관리 신청 {approved}건을 승인했습니다.")
+
+    @admin.action(description="선택한 관리 신청 거절")
+    def reject_selected(self, request, queryset):
+        pending = queryset.filter(status=OwnershipClaim.Status.PENDING)
+        count = pending.update(
+            status=OwnershipClaim.Status.REJECTED,
+            decided_by=request.user,
+            decided_at=timezone.now(),
+        )
+        self.message_user(request, f"관리 신청 {count}건을 거절했습니다.")
 
 
 @admin.register(AccountJob)
