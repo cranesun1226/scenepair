@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowUpRight, Check, LoaderCircle, RotateCcw } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BarChart3, Check, Circle, Code2, LoaderCircle, Megaphone, MessageCircle, Paintbrush, RotateCcw, Search, Zap } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 
 type Choice = { value: string; label: string };
@@ -26,7 +26,7 @@ export function Finder() {
   const [roleError, setRoleError] = useState("");
   const [needError, setNeedError] = useState("");
   const [retry, setRetry] = useState(0);
-  const roleSelect = useRef<HTMLSelectElement>(null);
+  const roleSelect = useRef<HTMLInputElement>(null);
   const firstNeed = useRef<HTMLInputElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const pendingVisit = useRef<{ key: string; promise: Promise<Visit> } | null>(null);
@@ -95,20 +95,22 @@ export function Finder() {
   return <>
     <form className="finder-form" onSubmit={find} noValidate>
       <div className="question-grid">
-        <div className="question">
-          <label htmlFor="role">어떤 역할인가요?</label>
-          <select ref={roleSelect} id="role" value={role} onChange={event => { setRole(event.target.value); setRoleError(""); }} disabled={formDisabled} aria-invalid={Boolean(roleError)} aria-describedby={roleError ? "role-error" : undefined}>
-            <option value="">역할 선택</option>
-            {options?.roles.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
-          {roleError && <p className="field-error" id="role-error" role="alert">{roleError}</p>}
-        </div>
         <fieldset className="question">
-          <legend>어떤 일이 필요한가요?</legend>
+          <legend><span className="question-number">01</span>어떤 역할인가요?</legend>
+          <div className="role-options">
+            {options?.roles.map((item, index) => <label className={`need-option ${role === item.value ? "selected" : ""}`} key={item.value}>
+              <input ref={index === 0 ? roleSelect : undefined} type="radio" name="role" value={item.value} checked={role === item.value} onChange={() => { setRole(item.value); setRoleError(""); }} disabled={formDisabled} aria-invalid={Boolean(roleError)} aria-describedby={roleError ? "role-error" : undefined} />
+              <span>{role === item.value ? <Check aria-hidden="true" /> : <Circle aria-hidden="true" />}{item.label}</span>
+            </label>)}
+          </div>
+          {roleError && <p className="field-error" id="role-error" role="alert">{roleError}</p>}
+        </fieldset>
+        <fieldset className="question">
+          <legend><span className="question-number">02</span>어떤 일이 필요한가요?</legend>
           <div className="need-options">
             {options?.needs.map((item, index) => <label className={`need-option ${need === item.value ? "selected" : ""}`} key={item.value}>
               <input ref={index === 0 ? firstNeed : undefined} type="radio" name="need" value={item.value} checked={need === item.value} onChange={() => { setNeed(item.value); setNeedError(""); }} disabled={formDisabled} aria-invalid={Boolean(needError)} aria-describedby={needError ? "need-error" : undefined} />
-              <span>{need === item.value && <Check aria-hidden="true" />}{item.label}</span>
+              <span>{need === item.value ? <Check aria-hidden="true" /> : <NeedIcon value={item.value} />}{item.label}</span>
             </label>)}
           </div>
           {needError && <p className="field-error" id="need-error" role="alert">{needError}</p>}
@@ -116,7 +118,7 @@ export function Finder() {
       </div>
       {preparing && <p className="preparing" role="status">선택 항목을 불러오는 중…</p>}
       {results === null
-        ? <button className="button full" disabled={formDisabled}>{busy ? <><LoaderCircle className="spin" aria-hidden="true" />제품을 찾는 중…</> : "제품 찾기"}</button>
+        ? <button className="button full" disabled={formDisabled}>{busy ? <><LoaderCircle className="spin" aria-hidden="true" />제품을 찾는 중…</> : <>내게 맞는 제품 찾기 <ArrowRight aria-hidden="true" /></>}</button>
         : <button className="button full secondary" type="button" onClick={restart} disabled={preparing}><RotateCcw aria-hidden="true" />조건 바꾸기</button>}
     </form>
 
@@ -132,11 +134,17 @@ export function Finder() {
 
     {results !== null && <section className="results" aria-live="polite">
       <div className="results-heading"><h2 ref={resultHeading} tabIndex={-1}>추천 제품</h2><span>{results.length}개</span></div>
-      {results.length === 0 ? <div className="empty-state"><p>조건에 맞는 제품이 아직 없어요.</p></div> : <div className="result-list">{results.map(product => <article className="product-row" key={product.id}>
+      {results.length === 0 ? <div className="empty-state"><Search className="empty-icon" aria-hidden="true" /><h3>아직 딱 맞는 제품을 찾지 못했어요.</h3><p>다른 조건으로 다시 찾아보세요.</p><button type="button" className="text-link" onClick={restart}>조건 바꾸기 <RotateCcw aria-hidden="true" /></button></div> : <div className="result-list">{results.map(product => <article className="product-row" key={product.id}>
         <div className="product-initial" aria-hidden="true">{product.name.charAt(0)}</div>
         <div className="product-copy"><h3>{product.name}</h3><p>{product.tagline}</p><p className="match-reason">{product.reason}</p></div>
         <div className="product-meta"><span className="category">{product.category}</span><a className="text-link" href={product.go_url} target="_blank" rel="noopener noreferrer">제품 보기 <ArrowUpRight aria-hidden="true" /><span className="sr-only">새 탭에서 열림</span></a></div>
       </article>)}</div>}
     </section>}
   </>;
+}
+
+function NeedIcon({ value }: { value: string }) {
+  const icons: Record<string, typeof Zap> = { productivity: Zap, marketing: Megaphone, development: Code2, design: Paintbrush, communication: MessageCircle, data: BarChart3 };
+  const Icon = icons[value] || Search;
+  return <Icon aria-hidden="true" />;
 }

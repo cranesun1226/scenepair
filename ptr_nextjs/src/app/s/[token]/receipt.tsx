@@ -71,8 +71,11 @@ export function Receipt({ token }: { token: string }) {
   const statusClass = knownStatus ? `status-${data?.status}` : "status-unknown";
 
   return <>
-    <h1 className="page-title">{data ? "접수했어요." : "접수 확인"}</h1>
-    {data && <p className="page-intro">이 페이지에서 검토 상태를 확인할 수 있어요.</p>}
+    <div className="receipt-heading">{data && <div className="receipt-mark"><Check aria-hidden="true" /></div>}<h1 className="page-title">{data ? "첫 연결을 위한 준비가 시작됐어요." : "접수 확인"}</h1>
+    {data && <p className="page-intro">제품을 접수했어요. 이 페이지에서 검토 상태를 확인하세요.</p>}</div>
+    {data && knownStatus && <ol className="receipt-progress" aria-label="제품 검토 진행 단계">
+      <li className="reached">접수 완료</li><li className={data.status !== "pending" ? "reached" : ""}>제품 검토</li><li className={data.status === "selected" || data.status === "declined" ? "reached" : ""}>{data.status === "declined" ? "이번 선정 보류" : "선정 및 연결"}</li>
+    </ol>}
     {!data && initialBusy && <p className="loading-message" role="status">접수 정보를 불러오는 중…</p>}
     {!data && error && <div className="notice" role="alert"><p>{error}</p><button className="text-link" type="button" onClick={() => void load()}>다시 확인</button></div>}
     {data && <section className="receipt-panel" aria-label="접수한 제품 정보">

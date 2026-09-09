@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useRef, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 
@@ -32,15 +32,15 @@ export function SubmitForm() {
   }
   return <div className="submit-area" id="submit">
     <form onSubmit={submit} className="submit-form" noValidate>
-      <label htmlFor="product-url">제품 주소</label>
+      <label htmlFor="product-url" className="sr-only">제품 주소</label>
       <div className="submit-row">
         <div className="submit-input">
-          <input ref={inputRef} id="product-url" name="url" type="text" inputMode="url" autoComplete="url" placeholder="https://example.com" value={url} onChange={e => { setUrl(e.target.value); if (error) setError(""); }} maxLength={1000} aria-invalid={Boolean(error)} aria-describedby={error ? "submit-note submit-error" : "submit-note"} disabled={busy} />
+          <input ref={inputRef} id="product-url" name="url" type="text" inputMode="url" autoComplete="url" placeholder="https://your-product.com" value={url} onChange={e => { setUrl(e.target.value); if (error) setError(""); }} maxLength={1000} aria-invalid={Boolean(error)} aria-describedby={error ? "submit-note submit-error" : "submit-note"} disabled={busy} />
           {error && <p className="error" id="submit-error" role="alert">{error}</p>}
         </div>
-        <button className="button" disabled={busy}>{busy ? <>제출 중… <LoaderCircle className="spin" aria-hidden="true" /></> : "제품 제출"}</button>
+        <button className="button" disabled={busy}>{busy ? <>제출 중… <LoaderCircle className="spin" aria-hidden="true" /></> : <>제품 제출 <ArrowUpRight aria-hidden="true" /></>}</button>
       </div>
     </form>
-    <p className="small-text" id="submit-note">제출은 무료이며, 선정된 제품만 성장 실험을 진행해요.</p>
+    <p className="small-text" id="submit-note">가입 없이 URL 하나로 시작하세요. 제출은 무료예요.</p>
   </div>;
 }

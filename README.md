@@ -128,3 +128,9 @@ ptr_django/       Django 5.2 · DRF · PostgreSQL · Django Admin
 docker-compose.yml
 docs/design/     생성한 디자인 기준 및 화면 검증 기록
 ```
+
+## 브랜드 에셋
+
+컬러 로고를 공통 헤더·푸터, 파비콘, Apple 홈 화면 아이콘, 웹 매니페스트 및 공유 미리보기에 사용합니다. 에셋 목록과 적용 기준은 [브랜드 에셋 안내](docs/design/logo/ASSETS.md)에 있습니다. 원본에서 다시 만들 때는 `cd ptr_nextjs && pnpm generate:brand`를 실행합니다.
+
+운영 배포의 공유 이미지 URL에는 실제 공개 도메인이 필요합니다. Compose는 `.env`의 `PUBLIC_SITE_URL`을 전달하며, 직접 실행/빌드할 때는 `NEXT_PUBLIC_SITE_URL`을 설정합니다. Docker 직접 빌드 시에도 같은 이름의 build arg를 지정하세요.

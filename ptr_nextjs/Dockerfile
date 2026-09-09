@@ -5,6 +5,8 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 
 FROM deps AS dev
+ARG NEXT_PUBLIC_SITE_URL=http://localhost:3100
+ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 EXPOSE 3000
