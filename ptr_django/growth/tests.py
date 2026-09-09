@@ -28,7 +28,7 @@ class GrowthFlowTests(TestCase):
         )
         self.experiment = Experiment.objects.create(
             product=self.product,
-            name="Founder focus",
+            name="제작자 집중",
             slug="focus-test",
             status="running",
             hypothesis="제품 이동당 비용 1000원 이하",
@@ -64,6 +64,26 @@ class GrowthFlowTests(TestCase):
         self.assertIn("no-store", receipt["Cache-Control"])
         self.assertEqual(self.client.get(f"/api/submissions/{product.pk}/").status_code, 404)
         self.assertEqual(self.client.get("/api/submissions/").status_code, 405)
+
+    def test_public_labels_and_match_reason_are_korean(self):
+        options = self.client.get("/api/options/")
+        self.assertEqual(options.status_code, 200)
+        self.assertIn({"value": "communication", "label": "소통"}, options.data["needs"])
+        self.assertEqual(self.product.get_status_display(), "선정")
+        receipt = self.client.get(f"/api/submissions/{self.product.receipt_token}/")
+        self.assertEqual(receipt.data["status_label"], "선정")
+        result = self.match(self.visit()).data["results"][0]
+        self.assertEqual(result["reason"], "1인 창업자 · 생산성에 맞는 제품이에요.")
+
+    def test_invalid_url_uses_public_product_address_message(self):
+        response = self.client.post(
+            "/api/submissions/", {"url": "not-a-public-url"}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.data["url"][0],
+            "공개된 제품 주소를 확인해주세요. 예: https://example.com",
+        )
 
     def test_duplicate_submission_does_not_leak_original_token(self):
         tokens = [

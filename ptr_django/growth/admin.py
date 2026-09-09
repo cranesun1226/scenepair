@@ -9,17 +9,17 @@ from django.utils.html import format_html
 from .models import Experiment, Product, Recommendation, Visit
 from .validators import NEEDS, ROLES
 
-admin.site.site_header = "Porturun · Growth Operations"
-admin.site.site_title = "Porturun 운영"
-admin.site.index_title = "좋은 제품을 발견하고, 첫 사용자를 연결하세요."
+admin.site.site_header = "포투런 · 운영"
+admin.site.site_title = "포투런 운영"
+admin.site.index_title = "제품 검토와 성장 실험"
 
 
 class ProductForm(forms.ModelForm):
     target_roles = forms.MultipleChoiceField(
-        label="타깃 역할", choices=ROLES, widget=forms.CheckboxSelectMultiple, required=False
+        label="대상 역할", choices=ROLES, widget=forms.CheckboxSelectMultiple, required=False
     )
     needs = forms.MultipleChoiceField(
-        label="해결하는 니즈", choices=NEEDS, widget=forms.CheckboxSelectMultiple, required=False
+        label="필요한 일", choices=NEEDS, widget=forms.CheckboxSelectMultiple, required=False
     )
 
     class Meta:
@@ -41,12 +41,12 @@ class ProductAdmin(admin.ModelAdmin):
             {"fields": ["name", "tagline", "description", "category", "target_roles", "needs"]},
         ),
         (
-            "Growth Grant 선정",
+            "선정",
             {"fields": ["status", "public_note", "internal_notes", "updated_at"]},
         ),
     ]
 
-    @admin.display(description="Founder 비공개 상태 링크")
+    @admin.display(description="제품 제작자 비공개 확인 링크")
     def founder_link(self, obj):
         if not obj or not obj.pk:
             return "저장 후 생성됩니다."
@@ -126,7 +126,7 @@ class ExperimentAdmin(admin.ModelAdmin):
     def outbound_count(self, obj):
         return obj.metrics()["clicks"]
 
-    @admin.display(description="이동당 비용 (KRW)")
+    @admin.display(description="이동당 비용 (원)")
     def cpc(self, obj):
         return obj.metrics()["cost_per_click"] or "—"
 
@@ -144,8 +144,8 @@ class ExperimentAdmin(admin.ModelAdmin):
                 "질문 완료",
                 "추천",
                 "제품 이동",
-                "집행액 KRW",
-                "이동당 비용 KRW",
+                "집행액 (원)",
+                "이동당 비용 (원)",
                 "수동 전환",
                 "기준일",
                 "전환 정의",

@@ -1,5 +1,5 @@
 export class ApiError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public details?: unknown) { super(message); }
 }
 
 export async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -13,14 +13,16 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
       signal: AbortSignal.timeout(15000),
     });
   } catch {
-    throw new ApiError("서버에 연결하지 못했어요. 잠시 후 다시 시도해주세요.", 0);
+    throw new ApiError("연결하지 못했어요. 잠시 후 다시 시도해주세요.", 0);
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const message = response.status === 429 ? "요청이 많아요. 잠시 후 다시 시도해주세요."
-      : typeof data?.detail === "string" ? data.detail
-      : data?.url?.[0] || "요청을 처리하지 못했어요. 잠시 후 다시 시도해주세요.";
-    throw new ApiError(message, response.status);
+      : response.status >= 500 ? "요청을 처리하지 못했어요. 잠시 후 다시 시도해주세요."
+      : response.status === 404 ? "요청한 정보를 찾을 수 없어요."
+      : response.status === 400 && Array.isArray(data?.url) ? "공개된 제품 주소를 확인해주세요. 예: https://example.com"
+      : "요청을 처리하지 못했어요. 잠시 후 다시 시도해주세요.";
+    throw new ApiError(message, response.status, data);
   }
   return data;
 }

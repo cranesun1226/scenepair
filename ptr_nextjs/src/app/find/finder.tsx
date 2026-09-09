@@ -3,12 +3,13 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowUpRight, LoaderCircle, RotateCcw } from "lucide-react";
+import { ArrowUpRight, Check, LoaderCircle, RotateCcw } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 
 type Choice = { value: string; label: string };
 type Product = { id: string; name: string; tagline: string; category: string; reason: string; go_url: string };
 type Visit = { id: string; campaign_name: string | null };
+type SearchIssue = "campaign-ended" | "expired" | "conflict" | "temporary" | null;
 
 export function Finder() {
   const params = useSearchParams();
@@ -19,64 +20,123 @@ export function Finder() {
   const [visit, setVisit] = useState<Visit | null>(null);
   const [results, setResults] = useState<Product[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [inactive, setInactive] = useState(false);
+  const [prepareError, setPrepareError] = useState<"campaign" | "temporary" | null>(null);
+  const [searchIssue, setSearchIssue] = useState<SearchIssue>(null);
+  const [searchMessage, setSearchMessage] = useState("");
+  const [roleError, setRoleError] = useState("");
+  const [needError, setNeedError] = useState("");
   const [retry, setRetry] = useState(0);
+  const roleSelect = useRef<HTMLSelectElement>(null);
+  const firstNeed = useRef<HTMLInputElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const pendingVisit = useRef<{ key: string; promise: Promise<Visit> } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setVisit(null); setError(""); setInactive(false); setResults(null);
-    // Reuse an in-flight request through React Strict Mode's effect replay.
+    setVisit(null);
+    setPrepareError(null);
+    setSearchIssue(null);
+    setSearchMessage("");
+    setResults(null);
     const key = `${campaign}:${retry}`;
     if (pendingVisit.current?.key !== key) pendingVisit.current = { key, promise: api<Visit>("visits/", { campaign }) };
     Promise.all([api<{ roles: Choice[]; needs: Choice[] }>("options/"), pendingVisit.current.promise])
       .then(([choices, entry]) => { if (!cancelled) { setOptions(choices); setVisit(entry); } })
-      .catch(error => { if (!cancelled) { setInactive(error instanceof ApiError && error.status === 404); setError(error instanceof ApiError && error.status === 404 ? "종료되었거나 사용할 수 없는 캠페인입니다." : error.message); } });
+      .catch((error) => { if (!cancelled) setPrepareError(error instanceof ApiError && error.status === 404 && Boolean(campaign) ? "campaign" : "temporary"); });
     return () => { cancelled = true; };
   }, [campaign, retry]);
 
-  async function find(event: FormEvent) {
-    event.preventDefault();
+  function issueFor(error: unknown): SearchIssue {
+    if (!(error instanceof ApiError)) return "temporary";
+    if (error.status === 410) return "campaign-ended";
+    if (error.status === 404) return "expired";
+    if (error.status === 409) return "conflict";
+    return "temporary";
+  }
+
+  async function requestMatch() {
     if (!visit || busy) return;
-    setBusy(true); setError("");
+    setBusy(true);
+    setSearchIssue(null);
     try {
       const data = await api<{ results: Product[] }>("matches/", { visit: visit.id, role, need });
       setResults(data.results);
-      setTimeout(() => resultHeading.current?.focus(), 0);
+      requestAnimationFrame(() => resultHeading.current?.focus());
     } catch (error) {
-      if (error instanceof ApiError && error.status === 410) setInactive(true);
-      setError(error instanceof Error ? error.message : "제품을 찾지 못했어요.");
-    } finally { setBusy(false); }
+      setSearchIssue(issueFor(error));
+      setSearchMessage(error instanceof Error ? error.message : "요청을 처리하지 못했어요. 잠시 후 다시 시도해주세요.");
+    } finally {
+      setBusy(false);
+    }
   }
 
+  async function find(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !visit) return;
+    setRoleError("");
+    setNeedError("");
+    if (!role) {
+      setRoleError("역할을 선택해주세요.");
+      roleSelect.current?.focus();
+      return;
+    }
+    if (!need) {
+      setNeedError("필요한 일을 선택해주세요.");
+      firstNeed.current?.focus();
+      return;
+    }
+    await requestMatch();
+  }
+
+  function restart() { setRetry(value => value + 1); }
+  const preparing = !visit && !prepareError;
+  const formDisabled = preparing || Boolean(prepareError) || results !== null || busy;
+
   return <>
-    <form className="finder-form" onSubmit={find}>
+    <form className="finder-form" onSubmit={find} noValidate>
       <div className="question-grid">
-        <div className="question"><label htmlFor="role">1. 어떤 역할을 하고 계신가요?</label>
-          <select id="role" value={role} onChange={e => setRole(e.target.value)} required disabled={!visit || results !== null || busy}>
-            <option value="">선택해주세요</option>{options?.roles.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+        <div className="question">
+          <label htmlFor="role">어떤 역할인가요?</label>
+          <select ref={roleSelect} id="role" value={role} onChange={event => { setRole(event.target.value); setRoleError(""); }} disabled={formDisabled} aria-invalid={Boolean(roleError)} aria-describedby={roleError ? "role-error" : undefined}>
+            <option value="">역할 선택</option>
+            {options?.roles.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
+          {roleError && <p className="field-error" id="role-error" role="alert">{roleError}</p>}
         </div>
-        <fieldset className="question"><legend>2. 어떤 제품이 필요하신가요?</legend><div className="need-options">
-          {options?.needs.map(item => <label className={`need-option ${need === item.value ? "selected" : ""}`} key={item.value}>
-            <input type="radio" name="need" value={item.value} checked={need === item.value} onChange={() => setNeed(item.value)} required disabled={!visit || results !== null || busy} /><span>{item.label}</span>
-          </label>)}
-          {!options && <span className="muted">선택 항목을 불러오고 있어요…</span>}
-        </div></fieldset>
+        <fieldset className="question">
+          <legend>어떤 일이 필요한가요?</legend>
+          <div className="need-options">
+            {options?.needs.map((item, index) => <label className={`need-option ${need === item.value ? "selected" : ""}`} key={item.value}>
+              <input ref={index === 0 ? firstNeed : undefined} type="radio" name="need" value={item.value} checked={need === item.value} onChange={() => { setNeed(item.value); setNeedError(""); }} disabled={formDisabled} aria-invalid={Boolean(needError)} aria-describedby={needError ? "need-error" : undefined} />
+              <span>{need === item.value && <Check aria-hidden="true" />}{item.label}</span>
+            </label>)}
+          </div>
+          {needError && <p className="field-error" id="need-error" role="alert">{needError}</p>}
+        </fieldset>
       </div>
-      {results === null ? <button className="button full" disabled={!visit || busy || inactive}>{busy ? <><LoaderCircle className="spin" /> 제품을 찾고 있어요</> : "맞는 제품 찾기"}</button>
-        : <button className="button full secondary" type="button" onClick={() => setRetry(retry + 1)}><RotateCcw size={17} /> 다른 조건으로 다시 찾기</button>}
+      {preparing && <p className="preparing" role="status">선택 항목을 불러오는 중…</p>}
+      {results === null
+        ? <button className="button full" disabled={formDisabled}>{busy ? <><LoaderCircle className="spin" aria-hidden="true" />제품을 찾는 중…</> : "제품 찾기"}</button>
+        : <button className="button full secondary" type="button" onClick={restart} disabled={preparing}><RotateCcw aria-hidden="true" />조건 바꾸기</button>}
     </form>
-    {error && <div className="notice"><p className="error" role="alert">{error}</p>{inactive ? <Link className="text-link" href="/find">전체 제품에서 다시 찾기 <ArrowUpRight size={16} /></Link> : !visit && <button className="text-link" onClick={() => setRetry(retry + 1)}>다시 연결하기</button>}</div>}
-    <section className="results" aria-live="polite"><div className="results-heading"><h2 ref={resultHeading} tabIndex={-1}>추천 결과</h2><span>{results === null ? "당신을 위한 제품을 소개합니다." : results.length === 0 ? "맞는 제품을 더 찾고 있어요." : `${results.length}개의 제품이 지금의 니즈와 맞아요.`}</span></div>
-      {results === null ? <div className="empty-state"><span className="empty-symbol">↗</span><h3>작은 질문에서, 좋은 발견으로.</h3><p>역할과 필요한 제품을 선택하면<br />운영팀이 검토한 제품 중에서 찾아드려요.</p></div>
-        : results.length === 0 ? <div className="empty-state"><span className="empty-symbol">↗</span><h3>아직 꼭 맞는 제품을 찾지 못했어요.</h3><p>선정 제품을 조금씩 늘리고 있어요.<br />다른 조건으로 찾아보거나 다음에 다시 방문해주세요.</p></div>
-        : <div className="result-list">{results.map(product => <article className="product-row" key={product.id}>
-          <div className="product-initial" aria-hidden="true">{product.name.replace("Example · ", "").charAt(0)}</div><div className="product-copy"><h3>{product.name}</h3><p>{product.tagline}</p><p className="match-reason">{product.reason}</p></div>
-          <span className="category">{product.category}</span><a className="text-link" href={product.go_url} target="_blank" rel="noreferrer">제품 살펴보기 <ArrowUpRight size={17} /></a>
-        </article>)}</div>}
-    </section>
+
+    {prepareError && <div className="notice" role="alert">
+      <p>{prepareError === "campaign" ? "이 제품 소개는 종료되었거나 이용할 수 없어요." : "제품 찾기를 준비하지 못했어요. 다시 시도해주세요."}</p>
+      {prepareError === "campaign" ? <Link className="text-link" href="/find">다른 제품 찾기</Link> : <button className="text-link" type="button" onClick={restart}>다시 시도</button>}
+    </div>}
+
+    {searchIssue && <div className="notice" role="alert">
+      <p>{searchIssue === "campaign-ended" ? "이 제품 소개가 종료됐어요." : searchIssue === "expired" ? "찾기 시간이 만료됐어요. 다시 시작해주세요." : searchIssue === "conflict" ? "조건을 바꾸려면 다시 시작해주세요." : searchMessage}</p>
+      {searchIssue === "campaign-ended" ? <Link className="text-link" href="/find">다른 제품 찾기</Link> : <button className="text-link" type="button" onClick={searchIssue === "temporary" ? () => void requestMatch() : restart}>{searchIssue === "expired" ? "다시 시작" : searchIssue === "conflict" ? "조건 바꾸기" : "다시 시도"}</button>}
+    </div>}
+
+    {results !== null && <section className="results" aria-live="polite">
+      <div className="results-heading"><h2 ref={resultHeading} tabIndex={-1}>추천 제품</h2><span>{results.length}개</span></div>
+      {results.length === 0 ? <div className="empty-state"><p>조건에 맞는 제품이 아직 없어요.</p></div> : <div className="result-list">{results.map(product => <article className="product-row" key={product.id}>
+        <div className="product-initial" aria-hidden="true">{product.name.charAt(0)}</div>
+        <div className="product-copy"><h3>{product.name}</h3><p>{product.tagline}</p><p className="match-reason">{product.reason}</p></div>
+        <div className="product-meta"><span className="category">{product.category}</span><a className="text-link" href={product.go_url} target="_blank" rel="noopener noreferrer">제품 보기 <ArrowUpRight aria-hidden="true" /><span className="sr-only">새 탭에서 열림</span></a></div>
+      </article>)}</div>}
+    </section>}
   </>;
 }

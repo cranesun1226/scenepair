@@ -35,7 +35,7 @@ class Command(BaseCommand):
                     "status": "selected",
                     "target_roles": ["founder", "team", "freelancer"],
                     "needs": [need],
-                    "public_note": "화면 검증을 위한 예시 제품입니다. 실제 Growth Grant 선정 제품이 아닙니다.",
+                    "public_note": "화면 검증을 위한 예시 제품입니다. 실제 선정 제품이 아닙니다.",
                 },
             )
             Experiment.objects.get_or_create(

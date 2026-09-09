@@ -13,20 +13,20 @@ class Product(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "검토 대기"
         REVIEWING = "reviewing", "검토 중"
-        SELECTED = "selected", "Growth Grant 선정"
+        SELECTED = "selected", "선정"
         DECLINED = "declined", "이번 선정 보류"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     receipt_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
-    url = models.URLField("제품 URL", max_length=1000, validators=[public_url])
+    url = models.URLField("제품 주소", max_length=1000, validators=[public_url])
     name = models.CharField("제품명", max_length=120, blank=True)
     tagline = models.CharField("핵심 가치", max_length=200, blank=True)
     description = models.TextField("제품 설명", blank=True, max_length=3000)
-    category = models.CharField("카테고리", max_length=80, blank=True)
-    target_roles = models.JSONField("타깃 역할", default=list, validators=[validate_roles])
-    needs = models.JSONField("해결하는 니즈", default=list, validators=[validate_needs])
+    category = models.CharField("분류", max_length=80, blank=True)
+    target_roles = models.JSONField("대상 역할", default=list, validators=[validate_roles])
+    needs = models.JSONField("필요한 일", default=list, validators=[validate_needs])
     status = models.CharField("선정 상태", choices=Status, default=Status.PENDING, max_length=20)
-    public_note = models.TextField("Founder에게 공개할 안내", blank=True, max_length=1500)
+    public_note = models.TextField("제품 제작자에게 공개할 안내", blank=True, max_length=1500)
     internal_notes = models.TextField("내부 검토 메모", blank=True)
     created_at = models.DateTimeField("제출일", auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -36,7 +36,7 @@ class Product(models.Model):
             [self.name, self.tagline, self.category, self.target_roles, self.needs]
         ):
             raise ValidationError(
-                "선정하려면 제품명, 핵심 가치, 카테고리, 타깃 역할과 니즈를 모두 입력해주세요."
+                "선정하려면 제품명, 핵심 가치, 분류, 대상 역할과 필요한 일을 모두 입력해주세요."
             )
 
     def __str__(self):
@@ -67,33 +67,33 @@ class Experiment(models.Model):
     )
     channel = models.CharField("매체", default="meta", max_length=80)
     budget = models.DecimalField(
-        "예산 (KRW)", max_digits=12, decimal_places=0, default=0, validators=[MinValueValidator(0)]
+        "예산 (원)", max_digits=12, decimal_places=0, default=0, validators=[MinValueValidator(0)]
     )
     spend = models.DecimalField(
-        "실제 집행액 (KRW, 누적)",
+        "실제 집행액 (원, 누적)",
         max_digits=12,
         decimal_places=0,
         default=0,
         validators=[MinValueValidator(0)],
     )
     reported_conversions = models.PositiveIntegerField(
-        "Founder 확인 전환 수 (수동, 누적)", default=0
+        "제품 제작자 확인 전환 수 (수동, 누적)", default=0
     )
     report_as_of = models.DateField("수동 실적 기준일", null=True, blank=True)
     conversion_definition = models.CharField(
         "전환 정의 / 근거",
         max_length=300,
         blank=True,
-        help_text="예: 가입 완료. Founder가 제공한 캠페인별 집계.",
+        help_text="예: 가입 완료. 제품 제작자가 제공한 캠페인별 집계.",
     )
     starts_at = models.DateTimeField("시작", default=timezone.now)
     ends_at = models.DateTimeField("종료 (선택)", null=True, blank=True)
-    learnings = models.TextField("실험 결과 / 다음 액션", blank=True)
+    learnings = models.TextField("실험 결과 / 다음 할 일", blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def clean(self):
         if self.status == self.Status.RUNNING and self.product.status != Product.Status.SELECTED:
-            raise ValidationError("Growth Grant에 선정된 제품만 실험을 진행할 수 있습니다.")
+            raise ValidationError("선정된 제품만 성장 실험을 진행할 수 있습니다.")
         if self.ends_at and self.ends_at <= self.starts_at:
             raise ValidationError("종료일은 시작일 이후여야 합니다.")
         if (self.spend or self.reported_conversions) and not self.report_as_of:

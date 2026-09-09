@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { ArrowUpRight, LoaderCircle } from "lucide-react";
+import { FormEvent, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 
@@ -10,25 +10,37 @@ export function SubmitForm() {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
+    const normalized = url.trim();
+    if (!normalized) {
+      setError("제품 주소를 입력해주세요.");
+      inputRef.current?.focus();
+      return;
+    }
     setBusy(true); setError("");
     try {
-      const result = await api<{ receipt_token: string }>("submissions/", { url });
+      const result = await api<{ receipt_token: string }>("submissions/", { url: normalized });
       router.push(`/s/${result.receipt_token}`);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "제출하지 못했어요.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "요청을 처리하지 못했어요. 잠시 후 다시 시도해주세요.");
+      inputRef.current?.focus();
       setBusy(false);
     }
   }
   return <div className="submit-area" id="submit">
-    <form onSubmit={submit} className="submit-form" aria-label="제품 URL 제출">
-      <label className="sr-only" htmlFor="product-url">공개 제품 URL</label>
-      <input id="product-url" name="url" type="text" inputMode="url" autoComplete="url" placeholder="https://your-product.com" value={url} onChange={e => setUrl(e.target.value)} required maxLength={1000} aria-describedby="submit-note submit-error" disabled={busy} />
-      <button className="button" disabled={busy}>{busy ? <>제출 중 <LoaderCircle className="spin" /></> : <>제품 제출하기 <ArrowUpRight /></>}</button>
+    <form onSubmit={submit} className="submit-form" noValidate>
+      <label htmlFor="product-url">제품 주소</label>
+      <div className="submit-row">
+        <div className="submit-input">
+          <input ref={inputRef} id="product-url" name="url" type="text" inputMode="url" autoComplete="url" placeholder="https://example.com" value={url} onChange={e => { setUrl(e.target.value); if (error) setError(""); }} maxLength={1000} aria-invalid={Boolean(error)} aria-describedby={error ? "submit-note submit-error" : "submit-note"} disabled={busy} />
+          {error && <p className="error" id="submit-error" role="alert">{error}</p>}
+        </div>
+        <button className="button" disabled={busy}>{busy ? <>제출 중… <LoaderCircle className="spin" aria-hidden="true" /></> : "제품 제출"}</button>
+      </div>
     </form>
-    <p className="small-text" id="submit-note">무료 제출 · 선정 제품에 한해 성장 실험 진행</p>
-    <p className="error" id="submit-error" role="alert">{error}</p>
+    <p className="small-text" id="submit-note">제출은 무료이며, 선정된 제품만 성장 실험을 진행해요.</p>
   </div>;
 }

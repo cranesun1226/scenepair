@@ -109,12 +109,12 @@ def match(request):
         )
         if entry.experiment_id and not active_experiments().filter(pk=entry.experiment_id).exists():
             return Response(
-                {"detail": "종료되었거나 일시 중지된 캠페인입니다. 일반 제품 찾기를 이용해주세요."},
+                {"detail": "이 제품 소개가 종료됐어요."},
                 status=410,
             )
         if entry.answered_at:
             if entry.role != data["role"] or entry.need != data["need"]:
-                return Response({"detail": "다른 조건으로 찾으려면 새로 시작해주세요."}, status=409)
+                return Response({"detail": "조건을 바꾸려면 다시 시작해주세요."}, status=409)
             return Response(
                 {
                     "results": result_data(
@@ -138,7 +138,7 @@ def match(request):
             ):
                 continue
             seen.add(product.id)
-            reason = f"{dict(ROLES)[data['role']]}를 위한 {dict(NEEDS)[data['need']]} 제품으로 운영팀이 검토했어요."
+            reason = f"{dict(ROLES)[data['role']]} · {dict(NEEDS)[data['need']]}에 맞는 제품이에요."
             matches.append(
                 Recommendation.objects.create(visit=entry, experiment=experiment, reason=reason)
             )

@@ -4,8 +4,9 @@ import "./globals.css";
 import { Footer, Header } from "@/components/shell";
 
 export const metadata: Metadata = {
-  title: { default: "Porturun — Just send us your URL.", template: "%s · Porturun" },
-  description: "좋은 제품이 더 많은 사용자에게 닿을 수 있도록. 제품 URL을 제출하고 Porturun Growth Grant에 지원하세요.",
+  title: { default: "포투런 · 만든 제품을, 필요한 사람에게", template: "%s · 포투런" },
+  description: "제품 주소를 제출하고, 필요한 사용자와 연결될 기회를 만나보세요.",
+  icons: { icon: "/brand/porturun-logo.png" },
   referrer: "same-origin",
 };
 
