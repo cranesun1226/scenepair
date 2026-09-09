@@ -1,0 +1,22 @@
+"use client";
+
+import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { api, ApiError } from "@/lib/api";
+import { ProductList } from "@/lib/products";
+
+export function AdvertiserDashboard() {
+  const router = useRouter();
+  const [data, setData] = useState<ProductList | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { void api<ProductList>("advertiser/products/").then(setData).catch(caught => { if (caught instanceof ApiError && [401, 403].includes(caught.status)) router.replace(caught.code === "CONSENT_REQUIRED" ? "/consents" : "/login?return_to=/advertiser"); else setError(caught instanceof Error ? caught.message : "제품을 불러오지 못했어요."); }); }, [router]);
+  return <>
+    <div className="account-heading"><div><h1>내 광고</h1><p>등록한 제품의 검토 상태를 확인하세요.</p></div><Link className="button" href="/advertiser/products/new">제품 등록 <ArrowUpRight aria-hidden="true" /></Link></div>
+    {error && <div className="notice" role="alert">{error}</div>}
+    {!data && !error && <p role="status">제품을 불러오는 중…</p>}
+    {data?.count === 0 && <section className="account-empty"><h2>첫 제품을 등록해보세요.</h2><p>URL 하나로 접수하면 운영팀 검토 후 이 화면에서 결과를 알려드려요.</p><Link className="button" href="/advertiser/products/new">첫 제품 등록</Link></section>}
+    {data && data.count > 0 && <div className="product-table" role="table" aria-label="등록 제품"><div className="product-table-head" role="row"><span role="columnheader">제품 정보</span><span role="columnheader">상태</span><span role="columnheader">제출일</span></div>{data.results.map(product => <Link key={product.id} className="product-table-row" href={`/advertiser/products/${product.id}`} role="row"><span role="cell"><strong>{product.name || product.url}</strong>{product.name && <small>{product.url}</small>}{product.public_note && <small>{product.public_note}</small>}</span><span role="cell"><span className={`status status-${product.status}`}>{product.status_label}</span></span><time role="cell" dateTime={product.created_at}>{new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" }).format(new Date(product.created_at))}</time></Link>)}</div>}
+  </>;
+}

@@ -3,7 +3,7 @@
 import { FormEvent, useRef, useState } from "react";
 import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { api } from "@/lib/api";
+import { getMe } from "@/lib/auth";
 
 export function SubmitForm() {
   const router = useRouter();
@@ -22,8 +22,11 @@ export function SubmitForm() {
     }
     setBusy(true); setError("");
     try {
-      const result = await api<{ receipt_token: string }>("submissions/", { url: normalized });
-      router.push(`/s/${result.receipt_token}`);
+      const draft = { url: normalized, createdAt: new Date().toISOString(), draftId: crypto.randomUUID() };
+      try { sessionStorage.setItem("porturun:submission-draft:v1", JSON.stringify(draft)); }
+      catch { setError("브라우저가 주소를 보관할 수 없어요. 로그인 후 다시 입력해주세요."); }
+      const me = await getMe();
+      router.push(me.authenticated && me.status === "ACTIVE" ? "/advertiser/products/new" : "/login?return_to=/advertiser/products/new");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "요청을 처리하지 못했어요. 잠시 후 다시 시도해주세요.");
       inputRef.current?.focus();
@@ -41,6 +44,6 @@ export function SubmitForm() {
         <button className="button" disabled={busy}>{busy ? <>제출 중… <LoaderCircle className="spin" aria-hidden="true" /></> : <>제품 제출 <ArrowUpRight aria-hidden="true" /></>}</button>
       </div>
     </form>
-    <p className="small-text" id="submit-note">가입 없이 URL 하나로 시작하세요. 제출은 무료예요.</p>
+    <p className="small-text" id="submit-note">제품 제출은 무료예요. 카카오로 가입 후 접수할 수 있어요.</p>
   </div>;
 }

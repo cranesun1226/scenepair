@@ -258,6 +258,99 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .receipt-heading { text-align:center; }
 .receipt-heading .page-title { font-size:32px; }
 .receipt-heading .receipt-mark { margin-inline:auto; }
+
+/* 광고주 계정: 기존의 열린 편집 디자인을 유지하고 개인정보 화면만 좁게 제한한다. */
+.header-skeleton { width:148px; height:44px; border-radius:22px; background:var(--surface-subtle); }
+.desktop-nav .nav-button { min-height:44px; padding:8px 4px; color:var(--muted); background:transparent; border:0; font-size:14px; }
+.account-menu-link { min-height:44px; display:inline-flex; align-items:center; font-weight:650; }
+.mobile-nav button { min-height:48px; padding:12px; text-align:left; border:0; border-radius:8px; background:white; }
+.footer-links { display:flex; gap:24px; }
+.auth-page { min-height:calc(100vh - 190px); padding-block:84px 96px; display:flex; align-items:flex-start; justify-content:center; }
+.auth-panel { width:100%; max-width:440px; text-align:center; }
+.auth-panel h1 { font-size:44px; line-height:1.28; letter-spacing:-.05em; }
+.auth-panel > p { margin-top:24px; color:var(--muted); font-size:17px; line-height:1.75; }
+.auth-panel .kakao-button { margin-top:48px; }
+.kakao-button { width:100%; min-height:56px; padding:0 24px; display:flex; align-items:center; justify-content:center; gap:12px; color:rgba(0,0,0,.85); background:#fee500; border:0; border-radius:12px; font-size:18px; line-height:1.5; font-weight:650; }
+.kakao-button:hover { background:#f5dc00; }
+.kakao-button:active { transform:translateY(1px); }
+.kakao-button svg { width:24px; height:24px; fill:#000; }
+.kakao-button:disabled { opacity:.68; }
+.auth-links { margin-top:42px; padding-top:28px; display:flex; justify-content:center; align-items:center; gap:18px; border-top:1px solid var(--line); color:var(--muted); font-size:14px; }
+.auth-links span { width:1px; height:14px; background:var(--line); }
+.auth-links a { min-height:44px; display:inline-flex; align-items:center; text-decoration:underline; text-underline-offset:4px; }
+.auth-notice { margin-top:28px; text-align:left; }
+.auth-error { margin-top:12px; }
+.signup-panel { text-align:left; }
+.signup-panel h1,.signup-panel > p { text-align:left; }
+.account-form { margin-top:40px; display:grid; gap:24px; }
+.field { display:grid; gap:10px; }
+.field label,.consent-list legend { font-size:15px; font-weight:650; }
+.field input { width:100%; min-height:54px; padding:13px 16px; color:var(--ink); background:white; border:1px solid var(--control-border); border-radius:10px; }
+.field input::placeholder { color:#8b918c; }
+.field small { color:var(--muted); font-size:13px; line-height:1.6; }
+.consent-list { margin:0; padding:0; display:grid; gap:4px; border:0; }
+.consent-list legend { margin-bottom:10px; }
+.check-row { min-height:56px; padding:12px 0; display:grid; grid-template-columns:24px minmax(0,1fr) auto; gap:10px; align-items:center; border-top:1px solid var(--line); font-size:14px; }
+.check-row input { width:22px; height:22px; accent-color:var(--ink); }
+.check-row strong { font-weight:650; }
+.check-row a { min-height:44px; display:inline-flex; align-items:center; color:var(--muted); font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+.account-submit { width:100%; min-height:54px; justify-content:center; }
+.cancel-link { justify-self:center; }
+.account-page { min-height:calc(100vh - 180px); padding-block:72px 96px; }
+.narrow-account-page { max-width:760px; }
+.account-heading { padding-bottom:36px; display:flex; align-items:center; justify-content:space-between; gap:32px; border-bottom:1px solid var(--line); }
+.account-heading h1 { font-size:44px; line-height:1.25; letter-spacing:-.05em; }
+.account-heading p { margin-top:10px; color:var(--muted); }
+.account-empty { margin-top:48px; padding:72px 24px; text-align:center; background:var(--surface-subtle); border-radius:20px; }
+.account-empty h2 { font-size:25px; }
+.account-empty p { margin:10px auto 28px; color:var(--muted); }
+.product-table { margin-top:14px; }
+.product-table-head,.product-table-row { display:grid; grid-template-columns:minmax(0,2fr) 140px 140px; gap:28px; align-items:center; }
+.product-table-head { min-height:58px; color:var(--muted); border-bottom:1px solid var(--line); font-size:13px; }
+.product-table-row { min-height:112px; padding-block:20px; border-bottom:1px solid var(--line); }
+.product-table-row:hover { background:var(--surface-subtle); }
+.product-table-row > span:first-child { min-width:0; display:grid; gap:5px; }
+.product-table-row strong { overflow-wrap:anywhere; font-size:16px; font-weight:600; }
+.product-table-row small { color:var(--muted); overflow-wrap:anywhere; }
+.product-table-row time { color:var(--muted); font-size:14px; }
+.product-create-form { max-width:620px; }
+.detail-list { margin-block:14px 32px; }
+.detail-list dl { margin:0; }
+.detail-list dl > div { padding-block:20px; display:grid; grid-template-columns:130px minmax(0,1fr); gap:28px; border-bottom:1px solid var(--line); }
+.detail-list dt { color:var(--muted); font-size:14px; }
+.detail-list dd { margin:0; overflow-wrap:anywhere; }
+.detail-list dd a { text-decoration:underline; text-underline-offset:4px; }
+.settings-section { padding-block:34px; border-bottom:1px solid var(--line); }
+.settings-section h2 { font-size:22px; }
+.settings-section .account-form { max-width:520px; margin-top:20px; }
+.settings-section .button.secondary { justify-self:start; }
+.settings-list { margin:20px 0; }
+.settings-list > div { min-height:50px; display:grid; grid-template-columns:160px 1fr; align-items:center; }
+.settings-list dt { color:var(--muted); }
+.settings-list dd { margin:0; }
+.success-message { color:var(--brand-hover); }
+.danger-zone p { margin-top:10px; color:var(--muted); }
+.danger-link { color:var(--danger); }
+
+@media (max-width:767px) {
+ .footer-links { flex-direction:column; gap:4px; text-align:right; }
+ .auth-page { min-height:calc(100vh - 160px); padding-block:42px 60px; }
+ .auth-panel h1 { font-size:32px; line-height:1.4; }
+ .auth-panel > p { margin-top:16px; font-size:15px; }
+ .auth-panel .kakao-button { margin-top:36px; }
+ .signup-panel { max-width:100%; }
+ .check-row { grid-template-columns:24px minmax(0,1fr); }
+ .check-row a { grid-column:2; justify-self:start; }
+ .account-page { padding-block:38px 56px; }
+ .account-heading { align-items:flex-start; flex-direction:column; gap:22px; padding-bottom:26px; }
+ .account-heading h1 { font-size:34px; }
+ .account-heading .button { width:100%; justify-content:center; }
+ .product-table-head { display:none; }
+ .product-table-row { grid-template-columns:1fr auto; gap:12px; }
+ .product-table-row time { grid-column:1 / -1; }
+ .detail-list dl > div { grid-template-columns:1fr; gap:5px; }
+ .settings-list > div { grid-template-columns:1fr; gap:3px; padding-block:10px; }
+}
 .receipt-progress li { position:relative; border-top:2px solid var(--line); padding-top:18px; }
 .receipt-progress li::before { content:""; position:absolute; width:12px; height:12px; border-radius:50%; background:#d4d9d1; top:-7px; left:0; box-shadow:0 0 0 4px #f0f2ef; }
 .receipt-progress li.reached::before { background:var(--lime); box-shadow:0 0 0 4px var(--ink); }
