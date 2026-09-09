@@ -1,16 +1,22 @@
 "use client";
 
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { getMe } from "@/lib/auth";
+import { api } from "@/lib/api";
+import { getPublicConfig } from "@/lib/config";
 
 export function SubmitForm() {
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [accountEnabled, setAccountEnabled] = useState<boolean | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    void getPublicConfig().then(config => setAccountEnabled(config.advertiser_kakao_enabled)).catch(() => setAccountEnabled(true));
+  }, []);
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -22,6 +28,12 @@ export function SubmitForm() {
     }
     setBusy(true); setError("");
     try {
+      const enabled = accountEnabled ?? (await getPublicConfig()).advertiser_kakao_enabled;
+      if (!enabled) {
+        const result = await api<{ receipt_token: string }>("submissions/", { url: normalized });
+        router.push(`/s/${result.receipt_token}`);
+        return;
+      }
       const draft = { url: normalized, createdAt: new Date().toISOString(), draftId: crypto.randomUUID() };
       try { sessionStorage.setItem("porturun:submission-draft:v1", JSON.stringify(draft)); }
       catch { setError("브라우저가 주소를 보관할 수 없어요. 로그인 후 다시 입력해주세요."); }
@@ -44,6 +56,6 @@ export function SubmitForm() {
         <button className="button" disabled={busy}>{busy ? <>제출 중… <LoaderCircle className="spin" aria-hidden="true" /></> : <>제품 제출 <ArrowUpRight aria-hidden="true" /></>}</button>
       </div>
     </form>
-    <p className="small-text" id="submit-note">제품 제출은 무료예요. 카카오로 가입 후 접수할 수 있어요.</p>
+    <p className="small-text" id="submit-note">{accountEnabled === false ? "가입 없이 URL 하나로 시작하세요. 제출은 무료예요." : "제품 제출은 무료예요. 카카오로 가입 후 접수할 수 있어요."}</p>
   </div>;
 }

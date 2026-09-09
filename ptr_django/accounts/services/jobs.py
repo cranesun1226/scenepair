@@ -1,3 +1,4 @@
+import uuid
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
@@ -9,11 +10,13 @@ from accounts.models import (
     AccountProfile,
     ConsentAcceptance,
     IdempotencyRecord,
+    IdentityDeletionLock,
     OAuthAttempt,
     OAuthBrowser,
     ReauthProof,
     SocialIdentity,
 )
+from accounts.services.auth import identity_hmac
 from accounts.services.kakao import KakaoClient
 from growth.models import Experiment, Product
 
@@ -57,6 +60,7 @@ def _process_unlink(job):
 
 def _process_purge(job):
     identity = SocialIdentity.objects.filter(user=job.user).first()
+    lock_hash = identity_hmac(identity.provider_subject) if identity else None
     if identity and not identity.unlinked_at:
         completed_unlink = AccountJob.objects.filter(
             user=job.user,
@@ -100,6 +104,10 @@ def _process_purge(job):
     ReauthProof.objects.filter(user=job.user).delete()
     IdempotencyRecord.objects.filter(user=job.user).delete()
     SocialIdentity.objects.filter(user=job.user).delete()
+    if lock_hash:
+        IdentityDeletionLock.objects.filter(identity_hmac=lock_hash).update(
+            expires_at=timezone.now() + timedelta(hours=24)
+        )
     profile = AccountProfile.objects.select_for_update().get(user=job.user)
     profile.display_name = ""
     profile.status = AccountProfile.Status.DELETED
@@ -142,3 +150,58 @@ def cleanup_expired_records():
     IdempotencyRecord.objects.filter(expires_at__lt=now).delete()
     OAuthAttempt.objects.filter(created_at__lt=now - timedelta(hours=24)).delete()
     OAuthBrowser.objects.filter(expires_at__lt=now - timedelta(hours=24)).delete()
+    stale_profiles = AccountProfile.objects.filter(
+        status=AccountProfile.Status.PENDING_SIGNUP,
+        last_authenticated_at__lt=now - timedelta(days=7),
+    ) | AccountProfile.objects.filter(
+        status=AccountProfile.Status.REAUTH_REQUIRED,
+        last_authenticated_at__lt=now - timedelta(days=30),
+    )
+    for profile_id in stale_profiles.values_list("id", flat=True):
+        with transaction.atomic():
+            profile = AccountProfile.objects.select_for_update().get(pk=profile_id)
+            if profile.status not in {
+                AccountProfile.Status.PENDING_SIGNUP,
+                AccountProfile.Status.REAUTH_REQUIRED,
+            }:
+                continue
+            identity = SocialIdentity.objects.filter(user=profile.user).first()
+            if not identity:
+                continue
+            generation = uuid.uuid4()
+            AccountJob.objects.create(
+                user=profile.user,
+                kind=AccountJob.Kind.UNLINK,
+                generation=generation,
+                next_run_at=now,
+            )
+            IdentityDeletionLock.objects.update_or_create(
+                identity_hmac=identity_hmac(identity.provider_subject),
+                defaults={
+                    "expires_at": now + timedelta(days=7),
+                    "deletion_job": generation,
+                },
+            )
+            AccountJob.objects.create(
+                user=profile.user,
+                kind=AccountJob.Kind.PURGE,
+                generation=uuid.uuid4(),
+                next_run_at=now + timedelta(hours=24),
+            )
+            profile.status = AccountProfile.Status.WITHDRAWAL_PENDING
+            profile.auth_version += 1
+            profile.withdrawal_requested_at = now
+            profile.save(
+                update_fields=[
+                    "status",
+                    "auth_version",
+                    "withdrawal_requested_at",
+                    "updated_at",
+                ]
+            )
+    for lock in IdentityDeletionLock.objects.filter(expires_at__lt=now):
+        pending = AccountJob.objects.filter(generation=lock.deletion_job).exclude(
+            status=AccountJob.Status.COMPLETED
+        )
+        if not pending.exists():
+            lock.delete()

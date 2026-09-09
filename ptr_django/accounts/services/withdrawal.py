@@ -1,3 +1,5 @@
+import hashlib
+import json
 import uuid
 from datetime import timedelta
 
@@ -9,6 +11,7 @@ from accounts.models import (
     AccountJob,
     AccountProfile,
     AuditEvent,
+    IdempotencyRecord,
     IdentityDeletionLock,
     ReauthProof,
     SocialIdentity,
@@ -60,11 +63,35 @@ def consume_reauth_proof(request, purpose):
     return proof
 
 
-def request_withdrawal(request, retention_notice_version):
+def request_withdrawal(request, retention_notice_version, idempotency_key):
     if retention_notice_version != RETENTION_NOTICE_VERSION:
         raise WithdrawalError("RETENTION_NOTICE_CHANGED")
     now = timezone.now()
     with transaction.atomic():
+        request_hash = hashlib.sha256(
+            json.dumps(
+                {"confirm": True, "retention_notice_version": retention_notice_version},
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
+        record, created = IdempotencyRecord.objects.get_or_create(
+            user=request.user,
+            operation="account_withdrawal",
+            key=idempotency_key,
+            defaults={
+                "request_hash": request_hash,
+                "response_status": 0,
+                "response_body": {},
+                "expires_at": now + timedelta(hours=24),
+            },
+        )
+        record = IdempotencyRecord.objects.select_for_update().get(pk=record.pk)
+        if not created:
+            if record.request_hash != request_hash:
+                raise WithdrawalError("IDEMPOTENCY_CONFLICT")
+            if record.response_status:
+                return True
         profile = AccountProfile.objects.select_for_update().get(user=request.user)
         if profile.status not in {
             AccountProfile.Status.ACTIVE,
@@ -115,7 +142,11 @@ def request_withdrawal(request, retention_notice_version):
             action="withdrawal_requested",
             result_code="accepted",
         )
+        record.response_status = 202
+        record.response_body = {"status": "WITHDRAWAL_PENDING"}
+        record.save(update_fields=["response_status", "response_body"])
     logout(request)
+    return False
 
 
 def cancel_pending_signup(request):
@@ -196,11 +227,22 @@ def restrict_from_unlink(identity, referrer_type):
     ):
         profile.status = AccountProfile.Status.WITHDRAWAL_PENDING
         profile.withdrawal_requested_at = now
-        AccountJob.objects.get_or_create(
+        pending_purge = AccountJob.objects.filter(
             user=identity.user,
             kind=AccountJob.Kind.PURGE,
-            defaults={"generation": uuid.uuid4(), "next_run_at": now + timedelta(hours=24)},
-        )
+            status__in=[
+                AccountJob.Status.PENDING,
+                AccountJob.Status.RUNNING,
+                AccountJob.Status.FAILED,
+            ],
+        ).exists()
+        if not pending_purge:
+            AccountJob.objects.create(
+                user=identity.user,
+                kind=AccountJob.Kind.PURGE,
+                generation=uuid.uuid4(),
+                next_run_at=now + timedelta(hours=24),
+            )
     elif profile.status != AccountProfile.Status.SUSPENDED:
         profile.status = AccountProfile.Status.REAUTH_REQUIRED
     profile.save(

@@ -1,5 +1,4 @@
 import hmac
-import secrets
 import uuid
 from datetime import timedelta
 
@@ -36,6 +35,7 @@ from .services.auth import (
 )
 from .services.consents import current_consent_documents, has_current_consents
 from .services.kakao import KakaoClient, KakaoError
+from .services.ownership import OwnershipError, request_claim
 from .services.session import authenticated_profile, next_path_for
 from .services.withdrawal import (
     WithdrawalError,
@@ -47,6 +47,13 @@ from .services.withdrawal import (
 from .services.withdrawal import (
     withdrawal_preview as build_withdrawal_preview,
 )
+from .throttles import (
+    OAuthCallbackIpThrottle,
+    OAuthStartBrowserThrottle,
+    OAuthStartIpThrottle,
+    OwnershipClaimAccountThrottle,
+    SignupSessionThrottle,
+)
 
 
 def api_error(code, message, http_status, fields=None):
@@ -56,7 +63,7 @@ def api_error(code, message, http_status, fields=None):
                 "code": code,
                 "message": message,
                 "fields": fields or {},
-                "request_id": str(secrets.token_hex(16)),
+                "request_id": str(uuid.uuid4()),
             }
         },
         status=http_status,
@@ -86,9 +93,23 @@ def csrf(request):
 
 
 @never_cache
+@api_view(["GET"])
+@throttle_classes([])
+def public_config(request):
+    return no_store(
+        Response(
+            {
+                "advertiser_kakao_enabled": settings.ADVERTISER_KAKAO_ENABLED,
+                "legacy_receipt_sunset_at": settings.LEGACY_RECEIPT_SUNSET_AT or None,
+            }
+        )
+    )
+
+
+@never_cache
 @csrf_protect
 @api_view(["POST"])
-@throttle_classes([])
+@throttle_classes([OAuthStartIpThrottle, OAuthStartBrowserThrottle])
 def kakao_start(request):
     if rejected := csrf_failure(request):
         return rejected
@@ -127,7 +148,7 @@ def kakao_start(request):
 
 @never_cache
 @api_view(["GET"])
-@throttle_classes([])
+@throttle_classes([OAuthCallbackIpThrottle])
 def kakao_callback(request):
     try:
         attempt = consume_attempt(
@@ -217,7 +238,7 @@ def _validate_current_consents(items):
 @csrf_protect
 @api_view(["POST"])
 @authentication_classes([AdvertiserSessionAuthentication])
-@throttle_classes([])
+@throttle_classes([SignupSessionThrottle])
 def signup_complete(request):
     if rejected := csrf_failure(request):
         return rejected
@@ -397,11 +418,13 @@ def withdraw(request):
     if request.data.get("confirm") is not True:
         return no_store(api_error("CONFIRM_REQUIRED", "탈퇴 진행 여부를 확인해주세요.", 400))
     try:
-        uuid.UUID(request.headers.get("Idempotency-Key", ""))
+        idempotency_key = uuid.UUID(request.headers.get("Idempotency-Key", ""))
     except ValueError:
         return no_store(api_error("IDEMPOTENCY_KEY_REQUIRED", "탈퇴 요청 키가 필요합니다.", 400))
     try:
-        request_withdrawal(request, request.data.get("retention_notice_version"))
+        request_withdrawal(
+            request, request.data.get("retention_notice_version"), idempotency_key
+        )
     except WithdrawalError as exc:
         message = (
             "진행 중인 광고를 먼저 중지해주세요."
@@ -416,7 +439,7 @@ def withdraw(request):
 @csrf_protect
 @api_view(["POST", "GET"])
 @authentication_classes([AdvertiserSessionAuthentication])
-@throttle_classes([])
+@throttle_classes([OwnershipClaimAccountThrottle])
 def ownership_claims(request):
     if request.method == "POST" and (rejected := csrf_failure(request)):
         return rejected
@@ -444,6 +467,10 @@ def ownership_claims(request):
                 }
             )
         )
+    from growth.views import legacy_receipts_available
+
+    if not legacy_receipts_available():
+        return no_store(api_error("CLAIM_UNAVAILABLE", "관리 신청 기간이 끝났습니다.", 409))
     try:
         token = uuid.UUID(str(request.data.get("receipt_token", "")))
     except ValueError:
@@ -455,15 +482,10 @@ def ownership_claims(request):
     ).first()
     if not product:
         return no_store(api_error("CLAIM_UNAVAILABLE", "관리 신청을 할 수 없는 접수입니다.", 409))
-    existing = OwnershipClaim.objects.filter(
-        product=product, status=OwnershipClaim.Status.PENDING
-    ).first()
-    if existing:
-        if existing.claimant_id != account.id:
-            return no_store(api_error("CLAIM_UNAVAILABLE", "이미 확인 중인 접수입니다.", 409))
-        claim = existing
-    else:
-        claim = OwnershipClaim.objects.create(product=product, claimant=account)
+    try:
+        claim = request_claim(product.id, account)
+    except OwnershipError:
+        return no_store(api_error("CLAIM_UNAVAILABLE", "이미 확인 중인 접수입니다.", 409))
     return no_store(
         Response({"claim_id": str(claim.id), "status": claim.status}, status=202)
     )

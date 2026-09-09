@@ -19,6 +19,10 @@ from accounts.authentication import AdvertiserSessionAuthentication
 from accounts.models import AccountProfile, IdempotencyRecord
 from accounts.services.consents import has_current_consents
 from accounts.services.session import authenticated_profile
+from accounts.throttles import (
+    ProductSubmissionAccountThrottle,
+    ProductSubmissionIpThrottle,
+)
 from accounts.views import api_error, csrf_failure, no_store
 
 from .models import Experiment, Product, Recommendation, Visit
@@ -106,7 +110,9 @@ def options(request):
 @never_cache
 @api_view(["POST"])
 @authentication_classes([AdvertiserSessionAuthentication])
-@throttle_classes([SubmissionThrottle])
+@throttle_classes(
+    [SubmissionThrottle, ProductSubmissionAccountThrottle, ProductSubmissionIpThrottle]
+)
 def submit(request):
     serializer = SubmissionSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)

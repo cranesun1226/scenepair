@@ -3,6 +3,7 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path("config/", views.public_config),
     path("auth/csrf/", views.csrf),
     path("auth/kakao/start/", views.kakao_start),
     path("auth/kakao/callback/", views.kakao_callback),

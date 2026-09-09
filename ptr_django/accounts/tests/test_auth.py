@@ -4,6 +4,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
 
 from accounts.models import (
@@ -25,6 +26,7 @@ from accounts.services.kakao import KakaoIdentity
 )
 class KakaoAuthFlowTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = Client(enforce_csrf_checks=True)
 
     def csrf(self):
@@ -64,6 +66,20 @@ class KakaoAuthFlowTests(TestCase):
                 for item in documents
             ],
         }
+
+    def test_oauth_start_ip_rate_limit(self):
+        responses = [
+            self.client.post(
+                "/api/auth/kakao/start/",
+                data="{}",
+                content_type="application/json",
+                REMOTE_ADDR="203.0.113.10",
+            )
+            for _ in range(21)
+        ]
+        self.assertTrue(all(response.status_code == 403 for response in responses[:20]))
+        self.assertEqual(responses[-1].status_code, 429)
+        self.assertIn("Retry-After", responses[-1])
 
     def test_new_identity_signup_and_existing_login(self):
         state = self.start(return_to="/advertiser/products/new")

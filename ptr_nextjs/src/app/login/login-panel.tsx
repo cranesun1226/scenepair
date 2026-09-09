@@ -20,7 +20,15 @@ export function LoginPanel() {
   const reason = search.get("reason") ?? "";
 
   useEffect(() => {
-    void getMe().then(me => { if (me.authenticated) router.replace(allowedNextPath(me.next_path)); }).catch(() => undefined);
+    void getMe().then(me => {
+      if (!me.authenticated) return;
+      if (me.status === "PENDING_SIGNUP") return router.replace("/signup");
+      if (me.status === "REAUTH_REQUIRED") return router.replace("/account/reconnect");
+      if (me.status === "SUSPENDED" || me.status === "WITHDRAWAL_PENDING") {
+        return router.replace("/account/restricted");
+      }
+      router.replace(allowedNextPath(me.next_path));
+    }).catch(() => undefined);
   }, [router]);
 
   return <section className="auth-panel" aria-labelledby="login-title">

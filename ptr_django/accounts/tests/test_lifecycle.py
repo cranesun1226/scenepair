@@ -21,7 +21,7 @@ from accounts.models import (
     UnlinkEvent,
 )
 from accounts.services.auth import digest
-from accounts.services.jobs import process_job
+from accounts.services.jobs import cleanup_expired_records, process_job
 from accounts.services.ownership import approve_claim
 from growth.models import Experiment, Product
 
@@ -200,3 +200,39 @@ class AccountLifecycleTests(TestCase):
         self.assertEqual(
             self.client.get(f"/api/submissions/{old_token}/").status_code, 404
         )
+
+    def test_stale_incomplete_accounts_are_scheduled_for_unlink_and_purge(self):
+        for index, account_status in enumerate(
+            [
+                AccountProfile.Status.PENDING_SIGNUP,
+                AccountProfile.Status.REAUTH_REQUIRED,
+            ],
+            start=1,
+        ):
+            user = get_user_model().objects.create_user(f"stale-{index}")
+            AccountProfile.objects.create(
+                user=user,
+                status=account_status,
+                last_authenticated_at=timezone.now() - timedelta(days=31),
+            )
+            SocialIdentity.objects.create(
+                user=user,
+                provider_app_id="12345",
+                provider_subject=f"stale-subject-{index}",
+            )
+
+        cleanup_expired_records()
+
+        for profile in AccountProfile.objects.filter(user__username__startswith="stale-"):
+            self.assertEqual(profile.status, AccountProfile.Status.WITHDRAWAL_PENDING)
+            self.assertTrue(
+                AccountJob.objects.filter(
+                    user=profile.user, kind=AccountJob.Kind.UNLINK
+                ).exists()
+            )
+            self.assertTrue(
+                AccountJob.objects.filter(
+                    user=profile.user, kind=AccountJob.Kind.PURGE
+                ).exists()
+            )
+        self.assertEqual(IdentityDeletionLock.objects.count(), 2)
