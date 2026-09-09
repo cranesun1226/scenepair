@@ -21,6 +21,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "accounts.apps.AccountsConfig",
     "growth",
 ]
 MIDDLEWARE = [
@@ -65,7 +66,20 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 30
+SESSION_SAVE_EVERY_REQUEST = False
 CSRF_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SAMESITE = "Lax"
+ADVERTISER_KAKAO_ENABLED = env.bool("ADVERTISER_KAKAO_ENABLED", default=False)
+KAKAO_APP_ID = env("KAKAO_APP_ID", default="")
+KAKAO_REST_API_KEY = env("KAKAO_REST_API_KEY", default="")
+KAKAO_CLIENT_SECRET = env("KAKAO_CLIENT_SECRET", default="")
+KAKAO_ADMIN_KEY = env("KAKAO_ADMIN_KEY", default="")
+KAKAO_WEBHOOK_ADMIN_KEY = env("KAKAO_WEBHOOK_ADMIN_KEY", default="")
+LEGACY_RECEIPT_SUNSET_AT = env("LEGACY_RECEIPT_SUNSET_AT", default="")
+IDENTITY_HMAC_KEY = env("IDENTITY_HMAC_KEY", default=SECRET_KEY)
+ACCOUNT_JOB_ENCRYPTION_KEY = env("ACCOUNT_JOB_ENCRYPTION_KEY", default="")
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"

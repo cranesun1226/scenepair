@@ -1,0 +1,77 @@
+from django.contrib import admin
+
+from .models import (
+    AccountJob,
+    AccountProfile,
+    AdvertiserAccount,
+    AuditEvent,
+    ConsentAcceptance,
+    ConsentDocument,
+    OwnershipClaim,
+    SocialIdentity,
+    UnlinkEvent,
+)
+
+
+class ReadOnlyAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(AccountProfile)
+class AccountProfileAdmin(ReadOnlyAdmin):
+    list_display = ["id", "display_name", "status", "last_authenticated_at", "created_at"]
+    list_filter = ["status"]
+    search_fields = ["id", "display_name"]
+
+
+@admin.register(AdvertiserAccount)
+class AdvertiserAccountAdmin(ReadOnlyAdmin):
+    list_display = ["id", "owner_user", "created_at"]
+
+
+@admin.register(SocialIdentity)
+class SocialIdentityAdmin(ReadOnlyAdmin):
+    list_display = ["id", "provider", "masked_subject", "linked_at", "unlinked_at"]
+
+    @admin.display(description="회원번호")
+    def masked_subject(self, obj):
+        return f"••••{obj.provider_subject[-4:]}" if obj.provider_subject else "—"
+
+
+@admin.register(ConsentDocument)
+class ConsentDocumentAdmin(ReadOnlyAdmin):
+    list_display = ["key", "version", "effective_at", "requires_acceptance"]
+
+
+@admin.register(ConsentAcceptance)
+class ConsentAcceptanceAdmin(ReadOnlyAdmin):
+    list_display = ["user", "document", "source", "accepted_at"]
+
+
+@admin.register(OwnershipClaim)
+class OwnershipClaimAdmin(ReadOnlyAdmin):
+    list_display = ["id", "product", "claimant", "status", "created_at", "decided_at"]
+    list_filter = ["status"]
+
+
+@admin.register(AccountJob)
+class AccountJobAdmin(ReadOnlyAdmin):
+    list_display = ["id", "kind", "status", "attempts", "next_run_at", "completed_at"]
+    list_filter = ["kind", "status"]
+
+
+@admin.register(UnlinkEvent)
+class UnlinkEventAdmin(ReadOnlyAdmin):
+    list_display = ["id", "app_id", "referrer_type", "received_at", "result_code"]
+
+
+@admin.register(AuditEvent)
+class AuditEventAdmin(ReadOnlyAdmin):
+    list_display = ["id", "action", "result_code", "request_id", "created_at"]

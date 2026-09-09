@@ -18,6 +18,16 @@ class Product(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     receipt_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    advertiser = models.ForeignKey(
+        "accounts.AdvertiserAccount",
+        on_delete=models.PROTECT,
+        related_name="products",
+        null=True,
+        blank=True,
+        verbose_name="광고주",
+    )
+    receipt_enabled = models.BooleanField("기존 접수 링크 사용", default=True)
+    receipt_disabled_at = models.DateTimeField(null=True, blank=True)
     url = models.URLField("제품 주소", max_length=1000, validators=[public_url])
     name = models.CharField("제품명", max_length=120, blank=True)
     tagline = models.CharField("핵심 가치", max_length=200, blank=True)
