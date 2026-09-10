@@ -1,105 +1,142 @@
 name: porturun
+
+x-django-environment: &django-environment
+  DEBUG: ${DEBUG:-True}
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-porturun-local-development-only}
+  DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
+  ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,django}
+  CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:3100,http://localhost:8100}
+  PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
+  ADVERTISER_KAKAO_ENABLED: ${ADVERTISER_KAKAO_ENABLED:-False}
+  KAKAO_APP_ID: ${KAKAO_APP_ID:-}
+  KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
+  KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+  KAKAO_ADMIN_KEY: ${KAKAO_ADMIN_KEY:-}
+  KAKAO_WEBHOOK_ADMIN_KEY: ${KAKAO_WEBHOOK_ADMIN_KEY:-}
+  LEGACY_RECEIPT_SUNSET_AT: ${LEGACY_RECEIPT_SUNSET_AT:-}
+  IDENTITY_HMAC_KEY: ${IDENTITY_HMAC_KEY:-local-identity-hmac-key-change-before-deployment}
+  ACCOUNT_JOB_ENCRYPTION_KEY: ${ACCOUNT_JOB_ENCRYPTION_KEY:-}
+
+x-meta-environment: &meta-environment
+  META_ADS_ENABLED: ${META_ADS_ENABLED:-False}
+  META_APP_ID: ${META_APP_ID:-}
+  META_APP_SECRET: ${META_APP_SECRET:-}
+  META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-}
+  META_GRAPH_API_VERSION: ${META_GRAPH_API_VERSION:-}
+  META_TOKEN_ENCRYPTION_KEY: ${META_TOKEN_ENCRYPTION_KEY:-}
+  META_TOKEN_ENCRYPTION_KEY_RING: ${META_TOKEN_ENCRYPTION_KEY_RING:-}
+  META_SUBJECT_HMAC_KEY: ${META_SUBJECT_HMAC_KEY:-local-meta-subject-hmac-key-change-before-deployment}
+
+x-django-container: &django-container
+  build:
+    context: ./ptr_django
+    target: development
+  image: ${COMPOSE_PROJECT_NAME:-porturun}-django-development
+  environment: *django-environment
+  init: true
+
+x-django-service: &django-service
+  <<: *django-container
+  volumes:
+    - ./ptr_django:/app
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+x-next-container: &next-container
+  build:
+    context: ./ptr_nextjs
+    target: development
+    args:
+      NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
+  image: ${COMPOSE_PROJECT_NAME:-porturun}-next-development
+  environment:
+    API_ORIGIN: http://django:8000
+    NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
+  init: true
+
 services:
   postgres:
     image: postgres:17
+    init: true
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-porturun}
       POSTGRES_USER: ${POSTGRES_USER:-porturun}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-porturun-local}
-    ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-5434}:5432"]
-    volumes: ["pgdata:/var/lib/postgresql/data"]
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5434}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-porturun} -d ${POSTGRES_DB:-porturun}"]
       interval: 5s
       timeout: 3s
       retries: 12
+      start_period: 5s
+    stop_grace_period: 30s
+
   django:
-    build: ./ptr_django
+    <<: *django-service
     command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
     environment:
-      DEBUG: ${DEBUG:-True}
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-porturun-local-development-only}
-      DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
-      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,django}
-      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:3100,http://localhost:8100}
-      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
-      ADVERTISER_KAKAO_ENABLED: ${ADVERTISER_KAKAO_ENABLED:-False}
-      KAKAO_APP_ID: ${KAKAO_APP_ID:-}
-      KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
-      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
-      KAKAO_ADMIN_KEY: ${KAKAO_ADMIN_KEY:-}
-      KAKAO_WEBHOOK_ADMIN_KEY: ${KAKAO_WEBHOOK_ADMIN_KEY:-}
-      LEGACY_RECEIPT_SUNSET_AT: ${LEGACY_RECEIPT_SUNSET_AT:-}
-      IDENTITY_HMAC_KEY: ${IDENTITY_HMAC_KEY:-local-identity-hmac-key-change-before-deployment}
-      ACCOUNT_JOB_ENCRYPTION_KEY: ${ACCOUNT_JOB_ENCRYPTION_KEY:-}
-      META_ADS_ENABLED: ${META_ADS_ENABLED:-False}
-      META_APP_ID: ${META_APP_ID:-}
-      META_APP_SECRET: ${META_APP_SECRET:-}
-      META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-}
-      META_GRAPH_API_VERSION: ${META_GRAPH_API_VERSION:-}
-      META_TOKEN_ENCRYPTION_KEY: ${META_TOKEN_ENCRYPTION_KEY:-}
-      META_TOKEN_ENCRYPTION_KEY_RING: ${META_TOKEN_ENCRYPTION_KEY_RING:-}
-      META_SUBJECT_HMAC_KEY: ${META_SUBJECT_HMAC_KEY:-local-meta-subject-hmac-key-change-before-deployment}
-    ports: ["127.0.0.1:${DJANGO_HOST_PORT:-8100}:8000"]
-    volumes: ["./ptr_django:/app"]
-    depends_on:
-      postgres: { condition: service_healthy }
+      <<: [*django-environment, *meta-environment]
+    ports:
+      - "127.0.0.1:${DJANGO_HOST_PORT:-8100}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3)"]
       interval: 5s
       timeout: 5s
       retries: 20
+      start_period: 10s
+    stop_grace_period: 10s
+
   account-worker:
-    build: ./ptr_django
+    <<: *django-service
     command: python manage.py process_account_jobs --loop
-    environment:
-      DEBUG: ${DEBUG:-True}
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-porturun-local-development-only}
-      DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
-      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,django}
-      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
-      KAKAO_APP_ID: ${KAKAO_APP_ID:-}
-      KAKAO_ADMIN_KEY: ${KAKAO_ADMIN_KEY:-}
-      IDENTITY_HMAC_KEY: ${IDENTITY_HMAC_KEY:-local-identity-hmac-key-change-before-deployment}
-    volumes: ["./ptr_django:/app"]
     depends_on:
-      django: { condition: service_healthy }
+      django:
+        condition: service_healthy
+    stop_grace_period: 30s
+
   meta-worker:
-    build: ./ptr_django
+    <<: *django-service
     command: python manage.py process_meta_jobs --loop
     environment:
-      DEBUG: ${DEBUG:-True}
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-porturun-local-development-only}
-      DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
-      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,django}
-      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
-      META_ADS_ENABLED: ${META_ADS_ENABLED:-False}
-      META_APP_ID: ${META_APP_ID:-}
-      META_APP_SECRET: ${META_APP_SECRET:-}
-      META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-}
-      META_GRAPH_API_VERSION: ${META_GRAPH_API_VERSION:-}
-      META_TOKEN_ENCRYPTION_KEY: ${META_TOKEN_ENCRYPTION_KEY:-}
-      META_TOKEN_ENCRYPTION_KEY_RING: ${META_TOKEN_ENCRYPTION_KEY_RING:-}
-      META_SUBJECT_HMAC_KEY: ${META_SUBJECT_HMAC_KEY:-local-meta-subject-hmac-key-change-before-deployment}
-    volumes: ["./ptr_django:/app"]
+      <<: [*django-environment, *meta-environment]
     depends_on:
-      django: { condition: service_healthy }
+      django:
+        condition: service_healthy
+    stop_grace_period: 30s
+
   next:
-    build:
-      context: ./ptr_nextjs
-      target: dev
-      args:
-        NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
-    command: pnpm exec next dev --hostname 0.0.0.0 --port 3000
-    environment:
-      API_ORIGIN: http://django:8000
-      NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
-    ports: ["127.0.0.1:${NEXT_HOST_PORT:-3100}:3000"]
+    <<: *next-container
+    command: sh -c "CI=true pnpm install --frozen-lockfile && pnpm exec next dev --hostname 0.0.0.0 --port 3000"
+    ports:
+      - "127.0.0.1:${NEXT_HOST_PORT:-3100}:3000"
     volumes:
       - ./ptr_nextjs:/app
-      - /app/node_modules
-      - /app/.next
+      - next_node_modules:/app/node_modules
+      - next_cache:/app/.next
     depends_on:
-      django: { condition: service_healthy }
+      django:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(response => { if (!response.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    stop_grace_period: 10s
+
+  django-check:
+    <<: *django-container
+    profiles: [tools]
+
+  next-check:
+    <<: *next-container
+    profiles: [tools]
+
 volumes:
   pgdata:
+  next_node_modules:
+  next_cache:
