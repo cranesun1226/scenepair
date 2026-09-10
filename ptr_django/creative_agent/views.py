@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import io
 import json
 import uuid
 from datetime import timedelta
@@ -6,11 +8,18 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Max
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from rest_framework import status
-from rest_framework.decorators import api_view, authentication_classes, throttle_classes
+from rest_framework.decorators import (
+    api_view,
+    authentication_classes,
+    parser_classes,
+    throttle_classes,
+)
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from accounts.authentication import AdvertiserSessionAuthentication
@@ -18,6 +27,7 @@ from accounts.models import IdempotencyRecord
 from accounts.views import api_error, csrf_failure, no_store
 from creative_agent.models import (
     CreativeApproval,
+    CreativeAsset,
     CreativeDraft,
     CreativeProject,
     CreativeRegistration,
@@ -34,6 +44,7 @@ from creative_agent.serializers import (
     RegistrationCreateSerializer,
     RevokeSerializer,
 )
+from creative_agent.services.assets import AssetError, remove_asset, store_upload
 from creative_agent.services.common import canonical_json, content_hash
 from creative_agent.services.projects import (
     CreativeServiceError,
@@ -43,6 +54,7 @@ from creative_agent.services.projects import (
     start_run,
     update_project,
 )
+from creative_agent.services.storage import read_bytes
 from growth.views import active_advertiser
 
 ERRORS = {
@@ -58,6 +70,11 @@ ERRORS = {
     "DESTINATION_REQUIRED": ("실제 광고 목적지 주소가 필요합니다.", 409),
     "PRODUCT_REQUIRED": ("Meta 등록 전에 제품을 연결해주세요.", 409),
     "META_PUBLISH_NOT_ENABLED": ("Meta 자동 등록 기능을 준비하고 있어요.", 409),
+    "ASSET_IN_USE": ("현재 초안에서 사용하는 자료는 삭제할 수 없어요.", 409),
+    "ASSET_QUOTA_EXCEEDED": ("프로젝트의 이미지 개수 또는 전체 용량을 초과했어요.", 413),
+    "ASSET_INVALID": ("이미지 파일을 확인해주세요.", 400),
+    "FILE_TOO_LARGE": ("이미지는 파일당 10 MiB까지 올릴 수 있어요.", 413),
+    "UNSUPPORTED_MEDIA_TYPE": ("JPEG, PNG, WebP 이미지만 사용할 수 있어요.", 415),
 }
 
 
@@ -168,6 +185,99 @@ def registration_data(registration):
         "created_at": registration.created_at,
         "updated_at": registration.updated_at,
     }
+
+
+@never_cache
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@parser_classes([MultiPartParser, FormParser])
+@throttle_classes([])
+def upload_asset(request, project_id):
+    advertiser, error = checked_context(request, mutate=True)
+    if error:
+        return error
+    project = get_object_or_404(project_queryset(advertiser), pk=project_id)
+    uploaded = request.FILES.get("file")
+    if not uploaded:
+        return no_store(api_error("INVALID_REQUEST", "이미지 파일이 필요합니다.", 400))
+    usage = request.data.get("usage", CreativeAsset.Usage.ANALYSIS_ONLY)
+    if usage not in CreativeAsset.Usage.values:
+        return no_store(api_error("INVALID_REQUEST", "자료 사용 범위를 확인해주세요.", 400))
+    rights_attested = str(request.data.get("rights_attested", "")).lower() in {"1", "true", "yes"}
+    rights_notice_version = str(request.data.get("rights_notice_version", ""))[:40]
+    digest = hashlib.sha256()
+    for chunk in uploaded.chunks():
+        digest.update(chunk)
+    uploaded.seek(0)
+
+    def save():
+        asset, updated_project = store_upload(
+            project,
+            uploaded,
+            usage=usage,
+            rights_attested=rights_attested,
+            rights_notice_version=rights_notice_version,
+        )
+        return 201, {"asset": asset_data(asset), "lock_version": updated_project.lock_version}
+
+    try:
+        return idempotent_response(
+            request,
+            "creative_asset_upload",
+            {"project_id": str(project.id), "sha256": digest.hexdigest(), "usage": usage},
+            save,
+        )
+    except AssetError as exc:
+        return creative_error(exc.code)
+
+
+@never_cache
+@api_view(["DELETE"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def delete_asset(request, project_id, asset_id):
+    advertiser, error = checked_context(request, mutate=True)
+    if error:
+        return error
+    asset = get_object_or_404(
+        CreativeAsset,
+        pk=asset_id,
+        project_id=project_id,
+        project__advertiser=advertiser,
+        status=CreativeAsset.Status.READY,
+    )
+    try:
+        remove_asset(asset)
+    except AssetError as exc:
+        return creative_error(exc.code)
+    return no_store(Response(status=204))
+
+
+@never_cache
+@api_view(["GET"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def asset_content(request, project_id, asset_id):
+    advertiser, error = checked_context(request)
+    if error:
+        return error
+    asset = get_object_or_404(
+        CreativeAsset,
+        pk=asset_id,
+        project_id=project_id,
+        project__advertiser=advertiser,
+        status=CreativeAsset.Status.READY,
+    )
+    if request.query_params.get("variant") == "thumbnail":
+        asset = asset.variants.filter(
+            kind=CreativeAsset.Kind.THUMBNAIL, status=CreativeAsset.Status.READY
+        ).first() or asset
+    response = FileResponse(
+        io.BytesIO(read_bytes(asset.storage_key)),
+        content_type=asset.mime_type,
+        filename=f"creative-{asset.id}{'.zip' if asset.mime_type == 'application/zip' else '.png'}",
+    )
+    return no_store(response)
 
 
 def project_data(project, *, detailed=False):

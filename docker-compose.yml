@@ -86,6 +86,9 @@ services:
       <<: [*django-environment, *meta-environment]
     ports:
       - "127.0.0.1:${DJANGO_HOST_PORT:-8100}:8000"
+    volumes:
+      - ./ptr_django:/app
+      - creative_media:/var/lib/porturun/creative
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3)"]
       interval: 5s
@@ -107,6 +110,19 @@ services:
     command: python manage.py process_meta_jobs --loop
     environment:
       <<: [*django-environment, *meta-environment]
+    depends_on:
+      django:
+        condition: service_healthy
+    stop_grace_period: 30s
+
+  creative-worker:
+    <<: *django-service
+    command: python manage.py process_creative_jobs --loop
+    environment:
+      <<: [*django-environment, *meta-environment]
+    volumes:
+      - ./ptr_django:/app
+      - creative_media:/var/lib/porturun/creative
     depends_on:
       django:
         condition: service_healthy
@@ -142,5 +158,6 @@ services:
 
 volumes:
   pgdata:
+  creative_media:
   next_node_modules:
   next_cache:

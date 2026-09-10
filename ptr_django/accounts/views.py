@@ -101,6 +101,8 @@ def public_config(request):
             {
                 "advertiser_kakao_enabled": settings.ADVERTISER_KAKAO_ENABLED,
                 "meta_ads_enabled": settings.META_ADS_ENABLED,
+                "ai_creative_enabled": settings.AI_CREATIVE_ENABLED,
+                "meta_publish_enabled": settings.META_PUBLISH_ENABLED,
                 "legacy_receipt_sunset_at": settings.LEGACY_RECEIPT_SUNSET_AT or None,
             }
         )

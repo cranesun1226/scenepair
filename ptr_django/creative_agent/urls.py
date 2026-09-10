@@ -12,6 +12,15 @@ urlpatterns = [
         views.cancel_run,
     ),
     path("advertiser/creative-projects/<uuid:project_id>/sources/", views.sources),
+    path("advertiser/creative-projects/<uuid:project_id>/assets/", views.upload_asset),
+    path(
+        "advertiser/creative-projects/<uuid:project_id>/assets/<uuid:asset_id>/",
+        views.delete_asset,
+    ),
+    path(
+        "advertiser/creative-projects/<uuid:project_id>/assets/<uuid:asset_id>/content/",
+        views.asset_content,
+    ),
     path("advertiser/creative-projects/<uuid:project_id>/archive/", views.archive),
     path("advertiser/creative-drafts/<uuid:draft_id>/", views.edit_draft),
     path("advertiser/creative-drafts/<uuid:draft_id>/regenerate/", views.regenerate_draft),

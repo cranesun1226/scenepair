@@ -13,6 +13,9 @@ COPY pyproject.toml uv.lock ./
 
 FROM base AS development
 
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/*
 RUN uv sync --frozen
 COPY . .
 EXPOSE 8000
@@ -20,6 +23,9 @@ CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
 
 FROM base AS production
 
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/*
 RUN uv sync --frozen --no-dev
 COPY . .
 RUN python manage.py collectstatic --noinput \
