@@ -2,3 +2,7 @@ node_modules
 .pnpm-store
 .next
 *.tsbuildinfo
+
+.env
+.env.*
+.git

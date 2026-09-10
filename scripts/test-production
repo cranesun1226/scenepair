@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# 실제 운영 볼륨과 분리된 일회성 HTTPS·정적 파일·백업 복원 검증이다.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+workspace=$(mktemp -d)
+export DEPLOY_ENV_FILE="$workspace/test.env"
+export RELEASE_TAG="smoke-$(date +%s)-$$"
+export DEPLOY_PROJECT="porturun-$RELEASE_TAG"
+export HTTP_BIND="127.0.0.1:${SMOKE_HTTP_PORT:-19080}"
+export HTTPS_BIND="127.0.0.1:${SMOKE_HTTPS_PORT:-19443}"
+export BACKUP_DIR="$workspace/backups"
+# 상위 셸의 운영 설정이 Compose 보간을 덮어쓰지 않게 한다.
+unset SITE_HOST ACME_EMAIL DJANGO_SECRET_KEY POSTGRES_PASSWORD
+umask 077
+cat > "$DEPLOY_ENV_FILE" <<ENV
+SITE_HOST=localhost
+ACME_EMAIL=smoke@example.com
+DJANGO_SECRET_KEY=$(openssl rand -hex 48)
+POSTGRES_PASSWORD=$(openssl rand -hex 32)
+AI_CREATIVE_ENABLED=False
+ENV
+compose=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -p "$DEPLOY_PROJECT")
+cleanup() {
+    "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+    rm -rf "$workspace"
+}
+trap cleanup EXIT
+"${compose[@]}" config --quiet
+"${compose[@]}" build django next
+scripts/production check
+"${compose[@]}" up -d --wait postgres
+"${compose[@]}" run --rm --no-deps django python manage.py migrate --noinput
+"${compose[@]}" run --rm --no-deps django python manage.py createcachetable
+"${compose[@]}" up -d --wait --wait-timeout 180
+# localhost의 Caddy 테스트 인증서에 한해서만 인증서 신뢰 검사를 생략한다.
+url="https://localhost:${SMOKE_HTTPS_PORT:-19443}"
+curl --retry 10 --retry-connrefused --retry-delay 1 --fail --silent --show-error -k "$url/api/health/" > "$workspace/health.json"
+curl --fail --silent --show-error -k "$url/" > /dev/null
+curl --fail --silent --show-error -k -D "$workspace/headers" "$url/admin/login/" > "$workspace/admin.html"
+[[ "$(curl --silent -o /dev/null -w '%{http_code}' "http://localhost:${SMOKE_HTTP_PORT:-19080}/")" = 308 ]]
+# 응답 내용, 보안 쿠키, manifest CSS 경로를 컨테이너의 Python으로 확인한다.
+"${compose[@]}" exec -T django python -c 'import json,sys; assert json.load(sys.stdin)=={"status":"ok"}' < "$workspace/health.json"
+"${compose[@]}" exec -T django python -c 'import sys; s=sys.stdin.read().lower(); assert "secure" in s and "csrftoken=" in s and "strict-transport-security:" in s' < "$workspace/headers"
+css=$("${compose[@]}" exec -T django python -c 'import re,sys; print(re.search(r"href=\"(/static/admin/css/base[^\"]+)\"",sys.stdin.read())[1])' < "$workspace/admin.html")
+curl --fail --silent --show-error -k "$url$css" > /dev/null
+"${compose[@]}" exec -T django python -c 'from pathlib import Path; p=Path("/var/lib/porturun/creative/smoke.txt"); p.write_text("private asset"); assert p.read_text()=="private asset"'
+# 공개 경로에서 비공개 자산이 제공되지 않아야 한다.
+[[ "$(curl -ks -o /dev/null -w '%{http_code}' "$url/media/smoke.txt")" = 404 ]]
+scripts/production backup
+backup=$(find "$BACKUP_DIR" -name COMPLETE -print)
+backup=${backup%/COMPLETE}
+"${compose[@]}" exec -T postgres createdb -U porturun smoke_restore
+"${compose[@]}" exec -T postgres pg_restore -U porturun -d smoke_restore --exit-on-error --no-owner < "$backup/database.dump"
+"${compose[@]}" exec -T postgres psql -U porturun -d smoke_restore -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM django_migrations;'
+"${compose[@]}" run --rm --no-deps -T django sh -c 'mkdir /tmp/restore; tar xzf - -C /tmp/restore; test "$(cat /tmp/restore/smoke.txt)" = "private asset"' < "$backup/creative.tar.gz"
+scripts/production up
+echo '운영 이미지·HTTPS·DB 상태·관리자 CSS·보안 쿠키·자산 권한·백업 복원 검증 통과'
