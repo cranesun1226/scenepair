@@ -33,12 +33,27 @@ class ReceiptSerializer(serializers.ModelSerializer):
 
 
 class AdvertiserProductSerializer(ReceiptSerializer):
+    latest_experiment = serializers.SerializerMethodField()
+
+    def get_latest_experiment(self, obj):
+        experiment = next(iter(obj.experiments.all()), None)
+        if not experiment:
+            return None
+        return {
+            "id": experiment.id,
+            "name": experiment.name,
+            "status": experiment.status,
+            "has_meta_binding": hasattr(experiment, "meta_binding"),
+        }
+
     class Meta(ReceiptSerializer.Meta):
-        fields = ReceiptSerializer.Meta.fields
+        fields = [*ReceiptSerializer.Meta.fields, "latest_experiment"]
 
 
 class VisitSerializer(serializers.Serializer):
     campaign = serializers.SlugField(max_length=80, required=False, allow_blank=True)
+    tracking = serializers.UUIDField(required=False, allow_null=True)
+    client_event_id = serializers.UUIDField(required=False, allow_null=True)
 
 
 class MatchSerializer(serializers.Serializer):

@@ -24,6 +24,7 @@ from accounts.throttles import (
     ProductSubmissionIpThrottle,
 )
 from accounts.views import api_error, csrf_failure, no_store
+from meta_ads.models import ExperimentMetaBinding
 
 from .models import Experiment, Product, Recommendation, Visit
 from .serializers import (
@@ -191,7 +192,11 @@ def advertiser_products(request):
     except ValueError:
         return no_store(api_error("INVALID_PAGE", "페이지를 확인해주세요.", 400))
     page_size = 20
-    queryset = Product.objects.filter(advertiser=advertiser).order_by("-created_at", "-id")
+    queryset = (
+        Product.objects.filter(advertiser=advertiser)
+        .prefetch_related("experiments__meta_binding")
+        .order_by("-created_at", "-id")
+    )
     count = queryset.count()
     start = (page - 1) * page_size
     results = AdvertiserProductSerializer(queryset[start : start + page_size], many=True).data
@@ -215,7 +220,11 @@ def advertiser_product(request, product_id):
     advertiser, error = active_advertiser(request)
     if error:
         return no_store(error)
-    product = get_object_or_404(Product, id=product_id, advertiser=advertiser)
+    product = get_object_or_404(
+        Product.objects.prefetch_related("experiments__meta_binding"),
+        id=product_id,
+        advertiser=advertiser,
+    )
     return no_store(Response(AdvertiserProductSerializer(product).data))
 
 
@@ -226,9 +235,49 @@ def visit(request):
     serializer.is_valid(raise_exception=True)
     campaign = serializer.validated_data.get("campaign")
     experiment = get_object_or_404(active_experiments(), slug=campaign) if campaign else None
-    entry = Visit.objects.create(experiment=experiment)
+    tracking = serializer.validated_data.get("tracking")
+    binding = None
+    if experiment and tracking:
+        binding = ExperimentMetaBinding.objects.filter(
+            experiment=experiment, tracking_key=tracking
+        ).first()
+    traffic_source = (
+        Visit.TrafficSource.META_LINK if binding else Visit.TrafficSource.LEGACY_OR_OTHER
+    )
+    event_id = serializer.validated_data.get("client_event_id")
+    canonical = json.dumps(
+        {"campaign": campaign or "", "tracking": str(tracking) if tracking else ""},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    request_hash = hashlib.sha256(canonical.encode()).hexdigest()
+    with transaction.atomic():
+        if event_id:
+            entry, created = Visit.objects.get_or_create(
+                client_event_id=event_id,
+                defaults={
+                    "experiment": experiment,
+                    "meta_binding": binding,
+                    "traffic_source": traffic_source,
+                    "client_request_hash": request_hash,
+                },
+            )
+            if not created and entry.client_request_hash != request_hash:
+                return Response(
+                    {"error": {"code": "IDEMPOTENCY_CONFLICT", "message": "같은 방문 키의 내용이 달라요."}},
+                    status=409,
+                )
+        else:
+            entry = Visit.objects.create(
+                experiment=experiment,
+                meta_binding=binding,
+                traffic_source=traffic_source,
+                client_request_hash=request_hash,
+            )
+            created = True
     return Response(
-        {"id": str(entry.id), "campaign_name": experiment.name if experiment else None}, status=201
+        {"id": str(entry.id), "campaign_name": experiment.name if experiment else None},
+        status=201 if created else 200,
     )
 
 

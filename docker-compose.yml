@@ -17,6 +17,16 @@ x-django-environment: &django-environment
   IDENTITY_HMAC_KEY: ${IDENTITY_HMAC_KEY:-local-identity-hmac-key-change-before-deployment}
   ACCOUNT_JOB_ENCRYPTION_KEY: ${ACCOUNT_JOB_ENCRYPTION_KEY:-}
 
+x-meta-environment: &meta-environment
+  META_ADS_ENABLED: ${META_ADS_ENABLED:-False}
+  META_APP_ID: ${META_APP_ID:-}
+  META_APP_SECRET: ${META_APP_SECRET:-}
+  META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-}
+  META_GRAPH_API_VERSION: ${META_GRAPH_API_VERSION:-}
+  META_TOKEN_ENCRYPTION_KEY: ${META_TOKEN_ENCRYPTION_KEY:-}
+  META_TOKEN_ENCRYPTION_KEY_RING: ${META_TOKEN_ENCRYPTION_KEY_RING:-}
+  META_SUBJECT_HMAC_KEY: ${META_SUBJECT_HMAC_KEY:-local-meta-subject-hmac-key-change-before-deployment}
+
 x-django-container: &django-container
   build:
     context: ./ptr_django
@@ -68,6 +78,8 @@ services:
   django:
     <<: *django-service
     command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
+    environment:
+      <<: [*django-environment, *meta-environment]
     ports:
       - "127.0.0.1:${DJANGO_HOST_PORT:-8100}:8000"
     healthcheck:
@@ -81,6 +93,16 @@ services:
   account-worker:
     <<: *django-service
     command: python manage.py process_account_jobs --loop
+    depends_on:
+      django:
+        condition: service_healthy
+    stop_grace_period: 30s
+
+  meta-worker:
+    <<: *django-service
+    command: python manage.py process_meta_jobs --loop
+    environment:
+      <<: [*django-environment, *meta-environment]
     depends_on:
       django:
         condition: service_healthy

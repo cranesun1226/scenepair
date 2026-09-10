@@ -23,6 +23,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "accounts.apps.AccountsConfig",
     "growth",
+    "meta_ads.apps.MetaAdsConfig",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -80,6 +81,14 @@ KAKAO_WEBHOOK_ADMIN_KEY = env("KAKAO_WEBHOOK_ADMIN_KEY", default="")
 LEGACY_RECEIPT_SUNSET_AT = env("LEGACY_RECEIPT_SUNSET_AT", default="")
 IDENTITY_HMAC_KEY = env("IDENTITY_HMAC_KEY", default=SECRET_KEY)
 ACCOUNT_JOB_ENCRYPTION_KEY = env("ACCOUNT_JOB_ENCRYPTION_KEY", default="")
+META_ADS_ENABLED = env.bool("META_ADS_ENABLED", default=False)
+META_APP_ID = env("META_APP_ID", default="")
+META_APP_SECRET = env("META_APP_SECRET", default="")
+META_LOGIN_CONFIG_ID = env("META_LOGIN_CONFIG_ID", default="")
+META_GRAPH_API_VERSION = env("META_GRAPH_API_VERSION", default="")
+META_TOKEN_ENCRYPTION_KEY = env("META_TOKEN_ENCRYPTION_KEY", default="")
+META_TOKEN_ENCRYPTION_KEY_RING = env.list("META_TOKEN_ENCRYPTION_KEY_RING", default=[])
+META_SUBJECT_HMAC_KEY = env("META_SUBJECT_HMAC_KEY", default=SECRET_KEY)
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"

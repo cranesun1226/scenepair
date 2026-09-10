@@ -65,6 +65,15 @@ just check-backend
 just check-frontend
 ```
 
+화면 확인용 예시 제품은 `docker compose exec django python manage.py seed_demo`로 생성합니다.
+Meta 성과 화면용 연결·캠페인·14일 집계와 8시간 로그인 세션은 DEBUG 환경에서 다음 명령으로 만들 수 있습니다.
+
+```bash
+just seed-meta
+```
+
+명령이 출력하는 `sessionid`는 로컬 브라우저 검증에만 사용하고 운영 환경이나 문서에 저장하지 않습니다.
+
 Docker를 거치지 않고 개별 앱을 직접 실행해야 할 때는 기존 `uv`와 `pnpm` 명령도 사용할 수 있지만, 팀 공통 검증 기준은 `just check`입니다.
 
 ## 운영 설정
@@ -80,6 +89,27 @@ Docker를 거치지 않고 개별 앱을 직접 실행해야 할 때는 기존 `
 - 실제 약관·처리방침의 사업자 정보와 운영 문의 경로
 
 기능 플래그가 `False`이면 기존 비회원 접수 UI/API가 유지됩니다. 계정 기능 전환 시에는 Django·worker·Next.js 배포를 끝낸 후 짧게 신규 접수를 닫고 플래그를 켜야 합니다. 실제 카카오 키는 저장소에 커밋하지 않습니다.
+
+### Meta 광고 성과 연결
+
+Meta 기능은 기본적으로 꺼져 있습니다. 운영 전에 아래 서버 전용 값을 Django와 `meta-worker`에 동일하게 주입합니다. 암호화 키와 앱 비밀값은 `NEXT_PUBLIC_` 환경변수로 노출하지 않습니다.
+
+- `META_APP_ID`, `META_APP_SECRET`, `META_LOGIN_CONFIG_ID`
+- 지원 종료일을 확인해 고정한 `META_GRAPH_API_VERSION`
+- Fernet 형식의 `META_TOKEN_ENCRYPTION_KEY`와 충분히 긴 `META_SUBJECT_HMAC_KEY`
+- 키 회전 중 이전 키를 읽어야 할 때만 사용하는 `META_TOKEN_ENCRYPTION_KEY_RING`
+
+Meta App Dashboard에는 `${PUBLIC_SITE_URL}/api/integrations/meta/callback/`을 로그인 리다이렉트 URI로, `${PUBLIC_SITE_URL}/api/integrations/meta/deauthorize/`와 `${PUBLIC_SITE_URL}/api/integrations/meta/data-deletion/`을 각각 연결 해제·데이터 삭제 callback으로 등록합니다. 실제 앱 설정과 테스트 계정에서 `ads_read`, 계정 통화 `KRW`, 시간대 `Asia/Seoul`, Insights 필드와 pagination을 확인하기 전에는 `META_ADS_ENABLED=True`로 공개하지 않습니다.
+
+별도 `meta-worker`가 15초 주기로 연결 검증·메타데이터·일별 성과·삭제 작업을 처리합니다.
+
+```bash
+just start meta-worker
+just logs meta-worker
+just manage rebuild_experiment_visit_daily
+```
+
+출시 전에는 외부 광고주 접근 심사와 Marketing API 사용량 등급, token 기한·갱신, callback 실제 서명 재전송, 24시간 이내 삭제, 키 회전·백업 복원 절차를 실제 Meta 앱에서 검증해야 합니다. 롤백 시 신규 연결·성과 UI는 플래그로 닫되 데이터 삭제 callback과 정리 worker는 계속 운영합니다.
 
 익명 방문 데이터는 90일 보관 기준입니다.
 

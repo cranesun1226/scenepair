@@ -14,6 +14,7 @@ type SearchIssue = "campaign-ended" | "expired" | "conflict" | "temporary" | nul
 export function Finder() {
   const params = useSearchParams();
   const campaign = params.get("campaign") || "";
+  const tracking = params.get("tracking") || null;
   const [options, setOptions] = useState<{ roles: Choice[]; needs: Choice[] } | null>(null);
   const [role, setRole] = useState("");
   const [need, setNeed] = useState("");
@@ -30,6 +31,7 @@ export function Finder() {
   const firstNeed = useRef<HTMLInputElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const pendingVisit = useRef<{ key: string; promise: Promise<Visit> } | null>(null);
+  const clientEventId = useRef(crypto.randomUUID());
 
   useEffect(() => {
     let cancelled = false;
@@ -38,13 +40,13 @@ export function Finder() {
     setSearchIssue(null);
     setSearchMessage("");
     setResults(null);
-    const key = `${campaign}:${retry}`;
-    if (pendingVisit.current?.key !== key) pendingVisit.current = { key, promise: api<Visit>("visits/", { campaign }) };
+    const key = `${campaign}:${tracking || ""}:${retry}`;
+    if (pendingVisit.current?.key !== key) pendingVisit.current = { key, promise: api<Visit>("visits/", { campaign, tracking, client_event_id: clientEventId.current }) };
     Promise.all([api<{ roles: Choice[]; needs: Choice[] }>("options/"), pendingVisit.current.promise])
       .then(([choices, entry]) => { if (!cancelled) { setOptions(choices); setVisit(entry); } })
       .catch((error) => { if (!cancelled) setPrepareError(error instanceof ApiError && error.status === 404 && Boolean(campaign) ? "campaign" : "temporary"); });
     return () => { cancelled = true; };
-  }, [campaign, retry]);
+  }, [campaign, retry, tracking]);
 
   function issueFor(error: unknown): SearchIssue {
     if (!(error instanceof ApiError)) return "temporary";
@@ -88,7 +90,7 @@ export function Finder() {
     await requestMatch();
   }
 
-  function restart() { setRetry(value => value + 1); }
+  function restart() { clientEventId.current = crypto.randomUUID(); setRetry(value => value + 1); }
   const preparing = !visit && !prepareError;
   const formDisabled = preparing || Boolean(prepareError) || results !== null || busy;
 
