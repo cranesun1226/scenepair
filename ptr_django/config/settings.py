@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     "accounts.apps.AccountsConfig",
     "growth",
     "meta_ads.apps.MetaAdsConfig",
+    "creative_agent.apps.CreativeAgentConfig",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -89,6 +90,29 @@ META_GRAPH_API_VERSION = env("META_GRAPH_API_VERSION", default="")
 META_TOKEN_ENCRYPTION_KEY = env("META_TOKEN_ENCRYPTION_KEY", default="")
 META_TOKEN_ENCRYPTION_KEY_RING = env.list("META_TOKEN_ENCRYPTION_KEY_RING", default=[])
 META_SUBJECT_HMAC_KEY = env("META_SUBJECT_HMAC_KEY", default=SECRET_KEY)
+
+# AI 광고 소재
+AI_CREATIVE_ENABLED = env.bool("AI_CREATIVE_ENABLED", default=False)
+OPENAI_API_KEY = env("OPENAI_API_KEY", default="")
+OPENAI_CREATIVE_TEXT_MODEL = "gpt-5.6-luna"
+OPENAI_CREATIVE_IMAGE_MODEL = "gpt-image-2.5-flare"
+AI_CREATIVE_IMAGE_QUALITY = "medium"
+AI_CREATIVE_IMAGE_SIZE = "1024x1536"
+AI_CREATIVE_PROMPT_VERSION = "creative-v1"
+AI_CREATIVE_MAX_PAGES = 6
+AI_CREATIVE_MAX_TOOL_CALLS = 12
+AI_CREATIVE_MAX_RUN_SECONDS = 600
+AI_CREATIVE_RUN_BUDGET_USD = "1.50"
+AI_CREATIVE_PRICE_TABLE_VERSION = "openai-2026-09-10"
+CREATIVE_STORAGE_BACKEND = "local"
+CREATIVE_STORAGE_ROOT = Path("/var/lib/porturun/creative")
+CREATIVE_BROWSER_URL = "http://creative-browser:3000"
+CREATIVE_EGRESS_PROXY_URL = "http://creative-browser:8080"
+
+# Meta 광고 등록
+META_PUBLISH_ENABLED = env.bool("META_PUBLISH_ENABLED", default=False)
+META_PUBLISH_LOGIN_CONFIG_ID = env("META_PUBLISH_LOGIN_CONFIG_ID", default="")
+META_PUBLISH_PRESET_VERSION = "facebook-feed-traffic-v1"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"

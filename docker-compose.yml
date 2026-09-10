@@ -16,6 +16,8 @@ x-django-environment: &django-environment
   LEGACY_RECEIPT_SUNSET_AT: ${LEGACY_RECEIPT_SUNSET_AT:-}
   IDENTITY_HMAC_KEY: ${IDENTITY_HMAC_KEY:-local-identity-hmac-key-change-before-deployment}
   ACCOUNT_JOB_ENCRYPTION_KEY: ${ACCOUNT_JOB_ENCRYPTION_KEY:-}
+  AI_CREATIVE_ENABLED: ${AI_CREATIVE_ENABLED:-False}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
 
 x-meta-environment: &meta-environment
   META_ADS_ENABLED: ${META_ADS_ENABLED:-False}
@@ -26,6 +28,8 @@ x-meta-environment: &meta-environment
   META_TOKEN_ENCRYPTION_KEY: ${META_TOKEN_ENCRYPTION_KEY:-}
   META_TOKEN_ENCRYPTION_KEY_RING: ${META_TOKEN_ENCRYPTION_KEY_RING:-}
   META_SUBJECT_HMAC_KEY: ${META_SUBJECT_HMAC_KEY:-local-meta-subject-hmac-key-change-before-deployment}
+  META_PUBLISH_ENABLED: ${META_PUBLISH_ENABLED:-False}
+  META_PUBLISH_LOGIN_CONFIG_ID: ${META_PUBLISH_LOGIN_CONFIG_ID:-}
 
 x-django-container: &django-container
   build:
@@ -82,6 +86,9 @@ services:
       <<: [*django-environment, *meta-environment]
     ports:
       - "127.0.0.1:${DJANGO_HOST_PORT:-8100}:8000"
+    volumes:
+      - ./ptr_django:/app
+      - creative_media:/var/lib/porturun/creative
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3)"]
       interval: 5s
@@ -103,6 +110,19 @@ services:
     command: python manage.py process_meta_jobs --loop
     environment:
       <<: [*django-environment, *meta-environment]
+    depends_on:
+      django:
+        condition: service_healthy
+    stop_grace_period: 30s
+
+  creative-worker:
+    <<: *django-service
+    command: python manage.py process_creative_jobs --loop
+    environment:
+      <<: [*django-environment, *meta-environment]
+    volumes:
+      - ./ptr_django:/app
+      - creative_media:/var/lib/porturun/creative
     depends_on:
       django:
         condition: service_healthy
@@ -138,5 +158,6 @@ services:
 
 volumes:
   pgdata:
+  creative_media:
   next_node_modules:
   next_cache:

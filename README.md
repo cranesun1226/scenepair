@@ -2,7 +2,7 @@
 
 1인 창업자와 작은 팀의 제품을 필요한 사용자와 연결하는 Growth Experiment MVP입니다. 운영자가 제품을 검토·선정하고, 두 질문을 바탕으로 제품을 추천하며 방문과 제품 이동을 측정합니다.
 
-광고주 계정은 카카오 로그인 한 가지 수단을 사용합니다. 현재 버전은 AI 분석, 광고 자동 집행, 결제, 메일 발송을 포함하지 않습니다.
+광고주 계정은 카카오 로그인 한 가지 수단을 사용합니다. AI 광고 소재는 제품 URL 또는 직접 제공한 자료로 초안 3개를 만들고, 사용자가 승인한 소재만 다운로드하거나 Meta에 `PAUSED` 상태로 등록합니다. 결제, 메일 발송, 광고 자동 활성화·예산 변경은 포함하지 않습니다.
 
 ## 로컬 개발 환경
 
@@ -39,6 +39,7 @@ just seed
 | `just next-shell` | Next.js 컨테이너 셸 접속 |
 | `just db-shell` | PostgreSQL 콘솔 접속 |
 | `just manage <명령>` | Django 관리 명령 실행 |
+| `just seed-creative` | AI 광고 소재 화면용 데모 데이터와 로그인 세션 생성 |
 | `just check` | 백엔드 테스트·정적 검사와 프론트엔드 타입·빌드 검사 |
 
 `just up django next`처럼 서비스 이름을 뒤에 붙이면 일부 서비스만 대상으로 삼을 수 있습니다. 다만 의존 서비스는 Compose가 함께 준비합니다.
@@ -70,6 +71,7 @@ Meta 성과 화면용 연결·캠페인·14일 집계와 8시간 로그인 세�
 
 ```bash
 just seed-meta
+just seed-creative
 ```
 
 명령이 출력하는 `sessionid`는 로컬 브라우저 검증에만 사용하고 운영 환경이나 문서에 저장하지 않습니다.
@@ -89,6 +91,23 @@ Docker를 거치지 않고 개별 앱을 직접 실행해야 할 때는 기존 `
 - 실제 약관·처리방침의 사업자 정보와 운영 문의 경로
 
 기능 플래그가 `False`이면 기존 비회원 접수 UI/API가 유지됩니다. 계정 기능 전환 시에는 Django·worker·Next.js 배포를 끝낸 후 짧게 신규 접수를 닫고 플래그를 켜야 합니다. 실제 카카오 키는 저장소에 커밋하지 않습니다.
+
+`.env`에는 `.env.example`의 `# Django`, `# PostgreSQL`, `# Kakao`, `# OpenAI`, `# Meta` 구역에 있는 비밀키와 외부 계정 식별자만 둡니다. 포트, 모델, 이미지 크기, 제한값 같은 비민감 설정은 코드의 검토 가능한 기본값을 사용합니다.
+
+### AI 광고 소재
+
+AI 기능은 기본적으로 꺼져 있습니다. `OPENAI_API_KEY`를 서버와 `creative-worker`에 주입하고 제한된 광고주 검증을 마친 뒤 `AI_CREATIVE_ENABLED=True`로 전환합니다. 생성 작업과 비공개 광고 자산은 Django HTTP 프로세스와 분리된 `creative-worker`, `creative_media` 볼륨에서 처리합니다.
+
+```bash
+just start creative-worker
+just logs creative-worker
+just manage check_creative_providers
+just manage check_creative_providers --include-image
+```
+
+마지막 명령은 실제 이미지 생성 비용이 발생하므로 배포 키·모델 변경을 확인할 때만 실행합니다. 탈퇴·보존기간 만료 자산은 삭제 큐로 넘기며, AI 기능을 꺼도 삭제 worker 처리는 유지해야 합니다.
+
+Meta 직접 등록은 AI 생성과 별도인 `META_PUBLISH_ENABLED` 플래그로 엽니다. `META_PUBLISH_LOGIN_CONFIG_ID`를 이용한 쓰기 권한, 광고 계정, Facebook Page task를 실제 Meta 테스트 계정에서 확인하기 전에는 활성화하지 않습니다. 등록되는 Campaign, Ad Set, Ad는 모두 `PAUSED`이며 사용자가 Meta 광고 관리자에서 직접 검토·활성화합니다.
 
 ### Meta 광고 성과 연결
 

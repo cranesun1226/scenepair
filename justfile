@@ -99,6 +99,10 @@ seed:
 seed-meta:
     {{ compose }} exec django python manage.py seed_meta_demo
 
+# AI 광고 소재 화면용 예시 데이터와 로컬 세션을 생성한다.
+seed-creative:
+    {{ compose }} exec django python manage.py seed_creative_demo
+
 # Django 테스트를 격리된 일회성 컨테이너에서 실행한다.
 test-backend: env
     {{ compose }} up --detach --build --wait postgres

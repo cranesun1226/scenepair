@@ -51,7 +51,7 @@ export type ExperimentReport = {
 };
 
 export type MetaAccount = { id: string; name: string; masked_external_id: string; currency: string; timezone_name: string; account_status: string; last_success_at: string | null };
-export type IntegrationStatus = { enabled: boolean; status: "not_connected" | "connected" | "reauth_required" | "disconnected"; last_validated_at: string | null; expires_at: string | null; ad_account: MetaAccount | null; affected_experiments: number; latest_job: { id: string; status: string } | null };
+export type IntegrationStatus = { enabled: boolean; status: "not_connected" | "connected" | "reauth_required" | "disconnected"; can_read: boolean; can_publish: boolean; missing_permissions: string[]; last_validated_at: string | null; expires_at: string | null; ad_account: MetaAccount | null; affected_experiments: number; latest_job: { id: string; status: string } | null };
 export type Campaign = { id: string; name: string; masked_external_id: string; objective: string; effective_status: string; connected_experiment_id: number | null };
 export type ExperimentSummary = { id: number; name: string; status: string; status_label: string; channel: string; budget: string; starts_at: string; ends_at: string | null; public_summary: string; meta_binding: null | { id: string; campaign_name: string; measurement_status: string; tracking_url: string } };
 

@@ -10,6 +10,13 @@ dependencies = [
   "gunicorn>=23,<24",
   "whitenoise>=6.9,<7",
   "cryptography>=45,<47",
+  "beautifulsoup4>=4.13,<5",
+  "httpx>=0.28,<0.29",
+  "openai>=1.109,<3",
+  "pillow>=11.3,<13",
+  "playwright>=1.55,<2",
+  "pydantic>=2.11,<3",
+  "tldextract>=5.3,<6",
 ]
 
 [dependency-groups]

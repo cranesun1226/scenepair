@@ -59,6 +59,8 @@ def _process_unlink(job):
 
 
 def _process_purge(job):
+    from creative_agent.services.deletion import purge_for_user
+
     identity = SocialIdentity.objects.filter(user=job.user).first()
     lock_hash = identity_hmac(identity.provider_subject) if identity else None
     if identity and not identity.unlinked_at:
@@ -69,6 +71,7 @@ def _process_purge(job):
         ).exists()
         if not completed_unlink:
             raise JobDeferred("unlink_pending")
+    purge_for_user(job.user)
     products = Product.objects.filter(advertiser__owner_user=job.user)
     Experiment.objects.filter(product__in=products).update(
         status=Experiment.Status.PAUSED,

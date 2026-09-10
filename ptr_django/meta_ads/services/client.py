@@ -47,6 +47,13 @@ class DailyData:
     link_clicks: int | None
 
 
+@dataclass(frozen=True)
+class PageData:
+    external_id: str
+    name: str
+    tasks: list[str]
+
+
 def normalize_external_id(value):
     normalized = str(value).removeprefix("act_")
     if not ID_PATTERN.fullmatch(normalized):
@@ -61,11 +68,16 @@ class MetaClient:
         self.access_token = access_token
         self.version = settings.META_GRAPH_API_VERSION
 
-    def authorization_url(self, state):
+    def authorization_url(self, state, intent="connect"):
+        config_id = (
+            settings.META_PUBLISH_LOGIN_CONFIG_ID
+            if intent == "upgrade_publish"
+            else settings.META_LOGIN_CONFIG_ID
+        )
         query = urlencode(
             {
                 "client_id": settings.META_APP_ID,
-                "config_id": settings.META_LOGIN_CONFIG_ID,
+                "config_id": config_id,
                 "redirect_uri": f"{settings.PUBLIC_SITE_URL}/api/integrations/meta/callback/",
                 "response_type": "code",
                 "state": state,
@@ -118,7 +130,7 @@ class MetaClient:
         )
         return payload["access_token"]
 
-    def validate_token(self, token):
+    def validate_token(self, token, required_scopes=None):
         payload = self._request(
             "debug_token",
             {"input_token": token},
@@ -128,7 +140,8 @@ class MetaClient:
         scopes = payload.get("scopes", [])
         if not payload.get("is_valid") or str(payload.get("app_id")) != settings.META_APP_ID:
             raise MetaClientError("META_TOKEN_INVALID")
-        if "ads_read" not in scopes:
+        required_scopes = set(required_scopes or {"ads_read"})
+        if not required_scopes <= set(scopes):
             raise MetaClientError("META_PERMISSION_MISSING")
         return {
             "subject": normalize_external_id(payload.get("user_id", "")),
@@ -150,6 +163,21 @@ class MetaClient:
             params["after"] = after
         payload = self._request("me/adaccounts", params)
         results = [self._parse_ad_account(item) for item in payload.get("data", [])]
+        return results, payload.get("paging", {}).get("cursors", {}).get("after")
+
+    def list_pages(self, after=""):
+        params = {"fields": "id,name,tasks", "limit": 100}
+        if after:
+            params["after"] = after
+        payload = self._request("me/accounts", params)
+        results = [
+            PageData(
+                external_id=normalize_external_id(item["id"]),
+                name=str(item.get("name", ""))[:255],
+                tasks=[str(task)[:64] for task in item.get("tasks", []) if isinstance(task, str)],
+            )
+            for item in payload.get("data", [])
+        ]
         return results, payload.get("paging", {}).get("cursors", {}).get("after")
 
     def get_ad_account(self, external_id):

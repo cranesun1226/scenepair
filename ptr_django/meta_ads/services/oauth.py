@@ -32,7 +32,7 @@ def start_oauth(request, advertiser, intent):
         expected_generation=connection.generation if connection else None,
         expires_at=timezone.now() + timedelta(minutes=10),
     )
-    return MetaClient().authorization_url(state)
+    return MetaClient().authorization_url(state, intent)
 
 
 def complete_oauth(request, state, code):
@@ -59,7 +59,12 @@ def complete_oauth(request, state, code):
         advertiser_id = attempt.advertiser_id
 
     token = MetaClient().exchange_code(code)
-    token_data = MetaClient().validate_token(token)
+    required_scopes = (
+        {"ads_read", "ads_management"}
+        if attempt.intent == MetaOAuthAttempt.Intent.UPGRADE_PUBLISH
+        else {"ads_read"}
+    )
+    token_data = MetaClient().validate_token(token, required_scopes=required_scopes)
     encrypted_subject, key_version = encrypt_secret(token_data["subject"])
     encrypted_token, _ = encrypt_secret(token)
     digest = subject_digest(token_data["subject"])

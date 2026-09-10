@@ -51,6 +51,7 @@ class MetaOAuthAttempt(models.Model):
     class Intent(models.TextChoices):
         CONNECT = "connect", "연결"
         RECONNECT = "reconnect", "재연결"
+        UPGRADE_PUBLISH = "upgrade_publish", "광고 등록 권한 추가"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     advertiser = models.ForeignKey(
@@ -87,6 +88,11 @@ class MetaAdAccount(models.Model):
 
 
 class MetaCampaign(models.Model):
+    class LandingMode(models.TextChoices):
+        UNKNOWN = "unknown", "확인되지 않음"
+        DIRECT_PRODUCT = "direct_product", "제품 주소"
+        PORTURUN_FIND = "porturun_find", "포투런 실험"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     ad_account = models.ForeignKey(
         MetaAdAccount, on_delete=models.CASCADE, related_name="campaigns"
@@ -98,11 +104,35 @@ class MetaCampaign(models.Model):
     provider_updated_at = models.DateTimeField(null=True, blank=True)
     last_seen_at = models.DateTimeField()
     inaccessible_at = models.DateTimeField(null=True, blank=True)
+    landing_mode = models.CharField(
+        max_length=24, choices=LandingMode, default=LandingMode.UNKNOWN
+    )
 
     class Meta:
         indexes = [models.Index(fields=["ad_account", "external_id"], name="meta_campaign_owner_idx")]
         verbose_name = "Meta 캠페인"
         verbose_name_plural = "Meta 캠페인"
+
+
+class MetaPageAsset(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    connection = models.ForeignKey(
+        MetaConnection, on_delete=models.CASCADE, related_name="page_assets"
+    )
+    external_id = models.CharField(max_length=64)
+    name = models.CharField(max_length=255)
+    tasks = models.JSONField(default=list)
+    last_validated_at = models.DateTimeField()
+    inaccessible_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "external_id"], name="meta_ads_unique_page_asset"
+            )
+        ]
+        verbose_name = "Meta Page 자산"
+        verbose_name_plural = "Meta Page 자산"
 
 
 class ExperimentMetaBinding(models.Model):

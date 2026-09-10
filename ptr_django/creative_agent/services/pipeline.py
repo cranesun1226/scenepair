@@ -1,0 +1,425 @@
+import hashlib
+import uuid
+from datetime import timedelta
+
+from django.db import transaction
+from django.db.models import Max
+from django.utils import timezone
+from pydantic import ValidationError
+
+from accounts.models import AccountProfile
+from creative_agent.models import (
+    CreativeAsset,
+    CreativeDraft,
+    CreativeJob,
+    CreativeRevision,
+    CreativeRun,
+    CreativeSource,
+)
+from creative_agent.schemas import AnalysisV1, CreativePayloadV1
+
+from .assets import sanitize_image, store_asset
+from .common import content_hash
+from .crawl import collect_page
+from .openai_client import OpenAICreativeProvider, ProviderError
+from .render import RenderError, render_card
+from .url_safety import UnsafeUrlError
+
+TERMINAL_RUNS = {
+    CreativeRun.Status.NEEDS_INPUT,
+    CreativeRun.Status.READY,
+    CreativeRun.Status.PARTIAL,
+    CreativeRun.Status.FAILED,
+    CreativeRun.Status.CANCELLED,
+}
+
+
+def provider_for_runtime():
+    return OpenAICreativeProvider()
+
+
+def enqueue(run, kind, *, draft=None):
+    return CreativeJob.objects.get_or_create(
+        dedupe_key=f"run:{run.id}:{kind}:{draft.id if draft else 'all'}",
+        defaults={
+            "run": run,
+            "kind": kind,
+            "draft": draft,
+            "next_run_at": timezone.now(),
+        },
+    )[0]
+
+
+def claim_next_job(now=None):
+    now = now or timezone.now()
+    with transaction.atomic():
+        job = (
+            CreativeJob.objects.select_for_update(skip_locked=True)
+            .filter(status__in=[CreativeJob.Status.QUEUED, CreativeJob.Status.RETRY], next_run_at__lte=now)
+            .order_by("next_run_at", "created_at")
+            .first()
+        )
+        if not job:
+            return None
+        token = uuid.uuid4()
+        job.status = CreativeJob.Status.RUNNING
+        job.attempts += 1
+        job.lease_token = token
+        job.lease_expires_at = now + timedelta(seconds=360)
+        job.heartbeat_at = now
+        job.save(
+            update_fields=["status", "attempts", "lease_token", "lease_expires_at", "heartbeat_at"]
+        )
+        run = CreativeRun.objects.select_for_update().get(pk=job.run_id)
+        if run.status == CreativeRun.Status.QUEUED:
+            run.status = CreativeRun.Status.RUNNING
+            run.started_at = now
+            run.save(update_fields=["status", "started_at"])
+        return job.id, token
+
+
+def _ensure_current(job, token):
+    job.refresh_from_db()
+    run = job.run
+    profile = run.project.advertiser.owner_user.account_profile
+    if (
+        job.status != CreativeJob.Status.RUNNING
+        or job.lease_token != token
+        or job.lease_expires_at <= timezone.now()
+        or run.status in TERMINAL_RUNS
+        or run.project.status != "active"
+        or run.input_version != run.project.input_version
+        or profile.status != AccountProfile.Status.ACTIVE
+    ):
+        raise ProviderError("STALE_JOB")
+    return run
+
+
+def _complete(job, token):
+    updated = CreativeJob.objects.filter(
+        pk=job.pk, status=CreativeJob.Status.RUNNING, lease_token=token
+    ).update(
+        status=CreativeJob.Status.SUCCEEDED,
+        lease_token=None,
+        lease_expires_at=None,
+        completed_at=timezone.now(),
+    )
+    if not updated:
+        raise ProviderError("STALE_JOB")
+
+
+def _source_payload(run):
+    return [
+        {
+            "source_id": str(item.id),
+            "kind": item.kind,
+            "url": item.final_url or item.requested_url,
+            "title": item.title,
+            "excerpt": item.excerpt,
+            "status": item.status,
+        }
+        for item in run.sources.order_by("created_at" if hasattr(CreativeSource, "created_at") else "fetched_at")
+    ]
+
+
+def collect(job, token):
+    run = _ensure_current(job, token)
+    project = run.project
+    manual = project.manual_input
+    if manual:
+        excerpt = "\n".join(
+            f"{key}: {value}" for key, value in manual.items() if value not in (None, "", [])
+        )[:20000]
+        CreativeSource.objects.get_or_create(
+            run=run,
+            kind=CreativeSource.Kind.MANUAL,
+            content_hash=hashlib.sha256(excerpt.encode()).hexdigest(),
+            final_url="",
+            defaults={
+                "title": "광고주 직접 제공 자료",
+                "excerpt": excerpt,
+                "status": CreativeSource.Status.OK,
+                "metadata": {"verification": "user_supplied"},
+            },
+        )
+    if project.source_url:
+        try:
+            page = collect_page(project.source_url)
+            excerpt = page["excerpt"]
+            CreativeSource.objects.get_or_create(
+                run=run,
+                kind=CreativeSource.Kind.PAGE,
+                content_hash=hashlib.sha256(excerpt.encode()).hexdigest(),
+                final_url=project.source_url,
+                defaults={
+                    "requested_url": project.source_url,
+                    "title": page["title"],
+                    "excerpt": excerpt,
+                    "status": CreativeSource.Status.OK,
+                    "metadata": {"links": page["links"], "images": page["images"]},
+                },
+            )
+        except UnsafeUrlError as exc:
+            CreativeSource.objects.get_or_create(
+                run=run,
+                kind=CreativeSource.Kind.PAGE,
+                content_hash=hashlib.sha256(f"{project.source_url}:{exc.code}".encode()).hexdigest(),
+                final_url="",
+                defaults={
+                    "requested_url": project.source_url,
+                    "status": CreativeSource.Status.BLOCKED,
+                    "error_code": exc.code,
+                },
+            )
+    with transaction.atomic():
+        _ensure_current(job, token)
+        _complete(job, token)
+        run.stage = CreativeRun.Stage.ANALYZE
+        run.save(update_fields=["stage"])
+        enqueue(run, CreativeJob.Kind.ANALYZE)
+
+
+def analyze(job, token, provider):
+    run = _ensure_current(job, token)
+    raw = provider.analyze(
+        sources=_source_payload(run),
+        manual_input=run.project.manual_input,
+        asset_ids=[str(value) for value in run.project.assets.filter(status="ready").values_list("id", flat=True)],
+    )
+    analysis = AnalysisV1.model_validate(raw).model_dump(mode="json", by_alias=True)
+    with transaction.atomic():
+        _ensure_current(job, token)
+        run.analysis = analysis
+        run.missing_fields = analysis["missing_fields"]
+        run.warnings = analysis["warnings"]
+        if not analysis["sufficiency"]["ready"]:
+            run.status = CreativeRun.Status.NEEDS_INPUT
+            run.completed_at = timezone.now()
+            run.error_code = "CONTENT_INSUFFICIENT"
+            run.save(update_fields=["analysis", "missing_fields", "warnings", "status", "completed_at", "error_code"])
+            _complete(job, token)
+            return
+        run.stage = CreativeRun.Stage.PLAN
+        run.save(update_fields=["analysis", "missing_fields", "warnings", "stage"])
+        _complete(job, token)
+        enqueue(run, CreativeJob.Kind.PLAN)
+
+
+def _new_revision(run, draft, payload):
+    number = (draft.revisions.aggregate(value=Max("number"))["value"] or 0) + 1
+    return CreativeRevision.objects.create(
+        draft=draft,
+        run=run,
+        number=number,
+        input_version=run.input_version,
+        payload=payload,
+        source_ids=[str(item.id) for item in run.sources.all()],
+        claim_ids=payload.get("strategy", {}).get("claim_ids", []),
+        content_hash=content_hash({"payload": payload, "input_version": run.input_version}),
+        status=CreativeRevision.Status.PROCESSING,
+        author_kind=CreativeRevision.AuthorKind.AI,
+    )
+
+
+def plan(job, token, provider):
+    run = _ensure_current(job, token)
+    base = run.base_revision
+    scope = run.kind if run.kind in {"copy", "image", "concept"} else None
+    raw_payloads = provider.plan(
+        analysis=run.analysis or (base.run.analysis if base and base.run else {}),
+        destination=run.project.destination_config,
+        count=1 if run.target_draft_id else 3,
+        base_payload=base.payload if base else None,
+        scope=scope,
+        instruction=run.input_snapshot.get("instruction", ""),
+    )
+    payloads = [
+        CreativePayloadV1.model_validate(item).model_dump(mode="json", by_alias=True)
+        for item in raw_payloads[:3]
+    ]
+    with transaction.atomic():
+        _ensure_current(job, token)
+        drafts = []
+        if run.target_draft_id:
+            drafts = [run.target_draft]
+            payloads = payloads[:1]
+        else:
+            for slot, payload in enumerate(payloads, 1):
+                draft, _ = CreativeDraft.objects.get_or_create(
+                    project=run.project,
+                    slot=slot,
+                    defaults={"concept_type": payload["concept_type"]},
+                )
+                drafts.append(draft)
+        for draft, payload in zip(drafts, payloads, strict=True):
+            if run.kind == CreativeRun.Kind.COPY and base:
+                payload["image_copy"] = base.payload["image_copy"]
+                payload["visual"] = base.payload["visual"]
+            revision = _new_revision(run, draft, payload)
+            if run.kind == CreativeRun.Kind.COPY and base and base.final_asset_id:
+                revision.background_asset = base.background_asset
+                revision.final_asset = base.final_asset
+                revision.status = CreativeRevision.Status.READY
+                revision.content_hash = content_hash(
+                    {"payload": payload, "asset_sha256": base.final_asset.sha256, "input_version": run.input_version}
+                )
+                revision.validation = base.validation
+                revision.save(
+                    update_fields=["background_asset", "final_asset", "status", "content_hash", "validation"]
+                )
+                draft.current_revision = revision
+                draft.save(update_fields=["current_revision"])
+            else:
+                enqueue(run, CreativeJob.Kind.IMAGE, draft=draft)
+        run.stage = CreativeRun.Stage.IMAGE
+        run.save(update_fields=["stage"])
+        _complete(job, token)
+        if run.kind == CreativeRun.Kind.COPY:
+            enqueue(run, CreativeJob.Kind.FINALIZE)
+
+
+def image(job, token, provider):
+    run = _ensure_current(job, token)
+    revision = run.revisions.filter(draft=job.draft).order_by("-number").first()
+    raw = provider.generate_background(revision.payload)
+    data, width, height = sanitize_image(raw)
+    background = store_asset(
+        run.project,
+        data,
+        kind=CreativeAsset.Kind.GENERATED_BACKGROUND,
+        run=run,
+        usage=CreativeAsset.Usage.CREATIVE_ALLOWED,
+        rights_basis=CreativeAsset.RightsBasis.GENERATED,
+        width=width,
+        height=height,
+    )
+    with transaction.atomic():
+        _ensure_current(job, token)
+        revision.background_asset = background
+        revision.save(update_fields=["background_asset"])
+        run.stage = CreativeRun.Stage.RENDER
+        run.save(update_fields=["stage"])
+        _complete(job, token)
+        enqueue(run, CreativeJob.Kind.RENDER, draft=job.draft)
+
+
+def render(job, token):
+    run = _ensure_current(job, token)
+    revision = run.revisions.filter(draft=job.draft).order_by("-number").first()
+    if not revision and run.kind == CreativeRun.Kind.RENDER and run.base_revision:
+        payload = dict(run.base_revision.payload)
+        edits = run.input_snapshot.get("edits", {})
+        payload["copy"] = {**payload.get("copy", {}), **edits.get("copy", {})}
+        payload["image_copy"] = {**payload.get("image_copy", {}), **edits.get("image_copy", {})}
+        revision = _new_revision(run, job.draft, payload)
+        revision.background_asset = run.base_revision.background_asset
+        revision.save(update_fields=["background_asset"])
+    final_asset, _thumbnail, manifest = render_card(
+        run.project,
+        revision.payload,
+        run=run,
+        background_asset=revision.background_asset,
+    )
+    with transaction.atomic():
+        _ensure_current(job, token)
+        revision.final_asset = final_asset
+        revision.validation = {"qa": "passed", "render_manifest": manifest}
+        revision.content_hash = content_hash(
+            {
+                "payload": revision.payload,
+                "source_ids": revision.source_ids,
+                "claim_ids": revision.claim_ids,
+                "input_version": revision.input_version,
+                "final_asset_sha256": final_asset.sha256,
+            }
+        )
+        revision.status = CreativeRevision.Status.READY
+        revision.full_clean()
+        revision.save(update_fields=["final_asset", "validation", "content_hash", "status"])
+        draft = CreativeDraft.objects.select_for_update().get(pk=revision.draft_id)
+        if not run.base_revision_id or draft.current_revision_id == run.base_revision_id:
+            draft.current_revision = revision
+            draft.concept_type = revision.payload["concept_type"]
+            draft.save(update_fields=["current_revision", "concept_type"])
+            run.project.lock_version += 1
+            run.project.save(update_fields=["lock_version", "updated_at"])
+        else:
+            revision.status = CreativeRevision.Status.STALE
+            revision.save(update_fields=["status"])
+        _complete(job, token)
+        unfinished = run.jobs.filter(
+            kind__in=[CreativeJob.Kind.IMAGE, CreativeJob.Kind.RENDER],
+            status__in=[CreativeJob.Status.QUEUED, CreativeJob.Status.RUNNING, CreativeJob.Status.RETRY],
+        ).exclude(pk=job.pk)
+        if not unfinished.exists():
+            enqueue(run, CreativeJob.Kind.FINALIZE)
+
+
+def finalize(job, token):
+    run = _ensure_current(job, token)
+    ready_count = run.revisions.filter(status=CreativeRevision.Status.READY).count()
+    expected = 1 if run.target_draft_id else min(3, run.revisions.count())
+    run.stage = CreativeRun.Stage.FINALIZE
+    run.status = (
+        CreativeRun.Status.READY
+        if ready_count and ready_count >= expected
+        else CreativeRun.Status.PARTIAL
+        if ready_count
+        else CreativeRun.Status.FAILED
+    )
+    run.completed_at = timezone.now()
+    run.save(update_fields=["stage", "status", "completed_at"])
+    _complete(job, token)
+
+
+def execute_claim(claim, provider=None):
+    if not claim:
+        return False
+    job_id, token = claim
+    job = CreativeJob.objects.select_related(
+        "run__project__advertiser__owner_user__account_profile", "draft", "run__base_revision"
+    ).get(pk=job_id)
+    provider = provider or provider_for_runtime()
+    handlers = {
+        CreativeJob.Kind.COLLECT: lambda: collect(job, token),
+        CreativeJob.Kind.ANALYZE: lambda: analyze(job, token, provider),
+        CreativeJob.Kind.PLAN: lambda: plan(job, token, provider),
+        CreativeJob.Kind.IMAGE: lambda: image(job, token, provider),
+        CreativeJob.Kind.RENDER: lambda: render(job, token),
+        CreativeJob.Kind.FINALIZE: lambda: finalize(job, token),
+    }
+    try:
+        handler = handlers.get(job.kind)
+        if not handler:
+            raise ProviderError("UNSUPPORTED_JOB")
+        handler()
+    except (ProviderError, ValidationError, RenderError, ValueError) as exc:
+        code = getattr(exc, "code", "AI_OUTPUT_INVALID")
+        retryable = getattr(exc, "retryable", False)
+        with transaction.atomic():
+            locked = CreativeJob.objects.select_for_update().get(pk=job.id)
+            if locked.lease_token != token:
+                return True
+            if retryable and locked.attempts < 3 and locked.run.deadline_at > timezone.now():
+                locked.status = CreativeJob.Status.RETRY
+                locked.next_run_at = timezone.now() + timedelta(seconds=(5, 20, 60)[locked.attempts - 1])
+                locked.error_code = code
+                locked.lease_token = None
+                locked.lease_expires_at = None
+                locked.save()
+            else:
+                locked.status = CreativeJob.Status.FAILED
+                locked.error_code = code
+                locked.completed_at = timezone.now()
+                locked.save(update_fields=["status", "error_code", "completed_at"])
+                run = locked.run
+                ready = run.revisions.filter(status=CreativeRevision.Status.READY).count()
+                run.status = CreativeRun.Status.PARTIAL if ready else CreativeRun.Status.FAILED
+                run.error_code = code
+                run.completed_at = timezone.now()
+                run.save(update_fields=["status", "error_code", "completed_at"])
+    return True
+
+
+def process_next_job(provider=None):
+    return execute_claim(claim_next_job(), provider=provider)
