@@ -28,9 +28,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 RUN uv sync --frozen --no-dev
 COPY . .
-RUN python manage.py collectstatic --noinput \
+RUN DEBUG=False DJANGO_SECRET_KEY=build-only-placeholder-key-with-more-than-fifty-characters-0000 \
+    PUBLIC_SITE_URL=https://build.invalid python manage.py collectstatic --noinput \
     && useradd --create-home app \
-    && chown -R app:app /app
+    && mkdir -p /var/lib/porturun/creative \
+    && chown -R app:app /app /var/lib/porturun/creative
 USER app
 EXPOSE 8000
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--access-logfile", "-"]
+CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--access-logfile", "-", "--access-logformat", "%(h)s %(m)s %(U)s %(s)s %(L)s"]

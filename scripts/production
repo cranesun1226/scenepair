@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# 로컬 just의 dotenv 설정을 사용하지 않는 독립적인 운영 진입점이다.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${DEPLOY_ENV_FILE:?운영 환경 파일의 절대 경로가 필요합니다}"
+: "${RELEASE_TAG:?검증한 커밋 SHA 또는 기존 이미지 태그가 필요합니다}"
+[[ "$DEPLOY_ENV_FILE" = /* && -f "$DEPLOY_ENV_FILE" ]] || { echo '환경 파일의 절대 경로를 확인하세요.' >&2; exit 1; }
+export DEPLOY_ENV_FILE RELEASE_TAG
+compose=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -p "${DEPLOY_PROJECT:-porturun-production}")
+# 같은 서버에서 배포·백업·관리 명령이 동시에 실행되지 않게 한다(Linux).
+if command -v flock >/dev/null; then
+    exec 9>"${DEPLOY_ENV_FILE}.lock"
+    flock -n 9 || { echo '다른 운영 명령이 실행 중입니다.' >&2; exit 1; }
+fi
+validate() {
+    "${compose[@]}" config --quiet
+    "${compose[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
+}
+stop_writers() {
+    "${compose[@]}" stop caddy gateway next account-worker meta-worker creative-worker django
+}
+backup() {
+    : "${BACKUP_DIR:?BACKUP_DIR 절대 경로가 필요합니다}"
+    [[ "$BACKUP_DIR" = /* ]] || exit 1
+    umask 077
+    mkdir -p "$BACKUP_DIR"
+    destination="$BACKUP_DIR/$(date -u +%Y%m%dT%H%M%SZ)-$RELEASE_TAG"
+    mkdir "$destination"
+    "${compose[@]}" exec -T postgres pg_dump -U porturun -d porturun -Fc > "$destination/database.dump"
+    "${compose[@]}" run --rm --no-deps -T django tar czf - -C /var/lib/porturun/creative . > "$destination/creative.tar.gz"
+    printf '%s\n' "$RELEASE_TAG" > "$destination/release.txt"
+    # 이 파일이 없으면 불완전한 백업이다. 서비스는 자동 재시작하지 않는다.
+    touch "$destination/COMPLETE"
+    echo "백업 완료: $destination"
+}
+case "${1:-help}" in
+    deploy)
+        [[ -z "$(git status --porcelain)" ]] || { echo '커밋하지 않은 변경이 있습니다.' >&2; exit 1; }
+        [[ "$RELEASE_TAG" = "$(git rev-parse HEAD)" ]] || { echo 'RELEASE_TAG는 체크아웃한 전체 커밋 SHA여야 합니다.' >&2; exit 1; }
+        : "${BACKUP_DIR:?기존 DB 보호를 위해 BACKUP_DIR을 지정하세요}"
+        "${compose[@]}" build django next
+        validate
+        "${compose[@]}" up -d --wait postgres
+        stop_writers
+        backup
+        "${compose[@]}" run --rm --no-deps django python manage.py migrate --noinput
+        "${compose[@]}" run --rm --no-deps django python manage.py createcachetable
+        "${compose[@]}" up -d --wait --wait-timeout 180
+        echo '기동 완료. 공개 HTTPS 상태와 로그인은 운영 문서에 따라 확인하세요.'
+        ;;
+    backup)
+        stop_writers
+        backup
+        echo '서비스가 중지된 상태입니다. 백업을 외부로 복사한 뒤 up을 실행하세요.'
+        ;;
+    check) validate ;;
+    up) "${compose[@]}" up -d --wait --wait-timeout 180 ;;
+    status) "${compose[@]}" ps ;;
+    logs) shift; "${compose[@]}" logs --tail=100 "$@" ;;
+    manage) shift; "${compose[@]}" exec django python manage.py "$@" ;;
+    *) echo '사용법: scripts/production {deploy|backup|check|up|status|logs [서비스]|manage 명령}' ; exit 1 ;;
+esac

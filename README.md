@@ -78,6 +78,10 @@ just seed-creative
 
 Docker를 거치지 않고 개별 앱을 직접 실행해야 할 때는 기존 `uv`와 `pnpm` 명령도 사용할 수 있지만, 팀 공통 검증 기준은 `just check`입니다.
 
+## Lightsail 배포
+
+운영 서버 사양, 개발·스테이징 분리, HTTPS, 배포 명령과 백업·복원 절차는 [Lightsail 배포 문서](docs/lightsail-deployment.md)를 따릅니다. 운영에서는 개발 Compose 대신 `compose.production.yml`과 `scripts/production`을 사용합니다.
+
 ## 운영 설정
 
 운영 환경에서는 `PUBLIC_SITE_URL`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `DJANGO_SECRET_KEY`, PostgreSQL 자격 증명을 설정하고 HTTPS를 사용합니다. 공개 트래픽에는 진입 프록시의 요청 제한이 필요합니다.
