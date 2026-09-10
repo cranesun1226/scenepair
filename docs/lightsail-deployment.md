@@ -46,7 +46,7 @@ Django + creative worker → 비공개 creative_media 볼륨
 | `SITE_HOST` | `app.example.com`처럼 스킴·경로·포트 없는 실제 도메인 |
 | `ACME_EMAIL` | 인증서 운영 연락용 실제 이메일 |
 | `PREVIEW_BASIC_AUTH_USERNAME` | 프리뷰 접근에 사용할 공유 사용자명 |
-| `PREVIEW_BASIC_AUTH_PASSWORD_HASH` | `caddy hash-password --plaintext '<비밀번호>'`로 만든 해시. 평문 비밀번호는 파일·저장소에 남기지 않음 |
+| `PREVIEW_BASIC_AUTH_PASSWORD_HASH` | `caddy hash-password --plaintext '<비밀번호>'`로 만든 해시. bcrypt의 `$`가 Compose 변수로 해석되지 않도록 `'$2a$...'`처럼 전체 값을 단일 인용부호로 감싸고 평문 비밀번호는 파일·저장소에 남기지 않음 |
 | `DJANGO_SECRET_KEY` | `openssl rand -hex 48` 결과, 환경별로 독립 생성 |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 32` 결과(URL 안전), 운영 시작 후 단순 env 변경으로 DB 암호가 바뀌지 않음 |
 | `KAKAO_*` | README의 운영 카카오 앱 설정 및 독립 HMAC 키 |
