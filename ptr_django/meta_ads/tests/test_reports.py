@@ -107,6 +107,7 @@ class MetaAdsReportTests(TestCase):
     def test_fixed_fixture_uses_weighted_totals_and_decimal_math(self):
         report = build_report(self.experiment, self.since, self.until, include_comparison=False)
         metrics = report["metrics"]
+        self.assertEqual(report["measurement_since"], self.since.isoformat())
         self.assertEqual(metrics["meta_spend"]["value"], "70000.00")
         self.assertEqual(metrics["meta_impressions"]["value"], 10000)
         self.assertEqual(metrics["meta_link_clicks"]["value"], 200)
@@ -153,3 +154,16 @@ class MetaAdsReportTests(TestCase):
 
         self.assertFalse(report["comparison"]["available"])
         self.assertEqual(report["comparison"]["reason"], "provisional_data")
+
+    def test_report_exposes_measurement_start_for_partial_period_context(self):
+        requested_since = self.since - timedelta(days=7)
+
+        report = build_report(
+            self.experiment,
+            requested_since,
+            self.until,
+            include_comparison=False,
+        )
+
+        self.assertEqual(report["measurement_since"], self.since.isoformat())
+        self.assertEqual(report["metrics"]["outbound_visits"]["value"], 30)

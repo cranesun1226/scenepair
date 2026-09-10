@@ -447,6 +447,7 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .chart-dot { fill:var(--lime); stroke:var(--ink); stroke-width:2; }
 .chart-dot.provisional { fill:white; stroke-dasharray:2 2; }
 .chart-legend { display:flex; justify-content:flex-end; align-items:center; gap:6px; color:var(--muted); font-size:12px; }
+.chart-scroll-hint { display:none; margin-top:8px; color:var(--muted); font-size:12px; }
 .provisional-key { width:22px; height:10px; border:1px dashed #8ba85a; }
 .report-table-wrap { overflow-x:auto; }
 .report-table-wrap table { width:100%; min-width:520px; border-collapse:collapse; font-size:14px; }
@@ -503,18 +504,19 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .account-summary dl > div { display:flex; gap:12px; }
 .account-summary dt { color:var(--muted); }
 .account-summary dd { margin:0; }
-.campaign-picker,.account-picker { padding:24px 20px 0; }
+.campaign-picker,.account-picker { min-width:0; padding:24px 20px 0; }
 .campaign-tools { margin:18px 0 12px; display:flex; gap:10px; }
 .campaign-tools label { flex:1; position:relative; }
 .campaign-tools label svg { width:18px; position:absolute; top:14px; left:14px; color:var(--muted); }
 .campaign-tools input { min-height:46px; padding:10px 12px 10px 42px; font-size:14px; }
-.campaign-list { font-size:13px; }
+.campaign-list { width:100%; min-width:0; max-width:100%; font-size:13px; }
 .campaign-head,.campaign-list > label { min-width:620px; display:grid; grid-template-columns:minmax(230px,1.5fr) 110px minmax(130px,1fr) 92px; align-items:center; gap:12px; }
 .campaign-head { min-height:42px; color:var(--muted); background:var(--surface-subtle); }
 .campaign-head span,.campaign-list > label > span { padding-inline:12px; }
 .campaign-list > label { min-height:54px; border-bottom:1px solid var(--line); cursor:pointer; }
 .campaign-list > label.selected { background:var(--brand-soft); box-shadow:inset 3px 0 var(--lime); }
 .campaign-list > label > span { min-width:0; display:flex; align-items:center; gap:7px; overflow-wrap:anywhere; }
+.mobile-cell-label { display:none; color:var(--muted); font-size:11px; }
 .campaign-list input { width:18px; min-height:18px; padding:0; accent-color:var(--ink); }
 .state-dot { width:8px; height:8px; flex:0 0 auto; background:#99a19a; border-radius:50%; }
 .state-dot.active { background:#56a529; }
@@ -617,7 +619,8 @@ h1 { font-weight:750; letter-spacing:-.055em; }
  .metric-tabs { width:100%; }
  .metric-tabs button { min-width:0; flex:1; padding-inline:8px; }
  .chart-frame { overflow-x:auto; }
- .chart-frame svg { width:720px; }
+ .chart-frame.is-wide svg { width:720px; }
+ .chart-scroll-hint { display:block; }
  .source-funnel { margin-top:18px; }
  .funnel-steps { display:grid; grid-template-columns:1fr; gap:5px; }
  .funnel-steps > svg { transform:rotate(90deg); justify-self:center; }
@@ -628,7 +631,15 @@ h1 { font-weight:750; letter-spacing:-.055em; }
  .account-summary { padding:18px 0 0; border-left:0; border-top:1px solid var(--line); }
  .connection-summary > .quiet-button { justify-self:start; }
  .campaign-tools { align-items:stretch; flex-direction:column; }
- .campaign-list { overflow-x:auto; }
+ .campaign-list { overflow:visible; }
+ .campaign-head { position:absolute; width:1px; min-width:0; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+ .campaign-list > label { min-width:0; padding:14px 10px; grid-template-columns:minmax(0,1fr) auto; gap:10px 14px; }
+ .campaign-list > label > span { padding-inline:0; }
+ .campaign-list > label > span:first-child { grid-column:1/-1; }
+ .campaign-list > label > span:nth-child(2) { grid-column:1; grid-row:2; }
+ .campaign-list > label > span:nth-child(3) { grid-column:1/-1; grid-row:3; color:var(--muted); }
+ .campaign-list > label > span:nth-child(4) { grid-column:2; grid-row:2; }
+ .mobile-cell-label { display:inline; }
  .campaign-confirm { align-items:stretch; flex-direction:column; }
  .campaign-confirm .button { width:100%; }
  .integration-aside { grid-template-columns:1fr; }

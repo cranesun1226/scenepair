@@ -37,6 +37,7 @@ export type ExperimentReport = {
   experiment_status: string;
   meta_status: string;
   measurement_status: string;
+  measurement_since: string | null;
   report_revision: string;
   period: { since: string; until: string; timezone: string; currency: string; includes_today: boolean };
   comparison: { since?: string; until?: string; available: boolean; reason: string | null; metrics?: Record<string, Metric> };

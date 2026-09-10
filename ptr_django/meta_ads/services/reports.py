@@ -353,6 +353,11 @@ def _base_report(experiment, period, dates, binding):
             binding.campaign.effective_status if binding else "not_connected"
         ),
         "measurement_status": binding.measurement_status if binding else "not_connected",
+        "measurement_since": (
+            binding.comparable_from.isoformat()
+            if binding and binding.comparable_from
+            else None
+        ),
         "report_revision": str(uuid.uuid4()),
         "period": period,
         "comparison": {"available": False, "reason": "not_requested"},
