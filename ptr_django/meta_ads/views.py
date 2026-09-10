@@ -24,6 +24,7 @@ from meta_ads.serializers import (
     MetaConnectSerializer,
     SyncSerializer,
 )
+from meta_ads.services.assets import missing_publish_permissions, refresh_page_assets
 from meta_ads.services.bindings import (
     BindingError,
     bind_campaign,
@@ -65,6 +66,8 @@ def meta_error(code):
         "EXPERIMENT_NOT_BINDABLE": ("이 실험에는 캠페인을 연결할 수 없어요.", 409),
         "BINDING_CONFLICT": ("이미 다른 실험에 연결된 캠페인이에요.", 409),
         "BINDING_LOCKED": ("성과나 방문이 수집된 연결은 직접 변경할 수 없어요.", 409),
+        "CAMPAIGN_DESTINATION_INCOMPATIBLE": ("제품 주소로 이동하는 캠페인은 포투런 실험에 연결할 수 없어요.", 409),
+        "META_PUBLISH_NOT_ENABLED": ("Meta 광고 등록 기능을 준비하고 있어요.", 404),
         "INVALID_DATE_RANGE": ("조회 기간은 미래를 제외한 최대 90일이어야 해요.", 400),
         "META_TEMPORARILY_UNAVAILABLE": ("Meta 성과를 잠시 불러오지 못했어요.", 503),
         "SYNC_COOLDOWN": ("최근 갱신 요청을 처리하고 있어요.", 429),
@@ -114,11 +117,18 @@ def integration_status(request):
     if connection:
         account = getattr(connection, "ad_account", None)
     latest_job = connection.jobs.order_by("-created_at").first() if connection else None
+    pages = connection.page_assets.filter(inaccessible_at__isnull=True) if connection else []
+    missing_permissions = missing_publish_permissions(connection, pages) if connection else ["ads_management"]
     return no_store(
         Response(
             {
                 "enabled": settings.META_ADS_ENABLED,
                 "status": connection.status if connection else "not_connected",
+                "can_read": bool(connection and "ads_read" in connection.granted_scopes),
+                "can_publish": bool(
+                    settings.META_PUBLISH_ENABLED and connection and not missing_permissions
+                ),
+                "missing_permissions": missing_permissions,
                 "last_validated_at": connection.last_validated_at if connection else None,
                 "expires_at": connection.expires_at if connection else None,
                 "ad_account": account_data(account) if account else None,
@@ -149,20 +159,27 @@ def connect(request):
     advertiser, error = active_advertiser(request)
     if error:
         return no_store(error)
+    serializer = MetaConnectSerializer(data=request.data)
+    if not serializer.is_valid():
+        return no_store(api_error("INVALID_REQUEST", "연결 요청을 확인해주세요.", 400, serializer.errors))
+    intent = serializer.validated_data["intent"]
+    if intent == "upgrade_publish" and not settings.META_PUBLISH_ENABLED:
+        return meta_error("META_PUBLISH_NOT_ENABLED")
     required = [
         settings.META_APP_ID,
         settings.META_APP_SECRET,
-        settings.META_LOGIN_CONFIG_ID,
+        (
+            settings.META_PUBLISH_LOGIN_CONFIG_ID
+            if intent == "upgrade_publish"
+            else settings.META_LOGIN_CONFIG_ID
+        ),
         settings.META_GRAPH_API_VERSION,
         settings.META_TOKEN_ENCRYPTION_KEY,
     ]
     if not all(required):
         return meta_error("META_NOT_CONFIGURED")
-    serializer = MetaConnectSerializer(data=request.data)
-    if not serializer.is_valid():
-        return no_store(api_error("INVALID_REQUEST", "연결 요청을 확인해주세요.", 400, serializer.errors))
     try:
-        authorization_url = start_oauth(request, advertiser, serializer.validated_data["intent"])
+        authorization_url = start_oauth(request, advertiser, intent)
     except OAuthError as exc:
         return meta_error(exc.code)
     return no_store(Response({"authorization_url": authorization_url}))
@@ -231,6 +248,38 @@ def ad_accounts(request):
     }
     cache.set(cache_key, payload, 300)
     return no_store(Response(payload))
+
+
+@never_cache
+@api_view(["GET"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def publish_assets(request):
+    if not settings.META_PUBLISH_ENABLED:
+        return meta_error("META_PUBLISH_NOT_ENABLED")
+    advertiser, error = active_advertiser(request)
+    if error:
+        return no_store(error)
+    connection = get_object_or_404(MetaConnection, advertiser=advertiser, status="connected")
+    try:
+        pages = refresh_page_assets(connection)
+    except (MetaClientError, ConnectionError) as exc:
+        return meta_error(exc.code)
+    missing = missing_publish_permissions(connection, pages)
+    return no_store(
+        Response(
+            {
+                "can_publish": not missing,
+                "missing_permissions": missing,
+                "pages": [
+                    {"id": item.external_id, "name": item.name, "tasks": item.tasks}
+                    for item in pages
+                    if {"ADVERTISE", "MANAGE"}.intersection(item.tasks)
+                ],
+                "preset_version": settings.META_PUBLISH_PRESET_VERSION,
+            }
+        )
+    )
 
 
 @never_cache

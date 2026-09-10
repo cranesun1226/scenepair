@@ -5,6 +5,7 @@ from django.core.management.base import BaseCommand
 
 from creative_agent.services.deletion import process_next_deletion
 from creative_agent.services.pipeline import process_next_job
+from meta_ads.services.publishing import process_next_registration
 
 
 class Command(BaseCommand):
@@ -28,7 +29,7 @@ class Command(BaseCommand):
                 if options["queue"] == "deletion"
                 else process_next_job()
                 if options["queue"] == "generation"
-                else False
+                else process_next_registration()
             )
             if not options["loop"] or not processed:
                 if not options["loop"]:

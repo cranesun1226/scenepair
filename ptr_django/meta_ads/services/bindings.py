@@ -83,6 +83,8 @@ def bind_campaign(user, advertiser, experiment_id, campaign_id, confirm_exclusiv
         )
         if not experiment or not campaign:
             raise BindingError("NOT_FOUND")
+        if campaign.landing_mode == MetaCampaign.LandingMode.DIRECT_PRODUCT:
+            raise BindingError("CAMPAIGN_DESTINATION_INCOMPATIBLE")
         if (
             experiment.channel != "meta"
             or experiment.product.status != Product.Status.SELECTED

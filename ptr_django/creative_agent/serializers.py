@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils import timezone
 from rest_framework import serializers
 
 from growth.validators import normalize_url
@@ -125,11 +128,55 @@ class RevokeSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=300)
 
 
+class PublishConfigSerializer(serializers.Serializer):
+    ad_account_id = serializers.UUIDField()
+    page_id = serializers.RegexField(r"^[0-9]{1,64}$")
+    campaign_name = serializers.CharField(max_length=120)
+    adset_name = serializers.CharField(max_length=120)
+    ad_name = serializers.CharField(max_length=120)
+    daily_budget_krw = serializers.IntegerField(min_value=1, max_value=1_000_000)
+    start_time = serializers.DateTimeField()
+    end_time = serializers.DateTimeField(required=False, allow_null=True)
+    country = serializers.ChoiceField(choices=["KR"])
+    age_min = serializers.IntegerField(min_value=18, max_value=18)
+    age_max = serializers.IntegerField(min_value=65, max_value=65)
+    confirm_special_category_none = serializers.BooleanField()
+    objective = serializers.ChoiceField(choices=["OUTCOME_TRAFFIC"])
+    placement = serializers.ChoiceField(choices=["facebook_feed"])
+
+    def validate(self, attrs):
+        if not attrs["confirm_special_category_none"]:
+            raise serializers.ValidationError(
+                {"confirm_special_category_none": "특수 광고 카테고리를 확인해주세요."}
+            )
+        minimum = timezone.now() + timedelta(minutes=10)
+        if attrs["start_time"] < minimum:
+            raise serializers.ValidationError({"start_time": "시작 시각은 현재부터 10분 이후여야 합니다."})
+        end = attrs.get("end_time")
+        if end and (end <= attrs["start_time"] or end > attrs["start_time"] + timedelta(days=30)):
+            raise serializers.ValidationError({"end_time": "종료 시각은 시작 이후 30일 이내여야 합니다."})
+        return attrs
+
+
 class RegistrationCreateSerializer(serializers.Serializer):
     channel = serializers.ChoiceField(choices=["manual", "meta_api"])
-    publish_config = serializers.DictField(required=False, allow_null=True)
+    publish_config = PublishConfigSerializer(required=False, allow_null=True)
 
     def validate(self, attrs):
         if attrs["channel"] == "meta_api" and not attrs.get("publish_config"):
             raise serializers.ValidationError({"publish_config": "Meta 등록 설정이 필요합니다."})
         return attrs
+
+
+class PublishActionSerializer(serializers.Serializer):
+    confirm_paused_creation = serializers.BooleanField()
+    snapshot_hash = serializers.CharField(min_length=64, max_length=64)
+
+    def validate_confirm_paused_creation(self, value):
+        if not value:
+            raise serializers.ValidationError("PAUSED 상태 등록을 확인해주세요.")
+        return value
+
+
+class RegistrationRetrySerializer(serializers.Serializer):
+    snapshot_hash = serializers.CharField(min_length=64, max_length=64)

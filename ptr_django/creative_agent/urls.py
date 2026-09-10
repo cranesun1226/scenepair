@@ -35,4 +35,16 @@ urlpatterns = [
         "advertiser/creative-registrations/<uuid:registration_id>/export/",
         views.export_registration,
     ),
+    path(
+        "advertiser/creative-registrations/<uuid:registration_id>/publish/",
+        views.publish_registration,
+    ),
+    path(
+        "advertiser/creative-registrations/<uuid:registration_id>/retry/",
+        views.retry_registration,
+    ),
+    path(
+        "advertiser/creative-registrations/<uuid:registration_id>/cancel/",
+        views.cancel_registration,
+    ),
 ]

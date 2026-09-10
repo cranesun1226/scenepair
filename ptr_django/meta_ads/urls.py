@@ -8,6 +8,7 @@ urlpatterns = [
     path("integrations/meta/callback/", views.callback),
     path("advertiser/integrations/meta/ad-accounts/", views.ad_accounts),
     path("advertiser/integrations/meta/ad-account/", views.choose_ad_account),
+    path("advertiser/integrations/meta/publish-assets/", views.publish_assets),
     path("advertiser/integrations/meta/campaigns/", views.campaigns),
     path("advertiser/integrations/meta/disconnect/", views.disconnect_view),
     path("advertiser/integrations/meta/sync/", views.sync),

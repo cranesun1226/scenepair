@@ -40,8 +40,10 @@ from creative_agent.serializers import (
     CreativeProjectCreateSerializer,
     CreativeProjectUpdateSerializer,
     CreativeRunCreateSerializer,
+    PublishActionSerializer,
     RegenerateSerializer,
     RegistrationCreateSerializer,
+    RegistrationRetrySerializer,
     RevokeSerializer,
 )
 from creative_agent.services.assets import AssetError, remove_asset, store_upload
@@ -57,6 +59,9 @@ from creative_agent.services.projects import (
 )
 from creative_agent.services.storage import read_bytes
 from growth.views import active_advertiser
+from meta_ads.models import MetaAdAccount, MetaConnection, MetaPageAsset
+from meta_ads.services.assets import missing_publish_permissions
+from meta_ads.services.publishing import PublishingError, queue_registration
 
 ERRORS = {
     "AI_NOT_ENABLED": ("AI 광고 초안 기능을 준비하고 있어요.", 404),
@@ -71,11 +76,15 @@ ERRORS = {
     "DESTINATION_REQUIRED": ("실제 광고 목적지 주소가 필요합니다.", 409),
     "PRODUCT_REQUIRED": ("Meta 등록 전에 제품을 연결해주세요.", 409),
     "META_PUBLISH_NOT_ENABLED": ("Meta 자동 등록 기능을 준비하고 있어요.", 409),
+    "META_WRITE_PERMISSION_REQUIRED": ("Meta 광고 등록 권한을 다시 연결해주세요.", 409),
+    "META_ASSET_UNAVAILABLE": ("사용할 수 있는 광고 계정과 Facebook Page를 확인해주세요.", 409),
     "ASSET_IN_USE": ("현재 초안에서 사용하는 자료는 삭제할 수 없어요.", 409),
     "ASSET_QUOTA_EXCEEDED": ("프로젝트의 이미지 개수 또는 전체 용량을 초과했어요.", 413),
     "ASSET_INVALID": ("이미지 파일을 확인해주세요.", 400),
     "FILE_TOO_LARGE": ("이미지는 파일당 10 MiB까지 올릴 수 있어요.", 413),
     "UNSUPPORTED_MEDIA_TYPE": ("JPEG, PNG, WebP 이미지만 사용할 수 있어요.", 415),
+    "META_PUBLISH_CONFIG_INVALID": ("Meta 등록 설정의 시각·예산·배치를 확인해주세요.", 409),
+    "REGISTRATION_NOT_RETRYABLE": ("현재 등록 상태에서는 다시 전송할 수 없어요.", 409),
 }
 
 
@@ -789,6 +798,7 @@ def create_registration(request, approval_id):
         destination = approval.snapshot.get("destination") or {}
         destination_url = destination.get("url", "")
         channel = serializer.validated_data["channel"]
+        connection = None
         if channel == "meta_api":
             if not settings.META_PUBLISH_ENABLED:
                 raise CreativeServiceError("META_PUBLISH_NOT_ENABLED")
@@ -796,12 +806,37 @@ def create_registration(request, approval_id):
                 raise CreativeServiceError("PRODUCT_REQUIRED")
             if not destination_url:
                 raise CreativeServiceError("DESTINATION_REQUIRED")
+            config = serializer.validated_data["publish_config"]
+            connection = MetaConnection.objects.filter(
+                advertiser=project.advertiser, status=MetaConnection.Status.CONNECTED
+            ).first()
+            if not connection or missing_publish_permissions(connection):
+                raise CreativeServiceError("META_WRITE_PERMISSION_REQUIRED")
+            account = MetaAdAccount.objects.filter(
+                pk=config["ad_account_id"], connection=connection
+            ).first()
+            page = MetaPageAsset.objects.filter(
+                connection=connection,
+                external_id=config["page_id"],
+                inaccessible_at__isnull=True,
+            ).first()
+            if (
+                not account
+                or account.currency != "KRW"
+                or account.timezone_name != "Asia/Seoul"
+                or not page
+                or not {"ADVERTISE", "MANAGE"}.intersection(page.tasks)
+            ):
+                raise CreativeServiceError("META_ASSET_UNAVAILABLE")
+        else:
+            connection = None
         snapshot = {
             "schema_version": 1,
             "approval_hash": approval.snapshot_hash,
             "publish_config": serializer.validated_data.get("publish_config"),
             "destination": destination,
         }
+        snapshot = json.loads(canonical_json(snapshot))
         registration = CreativeRegistration.objects.create(
             project=project,
             approval=approval,
@@ -810,6 +845,7 @@ def create_registration(request, approval_id):
             channel=channel,
             snapshot=snapshot,
             snapshot_hash=content_hash(snapshot),
+            connection_generation=connection.generation if connection else None,
             dedupe_key=f"approval:{approval.id}:{channel}:{content_hash(snapshot)}",
         )
         return 201, registration_data(registration)
@@ -866,6 +902,114 @@ def export_registration(request, registration_id):
             "creative_registration_export",
             {"registration_id": str(registration.id), "snapshot_hash": registration.snapshot_hash},
             export,
+        )
+    except CreativeServiceError as exc:
+        return creative_error(exc.code, exc.details)
+
+
+@never_cache
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def publish_registration(request, registration_id):
+    advertiser, error = checked_context(request, mutate=True)
+    if error:
+        return error
+    registration = get_object_or_404(
+        CreativeRegistration.objects.select_related(
+            "project__advertiser", "approval__revision__final_asset"
+        ),
+        pk=registration_id,
+        project__advertiser=advertiser,
+    )
+    serializer = PublishActionSerializer(data=request.data)
+    if not serializer.is_valid():
+        return no_store(api_error("INVALID_REQUEST", "PAUSED 등록 확인을 완료해주세요.", 400, serializer.errors))
+
+    def publish():
+        try:
+            queued = queue_registration(registration, serializer.validated_data["snapshot_hash"])
+        except PublishingError as exc:
+            raise CreativeServiceError(exc.code) from exc
+        return 202, registration_data(queued)
+
+    try:
+        return idempotent_response(
+            request,
+            "creative_registration_publish",
+            {"registration_id": str(registration.id), **serializer.validated_data},
+            publish,
+        )
+    except CreativeServiceError as exc:
+        return creative_error(exc.code, exc.details)
+
+
+@never_cache
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def retry_registration(request, registration_id):
+    advertiser, error = checked_context(request, mutate=True)
+    if error:
+        return error
+    registration = get_object_or_404(
+        CreativeRegistration.objects.select_related(
+            "project__advertiser", "approval__revision__final_asset"
+        ),
+        pk=registration_id,
+        project__advertiser=advertiser,
+    )
+    serializer = RegistrationRetrySerializer(data=request.data)
+    if not serializer.is_valid():
+        return no_store(api_error("INVALID_REQUEST", "재시도할 승인 버전을 확인해주세요.", 400, serializer.errors))
+
+    def retry():
+        try:
+            queued = queue_registration(registration, serializer.validated_data["snapshot_hash"])
+        except PublishingError as exc:
+            raise CreativeServiceError(exc.code) from exc
+        return 202, registration_data(queued)
+
+    try:
+        return idempotent_response(
+            request,
+            "creative_registration_retry",
+            {"registration_id": str(registration.id), **serializer.validated_data},
+            retry,
+        )
+    except CreativeServiceError as exc:
+        return creative_error(exc.code, exc.details)
+
+
+@never_cache
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def cancel_registration(request, registration_id):
+    advertiser, error = checked_context(request, mutate=True)
+    if error:
+        return error
+    registration = get_object_or_404(
+        CreativeRegistration, pk=registration_id, project__advertiser=advertiser
+    )
+
+    def cancel():
+        with transaction.atomic():
+            locked = CreativeRegistration.objects.select_for_update().get(pk=registration.id)
+            if locked.status not in {"prepared", "queued", "cancelled"}:
+                raise CreativeServiceError("REGISTRATION_NOT_RETRYABLE")
+            locked.status = CreativeRegistration.Status.CANCELLED
+            locked.next_run_at = None
+            locked.error_code = "USER_CANCELLED"
+            locked.save(update_fields=["status", "next_run_at", "error_code", "updated_at"])
+        return 200, registration_data(locked)
+
+    try:
+        return idempotent_response(
+            request,
+            "creative_registration_cancel",
+            {"registration_id": str(registration.id)},
+            cancel,
         )
     except CreativeServiceError as exc:
         return creative_error(exc.code, exc.details)
