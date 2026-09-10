@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     "accounts.apps.AccountsConfig",
     "growth",
     "meta_ads.apps.MetaAdsConfig",
+    "creative_agent.apps.CreativeAgentConfig",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
