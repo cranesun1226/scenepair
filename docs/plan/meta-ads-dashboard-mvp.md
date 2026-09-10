@@ -240,7 +240,7 @@ erDiagram
 }
 ```
 
-실제 HTTP에서는 JSON 파라미터를 올바르게 encode한다. 위 날짜·ID는 예시다. API 버전은 환경변수 `META_GRAPH_API_VERSION`으로 필수 지정하고 최신 버전 자동 추종은 금지한다. 출시 전 실제 테스트 계정으로 지원 필드·filtering·기본값·응답 타입을 검증해 고정한다. P0에는 breakdowns/actions/reach/attribution 파라미터를 추가하지 않는다.
+실제 HTTP에서는 JSON 파라미터를 올바르게 encode한다. 위 날짜·ID는 예시다. API 버전은 코드 상수로 고정하고 최신 버전 자동 추종은 금지한다. 출시 전 실제 테스트 계정으로 지원 필드·filtering·기본값·응답 타입을 검증해 고정한다. P0에는 breakdowns/actions/reach/attribution 파라미터를 추가하지 않는다.
 
 ID는 DB에 `act_` 없는 숫자 문자열로 정규화하고 경로 생성 시만 접두사를 붙인다. 응답 account_id/campaign_id가 요청한 자산과 다르거나 날짜가 요청 범위를 벗어나면 전체 작업 실패다. 필수 spend/impressions 또는 날짜 누락, 중복 캠페인·일자 행, 음수/비숫자/overflow도 실패 처리한다. link_clicks 누락은 해당 지표 unavailable로 남기며 전체 클릭으로 대체하지 않는다.
 
@@ -297,7 +297,7 @@ ID는 DB에 `act_` 없는 숫자 문자열로 정규화하고 경로 생성 시�
 
 | Method·경로 (`/api/` 기준) | 요청 → 응답 |
 | --- | --- |
-| `GET advertiser/integrations/meta/` | 연결 상태·선택 계정·최근 수집·기능 플래그 → 200, 미연결도 200 |
+| `GET advertiser/integrations/meta/` | 연결 상태·선택 계정·최근 수집·설정 완료 여부 → 200, 미연결도 200 |
 | `POST advertiser/integrations/meta/connect/` | `{intent:"connect" 또는 "reconnect"}` → 200 `{authorization_url}`; return 경로는 서버 고정 |
 | `GET integrations/meta/callback/` | code/state 또는 provider error → 검증 후 내부 연결 화면으로 303, code/token 없는 URL |
 | `GET advertiser/integrations/meta/ad-accounts/?cursor=...` | 계정 후보 20개·next_cursor → 200; 서버 캐시 TTL 5분 |
@@ -313,7 +313,7 @@ ID는 DB에 `act_` 없는 숫자 문자열로 정규화하고 경로 생성 시�
 
 IdempotencyRecord는 기존 모델을 사용하되 operation을 meta_account_select/meta_binding으로 분리한다. 같은 키+다른 본문은 409, 동시 요청은 advertiser 행 잠금과 unique 제약으로 중복 생성 방지. 외부 네트워크 호출은 DB 잠금 밖에서 검증하고 저장 직전에 generation과 계정 상태를 재검사한다.
 
-신규 API 오류는 기존 `{error:{code,message,fields?}}`에 맞춘다. `META_REAUTH_REQUIRED`는 카카오 `REAUTH_REQUIRED`와 구분해서 Meta 연결 화면으로 안내한다. 기타 주요 코드: `META_NOT_ENABLED`(404), `META_PERMISSION_MISSING`(403), `UNSUPPORTED_AD_ACCOUNT`(422), `INVALID_DATE_RANGE`(400), `BINDING_CONFLICT`(409), `SYNC_COOLDOWN`(429+Retry-After), `META_TEMPORARILY_UNAVAILABLE`(503). 공개 보고서 GET은 데이터 지연만으로 500을 반환하지 않는다.
+신규 API 오류는 기존 `{error:{code,message,fields?}}`에 맞춘다. `META_REAUTH_REQUIRED`는 카카오 `REAUTH_REQUIRED`와 구분해서 Meta 연결 화면으로 안내한다. 기타 주요 코드: `META_NOT_CONFIGURED`(503), `META_PERMISSION_MISSING`(403), `UNSUPPORTED_AD_ACCOUNT`(422), `INVALID_DATE_RANGE`(400), `BINDING_CONFLICT`(409), `SYNC_COOLDOWN`(429+Retry-After), `META_TEMPORARILY_UNAVAILABLE`(503). 공개 보고서 GET은 데이터 지연만으로 500을 반환하지 않는다.
 
 ### 8.1 보고서 응답 형태
 
@@ -463,7 +463,7 @@ LLM으로 매번 조언을 생성하지 않는다. `meta_ads/services/insights.p
 | 7 | `meta_ads/services/deletion.py`, 삭제 callback/상태 route, accounts 탈퇴 hook | 해제·탈퇴·지연 job 재시작에도 데이터 부활 없음 |
 | 8 | `config/{settings,urls}.py`, `.env.example`, `docker-compose.yml`, 개인정보 안내, README | web/worker 설정 일치, 운영 준비·정리 명령 문서화 |
 
-필수 환경변수: `META_ADS_ENABLED=False`, `META_APP_ID`, `META_APP_SECRET`, `META_LOGIN_CONFIG_ID`, `META_GRAPH_API_VERSION`, `META_TOKEN_ENCRYPTION_KEY`, `META_SUBJECT_HMAC_KEY`. 값은 서버 전용이며 `NEXT_PUBLIC_`로 노출하지 않는다. 기능 노출은 기존 config API에 Meta 플래그를 추가하고 로그인한 사용자의 서버 권한과 함께 판정한다.
+필수 환경변수: `META_APP_ID`, `META_APP_SECRET`, `META_READ_LOGIN_CONFIG_ID`, `META_TOKEN_ENCRYPTION_KEY`, `META_SUBJECT_HMAC_KEY`. 값은 서버 전용이며 `NEXT_PUBLIC_`로 노출하지 않는다. 기능 노출은 기존 config API에서 필수 설정 완료 여부와 로그인한 사용자의 서버 권한을 함께 판정한다.
 
 `meta-worker`는 Django와 같은 이미지·DB·Meta 관련 secret을 사용한다. Django의 API health와 별개로 worker heartbeat 확인. `account-worker`에 광고 수집 업무를 합치지 않아 카카오 탈퇴 작업이 광고 API 지연에 막히지 않게 한다.
 

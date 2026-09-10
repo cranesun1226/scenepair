@@ -19,7 +19,7 @@ export function CreativeRegistrationPanel({ projectId }: { projectId: string }) 
   const [project, setProject] = useState<CreativeProject | null>(null);
   const [integration, setIntegration] = useState<IntegrationStatus | null>(null);
   const [assets, setAssets] = useState<PublishAssets | null>(null);
-  const [metaEnabled, setMetaEnabled] = useState(false);
+  const [metaConfigured, setMetaConfigured] = useState(false);
   const [registration, setRegistration] = useState<CreativeRegistration | null>(null);
   const [pageId, setPageId] = useState("");
   const [campaignName, setCampaignName] = useState("");
@@ -48,15 +48,15 @@ export function CreativeRegistrationPanel({ projectId }: { projectId: string }) 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     void getPublicConfig().then(config => {
-      setMetaEnabled(config.meta_publish_enabled);
-      if (!config.meta_publish_enabled) return;
+      setMetaConfigured(config.meta_publish_configured);
+      if (!config.meta_publish_configured) return;
       void api<IntegrationStatus>("advertiser/integrations/meta/").then(setIntegration).catch(() => setIntegration(null));
     });
   }, []);
   useEffect(() => {
-    if (!metaEnabled || integration?.status !== "connected" || !integration.can_publish) return;
+    if (!metaConfigured || integration?.status !== "connected" || !integration.can_publish) return;
     void api<PublishAssets>("advertiser/integrations/meta/publish-assets/").then(data => { setAssets(data); setPageId(value => value || data.pages[0]?.id || ""); }).catch(caught => setError(caught instanceof Error ? caught.message : "Meta Page를 불러오지 못했어요."));
-  }, [integration, metaEnabled]);
+  }, [integration, metaConfigured]);
   useEffect(() => {
     if (!registration || !["queued", "running", "retry"].includes(registration.status)) return;
     const timer = window.setTimeout(async () => {
@@ -130,7 +130,7 @@ export function CreativeRegistrationPanel({ projectId }: { projectId: string }) 
 
         <section className="manual-package"><div><Download aria-hidden="true"/><div><h2>수동 등록 패키지</h2><p>이미지, 문구, 캠페인 설정 안내가 포함된 ZIP 파일입니다.</p></div></div><button className="button secondary" type="button" onClick={() => registration?.channel === "manual" ? void exportPackage() : void prepareManual()} disabled={Boolean(busy)}>{busy === "manual" || busy === "export" ? "준비 중…" : "ZIP 다운로드"}</button></section>
 
-        {metaEnabled ? <section className="meta-publish-form"><div className="section-heading"><div><h2>Meta에 직접 등록</h2><p>광고 계정과 Page를 다시 확인한 뒤 모든 객체를 PAUSED로 생성합니다.</p></div></div>
+        {metaConfigured ? <section className="meta-publish-form"><div className="section-heading"><div><h2>Meta에 직접 등록</h2><p>광고 계정과 Page를 다시 확인한 뒤 모든 객체를 PAUSED로 생성합니다.</p></div></div>
           {!integration ? <p className="loading-message">Meta 연결 상태를 확인하는 중…</p> : integration.status !== "connected" || !integration.can_publish ? <div className="creative-alert"><div><h3>Meta 쓰기 권한이 필요해요</h3><p>{integration.missing_permissions.length ? `필요 권한: ${integration.missing_permissions.join(", ")}` : "Meta 광고 계정과 Page 사용 권한을 연결해주세요."}</p></div><Link className="button small secondary" href={`/advertiser/integrations/meta?intent=upgrade_publish&return_to=${encodeURIComponent(`/advertiser/creatives/${project.id}/registration`)}`}>Meta 권한 연결</Link></div> : registration?.channel === "meta_api" ? <PreparedRegistration registration={registration} pausedConfirmed={pausedConfirmed} setPausedConfirmed={setPausedConfirmed} busy={busy} publish={publish}/> : <form className="registration-form" onSubmit={prepareMeta}>
             <div className="creative-two-columns"><div className="field"><label htmlFor="meta-account">광고 계정</label><input id="meta-account" value={`${integration.ad_account?.name ?? ""} · ${integration.ad_account?.masked_external_id ?? ""}`} disabled/></div><div className="field"><label htmlFor="meta-page">Facebook Page</label><select id="meta-page" value={pageId} onChange={event => setPageId(event.target.value)} required><option value="">Page 선택</option>{assets?.pages.map(page => <option value={page.id} key={page.id}>{page.name}</option>)}</select></div></div>
             <div className="field"><label htmlFor="campaign-name">캠페인 이름</label><input id="campaign-name" value={campaignName} onChange={event => setCampaignName(event.target.value)} maxLength={120} required/></div>

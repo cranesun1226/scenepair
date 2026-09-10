@@ -94,9 +94,9 @@ def public_config(request):
     return no_store(
         Response(
             {
-                "meta_ads_enabled": settings.META_ADS_ENABLED,
+                "meta_ads_configured": settings.META_ADS_CONFIGURED,
                 "ai_creative_enabled": settings.AI_CREATIVE_ENABLED,
-                "meta_publish_enabled": settings.META_PUBLISH_ENABLED,
+                "meta_publish_configured": settings.META_PUBLISH_CONFIGURED,
             }
         )
     )

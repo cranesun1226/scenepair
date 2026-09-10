@@ -30,7 +30,6 @@ FERNET_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
 @override_settings(
     META_TOKEN_ENCRYPTION_KEY=FERNET_KEY,
     META_TOKEN_ENCRYPTION_KEY_RING=[],
-    META_GRAPH_API_VERSION="v24.0",
 )
 class MetaSyncTests(TestCase):
     def setUp(self):
