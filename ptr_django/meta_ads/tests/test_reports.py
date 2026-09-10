@@ -132,3 +132,24 @@ class MetaAdsReportTests(TestCase):
         self.assertEqual(report["metrics"]["meta_spend"]["availability"], "unavailable")
         self.assertIn(self.until.isoformat(), report["coverage"]["missing_dates"])
         self.assertEqual(len(report["series"]), 7)
+
+    def test_provisional_day_is_excluded_from_insight_evidence(self):
+        self.experiment.target_cost_per_outbound = Decimal("1000")
+        self.experiment.save(update_fields=["target_cost_per_outbound"])
+        ExperimentVisitDaily.objects.filter(date=self.until).update(is_final=False)
+
+        report = build_report(self.experiment, self.since, self.until, include_comparison=False)
+
+        self.assertEqual(report["insights"][0]["rule_id"], "goal_exceeded")
+        self.assertEqual(
+            report["insights"][0]["evidence"]["until"],
+            (self.until - timedelta(days=1)).isoformat(),
+        )
+
+    def test_provisional_day_hides_period_comparison(self):
+        ExperimentVisitDaily.objects.filter(date=self.until).update(is_final=False)
+
+        report = build_report(self.experiment, self.since, self.until)
+
+        self.assertFalse(report["comparison"]["available"])
+        self.assertEqual(report["comparison"]["reason"], "provisional_data")

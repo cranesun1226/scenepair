@@ -2,7 +2,7 @@ import secrets
 import uuid
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from accounts.services.auth import session_digest
@@ -63,29 +63,32 @@ def complete_oauth(request, state, code):
     encrypted_subject, key_version = encrypt_secret(token_data["subject"])
     encrypted_token, _ = encrypt_secret(token)
     digest = subject_digest(token_data["subject"])
-    with transaction.atomic():
-        connection = MetaConnection.objects.select_for_update().filter(
-            advertiser_id=advertiser_id
-        ).first()
-        if connection and expected_generation and connection.generation != expected_generation:
-            raise OAuthError("META_CONNECTION_CHANGED")
-        if connection and connection.subject_hmac and connection.subject_hmac != digest:
-            raise OAuthError("META_IDENTITY_MISMATCH")
-        defaults = {
-            "meta_subject": encrypted_subject,
-            "subject_hmac": digest,
-            "access_token": encrypted_token,
-            "encryption_key_version": key_version,
-            "granted_scopes": token_data["scopes"],
-            "expires_at": token_data["expires_at"],
-            "data_access_expires_at": token_data["data_access_expires_at"],
-            "status": MetaConnection.Status.CONNECTED,
-            "generation": uuid.uuid4(),
-            "disconnected_at": None,
-            "delete_after": None,
-            "last_validated_at": timezone.now(),
-        }
-        connection, _ = MetaConnection.objects.update_or_create(
-            advertiser_id=advertiser_id, defaults=defaults
-        )
+    try:
+        with transaction.atomic():
+            connection = MetaConnection.objects.select_for_update().filter(
+                advertiser_id=advertiser_id
+            ).first()
+            if connection and expected_generation and connection.generation != expected_generation:
+                raise OAuthError("META_CONNECTION_CHANGED")
+            if connection and connection.subject_hmac and connection.subject_hmac != digest:
+                raise OAuthError("META_IDENTITY_MISMATCH")
+            defaults = {
+                "meta_subject": encrypted_subject,
+                "subject_hmac": digest,
+                "access_token": encrypted_token,
+                "encryption_key_version": key_version,
+                "granted_scopes": token_data["scopes"],
+                "expires_at": token_data["expires_at"],
+                "data_access_expires_at": token_data["data_access_expires_at"],
+                "status": MetaConnection.Status.CONNECTED,
+                "generation": uuid.uuid4(),
+                "disconnected_at": None,
+                "delete_after": None,
+                "last_validated_at": timezone.now(),
+            }
+            connection, _ = MetaConnection.objects.update_or_create(
+                advertiser_id=advertiser_id, defaults=defaults
+            )
+    except IntegrityError as exc:
+        raise OAuthError("META_IDENTITY_MISMATCH") from exc
     return connection

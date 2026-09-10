@@ -84,7 +84,7 @@ def unavailable_metrics(reason):
     return {key: metric(None, source, "unavailable", reason) for key, source in sources.items()}
 
 
-def build_report(experiment, since, until, include_comparison=True):
+def build_report(experiment, since, until, include_comparison=True, include_insights=True):
     dates = [since + timedelta(days=offset) for offset in range((until - since).days + 1)]
     binding = (
         ExperimentMetaBinding.objects.select_related("campaign__ad_account__connection")
@@ -285,23 +285,56 @@ def build_report(experiment, since, until, include_comparison=True):
         }
         for value in dates
     ]
-    report["insights"] = build_insights(
-        report,
-        connection.status,
-        binding.measurement_status,
-        experiment.target_cost_per_outbound,
-    )
+    if include_insights and not period["includes_today"]:
+        stable_dates = list(dates)
+        while stable_dates and stable_dates[-1] in provisional:
+            stable_dates.pop()
+        insight_report = report
+        if stable_dates and stable_dates[-1] != until:
+            insight_report = build_report(
+                experiment,
+                stable_dates[0],
+                stable_dates[-1],
+                include_comparison=False,
+                include_insights=False,
+            )
+        report["insights"] = build_insights(
+            insight_report,
+            connection.status,
+            binding.measurement_status,
+            experiment.target_cost_per_outbound,
+        )
     if include_comparison and not period["includes_today"]:
         days = len(dates)
         previous_until = since - timedelta(days=1)
         previous_since = previous_until - timedelta(days=days - 1)
-        previous = build_report(experiment, previous_since, previous_until, False)
-        available = not previous["coverage"]["missing_dates"] and not missing
+        previous = build_report(
+            experiment,
+            previous_since,
+            previous_until,
+            include_comparison=False,
+            include_insights=False,
+        )
+        has_provisional = bool(
+            report["coverage"]["provisional_dates"]
+            or previous["coverage"]["provisional_dates"]
+        )
+        available = (
+            not previous["coverage"]["missing_dates"]
+            and not missing
+            and not has_provisional
+        )
         report["comparison"] = {
             "since": previous_since.isoformat(),
             "until": previous_until.isoformat(),
             "available": available,
-            "reason": None if available else "incomplete_coverage",
+            "reason": (
+                None
+                if available
+                else "provisional_data"
+                if has_provisional
+                else "incomplete_coverage"
+            ),
             "metrics": previous["metrics"] if available else {},
         }
     return report

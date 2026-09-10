@@ -1,5 +1,6 @@
 import uuid
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -15,7 +16,7 @@ from accounts.models import (
 from growth.models import Experiment, Product
 from meta_ads.models import MetaAdAccount, MetaCampaign, MetaConnection
 from meta_ads.services.client import AdAccountData
-from meta_ads.services.crypto import encrypt_secret
+from meta_ads.services.crypto import encrypt_secret, subject_digest
 
 FERNET_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
 
@@ -84,6 +85,41 @@ class MetaAdsApiTests(TestCase):
         response = self.client.get("/api/advertiser/integrations/meta/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["status"], "not_connected")
+
+    @patch("meta_ads.services.oauth.MetaClient.validate_token")
+    @patch("meta_ads.services.oauth.MetaClient.exchange_code", return_value="token")
+    def test_callback_rejects_identity_used_by_another_advertiser(
+        self, exchange_code, validate_token
+    ):
+        other_user = get_user_model().objects.create_user("other-meta-owner")
+        other_advertiser = AdvertiserAccount.objects.create(owner_user=other_user)
+        MetaConnection.objects.create(
+            advertiser=other_advertiser,
+            subject_hmac=subject_digest("same-meta-user"),
+        )
+        validate_token.return_value = {
+            "subject": "same-meta-user",
+            "scopes": ["ads_read"],
+            "expires_at": None,
+            "data_access_expires_at": None,
+        }
+        response = self.client.post(
+            "/api/advertiser/integrations/meta/connect/",
+            {"intent": "connect"},
+            format="json",
+            **self.headers(),
+        )
+        state = parse_qs(urlsplit(response.data["authorization_url"]).query)["state"][0]
+
+        callback = self.client.get(
+            "/api/integrations/meta/callback/",
+            {"state": state, "code": "one-time-code"},
+        )
+
+        self.assertEqual(callback.status_code, 303)
+        self.assertIn("code=META_IDENTITY_MISMATCH", callback["Location"])
+        self.assertFalse(MetaConnection.objects.filter(advertiser=self.advertiser).exists())
+        exchange_code.assert_called_once_with("one-time-code")
 
     @patch("meta_ads.services.connections.MetaClient.get_ad_account")
     def test_account_selection_is_scoped_and_idempotent(self, get_account):
