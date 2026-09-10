@@ -1,7 +1,7 @@
 import uuid
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -10,7 +10,6 @@ from growth.models import Experiment, Product, Visit
 from meta_ads.models import ExperimentMetaBinding, MetaAdAccount, MetaCampaign, MetaConnection
 
 
-@override_settings(ADVERTISER_KAKAO_ENABLED=True)
 class MetaTrackingTests(TestCase):
     def setUp(self):
         user = get_user_model().objects.create_user("tracking-owner")

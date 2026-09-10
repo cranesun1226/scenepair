@@ -22,7 +22,6 @@ FERNET_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
 
 
 @override_settings(
-    ADVERTISER_KAKAO_ENABLED=True,
     META_ADS_ENABLED=True,
     META_APP_ID="123",
     META_APP_SECRET="secret",

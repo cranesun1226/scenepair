@@ -15,24 +15,8 @@ class SubmissionSerializer(serializers.Serializer):
             raise serializers.ValidationError(exc.messages) from exc
 
 
-class ReceiptSerializer(serializers.ModelSerializer):
+class AdvertiserProductSerializer(serializers.ModelSerializer):
     status_label = serializers.CharField(source="get_status_display")
-
-    class Meta:
-        model = Product
-        fields = [
-            "id",
-            "url",
-            "name",
-            "status",
-            "status_label",
-            "public_note",
-            "created_at",
-            "updated_at",
-        ]
-
-
-class AdvertiserProductSerializer(ReceiptSerializer):
     latest_experiment = serializers.SerializerMethodField()
 
     def get_latest_experiment(self, obj):
@@ -46,8 +30,19 @@ class AdvertiserProductSerializer(ReceiptSerializer):
             "has_meta_binding": hasattr(experiment, "meta_binding"),
         }
 
-    class Meta(ReceiptSerializer.Meta):
-        fields = [*ReceiptSerializer.Meta.fields, "latest_experiment"]
+    class Meta:
+        model = Product
+        fields = [
+            "id",
+            "url",
+            "name",
+            "status",
+            "status_label",
+            "public_note",
+            "created_at",
+            "updated_at",
+            "latest_experiment",
+        ]
 
 
 class VisitSerializer(serializers.Serializer):

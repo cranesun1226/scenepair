@@ -74,14 +74,3 @@ class ProductSubmissionIpThrottle(IpThrottle):
     scope = "product_submission_ip"
     num_requests = 30
     duration = 3_600
-
-
-class OwnershipClaimAccountThrottle(AuthenticatedAccountThrottle):
-    scope = "ownership_claim_account"
-    num_requests = 5
-    duration = 86_400
-
-    def get_cache_key(self, request, view):
-        if request.method != "POST":
-            return None
-        return super().get_cache_key(request, view)

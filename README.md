@@ -55,7 +55,7 @@ PostgreSQL 데이터와 Next.js 개발 캐시는 이름 있는 Docker 볼륨에 
 5. `/find?campaign=<식별자>`를 광고 랜딩 URL로 사용합니다.
 6. 방문, 질문 완료, 추천, 제품 이동과 수동 전환을 확인합니다.
 
-광고 집행과 중지는 광고 매체에서 직접 처리해야 합니다. 계정 기능 전환 전에 발급된 비공개 접수 링크는 `LEGACY_RECEIPT_SUNSET_AT`까지 조회할 수 있으며, 계정 귀속은 운영자 확인 후 승인합니다.
+광고 집행과 중지는 광고 매체에서 직접 처리해야 합니다. 신규 제품 제출은 카카오 광고주 계정으로만 가능합니다.
 
 ## 개발 및 검증
 
@@ -82,17 +82,34 @@ Docker를 거치지 않고 개별 앱을 직접 실행해야 할 때는 기존 `
 
 운영 환경에서는 `PUBLIC_SITE_URL`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `DJANGO_SECRET_KEY`, PostgreSQL 자격 증명을 설정하고 HTTPS를 사용합니다. 공개 트래픽에는 진입 프록시의 요청 제한이 필요합니다.
 
-카카오 테스트 앱에서 다음 값을 확정한 뒤에만 `ADVERTISER_KAKAO_ENABLED=True`로 전환합니다.
+### 카카오 로그인
 
-- `KAKAO_APP_ID`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET`
-- API 호출용 `KAKAO_ADMIN_KEY`와 unlink 웹훅 검증용 `KAKAO_WEBHOOK_ADMIN_KEY`
-- `${PUBLIC_SITE_URL}/api/auth/kakao/callback/` 리다이렉트 URI와 `/api/webhooks/kakao/unlink/` 웹훅
-- 출시일 기준 고정된 `LEGACY_RECEIPT_SUNSET_AT`, 충분히 긴 `IDENTITY_HMAC_KEY`
-- 실제 약관·처리방침의 사업자 정보와 운영 문의 경로
+포투런은 카카오 REST API 로그인만 사용하며 JavaScript SDK, OpenID Connect, 이메일·닉네임·프로필 같은 추가 동의항목은 사용하지 않습니다. 카카오디벨로퍼스의 테스트 앱에서 먼저 검증하고, 실제 서비스에는 원본 앱 키를 사용합니다.
 
-기능 플래그가 `False`이면 기존 비회원 접수 UI/API가 유지됩니다. 계정 기능 전환 시에는 Django·worker·Next.js 배포를 끝낸 후 짧게 신규 접수를 닫고 플래그를 켜야 합니다. 실제 카카오 키는 저장소에 커밋하지 않습니다.
+`.env.example`을 복사한 `.env`에서 다음 값을 설정합니다. 키와 시크릿은 서버에만 주입하고 저장소에 커밋하지 않습니다.
 
-`.env`에는 `.env.example`의 `# Django`, `# PostgreSQL`, `# Kakao`, `# OpenAI`, `# Meta` 구역에 있는 비밀키와 외부 계정 식별자만 둡니다. 포트, 모델, 이미지 크기, 제한값 같은 비민감 설정은 코드의 검토 가능한 기본값을 사용합니다.
+| 환경변수 | 값과 출처 |
+| --- | --- |
+| `KAKAO_APP_ID` | 앱 관리 페이지 상단에 표시되는 숫자 앱 ID |
+| `KAKAO_REST_API_KEY` | [앱] > [플랫폼 키] > [REST API 키]의 대표 키 |
+| `KAKAO_CLIENT_SECRET` | 같은 REST API 키의 [클라이언트 시크릿]에서 활성화한 코드 |
+| `KAKAO_ADMIN_KEY` | [앱] > [플랫폼 키] > [어드민 키]의 대표 키 |
+| `IDENTITY_HMAC_KEY` | `openssl rand -hex 32`처럼 별도로 만든 충분히 긴 랜덤값. 운영 사용 후 임의 변경 금지 |
+
+카카오디벨로퍼스 앱은 다음 순서로 설정합니다.
+
+1. [카카오 로그인] > [사용 설정]에서 상태를 `ON`으로 설정합니다.
+2. [앱] > [플랫폼 키] > [REST API 키]에서 `${PUBLIC_SITE_URL}/api/auth/kakao/callback/`을 리다이렉트 URI로 등록합니다. 경로 끝의 `/`까지 일치해야 합니다.
+3. 같은 REST API 키의 클라이언트 시크릿을 `ON`으로 설정하고 코드를 `KAKAO_CLIENT_SECRET`에 저장합니다.
+4. [앱] > [플랫폼 키] > [어드민 키]에서 대표 키의 사용 가능 API에 `카카오 로그인`을 허용합니다. 운영 환경에서는 서버의 고정 송신 IP도 허용 목록에 등록합니다.
+5. [앱] > [웹훅] > [연결 해제 웹훅]에 `${PUBLIC_SITE_URL}/api/webhooks/kakao/unlink/`을 `POST` 방식으로 등록합니다. 카카오는 대표 어드민 키를 인증 헤더에 담아 보내므로 별도 웹훅 시크릿은 필요하지 않습니다.
+6. [카카오 로그인] > [동의항목]에서 추가 개인정보 항목을 요청하지 않는지 확인합니다. 이 구현은 앱 단위 회원번호만 사용합니다.
+
+환경변수를 바꾼 뒤 `just up django account-worker next`로 컨테이너를 다시 생성합니다. 테스트 앱에서 신규 로그인, 재로그인, 로그인 취소, 연결 해제 웹훅, 회원 탈퇴를 확인한 뒤 공개합니다. 카카오 설정이 완료되지 않은 환경에서는 광고주 로그인과 신규 제품 제출을 사용할 수 없습니다.
+
+출시 전에는 실제 약관·처리방침의 사업자 정보와 운영 문의 경로도 확정합니다.
+
+`.env`에는 `.env.example`의 `# Django`, `# PostgreSQL`, `# Kakao`, `# OpenAI`, `# Meta` 구역에 있는 기능 플래그, 비밀키와 외부 계정 식별자만 둡니다. 포트, 모델, 이미지 크기, 제한값 같은 그 밖의 비민감 설정은 코드의 검토 가능한 기본값을 사용합니다.
 
 ### AI 광고 소재
 

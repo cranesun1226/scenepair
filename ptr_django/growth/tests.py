@@ -10,6 +10,8 @@ from django.test import Client, TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from accounts.models import AccountProfile, AdvertiserAccount
+
 from .models import Experiment, Product, Recommendation, Visit
 
 
@@ -17,7 +19,12 @@ class GrowthFlowTests(TestCase):
     def setUp(self):
         cache.clear()
         self.client = APIClient()
+        user = get_user_model().objects.create_user("growth-owner")
+        AccountProfile.objects.create(user=user, status=AccountProfile.Status.ACTIVE)
+        advertiser = AdvertiserAccount.objects.create(owner_user=user)
         self.product = Product.objects.create(
+            advertiser=advertiser,
+            receipt_enabled=False,
             url="https://example.com/tool?ref=keep&utm_source=old",
             name="Focus",
             tagline="작은 팀의 집중을 돕습니다.",
@@ -46,73 +53,13 @@ class GrowthFlowTests(TestCase):
             "/api/matches/", {"visit": visit, "role": role, "need": need}, format="json"
         )
 
-    def test_submit_normalizes_url_and_private_receipt(self):
-        response = self.client.post(
-            "/api/submissions/", {"url": "example.com/new#fragment"}, format="json"
-        )
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["url"], "https://example.com/new")
-        token = response.data["receipt_token"]
-        product = Product.objects.get(receipt_token=token)
-        self.assertNotEqual(str(product.pk), token)
-        product.internal_notes = "secret internal decision"
-        product.save()
-        receipt = self.client.get(f"/api/submissions/{token}/")
-        self.assertEqual(receipt.status_code, 200)
-        self.assertNotIn("internal_notes", receipt.data)
-        self.assertNotIn("receipt_token", receipt.data)
-        self.assertIn("no-store", receipt["Cache-Control"])
-        self.assertEqual(self.client.get(f"/api/submissions/{product.pk}/").status_code, 404)
-        self.assertEqual(self.client.get("/api/submissions/").status_code, 405)
-
     def test_public_labels_and_match_reason_are_korean(self):
         options = self.client.get("/api/options/")
         self.assertEqual(options.status_code, 200)
         self.assertIn({"value": "communication", "label": "소통"}, options.data["needs"])
         self.assertEqual(self.product.get_status_display(), "선정")
-        receipt = self.client.get(f"/api/submissions/{self.product.receipt_token}/")
-        self.assertEqual(receipt.data["status_label"], "선정")
         result = self.match(self.visit()).data["results"][0]
         self.assertEqual(result["reason"], "1인 창업자 · 생산성에 맞는 제품이에요.")
-
-    def test_invalid_url_uses_public_product_address_message(self):
-        response = self.client.post(
-            "/api/submissions/", {"url": "not-a-public-url"}, format="json"
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(
-            response.data["url"][0],
-            "공개된 제품 주소를 확인해주세요. 예: https://example.com",
-        )
-
-    def test_duplicate_submission_does_not_leak_original_token(self):
-        tokens = [
-            self.client.post(
-                "/api/submissions/", {"url": "https://example.com/"}, format="json"
-            ).data["receipt_token"]
-            for _ in range(2)
-        ]
-        self.assertNotEqual(*tokens)
-
-    def test_reject_private_unsafe_and_malformed_urls(self):
-        for url in [
-            "http://127.0.0.1",
-            "http://10.0.0.1",
-            "http://localhost",
-            "https://test.local",
-            "file:///etc/passwd",
-            "javascript:alert(1)",
-            "https://user:pass@example.com",
-            "https://example.com:99999",
-            "https://example.com:8080",
-            "https://[::1]",
-        ]:
-            with self.subTest(url=url):
-                cache.clear()
-                self.assertEqual(
-                    self.client.post("/api/submissions/", {"url": url}, format="json").status_code,
-                    400,
-                )
 
     def test_complete_campaign_flow_and_idempotent_click(self):
         visit = self.visit()
@@ -249,21 +196,6 @@ class GrowthFlowTests(TestCase):
         self.assertEqual(
             self.client.get(f"/admin/growth/experiment/{self.experiment.pk}/change/").status_code,
             200,
-        )
-
-    def test_submission_rate_limit(self):
-        for _ in range(10):
-            self.assertEqual(
-                self.client.post(
-                    "/api/submissions/", {"url": "https://example.com/"}, format="json"
-                ).status_code,
-                201,
-            )
-        self.assertEqual(
-            self.client.post(
-                "/api/submissions/", {"url": "https://example.com/"}, format="json"
-            ).status_code,
-            429,
         )
 
     def test_admin_csrf_login_and_referrer_policy(self):

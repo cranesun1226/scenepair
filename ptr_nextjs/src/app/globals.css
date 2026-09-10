@@ -118,14 +118,6 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .text-link:disabled { color: var(--muted); }
 .text-link svg { width: 18px; height: 18px; stroke-width: 2; }
 
-.receipt-page { max-width: 760px; padding-top: 64px; padding-bottom: 80px; flex: 1; }
-.receipt-panel { margin-top: 32px; padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
-.receipt-panel h2, .receipt-panel h3 { font-size: 22px; line-height: 1.4; font-weight: 650; letter-spacing: -.025em; }
-.receipt-panel dl { margin: 24px 0 0; }
-.receipt-panel dl > div { padding-block: 14px; display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 20px; align-items: start; border-top: 1px solid var(--line); }
-.receipt-panel dt { color: var(--muted); font-size: 14px; }
-.receipt-panel dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.receipt-url { overflow-wrap: anywhere; }
 .status { min-height: 32px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; font-size: 14px; line-height: 1.6; font-weight: 650; }
 .status svg { width: 15px; height: 15px; }
 .status-pending, .status-declined, .status-unknown { color: var(--muted); background: var(--surface-subtle); }
@@ -133,15 +125,6 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .status-reviewing { color: var(--amber-ink); background: var(--amber-soft); }
 .status-selected { color: var(--brand); background: var(--brand-soft); border: 1px solid var(--brand); }
 .operator-note { white-space: pre-wrap; }
-.private-link { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
-.private-link > p { margin-top: 8px; color: var(--muted); font-size: 14px; line-height: 1.6; }
-.copy-row { margin-top: 16px; display: flex; gap: 8px; }
-.copy-row input { font-size: 14px; overflow-wrap: anywhere; }
-.copy-row .button { min-width: 136px; min-height: 52px; padding-inline: 16px; }
-.copy-status { min-height: 23px; margin-top: 8px; color: var(--muted); font-size: 14px; }
-.receipt-actions { margin-top: 24px; display: flex; justify-content: space-between; gap: 16px; }
-.refresh-error { margin-top: 8px; text-align: right; }
-
 .legal-page { max-width: 720px; padding-top: 64px; padding-bottom: 80px; flex: 1; }
 .legal-page h2 { margin-top: 40px; font-size: 22px; line-height: 1.4; font-weight: 650; letter-spacing: -.025em; }
 .legal-page p { margin-top: 12px; color: var(--muted); line-height: 1.8; }
@@ -149,7 +132,7 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* Discovery and receipt use the same open typography and quiet, rounded controls. */
+/* 제품 찾기는 여백이 넓은 타이포그래피와 차분한 둥근 컨트롤을 사용한다. */
 .inner-page { max-width:900px; padding-top:70px; }
 .page-title { letter-spacing:-.045em; font-weight:700; }
 .finder-form { padding:36px; background:var(--surface-subtle); border:0; border-radius:24px; margin-top:36px; }
@@ -166,14 +149,6 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .finder-form > .button { margin-top:4px; }
 .empty-state { border:1px solid var(--line); border-radius:20px; text-align:center; padding:40px 24px; }
 .empty-state h3 { font-size:19px; margin-bottom:8px; }
-.receipt-page { padding-top:56px; }
-.receipt-mark { display:grid; place-items:center; width:56px; height:56px; border-radius:50%; background:var(--lime); margin-bottom:24px; }
-.receipt-mark svg { width:27px; height:27px; }
-.receipt-progress { list-style:none; padding:0; margin:32px 0; display:flex; gap:20px; }
-.receipt-progress li { flex:1; border-top:3px solid var(--line); padding-top:14px; color:var(--muted); font-size:14px; }
-.receipt-progress li.reached { border-color:#99bd5b; color:var(--ink); }
-.receipt-panel { border-radius:20px; }
-.private-link { background:var(--brand-soft); margin:28px -16px -16px; padding:24px; border:0; border-radius:14px; }
 .status-selected { border:0; background:var(--lime); }
 @media (min-width:1600px) { .hero { padding-top:100px; } }
 @media (max-width:1100px) {
@@ -224,7 +199,7 @@ h1 { font-weight:750; letter-spacing:-.055em; }
  .site-footer { padding-block:26px; align-items:flex-start; font-size:12px; }
  .footer-identity { align-items:flex-start; flex-direction:column; gap:14px; }
  .footer-tagline { border:0; padding:0; font-size:11px; }
- .inner-page,.receipt-page,.legal-page { padding-top:36px; padding-bottom:48px; }
+ .inner-page,.legal-page { padding-top:36px; padding-bottom:48px; }
  .page-title { font-size:30px; line-height:1.4; }
  .page-intro { font-size:15px; margin-top:14px; }
  .finder-form { padding:22px 18px; margin-top:28px; border-radius:20px; }
@@ -239,15 +214,6 @@ h1 { font-weight:750; letter-spacing:-.055em; }
  .product-copy { flex-basis:calc(100% - 60px); }
  .product-copy h3 { font-size:18px; }
  .product-meta { margin-left:60px; flex-basis:calc(100% - 60px); }
- .receipt-panel { padding:22px; }
- .receipt-panel h2,.receipt-panel h3 { font-size:20px; }
- .receipt-panel dl > div { grid-template-columns:1fr; gap:5px; }
- .private-link { margin-inline:-10px; padding:18px; }
- .copy-row { flex-direction:column; }
- .copy-row .button { width:100%; }
- .receipt-actions .text-link { font-size:14px; }
- .receipt-progress { gap:12px; }
- .receipt-progress li { font-size:12px; }
 }
 @media (max-width:359px) { .submit-row { flex-direction:column; } .submit-input,.submit-form .button { width:100%; } .hero h1 { font-size:34px; } }
 @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } *,*::before,*::after { animation:none !important; transition:none !important; } }
@@ -255,10 +221,6 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .question:first-child { border-bottom:1px solid var(--line); padding-bottom:28px; }
 .question-number { display:block; margin:0 0 4px; }
 .empty-icon { display:block; width:24px; height:24px; margin:0 auto 16px; color:var(--muted); stroke-width:1.5; }
-.receipt-heading { text-align:center; }
-.receipt-heading .page-title { font-size:32px; }
-.receipt-heading .receipt-mark { margin-inline:auto; }
-
 /* 광고주 계정: 기존의 열린 편집 디자인을 유지하고 개인정보 화면만 좁게 제한한다. */
 .header-skeleton { width:148px; height:44px; border-radius:22px; background:var(--surface-subtle); }
 .desktop-nav .nav-button { min-height:44px; padding:8px 4px; color:var(--muted); background:transparent; border:0; font-size:14px; }
@@ -340,7 +302,6 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .withdrawal-summary dd { margin:0; font-weight:650; }
 .withdrawal-summary .notice strong { display:block; margin-bottom:6px; }
 .withdrawal-check { border:0; }
-.claim-button { width:100%; margin-top:16px; justify-content:center; }
 
 @media (max-width:767px) {
  .footer-links { flex-direction:column; gap:4px; text-align:right; }
@@ -362,10 +323,7 @@ h1 { font-weight:750; letter-spacing:-.055em; }
  .detail-list dl > div { grid-template-columns:1fr; gap:5px; }
  .settings-list > div { grid-template-columns:1fr; gap:3px; padding-block:10px; }
 }
-.receipt-progress li { position:relative; border-top:2px solid var(--line); padding-top:18px; }
-.receipt-progress li::before { content:""; position:absolute; width:12px; height:12px; border-radius:50%; background:#d4d9d1; top:-7px; left:0; box-shadow:0 0 0 4px #f0f2ef; }
-.receipt-progress li.reached::before { background:var(--lime); box-shadow:0 0 0 4px var(--ink); }
-@media(max-width:767px) { .receipt-heading .page-title { font-size:28px; } .finder-page > .page-title,.finder-page > .page-intro { text-align:left; } }
+@media(max-width:767px) { .finder-page > .page-title,.finder-page > .page-intro { text-align:left; } }
 @media(min-width:768px) {
  .hero-copy { align-self:start; padding-top:26px; }
  .hero h1 { font-size:clamp(48px,6.1vw,82px); line-height:1.24; }

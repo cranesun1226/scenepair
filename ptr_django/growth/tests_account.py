@@ -2,7 +2,7 @@ import uuid
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -16,10 +16,6 @@ from accounts.models import (
 from .models import Experiment, Product
 
 
-@override_settings(
-    ADVERTISER_KAKAO_ENABLED=True,
-    LEGACY_RECEIPT_SUNSET_AT="2099-01-01T00:00:00Z",
-)
 class AdvertiserProductApiTests(TestCase):
     def setUp(self):
         cache.clear()
@@ -97,6 +93,35 @@ class AdvertiserProductApiTests(TestCase):
         self.assertFalse(product.receipt_enabled)
         self.assertNotIn("receipt_token", first.data)
 
+    def test_submission_rejects_private_unsafe_and_malformed_urls(self):
+        csrf_token = self.login()
+        for url in [
+            "http://127.0.0.1",
+            "http://10.0.0.1",
+            "http://localhost",
+            "https://test.local",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://user:pass@example.com",
+            "https://example.com:99999",
+            "https://example.com:8080",
+            "https://[::1]",
+        ]:
+            with self.subTest(url=url):
+                cache.clear()
+                response = self.submit(url, uuid.uuid4(), csrf_token)
+                self.assertEqual(response.status_code, 400)
+
+    def test_submission_rate_limit_is_scoped_to_account(self):
+        csrf_token = self.login()
+        for index in range(10):
+            response = self.submit(
+                f"https://example.com/product-{index}", uuid.uuid4(), csrf_token
+            )
+            self.assertEqual(response.status_code, 201, response.data)
+        response = self.submit("https://example.com/limited", uuid.uuid4(), csrf_token)
+        self.assertEqual(response.status_code, 429)
+
     def test_list_and_detail_are_scoped_to_owner(self):
         token = self.login()
         product_id = self.submit("https://example.com", uuid.uuid4(), token).data["id"]
@@ -109,20 +134,6 @@ class AdvertiserProductApiTests(TestCase):
         self.login(other)
         self.assertEqual(
             self.client.get(f"/api/advertiser/products/{product_id}/").status_code, 404
-        )
-
-    def test_only_unowned_legacy_receipt_is_available(self):
-        legacy = Product.objects.create(url="https://legacy.example")
-        owned = Product.objects.create(
-            url="https://owned.example",
-            advertiser=self.advertiser,
-            receipt_enabled=False,
-        )
-        self.assertEqual(
-            self.client.get(f"/api/submissions/{legacy.receipt_token}/").status_code, 200
-        )
-        self.assertEqual(
-            self.client.get(f"/api/submissions/{owned.receipt_token}/").status_code, 404
         )
 
     def test_suspended_owner_product_is_not_recommended(self):
