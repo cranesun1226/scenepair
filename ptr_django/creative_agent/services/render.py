@@ -43,19 +43,19 @@ def cover(image, size):
 def fit_lines(draw, text, box_width, font_size, min_size, max_lines):
     for size in range(font_size, min_size - 1, -4):
         current_font = font(size)
-        words = list(text)
         lines = []
-        line = ""
-        for character in words:
-            candidate = line + character
-            if draw.textlength(candidate, font=current_font) <= box_width:
-                line = candidate
-            else:
-                if line:
-                    lines.append(line)
-                line = character
-        if line:
-            lines.append(line)
+        for paragraph in text.splitlines() or [""]:
+            line = ""
+            for character in paragraph:
+                candidate = line + character
+                if draw.textlength(candidate, font=current_font) <= box_width:
+                    line = candidate
+                else:
+                    if line:
+                        lines.append(line)
+                    line = character
+            if line:
+                lines.append(line)
         if len(lines) <= max_lines:
             return lines, current_font
     raise RenderError("TEXT_OVERFLOW")

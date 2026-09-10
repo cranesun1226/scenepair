@@ -101,7 +101,7 @@ class FakeProvider:
                 "cta": "LEARN_MORE",
             },
             "image_copy": {
-                "headline": "할 일을 한눈에",
+                "headline": "할 일을\n한눈에",
                 "supporting": "흩어진 작업을 한곳에서 정리하세요",
                 "badge": None,
                 "cta_label": "자세히 보기",
