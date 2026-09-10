@@ -6,4 +6,5 @@ urlpatterns = [
     path("api/", include("accounts.urls")),
     path("api/", include("growth.urls")),
     path("api/", include("meta_ads.urls")),
+    path("api/", include("creative_agent.urls")),
 ]
