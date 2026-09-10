@@ -112,6 +112,8 @@ class ExperimentAdmin(admin.ModelAdmin):
                     "channel",
                     "budget",
                     "status",
+                    "target_cost_per_outbound",
+                    "public_summary",
                     "starts_at",
                     "ends_at",
                 ]

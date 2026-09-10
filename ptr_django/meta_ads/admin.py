@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.core.exceptions import PermissionDenied
 
 from .models import (
     ExperimentMetaBinding,
@@ -11,6 +12,7 @@ from .models import (
     MetaSyncCoverage,
     MetaSyncJob,
 )
+from .services.bindings import invalidate_tracking, verify_tracking
 
 
 class ReadOnlyMetaAdmin(admin.ModelAdmin):
@@ -54,9 +56,44 @@ class MetaCampaignAdmin(ReadOnlyMetaAdmin):
 
 
 @admin.register(ExperimentMetaBinding)
-class ExperimentMetaBindingAdmin(ReadOnlyMetaAdmin):
+class ExperimentMetaBindingAdmin(admin.ModelAdmin):
     list_display = ["experiment", "campaign", "measurement_status", "bound_at", "verified_at"]
     list_filter = ["measurement_status"]
+    readonly_fields = [
+        "experiment",
+        "campaign",
+        "tracking_key",
+        "bound_at",
+        "measurement_status",
+        "comparable_from",
+        "verified_by",
+        "verified_at",
+        "invalidated_at",
+    ]
+    actions = ["mark_verified", "mark_invalid"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.has_perm("meta_ads.verify_tracking")
+
+    @admin.action(description="선택한 실험 링크를 확인 완료로 표시")
+    def mark_verified(self, request, queryset):
+        if not request.user.has_perm("meta_ads.verify_tracking"):
+            raise PermissionDenied("Meta 링크 확인 권한이 필요합니다.")
+        for binding in queryset:
+            verify_tracking(binding.id, request.user)
+
+    @admin.action(description="선택한 실험 링크를 측정 오류로 표시")
+    def mark_invalid(self, request, queryset):
+        if not request.user.has_perm("meta_ads.verify_tracking"):
+            raise PermissionDenied("Meta 링크 확인 권한이 필요합니다.")
+        for binding in queryset:
+            invalidate_tracking(binding.id, request.user)
 
 
 @admin.register(MetaSyncJob)

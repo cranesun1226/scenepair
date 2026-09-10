@@ -32,6 +32,14 @@ services:
       LEGACY_RECEIPT_SUNSET_AT: ${LEGACY_RECEIPT_SUNSET_AT:-}
       IDENTITY_HMAC_KEY: ${IDENTITY_HMAC_KEY:-local-identity-hmac-key-change-before-deployment}
       ACCOUNT_JOB_ENCRYPTION_KEY: ${ACCOUNT_JOB_ENCRYPTION_KEY:-}
+      META_ADS_ENABLED: ${META_ADS_ENABLED:-False}
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-}
+      META_GRAPH_API_VERSION: ${META_GRAPH_API_VERSION:-}
+      META_TOKEN_ENCRYPTION_KEY: ${META_TOKEN_ENCRYPTION_KEY:-}
+      META_TOKEN_ENCRYPTION_KEY_RING: ${META_TOKEN_ENCRYPTION_KEY_RING:-}
+      META_SUBJECT_HMAC_KEY: ${META_SUBJECT_HMAC_KEY:-local-meta-subject-hmac-key-change-before-deployment}
     ports: ["127.0.0.1:${DJANGO_HOST_PORT:-8100}:8000"]
     volumes: ["./ptr_django:/app"]
     depends_on:
@@ -53,6 +61,26 @@ services:
       KAKAO_APP_ID: ${KAKAO_APP_ID:-}
       KAKAO_ADMIN_KEY: ${KAKAO_ADMIN_KEY:-}
       IDENTITY_HMAC_KEY: ${IDENTITY_HMAC_KEY:-local-identity-hmac-key-change-before-deployment}
+    volumes: ["./ptr_django:/app"]
+    depends_on:
+      django: { condition: service_healthy }
+  meta-worker:
+    build: ./ptr_django
+    command: python manage.py process_meta_jobs --loop
+    environment:
+      DEBUG: ${DEBUG:-True}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-porturun-local-development-only}
+      DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,django}
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
+      META_ADS_ENABLED: ${META_ADS_ENABLED:-False}
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-}
+      META_GRAPH_API_VERSION: ${META_GRAPH_API_VERSION:-}
+      META_TOKEN_ENCRYPTION_KEY: ${META_TOKEN_ENCRYPTION_KEY:-}
+      META_TOKEN_ENCRYPTION_KEY_RING: ${META_TOKEN_ENCRYPTION_KEY_RING:-}
+      META_SUBJECT_HMAC_KEY: ${META_SUBJECT_HMAC_KEY:-local-meta-subject-hmac-key-change-before-deployment}
     volumes: ["./ptr_django:/app"]
     depends_on:
       django: { condition: service_healthy }
