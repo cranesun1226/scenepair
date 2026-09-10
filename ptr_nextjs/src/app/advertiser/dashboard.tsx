@@ -1,19 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { ProductList } from "@/lib/products";
+import { getPublicConfig } from "@/lib/config";
 
 export function AdvertiserDashboard() {
   const router = useRouter();
   const [data, setData] = useState<ProductList | null>(null);
   const [error, setError] = useState("");
+  const [creativeEnabled, setCreativeEnabled] = useState(false);
   useEffect(() => { void api<ProductList>("advertiser/products/").then(setData).catch(caught => { if (caught instanceof ApiError && [401, 403].includes(caught.status)) router.replace(caught.code === "CONSENT_REQUIRED" ? "/consents" : "/login?return_to=/advertiser"); else setError(caught instanceof Error ? caught.message : "제품을 불러오지 못했어요."); }); }, [router]);
+  useEffect(() => { void getPublicConfig().then(config => setCreativeEnabled(config.ai_creative_enabled)).catch(() => undefined); }, []);
   return <>
-    <div className="account-heading"><div><h1>내 광고</h1><p>등록한 제품의 검토 상태를 확인하세요.</p></div><Link className="button" href="/advertiser/products/new">제품 등록 <ArrowUpRight aria-hidden="true" /></Link></div>
+    <div className="account-heading"><div><h1>내 광고</h1><p>등록한 제품의 검토 상태를 확인하세요.</p></div><div className="account-heading-actions">{creativeEnabled && <Link className="button secondary" href="/advertiser/creatives/new"><Sparkles aria-hidden="true"/>AI 광고 초안</Link>}<Link className="button" href="/advertiser/products/new">제품 등록 <ArrowUpRight aria-hidden="true" /></Link></div></div>
     {error && <div className="notice" role="alert">{error}</div>}
     {!data && !error && <p role="status">제품을 불러오는 중…</p>}
     {data?.count === 0 && <section className="account-empty"><h2>첫 제품을 등록해보세요.</h2><p>URL 하나로 접수하면 운영팀 검토 후 이 화면에서 결과를 알려드려요.</p><Link className="button" href="/advertiser/products/new">첫 제품 등록</Link></section>}
