@@ -4,6 +4,7 @@
 node_modules/
 .pnpm-store/
 .next/
+ptr_nextjs/next-env.d.ts
 .venv/
 __pycache__/
 *.pyc
