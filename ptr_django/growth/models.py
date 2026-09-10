@@ -99,6 +99,15 @@ class Experiment(models.Model):
     starts_at = models.DateTimeField("시작", default=timezone.now)
     ends_at = models.DateTimeField("종료 (선택)", null=True, blank=True)
     learnings = models.TextField("실험 결과 / 다음 할 일", blank=True)
+    target_cost_per_outbound = models.DecimalField(
+        "목표 제품 이동당 비용 (원)",
+        max_digits=12,
+        decimal_places=0,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+    )
+    public_summary = models.TextField("운영팀 공개 요약", blank=True, max_length=1500)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def clean(self):
@@ -140,6 +149,10 @@ class Experiment(models.Model):
 
 
 class Visit(models.Model):
+    class TrafficSource(models.TextChoices):
+        META_LINK = "meta_link", "Meta 전용 실험 링크"
+        LEGACY_OR_OTHER = "legacy_or_other", "기존 또는 일반 유입"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     experiment = models.ForeignKey(
         Experiment, on_delete=models.PROTECT, related_name="visits", null=True, blank=True
@@ -148,6 +161,26 @@ class Visit(models.Model):
     need = models.CharField(max_length=30, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     answered_at = models.DateTimeField(null=True, blank=True)
+    traffic_source = models.CharField(
+        max_length=24,
+        choices=TrafficSource,
+        default=TrafficSource.LEGACY_OR_OTHER,
+    )
+    meta_binding = models.ForeignKey(
+        "meta_ads.ExperimentMetaBinding",
+        on_delete=models.PROTECT,
+        related_name="visits",
+        null=True,
+        blank=True,
+    )
+    client_event_id = models.UUIDField(null=True, blank=True, unique=True)
+    client_request_hash = models.CharField(max_length=64, blank=True)
+
+    def clean(self):
+        if self.traffic_source == self.TrafficSource.META_LINK and not self.meta_binding_id:
+            raise ValidationError("Meta 링크 방문에는 연결 정보가 필요합니다.")
+        if self.meta_binding_id and self.experiment_id != self.meta_binding.experiment_id:
+            raise ValidationError("방문의 실험과 Meta 연결의 실험이 일치해야 합니다.")
 
 
 class Recommendation(models.Model):
