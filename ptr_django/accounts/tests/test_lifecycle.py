@@ -15,23 +15,18 @@ from accounts.models import (
     ConsentAcceptance,
     ConsentDocument,
     IdentityDeletionLock,
-    OwnershipClaim,
     ReauthProof,
     SocialIdentity,
     UnlinkEvent,
 )
 from accounts.services.auth import digest
 from accounts.services.jobs import cleanup_expired_records, process_job
-from accounts.services.ownership import approve_claim
 from growth.models import Experiment, Product
 
 
 @override_settings(
-    ADVERTISER_KAKAO_ENABLED=True,
     KAKAO_APP_ID="12345",
-    KAKAO_WEBHOOK_ADMIN_KEY="webhook-key",
     KAKAO_ADMIN_KEY="admin-key",
-    LEGACY_RECEIPT_SUNSET_AT="2099-01-01T00:00:00Z",
 )
 class AccountLifecycleTests(TestCase):
     def setUp(self):
@@ -81,7 +76,7 @@ class AccountLifecycleTests(TestCase):
             "/api/webhooks/kakao/unlink/",
             {"app_id": "12345", "user_id": "987654321", "referrer_type": "UNLINK_FROM_APPS"},
             format="multipart",
-            HTTP_AUTHORIZATION="KakaoAK webhook-key",
+            HTTP_AUTHORIZATION="KakaoAK admin-key",
         )
         self.assertEqual(response.status_code, 200, response.data)
         self.profile.refresh_from_db()
@@ -106,7 +101,7 @@ class AccountLifecycleTests(TestCase):
                 "/api/webhooks/kakao/unlink/",
                 payload,
                 format="multipart",
-                HTTP_AUTHORIZATION="KakaoAK webhook-key",
+                HTTP_AUTHORIZATION="KakaoAK admin-key",
             ).status_code,
             403,
         )
@@ -178,28 +173,6 @@ class AccountLifecycleTests(TestCase):
         preview = self.client.get("/api/account/withdrawal-preview/")
         self.assertFalse(preview.data["can_withdraw"])
         self.assertEqual(preview.data["blockers"], ["RUNNING_EXPERIMENT"])
-
-    def test_legacy_ownership_claim_approval_disables_receipt(self):
-        legacy = Product.objects.create(url="https://legacy.example")
-        csrf = self.login()
-        response = self.client.post(
-            "/api/account/ownership-claims/",
-            {"receipt_token": str(legacy.receipt_token)},
-            format="json",
-            HTTP_X_CSRFTOKEN=csrf,
-            HTTP_ORIGIN="http://localhost:3100",
-        )
-        self.assertEqual(response.status_code, 202, response.data)
-        claim = OwnershipClaim.objects.get()
-        old_token = legacy.receipt_token
-        approve_claim(claim.id, self.user)
-        legacy.refresh_from_db()
-        self.assertEqual(legacy.advertiser, self.account)
-        self.assertFalse(legacy.receipt_enabled)
-        self.assertNotEqual(legacy.receipt_token, old_token)
-        self.assertEqual(
-            self.client.get(f"/api/submissions/{old_token}/").status_code, 404
-        )
 
     def test_stale_incomplete_accounts_are_scheduled_for_unlink_and_purge(self):
         for index, account_status in enumerate(

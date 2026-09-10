@@ -25,7 +25,7 @@
 
 | 현재 근거 | 현재 동작 | 목표 동작 |
 | --- | --- | --- |
-| `ptr_nextjs/src/components/submit-form.tsx` | 비회원 URL 제출 후 `/s/{token}` | URL 임시 보관 → 카카오 로그인/가입 → 제출 확인 → 계정 귀속 제품 생성 |
+| `ptr_nextjs/src/components/submit-form.tsx` | 비회원 URL 제출 | URL 임시 보관 → 카카오 로그인/가입 → 제출 확인 → 계정 귀속 제품 생성 |
 | `ptr_django/growth/views.py::submit` | 호출자 구분 없이 Product 생성 | ACTIVE 광고주만 생성, 소유자는 서버가 설정 |
 | `growth/models.py::Product` | 소유자 없음, receipt_token 필수 | advertiser FK와 접수 링크 활성 여부 추가 |
 | `growth/views.py::receipt` | 토큰 소지만으로 조회 | 기존 미귀속 제품만 한시적 유지, 계정 귀속 시 즉시 폐기 |
@@ -121,7 +121,6 @@ flowchart TD
 | `/account/restricted` | 이용 제한 또는 탈퇴 처리 중에 해당하는 고정 설명, 문의 경로, 로그아웃 | 서버의 공개 사유 코드만 렌더링. 내부 운영 메모 비노출 |
 | `/account/withdraw` | 소유 제품 수, 진행 실험 유무, 삭제 대상, 보관 안내, 「탈퇴를 진행합니다」 확인 체크, 「카카오로 본인 확인 후 탈퇴」 | §12의 재인증과 탈퇴 검사. 마지막 확정 클릭 전 삭제 없음 |
 | `/account/withdrawn` | 「탈퇴 신청이 완료됐어요. 계정 이용이 종료되었으며 데이터 정리를 진행해요」 | 홈 이동. 실제 삭제 완료 전 「모든 정보가 삭제됐어요」 사용 금지 |
-| `/s/{token}` | 이전 접수 링크: 조회 + 「카카오 계정으로 관리하기」 | §11의 소유권 확인 절차. 로그인만으로 자동 귀속하지 않음 |
 
 ### 3.3 가입 폼 정확한 검증
 
@@ -305,9 +304,6 @@ JSON API는 trailing slash를 사용한다. 인증 관련 응답은 모두 no-st
 | GET `/api/advertiser/products/` | `page` 양의 정수 | 200 `{count,next,previous,results:[...]}` | ACTIVE + 최신 동의. 페이지 20, created_at DESC/id DESC |
 | POST `/api/submissions/` | `{url}` + Idempotency-Key | 201 `{id,url,status,status_label,public_note,created_at,updated_at}` | ACTIVE + 최신 동의, 401/403/409/429 |
 | GET `/api/advertiser/products/{uuid}/` | 없음 | 200 제품 상세 | ACTIVE + 최신 동의, 본인 scope의 404 |
-| GET `/api/submissions/{token}/` | 기존 UUID 토큰 | 200 기존 ReceiptSerializer | 미귀속·활성·이전 기간만. 그 외 404 |
-| POST `/api/account/ownership-claims/` | `{receipt_token}` | 202 `{claim_id,status:"pending"}` | ACTIVE + 최신 동의, 유효한 미귀속 제품만 |
-| GET `/api/account/ownership-claims/` | 없음 | 200 `{results:[{id,status,created_at}]}` | 본인 신청만, page 20 |
 | GET `/api/account/withdrawal-preview/` | 없음 | 200 `{product_count,running_experiment_count,can_withdraw,blockers,retention_notice_version}` | ACTIVE/제한 세션, 최신 동의 불필요 |
 | POST `/api/account/withdraw/` | `{confirm:true,retention_notice_version}` + Idempotency-Key | 202 `{status:"WITHDRAWAL_PENDING"}` + 쿠키 제거 | 5분 일회성 재인증 증명, 409 진행 실험/안내 변경 |
 | POST `/api/webhooks/kakao/unlink/` | form app_id/user_id/referrer_type | 200, 3초 이내 | 전용 인증. 위조 401, 앱 불일치 403, 저장 실패 503 |
@@ -388,24 +384,7 @@ PENDING/제한 사용자는 advertiser_account가 null일 수 있다. authentica
 
 ## 11. 기존 비회원 제품의 이전
 
-### 11.1 출시 시점 변경
-
-- 기존 Product는 advertiser=NULL, receipt_enabled=True로 migration한다. 신규 제품은 반드시 소유자와 함께 생성한다.
-- 새 배포 즉시 비회원 POST `/api/submissions/`는 401로 변경한다. 기존 프론트와의 배포 순서는 §16을 따른다.
-- 기존 `/s/{token}`은 `LEGACY_RECEIPT_SUNSET_AT`까지 현재 수준의 조회만 유지한다. 기본 종료는 계정 기능 출시일 + 90일. 종료 일시는 UTC 환경값으로 고정하고 화면에 한국 날짜로 표시한다.
-- 안내: 「이 접수를 카카오 계정에서 관리할 수 있어요. 기존 링크 조회는 YYYY년 M월 D일까지 지원해요」.
-- 조회 가능 토큰이라는 사실만으로 소유권을 자동 부여하지 않는다. 과거 링크가 공유됐을 수 있다.
-
-### 11.2 귀속 절차
-
-1. 기존 링크에서 로그인 후 돌아와 명시적으로 「내 계정으로 관리 신청」을 클릭한다. token은 state/return_to에 넣지 않고 같은 탭 임시 저장 후 POST 본문으로 전달한다. 성공/만료 시 지운다.
-2. 서버는 미귀속·receipt_enabled·종료 전 조건을 확인하고 OwnershipClaim 생성. 로그인 후에는 저장된 legacy token이 있으면 가입/동의 완료 다음에 `/s/{token}`으로 복귀하되, 서버 return_to를 확장하지 않고 같은 탭 저장값의 UUID 형식을 검증하여 프론트가 이동한다. 동일 신청자·제품의 기존 pending 요청은 같은 결과 반환. 타인이 신청 중인 경우 신청자 정보를 숨기고 409 `CLAIM_UNAVAILABLE`.
-3. UI는 「접수 관리 권한을 확인하고 있어요. 운영팀 안내를 기다려주세요」. 아직 제품 목록에 소유 제품으로 표시하지 않는다.
-4. 운영자는 제품 도메인 관리 증명(DNS TXT에 운영자가 발급한 일회성 nonce 게시, 유효기간 7일) 또는 기존에 확인된 계약/운영 관계를 검증한다. 운영자가 DNS를 확인하고 evidence_reference에 확인 결과·시각을 기록한다. 사용자가 임의 제출한 URL을 서버가 fetch하는 기능은 만들지 않는다.
-5. 승인 service는 Product `SELECT FOR UPDATE`, 아직 owner 없음 재검사 → advertiser 지정 → receipt_enabled=False, receipt_disabled_at 저장, receipt_token 회전 → Claim 승인과 감사 로그를 같은 transaction에 커밋한다.
-6. 이후 이전 토큰 조회는 소유자에게도 404. 로그인 계정의 제품 상세로만 접근한다. 신청 이력에서 approved 확인 후 제품 목록 새로고침.
-7. 이미 귀속된 제품을 다른 사용자에게 자동 재귀속하지 않는다. 분쟁은 운영자 수동 확인 대상이다.
-8. 종료 후 미귀속 제품은 공개 추천 후보에서 제외하고 진행 실험은 중지 확인 대상으로 보낸다. 연결된 이력과 보관 근거를 확인한 뒤 §13 정책으로 정리한다. DB 행을 일괄 CASCADE 삭제하지 않는다.
+비회원 접수 링크 조회와 계정 귀속 신청은 지원을 종료했다. 공개 API와 화면은 제거하고, 기존 미귀속 제품은 추천 대상에서 제외한다. 과거 DB 행과 처리 이력은 데이터 보존 정책에 따라 유지하며 이번 정리에서 일괄 삭제하지 않는다.
 
 ## 12. 카카오 연결 해제와 회원 탈퇴
 
@@ -556,17 +535,16 @@ Django 테스트는 PostgreSQL에서 unique·잠금·transaction 경합을 검�
 | `ptr_nextjs/src/app/login`, `signup`, `consents`, `account/*`, `advertiser/*` | §3 화면과 route guard |
 | `ptr_nextjs/src/components/submit-form.tsx`, `shell.tsx` | 가입 진입·초안·회원 헤더 |
 | `ptr_nextjs/src/lib/api.ts` | HTTP method 옵션, CSRF, 204 처리, 오류 code |
-| `ptr_nextjs/src/app/s/[token]/` | legacy 기한·귀속 신청 |
 | `ptr_nextjs/src/app/privacy`, `terms`, `legal/personal-data` | 처리방침·약관·동의 전문 |
 | `.env.example`, `docker-compose.yml`, README | 변수 이름, worker, 실행·운영 안내. 실제 키 커밋 금지 |
 
 ### 16.2 단계별 배포
 
 1. DB 백업·기존 미귀속 제품/진행 실험 수 확인. nullable FK와 새 테이블을 먼저 배포한다. 기존 User/admin 마이그레이션은 변경하지 않는다.
-2. 카카오 테스트 앱·callback·웹훅·worker 구성 및 인증/가입 API를 배포한다. 기능 플래그 `ADVERTISER_KAKAO_ENABLED=False`에서는 새 진입을 닫고 기존 동작을 유지한다.
-3. 새로운 프론트, 동의 전문, 로그인/신규 제출 보호를 준비한다. 새로운 프론트는 feature config를 보고 같은 플래그로 동작하도록 한다.
-4. 전환 직전 짧게 신규 제출을 maintenance 상태(503 + Retry-After)로 닫는다. 프론트 배포·인증 강제·플래그 활성화 후 다시 연다. 카카오 계정 기능 공개 이후 익명 신규 제출을 허용하는 시간차를 만들지 않는다.
-5. 실제 테스트 광고주로 가입→제출→로그아웃→재로그인 확인. 운영 데이터에서 삭제 테스트하지 않는다. legacy 기한과 문의 경로를 확인한다.
+2. 카카오 테스트 앱·callback·웹훅·worker 구성 및 인증/가입 API를 배포한다. 설정 검증이 끝날 때까지 외부 광고주 진입은 배포 계층에서 닫아 둔다.
+3. 새로운 프론트, 동의 전문, 로그인/신규 제출 보호를 준비한다.
+4. 전환 직전 짧게 신규 제출을 maintenance 상태(503 + Retry-After)로 닫는다. 프론트와 인증 강제 배포가 모두 끝난 뒤 다시 열어 익명 신규 제출을 허용하는 시간차를 만들지 않는다.
+5. 실제 테스트 광고주로 가입→제출→로그아웃→재로그인 확인. 운영 데이터에서 삭제 테스트하지 않는다. 운영 문의 경로를 확인한다.
 6. 24시간 인증 오류·전환·소유권·worker 지연 관측 후 일반 운영으로 전환한다.
 7. 롤백은 **신규 제출/가입 진입을 잠시 닫고 인증을 지원하는 직전 버전으로 복귀**한다. 계정 도입 전 익명 제출 버전으로 되돌리거나 귀속 제품의 receipt_enabled를 다시 True로 만들지 않는다. 추가한 데이터·소유권은 보존한다.
 
@@ -578,10 +556,9 @@ Django 테스트는 PostgreSQL에서 unique·잠금·transaction 경합을 검�
 | --- | --- |
 | `PUBLIC_SITE_URL` | 운영 담당: HTTPS 단일 출처 실도메인 |
 | `KAKAO_APP_ID`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` | 운영 담당: 환경별 앱, 카카오 로그인 활성화, callback 정확히 등록, secret 활성화 |
-| `KAKAO_ADMIN_KEY`, `KAKAO_WEBHOOK_ADMIN_KEY` | 운영 담당: API용 앱 어드민 키와 웹훅용 대표 키를 구분해 설정; 동일 값이어도 역할별 설정 유지 |
+| `KAKAO_ADMIN_KEY` | 운영 담당: 대표 어드민 키를 설정하고 카카오 로그인 API 호출 허용; 연결 해제 API와 웹훅 서명 검증에 함께 사용 |
 | 카카오 앱 동의항목 | 개발/운영: 회원번호 외 추가 scope 없이 실제 신규 계정 로그인 검증, 앱 자동 연결 기본 흐름 사용, OIDC/수동 가입완료 설정을 임의 활성화하지 않음 |
-| `LEGACY_RECEIPT_SUNSET_AT` | 운영 담당: 기능 공개일+90일의 고정 종료일 |
-| `ACCOUNT_JOB_ENCRYPTION_KEY`, `IDENTITY_HMAC_KEY` | 운영 담당: 비밀 저장소와 키 버전/회전 절차 |
+| `IDENTITY_HMAC_KEY` | 운영 담당: 비밀 저장소와 키 버전/회전 절차 |
 | 약관·수집 이용 전문·처리방침 | 서비스 책임자: 사업자/운영자 정보, 문의 창구, 이용 연령 정책, 보유기간·분쟁 보존 근거·외부 연결 해제 정책 확정 |
 | 운영 문의 경로 | 서비스 책임자: 실제 운영되는 URL/이메일. 예시 주소나 작동하지 않는 문의 버튼으로 출시 금지 |
 | 운영자 실험 중지/귀속 심사 | 운영 담당: 매체 중지 확인 및 DNS/기존 관계 확인 담당자 지정 |
@@ -596,4 +573,4 @@ Django 테스트는 PostgreSQL에서 unique·잠금·transaction 경합을 검�
 - [카카오 로그인 REST API](https://developers.kakao.com/docs/ko/kakaologin/rest-api): 인가 코드·토큰·사용자 정보·재인증·연결 해제 요청의 외부 계약.
 - [카카오 로그인 웹훅](https://developers.kakao.com/docs/ko/kakaologin/callback): 외부 연결 해제 인증·필드·응답 시간.
 - [카카오 로그인 디자인 가이드](https://developers.kakao.com/docs/ko/kakaologin/design-guide): 공식 버튼 사용 기준.
-- 공식 문서 확인일: 2026-09-09. 세션 기간, 최소 가입 필드, 자체 상태, API 경로, 삭제 기한, 소유권 이전, UI 문구는 포투런을 위한 **이 문서의 설계 결정**이다. 카카오가 강제하는 정책이나 법률의 확정 해석으로 취급하지 않는다.
+- 공식 문서 확인일: 2026-09-10. 세션 기간, 최소 가입 필드, 자체 상태, API 경로, 삭제 기한, 소유권 이전, UI 문구는 포투런을 위한 **이 문서의 설계 결정**이다. 카카오가 강제하는 정책이나 법률의 확정 해석으로 취급하지 않는다.

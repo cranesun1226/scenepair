@@ -17,8 +17,8 @@ const config: NextConfig = {
       { key: "Referrer-Policy", value: "same-origin" },
       { key: "X-Content-Type-Options", value: "nosniff" },
       { key: "X-Frame-Options", value: "DENY" },
-    ] }, { source: "/s/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] }];
-    const privatePages = ["/login", "/signup", "/consents", "/account/:path*", "/advertiser/:path*", "/s/:path*"];
+    ] }];
+    const privatePages = ["/login", "/signup", "/consents", "/account/:path*", "/advertiser/:path*"];
     return [...security, ...privatePages.map(source => ({ source, headers: [{ key: "Cache-Control", value: "private, no-store" }] }))];
   },
 };

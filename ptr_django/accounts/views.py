@@ -14,14 +14,11 @@ from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, throttle_classes
 from rest_framework.response import Response
 
-from growth.models import Product
-
 from .authentication import AdvertiserSessionAuthentication
 from .models import (
     AccountProfile,
     AdvertiserAccount,
     ConsentAcceptance,
-    OwnershipClaim,
     SocialIdentity,
     UnlinkEvent,
 )
@@ -35,7 +32,6 @@ from .services.auth import (
 )
 from .services.consents import current_consent_documents, has_current_consents
 from .services.kakao import KakaoClient, KakaoError
-from .services.ownership import OwnershipError, request_claim
 from .services.session import authenticated_profile, next_path_for
 from .services.withdrawal import (
     WithdrawalError,
@@ -51,7 +47,6 @@ from .throttles import (
     OAuthCallbackIpThrottle,
     OAuthStartBrowserThrottle,
     OAuthStartIpThrottle,
-    OwnershipClaimAccountThrottle,
     SignupSessionThrottle,
 )
 
@@ -99,11 +94,9 @@ def public_config(request):
     return no_store(
         Response(
             {
-                "advertiser_kakao_enabled": settings.ADVERTISER_KAKAO_ENABLED,
                 "meta_ads_enabled": settings.META_ADS_ENABLED,
                 "ai_creative_enabled": settings.AI_CREATIVE_ENABLED,
                 "meta_publish_enabled": settings.META_PUBLISH_ENABLED,
-                "legacy_receipt_sunset_at": settings.LEGACY_RECEIPT_SUNSET_AT or None,
             }
         )
     )
@@ -116,10 +109,6 @@ def public_config(request):
 def kakao_start(request):
     if rejected := csrf_failure(request):
         return rejected
-    if not settings.ADVERTISER_KAKAO_ENABLED:
-        return no_store(
-            api_error("AUTH_NOT_AVAILABLE", "카카오 로그인을 준비하고 있어요.", status.HTTP_503_SERVICE_UNAVAILABLE)
-        )
     if not all([settings.KAKAO_APP_ID, settings.KAKAO_REST_API_KEY, settings.KAKAO_CLIENT_SECRET]):
         return no_store(
             api_error("AUTH_NOT_CONFIGURED", "로그인 설정을 확인하고 있어요.", status.HTTP_503_SERVICE_UNAVAILABLE)
@@ -439,70 +428,14 @@ def withdraw(request):
 
 
 @never_cache
-@csrf_protect
-@api_view(["POST", "GET"])
-@authentication_classes([AdvertiserSessionAuthentication])
-@throttle_classes([OwnershipClaimAccountThrottle])
-def ownership_claims(request):
-    if request.method == "POST" and (rejected := csrf_failure(request)):
-        return rejected
-    account_profile = authenticated_profile(request)
-    if (
-        not account_profile
-        or account_profile.status != AccountProfile.Status.ACTIVE
-        or not has_current_consents(request.user)
-    ):
-        return no_store(api_error("AUTH_REQUIRED", "광고주 로그인이 필요합니다.", 401))
-    account = request.user.advertiser_account
-    if request.method == "GET":
-        claims = OwnershipClaim.objects.filter(claimant=account)[:20]
-        return no_store(
-            Response(
-                {
-                    "results": [
-                        {
-                            "id": str(claim.id),
-                            "status": claim.status,
-                            "created_at": claim.created_at,
-                        }
-                        for claim in claims
-                    ]
-                }
-            )
-        )
-    from growth.views import legacy_receipts_available
-
-    if not legacy_receipts_available():
-        return no_store(api_error("CLAIM_UNAVAILABLE", "관리 신청 기간이 끝났습니다.", 409))
-    try:
-        token = uuid.UUID(str(request.data.get("receipt_token", "")))
-    except ValueError:
-        return no_store(api_error("INVALID_RECEIPT_TOKEN", "접수 링크를 확인해주세요.", 400))
-    product = Product.objects.filter(
-        receipt_token=token,
-        advertiser__isnull=True,
-        receipt_enabled=True,
-    ).first()
-    if not product:
-        return no_store(api_error("CLAIM_UNAVAILABLE", "관리 신청을 할 수 없는 접수입니다.", 409))
-    try:
-        claim = request_claim(product.id, account)
-    except OwnershipError:
-        return no_store(api_error("CLAIM_UNAVAILABLE", "이미 확인 중인 접수입니다.", 409))
-    return no_store(
-        Response({"claim_id": str(claim.id), "status": claim.status}, status=202)
-    )
-
-
-@never_cache
 @csrf_exempt
 @api_view(["POST"])
 @authentication_classes([])
 @throttle_classes([])
 def kakao_unlink_webhook(request):
-    expected = f"KakaoAK {settings.KAKAO_WEBHOOK_ADMIN_KEY}"
+    expected = f"KakaoAK {settings.KAKAO_ADMIN_KEY}"
     provided = request.headers.get("Authorization", "")
-    if not settings.KAKAO_WEBHOOK_ADMIN_KEY or not hmac.compare_digest(provided, expected):
+    if not settings.KAKAO_ADMIN_KEY or not hmac.compare_digest(provided, expected):
         return no_store(api_error("WEBHOOK_UNAUTHORIZED", "인증되지 않은 요청입니다.", 401))
     app_id = str(request.data.get("app_id", ""))
     subject = str(request.data.get("user_id", ""))

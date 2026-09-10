@@ -15,7 +15,7 @@ from creative_agent.models import CreativeProject, CreativeRun
 from growth.models import Product
 
 
-@override_settings(ADVERTISER_KAKAO_ENABLED=True, AI_CREATIVE_ENABLED=True)
+@override_settings(AI_CREATIVE_ENABLED=True)
 class CreativeApiTests(TestCase):
     def setUp(self):
         self.client = APIClient(enforce_csrf_checks=True)

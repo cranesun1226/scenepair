@@ -41,7 +41,6 @@ class ProductAdmin(admin.ModelAdmin):
         "receipt_disabled_at",
         "created_at",
         "updated_at",
-        "founder_link",
     ]
     fieldsets = [
         (
@@ -53,7 +52,6 @@ class ProductAdmin(admin.ModelAdmin):
                     "receipt_enabled",
                     "receipt_disabled_at",
                     "created_at",
-                    "founder_link",
                 ]
             },
         ),
@@ -66,16 +64,6 @@ class ProductAdmin(admin.ModelAdmin):
             {"fields": ["status", "public_note", "internal_notes", "updated_at"]},
         ),
     ]
-
-    @admin.display(description="제품 제작자 비공개 확인 링크")
-    def founder_link(self, obj):
-        if not obj or not obj.pk:
-            return "저장 후 생성됩니다."
-        url = f"{settings.PUBLIC_SITE_URL}/s/{obj.receipt_token}"
-        if obj.advertiser_id or not obj.receipt_enabled:
-            return "계정에 귀속되어 기존 링크가 비활성화됐습니다."
-        return format_html('<a href="{}" target="_blank" rel="noreferrer">{}</a>', url, url)
-
 
 @admin.register(Experiment)
 class ExperimentAdmin(admin.ModelAdmin):

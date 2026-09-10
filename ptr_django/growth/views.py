@@ -1,10 +1,9 @@
 import hashlib
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponseRedirect
@@ -30,11 +29,9 @@ from .models import Experiment, Product, Recommendation, Visit
 from .serializers import (
     AdvertiserProductSerializer,
     MatchSerializer,
-    ReceiptSerializer,
     SubmissionSerializer,
     VisitSerializer,
 )
-from .throttles import SubmissionThrottle
 from .validators import NEEDS, ROLES
 
 
@@ -49,29 +46,11 @@ def active_experiments():
         .filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now))
         .select_related("product")
     )
-    if settings.ADVERTISER_KAKAO_ENABLED:
-        owners = Q(
-            product__advertiser__isnull=False,
-            product__advertiser__owner_user__account_profile__status=AccountProfile.Status.ACTIVE,
-        )
-        legacy = Q(product__advertiser__isnull=True) if legacy_receipts_available() else Q(pk__isnull=True)
-        queryset = queryset.filter(owners | legacy)
-    return queryset
-
-
-def legacy_receipts_available():
-    if not settings.ADVERTISER_KAKAO_ENABLED:
-        return True
-    value = settings.LEGACY_RECEIPT_SUNSET_AT
-    if not value:
-        return False
-    try:
-        sunset = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    if timezone.is_naive(sunset):
-        return False
-    return timezone.now() < sunset
+    owners = Q(
+        product__advertiser__isnull=False,
+        product__advertiser__owner_user__account_profile__status=AccountProfile.Status.ACTIVE,
+    )
+    return queryset.filter(owners)
 
 
 def active_advertiser(request):
@@ -111,24 +90,15 @@ def options(request):
 @never_cache
 @api_view(["POST"])
 @authentication_classes([AdvertiserSessionAuthentication])
-@throttle_classes(
-    [SubmissionThrottle, ProductSubmissionAccountThrottle, ProductSubmissionIpThrottle]
-)
+@throttle_classes([ProductSubmissionAccountThrottle, ProductSubmissionIpThrottle])
 def submit(request):
-    serializer = SubmissionSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    if not settings.ADVERTISER_KAKAO_ENABLED:
-        # 계정 기능 활성화 전에는 기존 비회원 접수 계약을 유지한다.
-        product = Product.objects.create(**serializer.validated_data)
-        return Response(
-            {"receipt_token": str(product.receipt_token), **ReceiptSerializer(product).data},
-            status=status.HTTP_201_CREATED,
-        )
     if rejected := csrf_failure(request):
         return rejected
     advertiser, error = active_advertiser(request)
     if error:
         return no_store(error)
+    serializer = SubmissionSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
     try:
         key = uuid.UUID(request.headers.get("Idempotency-Key", ""))
     except ValueError:
@@ -163,20 +133,6 @@ def submit(request):
         record.response_body = body
         record.save(update_fields=["response_status", "response_body"])
     return no_store(Response(body, status=status.HTTP_201_CREATED))
-
-
-@never_cache
-@api_view(["GET"])
-def receipt(request, token):
-    if not legacy_receipts_available():
-        return no_store(Response(status=404))
-    product = get_object_or_404(
-        Product,
-        receipt_token=token,
-        advertiser__isnull=True,
-        receipt_enabled=True,
-    )
-    return Response(ReceiptSerializer(product).data)
 
 
 @never_cache

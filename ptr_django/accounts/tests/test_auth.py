@@ -19,7 +19,6 @@ from accounts.services.kakao import KakaoIdentity
 
 
 @override_settings(
-    ADVERTISER_KAKAO_ENABLED=True,
     KAKAO_APP_ID="12345",
     KAKAO_REST_API_KEY="rest-key",
     KAKAO_CLIENT_SECRET="client-secret",

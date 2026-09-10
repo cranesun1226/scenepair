@@ -18,6 +18,5 @@ urlpatterns = [
     path("account/reconnect/", views.reconnect),
     path("account/withdrawal-preview/", views.withdrawal_preview),
     path("account/withdraw/", views.withdraw),
-    path("account/ownership-claims/", views.ownership_claims),
     path("webhooks/kakao/unlink/", views.kakao_unlink_webhook),
 ]
