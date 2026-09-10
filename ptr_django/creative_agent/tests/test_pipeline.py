@@ -1,5 +1,6 @@
 import io
 import tempfile
+import zipfile
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -7,7 +8,16 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.models import AccountProfile, AdvertiserAccount
-from creative_agent.models import CreativeAsset, CreativeRevision, CreativeRun
+from creative_agent.models import (
+    CreativeApproval,
+    CreativeAsset,
+    CreativeRegistration,
+    CreativeRevision,
+    CreativeRun,
+)
+from creative_agent.services.common import content_hash
+from creative_agent.services.deletion import process_next_deletion, purge_for_user
+from creative_agent.services.exports import build_export
 from creative_agent.services.pipeline import process_next_job
 from creative_agent.services.projects import create_project
 
@@ -199,3 +209,69 @@ class CreativePipelineTests(TestCase):
         self.assertEqual(run.status, CreativeRun.Status.NEEDS_INPUT)
         self.assertEqual(run.error_code, "CONTENT_INSUFFICIENT")
         self.assertEqual(provider.image_calls, 0)
+
+    def test_approval_export_uses_the_same_final_image_and_deletion_removes_it(self):
+        project, run = self.project()
+        self.drain(FakeProvider())
+        revision = CreativeRevision.objects.filter(run=run, status="ready").first()
+        snapshot = {
+            "schema_version": 1,
+            "project_id": str(project.id),
+            "revision_id": str(revision.id),
+            "payload": revision.payload,
+            "asset_sha256": revision.final_asset.sha256,
+            "destination": {},
+        }
+        approval = CreativeApproval.objects.create(
+            project=project,
+            revision=revision,
+            snapshot=snapshot,
+            snapshot_hash=content_hash(snapshot),
+            approved_by=self.user,
+        )
+        registration_snapshot = {
+            "schema_version": 1,
+            "approval_hash": approval.snapshot_hash,
+            "publish_config": None,
+            "destination": {},
+        }
+        registration = CreativeRegistration.objects.create(
+            project=project,
+            approval=approval,
+            destination_mode="direct_product",
+            channel="manual",
+            snapshot=registration_snapshot,
+            snapshot_hash=content_hash(registration_snapshot),
+            dedupe_key=f"test:{approval.id}",
+        )
+        export_asset, created = build_export(registration)
+        self.assertTrue(created)
+        with zipfile.ZipFile(io.BytesIO(open_export(export_asset))) as archive:
+            self.assertEqual(
+                set(archive.namelist()),
+                {"creative.png", "thumbnail.png", "copy.json", "campaign-draft.json", "사용안내.md"},
+            )
+            self.assertEqual(
+                content_hash_bytes(archive.read("creative.png")),
+                revision.final_asset.sha256,
+            )
+
+        self.assertGreater(purge_for_user(self.user), 0)
+        project.refresh_from_db()
+        self.assertEqual(project.status, "deleting")
+        self.assertEqual(project.manual_input, {})
+        while process_next_deletion():
+            pass
+        self.assertFalse(CreativeAsset.objects.exclude(status="deleted").exists())
+
+
+def open_export(asset):
+    from creative_agent.services.storage import read_bytes
+
+    return read_bytes(asset.storage_key)
+
+
+def content_hash_bytes(value):
+    import hashlib
+
+    return hashlib.sha256(value).hexdigest()

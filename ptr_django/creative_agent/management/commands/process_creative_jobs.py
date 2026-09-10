@@ -3,6 +3,7 @@ import time
 
 from django.core.management.base import BaseCommand
 
+from creative_agent.services.deletion import process_next_deletion
 from creative_agent.services.pipeline import process_next_job
 
 
@@ -21,11 +22,14 @@ class Command(BaseCommand):
             running = False
 
         signal.signal(signal.SIGTERM, stop)
-        if options["queue"] != "generation":
-            self.stdout.write("선택한 큐에는 처리할 구현이 없습니다.")
-            return
         while running:
-            processed = process_next_job()
+            processed = (
+                process_next_deletion()
+                if options["queue"] == "deletion"
+                else process_next_job()
+                if options["queue"] == "generation"
+                else False
+            )
             if not options["loop"] or not processed:
                 if not options["loop"]:
                     break

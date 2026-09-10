@@ -46,6 +46,7 @@ from creative_agent.serializers import (
 )
 from creative_agent.services.assets import AssetError, remove_asset, store_upload
 from creative_agent.services.common import canonical_json, content_hash
+from creative_agent.services.exports import build_export
 from creative_agent.services.projects import (
     CreativeServiceError,
     archive_project,
@@ -834,6 +835,40 @@ def registration_detail(request, registration_id):
         return error
     registration = get_object_or_404(CreativeRegistration, pk=registration_id, project__advertiser=advertiser)
     return no_store(Response(registration_data(registration)))
+
+
+@never_cache
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def export_registration(request, registration_id):
+    advertiser, error = checked_context(request, mutate=True)
+    if error:
+        return error
+    registration = get_object_or_404(
+        CreativeRegistration.objects.select_related(
+            "project", "approval__revision__final_asset"
+        ),
+        pk=registration_id,
+        project__advertiser=advertiser,
+    )
+
+    def export():
+        try:
+            asset, _created = build_export(registration)
+        except ValueError as exc:
+            raise CreativeServiceError(str(exc)) from exc
+        return 200, {"asset": asset_data(asset)}
+
+    try:
+        return idempotent_response(
+            request,
+            "creative_registration_export",
+            {"registration_id": str(registration.id), "snapshot_hash": registration.snapshot_hash},
+            export,
+        )
+    except CreativeServiceError as exc:
+        return creative_error(exc.code, exc.details)
 
 
 @never_cache
