@@ -24,6 +24,7 @@ from accounts.throttles import (
     ProductSubmissionIpThrottle,
 )
 from accounts.views import api_error, csrf_failure, no_store
+from meta_ads.models import ExperimentMetaBinding
 
 from .models import Experiment, Product, Recommendation, Visit
 from .serializers import (
@@ -226,9 +227,49 @@ def visit(request):
     serializer.is_valid(raise_exception=True)
     campaign = serializer.validated_data.get("campaign")
     experiment = get_object_or_404(active_experiments(), slug=campaign) if campaign else None
-    entry = Visit.objects.create(experiment=experiment)
+    tracking = serializer.validated_data.get("tracking")
+    binding = None
+    if experiment and tracking:
+        binding = ExperimentMetaBinding.objects.filter(
+            experiment=experiment, tracking_key=tracking
+        ).first()
+    traffic_source = (
+        Visit.TrafficSource.META_LINK if binding else Visit.TrafficSource.LEGACY_OR_OTHER
+    )
+    event_id = serializer.validated_data.get("client_event_id")
+    canonical = json.dumps(
+        {"campaign": campaign or "", "tracking": str(tracking) if tracking else ""},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    request_hash = hashlib.sha256(canonical.encode()).hexdigest()
+    with transaction.atomic():
+        if event_id:
+            entry, created = Visit.objects.get_or_create(
+                client_event_id=event_id,
+                defaults={
+                    "experiment": experiment,
+                    "meta_binding": binding,
+                    "traffic_source": traffic_source,
+                    "client_request_hash": request_hash,
+                },
+            )
+            if not created and entry.client_request_hash != request_hash:
+                return Response(
+                    {"error": {"code": "IDEMPOTENCY_CONFLICT", "message": "같은 방문 키의 내용이 달라요."}},
+                    status=409,
+                )
+        else:
+            entry = Visit.objects.create(
+                experiment=experiment,
+                meta_binding=binding,
+                traffic_source=traffic_source,
+                client_request_hash=request_hash,
+            )
+            created = True
     return Response(
-        {"id": str(entry.id), "campaign_name": experiment.name if experiment else None}, status=201
+        {"id": str(entry.id), "campaign_name": experiment.name if experiment else None},
+        status=201 if created else 200,
     )
 
 

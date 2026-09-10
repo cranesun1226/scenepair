@@ -104,6 +104,9 @@ def request_withdrawal(request, retention_notice_version, idempotency_key):
             status=Experiment.Status.RUNNING,
         ).exists():
             raise WithdrawalError("RUNNING_EXPERIMENT")
+        from meta_ads.services.deletion import request_user_deletion
+
+        request_user_deletion(request.user)
         proof = consume_reauth_proof(request, ReauthProof.Purpose.WITHDRAW)
         identity = SocialIdentity.objects.select_for_update().get(
             user=request.user, provider=SocialIdentity.Provider.KAKAO

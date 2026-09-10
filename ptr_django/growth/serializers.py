@@ -39,6 +39,8 @@ class AdvertiserProductSerializer(ReceiptSerializer):
 
 class VisitSerializer(serializers.Serializer):
     campaign = serializers.SlugField(max_length=80, required=False, allow_blank=True)
+    tracking = serializers.UUIDField(required=False, allow_null=True)
+    client_event_id = serializers.UUIDField(required=False, allow_null=True)
 
 
 class MatchSerializer(serializers.Serializer):
