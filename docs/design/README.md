@@ -19,6 +19,8 @@
 | `src/app/favicon.ico`, `icon.png` | 브라우저 탭·즐겨찾기 |
 | `src/app/apple-icon.png` | iPhone·iPad 홈 화면 |
 | `public/brand/social-card.png` | 공유 미리보기 |
+| `meta-ads-dashboard-concept.png` | Meta 실험 성과 대시보드 구현 기준 |
+| `meta-ads-integration-concept.png` | Meta 연결 설정 화면 구현 기준 |
 
 단색·반전 보조본은 `public/brand/logo-ink.*`, `logo-reverse.png`, `symbol-ink.png`, `symbol-lime.png`입니다.
 

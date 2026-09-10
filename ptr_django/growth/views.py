@@ -192,7 +192,11 @@ def advertiser_products(request):
     except ValueError:
         return no_store(api_error("INVALID_PAGE", "페이지를 확인해주세요.", 400))
     page_size = 20
-    queryset = Product.objects.filter(advertiser=advertiser).order_by("-created_at", "-id")
+    queryset = (
+        Product.objects.filter(advertiser=advertiser)
+        .prefetch_related("experiments__meta_binding")
+        .order_by("-created_at", "-id")
+    )
     count = queryset.count()
     start = (page - 1) * page_size
     results = AdvertiserProductSerializer(queryset[start : start + page_size], many=True).data
@@ -216,7 +220,11 @@ def advertiser_product(request, product_id):
     advertiser, error = active_advertiser(request)
     if error:
         return no_store(error)
-    product = get_object_or_404(Product, id=product_id, advertiser=advertiser)
+    product = get_object_or_404(
+        Product.objects.prefetch_related("experiments__meta_binding"),
+        id=product_id,
+        advertiser=advertiser,
+    )
     return no_store(Response(AdvertiserProductSerializer(product).data))
 
 
