@@ -41,7 +41,7 @@ def session_digest(request):
 
 
 def identity_hmac(subject):
-    key = settings.IDENTITY_HMAC_KEY.encode()
+    key = settings.KAKAO_IDENTITY_HMAC_KEY.encode()
     message = f"kakao:{settings.KAKAO_APP_ID}:{subject}".encode()
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 

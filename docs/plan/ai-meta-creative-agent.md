@@ -589,7 +589,7 @@ ZIP 구성은 `creative.png`, `thumbnail.png`, `copy.json`, `campaign-draft.json
 
 ### 11.2 읽기 권한과 쓰기 권한 분리
 
-현재 OAuth는 `META_LOGIN_CONFIG_ID`로 연결하고 token validation은 `ads_read`만 검사한다. B에는 `META_PUBLISH_ENABLED=False`, `META_PUBLISH_LOGIN_CONFIG_ID`를 추가하고 `MetaOAuthAttempt.Intent`에 `upgrade_publish`를 추가한다. 연결 목록 응답에 `can_read`, `can_publish`, `missing_permissions`를 추가한다.
+현재 OAuth는 `META_READ_LOGIN_CONFIG_ID`로 연결하고 token validation은 `ads_read`만 검사한다. B에는 `META_PUBLISH_LOGIN_CONFIG_ID`를 추가하고 `MetaOAuthAttempt.Intent`에 `upgrade_publish`를 추가한다. 연결 목록 응답에 `can_read`, `can_publish`, `missing_permissions`를 추가한다.
 
 - 광고 생성에 필요한 `ads_management` 및 사용 Page를 조회·광고에 사용할 권한을 **선택한 Meta Login 구성·Graph 버전·Page 자산 유형 기준으로 확인**한다. 후보는 pages_show_list/pages_read_engagement/pages_manage_ads지만 전부 항상 필수라고 하드코딩하지 않는다. 배포 preset의 required_scopes와 실제 Page task를 검증한다.
 - 기존 읽기 연결은 유지한다. 쓰기 연결을 취소하면 읽기 성과 기능을 사용할 수 있어야 한다. 증분 연결 성공 시 같은 Meta subject인지 확인하고 다른 subject면 기존 연결을 자동 교체하지 않는다.
@@ -684,7 +684,6 @@ CreativeRegistration을 독립 큐로 claim하고 CreativeJob과 동일한 lease
 | CREATIVE_STORAGE_BACKEND / ROOT | local / private volume, 운영은 private object storage |
 | CREATIVE_BROWSER_URL | 내부 browser 서비스 주소, 외부 UI에 노출 금지 |
 | CREATIVE_EGRESS_PROXY_URL | DNS/IP 검증 proxy, 우회 egress 금지 |
-| META_PUBLISH_ENABLED | False, AI flag와 독립 |
 | META_PUBLISH_LOGIN_CONFIG_ID | 쓰기 권한용 Meta Login 구성 |
 | META_PUBLISH_PRESET_VERSION | 실제 Graph 버전으로 검증한 Facebook Feed traffic preset |
 

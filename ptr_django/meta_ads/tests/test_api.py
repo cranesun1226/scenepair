@@ -15,18 +15,17 @@ from accounts.models import (
 )
 from growth.models import Experiment, Product
 from meta_ads.models import MetaAdAccount, MetaCampaign, MetaConnection
-from meta_ads.services.client import AdAccountData
+from meta_ads.services.client import AdAccountData, MetaClient
 from meta_ads.services.crypto import encrypt_secret, subject_digest
 
 FERNET_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
 
 
 @override_settings(
-    META_ADS_ENABLED=True,
+    META_ADS_CONFIGURED=True,
     META_APP_ID="123",
     META_APP_SECRET="secret",
-    META_LOGIN_CONFIG_ID="config",
-    META_GRAPH_API_VERSION="v24.0",
+    META_READ_LOGIN_CONFIG_ID="config",
     META_TOKEN_ENCRYPTION_KEY=FERNET_KEY,
     META_TOKEN_ENCRYPTION_KEY_RING=[],
     META_SUBJECT_HMAC_KEY="subject-secret",
@@ -76,6 +75,43 @@ class MetaAdsApiTests(TestCase):
             granted_scopes=["ads_read"],
         )
 
+    def test_authorization_url_uses_read_login_config(self):
+        query = parse_qs(urlsplit(MetaClient().authorization_url("state")).query)
+
+        self.assertEqual(query["config_id"], ["config"])
+
+    @override_settings(META_PUBLISH_LOGIN_CONFIG_ID="publish-config")
+    def test_authorization_url_uses_publish_login_config(self):
+        query = parse_qs(
+            urlsplit(MetaClient().authorization_url("state", "upgrade_publish")).query
+        )
+
+        self.assertEqual(query["config_id"], ["publish-config"])
+
+    @override_settings(META_ADS_CONFIGURED=False)
+    def test_connect_rejects_incomplete_meta_configuration(self):
+        response = self.client.post(
+            "/api/advertiser/integrations/meta/connect/",
+            {"intent": "connect"},
+            format="json",
+            **self.headers(),
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data["error"]["code"], "META_NOT_CONFIGURED")
+
+    @override_settings(META_PUBLISH_CONFIGURED=True)
+    def test_public_config_reports_meta_configuration(self):
+        response = self.client.get("/api/config/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIs(response.data["meta_ads_configured"], True)
+        self.assertIs(response.data["meta_publish_configured"], True)
+        self.assertEqual(
+            set(response.data),
+            {"meta_ads_configured", "ai_creative_enabled", "meta_publish_configured"},
+        )
+
     def test_integration_status_requires_advertiser_session(self):
         self.client.logout()
         response = self.client.get("/api/advertiser/integrations/meta/")
@@ -84,6 +120,7 @@ class MetaAdsApiTests(TestCase):
         response = self.client.get("/api/advertiser/integrations/meta/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["status"], "not_connected")
+        self.assertIs(response.data["configured"], True)
 
     @patch("meta_ads.services.oauth.MetaClient.validate_token")
     @patch("meta_ads.services.oauth.MetaClient.exchange_code", return_value="token")

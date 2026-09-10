@@ -94,7 +94,7 @@ Docker를 거치지 않고 개별 앱을 직접 실행해야 할 때는 기존 `
 | `KAKAO_REST_API_KEY` | [앱] > [플랫폼 키] > [REST API 키]의 대표 키 |
 | `KAKAO_CLIENT_SECRET` | 같은 REST API 키의 [클라이언트 시크릿]에서 활성화한 코드 |
 | `KAKAO_ADMIN_KEY` | [앱] > [플랫폼 키] > [어드민 키]의 대표 키 |
-| `IDENTITY_HMAC_KEY` | `openssl rand -hex 32`처럼 별도로 만든 충분히 긴 랜덤값. 운영 사용 후 임의 변경 금지 |
+| `KAKAO_IDENTITY_HMAC_KEY` | `openssl rand -hex 32`처럼 별도로 만든 충분히 긴 랜덤값. 운영 사용 후 임의 변경 금지 |
 
 카카오디벨로퍼스 앱은 다음 순서로 설정합니다.
 
@@ -109,7 +109,7 @@ Docker를 거치지 않고 개별 앱을 직접 실행해야 할 때는 기존 `
 
 출시 전에는 실제 약관·처리방침의 사업자 정보와 운영 문의 경로도 확정합니다.
 
-`.env`에는 `.env.example`의 `# Django`, `# PostgreSQL`, `# Kakao`, `# OpenAI`, `# Meta` 구역에 있는 기능 플래그, 비밀키와 외부 계정 식별자만 둡니다. 포트, 모델, 이미지 크기, 제한값 같은 그 밖의 비민감 설정은 코드의 검토 가능한 기본값을 사용합니다.
+`.env`에는 `.env.example`의 `# Django`, `# PostgreSQL`, `# Kakao`, `# OpenAI`, `# Meta` 구역에 있는 비밀키와 환경별 외부 앱 식별자만 둡니다. 포트, API 버전, 모델, 이미지 크기, 제한값 같은 그 밖의 비민감 설정은 코드의 검토 가능한 기본값을 사용합니다.
 
 ### AI 광고 소재
 
@@ -124,18 +124,19 @@ just manage check_creative_providers --include-image
 
 마지막 명령은 실제 이미지 생성 비용이 발생하므로 배포 키·모델 변경을 확인할 때만 실행합니다. 탈퇴·보존기간 만료 자산은 삭제 큐로 넘기며, AI 기능을 꺼도 삭제 worker 처리는 유지해야 합니다.
 
-Meta 직접 등록은 AI 생성과 별도인 `META_PUBLISH_ENABLED` 플래그로 엽니다. `META_PUBLISH_LOGIN_CONFIG_ID`를 이용한 쓰기 권한, 광고 계정, Facebook Page task를 실제 Meta 테스트 계정에서 확인하기 전에는 활성화하지 않습니다. 등록되는 Campaign, Ad Set, Ad는 모두 `PAUSED`이며 사용자가 Meta 광고 관리자에서 직접 검토·활성화합니다.
+Meta 직접 등록은 쓰기 권한용 `META_PUBLISH_LOGIN_CONFIG_ID`가 설정되면 사용할 수 있습니다. 광고 계정과 Facebook Page task를 실제 Meta 테스트 계정에서 확인한 뒤 운영 값을 설정합니다. 등록되는 Campaign, Ad Set, Ad는 모두 `PAUSED`이며 사용자가 Meta 광고 관리자에서 직접 검토·활성화합니다.
 
 ### Meta 광고 성과 연결
 
-Meta 기능은 기본적으로 꺼져 있습니다. 운영 전에 아래 서버 전용 값을 Django와 `meta-worker`에 동일하게 주입합니다. 암호화 키와 앱 비밀값은 `NEXT_PUBLIC_` 환경변수로 노출하지 않습니다.
+Meta 성과 연결은 필수 설정값이 모두 채워지면 자동으로 사용할 수 있습니다. 운영 전에 아래 서버 전용 값을 Django와 `meta-worker`에 동일하게 주입합니다. 암호화 키와 앱 비밀값은 `NEXT_PUBLIC_` 환경변수로 노출하지 않습니다.
 
-- `META_APP_ID`, `META_APP_SECRET`, `META_LOGIN_CONFIG_ID`
-- 지원 종료일을 확인해 고정한 `META_GRAPH_API_VERSION`
+- `META_APP_ID`, `META_APP_SECRET`, 읽기 권한용 `META_READ_LOGIN_CONFIG_ID`
 - Fernet 형식의 `META_TOKEN_ENCRYPTION_KEY`와 충분히 긴 `META_SUBJECT_HMAC_KEY`
 - 키 회전 중 이전 키를 읽어야 할 때만 사용하는 `META_TOKEN_ENCRYPTION_KEY_RING`
 
-Meta App Dashboard에는 `${PUBLIC_SITE_URL}/api/integrations/meta/callback/`을 로그인 리다이렉트 URI로, `${PUBLIC_SITE_URL}/api/integrations/meta/deauthorize/`와 `${PUBLIC_SITE_URL}/api/integrations/meta/data-deletion/`을 각각 연결 해제·데이터 삭제 callback으로 등록합니다. 실제 앱 설정과 테스트 계정에서 `ads_read`, 계정 통화 `KRW`, 시간대 `Asia/Seoul`, Insights 필드와 pagination을 확인하기 전에는 `META_ADS_ENABLED=True`로 공개하지 않습니다.
+Graph API 버전은 `ptr_django/config/settings.py`에 고정하며, 지원 종료일과 호환성을 검토한 코드 변경으로만 갱신합니다.
+
+Meta App Dashboard에는 `${PUBLIC_SITE_URL}/api/integrations/meta/callback/`을 로그인 리다이렉트 URI로, `${PUBLIC_SITE_URL}/api/integrations/meta/deauthorize/`와 `${PUBLIC_SITE_URL}/api/integrations/meta/data-deletion/`을 각각 연결 해제·데이터 삭제 callback으로 등록합니다. 실제 앱 설정과 테스트 계정에서 `ads_read`, 계정 통화 `KRW`, 시간대 `Asia/Seoul`, Insights 필드와 pagination을 확인한 뒤 운영 값을 설정합니다.
 
 별도 `meta-worker`가 15초 주기로 연결 검증·메타데이터·일별 성과·삭제 작업을 처리합니다.
 

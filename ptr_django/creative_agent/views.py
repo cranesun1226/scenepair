@@ -75,7 +75,7 @@ ERRORS = {
     "REGISTRATION_RUNNING": ("Meta 등록 상태를 확인한 뒤 수정해주세요.", 409),
     "DESTINATION_REQUIRED": ("실제 광고 목적지 주소가 필요합니다.", 409),
     "PRODUCT_REQUIRED": ("Meta 등록 전에 제품을 연결해주세요.", 409),
-    "META_PUBLISH_NOT_ENABLED": ("Meta 자동 등록 기능을 준비하고 있어요.", 409),
+    "META_PUBLISH_NOT_CONFIGURED": ("Meta 자동 등록 설정을 확인하고 있어요.", 409),
     "META_WRITE_PERMISSION_REQUIRED": ("Meta 광고 등록 권한을 다시 연결해주세요.", 409),
     "META_ASSET_UNAVAILABLE": ("사용할 수 있는 광고 계정과 Facebook Page를 확인해주세요.", 409),
     "ASSET_IN_USE": ("현재 초안에서 사용하는 자료는 삭제할 수 없어요.", 409),
@@ -800,8 +800,8 @@ def create_registration(request, approval_id):
         channel = serializer.validated_data["channel"]
         connection = None
         if channel == "meta_api":
-            if not settings.META_PUBLISH_ENABLED:
-                raise CreativeServiceError("META_PUBLISH_NOT_ENABLED")
+            if not settings.META_PUBLISH_CONFIGURED:
+                raise CreativeServiceError("META_PUBLISH_NOT_CONFIGURED")
             if not project.product_id:
                 raise CreativeServiceError("PRODUCT_REQUIRED")
             if not destination_url:

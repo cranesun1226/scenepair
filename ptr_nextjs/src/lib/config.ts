@@ -1,9 +1,9 @@
 import { api } from "@/lib/api";
 
 export type PublicConfig = {
-  meta_ads_enabled: boolean;
+  meta_ads_configured: boolean;
   ai_creative_enabled: boolean;
-  meta_publish_enabled: boolean;
+  meta_publish_configured: boolean;
 };
 
 let cached: PublicConfig | null = null;

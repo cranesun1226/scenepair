@@ -72,7 +72,7 @@ class MetaClient:
         config_id = (
             settings.META_PUBLISH_LOGIN_CONFIG_ID
             if intent == "upgrade_publish"
-            else settings.META_LOGIN_CONFIG_ID
+            else settings.META_READ_LOGIN_CONFIG_ID
         )
         query = urlencode(
             {

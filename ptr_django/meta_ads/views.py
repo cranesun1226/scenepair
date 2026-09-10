@@ -54,7 +54,6 @@ from meta_ads.services.reports import ReportError, build_report, parse_period
 
 def meta_error(code):
     errors = {
-        "META_NOT_ENABLED": ("Meta 광고 성과 연결을 준비하고 있어요.", 404),
         "META_NOT_CONFIGURED": ("Meta 연결 설정을 확인하고 있어요.", 503),
         "META_REAUTH_REQUIRED": ("Meta 접근 권한을 다시 확인해주세요.", 403),
         "META_PERMISSION_MISSING": ("광고 성과 읽기 권한을 확인해주세요.", 403),
@@ -67,7 +66,7 @@ def meta_error(code):
         "BINDING_CONFLICT": ("이미 다른 실험에 연결된 캠페인이에요.", 409),
         "BINDING_LOCKED": ("성과나 방문이 수집된 연결은 직접 변경할 수 없어요.", 409),
         "CAMPAIGN_DESTINATION_INCOMPATIBLE": ("제품 주소로 이동하는 캠페인은 포투런 실험에 연결할 수 없어요.", 409),
-        "META_PUBLISH_NOT_ENABLED": ("Meta 광고 등록 기능을 준비하고 있어요.", 404),
+        "META_PUBLISH_NOT_CONFIGURED": ("Meta 광고 등록 설정을 확인하고 있어요.", 503),
         "INVALID_DATE_RANGE": ("조회 기간은 미래를 제외한 최대 90일이어야 해요.", 400),
         "META_TEMPORARILY_UNAVAILABLE": ("Meta 성과를 잠시 불러오지 못했어요.", 503),
         "SYNC_COOLDOWN": ("최근 갱신 요청을 처리하고 있어요.", 429),
@@ -77,8 +76,8 @@ def meta_error(code):
 
 
 def require_meta():
-    if not settings.META_ADS_ENABLED:
-        return meta_error("META_NOT_ENABLED")
+    if not settings.META_ADS_CONFIGURED:
+        return meta_error("META_NOT_CONFIGURED")
     return None
 
 
@@ -122,11 +121,11 @@ def integration_status(request):
     return no_store(
         Response(
             {
-                "enabled": settings.META_ADS_ENABLED,
+                "configured": settings.META_ADS_CONFIGURED,
                 "status": connection.status if connection else "not_connected",
                 "can_read": bool(connection and "ads_read" in connection.granted_scopes),
                 "can_publish": bool(
-                    settings.META_PUBLISH_ENABLED and connection and not missing_permissions
+                    settings.META_PUBLISH_CONFIGURED and connection and not missing_permissions
                 ),
                 "missing_permissions": missing_permissions,
                 "last_validated_at": connection.last_validated_at if connection else None,
@@ -163,21 +162,8 @@ def connect(request):
     if not serializer.is_valid():
         return no_store(api_error("INVALID_REQUEST", "연결 요청을 확인해주세요.", 400, serializer.errors))
     intent = serializer.validated_data["intent"]
-    if intent == "upgrade_publish" and not settings.META_PUBLISH_ENABLED:
-        return meta_error("META_PUBLISH_NOT_ENABLED")
-    required = [
-        settings.META_APP_ID,
-        settings.META_APP_SECRET,
-        (
-            settings.META_PUBLISH_LOGIN_CONFIG_ID
-            if intent == "upgrade_publish"
-            else settings.META_LOGIN_CONFIG_ID
-        ),
-        settings.META_GRAPH_API_VERSION,
-        settings.META_TOKEN_ENCRYPTION_KEY,
-    ]
-    if not all(required):
-        return meta_error("META_NOT_CONFIGURED")
+    if intent == "upgrade_publish" and not settings.META_PUBLISH_CONFIGURED:
+        return meta_error("META_PUBLISH_NOT_CONFIGURED")
     try:
         authorization_url = start_oauth(request, advertiser, intent)
     except OAuthError as exc:
@@ -255,8 +241,8 @@ def ad_accounts(request):
 @authentication_classes([AdvertiserSessionAuthentication])
 @throttle_classes([])
 def publish_assets(request):
-    if not settings.META_PUBLISH_ENABLED:
-        return meta_error("META_PUBLISH_NOT_ENABLED")
+    if not settings.META_PUBLISH_CONFIGURED:
+        return meta_error("META_PUBLISH_NOT_CONFIGURED")
     advertiser, error = active_advertiser(request)
     if error:
         return no_store(error)
