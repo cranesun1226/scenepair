@@ -12,7 +12,7 @@ const reasons: Record<string, string> = {
   account_switch_required: "다른 카카오 계정으로 계속하려면 먼저 로그아웃해주세요.",
 };
 
-export function LoginPanel({ onPreview, defaultReturnTo = "/advertiser/seed/new" }: { onPreview: () => void; defaultReturnTo?: string }) {
+export function LoginPanel({ onPreview, defaultReturnTo = "/advertiser" }: { onPreview: () => void; defaultReturnTo?: string }) {
   const search = useSearchParams();
   const returnTo = allowedNextPath(search.get("return_to") ?? defaultReturnTo);
   const reason = search.get("reason") ?? "";

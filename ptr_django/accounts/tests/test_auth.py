@@ -106,6 +106,13 @@ class KakaoAuthFlowTests(TestCase):
         active = self.client.get("/api/auth/me/").json()
         self.assertTrue(active["required_consents_current"])
         self.assertEqual(active["user"]["display_name"], "민수")
+        self.assertFalse(active["advertiser_account"]["seed_preparation_enabled"])
+        account = AdvertiserAccount.objects.get()
+        account.seed_preparation_enabled = True
+        account.save(update_fields=["seed_preparation_enabled"])
+        with self.settings(SEED_PREPARATION_ENABLED=True):
+            enabled = self.client.get("/api/auth/me/").json()
+        self.assertTrue(enabled["advertiser_account"]["seed_preparation_enabled"])
         self.assertNotIn("provider_subject", str(active))
         self.assertEqual(
             active["account_state"],

@@ -6,7 +6,7 @@ export type AuthMe = {
   authenticated: boolean;
   user?: { id: string; display_name: string };
   status?: AuthStatus;
-  advertiser_account?: { id: string } | null;
+  advertiser_account?: { id: string; seed_preparation_enabled: boolean } | null;
   required_consents_current?: boolean;
   next_path?: string;
   account_state?: {

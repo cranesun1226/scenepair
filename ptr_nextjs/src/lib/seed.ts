@@ -1,4 +1,4 @@
-import { api } from "@/lib/api";
+import { api, ApiError, type ApiMethod } from "@/lib/api";
 
 export type SeedStatus = "draft" | "analyzing" | "input_required" | "product_review_pending" | "product_changes_requested" | "rejected" | "creative_editing" | "generating" | "creative_review_pending" | "prepared" | "archived";
 
@@ -70,11 +70,48 @@ export type SeedListItem = {
 export type SeedEnvelope = { preparation: SeedPreparation; run: SeedRun | null; batch_id?: string };
 export type SeedList = { items: SeedListItem[]; next_cursor: string | null };
 
-export function seedHeaders(version?: number) {
+type SeedRequestOptions = {
+  method: Exclude<ApiMethod, "GET">;
+  body: unknown;
+  version?: number;
+  timeout?: number;
+};
+
+const retryKeys = new Map<string, string>();
+
+export function createSeedRequestKey() {
+  return crypto.randomUUID();
+}
+
+export function seedHeaders(requestKey: string, version?: number) {
   return {
-    "Idempotency-Key": crypto.randomUUID(),
+    "Idempotency-Key": requestKey,
     ...(version === undefined ? {} : { "If-Match": `"${version}"` }),
   };
+}
+
+export async function idempotentSeedRequest<T>(path: string, options: SeedRequestOptions) {
+  const signature = JSON.stringify([
+    options.method,
+    path,
+    options.version ?? null,
+    options.body,
+  ]);
+  const requestKey = retryKeys.get(signature) ?? createSeedRequestKey();
+  retryKeys.set(signature, requestKey);
+  try {
+    const result = await api<T>(path, {
+      method: options.method,
+      headers: seedHeaders(requestKey, options.version),
+      body: options.body,
+      timeout: options.timeout,
+    });
+    retryKeys.delete(signature);
+    return result;
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 0) retryKeys.delete(signature);
+    throw error;
+  }
 }
 
 export async function getSeedPreparation(id: string) {
@@ -82,8 +119,8 @@ export async function getSeedPreparation(id: string) {
 }
 
 export async function mutateSeed(id: string, action: string, version: number, body: unknown) {
-  return api<SeedEnvelope>(`advertiser/seed-preparations/${id}/${action}/`, {
-    method: "POST", headers: seedHeaders(version), body, timeout: 30_000,
+  return idempotentSeedRequest<SeedEnvelope>(`advertiser/seed-preparations/${id}/${action}/`, {
+    method: "POST", version, body, timeout: 30_000,
   });
 }
 

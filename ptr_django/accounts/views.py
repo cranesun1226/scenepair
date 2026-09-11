@@ -186,7 +186,16 @@ def me(request):
         "authenticated": True,
         "user": {"id": str(profile.id), "display_name": profile.display_name},
         "status": profile.status,
-        "advertiser_account": {"id": str(account.id)} if account else None,
+        "advertiser_account": (
+            {
+                "id": str(account.id),
+                "seed_preparation_enabled": (
+                    settings.SEED_PREPARATION_ENABLED and account.seed_preparation_enabled
+                ),
+            }
+            if account
+            else None
+        ),
         "required_consents_current": current,
         "next_path": next_path_for(profile, current),
         "session_expires_at": (

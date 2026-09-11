@@ -5,7 +5,7 @@ import { ArrowRight, Archive, Leaf, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
-import { getPublicConfig } from "@/lib/config";
+import { getMe } from "@/lib/auth";
 import type { SeedList, SeedListItem, SeedStatus } from "@/lib/seed";
 
 const nextLabels: Partial<Record<SeedStatus, string>> = {
@@ -44,7 +44,7 @@ export function SeedPreparationList() {
     } finally { setLoading(false); }
   }, [archived, router, status]);
 
-  useEffect(() => { void getPublicConfig().then(config => setEnabled(config.seed_preparation_enabled)).catch(() => undefined); }, []);
+  useEffect(() => { void getMe().then(me => setEnabled(Boolean(me.advertiser_account?.seed_preparation_enabled))).catch(() => undefined); }, []);
   useEffect(() => { void load(); }, [load]);
 
   const activeCount = useMemo(() => items.filter(item => item.status !== "archived").length, [items]);

@@ -4,8 +4,8 @@ import Link from "next/link";
 import { ArrowLeft, Check, Clock3, Expand, Leaf, LoaderCircle, Pencil, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, ApiError } from "@/lib/api";
-import { getSeedPreparation, mutateSeed, SEED_APPROVAL_NOTICE, SEED_RIGHTS_NOTICE, seedHeaders, type SeedDraft, type SeedEnvelope, type SeedPreparation } from "@/lib/seed";
+import { ApiError } from "@/lib/api";
+import { getSeedPreparation, idempotentSeedRequest, mutateSeed, SEED_APPROVAL_NOTICE, SEED_RIGHTS_NOTICE, type SeedDraft, type SeedEnvelope, type SeedPreparation } from "@/lib/seed";
 
 const steps = ["제품 정보", "제품 검토", "소재 준비", "최종 검토", "준비 완료"];
 const statusStep: Record<string, number> = { draft: 0, analyzing: 0, input_required: 0, product_review_pending: 1, product_changes_requested: 0, rejected: 1, creative_editing: 2, generating: 2, creative_review_pending: 3, prepared: 4, archived: 0 };
@@ -74,8 +74,8 @@ export function SeedPreparationWorkspace({ preparationId }: { preparationId: str
     if (!preparation) return;
     setBusy("save"); setError("");
     try {
-      const result = await api<SeedEnvelope>(`advertiser/seed-preparations/${preparation.id}/`, {
-        method: "PATCH", headers: seedHeaders(preparation.lock_version),
+      const result = await idempotentSeedRequest<SeedEnvelope>(`advertiser/seed-preparations/${preparation.id}/`, {
+        method: "PATCH", version: preparation.lock_version,
         body: { manual_input: { ...form, benefits: form.benefits.split("\n").map(value => value.trim()).filter(Boolean).slice(0, 5) }, rights_attested: true, rights_notice_version: SEED_RIGHTS_NOTICE },
       });
       setPreparation(result.preparation);
@@ -112,9 +112,9 @@ export function SeedPreparationWorkspace({ preparationId }: { preparationId: str
     if (!preparation || !editing?.current_revision) return;
     setBusy("edit-copy"); setError("");
     try {
-      const result = await api<SeedEnvelope>(`advertiser/seed-preparations/${preparation.id}/drafts/${editing.id}/`, {
+      const result = await idempotentSeedRequest<SeedEnvelope>(`advertiser/seed-preparations/${preparation.id}/drafts/${editing.id}/`, {
         method: "PATCH",
-        headers: seedHeaders(preparation.lock_version),
+        version: preparation.lock_version,
         body: { base_revision_id: editing.current_revision.id, copy: editCopy },
       });
       setPreparation(result.preparation);

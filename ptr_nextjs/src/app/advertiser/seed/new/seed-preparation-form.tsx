@@ -4,9 +4,9 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, ImagePlus, Leaf, LoaderCircle, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, ApiError } from "@/lib/api";
-import { getPublicConfig } from "@/lib/config";
-import { getSeedPreparation, mutateSeed, SEED_RIGHTS_NOTICE, seedHeaders, type SeedEnvelope } from "@/lib/seed";
+import { ApiError } from "@/lib/api";
+import { getMe } from "@/lib/auth";
+import { createSeedRequestKey, getSeedPreparation, idempotentSeedRequest, mutateSeed, SEED_RIGHTS_NOTICE, seedHeaders, type SeedEnvelope } from "@/lib/seed";
 import { uploadForm } from "@/lib/upload";
 
 const MAX_FILE = 10 * 1024 * 1024;
@@ -32,7 +32,7 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
   const [created, setCreated] = useState<{ id: string; version: number; pendingFiles: File[]; analyze: boolean } | null>(null);
   const [dirty, setDirty] = useState(false);
 
-  useEffect(() => { void getPublicConfig().then(config => setEnabled(config.seed_preparation_enabled)).catch(() => setEnabled(false)); }, []);
+  useEffect(() => { void getMe().then(me => setEnabled(Boolean(me.advertiser_account?.seed_preparation_enabled))).catch(() => setEnabled(false)); }, []);
   useEffect(() => {
     const leave = (event: BeforeUnloadEvent) => { if (dirty && !busy) { event.preventDefault(); event.returnValue = ""; } };
     window.addEventListener("beforeunload", leave);
@@ -63,8 +63,8 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
     if (!validate(intent)) return;
     setBusy(intent); setErrors({});
     try {
-      const result = await api<SeedEnvelope>("advertiser/seed-preparations/", {
-        method: "POST", headers: seedHeaders(), timeout: 30_000,
+      const result = await idempotentSeedRequest<SeedEnvelope>("advertiser/seed-preparations/", {
+        method: "POST", timeout: 30_000,
         body: {
           product_id: productId || undefined,
           url: url.trim(),
@@ -92,7 +92,7 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
         form.append("usage", "creative_allowed");
         form.append("rights_attested", "true");
         form.append("rights_notice_version", SEED_RIGHTS_NOTICE);
-        await uploadForm(`advertiser/creative-projects/${(await getSeedPreparation(id)).preparation.project_id}/assets/`, form, seedHeaders(version));
+        await uploadForm(`advertiser/creative-projects/${(await getSeedPreparation(id)).preparation.project_id}/assets/`, form, seedHeaders(createSeedRequestKey(), version));
         version = (await getSeedPreparation(id)).preparation.lock_version;
       } catch (caught) {
         setCreated({ id, version, pendingFiles: pendingFiles.slice(index), analyze });
