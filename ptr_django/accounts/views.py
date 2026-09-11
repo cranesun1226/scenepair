@@ -192,6 +192,12 @@ def me(request):
             timezone.now() + timedelta(seconds=request.session.get_expiry_age())
         ).isoformat(),
         "authenticated_at": authenticated_at,
+        "account_state": {
+            "withdrawal_reason": profile.withdrawal_reason or None,
+            "withdrawal_requested_at": profile.withdrawal_requested_at,
+            "withdrawal_cleanup_due_at": profile.withdrawal_cleanup_due_at,
+            "deleted_at": profile.deleted_at,
+        },
     }
     return no_store(Response(response))
 
@@ -418,12 +424,7 @@ def withdraw(request):
             request, request.data.get("retention_notice_version"), idempotency_key
         )
     except WithdrawalError as exc:
-        message = (
-            "진행 중인 광고를 먼저 중지해주세요."
-            if exc.code == "RUNNING_EXPERIMENT"
-            else "탈퇴 조건을 다시 확인해주세요."
-        )
-        return no_store(api_error(exc.code, message, 409))
+        return no_store(api_error(exc.code, "탈퇴 조건을 다시 확인해주세요.", 409))
     return no_store(Response({"status": "WITHDRAWAL_PENDING"}, status=202))
 
 

@@ -9,6 +9,12 @@ export type AuthMe = {
   advertiser_account?: { id: string } | null;
   required_consents_current?: boolean;
   next_path?: string;
+  account_state?: {
+    withdrawal_reason: string | null;
+    withdrawal_requested_at: string | null;
+    withdrawal_cleanup_due_at: string | null;
+    deleted_at: string | null;
+  };
 };
 
 export async function getMe() { return api<AuthMe>("auth/me/"); }

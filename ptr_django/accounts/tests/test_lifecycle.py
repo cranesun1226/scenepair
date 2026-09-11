@@ -89,6 +89,30 @@ class AccountLifecycleTests(TestCase):
         event = UnlinkEvent.objects.get()
         self.assertNotEqual(event.subject, "987654321")
 
+    def test_kakao_account_delete_starts_withdrawal_and_identity_lock(self):
+        response = self.client.post(
+            "/api/webhooks/kakao/unlink/",
+            {
+                "app_id": "12345",
+                "user_id": "987654321",
+                "referrer_type": "ACCOUNT_DELETE",
+            },
+            format="multipart",
+            HTTP_AUTHORIZATION="KakaoAK admin-key",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.status, AccountProfile.Status.WITHDRAWAL_PENDING)
+        self.assertEqual(
+            self.profile.withdrawal_reason,
+            AccountProfile.WithdrawalReason.KAKAO_ACCOUNT_DELETED,
+        )
+        self.assertIsNotNone(self.profile.withdrawal_cleanup_due_at)
+        purge = AccountJob.objects.get(kind=AccountJob.Kind.PURGE)
+        lock = IdentityDeletionLock.objects.get()
+        self.assertEqual(lock.deletion_job, purge.generation)
+
     def test_unlink_webhook_rejects_bad_key_and_app(self):
         payload = {"app_id": "12345", "user_id": "987654321", "referrer_type": "UNLINK_FROM_APPS"}
         self.assertEqual(
@@ -134,7 +158,7 @@ class AccountLifecycleTests(TestCase):
         response = self.client.post(
             "/api/account/withdraw/",
             data=json.dumps(
-                {"confirm": True, "retention_notice_version": "2026-09-09.v1"}
+                {"confirm": True, "retention_notice_version": "2026-09-11.v2"}
             ),
             content_type="application/json",
             HTTP_X_CSRFTOKEN=csrf,
@@ -144,6 +168,11 @@ class AccountLifecycleTests(TestCase):
         self.assertEqual(response.status_code, 202, response.data)
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.status, AccountProfile.Status.WITHDRAWAL_PENDING)
+        self.assertEqual(
+            self.profile.withdrawal_reason,
+            AccountProfile.WithdrawalReason.USER_REQUESTED,
+        )
+        self.assertIsNotNone(self.profile.withdrawal_cleanup_due_at)
         self.assertTrue(IdentityDeletionLock.objects.exists())
 
         unlink = AccountJob.objects.get(kind=AccountJob.Kind.UNLINK)
@@ -159,20 +188,50 @@ class AccountLifecycleTests(TestCase):
         self.assertFalse(get_user_model().objects.get(pk=self.user.pk).is_active)
         self.assertFalse(SocialIdentity.objects.filter(user=self.user).exists())
 
-    def test_running_experiment_blocks_user_withdrawal(self):
+    def test_running_experiment_does_not_block_withdrawal(self):
         product = Product.objects.create(
             url="https://example.com", advertiser=self.account, status=Product.Status.SELECTED
         )
-        Experiment.objects.create(
+        experiment = Experiment.objects.create(
             product=product,
             name="진행 중",
             status=Experiment.Status.RUNNING,
             hypothesis="가설",
         )
-        self.login()
+        csrf = self.login()
         preview = self.client.get("/api/account/withdrawal-preview/")
-        self.assertFalse(preview.data["can_withdraw"])
-        self.assertEqual(preview.data["blockers"], ["RUNNING_EXPERIMENT"])
+        self.assertTrue(preview.data["can_withdraw"])
+        self.assertTrue(preview.data["requires_ad_stop"])
+        session = self.client.session
+        raw_proof = "running-withdraw-proof"
+        ReauthProof.objects.create(
+            token_hash=digest(raw_proof),
+            user=self.user,
+            session_hash=digest(session.session_key),
+            purpose=ReauthProof.Purpose.WITHDRAW,
+            authenticated_at=timezone.now(),
+            oauth_started_at=timezone.now(),
+            auth_version=self.profile.auth_version,
+            expires_at=timezone.now() + timedelta(minutes=5),
+        )
+        session["reauth_withdraw"] = raw_proof
+        session.save()
+
+        response = self.client.post(
+            "/api/account/withdraw/",
+            data=json.dumps(
+                {"confirm": True, "retention_notice_version": "2026-09-11.v2"}
+            ),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=csrf,
+            HTTP_ORIGIN="http://localhost:3100",
+            HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
+        )
+
+        self.assertEqual(response.status_code, 202, response.data)
+        experiment.refresh_from_db()
+        self.assertEqual(experiment.status, Experiment.Status.PAUSED)
+        self.assertTrue(AccountJob.objects.filter(kind=AccountJob.Kind.STOP_ADS).exists())
 
     def test_stale_incomplete_accounts_are_scheduled_for_unlink_and_purge(self):
         for index, account_status in enumerate(
@@ -208,4 +267,11 @@ class AccountLifecycleTests(TestCase):
                     user=profile.user, kind=AccountJob.Kind.PURGE
                 ).exists()
             )
+            expected_reason = (
+                AccountProfile.WithdrawalReason.SIGNUP_EXPIRED
+                if profile.user.username == "stale-1"
+                else AccountProfile.WithdrawalReason.RECONNECT_EXPIRED
+            )
+            self.assertEqual(profile.withdrawal_reason, expected_reason)
+            self.assertIsNotNone(profile.withdrawal_cleanup_due_at)
         self.assertEqual(IdentityDeletionLock.objects.count(), 2)

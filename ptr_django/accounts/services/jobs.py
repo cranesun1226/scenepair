@@ -168,6 +168,7 @@ def cleanup_expired_records():
                 AccountProfile.Status.REAUTH_REQUIRED,
             }:
                 continue
+            previous_status = profile.status
             identity = SocialIdentity.objects.filter(user=profile.user).first()
             if not identity:
                 continue
@@ -194,11 +195,19 @@ def cleanup_expired_records():
             profile.status = AccountProfile.Status.WITHDRAWAL_PENDING
             profile.auth_version += 1
             profile.withdrawal_requested_at = now
+            profile.withdrawal_cleanup_due_at = now + timedelta(hours=24)
+            profile.withdrawal_reason = (
+                AccountProfile.WithdrawalReason.SIGNUP_EXPIRED
+                if previous_status == AccountProfile.Status.PENDING_SIGNUP
+                else AccountProfile.WithdrawalReason.RECONNECT_EXPIRED
+            )
             profile.save(
                 update_fields=[
                     "status",
                     "auth_version",
                     "withdrawal_requested_at",
+                    "withdrawal_cleanup_due_at",
+                    "withdrawal_reason",
                     "updated_at",
                 ]
             )

@@ -37,7 +37,10 @@ class AccountModelTests(TestCase):
         self.assertEqual(profile.auth_version, 1)
 
     def test_seeded_consent_document_is_immutable(self):
-        document = ConsentDocument.objects.get(key="service_terms")
+        document = ConsentDocument.objects.get(
+            key="service_terms",
+            version="2026-09-11.v2",
+        )
         self.assertEqual(document.body_sha256, hashlib.sha256(document.body.encode()).hexdigest())
         document.body = "바뀐 내용"
         with self.assertRaises(ValidationError):

@@ -19,7 +19,7 @@ from accounts.models import (
 from accounts.services.auth import digest, identity_hmac, session_digest
 from growth.models import Experiment, Product
 
-RETENTION_NOTICE_VERSION = "2026-09-09.v1"
+RETENTION_NOTICE_VERSION = "2026-09-11.v2"
 
 
 class WithdrawalError(Exception):
@@ -36,8 +36,9 @@ def withdrawal_preview(user):
     return {
         "product_count": products.count(),
         "running_experiment_count": running,
-        "can_withdraw": running == 0,
-        "blockers": ["RUNNING_EXPERIMENT"] if running else [],
+        "can_withdraw": True,
+        "blockers": [],
+        "requires_ad_stop": running > 0,
         "retention_notice_version": RETENTION_NOTICE_VERSION,
     }
 
@@ -99,11 +100,10 @@ def request_withdrawal(request, retention_notice_version, idempotency_key):
             AccountProfile.Status.REAUTH_REQUIRED,
         }:
             raise WithdrawalError("ACCOUNT_RESTRICTED")
-        if Experiment.objects.filter(
+        running = Experiment.objects.filter(
             product__advertiser__owner_user=request.user,
             status=Experiment.Status.RUNNING,
-        ).exists():
-            raise WithdrawalError("RUNNING_EXPERIMENT")
+        )
         from meta_ads.services.deletion import request_user_deletion
 
         request_user_deletion(request.user)
@@ -124,6 +124,13 @@ def request_withdrawal(request, retention_notice_version, idempotency_key):
             generation=uuid.uuid4(),
             next_run_at=now + timedelta(hours=24),
         )
+        if running.update(status=Experiment.Status.PAUSED):
+            AccountJob.objects.create(
+                user=request.user,
+                kind=AccountJob.Kind.STOP_ADS,
+                generation=uuid.uuid4(),
+                next_run_at=now,
+            )
         IdentityDeletionLock.objects.update_or_create(
             identity_hmac=identity_hmac(identity.provider_subject),
             defaults={
@@ -136,8 +143,17 @@ def request_withdrawal(request, retention_notice_version, idempotency_key):
         profile.status = AccountProfile.Status.WITHDRAWAL_PENDING
         profile.auth_version += 1
         profile.withdrawal_requested_at = now
+        profile.withdrawal_cleanup_due_at = now + timedelta(hours=24)
+        profile.withdrawal_reason = AccountProfile.WithdrawalReason.USER_REQUESTED
         profile.save(
-            update_fields=["status", "auth_version", "withdrawal_requested_at", "updated_at"]
+            update_fields=[
+                "status",
+                "auth_version",
+                "withdrawal_requested_at",
+                "withdrawal_cleanup_due_at",
+                "withdrawal_reason",
+                "updated_at",
+            ]
         )
         AuditEvent.objects.create(
             actor_user=request.user,
@@ -179,8 +195,17 @@ def cancel_pending_signup(request):
         profile.status = AccountProfile.Status.WITHDRAWAL_PENDING
         profile.auth_version += 1
         profile.withdrawal_requested_at = now
+        profile.withdrawal_cleanup_due_at = now + timedelta(hours=24)
+        profile.withdrawal_reason = AccountProfile.WithdrawalReason.SIGNUP_CANCELLED
         profile.save(
-            update_fields=["status", "auth_version", "withdrawal_requested_at", "updated_at"]
+            update_fields=[
+                "status",
+                "auth_version",
+                "withdrawal_requested_at",
+                "withdrawal_cleanup_due_at",
+                "withdrawal_reason",
+                "updated_at",
+            ]
         )
     logout(request)
 
@@ -228,8 +253,22 @@ def restrict_from_unlink(identity, referrer_type):
         referrer_type == "INCOMPLETE_SIGN_UP"
         and profile.status == AccountProfile.Status.PENDING_SIGNUP
     ):
+        from meta_ads.services.deletion import request_user_deletion
+
+        if destructive:
+            request_user_deletion(identity.user)
         profile.status = AccountProfile.Status.WITHDRAWAL_PENDING
         profile.withdrawal_requested_at = now
+        profile.withdrawal_cleanup_due_at = now + timedelta(hours=24)
+        profile.withdrawal_reason = {
+            "ACCOUNT_DELETE": AccountProfile.WithdrawalReason.KAKAO_ACCOUNT_DELETED,
+            "FORCED_ACCOUNT_DELETE": (
+                AccountProfile.WithdrawalReason.KAKAO_ACCOUNT_FORCED_DELETED
+            ),
+            "INCOMPLETE_SIGN_UP": (
+                AccountProfile.WithdrawalReason.KAKAO_INCOMPLETE_SIGNUP
+            ),
+        }[referrer_type]
         pending_purge = AccountJob.objects.filter(
             user=identity.user,
             kind=AccountJob.Kind.PURGE,
@@ -238,18 +277,32 @@ def restrict_from_unlink(identity, referrer_type):
                 AccountJob.Status.RUNNING,
                 AccountJob.Status.FAILED,
             ],
-        ).exists()
+        ).order_by("created_at").first()
         if not pending_purge:
-            AccountJob.objects.create(
+            pending_purge = AccountJob.objects.create(
                 user=identity.user,
                 kind=AccountJob.Kind.PURGE,
                 generation=uuid.uuid4(),
                 next_run_at=now + timedelta(hours=24),
             )
+        IdentityDeletionLock.objects.update_or_create(
+            identity_hmac=identity_hmac(identity.provider_subject),
+            defaults={
+                "expires_at": now + timedelta(days=7),
+                "deletion_job": pending_purge.generation,
+            },
+        )
     elif profile.status != AccountProfile.Status.SUSPENDED:
         profile.status = AccountProfile.Status.REAUTH_REQUIRED
     profile.save(
-        update_fields=["status", "auth_version", "withdrawal_requested_at", "updated_at"]
+        update_fields=[
+            "status",
+            "auth_version",
+            "withdrawal_requested_at",
+            "withdrawal_cleanup_due_at",
+            "withdrawal_reason",
+            "updated_at",
+        ]
     )
     running = Experiment.objects.filter(
         product__advertiser__owner_user=identity.user,

@@ -312,6 +312,14 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .withdrawal-load-error { margin-top:32px; padding:28px; display:grid; justify-items:start; gap:12px; background:var(--surface-subtle); border-radius:16px; }
 .withdrawal-load-error h2 { font-size:22px; line-height:1.4; }
 .withdrawal-load-error .button { margin-top:4px; }
+.account-state-panel { text-align:left; }
+.account-state-panel h1,.account-state-panel > p { text-align:left; }
+.account-state-notice { display:grid; gap:6px; }
+.account-state-notice strong { font-size:14px; color:var(--muted); }
+.account-state-notice span { color:var(--ink); font-weight:650; }
+.account-state-policy { margin-top:24px; padding-top:24px; border-top:1px solid var(--line); }
+.account-state-policy strong { display:block; margin-bottom:8px; }
+.account-state-policy p { margin:0; color:var(--muted); }
 
 @media (max-width:767px) {
  .footer-links { flex-direction:column; gap:4px; text-align:right; }
