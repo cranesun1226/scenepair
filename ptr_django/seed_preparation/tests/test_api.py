@@ -110,3 +110,26 @@ class SeedPreparationApiTests(SeedApiMixin, TestCase):
         limited = self.create(self.seed_payload("six"))
         self.assertEqual(limited.status_code, 409)
         self.assertEqual(limited.data["error"]["code"], "LIMIT_REACHED")
+
+    def test_seed_url_and_unknown_fields_are_rejected(self):
+        http = self.create(self.seed_payload() | {"url": "http://example.com/product"})
+        self.assertEqual(http.status_code, 400)
+        custom_port = self.create(self.seed_payload() | {"url": "https://example.com:444/product"})
+        self.assertEqual(custom_port.status_code, 400)
+        literal = self.create(self.seed_payload() | {"url": "https://8.8.8.8/product"})
+        self.assertEqual(literal.status_code, 400)
+        unknown = self.create(self.seed_payload() | {"amount": 30_000})
+        self.assertEqual(unknown.status_code, 400)
+        self.assertIn("amount", unknown.data["error"]["fields"])
+
+    def test_changed_input_requires_current_rights_attestation(self):
+        created = self.create()
+        preparation = created.data["preparation"]
+        response = self.mutate(
+            "patch",
+            f"/api/advertiser/seed-preparations/{preparation['id']}/",
+            {"manual_input": {"product_name": "권리 확인 없는 변경"}},
+            version=preparation["lock_version"],
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["error"]["code"], "RIGHTS_REQUIRED")

@@ -105,7 +105,7 @@ export function SeedPreparationWorkspace({ preparationId }: { preparationId: str
       headline: copy?.headline ?? "",
       description: copy?.description ?? "",
     });
-    window.setTimeout(() => editDialog.current?.showModal(), 0);
+    editDialog.current?.showModal();
   }
   function closeEdit() { editDialog.current?.close(); setEditing(null); }
   async function saveCopy() {
@@ -192,14 +192,14 @@ export function SeedPreparationWorkspace({ preparationId }: { preparationId: str
 
     {tab === "history" && <section className="seed-history"><h2>검토 이력</h2>{preparation.public_history.length ? <ol>{preparation.public_history.map(item => <li key={item.id}><span /><div><strong>{eventLabel[item.event_type] || item.event_type}</strong>{item.public_reason && <p>{item.public_reason}</p>}<time dateTime={item.occurred_at}>{new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.occurred_at))}</time></div></li>)}</ol> : <p>아직 기록이 없습니다.</p>}</section>}
 
-    <dialog ref={approveDialog} className="seed-approval-dialog" onCancel={event => { event.preventDefault(); closeApprove(); }}><div className="seed-dialog-heading"><div><span>최종 확인</span><h2>선택한 소재를 승인할까요?</h2></div><button onClick={closeApprove} aria-label="승인 확인 닫기"><X /></button></div><div className="seed-approval-items">{chosenDrafts.map(draft => <article key={draft.id}>{draft.current_revision?.final_asset && <img src={draft.current_revision.final_asset.content_url} alt={`승인 소재 ${draft.slot}`} />}<div><strong>소재 {draft.slot} · {draft.current_revision?.payload.copy?.headline}</strong><p>{draft.current_revision?.payload.copy?.primary_text}</p><small>{preparation.resolved_product?.provider_name} · {safeHostname(preparation.product_input.url)}</small></div></article>)}</div><div className="seed-budget"><div><span>소재당 안내</span><strong>10,000원</strong></div><div><span>향후 광고비 안내</span><strong>{(selected.length * 10_000).toLocaleString("ko-KR")}원</strong></div><div><span>현재 결제액</span><strong>0원</strong></div></div><div className="seed-confirmations">{[
+    <dialog ref={approveDialog} className="seed-approval-dialog" onClose={() => approveButton.current?.focus()}><div className="seed-dialog-heading"><div><span>최종 확인</span><h2>선택한 소재를 승인할까요?</h2></div><button onClick={closeApprove} aria-label="승인 확인 닫기"><X /></button></div><div className="seed-approval-items">{chosenDrafts.map(draft => <article key={draft.id}>{draft.current_revision?.final_asset && <img src={draft.current_revision.final_asset.content_url} alt={`승인 소재 ${draft.slot}`} />}<div><strong>소재 {draft.slot} · {draft.current_revision?.payload.copy?.headline}</strong><p>{draft.current_revision?.payload.copy?.primary_text}</p><small>{preparation.resolved_product?.provider_name} · {safeHostname(preparation.product_input.url)}</small></div></article>)}</div><div className="seed-budget"><div><span>소재당 안내</span><strong>10,000원</strong></div><div><span>향후 광고비 안내</span><strong>{(selected.length * 10_000).toLocaleString("ko-KR")}원</strong></div><div><span>현재 결제액</span><strong>0원</strong></div></div><div className="seed-confirmations">{[
       ["facts", "제품 설명과 광고 문구가 사실이며 표시된 제품 제공자가 맞는지 확인했습니다."],
       ["rights", "이미지·브랜드·사이트 자료를 광고 소재로 사용할 권리가 있습니다."],
       ["future_visibility_notice", "향후 경쟁 풀 참가 시 제품명·URL·집행 소재가 같은 경쟁군 참가자에게 공개될 수 있으며, 이번 단계에서는 공개되지 않음을 확인했습니다."],
       ["preparation_only", "지금은 소재 준비 승인만 하며 결제·광고 집행은 진행되지 않고 실제 참가 시 조건을 다시 승인함을 확인했습니다."],
     ].map(([key, label]) => <label key={key}><input type="checkbox" checked={confirmations[key as keyof typeof confirmations]} onChange={event => setConfirmations(value => ({ ...value, [key]: event.target.checked }))} /><span>{label}</span></label>)}</div><button className="button full" onClick={() => void approve()} disabled={!allConfirmed || busy === "approve"}>{busy === "approve" ? "검토 요청 중…" : "선택한 소재 승인하고 검토 요청"}</button></dialog>
 
-    <dialog ref={editDialog} className="seed-edit-dialog" onCancel={event => { event.preventDefault(); closeEdit(); }}>
+    <dialog ref={editDialog} className="seed-edit-dialog" onCancel={() => setEditing(null)}>
       <div className="seed-dialog-heading"><div><span>직접 수정</span><h2>소재 {editing?.slot} 문구 수정</h2></div><button onClick={closeEdit} aria-label="문구 수정 닫기"><X /></button></div>
       <div className="seed-edit-fields">
         <div className="field"><label htmlFor="seed-edit-headline">제목 <small>{editCopy.headline.length}/60</small></label><input id="seed-edit-headline" value={editCopy.headline} maxLength={60} onChange={event => setEditCopy(value => ({ ...value, headline: event.target.value }))} /></div>
@@ -209,7 +209,7 @@ export function SeedPreparationWorkspace({ preparationId }: { preparationId: str
       <div className="seed-edit-actions"><button className="button secondary" onClick={closeEdit}>취소</button><button className="button" onClick={() => void saveCopy()} disabled={busy === "edit-copy" || !editCopy.headline.trim() || !editCopy.primary_text.trim()}>{busy === "edit-copy" ? "저장 중…" : "새 버전으로 저장"}</button></div>
     </dialog>
 
-    <dialog ref={imageDialog} className="seed-image-dialog" onCancel={event => { event.preventDefault(); imageDialog.current?.close(); }}><button onClick={() => imageDialog.current?.close()} aria-label="원본 이미지 닫기"><X /></button>{expanded?.current_revision?.final_asset && <img src={expanded.current_revision.final_asset.content_url} alt={`소재 ${expanded.slot} 원본 이미지`} />}</dialog>
+    <dialog ref={imageDialog} className="seed-image-dialog"><button onClick={() => imageDialog.current?.close()} aria-label="원본 이미지 닫기"><X /></button>{expanded?.current_revision?.final_asset && <img src={expanded.current_revision.final_asset.content_url} alt={`소재 ${expanded.slot} 원본 이미지`} />}</dialog>
   </>;
 }
 

@@ -4,7 +4,12 @@ from django.test import TestCase, override_settings
 from creative_agent.models import CreativeAsset, CreativeDraft, CreativeRevision
 from creative_agent.services.common import content_hash
 from seed_preparation.models import SeedApprovalBatch, SeedCohort, SeedPreparation, SeedReview
-from seed_preparation.services import approve_revisions, create_preparation, decide_review
+from seed_preparation.services import (
+    SeedServiceError,
+    approve_revisions,
+    create_preparation,
+    decide_review,
+)
 
 from .base import SeedApiMixin
 
@@ -142,3 +147,27 @@ class SeedPreparationServiceTests(SeedApiMixin, TestCase):
         self.assertEqual(prepared.status, SeedPreparation.Status.PREPARED)
         self.assertIsNotNone(prepared.prepared_at)
         self.assertEqual(SeedApprovalBatch.objects.filter(revoked_at__isnull=True).count(), 1)
+
+    def test_approval_rechecks_destination_cta_and_asset_contract(self):
+        self.approve_product()
+        revision = self.create_revision(1)
+        revision.payload["copy"]["cta"] = "SHOP_NOW"
+        revision.save(update_fields=["payload"])
+        with self.assertRaisesMessage(SeedServiceError, "APPROVAL_STALE"):
+            approve_revisions(
+                self.preparation,
+                {
+                    "expected_input_version": 1,
+                    "revision_ids": [revision.id],
+                    "product_review_id": self.review.id,
+                    "notice_version": "seed-preparation-2026-09.v1",
+                    "confirmations": {
+                        "facts": True,
+                        "rights": True,
+                        "future_visibility_notice": True,
+                        "preparation_only": True,
+                    },
+                },
+                self.user,
+            )
+        self.assertEqual(SeedApprovalBatch.objects.count(), 0)
