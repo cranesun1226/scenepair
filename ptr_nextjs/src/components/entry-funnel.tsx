@@ -54,11 +54,17 @@ export function EntryFunnel({ initialStep = "welcome", children }: { initialStep
 
   useEffect(() => {
     if (!ready || !open) return;
-    dialog.current?.showModal();
+    const currentDialog = dialog.current;
+    currentDialog?.showModal();
+    currentDialog?.focus();
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = previous; dialog.current?.close(); };
+    return () => { document.body.style.overflow = previous; currentDialog?.close(); };
   }, [ready, open]);
+
+  useEffect(() => {
+    if (open && ready) dialog.current?.focus();
+  }, [step, open, ready]);
 
   function close() { setOpen(false); requestAnimationFrame(() => reopen.current?.focus()); }
 
@@ -78,9 +84,9 @@ export function EntryFunnel({ initialStep = "welcome", children }: { initialStep
     </div>
     <div className="demo-entry-bar"><span>흩어진 광고를 한곳에서 관리하세요.</span><button ref={reopen} className="button" onClick={() => setOpen(true)}>포투런 시작하기 <ArrowRight size={17} /></button></div>
     {!ready && <div className="entry-loading" role="status">내 광고 화면을 준비하고 있어요…</div>}
-    {ready && open && <dialog ref={dialog} className="entry-dialog" aria-label={step === "signup" ? "가입 정보 확인" : step === "login" ? "가입 및 로그인" : "포투런 시작하기"} onCancel={event => { event.preventDefault(); close(); }}>
+    {ready && <dialog ref={dialog} tabIndex={-1} className="entry-dialog" aria-label={step === "signup" ? "가입 정보 확인" : step === "login" ? "가입 및 로그인" : "포투런 시작하기"} onCancel={event => { event.preventDefault(); close(); }}>
       <div className="entry-dialog-top"><BrandLogo /><button className="entry-close" onClick={close} aria-label="닫고 데모 둘러보기"><X size={21} /></button></div>
-      <ol className="entry-progress" aria-label="가입 진행 단계">{["시작 안내", "카카오 인증", "가입 완료"].map((label, index) => <li key={label} aria-current={index === (step === "welcome" ? 0 : step === "login" ? 1 : 2) ? "step" : undefined}><span>0{index + 1}</span>{label}</li>)}</ol>
+      <ol className="entry-progress" aria-label="가입 진행 단계">{["시작 안내", "카카오 인증", "가입 정보"].map((label, index) => <li key={label} aria-current={index === (step === "welcome" ? 0 : step === "login" ? 1 : 2) ? "step" : undefined}><span>0{index + 1}</span>{label}</li>)}</ol>
       {step === "welcome" ? <div className="entry-welcome"><h2>광고의 시작부터 성과까지,<br /><span>한곳에서 관리하세요.</span></h2><p>제품 등록, 광고 운영, 성과 확인을 포투런에서.</p><div className="entry-promotion"><span>포투런 시작 프로모션</span><strong>광고비 <em>10,000</em>원 지원</strong><p>첫 광고를 시작할 때, 부담은 조금 더 가볍게.</p></div><button className="button entry-primary" onClick={() => setStep("login")}>가입하고 광고 시작하기 <ArrowRight size={18} /></button><p className="entry-existing">이미 계정이 있나요? <button onClick={() => setStep("login")}>로그인</button></p><button className="entry-preview" onClick={close}>먼저 광고 관리 화면 둘러보기</button></div> : step === "login" ? <><button className="entry-back" onClick={() => setStep("welcome")}><ArrowLeft size={15} /> 시작 안내</button><LoginPanel /></> : children}
       <div className="entry-legal"><Link href="/terms">이용약관</Link><Link href="/privacy">개인정보 처리방침</Link></div>
     </dialog>}
