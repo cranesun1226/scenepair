@@ -103,6 +103,14 @@ seed-meta:
 seed-creative:
     {{ compose }} exec django python manage.py seed_creative_demo
 
+# Seed 준비 전체 상태의 로컬 화면 검증용 데이터를 만든다.
+seed-preparation:
+    {{ compose }} exec django python manage.py seed_preparation_demo
+
+# Seed worker와 운영 검토 대기를 확인한다.
+seed-health:
+    {{ compose }} exec django python manage.py seed_preparation_health
+
 # Django 테스트를 격리된 일회성 컨테이너에서 실행한다.
 test-backend: env
     {{ compose }} up --detach --build --wait postgres

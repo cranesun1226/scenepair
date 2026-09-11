@@ -213,11 +213,13 @@ def registration_data(registration):
 @parser_classes([MultiPartParser, FormParser])
 @throttle_classes([])
 def upload_asset(request, project_id):
-    advertiser, error = checked_context(request, mutate=True)
+    advertiser, error = checked_context(request, mutate=True, allow_without_creative=True)
     if error:
         return error
     project = get_object_or_404(project_queryset(advertiser), pk=project_id)
     seed_preparation = getattr(project, "seed_preparation", None)
+    if not seed_preparation and (rejected := require_creative()):
+        return rejected
     if seed_preparation:
         if parse_match(request) is None:
             return no_store(api_error("PRECONDITION_REQUIRED", "현재 버전 확인이 필요합니다.", 428))
@@ -244,13 +246,28 @@ def upload_asset(request, project_id):
             rights_attested=rights_attested,
             rights_notice_version=rights_notice_version,
         )
-        return 201, {"asset": asset_data(asset), "lock_version": updated_project.lock_version}
+        body = {"asset": asset_data(asset), "lock_version": updated_project.lock_version}
+        if seed_preparation:
+            from seed_preparation.views import preparation_data
+
+            seed_preparation.refresh_from_db()
+            body["preparation"] = preparation_data(seed_preparation)
+        return 201, body
 
     try:
         return idempotent_response(
             request,
             "creative_asset_upload",
-            {"project_id": str(project.id), "sha256": digest.hexdigest(), "usage": usage},
+            {
+                "method": request.method,
+                "path": request.path.rstrip("/"),
+                "project_id": str(project.id),
+                "sha256": digest.hexdigest(),
+                "usage": usage,
+                "rights_attested": rights_attested,
+                "rights_notice_version": rights_notice_version,
+                "if_match": parse_match(request) if seed_preparation else None,
+            },
             save,
         )
     except AssetError as exc:
@@ -262,7 +279,7 @@ def upload_asset(request, project_id):
 @authentication_classes([AdvertiserSessionAuthentication])
 @throttle_classes([])
 def delete_asset(request, project_id, asset_id):
-    advertiser, error = checked_context(request, mutate=True)
+    advertiser, error = checked_context(request, mutate=True, allow_without_creative=True)
     if error:
         return error
     asset = get_object_or_404(
@@ -273,6 +290,8 @@ def delete_asset(request, project_id, asset_id):
         status=CreativeAsset.Status.READY,
     )
     seed_preparation = getattr(asset.project, "seed_preparation", None)
+    if not seed_preparation and (rejected := require_creative()):
+        return rejected
     if seed_preparation:
         if parse_match(request) is None:
             return no_store(api_error("PRECONDITION_REQUIRED", "현재 버전 확인이 필요합니다.", 428))
@@ -282,6 +301,14 @@ def delete_asset(request, project_id, asset_id):
         remove_asset(asset)
     except AssetError as exc:
         return creative_error(exc.code)
+    if seed_preparation:
+        from seed_preparation.views import preparation_data
+
+        seed_preparation.refresh_from_db()
+        body = {"preparation": preparation_data(seed_preparation)}
+        response = no_store(Response(body))
+        response["ETag"] = f'"{body["preparation"]["lock_version"]}"'
+        return response
     return no_store(Response(status=204))
 
 
@@ -290,7 +317,7 @@ def delete_asset(request, project_id, asset_id):
 @authentication_classes([AdvertiserSessionAuthentication])
 @throttle_classes([])
 def asset_content(request, project_id, asset_id):
-    advertiser, error = checked_context(request)
+    advertiser, error = checked_context(request, allow_without_creative=True)
     if error:
         return error
     asset = get_object_or_404(
@@ -300,6 +327,8 @@ def asset_content(request, project_id, asset_id):
         project__advertiser=advertiser,
         status=CreativeAsset.Status.READY,
     )
+    if not getattr(asset.project, "seed_preparation", None) and (rejected := require_creative()):
+        return rejected
     if request.query_params.get("variant") == "thumbnail":
         asset = asset.variants.filter(
             kind=CreativeAsset.Kind.THUMBNAIL, status=CreativeAsset.Status.READY
@@ -380,17 +409,23 @@ def idempotent_response(request, operation, request_value, callback):
             if record.request_hash != request_hash:
                 return no_store(api_error("IDEMPOTENCY_CONFLICT", "같은 요청 키의 내용이 달라요.", 409))
             if record.response_status:
-                return no_store(Response(record.response_body, status=record.response_status))
+                response = no_store(Response(record.response_body, status=record.response_status))
+                if record.response_body.get("preparation", {}).get("lock_version"):
+                    response["ETag"] = f'"{record.response_body["preparation"]["lock_version"]}"'
+                return response
         response_status, body = callback()
         body = json.loads(canonical_json(body))
         record.response_status = response_status
         record.response_body = body
         record.save(update_fields=["response_status", "response_body"])
-    return no_store(Response(body, status=response_status))
+    response = no_store(Response(body, status=response_status))
+    if isinstance(body, dict) and body.get("preparation", {}).get("lock_version"):
+        response["ETag"] = f'"{body["preparation"]["lock_version"]}"'
+    return response
 
 
-def checked_context(request, *, mutate=False):
-    if rejected := require_creative():
+def checked_context(request, *, mutate=False, allow_without_creative=False):
+    if not allow_without_creative and (rejected := require_creative()):
         return None, rejected
     if mutate and (rejected := csrf_failure(request)):
         return None, rejected

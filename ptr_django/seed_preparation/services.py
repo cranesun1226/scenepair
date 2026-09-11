@@ -204,6 +204,11 @@ def update_preparation(preparation, data):
             if merged != project.manual_input:
                 project.manual_input = merged
                 changed = True
+        if changed and (
+            not data.get("rights_attested")
+            or data.get("rights_notice_version") != RIGHTS_NOTICE_VERSION
+        ):
+            raise SeedServiceError("RIGHTS_REQUIRED")
         if data.get("rights_attested"):
             project.rights_attested_at = timezone.now()
             project.rights_notice_version = data.get("rights_notice_version", RIGHTS_NOTICE_VERSION)
@@ -468,6 +473,8 @@ def approve_revisions(preparation, data, actor):
             raise SeedServiceError("INVALID_STATE")
         if data["expected_input_version"] != project.input_version or str(review.id) != str(data["product_review_id"]):
             raise SeedServiceError("APPROVAL_STALE")
+        if not project.rights_attested_at or project.rights_notice_version != RIGHTS_NOTICE_VERSION:
+            raise SeedServiceError("RIGHTS_REQUIRED")
         cohort = review.cohort
         if not cohort or cohort.status != "active" or review.cohort_snapshot.get("version") != cohort.version:
             raise SeedServiceError("COHORT_VERSION_CHANGED")
@@ -479,12 +486,20 @@ def approve_revisions(preparation, data, actor):
         if len(revisions) != len(data["revision_ids"]):
             raise SeedServiceError("NOT_FOUND")
         for revision in revisions:
+            destination = revision.payload.get("destination", {})
+            copy_payload = revision.payload.get("copy", {})
             if (
                 revision.status != CreativeRevision.Status.READY
                 or revision.input_version != project.input_version
                 or revision.draft.current_revision_id != revision.id
                 or not revision.final_asset_id
                 or revision.final_asset.status != "ready"
+                or (revision.final_asset.width, revision.final_asset.height) != (1440, 1800)
+                or revision.final_asset.usage != "creative_allowed"
+                or revision.final_asset.rights_basis == "unknown"
+                or copy_payload.get("cta") != "LEARN_MORE"
+                or destination.get("mode") != "direct_product"
+                or destination.get("url") != review.subject_snapshot["resolved_product"]["url"]
             ):
                 raise SeedServiceError("APPROVAL_STALE")
         sequence = (locked.approval_batches.aggregate(value=Max("sequence"))["value"] or 0) + 1

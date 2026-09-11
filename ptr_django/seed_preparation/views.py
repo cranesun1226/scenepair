@@ -161,7 +161,8 @@ def context(request, *, mutate=False):
 
 def queryset(advertiser):
     return SeedPreparation.objects.filter(advertiser=advertiser).select_related(
-        "product", "project", "current_product_review__cohort", "current_batch"
+        "product", "project", "current_product_review__cohort",
+        "current_product_review__analysis_run", "current_batch"
     )
 
 
@@ -254,9 +255,35 @@ def preparation_data(preparation, *, detailed=True):
             preparation.current_product_review.subject_snapshot.get("resolved_product")
             if preparation.current_product_review_id else None
         ),
+        "analysis": (
+            preparation.current_product_review.subject_snapshot.get("analysis")
+            if preparation.current_product_review_id else None
+        ),
+        "analysis_sources": (
+            [
+                {
+                    "id": str(source.id),
+                    "kind": source.kind,
+                    "title": source.title,
+                    "url": source.final_url,
+                    "status": source.status,
+                }
+                for source in preparation.current_product_review.analysis_run.sources.all()
+            ]
+            if preparation.current_product_review_id
+            and preparation.current_product_review.analysis_run_id else []
+        ),
         "current_run": run_data(current_run),
         "cohort": cohort,
         "cohort_needs_review": cohort_needs_review,
+        "current_product_review": (
+            {
+                "id": str(preparation.current_product_review_id),
+                "kind": "product",
+                "status": preparation.current_product_review.status,
+            }
+            if preparation.current_product_review_id else None
+        ),
         "current_review": review_data(review),
         "allowed_actions": allowed_actions(preparation),
         "updated_at": preparation.updated_at,
@@ -282,7 +309,16 @@ def preparation_data(preparation, *, detailed=True):
     payload["drafts"] = [draft_data(item, project.input_version) for item in drafts]
     payload["active_batch"] = None if not batch else {
         "id": str(batch.id), "snapshot_hash": batch.snapshot_hash, "approved_at": batch.approved_at,
-        "items": batch.snapshot.get("items", []), "budget_notice": batch.snapshot.get("budget_notice", {}),
+        "items": [
+            {
+                **item,
+                "content_url": (
+                    f"/api/advertiser/creative-projects/{project.id}/assets/{item['asset_id']}/content/"
+                ),
+            }
+            for item in batch.snapshot.get("items", [])
+        ],
+        "budget_notice": batch.snapshot.get("budget_notice", {}),
     }
     payload["public_history"] = [
         {"id": str(event.id), "event_type": event.event_type, "occurred_at": event.occurred_at,
@@ -503,8 +539,27 @@ def history(request, preparation_id):
     if error:
         return error
     preparation = get_object_or_404(queryset(advertiser), pk=preparation_id)
-    rows = preparation.events.all()[:50]
+    rows = preparation.events.all()
+    cursor = request.query_params.get("cursor")
+    if cursor:
+        try:
+            marker = signing.loads(cursor, salt="seed-history", max_age=86400)
+            rows = rows.filter(
+                Q(occurred_at__lt=marker["occurred_at"])
+                | Q(occurred_at=marker["occurred_at"], id__lt=marker["id"])
+            )
+        except signing.BadSignature:
+            return seed_error("INVALID_REQUEST", {"cursor": "이력을 처음부터 다시 불러와주세요."})
+    rows = list(rows.order_by("-occurred_at", "-id")[:51])
+    next_cursor = None
+    if len(rows) > 50:
+        marker = rows[49]
+        next_cursor = signing.dumps(
+            {"occurred_at": marker.occurred_at.isoformat(), "id": str(marker.id)},
+            salt="seed-history",
+        )
+        rows = rows[:50]
     return no_store(Response({
         "items": [{"id": str(item.id), "event_type": item.event_type, "occurred_at": item.occurred_at, "public_reason": item.public_reason} for item in rows],
-        "next_cursor": None,
+        "next_cursor": next_cursor,
     }))

@@ -1,8 +1,13 @@
+import io
+
 from django.contrib import admin, messages
-from django.http import HttpResponseForbidden
+from django.http import FileResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, reverse
 from django.utils import timezone
+
+from creative_agent.models import CreativeAsset
+from creative_agent.services.storage import read_bytes
 
 from .forms import ReviewDecisionForm
 from .models import (
@@ -89,8 +94,25 @@ class SeedReviewAdmin(admin.ModelAdmin):
 
     def get_urls(self):
         return [
-            path("<uuid:review_id>/decision/", self.admin_site.admin_view(self.decision_view), name="seed-review-decision")
+            path("<uuid:review_id>/decision/", self.admin_site.admin_view(self.decision_view), name="seed-review-decision"),
+            path("asset/<uuid:asset_id>/", self.admin_site.admin_view(self.asset_view), name="seed-review-asset"),
         ] + super().get_urls()
+
+    def asset_view(self, request, asset_id):
+        if not is_reviewer(request.user):
+            return HttpResponseForbidden()
+        asset = get_object_or_404(
+            CreativeAsset,
+            pk=asset_id,
+            project__seed_preparation__isnull=False,
+            status=CreativeAsset.Status.READY,
+        )
+        return FileResponse(
+            io.BytesIO(read_bytes(asset.storage_key)),
+            content_type=asset.mime_type,
+            as_attachment=False,
+            filename=f"seed-review-{asset.id}.png",
+        )
 
     def render_change_form(self, request, context, *args, **kwargs):
         obj = context.get("original")
@@ -103,6 +125,15 @@ class SeedReviewAdmin(admin.ModelAdmin):
             }
             context["decision_form"] = ReviewDecisionForm(initial=initial)
             context["decision_url"] = reverse("admin:seed-review-decision", args=[obj.id])
+        if obj and obj.batch_id:
+            context["asset_previews"] = [
+                {
+                    "slot": item.get("slot"),
+                    "url": reverse("admin:seed-review-asset", args=[item["asset_id"]]),
+                }
+                for item in obj.subject_snapshot.get("items", [])
+                if item.get("asset_id")
+            ]
         return super().render_change_form(request, context, *args, **kwargs)
 
     def decision_view(self, request, review_id):
@@ -110,17 +141,23 @@ class SeedReviewAdmin(admin.ModelAdmin):
             return HttpResponseForbidden()
         review = get_object_or_404(SeedReview, pk=review_id)
         form = ReviewDecisionForm(request.POST)
+        status = 400
         if form.is_valid():
             try:
                 decide_review(review.id, actor=request.user, **form.cleaned_data)
             except SeedServiceError as exc:
                 form.add_error(None, f"{exc.code}: {exc.details}")
+                if exc.code in {
+                    "APPROVAL_STALE", "COHORT_VERSION_CHANGED", "INVALID_STATE",
+                    "REVIEW_ALREADY_DECIDED", "VERSION_CONFLICT",
+                }:
+                    status = 409
             else:
                 self.message_user(request, "운영 검토 결정을 저장했습니다.", messages.SUCCESS)
                 return redirect(reverse("admin:seed_preparation_seedreview_change", args=[review.id]))
         context = self.admin_site.each_context(request)
         context.update({"title": "Seed 검토 결정", "review": review, "decision_form": form, "opts": self.model._meta})
-        return render(request, "admin/seed_preparation/seedreview/decision_form.html", context, status=400)
+        return render(request, "admin/seed_preparation/seedreview/decision_form.html", context, status=status)
 
 
 @admin.register(SeedApprovalBatch, SeedApprovalItem, SeedEvent)

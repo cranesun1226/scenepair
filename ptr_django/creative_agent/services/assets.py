@@ -93,6 +93,7 @@ def store_asset(
 def store_upload(project, uploaded, *, usage, rights_attested, rights_notice_version):
     raw = uploaded.read(MAX_FILE_BYTES + 1)
     data, width, height = sanitize_image(raw)
+    digest = hashlib.sha256(data).hexdigest()
     with transaction.atomic():
         project = CreativeProject.objects.select_for_update().get(pk=project.pk)
         active_uploads = project.assets.filter(
@@ -103,7 +104,14 @@ def store_upload(project, uploaded, *, usage, rights_attested, rights_notice_ver
         max_uploads = 3 if seed_preparation else 5
         if seed_preparation and seed_preparation.status not in {"draft", "input_required", "product_changes_requested"}:
             raise AssetError("USE_SEED_WORKFLOW")
-        if active_uploads.count() >= max_uploads or sum(active_uploads.values_list("byte_size", flat=True)) + len(data) > MAX_TOTAL_BYTES:
+        existing = active_uploads.filter(sha256=digest).first()
+        if existing:
+            return existing, project
+        original_total = sum(
+            int(item.metadata.get("original_byte_size", item.byte_size))
+            for item in active_uploads
+        )
+        if active_uploads.count() >= max_uploads or original_total + len(raw) > MAX_TOTAL_BYTES:
             raise AssetError("ASSET_QUOTA_EXCEEDED")
         if usage == CreativeAsset.Usage.CREATIVE_ALLOWED and (
             not rights_attested or not rights_notice_version
@@ -118,7 +126,10 @@ def store_upload(project, uploaded, *, usage, rights_attested, rights_notice_ver
             width=width,
             height=height,
             expires_at=timezone.now() + timedelta(days=90),
-            metadata={"rights_notice_version": rights_notice_version},
+            metadata={
+                "rights_notice_version": rights_notice_version,
+                "original_byte_size": len(raw),
+            },
         )
         project.input_version += 1
         project.lock_version += 1
@@ -157,7 +168,12 @@ def remove_asset(asset):
         asset.save(update_fields=["status"])
         project.input_version += 1
         project.lock_version += 1
-        project.save(update_fields=["input_version", "lock_version", "updated_at"])
+        project.rights_attested_at = None
+        project.rights_notice_version = ""
+        project.save(update_fields=[
+            "input_version", "lock_version", "rights_attested_at",
+            "rights_notice_version", "updated_at",
+        ])
         project.runs.filter(status__in=["queued", "running", "retry"]).update(
             status="cancelled", completed_at=timezone.now(), error_code="INPUT_CHANGED"
         )

@@ -35,8 +35,22 @@ def extract_page(result: FetchResult):
             images.append(url)
         if len(images) == 8:
             break
-    return {"title": title, "excerpt": text[:20000], "model_text": text, "links": links, "images": images}
+    return {
+        "title": title,
+        "excerpt": text[:20000],
+        "model_text": text,
+        "links": links,
+        "images": images,
+        "final_url": result.final_url,
+    }
 
 
-def collect_page(url):
-    return extract_page(fetch_public_url(url))
+def collect_page(url, *, strict_seed=False):
+    return extract_page(
+        fetch_public_url(
+            url,
+            redirects=5 if strict_seed else 3,
+            timeout=15 if strict_seed else 10,
+            https_only=strict_seed,
+        )
+    )

@@ -1,3 +1,6 @@
+import ipaddress
+from urllib.parse import urlsplit, urlunsplit
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
@@ -7,7 +10,36 @@ RIGHTS_NOTICE_VERSION = "creative-assets-2026-09.v1"
 APPROVAL_NOTICE_VERSION = "seed-preparation-2026-09.v1"
 
 
-class SeedManualInputSerializer(serializers.Serializer):
+def normalize_seed_url(value):
+    try:
+        normalized = normalize_url(value)
+        parts = urlsplit(normalized)
+        if parts.scheme != "https" or parts.port not in {None, 443}:
+            raise serializers.ValidationError("HTTPS 기본 포트의 제품 주소만 사용할 수 있습니다.")
+        try:
+            ipaddress.ip_address(parts.hostname or "")
+        except ValueError:
+            pass
+        else:
+            raise serializers.ValidationError("IP 주소 대신 공개 도메인을 입력해주세요.")
+        host = (parts.hostname or "").lower().rstrip(".")
+        netloc = host if parts.port in {None, 443} else parts.netloc.lower()
+        return urlunsplit(("https", netloc, parts.path or "/", parts.query, ""))
+    except (DjangoValidationError, ValueError) as exc:
+        raise serializers.ValidationError("공개된 HTTPS 제품 주소를 확인해주세요.") from exc
+
+
+class StrictSerializer(serializers.Serializer):
+    def to_internal_value(self, data):
+        unknown = set(data) - set(self.fields)
+        if unknown:
+            raise serializers.ValidationError({
+                key: "지원하지 않는 필드입니다." for key in sorted(unknown)
+            })
+        return super().to_internal_value(data)
+
+
+class SeedManualInputSerializer(StrictSerializer):
     product_name = serializers.CharField(max_length=120, required=False, allow_blank=True)
     provider_name = serializers.CharField(max_length=120, required=False, allow_blank=True)
     description = serializers.CharField(max_length=3000, required=False, allow_blank=True)
@@ -22,7 +54,7 @@ class SeedManualInputSerializer(serializers.Serializer):
         return [item.strip() for item in value if item.strip()]
 
 
-class SeedCreateSerializer(serializers.Serializer):
+class SeedCreateSerializer(StrictSerializer):
     product_id = serializers.UUIDField(required=False, allow_null=True)
     url = serializers.CharField(max_length=1000)
     manual_input = SeedManualInputSerializer(required=False)
@@ -30,13 +62,7 @@ class SeedCreateSerializer(serializers.Serializer):
     rights_notice_version = serializers.CharField(max_length=40)
 
     def validate_url(self, value):
-        try:
-            normalized = normalize_url(value)
-        except DjangoValidationError as exc:
-            raise serializers.ValidationError(exc.messages) from exc
-        if not normalized.startswith("https://"):
-            raise serializers.ValidationError("HTTPS 제품 주소만 사용할 수 있습니다.")
-        return normalized
+        return normalize_seed_url(value)
 
     def validate(self, attrs):
         if not attrs["rights_attested"]:
@@ -46,20 +72,14 @@ class SeedCreateSerializer(serializers.Serializer):
         return attrs
 
 
-class SeedUpdateSerializer(serializers.Serializer):
+class SeedUpdateSerializer(StrictSerializer):
     url = serializers.CharField(max_length=1000, required=False)
     manual_input = SeedManualInputSerializer(required=False)
     rights_attested = serializers.BooleanField(required=False)
     rights_notice_version = serializers.CharField(max_length=40, required=False)
 
     def validate_url(self, value):
-        try:
-            normalized = normalize_url(value)
-        except DjangoValidationError as exc:
-            raise serializers.ValidationError(exc.messages) from exc
-        if not normalized.startswith("https://"):
-            raise serializers.ValidationError("HTTPS 제품 주소만 사용할 수 있습니다.")
-        return normalized
+        return normalize_seed_url(value)
 
     def validate(self, attrs):
         if attrs.get("rights_attested") is False:
@@ -70,19 +90,19 @@ class SeedUpdateSerializer(serializers.Serializer):
         return attrs
 
 
-class ExpectedInputSerializer(serializers.Serializer):
+class ExpectedInputSerializer(StrictSerializer):
     expected_input_version = serializers.IntegerField(min_value=1)
 
 
-class CancelRunSerializer(serializers.Serializer):
+class CancelRunSerializer(StrictSerializer):
     run_id = serializers.UUIDField()
 
 
-class CancelReviewSerializer(serializers.Serializer):
+class CancelReviewSerializer(StrictSerializer):
     review_id = serializers.UUIDField()
 
 
-class SeedDraftEditSerializer(serializers.Serializer):
+class SeedDraftEditSerializer(StrictSerializer):
     base_revision_id = serializers.UUIDField()
     copy = serializers.DictField(required=False)
     image_copy = serializers.DictField(required=False)
@@ -101,13 +121,13 @@ class SeedDraftEditSerializer(serializers.Serializer):
         return attrs
 
 
-class SeedRegenerateSerializer(serializers.Serializer):
+class SeedRegenerateSerializer(StrictSerializer):
     base_revision_id = serializers.UUIDField(required=False, allow_null=True)
     scope = serializers.ChoiceField(choices=["copy", "image", "concept"])
     instruction = serializers.CharField(max_length=1000, required=False, allow_blank=True)
 
 
-class ApprovalConfirmationsSerializer(serializers.Serializer):
+class ApprovalConfirmationsSerializer(StrictSerializer):
     facts = serializers.BooleanField()
     rights = serializers.BooleanField()
     future_visibility_notice = serializers.BooleanField()
@@ -119,7 +139,7 @@ class ApprovalConfirmationsSerializer(serializers.Serializer):
         return attrs
 
 
-class SeedApproveSerializer(serializers.Serializer):
+class SeedApproveSerializer(StrictSerializer):
     expected_input_version = serializers.IntegerField(min_value=1)
     revision_ids = serializers.ListField(
         child=serializers.UUIDField(), min_length=1, max_length=3
@@ -139,12 +159,12 @@ class SeedApproveSerializer(serializers.Serializer):
         return value
 
 
-class RevokeApprovalSerializer(serializers.Serializer):
+class RevokeApprovalSerializer(StrictSerializer):
     batch_id = serializers.UUIDField()
     reason = serializers.CharField(min_length=1, max_length=300)
 
 
-class EditProductSerializer(serializers.Serializer):
+class EditProductSerializer(StrictSerializer):
     confirm_invalidation = serializers.BooleanField()
 
     def validate_confirm_invalidation(self, value):
@@ -153,7 +173,7 @@ class EditProductSerializer(serializers.Serializer):
         return value
 
 
-class ArchiveSerializer(serializers.Serializer):
+class ArchiveSerializer(StrictSerializer):
     confirm = serializers.BooleanField()
 
     def validate_confirm(self, value):

@@ -155,13 +155,16 @@ def collect(job, token):
         )
     if project.source_url:
         try:
-            page = collect_page(project.source_url)
+            page = collect_page(
+                project.source_url,
+                strict_seed=run.kind == CreativeRun.Kind.ANALYZE_ONLY,
+            )
             excerpt = page["excerpt"]
             CreativeSource.objects.get_or_create(
                 run=run,
                 kind=CreativeSource.Kind.PAGE,
                 content_hash=hashlib.sha256(excerpt.encode()).hexdigest(),
-                final_url=project.source_url,
+                final_url=page["final_url"],
                 defaults={
                     "requested_url": project.source_url,
                     "title": page["title"],
