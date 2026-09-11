@@ -432,38 +432,45 @@ def render(job, token):
 
 
 def finalize(job, token):
-    run = _ensure_current(job, token)
-    ready_count = run.revisions.filter(status=CreativeRevision.Status.READY).count()
-    expected = 1 if run.target_draft_id else min(3, run.revisions.count())
-    run.stage = CreativeRun.Stage.FINALIZE
-    run.status = (
-        CreativeRun.Status.READY
-        if ready_count and ready_count >= expected
-        else CreativeRun.Status.PARTIAL
-        if ready_count
-        else CreativeRun.Status.FAILED
-    )
-    run.completed_at = timezone.now()
-    run.save(update_fields=["stage", "status", "completed_at"])
-    _complete(job, token)
-    if run.kind in {
-        CreativeRun.Kind.GENERATE_FROM_REVIEW,
-        CreativeRun.Kind.COPY,
-        CreativeRun.Kind.IMAGE,
-        CreativeRun.Kind.CONCEPT,
-        CreativeRun.Kind.RENDER,
-    } and hasattr(run.project, "seed_preparation"):
-        from seed_preparation.models import SeedPreparation
-        from seed_preparation.services import record_event
+    with transaction.atomic():
+        run = _ensure_current(job, token)
+        ready_count = run.revisions.filter(status=CreativeRevision.Status.READY).count()
+        expected = 1 if run.target_draft_id else min(3, run.revisions.count())
+        run.stage = CreativeRun.Stage.FINALIZE
+        run.status = (
+            CreativeRun.Status.READY
+            if ready_count and ready_count >= expected
+            else CreativeRun.Status.PARTIAL
+            if ready_count
+            else CreativeRun.Status.FAILED
+        )
+        run.completed_at = timezone.now()
+        run.save(update_fields=["stage", "status", "completed_at"])
+        if run.kind in {
+            CreativeRun.Kind.GENERATE_FROM_REVIEW,
+            CreativeRun.Kind.COPY,
+            CreativeRun.Kind.IMAGE,
+            CreativeRun.Kind.CONCEPT,
+            CreativeRun.Kind.RENDER,
+        } and hasattr(run.project, "seed_preparation"):
+            from seed_preparation.models import SeedPreparation
+            from seed_preparation.services import record_event
 
-        preparation = SeedPreparation.objects.select_for_update().get(project=run.project)
-        if preparation.status == SeedPreparation.Status.GENERATING:
-            before = preparation.status
-            preparation.status = SeedPreparation.Status.CREATIVE_EDITING
-            preparation.last_error_code = run.error_code
-            preparation.lock_version += 1
-            preparation.save()
-            record_event(preparation, "generation_finished", before=before, run_id=run.id, reason_code=run.error_code)
+            preparation = SeedPreparation.objects.select_for_update().get(project=run.project)
+            if preparation.status == SeedPreparation.Status.GENERATING:
+                before = preparation.status
+                preparation.status = SeedPreparation.Status.CREATIVE_EDITING
+                preparation.last_error_code = run.error_code
+                preparation.lock_version += 1
+                preparation.save()
+                record_event(
+                    preparation,
+                    "generation_finished",
+                    before=before,
+                    run_id=run.id,
+                    reason_code=run.error_code,
+                )
+        _complete(job, token)
 
 
 def execute_claim(claim, provider=None):

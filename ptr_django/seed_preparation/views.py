@@ -229,7 +229,8 @@ def allowed_actions(preparation):
 
 def preparation_data(preparation, *, detailed=True):
     project = preparation.project
-    current_run = project.runs.order_by("-sequence").first()
+    content_purged = preparation.content_purged_at is not None
+    current_run = None if content_purged else project.runs.order_by("-sequence").first()
     review = current_review_for(preparation)
     cohort = None
     cohort_needs_review = False
@@ -291,20 +292,29 @@ def preparation_data(preparation, *, detailed=True):
         "archived_at": preparation.archived_at,
     }
     if not detailed:
-        ready = project.drafts.filter(
+        ready = 0 if content_purged else project.drafts.filter(
             current_revision__status="ready", current_revision__input_version=project.input_version
         ).count()
-        selected = preparation.current_batch.items.count() if preparation.current_batch_id else 0
+        selected = (
+            preparation.current_batch.items.count()
+            if preparation.current_batch_id and not content_purged
+            else 0
+        )
         payload = {
-            "id": payload["id"], "product_name": project.manual_input.get("product_name") or preparation.product.name,
-            "domain": project.source_url.split("/", 3)[2] if "://" in project.source_url else project.source_url,
+            "id": payload["id"],
+            "product_name": "" if content_purged else project.manual_input.get("product_name") or preparation.product.name,
+            "domain": "" if content_purged else project.source_url.split("/", 3)[2] if "://" in project.source_url else project.source_url,
             "status": preparation.status, "status_label": preparation.get_status_display(),
             "cohort_name": cohort.get("name") if cohort else None,
             "ready_count": ready, "selected_count": selected, "updated_at": preparation.updated_at,
             "next_action": allowed_actions(preparation)[0] if allowed_actions(preparation) else None,
         }
         return payload
-    drafts = project.drafts.select_related("current_revision__final_asset").order_by("slot")
+    drafts = (
+        project.drafts.none()
+        if content_purged
+        else project.drafts.select_related("current_revision__final_asset").order_by("slot")
+    )
     batch = preparation.current_batch
     payload["drafts"] = [draft_data(item, project.input_version) for item in drafts]
     payload["active_batch"] = None if not batch else {

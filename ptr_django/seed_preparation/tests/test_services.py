@@ -1,12 +1,25 @@
-from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+import io
+from datetime import timedelta
+from decimal import Decimal
 
-from creative_agent.models import CreativeAsset, CreativeDraft, CreativeRevision
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from creative_agent.models import (
+    CreativeAsset,
+    CreativeDraft,
+    CreativeRevision,
+    CreativeRun,
+    CreativeSource,
+)
 from creative_agent.services.common import content_hash
 from seed_preparation.models import SeedApprovalBatch, SeedCohort, SeedPreparation, SeedReview
 from seed_preparation.services import (
     SeedServiceError,
     approve_revisions,
+    archive_preparation,
     create_preparation,
     decide_review,
 )
@@ -45,12 +58,6 @@ class SeedPreparationServiceTests(SeedApiMixin, TestCase):
                 "target_audience": "작은 팀", "benefits": ["정리"], "price_text": "",
             },
         }
-        from decimal import Decimal
-
-        from django.utils import timezone
-
-        from creative_agent.models import CreativeRun
-
         run = CreativeRun.objects.create(
             project=self.preparation.project, sequence=1, kind="analyze_only", input_version=1,
             input_snapshot=snapshot["input_snapshot"], input_hash=content_hash(snapshot["input_snapshot"]),
@@ -171,3 +178,65 @@ class SeedPreparationServiceTests(SeedApiMixin, TestCase):
                 self.user,
             )
         self.assertEqual(SeedApprovalBatch.objects.count(), 0)
+
+    def test_archived_content_purge_clears_related_creative_records(self):
+        self.approve_product()
+        revision = self.create_revision(1)
+        preparation, batch = approve_revisions(
+            self.preparation,
+            {
+                "expected_input_version": 1,
+                "revision_ids": [revision.id],
+                "product_review_id": self.review.id,
+                "notice_version": "seed-preparation-2026-09.v1",
+                "confirmations": {
+                    "facts": True,
+                    "rights": True,
+                    "future_visibility_notice": True,
+                    "preparation_only": True,
+                },
+            },
+            self.user,
+        )
+        source = CreativeSource.objects.create(
+            run=self.review.analysis_run,
+            kind=CreativeSource.Kind.PAGE,
+            requested_url="https://example.com/private",
+            final_url="https://example.com/private",
+            title="수집 제목",
+            excerpt="수집 원문",
+            content_hash="b" * 64,
+            status=CreativeSource.Status.OK,
+            metadata={"private": "value"},
+        )
+        revision.final_asset.original_url = "https://example.com/private-image.png"
+        revision.final_asset.metadata = {"private": "value"}
+        revision.final_asset.save(update_fields=["original_url", "metadata"])
+        preparation = archive_preparation(preparation, self.user)
+        preparation.archived_at = timezone.now() - timedelta(days=31)
+        preparation.save(update_fields=["archived_at"])
+
+        call_command("purge_seed_preparations", stdout=io.StringIO())
+
+        preparation.refresh_from_db()
+        preparation.project.refresh_from_db()
+        self.review.analysis_run.refresh_from_db()
+        source.refresh_from_db()
+        revision.refresh_from_db()
+        revision.final_asset.refresh_from_db()
+        approval = batch.items.get().approval
+        approval.refresh_from_db()
+        self.assertIsNotNone(preparation.content_purged_at)
+        self.assertEqual(preparation.project.manual_input, {})
+        self.assertEqual(self.review.analysis_run.input_snapshot, {})
+        self.assertEqual(self.review.analysis_run.analysis, {})
+        self.assertEqual(source.requested_url, "")
+        self.assertEqual(source.excerpt, "")
+        self.assertEqual(revision.payload, {})
+        self.assertEqual(approval.snapshot, {})
+        self.assertEqual(revision.final_asset.original_url, "")
+        self.assertEqual(revision.final_asset.metadata, {})
+
+        from seed_preparation.views import preparation_data
+
+        self.assertEqual(preparation_data(preparation)["drafts"], [])
