@@ -146,7 +146,10 @@ def _get_or_create_user(subject):
     if IdentityDeletionLock.objects.filter(
         identity_hmac=identity_hmac(subject), expires_at__gt=timezone.now()
     ).exists():
-        raise AuthFlowError("IDENTITY_DELETION_IN_PROGRESS", "/account/restricted")
+        raise AuthFlowError(
+            "IDENTITY_DELETION_IN_PROGRESS",
+            "/account/restricted?reason=deletion_in_progress",
+        )
     identity = (
         SocialIdentity.objects.select_related("user__account_profile")
         .filter(

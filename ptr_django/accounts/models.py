@@ -16,6 +16,21 @@ class AccountProfile(models.Model):
         WITHDRAWAL_PENDING = "WITHDRAWAL_PENDING", "탈퇴 처리 중"
         DELETED = "DELETED", "삭제 완료"
 
+    class WithdrawalReason(models.TextChoices):
+        USER_REQUESTED = "USER_REQUESTED", "사용자 탈퇴 요청"
+        KAKAO_ACCOUNT_DELETED = "KAKAO_ACCOUNT_DELETED", "카카오 계정 탈퇴"
+        KAKAO_ACCOUNT_FORCED_DELETED = (
+            "KAKAO_ACCOUNT_FORCED_DELETED",
+            "카카오 계정 강제 탈퇴",
+        )
+        SIGNUP_CANCELLED = "SIGNUP_CANCELLED", "가입 취소"
+        KAKAO_INCOMPLETE_SIGNUP = (
+            "KAKAO_INCOMPLETE_SIGNUP",
+            "카카오 가입 미완료 정리",
+        )
+        SIGNUP_EXPIRED = "SIGNUP_EXPIRED", "가입 유효기간 만료"
+        RECONNECT_EXPIRED = "RECONNECT_EXPIRED", "재연결 유효기간 만료"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -30,6 +45,12 @@ class AccountProfile(models.Model):
     last_authenticated_at = models.DateTimeField(default=timezone.now)
     signup_completed_at = models.DateTimeField(null=True, blank=True)
     withdrawal_requested_at = models.DateTimeField(null=True, blank=True)
+    withdrawal_cleanup_due_at = models.DateTimeField(null=True, blank=True)
+    withdrawal_reason = models.CharField(
+        max_length=40,
+        choices=WithdrawalReason,
+        blank=True,
+    )
     deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

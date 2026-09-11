@@ -28,8 +28,15 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
 @admin.register(AccountProfile)
 class AccountProfileAdmin(ReadOnlyAdmin):
-    list_display = ["id", "display_name", "status", "last_authenticated_at", "created_at"]
-    list_filter = ["status"]
+    list_display = [
+        "id",
+        "display_name",
+        "status",
+        "withdrawal_reason",
+        "last_authenticated_at",
+        "created_at",
+    ]
+    list_filter = ["status", "withdrawal_reason"]
     search_fields = ["id", "display_name"]
 
 

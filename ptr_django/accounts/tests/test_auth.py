@@ -12,9 +12,11 @@ from accounts.models import (
     AdvertiserAccount,
     ConsentAcceptance,
     ConsentDocument,
+    IdentityDeletionLock,
     OAuthAttempt,
     SocialIdentity,
 )
+from accounts.services.auth import identity_hmac
 from accounts.services.kakao import KakaoIdentity
 
 
@@ -105,6 +107,15 @@ class KakaoAuthFlowTests(TestCase):
         self.assertTrue(active["required_consents_current"])
         self.assertEqual(active["user"]["display_name"], "민수")
         self.assertNotIn("provider_subject", str(active))
+        self.assertEqual(
+            active["account_state"],
+            {
+                "withdrawal_reason": None,
+                "withdrawal_requested_at": None,
+                "withdrawal_cleanup_due_at": None,
+                "deleted_at": None,
+            },
+        )
 
         replay = self.client.get(
             "/api/auth/kakao/callback/", {"state": state, "code": "one-time-code"}
@@ -157,7 +168,10 @@ class KakaoAuthFlowTests(TestCase):
         self.assertEqual(AdvertiserAccount.objects.count(), 1)
 
     def test_current_documents_do_not_expose_future_version(self):
-        current = ConsentDocument.objects.get(key=ConsentDocument.Key.SERVICE_TERMS)
+        current = ConsentDocument.objects.get(
+            key=ConsentDocument.Key.SERVICE_TERMS,
+            version="2026-09-11.v2",
+        )
         future = ConsentDocument.objects.create(
             key=current.key,
             version="future",
@@ -169,3 +183,20 @@ class KakaoAuthFlowTests(TestCase):
         response = self.client.get("/api/account/consent-documents/")
         versions = {item["version"] for item in response.json()["documents"]}
         self.assertNotIn(future.version, versions)
+
+    def test_identity_deletion_lock_routes_to_rejoin_wait_screen(self):
+        subject = "locked-user"
+        IdentityDeletionLock.objects.create(
+            identity_hmac=identity_hmac(subject),
+            expires_at=datetime(2099, 1, 1, tzinfo=timezone.utc),
+            deletion_job="00000000-0000-0000-0000-000000000001",
+        )
+
+        response = self.callback(self.start(), subject=subject)
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(
+            response["Location"],
+            "/account/restricted?reason=deletion_in_progress",
+        )
+        self.assertEqual(get_user_model().objects.count(), 0)
