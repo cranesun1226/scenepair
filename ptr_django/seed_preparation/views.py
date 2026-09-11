@@ -354,6 +354,7 @@ def preparations(request):
         return error
     if request.method == "GET":
         rows = queryset(advertiser)
+        active_count = rows.exclude(status=SeedPreparation.Status.ARCHIVED).count()
         include_archived = request.query_params.get("include_archived", "false").lower() == "true"
         rows = rows if include_archived else rows.exclude(status=SeedPreparation.Status.ARCHIVED)
         status_filter = request.query_params.get("status")
@@ -374,7 +375,11 @@ def preparations(request):
             marker = items[19]
             next_cursor = signing.dumps({"updated_at": marker.updated_at.isoformat(), "id": str(marker.id)}, salt="seed-list")
             items = items[:20]
-        return no_store(Response({"items": [preparation_data(item, detailed=False) for item in items], "next_cursor": next_cursor}))
+        return no_store(Response({
+            "items": [preparation_data(item, detailed=False) for item in items],
+            "next_cursor": next_cursor,
+            "active_count": active_count,
+        }))
     serializer = SeedCreateSerializer(data=request.data)
     if not serializer.is_valid():
         return seed_error("INVALID_REQUEST", serializer.errors)

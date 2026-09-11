@@ -68,7 +68,7 @@ export type SeedListItem = {
 };
 
 export type SeedEnvelope = { preparation: SeedPreparation; run: SeedRun | null; batch_id?: string };
-export type SeedList = { items: SeedListItem[]; next_cursor: string | null };
+export type SeedList = { items: SeedListItem[]; next_cursor: string | null; active_count: number };
 
 type SeedRequestOptions = {
   method: Exclude<ApiMethod, "GET">;

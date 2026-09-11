@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, Archive, Leaf, Plus, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { getMe } from "@/lib/auth";
@@ -22,6 +22,7 @@ export function SeedPreparationList() {
   const [status, setStatus] = useState("");
   const [archived, setArchived] = useState(false);
   const [enabled, setEnabled] = useState(false);
+  const [activeCount, setActiveCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -35,6 +36,7 @@ export function SeedPreparationList() {
       const data = await api<SeedList>(`advertiser/seed-preparations/?${params}`);
       setItems(current => append ? [...new Map([...current, ...data.items].map(item => [item.id, item])).values()] : data.items);
       setCursor(data.next_cursor);
+      setActiveCount(data.active_count);
     } catch (caught) {
       if (caught instanceof ApiError && [401, 403].includes(caught.status)) {
         router.replace(caught.code === "CONSENT_REQUIRED" ? "/consents" : "/login?return_to=/advertiser/seed");
@@ -47,7 +49,6 @@ export function SeedPreparationList() {
   useEffect(() => { void getMe().then(me => setEnabled(Boolean(me.advertiser_account?.seed_preparation_enabled))).catch(() => undefined); }, []);
   useEffect(() => { void load(); }, [load]);
 
-  const activeCount = useMemo(() => items.filter(item => item.status !== "archived").length, [items]);
   const atLimit = activeCount >= 5;
 
   return <>

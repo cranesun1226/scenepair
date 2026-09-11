@@ -107,6 +107,12 @@ class SeedPreparationApiTests(SeedApiMixin, TestCase):
         for index in range(5):
             response = self.create(self.seed_payload(str(index)))
             self.assertEqual(response.status_code, 201, response.data)
+        filtered = self.client.get(
+            "/api/advertiser/seed-preparations/", {"status": SeedPreparation.Status.CREATIVE_EDITING}
+        )
+        self.assertEqual(filtered.status_code, 200, filtered.data)
+        self.assertEqual(filtered.data["items"], [])
+        self.assertEqual(filtered.data["active_count"], 5)
         limited = self.create(self.seed_payload("six"))
         self.assertEqual(limited.status_code, 409)
         self.assertEqual(limited.data["error"]["code"], "LIMIT_REACHED")
