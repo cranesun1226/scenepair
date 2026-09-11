@@ -1,0 +1,241 @@
+"use client";
+
+import Link from "next/link";
+import { ArrowLeft, Check, Clock3, Expand, Leaf, LoaderCircle, Pencil, RefreshCw, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { api, ApiError } from "@/lib/api";
+import { getSeedPreparation, mutateSeed, SEED_APPROVAL_NOTICE, SEED_RIGHTS_NOTICE, seedHeaders, type SeedDraft, type SeedEnvelope, type SeedPreparation } from "@/lib/seed";
+
+const steps = ["제품 정보", "제품 검토", "소재 준비", "최종 검토", "준비 완료"];
+const statusStep: Record<string, number> = { draft: 0, analyzing: 0, input_required: 0, product_review_pending: 1, product_changes_requested: 0, rejected: 1, creative_editing: 2, generating: 2, creative_review_pending: 3, prepared: 4, archived: 0 };
+const stageLabel: Record<string, string> = { collect: "공개 페이지를 확인하고 있어요", analyze: "제품과 고객을 분석하고 있어요", plan: "서로 다른 광고 방향을 만들고 있어요", image: "광고 이미지를 제작하고 있어요", render: "문구와 이미지를 합성하고 있어요", validate: "표현과 파일을 확인하고 있어요", finalize: "결과를 정리하고 있어요" };
+const eventLabel: Record<string, string> = { created: "준비 건을 만들었습니다", input_updated: "제품 정보를 수정했습니다", analysis_started: "제품 분석을 시작했습니다", analysis_finished: "제품 분석을 마쳤습니다", product_review_requested: "제품 검토를 요청했습니다", product_review_decided: "제품 검토가 처리되었습니다", generation_started: "소재 생성을 시작했습니다", generation_finished: "소재 생성을 마쳤습니다", approval_submitted: "선택 소재의 최종 검토를 요청했습니다", approval_revoked: "소재 승인을 취소했습니다", creative_review_decided: "최종 검토가 처리되었습니다", prepared: "Seed 준비를 완료했습니다", archived: "준비 건을 보관했습니다" };
+
+export function SeedPreparationWorkspace({ preparationId }: { preparationId: string }) {
+  const router = useRouter();
+  const approveDialog = useRef<HTMLDialogElement>(null);
+  const editDialog = useRef<HTMLDialogElement>(null);
+  const imageDialog = useRef<HTMLDialogElement>(null);
+  const approveButton = useRef<HTMLButtonElement>(null);
+  const [preparation, setPreparation] = useState<SeedPreparation | null>(null);
+  const [tab, setTab] = useState<"work" | "product" | "history">("work");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirmations, setConfirmations] = useState({ facts: false, rights: false, future_visibility_notice: false, preparation_only: false });
+  const [expanded, setExpanded] = useState<SeedDraft | null>(null);
+  const [editing, setEditing] = useState<SeedDraft | null>(null);
+  const [editCopy, setEditCopy] = useState({ primary_text: "", headline: "", description: "" });
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [networkFailures, setNetworkFailures] = useState(0);
+  const [form, setForm] = useState({ product_name: "", provider_name: "", description: "", target_audience: "", price_text: "", benefits: "", desired_direction: "" });
+
+  const load = useCallback(async (silent = false) => {
+    try {
+      const result = await getSeedPreparation(preparationId);
+      setPreparation(result.preparation); setError(""); setNetworkFailures(0);
+      const input = result.preparation.product_input.manual_input;
+      setForm({ product_name: input.product_name ?? "", provider_name: input.provider_name ?? "", description: input.description ?? "", target_audience: input.target_audience ?? "", price_text: input.price_text ?? "", benefits: (input.benefits ?? []).join("\n"), desired_direction: input.desired_direction ?? "" });
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) { router.replace(`/login?return_to=/advertiser/seed/${preparationId}`); return; }
+      setNetworkFailures(value => value + 1);
+      if (!silent || networkFailures >= 2) setError(caught instanceof Error ? caught.message : "준비 내용을 불러오지 못했어요.");
+    }
+  }, [networkFailures, preparationId, router]);
+
+  useEffect(() => { void load(); }, [preparationId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!preparation || document.hidden) return;
+    const polling = ["analyzing", "generating", "product_review_pending", "creative_review_pending"].includes(preparation.status);
+    if (!polling) return;
+    const started = preparation.current_run?.started_at ? Date.now() - new Date(preparation.current_run.started_at).getTime() : 0;
+    const interval = preparation.status.includes("review_pending") ? 30_000 : started < 30_000 ? 3_000 : started < 120_000 ? 5_000 : 10_000;
+    const timer = window.setTimeout(() => void load(true), interval);
+    const visible = () => { if (!document.hidden) void load(true); };
+    document.addEventListener("visibilitychange", visible);
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", visible); };
+  }, [load, preparation]);
+
+  const chosenDrafts = useMemo(() => (preparation?.drafts ?? []).filter(draft => draft.current_revision && selected.includes(draft.current_revision.id)), [preparation?.drafts, selected]);
+  const allConfirmed = Object.values(confirmations).every(Boolean);
+
+  async function action(name: string, body: unknown, busyName = name) {
+    if (!preparation) return;
+    setBusy(busyName); setError("");
+    try {
+      const result = await mutateSeed(preparation.id, name, preparation.lock_version, body);
+      setPreparation(result.preparation);
+      return result;
+    } catch (caught) { handleError(caught); }
+    finally { setBusy(""); }
+  }
+
+  async function saveInput() {
+    if (!preparation) return;
+    setBusy("save"); setError("");
+    try {
+      const result = await api<SeedEnvelope>(`advertiser/seed-preparations/${preparation.id}/`, {
+        method: "PATCH", headers: seedHeaders(preparation.lock_version),
+        body: { manual_input: { ...form, benefits: form.benefits.split("\n").map(value => value.trim()).filter(Boolean).slice(0, 5) }, rights_attested: true, rights_notice_version: SEED_RIGHTS_NOTICE },
+      });
+      setPreparation(result.preparation);
+    } catch (caught) { handleError(caught); }
+    finally { setBusy(""); }
+  }
+
+  async function approve() {
+    if (!preparation?.current_product_review) return;
+    const result = await action("approve", {
+      expected_input_version: preparation.input_version,
+      revision_ids: selected,
+      product_review_id: preparation.current_product_review.id,
+      notice_version: SEED_APPROVAL_NOTICE,
+      confirmations,
+    }, "approve");
+    if (result) closeApprove();
+  }
+
+  function openApprove() { approveDialog.current?.showModal(); }
+  function closeApprove() { approveDialog.current?.close(); approveButton.current?.focus(); }
+  function openEdit(draft: SeedDraft) {
+    const copy = draft.current_revision?.payload.copy;
+    setEditing(draft);
+    setEditCopy({
+      primary_text: copy?.primary_text ?? "",
+      headline: copy?.headline ?? "",
+      description: copy?.description ?? "",
+    });
+    window.setTimeout(() => editDialog.current?.showModal(), 0);
+  }
+  function closeEdit() { editDialog.current?.close(); setEditing(null); }
+  async function saveCopy() {
+    if (!preparation || !editing?.current_revision) return;
+    setBusy("edit-copy"); setError("");
+    try {
+      const result = await api<SeedEnvelope>(`advertiser/seed-preparations/${preparation.id}/drafts/${editing.id}/`, {
+        method: "PATCH",
+        headers: seedHeaders(preparation.lock_version),
+        body: { base_revision_id: editing.current_revision.id, copy: editCopy },
+      });
+      setPreparation(result.preparation);
+      setSelected(current => current.filter(id => id !== editing.current_revision?.id));
+      closeEdit();
+    } catch (caught) { handleError(caught); }
+    finally { setBusy(""); }
+  }
+  function regenerate(draft: SeedDraft, scope: "copy" | "image" | "concept") {
+    const instruction = window.prompt(
+      "추가로 반영할 방향이 있다면 입력해주세요. 바로 진행하려면 비워두세요.",
+      "",
+    );
+    if (instruction === null) return;
+    if (instruction.length > 1000) {
+      setError("추가 제작 방향은 1,000자 이하로 입력해주세요.");
+      return;
+    }
+    void action(
+      `drafts/${draft.id}/regenerate`,
+      { base_revision_id: draft.current_revision?.id ?? null, scope, instruction },
+      `regen-${draft.id}`,
+    );
+  }
+  function handleError(caught: unknown) {
+    if (caught instanceof ApiError && ["VERSION_CONFLICT", "APPROVAL_STALE", "NOTICE_STALE"].includes(caught.code)) {
+      setError("다른 화면에서 내용이 변경되었습니다. 최신 내용을 불러왔으니 다시 확인해주세요.");
+      void load(); return;
+    }
+    setError(caught instanceof Error ? caught.message : "요청을 처리하지 못했어요.");
+  }
+
+  if (!preparation && !error) return <div className="seed-detail-skeleton" role="status"><LoaderCircle className="spin" /> Seed 준비 내용을 불러오는 중…</div>;
+  if (!preparation) return <div className="seed-load-error" role="alert"><p>{error}</p><button className="button secondary" onClick={() => void load()}><RefreshCw /> 다시 시도</button></div>;
+  const currentStep = statusStep[preparation.status] ?? 0;
+  const editable = preparation.allowed_actions.includes("update");
+  const waiting = preparation.status === "product_review_pending" || preparation.status === "creative_review_pending";
+
+  return <>
+    <Link className="seed-back" href="/advertiser/seed"><ArrowLeft aria-hidden="true" /> 내 Seed 광고 준비</Link>
+    <div className="seed-detail-heading"><div><span className={`seed-status seed-status-${preparation.status}`}>{preparation.status_label}</span><h1>{preparation.resolved_product?.name || preparation.product_input.manual_input.product_name || safeHostname(preparation.product_input.url) || "보관된 Seed 준비"}</h1><p>{safeHostname(preparation.product_input.url)}</p></div>{preparation.status !== "archived" && <button className="text-link" type="button" onClick={() => void action("archive", { confirm: true }, "archive")} disabled={Boolean(busy)}>보관하기</button>}</div>
+    <ol className="seed-progress" aria-label="Seed 준비 단계">{steps.map((label, index) => <li key={label} className={index < currentStep ? "complete" : index === currentStep ? "current" : ""}><span>{index < currentStep ? <Check aria-hidden="true" /> : index + 1}</span><strong>{label}</strong></li>)}</ol>
+    <div className="seed-stage-notice"><strong>현재는 광고 준비 단계입니다.</strong><span>결제와 광고 집행은 진행되지 않습니다.</span></div>
+    {preparation.cohort_needs_review && <div className="seed-warning" role="alert">경쟁군 운영 기준이 변경되어 새 승인 전 제품 재검토가 필요합니다.</div>}
+    {error && <div className="seed-form-error" role="alert">{error}{networkFailures >= 3 && <button className="text-link" onClick={() => void load()}>수동으로 다시 불러오기</button>}</div>}
+    <div className="seed-tabs" role="tablist" aria-label="준비 상세"><button role="tab" aria-selected={tab === "work"} onClick={() => setTab("work")}>현재 작업</button><button role="tab" aria-selected={tab === "product"} onClick={() => setTab("product")}>제품·경쟁군</button><button role="tab" aria-selected={tab === "history"} onClick={() => setTab("history")}>검토 이력</button></div>
+
+    {tab === "work" && <div className="seed-work">
+      {editable && <section className="seed-work-panel"><div className="seed-section-title"><span>01</span><div><h2>{preparation.status === "input_required" ? "제품 정보를 보완해주세요" : preparation.status === "product_changes_requested" ? "운영팀 요청을 반영해주세요" : "저장된 제품 정보"}</h2><p>{preparation.current_review?.public_reason || "입력 내용을 저장한 뒤 제품 분석을 시작할 수 있습니다."}</p></div></div>
+        {preparation.current_review?.requested_fields?.length ? <p className="seed-requested-fields">보완 항목 · {preparation.current_review.requested_fields.join(" · ")}</p> : null}
+        <div className="seed-two"><div className="field"><label htmlFor="detail-name">제품명</label><input id="detail-name" value={form.product_name} maxLength={120} onChange={event => setForm(value => ({ ...value, product_name: event.target.value }))} /></div><div className="field"><label htmlFor="detail-provider">제품 제공자 <strong>필수</strong></label><input id="detail-provider" value={form.provider_name} maxLength={120} onChange={event => setForm(value => ({ ...value, provider_name: event.target.value }))} /></div></div>
+        <div className="field"><label htmlFor="detail-description">제품 설명</label><textarea id="detail-description" value={form.description} maxLength={3000} rows={4} onChange={event => setForm(value => ({ ...value, description: event.target.value }))} /></div>
+        <div className="seed-two"><div className="field"><label htmlFor="detail-audience">주요 고객</label><textarea id="detail-audience" value={form.target_audience} maxLength={500} rows={3} onChange={event => setForm(value => ({ ...value, target_audience: event.target.value }))} /></div><div className="field"><label htmlFor="detail-price">가격 설명</label><textarea id="detail-price" value={form.price_text} maxLength={200} rows={3} onChange={event => setForm(value => ({ ...value, price_text: event.target.value }))} /></div></div>
+        <div className="field"><label htmlFor="detail-benefits">핵심 혜택 · 한 줄에 하나</label><textarea id="detail-benefits" value={form.benefits} rows={4} onChange={event => setForm(value => ({ ...value, benefits: event.target.value }))} /></div>
+        <div className="seed-inline-actions"><button className="button secondary" onClick={() => void saveInput()} disabled={Boolean(busy)}>{busy === "save" ? "저장 중…" : "변경 내용 저장"}</button><button className="button" onClick={() => void action("analyze", { expected_input_version: preparation.input_version })} disabled={Boolean(busy) || !form.provider_name.trim()}>{busy === "analyze" ? "분석 요청 중…" : "제품 분석하기"}</button></div>
+      </section>}
+
+      {["analyzing", "generating"].includes(preparation.status) && <section className="seed-processing" role="status"><LoaderCircle className="spin" aria-hidden="true" /><div><h2>{stageLabel[preparation.current_run?.stage ?? ""] || "결과를 준비하고 있어요"}</h2><p>시작 {preparation.current_run?.started_at ? relativeTime(preparation.current_run.started_at) : "잠시 전"} · 준비된 소재 {preparation.current_run?.ready_count ?? 0}개</p>{preparation.current_run?.started_at && Date.now() - new Date(preparation.current_run.started_at).getTime() > 120_000 && <strong>처리가 지연되고 있어요. 잠시 후 다시 확인해주세요.</strong>}</div><button className="button secondary" onClick={() => void action("cancel-run", { run_id: preparation.current_run?.id }, "cancel")} disabled={Boolean(busy)}>생성 취소</button></section>}
+
+      {waiting && <section className="seed-waiting"><Clock3 aria-hidden="true" /><div><h2>{preparation.status === "product_review_pending" ? "제품 검토를 기다리고 있어요" : "승인한 소재의 최종 검토를 기다리고 있어요"}</h2><p>운영팀이 순서대로 확인합니다. 요청한 지 {preparation.current_review?.requested_at ? relativeTime(preparation.current_review.requested_at) : "잠시"} 지났어요.</p></div><button className="button secondary" onClick={() => preparation.status === "product_review_pending" ? void action("cancel-review", { review_id: preparation.current_review?.id }, "cancel-review") : void action("revoke-approval", { batch_id: preparation.active_batch?.id, reason: "사용자가 수정을 위해 승인을 취소함" }, "revoke")} disabled={Boolean(busy)}>{preparation.status === "product_review_pending" ? "요청 취소 후 수정" : "승인 취소 후 수정"}</button></section>}
+
+      {preparation.status === "rejected" && <section className="seed-rejected"><h2>이 준비 건은 접수가 어렵습니다.</h2><p>{preparation.current_review?.public_reason || "제품의 접수 기준을 확인해주세요."}</p><span>제품 내용을 변경했다면 이 건을 보관한 뒤 새로 준비해주세요.</span></section>}
+
+      {["creative_editing", "generating"].includes(preparation.status) && <section className="seed-creative-panel"><div className="seed-section-title"><span>03</span><div><h2>서로 다른 광고 방향을 비교하세요</h2><p>성공한 소재가 하나뿐이어도 그 소재로 최종 검토를 요청할 수 있습니다.</p></div></div>
+        {preparation.drafts.length === 0 && preparation.status === "creative_editing" ? <div className="seed-generate-empty"><Leaf aria-hidden="true" /><h3>아직 만든 광고 초안이 없어요.</h3><p>운영팀이 승인한 제품 정보와 경쟁군 기준으로 3개 방향을 만듭니다.</p><button className="button" onClick={() => void action("generate", { expected_input_version: preparation.input_version })} disabled={Boolean(busy)}>광고 초안 3개 만들기</button></div> : <div className="seed-creative-grid">{preparation.drafts.map(draft => <CreativeCard key={draft.id} preparation={preparation} draft={draft} selected={Boolean(draft.current_revision && selected.includes(draft.current_revision.id))} disabled={preparation.status === "generating"} onSelect={() => draft.current_revision && setSelected(current => current.includes(draft.current_revision!.id) ? current.filter(id => id !== draft.current_revision!.id) : current.length < 3 ? [...current, draft.current_revision!.id] : current)} onExpand={() => { setExpanded(draft); imageDialog.current?.showModal(); }} onEdit={() => openEdit(draft)} onRegenerate={scope => regenerate(draft, scope)} />)}</div>}
+        {preparation.drafts.length > 0 && preparation.status === "creative_editing" && <div className="seed-selection-bar"><div><strong>{selected.length}개 선택</strong><span>향후 광고비 안내 {(selected.length * 10_000).toLocaleString("ko-KR")}원 · 현재 결제액 0원</span></div><button ref={approveButton} className="button" disabled={selected.length === 0} onClick={openApprove}>선택 소재 승인</button></div>}
+      </section>}
+
+      {preparation.status === "prepared" && <section className="seed-prepared"><span><Check aria-hidden="true" /></span><div><p>포투런 준비 검토 완료</p><h2>Seed 준비가 완료되었습니다.</h2><p>승인 소재 {preparation.active_batch?.budget_notice.selected_count ?? 0}개 · {preparation.cohort?.name}</p><time dateTime={preparation.prepared_at ?? undefined}>{preparation.prepared_at && new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeStyle: "short" }).format(new Date(preparation.prepared_at))}</time></div><button className="button secondary" onClick={() => { if (window.confirm("준비 완료가 해제되고 모든 소재를 다시 승인해야 합니다. 수정할까요?")) void action("edit-product", { confirm_invalidation: true }, "edit-product"); }}>준비 내용 수정</button>{preparation.active_batch && <div className="seed-approved-grid">{preparation.active_batch.items.map(item => <article key={item.revision_id}><img src={`${item.content_url}?variant=thumbnail`} alt={`승인 소재 ${item.slot}: ${item.payload.copy?.headline ?? "광고 이미지"}`} /><div><span>승인 소재 {item.slot}</span><strong>{item.payload.copy?.headline}</strong><p>{item.payload.copy?.primary_text}</p><small>자세히 알아보기 · {safeHostname(item.destination_url)}</small></div></article>)}</div>}<div className="seed-prepared-note">향후 광고비 안내 {(preparation.active_batch?.budget_notice.total_amount ?? 0).toLocaleString("ko-KR")}원 · 현재 결제액 0원<br />아직 광고비를 받거나 광고를 집행하지 않습니다. 결제·집행 기능이 열리면 별도 승인이 필요합니다.</div></section>}
+
+      {preparation.status === "archived" && <section className="seed-archived"><h2>보관한 준비 건입니다.</h2><p>{preparation.archived_at && `${new Intl.DateTimeFormat("ko-KR", { dateStyle: "long" }).format(new Date(preparation.archived_at))}부터 30일 후 입력과 소재가 삭제될 예정입니다.`}</p><Link className="button secondary" href="/advertiser/seed">목록으로 돌아가기</Link></section>}
+    </div>}
+
+    {tab === "product" && <section className="seed-product-panel"><h2>제품·경쟁군</h2><dl><div><dt>제품명</dt><dd>{preparation.resolved_product?.name || preparation.product_input.manual_input.product_name || "분석 전"}</dd></div><div><dt>제품 제공자</dt><dd>{preparation.resolved_product?.provider_name || preparation.product_input.manual_input.provider_name || "확인 전"}</dd></div><div><dt>제품 URL</dt><dd><a href={preparation.product_input.url} target="_blank" rel="noreferrer">{preparation.product_input.url}</a></dd></div><div><dt>제품 설명</dt><dd>{preparation.resolved_product?.description || preparation.product_input.manual_input.description || "분석 전"}<small>사용자 제공 / 페이지에서 확인 / AI 가설을 운영팀이 함께 검토합니다.</small></dd></div><div><dt>주요 고객</dt><dd>{preparation.resolved_product?.target_audience || preparation.product_input.manual_input.target_audience || "분석 전"}</dd></div><div><dt>해결 문제</dt><dd>{preparation.analysis?.competitive_profile?.problem || "분석 전"}<small>AI 가설 · 운영 검토 전에는 확정 정보가 아닙니다.</small></dd></div><div><dt>구매 맥락</dt><dd>{preparation.analysis?.competitive_profile?.purchase_context || "분석 전"}</dd></div><div><dt>전환 난이도</dt><dd>{difficultyLabel(preparation.analysis?.competitive_profile?.conversion_difficulty)}</dd></div><div><dt>가격 설명</dt><dd>{preparation.resolved_product?.price_text || preparation.product_input.manual_input.price_text || "제공 정보 없음"}</dd></div><div className="cohort"><dt>확정 경쟁군</dt><dd>{preparation.cohort ? <><strong>{preparation.cohort.name}</strong><p>{preparation.cohort.target_customer} · {preparation.cohort.problem}</p><small>{preparation.cohort.purchase_context}</small></> : "제품 검토 후 확정"}</dd></div></dl>{Boolean(preparation.analysis?.warnings?.length || preparation.analysis?.policy_flags?.length) && <div className="seed-analysis-warnings"><h3>확인할 항목</h3>{preparation.analysis?.warnings?.map(item => <p key={item.code}><strong>{item.code}</strong>{item.message}</p>)}{preparation.analysis?.policy_flags?.map(item => <p key={item.code}><strong>{item.severity === "block" ? "필수 검토" : "주의"}</strong>{item.reason}</p>)}</div>}{preparation.analysis_sources.length > 0 && <div className="seed-analysis-sources"><h3>확인한 출처</h3><ul>{preparation.analysis_sources.map(source => <li key={source.id}><span>{source.kind === "manual" ? "사용자 제공" : "페이지에서 확인"}</span>{source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.title || new URL(source.url).hostname}</a> : <strong>{source.title}</strong>}</li>)}</ul></div>}</section>}
+
+    {tab === "history" && <section className="seed-history"><h2>검토 이력</h2>{preparation.public_history.length ? <ol>{preparation.public_history.map(item => <li key={item.id}><span /><div><strong>{eventLabel[item.event_type] || item.event_type}</strong>{item.public_reason && <p>{item.public_reason}</p>}<time dateTime={item.occurred_at}>{new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.occurred_at))}</time></div></li>)}</ol> : <p>아직 기록이 없습니다.</p>}</section>}
+
+    <dialog ref={approveDialog} className="seed-approval-dialog" onCancel={event => { event.preventDefault(); closeApprove(); }}><div className="seed-dialog-heading"><div><span>최종 확인</span><h2>선택한 소재를 승인할까요?</h2></div><button onClick={closeApprove} aria-label="승인 확인 닫기"><X /></button></div><div className="seed-approval-items">{chosenDrafts.map(draft => <article key={draft.id}>{draft.current_revision?.final_asset && <img src={draft.current_revision.final_asset.content_url} alt={`승인 소재 ${draft.slot}`} />}<div><strong>소재 {draft.slot} · {draft.current_revision?.payload.copy?.headline}</strong><p>{draft.current_revision?.payload.copy?.primary_text}</p><small>{preparation.resolved_product?.provider_name} · {safeHostname(preparation.product_input.url)}</small></div></article>)}</div><div className="seed-budget"><div><span>소재당 안내</span><strong>10,000원</strong></div><div><span>향후 광고비 안내</span><strong>{(selected.length * 10_000).toLocaleString("ko-KR")}원</strong></div><div><span>현재 결제액</span><strong>0원</strong></div></div><div className="seed-confirmations">{[
+      ["facts", "제품 설명과 광고 문구가 사실이며 표시된 제품 제공자가 맞는지 확인했습니다."],
+      ["rights", "이미지·브랜드·사이트 자료를 광고 소재로 사용할 권리가 있습니다."],
+      ["future_visibility_notice", "향후 경쟁 풀 참가 시 제품명·URL·집행 소재가 같은 경쟁군 참가자에게 공개될 수 있으며, 이번 단계에서는 공개되지 않음을 확인했습니다."],
+      ["preparation_only", "지금은 소재 준비 승인만 하며 결제·광고 집행은 진행되지 않고 실제 참가 시 조건을 다시 승인함을 확인했습니다."],
+    ].map(([key, label]) => <label key={key}><input type="checkbox" checked={confirmations[key as keyof typeof confirmations]} onChange={event => setConfirmations(value => ({ ...value, [key]: event.target.checked }))} /><span>{label}</span></label>)}</div><button className="button full" onClick={() => void approve()} disabled={!allConfirmed || busy === "approve"}>{busy === "approve" ? "검토 요청 중…" : "선택한 소재 승인하고 검토 요청"}</button></dialog>
+
+    <dialog ref={editDialog} className="seed-edit-dialog" onCancel={event => { event.preventDefault(); closeEdit(); }}>
+      <div className="seed-dialog-heading"><div><span>직접 수정</span><h2>소재 {editing?.slot} 문구 수정</h2></div><button onClick={closeEdit} aria-label="문구 수정 닫기"><X /></button></div>
+      <div className="seed-edit-fields">
+        <div className="field"><label htmlFor="seed-edit-headline">제목 <small>{editCopy.headline.length}/60</small></label><input id="seed-edit-headline" value={editCopy.headline} maxLength={60} onChange={event => setEditCopy(value => ({ ...value, headline: event.target.value }))} /></div>
+        <div className="field"><label htmlFor="seed-edit-primary">본문 <small>{editCopy.primary_text.length}/500</small></label><textarea id="seed-edit-primary" value={editCopy.primary_text} maxLength={500} rows={6} onChange={event => setEditCopy(value => ({ ...value, primary_text: event.target.value }))} /></div>
+        <div className="field"><label htmlFor="seed-edit-description">설명 <small>{editCopy.description.length}/100</small></label><input id="seed-edit-description" value={editCopy.description} maxLength={100} onChange={event => setEditCopy(value => ({ ...value, description: event.target.value }))} /></div>
+      </div>
+      <div className="seed-edit-actions"><button className="button secondary" onClick={closeEdit}>취소</button><button className="button" onClick={() => void saveCopy()} disabled={busy === "edit-copy" || !editCopy.headline.trim() || !editCopy.primary_text.trim()}>{busy === "edit-copy" ? "저장 중…" : "새 버전으로 저장"}</button></div>
+    </dialog>
+
+    <dialog ref={imageDialog} className="seed-image-dialog" onCancel={event => { event.preventDefault(); imageDialog.current?.close(); }}><button onClick={() => imageDialog.current?.close()} aria-label="원본 이미지 닫기"><X /></button>{expanded?.current_revision?.final_asset && <img src={expanded.current_revision.final_asset.content_url} alt={`소재 ${expanded.slot} 원본 이미지`} />}</dialog>
+  </>;
+}
+
+function CreativeCard({ preparation, draft, selected, disabled, onSelect, onExpand, onEdit, onRegenerate }: { preparation: SeedPreparation; draft: SeedDraft; selected: boolean; disabled: boolean; onSelect: () => void; onExpand: () => void; onEdit: () => void; onRegenerate: (scope: "copy" | "image" | "concept") => void }) {
+  const revision = draft.current_revision;
+  return <article className={`seed-creative-card ${selected ? "selected" : ""}`}>
+    <div className="seed-creative-card-top"><span>소재 {draft.slot}</span><label><input type="checkbox" checked={selected} disabled={!draft.selectable || disabled} onChange={onSelect} /><span>{selected ? "선택됨" : "선택"}</span></label></div>
+    {revision?.final_asset ? <button className="seed-creative-image" onClick={onExpand} aria-label={`소재 ${draft.slot} 원본 이미지 확대`}><img src={`${revision.final_asset.content_url}?variant=thumbnail`} alt={`소재 ${draft.slot}: ${revision.payload.copy?.headline || "광고 이미지"}`} /><Expand aria-hidden="true" /></button> : <div className="seed-creative-placeholder"><LoaderCircle className={disabled ? "spin" : ""} /><span>{draft.unselectable_reason}</span></div>}
+    <div className="seed-creative-copy"><span>{revision?.payload.concept_title || "새 방향 준비 중"}</span><h3>{revision?.payload.copy?.headline || "아직 완성된 문구가 없어요"}</h3><p>{revision?.payload.copy?.primary_text || "실패한 슬롯만 다시 생성할 수 있습니다."}</p>{revision?.payload.copy && <div className="seed-ad-meta"><p>{revision.payload.copy.description}</p><strong>포투런 셀렉트 · 제품 소개</strong><small>{preparation.resolved_product?.name} · {preparation.resolved_product?.provider_name} · {safeHostname(preparation.product_input.url)}</small><span>자세히 알아보기</span></div>}<dl><div><dt>예상 고객</dt><dd>{revision?.payload.strategy?.audience || preparation.resolved_product?.target_audience}</dd></div><div><dt>핵심 메시지</dt><dd>{revision?.payload.key_message || revision?.payload.strategy?.benefit}</dd></div></dl>{revision?.payload.review_items?.length ? <small>검토 필요 · {revision.payload.review_items.join(" · ")}</small> : null}</div>
+    <div className="seed-creative-actions"><button type="button" onClick={onEdit} disabled={disabled || !revision}><Pencil aria-hidden="true" /> 직접 수정</button><button type="button" onClick={() => onRegenerate(revision ? "copy" : "concept")} disabled={disabled}>문구 재생성</button><button type="button" onClick={() => onRegenerate(revision ? "image" : "concept")} disabled={disabled}>이미지 재생성</button><button type="button" onClick={() => onRegenerate("concept")} disabled={disabled}>새 방향</button></div>
+  </article>;
+}
+
+function relativeTime(value: string) {
+  const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
+  if (seconds < 60) return `${seconds}초 전`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}분 전`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}시간 전`;
+  return `${Math.floor(seconds / 86400)}일 전`;
+}
+
+function difficultyLabel(value?: string) {
+  return ({ low: "즉시 사용", medium: "가입·시험", high: "상담·심사", unknown: "확인 필요" } as Record<string, string>)[value ?? ""] ?? "분석 전";
+}
+
+function safeHostname(value: string) {
+  try { return new URL(value).hostname; }
+  catch { return ""; }
+}

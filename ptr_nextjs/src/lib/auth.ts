@@ -22,6 +22,8 @@ export async function getMe() { return api<AuthMe>("auth/me/"); }
 export function allowedNextPath(path?: string) {
   if (!path) return "/advertiser";
   if (["/advertiser", "/advertiser/products/new", "/account"].includes(path)) return path;
+  if (["/advertiser/seed", "/advertiser/seed/new"].includes(path)) return path;
+  if (/^\/advertiser\/seed\/[0-9a-f-]{36}$/i.test(path)) return path;
   if (/^\/advertiser\/products\/[0-9a-f-]{36}$/i.test(path)) return path;
   return "/advertiser";
 }

@@ -1,0 +1,91 @@
+import { api } from "@/lib/api";
+
+export type SeedStatus = "draft" | "analyzing" | "input_required" | "product_review_pending" | "product_changes_requested" | "rejected" | "creative_editing" | "generating" | "creative_review_pending" | "prepared" | "archived";
+
+export type SeedManualInput = {
+  product_name?: string;
+  provider_name?: string;
+  description?: string;
+  target_audience?: string;
+  price_text?: string;
+  benefits?: string[];
+  desired_direction?: string;
+};
+
+export type SeedRun = {
+  id: string; kind: string; status: string; stage: string;
+  missing_fields: Array<{ field?: string; reason?: string; question?: string }>;
+  warnings: Array<{ code?: string; message?: string }>;
+  error_code: string; ready_count: number; started_at: string | null;
+  completed_at: string | null; next_poll_after_ms: number | null;
+};
+
+export type SeedRevision = {
+  id: string; number: number; input_version: number; status: string; content_hash: string;
+  payload: {
+    concept_title?: string; key_message?: string;
+    copy?: { primary_text?: string; headline?: string; description?: string; cta?: string };
+    image_copy?: { headline?: string; supporting?: string; badge?: string | null; cta_label?: string };
+    strategy?: { audience?: string; benefit?: string };
+    review_items?: string[];
+  };
+  validation: Record<string, unknown>;
+  final_asset: null | { id: string; sha256: string; width: number; height: number; status: string; content_url: string };
+};
+
+export type SeedDraft = {
+  id: string; slot: number; current_revision: SeedRevision | null;
+  selectable: boolean; unselectable_reason: string | null;
+};
+
+export type SeedPreparation = {
+  id: string; product_id: string; project_id: string; status: SeedStatus; status_label: string;
+  lock_version: number; input_version: number;
+  product_input: { url: string; manual_input: SeedManualInput; rights_attested_at: string | null; rights_notice_version: string };
+  resolved_product: null | { name: string; provider_name: string; url: string; description: string; target_audience: string; benefits: string[]; price_text: string };
+  analysis: null | {
+    identity?: { source_ids?: string[] };
+    claims?: Array<{ id: string; kind: string; value: string; verification: string; evidence_text: string; source_ids: string[] }>;
+    competitive_profile?: { target_customer: string; problem: string; purchase_context: string; conversion_difficulty: string };
+    warnings?: Array<{ code: string; message: string }>;
+    policy_flags?: Array<{ code: string; severity: string; reason: string }>;
+  };
+  analysis_sources: Array<{ id: string; kind: string; title: string; url: string; status: string }>;
+  current_run: SeedRun | null;
+  cohort: null | { id: string; version: number; name: string; target_customer: string; problem: string; purchase_context: string; conversion_difficulty: string };
+  cohort_needs_review: boolean;
+  drafts: SeedDraft[];
+  active_batch: null | { id: string; snapshot_hash: string; approved_at: string; items: Array<{ slot: number; revision_id: string; payload: SeedRevision["payload"]; asset_id: string; destination_url: string; content_url: string }>; budget_notice: { unit_amount: number; selected_count: number; total_amount: number; charged_amount: number } };
+  current_product_review: null | { id: string; kind: "product"; status: string };
+  current_review: null | { id: string; kind: "product" | "creative"; status: string; requested_at: string; decided_at: string | null; public_reason: string; requested_fields: string[]; problem_revision_ids: string[]; return_to: string };
+  public_history: Array<{ id: string; event_type: string; occurred_at: string; public_reason: string }>;
+  allowed_actions: string[]; updated_at: string; prepared_at: string | null; archived_at: string | null;
+};
+
+export type SeedListItem = {
+  id: string; product_name: string; domain: string; status: SeedStatus; status_label: string;
+  cohort_name: string | null; ready_count: number; selected_count: number; updated_at: string; next_action: string | null;
+};
+
+export type SeedEnvelope = { preparation: SeedPreparation; run: SeedRun | null; batch_id?: string };
+export type SeedList = { items: SeedListItem[]; next_cursor: string | null };
+
+export function seedHeaders(version?: number) {
+  return {
+    "Idempotency-Key": crypto.randomUUID(),
+    ...(version === undefined ? {} : { "If-Match": `"${version}"` }),
+  };
+}
+
+export async function getSeedPreparation(id: string) {
+  return api<SeedEnvelope>(`advertiser/seed-preparations/${id}/`);
+}
+
+export async function mutateSeed(id: string, action: string, version: number, body: unknown) {
+  return api<SeedEnvelope>(`advertiser/seed-preparations/${id}/${action}/`, {
+    method: "POST", headers: seedHeaders(version), body, timeout: 30_000,
+  });
+}
+
+export const SEED_RIGHTS_NOTICE = "creative-assets-2026-09.v1";
+export const SEED_APPROVAL_NOTICE = "seed-preparation-2026-09.v1";

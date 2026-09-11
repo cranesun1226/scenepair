@@ -81,7 +81,7 @@ export function EntryFunnel({ mode = "entry", children }: { mode?: "entry" | "si
     {!ready && <div className="entry-loading" role="status">내 광고 화면을 준비하고 있어요…</div>}
     {ready && <dialog ref={dialog} tabIndex={-1} className="entry-dialog" aria-label={mode === "signup" ? "가입 정보 확인" : "포투런 시작하기"} onCancel={event => { event.preventDefault(); close(); }}>
       <div className="entry-dialog-top"><BrandLogo /><button className="entry-close" onClick={close} aria-label="닫고 데모 둘러보기"><X size={21} /></button></div>
-      {mode === "signup" ? children : <LoginPanel onPreview={close} />}
+      {mode === "signup" ? children : <LoginPanel onPreview={close} defaultReturnTo="/advertiser/seed/new" />}
       <div className="entry-legal"><Link href="/terms">이용약관</Link><Link href="/privacy">개인정보 처리방침</Link></div>
     </dialog>}
   </main>;
