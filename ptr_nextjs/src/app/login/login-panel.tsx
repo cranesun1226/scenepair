@@ -27,13 +27,14 @@ export function LoginPanel() {
       if (me.status === "SUSPENDED" || me.status === "WITHDRAWAL_PENDING") {
         return router.replace("/account/restricted");
       }
+      if (me.status === "ACTIVE" && me.required_consents_current === false) return router.replace("/consents");
       router.replace(allowedNextPath(me.next_path));
     }).catch(() => undefined);
   }, [router]);
 
   return <section className="auth-panel" aria-labelledby="login-title">
-    <h1 id="login-title">내 제품의 성장을<br /><span className="highlight">시작하세요.</span></h1>
-    <p>카카오 계정 하나로 제품을 등록하고<br />진행 상황을 확인하세요.</p>
+    <h1 id="login-title">카카오로 간편하게<br /><span className="highlight">시작하세요.</span></h1>
+    <p>가입과 로그인 모두 카카오 계정 하나로.<br />처음이라면 인증 후 가입 정보를 확인해요.</p>
     {reasons[reason] && <div className="notice auth-notice" role="alert">{reasons[reason]}</div>}
     <KakaoLoginButton returnTo={returnTo} />
     <div className="auth-links"><Link href="/terms">이용약관</Link><span aria-hidden="true" /><Link href="/privacy">개인정보 처리방침</Link></div>

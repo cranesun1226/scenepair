@@ -6,10 +6,11 @@ import { ArrowUpRight, Menu, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getMe, AuthMe, notifyLogout } from "@/lib/auth";
 import { api } from "@/lib/api";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 export function Header() {
   const router = useRouter();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [me, setMe] = useState<AuthMe | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -41,6 +42,8 @@ export function Header() {
     setMe({ authenticated: false }); notifyLogout(); setOpen(false); router.replace("/login");
   }
 
+  if (["/", "/login", "/signup"].includes(pathname)) return null;
+
   return <header className="site-header wrap">
     <BrandLogo />
     <nav className="desktop-nav" aria-label="주 메뉴">
@@ -57,5 +60,7 @@ export function Header() {
 }
 
 export function Footer() {
+  const pathname = usePathname();
+  if (["/", "/login", "/signup"].includes(pathname)) return null;
   return <footer className="site-footer wrap"><div className="footer-identity"><BrandLogo placement="footer" /><span className="footer-tagline">좋은 제품과 필요한 사람 사이.</span></div><div className="footer-links"><Link href="/terms">이용약관</Link><Link href="/privacy">개인정보 처리방침</Link></div></footer>;
 }
