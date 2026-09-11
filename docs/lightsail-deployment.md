@@ -45,8 +45,6 @@ Django + creative worker → 비공개 creative_media 볼륨
 | --- | --- |
 | `SITE_HOST` | `app.example.com`처럼 스킴·경로·포트 없는 실제 도메인 |
 | `ACME_EMAIL` | 인증서 운영 연락용 실제 이메일 |
-| `PREVIEW_BASIC_AUTH_USERNAME` | 프리뷰 접근에 사용할 공유 사용자명 |
-| `PREVIEW_BASIC_AUTH_PASSWORD_HASH` | `caddy hash-password --plaintext '<비밀번호>'`로 만든 해시. bcrypt의 `$`가 Compose 변수로 해석되지 않도록 `'$2a$...'`처럼 전체 값을 단일 인용부호로 감싸고 평문 비밀번호는 파일·저장소에 남기지 않음 |
 | `DJANGO_SECRET_KEY` | `openssl rand -hex 48` 결과, 환경별로 독립 생성 |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 32` 결과(URL 안전), 운영 시작 후 단순 env 변경으로 DB 암호가 바뀌지 않음 |
 | `KAKAO_*` | README의 운영 카카오 앱 설정 및 독립 HMAC 키 |
@@ -58,7 +56,7 @@ HMAC 키는 `openssl rand -hex 32`로 각각 따로 만든다. Fernet 키는 이
 
 카카오 리다이렉트는 `https://<도메인>/api/auth/kakao/callback/`, 연결 해제 웹훅은 `/api/webhooks/kakao/unlink/`이다. 어드민 키의 허용 송신 IP에 고정 IP를 등록한다. Meta 로그인은 `/api/integrations/meta/callback/`, 연결 해제는 `/api/integrations/meta/deauthorize/`, 삭제는 `/api/integrations/meta/data-deletion/`이다. 상세 권한은 README대로 설정한다. 실제 사업자 정보·약관·처리방침·문의 경로를 확정한 뒤 공개한다.
 
-프리뷰 Basic Auth는 사이트 전체에 적용되므로 외부 헬스체크와 Kakao·Meta 서버 웹훅도 인증 없이는 차단된다. 프리뷰 단계에서 해당 연동을 실제 검증하려면 경로별 예외와 애플리케이션 서명 검증을 별도로 설계한다. 공개 전에는 Basic Auth 지시어와 두 환경 변수 의존성을 함께 제거한다.
+운영 Caddy는 전체 사이트 Basic Auth를 적용하지 않는다. 외부 헬스체크와 Kakao·Meta 서버 웹훅은 인증 프록시에서 차단하지 않고, 각 애플리케이션의 서명·키 검증과 요청 제한으로 보호한다.
 
 ## 첫 배포와 후속 배포
 
