@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { ChevronDown } from "lucide-react";
 import { KakaoLoginButton } from "@/components/kakao-login-button";
-import { allowedNextPath, getMe } from "@/lib/auth";
+import { allowedNextPath } from "@/lib/auth";
 
 const reasons: Record<string, string> = {
   cancelled: "카카오 로그인이 취소됐어요. 원할 때 다시 시작할 수 있어요.",
@@ -13,30 +12,19 @@ const reasons: Record<string, string> = {
   account_switch_required: "다른 카카오 계정으로 계속하려면 먼저 로그아웃해주세요.",
 };
 
-export function LoginPanel() {
-  const router = useRouter();
+export function LoginPanel({ onPreview }: { onPreview: () => void }) {
   const search = useSearchParams();
   const returnTo = allowedNextPath(search.get("return_to") ?? undefined);
   const reason = search.get("reason") ?? "";
 
-  useEffect(() => {
-    void getMe().then(me => {
-      if (!me.authenticated) return;
-      if (me.status === "PENDING_SIGNUP") return router.replace("/signup");
-      if (me.status === "REAUTH_REQUIRED") return router.replace("/account/reconnect");
-      if (me.status === "SUSPENDED" || me.status === "WITHDRAWAL_PENDING") {
-        return router.replace("/account/restricted");
-      }
-      if (me.status === "ACTIVE" && me.required_consents_current === false) return router.replace("/consents");
-      router.replace(allowedNextPath(me.next_path));
-    }).catch(() => undefined);
-  }, [router]);
-
-  return <section className="auth-panel" aria-labelledby="login-title">
-    <h1 id="login-title">카카오로 간편하게<br /><span className="highlight">시작하세요.</span></h1>
-    <p>가입과 로그인 모두 카카오 계정 하나로.<br />처음이라면 인증 후 가입 정보를 확인해요.</p>
+  return <section className="entry-welcome" aria-labelledby="login-title">
+    <h2 id="login-title">흩어진 광고 관리,<br /><span>이제 한곳에서.</span></h2>
+    <p>제품 등록부터 광고 운영, 성과 확인까지.<br />포투런에서 내 제품의 성장을 시작하세요.</p>
+    <div className="entry-promotion"><span>포투런 시작 프로모션</span><strong>광고비 <em>10,000</em>원 지원</strong><p>첫 광고를 시작할 때, 부담은 조금 더 가볍게.</p></div>
     {reasons[reason] && <div className="notice auth-notice" role="alert">{reasons[reason]}</div>}
-    <KakaoLoginButton returnTo={returnTo} />
-    <div className="auth-links"><Link href="/terms">이용약관</Link><span aria-hidden="true" /><Link href="/privacy">개인정보 처리방침</Link></div>
+    <KakaoLoginButton returnTo={returnTo} label="카카오로 시작하기" />
+    <p className="entry-auth-hint">처음이어도, 이미 가입했어도 같은 버튼으로.</p>
+    <details className="entry-details"><summary>시작하면 무엇을 할 수 있나요? <ChevronDown size={16} aria-hidden="true" /></summary><div><p><strong>제품 등록</strong> URL 하나로 내 제품을 등록해요.</p><p><strong>광고 운영</strong> 준비부터 운영 현황까지 한곳에서 확인해요.</p><p><strong>성과 확인</strong> 광고 성과를 보고 다음 실험을 준비해요.</p><small>처음이라면 카카오 인증 후 이름과 필수 동의만 확인해요.</small></div></details>
+    <button className="entry-preview" onClick={onPreview}>먼저 광고 관리 화면 둘러보기</button>
   </section>;
 }
