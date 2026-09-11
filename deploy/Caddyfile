@@ -4,9 +4,6 @@
 {$SITE_HOST} {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=3600"
-	basic_auth {
-		{$PREVIEW_BASIC_AUTH_USERNAME} {$PREVIEW_BASIC_AUTH_PASSWORD_HASH}
-	}
 	reverse_proxy gateway:8080 {
 		header_up X-Forwarded-For {remote_host}
 		header_up X-Forwarded-Proto {scheme}
