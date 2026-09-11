@@ -96,6 +96,7 @@ def public_config(request):
             {
                 "meta_ads_configured": settings.META_ADS_CONFIGURED,
                 "ai_creative_enabled": settings.AI_CREATIVE_ENABLED,
+                "seed_preparation_enabled": settings.SEED_PREPARATION_ENABLED,
                 "meta_publish_configured": settings.META_PUBLISH_CONFIGURED,
             }
         )

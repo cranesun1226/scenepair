@@ -69,6 +69,8 @@ class CreativeRun(models.Model):
         CONCEPT = "concept", "새 방향"
         RENDER = "render", "재합성"
         EXPORT = "export", "내보내기"
+        ANALYZE_ONLY = "analyze_only", "Seed 제품 분석"
+        GENERATE_FROM_REVIEW = "generate_from_review", "검토 후 Seed 소재 생성"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "대기"
@@ -312,11 +314,20 @@ class CreativeRevision(models.Model):
 
 
 class CreativeApproval(models.Model):
+    class Scope(models.TextChoices):
+        LEGACY_REGISTRATION = "legacy_registration", "기존 광고 등록"
+        SEED_PREPARATION = "seed_preparation", "Seed 준비"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     project = models.ForeignKey(CreativeProject, on_delete=models.CASCADE, related_name="approvals")
     revision = models.ForeignKey(CreativeRevision, on_delete=models.PROTECT, related_name="approvals")
     snapshot = models.JSONField(default=dict, blank=True)
     snapshot_hash = models.CharField(max_length=64)
+    scope = models.CharField(
+        max_length=24,
+        choices=Scope,
+        default=Scope.LEGACY_REGISTRATION,
+    )
     approved_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

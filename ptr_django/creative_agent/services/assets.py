@@ -99,7 +99,11 @@ def store_upload(project, uploaded, *, usage, rights_attested, rights_notice_ver
             kind=CreativeAsset.Kind.UPLOAD,
             status__in=[CreativeAsset.Status.PENDING, CreativeAsset.Status.READY],
         )
-        if active_uploads.count() >= 5 or sum(active_uploads.values_list("byte_size", flat=True)) + len(data) > MAX_TOTAL_BYTES:
+        seed_preparation = getattr(project, "seed_preparation", None)
+        max_uploads = 3 if seed_preparation else 5
+        if seed_preparation and seed_preparation.status not in {"draft", "input_required", "product_changes_requested"}:
+            raise AssetError("USE_SEED_WORKFLOW")
+        if active_uploads.count() >= max_uploads or sum(active_uploads.values_list("byte_size", flat=True)) + len(data) > MAX_TOTAL_BYTES:
             raise AssetError("ASSET_QUOTA_EXCEEDED")
         if usage == CreativeAsset.Usage.CREATIVE_ALLOWED and (
             not rights_attested or not rights_notice_version
@@ -130,6 +134,13 @@ def store_upload(project, uploaded, *, usage, rights_attested, rights_notice_ver
                 "updated_at",
             ]
         )
+        if seed_preparation:
+            from seed_preparation.services import invalidate_product_state
+
+            invalidate_product_state(seed_preparation)
+            seed_preparation.status = "draft"
+            seed_preparation.lock_version += 1
+            seed_preparation.save()
     return asset, project
 
 
@@ -137,6 +148,9 @@ def remove_asset(asset):
     with transaction.atomic():
         project = CreativeProject.objects.select_for_update().get(pk=asset.project_id)
         asset = CreativeAsset.objects.select_for_update().get(pk=asset.pk)
+        seed_preparation = getattr(project, "seed_preparation", None)
+        if seed_preparation and seed_preparation.status not in {"draft", "input_required", "product_changes_requested"}:
+            raise AssetError("USE_SEED_WORKFLOW")
         if asset.final_revisions.exists() or asset.background_revisions.exists() or asset.variants.exists():
             raise AssetError("ASSET_IN_USE")
         asset.status = CreativeAsset.Status.DELETED
@@ -147,4 +161,11 @@ def remove_asset(asset):
         project.runs.filter(status__in=["queued", "running", "retry"]).update(
             status="cancelled", completed_at=timezone.now(), error_code="INPUT_CHANGED"
         )
+        if seed_preparation:
+            from seed_preparation.services import invalidate_product_state
+
+            invalidate_product_state(seed_preparation)
+            seed_preparation.status = "draft"
+            seed_preparation.lock_version += 1
+            seed_preparation.save()
     delete_bytes(asset.storage_key)
