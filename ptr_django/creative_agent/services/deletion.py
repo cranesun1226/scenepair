@@ -37,6 +37,40 @@ def purge_for_user(user):
     if not advertiser:
         return 0
     with transaction.atomic():
+        from seed_preparation.models import (
+            SeedApprovalBatch,
+            SeedEvent,
+            SeedPreparation,
+            SeedReview,
+        )
+
+        now = timezone.now()
+        preparations = SeedPreparation.objects.select_for_update().filter(advertiser=advertiser)
+        preparations.update(
+            status=SeedPreparation.Status.ARCHIVED,
+            current_product_review=None,
+            current_batch=None,
+            last_error_code="ACCOUNT_DELETED",
+            prepared_at=None,
+            archived_at=now,
+            content_purged_at=now,
+        )
+        SeedReview.objects.filter(preparation__advertiser=advertiser).update(
+            status=SeedReview.Status.CANCELLED,
+            subject_snapshot={},
+            subject_hash="",
+            checklist={},
+            cohort_snapshot={},
+            public_reason="",
+            internal_note="",
+            requested_fields=[],
+            problem_revision_ids=[],
+            decided_at=now,
+        )
+        SeedApprovalBatch.objects.filter(preparation__advertiser=advertiser).update(
+            snapshot={}, snapshot_hash="", revoked_at=now, revoke_reason="account_deleted"
+        )
+        SeedEvent.objects.filter(preparation__advertiser=advertiser).update(public_reason="")
         projects = CreativeProject.objects.select_for_update().filter(advertiser=advertiser)
         project_ids = list(projects.values_list("id", flat=True))
         projects.update(status=CreativeProject.Status.DELETING, manual_input={}, destination_config={}, source_url="", title="")

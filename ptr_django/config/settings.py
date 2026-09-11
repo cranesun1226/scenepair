@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "growth",
     "meta_ads.apps.MetaAdsConfig",
     "creative_agent.apps.CreativeAgentConfig",
+    "seed_preparation.apps.SeedPreparationConfig",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -128,6 +129,7 @@ META_PUBLISH_CONFIGURED = META_ADS_CONFIGURED and bool(META_PUBLISH_LOGIN_CONFIG
 
 # AI 광고 소재
 AI_CREATIVE_ENABLED = env.bool("AI_CREATIVE_ENABLED", default=False)
+SEED_PREPARATION_ENABLED = env.bool("SEED_PREPARATION_ENABLED", default=False)
 OPENAI_API_KEY = env("OPENAI_API_KEY", default="")
 OPENAI_CREATIVE_TEXT_MODEL = "gpt-5.6-luna"
 OPENAI_CREATIVE_IMAGE_MODEL = "gpt-image-2.5-flare"

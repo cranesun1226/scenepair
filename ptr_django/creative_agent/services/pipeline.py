@@ -2,6 +2,7 @@ import hashlib
 import uuid
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
@@ -16,7 +17,7 @@ from creative_agent.models import (
     CreativeRun,
     CreativeSource,
 )
-from creative_agent.schemas import AnalysisV1, CreativePayloadV1
+from creative_agent.schemas import AnalysisV1, AnalysisV2, CreativePayloadV1
 
 from .assets import sanitize_image, store_asset
 from .common import content_hash
@@ -82,6 +83,15 @@ def _ensure_current(job, token):
     job.refresh_from_db()
     run = job.run
     profile = run.project.advertiser.owner_user.account_profile
+    seed_preparation = getattr(run.project, "seed_preparation", None)
+    seed_allowed = (
+        not seed_preparation
+        or (
+            settings.SEED_PREPARATION_ENABLED
+            and run.project.advertiser.seed_preparation_enabled
+            and seed_preparation.status not in {"archived", "rejected"}
+        )
+    )
     if (
         job.status != CreativeJob.Status.RUNNING
         or job.lease_token != token
@@ -90,6 +100,7 @@ def _ensure_current(job, token):
         or run.project.status != "active"
         or run.input_version != run.project.input_version
         or profile.status != AccountProfile.Status.ACTIVE
+        or not seed_allowed
     ):
         raise ProviderError("STALE_JOB")
     return run
@@ -144,13 +155,16 @@ def collect(job, token):
         )
     if project.source_url:
         try:
-            page = collect_page(project.source_url)
+            page = collect_page(
+                project.source_url,
+                strict_seed=run.kind == CreativeRun.Kind.ANALYZE_ONLY,
+            )
             excerpt = page["excerpt"]
             CreativeSource.objects.get_or_create(
                 run=run,
                 kind=CreativeSource.Kind.PAGE,
                 content_hash=hashlib.sha256(excerpt.encode()).hexdigest(),
-                final_url=project.source_url,
+                final_url=page["final_url"],
                 defaults={
                     "requested_url": project.source_url,
                     "title": page["title"],
@@ -181,17 +195,79 @@ def collect(job, token):
 
 def analyze(job, token, provider):
     run = _ensure_current(job, token)
-    raw = provider.analyze(
-        sources=_source_payload(run),
-        manual_input=run.project.manual_input,
-        asset_ids=[str(value) for value in run.project.assets.filter(status="ready").values_list("id", flat=True)],
-    )
-    analysis = AnalysisV1.model_validate(raw).model_dump(mode="json", by_alias=True)
+    common = {
+        "sources": _source_payload(run),
+        "manual_input": run.input_snapshot.get("manual_input", run.project.manual_input),
+        "asset_ids": [str(value) for value in run.project.assets.filter(status="ready").values_list("id", flat=True)],
+    }
+    if run.kind == CreativeRun.Kind.ANALYZE_ONLY:
+        raw = provider.analyze_seed(
+            **common, cohorts=run.input_snapshot.get("active_cohorts", [])
+        )
+        analysis = AnalysisV2.model_validate(raw).model_dump(mode="json", by_alias=True)
+        allowed_cohorts = {item["id"] for item in run.input_snapshot.get("active_cohorts", [])}
+        if any(item["cohort_id"] not in allowed_cohorts for item in analysis["cohort_candidates"]):
+            raise ValueError("존재하지 않는 경쟁군 후보입니다.")
+    else:
+        raw = provider.analyze(**common)
+        analysis = AnalysisV1.model_validate(raw).model_dump(mode="json", by_alias=True)
     with transaction.atomic():
         _ensure_current(job, token)
         run.analysis = analysis
         run.missing_fields = analysis["missing_fields"]
         run.warnings = analysis["warnings"]
+        if run.kind == CreativeRun.Kind.ANALYZE_ONLY:
+            from seed_preparation.models import SeedPreparation, SeedReview
+            from seed_preparation.services import record_event, resolved_product
+
+            preparation = SeedPreparation.objects.select_for_update().get(project=run.project)
+            product = resolved_product(run)
+            ready = all([
+                product["name"], product["provider_name"], product["description"],
+                product["target_audience"], product["benefits"],
+            ]) and analysis["sufficiency"]["ready"]
+            if not ready:
+                run.status = CreativeRun.Status.NEEDS_INPUT
+                run.completed_at = timezone.now()
+                run.error_code = "CONTENT_INSUFFICIENT"
+                run.save(update_fields=["analysis", "missing_fields", "warnings", "status", "completed_at", "error_code"])
+                before = preparation.status
+                preparation.status = SeedPreparation.Status.INPUT_REQUIRED
+                preparation.last_error_code = "CONTENT_INSUFFICIENT"
+                preparation.lock_version += 1
+                preparation.save()
+                _complete(job, token)
+                record_event(preparation, "analysis_finished", before=before, run_id=run.id, reason_code="CONTENT_INSUFFICIENT")
+                return
+            subject = {
+                "input_version": run.input_version,
+                "input_snapshot": run.input_snapshot,
+                "analysis_run_id": str(run.id),
+                "analysis": analysis,
+                "resolved_product": product,
+            }
+            review = SeedReview.objects.create(
+                preparation=preparation,
+                kind=SeedReview.Kind.PRODUCT,
+                input_version=run.input_version,
+                analysis_run=run,
+                subject_snapshot=subject,
+                subject_hash=content_hash(subject),
+            )
+            run.status = CreativeRun.Status.READY
+            run.completed_at = timezone.now()
+            run.stage = CreativeRun.Stage.FINALIZE
+            run.save(update_fields=["analysis", "missing_fields", "warnings", "status", "stage", "completed_at"])
+            before = preparation.status
+            preparation.status = SeedPreparation.Status.PRODUCT_REVIEW_PENDING
+            preparation.current_product_review = review
+            preparation.last_error_code = ""
+            preparation.lock_version += 1
+            preparation.save()
+            _complete(job, token)
+            record_event(preparation, "analysis_finished", before=before, run_id=run.id)
+            record_event(preparation, "product_review_requested", run_id=run.id, review_id=review.id)
+            return
         if not analysis["sufficiency"]["ready"]:
             run.status = CreativeRun.Status.NEEDS_INPUT
             run.completed_at = timezone.now()
@@ -226,7 +302,7 @@ def plan(job, token, provider):
     base = run.base_revision
     scope = run.kind if run.kind in {"copy", "image", "concept"} else None
     raw_payloads = provider.plan(
-        analysis=run.analysis or (base.run.analysis if base and base.run else {}),
+        analysis=run.analysis or run.input_snapshot.get("analysis") or (base.run.analysis if base and base.run else {}),
         destination=run.project.destination_config,
         count=1 if run.target_draft_id else 3,
         base_payload=base.payload if base else None,
@@ -356,20 +432,45 @@ def render(job, token):
 
 
 def finalize(job, token):
-    run = _ensure_current(job, token)
-    ready_count = run.revisions.filter(status=CreativeRevision.Status.READY).count()
-    expected = 1 if run.target_draft_id else min(3, run.revisions.count())
-    run.stage = CreativeRun.Stage.FINALIZE
-    run.status = (
-        CreativeRun.Status.READY
-        if ready_count and ready_count >= expected
-        else CreativeRun.Status.PARTIAL
-        if ready_count
-        else CreativeRun.Status.FAILED
-    )
-    run.completed_at = timezone.now()
-    run.save(update_fields=["stage", "status", "completed_at"])
-    _complete(job, token)
+    with transaction.atomic():
+        run = _ensure_current(job, token)
+        ready_count = run.revisions.filter(status=CreativeRevision.Status.READY).count()
+        expected = 1 if run.target_draft_id else min(3, run.revisions.count())
+        run.stage = CreativeRun.Stage.FINALIZE
+        run.status = (
+            CreativeRun.Status.READY
+            if ready_count and ready_count >= expected
+            else CreativeRun.Status.PARTIAL
+            if ready_count
+            else CreativeRun.Status.FAILED
+        )
+        run.completed_at = timezone.now()
+        run.save(update_fields=["stage", "status", "completed_at"])
+        if run.kind in {
+            CreativeRun.Kind.GENERATE_FROM_REVIEW,
+            CreativeRun.Kind.COPY,
+            CreativeRun.Kind.IMAGE,
+            CreativeRun.Kind.CONCEPT,
+            CreativeRun.Kind.RENDER,
+        } and hasattr(run.project, "seed_preparation"):
+            from seed_preparation.models import SeedPreparation
+            from seed_preparation.services import record_event
+
+            preparation = SeedPreparation.objects.select_for_update().get(project=run.project)
+            if preparation.status == SeedPreparation.Status.GENERATING:
+                before = preparation.status
+                preparation.status = SeedPreparation.Status.CREATIVE_EDITING
+                preparation.last_error_code = run.error_code
+                preparation.lock_version += 1
+                preparation.save()
+                record_event(
+                    preparation,
+                    "generation_finished",
+                    before=before,
+                    run_id=run.id,
+                    reason_code=run.error_code,
+                )
+        _complete(job, token)
 
 
 def execute_claim(claim, provider=None):
@@ -402,7 +503,7 @@ def execute_claim(claim, provider=None):
                 return True
             if retryable and locked.attempts < 3 and locked.run.deadline_at > timezone.now():
                 locked.status = CreativeJob.Status.RETRY
-                locked.next_run_at = timezone.now() + timedelta(seconds=(5, 20, 60)[locked.attempts - 1])
+                locked.next_run_at = timezone.now() + timedelta(seconds=(30, 120)[min(locked.attempts - 1, 1)])
                 locked.error_code = code
                 locked.lease_token = None
                 locked.lease_expires_at = None
@@ -418,6 +519,28 @@ def execute_claim(claim, provider=None):
                 run.error_code = code
                 run.completed_at = timezone.now()
                 run.save(update_fields=["status", "error_code", "completed_at"])
+                if hasattr(run.project, "seed_preparation"):
+                    from seed_preparation.models import SeedPreparation
+                    from seed_preparation.services import record_event
+
+                    preparation = SeedPreparation.objects.select_for_update().get(project=run.project)
+                    if preparation.status in {SeedPreparation.Status.ANALYZING, SeedPreparation.Status.GENERATING}:
+                        before = preparation.status
+                        preparation.status = (
+                            SeedPreparation.Status.INPUT_REQUIRED
+                            if run.kind == CreativeRun.Kind.ANALYZE_ONLY
+                            else SeedPreparation.Status.CREATIVE_EDITING
+                        )
+                        preparation.last_error_code = code
+                        preparation.lock_version += 1
+                        preparation.save()
+                        record_event(
+                            preparation,
+                            "analysis_finished" if run.kind == CreativeRun.Kind.ANALYZE_ONLY else "generation_finished",
+                            before=before,
+                            run_id=run.id,
+                            reason_code=code,
+                        )
     return True
 
 

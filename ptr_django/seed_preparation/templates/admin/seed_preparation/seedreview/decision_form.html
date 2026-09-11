@@ -1,0 +1,10 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+  <h1>{{ title }}</h1>
+  <p>{{ review }}</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ decision_form.as_div }}
+    <div class="submit-row"><input type="submit" value="결정 저장"></div>
+  </form>
+{% endblock %}

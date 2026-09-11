@@ -9,7 +9,10 @@ class Command(BaseCommand):
     help = "만료된 AI 광고 자산을 비공개 저장소에서 삭제합니다."
 
     def handle(self, *args, **options):
-        for asset in CreativeAsset.objects.filter(status="ready", expires_at__lte=timezone.now()):
+        candidates = CreativeAsset.objects.filter(status="ready", expires_at__lte=timezone.now()).exclude(
+            final_revisions__approvals__seed_item__batch__preparation__content_purged_at__isnull=True
+        ).distinct()
+        for asset in candidates:
             schedule_asset_deletion(asset)
             asset.status = CreativeAsset.Status.DELETING
             asset.save(update_fields=["status"])

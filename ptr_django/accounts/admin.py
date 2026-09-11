@@ -41,8 +41,23 @@ class AccountProfileAdmin(ReadOnlyAdmin):
 
 
 @admin.register(AdvertiserAccount)
-class AdvertiserAccountAdmin(ReadOnlyAdmin):
-    list_display = ["id", "owner_user", "created_at"]
+class AdvertiserAccountAdmin(admin.ModelAdmin):
+    list_display = ["id", "owner_user", "seed_preparation_enabled", "created_at"]
+    list_filter = ["seed_preparation_enabled"]
+    search_fields = ["id", "owner_user__username"]
+    fields = ["id", "owner_user", "seed_preparation_enabled", "created_at"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser or request.user.groups.filter(name="seed_manager").exists()
+
+    def get_readonly_fields(self, request, obj=None):
+        return ["id", "owner_user", "created_at"]
 
 
 @admin.register(SocialIdentity)

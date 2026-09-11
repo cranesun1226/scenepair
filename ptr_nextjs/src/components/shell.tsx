@@ -49,12 +49,12 @@ export function Header() {
     <nav className="desktop-nav" aria-label="주 메뉴">
       <Link href="/find">제품 찾기</Link>
       {me === null && <span className="header-skeleton" aria-hidden="true" />}
-      {me?.authenticated && me.status === "ACTIVE" ? <><Link href="/advertiser">내 광고</Link><Link href="/account" className="account-menu-link">{me.user?.display_name || "계정"}</Link><button className="nav-button" type="button" onClick={signOut}>로그아웃</button></> : me && <Link href="/login" className="button small">광고주 시작하기 <ArrowUpRight aria-hidden="true" /></Link>}
+      {me?.authenticated && me.status === "ACTIVE" ? <>{me.advertiser_account?.seed_preparation_enabled && <Link href="/advertiser/seed">Seed 준비</Link>}<Link href="/advertiser">내 광고</Link><Link href="/account" className="account-menu-link">{me.user?.display_name || "계정"}</Link><button className="nav-button" type="button" onClick={signOut}>로그아웃</button></> : me && <Link href="/login" className="button small">광고주 시작하기 <ArrowUpRight aria-hidden="true" /></Link>}
     </nav>
     <button ref={menuButton} className="mobile-menu" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="mobile-nav" aria-label={open ? "메뉴 닫기" : "메뉴 열기"}>{open ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}</button>
     {open && <nav id="mobile-nav" className="mobile-nav" aria-label="모바일 메뉴">
       <Link onClick={() => setOpen(false)} href="/find">제품 찾기</Link>
-      {me?.authenticated && me.status === "ACTIVE" ? <><Link onClick={() => setOpen(false)} href="/advertiser">내 광고</Link><Link onClick={() => setOpen(false)} href="/account">계정 설정</Link><button type="button" onClick={signOut}>로그아웃</button></> : <Link onClick={() => setOpen(false)} href="/login">광고주 시작하기</Link>}
+      {me?.authenticated && me.status === "ACTIVE" ? <>{me.advertiser_account?.seed_preparation_enabled && <Link onClick={() => setOpen(false)} href="/advertiser/seed">Seed 준비</Link>}<Link onClick={() => setOpen(false)} href="/advertiser">내 광고</Link><Link onClick={() => setOpen(false)} href="/account">계정 설정</Link><button type="button" onClick={signOut}>로그아웃</button></> : <Link onClick={() => setOpen(false)} href="/login">광고주 시작하기</Link>}
     </nav>}
   </header>;
 }

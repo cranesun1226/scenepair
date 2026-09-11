@@ -26,7 +26,7 @@ def sanitized_url(value):
     return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", urlencode(query), ""))
 
 
-def validate_parts(value):
+def validate_parts(value, *, https_only=False):
     parts = urlsplit(value)
     scheme = parts.scheme.lower()
     host = (parts.hostname or "").lower().rstrip(".")
@@ -34,12 +34,17 @@ def validate_parts(value):
         port = parts.port
     except ValueError as exc:
         raise UnsafeUrlError() from exc
+    try:
+        literal_address = ipaddress.ip_address(host)
+    except ValueError:
+        literal_address = None
     if (
-        scheme not in {"http", "https"}
+        scheme not in ({"https"} if https_only else {"http", "https"})
         or not host
         or parts.username
         or parts.password
-        or port not in {None, 80, 443}
+        or port not in ({None, 443} if https_only else {None, 80, 443})
+        or (https_only and literal_address is not None)
         or host in BLOCKED_HOSTS
         or host == "localhost"
         or host.endswith((".localhost", ".local", ".internal", ".test", ".invalid"))
@@ -48,8 +53,8 @@ def validate_parts(value):
     return parts, host, port or (443 if scheme == "https" else 80)
 
 
-def resolve_public(value, resolver=socket.getaddrinfo):
-    parts, host, port = validate_parts(value)
+def resolve_public(value, resolver=socket.getaddrinfo, *, https_only=False):
+    parts, host, port = validate_parts(value, https_only=https_only)
     try:
         records = resolver(host, port, type=socket.SOCK_STREAM)
     except OSError as exc:
@@ -90,11 +95,13 @@ class FetchResult:
     body: bytes
 
 
-def fetch_public_url(value, *, max_bytes=2 * 1024 * 1024, redirects=3, timeout=10):
+def fetch_public_url(
+    value, *, max_bytes=2 * 1024 * 1024, redirects=3, timeout=10, https_only=False
+):
     requested = sanitized_url(value)
     current = requested
     for _ in range(redirects + 1):
-        parts, host, port, addresses = resolve_public(current)
+        parts, host, port, addresses = resolve_public(current, https_only=https_only)
         headers = {
             "Host": host if port in {80, 443} else f"{host}:{port}",
             "User-Agent": "PorturunCreativeAgent/1.0",

@@ -65,7 +65,12 @@ def _new_run(project, kind, *, target_draft=None, base_revision=None, input_snap
             CreativeRun.Stage.RENDER
             if kind == CreativeRun.Kind.RENDER
             else CreativeRun.Stage.PLAN
-            if kind in {CreativeRun.Kind.COPY, CreativeRun.Kind.IMAGE, CreativeRun.Kind.CONCEPT}
+            if kind in {
+                CreativeRun.Kind.COPY,
+                CreativeRun.Kind.IMAGE,
+                CreativeRun.Kind.CONCEPT,
+                CreativeRun.Kind.GENERATE_FROM_REVIEW,
+            }
             else CreativeRun.Stage.COLLECT
         ),
         prompt_version=settings.AI_CREATIVE_PROMPT_VERSION,
@@ -82,7 +87,12 @@ def _new_run(project, kind, *, target_draft=None, base_revision=None, input_snap
         CreativeJob.Kind.RENDER
         if kind == CreativeRun.Kind.RENDER
         else CreativeJob.Kind.PLAN
-        if kind in {CreativeRun.Kind.COPY, CreativeRun.Kind.IMAGE, CreativeRun.Kind.CONCEPT}
+        if kind in {
+            CreativeRun.Kind.COPY,
+            CreativeRun.Kind.IMAGE,
+            CreativeRun.Kind.CONCEPT,
+            CreativeRun.Kind.GENERATE_FROM_REVIEW,
+        }
         else CreativeJob.Kind.COLLECT
     )
     CreativeJob.objects.create(
@@ -144,6 +154,8 @@ def create_project(user, advertiser, data):
 def start_run(project, kind, expected_input_version):
     with transaction.atomic():
         project = CreativeProject.objects.select_for_update().get(pk=project.pk)
+        if hasattr(project, "seed_preparation"):
+            raise CreativeServiceError("USE_SEED_WORKFLOW")
         if project.status != CreativeProject.Status.ACTIVE:
             raise CreativeServiceError("PROJECT_NOT_ACTIVE")
         if project.input_version != expected_input_version:
@@ -154,6 +166,8 @@ def start_run(project, kind, expected_input_version):
 def update_project(project, advertiser, data):
     with transaction.atomic():
         project = CreativeProject.objects.select_for_update().get(pk=project.pk, advertiser=advertiser)
+        if hasattr(project, "seed_preparation"):
+            raise CreativeServiceError("USE_SEED_WORKFLOW")
         if project.registrations.filter(status=CreativeRegistration.Status.RUNNING).exists():
             raise CreativeServiceError("REGISTRATION_RUNNING")
         if "product_id" in data:
@@ -206,6 +220,8 @@ def next_run_or_conflict(
 ):
     with transaction.atomic():
         project = CreativeProject.objects.select_for_update().get(pk=project.pk)
+        if hasattr(project, "seed_preparation"):
+            raise CreativeServiceError("USE_SEED_WORKFLOW")
         if project.status != CreativeProject.Status.ACTIVE:
             raise CreativeServiceError("PROJECT_NOT_ACTIVE")
         return _new_run(
@@ -220,6 +236,8 @@ def next_run_or_conflict(
 def archive_project(project):
     with transaction.atomic():
         project = CreativeProject.objects.select_for_update().get(pk=project.pk)
+        if hasattr(project, "seed_preparation"):
+            raise CreativeServiceError("USE_SEED_WORKFLOW")
         project.status = CreativeProject.Status.ARCHIVED
         project.lock_version += 1
         project.save(update_fields=["status", "lock_version", "updated_at"])

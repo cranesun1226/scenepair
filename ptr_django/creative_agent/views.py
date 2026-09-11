@@ -85,6 +85,8 @@ ERRORS = {
     "UNSUPPORTED_MEDIA_TYPE": ("JPEG, PNG, WebP 이미지만 사용할 수 있어요.", 415),
     "META_PUBLISH_CONFIG_INVALID": ("Meta 등록 설정의 시각·예산·배치를 확인해주세요.", 409),
     "REGISTRATION_NOT_RETRYABLE": ("현재 등록 상태에서는 다시 전송할 수 없어요.", 409),
+    "USE_SEED_WORKFLOW": ("Seed 광고 준비 화면에서 계속 진행해주세요.", 409),
+    "PREPARATION_ONLY_APPROVAL": ("Seed 준비 승인은 광고 등록이나 집행에 사용할 수 없어요.", 403),
 }
 
 
@@ -99,6 +101,14 @@ def require_creative():
 
 def project_queryset(advertiser):
     return CreativeProject.objects.filter(advertiser=advertiser).select_related("product")
+
+
+def seed_workflow_redirect(project):
+    try:
+        preparation = project.seed_preparation
+    except Exception:
+        return None
+    return creative_error("USE_SEED_WORKFLOW", {"redirect_to": f"/advertiser/seed/{preparation.id}"})
 
 
 def asset_data(asset):
@@ -203,10 +213,18 @@ def registration_data(registration):
 @parser_classes([MultiPartParser, FormParser])
 @throttle_classes([])
 def upload_asset(request, project_id):
-    advertiser, error = checked_context(request, mutate=True)
+    advertiser, error = checked_context(request, mutate=True, allow_without_creative=True)
     if error:
         return error
     project = get_object_or_404(project_queryset(advertiser), pk=project_id)
+    seed_preparation = getattr(project, "seed_preparation", None)
+    if not seed_preparation and (rejected := require_creative()):
+        return rejected
+    if seed_preparation:
+        if parse_match(request) is None:
+            return no_store(api_error("PRECONDITION_REQUIRED", "현재 버전 확인이 필요합니다.", 428))
+        if parse_match(request) != seed_preparation.lock_version:
+            return creative_error("REVISION_CONFLICT")
     uploaded = request.FILES.get("file")
     if not uploaded:
         return no_store(api_error("INVALID_REQUEST", "이미지 파일이 필요합니다.", 400))
@@ -228,13 +246,28 @@ def upload_asset(request, project_id):
             rights_attested=rights_attested,
             rights_notice_version=rights_notice_version,
         )
-        return 201, {"asset": asset_data(asset), "lock_version": updated_project.lock_version}
+        body = {"asset": asset_data(asset), "lock_version": updated_project.lock_version}
+        if seed_preparation:
+            from seed_preparation.views import preparation_data
+
+            seed_preparation.refresh_from_db()
+            body["preparation"] = preparation_data(seed_preparation)
+        return 201, body
 
     try:
         return idempotent_response(
             request,
             "creative_asset_upload",
-            {"project_id": str(project.id), "sha256": digest.hexdigest(), "usage": usage},
+            {
+                "method": request.method,
+                "path": request.path.rstrip("/"),
+                "project_id": str(project.id),
+                "sha256": digest.hexdigest(),
+                "usage": usage,
+                "rights_attested": rights_attested,
+                "rights_notice_version": rights_notice_version,
+                "if_match": parse_match(request) if seed_preparation else None,
+            },
             save,
         )
     except AssetError as exc:
@@ -246,7 +279,7 @@ def upload_asset(request, project_id):
 @authentication_classes([AdvertiserSessionAuthentication])
 @throttle_classes([])
 def delete_asset(request, project_id, asset_id):
-    advertiser, error = checked_context(request, mutate=True)
+    advertiser, error = checked_context(request, mutate=True, allow_without_creative=True)
     if error:
         return error
     asset = get_object_or_404(
@@ -256,10 +289,26 @@ def delete_asset(request, project_id, asset_id):
         project__advertiser=advertiser,
         status=CreativeAsset.Status.READY,
     )
+    seed_preparation = getattr(asset.project, "seed_preparation", None)
+    if not seed_preparation and (rejected := require_creative()):
+        return rejected
+    if seed_preparation:
+        if parse_match(request) is None:
+            return no_store(api_error("PRECONDITION_REQUIRED", "현재 버전 확인이 필요합니다.", 428))
+        if parse_match(request) != seed_preparation.lock_version:
+            return creative_error("REVISION_CONFLICT")
     try:
         remove_asset(asset)
     except AssetError as exc:
         return creative_error(exc.code)
+    if seed_preparation:
+        from seed_preparation.views import preparation_data
+
+        seed_preparation.refresh_from_db()
+        body = {"preparation": preparation_data(seed_preparation)}
+        response = no_store(Response(body))
+        response["ETag"] = f'"{body["preparation"]["lock_version"]}"'
+        return response
     return no_store(Response(status=204))
 
 
@@ -268,7 +317,7 @@ def delete_asset(request, project_id, asset_id):
 @authentication_classes([AdvertiserSessionAuthentication])
 @throttle_classes([])
 def asset_content(request, project_id, asset_id):
-    advertiser, error = checked_context(request)
+    advertiser, error = checked_context(request, allow_without_creative=True)
     if error:
         return error
     asset = get_object_or_404(
@@ -278,6 +327,8 @@ def asset_content(request, project_id, asset_id):
         project__advertiser=advertiser,
         status=CreativeAsset.Status.READY,
     )
+    if not getattr(asset.project, "seed_preparation", None) and (rejected := require_creative()):
+        return rejected
     if request.query_params.get("variant") == "thumbnail":
         asset = asset.variants.filter(
             kind=CreativeAsset.Kind.THUMBNAIL, status=CreativeAsset.Status.READY
@@ -358,17 +409,23 @@ def idempotent_response(request, operation, request_value, callback):
             if record.request_hash != request_hash:
                 return no_store(api_error("IDEMPOTENCY_CONFLICT", "같은 요청 키의 내용이 달라요.", 409))
             if record.response_status:
-                return no_store(Response(record.response_body, status=record.response_status))
+                response = no_store(Response(record.response_body, status=record.response_status))
+                if record.response_body.get("preparation", {}).get("lock_version"):
+                    response["ETag"] = f'"{record.response_body["preparation"]["lock_version"]}"'
+                return response
         response_status, body = callback()
         body = json.loads(canonical_json(body))
         record.response_status = response_status
         record.response_body = body
         record.save(update_fields=["response_status", "response_body"])
-    return no_store(Response(body, status=response_status))
+    response = no_store(Response(body, status=response_status))
+    if isinstance(body, dict) and body.get("preparation", {}).get("lock_version"):
+        response["ETag"] = f'"{body["preparation"]["lock_version"]}"'
+    return response
 
 
-def checked_context(request, *, mutate=False):
-    if rejected := require_creative():
+def checked_context(request, *, mutate=False, allow_without_creative=False):
+    if not allow_without_creative and (rejected := require_creative()):
         return None, rejected
     if mutate and (rejected := csrf_failure(request)):
         return None, rejected
@@ -436,6 +493,8 @@ def project_detail(request, project_id):
     if error:
         return error
     project = get_object_or_404(project_queryset(advertiser), pk=project_id)
+    if rejected := seed_workflow_redirect(project):
+        return rejected
     if request.method == "GET":
         return no_store(Response(project_data(project, detailed=True)))
     serializer = CreativeProjectUpdateSerializer(data=request.data)
@@ -472,6 +531,8 @@ def project_runs(request, project_id):
     if error:
         return error
     project = get_object_or_404(project_queryset(advertiser), pk=project_id)
+    if rejected := seed_workflow_redirect(project):
+        return rejected
     serializer = CreativeRunCreateSerializer(data=request.data)
     if not serializer.is_valid():
         return no_store(api_error("INVALID_REQUEST", "생성 요청을 확인해주세요.", 400, serializer.errors))
@@ -500,6 +561,8 @@ def run_detail(request, project_id, run_id):
     if error:
         return error
     run = get_object_or_404(CreativeRun, pk=run_id, project_id=project_id, project__advertiser=advertiser)
+    if rejected := seed_workflow_redirect(run.project):
+        return rejected
     return no_store(Response(run_data(run)))
 
 
@@ -512,6 +575,8 @@ def cancel_run(request, project_id, run_id):
     if error:
         return error
     run = get_object_or_404(CreativeRun, pk=run_id, project_id=project_id, project__advertiser=advertiser)
+    if rejected := seed_workflow_redirect(run.project):
+        return rejected
 
     def cancel():
         if run.status in {"queued", "running", "retry"}:
@@ -536,6 +601,8 @@ def sources(request, project_id):
     if error:
         return error
     project = get_object_or_404(project_queryset(advertiser), pk=project_id)
+    if rejected := seed_workflow_redirect(project):
+        return rejected
     queryset = project.runs.values_list("id", flat=True)
     from creative_agent.models import CreativeSource
 
@@ -578,6 +645,8 @@ def edit_draft(request, draft_id):
         pk=draft_id,
         project__advertiser=advertiser,
     )
+    if rejected := seed_workflow_redirect(draft.project):
+        return rejected
     serializer = CreativeDraftEditSerializer(data=request.data)
     if not serializer.is_valid():
         return no_store(api_error("INVALID_REQUEST", "수정 문구를 확인해주세요.", 400, serializer.errors))
@@ -650,6 +719,8 @@ def regenerate_draft(request, draft_id):
     if error:
         return error
     draft = get_object_or_404(CreativeDraft.objects.select_related("project"), pk=draft_id, project__advertiser=advertiser)
+    if rejected := seed_workflow_redirect(draft.project):
+        return rejected
     serializer = RegenerateSerializer(data=request.data)
     if not serializer.is_valid():
         return no_store(api_error("INVALID_REQUEST", "재생성 요청을 확인해주세요.", 400, serializer.errors))
@@ -687,6 +758,8 @@ def approve_draft(request, draft_id):
     if error:
         return error
     draft = get_object_or_404(CreativeDraft.objects.select_related("project"), pk=draft_id, project__advertiser=advertiser)
+    if rejected := seed_workflow_redirect(draft.project):
+        return rejected
     serializer = ApproveSerializer(data=request.data)
     if not serializer.is_valid():
         return no_store(api_error("INVALID_REQUEST", "승인 확인을 완료해주세요.", 400, serializer.errors))
@@ -754,6 +827,8 @@ def revoke_approval(request, approval_id):
     if error:
         return error
     approval = get_object_or_404(CreativeApproval, pk=approval_id, project__advertiser=advertiser)
+    if approval.scope == CreativeApproval.Scope.SEED_PREPARATION:
+        return creative_error("USE_SEED_WORKFLOW", {"redirect_to": f"/advertiser/seed/{approval.project.seed_preparation.id}"})
     serializer = RevokeSerializer(data=request.data)
     if not serializer.is_valid():
         return no_store(api_error("INVALID_REQUEST", "취소 이유를 확인해주세요.", 400, serializer.errors))
@@ -789,6 +864,8 @@ def create_registration(request, approval_id):
         project__advertiser=advertiser,
         revoked_at__isnull=True,
     )
+    if approval.scope == CreativeApproval.Scope.SEED_PREPARATION:
+        return creative_error("PREPARATION_ONLY_APPROVAL")
     serializer = RegistrationCreateSerializer(data=request.data)
     if not serializer.is_valid():
         return no_store(api_error("INVALID_REQUEST", "등록 설정을 확인해주세요.", 400, serializer.errors))

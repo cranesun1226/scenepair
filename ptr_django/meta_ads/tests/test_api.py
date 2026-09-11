@@ -107,9 +107,15 @@ class MetaAdsApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIs(response.data["meta_ads_configured"], True)
         self.assertIs(response.data["meta_publish_configured"], True)
+        self.assertIs(response.data["seed_preparation_enabled"], False)
         self.assertEqual(
             set(response.data),
-            {"meta_ads_configured", "ai_creative_enabled", "meta_publish_configured"},
+            {
+                "meta_ads_configured",
+                "ai_creative_enabled",
+                "meta_publish_configured",
+                "seed_preparation_enabled",
+            },
         )
 
     def test_integration_status_requires_advertiser_session(self):

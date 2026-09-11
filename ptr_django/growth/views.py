@@ -149,7 +149,7 @@ def advertiser_products(request):
         return no_store(api_error("INVALID_PAGE", "페이지를 확인해주세요.", 400))
     page_size = 20
     queryset = (
-        Product.objects.filter(advertiser=advertiser)
+        Product.objects.filter(advertiser=advertiser, seed_preparations__isnull=True)
         .prefetch_related("experiments__meta_binding")
         .order_by("-created_at", "-id")
     )
@@ -181,6 +181,14 @@ def advertiser_product(request, product_id):
         id=product_id,
         advertiser=advertiser,
     )
+    preparation = product.seed_preparations.first()
+    if preparation:
+        return no_store(api_error(
+            "USE_SEED_WORKFLOW",
+            "Seed 광고 준비 화면에서 계속 진행해주세요.",
+            409,
+            {"redirect_to": f"/advertiser/seed/{preparation.id}"},
+        ))
     return no_store(Response(AdvertiserProductSerializer(product).data))
 
 

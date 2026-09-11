@@ -21,6 +21,8 @@ class PublishingError(Exception):
 
 
 def validate_registration(registration):
+    if registration.approval.scope == "seed_preparation":
+        raise PublishingError("PREPARATION_ONLY_APPROVAL")
     if registration.channel != CreativeRegistration.Channel.META_API:
         raise PublishingError("META_CHANNEL_REQUIRED")
     if registration.approval.revoked_at or registration.project.status != "active":
@@ -55,6 +57,8 @@ def validate_registration(registration):
 
 
 def queue_registration(registration, snapshot_hash):
+    if registration.approval.scope == "seed_preparation":
+        raise PublishingError("PREPARATION_ONLY_APPROVAL")
     with transaction.atomic():
         registration = CreativeRegistration.objects.select_for_update().get(pk=registration.pk)
         if registration.snapshot_hash != snapshot_hash:

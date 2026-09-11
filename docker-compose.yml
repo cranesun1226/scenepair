@@ -13,6 +13,7 @@ x-django-environment: &django-environment
   KAKAO_ADMIN_KEY: ${KAKAO_ADMIN_KEY:-}
   KAKAO_IDENTITY_HMAC_KEY: ${KAKAO_IDENTITY_HMAC_KEY:-local-kakao-identity-hmac-key-change-before-deployment}
   AI_CREATIVE_ENABLED: ${AI_CREATIVE_ENABLED:-False}
+  SEED_PREPARATION_ENABLED: ${SEED_PREPARATION_ENABLED:-False}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
 
 x-meta-environment: &meta-environment
