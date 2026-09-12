@@ -113,6 +113,7 @@ class MetaAdsApiTests(TestCase):
             {
                 "meta_ads_configured",
                 "ai_creative_enabled",
+                "ai_creative_available",
                 "meta_publish_configured",
                 "seed_preparation_enabled",
             },

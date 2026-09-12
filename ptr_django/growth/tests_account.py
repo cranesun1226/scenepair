@@ -2,7 +2,7 @@ import uuid
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -16,6 +16,7 @@ from accounts.models import (
 from .models import Experiment, Product
 
 
+@override_settings(LEGACY_AD_WORKFLOW_WRITES_ENABLED=True)
 class AdvertiserProductApiTests(TestCase):
     def setUp(self):
         cache.clear()
@@ -60,6 +61,15 @@ class AdvertiserProductApiTests(TestCase):
             HTTP_X_CSRFTOKEN=csrf_token,
             HTTP_ORIGIN="http://localhost:3100",
         )
+
+    @override_settings(LEGACY_AD_WORKFLOW_WRITES_ENABLED=False)
+    def test_legacy_submission_is_blocked_without_creating_product(self):
+        token = self.login()
+        response = self.submit("https://example.com/legacy-write", uuid.uuid4(), token)
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["error"]["code"], "USE_UNIFIED_AD_WORKFLOW")
+        self.assertEqual(Product.objects.count(), 0)
 
     def test_submission_requires_active_account_and_csrf(self):
         unauthenticated = self.client.post(

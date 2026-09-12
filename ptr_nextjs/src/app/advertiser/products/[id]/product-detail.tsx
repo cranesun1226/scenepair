@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Check, Copy, Link2, LineChart, Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
 import { Product } from "@/lib/products";
@@ -10,12 +11,17 @@ import { CreativeProject, creativeStatusLabel } from "@/lib/creatives";
 import { getPublicConfig } from "@/lib/config";
 
 export function ProductDetail({ id }: { id: string }) {
+  const router = useRouter();
   const [product, setProduct] = useState<Product | null>(null); const [error, setError] = useState("");
   const [experiments, setExperiments] = useState<ExperimentSummary[] | null>(null);
   const [copied, setCopied] = useState<number | null>(null);
   const [creativeEnabled, setCreativeEnabled] = useState(false);
   const [creativeProjects, setCreativeProjects] = useState<CreativeProject[]>([]);
-  useEffect(() => { void api<Product>(`advertiser/products/${encodeURIComponent(id)}/`).then(setProduct).catch(caught => setError(caught instanceof Error ? caught.message : "제품을 불러오지 못했어요.")); }, [id]);
+  useEffect(() => {
+    void api<{ redirect_to: string }>(`advertiser/work-items/resolve/?kind=product&id=${encodeURIComponent(id)}`)
+      .then(result => router.replace(result.redirect_to))
+      .catch(() => void api<Product>(`advertiser/products/${encodeURIComponent(id)}/`).then(setProduct).catch(caught => setError(caught instanceof Error ? caught.message : "제품을 불러오지 못했어요.")));
+  }, [id, router]);
   useEffect(() => { void api<{ results: ExperimentSummary[] }>(`advertiser/products/${encodeURIComponent(id)}/experiments/`).then(data => setExperiments(data.results)).catch(() => setExperiments([])); }, [id]);
   useEffect(() => { void getPublicConfig().then(config => { setCreativeEnabled(config.ai_creative_enabled); if (config.ai_creative_enabled) void api<{ results: CreativeProject[] }>(`advertiser/creative-projects/?product_id=${encodeURIComponent(id)}`).then(data => setCreativeProjects(data.results)).catch(() => setCreativeProjects([])); }).catch(() => undefined); }, [id]);
   async function copyLink(experiment: ExperimentSummary) { if (!experiment.meta_binding) return; await navigator.clipboard.writeText(experiment.meta_binding.tracking_url); setCopied(experiment.id); setTimeout(() => setCopied(null), 1800); }

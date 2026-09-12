@@ -43,7 +43,15 @@ def snapshot_for(project):
     }
 
 
-def _new_run(project, kind, *, target_draft=None, base_revision=None, input_snapshot=None):
+def _new_run(
+    project,
+    kind,
+    *,
+    target_draft=None,
+    base_revision=None,
+    input_snapshot=None,
+    workflow_operation=None,
+):
     active = project.runs.filter(
         status__in=[CreativeRun.Status.QUEUED, CreativeRun.Status.RUNNING, CreativeRun.Status.RETRY]
     ).exclude(kind=CreativeRun.Kind.EXPORT)
@@ -60,6 +68,7 @@ def _new_run(project, kind, *, target_draft=None, base_revision=None, input_snap
         input_hash=content_hash(snapshot),
         target_draft=target_draft,
         base_revision=base_revision,
+        workflow_operation=workflow_operation,
         status=CreativeRun.Status.QUEUED,
         stage=(
             CreativeRun.Stage.RENDER
@@ -70,6 +79,7 @@ def _new_run(project, kind, *, target_draft=None, base_revision=None, input_snap
                 CreativeRun.Kind.IMAGE,
                 CreativeRun.Kind.CONCEPT,
                 CreativeRun.Kind.GENERATE_FROM_REVIEW,
+                CreativeRun.Kind.GENERATE_FROM_ASSESSMENT,
             }
             else CreativeRun.Stage.COLLECT
         ),
@@ -92,6 +102,7 @@ def _new_run(project, kind, *, target_draft=None, base_revision=None, input_snap
             CreativeRun.Kind.IMAGE,
             CreativeRun.Kind.CONCEPT,
             CreativeRun.Kind.GENERATE_FROM_REVIEW,
+            CreativeRun.Kind.GENERATE_FROM_ASSESSMENT,
         }
         else CreativeJob.Kind.COLLECT
     )

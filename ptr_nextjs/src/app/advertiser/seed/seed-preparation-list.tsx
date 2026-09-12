@@ -1,66 +1,86 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Archive, Leaf, Plus, RefreshCw } from "lucide-react";
+import { ArrowRight, Leaf, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, ApiError } from "@/lib/api";
-import type { SeedList, SeedStatus } from "@/lib/seed";
-import { usePagedList } from "@/hooks/use-paged-list";
+import { ApiError } from "@/lib/api";
+import { getSeedWorkItems, type SeedList, type SeedListItem, type SeedWorkFilter } from "@/lib/seed";
 
-const states: Array<[SeedStatus, string]> = [
-  ["draft", "제품 정보 입력"], ["analyzing", "제품 분석 중"], ["input_required", "정보 보완 필요"],
-  ["product_review_pending", "제품 검토 중"], ["product_changes_requested", "수정 요청"],
-  ["creative_editing", "소재 선택"], ["generating", "소재 생성 중"],
-  ["creative_review_pending", "최종 검토 중"], ["prepared", "준비 완료"], ["rejected", "접수 불가"],
+const filters: Array<[SeedWorkFilter, string]> = [
+  ["all", "전체"], ["mine", "내가 할 일"], ["ai", "AI 제작 중"],
+  ["review", "검토 중"], ["prepared", "준비 완료"], ["archived", "보관"],
 ];
-const nextLabels: Record<SeedStatus, string> = {
-  draft: "이어서 입력하기", analyzing: "분석 진행 보기", input_required: "정보 보완하기",
+
+const nextLabels: Record<string, string> = {
+  draft: "이어서 입력하기", analyzing: "AI 제작 진행 보기", input_required: "정보 보완하기",
   product_review_pending: "검토 현황 보기", product_changes_requested: "수정 요청 확인",
-  rejected: "접수 결과 보기", creative_editing: "소재 선택하기", generating: "생성 진행 보기",
-  creative_review_pending: "최종 검토 보기", prepared: "승인 소재와 다음 단계", archived: "보관 내용 보기",
+  rejected: "접수 결과 보기", creative_editing: "소재 확인하기", generating: "AI 제작 진행 보기",
+  creative_review_pending: "예외 검토 보기", prepared: "준비된 광고 보기", archived: "보관 내용 보기",
+  migration_pending: "이전 기록 보기",
 };
+
+function itemHref(item: SeedListItem) {
+  if (item.kind === "preparation") return `/advertiser/seed/${item.id}`;
+  if (item.kind === "legacy_product") return `/advertiser/products/${item.id}`;
+  return `/advertiser/creatives/${item.id}`;
+}
+
+function itemStatusLabel(item: SeedListItem) {
+  if (item.active_order) return item.active_order.status_label;
+  return item.status === "prepared" ? "광고 준비 완료" : item.status_label;
+}
 
 export function SeedPreparationList({ billingEnabled }: { billingEnabled: boolean }) {
   const router = useRouter();
-  const [status, setStatus] = useState("");
-  const [archived, setArchived] = useState(false);
-  const fetchPage = useCallback((cursor?: string) => {
-    const params = new URLSearchParams();
-    if (status) params.set("status", status);
-    if (archived) params.set("include_archived", "true");
-    if (cursor) params.set("cursor", cursor);
-    return api<SeedList>(`advertiser/seed-preparations/?${params}`);
-  }, [archived, status]);
-  const { data, loading, loadingMore, error, retry, loadMore } = usePagedList(fetchPage);
-  const [activeCount, setActiveCount] = useState<number | null>(null);
-  useEffect(() => { if (data) setActiveCount(data.active_count); }, [data]);
-  useEffect(() => {
-    if (error instanceof ApiError && [401, 403].includes(error.status)) router.replace(error.code === "CONSENT_REQUIRED" ? "/consents" : "/login?return_to=/advertiser");
-  }, [error, router]);
-  const atLimit = activeCount !== null && activeCount >= 5;
-  const filtered = Boolean(status || archived);
-  const resetFilters = () => { setStatus(""); setArchived(false); };
+  const [filter, setFilter] = useState<SeedWorkFilter>("all");
+  const [data, setData] = useState<SeedList | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try { setData(await getSeedWorkItems(filter)); }
+    catch (caught) {
+      if (caught instanceof ApiError && [401, 403].includes(caught.status)) {
+        router.replace(caught.code === "CONSENT_REQUIRED" ? "/consents" : "/login?return_to=/advertiser");
+      } else setError(caught instanceof Error ? caught.message : "내 광고를 불러오지 못했어요.");
+    } finally { setLoading(false); }
+  }, [filter, router]);
+  useEffect(() => { void load(); }, [load]);
 
+  async function loadMore() {
+    if (!data?.next_cursor || loadingMore) return;
+    setLoadingMore(true); setError("");
+    try {
+      const page = await getSeedWorkItems(filter, data.next_cursor);
+      setData(current => current ? { ...page, items: [...current.items, ...page.items] } : page);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "다음 광고를 불러오지 못했어요."); }
+    finally { setLoadingMore(false); }
+  }
+
+  const atLimit = Boolean(data && data.active_count >= data.creation_limit);
   return <>
     <div className="seed-heading">
-      <div><span className="seed-kicker"><Leaf aria-hidden="true" /> 첫 광고 준비</span><h1>내 광고</h1><p>제품을 준비하고, 지금 필요한 작업을 이어가세요.</p></div>
-      {activeCount !== null && !atLimit ? <Link className="button" href="/advertiser/seed/new"><Plus aria-hidden="true" /> 새 제품 준비</Link> : <button className="button" disabled aria-describedby={atLimit ? "seed-limit" : undefined}><Plus aria-hidden="true" /> 새 제품 준비</button>}
+      <div><span className="seed-kicker"><Leaf aria-hidden="true" /> 광고 준비</span><h1>내 광고</h1><p>새 광고와 이전 기록을 한곳에서 이어가세요.</p></div>
+      {!atLimit ? <Link className="button" href="/advertiser/seed/new"><Plus aria-hidden="true" /> 광고 만들기</Link> : <button className="button" disabled aria-describedby="seed-limit"><Plus aria-hidden="true" /> 광고 만들기</button>}
     </div>
-    <div className="seed-stage-notice"><strong>제품 등록 → 제품 검토 → 소재 선택 → 준비 완료</strong><span>{billingEnabled ? "준비 완료 후 테스트 참가를 신청할 수 있어요. 실제 청구와 광고 집행은 없습니다." : "준비가 끝나도 자동으로 결제하거나 광고를 시작하지 않아요."}</span></div>
-    {atLimit && <p id="seed-limit" className="seed-limit" role="status">최대 5개까지 동시에 준비할 수 있어요. 완료했거나 중단할 제품의 상세 화면에서 보관해주세요.</p>}
-    <div className="seed-toolbar">
-      <label><span>상태</span><select value={status} onChange={event => setStatus(event.target.value)}><option value="">전체 상태</option>{states.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-      <label className="seed-archive-toggle"><input type="checkbox" checked={archived} onChange={event => setArchived(event.target.checked)} /><Archive aria-hidden="true" /> 보관한 제품 포함</label>
-      {filtered && <button className="text-link" onClick={resetFilters}>필터 초기화</button>}
-    </div>
-    {Boolean(error) && <div className="seed-load-error" role="alert"><p>{error instanceof Error ? error.message : "목록을 불러오지 못했어요."}</p><button className="button small secondary" type="button" onClick={() => void retry()}><RefreshCw aria-hidden="true" /> 다시 시도</button></div>}
-    {loading && <div className="seed-list" role="status" aria-label="광고 준비 목록 불러오는 중">{[1, 2, 3].map(item => <div className="seed-card seed-skeleton" key={item}><span /><span /><span /></div>)}</div>}
-    {data?.items.length === 0 && !error && <section className="account-empty seed-empty"><Leaf aria-hidden="true" /><h2>{filtered ? "선택한 조건에 맞는 제품이 없어요" : "첫 제품의 광고를 준비해보세요"}</h2><p>{filtered ? "다른 상태를 선택하거나 필터를 초기화해보세요." : "공개된 제품 주소로 시작하세요. 분석과 운영팀 검토를 거쳐 광고 소재를 직접 선택할 수 있어요."}</p>{filtered ? <button className="button secondary" onClick={resetFilters}>전체 제품 보기</button> : !atLimit && <Link className="button" href="/advertiser/seed/new">첫 제품 준비하기</Link>}</section>}
-    {data && data.items.length > 0 && <div className="seed-list" aria-busy={loadingMore}>{data.items.map(item => <article className="seed-card" key={item.id}>
-      <div className="seed-card-main"><div className="seed-card-title"><span className={`seed-status seed-status-${item.status}`}>{item.status_label}</span><h2><Link href={`/advertiser/seed/${item.id}`}>{item.product_name || item.domain}</Link></h2><p>{item.domain}</p></div><Link className="seed-card-link" href={`/advertiser/seed/${item.id}`}>{nextLabels[item.status]}<ArrowRight aria-hidden="true" /></Link></div>
-      <dl><div><dt>경쟁군 · 비슷한 고객의 제품</dt><dd>{item.cohort_name || "제품 검토 후 안내"}</dd></div><div><dt>준비된 소재</dt><dd>{item.ready_count}개</dd></div><div><dt>선택한 소재</dt><dd>{item.selected_count}개</dd></div><div><dt>최근 변경</dt><dd><time dateTime={item.updated_at}>{new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.updated_at))}</time></dd></div></dl>
-    </article>)}</div>}
+    <div className="seed-stage-notice"><strong>제품 등록 → AI 제작 → 확인·완료</strong><span>{billingEnabled ? "준비 완료 후 테스트 참가를 신청할 수 있어요. 실제 청구와 광고 집행은 없습니다." : "광고 준비가 끝나도 결제하거나 광고를 자동 집행하지 않아요."}</span></div>
+    {atLimit && <p id="seed-limit" className="seed-limit" role="status">동시에 준비할 수 있는 {data?.creation_limit ?? 0}개를 모두 사용 중이에요. 완료했거나 중단할 광고를 보관한 뒤 새로 만들어주세요.</p>}
+    <nav className="seed-work-filters" aria-label="내 광고 필터">
+      {filters.map(([value, label]) => <button key={value} type="button" aria-current={filter === value ? "page" : undefined} onClick={() => setFilter(value)}>{label}<span>{data?.counts[value] ?? 0}</span></button>)}
+    </nav>
+    {error && <div className="seed-load-error" role="alert"><p>{error}</p><button className="button small secondary" type="button" onClick={() => void load()}><RefreshCw aria-hidden="true" /> 다시 시도</button></div>}
+    {loading && <div className="seed-list" role="status" aria-label="내 광고 목록 불러오는 중">{[1, 2, 3].map(item => <div className="seed-card seed-skeleton" key={item}><span /><span /><span /></div>)}</div>}
+    {!loading && data?.items.length === 0 && !error && <section className="account-empty seed-empty"><Leaf aria-hidden="true" /><h2>{filter === "all" ? "첫 광고를 만들어보세요" : "선택한 조건에 맞는 광고가 없어요"}</h2><p>{filter === "all" ? "제품 주소와 제공자를 입력하면 AI가 광고 초안 제작까지 이어갑니다." : "다른 필터에서 광고 준비 상태를 확인해보세요."}</p>{filter === "all" ? !atLimit && <Link className="button" href="/advertiser/seed/new">광고 만들기</Link> : <button className="button secondary" onClick={() => setFilter("all")}>전체 보기</button>}</section>}
+    {!loading && data && data.items.length > 0 && <div className="seed-list">{data.items.map(item => {
+      const href = item.active_order ? `/advertiser/seed/orders/${item.active_order.id}` : itemHref(item);
+      const legacy = item.kind !== "preparation";
+      return <article className={`seed-card ${legacy ? "seed-card-legacy" : ""}`} key={`${item.kind}-${item.id}`}>
+        <div className="seed-card-main">{item.thumbnail_url && <img className="seed-card-thumbnail" src={item.thumbnail_url} alt="" />}<div className="seed-card-title"><span className={`seed-status seed-status-${item.status}`}>{itemStatusLabel(item)}</span><h2><Link href={href}>{item.product_name || item.domain || "이름 없는 제품"}</Link></h2><p>{item.domain}</p></div><Link className="seed-card-link" href={href}>{item.active_order ? "진행 중인 참가 확인" : nextLabels[item.status] ?? "내용 보기"}<ArrowRight aria-hidden="true" /></Link></div>
+        {legacy ? <p className="seed-migration-note">이전 제품과 제작 이력은 그대로 보존됩니다. 연결이 끝나면 같은 광고 작업 공간에서 이어갈 수 있어요.</p> : <dl><div><dt>경쟁군</dt><dd>{item.cohort_name || "AI 확인 후 안내"}</dd></div><div><dt>준비된 소재</dt><dd>{item.ready_count ?? 0}개</dd></div><div><dt>선택한 소재</dt><dd>{item.selected_count ?? 0}개</dd></div><div><dt>최근 변경</dt><dd><time dateTime={item.updated_at}>{new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.updated_at))}</time></dd></div></dl>}
+      </article>;
+    })}</div>}
     {data?.next_cursor && <button className="button secondary seed-more" type="button" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "불러오는 중…" : "더 보기"}</button>}
   </>;
 }

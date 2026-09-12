@@ -148,6 +148,9 @@ class Command(BaseCommand):
         }
 
     def product_review(self, preparation):
+        if preparation.workflow_version != SeedPreparation.WorkflowVersion.LEGACY:
+            preparation.workflow_version = SeedPreparation.WorkflowVersion.LEGACY
+            preparation.save(update_fields=["workflow_version", "updated_at"])
         input_snapshot = {
             "source_url": preparation.project.source_url,
             "manual_input": preparation.project.manual_input,

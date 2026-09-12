@@ -111,6 +111,14 @@ def seed_workflow_redirect(project):
     return creative_error("USE_SEED_WORKFLOW", {"redirect_to": f"/advertiser/seed/{preparation.id}"})
 
 
+def legacy_write_redirect(project=None):
+    if settings.LEGACY_AD_WORKFLOW_WRITES_ENABLED:
+        return None
+    if project is not None and hasattr(project, "seed_preparation"):
+        return None
+    return creative_error("USE_SEED_WORKFLOW", {"redirect_to": "/advertiser/seed/new"})
+
+
 def asset_data(asset):
     if not asset:
         return None
@@ -218,6 +226,8 @@ def upload_asset(request, project_id):
         return error
     project = get_object_or_404(project_queryset(advertiser), pk=project_id)
     seed_preparation = getattr(project, "seed_preparation", None)
+    if rejected := legacy_write_redirect(project):
+        return rejected
     if not seed_preparation and (rejected := require_creative()):
         return rejected
     if seed_preparation:
@@ -290,6 +300,8 @@ def delete_asset(request, project_id, asset_id):
         status=CreativeAsset.Status.READY,
     )
     seed_preparation = getattr(asset.project, "seed_preparation", None)
+    if rejected := legacy_write_redirect(asset.project):
+        return rejected
     if not seed_preparation and (rejected := require_creative()):
         return rejected
     if seed_preparation:
@@ -463,6 +475,8 @@ def projects(request):
                 }
             )
         )
+    if rejected := legacy_write_redirect():
+        return rejected
     serializer = CreativeProjectCreateSerializer(data=request.data)
     if not serializer.is_valid():
         return no_store(api_error("INVALID_REQUEST", "입력 내용을 확인해주세요.", 400, serializer.errors))
@@ -494,6 +508,8 @@ def project_detail(request, project_id):
         return error
     project = get_object_or_404(project_queryset(advertiser), pk=project_id)
     if rejected := seed_workflow_redirect(project):
+        return rejected
+    if request.method == "PATCH" and (rejected := legacy_write_redirect(project)):
         return rejected
     if request.method == "GET":
         return no_store(Response(project_data(project, detailed=True)))
@@ -532,6 +548,8 @@ def project_runs(request, project_id):
         return error
     project = get_object_or_404(project_queryset(advertiser), pk=project_id)
     if rejected := seed_workflow_redirect(project):
+        return rejected
+    if rejected := legacy_write_redirect(project):
         return rejected
     serializer = CreativeRunCreateSerializer(data=request.data)
     if not serializer.is_valid():
@@ -647,6 +665,8 @@ def edit_draft(request, draft_id):
     )
     if rejected := seed_workflow_redirect(draft.project):
         return rejected
+    if rejected := legacy_write_redirect(draft.project):
+        return rejected
     serializer = CreativeDraftEditSerializer(data=request.data)
     if not serializer.is_valid():
         return no_store(api_error("INVALID_REQUEST", "수정 문구를 확인해주세요.", 400, serializer.errors))
@@ -721,6 +741,8 @@ def regenerate_draft(request, draft_id):
     draft = get_object_or_404(CreativeDraft.objects.select_related("project"), pk=draft_id, project__advertiser=advertiser)
     if rejected := seed_workflow_redirect(draft.project):
         return rejected
+    if rejected := legacy_write_redirect(draft.project):
+        return rejected
     serializer = RegenerateSerializer(data=request.data)
     if not serializer.is_valid():
         return no_store(api_error("INVALID_REQUEST", "재생성 요청을 확인해주세요.", 400, serializer.errors))
@@ -759,6 +781,8 @@ def approve_draft(request, draft_id):
         return error
     draft = get_object_or_404(CreativeDraft.objects.select_related("project"), pk=draft_id, project__advertiser=advertiser)
     if rejected := seed_workflow_redirect(draft.project):
+        return rejected
+    if rejected := legacy_write_redirect(draft.project):
         return rejected
     serializer = ApproveSerializer(data=request.data)
     if not serializer.is_valid():
@@ -866,6 +890,8 @@ def create_registration(request, approval_id):
     )
     if approval.scope == CreativeApproval.Scope.SEED_PREPARATION:
         return creative_error("PREPARATION_ONLY_APPROVAL")
+    if rejected := legacy_write_redirect(approval.project):
+        return rejected
     serializer = RegistrationCreateSerializer(data=request.data)
     if not serializer.is_valid():
         return no_store(api_error("INVALID_REQUEST", "등록 설정을 확인해주세요.", 400, serializer.errors))

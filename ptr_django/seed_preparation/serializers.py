@@ -7,7 +7,7 @@ from rest_framework import serializers
 from growth.validators import normalize_url
 
 RIGHTS_NOTICE_VERSION = "creative-assets-2026-09.v1"
-APPROVAL_NOTICE_VERSION = "seed-preparation-2026-09.v1"
+APPROVAL_NOTICE_VERSION = "seed-preparation-2026-09.v2"
 
 
 def normalize_seed_url(value):
@@ -60,6 +60,7 @@ class SeedCreateSerializer(StrictSerializer):
     manual_input = SeedManualInputSerializer(required=False)
     rights_attested = serializers.BooleanField()
     rights_notice_version = serializers.CharField(max_length=40)
+    intent = serializers.ChoiceField(choices=["draft"], default="draft", required=False)
 
     def validate_url(self, value):
         return normalize_seed_url(value)
@@ -92,6 +93,46 @@ class SeedUpdateSerializer(StrictSerializer):
 
 class ExpectedInputSerializer(StrictSerializer):
     expected_input_version = serializers.IntegerField(min_value=1)
+
+
+class StartWorkflowSerializer(ExpectedInputSerializer):
+    rights_attested = serializers.BooleanField()
+    rights_notice_version = serializers.CharField(max_length=40)
+    auto_generate = serializers.BooleanField()
+
+    def validate(self, attrs):
+        if (
+            not attrs["rights_attested"]
+            or attrs["rights_notice_version"] != RIGHTS_NOTICE_VERSION
+            or not attrs["auto_generate"]
+        ):
+            raise serializers.ValidationError("최신 권리 안내와 자동 제작 범위를 확인해주세요.")
+        return attrs
+
+
+class ResumeWorkflowSerializer(ExpectedInputSerializer):
+    confirm_continue = serializers.BooleanField()
+
+    def validate_confirm_continue(self, value):
+        if not value:
+            raise serializers.ValidationError("계속 만들기를 확인해주세요.")
+        return value
+
+
+class RequestReviewSerializer(StrictSerializer):
+    assessment_id = serializers.UUIDField()
+    reason_code = serializers.CharField(max_length=64)
+    description = serializers.CharField(min_length=10, max_length=1000)
+
+
+class RevalidateImportSerializer(ExpectedInputSerializer):
+    rights_attested = serializers.BooleanField()
+    rights_notice_version = serializers.CharField(max_length=40)
+
+    def validate(self, attrs):
+        if not attrs["rights_attested"] or attrs["rights_notice_version"] != RIGHTS_NOTICE_VERSION:
+            raise serializers.ValidationError("최신 자료 사용 권리를 확인해주세요.")
+        return attrs
 
 
 class CancelRunSerializer(StrictSerializer):
@@ -144,12 +185,13 @@ class SeedApproveSerializer(StrictSerializer):
     revision_ids = serializers.ListField(
         child=serializers.UUIDField(), min_length=1, max_length=3
     )
-    product_review_id = serializers.UUIDField()
+    product_review_id = serializers.UUIDField(required=False)
+    product_assessment_id = serializers.UUIDField(required=False)
     notice_version = serializers.CharField(max_length=40)
     confirmations = ApprovalConfirmationsSerializer()
 
     def validate_notice_version(self, value):
-        if value != APPROVAL_NOTICE_VERSION:
+        if value not in {APPROVAL_NOTICE_VERSION, "seed-preparation-2026-09.v1"}:
             raise serializers.ValidationError("최신 승인 고지를 다시 확인해주세요.")
         return value
 
@@ -157,6 +199,11 @@ class SeedApproveSerializer(StrictSerializer):
         if len(set(value)) != len(value):
             raise serializers.ValidationError("같은 소재를 중복 선택할 수 없습니다.")
         return value
+
+    def validate(self, attrs):
+        if bool(attrs.get("product_review_id")) == bool(attrs.get("product_assessment_id")):
+            raise serializers.ValidationError("현재 제품 판정 또는 기존 제품 검토를 지정해주세요.")
+        return attrs
 
 
 class RevokeApprovalSerializer(StrictSerializer):

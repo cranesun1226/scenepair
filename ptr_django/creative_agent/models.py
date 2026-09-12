@@ -71,6 +71,7 @@ class CreativeRun(models.Model):
         EXPORT = "export", "내보내기"
         ANALYZE_ONLY = "analyze_only", "Seed 제품 분석"
         GENERATE_FROM_REVIEW = "generate_from_review", "검토 후 Seed 소재 생성"
+        GENERATE_FROM_ASSESSMENT = "generate_from_assessment", "자동 판정 후 Seed 소재 생성"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "대기"
@@ -104,6 +105,13 @@ class CreativeRun(models.Model):
     )
     base_revision = models.ForeignKey(
         "CreativeRevision", on_delete=models.SET_NULL, null=True, blank=True, related_name="based_runs"
+    )
+    workflow_operation = models.ForeignKey(
+        "seed_preparation.SeedWorkflowOperation",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="runs",
     )
     status = models.CharField(max_length=24, choices=Status, default=Status.QUEUED)
     stage = models.CharField(max_length=24, choices=Stage, default=Stage.COLLECT)

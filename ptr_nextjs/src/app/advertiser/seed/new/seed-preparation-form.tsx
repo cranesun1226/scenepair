@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError } from "@/lib/api";
 import { getMe } from "@/lib/auth";
+import { getPublicConfig } from "@/lib/config";
 import { createSeedRequestKey, getSeedPreparation, idempotentSeedRequest, mutateSeed, SEED_RIGHTS_NOTICE, seedHeaders, type SeedEnvelope } from "@/lib/seed";
 import { uploadForm } from "@/lib/upload";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
@@ -20,7 +21,8 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
   const extraFields = useRef<HTMLDetailsElement>(null);
   const imageFields = useRef<HTMLDetailsElement>(null);
   const uploadKeys = useRef(new Map<File, { key: string; version: number }>());
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [ready, setReady] = useState(false);
+  const [aiAvailable, setAiAvailable] = useState(false);
   const [url, setUrl] = useState(initialUrl);
   const [name, setName] = useState("");
   const [provider, setProvider] = useState("");
@@ -33,19 +35,20 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
   const [rights, setRights] = useState(false);
   const [busy, setBusy] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [created, setCreated] = useState<{ id: string; version: number; pendingFiles: File[]; analyze: boolean } | null>(null);
+  const [created, setCreated] = useState<{ id: string; version: number; pendingFiles: File[]; start: boolean } | null>(null);
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
-    void getMe().then(me => {
+    void Promise.all([getMe(), getPublicConfig()]).then(([me, config]) => {
       if (!me.authenticated) { router.replace("/login?return_to=/advertiser/seed/new"); return; }
       if (me.status !== "ACTIVE" || !me.required_consents_current) { router.replace(me.next_path ?? "/account/restricted"); return; }
-      setEnabled(Boolean(me.advertiser_account?.seed_preparation_enabled));
+      setAiAvailable(config.ai_creative_available);
+      setReady(true);
     }).catch(() => setErrors({ form: "계정 정보를 불러오지 못했어요. 새로고침 후 다시 시도해주세요." }));
   }, [router]);
   useUnsavedChanges(dirty && !busy && !created);
 
-  function validate(intent: "draft" | "analyze") {
+  function validate(intent: "draft" | "start") {
     const next: Record<string, string> = {};
     if (!url.trim()) next.url = "공개 HTTPS 제품 주소를 입력해주세요.";
     else {
@@ -53,7 +56,7 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
       catch { next.url = "제품 주소를 확인해주세요. 예: https://example.com"; }
     }
     if (!rights) next.rights = "자료 사용 권리를 확인해주세요.";
-    if (intent === "analyze" && !provider.trim()) next.provider_name = "제품 분석 전 제공자를 입력해주세요.";
+    if (!provider.trim()) next.provider_name = "제품 제공자를 입력해주세요.";
     if (benefits.split("\n").filter(value => value.trim()).length > 5) next.benefits = "핵심 혜택은 최대 5개까지 입력할 수 있어요.";
     if (files.some(file => file.size > MAX_FILE)) next.files = "이미지는 파일당 10 MiB까지 올릴 수 있어요.";
     if (files.reduce((sum, file) => sum + file.size, 0) > MAX_TOTAL) next.files = "이미지 원본은 합계 30 MiB까지 올릴 수 있어요.";
@@ -70,7 +73,7 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
     if (files.length + nextFiles.length > 3) setErrors(current => ({ ...current, files: "참고 이미지는 최대 3개까지 올릴 수 있어요." }));
   }
 
-  async function create(intent: "draft" | "analyze") {
+  async function create(intent: "draft" | "start") {
     if (busy || created || !validate(intent)) return;
     setBusy(intent); setErrors({});
     try {
@@ -89,13 +92,13 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
           rights_notice_version: SEED_RIGHTS_NOTICE,
         },
       });
-      setCreated({ id: result.preparation.id, version: result.preparation.lock_version, pendingFiles: files, analyze: intent === "analyze" });
+      setCreated({ id: result.preparation.id, version: result.preparation.lock_version, pendingFiles: files, start: intent === "start" });
       setDirty(false);
-      await finish(result.preparation.id, result.preparation.lock_version, files, intent === "analyze");
+      await finish(result.preparation.id, result.preparation.lock_version, files, intent === "start");
     } catch (caught) { handleError(caught); setBusy(""); }
   }
 
-  async function finish(id: string, initialVersion: number, pendingFiles: File[], analyze: boolean) {
+  async function finish(id: string, initialVersion: number, pendingFiles: File[], start: boolean) {
     let version = initialVersion;
     for (let index = 0; index < pendingFiles.length; index += 1) {
       const file = pendingFiles[index];
@@ -109,20 +112,25 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
         uploadKeys.current.set(file, upload);
         await uploadForm(`advertiser/creative-projects/${(await getSeedPreparation(id)).preparation.project_id}/assets/`, form, seedHeaders(upload.key, upload.version));
         version = (await getSeedPreparation(id)).preparation.lock_version;
-        setCreated({ id, version, pendingFiles: pendingFiles.slice(index + 1), analyze });
+        setCreated({ id, version, pendingFiles: pendingFiles.slice(index + 1), start });
       } catch (caught) {
-        setCreated({ id, version, pendingFiles: pendingFiles.slice(index), analyze });
+        setCreated({ id, version, pendingFiles: pendingFiles.slice(index), start });
         setErrors({ files: caught instanceof Error ? caught.message : "일부 이미지를 올리지 못했어요. 실패한 파일만 다시 시도해주세요." });
         setBusy("");
         return;
       }
     }
-    if (analyze) {
+    if (start) {
       try {
         const detail = await getSeedPreparation(id);
-        await mutateSeed(id, "analyze", detail.preparation.lock_version, { expected_input_version: detail.preparation.input_version });
+        await mutateSeed(id, "start", detail.preparation.lock_version, {
+          expected_input_version: detail.preparation.input_version,
+          rights_attested: true,
+          rights_notice_version: SEED_RIGHTS_NOTICE,
+          auto_generate: true,
+        });
       } catch (caught) {
-        setCreated({ id, version, pendingFiles: [], analyze });
+        setCreated({ id, version, pendingFiles: [], start });
         handleError(caught); setBusy(""); return;
       }
     }
@@ -141,19 +149,18 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
   }
 
   const field = (key: string) => ({ "aria-invalid": Boolean(errors[key]), "aria-describedby": errors[key] ? `${key}-error` : undefined, onInput: () => setErrors(current => { const next = { ...current }; delete next[key]; return next; }) });
-  if (enabled === null) return errors.form ? <div className="seed-load-error" role="alert"><p>{errors.form}</p><button className="button secondary" onClick={() => window.location.reload()}>다시 시도</button></div> : <p role="status">광고 준비 화면을 불러오는 중…</p>;
-  if (!enabled) return <div className="seed-disabled"><Leaf aria-hidden="true" /><h1>광고 준비를 순차적으로 열고 있어요</h1><p>현재 제한된 광고주를 대상으로 운영 검토 흐름을 확인하고 있습니다.</p><Link className="button secondary" href="/advertiser">내 광고로 돌아가기</Link></div>;
+  if (!ready) return errors.form ? <div className="seed-load-error" role="alert"><p>{errors.form}</p><button className="button secondary" onClick={() => window.location.reload()}>다시 시도</button></div> : <p role="status">광고 만들기 화면을 불러오는 중…</p>;
 
   return <div ref={firstError}>
     <Link className="seed-back" href="/advertiser"><ArrowLeft aria-hidden="true" /> 내 광고</Link>
-    <div className="seed-heading seed-form-heading"><div><span className="seed-kicker"><Leaf aria-hidden="true" /> 첫 광고 준비</span><h1>어떤 제품을 알릴까요?</h1><p>제품 주소와 제공자를 알려주세요. 자세한 정보는 나중에 보완할 수 있어요.</p></div><span className="seed-step-chip">1단계 · 제품 등록</span></div>
-    <form className="seed-form" onSubmit={event => { event.preventDefault(); void create("analyze"); }} noValidate>
+    <div className="seed-heading seed-form-heading"><div><span className="seed-kicker"><Leaf aria-hidden="true" /> 광고 만들기</span><h1>어떤 제품을 알릴까요?</h1><p>제품 주소와 제공자를 알려주세요. 자세한 정보는 나중에 보완할 수 있어요.</p></div><span className="seed-step-chip">제품 등록 · 1/3</span></div>
+    <form className="seed-form" onSubmit={event => { event.preventDefault(); void create(aiAvailable ? "start" : "draft"); }} noValidate>
       {errors.form && <p className="seed-form-error" role="alert">{errors.form}</p>}
       <fieldset className="seed-input-fields" disabled={Boolean(busy) || Boolean(created)}>
         <legend className="sr-only">제품 정보 입력</legend>
         <section>
           <div className="field"><label htmlFor="seed-url">제품 URL <strong>필수</strong></label><input id="seed-url" value={url} onChange={event => { setUrl(event.target.value); setDirty(true); }} placeholder="https://your-product.com" inputMode="url" autoComplete="url" maxLength={1000} {...field("url")} />{errors.url && <p id="url-error" className="field-error" role="alert">{errors.url}</p>}<small>로그인 없이 볼 수 있는 공개 제품 페이지를 입력해주세요.</small></div>
-          <div className="field"><label htmlFor="seed-provider">제품 제공자 <span>분석할 때 필수</span></label><input id="seed-provider" value={provider} onChange={event => { setProvider(event.target.value); setDirty(true); }} maxLength={120} placeholder="제품을 운영하는 회사 또는 브랜드명" {...field("provider_name")} />{errors.provider_name && <p id="provider_name-error" className="field-error" role="alert">{errors.provider_name}</p>}</div>
+          <div className="field"><label htmlFor="seed-provider">제품 제공자 <strong>필수</strong></label><input id="seed-provider" value={provider} onChange={event => { setProvider(event.target.value); setDirty(true); }} maxLength={120} placeholder="제품을 운영하는 회사 또는 브랜드명" {...field("provider_name")} />{errors.provider_name && <p id="provider_name-error" className="field-error" role="alert">{errors.provider_name}</p>}</div>
           <label className="seed-rights"><input type="checkbox" checked={rights} onChange={event => { setRights(event.target.checked); setDirty(true); }} {...field("rights")} /><span><strong>자료 사용 권리를 확인합니다.</strong> 제품·사이트·제공 이미지에 대한 권리가 있으며 광고 소재 준비에 사용할 수 있습니다.</span></label>{errors.rights && <p id="rights-error" className="field-error" role="alert">{errors.rights}</p>}
         </section>
         <details ref={extraFields} className="seed-optional">
@@ -175,7 +182,7 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
           </div>
         </details>
       </fieldset>
-      {created && !busy ? <div className="seed-retry" role="alert"><h2>제품은 저장했어요</h2><p>{created.pendingFiles.length ? `이미지 ${created.pendingFiles.length}개를 다시 올리면 이어서 진행할 수 있어요.` : "분석 요청이 완료되지 않았어요. 저장한 제품에서 이어서 진행할 수 있어요."}</p><button className="button" type="button" onClick={() => { setBusy("retry"); void finish(created.id, created.version, created.pendingFiles, created.analyze); }}>{created.pendingFiles.length ? "이미지 업로드 다시 시도" : "분석 요청 다시 시도"}</button><Link className="text-link" href={`/advertiser/seed/${created.id}`}>저장된 제품 보기</Link></div> : <div className="seed-form-actions"><p>이 단계에서는 결제되지 않아요. 분석이 끝나면 운영팀이 제품을 검토해요. 결과는 내 광고에서 확인할 수 있어요.</p><div><button className="button secondary" type="button" onClick={() => void create("draft")} disabled={Boolean(busy)}>{busy === "draft" ? <>저장 중 <LoaderCircle className="spin" aria-hidden="true" /></> : "저장하고 나중에 계속"}</button><button className="button" type="submit" disabled={Boolean(busy)}>{busy && busy !== "draft" ? <>처리 중 <LoaderCircle className="spin" aria-hidden="true" /></> : <>제품 분석 시작 <ArrowRight aria-hidden="true" /></>}</button></div></div>}
+      {created && !busy ? <div className="seed-retry" role="alert"><h2>제품은 저장했어요</h2><p>{created.pendingFiles.length ? `이미지 ${created.pendingFiles.length}개를 다시 올리면 이어서 진행할 수 있어요.` : "AI 제작 시작이 완료되지 않았어요. 저장한 광고에서 이어서 진행할 수 있어요."}</p><button className="button" type="button" onClick={() => { setBusy("retry"); void finish(created.id, created.version, created.pendingFiles, created.start); }}>{created.pendingFiles.length ? "이미지 업로드 다시 시도" : "AI 제작 다시 시도"}</button><Link className="text-link" href={`/advertiser/seed/${created.id}`}>저장된 광고 보기</Link></div> : <div className="seed-form-actions"><p>{aiAvailable ? "제품 분석 후 광고 초안 제작까지 이어져요. 광고 집행이나 결제는 시작되지 않아요." : "지금은 AI 제작을 사용할 수 없어요. 저장 후 다시 이어갈 수 있어요."}</p><div>{aiAvailable && <button className="button secondary" type="button" onClick={() => void create("draft")} disabled={Boolean(busy)}>{busy === "draft" ? <>저장 중 <LoaderCircle className="spin" aria-hidden="true" /></> : "나중에 이어하기"}</button>}<button className="button" type="submit" disabled={Boolean(busy)}>{busy && busy !== "draft" ? <>처리 중 <LoaderCircle className="spin" aria-hidden="true" /></> : aiAvailable ? <>AI로 광고 만들기 <ArrowRight aria-hidden="true" /></> : <>제품 저장 <ArrowRight aria-hidden="true" /></>}</button></div></div>}
     </form>
   </div>;
 }

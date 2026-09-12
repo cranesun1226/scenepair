@@ -13,10 +13,14 @@ from .forms import ReviewDecisionForm
 from .models import (
     SeedApprovalBatch,
     SeedApprovalItem,
+    SeedAssessment,
     SeedCohort,
     SeedEvent,
+    SeedLegacyLink,
+    SeedLegacyObjectMap,
     SeedPreparation,
     SeedReview,
+    SeedWorkflowOperation,
 )
 from .services import SeedServiceError, decide_review
 from .validity import cohort_supply
@@ -161,7 +165,15 @@ class SeedReviewAdmin(admin.ModelAdmin):
         return render(request, "admin/seed_preparation/seedreview/decision_form.html", context, status=status)
 
 
-@admin.register(SeedApprovalBatch, SeedApprovalItem, SeedEvent)
+@admin.register(
+    SeedAssessment,
+    SeedWorkflowOperation,
+    SeedApprovalBatch,
+    SeedApprovalItem,
+    SeedEvent,
+    SeedLegacyLink,
+    SeedLegacyObjectMap,
+)
 class SeedAuditAdmin(admin.ModelAdmin):
     readonly_fields = ()
 

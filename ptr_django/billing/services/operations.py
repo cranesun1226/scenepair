@@ -207,7 +207,9 @@ def _apply_confirmed(
             try:
                 current, _verified = validate_prepared(order.preparation)
                 cohort = order.contract.snapshot["cohort"]
-                current_cohort = current.current_product_review.cohort
+                from seed_preparation.basis import get_preparation_basis
+
+                current_cohort = get_preparation_basis(current).cohort
                 invalid_for_queue = (
                     current.current_batch_id != order.contract.batch_id
                     or str(current_cohort.id) != str(cohort["id"])

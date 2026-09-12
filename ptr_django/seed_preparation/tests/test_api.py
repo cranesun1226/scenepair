@@ -39,7 +39,7 @@ class SeedPreparationApiTests(SeedApiMixin, TestCase):
         hidden = self.client.get(f"/api/advertiser/seed-preparations/{preparation.id}/")
         self.assertEqual(hidden.status_code, 404)
 
-    def test_flag_and_account_gate_mutation_but_keep_read(self):
+    def test_account_flag_does_not_split_the_unified_workspace(self):
         created = self.create()
         preparation = SeedPreparation.objects.get()
         self.advertiser.seed_preparation_enabled = False
@@ -49,15 +49,19 @@ class SeedPreparationApiTests(SeedApiMixin, TestCase):
         update = self.mutate(
             "patch",
             f"/api/advertiser/seed-preparations/{preparation.id}/",
-            {"manual_input": {"product_name": "수정"}},
+            {
+                "manual_input": {"product_name": "수정"},
+                "rights_attested": True,
+                "rights_notice_version": "creative-assets-2026-09.v1",
+            },
             version=created.data["preparation"]["lock_version"],
         )
-        self.assertEqual(update.status_code, 403)
+        self.assertEqual(update.status_code, 200)
         archived = self.mutate(
             "post",
             f"/api/advertiser/seed-preparations/{preparation.id}/archive/",
             {"confirm": True},
-            version=created.data["preparation"]["lock_version"],
+            version=update.data["preparation"]["lock_version"],
         )
         self.assertEqual(archived.status_code, 200, archived.data)
 

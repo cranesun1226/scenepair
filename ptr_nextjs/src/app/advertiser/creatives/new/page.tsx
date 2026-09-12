@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
-import { NewCreativeProject } from "./new-creative-project";
+import { redirect } from "next/navigation";
 
 export const metadata: Metadata = { title: "AI 광고 소재 만들기", robots: { index: false, follow: false } };
 
 export default async function NewCreativePage({ searchParams }: { searchParams: Promise<{ url?: string; product_id?: string }> }) {
   const query = await searchParams;
-  return <main id="main" className="wrap account-page creative-page"><NewCreativeProject initialUrl={query.url ?? ""} productId={query.product_id ?? ""} /></main>;
+  const params = new URLSearchParams();
+  if (query.url) params.set("url", query.url);
+  if (query.product_id) params.set("product_id", query.product_id);
+  redirect(`/advertiser/seed/new${params.size ? `?${params}` : ""}`);
 }

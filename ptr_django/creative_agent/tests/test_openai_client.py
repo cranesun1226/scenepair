@@ -40,9 +40,10 @@ class OpenAIRequestSchemaTests(SimpleTestCase):
 
     def test_analysis_request_meets_strict_schema_contract(self):
         result = self.analysis()
-        result.update({"schema_version": 2, "provider_name": "예시 제공자",
+        result.update({"schema_version": 3, "provider_name": "예시 제공자",
+                       "provider_name_source_ids": [], "support_evidence": [],
                        "competitive_profile": {"target_customer": "작은 팀", "problem": "업무 분산", "purchase_context": "업무 정리", "conversion_difficulty": "medium"},
-                       "cohort_candidates": [], "policy_flags": []})
+                       "cohort_candidates": [], "comparison_evidence": [], "policy_flags": []})
         provider, client = self.provider(json.dumps(result))
         provider.analyze_seed(sources=[], manual_input={}, asset_ids=[], cohorts=[])
         self.assert_strict_contract(client.responses.create.call_args.kwargs["text"]["format"]["schema"])

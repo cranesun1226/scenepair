@@ -139,6 +139,45 @@ class AnalysisV2(StrictModel):
         return self
 
 
+class ComparisonEvidenceV3(StrictModel):
+    cohort_id: str
+    matched_fields: list[str] = Field(max_length=10)
+    mismatched_fields: list[str] = Field(max_length=10)
+    source_ids: list[str] = Field(max_length=10)
+
+
+class AnalysisV3(StrictModel):
+    schema_version: Literal[3]
+    identity: IdentityV1
+    provider_name: str | None = Field(max_length=120)
+    provider_name_source_ids: list[str] = Field(max_length=5)
+    claims: list[ClaimV1] = Field(max_length=40)
+    brand: BrandV1
+    audience_hypotheses: list[AudienceHypothesisV1]
+    candidate_asset_ids: list[str]
+    missing_fields: list[MissingFieldV1] = Field(max_length=10)
+    warnings: list[WarningV1] = Field(max_length=20)
+    sufficiency: SufficiencyV1
+    competitive_profile: CompetitiveProfileV2
+    cohort_candidates: list[CohortCandidateV2] = Field(max_length=3)
+    comparison_evidence: list[ComparisonEvidenceV3] = Field(max_length=3)
+    policy_flags: list[PolicyFlagV2] = Field(max_length=10)
+    support_evidence: list[str] = Field(max_length=10)
+
+    @model_validator(mode="after")
+    def validate_references(self):
+        claim_ids = {claim.id for claim in self.claims}
+        for audience in self.audience_hypotheses:
+            if not set(audience.basis_claim_ids) <= claim_ids:
+                raise ValueError("존재하지 않는 claim ID가 포함되어 있습니다.")
+        candidate_ids = [item.cohort_id for item in self.cohort_candidates]
+        if len(set(candidate_ids)) != len(candidate_ids):
+            raise ValueError("경쟁군 후보가 중복되었습니다.")
+        if not {item.cohort_id for item in self.comparison_evidence} <= set(candidate_ids):
+            raise ValueError("경쟁군 비교 근거가 후보를 벗어났습니다.")
+        return self
+
+
 class CopyV1(StrictModel):
     primary_text: str = Field(max_length=500)
     headline: str = Field(max_length=60)
