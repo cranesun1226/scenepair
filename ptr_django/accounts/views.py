@@ -192,6 +192,9 @@ def me(request):
                 "seed_preparation_enabled": (
                     settings.SEED_PREPARATION_ENABLED and account.seed_preparation_enabled
                 ),
+                "seed_billing_enabled": (
+                    settings.BILLING_MODE == "test" and account.seed_billing_enabled
+                ),
             }
             if account
             else None

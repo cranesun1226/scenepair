@@ -4,8 +4,15 @@ import uuid
 
 from django.core.management import call_command
 from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
 
-from accounts.models import AdvertiserAccount
+from accounts.models import (
+    AccountProfile,
+    AdvertiserAccount,
+    ConsentAcceptance,
+    ConsentDocument,
+)
 from billing.models import LedgerAccount, LedgerEntry, LedgerTransaction
 from billing.services.intents import confirm_intent
 from billing.services.operations import claim_operation, process_operation
@@ -16,6 +23,7 @@ from seed_enrollment.services import (
     create_quote,
     request_cancellation,
 )
+from seed_enrollment.services.orders import request_system_cancellations
 from seed_preparation.models import SeedPreparation
 from seed_preparation.services import SeedServiceError, archive_preparation
 
@@ -132,3 +140,161 @@ class SeedEnrollmentFlowTests(TestCase):
         self.assertTrue(created)
         self.assertFalse(replay_created)
         self.assertEqual(first.id, second.id)
+
+    def test_consumed_quote_rejects_changed_contract_confirmation(self):
+        quote, order = self.make_order()
+        with self.assertRaisesMessage(EnrollmentError, "IDEMPOTENCY_CONFLICT"):
+            create_order(
+                self.advertiser,
+                self.advertiser.owner_user,
+                {
+                    "quote_id": quote.id,
+                    "quote_hash": quote.hash,
+                    "preparation_version": quote.preparation_version,
+                    "notice_version": "seed-enrollment-test-2026-09.v1",
+                    "confirmations": {
+                        "facts": True,
+                        "rights": True,
+                        "amount_and_cancel": True,
+                        "future_visibility": True,
+                        "test_only": False,
+                    },
+                },
+            )
+        self.assertEqual(Order.objects.get(pk=order.pk).contract_id, order.contract_id)
+
+    def test_confirmation_after_cohort_change_captures_then_refunds(self):
+        _quote, order = self.make_order()
+        cohort = order.preparation.current_product_review.cohort
+        cohort.version += 1
+        cohort.save(update_fields=["version", "updated_at"])
+
+        order = self.confirm(order)
+
+        self.assertEqual(order.status, Order.Status.REFUND_PENDING)
+        self.assertEqual(order.enrollments.count(), 0)
+        self.assertEqual(order.payment_attempt.confirmed_amount, order.total_amount)
+        self.assertEqual(order.refund.requested_amount, order.total_amount)
+
+    def test_system_cancellation_keeps_refund_worker_path(self):
+        _quote, order = self.make_order()
+        order = self.confirm(order)
+
+        changed = request_system_cancellations(self.advertiser)
+        order.refresh_from_db()
+
+        self.assertEqual(changed, 1)
+        self.assertEqual(order.status, Order.Status.REFUND_PENDING)
+        self.assertTrue(order.payment_attempt.operations.filter(kind="cancel").exists())
+
+
+@override_settings(
+    DEBUG=True,
+    SEED_PREPARATION_ENABLED=True,
+    BILLING_MODE="test",
+    BILLING_PROVIDER="fake",
+)
+class SeedEnrollmentApiTests(TestCase):
+    def setUp(self):
+        self.asset_root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.asset_root.cleanup)
+        storage_override = override_settings(CREATIVE_STORAGE_ROOT=self.asset_root.name)
+        storage_override.enable()
+        self.addCleanup(storage_override.disable)
+        call_command("seed_preparation_demo", stdout=io.StringIO())
+        self.advertiser = AdvertiserAccount.objects.get(
+            owner_user__username="seed-preparation-demo"
+        )
+        self.advertiser.seed_billing_enabled = True
+        self.advertiser.save(update_fields=["seed_billing_enabled"])
+        self.preparation = self.advertiser.seed_preparations.get(
+            status=SeedPreparation.Status.PREPARED
+        )
+        self.client = APIClient(enforce_csrf_checks=True)
+        self.client.force_login(self.advertiser.owner_user)
+        session = self.client.session
+        session["auth_version"] = self.advertiser.owner_user.account_profile.auth_version
+        session["authenticated_at"] = timezone.now().isoformat()
+        session["last_seen_at"] = timezone.now().isoformat()
+        session.save()
+        self.csrf = self.client.get("/api/auth/csrf/").data["csrf_token"]
+
+    def mutate(self, path, data, *, version=None):
+        headers = {
+            "HTTP_IDEMPOTENCY_KEY": str(uuid.uuid4()),
+            "HTTP_X_CSRFTOKEN": self.csrf,
+            "HTTP_ORIGIN": "http://localhost:3100",
+        }
+        if version is not None:
+            headers["HTTP_IF_MATCH"] = f'"{version}"'
+        return self.client.post(path, data, format="json", **headers)
+
+    def test_order_endpoints_are_private_and_hide_payment_key(self):
+        quote = self.mutate(
+            "/api/seed-enrollment-quotes/",
+            {
+                "preparation_id": str(self.preparation.id),
+                "batch_id": str(self.preparation.current_batch_id),
+            },
+        )
+        self.assertEqual(quote.status_code, 201, quote.data)
+        created = self.mutate(
+            "/api/seed-orders/",
+            {
+                "quote_id": quote.data["quote_id"],
+                "quote_hash": quote.data["hash"],
+                "preparation_version": quote.data["preparation_version"],
+                "notice_version": "seed-enrollment-test-2026-09.v1",
+                "confirmations": {
+                    "facts": True,
+                    "rights": True,
+                    "amount_and_cancel": True,
+                    "future_visibility": True,
+                    "test_only": True,
+                },
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        order_id = created.data["id"]
+        confirmed = self.mutate(
+            f"/api/seed-orders/{order_id}/confirm/",
+            {
+                "payment_key": "fake_private_key",
+                "provider_order_id": created.data["payment"]["provider_order_id"],
+                "amount": created.data["total_amount"],
+            },
+            version=created.data["version"],
+        )
+        self.assertEqual(confirmed.status_code, 202, confirmed.data)
+        self.assertNotIn("fake_private_key", str(confirmed.data))
+
+        operation = claim_operation()
+        process_operation(operation)
+        enrollment_list = self.client.get("/api/seed-enrollments/")
+        self.assertEqual(enrollment_list.status_code, 200, enrollment_list.data)
+        self.assertEqual(len(enrollment_list.data["items"]), 2)
+        self.assertEqual(enrollment_list.data["items"][0]["order"]["id"], order_id)
+
+        other_user = type(self.advertiser.owner_user).objects.create_user("billing-other")
+        AccountProfile.objects.create(
+            user=other_user,
+            status=AccountProfile.Status.ACTIVE,
+            display_name="다른 광고주",
+            signup_completed_at=timezone.now(),
+        )
+        other = AdvertiserAccount.objects.create(owner_user=other_user)
+        for document in ConsentDocument.objects.all():
+            ConsentAcceptance.objects.create(
+                user=other_user,
+                document=document,
+                source=ConsentAcceptance.Source.SIGNUP,
+            )
+        self.client.logout()
+        self.client.force_login(other.owner_user)
+        session = self.client.session
+        session["auth_version"] = other.owner_user.account_profile.auth_version
+        session["authenticated_at"] = timezone.now().isoformat()
+        session["last_seen_at"] = timezone.now().isoformat()
+        session.save()
+        hidden = self.client.get(f"/api/seed-orders/{order_id}/")
+        self.assertEqual(hidden.status_code, 404)

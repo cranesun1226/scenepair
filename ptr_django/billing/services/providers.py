@@ -112,5 +112,10 @@ class TossProvider:
         return result.cancels[-1]
 
 
-def get_provider():
-    return FakeProvider() if settings.BILLING_PROVIDER == "fake" else TossProvider()
+def get_provider(provider=None):
+    selected = provider or settings.BILLING_PROVIDER
+    if selected == "fake":
+        return FakeProvider()
+    if selected == "toss":
+        return TossProvider()
+    raise ProviderError("UNSUPPORTED_PROVIDER")

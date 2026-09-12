@@ -8,6 +8,7 @@ urlpatterns = [
     path("billing/transactions/", views.transactions),
     path("billing/webhooks/toss/", views.toss_webhook),
     path("seed-enrollment-quotes/", views.quotes),
+    path("seed-enrollments/", views.enrollments),
     path("seed-orders/", views.orders),
     path("seed-orders/<uuid:order_id>/", views.order_detail),
     path("seed-orders/<uuid:order_id>/confirm/", views.order_confirm),

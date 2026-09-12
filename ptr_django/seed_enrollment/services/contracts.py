@@ -36,7 +36,7 @@ def create_quote(advertiser, preparation_id, batch_id):
     _assert_enabled(advertiser)
     with transaction.atomic():
         preparation = (
-            SeedPreparation.objects.select_for_update()
+            SeedPreparation.objects.select_for_update(of=("self",))
             .select_related("project", "current_batch")
             .get(pk=preparation_id, advertiser=advertiser)
         )
@@ -116,6 +116,14 @@ def create_order(advertiser, user, data):
             advertiser = type(advertiser).objects.select_for_update().get(pk=advertiser.pk)
             quote = EnrollmentQuote.objects.select_for_update().select_related("preparation", "batch").get(pk=data["quote_id"], advertiser=advertiser)
             if hasattr(quote, "contract"):
+                contract = quote.contract
+                if (
+                    quote.hash != data["quote_hash"]
+                    or quote.preparation_version != data["preparation_version"]
+                    or contract.notice_version != data["notice_version"]
+                    or contract.snapshot.get("confirmations") != data["confirmations"]
+                ):
+                    raise EnrollmentError("IDEMPOTENCY_CONFLICT")
                 return quote.contract.order, False
             now = timezone.now()
             if quote.consumed_at or quote.expires_at <= now:

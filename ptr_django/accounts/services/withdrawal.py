@@ -105,8 +105,12 @@ def request_withdrawal(request, retention_notice_version, idempotency_key):
             status=Experiment.Status.RUNNING,
         )
         from meta_ads.services.deletion import request_user_deletion
+        from seed_enrollment.services.orders import request_system_cancellations
 
         request_user_deletion(request.user)
+        advertiser = getattr(request.user, "advertiser_account", None)
+        if advertiser:
+            request_system_cancellations(advertiser)
         proof = consume_reauth_proof(request, ReauthProof.Purpose.WITHDRAW)
         identity = SocialIdentity.objects.select_for_update().get(
             user=request.user, provider=SocialIdentity.Provider.KAKAO
@@ -254,9 +258,13 @@ def restrict_from_unlink(identity, referrer_type):
         and profile.status == AccountProfile.Status.PENDING_SIGNUP
     ):
         from meta_ads.services.deletion import request_user_deletion
+        from seed_enrollment.services.orders import request_system_cancellations
 
         if destructive:
             request_user_deletion(identity.user)
+            advertiser = getattr(identity.user, "advertiser_account", None)
+            if advertiser:
+                request_system_cancellations(advertiser)
         profile.status = AccountProfile.Status.WITHDRAWAL_PENDING
         profile.withdrawal_requested_at = now
         profile.withdrawal_cleanup_due_at = now + timedelta(hours=24)

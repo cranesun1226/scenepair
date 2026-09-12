@@ -24,7 +24,20 @@ def billing_configuration_check(app_configs, **kwargs):
         missing = [name for name, value in required.items() if not value]
         if missing:
             errors.append(Error(f"토스 테스트 설정이 비어 있습니다: {', '.join(missing)}", id="billing.E004"))
-        if any(value and "test" not in value.lower() for name, value in required.items() if name.startswith("TOSS_")):
+        live_markers = [
+            settings.TOSS_TEST_CLIENT_KEY.lower().startswith("live_ck_"),
+            settings.TOSS_TEST_SECRET_KEY.lower().startswith("live_sk_"),
+            "live" in settings.TOSS_TEST_MID.lower(),
+            "live" in settings.TOSS_TEST_VARIANT_KEY.lower(),
+        ]
+        invalid_test_keys = (
+            settings.TOSS_TEST_CLIENT_KEY
+            and not settings.TOSS_TEST_CLIENT_KEY.lower().startswith("test_ck_")
+        ) or (
+            settings.TOSS_TEST_SECRET_KEY
+            and not settings.TOSS_TEST_SECRET_KEY.lower().startswith("test_sk_")
+        )
+        if any(live_markers) or invalid_test_keys:
             errors.append(Error("토스 live 키나 상점은 이 단계에서 사용할 수 없습니다.", id="billing.E005"))
     if settings.BILLING_RETURN_ORIGIN != settings.PUBLIC_SITE_URL:
         errors.append(Error("BILLING_RETURN_ORIGIN은 PUBLIC_SITE_URL과 같아야 합니다.", id="billing.E006"))

@@ -6,6 +6,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
+from django.db.models import Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -30,7 +31,7 @@ from creative_agent.services.common import canonical_json, content_hash
 from creative_agent.services.storage import read_bytes
 from growth.views import active_advertiser
 
-from .models import ContractAsset, Order
+from .models import ContractAsset, Enrollment, Order
 from .serializers import (
     CancelOrderSerializer,
     ConfirmPaymentSerializer,
@@ -154,6 +155,8 @@ def order_data(order, *, detailed=True):
     body = {
         "id": str(order.id), "version": order.version, "status": order.status,
         "status_label": order.get_status_display(), "mode": order.mode,
+        "product_name": order.contract.snapshot.get("product", {}).get("name", "Seed 테스트 참가"),
+        "item_count": int(order.contract.snapshot.get("item_count", 0)),
         "preparation_id": str(order.preparation_id), "contract_id": str(order.contract_id),
         "contract_hash": order.contract.hash, "currency": order.currency,
         "total_amount": order.total_amount, "reserved_amount": reserved,
@@ -225,7 +228,10 @@ def orders(request):
         if cursor:
             try:
                 created_at, identifier = signing.loads(cursor, salt="seed-orders", max_age=86400 * 30)
-                queryset = queryset.filter(created_at__lt=created_at) | queryset.filter(created_at=created_at, id__lt=identifier)
+                queryset = queryset.filter(
+                    Q(created_at__lt=created_at)
+                    | Q(created_at=created_at, id__lt=identifier)
+                )
             except signing.BadSignature:
                 return enrollment_error("INVALID_REQUEST")
         items = list(queryset[:21])
@@ -240,6 +246,69 @@ def orders(request):
         return (201 if created else 200), order_data(order)
 
     return mutate(request, "seed_order_create", serializer.validated_data, perform)
+
+
+@never_cache
+@api_view(["GET"])
+@authentication_classes([AdvertiserSessionAuthentication])
+def enrollments(request):
+    advertiser, error = context(request)
+    if error:
+        return error
+    queryset = Enrollment.objects.filter(order__advertiser=advertiser).select_related(
+        "order__contract",
+    ).order_by("-queued_at", "-id")
+    status_filter = request.query_params.get("status")
+    if status_filter:
+        queryset = queryset.filter(status=status_filter)
+    cursor = request.query_params.get("cursor")
+    if cursor:
+        try:
+            queued_at, identifier = signing.loads(
+                cursor,
+                salt="seed-enrollments",
+                max_age=86400 * 30,
+            )
+            queryset = queryset.filter(
+                Q(queued_at__lt=queued_at)
+                | Q(queued_at=queued_at, id__lt=identifier)
+            )
+        except signing.BadSignature:
+            return enrollment_error("INVALID_REQUEST")
+    items = list(queryset[:21])
+    next_cursor = (
+        signing.dumps(
+            [items[19].queued_at.isoformat(), str(items[19].id)],
+            salt="seed-enrollments",
+        )
+        if len(items) > 20
+        else None
+    )
+    return response(
+        {
+            "items": [
+                {
+                    "id": str(item.id),
+                    "status": item.status,
+                    "status_label": item.get_status_display(),
+                    "slot": item.slot,
+                    "amount": item.amount,
+                    "queued_at": item.queued_at,
+                    "expires_at": item.expires_at,
+                    "order": {
+                        "id": str(item.order_id),
+                        "status": item.order.status,
+                        "product_name": item.order.contract.snapshot.get("product", {}).get(
+                            "name",
+                            "Seed 테스트 참가",
+                        ),
+                    },
+                }
+                for item in items[:20]
+            ],
+            "next_cursor": next_cursor,
+        }
+    )
 
 
 def owned_order(advertiser, order_id):
@@ -388,14 +457,26 @@ def toss_webhook(request):
     provider_order_id = str(data.get("orderId", ""))[:64]
     payment_key = str(data.get("paymentKey", ""))[:200]
     attempt = PaymentAttempt.objects.filter(provider_order_id=provider_order_id, provider="toss").first()
-    if not attempt or not attempt.payment_key_hash:
+    if (
+        not attempt
+        or not attempt.payment_key_hash
+        or payment_key_hash(payment_key) != attempt.payment_key_hash
+    ):
         return Response(status=200)
     safe = {"event_type": event_type, "order_id": provider_order_id, "payment_key_hash": payment_key_hash(payment_key), "status": str(data.get("status", ""))[:32], "transaction_key": str(data.get("transactionKey", ""))[:200]}
     dedupe = content_hash({"mode": "test", **safe})
     with transaction.atomic():
         inbox, created = BillingWebhookInbox.objects.get_or_create(
             dedupe_hash=dedupe,
-            defaults={"provider": "toss", "event_type": event_type, "payment_key_hash": safe["payment_key_hash"], "order_id": provider_order_id, "body_hash": content_hash(payload)},
+            defaults={
+                "provider": "toss",
+                "event_type": event_type,
+                "payment_key_hash": safe["payment_key_hash"],
+                "order_id": provider_order_id,
+                "provider_status": safe["status"],
+                "transaction_key": safe["transaction_key"],
+                "body_hash": content_hash(payload),
+            },
         )
         if created:
             active = attempt.operations.filter(state__in=["queued", "running", "retry"]).first()

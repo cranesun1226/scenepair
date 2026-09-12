@@ -22,7 +22,7 @@ BEGIN
     LEFT JOIN billing_fundlot l ON l.id = e.lot_id
     WHERE e.transaction_id = target_id;
     IF entry_count < 2 OR entry_sum <> 0 OR invalid_count <> 0 THEN
-        RAISE EXCEPTION 'invalid balanced ledger transaction %', target_id;
+        RAISE EXCEPTION 'invalid balanced ledger transaction %%', target_id;
     END IF;
     RETURN NULL;
 END;
@@ -39,12 +39,16 @@ DECLARE
     cached bigint;
     calculated bigint;
 BEGIN
-    target_id := COALESCE(NEW.account_id, OLD.account_id);
+    IF TG_TABLE_NAME = 'billing_ledgeraccount' THEN
+        target_id := COALESCE(NEW.id, OLD.id);
+    ELSE
+        target_id := COALESCE(NEW.account_id, OLD.account_id);
+    END IF;
     SELECT balance INTO cached FROM billing_ledgeraccount WHERE id = target_id;
     IF cached IS NULL THEN RETURN NULL; END IF;
     SELECT COALESCE(SUM(delta), 0) INTO calculated FROM billing_ledgerentry WHERE account_id = target_id;
     IF cached <> calculated THEN
-        RAISE EXCEPTION 'ledger account balance mismatch %', target_id;
+        RAISE EXCEPTION 'ledger account balance mismatch %%', target_id;
     END IF;
     RETURN NULL;
 END;

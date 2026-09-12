@@ -8,6 +8,7 @@ from django.utils import timezone
 from billing.models import BillingOperation, FundLot, LedgerAccount, ProviderCancel
 from seed_enrollment.models import Enrollment, Order
 from seed_enrollment.services.contracts import EnrollmentError, verify_contract_assets
+from seed_preparation.validity import SeedValidityError, validate_prepared
 
 from .crypto import decrypt_payment_key
 from .ledger import account_for, post
@@ -73,7 +74,11 @@ def _apply_confirmed(operation, result):
     with transaction.atomic():
         operation = BillingOperation.objects.select_for_update().select_related("payment_attempt__order__contract").get(pk=operation.pk)
         attempt = operation.payment_attempt
-        order = Order.objects.select_for_update().select_related("contract", "preparation").get(pk=attempt.order_id)
+        order = Order.objects.select_for_update(of=("self",)).select_related(
+            "contract",
+            "preparation__current_batch",
+            "advertiser__owner_user__account_profile",
+        ).get(pk=attempt.order_id)
         attempt = type(attempt).objects.select_for_update().get(pk=attempt.pk)
         if attempt.status == attempt.Status.CONFIRMED and hasattr(attempt, "fund_lot"):
             operation.state = BillingOperation.State.SUCCEEDED
@@ -94,7 +99,24 @@ def _apply_confirmed(operation, result):
         pg = account_for(advertiser=order.advertiser, kind=LedgerAccount.Kind.PG_CLEARING)
         available = account_for(advertiser=order.advertiser, kind=LedgerAccount.Kind.AVAILABLE)
         post(order=order, lot=lot, business_key=f"capture:{attempt.id}", kind="capture", changes=[(pg, -order.total_amount), (available, order.total_amount)])
-        invalid_for_queue = order.cancel_requested_at is not None or order.status in {Order.Status.CANCELLING, Order.Status.CANCELLED, Order.Status.EXPIRED}
+        invalid_for_queue = order.cancel_requested_at is not None or order.status in {
+            Order.Status.CANCELLING,
+            Order.Status.CANCELLED,
+            Order.Status.EXPIRED,
+        }
+        if not invalid_for_queue:
+            try:
+                current, _verified = validate_prepared(order.preparation)
+                cohort = order.contract.snapshot["cohort"]
+                current_cohort = current.current_product_review.cohort
+                invalid_for_queue = (
+                    current.current_batch_id != order.contract.batch_id
+                    or str(current_cohort.id) != str(cohort["id"])
+                    or current_cohort.version != cohort["version"]
+                    or order.advertiser.owner_user.account_profile.status != "ACTIVE"
+                )
+            except (SeedValidityError, KeyError):
+                invalid_for_queue = True
         if not invalid_for_queue:
             enrollments = []
             cohort_id = order.contract.snapshot["cohort"]["id"]
@@ -155,13 +177,21 @@ def _apply_failed(operation, result):
 def _process_confirm(operation):
     attempt = operation.payment_attempt
     payment_key = decrypt_payment_key(attempt.payment_key_ciphertext)
-    provider = get_provider()
+    provider = get_provider(attempt.provider)
     try:
         result = provider.lookup_by_payment(payment_key, provider_order_id=attempt.provider_order_id, amount=attempt.order.total_amount)
     except ProviderError as lookup_error:
         if lookup_error.code != "PAYMENT_NOT_FOUND" and lookup_error.uncertain:
             raise
         result = provider.confirm(payment_key, attempt.provider_order_id, attempt.order.total_amount, operation.idempotency_key)
+    else:
+        if result.status not in {"DONE", "ABORTED", "EXPIRED"}:
+            result = provider.confirm(
+                payment_key,
+                attempt.provider_order_id,
+                attempt.order.total_amount,
+                operation.idempotency_key,
+            )
     _validate_result(attempt, result)
     if result.status == "DONE":
         _apply_confirmed(operation, result)
@@ -177,9 +207,14 @@ def _process_cancel(operation):
     attempt = operation.payment_attempt
     refund = operation.refund
     payment_key = decrypt_payment_key(attempt.payment_key_ciphertext)
-    result = get_provider().cancel_full(payment_key, "Seed 테스트 참가 전체 취소", operation.idempotency_key, amount=refund.requested_amount)
+    result = get_provider(attempt.provider).cancel_full(
+        payment_key,
+        "Seed 테스트 참가 전체 취소",
+        operation.idempotency_key,
+        amount=refund.requested_amount,
+    )
     with transaction.atomic():
-        operation = BillingOperation.objects.select_for_update().select_related("payment_attempt__order", "refund__lot").get(pk=operation.pk)
+        operation = BillingOperation.objects.select_for_update(of=("self",)).select_related("payment_attempt__order", "refund__lot").get(pk=operation.pk)
         refund = operation.refund
         attempt = operation.payment_attempt
         order = attempt.order

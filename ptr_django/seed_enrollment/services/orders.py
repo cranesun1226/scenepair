@@ -95,7 +95,7 @@ def start_refund_locked(order, *, reason, actor=None):
 
 def request_cancellation(order, *, actor, reason, note=""):
     with transaction.atomic():
-        order = Order.objects.select_for_update().select_related("payment_attempt").get(pk=order.pk)
+        order = Order.objects.select_for_update(of=("self",)).select_related("payment_attempt").get(pk=order.pk)
         if order.status in TERMINAL or order.status in {Order.Status.REFUND_PENDING, Order.Status.MANUAL_REVIEW}:
             return order, False
         now = timezone.now()
@@ -109,7 +109,13 @@ def request_cancellation(order, *, actor, reason, note=""):
             order.cancellation_note = note
             order.version += 1
             order.save()
-            record_event(order, "cancelled_without_charge", actor=actor, actor_kind="user", reason=reason)
+            record_event(
+                order,
+                "cancelled_without_charge",
+                actor=actor,
+                actor_kind="user" if actor else "system",
+                reason=reason,
+            )
             return order, True
         order.cancel_requested_at = order.cancel_requested_at or now
         order.cancellation_reason = reason
@@ -123,9 +129,33 @@ def request_cancellation(order, *, actor, reason, note=""):
             active = attempt.operations.filter(kind__in=["confirm", "reconcile"], state__in=["queued", "running", "retry"]).first()
             if not active:
                 enqueue(attempt, BillingOperation.Kind.RECONCILE)
-            record_event(order, "cancel_requested", actor=actor, actor_kind="user", reason=reason)
+            record_event(
+                order,
+                "cancel_requested",
+                actor=actor,
+                actor_kind="user" if actor else "system",
+                reason=reason,
+            )
         order.refresh_from_db()
         return order, True
+
+
+def request_system_cancellations(advertiser, reason="account_withdrawal"):
+    changed = 0
+    order_ids = list(
+        Order.objects.filter(advertiser=advertiser, intake_lock_active=True)
+        .order_by("id")
+        .values_list("id", flat=True)
+    )
+    for order_id in order_ids:
+        order = Order.objects.get(pk=order_id)
+        _current, did_change = request_cancellation(
+            order,
+            actor=None,
+            reason=reason,
+        )
+        changed += int(did_change)
+    return changed
 
 
 def expire_orders(now=None):
