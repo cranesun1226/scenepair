@@ -60,6 +60,7 @@ export type SeedPreparation = {
   current_review: null | { id: string; kind: "product" | "creative"; status: string; requested_at: string; decided_at: string | null; public_reason: string; requested_fields: string[]; problem_revision_ids: string[]; return_to: string };
   public_history: Array<{ id: string; event_type: string; occurred_at: string; public_reason: string }>;
   allowed_actions: string[]; updated_at: string; prepared_at: string | null; archived_at: string | null;
+  can_enroll: boolean; enrollment_block_reason: string;
 };
 
 export type SeedListItem = {
