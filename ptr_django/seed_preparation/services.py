@@ -26,6 +26,7 @@ from .models import (
     SeedPreparation,
     SeedReview,
 )
+from .validity import SeedValidityError, verify_asset
 
 RIGHTS_NOTICE_VERSION = "creative-assets-2026-09.v1"
 APPROVAL_NOTICE_VERSION = "seed-preparation-2026-09.v1"
@@ -43,6 +44,13 @@ class SeedServiceError(Exception):
 def assert_enabled(advertiser):
     if not settings.SEED_PREPARATION_ENABLED or not advertiser.seed_preparation_enabled:
         raise SeedServiceError("SEED_NOT_ENABLED")
+
+
+def assert_no_active_enrollment(preparation):
+    from seed_enrollment.models import Order
+
+    if Order.objects.filter(preparation=preparation, intake_lock_active=True).exists():
+        raise SeedServiceError("ACTIVE_ENROLLMENT")
 
 
 def assert_ai_available(advertiser):
@@ -187,6 +195,7 @@ def update_preparation(preparation, data):
     with transaction.atomic():
         locked = SeedPreparation.objects.select_for_update().select_related("project", "product", "advertiser").get(pk=preparation.pk)
         assert_enabled(locked.advertiser)
+        assert_no_active_enrollment(locked)
         if locked.status not in {
             SeedPreparation.Status.DRAFT,
             SeedPreparation.Status.INPUT_REQUIRED,
@@ -235,6 +244,7 @@ def start_analysis(preparation, expected_input_version):
     with transaction.atomic():
         locked = SeedPreparation.objects.select_for_update().select_related("project", "advertiser").get(pk=preparation.pk)
         assert_enabled(locked.advertiser)
+        assert_no_active_enrollment(locked)
         assert_ai_available(locked.advertiser)
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
         if locked.status not in {"draft", "input_required", "product_changes_requested"}:
@@ -266,6 +276,7 @@ def start_generation(preparation, expected_input_version):
             "project", "advertiser", "current_product_review__cohort"
         ).get(pk=preparation.pk)
         assert_enabled(locked.advertiser)
+        assert_no_active_enrollment(locked)
         assert_ai_available(locked.advertiser)
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
         review = locked.current_product_review
@@ -294,6 +305,7 @@ def start_generation(preparation, expected_input_version):
 def cancel_run(preparation, run_id):
     with transaction.atomic():
         locked = SeedPreparation.objects.select_for_update().select_related("project").get(pk=preparation.pk)
+        assert_no_active_enrollment(locked)
         run = CreativeRun.objects.select_for_update().filter(pk=run_id, project=locked.project).first()
         if not run:
             raise SeedServiceError("NOT_FOUND")
@@ -329,6 +341,7 @@ def revoke_batch(preparation, *, reason, actor=None):
 def cancel_review(preparation, review_id, actor):
     with transaction.atomic():
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related("project", "current_batch").get(pk=preparation.pk)
+        assert_no_active_enrollment(locked)
         review = SeedReview.objects.select_for_update().filter(pk=review_id, preparation=locked, status="pending").first()
         if not review:
             raise SeedServiceError("REVIEW_ALREADY_DECIDED")
@@ -355,6 +368,7 @@ def edit_draft(preparation, draft_id, data, actor):
     with transaction.atomic():
         locked = SeedPreparation.objects.select_for_update().select_related("project").get(pk=preparation.pk)
         assert_enabled(locked.advertiser)
+        assert_no_active_enrollment(locked)
         if locked.status != SeedPreparation.Status.CREATIVE_EDITING:
             raise SeedServiceError("INVALID_STATE")
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
@@ -422,6 +436,7 @@ def regenerate_draft(preparation, draft_id, data, actor):
             "project", "advertiser", "current_product_review__cohort"
         ).get(pk=preparation.pk)
         assert_enabled(locked.advertiser)
+        assert_no_active_enrollment(locked)
         assert_ai_available(locked.advertiser)
         if locked.status != SeedPreparation.Status.CREATIVE_EDITING or not locked.current_product_review_id:
             raise SeedServiceError("INVALID_STATE")
@@ -467,6 +482,7 @@ def approve_revisions(preparation, data, actor):
             "project", "product", "current_product_review__cohort"
         ).get(pk=preparation.pk)
         assert_enabled(locked.advertiser)
+        assert_no_active_enrollment(locked)
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
         review = locked.current_product_review
         if locked.status != SeedPreparation.Status.CREATIVE_EDITING or not review:
@@ -502,6 +518,10 @@ def approve_revisions(preparation, data, actor):
                 or destination.get("url") != review.subject_snapshot["resolved_product"]["url"]
             ):
                 raise SeedServiceError("APPROVAL_STALE")
+            try:
+                verify_asset(revision.final_asset)
+            except SeedValidityError as exc:
+                raise SeedServiceError(exc.code, exc.details) from exc
         sequence = (locked.approval_batches.aggregate(value=Max("sequence"))["value"] or 0) + 1
         product = review.subject_snapshot["resolved_product"]
         items = [
@@ -560,6 +580,7 @@ def approve_revisions(preparation, data, actor):
 def revoke_approval(preparation, batch_id, reason, actor):
     with transaction.atomic():
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related("current_batch", "project").get(pk=preparation.pk)
+        assert_no_active_enrollment(locked)
         if locked.status not in {SeedPreparation.Status.CREATIVE_REVIEW_PENDING, SeedPreparation.Status.PREPARED} or str(locked.current_batch_id) != str(batch_id):
             raise SeedServiceError("INVALID_STATE")
         before = locked.status
@@ -577,6 +598,7 @@ def revoke_approval(preparation, batch_id, reason, actor):
 def edit_product(preparation):
     with transaction.atomic():
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related("project", "current_batch").get(pk=preparation.pk)
+        assert_no_active_enrollment(locked)
         if locked.status not in {SeedPreparation.Status.CREATIVE_EDITING, SeedPreparation.Status.PREPARED}:
             raise SeedServiceError("INVALID_STATE")
         before = locked.status
@@ -591,6 +613,7 @@ def edit_product(preparation):
 def archive_preparation(preparation, actor):
     with transaction.atomic():
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related("project", "current_batch").get(pk=preparation.pk)
+        assert_no_active_enrollment(locked)
         if locked.status == SeedPreparation.Status.ARCHIVED:
             return locked
         before = locked.status
@@ -615,6 +638,7 @@ def decide_review(review_id, *, actor, expected_lock_version, subject_hash, deci
         preparation = SeedPreparation.objects.select_for_update(of=("self",)).select_related(
             "project", "current_batch", "current_product_review"
         ).get(pk=review.preparation_id)
+        assert_no_active_enrollment(preparation)
         if actor == preparation.advertiser.owner_user:
             raise SeedServiceError("INVALID_REQUEST", {"reviewer": "자신의 준비 건은 검토할 수 없습니다."})
         if review.status != SeedReview.Status.PENDING:

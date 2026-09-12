@@ -48,6 +48,8 @@ INSTALLED_APPS = [
     "meta_ads.apps.MetaAdsConfig",
     "creative_agent.apps.CreativeAgentConfig",
     "seed_preparation.apps.SeedPreparationConfig",
+    "seed_enrollment.apps.SeedEnrollmentConfig",
+    "billing.apps.BillingConfig",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -145,6 +147,16 @@ CREATIVE_STORAGE_BACKEND = "local"
 CREATIVE_STORAGE_ROOT = Path("/var/lib/porturun/creative")
 CREATIVE_BROWSER_URL = "http://creative-browser:3000"
 CREATIVE_EGRESS_PROXY_URL = "http://creative-browser:8080"
+
+# Seed 테스트 참가 결제. Phase 2에서는 disabled/test만 허용한다.
+BILLING_MODE = env("BILLING_MODE", default="disabled")
+BILLING_PROVIDER = env("BILLING_PROVIDER", default="fake")
+BILLING_RETURN_ORIGIN = env("BILLING_RETURN_ORIGIN", default=PUBLIC_SITE_URL).rstrip("/")
+BILLING_ENCRYPTION_KEY = env("BILLING_ENCRYPTION_KEY", default="")
+TOSS_TEST_CLIENT_KEY = env("TOSS_TEST_CLIENT_KEY", default="")
+TOSS_TEST_SECRET_KEY = env("TOSS_TEST_SECRET_KEY", default="")
+TOSS_TEST_MID = env("TOSS_TEST_MID", default="")
+TOSS_TEST_VARIANT_KEY = env("TOSS_TEST_VARIANT_KEY", default="")
 
 META_PUBLISH_PRESET_VERSION = "facebook-feed-traffic-v1"
 SECURE_CONTENT_TYPE_NOSNIFF = True

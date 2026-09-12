@@ -42,10 +42,10 @@ class AccountProfileAdmin(ReadOnlyAdmin):
 
 @admin.register(AdvertiserAccount)
 class AdvertiserAccountAdmin(admin.ModelAdmin):
-    list_display = ["id", "owner_user", "seed_preparation_enabled", "created_at"]
-    list_filter = ["seed_preparation_enabled"]
+    list_display = ["id", "owner_user", "seed_preparation_enabled", "seed_billing_enabled", "created_at"]
+    list_filter = ["seed_preparation_enabled", "seed_billing_enabled"]
     search_fields = ["id", "owner_user__username"]
-    fields = ["id", "owner_user", "seed_preparation_enabled", "created_at"]
+    fields = ["id", "owner_user", "seed_preparation_enabled", "seed_billing_enabled", "billing_customer_key", "created_at"]
 
     def has_add_permission(self, request):
         return False
@@ -57,7 +57,7 @@ class AdvertiserAccountAdmin(admin.ModelAdmin):
         return request.user.is_superuser or request.user.groups.filter(name="seed_manager").exists()
 
     def get_readonly_fields(self, request, obj=None):
-        return ["id", "owner_user", "created_at"]
+        return ["id", "owner_user", "billing_customer_key", "created_at"]
 
 
 @admin.register(SocialIdentity)

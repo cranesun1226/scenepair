@@ -1,4 +1,6 @@
+import hashlib
 import io
+import tempfile
 from datetime import timedelta
 from decimal import Decimal
 
@@ -6,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.utils import timezone
+from PIL import Image
 
 from creative_agent.models import (
     CreativeAsset,
@@ -15,6 +18,7 @@ from creative_agent.models import (
     CreativeSource,
 )
 from creative_agent.services.common import content_hash
+from creative_agent.services.storage import delete_bytes, save_bytes
 from seed_preparation.models import SeedApprovalBatch, SeedCohort, SeedPreparation, SeedReview
 from seed_preparation.services import (
     SeedServiceError,
@@ -30,6 +34,11 @@ from .base import SeedApiMixin
 @override_settings(SEED_PREPARATION_ENABLED=True)
 class SeedPreparationServiceTests(SeedApiMixin, TestCase):
     def setUp(self):
+        self.asset_root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.asset_root.cleanup)
+        storage_override = override_settings(CREATIVE_STORAGE_ROOT=self.asset_root.name)
+        storage_override.enable()
+        self.addCleanup(storage_override.disable)
         self.user, self.advertiser = self.create_advertiser("service-owner")
         self.reviewer = get_user_model().objects.create_user("seed-reviewer", is_staff=True)
         self.cohort = SeedCohort.objects.create(
@@ -90,10 +99,15 @@ class SeedPreparationServiceTests(SeedApiMixin, TestCase):
         self.review = review
 
     def create_revision(self, slot):
+        output = io.BytesIO()
+        Image.new("RGB", (1440, 1800), color=(220, 230, 220)).save(output, format="PNG")
+        raw = output.getvalue()
+        storage_key = f"test/{slot}.png"
+        save_bytes(storage_key, raw)
         draft = CreativeDraft.objects.create(project=self.preparation.project, slot=slot, concept_type="benefit")
         asset = CreativeAsset.objects.create(
-            project=self.preparation.project, kind="final_card", storage_key=f"test/{slot}.png",
-            sha256=f"{slot}" * 64, mime_type="image/png", byte_size=100, width=1440, height=1800,
+            project=self.preparation.project, kind="final_card", storage_key=storage_key,
+            sha256=hashlib.sha256(raw).hexdigest(), mime_type="image/png", byte_size=len(raw), width=1440, height=1800,
             usage="creative_allowed", rights_basis="generated", status="ready",
         )
         payload = {
@@ -161,6 +175,30 @@ class SeedPreparationServiceTests(SeedApiMixin, TestCase):
         revision.payload["copy"]["cta"] = "SHOP_NOW"
         revision.save(update_fields=["payload"])
         with self.assertRaisesMessage(SeedServiceError, "APPROVAL_STALE"):
+            approve_revisions(
+                self.preparation,
+                {
+                    "expected_input_version": 1,
+                    "revision_ids": [revision.id],
+                    "product_review_id": self.review.id,
+                    "notice_version": "seed-preparation-2026-09.v1",
+                    "confirmations": {
+                        "facts": True,
+                        "rights": True,
+                        "future_visibility_notice": True,
+                        "preparation_only": True,
+                    },
+                },
+                self.user,
+            )
+        self.assertEqual(SeedApprovalBatch.objects.count(), 0)
+
+    def test_approval_rejects_missing_asset_file(self):
+        self.approve_product()
+        revision = self.create_revision(1)
+        delete_bytes(revision.final_asset.storage_key)
+
+        with self.assertRaisesMessage(SeedServiceError, "ASSET_INVALID"):
             approve_revisions(
                 self.preparation,
                 {

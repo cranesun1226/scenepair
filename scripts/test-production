@@ -47,6 +47,11 @@ curl --fail --silent --show-error -k "$url$css" > /dev/null
 # 공개 경로에서 비공개 자산이 제공되지 않아야 한다.
 [[ "$(curl -ks -o /dev/null -w '%{http_code}' "$url/media/smoke.txt")" = 404 ]]
 scripts/production backup
+# 백업 완료 뒤에는 요청 처리기와 모든 쓰기 worker가 중지된 상태여야 한다.
+running_services=$("${compose[@]}" ps --status running --services)
+for service in caddy gateway next account-worker meta-worker creative-worker billing-worker django; do
+    ! grep -qx "$service" <<< "$running_services"
+done
 backup=$(find "$BACKUP_DIR" -name COMPLETE -print)
 backup=${backup%/COMPLETE}
 "${compose[@]}" exec -T postgres createdb -U porturun smoke_restore

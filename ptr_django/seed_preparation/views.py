@@ -59,9 +59,12 @@ ERRORS = {
     "RIGHTS_REQUIRED": ("자료 사용 권리를 다시 확인해주세요.", 400),
     "VERSION_CONFLICT": ("다른 곳에서 내용이 변경됐어요. 최신 내용을 불러와주세요.", 409),
     "APPROVAL_STALE": ("최신 소재와 제품 검토를 다시 확인해주세요.", 409),
+    "ASSET_INVALID": ("승인 소재 파일을 확인할 수 없어 다시 생성하거나 검토해야 해요.", 409),
+    "PREPARATION_NOT_READY": ("참가 전에 Seed 준비 상태를 다시 확인해주세요.", 409),
     "REVIEW_ALREADY_DECIDED": ("이미 처리되었거나 취소된 검토입니다.", 409),
     "NOTICE_STALE": ("최신 안내를 확인한 뒤 다시 승인해주세요.", 409),
     "ACTIVE_RUN_EXISTS": ("이미 처리 중인 작업이 있어요.", 409),
+    "ACTIVE_ENROLLMENT": ("참가 주문을 먼저 취소하거나 완료해주세요.", 409),
     "INVALID_STATE": ("현재 단계에서는 이 작업을 할 수 없어요.", 409),
     "COHORT_INACTIVE": ("비활성 경쟁군은 새 준비에 사용할 수 없어요.", 409),
     "COHORT_VERSION_CHANGED": ("경쟁군 기준이 변경되어 제품 재검토가 필요해요.", 409),
@@ -141,7 +144,8 @@ def idempotent(request, operation, request_value, callback, *, preparation=None)
             response["Retry-After"] = "2"
             return response
         if preparation is not None:
-            preparation.refresh_from_db(fields=["lock_version"])
+            # If-Match 확인과 실제 변경이 같은 row lock 안에서 직렬화되어야 한다.
+            preparation = SeedPreparation.objects.select_for_update().get(pk=preparation.pk)
             if match != preparation.lock_version:
                 raise SeedServiceError("VERSION_CONFLICT", {"lock_version": preparation.lock_version})
         status, body = callback()
@@ -238,6 +242,23 @@ def preparation_data(preparation, *, detailed=True):
         cohort = preparation.current_product_review.cohort_snapshot
         master = preparation.current_product_review.cohort
         cohort_needs_review = not master or master.status != "active" or master.version != cohort.get("version")
+    can_enroll = False
+    enrollment_block_reason = "PREPARATION_NOT_READY"
+    if detailed:
+        if settings.BILLING_MODE != "test" or not preparation.advertiser.seed_billing_enabled:
+            enrollment_block_reason = "BILLING_DISABLED"
+        elif preparation.seed_orders.filter(intake_lock_active=True).exists():
+            enrollment_block_reason = "ACTIVE_ENROLLMENT"
+        else:
+            from .validity import SeedValidityError, validate_prepared
+
+            try:
+                validate_prepared(preparation)
+            except SeedValidityError as exc:
+                enrollment_block_reason = exc.code
+            else:
+                can_enroll = True
+                enrollment_block_reason = ""
     payload = {
         "id": str(preparation.id),
         "product_id": str(preparation.product_id),
@@ -290,6 +311,8 @@ def preparation_data(preparation, *, detailed=True):
         "updated_at": preparation.updated_at,
         "prepared_at": preparation.prepared_at,
         "archived_at": preparation.archived_at,
+        "can_enroll": can_enroll,
+        "enrollment_block_reason": enrollment_block_reason,
     }
     if not detailed:
         ready = 0 if content_purged else project.drafts.filter(
