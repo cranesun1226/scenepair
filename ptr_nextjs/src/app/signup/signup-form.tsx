@@ -18,8 +18,10 @@ export function SignupForm() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
+    setLoading(true); setError("");
     void Promise.all([getMe(), api<{ documents: ConsentDocument[] }>("account/consent-documents/")])
       .then(([me, result]) => {
         if (!me.authenticated) return router.replace("/login");
@@ -28,12 +30,12 @@ export function SignupForm() {
         setDocuments(result.documents);
         setLoading(false);
       }).catch(() => { setError("가입 정보를 불러오지 못했어요."); setLoading(false); });
-  }, [router]);
+  }, [router, retry]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!displayName.trim()) { setError("표시 이름을 입력해주세요."); nameRef.current?.focus(); return; }
-    if (documents.some(document => !accepted[document.key])) { setError("필수 항목에 동의해주세요."); return; }
+    if (!documents.length || documents.some(document => !accepted[document.key])) { setError("필수 항목에 동의해주세요."); return; }
     setBusy(true); setError("");
     try {
       const result = await api<{ next_path: string }>("account/signup/complete/", { method: "POST", body: { display_name: displayName, consents: documents.map(document => ({ key: document.key, version: document.version, accepted: true })) } });
@@ -45,12 +47,16 @@ export function SignupForm() {
   }
 
   async function cancel() {
-    await api<void>("account/signup/", { method: "DELETE" }).catch(() => undefined);
-    notifyLogout();
-    router.replace("/");
+    setBusy(true); setError("");
+    try {
+      await api<void>("account/signup/", { method: "DELETE" });
+      notifyLogout(); router.replace("/");
+    } catch { setError("가입을 취소하지 못했어요. 다시 시도해주세요."); }
+    finally { setBusy(false); }
   }
 
   if (loading) return <p role="status">가입 정보를 불러오는 중…</p>;
+  if (!documents.length) return <div className="notice" role="alert"><p>{error || "필수 동의 내용을 불러오지 못했어요."}</p><button className="button secondary" onClick={() => setRetry(value => value + 1)}>다시 시도</button></div>;
   return <section className="auth-panel signup-panel" aria-labelledby="signup-title">
     <h1 id="signup-title">포투런에서 사용할<br />정보를 확인해주세요.</h1>
     <p>제품을 관리할 때 표시할 이름과 필수 항목만 확인해요.</p>

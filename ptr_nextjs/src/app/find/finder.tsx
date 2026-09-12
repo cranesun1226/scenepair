@@ -90,9 +90,10 @@ export function Finder() {
     await requestMatch();
   }
 
-  function restart() { clientEventId.current = crypto.randomUUID(); setRetry(value => value + 1); }
+  function restart() { setResults(null); setVisit(null); clientEventId.current = crypto.randomUUID(); setRetry(value => value + 1); }
+  function changeCondition() { if (results !== null || searchIssue === "conflict") restart(); }
   const preparing = !visit && !prepareError;
-  const formDisabled = preparing || Boolean(prepareError) || results !== null || busy;
+  const formDisabled = preparing || Boolean(prepareError) || busy;
 
   return <>
     <form className="finder-form" onSubmit={find} noValidate>
@@ -101,7 +102,7 @@ export function Finder() {
           <legend><span className="question-number">01</span>어떤 역할인가요?</legend>
           <div className="role-options">
             {options?.roles.map((item, index) => <label className={`need-option ${role === item.value ? "selected" : ""}`} key={item.value}>
-              <input ref={index === 0 ? roleSelect : undefined} type="radio" name="role" value={item.value} checked={role === item.value} onChange={() => { setRole(item.value); setRoleError(""); }} disabled={formDisabled} aria-invalid={Boolean(roleError)} aria-describedby={roleError ? "role-error" : undefined} />
+              <input ref={index === 0 ? roleSelect : undefined} type="radio" name="role" value={item.value} checked={role === item.value} onChange={() => { changeCondition(); setRole(item.value); setRoleError(""); }} disabled={formDisabled} aria-invalid={Boolean(roleError)} aria-describedby={roleError ? "role-error" : undefined} />
               <span>{role === item.value ? <Check aria-hidden="true" /> : <Circle aria-hidden="true" />}{item.label}</span>
             </label>)}
           </div>
@@ -111,7 +112,7 @@ export function Finder() {
           <legend><span className="question-number">02</span>어떤 일이 필요한가요?</legend>
           <div className="need-options">
             {options?.needs.map((item, index) => <label className={`need-option ${need === item.value ? "selected" : ""}`} key={item.value}>
-              <input ref={index === 0 ? firstNeed : undefined} type="radio" name="need" value={item.value} checked={need === item.value} onChange={() => { setNeed(item.value); setNeedError(""); }} disabled={formDisabled} aria-invalid={Boolean(needError)} aria-describedby={needError ? "need-error" : undefined} />
+              <input ref={index === 0 ? firstNeed : undefined} type="radio" name="need" value={item.value} checked={need === item.value} onChange={() => { changeCondition(); setNeed(item.value); setNeedError(""); }} disabled={formDisabled} aria-invalid={Boolean(needError)} aria-describedby={needError ? "need-error" : undefined} />
               <span>{need === item.value ? <Check aria-hidden="true" /> : <NeedIcon value={item.value} />}{item.label}</span>
             </label>)}
           </div>
@@ -121,7 +122,7 @@ export function Finder() {
       {preparing && <p className="preparing" role="status">선택 항목을 불러오는 중…</p>}
       {results === null
         ? <button className="button full" disabled={formDisabled}>{busy ? <><LoaderCircle className="spin" aria-hidden="true" />제품을 찾는 중…</> : <>내게 맞는 제품 찾기 <ArrowRight aria-hidden="true" /></>}</button>
-        : <button className="button full secondary" type="button" onClick={restart} disabled={preparing}><RotateCcw aria-hidden="true" />조건 바꾸기</button>}
+        : <p className="finder-change-hint">다른 조건을 바로 선택해 다시 찾아볼 수 있어요.</p>}
     </form>
 
     {prepareError && <div className="notice" role="alert">
@@ -136,7 +137,7 @@ export function Finder() {
 
     {results !== null && <section className="results" aria-live="polite">
       <div className="results-heading"><h2 ref={resultHeading} tabIndex={-1}>추천 제품</h2><span>{results.length}개</span></div>
-      {results.length === 0 ? <div className="empty-state"><Search className="empty-icon" aria-hidden="true" /><h3>아직 딱 맞는 제품을 찾지 못했어요.</h3><p>다른 조건으로 다시 찾아보세요.</p><button type="button" className="text-link" onClick={restart}>조건 바꾸기 <RotateCcw aria-hidden="true" /></button></div> : <div className="result-list">{results.map(product => <article className="product-row" key={product.id}>
+      {results.length === 0 ? <div className="empty-state"><Search className="empty-icon" aria-hidden="true" /><h3>아직 딱 맞는 제품을 찾지 못했어요.</h3><p>다른 조건으로 다시 찾아보세요.</p><button type="button" className="text-link" onClick={() => roleSelect.current?.focus()}>다른 조건 선택 <RotateCcw aria-hidden="true" /></button></div> : <div className="result-list">{results.map(product => <article className="product-row" key={product.id}>
         <div className="product-initial" aria-hidden="true">{product.name.charAt(0)}</div>
         <div className="product-copy"><h3>{product.name}</h3><p>{product.tagline}</p><p className="match-reason">{product.reason}</p></div>
         <div className="product-meta"><span className="category">{product.category}</span><a className="text-link" href={product.go_url} target="_blank" rel="noopener noreferrer">제품 보기 <ArrowUpRight aria-hidden="true" /><span className="sr-only">새 탭에서 열림</span></a></div>
