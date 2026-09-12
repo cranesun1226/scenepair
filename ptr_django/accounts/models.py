@@ -105,6 +105,7 @@ class AdvertiserAccount(models.Model):
     )
     seed_preparation_enabled = models.BooleanField(default=False)
     seed_billing_enabled = models.BooleanField(default=False)
+    seed_creation_limit = models.PositiveSmallIntegerField(default=5)
     billing_customer_key = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 

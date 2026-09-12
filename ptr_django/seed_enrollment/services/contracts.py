@@ -9,6 +9,7 @@ from django.utils import timezone
 from billing.models import PaymentAttempt
 from creative_agent.services.common import content_hash
 from creative_agent.services.storage import delete_bytes, read_bytes, save_bytes
+from seed_preparation.basis import SeedBasisError, get_preparation_basis
 from seed_preparation.models import SeedCohort, SeedPreparation
 from seed_preparation.validity import SeedValidityError, validate_prepared
 
@@ -52,9 +53,14 @@ def create_quote(advertiser, preparation_id, batch_id):
         if str(current.current_batch_id) != str(batch_id):
             raise EnrollmentError("QUOTE_STALE")
         batch = current.current_batch
+        try:
+            basis = get_preparation_basis(current)
+        except SeedBasisError as exc:
+            raise EnrollmentError(exc.code, exc.details) from exc
         item_count = len(verified)
         snapshot = {
-            "schema_version": 1,
+            "schema_version": basis.schema_version,
+            "workflow_version": basis.workflow_version,
             "mode": "test",
             "execution_authorized": False,
             "advertiser_id": str(advertiser.id),
@@ -63,8 +69,23 @@ def create_quote(advertiser, preparation_id, batch_id):
             "input_version": current.project.input_version,
             "batch_id": str(batch.id),
             "batch_hash": batch.snapshot_hash,
-            "product_review_id": str(current.current_product_review_id),
-            "creative_review_id": str(batch.reviews.get(kind="creative").id),
+            "product_review_id": (
+                str(basis.product_basis.id) if basis.schema_version == 1 else None
+            ),
+            "product_assessment_id": (
+                str(basis.product_basis.id) if basis.schema_version == 2 else None
+            ),
+            "product_assessment_hash": (
+                basis.product_basis.subject_hash if basis.schema_version == 2 else None
+            ),
+            "creative_review_id": (
+                str(batch.reviews.get(kind="creative").id)
+                if basis.schema_version == 1
+                else str(batch.reviews.filter(kind="creative", status="approved").first().id)
+                if batch.reviews.filter(kind="creative", status="approved").exists()
+                else None
+            ),
+            "readiness_hash": batch.readiness_hash if basis.schema_version == 2 else None,
             "product": copy.deepcopy(batch.snapshot["product"]),
             "cohort": copy.deepcopy(batch.snapshot["cohort"]),
             "stage": "seed",
@@ -83,6 +104,14 @@ def create_quote(advertiser, preparation_id, batch_id):
                     "revision_hash": snapshot["revision_hash"],
                     "asset_sha256": snapshot["asset_sha256"],
                     "asset_id": snapshot["asset_id"],
+                    "assessment_id": (
+                        str(item.assessment_id) if basis.schema_version == 2 else None
+                    ),
+                    "assessment_hash": (
+                        item.assessment.subject_hash
+                        if basis.schema_version == 2 and item.assessment_id
+                        else None
+                    ),
                     "amount": UNIT_AMOUNT,
                     "payload": copy.deepcopy(snapshot["payload"]),
                 }
@@ -146,14 +175,17 @@ def create_order(advertiser, user, data):
             if data["notice_version"] != NOTICE_VERSION or not all(data["confirmations"].values()):
                 raise EnrollmentError("NOTICE_STALE")
             preparation = SeedPreparation.objects.select_for_update().get(pk=quote.preparation_id)
-            if preparation.current_product_review_id:
-                SeedCohort.objects.select_for_update().get(pk=preparation.current_product_review.cohort_id)
             try:
                 current, verified = validate_prepared(preparation)
             except SeedValidityError as exc:
                 raise EnrollmentError(exc.code, exc.details) from exc
             if current.lock_version != quote.preparation_version or current.current_batch_id != quote.batch_id:
                 raise EnrollmentError("QUOTE_STALE")
+            try:
+                basis = get_preparation_basis(current)
+            except SeedBasisError as exc:
+                raise EnrollmentError(exc.code, exc.details) from exc
+            SeedCohort.objects.select_for_update().get(pk=basis.cohort.pk)
             unresolved_orders = Order.objects.exclude(status__in=["refunded", "cancelled", "expired", "payment_failed"])
             if unresolved_orders.filter(preparation=current).exists():
                 raise EnrollmentError("ACTIVE_ENROLLMENT")

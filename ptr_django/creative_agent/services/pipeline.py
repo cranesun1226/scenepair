@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import F, Max
 from django.utils import timezone
 from pydantic import ValidationError
 
@@ -17,12 +17,13 @@ from creative_agent.models import (
     CreativeRun,
     CreativeSource,
 )
-from creative_agent.schemas import AnalysisV1, AnalysisV2, CreativePayloadV1
+from creative_agent.schemas import AnalysisV1, AnalysisV3, CreativePayloadV1
 
 from .assets import sanitize_image, store_asset
 from .common import content_hash
 from .crawl import collect_page
 from .openai_client import OpenAICreativeProvider, ProviderError
+from .projects import _new_run
 from .render import RenderError, render_card
 from .url_safety import UnsafeUrlError
 
@@ -87,8 +88,14 @@ def _ensure_current(job, token):
     seed_allowed = (
         not seed_preparation
         or (
-            settings.SEED_PREPARATION_ENABLED
-            and run.project.advertiser.seed_preparation_enabled
+            (
+                seed_preparation.workflow_version
+                == seed_preparation.WorkflowVersion.UNIFIED
+                or (
+                    settings.SEED_PREPARATION_ENABLED
+                    and run.project.advertiser.seed_preparation_enabled
+                )
+            )
             and seed_preparation.status not in {"archived", "rejected"}
         )
     )
@@ -204,7 +211,7 @@ def analyze(job, token, provider):
         raw = provider.analyze_seed(
             **common, cohorts=run.input_snapshot.get("active_cohorts", [])
         )
-        analysis = AnalysisV2.model_validate(raw).model_dump(mode="json", by_alias=True)
+        analysis = AnalysisV3.model_validate(raw).model_dump(mode="json", by_alias=True)
         allowed_cohorts = {item["id"] for item in run.input_snapshot.get("active_cohorts", [])}
         if any(item["cohort_id"] not in allowed_cohorts for item in analysis["cohort_candidates"]):
             raise ValueError("존재하지 않는 경쟁군 후보입니다.")
@@ -217,11 +224,176 @@ def analyze(job, token, provider):
         run.missing_fields = analysis["missing_fields"]
         run.warnings = analysis["warnings"]
         if run.kind == CreativeRun.Kind.ANALYZE_ONLY:
-            from seed_preparation.models import SeedPreparation, SeedReview
+            from seed_preparation.assessment import (
+                create_exception_review,
+                decide_product_assessment,
+            )
+            from seed_preparation.models import (
+                SeedAssessment,
+                SeedPreparation,
+                SeedReview,
+                SeedWorkflowOperation,
+            )
             from seed_preparation.services import record_event, resolved_product
 
             preparation = SeedPreparation.objects.select_for_update().get(project=run.project)
             product = resolved_product(run)
+            if preparation.workflow_version == SeedPreparation.WorkflowVersion.UNIFIED:
+                assessment = decide_product_assessment(preparation, run, product, analysis)
+                run.status = (
+                    CreativeRun.Status.READY
+                    if assessment.outcome in {
+                        SeedAssessment.Outcome.PASS,
+                        SeedAssessment.Outcome.REVIEW_REQUIRED,
+                    }
+                    else CreativeRun.Status.NEEDS_INPUT
+                )
+                run.completed_at = timezone.now()
+                run.stage = CreativeRun.Stage.FINALIZE
+                run.error_code = (
+                    assessment.reason_codes[0]
+                    if assessment.outcome != SeedAssessment.Outcome.PASS
+                    and assessment.reason_codes
+                    else ""
+                )
+                run.save(
+                    update_fields=[
+                        "analysis", "missing_fields", "warnings", "status", "stage",
+                        "completed_at", "error_code",
+                    ]
+                )
+                _complete(job, token)
+                before = preparation.status
+                preparation.current_product_assessment = assessment
+                preparation.last_error_code = run.error_code
+                operation = run.workflow_operation
+                if assessment.outcome == SeedAssessment.Outcome.PASS:
+                    revalidating = bool(
+                        operation
+                        and operation.action == SeedWorkflowOperation.Action.REVALIDATE
+                    )
+                    authorized = bool(
+                        operation
+                        and operation.auto_generate
+                        and operation.status == SeedWorkflowOperation.Status.RUNNING
+                        and operation.input_version == run.input_version
+                        and operation.authorization_expires_at
+                        and operation.authorization_expires_at > timezone.now()
+                    )
+                    if revalidating:
+                        snapshot = dict(assessment.subject_snapshot["input_snapshot"])
+                        snapshot.update(
+                            {
+                                "analysis": analysis,
+                                "resolved_product": product,
+                                "cohort": assessment.cohort_snapshot,
+                                "revalidate_only": True,
+                            }
+                        )
+                        generation = _new_run(
+                            run.project,
+                            CreativeRun.Kind.GENERATE_FROM_ASSESSMENT,
+                            input_snapshot=snapshot,
+                            workflow_operation=operation,
+                        )
+                        generation.jobs.all().delete()
+                        generation.stage = CreativeRun.Stage.VALIDATE
+                        generation.save(update_fields=["stage"])
+                        drafts = run.project.drafts.filter(
+                            current_revision__isnull=False,
+                            current_revision__input_version=run.input_version,
+                        )
+                        for draft in drafts:
+                            enqueue(generation, CreativeJob.Kind.VALIDATE, draft=draft)
+                        if not drafts.exists():
+                            enqueue(generation, CreativeJob.Kind.FINALIZE)
+                        preparation.status = SeedPreparation.Status.GENERATING
+                        preparation.automation_state = SeedPreparation.AutomationState.RUNNING
+                        preparation.pause_reason = ""
+                    elif authorized:
+                        snapshot = dict(assessment.subject_snapshot["input_snapshot"])
+                        snapshot.update(
+                            {
+                                "analysis": analysis,
+                                "resolved_product": product,
+                                "cohort": assessment.cohort_snapshot,
+                            }
+                        )
+                        generation = _new_run(
+                            run.project,
+                            CreativeRun.Kind.GENERATE_FROM_ASSESSMENT,
+                            input_snapshot=snapshot,
+                            workflow_operation=operation,
+                        )
+                        preparation.status = SeedPreparation.Status.GENERATING
+                        preparation.automation_state = SeedPreparation.AutomationState.RUNNING
+                        preparation.pause_reason = ""
+                    else:
+                        generation = None
+                        preparation.status = SeedPreparation.Status.CREATIVE_EDITING
+                        preparation.automation_state = SeedPreparation.AutomationState.PAUSED
+                        preparation.pause_reason = "CONTINUE_AUTHORIZATION_REQUIRED"
+                        if operation:
+                            operation.status = SeedWorkflowOperation.Status.PAUSED
+                            operation.failure_reason = preparation.pause_reason
+                            operation.save(update_fields=["status", "failure_reason", "updated_at"])
+                elif assessment.outcome == SeedAssessment.Outcome.REVIEW_REQUIRED:
+                    review = create_exception_review(preparation, assessment)
+                    generation = None
+                    preparation.status = SeedPreparation.Status.PRODUCT_REVIEW_PENDING
+                    preparation.automation_state = SeedPreparation.AutomationState.PAUSED
+                    preparation.pause_reason = "REVIEW_REQUIRED"
+                    if operation:
+                        operation.status = SeedWorkflowOperation.Status.PAUSED
+                        operation.failure_reason = preparation.pause_reason
+                        operation.save(update_fields=["status", "failure_reason", "updated_at"])
+                elif assessment.outcome == SeedAssessment.Outcome.BLOCK:
+                    generation = None
+                    preparation.status = SeedPreparation.Status.REJECTED
+                    preparation.automation_state = SeedPreparation.AutomationState.FINISHED
+                    preparation.pause_reason = ""
+                    if operation:
+                        operation.status = SeedWorkflowOperation.Status.FAILED
+                        operation.failure_reason = run.error_code
+                        operation.save(update_fields=["status", "failure_reason", "updated_at"])
+                else:
+                    generation = None
+                    preparation.status = SeedPreparation.Status.INPUT_REQUIRED
+                    preparation.automation_state = SeedPreparation.AutomationState.PAUSED
+                    preparation.pause_reason = run.error_code or "INPUT_REQUIRED"
+                    if operation:
+                        operation.status = SeedWorkflowOperation.Status.PAUSED
+                        operation.failure_reason = preparation.pause_reason
+                        operation.save(update_fields=["status", "failure_reason", "updated_at"])
+                preparation.lock_version += 1
+                preparation.save()
+                record_event(
+                    preparation,
+                    "analysis_completed",
+                    before=before,
+                    run_id=run.id,
+                    assessment_id=assessment.id,
+                    operation_id=operation.id if operation else None,
+                    reason_code=run.error_code,
+                )
+                if generation:
+                    record_event(
+                        preparation,
+                        "generation_started",
+                        run_id=generation.id,
+                        assessment_id=assessment.id,
+                        operation_id=operation.id,
+                    )
+                elif assessment.outcome == SeedAssessment.Outcome.REVIEW_REQUIRED:
+                    record_event(
+                        preparation,
+                        "review_requested",
+                        assessment_id=assessment.id,
+                        review_id=review.id,
+                        operation_id=operation.id if operation else None,
+                        reason_code=run.error_code,
+                    )
+                return
             ready = all([
                 product["name"], product["provider_name"], product["description"],
                 product["target_audience"], product["benefits"],
@@ -335,23 +507,22 @@ def plan(job, token, provider):
             if run.kind == CreativeRun.Kind.COPY and base and base.final_asset_id:
                 revision.background_asset = base.background_asset
                 revision.final_asset = base.final_asset
-                revision.status = CreativeRevision.Status.READY
+                revision.status = CreativeRevision.Status.PROCESSING
                 revision.content_hash = content_hash(
                     {"payload": payload, "asset_sha256": base.final_asset.sha256, "input_version": run.input_version}
                 )
-                revision.validation = base.validation
+                revision.validation = {"qa": "pending", "reason": "revision_changed"}
                 revision.save(
                     update_fields=["background_asset", "final_asset", "status", "content_hash", "validation"]
                 )
                 draft.current_revision = revision
                 draft.save(update_fields=["current_revision"])
+                enqueue(run, CreativeJob.Kind.VALIDATE, draft=draft)
             else:
                 enqueue(run, CreativeJob.Kind.IMAGE, draft=draft)
         run.stage = CreativeRun.Stage.IMAGE
         run.save(update_fields=["stage"])
         _complete(job, token)
-        if run.kind == CreativeRun.Kind.COPY:
-            enqueue(run, CreativeJob.Kind.FINALIZE)
 
 
 def image(job, token, provider):
@@ -399,7 +570,7 @@ def render(job, token):
     with transaction.atomic():
         _ensure_current(job, token)
         revision.final_asset = final_asset
-        revision.validation = {"qa": "passed", "render_manifest": manifest}
+        revision.validation = {"qa": "pending", "render_manifest": manifest}
         revision.content_hash = content_hash(
             {
                 "payload": revision.payload,
@@ -409,7 +580,7 @@ def render(job, token):
                 "final_asset_sha256": final_asset.sha256,
             }
         )
-        revision.status = CreativeRevision.Status.READY
+        revision.status = CreativeRevision.Status.PROCESSING
         revision.full_clean()
         revision.save(update_fields=["final_asset", "validation", "content_hash", "status"])
         draft = CreativeDraft.objects.select_for_update().get(pk=revision.draft_id)
@@ -423,9 +594,54 @@ def render(job, token):
             revision.status = CreativeRevision.Status.STALE
             revision.save(update_fields=["status"])
         _complete(job, token)
+        enqueue(run, CreativeJob.Kind.VALIDATE, draft=job.draft)
+
+
+def validate_creative(job, token):
+    run = _ensure_current(job, token)
+    revision = run.revisions.filter(draft=job.draft).order_by("-number").first()
+    if not revision and run.input_snapshot.get("revalidate_only"):
+        revision = job.draft.current_revision
+    if not revision or not revision.final_asset_id:
+        raise ProviderError("ASSET_INVALID")
+    from seed_preparation.validity import SeedValidityError, verify_asset
+
+    try:
+        verify_asset(revision.final_asset)
+    except SeedValidityError as exc:
+        raise ProviderError(exc.code) from exc
+    with transaction.atomic():
+        _ensure_current(job, token)
+        revision = CreativeRevision.objects.select_for_update(of=("self",)).select_related(
+            "draft__project", "final_asset"
+        ).get(pk=revision.pk)
+        validation = {**revision.validation, "qa": "passed"}
+        preparation = getattr(run.project, "seed_preparation", None)
+        if (
+            preparation
+            and preparation.workflow_version == preparation.WorkflowVersion.UNIFIED
+        ):
+            from seed_preparation.assessment import assess_creative_revision
+
+            assessment = assess_creative_revision(
+                preparation,
+                revision,
+                asset_already_verified=True,
+            )
+            validation["seed_assessment_id"] = str(assessment.id)
+            validation["seed_assessment_outcome"] = assessment.outcome
+        revision.validation = validation
+        revision.status = CreativeRevision.Status.READY
+        revision.full_clean()
+        revision.save(update_fields=["validation", "status"])
+        _complete(job, token)
         unfinished = run.jobs.filter(
-            kind__in=[CreativeJob.Kind.IMAGE, CreativeJob.Kind.RENDER],
-            status__in=[CreativeJob.Status.QUEUED, CreativeJob.Status.RUNNING, CreativeJob.Status.RETRY],
+            kind=CreativeJob.Kind.VALIDATE,
+            status__in=[
+                CreativeJob.Status.QUEUED,
+                CreativeJob.Status.RUNNING,
+                CreativeJob.Status.RETRY,
+            ],
         ).exclude(pk=job.pk)
         if not unfinished.exists():
             enqueue(run, CreativeJob.Kind.FINALIZE)
@@ -434,8 +650,17 @@ def render(job, token):
 def finalize(job, token):
     with transaction.atomic():
         run = _ensure_current(job, token)
-        ready_count = run.revisions.filter(status=CreativeRevision.Status.READY).count()
-        expected = 1 if run.target_draft_id else min(3, run.revisions.count())
+        if run.input_snapshot.get("revalidate_only"):
+            revisions = CreativeRevision.objects.filter(
+                draft__jobs__run=run,
+                draft__current_revision_id=F("id"),
+                input_version=run.input_version,
+            ).distinct()
+            ready_count = revisions.filter(status=CreativeRevision.Status.READY).count()
+            expected = run.jobs.filter(kind=CreativeJob.Kind.VALIDATE).count()
+        else:
+            ready_count = run.revisions.filter(status=CreativeRevision.Status.READY).count()
+            expected = 1 if run.target_draft_id else min(3, run.revisions.count())
         run.stage = CreativeRun.Stage.FINALIZE
         run.status = (
             CreativeRun.Status.READY
@@ -448,6 +673,7 @@ def finalize(job, token):
         run.save(update_fields=["stage", "status", "completed_at"])
         if run.kind in {
             CreativeRun.Kind.GENERATE_FROM_REVIEW,
+            CreativeRun.Kind.GENERATE_FROM_ASSESSMENT,
             CreativeRun.Kind.COPY,
             CreativeRun.Kind.IMAGE,
             CreativeRun.Kind.CONCEPT,
@@ -460,9 +686,17 @@ def finalize(job, token):
             if preparation.status == SeedPreparation.Status.GENERATING:
                 before = preparation.status
                 preparation.status = SeedPreparation.Status.CREATIVE_EDITING
+                preparation.automation_state = SeedPreparation.AutomationState.FINISHED
+                preparation.pause_reason = ""
                 preparation.last_error_code = run.error_code
                 preparation.lock_version += 1
                 preparation.save()
+                if run.workflow_operation_id:
+                    run.workflow_operation.status = "succeeded"
+                    run.workflow_operation.failure_reason = ""
+                    run.workflow_operation.save(
+                        update_fields=["status", "failure_reason", "updated_at"]
+                    )
                 record_event(
                     preparation,
                     "generation_finished",
@@ -487,6 +721,7 @@ def execute_claim(claim, provider=None):
         CreativeJob.Kind.PLAN: lambda: plan(job, token, provider),
         CreativeJob.Kind.IMAGE: lambda: image(job, token, provider),
         CreativeJob.Kind.RENDER: lambda: render(job, token),
+        CreativeJob.Kind.VALIDATE: lambda: validate_creative(job, token),
         CreativeJob.Kind.FINALIZE: lambda: finalize(job, token),
     }
     try:
@@ -532,8 +767,16 @@ def execute_claim(claim, provider=None):
                             else SeedPreparation.Status.CREATIVE_EDITING
                         )
                         preparation.last_error_code = code
+                        preparation.automation_state = SeedPreparation.AutomationState.PAUSED
+                        preparation.pause_reason = code
                         preparation.lock_version += 1
                         preparation.save()
+                        if run.workflow_operation_id:
+                            run.workflow_operation.status = "paused"
+                            run.workflow_operation.failure_reason = code
+                            run.workflow_operation.save(
+                                update_fields=["status", "failure_reason", "updated_at"]
+                            )
                         record_event(
                             preparation,
                             "analysis_finished" if run.kind == CreativeRun.Kind.ANALYZE_ONLY else "generation_finished",

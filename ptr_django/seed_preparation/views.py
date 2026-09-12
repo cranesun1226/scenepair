@@ -15,24 +15,29 @@ from rest_framework.response import Response
 from accounts.authentication import AdvertiserSessionAuthentication
 from accounts.models import IdempotencyRecord
 from accounts.views import api_error, csrf_failure, no_store
-from creative_agent.models import CreativeRevision
+from creative_agent.models import CreativeProject, CreativeRevision
 from creative_agent.services.common import canonical_json, content_hash
 from creative_agent.views import revision_data, run_data
+from growth.models import Product
 from growth.views import active_advertiser
 
-from .models import SeedPreparation
+from .models import SeedAssessment, SeedLegacyLink, SeedPreparation
 from .serializers import (
     ArchiveSerializer,
     CancelReviewSerializer,
     CancelRunSerializer,
     EditProductSerializer,
     ExpectedInputSerializer,
+    RequestReviewSerializer,
+    ResumeWorkflowSerializer,
+    RevalidateImportSerializer,
     RevokeApprovalSerializer,
     SeedApproveSerializer,
     SeedCreateSerializer,
     SeedDraftEditSerializer,
     SeedRegenerateSerializer,
     SeedUpdateSerializer,
+    StartWorkflowSerializer,
 )
 from .services import (
     SeedServiceError,
@@ -44,6 +49,9 @@ from .services import (
     edit_draft,
     edit_product,
     regenerate_draft,
+    request_assessment_review,
+    resume_workflow,
+    revalidate_import,
     revoke_approval,
     start_analysis,
     start_generation,
@@ -75,6 +83,10 @@ ERRORS = {
     "PRECONDITION_REQUIRED": ("최신 버전을 확인하기 위해 다시 불러와주세요.", 428),
     "AI_UNAVAILABLE": ("AI 기능을 준비하고 있어요. 입력은 안전하게 저장되어 있습니다.", 503),
     "GENERATION_LIMIT_REACHED": ("오늘 사용할 수 있는 AI 생성 횟수를 모두 사용했어요.", 429),
+    "VALIDATION_FAILED": ("최신 소재 검사를 통과하지 못했어요.", 422),
+    "INPUT_REQUIRED": ("제품 정보를 보완해주세요.", 422),
+    "MIGRATION_IN_PROGRESS": ("이전 내용을 작업 공간에 연결하고 있어요.", 409),
+    "MIGRATION_FAILED": ("이전 내용을 연결하지 못했어요.", 409),
 }
 
 
@@ -169,7 +181,8 @@ def context(request, *, mutate=False):
 def queryset(advertiser):
     return SeedPreparation.objects.filter(advertiser=advertiser).select_related(
         "product", "project", "current_product_review__cohort",
-        "current_product_review__analysis_run", "current_batch"
+        "current_product_review__analysis_run", "current_product_assessment__cohort",
+        "current_product_assessment__analysis_run", "current_batch"
     )
 
 
@@ -208,17 +221,17 @@ def draft_data(draft, input_version):
 
 
 def allowed_actions(preparation):
-    mutable = settings.SEED_PREPARATION_ENABLED and preparation.advertiser.seed_preparation_enabled
+    mutable = preparation.migration_state == SeedPreparation.MigrationState.READY
     status = preparation.status
     actions = []
     if mutable:
         actions += {
-            "draft": ["update", "analyze", "archive"],
-            "input_required": ["update", "analyze", "archive"],
-            "product_changes_requested": ["update", "analyze", "archive"],
+            "draft": ["update", "start", "archive"],
+            "input_required": ["update", "resume", "archive"],
+            "product_changes_requested": ["update", "resume", "archive"],
             "analyzing": ["cancel_run", "archive"],
             "product_review_pending": ["cancel_review", "archive"],
-            "creative_editing": ["generate", "edit_draft", "regenerate", "approve", "edit_product", "archive"],
+            "creative_editing": ["edit_draft", "regenerate", "approve", "edit_product", "archive"],
             "generating": ["cancel_run", "archive"],
             "creative_review_pending": ["revoke_approval", "archive"],
             "prepared": ["revoke_approval", "edit_product", "archive"],
@@ -241,9 +254,14 @@ def preparation_data(preparation, *, detailed=True):
     review = current_review_for(preparation)
     cohort = None
     cohort_needs_review = False
-    if preparation.current_product_review_id and preparation.current_product_review.cohort_snapshot:
-        cohort = preparation.current_product_review.cohort_snapshot
-        master = preparation.current_product_review.cohort
+    product_basis = (
+        preparation.current_product_assessment
+        if preparation.workflow_version == SeedPreparation.WorkflowVersion.UNIFIED
+        else preparation.current_product_review
+    )
+    if product_basis and product_basis.cohort_snapshot:
+        cohort = product_basis.cohort_snapshot
+        master = product_basis.cohort
         cohort_needs_review = not master or master.status != "active" or master.version != cohort.get("version")
     can_enroll = False
     enrollment_block_reason = "PREPARATION_NOT_READY"
@@ -270,6 +288,11 @@ def preparation_data(preparation, *, detailed=True):
         "status_label": preparation.get_status_display(),
         "lock_version": preparation.lock_version,
         "input_version": project.input_version,
+        "workflow_version": preparation.workflow_version,
+        "automation_state": preparation.automation_state,
+        "pause_reason": preparation.pause_reason,
+        "migration_state": preparation.migration_state,
+        "origin": preparation.origin,
         "product_input": {
             "url": project.source_url,
             "manual_input": project.manual_input,
@@ -277,12 +300,10 @@ def preparation_data(preparation, *, detailed=True):
             "rights_notice_version": project.rights_notice_version,
         },
         "resolved_product": (
-            preparation.current_product_review.subject_snapshot.get("resolved_product")
-            if preparation.current_product_review_id else None
+            product_basis.subject_snapshot.get("resolved_product") if product_basis else None
         ),
         "analysis": (
-            preparation.current_product_review.subject_snapshot.get("analysis")
-            if preparation.current_product_review_id else None
+            product_basis.subject_snapshot.get("analysis") if product_basis else None
         ),
         "analysis_sources": (
             [
@@ -293,10 +314,9 @@ def preparation_data(preparation, *, detailed=True):
                     "url": source.final_url,
                     "status": source.status,
                 }
-                for source in preparation.current_product_review.analysis_run.sources.all()
+                for source in product_basis.analysis_run.sources.all()
             ]
-            if preparation.current_product_review_id
-            and preparation.current_product_review.analysis_run_id else []
+            if product_basis and product_basis.analysis_run_id else []
         ),
         "current_run": run_data(current_run),
         "cohort": cohort,
@@ -309,8 +329,23 @@ def preparation_data(preparation, *, detailed=True):
             }
             if preparation.current_product_review_id else None
         ),
+        "current_product_assessment": (
+            {
+                "id": str(preparation.current_product_assessment_id),
+                "outcome": preparation.current_product_assessment.outcome,
+                "reason_codes": preparation.current_product_assessment.reason_codes,
+                "requested_fields": preparation.current_product_assessment.requested_fields,
+                "policy_version": preparation.current_product_assessment.policy_version,
+            }
+            if preparation.current_product_assessment_id else None
+        ),
         "current_review": review_data(review),
         "allowed_actions": allowed_actions(preparation),
+        "capabilities": {
+            "can_save": preparation.migration_state == SeedPreparation.MigrationState.READY,
+            "can_start_ai": bool(settings.AI_CREATIVE_ENABLED and settings.OPENAI_API_KEY),
+            "can_checkout": can_enroll,
+        },
         "updated_at": preparation.updated_at,
         "prepared_at": preparation.prepared_at,
         "archived_at": preparation.archived_at,
@@ -343,6 +378,58 @@ def preparation_data(preparation, *, detailed=True):
     )
     batch = preparation.current_batch
     payload["drafts"] = [draft_data(item, project.input_version) for item in drafts]
+    assessment_by_revision = {
+        str(item.revision_id): item
+        for item in preparation.assessments.filter(
+            stage=SeedAssessment.Stage.CREATIVE,
+            input_version=project.input_version,
+            invalidated_at__isnull=True,
+        ).order_by("created_at")
+    }
+    for item in payload["drafts"]:
+        revision = item.get("current_revision")
+        assessment = assessment_by_revision.get(str(revision.get("id"))) if revision else None
+        item["assessment"] = (
+            {
+                "id": str(assessment.id),
+                "outcome": assessment.outcome,
+                "reason_codes": assessment.reason_codes,
+            }
+            if assessment else None
+        )
+        if preparation.workflow_version == SeedPreparation.WorkflowVersion.UNIFIED:
+            item["selectable"] = bool(
+                item["selectable"]
+                and assessment
+                and assessment.outcome in {
+                    SeedAssessment.Outcome.PASS,
+                    SeedAssessment.Outcome.REVIEW_REQUIRED,
+                }
+            )
+    payload["approval_readiness"] = {
+        "eligible_revision_ids": [
+            item["current_revision"]["id"]
+            for item in payload["drafts"]
+            if item["selectable"]
+            and (
+                preparation.workflow_version == SeedPreparation.WorkflowVersion.LEGACY
+                or item["assessment"]["outcome"] == SeedAssessment.Outcome.PASS
+            )
+        ],
+        "review_required_revision_ids": [
+            item["current_revision"]["id"]
+            for item in payload["drafts"]
+            if item["selectable"]
+            and item["assessment"]
+            and item["assessment"]["outcome"] == SeedAssessment.Outcome.REVIEW_REQUIRED
+        ],
+        "blocked_revision_ids": [
+            item["current_revision"]["id"]
+            for item in payload["drafts"]
+            if item["assessment"]
+            and item["assessment"]["outcome"] == SeedAssessment.Outcome.BLOCK
+        ],
+    }
     payload["active_batch"] = None if not batch else {
         "id": str(batch.id), "snapshot_hash": batch.snapshot_hash, "approved_at": batch.approved_at,
         "items": [
@@ -405,6 +492,7 @@ def preparations(request):
             "items": [preparation_data(item, detailed=False) for item in items],
             "next_cursor": next_cursor,
             "active_count": active_count,
+            "creation_limit": advertiser.seed_creation_limit,
         }))
     serializer = SeedCreateSerializer(data=request.data)
     if not serializer.is_valid():
@@ -418,6 +506,145 @@ def preparations(request):
         return idempotent(request, "seed_create", serializer.validated_data, create)
     except SeedServiceError as exc:
         return seed_error(exc.code, exc.details)
+
+
+@never_cache
+@api_view(["GET"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def work_items(request):
+    advertiser, error = context(request)
+    if error:
+        return error
+    preparations = list(queryset(advertiser))
+    items = [
+        {**preparation_data(item, detailed=False), "kind": "preparation"}
+        for item in preparations
+    ]
+    represented_products = {
+        value
+        for preparation in preparations
+        for value in (preparation.product_id, preparation.source_product_id)
+        if value
+    }
+    for product in Product.objects.filter(advertiser=advertiser).exclude(
+        pk__in=represented_products
+    ):
+        items.append(
+            {
+                "id": str(product.id),
+                "kind": "legacy_product",
+                "product_name": product.name,
+                "domain": product.url.split("/", 3)[2] if "://" in product.url else product.url,
+                "status": "migration_pending",
+                "status_label": "이전 내용을 연결할 수 있어요",
+                "migration_state": "pending",
+                "next_action": "view_history",
+                "updated_at": product.updated_at,
+                "canonical_preparation_id": None,
+            }
+        )
+    represented_projects = {item.project_id for item in preparations}
+    linked_project_ids = set(
+        SeedLegacyLink.objects.filter(
+            advertiser=advertiser, source_project__isnull=False
+        ).values_list("source_project_id", flat=True)
+    )
+    for project in CreativeProject.objects.filter(advertiser=advertiser).exclude(
+        pk__in=represented_projects | linked_project_ids
+    ):
+        if project.product_id and project.product_id in represented_products:
+            continue
+        items.append(
+            {
+                "id": str(project.id),
+                "kind": "legacy_project",
+                "product_name": project.title,
+                "domain": project.source_url.split("/", 3)[2] if "://" in project.source_url else project.source_url,
+                "status": "migration_pending",
+                "status_label": "이전 제작 이력",
+                "migration_state": "pending",
+                "next_action": "view_history",
+                "updated_at": project.updated_at,
+                "canonical_preparation_id": None,
+            }
+        )
+    items.sort(key=lambda item: (item["updated_at"], item["id"]), reverse=True)
+    overall_active_count = sum(item["status"] != "archived" for item in items)
+    state_filter = request.query_params.get("filter", "all")
+    filters = {
+        "mine": {"draft", "input_required", "product_changes_requested", "creative_editing"},
+        "ai": {"analyzing", "generating"},
+        "review": {"product_review_pending", "creative_review_pending"},
+        "prepared": {"prepared"},
+        "archived": {"archived"},
+    }
+    counts = {"all": len(items)}
+    for name, statuses in filters.items():
+        counts[name] = sum(item["status"] in statuses for item in items)
+    if state_filter in filters:
+        items = [item for item in items if item["status"] in filters[state_filter]]
+    elif state_filter != "all":
+        return seed_error("INVALID_REQUEST", {"filter": "올바른 목록 필터를 선택해주세요."})
+    return no_store(
+        Response(
+            {
+                "items": items[:50],
+                "next_cursor": None,
+                "counts": counts,
+                "active_count": overall_active_count,
+                "creation_limit": advertiser.seed_creation_limit,
+            }
+        )
+    )
+
+
+@never_cache
+@api_view(["GET"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def resolve_work_item(request):
+    advertiser, error = context(request)
+    if error:
+        return error
+    source_kind = request.query_params.get("kind")
+    try:
+        source_id = uuid.UUID(request.query_params.get("id", ""))
+    except ValueError:
+        return seed_error("INVALID_REQUEST")
+    if source_kind == "preparation":
+        preparation = get_object_or_404(queryset(advertiser), pk=source_id)
+    else:
+        link = SeedLegacyLink.objects.filter(
+            advertiser=advertiser,
+            source_kind=("product" if source_kind == "product" else "project"),
+            source_id=source_id,
+        ).select_related("preparation").first()
+        if not link:
+            owner_exists = (
+                Product.objects.filter(pk=source_id, advertiser=advertiser).exists()
+                if source_kind == "product"
+                else CreativeProject.objects.filter(pk=source_id, advertiser=advertiser).exists()
+                if source_kind == "project"
+                else False
+            )
+            if not owner_exists:
+                return seed_error("NOT_FOUND")
+            return seed_error("MIGRATION_IN_PROGRESS", {"migration_state": "pending"})
+        if link.status == SeedLegacyLink.Status.FAILED:
+            return seed_error("MIGRATION_FAILED", {"error_code": link.error_code})
+        if not link.preparation_id:
+            return seed_error("MIGRATION_IN_PROGRESS", {"migration_state": link.status})
+        preparation = link.preparation
+    return no_store(
+        Response(
+            {
+                "preparation_id": str(preparation.id),
+                "redirect_to": f"/advertiser/seed/{preparation.id}",
+                "migration_state": preparation.migration_state,
+            }
+        )
+    )
 
 
 @never_cache
@@ -471,6 +698,75 @@ def analyze(request, preparation_id):
         updated, run = start_analysis(preparation, data["expected_input_version"])
         return 202, success(updated, run)
     return action(request, preparation_id, ExpectedInputSerializer, "seed_analyze", perform)
+
+
+@never_cache
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def start(request, preparation_id):
+    def perform(preparation, data):
+        updated, run = start_analysis(
+            preparation,
+            data["expected_input_version"],
+            action="initial",
+            auto_generate=data["auto_generate"],
+        )
+        return 202, success(updated, run)
+
+    return action(request, preparation_id, StartWorkflowSerializer, "seed_start", perform)
+
+
+@never_cache
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def resume(request, preparation_id):
+    def perform(preparation, data):
+        updated, run = resume_workflow(preparation, data["expected_input_version"])
+        return 202, success(updated, run)
+
+    return action(request, preparation_id, ResumeWorkflowSerializer, "seed_resume", perform)
+
+
+@never_cache
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def revalidate_import_view(request, preparation_id):
+    def perform(preparation, data):
+        updated, run = revalidate_import(preparation, data)
+        return 202, success(updated, run)
+
+    return action(
+        request,
+        preparation_id,
+        RevalidateImportSerializer,
+        "seed_revalidate_import",
+        perform,
+    )
+
+
+@never_cache
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def request_review(request, preparation_id):
+    def perform(preparation, data):
+        updated, review = request_assessment_review(
+            preparation, data, request.user
+        )
+        body = success(updated)
+        body["review_id"] = str(review.id)
+        return 201, body
+
+    return action(
+        request,
+        preparation_id,
+        RequestReviewSerializer,
+        "seed_request_review",
+        perform,
+    )
 
 
 @never_cache

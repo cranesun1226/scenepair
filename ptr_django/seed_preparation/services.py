@@ -1,5 +1,7 @@
 import copy
+import hashlib
 from datetime import timedelta
+from decimal import Decimal
 
 from django.conf import settings
 from django.db import transaction
@@ -21,15 +23,21 @@ from growth.models import Product
 from .models import (
     SeedApprovalBatch,
     SeedApprovalItem,
+    SeedAssessment,
     SeedCohort,
     SeedEvent,
     SeedPreparation,
     SeedReview,
+    SeedWorkflowOperation,
 )
 from .validity import SeedValidityError, verify_asset
 
 RIGHTS_NOTICE_VERSION = "creative-assets-2026-09.v1"
-APPROVAL_NOTICE_VERSION = "seed-preparation-2026-09.v1"
+APPROVAL_NOTICE_VERSION = "seed-preparation-2026-09.v2"
+APPROVAL_NOTICE_BODY = (
+    "제품 사실과 자료 권리를 확인하며 선택한 소재가 향후 공개될 수 있음을 이해합니다. "
+    "이 확인은 광고 집행 또는 결제 승인이 아닙니다."
+)
 UNIT_AMOUNT = 10_000
 ACTIVE_RUN_STATUSES = [CreativeRun.Status.QUEUED, CreativeRun.Status.RUNNING, CreativeRun.Status.RETRY]
 
@@ -42,8 +50,8 @@ class SeedServiceError(Exception):
 
 
 def assert_enabled(advertiser):
-    if not settings.SEED_PREPARATION_ENABLED or not advertiser.seed_preparation_enabled:
-        raise SeedServiceError("SEED_NOT_ENABLED")
+    # 통합 작업 공간의 저장과 조회는 계정별 베타 플래그에 의존하지 않는다.
+    return advertiser
 
 
 def assert_no_active_enrollment(preparation):
@@ -60,22 +68,37 @@ def assert_ai_available(advertiser):
     cost_kinds = {
         CreativeRun.Kind.ANALYZE_ONLY,
         CreativeRun.Kind.GENERATE_FROM_REVIEW,
+        CreativeRun.Kind.GENERATE_FROM_ASSESSMENT,
         CreativeRun.Kind.COPY,
         CreativeRun.Kind.IMAGE,
         CreativeRun.Kind.CONCEPT,
     }
-    count = CreativeRun.objects.filter(
+    count = SeedWorkflowOperation.objects.filter(
+        preparation__advertiser=advertiser,
+        action__in=[
+            SeedWorkflowOperation.Action.INITIAL,
+            SeedWorkflowOperation.Action.REGENERATE,
+        ],
+        created_at__date=today,
+    ).count()
+    legacy_count = CreativeRun.objects.filter(
         project__advertiser=advertiser,
         kind__in=cost_kinds,
         created_at__date=today,
     ).count()
-    if count >= 10:
+    if max(count, legacy_count) >= 10:
         retry_at = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
         raise SeedServiceError("GENERATION_LIMIT_REACHED", {"retry_at": retry_at.isoformat()})
 
 
 def record_event(preparation, event_type, *, actor=None, actor_kind="system", before="", reason_code="", **ids):
-    identifier = ids.get("run_id") or ids.get("review_id") or ids.get("batch_id")
+    identifier = (
+        ids.get("operation_id")
+        or ids.get("run_id")
+        or ids.get("assessment_id")
+        or ids.get("review_id")
+        or ids.get("batch_id")
+    )
     dedupe_key = f"{preparation.id}:{event_type}" + (f":{identifier}" if identifier else "")
     return SeedEvent.objects.get_or_create(
         dedupe_key=dedupe_key,
@@ -134,6 +157,10 @@ def invalidate_product_state(preparation, *, reason="input_changed"):
     if preparation.current_batch_id:
         revoke_batch(preparation, reason=reason)
     preparation.current_product_review = None
+    from .assessment import invalidate_assessments
+
+    invalidate_assessments(preparation, reason)
+    preparation.current_product_assessment = None
     preparation.current_batch = None
     preparation.prepared_at = None
     preparation.project.runs.filter(status__in=ACTIVE_RUN_STATUSES).update(
@@ -142,13 +169,27 @@ def invalidate_product_state(preparation, *, reason="input_changed"):
     CreativeRevision.objects.filter(
         draft__project=preparation.project, status=CreativeRevision.Status.READY
     ).update(status=CreativeRevision.Status.STALE)
+    preparation.workflow_operations.filter(
+        status__in=[
+            SeedWorkflowOperation.Status.QUEUED,
+            SeedWorkflowOperation.Status.RUNNING,
+            SeedWorkflowOperation.Status.PAUSED,
+        ]
+    ).update(status=SeedWorkflowOperation.Status.CANCELLED, failure_reason=reason[:64])
+    preparation.auto_continue_authorized_at = None
+    preparation.auto_continue_input_version = None
+    preparation.automation_state = SeedPreparation.AutomationState.IDLE
+    preparation.pause_reason = ""
 
 
 def create_preparation(user, advertiser, data):
     with transaction.atomic():
         advertiser = AdvertiserAccount.objects.select_for_update().get(pk=advertiser.pk)
         assert_enabled(advertiser)
-        if advertiser.seed_preparations.exclude(status=SeedPreparation.Status.ARCHIVED).count() >= 5:
+        if (
+            advertiser.seed_preparations.exclude(status=SeedPreparation.Status.ARCHIVED).count()
+            >= advertiser.seed_creation_limit
+        ):
             raise SeedServiceError("LIMIT_REACHED")
         source = None
         if data.get("product_id"):
@@ -186,6 +227,8 @@ def create_preparation(user, advertiser, data):
             product=product,
             source_product=source,
             project=project,
+            workflow_version=SeedPreparation.WorkflowVersion.UNIFIED,
+            migration_state=SeedPreparation.MigrationState.READY,
         )
         record_event(preparation, "created", actor=user, actor_kind=SeedEvent.ActorKind.USER)
     return preparation
@@ -241,7 +284,23 @@ def update_preparation(preparation, data):
     return locked
 
 
-def start_analysis(preparation, expected_input_version):
+def _create_operation(preparation, *, action, auto_generate):
+    now = timezone.now()
+    operation = SeedWorkflowOperation.objects.create(
+        preparation=preparation,
+        input_version=preparation.project.input_version,
+        action=action,
+        status=SeedWorkflowOperation.Status.RUNNING,
+        auto_generate=auto_generate,
+        generation_authorized_at=now,
+        authorization_expires_at=now + timedelta(hours=24),
+        dedupe_key=f"{preparation.id}:{preparation.project.input_version}:{action}:{now.isoformat()}",
+        budget_limit_usd=Decimal(settings.AI_CREATIVE_RUN_BUDGET_USD),
+    )
+    return operation
+
+
+def start_analysis(preparation, expected_input_version, *, action="initial", auto_generate=True):
     with transaction.atomic():
         AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update().select_related("project", "advertiser").get(pk=preparation.pk)
@@ -249,7 +308,10 @@ def start_analysis(preparation, expected_input_version):
         assert_no_active_enrollment(locked)
         assert_ai_available(locked.advertiser)
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
-        if locked.status not in {"draft", "input_required", "product_changes_requested"}:
+        allowed_statuses = {"draft", "input_required", "product_changes_requested"}
+        if action == SeedWorkflowOperation.Action.REVALIDATE:
+            allowed_statuses.add("creative_editing")
+        if locked.status not in allowed_statuses:
             raise SeedServiceError("INVALID_STATE")
         if expected_input_version != project.input_version:
             raise SeedServiceError("VERSION_CONFLICT", {"lock_version": locked.lock_version})
@@ -257,19 +319,117 @@ def start_analysis(preparation, expected_input_version):
             raise SeedServiceError("RIGHTS_REQUIRED")
         if not project.manual_input.get("provider_name"):
             raise SeedServiceError("INVALID_REQUEST", {"provider_name": "제품 제공자를 입력해주세요."})
+        operation = None
+        if locked.workflow_version == SeedPreparation.WorkflowVersion.UNIFIED:
+            operation = _create_operation(
+                locked,
+                action=action,
+                auto_generate=auto_generate,
+            )
         before = locked.status
         analysis_snapshot = snapshot_for(project)
         analysis_snapshot["active_cohorts"] = [
             cohort_snapshot(item)
             for item in SeedCohort.objects.filter(status=SeedCohort.Status.ACTIVE).order_by("name", "id")[:100]
         ]
-        run = _new_run(project, CreativeRun.Kind.ANALYZE_ONLY, input_snapshot=analysis_snapshot)
+        run = _new_run(
+            project,
+            CreativeRun.Kind.ANALYZE_ONLY,
+            input_snapshot=analysis_snapshot,
+            workflow_operation=operation,
+        )
         locked.status = SeedPreparation.Status.ANALYZING
+        locked.automation_state = SeedPreparation.AutomationState.RUNNING
+        locked.pause_reason = ""
+        if operation:
+            locked.auto_continue_authorized_at = operation.generation_authorized_at
+            locked.auto_continue_input_version = project.input_version
         locked.lock_version += 1
         locked.last_error_code = ""
         locked.save()
-        record_event(locked, "analysis_started", before=before, run_id=run.id)
+        record_event(
+            locked,
+            "analysis_started",
+            before=before,
+            run_id=run.id,
+            operation_id=operation.id if operation else None,
+        )
     return locked, run
+
+
+def resume_workflow(preparation, expected_input_version):
+    return start_analysis(
+        preparation,
+        expected_input_version,
+        action=SeedWorkflowOperation.Action.RESUME,
+        auto_generate=True,
+    )
+
+
+def request_assessment_review(preparation, data, actor):
+    from .assessment import create_exception_review
+
+    allowed_codes = {"LANDING_UNREACHABLE", "COHORT_UNRESOLVED", "RIGHTS_RISK"}
+    with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
+        locked = SeedPreparation.objects.select_for_update().select_related("project").get(
+            pk=preparation.pk
+        )
+        assessment = SeedAssessment.objects.select_for_update().filter(
+            pk=data["assessment_id"],
+            preparation=locked,
+            input_version=locked.project.input_version,
+            invalidated_at__isnull=True,
+        ).first()
+        if (
+            not assessment
+            or data["reason_code"] not in allowed_codes
+            or data["reason_code"] not in assessment.reason_codes
+        ):
+            raise SeedServiceError("INVALID_REQUEST")
+        review = create_exception_review(locked, assessment)
+        review.public_reason = data["description"]
+        review.save(update_fields=["public_reason", "updated_at"])
+        before = locked.status
+        locked.status = SeedPreparation.Status.PRODUCT_REVIEW_PENDING
+        locked.automation_state = SeedPreparation.AutomationState.PAUSED
+        locked.pause_reason = "REVIEW_REQUIRED"
+        locked.lock_version += 1
+        locked.save()
+        record_event(
+            locked,
+            "review_requested",
+            before=before,
+            actor=actor,
+            actor_kind=SeedEvent.ActorKind.USER,
+            assessment_id=assessment.id,
+            review_id=review.id,
+            reason_code=data["reason_code"],
+        )
+    return locked, review
+
+
+def revalidate_import(preparation, data):
+    with transaction.atomic():
+        locked = SeedPreparation.objects.select_for_update().select_related(
+            "project", "advertiser"
+        ).get(pk=preparation.pk)
+        if (
+            locked.origin != SeedPreparation.Origin.LEGACY_IMPORT
+            or locked.status != SeedPreparation.Status.CREATIVE_EDITING
+            or data["expected_input_version"] != locked.project.input_version
+        ):
+            raise SeedServiceError("INVALID_STATE")
+        project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
+        project.rights_attested_at = timezone.now()
+        project.rights_notice_version = RIGHTS_NOTICE_VERSION
+        project.save(update_fields=["rights_attested_at", "rights_notice_version", "updated_at"])
+    return start_analysis(
+        locked,
+        data["expected_input_version"],
+        action=SeedWorkflowOperation.Action.REVALIDATE,
+        auto_generate=False,
+    )
 
 
 def start_generation(preparation, expected_input_version):
@@ -282,21 +442,33 @@ def start_generation(preparation, expected_input_version):
         assert_no_active_enrollment(locked)
         assert_ai_available(locked.advertiser)
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
+        assessment = locked.current_product_assessment
         review = locked.current_product_review
-        if locked.status != SeedPreparation.Status.CREATIVE_EDITING or not review or review.status != SeedReview.Status.APPROVED:
+        use_v2 = locked.workflow_version == SeedPreparation.WorkflowVersion.UNIFIED
+        basis = assessment if use_v2 else review
+        if (
+            locked.status != SeedPreparation.Status.CREATIVE_EDITING
+            or not basis
+            or (use_v2 and assessment.outcome != SeedAssessment.Outcome.PASS)
+            or (not use_v2 and review.status != SeedReview.Status.APPROVED)
+        ):
             raise SeedServiceError("INVALID_STATE")
-        if project.input_version != expected_input_version or review.input_version != project.input_version:
+        if project.input_version != expected_input_version or basis.input_version != project.input_version:
             raise SeedServiceError("VERSION_CONFLICT")
         if project.drafts.filter(current_revision__status=CreativeRevision.Status.READY, current_revision__input_version=project.input_version).exists():
             raise SeedServiceError("INVALID_STATE", {"message": "실패한 슬롯은 개별 재생성을 이용해주세요."})
-        cohort = review.cohort
-        if not cohort or cohort.status != SeedCohort.Status.ACTIVE or cohort.version != review.cohort_snapshot.get("version"):
+        cohort = basis.cohort
+        if not cohort or cohort.status != SeedCohort.Status.ACTIVE or cohort.version != basis.cohort_snapshot.get("version"):
             raise SeedServiceError("COHORT_VERSION_CHANGED")
-        snapshot = copy.deepcopy(review.subject_snapshot.get("input_snapshot") or snapshot_for(project))
-        snapshot["analysis"] = review.subject_snapshot.get("analysis", {})
-        snapshot["resolved_product"] = review.subject_snapshot.get("resolved_product", {})
-        snapshot["cohort"] = review.cohort_snapshot
-        run = _new_run(project, CreativeRun.Kind.GENERATE_FROM_REVIEW, input_snapshot=snapshot)
+        snapshot = copy.deepcopy(basis.subject_snapshot.get("input_snapshot") or snapshot_for(project))
+        snapshot["analysis"] = basis.subject_snapshot.get("analysis", {})
+        snapshot["resolved_product"] = basis.subject_snapshot.get("resolved_product", {})
+        snapshot["cohort"] = basis.cohort_snapshot
+        run = _new_run(
+            project,
+            CreativeRun.Kind.GENERATE_FROM_ASSESSMENT if use_v2 else CreativeRun.Kind.GENERATE_FROM_REVIEW,
+            input_snapshot=snapshot,
+        )
         before = locked.status
         locked.status = SeedPreparation.Status.GENERATING
         locked.lock_version += 1
@@ -393,47 +565,28 @@ def edit_draft(preparation, draft_id, data, actor):
         payload.setdefault("image_copy", {}).update(data.get("image_copy") or {})
         if payload == base.payload:
             return locked, base, None
-        if data.get("image_copy"):
-            run = _new_run(
-                project,
-                CreativeRun.Kind.RENDER,
-                target_draft=draft,
-                base_revision=base,
-                input_snapshot={**base.payload, "edits": data},
-            )
-            before = locked.status
-            locked.status = SeedPreparation.Status.GENERATING
-            locked.lock_version += 1
-            locked.save()
-            record_event(locked, "generation_started", before=before, actor=actor, actor_kind=SeedEvent.ActorKind.USER, run_id=run.id)
-            return locked, None, run
-        number = (draft.revisions.aggregate(value=Max("number"))["value"] or 0) + 1
-        revision = CreativeRevision.objects.create(
-            draft=draft,
-            number=number,
-            input_version=project.input_version,
-            payload=payload,
-            source_ids=base.source_ids,
-            claim_ids=base.claim_ids,
-            background_asset=base.background_asset,
-            final_asset=base.final_asset,
-            content_hash=content_hash({
-                "payload": payload,
-                "asset_sha256": base.final_asset.sha256,
-                "input_version": project.input_version,
-            }),
-            validation=base.validation,
-            status=CreativeRevision.Status.READY,
-            author_kind=CreativeRevision.AuthorKind.USER,
-            created_by=actor,
+        run = _new_run(
+            project,
+            CreativeRun.Kind.RENDER,
+            target_draft=draft,
+            base_revision=base,
+            input_snapshot={**base.payload, "edits": data},
         )
-        draft.current_revision = revision
-        draft.save(update_fields=["current_revision"])
-        project.lock_version += 1
-        project.save(update_fields=["lock_version", "updated_at"])
+        before = locked.status
+        locked.status = SeedPreparation.Status.GENERATING
+        locked.automation_state = SeedPreparation.AutomationState.RUNNING
+        locked.pause_reason = ""
         locked.lock_version += 1
-        locked.save(update_fields=["lock_version", "updated_at"])
-    return locked, revision, None
+        locked.save()
+        record_event(
+            locked,
+            "generation_started",
+            before=before,
+            actor=actor,
+            actor_kind=SeedEvent.ActorKind.USER,
+            run_id=run.id,
+        )
+        return locked, None, run
 
 
 def regenerate_draft(preparation, draft_id, data, actor):
@@ -446,7 +599,12 @@ def regenerate_draft(preparation, draft_id, data, actor):
         assert_no_active_enrollment(locked)
         assert_ai_available(locked.advertiser)
         if locked.status != SeedPreparation.Status.CREATIVE_EDITING or not locked.current_product_review_id:
-            raise SeedServiceError("INVALID_STATE")
+            if not (
+                locked.workflow_version == SeedPreparation.WorkflowVersion.UNIFIED
+                and locked.status == SeedPreparation.Status.CREATIVE_EDITING
+                and locked.current_product_assessment_id
+            ):
+                raise SeedServiceError("INVALID_STATE")
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
         draft = CreativeDraft.objects.select_for_update().filter(pk=draft_id, project=project).first()
         if not draft:
@@ -465,18 +623,23 @@ def regenerate_draft(preparation, draft_id, data, actor):
             "image": CreativeRun.Kind.IMAGE,
             "concept": CreativeRun.Kind.CONCEPT,
         }[data["scope"]]
-        review = locked.current_product_review
-        snapshot = copy.deepcopy(review.subject_snapshot.get("input_snapshot", {}))
+        basis = (
+            locked.current_product_assessment
+            if locked.workflow_version == SeedPreparation.WorkflowVersion.UNIFIED
+            else locked.current_product_review
+        )
+        snapshot = copy.deepcopy(basis.subject_snapshot.get("input_snapshot", {}))
         snapshot.update({
-            "analysis": review.subject_snapshot.get("analysis", {}),
-            "resolved_product": review.subject_snapshot.get("resolved_product", {}),
-            "cohort": review.cohort_snapshot,
+            "analysis": basis.subject_snapshot.get("analysis", {}),
+            "resolved_product": basis.subject_snapshot.get("resolved_product", {}),
+            "cohort": basis.cohort_snapshot,
             "instruction": data.get("instruction", ""),
             "scope": data["scope"],
         })
         run = _new_run(project, kind, target_draft=draft, base_revision=base, input_snapshot=snapshot)
         before = locked.status
         locked.status = SeedPreparation.Status.GENERATING
+        locked.automation_state = SeedPreparation.AutomationState.RUNNING
         locked.lock_version += 1
         locked.save()
         record_event(locked, "generation_started", before=before, actor=actor, actor_kind=SeedEvent.ActorKind.USER, run_id=run.id)
@@ -487,20 +650,31 @@ def approve_revisions(preparation, data, actor):
     with transaction.atomic():
         AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related(
-            "project", "product", "current_product_review__cohort"
+            "project", "product", "current_product_review__cohort",
+            "current_product_assessment__cohort",
         ).get(pk=preparation.pk)
         assert_enabled(locked.advertiser)
         assert_no_active_enrollment(locked)
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
-        review = locked.current_product_review
-        if locked.status != SeedPreparation.Status.CREATIVE_EDITING or not review:
+        use_v2 = (
+            locked.workflow_version == SeedPreparation.WorkflowVersion.UNIFIED
+            and bool(data.get("product_assessment_id"))
+        )
+        basis = locked.current_product_assessment if use_v2 else locked.current_product_review
+        if locked.status != SeedPreparation.Status.CREATIVE_EDITING or not basis:
             raise SeedServiceError("INVALID_STATE")
-        if data["expected_input_version"] != project.input_version or str(review.id) != str(data["product_review_id"]):
+        expected_basis_id = data.get("product_assessment_id") if use_v2 else data.get("product_review_id")
+        if (
+            data["expected_input_version"] != project.input_version
+            or str(basis.id) != str(expected_basis_id)
+            or (use_v2 and basis.outcome != SeedAssessment.Outcome.PASS)
+            or basis.input_version != project.input_version
+        ):
             raise SeedServiceError("APPROVAL_STALE")
         if not project.rights_attested_at or project.rights_notice_version != RIGHTS_NOTICE_VERSION:
             raise SeedServiceError("RIGHTS_REQUIRED")
-        cohort = review.cohort
-        if not cohort or cohort.status != "active" or review.cohort_snapshot.get("version") != cohort.version:
+        cohort = basis.cohort
+        if not cohort or cohort.status != "active" or basis.cohort_snapshot.get("version") != cohort.version:
             raise SeedServiceError("COHORT_VERSION_CHANGED")
         revisions = list(
             CreativeRevision.objects.select_for_update(of=("self",)).select_related("draft", "final_asset")
@@ -523,7 +697,7 @@ def approve_revisions(preparation, data, actor):
                 or revision.final_asset.rights_basis == "unknown"
                 or copy_payload.get("cta") != "LEARN_MORE"
                 or destination.get("mode") != "direct_product"
-                or destination.get("url") != review.subject_snapshot["resolved_product"]["url"]
+                or destination.get("url") != basis.subject_snapshot["resolved_product"]["url"]
             ):
                 raise SeedServiceError("APPROVAL_STALE")
             try:
@@ -531,7 +705,43 @@ def approve_revisions(preparation, data, actor):
             except SeedValidityError as exc:
                 raise SeedServiceError(exc.code, exc.details) from exc
         sequence = (locked.approval_batches.aggregate(value=Max("sequence"))["value"] or 0) + 1
-        product = review.subject_snapshot["resolved_product"]
+        creative_assessments = []
+        if use_v2:
+            for revision in revisions:
+                assessment = (
+                    SeedAssessment.objects.select_for_update()
+                    .filter(
+                        preparation=locked,
+                        stage=SeedAssessment.Stage.CREATIVE,
+                        revision=revision,
+                        input_version=project.input_version,
+                        invalidated_at__isnull=True,
+                    )
+                    .order_by("-created_at")
+                    .first()
+                )
+                if (
+                    not assessment
+                    or assessment.subject_snapshot.get("revision_hash") != revision.content_hash
+                ):
+                    raise SeedServiceError(
+                        "VALIDATION_FAILED", {"revision_id": str(revision.id)}
+                    )
+                if assessment.outcome == SeedAssessment.Outcome.BLOCK:
+                    raise SeedServiceError(
+                        "VALIDATION_FAILED",
+                        {
+                            "revision_id": str(revision.id),
+                            "reason_codes": assessment.reason_codes,
+                        },
+                    )
+                if assessment.outcome not in {
+                    SeedAssessment.Outcome.PASS,
+                    SeedAssessment.Outcome.REVIEW_REQUIRED,
+                }:
+                    raise SeedServiceError("APPROVAL_STALE")
+                creative_assessments.append(assessment)
+        product = basis.subject_snapshot["resolved_product"]
         items = [
             {
                 "slot": revision.draft.slot,
@@ -552,36 +762,116 @@ def approve_revisions(preparation, data, actor):
             "charged_amount": 0, "is_payment_authorization": False,
         }
         snapshot = {
-            "schema_version": 1, "scope": "seed_preparation", "preparation_id": str(locked.id),
+            "schema_version": 2 if use_v2 else 1,
+            "workflow_version": locked.workflow_version,
+            "scope": "seed_preparation", "preparation_id": str(locked.id),
             "product_id": str(locked.product_id), "input_version": project.input_version,
             "product": {key: product[key] for key in ("name", "provider_name", "url")},
-            "product_review_id": str(review.id), "cohort": review.cohort_snapshot,
+            "product_review_id": None if use_v2 else str(basis.id),
+            "product_assessment_id": str(basis.id) if use_v2 else None,
+            "cohort": basis.cohort_snapshot,
             "stage": "seed", "budget_notice": budget, "notice_version": data["notice_version"],
             "confirmations": data["confirmations"], "items": items,
         }
         batch = SeedApprovalBatch.objects.create(
             preparation=locked, sequence=sequence, input_version=project.input_version,
-            product_review=review, snapshot=snapshot, snapshot_hash=content_hash(snapshot),
+            schema_version=2 if use_v2 else 1,
+            product_review=None if use_v2 else basis,
+            product_assessment=basis if use_v2 else None,
+            snapshot=snapshot,
+            snapshot_hash=content_hash(snapshot),
+            notice_version=data["notice_version"],
+            notice_hash=hashlib.sha256(APPROVAL_NOTICE_BODY.encode()).hexdigest(),
+            confirmations=copy.deepcopy(data["confirmations"]),
             approved_by=actor,
         )
-        for revision, item in zip(revisions, items, strict=True):
+        for index, (revision, item) in enumerate(zip(revisions, items, strict=True)):
             approval_snapshot = {**snapshot, "items": [item]}
             approval = CreativeApproval.objects.create(
                 project=project, revision=revision, snapshot=approval_snapshot,
                 snapshot_hash=content_hash(approval_snapshot),
                 approved_by=actor, expires_at=None, scope=CreativeApproval.Scope.SEED_PREPARATION,
             )
-            SeedApprovalItem.objects.create(batch=batch, approval=approval, slot=revision.draft.slot)
-        creative_review = SeedReview.objects.create(
-            preparation=locked, kind=SeedReview.Kind.CREATIVE, input_version=project.input_version,
-            batch=batch, subject_snapshot=copy.deepcopy(snapshot), subject_hash=batch.snapshot_hash,
-        )
+            SeedApprovalItem.objects.create(
+                batch=batch,
+                approval=approval,
+                slot=revision.draft.slot,
+                assessment=creative_assessments[index] if use_v2 else None,
+            )
         before = locked.status
         locked.current_batch = batch
-        locked.status = SeedPreparation.Status.CREATIVE_REVIEW_PENDING
+        needs_review = use_v2 and any(
+            assessment.outcome == SeedAssessment.Outcome.REVIEW_REQUIRED
+            for assessment in creative_assessments
+        )
+        creative_review = None
+        if not use_v2 or needs_review:
+            creative_review = SeedReview.objects.create(
+                preparation=locked,
+                kind=SeedReview.Kind.CREATIVE,
+                input_version=project.input_version,
+                batch=batch,
+                assessment=(
+                    next(
+                        item for item in creative_assessments
+                        if item.outcome == SeedAssessment.Outcome.REVIEW_REQUIRED
+                    )
+                    if needs_review else None
+                ),
+                subject_snapshot=copy.deepcopy(snapshot),
+                subject_hash=batch.snapshot_hash,
+                reason_codes=(
+                    [
+                        code
+                        for item in creative_assessments
+                        if item.outcome == SeedAssessment.Outcome.REVIEW_REQUIRED
+                        for code in item.reason_codes
+                    ]
+                    if needs_review else []
+                ),
+            )
+            locked.status = SeedPreparation.Status.CREATIVE_REVIEW_PENDING
+        else:
+            locked.status = SeedPreparation.Status.PREPARED
+            locked.prepared_at = timezone.now()
+            locked.automation_state = SeedPreparation.AutomationState.FINISHED
+            readiness = {
+                "schema_version": 2,
+                "product_assessment_id": str(basis.id),
+                "product_assessment_hash": basis.subject_hash,
+                "items": [
+                    {
+                        "slot": item["slot"],
+                        "revision_hash": item["revision_hash"],
+                        "asset_sha256": item["asset_sha256"],
+                        "assessment_id": str(assessment.id),
+                        "assessment_hash": assessment.subject_hash,
+                    }
+                    for item, assessment in zip(items, creative_assessments, strict=True)
+                ],
+            }
+            batch.readiness_snapshot = readiness
+            batch.readiness_hash = content_hash(readiness)
+            batch.save(update_fields=["readiness_snapshot", "readiness_hash", "updated_at"])
         locked.lock_version += 1
         locked.save()
-        record_event(locked, "approval_submitted", before=before, actor=actor, actor_kind=SeedEvent.ActorKind.USER, batch_id=batch.id, review_id=creative_review.id)
+        record_event(
+            locked,
+            "approval_confirmed" if use_v2 and not needs_review else "approval_submitted",
+            before=before,
+            actor=actor,
+            actor_kind=SeedEvent.ActorKind.USER,
+            batch_id=batch.id,
+            review_id=creative_review.id if creative_review else None,
+        )
+        if locked.status == SeedPreparation.Status.PREPARED:
+            record_event(
+                locked,
+                "prepared",
+                actor=actor,
+                actor_kind=SeedEvent.ActorKind.USER,
+                batch_id=batch.id,
+            )
     return locked, batch
 
 
@@ -678,8 +968,80 @@ def decide_review(review_id, *, actor, expected_lock_version, subject_hash, deci
                 review.status = SeedReview.Status.APPROVED
                 review.cohort = cohort
                 review.cohort_snapshot = cohort_snapshot(cohort)
-                preparation.current_product_review = review
-                preparation.status = SeedPreparation.Status.CREATIVE_EDITING
+                if review.assessment_id:
+                    assessment = SeedAssessment.objects.create(
+                        preparation=preparation,
+                        stage=SeedAssessment.Stage.PRODUCT,
+                        origin=SeedAssessment.Origin.STAFF,
+                        outcome=SeedAssessment.Outcome.PASS,
+                        input_version=review.input_version,
+                        analysis_run=review.analysis_run,
+                        subject_snapshot=review.subject_snapshot,
+                        subject_hash=review.subject_hash,
+                        policy_version=review.assessment.policy_version,
+                        reason_codes=[],
+                        evidence=review.assessment.evidence,
+                        cohort=cohort,
+                        cohort_snapshot=review.cohort_snapshot,
+                        review=review,
+                        supersedes=review.assessment,
+                        decision_key=str(review.id),
+                    )
+                    preparation.current_product_assessment = assessment
+                    preparation.current_product_review = None
+                    operation = preparation.workflow_operations.filter(
+                        input_version=preparation.project.input_version,
+                        auto_generate=True,
+                        authorization_expires_at__gt=now,
+                        status__in=[
+                            SeedWorkflowOperation.Status.RUNNING,
+                            SeedWorkflowOperation.Status.PAUSED,
+                        ],
+                    ).order_by("-created_at").first()
+                    if operation:
+                        snapshot = copy.deepcopy(
+                            assessment.subject_snapshot.get("input_snapshot", {})
+                        )
+                        snapshot.update(
+                            {
+                                "analysis": assessment.subject_snapshot.get("analysis", {}),
+                                "resolved_product": assessment.subject_snapshot.get(
+                                    "resolved_product", {}
+                                ),
+                                "cohort": assessment.cohort_snapshot,
+                            }
+                        )
+                        generation = _new_run(
+                            preparation.project,
+                            CreativeRun.Kind.GENERATE_FROM_ASSESSMENT,
+                            input_snapshot=snapshot,
+                            workflow_operation=operation,
+                        )
+                        operation.status = SeedWorkflowOperation.Status.RUNNING
+                        operation.failure_reason = ""
+                        operation.save(
+                            update_fields=["status", "failure_reason", "updated_at"]
+                        )
+                        preparation.status = SeedPreparation.Status.GENERATING
+                        preparation.automation_state = SeedPreparation.AutomationState.RUNNING
+                        preparation.pause_reason = ""
+                        record_event(
+                            preparation,
+                            "generation_started",
+                            actor=actor,
+                            actor_kind=SeedEvent.ActorKind.STAFF,
+                            run_id=generation.id,
+                            assessment_id=assessment.id,
+                            operation_id=operation.id,
+                        )
+                    else:
+                        preparation.status = SeedPreparation.Status.CREATIVE_EDITING
+                        preparation.automation_state = SeedPreparation.AutomationState.PAUSED
+                        preparation.pause_reason = "CONTINUE_AUTHORIZATION_REQUIRED"
+                else:
+                    preparation.workflow_version = SeedPreparation.WorkflowVersion.LEGACY
+                    preparation.current_product_review = review
+                    preparation.status = SeedPreparation.Status.CREATIVE_EDITING
             elif decision == "request_changes":
                 allowed = {"product_name", "provider_name", "description", "target_audience", "price_text", "benefits", "desired_direction", "url"}
                 if not (10 <= len(public_reason) <= 1500) or not (1 <= len(requested_fields) <= 10) or not set(requested_fields) <= allowed:
@@ -699,8 +1061,13 @@ def decide_review(review_id, *, actor, expected_lock_version, subject_hash, deci
             batch = SeedApprovalBatch.objects.select_for_update().get(pk=review.batch_id)
             if batch.revoked_at or batch.snapshot_hash != subject_hash or batch.input_version != preparation.project.input_version:
                 raise SeedServiceError("APPROVAL_STALE")
-            master = batch.product_review.cohort
-            version = batch.product_review.cohort_snapshot.get("version")
+            product_basis = (
+                batch.product_assessment
+                if batch.schema_version == 2
+                else batch.product_review
+            )
+            master = product_basis.cohort
+            version = product_basis.cohort_snapshot.get("version")
             if not master or master.status != SeedCohort.Status.ACTIVE or master.version != version:
                 raise SeedServiceError("COHORT_VERSION_CHANGED")
             revision_ids = {item["revision_id"] for item in batch.snapshot.get("items", [])}
@@ -710,6 +1077,62 @@ def decide_review(review_id, *, actor, expected_lock_version, subject_hash, deci
                     for value in checklist.values()
                 ):
                     raise SeedServiceError("INVALID_REQUEST", {"checklist": "모든 승인 소재의 검토 항목을 통과시켜주세요."})
+                if batch.schema_version == 2:
+                    for item in batch.items.select_for_update().select_related(
+                        "assessment", "approval__revision__final_asset"
+                    ):
+                        original = item.assessment
+                        if not original or original.outcome not in {
+                            SeedAssessment.Outcome.PASS,
+                            SeedAssessment.Outcome.REVIEW_REQUIRED,
+                        }:
+                            raise SeedServiceError("APPROVAL_STALE")
+                        revision = item.approval.revision
+                        try:
+                            verify_asset(revision.final_asset)
+                        except SeedValidityError as exc:
+                            raise SeedServiceError(exc.code, exc.details) from exc
+                        if original.outcome == SeedAssessment.Outcome.REVIEW_REQUIRED:
+                            staff_assessment = SeedAssessment.objects.create(
+                                preparation=preparation,
+                                stage=SeedAssessment.Stage.CREATIVE,
+                                origin=SeedAssessment.Origin.STAFF,
+                                outcome=SeedAssessment.Outcome.PASS,
+                                input_version=original.input_version,
+                                revision=revision,
+                                subject_snapshot=original.subject_snapshot,
+                                subject_hash=original.subject_hash,
+                                policy_version=original.policy_version,
+                                reason_codes=[],
+                                evidence=original.evidence,
+                                review=review,
+                                supersedes=original,
+                                decision_key=str(review.id),
+                            )
+                            item.assessment = staff_assessment
+                            item.save(update_fields=["assessment", "updated_at"])
+                    readiness = {
+                        "schema_version": 2,
+                        "product_assessment_id": str(batch.product_assessment_id),
+                        "product_assessment_hash": batch.product_assessment.subject_hash,
+                        "items": [
+                            {
+                                "slot": item.slot,
+                                "revision_hash": item.approval.revision.content_hash,
+                                "asset_sha256": item.approval.revision.final_asset.sha256,
+                                "assessment_id": str(item.assessment_id),
+                                "assessment_hash": item.assessment.subject_hash,
+                            }
+                            for item in batch.items.select_related(
+                                "assessment", "approval__revision__final_asset"
+                            ).order_by("slot")
+                        ],
+                    }
+                    batch.readiness_snapshot = readiness
+                    batch.readiness_hash = content_hash(readiness)
+                    batch.save(
+                        update_fields=["readiness_snapshot", "readiness_hash", "updated_at"]
+                    )
                 review.status = SeedReview.Status.APPROVED
                 preparation.status = SeedPreparation.Status.PREPARED
                 preparation.prepared_at = now
