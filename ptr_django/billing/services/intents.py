@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -26,6 +27,11 @@ def confirm_intent(order, data):
             operation = attempt.operations.filter(kind="confirm").order_by("sequence").first()
             if operation:
                 return operation, False
+        advertiser = type(order.advertiser).objects.select_for_update().get(
+            pk=order.advertiser_id
+        )
+        if settings.BILLING_MODE != "test" or not advertiser.seed_billing_enabled:
+            raise EnrollmentError("BILLING_DISABLED")
         if order.status != Order.Status.AWAITING_PAYMENT or order.expires_at <= timezone.now():
             raise EnrollmentError("INVALID_STATE")
         if PaymentAttempt.objects.exclude(pk=attempt.pk).filter(payment_key_hash=digest).exists():

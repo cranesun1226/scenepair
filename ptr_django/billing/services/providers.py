@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import httpx
 from django.conf import settings
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 
 class ProviderError(Exception):
@@ -82,15 +83,21 @@ class TossProvider:
         return response.json()
 
     def _normalize(self, payload):
+        raw_method = str(payload.get("method", ""))
+        method = {"카드": "CARD"}.get(raw_method, raw_method)
         cancels = tuple(
-            CancelResult(str(item.get("transactionKey", "")), int(item.get("cancelAmount", 0)), item.get("canceledAt"))
+            CancelResult(
+                str(item.get("transactionKey", "")),
+                int(item.get("cancelAmount", 0)),
+                parse_datetime(str(item.get("canceledAt", ""))),
+            )
             for item in payload.get("cancels") or []
-            if item.get("transactionKey")
+            if item.get("transactionKey") and item.get("canceledAt")
         )
         return PaymentResult(
             str(payload.get("status", "")), str(payload.get("paymentKey", "")),
             str(payload.get("orderId", "")), int(payload.get("totalAmount", 0)),
-            str(payload.get("currency", "")), str(payload.get("method", "")),
+            str(payload.get("currency", "")), method,
             str(payload.get("mId", "")), payload.get("approvedAt"), cancels,
         )
 

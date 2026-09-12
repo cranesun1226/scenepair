@@ -35,11 +35,14 @@ def _assert_enabled(advertiser):
 def create_quote(advertiser, preparation_id, batch_id):
     _assert_enabled(advertiser)
     with transaction.atomic():
-        preparation = (
-            SeedPreparation.objects.select_for_update(of=("self",))
-            .select_related("project", "current_batch")
-            .get(pk=preparation_id, advertiser=advertiser)
-        )
+        try:
+            preparation = (
+                SeedPreparation.objects.select_for_update(of=("self",))
+                .select_related("project", "current_batch")
+                .get(pk=preparation_id, advertiser=advertiser)
+            )
+        except SeedPreparation.DoesNotExist as exc:
+            raise EnrollmentError("NOT_FOUND") from exc
         try:
             current, verified = validate_prepared(preparation)
         except SeedValidityError as exc:
@@ -114,7 +117,12 @@ def create_order(advertiser, user, data):
     try:
         with transaction.atomic():
             advertiser = type(advertiser).objects.select_for_update().get(pk=advertiser.pk)
-            quote = EnrollmentQuote.objects.select_for_update().select_related("preparation", "batch").get(pk=data["quote_id"], advertiser=advertiser)
+            try:
+                quote = EnrollmentQuote.objects.select_for_update().select_related(
+                    "preparation", "batch"
+                ).get(pk=data["quote_id"], advertiser=advertiser)
+            except EnrollmentQuote.DoesNotExist as exc:
+                raise EnrollmentError("NOT_FOUND") from exc
             if hasattr(quote, "contract"):
                 contract = quote.contract
                 if (
