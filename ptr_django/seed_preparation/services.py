@@ -26,6 +26,7 @@ from .models import (
     SeedPreparation,
     SeedReview,
 )
+from .validity import SeedValidityError, verify_asset
 
 RIGHTS_NOTICE_VERSION = "creative-assets-2026-09.v1"
 APPROVAL_NOTICE_VERSION = "seed-preparation-2026-09.v1"
@@ -502,6 +503,10 @@ def approve_revisions(preparation, data, actor):
                 or destination.get("url") != review.subject_snapshot["resolved_product"]["url"]
             ):
                 raise SeedServiceError("APPROVAL_STALE")
+            try:
+                verify_asset(revision.final_asset)
+            except SeedValidityError as exc:
+                raise SeedServiceError(exc.code, exc.details) from exc
         sequence = (locked.approval_batches.aggregate(value=Max("sequence"))["value"] or 0) + 1
         product = review.subject_snapshot["resolved_product"]
         items = [

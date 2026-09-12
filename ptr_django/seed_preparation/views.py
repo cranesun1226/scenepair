@@ -59,6 +59,8 @@ ERRORS = {
     "RIGHTS_REQUIRED": ("자료 사용 권리를 다시 확인해주세요.", 400),
     "VERSION_CONFLICT": ("다른 곳에서 내용이 변경됐어요. 최신 내용을 불러와주세요.", 409),
     "APPROVAL_STALE": ("최신 소재와 제품 검토를 다시 확인해주세요.", 409),
+    "ASSET_INVALID": ("승인 소재 파일을 확인할 수 없어 다시 생성하거나 검토해야 해요.", 409),
+    "PREPARATION_NOT_READY": ("참가 전에 Seed 준비 상태를 다시 확인해주세요.", 409),
     "REVIEW_ALREADY_DECIDED": ("이미 처리되었거나 취소된 검토입니다.", 409),
     "NOTICE_STALE": ("최신 안내를 확인한 뒤 다시 승인해주세요.", 409),
     "ACTIVE_RUN_EXISTS": ("이미 처리 중인 작업이 있어요.", 409),
@@ -141,7 +143,8 @@ def idempotent(request, operation, request_value, callback, *, preparation=None)
             response["Retry-After"] = "2"
             return response
         if preparation is not None:
-            preparation.refresh_from_db(fields=["lock_version"])
+            # If-Match 확인과 실제 변경이 같은 row lock 안에서 직렬화되어야 한다.
+            preparation = SeedPreparation.objects.select_for_update().get(pk=preparation.pk)
             if match != preparation.lock_version:
                 raise SeedServiceError("VERSION_CONFLICT", {"lock_version": preparation.lock_version})
         status, body = callback()

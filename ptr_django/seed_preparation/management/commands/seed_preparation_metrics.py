@@ -4,11 +4,11 @@ from datetime import timezone as dt_timezone
 from statistics import median
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db.models import Count
 from django.utils import timezone
 
 from creative_agent.models import CreativeRun
 from seed_preparation.models import SeedEvent, SeedPreparation, SeedReview
+from seed_preparation.validity import SeedValidityError, validate_prepared
 
 
 def parse_boundary(value, *, end=False):
@@ -73,19 +73,24 @@ class Command(BaseCommand):
         prepared_ids = SeedEvent.objects.filter(
             preparation_id__in=ids, event_type="prepared"
         ).values("preparation_id").distinct().count()
-        supply = list(
-            SeedPreparation.objects.filter(
-                status="prepared", current_batch__revoked_at__isnull=True,
-                current_product_review__status="approved",
-            ).values(
-                "current_product_review__cohort_id",
-                "current_product_review__cohort_snapshot__version",
-                "current_product_review__cohort_snapshot__name",
-            ).annotate(
-                product_count=Count("id", distinct=True),
-                creative_count=Count("current_batch__items"),
-            )
-        )
+        supply_by_cohort = {}
+        for preparation in SeedPreparation.objects.filter(status="prepared"):
+            try:
+                current, verified = validate_prepared(preparation, verify_files=False)
+            except SeedValidityError:
+                continue
+            snapshot = current.current_product_review.cohort_snapshot
+            key = (str(current.current_product_review.cohort_id), snapshot["version"], snapshot["name"])
+            item = supply_by_cohort.setdefault(key, {
+                "current_product_review__cohort_id": key[0],
+                "current_product_review__cohort_snapshot__version": key[1],
+                "current_product_review__cohort_snapshot__name": key[2],
+                "product_count": 0,
+                "creative_count": 0,
+            })
+            item["product_count"] += 1
+            item["creative_count"] += len(verified)
+        supply = list(supply_by_cohort.values())
         payload = {
             "period": {"from": start.isoformat(), "to": end.isoformat()},
             "first_approval_time": duration_summary(approval_times),

@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from creative_agent.models import CreativeJob, CreativeRun
 from seed_preparation.models import SeedPreparation, SeedReview
+from seed_preparation.validity import SeedValidityError, validate_prepared
 
 
 class Command(BaseCommand):
@@ -29,13 +30,22 @@ class Command(BaseCommand):
         for kind in SeedReview.Kind.values:
             first = SeedReview.objects.filter(kind=kind, status="pending").order_by("requested_at").first()
             waiting[kind] = int((now - first.requested_at).total_seconds()) if first else None
+        prepared = SeedPreparation.objects.filter(status="prepared")
+        valid_prepared = 0
+        for preparation in prepared:
+            try:
+                validate_prepared(preparation, verify_files=False)
+            except SeedValidityError:
+                continue
+            valid_prepared += 1
         payload = {
             "checked_at": now.isoformat(),
             "worker_last_heartbeat_at": last.heartbeat_at.isoformat() if last else None,
             "oldest_pending_job_seconds": oldest_seconds,
             "run_errors": errors,
             "review_wait_seconds": waiting,
-            "prepared_count": SeedPreparation.objects.filter(status="prepared").count(),
+            "prepared_count": prepared.count(),
+            "valid_prepared_count": valid_prepared,
         }
         self.stdout.write(json.dumps(payload, ensure_ascii=False, sort_keys=True))
         if oldest_seconds is not None and oldest_seconds > int(timedelta(minutes=30).total_seconds()):
