@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core import signing
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse
@@ -27,6 +28,7 @@ from billing.models import (
 )
 from billing.services.crypto import payment_key_hash
 from billing.services.intents import confirm_intent, enqueue_refresh
+from billing.services.locking import lock_order
 from creative_agent.services.common import canonical_json, content_hash
 from creative_agent.services.storage import read_bytes
 from growth.views import active_advertiser
@@ -115,7 +117,7 @@ def mutate(request, operation, body, callback, *, order=None):
                     return response(record.response_body, record.response_status)
                 return enrollment_error("REQUEST_IN_PROGRESS")
             if order:
-                order = Order.objects.select_for_update().get(pk=order.pk)
+                order = lock_order(order.pk)
                 if match != order.version:
                     raise EnrollmentError("VERSION_CONFLICT", {"version": order.version})
             status, payload = callback()
@@ -150,7 +152,7 @@ def order_data(order, *, detailed=True):
     allowed = []
     if order.status in {"awaiting_payment", "confirming", "payment_unknown", "queued"}:
         allowed.append("cancel")
-    if attempt.payment_key_hash and order.status not in {"refunded", "payment_failed", "cancelled", "expired"}:
+    if order.status not in {"refunded", "payment_failed", "cancelled", "expired"}:
         allowed.append("refresh_payment")
     body = {
         "id": str(order.id), "version": order.version, "status": order.status,
@@ -160,6 +162,9 @@ def order_data(order, *, detailed=True):
         "preparation_id": str(order.preparation_id), "contract_id": str(order.contract_id),
         "contract_hash": order.contract.hash, "currency": order.currency,
         "total_amount": order.total_amount, "reserved_amount": reserved,
+        "expires_at": order.expires_at,
+        "success_url": f"{settings.BILLING_RETURN_ORIGIN}/advertiser/seed/orders/{order.id}/payment-return",
+        "fail_url": f"{settings.BILLING_RETURN_ORIGIN}/advertiser/seed/orders/{order.id}/payment-fail",
         "refund_pending_amount": max(pending, 0), "refunded_amount": attempt.refunded_amount,
         "spent_amount": 0, "created_at": order.created_at, "queued_at": order.queued_at,
         "waiting_expires_at": order.queued_at + timedelta(seconds=604_800) if order.queued_at else None,
@@ -171,7 +176,7 @@ def order_data(order, *, detailed=True):
         "allowed_actions": allowed,
     }
     if detailed:
-        body["contract"] = {"snapshot": order.contract.snapshot, "notice_version": order.contract.notice_version, "accepted_at": order.contract.accepted_at}
+        body["contract"] = None if order.content_purged_at else {"snapshot": order.contract.snapshot, "notice_version": order.contract.notice_version, "accepted_at": order.contract.accepted_at}
         body["refund"] = {"status": order.refund.status, "requested_amount": order.refund.requested_amount, "settled_amount": order.refund.settled_amount} if hasattr(order, "refund") else None
         body["events"] = [{"type": event.type, "reason_code": event.reason_code, "summary": event.safe_summary, "occurred_at": event.occurred_at} for event in order.events.all()[:50]]
     return body
@@ -391,7 +396,7 @@ def order_asset(request, order_id, slot):
     advertiser, error = context(request)
     if error:
         return error
-    asset = get_object_or_404(ContractAsset, contract__order__id=order_id, contract__advertiser=advertiser, slot=slot)
+    asset = get_object_or_404(ContractAsset, contract__order__id=order_id, contract__order__content_purged_at__isnull=True, contract__advertiser=advertiser, slot=slot)
     file_response = FileResponse(io.BytesIO(read_bytes(asset.private_storage_key)), content_type=asset.mime_type, filename=f"seed-contract-{slot}.png")
     file_response["Cache-Control"] = "private, no-store"
     file_response["X-Content-Type-Options"] = "nosniff"
@@ -488,6 +493,13 @@ def toss_webhook(request):
         payload = json.loads(raw)
     except (json.JSONDecodeError, UnicodeDecodeError):
         return Response(status=400)
+    if not isinstance(payload, dict) or not isinstance(payload.get("data", {}), dict):
+        return Response(status=400)
+    bucket = content_hash({"ip": request.META.get("REMOTE_ADDR", ""), "minute": int(timezone.now().timestamp()) // 60})
+    counter_key = f"billing-webhook:{bucket}"
+    cache.add(counter_key, 0, timeout=120)
+    if cache.incr(counter_key) > 60:
+        return Response(status=429, headers={"Retry-After": "60"})
     event_type = str(payload.get("eventType", ""))[:64]
     data = payload.get("data") or {}
     if event_type not in {"PAYMENT_STATUS_CHANGED", "CANCEL_STATUS_CHANGED"}:
@@ -497,13 +509,13 @@ def toss_webhook(request):
     attempt = PaymentAttempt.objects.filter(provider_order_id=provider_order_id, provider="toss").first()
     if (
         not attempt
-        or not attempt.payment_key_hash
-        or payment_key_hash(payment_key) != attempt.payment_key_hash
+        or (attempt.payment_key_hash and payment_key_hash(payment_key) != attempt.payment_key_hash)
     ):
         return Response(status=200)
     safe = {"event_type": event_type, "order_id": provider_order_id, "payment_key_hash": payment_key_hash(payment_key), "status": str(data.get("status", ""))[:32], "transaction_key": str(data.get("transactionKey", ""))[:200]}
     dedupe = content_hash({"mode": "test", **safe})
     with transaction.atomic():
+        lock_order(attempt.order_id)
         inbox, created = BillingWebhookInbox.objects.get_or_create(
             dedupe_hash=dedupe,
             defaults={

@@ -95,6 +95,7 @@ class Order(models.Model):
     queued_at = models.DateTimeField(null=True, blank=True)
     cancel_requested_at = models.DateTimeField(null=True, blank=True)
     terminal_at = models.DateTimeField(null=True, blank=True)
+    content_purged_at = models.DateTimeField(null=True, blank=True)
     cancellation_reason = models.CharField(max_length=64, blank=True)
     cancellation_note = models.CharField(max_length=300, blank=True)
     last_checked_at = models.DateTimeField(null=True, blank=True)

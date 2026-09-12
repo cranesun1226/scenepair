@@ -19,6 +19,7 @@ from .models import (
     SeedReview,
 )
 from .services import SeedServiceError, decide_review
+from .validity import cohort_supply
 
 
 def is_reviewer(user):
@@ -40,11 +41,11 @@ class SeedCohortAdmin(admin.ModelAdmin):
 
     @admin.display(description="준비 완료 제품")
     def prepared_products(self, obj):
-        return SeedPreparation.objects.filter(status="prepared", current_product_review__cohort=obj).count()
+        return cohort_supply(obj)[0]
 
     @admin.display(description="승인 소재")
     def prepared_creatives(self, obj):
-        return SeedApprovalItem.objects.filter(batch__preparation__status="prepared", batch__product_review__cohort=obj, batch__revoked_at__isnull=True).count()
+        return cohort_supply(obj)[1]
 
 
 @admin.register(SeedPreparation)

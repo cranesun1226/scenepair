@@ -25,18 +25,23 @@ export class ApiError extends Error {
 }
 
 let csrfToken: string | null = null;
+let csrfRequest: Promise<string> | null = null;
 
 export async function prepareCsrf(force = false) {
   if (csrfToken && !force) return csrfToken;
-  const response = await fetch("/api/auth/csrf/", {
-    credentials: "same-origin",
-    cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw new ApiError("보안 연결을 준비하지 못했어요.", response.status);
-  const data = (await response.json()) as { csrf_token: string };
-  csrfToken = data.csrf_token;
-  return csrfToken;
+  if (csrfRequest) return csrfRequest;
+  csrfRequest = (async () => {
+    const response = await fetch("/api/auth/csrf/", {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new ApiError("보안 연결을 준비하지 못했어요.", response.status);
+    const data = (await response.json()) as { csrf_token: string };
+    csrfToken = data.csrf_token;
+    return data.csrf_token;
+  })().finally(() => { csrfRequest = null; });
+  return csrfRequest;
 }
 
 function errorMessage(status: number, data: ErrorEnvelope | null) {

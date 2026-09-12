@@ -29,6 +29,8 @@ class Command(BaseCommand):
         for preparation_id in due.values_list("id", flat=True):
             with transaction.atomic():
                 preparation = SeedPreparation.objects.select_for_update().select_related("project", "product").get(pk=preparation_id)
+                if preparation.seed_orders.exclude(status__in=["refunded", "cancelled", "expired", "payment_failed"]).exists():
+                    continue
                 now = timezone.now()
                 project_id = preparation.project_id
                 for asset in preparation.project.assets.exclude(status__in=["deleting", "deleted"]):

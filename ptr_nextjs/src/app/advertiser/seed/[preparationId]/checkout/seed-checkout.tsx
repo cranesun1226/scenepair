@@ -30,6 +30,8 @@ export function SeedCheckout({ preparationId }: { preparationId: string }) {
 
   const load = useCallback(async () => {
     setError("");
+    setQuote(null);
+    setConfirmations(emptyConfirmations);
     try {
       const detail = await getSeedPreparation(preparationId);
       if (!detail.preparation.can_enroll || !detail.preparation.active_batch) {

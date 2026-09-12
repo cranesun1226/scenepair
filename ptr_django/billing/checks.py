@@ -32,10 +32,10 @@ def billing_configuration_check(app_configs, **kwargs):
         ]
         invalid_test_keys = (
             settings.TOSS_TEST_CLIENT_KEY
-            and not settings.TOSS_TEST_CLIENT_KEY.lower().startswith("test_ck_")
+            and not settings.TOSS_TEST_CLIENT_KEY.startswith(("test_ck_", "test_gck_"))
         ) or (
             settings.TOSS_TEST_SECRET_KEY
-            and not settings.TOSS_TEST_SECRET_KEY.lower().startswith("test_sk_")
+            and not settings.TOSS_TEST_SECRET_KEY.startswith(("test_sk_", "test_gsk_"))
         )
         if any(live_markers) or invalid_test_keys:
             errors.append(Error("토스 live 키나 상점은 이 단계에서 사용할 수 없습니다.", id="billing.E005"))

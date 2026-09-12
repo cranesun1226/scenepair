@@ -144,6 +144,9 @@ def idempotent(request, operation, request_value, callback, *, preparation=None)
             response["Retry-After"] = "2"
             return response
         if preparation is not None:
+            from accounts.models import AdvertiserAccount
+
+            AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
             # If-Match 확인과 실제 변경이 같은 row lock 안에서 직렬화되어야 한다.
             preparation = SeedPreparation.objects.select_for_update().get(pk=preparation.pk)
             if match != preparation.lock_version:
@@ -247,7 +250,7 @@ def preparation_data(preparation, *, detailed=True):
     if detailed:
         if settings.BILLING_MODE != "test" or not preparation.advertiser.seed_billing_enabled:
             enrollment_block_reason = "BILLING_DISABLED"
-        elif preparation.seed_orders.filter(intake_lock_active=True).exists():
+        elif preparation.seed_orders.exclude(status__in=["refunded", "cancelled", "expired", "payment_failed"]).exists():
             enrollment_block_reason = "ACTIVE_ENROLLMENT"
         else:
             from .validity import SeedValidityError, validate_prepared

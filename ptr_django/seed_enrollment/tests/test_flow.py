@@ -38,8 +38,7 @@ from seed_preparation.models import SeedPreparation
 from seed_preparation.services import SeedServiceError, archive_preparation
 
 
-@override_settings(DEBUG=True, SEED_PREPARATION_ENABLED=True, BILLING_MODE="test", BILLING_PROVIDER="fake")
-class SeedEnrollmentFlowTests(TestCase):
+class SeedEnrollmentFixtures:
     def setUp(self):
         self.asset_root = tempfile.TemporaryDirectory()
         self.addCleanup(self.asset_root.cleanup)
@@ -86,6 +85,13 @@ class SeedEnrollmentFlowTests(TestCase):
         order.refresh_from_db()
         return order
 
+
+@override_settings(DEBUG=True, SEED_PREPARATION_ENABLED=True, BILLING_MODE="test", BILLING_PROVIDER="fake")
+class SeedEnrollmentTestCase(SeedEnrollmentFixtures, TestCase):
+    pass
+
+
+class SeedEnrollmentFlowTests(SeedEnrollmentTestCase):
     def test_quote_and_order_preserve_verified_contract_assets(self):
         quote, order = self.make_order()
 
@@ -229,7 +235,7 @@ class SeedEnrollmentFlowTests(TestCase):
             def lookup_by_payment(self, payment_key, **kwargs):
                 self.lookup_calls += 1
                 return PaymentResult(
-                    "WAITING_FOR_DEPOSIT",
+                    "IN_PROGRESS",
                     payment_key,
                     kwargs["provider_order_id"],
                     kwargs["amount"],

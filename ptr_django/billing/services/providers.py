@@ -1,6 +1,7 @@
 import base64
 import hashlib
 from dataclasses import dataclass, field
+from urllib.parse import quote
 
 import httpx
 from django.conf import settings
@@ -27,6 +28,7 @@ class PaymentResult:
     mid: str
     approved_at: object = None
     cancels: tuple = field(default_factory=tuple)
+    balance_amount: int | None = None
 
 
 @dataclass(frozen=True)
@@ -55,15 +57,21 @@ class FakeProvider:
     def lookup_by_payment(self, payment_key, *, provider_order_id="", amount=0):
         return self._result(payment_key, provider_order_id, amount)
 
-    def cancel_full(self, payment_key, reason, idempotency_key, *, amount):
+    def cancel_full(self, payment_key, reason, idempotency_key, *, amount, provider_order_id="", total_amount=None):
         digest = hashlib.sha256(f"{payment_key}:{idempotency_key}".encode()).hexdigest()[:32]
-        return CancelResult(f"fake_cancel_{digest}", amount, timezone.now())
+        return PaymentResult(
+            "CANCELED", payment_key, provider_order_id, total_amount or amount,
+            "KRW", "CARD", "test_fake", timezone.now(),
+            (CancelResult(f"fake_cancel_{digest}", amount, timezone.now()),), 0,
+        )
 
 
 class TossProvider:
     api_origin = "https://api.tosspayments.com"
 
     def _headers(self, idempotency_key=None):
+        if not settings.TOSS_TEST_SECRET_KEY.startswith(("test_sk_", "test_gsk_")):
+            raise ProviderError("TEST_PROVIDER_NOT_CONFIGURED")
         token = base64.b64encode(f"{settings.TOSS_TEST_SECRET_KEY}:".encode()).decode()
         headers = {"Authorization": f"Basic {token}", "Content-Type": "application/json"}
         if idempotency_key:
@@ -77,28 +85,53 @@ class TossProvider:
             raise ProviderError("PROVIDER_NETWORK", uncertain=method != "GET", retryable=True) from exc
         if response.status_code >= 500:
             raise ProviderError("PROVIDER_5XX", uncertain=method != "GET", retryable=True)
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ProviderError("PROVIDER_INVALID_RESPONSE", uncertain=method != "GET", retryable=True) from exc
+        if not isinstance(payload, dict):
+            raise ProviderError("PROVIDER_INVALID_RESPONSE", uncertain=method != "GET", retryable=True)
         if response.status_code >= 400:
-            code = str(response.json().get("code", "PROVIDER_REJECTED"))[:64]
-            raise ProviderError(code, uncertain=False, retryable=False)
-        return response.json()
+            code = str(payload.get("code", "PROVIDER_REJECTED"))[:64]
+            retryable = response.status_code == 429 or code in {
+                "NOT_FOUND_PAYMENT", "PAYMENT_NOT_FOUND", "ALREADY_PROCESSED_PAYMENT",
+                "ALREADY_CANCELED_PAYMENT", "DUPLICATED_REQUEST",
+            }
+            raise ProviderError(code, uncertain=method != "GET", retryable=retryable)
+        return payload
 
     def _normalize(self, payload):
+        def amount(value):
+            if type(value) is not int or value < 0:
+                raise ProviderError("PROVIDER_INVALID_AMOUNT")
+            return value
+
+        def timestamp(value):
+            try:
+                parsed = parse_datetime(str(value))
+            except ValueError:
+                parsed = None
+            if not parsed or timezone.is_naive(parsed):
+                raise ProviderError("PROVIDER_INVALID_TIMESTAMP")
+            return parsed
+
         raw_method = str(payload.get("method", ""))
         method = {"카드": "CARD"}.get(raw_method, raw_method)
         cancels = tuple(
             CancelResult(
                 str(item.get("transactionKey", "")),
-                int(item.get("cancelAmount", 0)),
-                parse_datetime(str(item.get("canceledAt", ""))),
+                amount(item.get("cancelAmount")),
+                timestamp(item.get("canceledAt")),
             )
             for item in payload.get("cancels") or []
-            if item.get("transactionKey") and item.get("canceledAt")
+            if item.get("cancelStatus") == "DONE" and item.get("transactionKey")
         )
         return PaymentResult(
             str(payload.get("status", "")), str(payload.get("paymentKey", "")),
-            str(payload.get("orderId", "")), int(payload.get("totalAmount", 0)),
+            str(payload.get("orderId", "")), amount(payload.get("totalAmount")),
             str(payload.get("currency", "")), method,
-            str(payload.get("mId", "")), payload.get("approvedAt"), cancels,
+            str(payload.get("mId", "")), timestamp(payload["approvedAt"]) if payload.get("approvedAt") else None,
+            cancels, amount(payload["balanceAmount"]) if "balanceAmount" in payload else None,
         )
 
     def confirm(self, payment_key, provider_order_id, amount, idempotency_key):
@@ -106,22 +139,21 @@ class TossProvider:
         return self._normalize(payload)
 
     def lookup_by_order(self, provider_order_id, **kwargs):
-        return self._normalize(self._request("GET", f"/v1/payments/orders/{provider_order_id}"))
+        return self._normalize(self._request("GET", f"/v1/payments/orders/{quote(provider_order_id, safe='')}"))
 
     def lookup_by_payment(self, payment_key, **kwargs):
-        return self._normalize(self._request("GET", f"/v1/payments/{payment_key}"))
+        return self._normalize(self._request("GET", f"/v1/payments/{quote(payment_key, safe='')}"))
 
-    def cancel_full(self, payment_key, reason, idempotency_key, *, amount):
-        payload = self._request("POST", f"/v1/payments/{payment_key}/cancel", json={"cancelReason": reason, "cancelAmount": amount}, idempotency_key=idempotency_key)
-        result = self._normalize(payload)
-        if not result.cancels:
-            raise ProviderError("CANCEL_NOT_CONFIRMED", uncertain=True, retryable=True)
-        return result.cancels[-1]
+    def cancel_full(self, payment_key, reason, idempotency_key, *, amount, **kwargs):
+        payload = self._request("POST", f"/v1/payments/{quote(payment_key, safe='')}/cancel", json={"cancelReason": reason, "cancelAmount": amount}, idempotency_key=idempotency_key)
+        return self._normalize(payload)
 
 
 def get_provider(provider=None):
     selected = provider or settings.BILLING_PROVIDER
     if selected == "fake":
+        if not settings.DEBUG:
+            raise ProviderError("FAKE_PROVIDER_FORBIDDEN")
         return FakeProvider()
     if selected == "toss":
         return TossProvider()
