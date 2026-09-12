@@ -608,6 +608,7 @@ def resolve_work_item(request):
     if error:
         return error
     source_kind = request.query_params.get("kind")
+    source_kind = {"legacy_product": "product", "legacy_project": "project"}.get(source_kind, source_kind)
     try:
         source_id = uuid.UUID(request.query_params.get("id", ""))
     except ValueError:
@@ -615,6 +616,23 @@ def resolve_work_item(request):
     if source_kind == "preparation":
         preparation = get_object_or_404(queryset(advertiser), pk=source_id)
     else:
+        preparation = (
+            queryset(advertiser).filter(Q(product_id=source_id) | Q(source_product_id=source_id)).first()
+            if source_kind == "product"
+            else queryset(advertiser).filter(project_id=source_id).first()
+            if source_kind == "project"
+            else None
+        )
+        if preparation:
+            return no_store(
+                Response(
+                    {
+                        "preparation_id": str(preparation.id),
+                        "redirect_to": f"/advertiser/seed/{preparation.id}",
+                        "migration_state": preparation.migration_state,
+                    }
+                )
+            )
         link = SeedLegacyLink.objects.filter(
             advertiser=advertiser,
             source_kind=("product" if source_kind == "product" else "project"),

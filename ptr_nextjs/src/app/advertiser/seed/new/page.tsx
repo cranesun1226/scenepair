@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { SeedPreparationForm } from "./seed-preparation-form";
 
-export const metadata: Metadata = { title: "Seed 제품 준비", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "광고 만들기", robots: { index: false, follow: false } };
 
 export default async function NewSeedPage({ searchParams }: { searchParams: Promise<{ url?: string; product_id?: string }> }) {
   const params = await searchParams;

@@ -36,11 +36,17 @@ export type SeedRevision = {
 export type SeedDraft = {
   id: string; slot: number; current_revision: SeedRevision | null;
   selectable: boolean; unselectable_reason: string | null;
+  assessment: null | { id: string; outcome: "pass" | "review_required" | "input_required" | "block" | "retryable_failure"; reason_codes: string[] };
 };
 
 export type SeedPreparation = {
   id: string; product_id: string; project_id: string; status: SeedStatus; status_label: string;
   lock_version: number; input_version: number;
+  workflow_version: 1 | 2;
+  automation_state: "idle" | "running" | "paused" | "finished";
+  pause_reason: string;
+  migration_state: "ready" | "copying" | "failed" | "deferred";
+  origin: "native" | "legacy_import";
   product_input: { url: string; manual_input: SeedManualInput; rights_attested_at: string | null; rights_notice_version: string };
   resolved_product: null | { name: string; provider_name: string; url: string; description: string; target_audience: string; benefits: string[]; price_text: string };
   analysis: null | {
@@ -57,19 +63,26 @@ export type SeedPreparation = {
   drafts: SeedDraft[];
   active_batch: null | { id: string; snapshot_hash: string; approved_at: string; items: Array<{ slot: number; revision_id: string; payload: SeedRevision["payload"]; asset_id: string; destination_url: string; content_url: string }>; budget_notice: { unit_amount: number; selected_count: number; total_amount: number; charged_amount: number } };
   current_product_review: null | { id: string; kind: "product"; status: string };
+  current_product_assessment: null | { id: string; outcome: "pass" | "review_required" | "input_required" | "block" | "retryable_failure"; reason_codes: string[]; requested_fields: string[]; policy_version: string };
   current_review: null | { id: string; kind: "product" | "creative"; status: string; requested_at: string; decided_at: string | null; public_reason: string; requested_fields: string[]; problem_revision_ids: string[]; return_to: string };
   public_history: Array<{ id: string; event_type: string; occurred_at: string; public_reason: string }>;
+  approval_readiness: { eligible_revision_ids: string[]; review_required_revision_ids: string[]; blocked_revision_ids: string[] };
+  capabilities: { can_save: boolean; can_start_ai: boolean; can_checkout: boolean };
   allowed_actions: string[]; updated_at: string; prepared_at: string | null; archived_at: string | null;
   can_enroll: boolean; enrollment_block_reason: string;
 };
 
 export type SeedListItem = {
-  id: string; product_name: string; domain: string; status: SeedStatus; status_label: string;
-  cohort_name: string | null; ready_count: number; selected_count: number; updated_at: string; next_action: string | null;
+  id: string; kind: "preparation" | "legacy_product" | "legacy_project"; product_name: string; domain: string;
+  status: SeedStatus | "migration_pending"; status_label: string;
+  cohort_name?: string | null; ready_count?: number; selected_count?: number; updated_at: string; next_action: string | null;
+  migration_state?: "pending" | "ready" | "copying" | "failed" | "deferred";
+  canonical_preparation_id?: string | null;
 };
 
 export type SeedEnvelope = { preparation: SeedPreparation; run: SeedRun | null; batch_id?: string };
-export type SeedList = { items: SeedListItem[]; next_cursor: string | null; active_count: number };
+export type SeedWorkFilter = "all" | "mine" | "ai" | "review" | "prepared" | "archived";
+export type SeedList = { items: SeedListItem[]; next_cursor: string | null; active_count: number; creation_limit: number; counts: Record<SeedWorkFilter, number> };
 
 type SeedRequestOptions = {
   method: Exclude<ApiMethod, "GET">;
@@ -119,6 +132,10 @@ export async function getSeedPreparation(id: string) {
   return api<SeedEnvelope>(`advertiser/seed-preparations/${id}/`);
 }
 
+export async function getSeedWorkItems(filter: SeedWorkFilter) {
+  return api<SeedList>(`advertiser/work-items/?filter=${filter}`);
+}
+
 export async function mutateSeed(id: string, action: string, version: number, body: unknown) {
   return idempotentSeedRequest<SeedEnvelope>(`advertiser/seed-preparations/${id}/${action}/`, {
     method: "POST", version, body, timeout: 30_000,
@@ -126,4 +143,5 @@ export async function mutateSeed(id: string, action: string, version: number, bo
 }
 
 export const SEED_RIGHTS_NOTICE = "creative-assets-2026-09.v1";
-export const SEED_APPROVAL_NOTICE = "seed-preparation-2026-09.v1";
+export const SEED_APPROVAL_NOTICE_V1 = "seed-preparation-2026-09.v1";
+export const SEED_APPROVAL_NOTICE = "seed-preparation-2026-09.v2";

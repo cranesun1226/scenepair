@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Download, LoaderCircle, Pencil, RefreshCw, Sparkles, X } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { CreativeDraft, CreativeProject, creativeStatusLabel, getCreativeProject, mutationHeaders } from "@/lib/creatives";
@@ -17,6 +18,7 @@ const stageLabels: Record<string, string> = {
 };
 
 export function CreativeWorkspace({ projectId }: { projectId: string }) {
+  const router = useRouter();
   const [project, setProject] = useState<CreativeProject | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -29,9 +31,14 @@ export function CreativeWorkspace({ projectId }: { projectId: string }) {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    try { setProject(await getCreativeProject(projectId)); setError(""); }
-    catch (caught) { setError(caught instanceof Error ? caught.message : "프로젝트를 불러오지 못했어요."); }
-  }, [projectId]);
+    try {
+      const resolved = await api<{ redirect_to: string }>(`advertiser/work-items/resolve/?kind=project&id=${encodeURIComponent(projectId)}`);
+      router.replace(resolved.redirect_to);
+    } catch {
+      try { setProject(await getCreativeProject(projectId)); setError(""); }
+      catch (caught) { setError(caught instanceof Error ? caught.message : "프로젝트를 불러오지 못했어요."); }
+    }
+  }, [projectId, router]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
