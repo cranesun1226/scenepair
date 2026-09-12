@@ -373,7 +373,9 @@ def migrate_seed_workflow(*, apply=False, batch_size=100, resume_after=None):
         "failed": 0,
         "copies": 0,
     }
-    products = Product.objects.select_related("advertiser").order_by("id")
+    products = Product.objects.filter(advertiser__isnull=False).select_related(
+        "advertiser"
+    ).order_by("id")
     if resume_after:
         products = products.filter(id__gt=resume_after)
     for product in products[:batch_size]:

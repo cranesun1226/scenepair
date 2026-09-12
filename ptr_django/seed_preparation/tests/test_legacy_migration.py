@@ -142,6 +142,18 @@ class SeedLegacyMigrationTests(SeedApiMixin, TestCase):
             original,
         )
 
+    def test_public_product_without_advertiser_is_not_a_migration_candidate(self):
+        Product.objects.create(
+            name="공개 추천 제품",
+            url="https://example.com/public",
+            advertiser=None,
+        )
+
+        result = migrate_seed_workflow(apply=False)
+
+        self.assertEqual(result["products"], 1)
+        self.assertEqual(result["ready"], 1)
+
     def test_missing_file_is_failed_without_exposing_partial_target(self):
         self.add_revision(store=False)
 

@@ -26,6 +26,11 @@ function itemHref(item: SeedListItem) {
   return `/advertiser/creatives/${item.id}`;
 }
 
+function itemStatusLabel(item: SeedListItem) {
+  if (item.active_order) return item.active_order.status_label;
+  return item.status === "prepared" ? "광고 준비 완료" : item.status_label;
+}
+
 export function SeedPreparationList({ billingEnabled }: { billingEnabled: boolean }) {
   const router = useRouter();
   const [filter, setFilter] = useState<SeedWorkFilter>("all");
@@ -72,7 +77,7 @@ export function SeedPreparationList({ billingEnabled }: { billingEnabled: boolea
       const href = item.active_order ? `/advertiser/seed/orders/${item.active_order.id}` : itemHref(item);
       const legacy = item.kind !== "preparation";
       return <article className={`seed-card ${legacy ? "seed-card-legacy" : ""}`} key={`${item.kind}-${item.id}`}>
-        <div className="seed-card-main">{item.thumbnail_url && <img className="seed-card-thumbnail" src={item.thumbnail_url} alt="" />}<div className="seed-card-title"><span className={`seed-status seed-status-${item.status}`}>{item.active_order?.status_label ?? item.status_label}</span><h2><Link href={href}>{item.product_name || item.domain || "이름 없는 제품"}</Link></h2><p>{item.domain}</p></div><Link className="seed-card-link" href={href}>{item.active_order ? "진행 중인 참가 확인" : nextLabels[item.status] ?? "내용 보기"}<ArrowRight aria-hidden="true" /></Link></div>
+        <div className="seed-card-main">{item.thumbnail_url && <img className="seed-card-thumbnail" src={item.thumbnail_url} alt="" />}<div className="seed-card-title"><span className={`seed-status seed-status-${item.status}`}>{itemStatusLabel(item)}</span><h2><Link href={href}>{item.product_name || item.domain || "이름 없는 제품"}</Link></h2><p>{item.domain}</p></div><Link className="seed-card-link" href={href}>{item.active_order ? "진행 중인 참가 확인" : nextLabels[item.status] ?? "내용 보기"}<ArrowRight aria-hidden="true" /></Link></div>
         {legacy ? <p className="seed-migration-note">이전 제품과 제작 이력은 그대로 보존됩니다. 연결이 끝나면 같은 광고 작업 공간에서 이어갈 수 있어요.</p> : <dl><div><dt>경쟁군</dt><dd>{item.cohort_name || "AI 확인 후 안내"}</dd></div><div><dt>준비된 소재</dt><dd>{item.ready_count ?? 0}개</dd></div><div><dt>선택한 소재</dt><dd>{item.selected_count ?? 0}개</dd></div><div><dt>최근 변경</dt><dd><time dateTime={item.updated_at}>{new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.updated_at))}</time></dd></div></dl>}
       </article>;
     })}</div>}

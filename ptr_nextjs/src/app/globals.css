@@ -459,7 +459,7 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .seed-creative-copy { padding:18px; }.seed-creative-copy > span { color:#55772e; font-size:12px; font-weight:700; }.seed-creative-copy h3 { margin-top:5px; font-size:19px; line-height:1.45; }.seed-creative-copy > p { margin-top:8px; color:var(--muted); font-size:14px; line-height:1.7; }.seed-creative-copy dl { margin:16px 0 0; display:grid; gap:8px; }.seed-creative-copy dl div { display:grid; grid-template-columns:70px 1fr; gap:8px; font-size:12px; }.seed-creative-copy dt { color:var(--muted); }.seed-creative-copy dd { margin:0; }.seed-creative-copy small { margin-top:12px; display:block; color:var(--amber-ink); }
 .seed-ad-meta { margin-top:14px; padding:12px; display:grid; gap:3px; background:var(--surface-subtle); border-radius:9px; }.seed-ad-meta p { color:var(--muted); font-size:12px; }.seed-ad-meta strong { margin-top:5px; font-size:12px; }.seed-ad-meta small { margin:0; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }.seed-ad-meta span { margin-top:6px; width:max-content; padding:5px 8px; background:white; border:1px solid var(--line); border-radius:6px; font-size:11px; font-weight:700; }
 .seed-creative-actions { padding:10px; display:grid; grid-template-columns:repeat(2,1fr); gap:6px; border-top:1px solid var(--line); }.seed-creative-actions button { min-height:40px; padding:6px; display:inline-flex; align-items:center; justify-content:center; gap:5px; background:white; border:1px solid var(--line); border-radius:8px; font-size:12px; }.seed-creative-actions button:hover { background:var(--brand-soft); }.seed-creative-actions svg { width:14px; }
-.seed-selection-bar { margin-top:20px; padding:18px 20px; position:sticky; bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:20px; color:white; background:#19231df2; border-radius:14px; box-shadow:0 12px 30px #19231d33; }.seed-selection-bar > div { display:grid; }.seed-selection-bar span { color:#d9ded9; font-size:13px; }.seed-selection-bar .button { color:var(--ink); background:var(--lime); border-color:var(--lime); }
+.seed-selection-bar { margin-top:20px; padding:18px 20px; display:flex; align-items:center; justify-content:space-between; gap:20px; color:white; background:#19231df2; border-radius:14px; box-shadow:0 12px 30px #19231d33; }.seed-selection-bar > div { display:grid; }.seed-selection-bar span { color:#d9ded9; font-size:13px; }.seed-selection-bar .button { color:var(--ink); background:var(--lime); border-color:var(--lime); }
 .seed-job-progress { margin:13px 0 0; padding:0; display:flex; flex-wrap:wrap; gap:7px; list-style:none; }
 .seed-job-progress li { padding:4px 8px; color:var(--muted); background:#f0f2ee; border-radius:999px; font-size:11px; }
 .seed-job-progress li.complete { color:#365019; background:var(--brand-soft); }.seed-job-progress li.current { color:var(--amber-ink); background:var(--amber-soft); font-weight:700; }
@@ -502,7 +502,7 @@ h1 { font-weight:750; letter-spacing:-.055em; }
  .seed-tabs { gap:15px; overflow-x:auto; }.seed-tabs button { flex:0 0 auto; font-size:14px; }
  .seed-processing,.seed-waiting { align-items:flex-start; flex-wrap:wrap; }.seed-processing > div,.seed-waiting > div { min-width:calc(100% - 50px); }.seed-processing .button,.seed-waiting .button { width:100%; }
  .seed-inline-actions { flex-direction:column; }.seed-inline-actions .button { width:100%; }
- .seed-creative-card { display:block; }.seed-selection-bar { bottom:8px; align-items:stretch; flex-direction:column; }.seed-selection-bar .button { width:100%; }
+ .seed-creative-card { display:block; }.seed-selection-bar { position:sticky; bottom:8px; padding:12px; gap:8px; }.seed-selection-bar span { display:none; }.seed-selection-bar .button { min-width:190px; padding-inline:12px; }
  .seed-prepared { grid-template-columns:auto minmax(0,1fr); }.seed-prepared > .button,.seed-prepared-actions { grid-column:1/-1; width:100%; }
  .seed-product-panel dl > div { grid-template-columns:1fr; gap:4px; }
  .seed-budget { grid-template-columns:1fr; gap:9px; }.seed-approval-items article { grid-template-columns:62px 1fr; }.seed-approval-items img { width:62px; }
@@ -511,6 +511,7 @@ h1 { font-weight:750; letter-spacing:-.055em; }
  .seed-card dl { grid-template-columns:1fr; }.seed-section-title { gap:10px; }.seed-section-title > span { width:31px; height:31px; }
  .seed-form > section,.seed-work-panel,.seed-creative-panel,.seed-product-panel,.seed-history,.seed-prepared { padding-inline:14px; }
  .seed-approval-dialog { width:calc(100% - 12px); }.seed-dialog-heading,.seed-approval-items,.seed-confirmations { padding-inline:16px; }.seed-budget { margin-inline:16px; }.seed-approval-dialog > .button { width:calc(100% - 32px); margin-inline:16px; }
+ .seed-selection-bar .button { min-width:160px; font-size:13px; }
 }
 
 /* AI 광고 소재: 입력, 검토, 등록의 상태를 한 흐름으로 읽을 수 있게 구성한다. */
