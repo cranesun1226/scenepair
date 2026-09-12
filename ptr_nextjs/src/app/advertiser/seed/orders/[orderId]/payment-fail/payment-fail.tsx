@@ -18,5 +18,5 @@ export function PaymentFail({ orderId }: { orderId: string }) {
     setMessage(messages[params.get("code") ?? ""] ?? "테스트 결제 창을 완료하지 못했어요.");
     window.history.replaceState({}, "", `/advertiser/seed/orders/${orderId}/payment-fail`);
   }, [orderId, params]);
-  return <section className="payment-result"><AlertCircle /><span>테스트 결제 · 실제 청구 없음</span><h1>{message}</h1><p>브라우저의 실패 안내만으로 주문을 실패 처리하지 않습니다. 먼저 서버에 저장된 주문 상태를 확인해주세요.</p><div><Link className="button" href={`/advertiser/seed/orders/${orderId}`}>주문 상태 확인</Link><Link className="button secondary" href={`/advertiser/seed/orders/${orderId}/pay`}>결제 화면 다시 보기</Link></div></section>;
+  return <section className="payment-result"><AlertCircle /><span>테스트 결제 · 실제 청구 없음</span><h1>{message}</h1><p>결제가 완료되었는지 주문 상태를 먼저 확인해주세요. 결제 대기 상태라면 같은 주문에서 다시 진행할 수 있어요.</p><div><Link className="button" href={`/advertiser/seed/orders/${orderId}`}>주문 상태 확인</Link><Link className="button secondary" href={`/advertiser/seed/orders/${orderId}/pay`}>결제 화면 다시 보기</Link></div></section>;
 }
