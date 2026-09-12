@@ -20,11 +20,11 @@ export function LoginPanel({ onPreview, defaultReturnTo = "/advertiser" }: { onP
   return <section className="entry-welcome" aria-labelledby="login-title">
     <h2 id="login-title">좋은 제품의 첫 광고,<br /><span>검토부터 차근차근.</span></h2>
     <p>제품 URL을 분석하고 서로 다른 광고 방향을 준비하세요.<br />운영팀이 제품과 승인 소재를 직접 확인합니다.</p>
-    <div className="entry-promotion"><span>Seed 광고 준비</span><strong>소재당 향후 광고비 안내 <em>10,000</em>원</strong><p>현재 결제액 0원 · 광고 집행 전 조건을 다시 승인합니다.</p></div>
+    <div className="entry-promotion"><span>Seed 광고 준비</span><strong>광고 준비는 <em>0</em>원</strong><p>제품 분석부터 소재 검토까지 · 실제 광고비는 참가 전에 안내해요.</p></div>
     {reasons[reason] && <div className="notice auth-notice" role="alert">{reasons[reason]}</div>}
     <KakaoLoginButton returnTo={returnTo} label="카카오로 시작하기" />
     <p className="entry-auth-hint">처음이어도, 이미 가입했어도 같은 버튼으로 시작해요.</p>
-    <details className="entry-details"><summary>시작하면 무엇을 할 수 있나요? <ChevronDown size={16} aria-hidden="true" /></summary><div><p><strong>제품 분석</strong> URL과 직접 입력한 근거를 구분해요.</p><p><strong>운영 검토</strong> 제품 적합성과 경쟁군을 먼저 확인해요.</p><p><strong>소재 승인</strong> 실제 이미지와 문구를 보고 1~3개를 선택해요.</p><small>이번 단계에서는 결제·광고 집행·성과 생성을 하지 않습니다.</small></div></details>
-    <button className="entry-preview" onClick={onPreview}>먼저 광고 관리 화면 둘러보기</button>
+    <details className="entry-details"><summary>시작하면 무엇을 할 수 있나요? <ChevronDown size={16} aria-hidden="true" /></summary><div><p><strong>제품 분석</strong> URL과 직접 입력한 근거를 구분해요.</p><p><strong>운영 검토</strong> 제품 적합성과 비슷한 고객을 위한 제품끼리 묶어요.</p><p><strong>소재 승인</strong> 실제 이미지와 문구를 보고 1~3개를 선택해요.</p><small>준비가 끝나도 자동으로 결제하거나 광고를 시작하지 않아요.</small></div></details>
+    <button className="entry-preview" onClick={onPreview}>먼저 준비 화면 둘러보기</button>
   </section>;
 }
