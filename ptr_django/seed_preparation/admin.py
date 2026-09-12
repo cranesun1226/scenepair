@@ -16,6 +16,8 @@ from .models import (
     SeedAssessment,
     SeedCohort,
     SeedEvent,
+    SeedLegacyLink,
+    SeedLegacyObjectMap,
     SeedPreparation,
     SeedReview,
     SeedWorkflowOperation,
@@ -169,6 +171,8 @@ class SeedReviewAdmin(admin.ModelAdmin):
     SeedApprovalBatch,
     SeedApprovalItem,
     SeedEvent,
+    SeedLegacyLink,
+    SeedLegacyObjectMap,
 )
 class SeedAuditAdmin(admin.ModelAdmin):
     readonly_fields = ()
