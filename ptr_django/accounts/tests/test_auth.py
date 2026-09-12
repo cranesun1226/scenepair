@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import Client, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 
 from accounts.models import (
     AccountProfile,
@@ -16,8 +16,33 @@ from accounts.models import (
     OAuthAttempt,
     SocialIdentity,
 )
-from accounts.services.auth import identity_hmac
+from accounts.services.auth import AuthFlowError, identity_hmac, validate_return_to
 from accounts.services.kakao import KakaoIdentity
+
+
+class ReturnPathTests(SimpleTestCase):
+    def test_seed_and_billing_routes_can_resume_after_login(self):
+        identifier = "a89a32ca-1bb2-47fe-a924-69f396c8de82"
+        paths = [
+            "/advertiser/seed", "/advertiser/seed/new",
+            "/advertiser/seed/enrollments", "/advertiser/billing",
+            f"/advertiser/seed/{identifier}", f"/advertiser/seed/{identifier}/checkout",
+            f"/advertiser/seed/orders/{identifier}",
+            *[f"/advertiser/seed/orders/{identifier}/{step}" for step in ("pay", "payment-return", "payment-fail")],
+        ]
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(validate_return_to(path), path)
+
+    def test_return_paths_reject_external_or_unrecognized_destinations(self):
+        identifier = "a89a32ca-1bb2-47fe-a924-69f396c8de82"
+        for path in [
+            "https://example.com", "//example.com", "/advertiser/seed/new?next=//example.com",
+            f"/advertiser/seed/{identifier}/pay", f"/advertiser/seed/orders/{identifier}/checkout",
+            f"/advertiser/seed/{identifier}#fragment", "/advertiser/seed/------------------------------------",
+        ]:
+            with self.subTest(path=path), self.assertRaises(AuthFlowError):
+                validate_return_to(path)
 
 
 @override_settings(
@@ -154,6 +179,13 @@ class KakaoAuthFlowTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"]["code"], "INVALID_RETURN_TO")
+
+    def test_seed_checkout_destination_survives_signup(self):
+        destination = "/advertiser/seed/a89a32ca-1bb2-47fe-a924-69f396c8de82/checkout"
+        self.callback(self.start(return_to=destination))
+        response = self.post("/api/account/signup/complete/", self.signup_payload("데모 광고주"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["next_path"], destination)
 
     def test_signup_rejects_stale_or_missing_consents(self):
         self.callback(self.start())

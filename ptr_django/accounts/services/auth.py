@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import re
 import secrets
 import uuid
 from datetime import timedelta
@@ -49,8 +50,25 @@ def identity_hmac(subject):
 def validate_return_to(value):
     if value is None:
         return "/advertiser"
-    if value in {"/advertiser", "/advertiser/products/new", "/account"}:
+    if value in {
+        "/advertiser", "/advertiser/products/new", "/account",
+        "/advertiser/seed", "/advertiser/seed/new",
+        "/advertiser/seed/enrollments", "/advertiser/billing",
+    }:
         return value
+    seed_path = re.fullmatch(
+        r"/advertiser/seed/(?:(?P<order>orders)/)?(?P<id>[0-9a-fA-F-]{36})"
+        r"(?:/(?P<step>checkout|pay|payment-return|payment-fail))?", value,
+    )
+    if seed_path:
+        step = seed_path.group("step")
+        allowed_steps = {None, "pay", "payment-return", "payment-fail"} if seed_path.group("order") else {None, "checkout"}
+        try:
+            uuid.UUID(seed_path.group("id"))
+            if step in allowed_steps:
+                return value
+        except ValueError:
+            pass
     prefix = "/advertiser/products/"
     if value.startswith(prefix) and "?" not in value and "#" not in value:
         try:

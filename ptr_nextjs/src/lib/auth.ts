@@ -23,7 +23,7 @@ export function allowedNextPath(path?: string) {
   if (!path) return "/advertiser";
   if (["/advertiser", "/advertiser/products/new", "/account"].includes(path)) return path;
   if (["/advertiser/seed", "/advertiser/seed/new", "/advertiser/seed/enrollments", "/advertiser/billing"].includes(path)) return path;
-  if (/^\/advertiser\/seed\/[0-9a-f-]{36}$/i.test(path)) return path;
+  if (/^\/advertiser\/seed\/[0-9a-f-]{36}(?:\/checkout)?$/i.test(path)) return path;
   if (/^\/advertiser\/seed\/orders\/[0-9a-f-]{36}(?:\/(?:pay|payment-return|payment-fail))?$/i.test(path)) return path;
   if (/^\/advertiser\/products\/[0-9a-f-]{36}$/i.test(path)) return path;
   return "/advertiser";
