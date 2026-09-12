@@ -17,11 +17,8 @@
   {% if decision_form %}
     <fieldset class="module aligned">
       <h2>운영 검토 결정</h2>
-      <form method="post" action="{{ decision_url }}">
-        {% csrf_token %}
-        {{ decision_form.as_div }}
-        <div class="submit-row"><input type="submit" value="결정 저장"></div>
-      </form>
+      {{ decision_form.as_div }}
+      <div class="submit-row"><input type="submit" value="결정 저장" formaction="{{ decision_url }}" formmethod="post"></div>
     </fieldset>
   {% endif %}
 {% endblock %}

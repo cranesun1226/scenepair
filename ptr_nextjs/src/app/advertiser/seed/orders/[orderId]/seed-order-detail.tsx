@@ -15,6 +15,9 @@ const eventLabels: Record<string, string> = {
   cancelled_without_charge: "미청구 주문 취소",
   refund_requested: "원결제 환급 요청",
   refund_completed: "원결제 환급 완료",
+  operator_refresh: "운영팀 결제 상태 확인 요청",
+  operator_cancel: "운영팀 주문 전체 취소 요청",
+  operator_refund_remaining: "운영팀 잔여액 환급 요청",
 };
 
 export function SeedOrderDetail({ orderId }: { orderId: string }) {
@@ -51,7 +54,10 @@ export function SeedOrderDetail({ orderId }: { orderId: string }) {
     if (!order) return;
     setBusy("refresh"); setError("");
     try { await refreshSeedPayment(order); await load(); }
-    catch (caught) { if (!(caught instanceof ApiError && ["REQUEST_IN_PROGRESS", "RATE_LIMITED"].includes(caught.code))) setError(caught instanceof Error ? caught.message : "상태를 확인하지 못했어요."); }
+    catch (caught) {
+      if (caught instanceof ApiError && ["VERSION_CONFLICT", "REQUEST_IN_PROGRESS", "RATE_LIMITED"].includes(caught.code)) await load();
+      else setError(caught instanceof Error ? caught.message : "상태를 확인하지 못했어요.");
+    }
     finally { setBusy(""); }
   }
 
