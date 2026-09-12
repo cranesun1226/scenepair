@@ -80,7 +80,7 @@ export type BillingTransaction = {
   id: string;
   type: "capture" | "reserve" | "release" | "refund_hold" | "refund_settle";
   order_id: string;
-  enrollment_id: string | null;
+  enrollment_ids: string[];
   amount: number;
   occurred_at: string;
 };
@@ -117,8 +117,11 @@ export function getSeedOrder(orderId: string) {
   return api<SeedOrder>(`seed-orders/${orderId}/`);
 }
 
-export function getSeedOrders(status?: string) {
-  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+export function getSeedOrders(status?: string, cursor?: string) {
+  const params = new URLSearchParams();
+  if (status) params.set("status", status);
+  if (cursor) params.set("cursor", cursor);
+  const query = params.size ? `?${params}` : "";
   return api<{ items: SeedOrder[]; next_cursor: string | null }>(`seed-orders/${query}`);
 }
 
@@ -150,6 +153,7 @@ export function getBillingBalance() {
   return api<BillingBalance>("billing/balance/");
 }
 
-export function getBillingTransactions() {
-  return api<{ items: BillingTransaction[]; next_cursor: string | null }>("billing/transactions/");
+export function getBillingTransactions(cursor?: string) {
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  return api<{ items: BillingTransaction[]; next_cursor: string | null }>(`billing/transactions/${query}`);
 }

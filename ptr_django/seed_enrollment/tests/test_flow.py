@@ -1,6 +1,7 @@
 import io
 import tempfile
 import uuid
+from unittest.mock import patch
 
 from django.core.management import call_command
 from django.test import TestCase, override_settings
@@ -13,9 +14,15 @@ from accounts.models import (
     ConsentAcceptance,
     ConsentDocument,
 )
-from billing.models import LedgerAccount, LedgerEntry, LedgerTransaction
+from billing.models import (
+    BillingWebhookInbox,
+    LedgerAccount,
+    LedgerEntry,
+    LedgerTransaction,
+)
 from billing.services.intents import confirm_intent
 from billing.services.operations import claim_operation, process_operation
+from billing.services.providers import PaymentResult
 from seed_enrollment.models import Enrollment, Order
 from seed_enrollment.services import (
     EnrollmentError,
@@ -113,6 +120,8 @@ class SeedEnrollmentFlowTests(TestCase):
         self.assertEqual(order.payment_attempt.refunded_amount, 20_000)
         self.assertEqual(sum(LedgerAccount.objects.filter(advertiser=self.advertiser).values_list("balance", flat=True)), 0)
         self.assertEqual(LedgerTransaction.objects.filter(order=order).count(), 5)
+        process_operation(operation)
+        self.assertEqual(LedgerTransaction.objects.filter(order=order).count(), 5)
 
     def test_amount_tampering_and_phase_one_mutation_are_blocked(self):
         _, order = self.make_order()
@@ -140,6 +149,54 @@ class SeedEnrollmentFlowTests(TestCase):
         self.assertTrue(created)
         self.assertFalse(replay_created)
         self.assertEqual(first.id, second.id)
+
+    def test_nonfinal_lookup_is_confirmed_once(self):
+        _quote, order = self.make_order()
+        operation, _created = confirm_intent(
+            order,
+            {
+                "payment_key": "fake_pending_then_done",
+                "provider_order_id": order.payment_attempt.provider_order_id,
+                "amount": order.total_amount,
+            },
+        )
+
+        class PendingProvider:
+            lookup_calls = 0
+            confirm_calls = 0
+
+            def lookup_by_payment(self, payment_key, **kwargs):
+                self.lookup_calls += 1
+                return PaymentResult(
+                    "WAITING_FOR_DEPOSIT",
+                    payment_key,
+                    kwargs["provider_order_id"],
+                    kwargs["amount"],
+                    "KRW",
+                    "CARD",
+                    "test_fake",
+                )
+
+            def confirm(self, payment_key, provider_order_id, amount, idempotency_key):
+                self.confirm_calls += 1
+                return PaymentResult(
+                    "DONE",
+                    payment_key,
+                    provider_order_id,
+                    amount,
+                    "KRW",
+                    "CARD",
+                    "test_fake",
+                    timezone.now(),
+                )
+
+        provider = PendingProvider()
+        with patch("billing.services.operations.get_provider", return_value=provider):
+            process_operation(operation)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.QUEUED)
+        self.assertEqual(provider.lookup_calls, 1)
+        self.assertEqual(provider.confirm_calls, 1)
 
     def test_consumed_quote_rejects_changed_contract_confirmation(self):
         quote, order = self.make_order()
@@ -274,6 +331,26 @@ class SeedEnrollmentApiTests(TestCase):
         self.assertEqual(enrollment_list.status_code, 200, enrollment_list.data)
         self.assertEqual(len(enrollment_list.data["items"]), 2)
         self.assertEqual(enrollment_list.data["items"][0]["order"]["id"], order_id)
+        ledger = self.client.get("/api/billing/transactions/")
+        self.assertEqual(ledger.status_code, 200, ledger.data)
+        reserve = next(item for item in ledger.data["items"] if item["type"] == "reserve")
+        self.assertEqual(len(reserve["enrollment_ids"]), 2)
+        self.assertNotIn("fake_private_key", str(ledger.data))
+
+        bad_webhook = self.client.post(
+            "/api/billing/webhooks/toss/",
+            {
+                "eventType": "PAYMENT_STATUS_CHANGED",
+                "data": {
+                    "orderId": created.data["payment"]["provider_order_id"],
+                    "paymentKey": "forged-key",
+                    "status": "DONE",
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(bad_webhook.status_code, 200)
+        self.assertEqual(BillingWebhookInbox.objects.count(), 0)
 
         other_user = type(self.advertiser.owner_user).objects.create_user("billing-other")
         AccountProfile.objects.create(

@@ -429,13 +429,51 @@ def transactions(request):
     order_id = request.query_params.get("order_id")
     if order_id:
         queryset = queryset.filter(order_id=order_id)
+    cursor = request.query_params.get("cursor")
+    if cursor:
+        try:
+            posted_at, identifier = signing.loads(
+                cursor,
+                salt="billing-transactions",
+                max_age=86400 * 30,
+            )
+            queryset = queryset.filter(
+                Q(posted_at__lt=posted_at)
+                | Q(posted_at=posted_at, id__lt=identifier)
+            )
+        except signing.BadSignature:
+            return enrollment_error("INVALID_REQUEST")
     items = []
-    for item in queryset[:20]:
+    rows = list(queryset[:21])
+    for item in rows[:20]:
         user_entries = [entry for entry in item.entries.all() if entry.account.kind != "pg_clearing"]
         amount = max((abs(entry.delta) for entry in user_entries), default=0)
-        enrollment_id = next((str(entry.account.enrollment_id) for entry in user_entries if entry.account.enrollment_id), None)
-        items.append({"id": str(item.id), "type": item.kind, "order_id": str(item.order_id), "enrollment_id": enrollment_id, "amount": amount, "occurred_at": item.posted_at})
-    return response({"items": items, "next_cursor": None})
+        enrollment_ids = sorted(
+            {
+                str(entry.account.enrollment_id)
+                for entry in user_entries
+                if entry.account.enrollment_id
+            }
+        )
+        items.append(
+            {
+                "id": str(item.id),
+                "type": item.kind,
+                "order_id": str(item.order_id),
+                "enrollment_ids": enrollment_ids,
+                "amount": amount,
+                "occurred_at": item.posted_at,
+            }
+        )
+    next_cursor = (
+        signing.dumps(
+            [rows[19].posted_at.isoformat(), str(rows[19].id)],
+            salt="billing-transactions",
+        )
+        if len(rows) > 20
+        else None
+    )
+    return response({"items": items, "next_cursor": next_cursor})
 
 
 @csrf_exempt
