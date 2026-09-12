@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, WithJsonSchema, model_validator
 
 
 class StrictModel(BaseModel):
@@ -33,7 +33,7 @@ class ClaimV1(StrictModel):
     confidence: float = Field(ge=0, le=1)
     valid_until: str | None
     limitations: list[str]
-    details: ClaimDetailsV1 | None = None
+    details: ClaimDetailsV1 | None
 
 
 class BrandV1(StrictModel):
@@ -178,7 +178,8 @@ class VisualV1(StrictModel):
 
 class DestinationV1(StrictModel):
     mode: Literal["direct_product", "porturun_find"]
-    url: HttpUrl | None
+    # API의 스키마에는 지원되는 문자열 제약만 보내고 내부 URL 검증은 유지한다.
+    url: Annotated[HttpUrl, WithJsonSchema({"type": "string", "minLength": 1, "maxLength": 2083})] | None
 
 
 class ClaimBindingV1(StrictModel):
@@ -204,3 +205,7 @@ class CreativePayloadV1(StrictModel):
         if self.destination.mode == "porturun_find" and self.copy_data.cta != "LEARN_MORE":
             raise ValueError("포투런 실험 목적지는 LEARN_MORE CTA만 지원합니다.")
         return self
+
+
+class CreativePlanV1(StrictModel):
+    creatives: list[CreativePayloadV1] = Field(min_length=1, max_length=3)
