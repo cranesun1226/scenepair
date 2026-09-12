@@ -17,7 +17,7 @@ validate() {
     "${compose[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
 }
 stop_writers() {
-    "${compose[@]}" stop caddy gateway next account-worker meta-worker creative-worker django
+    "${compose[@]}" stop caddy gateway next account-worker meta-worker creative-worker billing-worker django
 }
 backup() {
     : "${BACKUP_DIR:?BACKUP_DIR 절대 경로가 필요합니다}"

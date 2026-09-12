@@ -80,6 +80,13 @@ services:
       django:
         condition: service_healthy
 
+  billing-worker:
+    <<: *backend
+    command: python manage.py process_billing_jobs --loop
+    depends_on:
+      django:
+        condition: service_healthy
+
   next:
     <<: *runtime
     image: porturun-next:${RELEASE_TAG:?RELEASE_TAG가 필요합니다}
