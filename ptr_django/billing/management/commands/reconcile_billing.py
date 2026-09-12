@@ -1,7 +1,11 @@
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
-from billing.services.operations import process_operation
+from billing.services.locking import lock_order
+from billing.services.operations import _validate_result, lookup_payment, process_operation
+from billing.services.providers import ProviderError
 from seed_enrollment.models import Order
+from seed_enrollment.services.contracts import EnrollmentError
 from seed_enrollment.services.orders import enqueue
 
 
@@ -20,11 +24,17 @@ class Command(BaseCommand):
         attempt = order.payment_attempt
         self.stdout.write(f"order={order.id} status={order.status} payment={attempt.status} provider={attempt.provider}")
         if not options["apply"]:
-            self.stdout.write("read-only: --apply 없이 외부 조회나 상태 변경을 하지 않았습니다.")
+            try:
+                result = lookup_payment(attempt)
+                _validate_result(attempt, result)
+            except (ProviderError, EnrollmentError) as exc:
+                raise CommandError(f"조회 확인 필요: {exc.code}") from exc
+            self.stdout.write(f"read-only: provider_status={result.status} total={result.total_amount} cancelled={sum(item.amount for item in result.cancels)}")
             return
-        if not attempt.payment_key_hash:
-            raise CommandError("저장된 결제 확인 의도가 없습니다.")
-        operation = enqueue(attempt, "reconcile")
+        with transaction.atomic():
+            order = lock_order(order.id)
+            operation = attempt.operations.filter(kind="reconcile", state__in=["queued", "running", "retry"]).first()
+            operation = operation or enqueue(attempt, "reconcile")
         process_operation(operation)
         order.refresh_from_db()
         self.stdout.write(f"applied status={order.status}")

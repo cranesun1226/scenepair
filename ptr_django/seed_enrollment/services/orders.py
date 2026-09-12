@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from billing.models import BillingOperation, RefundRequest
 from billing.services.ledger import account_for, post
+from billing.services.locking import lock_order
 from creative_agent.services.common import content_hash
 
 from ..models import BillingEvent, Enrollment, Order
@@ -29,6 +30,7 @@ def record_event(order, event_type, *, actor=None, actor_kind="system", reason="
 
 
 def enqueue(attempt, kind, *, refund=None, amount=None):
+    # 모든 호출자는 상위 주문을 잠근다. sequence는 같은 결제에서 단조 증가한다.
     sequence = (attempt.operations.aggregate(value=Max("sequence"))["value"] or 0) + 1
     request = {"attempt_id": str(attempt.id), "kind": kind, "amount": amount}
     return BillingOperation.objects.create(
@@ -95,7 +97,7 @@ def start_refund_locked(order, *, reason, actor=None):
 
 def request_cancellation(order, *, actor, reason, note=""):
     with transaction.atomic():
-        order = Order.objects.select_for_update(of=("self",)).select_related("payment_attempt").get(pk=order.pk)
+        order = lock_order(order.pk)
         if order.status in TERMINAL or order.status in {Order.Status.REFUND_PENDING, Order.Status.MANUAL_REVIEW}:
             return order, False
         now = timezone.now()
@@ -163,7 +165,7 @@ def expire_orders(now=None):
     expired = 0
     for order in Order.objects.filter(status=Order.Status.AWAITING_PAYMENT, expires_at__lte=now):
         with transaction.atomic():
-            locked = Order.objects.select_for_update().get(pk=order.pk)
+            locked = lock_order(order.pk)
             if locked.status != Order.Status.AWAITING_PAYMENT or locked.payment_attempt.payment_key_hash:
                 continue
             locked.status = Order.Status.EXPIRED
@@ -175,7 +177,7 @@ def expire_orders(now=None):
     waiting_cutoff = now - timedelta(seconds=604_800)
     for order in Order.objects.filter(status=Order.Status.QUEUED, queued_at__lte=waiting_cutoff):
         with transaction.atomic():
-            locked = Order.objects.select_for_update().get(pk=order.pk)
+            locked = lock_order(order.pk)
             if locked.status == Order.Status.QUEUED:
                 start_refund_locked(locked, reason="waiting_expired")
                 expired += 1

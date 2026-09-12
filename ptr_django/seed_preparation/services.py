@@ -49,7 +49,7 @@ def assert_enabled(advertiser):
 def assert_no_active_enrollment(preparation):
     from seed_enrollment.models import Order
 
-    if Order.objects.filter(preparation=preparation, intake_lock_active=True).exists():
+    if Order.objects.filter(preparation=preparation).exclude(status__in=["refunded", "cancelled", "expired", "payment_failed"]).exists():
         raise SeedServiceError("ACTIVE_ENROLLMENT")
 
 
@@ -193,6 +193,7 @@ def create_preparation(user, advertiser, data):
 
 def update_preparation(preparation, data):
     with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update().select_related("project", "product", "advertiser").get(pk=preparation.pk)
         assert_enabled(locked.advertiser)
         assert_no_active_enrollment(locked)
@@ -242,6 +243,7 @@ def update_preparation(preparation, data):
 
 def start_analysis(preparation, expected_input_version):
     with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update().select_related("project", "advertiser").get(pk=preparation.pk)
         assert_enabled(locked.advertiser)
         assert_no_active_enrollment(locked)
@@ -272,6 +274,7 @@ def start_analysis(preparation, expected_input_version):
 
 def start_generation(preparation, expected_input_version):
     with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related(
             "project", "advertiser", "current_product_review__cohort"
         ).get(pk=preparation.pk)
@@ -304,6 +307,7 @@ def start_generation(preparation, expected_input_version):
 
 def cancel_run(preparation, run_id):
     with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update().select_related("project").get(pk=preparation.pk)
         assert_no_active_enrollment(locked)
         run = CreativeRun.objects.select_for_update().filter(pk=run_id, project=locked.project).first()
@@ -340,6 +344,7 @@ def revoke_batch(preparation, *, reason, actor=None):
 
 def cancel_review(preparation, review_id, actor):
     with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related("project", "current_batch").get(pk=preparation.pk)
         assert_no_active_enrollment(locked)
         review = SeedReview.objects.select_for_update().filter(pk=review_id, preparation=locked, status="pending").first()
@@ -366,6 +371,7 @@ def cancel_review(preparation, review_id, actor):
 
 def edit_draft(preparation, draft_id, data, actor):
     with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update().select_related("project").get(pk=preparation.pk)
         assert_enabled(locked.advertiser)
         assert_no_active_enrollment(locked)
@@ -432,6 +438,7 @@ def edit_draft(preparation, draft_id, data, actor):
 
 def regenerate_draft(preparation, draft_id, data, actor):
     with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related(
             "project", "advertiser", "current_product_review__cohort"
         ).get(pk=preparation.pk)
@@ -478,6 +485,7 @@ def regenerate_draft(preparation, draft_id, data, actor):
 
 def approve_revisions(preparation, data, actor):
     with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related(
             "project", "product", "current_product_review__cohort"
         ).get(pk=preparation.pk)
@@ -579,6 +587,7 @@ def approve_revisions(preparation, data, actor):
 
 def revoke_approval(preparation, batch_id, reason, actor):
     with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related("current_batch", "project").get(pk=preparation.pk)
         assert_no_active_enrollment(locked)
         if locked.status not in {SeedPreparation.Status.CREATIVE_REVIEW_PENDING, SeedPreparation.Status.PREPARED} or str(locked.current_batch_id) != str(batch_id):
@@ -597,6 +606,7 @@ def revoke_approval(preparation, batch_id, reason, actor):
 
 def edit_product(preparation):
     with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related("project", "current_batch").get(pk=preparation.pk)
         assert_no_active_enrollment(locked)
         if locked.status not in {SeedPreparation.Status.CREATIVE_EDITING, SeedPreparation.Status.PREPARED}:
@@ -612,6 +622,7 @@ def edit_product(preparation):
 
 def archive_preparation(preparation, actor):
     with transaction.atomic():
+        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related("project", "current_batch").get(pk=preparation.pk)
         assert_no_active_enrollment(locked)
         if locked.status == SeedPreparation.Status.ARCHIVED:
@@ -632,6 +643,10 @@ def decide_review(review_id, *, actor, expected_lock_version, subject_hash, deci
     requested_fields = requested_fields or []
     problem_revision_ids = problem_revision_ids or []
     with transaction.atomic():
+        preparation_id = SeedReview.objects.values_list("preparation_id", flat=True).get(pk=review_id)
+        advertiser_id = SeedPreparation.objects.values_list("advertiser_id", flat=True).get(pk=preparation_id)
+        AdvertiserAccount.objects.select_for_update().get(pk=advertiser_id)
+        SeedPreparation.objects.select_for_update().get(pk=preparation_id)
         review = SeedReview.objects.select_for_update(of=("self",)).select_related(
             "preparation__advertiser__owner_user", "preparation__project", "batch", "cohort"
         ).get(pk=review_id)

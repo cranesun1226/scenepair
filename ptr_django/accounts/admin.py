@@ -57,7 +57,10 @@ class AdvertiserAccountAdmin(admin.ModelAdmin):
         return request.user.is_superuser or request.user.groups.filter(name="seed_manager").exists()
 
     def get_readonly_fields(self, request, obj=None):
-        return ["id", "owner_user", "billing_customer_key", "created_at"]
+        fields = ["id", "owner_user", "billing_customer_key", "created_at"]
+        if not request.user.is_superuser:
+            fields.append("seed_billing_enabled")
+        return fields
 
 
 @admin.register(SocialIdentity)

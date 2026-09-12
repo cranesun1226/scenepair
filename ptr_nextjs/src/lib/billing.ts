@@ -55,12 +55,15 @@ export type SeedOrder = {
   refunded_amount: number;
   spent_amount: 0;
   created_at: string;
+  expires_at: string;
+  success_url: string;
+  fail_url: string;
   queued_at: string | null;
   waiting_expires_at: string | null;
   payment: { status: string; provider: "fake" | "toss"; provider_order_id: string; last_checked_at: string | null };
   enrollments: Array<{ id: string; slot: number; amount: number; status: string; asset_url: string }>;
   allowed_actions: string[];
-  contract?: { snapshot: EnrollmentQuote["snapshot"] & { confirmations: Record<string, boolean> }; notice_version: string; accepted_at: string };
+  contract?: null | { snapshot: EnrollmentQuote["snapshot"] & { confirmations: Record<string, boolean> }; notice_version: string; accepted_at: string };
   refund?: null | { status: string; requested_amount: number; settled_amount: number };
   events?: Array<{ type: string; reason_code: string; summary: Record<string, unknown>; occurred_at: string }>;
 };

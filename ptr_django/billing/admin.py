@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from billing.services.operator_actions import is_billing_operator
+
 from .models import (
     BillingOperation,
     BillingWebhookInbox,
@@ -14,8 +16,15 @@ from .models import (
 
 
 class BillingReadOnlyAdmin(admin.ModelAdmin):
+    def has_module_permission(self, request):
+        return is_billing_operator(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return is_billing_operator(request.user)
+
     def get_readonly_fields(self, request, obj=None):
-        return tuple(field.name for field in self.model._meta.fields)
+        excluded = set(self.exclude or ())
+        return tuple(field.name for field in self.model._meta.fields if field.name not in excluded)
 
     def has_add_permission(self, request):
         return False

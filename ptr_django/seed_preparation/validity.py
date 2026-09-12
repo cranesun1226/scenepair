@@ -117,3 +117,15 @@ def validate_prepared(preparation: SeedPreparation, *, verify_files=True):
         verified_asset = verify_asset(asset, expected_sha256=snapshot.get("asset_sha256")) if verify_files else None
         verified.append((item, snapshot, verified_asset))
     return preparation, verified
+
+
+def cohort_supply(cohort):
+    products, creatives = 0, 0
+    for preparation in SeedPreparation.objects.filter(status="prepared", current_product_review__cohort=cohort):
+        try:
+            _current, verified = validate_prepared(preparation, verify_files=False)
+        except SeedValidityError:
+            continue
+        products += 1
+        creatives += len(verified)
+    return products, creatives

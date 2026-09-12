@@ -9,7 +9,7 @@ from django.utils import timezone
 from billing.models import PaymentAttempt
 from creative_agent.services.common import content_hash
 from creative_agent.services.storage import delete_bytes, read_bytes, save_bytes
-from seed_preparation.models import SeedPreparation
+from seed_preparation.models import SeedCohort, SeedPreparation
 from seed_preparation.validity import SeedValidityError, validate_prepared
 
 from ..models import ContractAsset, EnrollmentContract, EnrollmentQuote, Order
@@ -35,6 +35,8 @@ def _assert_enabled(advertiser):
 def create_quote(advertiser, preparation_id, batch_id):
     _assert_enabled(advertiser)
     with transaction.atomic():
+        advertiser = type(advertiser).objects.select_for_update().get(pk=advertiser.pk)
+        _assert_enabled(advertiser)
         try:
             preparation = (
                 SeedPreparation.objects.select_for_update(of=("self",))
@@ -117,6 +119,7 @@ def create_order(advertiser, user, data):
     try:
         with transaction.atomic():
             advertiser = type(advertiser).objects.select_for_update().get(pk=advertiser.pk)
+            _assert_enabled(advertiser)
             try:
                 quote = EnrollmentQuote.objects.select_for_update().select_related(
                     "preparation", "batch"
@@ -143,15 +146,20 @@ def create_order(advertiser, user, data):
             if data["notice_version"] != NOTICE_VERSION or not all(data["confirmations"].values()):
                 raise EnrollmentError("NOTICE_STALE")
             preparation = SeedPreparation.objects.select_for_update().get(pk=quote.preparation_id)
+            if preparation.current_product_review_id:
+                SeedCohort.objects.select_for_update().get(pk=preparation.current_product_review.cohort_id)
             try:
                 current, verified = validate_prepared(preparation)
             except SeedValidityError as exc:
                 raise EnrollmentError(exc.code, exc.details) from exc
             if current.lock_version != quote.preparation_version or current.current_batch_id != quote.batch_id:
                 raise EnrollmentError("QUOTE_STALE")
-            if Order.objects.filter(preparation=current, intake_lock_active=True).exists():
+            unresolved_orders = Order.objects.exclude(status__in=["refunded", "cancelled", "expired", "payment_failed"])
+            if unresolved_orders.filter(preparation=current).exists():
                 raise EnrollmentError("ACTIVE_ENROLLMENT")
-            unresolved = Order.objects.filter(advertiser=advertiser, intake_lock_active=True).count()
+            if unresolved_orders.filter(advertiser=advertiser, intake_lock_active=False).exists():
+                raise EnrollmentError("ACTIVE_ENROLLMENT")
+            unresolved = unresolved_orders.filter(advertiser=advertiser).count()
             if unresolved >= 5:
                 raise EnrollmentError("LIMIT_REACHED")
             contract_snapshot = copy.deepcopy(quote.snapshot)
@@ -206,9 +214,11 @@ def create_order(advertiser, user, data):
 
 
 def verify_contract_assets(contract):
+    if contract.hash != content_hash(contract.snapshot):
+        raise EnrollmentError("ASSET_INVALID")
     items = {int(item["slot"]): item for item in contract.snapshot.get("items", [])}
     assets = list(contract.assets.all())
-    if len(assets) != len(items) or contract.execution_authorized:
+    if not 1 <= len(items) <= 3 or len(assets) != len(items) or contract.execution_authorized:
         raise EnrollmentError("ASSET_INVALID")
     for asset in assets:
         try:

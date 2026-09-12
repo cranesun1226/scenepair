@@ -1,0 +1,8 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<form method="post">{% csrf_token %}
+  {{ operation_form.as_p }}
+  <p>주문 상태가 바뀌었다면 상세 화면에서 최신 내용과 환급액을 다시 확인하세요.</p>
+  <a href="{% url 'admin:seed_enrollment_order_change' order.id %}">주문 상세로 돌아가기</a>
+</form>
+{% endblock %}

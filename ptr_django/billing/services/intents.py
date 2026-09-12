@@ -10,11 +10,12 @@ from seed_enrollment.services.contracts import EnrollmentError
 from seed_enrollment.services.orders import enqueue, record_event
 
 from .crypto import encrypt_payment_key, payment_key_hash
+from .locking import lock_order
 
 
 def confirm_intent(order, data):
     with transaction.atomic():
-        order = Order.objects.select_for_update(of=("self",)).select_related("payment_attempt").get(pk=order.pk)
+        order = lock_order(order.pk)
         attempt = PaymentAttempt.objects.select_for_update().get(order=order)
         if data["provider_order_id"] != attempt.provider_order_id:
             raise EnrollmentError("INVALID_REQUEST")
@@ -51,10 +52,8 @@ def confirm_intent(order, data):
 
 def enqueue_refresh(order):
     with transaction.atomic():
-        order = Order.objects.select_for_update(of=("self",)).select_related("payment_attempt").get(pk=order.pk)
+        order = lock_order(order.pk)
         attempt = PaymentAttempt.objects.select_for_update().get(order=order)
-        if not attempt.payment_key_hash:
-            raise EnrollmentError("INVALID_STATE")
         active = attempt.operations.filter(
             kind__in=[BillingOperation.Kind.CONFIRM, BillingOperation.Kind.RECONCILE],
             state__in=[BillingOperation.State.QUEUED, BillingOperation.State.RUNNING, BillingOperation.State.RETRY],

@@ -213,3 +213,8 @@ class BillingWebhookInbox(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["processed_at", "received_at"], name="billing_webhook_pending_idx")]
+
+
+class BillingWorkerHeartbeat(models.Model):
+    name = models.CharField(max_length=32, primary_key=True)
+    last_seen_at = models.DateTimeField(default=timezone.now)
