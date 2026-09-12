@@ -123,7 +123,12 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
     if (start) {
       try {
         const detail = await getSeedPreparation(id);
-        await mutateSeed(id, "start", detail.preparation.lock_version, { expected_input_version: detail.preparation.input_version });
+        await mutateSeed(id, "start", detail.preparation.lock_version, {
+          expected_input_version: detail.preparation.input_version,
+          rights_attested: true,
+          rights_notice_version: SEED_RIGHTS_NOTICE,
+          auto_generate: true,
+        });
       } catch (caught) {
         setCreated({ id, version, pendingFiles: [], start });
         handleError(caught); setBusy(""); return;

@@ -5,13 +5,14 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils import timezone
 
 from accounts.models import AdvertiserAccount
 from creative_agent.models import (
     CreativeApproval,
     CreativeDraft,
+    CreativeJob,
     CreativeProject,
     CreativeRevision,
     CreativeRun,
@@ -26,6 +27,7 @@ from .models import (
     SeedAssessment,
     SeedCohort,
     SeedEvent,
+    SeedLegacyLink,
     SeedPreparation,
     SeedReview,
     SeedWorkflowOperation,
@@ -186,6 +188,34 @@ def create_preparation(user, advertiser, data):
     with transaction.atomic():
         advertiser = AdvertiserAccount.objects.select_for_update().get(pk=advertiser.pk)
         assert_enabled(advertiser)
+        represented_products = {
+            value
+            for product_id, source_product_id in advertiser.seed_preparations.values_list(
+                "product_id", "source_product_id"
+            )
+            for value in (product_id, source_product_id)
+            if value
+        }
+        represented_projects = set(
+            advertiser.seed_preparations.values_list("project_id", flat=True)
+        ) | set(
+            SeedLegacyLink.objects.filter(
+                advertiser=advertiser,
+                source_project__isnull=False,
+                status=SeedLegacyLink.Status.READY,
+                preparation__isnull=False,
+            ).values_list("source_project_id", flat=True)
+        )
+        if (
+            Product.objects.filter(advertiser=advertiser)
+            .exclude(pk__in=represented_products)
+            .exclude(pk=data.get("product_id"))
+            .exists()
+            or CreativeProject.objects.filter(advertiser=advertiser).exclude(
+                pk__in=represented_projects
+            ).exists()
+        ):
+            raise SeedServiceError("MIGRATION_IN_PROGRESS")
         if (
             advertiser.seed_preparations.exclude(status=SeedPreparation.Status.ARCHIVED).count()
             >= advertiser.seed_creation_limit
@@ -420,6 +450,7 @@ def revalidate_import(preparation, data):
             or data["expected_input_version"] != locked.project.input_version
         ):
             raise SeedServiceError("INVALID_STATE")
+        assert_ai_available(locked.advertiser)
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
         project.rights_attested_at = timezone.now()
         project.rights_notice_version = RIGHTS_NOTICE_VERSION
@@ -656,13 +687,13 @@ def approve_revisions(preparation, data, actor):
         assert_enabled(locked.advertiser)
         assert_no_active_enrollment(locked)
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
-        use_v2 = (
-            locked.workflow_version == SeedPreparation.WorkflowVersion.UNIFIED
-            and bool(data.get("product_assessment_id"))
-        )
+        use_v2 = locked.workflow_version == SeedPreparation.WorkflowVersion.UNIFIED
         basis = locked.current_product_assessment if use_v2 else locked.current_product_review
         if locked.status != SeedPreparation.Status.CREATIVE_EDITING or not basis:
             raise SeedServiceError("INVALID_STATE")
+        expected_notice = APPROVAL_NOTICE_VERSION if use_v2 else "seed-preparation-2026-09.v1"
+        if data["notice_version"] != expected_notice:
+            raise SeedServiceError("NOTICE_STALE")
         expected_basis_id = data.get("product_assessment_id") if use_v2 else data.get("product_review_id")
         if (
             data["expected_input_version"] != project.input_version
@@ -991,12 +1022,14 @@ def decide_review(review_id, *, actor, expected_lock_version, subject_hash, deci
                     preparation.current_product_review = None
                     operation = preparation.workflow_operations.filter(
                         input_version=preparation.project.input_version,
-                        auto_generate=True,
                         authorization_expires_at__gt=now,
                         status__in=[
                             SeedWorkflowOperation.Status.RUNNING,
                             SeedWorkflowOperation.Status.PAUSED,
                         ],
+                    ).filter(
+                        Q(action=SeedWorkflowOperation.Action.REVALIDATE)
+                        | Q(auto_generate=True)
                     ).order_by("-created_at").first()
                     if operation:
                         snapshot = copy.deepcopy(
@@ -1017,6 +1050,21 @@ def decide_review(review_id, *, actor, expected_lock_version, subject_hash, deci
                             input_snapshot=snapshot,
                             workflow_operation=operation,
                         )
+                        if operation.action == SeedWorkflowOperation.Action.REVALIDATE:
+                            from creative_agent.services.pipeline import enqueue
+
+                            generation.jobs.all().delete()
+                            generation.input_snapshot["revalidate_only"] = True
+                            generation.stage = CreativeRun.Stage.VALIDATE
+                            generation.save(update_fields=["input_snapshot", "stage"])
+                            drafts = preparation.project.drafts.filter(
+                                current_revision__isnull=False,
+                                current_revision__input_version=preparation.project.input_version,
+                            )
+                            for draft in drafts:
+                                enqueue(generation, CreativeJob.Kind.VALIDATE, draft=draft)
+                            if not drafts.exists():
+                                enqueue(generation, CreativeJob.Kind.FINALIZE)
                         operation.status = SeedWorkflowOperation.Status.RUNNING
                         operation.failure_reason = ""
                         operation.save(

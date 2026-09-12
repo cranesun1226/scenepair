@@ -78,6 +78,8 @@ export type SeedListItem = {
   cohort_name?: string | null; ready_count?: number; selected_count?: number; updated_at: string; next_action: string | null;
   migration_state?: "pending" | "ready" | "copying" | "failed" | "deferred";
   canonical_preparation_id?: string | null;
+  thumbnail_url?: string | null;
+  active_order?: null | { id: string; status: string; status_label: string };
 };
 
 export type SeedEnvelope = { preparation: SeedPreparation; run: SeedRun | null; batch_id?: string };
@@ -132,8 +134,10 @@ export async function getSeedPreparation(id: string) {
   return api<SeedEnvelope>(`advertiser/seed-preparations/${id}/`);
 }
 
-export async function getSeedWorkItems(filter: SeedWorkFilter) {
-  return api<SeedList>(`advertiser/work-items/?filter=${filter}`);
+export async function getSeedWorkItems(filter: SeedWorkFilter, cursor?: string) {
+  const params = new URLSearchParams({ filter });
+  if (cursor) params.set("cursor", cursor);
+  return api<SeedList>(`advertiser/work-items/?${params}`);
 }
 
 export async function mutateSeed(id: string, action: string, version: number, body: unknown) {

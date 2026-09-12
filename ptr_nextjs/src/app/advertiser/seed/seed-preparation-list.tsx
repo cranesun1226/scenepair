@@ -31,6 +31,7 @@ export function SeedPreparationList({ billingEnabled }: { billingEnabled: boolea
   const [filter, setFilter] = useState<SeedWorkFilter>("all");
   const [data, setData] = useState<SeedList | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -42,6 +43,16 @@ export function SeedPreparationList({ billingEnabled }: { billingEnabled: boolea
     } finally { setLoading(false); }
   }, [filter, router]);
   useEffect(() => { void load(); }, [load]);
+
+  async function loadMore() {
+    if (!data?.next_cursor || loadingMore) return;
+    setLoadingMore(true); setError("");
+    try {
+      const page = await getSeedWorkItems(filter, data.next_cursor);
+      setData(current => current ? { ...page, items: [...current.items, ...page.items] } : page);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "다음 광고를 불러오지 못했어요."); }
+    finally { setLoadingMore(false); }
+  }
 
   const atLimit = Boolean(data && data.active_count >= data.creation_limit);
   return <>
@@ -58,12 +69,13 @@ export function SeedPreparationList({ billingEnabled }: { billingEnabled: boolea
     {loading && <div className="seed-list" role="status" aria-label="내 광고 목록 불러오는 중">{[1, 2, 3].map(item => <div className="seed-card seed-skeleton" key={item}><span /><span /><span /></div>)}</div>}
     {!loading && data?.items.length === 0 && !error && <section className="account-empty seed-empty"><Leaf aria-hidden="true" /><h2>{filter === "all" ? "첫 광고를 만들어보세요" : "선택한 조건에 맞는 광고가 없어요"}</h2><p>{filter === "all" ? "제품 주소와 제공자를 입력하면 AI가 광고 초안 제작까지 이어갑니다." : "다른 필터에서 광고 준비 상태를 확인해보세요."}</p>{filter === "all" ? !atLimit && <Link className="button" href="/advertiser/seed/new">광고 만들기</Link> : <button className="button secondary" onClick={() => setFilter("all")}>전체 보기</button>}</section>}
     {!loading && data && data.items.length > 0 && <div className="seed-list">{data.items.map(item => {
-      const href = itemHref(item);
+      const href = item.active_order ? `/advertiser/seed/orders/${item.active_order.id}` : itemHref(item);
       const legacy = item.kind !== "preparation";
       return <article className={`seed-card ${legacy ? "seed-card-legacy" : ""}`} key={`${item.kind}-${item.id}`}>
-        <div className="seed-card-main"><div className="seed-card-title"><span className={`seed-status seed-status-${item.status}`}>{item.status_label}</span><h2><Link href={href}>{item.product_name || item.domain || "이름 없는 제품"}</Link></h2><p>{item.domain}</p></div><Link className="seed-card-link" href={href}>{nextLabels[item.status] ?? "내용 보기"}<ArrowRight aria-hidden="true" /></Link></div>
+        <div className="seed-card-main">{item.thumbnail_url && <img className="seed-card-thumbnail" src={item.thumbnail_url} alt="" />}<div className="seed-card-title"><span className={`seed-status seed-status-${item.status}`}>{item.active_order?.status_label ?? item.status_label}</span><h2><Link href={href}>{item.product_name || item.domain || "이름 없는 제품"}</Link></h2><p>{item.domain}</p></div><Link className="seed-card-link" href={href}>{item.active_order ? "진행 중인 참가 확인" : nextLabels[item.status] ?? "내용 보기"}<ArrowRight aria-hidden="true" /></Link></div>
         {legacy ? <p className="seed-migration-note">이전 제품과 제작 이력은 그대로 보존됩니다. 연결이 끝나면 같은 광고 작업 공간에서 이어갈 수 있어요.</p> : <dl><div><dt>경쟁군</dt><dd>{item.cohort_name || "AI 확인 후 안내"}</dd></div><div><dt>준비된 소재</dt><dd>{item.ready_count ?? 0}개</dd></div><div><dt>선택한 소재</dt><dd>{item.selected_count ?? 0}개</dd></div><div><dt>최근 변경</dt><dd><time dateTime={item.updated_at}>{new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.updated_at))}</time></dd></div></dl>}
       </article>;
     })}</div>}
+    {data?.next_cursor && <button className="button secondary seed-more" type="button" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "불러오는 중…" : "더 보기"}</button>}
   </>;
 }

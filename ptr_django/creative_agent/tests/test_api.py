@@ -15,7 +15,7 @@ from creative_agent.models import CreativeProject, CreativeRun
 from growth.models import Product
 
 
-@override_settings(AI_CREATIVE_ENABLED=True)
+@override_settings(AI_CREATIVE_ENABLED=True, LEGACY_AD_WORKFLOW_WRITES_ENABLED=True)
 class CreativeApiTests(TestCase):
     def setUp(self):
         self.client = APIClient(enforce_csrf_checks=True)
@@ -75,6 +75,17 @@ class CreativeApiTests(TestCase):
         self.assertEqual(CreativeProject.objects.count(), 1)
         self.assertEqual(CreativeRun.objects.count(), 1)
         self.assertEqual(first.data["project"]["source_url"], "https://example.com/product")
+
+    @override_settings(LEGACY_AD_WORKFLOW_WRITES_ENABLED=False)
+    def test_legacy_project_creation_is_blocked(self):
+        response = self.post(
+            "/api/advertiser/creative-projects/",
+            {"manual_input": {"product_name": "우회 생성"}, "start": False},
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["error"]["code"], "USE_SEED_WORKFLOW")
+        self.assertEqual(CreativeProject.objects.count(), 0)
 
     def test_manual_creation_does_not_create_fake_product(self):
         response = self.post(

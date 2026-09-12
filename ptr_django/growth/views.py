@@ -4,6 +4,7 @@ import uuid
 from datetime import timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponseRedirect
@@ -97,6 +98,15 @@ def submit(request):
     advertiser, error = active_advertiser(request)
     if error:
         return no_store(error)
+    if not settings.LEGACY_AD_WORKFLOW_WRITES_ENABLED:
+        return no_store(
+            api_error(
+                "USE_UNIFIED_AD_WORKFLOW",
+                "광고 만들기 화면에서 제품과 소재를 함께 준비해주세요.",
+                409,
+                {"redirect_to": "/advertiser/seed/new"},
+            )
+        )
     serializer = SubmissionSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     try:

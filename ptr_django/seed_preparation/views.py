@@ -361,14 +361,38 @@ def preparation_data(preparation, *, detailed=True):
             if preparation.current_batch_id and not content_purged
             else 0
         )
+        thumbnail = None if content_purged else project.drafts.filter(
+            current_revision__status="ready",
+            current_revision__input_version=project.input_version,
+            current_revision__final_asset__isnull=False,
+        ).select_related("current_revision__final_asset").order_by("slot").first()
+        active_order = preparation.seed_orders.exclude(
+            status__in=["refunded", "cancelled", "expired", "payment_failed"]
+        ).order_by("-created_at").first()
         payload = {
             "id": payload["id"],
+            "kind": "preparation",
+            "canonical_preparation_id": payload["id"],
+            "migration_state": preparation.migration_state,
             "product_name": "" if content_purged else project.manual_input.get("product_name") or preparation.product.name,
             "domain": "" if content_purged else project.source_url.split("/", 3)[2] if "://" in project.source_url else project.source_url,
             "status": preparation.status, "status_label": preparation.get_status_display(),
             "cohort_name": cohort.get("name") if cohort else None,
             "ready_count": ready, "selected_count": selected, "updated_at": preparation.updated_at,
             "next_action": allowed_actions(preparation)[0] if allowed_actions(preparation) else None,
+            "thumbnail_url": (
+                f"/api/advertiser/creative-projects/{project.id}/assets/"
+                f"{thumbnail.current_revision.final_asset_id}/content/?variant=thumbnail"
+                if thumbnail else None
+            ),
+            "active_order": (
+                {
+                    "id": str(active_order.id),
+                    "status": active_order.status,
+                    "status_label": active_order.get_status_display(),
+                }
+                if active_order else None
+            ),
         }
         return payload
     drafts = (
@@ -517,19 +541,18 @@ def work_items(request):
     if error:
         return error
     preparations = list(queryset(advertiser))
-    items = [
-        {**preparation_data(item, detailed=False), "kind": "preparation"}
-        for item in preparations
-    ]
+    items = [preparation_data(item, detailed=False) for item in preparations]
     represented_products = {
         value
         for preparation in preparations
         for value in (preparation.product_id, preparation.source_product_id)
         if value
     }
-    for product in Product.objects.filter(advertiser=advertiser).exclude(
+    legacy_products = list(Product.objects.filter(advertiser=advertiser).exclude(
         pk__in=represented_products
-    ):
+    ))
+    legacy_product_ids = {item.id for item in legacy_products}
+    for product in legacy_products:
         items.append(
             {
                 "id": str(product.id),
@@ -542,6 +565,8 @@ def work_items(request):
                 "next_action": "view_history",
                 "updated_at": product.updated_at,
                 "canonical_preparation_id": None,
+                "thumbnail_url": None,
+                "active_order": None,
             }
         )
     represented_projects = {item.project_id for item in preparations}
@@ -553,7 +578,7 @@ def work_items(request):
     for project in CreativeProject.objects.filter(advertiser=advertiser).exclude(
         pk__in=represented_projects | linked_project_ids
     ):
-        if project.product_id and project.product_id in represented_products:
+        if project.product_id and project.product_id in represented_products | legacy_product_ids:
             continue
         items.append(
             {
@@ -567,13 +592,15 @@ def work_items(request):
                 "next_action": "view_history",
                 "updated_at": project.updated_at,
                 "canonical_preparation_id": None,
+                "thumbnail_url": None,
+                "active_order": None,
             }
         )
-    items.sort(key=lambda item: (item["updated_at"], item["id"]), reverse=True)
+    items.sort(key=lambda item: (item["updated_at"], item["id"], item["kind"]), reverse=True)
     overall_active_count = sum(item["status"] != "archived" for item in items)
     state_filter = request.query_params.get("filter", "all")
     filters = {
-        "mine": {"draft", "input_required", "product_changes_requested", "creative_editing"},
+        "mine": {"draft", "input_required", "product_changes_requested", "creative_editing", "migration_pending"},
         "ai": {"analyzing", "generating"},
         "review": {"product_review_pending", "creative_review_pending"},
         "prepared": {"prepared"},
@@ -586,11 +613,38 @@ def work_items(request):
         items = [item for item in items if item["status"] in filters[state_filter]]
     elif state_filter != "all":
         return seed_error("INVALID_REQUEST", {"filter": "올바른 목록 필터를 선택해주세요."})
+    cursor = request.query_params.get("cursor")
+    if cursor:
+        try:
+            marker = signing.loads(cursor, salt="seed-work-items", max_age=86400)
+            if marker.get("filter") != state_filter:
+                raise signing.BadSignature
+            marker_key = (marker["updated_at"], marker["id"], marker["kind"])
+            items = [
+                item for item in items
+                if (item["updated_at"].isoformat(), item["id"], item["kind"]) < marker_key
+            ]
+        except (signing.BadSignature, KeyError, TypeError):
+            return seed_error("INVALID_REQUEST", {"cursor": "목록을 처음부터 다시 불러와주세요."})
+    page = items[:21]
+    next_cursor = None
+    if len(page) > 20:
+        marker = page[19]
+        next_cursor = signing.dumps(
+            {
+                "updated_at": marker["updated_at"].isoformat(),
+                "id": marker["id"],
+                "kind": marker["kind"],
+                "filter": state_filter,
+            },
+            salt="seed-work-items",
+        )
+        page = page[:20]
     return no_store(
         Response(
             {
-                "items": items[:50],
-                "next_cursor": None,
+                "items": page,
+                "next_cursor": next_cursor,
                 "counts": counts,
                 "active_count": overall_active_count,
                 "creation_limit": advertiser.seed_creation_limit,

@@ -383,7 +383,8 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .seed-list { display:grid; gap:14px; margin-top:14px; }
 .seed-card { padding:26px 28px; background:white; border:1px solid var(--line); border-radius:16px; }
 .seed-card-main { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; }
-.seed-card-title { min-width:0; display:grid; justify-items:start; gap:5px; }
+.seed-card-thumbnail { width:72px; aspect-ratio:4/5; flex:0 0 auto; object-fit:cover; border-radius:9px; }
+.seed-card-title { min-width:0; display:grid; flex:1; justify-items:start; gap:5px; }
 .seed-card-title h2 { overflow-wrap:anywhere; font-size:21px; }
 .seed-card-title p { color:var(--muted); overflow-wrap:anywhere; font-size:13px; }
 .seed-status { min-height:28px; padding:3px 9px; display:inline-flex; align-items:center; color:#44503f; background:var(--surface-subtle); border-radius:999px; font-size:12px; font-weight:700; }
@@ -492,7 +493,7 @@ h1 { font-weight:750; letter-spacing:-.055em; }
  .seed-heading h1,.seed-detail-heading h1 { font-size:33px; }
  .seed-heading .button { width:100%; }.seed-stage-notice { align-items:flex-start; flex-direction:column; gap:2px; font-size:14px; }
  .seed-toolbar { align-items:stretch; flex-direction:column; }.seed-toolbar label:first-child { width:100%; }.seed-archive-toggle { align-self:flex-start; }
- .seed-card { padding:20px; }.seed-card-main { flex-direction:column; gap:12px; }.seed-card dl { grid-template-columns:1fr 1fr; gap:15px; }
+ .seed-card { padding:20px; }.seed-card-main { flex-wrap:wrap; gap:12px; }.seed-card-main .seed-card-link { width:100%; }.seed-card dl { grid-template-columns:1fr 1fr; gap:15px; }
  .seed-approved-grid { grid-template-columns:1fr; }
  .seed-form > section,.seed-work-panel,.seed-creative-panel,.seed-product-panel,.seed-history,.seed-waiting,.seed-processing,.seed-rejected,.seed-prepared,.seed-archived { padding:21px 18px; }
  .seed-two { grid-template-columns:1fr; gap:0; }.seed-form-actions { align-items:stretch; flex-direction:column; }.seed-form-actions > div { flex-direction:column-reverse; }.seed-form-actions .button { width:100%; }

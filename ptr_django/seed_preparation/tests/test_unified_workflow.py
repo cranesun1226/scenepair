@@ -12,7 +12,12 @@ from seed_preparation.models import (
     SeedReview,
     SeedWorkflowOperation,
 )
-from seed_preparation.services import approve_revisions, create_preparation, start_analysis
+from seed_preparation.services import (
+    SeedServiceError,
+    approve_revisions,
+    create_preparation,
+    start_analysis,
+)
 from seed_preparation.validity import validate_prepared
 
 from .base import SeedApiMixin
@@ -194,3 +199,131 @@ class UnifiedSeedWorkflowTests(SeedApiMixin, TestCase):
         self.preparation.refresh_from_db()
         self.assertEqual(self.preparation.status, SeedPreparation.Status.INPUT_REQUIRED)
         self.assertEqual(SeedReview.objects.count(), 0)
+
+    def test_unified_approval_rejects_legacy_notice_without_fallback(self):
+        start_analysis(self.preparation, 1)
+        self.drain(FakeSeedProvider())
+        self.preparation.refresh_from_db()
+        revision = self.preparation.project.drafts.get(slot=1).current_revision
+
+        with self.assertRaisesMessage(SeedServiceError, "NOTICE_STALE"):
+            approve_revisions(
+                self.preparation,
+                {
+                    "expected_input_version": 1,
+                    "revision_ids": [revision.id],
+                    "product_assessment_id": self.preparation.current_product_assessment_id,
+                    "notice_version": "seed-preparation-2026-09.v1",
+                    "confirmations": {
+                        "facts": True,
+                        "rights": True,
+                        "future_visibility_notice": True,
+                        "preparation_only": True,
+                    },
+                },
+                self.user,
+            )
+
+    def test_work_items_are_unified_and_filter_counts_do_not_change_active_count(self):
+        from creative_agent.models import CreativeProject
+        from growth.models import Product
+
+        legacy = Product.objects.create(
+            advertiser=self.advertiser,
+            name="이전 제품",
+            url="https://example.com/old",
+        )
+        CreativeProject.objects.create(
+            advertiser=self.advertiser,
+            product=legacy,
+            source_url=legacy.url,
+            manual_input={"product_name": legacy.name, "provider_name": "이전 제공자"},
+            destination_config={"mode": "direct_product", "url": legacy.url},
+            created_by=self.user,
+        )
+        self.csrf = self.login(self.user)
+
+        all_items = self.client.get("/api/advertiser/work-items/?filter=all")
+        mine = self.client.get("/api/advertiser/work-items/?filter=mine")
+
+        self.assertEqual(all_items.status_code, 200)
+        self.assertEqual(
+            {(item["kind"], item["id"]) for item in all_items.data["items"]},
+            {("preparation", str(self.preparation.id)), ("legacy_product", str(legacy.id))},
+        )
+        self.assertEqual(all_items.data["active_count"], 2)
+        self.assertEqual(mine.data["active_count"], 2)
+        self.assertEqual(all_items.data["counts"]["all"], 2)
+        self.assertEqual(all_items.data["creation_limit"], 5)
+
+    def test_work_items_cursor_is_stable_and_bound_to_filter(self):
+        from growth.models import Product
+
+        Product.objects.bulk_create(
+            [
+                Product(
+                    advertiser=self.advertiser,
+                    name=f"이전 제품 {index}",
+                    url=f"https://example.com/legacy-{index}",
+                )
+                for index in range(25)
+            ]
+        )
+        self.csrf = self.login(self.user)
+
+        first = self.client.get("/api/advertiser/work-items/?filter=all")
+        second = self.client.get(
+            "/api/advertiser/work-items/",
+            {"filter": "all", "cursor": first.data["next_cursor"]},
+        )
+        mismatched = self.client.get(
+            "/api/advertiser/work-items/",
+            {"filter": "mine", "cursor": first.data["next_cursor"]},
+        )
+
+        first_keys = {(item["kind"], item["id"]) for item in first.data["items"]}
+        second_keys = {(item["kind"], item["id"]) for item in second.data["items"]}
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(len(first_keys), 20)
+        self.assertEqual(len(first_keys & second_keys), 0)
+        self.assertEqual(len(first_keys | second_keys), 26)
+        self.assertEqual(first.data["active_count"], second.data["active_count"])
+        self.assertEqual(mismatched.status_code, 400)
+
+    def test_work_item_resolution_checks_owner_and_accepts_legacy_kind(self):
+        from growth.models import Product
+
+        self.csrf = self.login(self.user)
+        resolved = self.client.get(
+            f"/api/advertiser/work-items/resolve/?kind=legacy_product&id={self.preparation.product_id}"
+        )
+        _other_user, other = self.create_advertiser("another-owner")
+        other_product = Product.objects.create(
+            advertiser=other,
+            name="타인 제품",
+            url="https://example.com/other",
+        )
+        hidden = self.client.get(
+            f"/api/advertiser/work-items/resolve/?kind=product&id={other_product.id}"
+        )
+
+        self.assertEqual(resolved.status_code, 200)
+        self.assertEqual(resolved.data["preparation_id"], str(self.preparation.id))
+        self.assertEqual(hidden.status_code, 404)
+
+    def test_new_creation_waits_for_unresolved_legacy_records(self):
+        from growth.models import Product
+
+        Product.objects.create(
+            advertiser=self.advertiser,
+            name="연결 전 제품",
+            url="https://example.com/unresolved",
+        )
+
+        with self.assertRaisesMessage(SeedServiceError, "MIGRATION_IN_PROGRESS"):
+            create_preparation(
+                self.user,
+                self.advertiser,
+                self.seed_payload("blocked-by-migration"),
+            )
