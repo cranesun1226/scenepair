@@ -8,4 +8,5 @@ urlpatterns = [
     path("api/", include("meta_ads.urls")),
     path("api/", include("creative_agent.urls")),
     path("api/", include("seed_preparation.urls")),
+    path("api/", include("seed_enrollment.urls")),
 ]

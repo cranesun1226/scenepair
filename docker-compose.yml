@@ -14,6 +14,14 @@ x-django-environment: &django-environment
   KAKAO_IDENTITY_HMAC_KEY: ${KAKAO_IDENTITY_HMAC_KEY:-local-kakao-identity-hmac-key-change-before-deployment}
   AI_CREATIVE_ENABLED: ${AI_CREATIVE_ENABLED:-False}
   SEED_PREPARATION_ENABLED: ${SEED_PREPARATION_ENABLED:-False}
+  BILLING_MODE: ${BILLING_MODE:-disabled}
+  BILLING_PROVIDER: ${BILLING_PROVIDER:-fake}
+  BILLING_RETURN_ORIGIN: ${BILLING_RETURN_ORIGIN:-http://localhost:3100}
+  BILLING_ENCRYPTION_KEY: ${BILLING_ENCRYPTION_KEY:-}
+  TOSS_TEST_CLIENT_KEY: ${TOSS_TEST_CLIENT_KEY:-}
+  TOSS_TEST_SECRET_KEY: ${TOSS_TEST_SECRET_KEY:-}
+  TOSS_TEST_MID: ${TOSS_TEST_MID:-}
+  TOSS_TEST_VARIANT_KEY: ${TOSS_TEST_VARIANT_KEY:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
 
 x-meta-environment: &meta-environment
@@ -112,6 +120,19 @@ services:
   creative-worker:
     <<: *django-service
     command: python manage.py process_creative_jobs --loop
+    environment:
+      <<: [*django-environment, *meta-environment]
+    volumes:
+      - ./ptr_django:/app
+      - creative_media:/var/lib/porturun/creative
+    depends_on:
+      django:
+        condition: service_healthy
+    stop_grace_period: 30s
+
+  billing-worker:
+    <<: *django-service
+    command: python manage.py process_billing_jobs --loop
     environment:
       <<: [*django-environment, *meta-environment]
     volumes:

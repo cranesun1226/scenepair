@@ -104,6 +104,8 @@ class AdvertiserAccount(models.Model):
         related_name="advertiser_account",
     )
     seed_preparation_enabled = models.BooleanField(default=False)
+    seed_billing_enabled = models.BooleanField(default=False)
+    billing_customer_key = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

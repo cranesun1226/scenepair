@@ -111,6 +111,20 @@ seed-preparation:
 seed-health:
     {{ compose }} exec django python manage.py seed_preparation_health
 
+# Seed 테스트 참가 결제 worker와 원장 정합성을 확인한다.
+billing-health:
+    {{ compose }} exec django python manage.py billing_health
+
+# Seed 테스트 참가 화면용 예시 데이터를 만든다.
+seed-billing:
+    {{ compose }} exec django python manage.py seed_billing_demo
+
+# 결제·참가·연결 회귀 테스트를 격리 PostgreSQL에서 실행한다.
+test-billing: env
+    {{ compose }} up --detach --build --wait postgres
+    {{ compose }} --profile tools build django-check
+    {{ compose }} --profile tools run --rm --no-deps django-check python manage.py test billing seed_enrollment seed_preparation.tests
+
 # Django 테스트를 격리된 일회성 컨테이너에서 실행한다.
 test-backend: env
     {{ compose }} up --detach --build --wait postgres

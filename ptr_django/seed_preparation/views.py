@@ -64,6 +64,7 @@ ERRORS = {
     "REVIEW_ALREADY_DECIDED": ("이미 처리되었거나 취소된 검토입니다.", 409),
     "NOTICE_STALE": ("최신 안내를 확인한 뒤 다시 승인해주세요.", 409),
     "ACTIVE_RUN_EXISTS": ("이미 처리 중인 작업이 있어요.", 409),
+    "ACTIVE_ENROLLMENT": ("참가 주문을 먼저 취소하거나 완료해주세요.", 409),
     "INVALID_STATE": ("현재 단계에서는 이 작업을 할 수 없어요.", 409),
     "COHORT_INACTIVE": ("비활성 경쟁군은 새 준비에 사용할 수 없어요.", 409),
     "COHORT_VERSION_CHANGED": ("경쟁군 기준이 변경되어 제품 재검토가 필요해요.", 409),
@@ -241,6 +242,23 @@ def preparation_data(preparation, *, detailed=True):
         cohort = preparation.current_product_review.cohort_snapshot
         master = preparation.current_product_review.cohort
         cohort_needs_review = not master or master.status != "active" or master.version != cohort.get("version")
+    can_enroll = False
+    enrollment_block_reason = "PREPARATION_NOT_READY"
+    if detailed:
+        if settings.BILLING_MODE != "test" or not preparation.advertiser.seed_billing_enabled:
+            enrollment_block_reason = "BILLING_DISABLED"
+        elif preparation.seed_orders.filter(intake_lock_active=True).exists():
+            enrollment_block_reason = "ACTIVE_ENROLLMENT"
+        else:
+            from .validity import SeedValidityError, validate_prepared
+
+            try:
+                validate_prepared(preparation)
+            except SeedValidityError as exc:
+                enrollment_block_reason = exc.code
+            else:
+                can_enroll = True
+                enrollment_block_reason = ""
     payload = {
         "id": str(preparation.id),
         "product_id": str(preparation.product_id),
@@ -293,6 +311,8 @@ def preparation_data(preparation, *, detailed=True):
         "updated_at": preparation.updated_at,
         "prepared_at": preparation.prepared_at,
         "archived_at": preparation.archived_at,
+        "can_enroll": can_enroll,
+        "enrollment_block_reason": enrollment_block_reason,
     }
     if not detailed:
         ready = 0 if content_purged else project.drafts.filter(
