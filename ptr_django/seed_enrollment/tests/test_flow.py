@@ -1,6 +1,7 @@
 import io
 import tempfile
 import uuid
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.management import call_command
@@ -15,14 +16,16 @@ from accounts.models import (
     ConsentDocument,
 )
 from billing.models import (
+    BillingOperation,
     BillingWebhookInbox,
     LedgerAccount,
     LedgerEntry,
     LedgerTransaction,
+    ProviderCancel,
 )
 from billing.services.intents import confirm_intent
 from billing.services.operations import claim_operation, process_operation
-from billing.services.providers import PaymentResult
+from billing.services.providers import CancelResult, PaymentResult
 from seed_enrollment.models import Enrollment, Order
 from seed_enrollment.services import (
     EnrollmentError,
@@ -30,7 +33,7 @@ from seed_enrollment.services import (
     create_quote,
     request_cancellation,
 )
-from seed_enrollment.services.orders import request_system_cancellations
+from seed_enrollment.services.orders import enqueue, request_system_cancellations
 from seed_preparation.models import SeedPreparation
 from seed_preparation.services import SeedServiceError, archive_preparation
 
@@ -150,6 +153,64 @@ class SeedEnrollmentFlowTests(TestCase):
         self.assertFalse(replay_created)
         self.assertEqual(first.id, second.id)
 
+    def test_new_payment_intent_is_blocked_after_billing_is_disabled(self):
+        _, order = self.make_order()
+        data = {
+            "payment_key": f"fake_done_{uuid.uuid4()}",
+            "provider_order_id": order.payment_attempt.provider_order_id,
+            "amount": order.total_amount,
+        }
+
+        with override_settings(BILLING_MODE="disabled"):
+            with self.assertRaisesMessage(EnrollmentError, "BILLING_DISABLED"):
+                confirm_intent(order, data)
+
+        self.advertiser.seed_billing_enabled = False
+        self.advertiser.save(update_fields=["seed_billing_enabled"])
+        with self.assertRaisesMessage(EnrollmentError, "BILLING_DISABLED"):
+            confirm_intent(order, data)
+
+    def test_expired_running_operation_is_reclaimed_and_stale_worker_is_ignored(self):
+        _, order = self.make_order()
+        operation, _ = confirm_intent(
+            order,
+            {
+                "payment_key": f"fake_done_{uuid.uuid4()}",
+                "provider_order_id": order.payment_attempt.provider_order_id,
+                "amount": order.total_amount,
+            },
+        )
+        first_claim = claim_operation()
+        first_token = first_claim.lease_token
+        BillingOperation.objects.filter(pk=operation.pk).update(
+            lease_expires_at=timezone.now() - timedelta(seconds=1)
+        )
+
+        second_claim = claim_operation()
+
+        self.assertEqual(second_claim.pk, operation.pk)
+        self.assertNotEqual(second_claim.lease_token, first_token)
+        process_operation(first_claim)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.CONFIRMING)
+        self.assertEqual(LedgerTransaction.objects.filter(order=order).count(), 0)
+
+        process_operation(second_claim)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.QUEUED)
+
+    def test_worker_expires_unpaid_orders_without_a_separate_scheduler(self):
+        _, order = self.make_order()
+        Order.objects.filter(pk=order.pk).update(
+            expires_at=timezone.now() - timedelta(seconds=1)
+        )
+
+        call_command("process_billing_jobs", stdout=io.StringIO())
+
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.EXPIRED)
+        self.assertFalse(order.intake_lock_active)
+
     def test_nonfinal_lookup_is_confirmed_once(self):
         _quote, order = self.make_order()
         operation, _created = confirm_intent(
@@ -244,6 +305,72 @@ class SeedEnrollmentFlowTests(TestCase):
         self.assertEqual(order.status, Order.Status.REFUND_PENDING)
         self.assertTrue(order.payment_attempt.operations.filter(kind="cancel").exists())
 
+    def test_external_full_cancel_releases_reservation_and_settles_refund(self):
+        _, order = self.make_order()
+        order = self.confirm(order)
+        attempt = order.payment_attempt
+        operation = enqueue(attempt, BillingOperation.Kind.RECONCILE)
+        result = PaymentResult(
+            "CANCELED",
+            "fake_done_test",
+            attempt.provider_order_id,
+            order.total_amount,
+            "KRW",
+            "CARD",
+            "test_fake",
+            timezone.now(),
+            (CancelResult("external-full-cancel", order.total_amount, timezone.now()),),
+        )
+
+        with patch("billing.services.operations.get_provider") as provider:
+            provider.return_value.lookup_by_payment.return_value = result
+            process_operation(operation)
+
+        order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.REFUNDED)
+        self.assertFalse(order.intake_lock_active)
+        self.assertEqual(attempt.refunded_amount, order.total_amount)
+        self.assertEqual(
+            Enrollment.objects.filter(order=order, status=Enrollment.Status.CANCELLED).count(),
+            2,
+        )
+        self.assertEqual(ProviderCancel.objects.filter(payment_attempt=attempt).count(), 1)
+        self.assertEqual(LedgerTransaction.objects.filter(order=order).count(), 5)
+
+    def test_external_partial_cancel_is_recorded_and_requires_manual_review(self):
+        _, order = self.make_order()
+        order = self.confirm(order)
+        attempt = order.payment_attempt
+        operation = enqueue(attempt, BillingOperation.Kind.RECONCILE)
+        result = PaymentResult(
+            "PARTIAL_CANCELED",
+            "fake_done_test",
+            attempt.provider_order_id,
+            order.total_amount,
+            "KRW",
+            "CARD",
+            "test_fake",
+            timezone.now(),
+            (CancelResult("external-partial-cancel", 10_000, timezone.now()),),
+        )
+
+        with patch("billing.services.operations.get_provider") as provider:
+            provider.return_value.lookup_by_payment.return_value = result
+            process_operation(operation)
+
+        order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.MANUAL_REVIEW)
+        self.assertEqual(order.refund.status, order.refund.Status.MANUAL_REVIEW)
+        self.assertEqual(order.refund.settled_amount, 10_000)
+        self.assertEqual(attempt.refunded_amount, 10_000)
+        self.assertEqual(
+            Enrollment.objects.filter(order=order, status=Enrollment.Status.CANCELLED).count(),
+            2,
+        )
+        self.assertEqual(ProviderCancel.objects.filter(payment_attempt=attempt).count(), 1)
+
 
 @override_settings(
     DEBUG=True,
@@ -285,6 +412,36 @@ class SeedEnrollmentApiTests(TestCase):
         if version is not None:
             headers["HTTP_IF_MATCH"] = f'"{version}"'
         return self.client.post(path, data, format="json", **headers)
+
+    def test_unknown_preparation_and_quote_return_not_found(self):
+        quote = self.mutate(
+            "/api/seed-enrollment-quotes/",
+            {
+                "preparation_id": str(uuid.uuid4()),
+                "batch_id": str(uuid.uuid4()),
+            },
+        )
+        self.assertEqual(quote.status_code, 404, quote.data)
+        self.assertEqual(quote.data["error"]["code"], "NOT_FOUND")
+
+        order = self.mutate(
+            "/api/seed-orders/",
+            {
+                "quote_id": str(uuid.uuid4()),
+                "quote_hash": "0" * 64,
+                "preparation_version": 1,
+                "notice_version": "seed-enrollment-test-2026-09.v1",
+                "confirmations": {
+                    "facts": True,
+                    "rights": True,
+                    "amount_and_cancel": True,
+                    "future_visibility": True,
+                    "test_only": True,
+                },
+            },
+        )
+        self.assertEqual(order.status_code, 404, order.data)
+        self.assertEqual(order.data["error"]["code"], "NOT_FOUND")
 
     def test_order_endpoints_are_private_and_hide_payment_key(self):
         quote = self.mutate(
