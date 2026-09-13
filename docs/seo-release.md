@@ -6,18 +6,18 @@
 
 ## 배포 후 확인
 
-다음 주소가 모두 `200`이고 운영 도메인을 가리키는지 확인한다.
+다음 공개 주소가 `200`이고 운영 도메인을 가리키는지 확인한다. 제거한 `/en`은 `404`인지 별도로 확인한다.
 
-- `/`: 한국어 홈, canonical과 `ko-KR`/`en-US` alternate, `Organization`·`WebSite`·`Service` JSON-LD
-- `/en`: 영어 서비스 소개와 영어 canonical
+- `/`: 한국어 홈, canonical과 `Organization`·`WebSite`·`Service` JSON-LD
 - `/robots.txt`: 공개 페이지 허용, 인증·관리·API 경로 차단, sitemap 선언
-- `/sitemap.xml`: 한국어 홈과 영어 소개를 포함한 공개 URL
+- `/sitemap.xml`: 한국어 홈과 공개 정책·제품 찾기 URL
 - `/llms.txt`: 현재 서비스 정의와 이전 금융 서비스가 아니라는 명시
+- `/en`: 존재하지 않는 페이지로 응답하고 sitemap과 홈에 영문 대체 링크가 없음
 
 ## 재수집 요청
 
 1. Google Search Console에서 `https://www.porturun.com/`의 URL 검사를 실행하고 색인 생성을 요청한 뒤 `/sitemap.xml`을 제출한다.
-2. 네이버 서치어드바이저에서 사이트 소유를 확인하고 `/sitemap.xml`을 제출한 뒤 홈과 `/en` 수집을 요청한다.
+2. 네이버 서치어드바이저에서 사이트 소유를 확인하고 `/sitemap.xml`을 제출한 뒤 홈 수집을 요청한다.
 3. Bing Webmaster Tools를 사용한다면 같은 sitemap을 제출한다.
 4. 각 도구에서 canonical, robots, 구조화 데이터 오류와 실제 수집 시점을 확인한다.
 
