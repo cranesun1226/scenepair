@@ -4,7 +4,6 @@ export type PublicConfig = {
   meta_ads_configured: boolean;
   ai_creative_enabled: boolean;
   ai_creative_available: boolean;
-  seed_preparation_enabled: boolean;
   meta_publish_configured: boolean;
 };
 

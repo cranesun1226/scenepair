@@ -31,7 +31,6 @@ from seed_preparation.services import (
 from .base import SeedApiMixin
 
 
-@override_settings(SEED_PREPARATION_ENABLED=True)
 class SeedPreparationServiceTests(SeedApiMixin, TestCase):
     def setUp(self):
         self.asset_root = tempfile.TemporaryDirectory()

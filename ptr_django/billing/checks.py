@@ -39,6 +39,4 @@ def billing_configuration_check(app_configs, **kwargs):
         )
         if any(live_markers) or invalid_test_keys:
             errors.append(Error("토스 live 키나 상점은 이 단계에서 사용할 수 없습니다.", id="billing.E005"))
-    if settings.BILLING_RETURN_ORIGIN != settings.PUBLIC_SITE_URL:
-        errors.append(Error("BILLING_RETURN_ORIGIN은 PUBLIC_SITE_URL과 같아야 합니다.", id="billing.E006"))
     return errors

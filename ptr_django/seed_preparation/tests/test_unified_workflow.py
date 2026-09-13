@@ -92,7 +92,6 @@ class FakeSeedProvider(FakeProvider):
 
 
 @override_settings(
-    SEED_PREPARATION_ENABLED=False,
     AI_CREATIVE_ENABLED=True,
     OPENAI_API_KEY="test-key",
 )

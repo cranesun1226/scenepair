@@ -15,7 +15,7 @@ from seed_enrollment.services.orders import enqueue, request_cancellation
 from seed_enrollment.tests.test_flow import SeedEnrollmentFixtures
 
 
-@override_settings(DEBUG=True, SEED_PREPARATION_ENABLED=True, BILLING_MODE="test", BILLING_PROVIDER="fake")
+@override_settings(DEBUG=True, BILLING_MODE="test", BILLING_PROVIDER="fake")
 class BillingConcurrencyTests(SeedEnrollmentFixtures, TransactionTestCase):
     def race(self, *operations):
         barrier = Barrier(len(operations))
