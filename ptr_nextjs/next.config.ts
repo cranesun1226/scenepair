@@ -18,8 +18,11 @@ const config: NextConfig = {
       { key: "X-Content-Type-Options", value: "nosniff" },
       { key: "X-Frame-Options", value: "DENY" },
     ] }];
-    const privatePages = ["/login", "/signup", "/consents", "/account/:path*", "/advertiser/:path*"];
-    return [...security, ...privatePages.map(source => ({ source, headers: [{ key: "Cache-Control", value: "private, no-store" }] }))];
+    const privatePages = ["/login", "/signup", "/consents", "/account/:path*", "/advertiser/:path*", "/meta/data-deletion/:path*"];
+    return [...security, ...privatePages.map(source => ({ source, headers: [
+      { key: "Cache-Control", value: "private, no-store" },
+      { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+    ] }))];
   },
 };
 export default config;
