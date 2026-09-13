@@ -86,7 +86,7 @@ class SeedEnrollmentFixtures:
         return order
 
 
-@override_settings(DEBUG=True, SEED_PREPARATION_ENABLED=True, BILLING_MODE="test", BILLING_PROVIDER="fake")
+@override_settings(DEBUG=True, BILLING_MODE="test", BILLING_PROVIDER="fake")
 class SeedEnrollmentTestCase(SeedEnrollmentFixtures, TestCase):
     pass
 
@@ -380,7 +380,6 @@ class SeedEnrollmentFlowTests(SeedEnrollmentTestCase):
 
 @override_settings(
     DEBUG=True,
-    SEED_PREPARATION_ENABLED=True,
     BILLING_MODE="test",
     BILLING_PROVIDER="fake",
 )

@@ -2,7 +2,6 @@ import hashlib
 import uuid
 from datetime import timedelta
 
-from django.conf import settings
 from django.db import transaction
 from django.db.models import F, Max
 from django.utils import timezone
@@ -91,10 +90,7 @@ def _ensure_current(job, token):
             (
                 seed_preparation.workflow_version
                 == seed_preparation.WorkflowVersion.UNIFIED
-                or (
-                    settings.SEED_PREPARATION_ENABLED
-                    and run.project.advertiser.seed_preparation_enabled
-                )
+                or run.project.advertiser.seed_preparation_enabled
             )
             and seed_preparation.status not in {"archived", "rejected"}
         )

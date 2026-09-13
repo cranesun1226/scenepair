@@ -45,11 +45,11 @@
 ## 로컬 실행과 자료
 
 - 기본 실행은 `just up`, 검증은 `just check`입니다. 프런트엔드 `http://localhost:3100`, 백엔드 `http://localhost:8100`.
-- QA 동안에만 Django의 Seed 기능과 모의 결제를 켰습니다. 마무리할 때 시작 전 설정인 `SEED_PREPARATION_ENABLED=False`, `BILLING_MODE=disabled`, `BILLING_PROVIDER=fake`로 복원했습니다. `.env` 파일은 수정하지 않았습니다.
+- QA 동안에만 모의 결제를 켰습니다. 마무리할 때 시작 전 설정인 `BILLING_MODE=disabled`, `BILLING_PROVIDER=fake`로 복원했습니다. `.env` 파일은 수정하지 않았습니다.
 - Seed·모의 결제를 다시 확인할 때는 계정별 허용 여부도 확인한 뒤 아래처럼 **로컬 Django·Next만** 실행할 수 있습니다. 다른 worker의 실행 설정까지 바뀌는 명령은 아닙니다.
 
   ```sh
-  SEED_PREPARATION_ENABLED=True BILLING_MODE=test BILLING_PROVIDER=fake just up django next
+  BILLING_MODE=test BILLING_PROVIDER=fake just up django next
   ```
 
 - 로컬 데모 계정 `seed-preparation-demo`에 기존 준비 데이터와 모의 결제 기록이 있습니다. 이번 검증의 모의 주문 `c39e5ce7-670c-45b9-82c6-4291df1b4613`은 환급 완료입니다. 별도 데모 계정 `seed-ux-renewal-demo`에는 이번에 저장한 제품 1개가 남아 있습니다. 실제 사용자 데이터와 혼동하지 마세요.

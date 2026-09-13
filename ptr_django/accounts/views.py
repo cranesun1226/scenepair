@@ -97,7 +97,6 @@ def public_config(request):
                 "meta_ads_configured": settings.META_ADS_CONFIGURED,
                 "ai_creative_enabled": settings.AI_CREATIVE_ENABLED,
                 "ai_creative_available": bool(settings.AI_CREATIVE_ENABLED and settings.OPENAI_API_KEY),
-                "seed_preparation_enabled": settings.SEED_PREPARATION_ENABLED,
                 "meta_publish_configured": settings.META_PUBLISH_CONFIGURED,
             }
         )
@@ -190,9 +189,6 @@ def me(request):
         "advertiser_account": (
             {
                 "id": str(account.id),
-                "seed_preparation_enabled": (
-                    settings.SEED_PREPARATION_ENABLED and account.seed_preparation_enabled
-                ),
                 "seed_billing_enabled": (
                     settings.BILLING_MODE == "test" and account.seed_billing_enabled
                 ),

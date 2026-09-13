@@ -3,7 +3,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.test import TransactionTestCase, override_settings
+from django.test import TransactionTestCase
 from django.utils import timezone
 
 from accounts.models import AccountProfile, AdvertiserAccount
@@ -13,7 +13,6 @@ from growth.models import Product
 from seed_preparation.models import SeedPreparation
 
 
-@override_settings(SEED_PREPARATION_ENABLED=True)
 class SeedFinalizeTransactionTests(TransactionTestCase):
     def test_finalize_updates_seed_state_in_one_transaction(self):
         user = get_user_model().objects.create_user("seed-finalize-owner")

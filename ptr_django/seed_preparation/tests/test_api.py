@@ -9,7 +9,7 @@ from seed_preparation.models import SeedPreparation
 from .base import SeedApiMixin
 
 
-@override_settings(SEED_PREPARATION_ENABLED=True, AI_CREATIVE_ENABLED=True)
+@override_settings(AI_CREATIVE_ENABLED=True)
 class SeedPreparationApiTests(SeedApiMixin, TestCase):
     def setUp(self):
         self.client = APIClient(enforce_csrf_checks=True)

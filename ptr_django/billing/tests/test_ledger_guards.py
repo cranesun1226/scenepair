@@ -17,7 +17,6 @@ from seed_preparation.models import SeedPreparation
 
 @override_settings(
     DEBUG=True,
-    SEED_PREPARATION_ENABLED=True,
     BILLING_MODE="test",
     BILLING_PROVIDER="fake",
 )
