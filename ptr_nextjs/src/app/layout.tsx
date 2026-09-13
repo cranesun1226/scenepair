@@ -29,6 +29,11 @@ export const metadata: Metadata = {
     follow: true,
     googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
   },
+  verification: {
+    other: {
+      "naver-site-verification": "abe41eb45cb47ede91dde4e5b089042df8ea64ee",
+    },
+  },
   icons: { icon: "/favicon.ico", apple: "/apple-icon.png" },
   referrer: "same-origin",
 };
