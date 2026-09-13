@@ -69,9 +69,9 @@ export function EntryFunnel({ mode = "entry", children }: { mode?: "entry" | "si
     <div className="demo-shell">
       <aside className="demo-sidebar"><BrandLogo /><div className="demo-workspace"><span>P</span><div>내 워크스페이스<small>광고 준비 미리보기</small></div></div><div className="demo-nav"><Layers3 size={18} /> 내 광고</div><div className="demo-sidebar-note">제품 URL부터<br />첫 광고 소재까지.</div><Link href="/find">제품 둘러보기 <ArrowRight size={15} /></Link></aside>
       <div className="demo-main">
-        <header className="demo-topbar"><span>워크스페이스 <span className="muted">/ 내 광고</span></span><span className="demo-label">데모 · 예시 데이터</span></header>
+        <header className="demo-topbar"><span>워크스페이스 <span className="muted">/ 내 광고</span></span><span className="demo-topbar-actions"><Link href="/en" hrefLang="en" lang="en">English</Link><span className="demo-label">데모 · 예시 데이터</span></span></header>
         <div className="demo-content">
-          <div className="demo-heading"><div><p>한눈에 보는 나의 광고</p><h1>내 광고</h1></div><button className="button" onClick={() => setOpen(true)}><Plus size={18} /> 새 제품 준비</button></div>
+          <div className="demo-heading"><div><p>포투런 · 소액 광고 액셀러레이터</p><h1>제품 URL로 시작하는 첫 광고</h1></div><button className="button" onClick={() => setOpen(true)}><Plus size={18} /> 새 제품 준비</button></div>
           <section className="demo-journey" aria-label="광고 준비 흐름 예시"><div className="demo-section-heading"><h2>URL 하나로 시작하는 첫 광고</h2><button className="demo-play" onClick={() => setPlaying(value => !value)} aria-label={playing ? "데모 일시 정지" : "데모 재생"}>{playing ? <Pause size={16} /> : <Play size={16} />}</button></div><div className="demo-stages">{stages.map((label, index) => <button key={label} onClick={() => { setStage(index); setPlaying(false); }} aria-pressed={index === stage} className={index <= stage ? "is-active" : ""}><span>{index < stage ? <Check size={16} /> : `0${index + 1}`}</span>{label}</button>)}</div><p>{["공개된 제품 주소와 자료 사용 권리를 확인해요.", "제품과 목표 고객을 분석하고 운영팀이 적합성을 검토해요.", "서로 다른 광고 방향을 비교하고 원하는 소재를 선택해요.", "최종 검토가 끝나면 승인한 소재를 확인할 수 있어요."][stage]}</p></section>
           <div className="demo-metrics">{[["준비 중인 제품", "3", "개의 제품 준비 예시"], ["선택할 광고 소재", "1~3", "개를 직접 확인하고 승인"], ["준비 단계 결제액", "0원", "실제 집행 전 별도 확인"]].map(([label, value, caption]) => <div key={label}><span>{label}</span><strong>{value}</strong><small>{caption}</small></div>)}</div>
           <section className="demo-campaigns"><div className="demo-section-heading"><h2>광고 준비 목록 <span>3</span></h2><span>진행 상태와 다음 할 일</span></div><div className="demo-table-head"><span>제품</span><span>다음 할 일</span><span>진행 상태</span></div>{campaigns.map((campaign, index) => <div className="demo-row" key={campaign.name}><div className="demo-product"><span className={`demo-avatar avatar-${index}`}>{campaign.initial}</span><div><strong>{campaign.name}</strong><small>{campaign.description}</small></div></div><span>{campaign.next}</span><span className="demo-status">{campaign.status}</span></div>)}</section>
@@ -79,6 +79,18 @@ export function EntryFunnel({ mode = "entry", children }: { mode?: "entry" | "si
         </div>
       </div>
     </div>
+    <section className="entry-service wrap" aria-labelledby="entry-service-title">
+      <p className="entry-service-kicker">소규모 사업자와 초기 창업자를 위한</p>
+      <h2 id="entry-service-title">AI 광고 소재 제작부터 소액 Meta 광고 테스트까지</h2>
+      <p className="entry-service-intro">포투런은 공개된 제품 URL을 분석해 광고 방향과 소재를 준비하고, 사용자가 승인한 소재만 소액 광고 테스트로 연결하는 광고 액셀러레이터입니다. 클릭과 제품 방문 반응을 확인해 다음 광고 판단을 돕습니다.</p>
+      <div className="entry-service-steps">
+        <article><span>01</span><h3>제품 URL 등록</h3><p>SaaS, 앱, 웹 서비스와 디지털 콘텐츠의 공개 URL과 제품 정보를 제출합니다.</p></article>
+        <article><span>02</span><h3>AI 소재와 운영 검토</h3><p>AI가 광고 방향과 소재를 만들고, 운영팀과 사용자가 적합성·권리·표현을 확인합니다.</p></article>
+        <article><span>03</span><h3>작은 예산으로 반응 확인</h3><p>승인 소재의 Meta 광고 반응을 방문 중심으로 측정하고 개선 또는 다음 단계를 판단합니다.</p></article>
+      </div>
+      <aside className="entry-service-note"><strong>정확히 알려드려요.</strong><span>포투런은 AI 투자, 자동매매 또는 금융 백테스트 플랫폼이 아닙니다. 광고 소재와 시장 반응을 검증하는 서비스입니다.</span></aside>
+      <Link className="entry-language-link" href="/en" hrefLang="en" lang="en">Read the service overview in English <ArrowRight size={16} aria-hidden="true" /></Link>
+    </section>
     <div className="demo-entry-bar"><span>제품 URL로 첫 광고를 준비하세요.</span><button ref={reopen} className="button" onClick={() => setOpen(true)}>포투런 시작하기 <ArrowRight size={17} /></button></div>
     {!ready && <div className="entry-loading" role="status">내 광고 화면을 준비하고 있어요…</div>}
     {ready && <dialog ref={dialog} tabIndex={-1} className="entry-dialog" aria-label={mode === "signup" ? "가입 정보 확인" : "포투런 시작하기"} onCancel={event => { event.preventDefault(); close(); }}>

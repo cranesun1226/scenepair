@@ -2,17 +2,35 @@ import type { Metadata, Viewport } from "next";
 import "pretendard/dist/web/static/pretendard.css";
 import "./globals.css";
 import { Footer, Header } from "@/components/shell";
+import { KOREAN_DESCRIPTION, KOREAN_TITLE, SITE_NAME_EN, SITE_NAME_KO, SITE_ORIGIN, absoluteUrl } from "@/lib/site";
 
-const siteUrl = new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3100");
-const socialImage = { url: new URL("/brand/social-card.png", siteUrl).toString(), width: 1200, height: 630, alt: "포투런 — 좋은 제품과 필요한 사람 사이." };
+const socialImage = { url: absoluteUrl("/brand/social-card.png"), width: 1200, height: 630, alt: "포투런 — 제품 URL로 시작하는 소액 광고" };
 
 export const metadata: Metadata = {
-  title: { default: "포투런 · 만든 제품을, 필요한 사람에게", template: "%s · 포투런" },
-  description: "제품 주소를 제출하고, 필요한 사용자와 연결될 기회를 만나보세요.",
-  metadataBase: siteUrl,
-  applicationName: "포투런",
-  openGraph: { type: "website", locale: "ko_KR", siteName: "포투런", images: [socialImage] },
-  twitter: { card: "summary_large_image", images: [socialImage] },
+  title: { default: KOREAN_TITLE, template: `%s | ${SITE_NAME_KO}(${SITE_NAME_EN})` },
+  description: KOREAN_DESCRIPTION,
+  metadataBase: SITE_ORIGIN,
+  applicationName: `${SITE_NAME_KO} · ${SITE_NAME_EN}`,
+  creator: SITE_NAME_KO,
+  publisher: SITE_NAME_KO,
+  category: "advertising",
+  keywords: ["포투런", "Porturun", "소액 광고", "Meta 광고", "AI 광고 소재", "광고 소재 제작", "광고 테스트", "시장 반응 검증", "스타트업 광고", "초기 창업자 광고", "1인 사업자 광고", "SaaS 광고"],
+  openGraph: {
+    type: "website",
+    locale: "ko_KR",
+    alternateLocale: ["en_US"],
+    siteName: `${SITE_NAME_KO} · ${SITE_NAME_EN}`,
+    title: KOREAN_TITLE,
+    description: KOREAN_DESCRIPTION,
+    images: [socialImage],
+  },
+  twitter: { card: "summary_large_image", title: KOREAN_TITLE, description: KOREAN_DESCRIPTION, images: [socialImage] },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
+  icons: { icon: "/favicon.ico", apple: "/apple-icon.png" },
   referrer: "same-origin",
 };
 

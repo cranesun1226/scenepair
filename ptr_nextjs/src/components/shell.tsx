@@ -47,7 +47,7 @@ export function Header() {
     finally { setBusy(false); }
   }
 
-  if (["/", "/login", "/signup"].includes(pathname)) return null;
+  if (["/", "/en", "/login", "/signup"].includes(pathname)) return null;
   const active = me?.authenticated && me.status === "ACTIVE";
   const links = active ? [
     { href: "/advertiser", label: "내 광고", current: pathname.startsWith("/advertiser") && !pathname.includes("/orders/") && !pathname.endsWith("/enrollments") && !pathname.startsWith("/advertiser/billing") },
@@ -75,6 +75,6 @@ export function Header() {
 
 export function Footer() {
   const pathname = usePathname();
-  if (["/", "/login", "/signup"].includes(pathname)) return null;
+  if (["/", "/en", "/login", "/signup"].includes(pathname)) return null;
   return <footer className="site-footer wrap"><div className="footer-identity"><BrandLogo placement="footer" /><span className="footer-tagline">좋은 제품과 필요한 사람 사이.</span></div><div className="footer-links"><Link href="/terms">이용약관</Link><Link href="/privacy">개인정보 처리방침</Link></div></footer>;
 }
