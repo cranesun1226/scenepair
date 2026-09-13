@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { EntryFunnel } from "@/components/entry-funnel";
+import { ServiceOverview } from "@/components/service-overview";
 import { KOREAN_DESCRIPTION, KOREAN_TITLE, SITE_NAME_KO, SITE_NAME_LATIN, absoluteUrl, serializeJsonLd } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -59,6 +60,9 @@ const structuredData = {
 export default function Home() {
   return <>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(structuredData) }} />
-    <Suspense fallback={<main id="main" role="status">내 광고 화면을 준비하고 있어요…</main>}><EntryFunnel /></Suspense>
+    <main id="main" className="entry-page">
+      <Suspense fallback={<div role="status">내 광고 화면을 준비하고 있어요…</div>}><EntryFunnel /></Suspense>
+      <ServiceOverview />
+    </main>
   </>;
 }
