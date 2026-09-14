@@ -143,3 +143,40 @@ class SeedPreparationApiTests(SeedApiMixin, TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data["error"]["code"], "RIGHTS_REQUIRED")
+
+    def test_lifecycle_actions_filters_and_stale_version(self):
+        created = self.create().data["preparation"]
+        path = f"/api/advertiser/seed-preparations/{created['id']}"
+        archived = self.mutate("post", f"{path}/archive/", {"confirm": True}, version=created["lock_version"])
+        self.assertEqual(archived.status_code, 200, archived.data)
+        self.assertIsNone(archived.data["preparation"]["purge_after"])
+        listing = self.client.get("/api/advertiser/work-items/").data
+        self.assertEqual(listing["items"], [])
+        self.assertEqual(listing["active_count"], 0)
+        self.assertEqual(listing["counts"]["archived"], 1)
+        stale = self.mutate("post", f"{path}/restore/", {"confirm": True}, version=created["lock_version"])
+        self.assertEqual(stale.status_code, 409)
+        trashed = self.mutate("post", f"{path}/trash/", {"confirm": True}, version=archived.data["preparation"]["lock_version"])
+        self.assertEqual(trashed.status_code, 200, trashed.data)
+        self.assertIsNotNone(trashed.data["preparation"]["purge_after"])
+        item = self.client.get("/api/advertiser/work-items/?filter=trashed").data["items"][0]
+        self.assertEqual(item["allowed_actions"], ["restore"])
+        self.assertEqual(item["lock_version"], trashed.data["preparation"]["lock_version"])
+        restored = self.mutate("post", f"{path}/restore/", {"confirm": True}, version=item["lock_version"])
+        self.assertEqual(restored.status_code, 200, restored.data)
+        self.assertEqual(restored.data["preparation"]["status"], "draft")
+        self.assertIsNone(restored.data["preparation"]["purge_after"])
+
+    def test_trash_requires_owner_confirmation_and_idempotency(self):
+        created = self.create().data["preparation"]
+        path = f"/api/advertiser/seed-preparations/{created['id']}/trash/"
+        denied = self.mutate("post", path, {"confirm": False}, version=created["lock_version"])
+        self.assertEqual(denied.status_code, 400)
+        key = uuid.uuid4()
+        first = self.mutate("post", path, {"confirm": True}, version=created["lock_version"], key=key)
+        retry = self.mutate("post", path, {"confirm": True}, version=created["lock_version"], key=key)
+        self.assertEqual(first.data, retry.data)
+        other, _ = self.create_advertiser("lifecycle-other")
+        self.csrf = self.login(other)
+        denied = self.mutate("post", path, {"confirm": True}, version=first.data["preparation"]["lock_version"])
+        self.assertEqual(denied.status_code, 404)

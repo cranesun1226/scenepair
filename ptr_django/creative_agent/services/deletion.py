@@ -47,7 +47,7 @@ def purge_for_user(user):
         now = timezone.now()
         preparations = SeedPreparation.objects.select_for_update().filter(advertiser=advertiser)
         preparations.update(
-            status=SeedPreparation.Status.ARCHIVED,
+            status=SeedPreparation.Status.TRASHED,
             current_product_review=None,
             current_batch=None,
             last_error_code="ACCOUNT_DELETED",

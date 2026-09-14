@@ -1,6 +1,6 @@
 import { api, ApiError, type ApiMethod } from "@/lib/api";
 
-export type SeedStatus = "draft" | "analyzing" | "input_required" | "product_review_pending" | "product_changes_requested" | "rejected" | "creative_editing" | "generating" | "creative_review_pending" | "prepared" | "archived";
+export type SeedStatus = "draft" | "analyzing" | "input_required" | "product_review_pending" | "product_changes_requested" | "rejected" | "creative_editing" | "generating" | "creative_review_pending" | "prepared" | "archived" | "trashed";
 
 export type SeedManualInput = {
   product_name?: string;
@@ -68,6 +68,7 @@ export type SeedPreparation = {
   public_history: Array<{ id: string; event_type: string; occurred_at: string; public_reason: string }>;
   approval_readiness: { eligible_revision_ids: string[]; review_required_revision_ids: string[]; blocked_revision_ids: string[] };
   capabilities: { can_save: boolean; can_start_ai: boolean; can_checkout: boolean };
+  trashed_at: string | null; purge_after: string | null; content_purged_at: string | null;
   allowed_actions: string[]; updated_at: string; prepared_at: string | null; archived_at: string | null;
   can_enroll: boolean; enrollment_block_reason: string;
 };
@@ -79,11 +80,12 @@ export type SeedListItem = {
   migration_state?: "pending" | "ready" | "copying" | "failed" | "deferred";
   canonical_preparation_id?: string | null;
   thumbnail_url?: string | null;
+  lock_version?: number; allowed_actions?: string[]; purge_after?: string | null;
   active_order?: null | { id: string; status: string; status_label: string };
 };
 
 export type SeedEnvelope = { preparation: SeedPreparation; run: SeedRun | null; batch_id?: string };
-export type SeedWorkFilter = "all" | "mine" | "ai" | "review" | "prepared" | "archived";
+export type SeedWorkFilter = "all" | "mine" | "ai" | "review" | "prepared" | "archived" | "trashed";
 export type SeedList = { items: SeedListItem[]; next_cursor: string | null; active_count: number; creation_limit: number; counts: Record<SeedWorkFilter, number> };
 
 type SeedRequestOptions = {

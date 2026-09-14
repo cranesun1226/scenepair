@@ -21,5 +21,7 @@ urlpatterns = [
     path("advertiser/seed-preparations/<uuid:preparation_id>/revoke-approval/", views.revoke),
     path("advertiser/seed-preparations/<uuid:preparation_id>/edit-product/", views.edit_product_view),
     path("advertiser/seed-preparations/<uuid:preparation_id>/archive/", views.archive),
+    path("advertiser/seed-preparations/<uuid:preparation_id>/trash/", views.trash),
+    path("advertiser/seed-preparations/<uuid:preparation_id>/restore/", views.restore),
     path("advertiser/seed-preparations/<uuid:preparation_id>/history/", views.history),
 ]

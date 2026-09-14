@@ -260,11 +260,11 @@ def _create_shell(advertiser, source_product, representative):
 def migrate_product(product, *, apply=False):
     advertiser = product.advertiser
     existing = advertiser.seed_preparations.filter(source_product=product).exclude(
-        status=SeedPreparation.Status.ARCHIVED
+        status__in=["archived", "trashed"]
     ).first()
     if not existing:
         existing = advertiser.seed_preparations.filter(product=product).exclude(
-            status=SeedPreparation.Status.ARCHIVED
+            status__in=["archived", "trashed"]
         ).first()
     projects = list(
         CreativeProject.objects.filter(advertiser=advertiser, product=product).order_by(
@@ -396,7 +396,7 @@ def migrate_seed_workflow(*, apply=False, batch_size=100, resume_after=None):
     if apply:
         for advertiser in AdvertiserAccount.objects.all():
             active_count = advertiser.seed_preparations.exclude(
-                status=SeedPreparation.Status.ARCHIVED
+                status__in=["archived", "trashed"]
             ).count()
             limit = max(5, active_count)
             if advertiser.seed_creation_limit != limit:
