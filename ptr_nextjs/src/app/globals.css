@@ -1342,13 +1342,19 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .seed-card-actions, .seed-lifecycle-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .seed-card-actions { margin-top: 18px; }
 .seed-card-actions small { color: var(--muted); }
-.seed-lifecycle-actions .seed-danger { color: #9d2727; }
-.seed-lifecycle-dialog { max-width: 540px; }
+.seed-lifecycle-actions .seed-danger { color: var(--danger); border-color: #e7837c; }
+.seed-lifecycle-dialog { max-width: 540px; padding: 28px; }
 .seed-lifecycle-dialog h2 { overflow-wrap: anywhere; }
 .seed-lifecycle-dialog p { line-height: 1.7; margin: 20px 0; }
+.seed-lifecycle-dialog .danger-button { margin-top: 0; }
 .seed-invalidation-notice { display: flex; align-items: flex-start; gap: 10px; padding: 16px; margin: 16px 0; background: #fff8e7; border: 1px solid #e5d3a2; border-radius: 12px; line-height: 1.6; }
 .seed-invalidation-notice input { flex: 0 0 auto; margin-top: 5px; }
 .seed-status-trashed { background: #f9eaea; color: #9d2727; }
-@media (max-width: 640px) { .seed-card-actions .button { white-space: normal; text-align: center; } .seed-lifecycle-dialog { width: calc(100vw - 32px); } }
+@media (max-width: 640px) {
+  .seed-card-actions .button { white-space: normal; text-align: center; }
+  .seed-work-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow-x: visible; }
+  .seed-work-filters button { width: 100%; min-width: 0; justify-content: center; }
+  .seed-lifecycle-dialog { width: calc(100vw - 32px); padding: 24px 20px; }
+}
 .seed-invalidation-notice input[type="checkbox"] { width: 18px; height: 18px; min-width: 18px; padding: 0; flex: 0 0 18px; }
 .seed-edit-dialog > .seed-invalidation-notice { margin: 0 24px 20px; }

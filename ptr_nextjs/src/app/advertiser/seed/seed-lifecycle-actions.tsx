@@ -4,7 +4,7 @@ import { useId, useRef, useState } from "react";
 import { mutateSeed, type SeedPreparation } from "@/lib/seed";
 
 type Action = "archive" | "trash" | "restore";
-const labels: Record<Action, string> = { archive: "보관", trash: "삭제", restore: "복원" };
+const labels: Record<Action, string> = { archive: "보관", trash: "휴지통으로 이동", restore: "복원" };
 const descriptions: Record<Action, string> = {
   archive: "진행 중인 AI 제작·검토와 최종 승인을 해제하고 보관합니다. 제품 정보와 완성 소재는 유지되며 자동 삭제되지 않아요. 다시 작업할 때 소재를 확인하고 승인해주세요.",
   trash: "휴지통으로 이동하고 AI 제작·검토와 최종 승인을 해제합니다. 30일 안에 복원할 수 있으며, 이후 광고 입력과 소재는 영구 삭제됩니다. 참가·결제 기록은 유지돼요.",
@@ -42,7 +42,7 @@ export function SeedLifecycleActions({ id, version, name, status, actions, disab
       <h2 id={headingId}>{name || "이 광고"} · {label(pending)}</h2>
       <p>{descriptions[pending]}</p>
       {error && <p role="alert" className="seed-form-error">{error}</p>}
-      <div className="seed-inline-actions"><button type="button" className="button secondary" disabled={busy} onClick={() => dialog.current?.close()}>닫기</button><button type="button" className="button" disabled={busy} onClick={() => void submit()}>{busy ? "처리 중…" : pending === "trash" ? "휴지통으로 이동" : label(pending)}</button></div>
+      <div className="seed-inline-actions"><button type="button" className="button secondary" disabled={busy} onClick={() => dialog.current?.close()}>닫기</button><button type="button" className={pending === "trash" ? "danger-button solid" : "button"} disabled={busy} onClick={() => void submit()}>{busy ? "처리 중…" : label(pending)}</button></div>
     </dialog>
   </div>;
 }
