@@ -269,6 +269,38 @@ def result_data(recommendations):
     ]
 
 
+def alternative_options(experiments, role, need):
+    coverage = {}
+    for experiment in experiments:
+        product = experiment.product
+        for candidate_role in product.target_roles:
+            for candidate_need in product.needs:
+                if candidate_role == role and candidate_need == need:
+                    continue
+                coverage.setdefault((candidate_role, candidate_need), set()).add(product.id)
+    role_order = {value: index for index, (value, _label) in enumerate(ROLES)}
+    need_order = {value: index for index, (value, _label) in enumerate(NEEDS)}
+    ranked = sorted(
+        coverage.items(),
+        key=lambda item: (
+            0 if item[0][0] == role else 1 if item[0][1] == need else 2,
+            -len(item[1]),
+            role_order[item[0][0]],
+            need_order[item[0][1]],
+        ),
+    )
+    return [
+        {
+            "role": candidate_role,
+            "role_label": dict(ROLES)[candidate_role],
+            "need": candidate_need,
+            "need_label": dict(NEEDS)[candidate_need],
+            "count": len(products),
+        }
+        for (candidate_role, candidate_need), products in ranked[:3]
+    ]
+
+
 @never_cache
 @api_view(["POST"])
 def match(request):
@@ -289,18 +321,20 @@ def match(request):
         if entry.answered_at:
             if entry.role != data["role"] or entry.need != data["need"]:
                 return Response({"detail": "조건을 바꾸려면 다시 시작해주세요."}, status=409)
-            return Response(
-                {
-                    "results": result_data(
-                        entry.recommendations.select_related("experiment__product").filter(
-                            experiment__in=active_experiments()
-                        )
-                    )
-                }
+            results = result_data(
+                entry.recommendations.select_related("experiment__product").filter(
+                    experiment__in=active_experiments()
+                )
             )
-        candidates = active_experiments().order_by("created_at")
+            alternatives = (
+                alternative_options(active_experiments().order_by("created_at"), entry.role, entry.need)
+                if not results and not entry.experiment_id
+                else []
+            )
+            return Response({"results": results, "alternatives": alternatives})
+        candidates = list(active_experiments().order_by("created_at"))
         if entry.experiment_id:
-            candidates = candidates.filter(pk=entry.experiment_id)
+            candidates = [candidate for candidate in candidates if candidate.pk == entry.experiment_id]
         seen = set()
         matches = []
         for experiment in candidates:
@@ -321,7 +355,12 @@ def match(request):
         entry.role, entry.need = data["role"], data["need"]
         entry.answered_at = timezone.now()
         entry.save(update_fields=["role", "need", "answered_at"])
-    return Response({"results": result_data(matches)})
+    alternatives = (
+        alternative_options(candidates, data["role"], data["need"])
+        if not matches and not entry.experiment_id
+        else []
+    )
+    return Response({"results": result_data(matches), "alternatives": alternatives})
 
 
 @never_cache
