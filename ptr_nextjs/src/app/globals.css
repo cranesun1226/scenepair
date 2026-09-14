@@ -391,7 +391,8 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .seed-card-thumbnail { width:72px; aspect-ratio:4/5; flex:0 0 auto; object-fit:cover; border-radius:9px; }
 .seed-card-title { min-width:0; display:grid; flex:1; justify-items:start; gap:5px; }
 .seed-card-title h2 { overflow-wrap:anywhere; font-size:21px; }
-.seed-card-title p { color:var(--muted); overflow-wrap:anywhere; font-size:13px; }
+.seed-card-title h2.seed-domain-title { overflow-wrap:break-word; word-break:normal; text-wrap:balance; }
+.seed-card-title p { width:100%; min-width:0; overflow:hidden; color:var(--muted); white-space:nowrap; text-overflow:ellipsis; font-size:13px; }
 .seed-status { min-height:28px; padding:3px 9px; display:inline-flex; align-items:center; color:#44503f; background:var(--surface-subtle); border-radius:999px; font-size:12px; font-weight:700; }
 .seed-status-prepared,.seed-status-creative_editing { color:#294912; background:var(--brand-soft); }
 .seed-status-analyzing,.seed-status-generating,.seed-status-product_review_pending,.seed-status-creative_review_pending { color:var(--amber-ink); background:var(--amber-soft); }
