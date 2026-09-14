@@ -5,12 +5,13 @@ import { ArrowRight, Leaf, Plus, RefreshCw } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError } from "@/lib/api";
+import { PageHeading } from "@/components/page-heading";
 import { SeedLifecycleActions } from "./seed-lifecycle-actions";
 import { getSeedWorkItems, type SeedList, type SeedListItem, type SeedWorkFilter } from "@/lib/seed";
 
 const filters: Array<[SeedWorkFilter, string]> = [
   ["all", "전체"], ["mine", "내가 할 일"], ["ai", "AI 제작 중"],
-  ["review", "검토 중"], ["prepared", "준비 완료"], ["archived", "보관"], ["trashed", "휴지통"],
+  ["review", "검토 중"], ["prepared", "준비 완료"],
 ];
 
 const nextLabels: Record<string, string> = {
@@ -69,15 +70,16 @@ export function SeedPreparationList({ billingEnabled }: { billingEnabled: boolea
 
   const atLimit = Boolean(data && data.active_count >= data.creation_limit);
   return <>
-    <div className="seed-heading">
-      <div><span className="seed-kicker"><Leaf aria-hidden="true" /> 광고 준비</span><h1 ref={heading} tabIndex={-1}>내 광고</h1><p>새 광고와 이전 기록을 한곳에서 이어가세요.</p></div>
-      {!atLimit ? <Link className="button" href="/advertiser/seed/new"><Plus aria-hidden="true" /> 광고 만들기</Link> : <button className="button" disabled aria-describedby="seed-limit"><Plus aria-hidden="true" /> 광고 만들기</button>}
+    <PageHeading title="내 광고" description="진행 상태를 확인하고 다음 작업을 이어가세요." eyebrow={<><Leaf aria-hidden="true" /> 광고 준비</>} headingRef={heading} actions={
+      !atLimit ? <Link className="button" href="/advertiser/seed/new"><Plus aria-hidden="true" /> 광고 만들기</Link> : <button className="button" disabled aria-describedby="seed-limit"><Plus aria-hidden="true" /> 광고 만들기</button>
+    } />
+    {atLimit && <p id="seed-limit" className="seed-limit" role="status">준비 가능한 {data?.creation_limit ?? 0}개를 모두 사용 중이에요. 완료한 광고를 광고 관리 메뉴에서 보관하면 새로 만들 수 있어요.</p>}
+    <div className="seed-list-toolbar">
+      <nav className="seed-work-filters" aria-label="내 광고 필터">
+        {filters.map(([value, label]) => <button key={value} type="button" aria-current={filter === value ? "page" : undefined} onClick={() => setFilter(value)}>{label}<span>{data?.counts[value] ?? 0}</span></button>)}
+      </nav>
+      <label className="seed-storage-filter"><span className="sr-only">광고 보관함</span><select value={filter === "archived" || filter === "trashed" ? filter : "active"} onChange={event => setFilter(event.target.value === "active" ? "all" : event.target.value as SeedWorkFilter)}><option value="active">진행 중인 광고</option><option value="archived">보관 ({data?.counts.archived ?? 0})</option><option value="trashed">휴지통 ({data?.counts.trashed ?? 0})</option></select></label>
     </div>
-    <div className="seed-stage-notice"><strong>제품 등록 → AI 제작 → 확인·완료</strong><span>{billingEnabled ? "준비 완료 후 테스트 참가를 신청할 수 있어요. 실제 청구와 광고 집행은 없습니다." : "광고 준비가 끝나도 결제하거나 광고를 자동 집행하지 않아요."}</span></div>
-    {atLimit && <p id="seed-limit" className="seed-limit" role="status">동시에 준비할 수 있는 {data?.creation_limit ?? 0}개를 모두 사용 중이에요. 완료했거나 중단할 광고를 보관한 뒤 새로 만들어주세요.</p>}
-    <nav className="seed-work-filters" aria-label="내 광고 필터">
-      {filters.map(([value, label]) => <button key={value} type="button" aria-current={filter === value ? "page" : undefined} onClick={() => setFilter(value)}>{label}<span>{data?.counts[value] ?? 0}</span></button>)}
-    </nav>
     {message && <p role="status" className="seed-stage-notice">{message}</p>}
     {filter === "archived" && <p className="small-text">보관한 광고는 자동 삭제되지 않아요. 다시 작업하거나 휴지통으로 이동할 수 있어요.</p>}
     {filter === "trashed" && <p className="small-text">휴지통으로 이동한 지 30일이 지나면 광고 입력과 소재가 영구 삭제돼요. 그 전에는 복원할 수 있어요. 참가·결제 기록은 유지됩니다.</p>}
@@ -100,6 +102,7 @@ export function SeedPreparationList({ billingEnabled }: { billingEnabled: boolea
         </div>}
       </article>;
     })}</div>}
+    <details className="seed-list-guide"><summary>광고 준비는 어떻게 진행되나요?</summary><p><strong>제품 등록 → AI 제작 → 확인·완료</strong></p><p>{billingEnabled ? "준비 완료 후 테스트 참가를 신청할 수 있어요. 실제 청구와 광고 집행은 없습니다." : "광고 준비가 끝나도 결제하거나 광고를 자동 집행하지 않아요."}</p></details>
     {data?.next_cursor && <button className="button secondary seed-more" type="button" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "불러오는 중…" : "더 보기"}</button>}
   </>;
 }

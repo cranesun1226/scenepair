@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PageHeading } from "@/components/page-heading";
 import { LogOut } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -53,9 +54,9 @@ export function AccountSettings() {
   }
   if (!me) return error ? <div className="seed-load-error" role="alert"><p>{error}</p><button className="button secondary" onClick={() => void load()}>다시 시도</button></div> : <p role="status">계정 정보를 불러오는 중…</p>;
   return <>
-    <div className="account-heading"><div><h1>계정 설정</h1><p>표시 이름과 로그인 상태를 관리하세요.</p></div></div>
+    <PageHeading title="계정 설정" description="표시 이름과 로그인 상태를 관리하세요." />
     {error && <p className="error" role="alert">{error}</p>}
-    <section className="settings-section"><form className="account-form" onSubmit={save} noValidate><div className="field"><label htmlFor="account-name">표시 이름</label><input ref={nameInput} id="account-name" value={name} onChange={event => { setName(event.target.value); setNameError(""); setMessage(""); }} maxLength={30} disabled={Boolean(busy)} aria-invalid={Boolean(nameError)} aria-describedby={nameError ? "account-name-error" : "account-name-hint"} /><small id="account-name-hint">포투런에서 사용할 이름이에요. 최대 30자까지 입력할 수 있어요.</small>{nameError && <p id="account-name-error" className="field-error" role="alert">{nameError}</p>}</div><button className="button secondary" type="submit" disabled={Boolean(busy) || name.trim() === me.user?.display_name}>{busy === "save" ? "저장 중…" : "변경 저장"}</button>{message && <p className="success-message" role="status">{message}</p>}</form></section>
+    <section className="settings-section"><h2>프로필</h2><form className="account-form" onSubmit={save} noValidate><div className="field"><label htmlFor="account-name">표시 이름</label><input ref={nameInput} id="account-name" value={name} onChange={event => { setName(event.target.value); setNameError(""); setMessage(""); }} maxLength={30} disabled={Boolean(busy)} aria-invalid={Boolean(nameError)} aria-describedby={nameError ? "account-name-error" : "account-name-hint"} /><small id="account-name-hint">포투런에서 사용할 이름이에요. 최대 30자까지 입력할 수 있어요.</small>{nameError && <p id="account-name-error" className="field-error" role="alert">{nameError}</p>}</div><button className="button secondary" type="submit" disabled={Boolean(busy) || name.trim() === me.user?.display_name}>{busy === "save" ? "저장 중…" : "변경 저장"}</button>{message && <p className="success-message" role="status">{message}</p>}</form></section>
     <section className="settings-section"><h2>로그인과 개인정보</h2><dl className="settings-list"><div><dt>로그인 수단</dt><dd>카카오</dd></div><div><dt>필수 동의</dt><dd>{me.required_consents_current ? "최신 내용 동의 완료" : <Link href="/consents">확인 필요</Link>}</dd></div></dl><button ref={logoutTrigger} type="button" className="text-link" disabled={Boolean(busy)} onClick={() => { setLogoutError(""); logoutDialog.current?.showModal(); }}>모든 기기에서 로그아웃</button></section>
     <dialog ref={logoutDialog} className="disconnect-dialog logout-all-dialog" aria-labelledby="logout-all-title" onCancel={event => { if (busy === "logout") event.preventDefault(); }} onClose={() => logoutTrigger.current?.focus()}>
       <LogOut aria-hidden="true" />

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeading } from "@/components/page-heading";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, ImagePlus, Leaf, LoaderCircle, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -153,7 +154,7 @@ export function SeedPreparationForm({ initialUrl, productId }: { initialUrl: str
 
   return <div ref={firstError}>
     <Link className="seed-back" href="/advertiser"><ArrowLeft aria-hidden="true" /> 내 광고</Link>
-    <div className="seed-heading seed-form-heading"><div><span className="seed-kicker"><Leaf aria-hidden="true" /> 광고 만들기</span><h1>어떤 제품을 알릴까요?</h1><p>제품 주소와 제공자를 알려주세요. 자세한 정보는 나중에 보완할 수 있어요.</p></div><span className="seed-step-chip">제품 등록 · 1/3</span></div>
+    <PageHeading title="어떤 제품을 알릴까요?" eyebrow={<><Leaf aria-hidden="true" /> 제품 등록 · 1/3</>} description="제품 주소와 제공자를 알려주세요. 자세한 정보는 나중에 보완할 수 있어요." />
     <form className="seed-form" onSubmit={event => { event.preventDefault(); void create(aiAvailable ? "start" : "draft"); }} noValidate>
       {errors.form && <p className="seed-form-error" role="alert">{errors.form}</p>}
       <fieldset className="seed-input-fields" disabled={Boolean(busy) || Boolean(created)}>

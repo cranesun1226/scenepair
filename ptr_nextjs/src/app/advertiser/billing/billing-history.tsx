@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft, FlaskConical, LoaderCircle, RefreshCw, WalletCards } from "lucide-react";
+import { PageHeading } from "@/components/page-heading";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -29,7 +30,7 @@ export function BillingHistory() {
   const retry = () => { if (balanceError) void loadBalance(); if (list.error) void list.retry(); };
   return <>
     <Link className="seed-back" href="/advertiser/seed/enrollments"><ArrowLeft aria-hidden="true" /> 테스트 참가 내역</Link>
-    <header className="billing-heading compact"><span><WalletCards aria-hidden="true" /> 광고비 관리</span><h1>테스트 광고비 내역</h1><p>결제한 금액이 참가에 얼마나 예약되었는지, 취소 후 환급되었는지 확인하세요.</p></header>
+    <PageHeading title="테스트 광고비 내역" eyebrow={<><WalletCards aria-hidden="true" /> 광고비 관리</>} description="참가에 예약된 금액과 취소 후 환급 상태를 확인하세요." />
     <div className="test-payment-banner"><FlaskConical aria-hidden="true" /><div><strong>실제 결제나 현금 잔액이 아닌 테스트 기록입니다</strong><p>실제 카드 청구와 광고 집행은 발생하지 않아요.</p></div></div>
     {Boolean(error) && <div className="billing-list-error" role="alert"><p>{error instanceof Error ? error.message : "광고비 내역을 불러오지 못했어요."}</p><button className="button secondary" onClick={retry}><RefreshCw aria-hidden="true" /> 다시 시도</button></div>}
     {!balance && !balanceError && <div className="billing-loading" role="status"><LoaderCircle className="spin" aria-hidden="true" /> 광고비 내역을 확인하는 중…</div>}

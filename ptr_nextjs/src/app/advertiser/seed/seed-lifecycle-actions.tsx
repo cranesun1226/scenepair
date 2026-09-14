@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { DisclosureActions } from "@/components/disclosure-actions";
 import { mutateSeed, type SeedPreparation } from "@/lib/seed";
 
 type Action = "archive" | "trash" | "restore";
@@ -34,11 +35,13 @@ export function SeedLifecycleActions({ id, version, name, status, actions, disab
     finally { setBusy(false); }
   }
 
+  if (!actions.some(action => ["archive", "restore", "trash"].includes(action))) return null;
+
   return <div className="seed-lifecycle-actions">
-    {(["archive", "restore", "trash"] as Action[]).filter(action => actions.includes(action)).map(action => <button key={action} className={`button small secondary ${action === "trash" ? "seed-danger" : ""}`} disabled={disabled || busy} type="button" onClick={event => {
+    <DisclosureActions label="광고 관리">{(["archive", "restore", "trash"] as Action[]).filter(action => actions.includes(action)).map(action => <button key={action} className={`button small secondary ${action === "trash" ? "seed-danger" : ""}`} disabled={disabled || busy} type="button" onClick={event => {
       trigger.current = event.currentTarget; setPending(action); setError(""); dialog.current?.showModal();
-    }}>{label(action)}</button>)}
-    <dialog ref={dialog} className="seed-approval-dialog seed-lifecycle-dialog" aria-labelledby={headingId} onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => trigger.current?.focus()}>
+    }}>{label(action)}</button>)}</DisclosureActions>
+    <dialog ref={dialog} className="seed-approval-dialog seed-lifecycle-dialog" aria-labelledby={headingId} onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => { const menu = trigger.current?.closest("details"); if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); } else trigger.current?.focus(); }}>
       <h2 id={headingId}>{name || "이 광고"} · {label(pending)}</h2>
       <p>{descriptions[pending]}</p>
       {error && <p role="alert" className="seed-form-error">{error}</p>}

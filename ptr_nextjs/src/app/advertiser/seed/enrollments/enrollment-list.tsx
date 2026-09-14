@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft, ArrowUpRight, FlaskConical, Leaf, LoaderCircle, RefreshCw } from "lucide-react";
+import { PageHeading } from "@/components/page-heading";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -24,7 +25,7 @@ export function EnrollmentList() {
   }, [error, router]);
   return <>
     <Link className="seed-back" href="/advertiser"><ArrowLeft aria-hidden="true" /> 내 광고</Link>
-    <header className="billing-heading compact"><span><Leaf aria-hidden="true" /> 참가 관리</span><h1>테스트 참가 내역</h1><p>결제를 이어가거나, 신청한 소재의 참가·취소·환급 상태를 확인하세요.</p><Link className="button secondary" href="/advertiser/billing">광고비 내역 <ArrowUpRight aria-hidden="true" /></Link></header>
+    <PageHeading title="테스트 참가 내역" eyebrow={<><Leaf aria-hidden="true" /> 참가 관리</>} description="결제를 이어가거나 참가·취소·환급 상태를 확인하세요." actions={<Link className="button secondary" href="/advertiser/billing">광고비 내역 <ArrowUpRight aria-hidden="true" /></Link>} />
     <div className="test-payment-banner"><FlaskConical aria-hidden="true" /><div><strong>실제 청구와 광고 집행 없는 테스트입니다</strong><p>아래 금액과 참가 상태는 테스트 기록이에요.</p></div></div>
     <div className="order-filters" role="group" aria-label="참가 상태 필터">{filters.map(([value, label]) => <button key={value || "all"} className={status === value ? "active" : ""} aria-pressed={status === value} onClick={() => setStatus(value)}>{label}</button>)}</div>
     {Boolean(error) && <div className="billing-list-error" role="alert"><p>{error instanceof Error ? error.message : "참가 내역을 불러오지 못했어요."}</p><button className="button secondary" onClick={() => void retry()}><RefreshCw aria-hidden="true" /> 다시 시도</button></div>}
