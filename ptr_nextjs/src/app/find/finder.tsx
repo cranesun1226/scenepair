@@ -9,6 +9,8 @@ import { api, ApiError } from "@/lib/api";
 type Choice = { value: string; label: string };
 type Product = { id: string; name: string; tagline: string; category: string; reason: string; go_url: string };
 type Visit = { id: string; campaign_name: string | null };
+type Alternative = { role: string; role_label: string; need: string; need_label: string; count: number };
+type MatchResponse = { results: Product[]; alternatives: Alternative[] };
 type SearchIssue = "campaign-ended" | "expired" | "conflict" | "temporary" | null;
 
 export function Finder() {
@@ -20,6 +22,7 @@ export function Finder() {
   const [need, setNeed] = useState("");
   const [visit, setVisit] = useState<Visit | null>(null);
   const [results, setResults] = useState<Product[] | null>(null);
+  const [alternatives, setAlternatives] = useState<Alternative[]>([]);
   const [busy, setBusy] = useState(false);
   const [prepareError, setPrepareError] = useState<"campaign" | "temporary" | null>(null);
   const [searchIssue, setSearchIssue] = useState<SearchIssue>(null);
@@ -40,6 +43,7 @@ export function Finder() {
     setSearchIssue(null);
     setSearchMessage("");
     setResults(null);
+    setAlternatives([]);
     const key = `${campaign}:${tracking || ""}:${retry}`;
     if (pendingVisit.current?.key !== key) pendingVisit.current = { key, promise: api<Visit>("visits/", { campaign, tracking, client_event_id: clientEventId.current }) };
     Promise.all([api<{ roles: Choice[]; needs: Choice[] }>("options/"), pendingVisit.current.promise])
@@ -61,8 +65,9 @@ export function Finder() {
     setBusy(true);
     setSearchIssue(null);
     try {
-      const data = await api<{ results: Product[] }>("matches/", { visit: visit.id, role, need });
+      const data = await api<MatchResponse>("matches/", { visit: visit.id, role, need });
       setResults(data.results);
+      setAlternatives(data.alternatives);
       requestAnimationFrame(() => resultHeading.current?.focus());
     } catch (error) {
       setSearchIssue(issueFor(error));
@@ -90,7 +95,31 @@ export function Finder() {
     await requestMatch();
   }
 
-  function restart() { setResults(null); setVisit(null); clientEventId.current = crypto.randomUUID(); setRetry(value => value + 1); }
+  async function findAlternative(alternative: Alternative) {
+    if (busy) return;
+    setBusy(true);
+    setSearchIssue(null);
+    setSearchMessage("");
+    try {
+      const eventId = crypto.randomUUID();
+      clientEventId.current = eventId;
+      const entry = await api<Visit>("visits/", { client_event_id: eventId });
+      const data = await api<MatchResponse>("matches/", { visit: entry.id, role: alternative.role, need: alternative.need });
+      setVisit(entry);
+      setRole(alternative.role);
+      setNeed(alternative.need);
+      setResults(data.results);
+      setAlternatives(data.alternatives);
+      requestAnimationFrame(() => resultHeading.current?.focus());
+    } catch (error) {
+      setSearchIssue(issueFor(error));
+      setSearchMessage(error instanceof Error ? error.message : "요청을 처리하지 못했어요. 잠시 후 다시 시도해주세요.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function restart() { setResults(null); setAlternatives([]); setVisit(null); clientEventId.current = crypto.randomUUID(); setRetry(value => value + 1); }
   function changeCondition() { if (results !== null || searchIssue === "conflict") restart(); }
   const preparing = !visit && !prepareError;
   const formDisabled = preparing || Boolean(prepareError) || busy;
@@ -137,7 +166,7 @@ export function Finder() {
 
     {results !== null && <section className="results" aria-live="polite">
       <div className="results-heading"><h2 ref={resultHeading} tabIndex={-1}>추천 제품</h2><span>{results.length}개</span></div>
-      {results.length === 0 ? <div className="empty-state"><Search className="empty-icon" aria-hidden="true" /><h3>아직 딱 맞는 제품을 찾지 못했어요.</h3><p>다른 조건으로 다시 찾아보세요.</p><button type="button" className="text-link" onClick={() => roleSelect.current?.focus()}>다른 조건 선택 <RotateCcw aria-hidden="true" /></button></div> : <div className="result-list">{results.map(product => <article className="product-row" key={product.id}>
+      {results.length === 0 ? <div className="empty-state"><Search className="empty-icon" aria-hidden="true" /><h3>아직 딱 맞는 제품을 찾지 못했어요.</h3>{alternatives.length > 0 ? <><p>현재 소개 중인 제품이 있는 가까운 조건으로 바로 확인해보세요.</p><div className="finder-alternatives" aria-label="가까운 조건">{alternatives.map(alternative => <button type="button" className="button secondary" disabled={busy} key={`${alternative.role}-${alternative.need}`} onClick={() => void findAlternative(alternative)}><span>{alternative.role_label} · {alternative.need_label}</span><small>{alternative.count}개</small></button>)}</div></> : <p>현재 소개 중인 제품이 아직 없어요. 다른 조건으로 다시 찾아보세요.</p>}<button type="button" className="text-link" onClick={() => roleSelect.current?.focus()}>조건 직접 고르기 <RotateCcw aria-hidden="true" /></button></div> : <div className="result-list">{results.map(product => <article className="product-row" key={product.id}>
         <div className="product-initial" aria-hidden="true">{product.name.charAt(0)}</div>
         <div className="product-copy"><h3>{product.name}</h3><p>{product.tagline}</p><p className="match-reason">{product.reason}</p></div>
         <div className="product-meta"><span className="category">{product.category}</span><a className="text-link" href={product.go_url} target="_blank" rel="noopener noreferrer">제품 보기 <ArrowUpRight aria-hidden="true" /><span className="sr-only">새 탭에서 열림</span></a></div>

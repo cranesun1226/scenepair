@@ -93,6 +93,35 @@ class GrowthFlowTests(TestCase):
         for role, need in [("personal", "productivity"), ("founder", "marketing")]:
             self.assertEqual(self.match(self.visit(), role, need).data["results"], [])
 
+    def test_empty_organic_match_suggests_available_nearby_conditions(self):
+        response = self.match(self.visit(campaign=""), role="founder", need="marketing")
+
+        self.assertEqual(response.data["results"], [])
+        self.assertEqual(
+            response.data["alternatives"],
+            [
+                {
+                    "role": "founder",
+                    "role_label": "1인 창업자",
+                    "need": "productivity",
+                    "need_label": "생산성",
+                    "count": 1,
+                },
+                {
+                    "role": "team",
+                    "role_label": "소규모 팀",
+                    "need": "productivity",
+                    "need_label": "생산성",
+                    "count": 1,
+                },
+            ],
+        )
+
+    def test_campaign_empty_match_does_not_suggest_other_conditions(self):
+        response = self.match(self.visit(), role="founder", need="marketing")
+
+        self.assertEqual(response.data, {"results": [], "alternatives": []})
+
     def test_campaign_never_recommends_other_products(self):
         self.product.needs = ["marketing"]
         self.product.save()
