@@ -26,6 +26,11 @@ from seed_preparation.services import (
     archive_preparation,
     create_preparation,
     decide_review,
+    edit_draft,
+    edit_product,
+    restore_preparation,
+    trash_preparation,
+    update_preparation,
 )
 
 from .base import SeedApiMixin
@@ -216,7 +221,7 @@ class SeedPreparationServiceTests(SeedApiMixin, TestCase):
             )
         self.assertEqual(SeedApprovalBatch.objects.count(), 0)
 
-    def test_archived_content_purge_clears_related_creative_records(self):
+    def test_trashed_content_purge_clears_related_creative_records(self):
         self.approve_product()
         revision = self.create_revision(1)
         preparation, batch = approve_revisions(
@@ -249,9 +254,9 @@ class SeedPreparationServiceTests(SeedApiMixin, TestCase):
         revision.final_asset.original_url = "https://example.com/private-image.png"
         revision.final_asset.metadata = {"private": "value"}
         revision.final_asset.save(update_fields=["original_url", "metadata"])
-        preparation = archive_preparation(preparation, self.user)
-        preparation.archived_at = timezone.now() - timedelta(days=31)
-        preparation.save(update_fields=["archived_at"])
+        preparation = trash_preparation(preparation, self.user)
+        preparation.purge_after = timezone.now() - timedelta(days=1)
+        preparation.save(update_fields=["purge_after"])
 
         call_command("purge_seed_preparations", stdout=io.StringIO())
 
@@ -277,3 +282,181 @@ class SeedPreparationServiceTests(SeedApiMixin, TestCase):
         from seed_preparation.views import preparation_data
 
         self.assertEqual(preparation_data(preparation)["drafts"], [])
+
+    def prepare_with_batch(self):
+        self.approve_product()
+        revision = self.create_revision(1)
+        preparation, batch = approve_revisions(
+            self.preparation,
+            {"expected_input_version": 1, "revision_ids": [revision.id], "product_review_id": self.review.id,
+             "notice_version": "seed-preparation-2026-09.v1",
+             "confirmations": {"facts": True, "rights": True, "future_visibility_notice": True, "preparation_only": True}},
+            self.user,
+        )
+        preparation.status = "prepared"
+        preparation.save(update_fields=["status"])
+        return preparation, batch, revision
+
+    def test_product_edit_entry_and_noop_preserve_approval(self):
+        preparation, batch, revision = self.prepare_with_batch()
+        edit_product(preparation)
+        unchanged = update_preparation(preparation, {"manual_input": {**preparation.project.manual_input, "desired_direction": "", "price_text": ""}})
+        self.assertEqual(unchanged.status, "prepared")
+        batch.refresh_from_db()
+        self.assertIsNone(batch.revoked_at)
+        revision.refresh_from_db()
+        self.assertEqual(revision.status, "ready")
+
+    def test_product_change_invalidates_only_on_confirmed_save(self):
+        preparation, batch, revision = self.prepare_with_batch()
+        data = {"manual_input": {"product_name": "변경된 제품"}, "rights_attested": True,
+                "rights_notice_version": "creative-assets-2026-09.v1"}
+        with self.assertRaisesMessage(SeedServiceError, "CONFIRM_INVALIDATION_REQUIRED"):
+            update_preparation(preparation, data)
+        updated = update_preparation(preparation, data | {"confirm_invalidation": True})
+        self.assertEqual(updated.status, "draft")
+        self.assertIsNone(updated.current_product_review_id)
+        batch.refresh_from_db()
+        revision.refresh_from_db()
+        self.assertIsNotNone(batch.revoked_at)
+        self.assertEqual(revision.status, "stale")
+        updated.project.refresh_from_db()
+        self.assertEqual(updated.project.input_version, 2)
+
+    def test_creative_edit_retains_product_and_other_material(self):
+        preparation, batch, revision = self.prepare_with_batch()
+        other = self.create_revision(2)
+        data = {"base_revision_id": revision.id, "copy": {"headline": "바꾼 문구"}}
+        with self.assertRaisesMessage(SeedServiceError, "CONFIRM_INVALIDATION_REQUIRED"):
+            edit_draft(preparation, revision.draft_id, data, self.user)
+        updated, _, run = edit_draft(preparation, revision.draft_id, data | {"confirm_invalidation": True}, self.user)
+        self.assertEqual(updated.status, "generating")
+        self.assertEqual(updated.current_product_review_id, self.review.id)
+        self.assertEqual(updated.project.input_version, 1)
+        self.assertEqual(run.base_revision_id, revision.id)
+        batch.refresh_from_db()
+        other.refresh_from_db()
+        revision.refresh_from_db()
+        self.assertIsNotNone(batch.revoked_at)
+        self.assertEqual(other.status, "ready")
+        self.assertEqual(revision.status, "ready")
+
+    def test_creative_noop_preserves_approval_without_confirmation(self):
+        preparation, batch, revision = self.prepare_with_batch()
+        updated, _, run = edit_draft(preparation, revision.draft_id,
+            {"base_revision_id": revision.id, "copy": revision.payload["copy"]}, self.user)
+        self.assertIsNone(run)
+        self.assertEqual(updated.status, "prepared")
+        batch.refresh_from_db()
+        self.assertIsNone(batch.revoked_at)
+
+    def test_archive_keeps_content_and_restores_without_approval(self):
+        preparation, batch, revision = self.prepare_with_batch()
+        archived = archive_preparation(preparation, self.user)
+        archived.archived_at = timezone.now() - timedelta(days=90)
+        archived.save(update_fields=["archived_at"])
+        revision.final_asset.expires_at = timezone.now() - timedelta(days=1)
+        revision.final_asset.save(update_fields=["expires_at"])
+        call_command("purge_seed_preparations", stdout=io.StringIO())
+        call_command("purge_creative_data", stdout=io.StringIO())
+        archived.refresh_from_db()
+        revision.final_asset.refresh_from_db()
+        self.assertIsNone(archived.content_purged_at)
+        self.assertEqual(revision.final_asset.status, "ready")
+        restored = restore_preparation(archived, self.user)
+        self.assertEqual(restored.status, "creative_editing")
+        self.assertEqual(restored.current_product_review_id, self.review.id)
+        self.assertIsNone(restored.current_batch_id)
+        revision.refresh_from_db()
+        self.assertEqual(revision.status, "ready")
+
+    def test_trash_expiry_and_restore_capacity(self):
+        trashed = trash_preparation(self.preparation, self.user)
+        self.advertiser.seed_creation_limit = 1
+        self.advertiser.save(update_fields=["seed_creation_limit"])
+        create_preparation(self.user, self.advertiser, self.seed_payload("other"))
+        with self.assertRaisesMessage(SeedServiceError, "LIMIT_REACHED"):
+            restore_preparation(trashed, self.user)
+        trashed.purge_after = timezone.now()
+        trashed.save(update_fields=["purge_after"])
+        with self.assertRaisesMessage(SeedServiceError, "RESTORE_EXPIRED"):
+            restore_preparation(trashed, self.user)
+
+    def test_restored_item_is_not_purged_and_retrash_resets_deadline(self):
+        trashed = trash_preparation(self.preparation, self.user)
+        original_deadline = trashed.purge_after
+        restored = restore_preparation(trashed, self.user)
+        call_command("purge_seed_preparations", stdout=io.StringIO())
+        restored.refresh_from_db()
+        self.assertIsNone(restored.content_purged_at)
+        trashed_again = trash_preparation(restored, self.user)
+        self.assertGreater(trashed_again.purge_after, original_deadline)
+
+    def test_legacy_archive_migration_preserves_deadline(self):
+        import importlib
+
+        from django.apps import apps
+
+        archived = archive_preparation(self.preparation, self.user)
+        timestamp = timezone.now() - timedelta(days=10)
+        archived.archived_at = timestamp
+        archived.save(update_fields=["archived_at"])
+        migration = importlib.import_module("seed_preparation.migrations.0003_advertising_lifecycle")
+        migration.migrate_legacy_archives(apps, None)
+        archived.refresh_from_db()
+        self.assertEqual(archived.status, "trashed")
+        self.assertEqual(archived.purge_after, timestamp + timedelta(days=30))
+        self.assertEqual(restore_preparation(archived, self.user).status, "draft")
+
+    def test_trash_cancels_worker_lease_and_late_result(self):
+        import uuid
+
+        from creative_agent.models import CreativeJob
+        from creative_agent.services.openai_client import ProviderError
+        from creative_agent.services.pipeline import finalize
+
+        self.approve_product()
+        run = self.review.analysis_run
+        run.kind = "generate_from_review"
+        run.status = "running"
+        run.save(update_fields=["kind", "status"])
+        self.preparation.status = "generating"
+        self.preparation.save(update_fields=["status"])
+        token = uuid.uuid4()
+        job = CreativeJob.objects.create(run=run, kind="finalize", status="running",
+            dedupe_key=f"trash:{run.id}", lease_token=token,
+            lease_expires_at=timezone.now() + timedelta(minutes=5))
+        trashed = trash_preparation(self.preparation, self.user)
+        with self.assertRaisesMessage(ProviderError, "STALE_JOB"):
+            finalize(job, token)
+        job.refresh_from_db()
+        trashed.refresh_from_db()
+        self.assertIsNone(job.lease_token)
+        self.assertEqual(trashed.status, "trashed")
+
+    def test_expired_trash_deletes_file_and_cached_response(self):
+        import uuid
+
+        from accounts.models import IdempotencyRecord
+        from creative_agent.services.deletion import process_next_deletion
+        from creative_agent.services.storage import read_bytes
+
+        self.approve_product()
+        revision = self.create_revision(1)
+        cached = IdempotencyRecord.objects.create(user=self.user, operation="seed_update", key=uuid.uuid4(),
+            request_hash="d" * 64, response_status=200,
+            response_body={"preparation": {"id": str(self.preparation.id), "product_input": {"private": "지울 내용"}}},
+            expires_at=timezone.now() + timedelta(days=1))
+        trashed = trash_preparation(self.preparation, self.user)
+        trashed.purge_after = timezone.now() - timedelta(seconds=1)
+        trashed.save(update_fields=["purge_after"])
+        call_command("purge_seed_preparations", stdout=io.StringIO())
+        while process_next_deletion():
+            pass
+        with self.assertRaises(FileNotFoundError):
+            read_bytes(revision.final_asset.storage_key)
+        cached.refresh_from_db()
+        self.assertEqual(cached.response_status, 410)
+        self.assertNotIn("preparation", cached.response_body)
+        with self.assertRaisesMessage(SeedServiceError, "RESTORE_EXPIRED"):
+            restore_preparation(trashed, self.user)

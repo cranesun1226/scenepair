@@ -35,7 +35,7 @@ from seed_enrollment.services import (
 )
 from seed_enrollment.services.orders import enqueue, request_system_cancellations
 from seed_preparation.models import SeedPreparation
-from seed_preparation.services import SeedServiceError, archive_preparation
+from seed_preparation.services import SeedServiceError, archive_preparation, trash_preparation
 
 
 class SeedEnrollmentFixtures:
@@ -145,6 +145,11 @@ class SeedEnrollmentFlowTests(SeedEnrollmentTestCase):
             )
         with self.assertRaisesMessage(SeedServiceError, "ACTIVE_ENROLLMENT"):
             archive_preparation(self.preparation, self.advertiser.owner_user)
+        with self.assertRaisesMessage(SeedServiceError, "ACTIVE_ENROLLMENT"):
+            trash_preparation(self.preparation, self.advertiser.owner_user)
+        from seed_preparation.views import allowed_actions
+
+        self.assertEqual(allowed_actions(self.preparation), [])
 
     def test_payment_intent_is_idempotent_for_same_key(self):
         _, order = self.make_order()

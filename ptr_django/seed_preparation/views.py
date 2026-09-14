@@ -50,15 +50,19 @@ from .services import (
     edit_product,
     regenerate_draft,
     request_assessment_review,
+    restore_preparation,
     resume_workflow,
     revalidate_import,
     revoke_approval,
     start_analysis,
     start_generation,
+    trash_preparation,
     update_preparation,
 )
 
 ERRORS = {
+    "RESTORE_EXPIRED": ("복원 기간이 지나 광고 내용을 복원할 수 없어요.", 409),
+    "CONFIRM_INVALIDATION_REQUIRED": ("변경으로 해제되는 검토·승인 범위를 확인해주세요.", 409),
     "SEED_NOT_ENABLED": ("Seed 광고 준비 베타가 아직 이 계정에 열리지 않았어요.", 403),
     "ACCOUNT_NOT_ACTIVE": ("계정 상태를 먼저 확인해주세요.", 403),
     "NOT_FOUND": ("준비 건을 찾을 수 없어요.", 404),
@@ -135,6 +139,11 @@ def idempotent(request, operation, request_value, callback, *, preparation=None)
         "body": request_value,
     })
     with transaction.atomic():
+        if preparation is not None:
+            from accounts.models import AdvertiserAccount
+
+            # 영구 삭제의 응답 내용 정리와 같은 계정→요청 기록 순서로 잠근다.
+            AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
         record, created = IdempotencyRecord.objects.get_or_create(
             user=request.user,
             operation=operation[:40],
@@ -156,9 +165,6 @@ def idempotent(request, operation, request_value, callback, *, preparation=None)
             response["Retry-After"] = "2"
             return response
         if preparation is not None:
-            from accounts.models import AdvertiserAccount
-
-            AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
             # If-Match 확인과 실제 변경이 같은 row lock 안에서 직렬화되어야 한다.
             preparation = SeedPreparation.objects.select_for_update().get(pk=preparation.pk)
             if match != preparation.lock_version:
@@ -221,6 +227,14 @@ def draft_data(draft, input_version):
 
 
 def allowed_actions(preparation):
+    if preparation.content_purged_at:
+        return []
+    if preparation.seed_orders.exclude(status__in=["refunded", "cancelled", "expired", "payment_failed"]).exists():
+        return []
+    if preparation.status == "trashed":
+        return ["restore"] if preparation.purge_after and preparation.purge_after > timezone.now() else []
+    if preparation.status == "archived":
+        return ["restore", "trash"]
     mutable = preparation.migration_state == SeedPreparation.MigrationState.READY
     status = preparation.status
     actions = []
@@ -233,8 +247,8 @@ def allowed_actions(preparation):
             "product_review_pending": ["cancel_review", "archive"],
             "creative_editing": ["edit_draft", "regenerate", "approve", "edit_product", "archive"],
             "generating": ["cancel_run", "archive"],
-            "creative_review_pending": ["revoke_approval", "archive"],
-            "prepared": ["revoke_approval", "edit_product", "archive"],
+            "creative_review_pending": ["edit_draft", "regenerate", "revoke_approval", "archive"],
+            "prepared": ["edit_draft", "regenerate", "revoke_approval", "edit_product", "archive"],
             "rejected": ["archive"],
         }.get(status, [])
     else:
@@ -244,6 +258,8 @@ def allowed_actions(preparation):
             actions.append("revoke_approval")
         if status != "archived":
             actions.append("archive")
+    if "archive" in actions:
+        actions.append("trash")
     return actions
 
 
@@ -349,6 +365,9 @@ def preparation_data(preparation, *, detailed=True):
         "updated_at": preparation.updated_at,
         "prepared_at": preparation.prepared_at,
         "archived_at": preparation.archived_at,
+        "trashed_at": preparation.trashed_at,
+        "purge_after": preparation.purge_after,
+        "content_purged_at": preparation.content_purged_at,
         "can_enroll": can_enroll,
         "enrollment_block_reason": enrollment_block_reason,
     }
@@ -374,6 +393,9 @@ def preparation_data(preparation, *, detailed=True):
             "kind": "preparation",
             "canonical_preparation_id": payload["id"],
             "migration_state": preparation.migration_state,
+            "lock_version": preparation.lock_version,
+            "allowed_actions": allowed_actions(preparation),
+            "purge_after": preparation.purge_after,
             "product_name": "" if content_purged else project.manual_input.get("product_name") or preparation.product.name,
             "domain": "" if content_purged else project.source_url.split("/", 3)[2] if "://" in project.source_url else project.source_url,
             "status": preparation.status, "status_label": preparation.get_status_display(),
@@ -490,10 +512,10 @@ def preparations(request):
     if error:
         return error
     if request.method == "GET":
-        rows = queryset(advertiser)
-        active_count = rows.exclude(status=SeedPreparation.Status.ARCHIVED).count()
+        rows = queryset(advertiser).filter(content_purged_at__isnull=True)
+        active_count = rows.exclude(status__in=["archived", "trashed"]).count()
         include_archived = request.query_params.get("include_archived", "false").lower() == "true"
-        rows = rows if include_archived else rows.exclude(status=SeedPreparation.Status.ARCHIVED)
+        rows = rows if include_archived else rows.exclude(status__in=["archived", "trashed"])
         status_filter = request.query_params.get("status")
         if status_filter:
             if status_filter not in SeedPreparation.Status.values:
@@ -541,7 +563,7 @@ def work_items(request):
     if error:
         return error
     preparations = list(queryset(advertiser))
-    items = [preparation_data(item, detailed=False) for item in preparations]
+    items = [preparation_data(item, detailed=False) for item in preparations if not item.content_purged_at]
     represented_products = {
         value
         for preparation in preparations
@@ -597,7 +619,7 @@ def work_items(request):
             }
         )
     items.sort(key=lambda item: (item["updated_at"], item["id"], item["kind"]), reverse=True)
-    overall_active_count = sum(item["status"] != "archived" for item in items)
+    overall_active_count = sum(item["status"] not in {"archived", "trashed"} for item in items)
     state_filter = request.query_params.get("filter", "all")
     filters = {
         "mine": {"draft", "input_required", "product_changes_requested", "creative_editing", "migration_pending"},
@@ -605,13 +627,16 @@ def work_items(request):
         "review": {"product_review_pending", "creative_review_pending"},
         "prepared": {"prepared"},
         "archived": {"archived"},
+        "trashed": {"trashed"},
     }
-    counts = {"all": len(items)}
+    counts = {"all": overall_active_count}
     for name, statuses in filters.items():
         counts[name] = sum(item["status"] in statuses for item in items)
     if state_filter in filters:
         items = [item for item in items if item["status"] in filters[state_filter]]
-    elif state_filter != "all":
+    elif state_filter == "all":
+        items = [item for item in items if item["status"] not in {"archived", "trashed"}]
+    else:
         return seed_error("INVALID_REQUEST", {"filter": "올바른 목록 필터를 선택해주세요."})
     cursor = request.query_params.get("cursor")
     if cursor:
@@ -684,6 +709,9 @@ def resolve_work_item(request):
                         "preparation_id": str(preparation.id),
                         "redirect_to": f"/advertiser/seed/{preparation.id}",
                         "migration_state": preparation.migration_state,
+            "lock_version": preparation.lock_version,
+            "allowed_actions": allowed_actions(preparation),
+            "purge_after": preparation.purge_after,
                     }
                 )
             )
@@ -714,6 +742,9 @@ def resolve_work_item(request):
                 "preparation_id": str(preparation.id),
                 "redirect_to": f"/advertiser/seed/{preparation.id}",
                 "migration_state": preparation.migration_state,
+            "lock_version": preparation.lock_version,
+            "allowed_actions": allowed_actions(preparation),
+            "purge_after": preparation.purge_after,
             }
         )
     )
@@ -937,6 +968,26 @@ def archive(request, preparation_id):
     def perform(preparation, _data):
         return 200, success(archive_preparation(preparation, request.user))
     return action(request, preparation_id, ArchiveSerializer, "seed_archive", perform)
+
+
+@never_cache
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def trash(request, preparation_id):
+    def perform(preparation, _data):
+        return 200, success(trash_preparation(preparation, request.user))
+    return action(request, preparation_id, ArchiveSerializer, "seed_trash", perform)
+
+
+@never_cache
+@api_view(["POST"])
+@authentication_classes([AdvertiserSessionAuthentication])
+@throttle_classes([])
+def restore(request, preparation_id):
+    def perform(preparation, _data):
+        return 200, success(restore_preparation(preparation, request.user))
+    return action(request, preparation_id, ArchiveSerializer, "seed_restore", perform)
 
 
 @never_cache

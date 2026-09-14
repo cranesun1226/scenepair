@@ -11,6 +11,9 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         candidates = CreativeAsset.objects.filter(status="ready", expires_at__lte=timezone.now()).exclude(
             final_revisions__approvals__seed_item__batch__preparation__content_purged_at__isnull=True
+        ).exclude(
+            project__seed_preparation__isnull=False,
+            project__seed_preparation__content_purged_at__isnull=True,
         ).distinct()
         for asset in candidates:
             schedule_asset_deletion(asset)

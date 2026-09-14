@@ -217,7 +217,7 @@ def create_preparation(user, advertiser, data):
         ):
             raise SeedServiceError("MIGRATION_IN_PROGRESS")
         if (
-            advertiser.seed_preparations.exclude(status=SeedPreparation.Status.ARCHIVED).count()
+            advertiser.seed_preparations.exclude(status__in=["archived", "trashed"]).count()
             >= advertiser.seed_creation_limit
         ):
             raise SeedServiceError("LIMIT_REACHED")
@@ -226,7 +226,7 @@ def create_preparation(user, advertiser, data):
             source = Product.objects.filter(pk=data["product_id"], advertiser=advertiser).first()
             if not source:
                 raise SeedServiceError("NOT_FOUND")
-            if advertiser.seed_preparations.filter(source_product=source).exclude(status="archived").exists():
+            if advertiser.seed_preparations.filter(source_product=source).exclude(status__in=["archived", "trashed"]).exists():
                 raise SeedServiceError("PREPARATION_EXISTS")
         manual = dict(data.get("manual_input") or {})
         url = data["url"]
@@ -274,6 +274,8 @@ def update_preparation(preparation, data):
             SeedPreparation.Status.DRAFT,
             SeedPreparation.Status.INPUT_REQUIRED,
             SeedPreparation.Status.PRODUCT_CHANGES_REQUESTED,
+            SeedPreparation.Status.CREATIVE_EDITING,
+            SeedPreparation.Status.PREPARED,
         }:
             raise SeedServiceError("INVALID_STATE")
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
@@ -283,7 +285,10 @@ def update_preparation(preparation, data):
             project.destination_config = {"mode": "direct_product", "url": data["url"]}
             changed = True
         if "manual_input" in data:
-            merged = {**project.manual_input, **data["manual_input"]}
+            # 폼이 생략된 선택 필드를 빈 값으로 보내도 실질적인 변경으로 보지 않는다.
+            incoming = {key: value for key, value in data["manual_input"].items()
+                        if key in project.manual_input or value not in ("", [])}
+            merged = {**project.manual_input, **incoming}
             if merged != project.manual_input:
                 project.manual_input = merged
                 changed = True
@@ -297,6 +302,8 @@ def update_preparation(preparation, data):
             project.rights_notice_version = data.get("rights_notice_version", RIGHTS_NOTICE_VERSION)
         if not changed:
             return locked
+        if locked.status in {"creative_editing", "prepared"} and not data.get("confirm_invalidation"):
+            raise SeedServiceError("CONFIRM_INVALIDATION_REQUIRED")
         before = locked.status
         invalidate_product_state(locked)
         project.input_version += 1
@@ -405,6 +412,9 @@ def request_assessment_review(preparation, data, actor):
         locked = SeedPreparation.objects.select_for_update().select_related("project").get(
             pk=preparation.pk
         )
+        assert_no_active_enrollment(locked)
+        if locked.status not in {"input_required", "product_changes_requested"}:
+            raise SeedServiceError("INVALID_STATE")
         assessment = SeedAssessment.objects.select_for_update().filter(
             pk=data["assessment_id"],
             preparation=locked,
@@ -578,12 +588,12 @@ def edit_draft(preparation, draft_id, data, actor):
         locked = SeedPreparation.objects.select_for_update().select_related("project").get(pk=preparation.pk)
         assert_enabled(locked.advertiser)
         assert_no_active_enrollment(locked)
-        if locked.status != SeedPreparation.Status.CREATIVE_EDITING:
+        if locked.status not in {"creative_editing", "prepared", "creative_review_pending"}:
             raise SeedServiceError("INVALID_STATE")
         project = CreativeProject.objects.select_for_update().get(pk=locked.project_id)
         if project.runs.filter(status__in=ACTIVE_RUN_STATUSES).exists():
             raise SeedServiceError("ACTIVE_RUN_EXISTS")
-        draft = CreativeDraft.objects.select_for_update().select_related(
+        draft = CreativeDraft.objects.select_for_update(of=("self",)).select_related(
             "current_revision__final_asset", "current_revision__background_asset"
         ).filter(pk=draft_id, project=project).first()
         if not draft:
@@ -596,12 +606,13 @@ def edit_draft(preparation, draft_id, data, actor):
         payload.setdefault("image_copy", {}).update(data.get("image_copy") or {})
         if payload == base.payload:
             return locked, base, None
+        invalidate_creative_approval(locked, data, actor)
         run = _new_run(
             project,
             CreativeRun.Kind.RENDER,
             target_draft=draft,
             base_revision=base,
-            input_snapshot={**base.payload, "edits": data},
+            input_snapshot={**base.payload, "edits": {**data, "base_revision_id": str(base.id)}},
         )
         before = locked.status
         locked.status = SeedPreparation.Status.GENERATING
@@ -629,10 +640,10 @@ def regenerate_draft(preparation, draft_id, data, actor):
         assert_enabled(locked.advertiser)
         assert_no_active_enrollment(locked)
         assert_ai_available(locked.advertiser)
-        if locked.status != SeedPreparation.Status.CREATIVE_EDITING or not locked.current_product_review_id:
+        if locked.status not in {"creative_editing", "prepared", "creative_review_pending"} or not locked.current_product_review_id:
             if not (
                 locked.workflow_version == SeedPreparation.WorkflowVersion.UNIFIED
-                and locked.status == SeedPreparation.Status.CREATIVE_EDITING
+                and locked.status in {"creative_editing", "prepared", "creative_review_pending"}
                 and locked.current_product_assessment_id
             ):
                 raise SeedServiceError("INVALID_STATE")
@@ -667,6 +678,7 @@ def regenerate_draft(preparation, draft_id, data, actor):
             "instruction": data.get("instruction", ""),
             "scope": data["scope"],
         })
+        invalidate_creative_approval(locked, data, actor)
         run = _new_run(project, kind, target_draft=draft, base_revision=base, input_snapshot=snapshot)
         before = locked.status
         locked.status = SeedPreparation.Status.GENERATING
@@ -925,36 +937,125 @@ def revoke_approval(preparation, batch_id, reason, actor):
     return locked
 
 
+def invalidate_creative_approval(preparation, data, actor):
+    """제품 판정과 기존 소재는 유지하고, 실제 소재 변경 시 최종 승인만 해제한다."""
+    if preparation.status not in {"prepared", "creative_review_pending"}:
+        return
+    if not data.get("confirm_invalidation"):
+        raise SeedServiceError("CONFIRM_INVALIDATION_REQUIRED")
+    before = preparation.status
+    revoke_batch(preparation, reason="creative_edited", actor=actor)
+    preparation.reviews.filter(kind="creative", status="pending").update(
+        status="cancelled", decided_at=timezone.now(), reason_code="CREATIVE_EDITED"
+    )
+    preparation.current_batch = None
+    preparation.prepared_at = None
+    record_event(preparation, "creative_edit_started", before=before, actor=actor,
+                 actor_kind=SeedEvent.ActorKind.USER)
+
+
 def edit_product(preparation):
+    """기존 진입 API는 권한만 확인한다. 무효화는 제품 변경 저장과 함께 수행한다."""
+    assert_no_active_enrollment(preparation)
+    if preparation.status not in {"creative_editing", "prepared"}:
+        raise SeedServiceError("INVALID_STATE")
+    return preparation
+
+
+def park_preparation(preparation, actor, *, trash=False):
     with transaction.atomic():
         AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
-        locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related("project", "current_batch").get(pk=preparation.pk)
+        locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related(
+            "project", "current_batch"
+        ).get(pk=preparation.pk)
         assert_no_active_enrollment(locked)
-        if locked.status not in {SeedPreparation.Status.CREATIVE_EDITING, SeedPreparation.Status.PREPARED}:
+        target = "trashed" if trash else "archived"
+        if locked.content_purged_at or (locked.status == "trashed" and not trash):
             raise SeedServiceError("INVALID_STATE")
+        if locked.status == target:
+            return locked
         before = locked.status
-        invalidate_product_state(locked, reason="product_edit_started")
-        locked.status = SeedPreparation.Status.DRAFT
+        if before != "archived":
+            locked.restore_status = {
+                "analyzing": "input_required", "product_review_pending": "draft",
+                "generating": "creative_editing", "creative_review_pending": "creative_editing",
+                "prepared": "creative_editing",
+            }.get(before, before)
+        now = timezone.now()
+        # 보관은 제품 판정·완성 소재를 지우지 않으며 진행 중 작업과 최종 승인만 종료한다.
+        revoke_batch(locked, reason=target, actor=actor)
+        locked.current_batch = None
+        locked.prepared_at = None
+        locked.reviews.filter(status="pending").update(
+            status="cancelled", decided_at=now, reason_code=target.upper()
+        )
+        if before == "product_review_pending":
+            locked.current_product_review = None
+        CreativeJob.objects.filter(run__project=locked.project, status__in=["queued", "running", "retry"]).update(
+            status="cancelled", completed_at=now, lease_token=None, lease_expires_at=None
+        )
+        locked.project.runs.filter(status__in=ACTIVE_RUN_STATUSES).update(
+            status="cancelled", completed_at=now, error_code=target.upper()
+        )
+        locked.workflow_operations.filter(status__in=["queued", "running", "paused"]).update(
+            status="cancelled", failure_reason=target.upper()
+        )
+        locked.auto_continue_authorized_at = None
+        locked.auto_continue_input_version = None
+        locked.automation_state = "idle"
+        locked.pause_reason = ""
+        locked.status = target
+        if trash:
+            locked.trashed_at = now
+            locked.purge_after = now + timedelta(days=30)
+        else:
+            locked.archived_at = now
         locked.lock_version += 1
         locked.save()
-        record_event(locked, "product_edit_started", before=before, actor_kind=SeedEvent.ActorKind.USER)
+        record_event(locked, target, before=before, actor=actor, actor_kind=SeedEvent.ActorKind.USER)
     return locked
 
 
 def archive_preparation(preparation, actor):
+    return park_preparation(preparation, actor)
+
+
+def trash_preparation(preparation, actor):
+    return park_preparation(preparation, actor, trash=True)
+
+
+def restore_preparation(preparation, actor):
     with transaction.atomic():
-        AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
-        locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related("project", "current_batch").get(pk=preparation.pk)
+        advertiser = AdvertiserAccount.objects.select_for_update().get(pk=preparation.advertiser_id)
+        locked = SeedPreparation.objects.select_for_update(of=("self",)).select_related("project").get(pk=preparation.pk)
         assert_no_active_enrollment(locked)
-        if locked.status == SeedPreparation.Status.ARCHIVED:
-            return locked
+        if locked.status not in {"archived", "trashed"}:
+            raise SeedServiceError("INVALID_STATE")
+        if locked.content_purged_at or (locked.purge_after and locked.purge_after <= timezone.now()):
+            raise SeedServiceError("RESTORE_EXPIRED")
+        active = advertiser.seed_preparations.exclude(status__in=["archived", "trashed"])
+        if active.count() >= advertiser.seed_creation_limit:
+            raise SeedServiceError("LIMIT_REACHED")
+        duplicate = Q(product_id=locked.product_id)
+        if locked.source_product_id:
+            duplicate |= Q(source_product_id=locked.source_product_id)
+        if active.filter(duplicate).exists():
+            raise SeedServiceError("PREPARATION_EXISTS")
         before = locked.status
-        invalidate_product_state(locked, reason="archived")
-        locked.status = SeedPreparation.Status.ARCHIVED
-        locked.archived_at = timezone.now()
+        target = locked.restore_status
+        if target not in {"draft", "input_required", "product_changes_requested", "creative_editing", "rejected"}:
+            target = "draft"
+        if target == "creative_editing":
+            basis = locked.current_product_assessment or locked.current_product_review
+            if not basis or basis.input_version != locked.project.input_version or getattr(basis, "invalidated_at", None):
+                target = "draft"
+        locked.status = target
+        locked.archived_at = None
+        locked.trashed_at = None
+        locked.purge_after = None
         locked.lock_version += 1
         locked.save()
-        record_event(locked, "archived", before=before, actor=actor, actor_kind=SeedEvent.ActorKind.USER)
+        record_event(locked, "restored", before=before, actor=actor, actor_kind=SeedEvent.ActorKind.USER)
     return locked
 
 

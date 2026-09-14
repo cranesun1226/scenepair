@@ -74,6 +74,7 @@ class SeedCreateSerializer(StrictSerializer):
 
 
 class SeedUpdateSerializer(StrictSerializer):
+    confirm_invalidation = serializers.BooleanField(default=False, required=False)
     url = serializers.CharField(max_length=1000, required=False)
     manual_input = SeedManualInputSerializer(required=False)
     rights_attested = serializers.BooleanField(required=False)
@@ -144,6 +145,7 @@ class CancelReviewSerializer(StrictSerializer):
 
 
 class SeedDraftEditSerializer(StrictSerializer):
+    confirm_invalidation = serializers.BooleanField(default=False, required=False)
     base_revision_id = serializers.UUIDField()
     copy = serializers.DictField(required=False)
     image_copy = serializers.DictField(required=False)
@@ -163,6 +165,7 @@ class SeedDraftEditSerializer(StrictSerializer):
 
 
 class SeedRegenerateSerializer(StrictSerializer):
+    confirm_invalidation = serializers.BooleanField(default=False, required=False)
     base_revision_id = serializers.UUIDField(required=False, allow_null=True)
     scope = serializers.ChoiceField(choices=["copy", "image", "concept"])
     instruction = serializers.CharField(max_length=1000, required=False, allow_blank=True)

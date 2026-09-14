@@ -99,6 +99,7 @@ class SeedPreparation(models.Model):
         CREATIVE_REVIEW_PENDING = "creative_review_pending", "최종 검토 대기"
         PREPARED = "prepared", "Seed 준비 완료"
         ARCHIVED = "archived", "보관"
+        TRASHED = "trashed", "휴지통"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     advertiser = models.ForeignKey(
@@ -144,6 +145,9 @@ class SeedPreparation(models.Model):
     last_error_code = models.CharField(max_length=64, blank=True)
     prepared_at = models.DateTimeField(null=True, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True)
+    trashed_at = models.DateTimeField(null=True, blank=True)
+    purge_after = models.DateTimeField(null=True, blank=True)
+    restore_status = models.CharField(max_length=32, default="draft")
     content_purged_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -161,11 +165,11 @@ class SeedPreparation(models.Model):
         ]
         constraints = [
             models.UniqueConstraint(
-                fields=["product"], condition=~Q(status="archived"), name="seed_one_active_product"
+                fields=["product"], condition=~Q(status__in=["archived", "trashed"]), name="seed_one_active_product"
             ),
             models.UniqueConstraint(
                 fields=["advertiser", "source_product"],
-                condition=Q(source_product__isnull=False) & ~Q(status="archived"),
+                condition=Q(source_product__isnull=False) & ~Q(status__in=["archived", "trashed"]),
                 name="seed_one_active_source_product",
             ),
         ]

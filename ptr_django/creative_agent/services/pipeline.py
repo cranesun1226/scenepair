@@ -81,6 +81,12 @@ def claim_next_job(now=None):
 
 def _ensure_current(job, token):
     job.refresh_from_db()
+    # 결과 저장 트랜잭션과 보관·삭제가 같은 준비 건 잠금으로 직렬화되어야 한다.
+    if transaction.get_connection().in_atomic_block:
+        from seed_preparation.models import SeedPreparation
+
+        SeedPreparation.objects.select_for_update().filter(project_id=job.run.project_id).first()
+        job.refresh_from_db()
     run = job.run
     profile = run.project.advertiser.owner_user.account_profile
     seed_preparation = getattr(run.project, "seed_preparation", None)
@@ -92,7 +98,7 @@ def _ensure_current(job, token):
                 == seed_preparation.WorkflowVersion.UNIFIED
                 or run.project.advertiser.seed_preparation_enabled
             )
-            and seed_preparation.status not in {"archived", "rejected"}
+            and seed_preparation.status not in {"archived", "trashed", "rejected"}
         )
     )
     if (
@@ -729,6 +735,9 @@ def execute_claim(claim, provider=None):
         code = getattr(exc, "code", "AI_OUTPUT_INVALID")
         retryable = getattr(exc, "retryable", False)
         with transaction.atomic():
+            from seed_preparation.models import SeedPreparation
+
+            SeedPreparation.objects.select_for_update().filter(project_id=job.run.project_id).first()
             locked = CreativeJob.objects.select_for_update().get(pk=job.id)
             if locked.lease_token != token:
                 return True
