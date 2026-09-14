@@ -870,6 +870,7 @@ h1 { font-weight:750; letter-spacing:-.055em; }
 .disconnect-dialog h2 { margin-top:16px; font-size:24px; }
 .disconnect-dialog p { margin-top:10px; color:var(--muted); }
 .disconnect-dialog > div { margin-top:24px; display:flex; justify-content:flex-end; gap:10px; }
+.logout-all-dialog { margin:auto; }
 .dialog-close { width:44px; height:44px; display:grid; place-items:center; position:absolute; top:16px; right:16px; background:white; border:0; border-radius:50%; }
 .dialog-close svg { width:20px; }
 .growth-experiments { padding:34px 0; border-block:1px solid var(--line); }
@@ -965,6 +966,7 @@ h1 { font-weight:750; letter-spacing:-.055em; }
  .product-table-row time,.product-table-row > span:last-child { grid-column:auto; }
  .disconnect-dialog { padding:26px 20px; }
  .disconnect-dialog > div { flex-direction:column-reverse; }
+ .logout-all-dialog > div { flex-direction:column; }
  .disconnect-dialog .button,.disconnect-dialog .danger-button { width:100%; }
 }
 @media(max-width:359px) {
