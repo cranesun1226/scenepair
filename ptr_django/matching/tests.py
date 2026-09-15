@@ -4,7 +4,6 @@ import base64
 import json
 from datetime import timedelta
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -19,7 +18,6 @@ from creators.models import Channel, CreatorProfile, MetricSnapshot
 from .admin import OfferAdminForm
 from .models import (
     BusinessAccount,
-    BusinessOAuthAttempt,
     Campaign,
     CollaborationProfile,
     ContactPreference,
@@ -83,10 +81,16 @@ class MatchingTests(TestCase):
             consented_at=timezone.now(),
         )
         ContactPreference.objects.create(
-            user=self.brand_user, email="manager@brand.example.com", email_enabled=True
+            user=self.brand_user,
+            email="manager@brand.example.com",
+            email_enabled=True,
+            email_verified=True,
         )
         ContactPreference.objects.create(
-            user=self.creator_user, email="creator@example.com", email_enabled=True
+            user=self.creator_user,
+            email="creator@example.com",
+            email_enabled=True,
+            email_verified=True,
         )
         self.campaign = Campaign.objects.create(
             business=self.business, status="SOURCING", **CAMPAIGN
@@ -137,47 +141,10 @@ class MatchingTests(TestCase):
         self.offer.terms_version = 1
         self.offer.save()
 
-    def test_company_oauth_requests_no_youtube_and_binds_original_browser(self):
-        browser = Client(HTTP_HOST="localhost:3200")
-        response = browser.post("/api/business/auth/google/start/", {"consent": "yes"})
-        params = parse_qs(urlsplit(response.url).query)
-        self.assertEqual(set(params["scope"][0].split()), {"openid", "email", "profile"})
+    def test_google_company_login_is_removed(self):
         self.assertEqual(
-            params["redirect_uri"], ["http://localhost:3100/api/auth/google/callback/"]
+            self.brand.post("/api/business/auth/google/start/", {"consent": "yes"}).status_code, 404
         )
-        state = params["state"][0]
-        landing = Client(HTTP_HOST="localhost:3100").get(
-            "/api/auth/google/callback/", {"state": state, "code": "synthetic-business-code"}
-        )
-        self.assertNotIn("synthetic-business-code", landing.url)
-        stranger = Client(HTTP_HOST="localhost:3200")
-        self.assertIn(
-            "INVALID_OAUTH_STATE",
-            stranger.get("/api/business/auth/google/finish/", {"state": state}).url,
-        )
-        with patch(
-            "matching.auth.google.exchange_code",
-            return_value=(
-                {},
-                {
-                    "sub": "synthetic-brand-sub",
-                    "name": "검증 담당자",
-                    "email": "manager@brand.example.com",
-                },
-            ),
-        ):
-            response = browser.get("/api/business/auth/google/finish/", {"state": state})
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("porturun_business_session", response.cookies)
-        self.assertNotIn("porturun_influencer_session", response.cookies)
-        self.assertIsNotNone(browser.get("/api/business/auth/me/").json()["business"])
-        self.assertIn(
-            "INVALID_OAUTH_STATE",
-            browser.get("/api/business/auth/google/finish/", {"state": state}).url,
-        )
-        attempt = BusinessOAuthAttempt.objects.get()
-        self.assertTrue(attempt.consumed)
-        self.assertEqual(attempt.code_encrypted, "")
 
     def test_company_cookie_does_not_log_in_creator(self):
         browser = Client(HTTP_HOST="localhost:3200")
@@ -204,22 +171,26 @@ class MatchingTests(TestCase):
     def test_csrf_is_required_and_company_origin_works(self):
         client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost:3200")
         self.assertEqual(
-            client.post("/api/business/auth/google/start/", {"consent": "yes"}).status_code, 403
+            client.post("/api/business/auth/kakao/start/", {"consent": "yes"}).status_code, 403
         )
         me = client.get("/api/business/auth/me/")
         self.assertIn("porturun_business_csrf", me.cookies)
         response = client.post(
-            "/api/business/auth/google/start/",
+            "/api/business/auth/kakao/start/",
             {"consent": "yes", "csrfmiddlewaretoken": me.json()["csrf_token"]},
             HTTP_ORIGIN="http://localhost:3200",
         )
         self.assertEqual(response.status_code, 302)
 
-    def test_google_verified_company_email_and_domain_validation(self):
+    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="synthetic-smtp")
+    @patch("matching.views.send_mail", return_value=1)
+    def test_same_login_email_still_requires_company_mail_proof(self, send):
         response = self.post(
             self.brand, "/api/business/verification/email/", {"email": "manager@brand.example.com"}
         )
-        self.assertTrue(response.json()["verified"])
+        self.assertFalse(response.json()["verified"])
+        self.assertTrue(CorporateEmailChallenge.objects.exists())
+        send.assert_called_once()
         for email, site in [
             ("manager@gmail.com", "https://gmail.com"),
             ("a@other.example.com", "https://brand.example.com"),

@@ -13,11 +13,6 @@ class CreatorProfile(models.Model):
     consent_version = models.CharField(max_length=32, default="youtube-v1")
 
 
-class GoogleIdentity(models.Model):
-    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    subject = models.CharField(max_length=255, unique=True)
-
-
 class OAuthAttempt(models.Model):
     state_hash = models.CharField(max_length=64, unique=True)
     browser_hash = models.CharField(max_length=64)

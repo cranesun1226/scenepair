@@ -18,11 +18,11 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_POST
 
+from accounts import kakao
 from creators import google
 from creators.models import Channel, CreatorProfile
 from creators.views import body, digest, error
 
-from . import auth
 from .forms import BusinessForm, CampaignForm, CollaborationForm
 from .models import (
     BusinessAccount,
@@ -123,23 +123,11 @@ def business_me(request):
             "user": {"name": request.user.first_name or "기업 담당자"} if business else None,
             "business": business_data(business) if business else None,
             "csrf_token": get_token(request),
-            "oauth_configured": google.configured(),
+            "oauth_configured": kakao.configured(),
             "email_available": email_ready(),
             "email_enabled": bool(preference and preference.email_enabled),
         }
     )
-
-
-@surface_api("business", authenticated=False)
-@require_POST
-def business_start(request):
-    return auth.begin(request)
-
-
-@surface_api("business", authenticated=False)
-@require_GET
-def business_finish(request):
-    return auth.finish(request)
 
 
 @surface_api("business")
@@ -168,7 +156,10 @@ def save_business(request):
     preference, _ = ContactPreference.objects.get_or_create(
         user=request.user, defaults={"email": business.login_email}
     )
-    preference.email_enabled = data.get("email_enabled") is True
+    if "email_enabled" in data:
+        preference.email_enabled = data.get("email_enabled") is True
+    if preference.email_enabled and not preference.email_verified:
+        raise ValidationError("계정 연락처에서 이메일 수신 확인을 완료해 주세요.")
     preference.save()
     return JsonResponse({"business": business_data(business)})
 
@@ -184,22 +175,9 @@ def verify_email(request):
         raise ValidationError("기업 정보를 먼저 저장해 주세요.")
     email = str(body(request).get("email", "")).strip().lower()
     corporate_domain(email, business.website)
-    if email == business.login_email.lower():
-        business.corporate_email, business.status = email, "EMAIL_CONFIRMED"
-        business.review_note = "Google에서 확인된 회사 이메일입니다. 기업의 거래 이행이나 지급 능력을 보증하지 않습니다."
-        business.reviewed_at = timezone.now()
-        business.save()
-        CorporateEmailChallenge.objects.filter(business=business).delete()
-        notify(
-            request.user,
-            "business",
-            "회사 이메일 확인이 완료되었습니다. 매칭 요청을 접수할 수 있습니다.",
-        )
-        log(request.user, "Google 회사 이메일 확인", business=business)
-        return JsonResponse({"verified": True})
     if not email_ready():
         raise ValidationError(
-            "회사 이메일 발송 설정을 준비 중입니다. 해당 회사 이메일의 Google 계정으로 로그인하거나 자료 검수를 신청해 주세요."
+            "회사 이메일 발송 설정을 준비 중입니다. 자료 검수를 신청하거나 발송 준비 후 다시 요청해 주세요."
         )
     if CorporateEmailChallenge.objects.filter(
         business=business, created_at__gt=timezone.now() - timedelta(minutes=2)
@@ -437,9 +415,10 @@ def save_collaboration(request, channel_id):
         )
     profile.save()
     preference, _ = ContactPreference.objects.get_or_create(user=request.user)
-    preference.email_enabled = data.get("email_enabled") is True
-    if preference.email_enabled and not preference.email:
-        raise ValidationError("알림 이메일을 확인하려면 Google 계정으로 다시 로그인해 주세요.")
+    if "email_enabled" in data:
+        preference.email_enabled = data.get("email_enabled") is True
+    if preference.email_enabled and not preference.email_verified:
+        raise ValidationError("계정 연락처에서 이메일 수신 확인을 완료해 주세요.")
     preference.save()
     return JsonResponse({"ok": True})
 

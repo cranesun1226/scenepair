@@ -1,11 +1,13 @@
 from django.urls import path
 
+from accounts import views as accounts
+
 from . import views
 
 urlpatterns = [
     path("auth/me/", views.business_me),
-    path("auth/google/start/", views.business_start),
-    path("auth/google/finish/", views.business_finish),
+    path("auth/kakao/start/", accounts.start),
+    path("auth/kakao/callback/", accounts.callback),
     path("auth/logout/", views.business_logout),
     path("profile/", views.save_business),
     path("verification/email/", views.verify_email),

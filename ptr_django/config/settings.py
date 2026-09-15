@@ -21,6 +21,11 @@ CSRF_TRUSTED_ORIGINS = env.list(
 PUBLIC_SITE_URL = env("PUBLIC_SITE_URL", default="http://localhost:3000").rstrip("/")
 INFLUENCER_SITE_URL = env("INFLUENCER_SITE_URL", default="http://localhost:3100").rstrip("/")
 ADVERTISER_SITE_URL = env("ADVERTISER_SITE_URL", default="http://localhost:3200").rstrip("/")
+KAKAO_APP_ID = env("KAKAO_APP_ID", default="")
+KAKAO_REST_API_KEY = env("KAKAO_REST_API_KEY", default="")
+KAKAO_CLIENT_SECRET = env("KAKAO_CLIENT_SECRET", default="")
+KAKAO_ADMIN_KEY = env("KAKAO_ADMIN_KEY", default="")
+KAKAO_IDENTITY_HMAC_KEY = env("KAKAO_IDENTITY_HMAC_KEY", default="")
 GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")
 GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET", default="")
 YOUTUBE_TOKEN_ENCRYPTION_KEY = env("YOUTUBE_TOKEN_ENCRYPTION_KEY", default="")
@@ -62,6 +67,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "accounts",
     "creators",
     "matching",
 ]
