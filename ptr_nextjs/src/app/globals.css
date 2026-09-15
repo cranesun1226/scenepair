@@ -225,7 +225,8 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 .dashboard-heading h1 { margin: 0 0 8px; font-size: 36px; letter-spacing: -.04em; }
 .dashboard-heading p { margin: 0; color: var(--muted); font-size: 14px; }
 .channel-toolbar { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 28px; }
-.channel-toolbar label { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 650; max-width: min(560px, 65%); }
+.channel-toolbar > label { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 650; }
+.channel-toolbar > label, .channel-toolbar > .oauth-form { flex: 1; min-width: 0; max-width: 560px; }
 select { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 36px 10px 12px; background: white; color: var(--ink); width: 100%; text-overflow: ellipsis; }
 .channel-summary { padding-block: 24px; border-top: 1px solid var(--line); display: flex; gap: 24px; justify-content: space-between; align-items: center; }
 .channel-summary > div { min-width: 0; }
@@ -303,8 +304,9 @@ td a { text-decoration-color: #bdcabc; text-underline-offset: 4px; }
   .connect-panel { padding: 24px 20px; }
   .connect-panel h2 { font-size: 22px; }
   .dashboard-heading h1 { font-size: 28px; }
-  .channel-toolbar { gap: 12px; }
-  .channel-toolbar label { max-width: 65%; flex: 1; min-width: 0; }
+  .channel-toolbar { flex-direction: column; align-items: stretch; gap: 12px; }
+  .channel-toolbar > label, .channel-toolbar > .oauth-form { width: 100%; max-width: none; }
+  .channel-toolbar .button { width: 100%; }
   .channel-summary { flex-direction: column; align-items: start; gap: 12px; }
   .tabs { gap: 18px; }
   .tabs button { font-size: 13px; padding-block: 12px; }
