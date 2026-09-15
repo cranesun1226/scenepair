@@ -1,68 +1,14 @@
-import type { Metadata } from "next";
-import { Suspense } from "react";
-import { EntryFunnel } from "@/components/entry-funnel";
-import { ServiceOverview } from "@/components/service-overview";
-import { KOREAN_DESCRIPTION, KOREAN_TITLE, SITE_NAME_KO, SITE_NAME_LATIN, absoluteUrl, serializeJsonLd } from "@/lib/site";
-
-export const metadata: Metadata = {
-  title: { absolute: KOREAN_TITLE },
-  description: KOREAN_DESCRIPTION,
-  alternates: {
-    canonical: "/",
-  },
-  openGraph: {
-    type: "website",
-    locale: "ko_KR",
-    url: "/",
-    siteName: `${SITE_NAME_KO} · ${SITE_NAME_LATIN}`,
-    title: KOREAN_TITLE,
-    description: KOREAN_DESCRIPTION,
-    images: [{ url: "/brand/social-card.png", width: 1200, height: 630, alt: "포투런 — 제품 URL로 시작하는 소액 광고" }],
-  },
-};
-
-const structuredData = {
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Organization",
-      "@id": absoluteUrl("/#organization"),
-      name: SITE_NAME_KO,
-      alternateName: SITE_NAME_LATIN,
-      url: absoluteUrl("/"),
-      logo: { "@type": "ImageObject", url: absoluteUrl("/brand/icon-circle-512.png"), width: 512, height: 512 },
-      description: KOREAN_DESCRIPTION,
-    },
-    {
-      "@type": "WebSite",
-      "@id": absoluteUrl("/#website"),
-      url: absoluteUrl("/"),
-      name: SITE_NAME_KO,
-      alternateName: SITE_NAME_LATIN,
-      inLanguage: "ko-KR",
-      publisher: { "@id": absoluteUrl("/#organization") },
-    },
-    {
-      "@type": "Service",
-      "@id": absoluteUrl("/#service"),
-      name: "포투런 소액 광고 액셀러레이터",
-      url: absoluteUrl("/"),
-      description: KOREAN_DESCRIPTION,
-      inLanguage: "ko-KR",
-      serviceType: ["AI 광고 소재 제작", "소액 Meta 광고 테스트", "시장 반응 검증"],
-      areaServed: { "@type": "Country", name: "대한민국" },
-      audience: { "@type": "Audience", audienceType: "소규모 사업자, 초기 창업자, 1인 사업자" },
-      provider: { "@id": absoluteUrl("/#organization") },
-    },
-  ],
-};
-
 export default function Home() {
-  return <>
-    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(structuredData) }} />
-    <main id="main" className="entry-page">
-      <Suspense fallback={<div role="status">내 광고 화면을 준비하고 있어요…</div>}><EntryFunnel /></Suspense>
-      <ServiceOverview />
+  return (
+    <main id="main" className="pivot-page">
+      <section className="pivot-message" aria-labelledby="pivot-title">
+        <p className="eyebrow">PORTURUN</p>
+        <h1 id="pivot-title">새로운 포투런을 준비하고 있습니다.</h1>
+        <p>
+          서비스의 방향과 경험을 처음부터 다시 설계하고 있습니다.
+          준비가 끝나면 이곳에서 새롭게 시작하겠습니다.
+        </p>
+      </section>
     </main>
-  </>;
+  );
 }

@@ -13,16 +13,17 @@ const config: NextConfig = {
     ];
   },
   async headers() {
-    const security = [{ source: "/:path*", headers: [
-      { key: "Referrer-Policy", value: "same-origin" },
-      { key: "X-Content-Type-Options", value: "nosniff" },
-      { key: "X-Frame-Options", value: "DENY" },
-    ] }];
-    const privatePages = ["/login", "/signup", "/consents", "/account/:path*", "/advertiser/:path*", "/meta/data-deletion/:path*"];
-    return [...security, ...privatePages.map(source => ({ source, headers: [
-      { key: "Cache-Control", value: "private, no-store" },
-      { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
-    ] }))];
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "same-origin" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+    ];
   },
 };
+
 export default config;

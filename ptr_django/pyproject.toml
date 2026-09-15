@@ -4,19 +4,10 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
   "django>=5.2,<5.3",
-  "djangorestframework>=3.16,<3.17",
   "django-environ>=0.12,<0.13",
   "psycopg[binary]>=3.2,<4",
   "gunicorn>=23,<24",
   "whitenoise>=6.9,<7",
-  "cryptography>=45,<47",
-  "beautifulsoup4>=4.13,<5",
-  "httpx>=0.28,<0.29",
-  "openai>=1.109,<3",
-  "pillow>=11.3,<13",
-  "playwright>=1.55,<2",
-  "pydantic>=2.11,<3",
-  "tldextract>=5.3,<6",
 ]
 
 [dependency-groups]
