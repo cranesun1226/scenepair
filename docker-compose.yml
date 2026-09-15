@@ -5,13 +5,21 @@ x-django-environment: &django-environment
   DJANGO_SECRET_KEY: porturun-local-development-only
   DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
   ALLOWED_HOSTS: localhost,127.0.0.1,django,next
-  CSRF_TRUSTED_ORIGINS: http://localhost:3100
+  CSRF_TRUSTED_ORIGINS: http://localhost:3100,http://localhost:3200
   PUBLIC_SITE_URL: http://localhost:3000
   INFLUENCER_SITE_URL: http://localhost:3100
   ADVERTISER_SITE_URL: http://localhost:3200
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
   YOUTUBE_TOKEN_ENCRYPTION_KEY: ${YOUTUBE_TOKEN_ENCRYPTION_KEY:-}
+  MATCHING_EMAIL_ENABLED: ${MATCHING_EMAIL_ENABLED:-False}
+  EMAIL_HOST: ${EMAIL_HOST:-}
+  EMAIL_PORT: ${EMAIL_PORT:-587}
+  EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+  EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+  EMAIL_USE_TLS: ${EMAIL_USE_TLS:-True}
+  EMAIL_USE_SSL: ${EMAIL_USE_SSL:-False}
+  DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-noreply@porturun.com}
 
 x-django-container: &django-container
   build:
@@ -106,6 +114,14 @@ services:
   youtube-worker:
     <<: *django-service
     command: python manage.py youtube_worker
+    depends_on:
+      django:
+        condition: service_healthy
+    restart: unless-stopped
+
+  matching-worker:
+    <<: *django-service
+    command: python manage.py matching_worker
     depends_on:
       django:
         condition: service_healthy

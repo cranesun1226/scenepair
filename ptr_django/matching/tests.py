@@ -1,0 +1,490 @@
+"""합성 데이터와 모의 외부 응답으로 인증·공유·조건 확정의 경계를 검증한다."""
+
+import base64
+import json
+from datetime import timedelta
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.forms import modelform_factory
+from django.test import Client, TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from creators.models import Channel, CreatorProfile, MetricSnapshot
+
+from .admin import OfferAdminForm
+from .models import (
+    BusinessAccount,
+    BusinessOAuthAttempt,
+    Campaign,
+    CollaborationProfile,
+    ContactPreference,
+    CorporateEmailChallenge,
+    MatchOffer,
+    Notification,
+    VerificationDocument,
+)
+from .services import corporate_domain, dispatch_notifications, housekeeping, publish_offer
+
+KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
+CAMPAIGN = {
+    "title": "검증용 캠페인",
+    "brand": "검증용 브랜드",
+    "category": "생활",
+    "objective": "제품 인지도",
+    "audience": "국내 성인",
+    "budget_min": 1000000,
+    "budget_max": 2000000,
+    "format": "YouTube 롱폼 PPL",
+    "schedule": "검증 일정",
+    "deliverables": "영상 1건",
+    "rights": "게시만 허용",
+    "revisions": 1,
+}
+
+
+@override_settings(
+    GOOGLE_CLIENT_ID="synthetic-client",
+    GOOGLE_CLIENT_SECRET="synthetic-secret",
+    YOUTUBE_TOKEN_ENCRYPTION_KEY=KEY,
+    MATCHING_EMAIL_ENABLED=False,
+)
+class MatchingTests(TestCase):
+    def setUp(self):
+        self.brand_user = get_user_model().objects.create_user(username="matching-business-test")
+        self.creator_user = get_user_model().objects.create_user(username="matching-creator-test")
+        self.other = get_user_model().objects.create_user(username="matching-other-test")
+        self.business = BusinessAccount.objects.create(
+            user=self.brand_user,
+            name="검증기업",
+            website="https://brand.example.com",
+            representative="검증 담당자",
+            login_email="manager@brand.example.com",
+            status="EMAIL_CONFIRMED",
+            consented_at=timezone.now(),
+        )
+        CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
+        self.channel = Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="synthetic-matching-channel",
+            metadata={"title": "검증 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        CollaborationProfile.objects.create(
+            channel=self.channel,
+            available=True,
+            categories="생활",
+            formats="롱폼",
+            availability="검증 일정",
+            consented_at=timezone.now(),
+        )
+        ContactPreference.objects.create(
+            user=self.brand_user, email="manager@brand.example.com", email_enabled=True
+        )
+        ContactPreference.objects.create(
+            user=self.creator_user, email="creator@example.com", email_enabled=True
+        )
+        self.campaign = Campaign.objects.create(
+            business=self.business, status="SOURCING", **CAMPAIGN
+        )
+        self.offer = MatchOffer.objects.create(
+            campaign=self.campaign,
+            channel=self.channel,
+            proposed_fee=1000000,
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+        self.brand = Client(HTTP_HOST="localhost:3200")
+        self.creator = Client(HTTP_HOST="localhost:3100")
+        self.brand.force_login(self.brand_user)
+        self.brand.cookies["porturun_business_session"] = self.brand.cookies[
+            "porturun_influencer_session"
+        ].value
+        self.creator.force_login(self.creator_user)
+
+    def post(self, client, path, data):
+        return client.post(path, json.dumps(data), content_type="application/json")
+
+    def respond(self, action="interested", **extra):
+        return self.post(
+            self.creator,
+            f"/api/matching/offers/{self.offer.pk}/action/",
+            {
+                "action": action,
+                "creator_fee": 1000000,
+                "idea": "검증 아이디어",
+                "available_schedule": "검증 일정",
+                "share_consent": True,
+                "shared_fields": ["summary"],
+                **extra,
+            },
+        )
+
+    def prepare_selected(self):
+        publish_offer(self.offer.pk, self.brand_user)
+        self.assertEqual(self.respond().status_code, 200)
+        self.assertEqual(
+            self.post(
+                self.brand, f"/api/business/offers/{self.offer.pk}/action/", {"action": "select"}
+            ).status_code,
+            200,
+        )
+        self.offer.refresh_from_db()
+        self.offer.final_terms = "합성 최종 조건"
+        self.offer.terms_version = 1
+        self.offer.save()
+
+    def test_company_oauth_requests_no_youtube_and_binds_original_browser(self):
+        browser = Client(HTTP_HOST="localhost:3200")
+        response = browser.post("/api/business/auth/google/start/", {"consent": "yes"})
+        params = parse_qs(urlsplit(response.url).query)
+        self.assertEqual(set(params["scope"][0].split()), {"openid", "email", "profile"})
+        self.assertEqual(
+            params["redirect_uri"], ["http://localhost:3100/api/auth/google/callback/"]
+        )
+        state = params["state"][0]
+        landing = Client(HTTP_HOST="localhost:3100").get(
+            "/api/auth/google/callback/", {"state": state, "code": "synthetic-business-code"}
+        )
+        self.assertNotIn("synthetic-business-code", landing.url)
+        stranger = Client(HTTP_HOST="localhost:3200")
+        self.assertIn(
+            "INVALID_OAUTH_STATE",
+            stranger.get("/api/business/auth/google/finish/", {"state": state}).url,
+        )
+        with patch(
+            "matching.auth.google.exchange_code",
+            return_value=(
+                {},
+                {
+                    "sub": "synthetic-brand-sub",
+                    "name": "검증 담당자",
+                    "email": "manager@brand.example.com",
+                },
+            ),
+        ):
+            response = browser.get("/api/business/auth/google/finish/", {"state": state})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("porturun_business_session", response.cookies)
+        self.assertNotIn("porturun_influencer_session", response.cookies)
+        self.assertIsNotNone(browser.get("/api/business/auth/me/").json()["business"])
+        self.assertIn(
+            "INVALID_OAUTH_STATE",
+            browser.get("/api/business/auth/google/finish/", {"state": state}).url,
+        )
+        attempt = BusinessOAuthAttempt.objects.get()
+        self.assertTrue(attempt.consumed)
+        self.assertEqual(attempt.code_encrypted, "")
+
+    def test_company_cookie_does_not_log_in_creator(self):
+        browser = Client(HTTP_HOST="localhost:3200")
+        browser.get("/api/business/auth/me/")
+        browser.force_login(self.brand_user)
+        session_key = browser.cookies["porturun_influencer_session"].value
+        browser.cookies["porturun_business_session"] = session_key
+        del browser.cookies["porturun_influencer_session"]
+        self.assertIsNotNone(browser.get("/api/business/auth/me/").json()["business"])
+        self.assertIsNone(browser.get("/api/auth/me/", HTTP_HOST="localhost:3100").json()["user"])
+
+    def test_wrong_surface_and_other_owners_are_rejected(self):
+        self.assertEqual(self.creator.get("/api/business/campaigns/").status_code, 404)
+        other_client = Client(HTTP_HOST="localhost:3100")
+        CreatorProfile.objects.create(user=self.other, consented_at=timezone.now())
+        other_client.force_login(self.other)
+        self.assertEqual(
+            self.post(
+                other_client, f"/api/matching/channels/{self.channel.pk}/profile/save/", {}
+            ).status_code,
+            404,
+        )
+
+    def test_csrf_is_required_and_company_origin_works(self):
+        client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost:3200")
+        self.assertEqual(
+            client.post("/api/business/auth/google/start/", {"consent": "yes"}).status_code, 403
+        )
+        me = client.get("/api/business/auth/me/")
+        self.assertIn("porturun_business_csrf", me.cookies)
+        response = client.post(
+            "/api/business/auth/google/start/",
+            {"consent": "yes", "csrfmiddlewaretoken": me.json()["csrf_token"]},
+            HTTP_ORIGIN="http://localhost:3200",
+        )
+        self.assertEqual(response.status_code, 302)
+
+    def test_google_verified_company_email_and_domain_validation(self):
+        response = self.post(
+            self.brand, "/api/business/verification/email/", {"email": "manager@brand.example.com"}
+        )
+        self.assertTrue(response.json()["verified"])
+        for email, site in [
+            ("manager@gmail.com", "https://gmail.com"),
+            ("a@other.example.com", "https://brand.example.com"),
+            ("a@brand.example.com", "https://brand.example.com.attacker.invalid"),
+        ]:
+            with self.assertRaises(ValidationError):
+                corporate_domain(email, site)
+
+    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="synthetic-smtp")
+    @patch("matching.views.send_mail", return_value=1)
+    def test_email_challenge_owner_expiry_replay_and_no_token_in_url(self, send):
+        with patch("matching.views.secrets.token_urlsafe", return_value="synthetic-email-proof"):
+            response = self.post(
+                self.brand,
+                "/api/business/verification/email/",
+                {"email": "other@brand.example.com"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("#synthetic-email-proof", send.call_args.args[1])
+        challenge = CorporateEmailChallenge.objects.get()
+        self.assertNotIn("synthetic-email-proof", challenge.token_hash)
+        self.assertEqual(
+            self.post(
+                self.brand, "/api/business/verification/email/confirm/", {"token": "wrong"}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.post(
+                self.brand,
+                "/api/business/verification/email/confirm/",
+                {"token": "synthetic-email-proof"},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.post(
+                self.brand,
+                "/api/business/verification/email/confirm/",
+                {"token": "synthetic-email-proof"},
+            ).status_code,
+            400,
+        )
+
+    def test_unconfigured_email_is_not_reported_sent(self):
+        response = self.post(
+            self.brand, "/api/business/verification/email/", {"email": "other@brand.example.com"}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(CorporateEmailChallenge.objects.exists())
+
+    def test_document_is_private_and_requires_valid_type_consent(self):
+        response = self.brand.post(
+            "/api/business/verification/documents/",
+            {
+                "consent": "yes",
+                "document": SimpleUploadedFile(
+                    "private-original-name.pdf",
+                    b"%PDF-1.4\nsynthetic",
+                    content_type="application/pdf",
+                ),
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        document = VerificationDocument.objects.get()
+        self.assertEqual(document.filename, "기업인증자료.pdf")
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.status, "IN_REVIEW")
+        self.assertEqual(
+            self.brand.get(reverse("admin:matching_document", args=[document.pk])).status_code, 302
+        )
+        response = self.brand.post(
+            "/api/business/verification/documents/",
+            {"consent": "yes", "document": SimpleUploadedFile("fake.pdf", b"<script>bad</script>")},
+        )
+        self.assertEqual(response.status_code, 400)
+        response = self.brand.post(
+            "/api/business/verification/documents/",
+            {"document": SimpleUploadedFile("test.pdf", b"%PDF-test")},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(VerificationDocument.objects.count(), 1)
+
+    def test_document_cleanup_preserves_pending_reviews(self):
+        doc = VerificationDocument.objects.create(
+            business=self.business,
+            filename="자료.pdf",
+            content_type="application/pdf",
+            content=b"%PDF-test",
+        )
+        self.business.status = "IN_REVIEW"
+        self.business.reviewed_at = timezone.now() - timedelta(days=31)
+        self.business.save()
+        housekeeping()
+        self.assertTrue(VerificationDocument.objects.filter(pk=doc.pk).exists())
+        self.business.status = "REVIEW_APPROVED"
+        self.business.save()
+        housekeeping()
+        self.assertFalse(VerificationDocument.objects.filter(pk=doc.pk).exists())
+
+    def test_unverified_can_save_draft_but_cannot_submit(self):
+        self.business.status = "UNVERIFIED"
+        self.business.save()
+        self.assertEqual(
+            self.post(self.brand, "/api/business/campaigns/save/", CAMPAIGN).status_code, 201
+        )
+        self.assertEqual(
+            self.post(
+                self.brand, "/api/business/campaigns/save/", {**CAMPAIGN, "submit": True}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(Campaign.objects.filter(status="DRAFT").count(), 1)
+
+    def test_active_campaign_cannot_be_rewritten(self):
+        response = self.post(
+            self.brand,
+            f"/api/business/campaigns/{self.campaign.pk}/save/",
+            {**CAMPAIGN, "title": "changed"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.campaign.refresh_from_db()
+        self.assertEqual(self.campaign.title, CAMPAIGN["title"])
+
+    def test_offer_hidden_before_real_interest_and_share_consent(self):
+        publish_offer(self.offer.pk, self.brand_user)
+        self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
+        self.assertEqual(self.respond(share_consent=False).status_code, 400)
+        self.assertEqual(self.respond().status_code, 200)
+        self.assertEqual(
+            self.brand.get("/api/business/offers/").json()["offers"][0]["channel_title"],
+            "검증 채널",
+        )
+
+    def test_counter_does_not_publish_candidate(self):
+        publish_offer(self.offer.pk, self.brand_user)
+        self.assertEqual(self.respond("counter").status_code, 200)
+        self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
+
+    def test_only_chosen_fresh_statistics_are_shared(self):
+        publish_offer(self.offer.pk, self.brand_user)
+        self.respond()
+        MetricSnapshot.objects.create(
+            channel=self.channel,
+            report="summary",
+            period=28,
+            payload={"rows": [{"views": 100}]},
+            collected_at=timezone.now(),
+        )
+        MetricSnapshot.objects.create(
+            channel=self.channel,
+            report="countries",
+            period=28,
+            payload={"rows": [{"country": "KR"}]},
+            collected_at=timezone.now(),
+        )
+        data = self.brand.get("/api/business/offers/").json()["offers"][0]
+        self.assertEqual(set(data["reports"]), {"summary"})
+        self.channel.status = "PAUSED"
+        self.channel.save()
+        data = self.brand.get("/api/business/offers/").json()["offers"][0]
+        self.assertEqual(data["reports"], {})
+        self.assertIsNone(data["channel_youtube_id"])
+
+    def test_revocation_removes_company_access(self):
+        publish_offer(self.offer.pk, self.brand_user)
+        self.respond()
+        self.assertEqual(self.respond("revoke_share").status_code, 200)
+        self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
+
+    def test_final_terms_need_both_users_and_same_version(self):
+        self.prepare_selected()
+        path = f"/api/business/offers/{self.offer.pk}/action/"
+        self.assertEqual(
+            self.post(
+                self.brand, path, {"action": "approve_terms", "terms_version": 0}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.post(
+                self.brand, path, {"action": "approve_terms", "terms_version": 1}
+            ).status_code,
+            200,
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.status, "SELECTED")
+        self.assertEqual(self.respond("approve_terms", terms_version=1).status_code, 200)
+        self.offer.refresh_from_db()
+        self.campaign.refresh_from_db()
+        self.assertEqual(self.offer.status, "CONFIRMED")
+        self.assertEqual(self.campaign.status, "AGREED")
+
+    def test_contacts_require_both_consents(self):
+        self.prepare_selected()
+        self.post(
+            self.brand,
+            f"/api/business/offers/{self.offer.pk}/action/",
+            {"action": "contact", "consent": True},
+        )
+        self.assertIsNone(self.brand.get("/api/business/offers/").json()["offers"][0]["contacts"])
+        self.respond("contact", consent=True)
+        self.assertIsNotNone(
+            self.brand.get("/api/business/offers/").json()["offers"][0]["contacts"]
+        )
+
+    def test_expired_offer_cannot_be_accepted(self):
+        publish_offer(self.offer.pk, self.brand_user)
+        self.offer.refresh_from_db()
+        self.offer.expires_at = timezone.now() - timedelta(minutes=1)
+        self.offer.save()
+        self.assertEqual(self.respond().status_code, 400)
+        housekeeping()
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.status, "EXPIRED")
+
+    def test_admin_validates_new_offer_before_publication(self):
+        self.offer.delete()
+        form_class = modelform_factory(
+            MatchOffer,
+            form=OfferAdminForm,
+            fields=[
+                "campaign",
+                "channel",
+                "proposed_fee",
+                "expires_at",
+                "operator_note",
+                "final_terms",
+            ],
+        )
+        form = form_class(
+            {
+                "campaign": self.campaign.pk,
+                "channel": self.channel.pk,
+                "proposed_fee": 1000000,
+                "expires_at": (timezone.now() + timedelta(days=1)).isoformat(),
+            }
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+
+    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="synthetic-smtp")
+    @patch("django.core.mail.send_mail", return_value=1)
+    def test_email_opt_out_and_generic_message(self, send):
+        Notification.objects.create(
+            user=self.brand_user, surface="business", text="민감한 합성 브랜드 정보"
+        )
+        dispatch_notifications()
+        self.assertEqual(send.call_count, 1)
+        self.assertNotIn("민감한 합성 브랜드 정보", send.call_args.args[1])
+        ContactPreference.objects.filter(user=self.brand_user).update(email_enabled=False)
+        notification = Notification.objects.create(
+            user=self.brand_user, surface="business", text="검증 알림"
+        )
+        dispatch_notifications()
+        notification.refresh_from_db()
+        self.assertEqual(notification.email_status, "SKIPPED")
+
+    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="synthetic-smtp")
+    @patch("django.core.mail.send_mail", side_effect=ValueError("synthetic-secret-error"))
+    def test_email_failure_is_retried_without_exception_text(self, send):
+        notification = Notification.objects.create(
+            user=self.brand_user, surface="business", text="검증 알림"
+        )
+        dispatch_notifications()
+        notification.refresh_from_db()
+        self.assertEqual(notification.email_status, "PENDING")
+        self.assertEqual(notification.email_attempts, 1)
+        self.assertGreater(notification.next_email_at, timezone.now())

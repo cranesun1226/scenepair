@@ -1,0 +1,24 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("auth/me/", views.business_me),
+    path("auth/google/start/", views.business_start),
+    path("auth/google/finish/", views.business_finish),
+    path("auth/logout/", views.business_logout),
+    path("profile/", views.save_business),
+    path("verification/email/", views.verify_email),
+    path("verification/email/confirm/", views.confirm_email),
+    path("verification/documents/", views.submit_document),
+    path("verification/documents/<uuid:document_id>/delete/", views.delete_document),
+    path("campaigns/", views.campaigns),
+    path("campaigns/save/", views.save_campaign),
+    path("campaigns/<uuid:campaign_id>/save/", views.save_campaign),
+    path("campaigns/<uuid:campaign_id>/close/", views.close_campaign),
+    path("offers/", views.offers_view("business")),
+    path("offers/<uuid:offer_id>/action/", views.offer_action_view("business")),
+    path("offers/<uuid:offer_id>/discussion/", views.discussion_view("business")),
+    path("notifications/", views.notifications_view("business")),
+    path("notifications/<int:notification_id>/read/", views.read_notification_view("business")),
+]
