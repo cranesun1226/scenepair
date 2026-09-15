@@ -32,10 +32,10 @@ export default async function RootLayout({
     <html lang="ko">
       <body>
         <a href="#main" className="skip-link">본문으로 건너뛰기</a>
-        <header className="site-header">
+        {surface !== "main" ? <header className="site-header">
           <BrandLogo href={SURFACE_URLS.main} />
-          {surface !== "main" ? <nav className="header-nav" aria-label="서비스 메뉴"><a className="header-link" href={SURFACE_URLS.advertiser}>광고주</a><a className="header-link" href={SURFACE_URLS.influencer}>인플루언서</a></nav> : null}
-        </header>
+          <nav className="header-nav" aria-label="서비스 메뉴"><a className="header-link" href={SURFACE_URLS.advertiser}>광고주</a><a className="header-link" href={SURFACE_URLS.influencer}>인플루언서</a></nav>
+        </header> : null}
         {children}
         <footer className="site-footer">
           <span>© {new Date().getFullYear()} Porturun</span>
