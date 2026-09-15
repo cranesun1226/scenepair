@@ -314,6 +314,18 @@ class CreatorTests(TestCase):
             self.assertEqual(str(failure.exception), "QUOTA_EXCEEDED")
         self.assertIn("endpoint=/youtube/v3/channels status=403 code=QUOTA_EXCEEDED", captured.output[0])
         self.assertNotIn("synthetic-private", " ".join(captured.output))
+        response.status_code = 401
+        response.json.return_value = {
+            "error": {"message": "synthetic-private-error", "errors": [{"reason": "youtubeSignupRequired"}]}
+        }
+        with (
+            patch("creators.google.requests.request", return_value=response),
+            self.assertLogs("creators.google", level="WARNING") as captured,
+        ):
+            with self.assertRaises(google.ProviderError) as failure:
+                google.data_api("synthetic-private-token", "channels")
+            self.assertEqual(failure.exception.code, "NO_CHANNEL")
+        self.assertNotIn("synthetic-private", " ".join(captured.output))
         with patch(
             "creators.google.requests.request",
             side_effect=requests.ConnectionError("synthetic-private-error"),
