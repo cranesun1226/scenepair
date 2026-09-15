@@ -466,10 +466,17 @@ def offer_data(offer, side):
         and offer.status in ["SELECTED", "CONFIRMED"]
     ):
         preference = ContactPreference.objects.filter(user=offer.channel.user).first()
+        business_preference = ContactPreference.objects.filter(
+            user=offer.campaign.business.user
+        ).first()
         contacts = {
             "business": offer.campaign.business.corporate_email
-            or offer.campaign.business.login_email,
-            "creator": preference.email if preference else "",
+            or (
+                business_preference.email
+                if business_preference and business_preference.email_verified
+                else ""
+            ),
+            "creator": preference.email if preference and preference.email_verified else "",
         }
     return {
         "id": str(offer.pk),
@@ -649,6 +656,15 @@ def offer_action_view(side):
         elif action == "contact":
             if offer.status not in ["SELECTED", "CONFIRMED"]:
                 raise ValidationError("협의 중인 후보와만 연락처 공유를 승인할 수 있습니다.")
+            if data.get("consent") is True:
+                preference = (
+                    ContactPreference.objects.filter(user=request.user, email_verified=True)
+                    .exclude(email="")
+                    .exists()
+                )
+                company_email = side == "business" and bool(campaign.business.corporate_email)
+                if not preference and not company_email:
+                    raise ValidationError("연락 이메일의 수신 확인을 마친 뒤 공유를 승인해 주세요.")
             if side == "business":
                 offer.business_contact_consent = data.get("consent") is True
             else:

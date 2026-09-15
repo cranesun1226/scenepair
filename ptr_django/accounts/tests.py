@@ -327,7 +327,7 @@ class AccountTests(TestCase):
         user.refresh_from_db()
         identity.refresh_from_db()
         grant.refresh_from_db()
-        self.assertFalse(user.is_active)
+        self.assertTrue(user.is_active)
         self.assertFalse(identity.linked)
         self.assertFalse(grant.active)
         self.assertTrue(grant.revoke_pending)
@@ -374,6 +374,48 @@ class AccountTests(TestCase):
             ):
                 with self.assertRaises(kakao.ProviderError):
                     kakao.exchange_code("x", "creator")
+
+    def test_unlink_get_requires_new_login_and_does_not_restore_suspended_user(self):
+        browser, user = self.member()
+        identity = KakaoIdentity.objects.get(user=user)
+        identity.subject_hash = kakao.subject_hash(456)
+        identity.save()
+        old_state = self.begin(browser)
+        response = Client(HTTP_HOST="localhost:3000").get(
+            "/api/auth/kakao/unlink/",
+            {"app_id": "123", "user_id": "456"},
+            HTTP_AUTHORIZATION="KakaoAK synthetic-admin",
+        )
+        self.assertEqual(response.status_code, 200)
+        provider_identity = {**IDENTITY, "subject_hash": kakao.subject_hash(456)}
+        self.assertIn(
+            "INVALID_OAUTH_STATE", self.finish(browser, old_state, identity=provider_identity).url
+        )
+        response = self.finish(browser, self.begin(browser), identity=provider_identity)
+        self.assertEqual(response.url, "http://localhost:3100/")
+        identity.refresh_from_db()
+        self.assertTrue(identity.linked)
+        self.assertEqual(get_user_model().objects.count(), 1)
+        browser.post("/api/auth/logout/")
+        user.is_active = False
+        user.save()
+        self.assertIn(
+            "LOGIN_DISABLED",
+            self.finish(browser, self.begin(browser), identity=provider_identity).url,
+        )
+
+    def test_unexpected_webhook_error_does_not_render_admin_header(self):
+        with patch(
+            "accounts.views.kakao.subject_hash", side_effect=RuntimeError("synthetic-private")
+        ):
+            response = Client(HTTP_HOST="localhost:3000").post(
+                "/api/webhooks/kakao/unlink/",
+                {"app_id": "123", "user_id": "456"},
+                HTTP_AUTHORIZATION="KakaoAK synthetic-admin",
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("synthetic-private", response.content.decode())
+        self.assertNotIn("synthetic-admin", response.content.decode())
 
     def test_provider_failure_never_uses_private_message(self):
         with patch(

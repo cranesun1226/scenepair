@@ -146,6 +146,28 @@ class MatchingTests(TestCase):
             self.brand.post("/api/business/auth/google/start/", {"consent": "yes"}).status_code, 404
         )
 
+    def test_changing_contact_email_retracts_previous_offer_contact_consent(self):
+        self.prepare_selected()
+        self.offer.creator_contact_consent = True
+        self.offer.business_contact_consent = True
+        self.offer.save()
+        response = self.post(
+            self.creator,
+            "/api/account/contact/save/",
+            {"email": "new-synthetic@example.com", "phone": "", "consent": True},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.offer.refresh_from_db()
+        self.assertFalse(self.offer.creator_contact_consent)
+        self.assertTrue(self.offer.business_contact_consent)
+        self.assertIsNone(self.brand.get("/api/business/offers/").json()["offers"][0]["contacts"])
+        response = self.post(
+            self.creator,
+            f"/api/matching/offers/{self.offer.pk}/action/",
+            {"action": "contact", "consent": True},
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_company_cookie_does_not_log_in_creator(self):
         browser = Client(HTTP_HOST="localhost:3200")
         browser.get("/api/business/auth/me/")

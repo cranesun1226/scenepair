@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model, login, logout
+from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.core.validators import validate_email
@@ -18,7 +19,7 @@ from django.http import HttpResponseRedirect, JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from . import kakao
 from .models import ContactEmailChallenge, KakaoAttempt, KakaoIdentity
@@ -141,8 +142,13 @@ def callback(request):
                 return bounce(side, "KAKAO_ACCOUNT_MISMATCH")
             if existing:
                 user = existing.user
-                if not user.is_active or not existing.linked:
+                if not user.is_active:
                     return bounce(side, "LOGIN_DISABLED")
+                if existing.unlinked_at and attempt.created_at <= existing.unlinked_at:
+                    return bounce(side, "INVALID_OAUTH_STATE")
+                if not existing.linked:
+                    existing.linked = True
+                    existing.save(update_fields=["linked"])
             else:
                 user = get_user_model().objects.create_user(
                     username="kakao_" + uuid.uuid4().hex,
@@ -209,7 +215,7 @@ def contact(request):
 @sensitive_post_parameters()
 @transaction.atomic
 def save_contact(request):
-    from matching.models import BusinessAccount, ContactPreference
+    from matching.models import BusinessAccount, ContactPreference, MatchOffer
 
     data = body(request)
     preference, _ = ContactPreference.objects.get_or_create(user=request.user)
@@ -227,6 +233,10 @@ def save_contact(request):
         preference.email_verified = False
         preference.email_enabled = False
         ContactEmailChallenge.objects.filter(user=request.user).delete()
+        MatchOffer.objects.filter(channel__user=request.user).update(creator_contact_consent=False)
+        MatchOffer.objects.filter(campaign__business__user=request.user).update(
+            business_contact_consent=False
+        )
     if phone != preference.phone:
         preference.phone_source = "manual" if phone else ""
     preference.email, preference.phone = email, phone
@@ -317,8 +327,28 @@ def confirm_email(request):
     return JsonResponse({"ok": True})
 
 
+def invalidate_sessions(user_id):
+    for session in Session.objects.all().iterator():
+        if str(session.get_decoded().get("_auth_user_id", "")) == str(user_id):
+            session.delete()
+
+
+def webhook_api(view):
+    @wraps(view)
+    def wrapped(request):
+        try:
+            response = view(request)
+        except Exception:
+            response = JsonResponse({"error": "INTERNAL_ERROR"}, status=503)
+        response["Cache-Control"] = "no-store"
+        return response
+
+    return wrapped
+
+
 @csrf_exempt
-@require_POST
+@webhook_api
+@require_http_methods(["GET", "POST"])
 @sensitive_variables()
 @transaction.atomic
 def unlink(request):
@@ -331,9 +361,10 @@ def unlink(request):
         request.headers.get("Authorization", ""), expected
     ):
         return JsonResponse({"error": "WEBHOOK_UNAUTHORIZED"}, status=401)
-    if not kakao.configured() or request.POST.get("app_id") != settings.KAKAO_APP_ID:
+    data = request.GET if request.method == "GET" else request.POST
+    if not kakao.configured() or data.get("app_id") != settings.KAKAO_APP_ID:
         return JsonResponse({"error": "INVALID_REQUEST"}, status=400)
-    subject = request.POST.get("user_id", "")
+    subject = data.get("user_id", "")
     if not subject.isdigit() or int(subject) <= 0:
         return JsonResponse({"error": "INVALID_REQUEST"}, status=400)
     identity = (
@@ -343,9 +374,9 @@ def unlink(request):
     )
     if identity:
         identity.linked = False
-        identity.save(update_fields=["linked"])
-        identity.user.is_active = False
-        identity.user.save(update_fields=["is_active"])
+        identity.unlinked_at = timezone.now()
+        identity.save(update_fields=["linked", "unlinked_at"])
+        invalidate_sessions(identity.user_id)
         for channel in Channel.objects.filter(user=identity.user):
             remove_channel(channel.pk, identity.user)
         PendingConnection.objects.filter(user=identity.user).delete()

@@ -6,10 +6,20 @@ from django.db import migrations
 def disable_google_accounts(apps, schema_editor):
     identity = apps.get_model("creators", "GoogleIdentity")
     user = apps.get_model("auth", "User")
+    grant = apps.get_model("creators", "OAuthGrant")
+    channel = apps.get_model("creators", "Channel")
+    job = apps.get_model("creators", "SyncJob")
     # 이전 세션으로 카카오 가입을 우회하지 않는다. 기록 삭제는 백업 후 별도 명령으로 한다.
-    user.objects.filter(
+    previous_users = user.objects.filter(
         pk__in=identity.objects.values("user_id"), is_staff=False, is_superuser=False
-    ).update(is_active=False)
+    )
+    ids = list(previous_users.values_list("pk", flat=True))
+    previous_users.update(is_active=False)
+    grant.objects.filter(user_id__in=ids).update(active=False)
+    channel.objects.filter(user_id__in=ids).update(status="REAUTH_REQUIRED")
+    job.objects.filter(channel__user_id__in=ids, status__in=["PENDING", "RUNNING"]).update(
+        status="FAILED", lease_token=None, lease_until=None, error_code="LEGACY_ACCOUNT_DISABLED"
+    )
 
 
 class Migration(migrations.Migration):

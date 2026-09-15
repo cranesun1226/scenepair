@@ -13,6 +13,7 @@ from .models import (
     BusinessAccount,
     Campaign,
     CollaborationProfile,
+    ContactPreference,
     Discussion,
     MatchOffer,
     Notification,
@@ -406,6 +407,26 @@ class LogAdmin(ReadOnlyAdmin):
 @admin.register(Notification)
 class NotificationAdmin(ReadOnlyAdmin):
     list_display = ["surface", "text", "email_status", "email_attempts", "created_at"]
+
+
+@admin.register(ContactPreference)
+class ContactPreferenceAdmin(ReadOnlyAdmin):
+    list_display = ["user", "email_verified", "email_enabled", "phone_source", "consented_at"]
+    fields = [
+        "user",
+        "email",
+        "email_verified",
+        "email_enabled",
+        "phone",
+        "phone_source",
+        "consented_at",
+    ]
+
+    def get_object(self, request, object_id, from_field=None):
+        obj = super().get_object(request, object_id, from_field)
+        if obj and self.has_view_permission(request, obj):
+            log(request.user, "서비스 연락처 열람")
+        return obj
 
 
 admin.site.site_header = "포투런 운영 관리"

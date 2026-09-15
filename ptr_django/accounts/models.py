@@ -2,12 +2,14 @@
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class KakaoIdentity(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     subject_hash = models.CharField(max_length=64, unique=True)
     linked = models.BooleanField(default=True)
+    unlinked_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
 
@@ -18,6 +20,7 @@ class KakaoAttempt(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.CASCADE)
     expires_at = models.DateTimeField()
     consumed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(default=timezone.now)
 
 
 class ContactEmailChallenge(models.Model):
