@@ -93,7 +93,7 @@ export function BusinessApp({ notice }: { notice?: string }) {
   }
 
   const business = session?.business;
-  return <main id="main" className="business-page">
+  return <main id="main" className={`business-page${session && !session.user ? " business-page--entry" : ""}`}>
     {error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}
     {loading ? <p role="status" className="loading">광고 협업을 준비하고 있습니다…</p> : !session?.user ? <RoleEntry csrf={session?.csrf_token || ""} configured={!!session?.oauth_configured} business /> : <>
       <div className="dashboard-heading"><div><h1>내 광고 협업</h1><p>{business?.name || session.user.name} · 섭외와 조건 협의를 한곳에서</p></div><button className="button quiet" disabled={busy} onClick={async () => { await act("auth/logout/", {}, ""); window.location.assign("/"); }}>로그아웃</button></div>
