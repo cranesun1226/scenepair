@@ -134,6 +134,7 @@ class BusinessAdmin(admin.ModelAdmin):
                 obj.user,
                 "business",
                 "기업 인증 검수 결과가 도착했습니다. 기업 정보에서 확인해 주세요.",
+                target="profile",
             )
         super().save_model(request, obj, form, change)
 
@@ -204,7 +205,12 @@ class CampaignAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
         log(request.user, "운영 진행 안내: " + obj.status, campaign=obj)
-        notify(obj.business.user, "business", "매칭 요청의 진행 안내가 업데이트되었습니다.")
+        notify(
+            obj.business.user,
+            "business",
+            "매칭 요청의 진행 안내가 업데이트되었습니다.",
+            target="requests",
+        )
         if obj.status == "CLOSED":
             for offer in obj.offers.exclude(status__in=["WITHDRAWN", "DECLINED", "EXPIRED"]):
                 offer.status = "WITHDRAWN"
@@ -213,6 +219,7 @@ class CampaignAdmin(admin.ModelAdmin):
                     offer.channel.user,
                     "creator",
                     "포투런이 캠페인 종료를 안내했습니다. 협의 기록을 확인해 주세요.",
+                    target="ongoing",
                 )
 
 
@@ -328,11 +335,17 @@ class OfferAdmin(admin.ModelAdmin):
                 offer.status = "WITHDRAWN"
                 offer.save()
                 log(request.user, "운영 제안 종료", campaign=campaign)
-                notify(offer.channel.user, "creator", "포투런이 매칭 제안을 종료했습니다.")
+                notify(
+                    offer.channel.user,
+                    "creator",
+                    "포투런이 매칭 제안을 종료했습니다.",
+                    target="ongoing",
+                )
                 notify(
                     campaign.business.user,
                     "business",
                     "포투런이 후보 제안을 종료했습니다. 요청 진행 안내를 확인해 주세요.",
+                    target="requests",
                 )
 
     @transaction.atomic
@@ -344,11 +357,13 @@ class OfferAdmin(admin.ModelAdmin):
                 obj.channel.user,
                 "creator",
                 "최종 거래 조건이 등록·변경되었습니다. 내용을 확인한 뒤 승인해 주세요.",
+                target="ongoing",
             )
             notify(
                 obj.campaign.business.user,
                 "business",
                 "최종 거래 조건이 등록·변경되었습니다. 내용을 확인한 뒤 승인해 주세요.",
+                target="offers",
             )
         super().save_model(request, obj, form, change)
         log(request.user, "섭외 제안·최종 조건 기록", campaign=obj.campaign)
@@ -380,11 +395,19 @@ class DiscussionAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         obj.author, obj.side = request.user, "operator"
         super().save_model(request, obj, form, change)
-        notify(obj.offer.channel.user, "creator", "포투런이 새로운 협의 내용을 안내했습니다.")
+        notify(
+            obj.offer.channel.user,
+            "creator",
+            "포투런이 새로운 협의 내용을 안내했습니다.",
+            target=(
+                "ongoing" if obj.offer.status in ["SELECTED", "CONFIRMED"] else "offers"
+            ),
+        )
         notify(
             obj.offer.campaign.business.user,
             "business",
             "포투런이 새로운 협의 내용을 안내했습니다.",
+            target="offers",
         )
 
 

@@ -61,8 +61,10 @@ def corporate_domain(email, website):
     return domain
 
 
-def notify(user, surface, text):
-    return Notification.objects.create(user=user, surface=surface, text=text)
+def notify(user, surface, text, target=""):
+    return Notification.objects.create(
+        user=user, surface=surface, text=text, target=target
+    )
 
 
 def log(actor, action, campaign=None, business=None):
@@ -100,6 +102,7 @@ def publish_offer(offer_id, actor):
         offer.channel.user,
         "creator",
         "새 캠페인 제안이 도착했습니다. 조건을 확인하고 참여 의향을 알려주세요.",
+        target="offers",
     )
     log(actor, "비공개 섭외 제안 발송", campaign=offer.campaign)
 
@@ -128,16 +131,19 @@ def confirm_if_approved(offer):
                 other.channel.user,
                 "creator",
                 "캠페인의 다른 후보와 조건이 확정되어 이번 제안이 종료되었습니다.",
+                target="ongoing",
             )
         notify(
             campaign.business.user,
             "business",
             "유튜버와 최종 조건이 확정되었습니다. 거래 조건을 확인해 주세요.",
+            target="offers",
         )
         notify(
             offer.channel.user,
             "creator",
             "기업과 최종 조건이 확정되었습니다. 거래 조건을 확인해 주세요.",
+            target="ongoing",
         )
 
 
@@ -247,10 +253,12 @@ def housekeeping():
                     offer.channel.user,
                     "creator",
                     "캠페인 제안의 응답 기한이 지났습니다. 필요한 경우 포투런에 재협의를 요청해 주세요.",
+                    target="ongoing",
                 )
                 if offer.status == "INTERESTED":
                     notify(
                         offer.campaign.business.user,
                         "business",
                         "후보 제안의 유효기간이 지났습니다. 포투런이 진행 조건을 다시 확인합니다.",
+                        target="offers",
                     )

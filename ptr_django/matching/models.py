@@ -224,6 +224,7 @@ class Notification(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     surface = models.CharField(max_length=16, choices=[("business", "기업"), ("creator", "유튜버")])
     text = models.CharField(max_length=300)
+    target = models.CharField("이동할 화면", max_length=24, blank=True)
     read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     email_status = models.CharField(max_length=16, default="PENDING")

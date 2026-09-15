@@ -240,7 +240,7 @@ def confirm_email(request):
         "회사 이메일 수신 확인이 완료되었습니다. 거래 이행이나 지급 능력을 보증하지 않습니다."
     )
     business.save()
-    notify(request.user, "business", "회사 이메일 확인이 완료되었습니다.")
+    notify(request.user, "business", "회사 이메일 확인이 완료되었습니다.", target="profile")
     log(request.user, "회사 이메일 수신 확인", business=business)
     return JsonResponse({"ok": True})
 
@@ -267,7 +267,12 @@ def submit_document(request):
     business.reviewed_at = business.reviewed_by = None
     business.review_note = "자료를 검수한 뒤 결과 또는 보완 요청을 안내드립니다."
     business.save()
-    notify(request.user, "business", "기업 인증자료가 접수되었습니다. 검수 후 연락드리겠습니다.")
+    notify(
+        request.user,
+        "business",
+        "기업 인증자료가 접수되었습니다. 검수 후 연락드리겠습니다.",
+        target="profile",
+    )
     log(request.user, "기업 인증자료 검수 접수", business=business)
     return JsonResponse({"ok": True}, status=201)
 
@@ -343,8 +348,14 @@ def save_campaign(request, campaign_id=None):
     )
     if campaign.status not in ["DRAFT", "NEEDS_INFO"]:
         raise ValidationError("초안 또는 조건 보완 요청 상태에서만 수정할 수 있습니다.")
-    campaign = form_instance(CampaignForm(data, instance=campaign))
-    if data.get("submit") is True:
+    submit = data.get("submit") is True
+    campaign = form_instance(
+        CampaignForm(data, instance=campaign, require_complete=submit)
+    )
+    for key in ["budget_min", "budget_max", "revisions"]:
+        if getattr(campaign, key) is None:
+            setattr(campaign, key, Campaign._meta.get_field(key).get_default())
+    if submit:
         if not business.verified:
             raise ValidationError(
                 "기업 인증 완료 후 매칭 요청을 접수할 수 있습니다. 초안 저장은 가능합니다."
@@ -375,7 +386,12 @@ def close_campaign(request, campaign_id):
     for offer in campaign.offers.exclude(status__in=["DECLINED", "EXPIRED", "WITHDRAWN"]):
         offer.status = "WITHDRAWN"
         offer.save()
-        notify(offer.channel.user, "creator", "기업이 캠페인 요청을 종료했습니다.")
+        notify(
+            offer.channel.user,
+            "creator",
+            "기업이 캠페인 요청을 종료했습니다.",
+            target="ongoing",
+        )
     log(request.user, "기업 요청 종료", campaign=campaign)
     return JsonResponse({"ok": True})
 
@@ -552,6 +568,7 @@ def offer_action_view(side):
                 campaign.business.user,
                 "business",
                 "유튜버가 후보 정보 공유를 철회했습니다. 포투런이 진행 여부를 확인합니다.",
+                target="offers",
             )
             return JsonResponse({"ok": True})
         if campaign.status not in ACTIVE_CAMPAIGNS and not (
@@ -608,6 +625,7 @@ def offer_action_view(side):
                         campaign.business.user,
                         "business",
                         "참여 의향을 확인한 유튜버 후보가 도착했습니다.",
+                        target="offers",
                     )
             log(request.user, "유튜버 제안 응답: " + action, campaign=campaign)
         elif side == "business" and action == "select":
@@ -631,6 +649,7 @@ def offer_action_view(side):
                 offer.channel.user,
                 "creator",
                 "기업이 협의를 요청했습니다. 포투런이 최종 조건을 조율합니다.",
+                target="ongoing",
             )
             log(request.user, "기업 후보 협의 요청", campaign=campaign)
         elif action == "approve_terms":
@@ -700,6 +719,11 @@ def discussion_view(side):
             other,
             "creator" if side == "business" else "business",
             "매칭 제안에 새로운 협의 내용이 등록되었습니다.",
+            target=(
+                "offers"
+                if side == "business"
+                else ("ongoing" if offer.status in ["SELECTED", "CONFIRMED"] else "offers")
+            ),
         )
         return JsonResponse({"ok": True}, status=201)
 
@@ -715,7 +739,7 @@ def notifications_view(side):
                 "notifications": list(
                     Notification.objects.filter(user=request.user, surface=side)
                     .order_by("-created_at")
-                    .values("id", "text", "read_at", "created_at")[:100]
+                    .values("id", "text", "target", "read_at", "created_at")[:100]
                 )
             }
         )
