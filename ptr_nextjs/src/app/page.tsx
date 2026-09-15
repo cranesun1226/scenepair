@@ -16,8 +16,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
       <h1>Port U Run</h1>
       <p>인플루언서와 광고주를 연결합니다.</p>
       <div className="entry-options">
-        <a className="entry-option entry-option--influencer" href={SURFACE_URLS.influencer}><strong>인플루언서</strong><span aria-hidden="true">↗</span></a>
-        <a className="entry-option entry-option--advertiser" href={SURFACE_URLS.advertiser}><strong>광고주</strong><span aria-hidden="true">↗</span></a>
+        <a className="entry-option entry-option--influencer" href={SURFACE_URLS.influencer}><strong>인플루언서</strong></a>
+        <a className="entry-option entry-option--advertiser" href={SURFACE_URLS.advertiser}><strong>광고주</strong></a>
       </div>
     </section>
   </main>;
