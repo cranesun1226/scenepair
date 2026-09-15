@@ -1,7 +1,7 @@
 import { message, number, timestamp, type Report, type Row } from "@/lib/creator-api";
 
-const TYPES: Record<string, string> = { VIDEO_ON_DEMAND: "롱폼 일반 영상", SHORTS: "Shorts", LIVE_STREAM: "라이브", STORY: "스토리", UNSPECIFIED: "유형 미확인" };
-export function contentTypeLabel(value: string | number) { return TYPES[String(value)] || String(value); }
+const TYPES: Record<string, string> = { videoondemand: "롱폼 일반 영상", shorts: "Shorts", livestream: "라이브", story: "스토리", unspecified: "유형 미확인" };
+export function contentTypeLabel(value: string | number) { return TYPES[String(value).replace(/_/g, "").toLowerCase()] || String(value); }
 const GENDERS: Record<string, string> = { female: "여성", male: "남성", user_specified: "사용자 지정" };
 
 export function ReportNote({ report }: { report?: Report }) {
@@ -48,7 +48,7 @@ const count = (value: string | number) => number(value);
 export function AudienceReports({ reports }: { reports: Record<string, Report> }) {
   return <>
     <ReportTable title="콘텐츠 유형별 성과" report={reports.content} columns={[
-      { key: "creatorContentType", title: "콘텐츠", format: v => TYPES[String(v)] || String(v) },
+      { key: "creatorContentType", title: "콘텐츠", format: contentTypeLabel },
       { key: "engagedViews", title: "유효 조회수", format: count }, { key: "views", title: "조회수", format: count },
       { key: "averageViewDuration", title: "평균 시청(초)", format: v => number(v, 1) },
     ]} />

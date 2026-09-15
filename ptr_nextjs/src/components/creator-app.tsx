@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, channelTitle, message, number, timestamp, type Channel, type Dashboard, type Video } from "@/lib/creator-api";
-import { AudienceReports, contentTypeLabel, DailyChart, ReportNote, ReportTable } from "./creator-reports";
+import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 
 type Session = { user: { name: string } | null; csrf_token: string; oauth_configured: boolean };
 type SyncStatus = { status: string; error_code: string };
@@ -137,9 +137,9 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
             <DailyChart report={reports.daily} />
             <ReportTable title={`최근 ${period}일 상위 영상 · 조회수 순`} report={reports.top_videos} columns={[
               { key: "video", title: "영상", format: id => videos.find(v => v.youtube_id === id)?.title || String(id) },
-              { key: "creatorContentType", title: "콘텐츠 유형", format: contentTypeLabel }, { key: "engagedViews", title: "기간 내 유효 조회수", format: v => number(v) }, { key: "views", title: "기간 내 조회수", format: v => number(v) },
+              { key: "engagedViews", title: "기간 내 유효 조회수", format: v => number(v) }, { key: "views", title: "기간 내 조회수", format: v => number(v) },
             ]} />
-          </> : tab === "audience" ? <AudienceReports reports={reports} /> : tab === "videos" ? <section className="report-section"><h2>최근 공개 영상</h2><p className="report-note">최근 업로드 50개에서 확인된 공개 영상 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</p>
+          </> : tab === "audience" ? <AudienceReports reports={reports} /> : tab === "videos" ? <section className="report-section"><h2>최근 공개 영상</h2><p className="report-note">최근 공개 영상 최대 50개 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</p>
             {videos.length ? <div className="table-scroll" tabIndex={0} aria-label="최근 공개 영상 표"><table><thead><tr><th>영상</th><th>게시일</th><th>길이</th><th>누적 조회수</th><th>좋아요</th><th>댓글</th></tr></thead><tbody>{videos.map(v => <tr key={v.youtube_id}><td><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}`} target="_blank" rel="noreferrer">{v.title}</a><small className="video-date">수집 {timestamp(v.collected_at)}</small></td><td>{v.published_at?.slice(0, 10)}</td><td>{v.duration?.replace("PT", "").replace("H", "시간 ").replace("M", "분 ").replace("S", "초")}</td><td>{number(v.view_count)}</td><td>{number(v.like_count)}</td><td>{number(v.comment_count)}</td></tr>)}</tbody></table></div> : <p className="empty-report">확인된 공개 영상이 없습니다.</p>}
           </section> : <section className="report-section settings"><h2>채널 연결 설정</h2><p>본인의 인증 데이터는 다른 사용자에게 공개되지 않습니다. 자동 수집은 24시간마다 진행됩니다.</p><p>연결 해제와 데이터 삭제는 Porturun에 저장된 데이터만 삭제하며 YouTube 영상·채널에는 영향을 주지 않습니다. Google 권한 철회가 같은 Google 계정의 다른 채널에 영향을 줄 수 있으며, 해당 채널은 다시 연결해야 합니다.</p>
             <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label="Google 권한 다시 연결" />

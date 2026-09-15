@@ -358,6 +358,17 @@ class CreatorTests(TestCase):
         }
 
     def mock_analytics(self, token, channel_id, start, end, metrics, **params):
+        if params.get("dimensions") == "video,creatorContentType":
+            raise google.ProviderError("UNSUPPORTED_REPORT")
+        if params.get("dimensions") == "video":
+            return {
+                "columnHeaders": [
+                    {"name": "video"},
+                    {"name": "engagedViews"},
+                    {"name": "views"},
+                ],
+                "rows": [["video-public", 30, 40]],
+            }
         if params.get("dimensions") == "day":
             return {
                 "columnHeaders": [{"name": "day"}, {"name": "engagedViews"}],
@@ -384,6 +395,14 @@ class CreatorTests(TestCase):
         actual = channel.snapshots.get(report="daily", period=28).payload["actual_end"]
         summaries = [call for call in reports.call_args_list if not call.kwargs.get("dimensions")]
         self.assertEqual(summaries[0].args[3], actual)
+        top = channel.snapshots.get(report="top_videos", period=28).payload
+        self.assertEqual(top["status"], "AVAILABLE")
+        self.assertEqual(top["rows"][0]["video"], "video-public")
+        video_calls = [
+            call for call in reports.call_args_list if call.kwargs.get("dimensions") == "video"
+        ]
+        self.assertEqual(len(video_calls), 3)
+        self.assertTrue(all(call.kwargs["metrics"] == sync.METRICS for call in video_calls))
 
     def test_recent_public_videos_continue_past_private_uploads_and_stop_at_fifty(self):
         channel = self.connect()

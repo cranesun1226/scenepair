@@ -38,7 +38,7 @@ REPORTS = {
     },
     "top_videos": {
         "metrics": METRICS,
-        "dimensions": "video,creatorContentType",
+        "dimensions": "video",
         "sort": "-views",
         "maxResults": 10,
     },
