@@ -1,0 +1,114 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+type ButtonProps = {
+  variant?: "primary" | "quiet" | "danger";
+  type?: "button" | "submit";
+  disabled?: boolean;
+  formNoValidate?: boolean;
+  onClick?: () => void;
+  children: ReactNode;
+};
+
+export function Button({ variant = "quiet", type = "button", disabled, formNoValidate, onClick, children }: ButtonProps) {
+  return <button className={`button ${variant}`} type={type} disabled={disabled} formNoValidate={formNoValidate} onClick={onClick}>{children}</button>;
+}
+
+export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "success" | "warn" | "danger" | "info"; children: ReactNode }) {
+  return <span className={`status-badge tone-${tone}`}>{children}</span>;
+}
+
+export function Tabs({ label, items, value, onChange, className = "" }: { label: string; items: { key: string; label: ReactNode }[]; value: string; onChange: (key: string) => void; className?: string }) {
+  return <nav className={`tabs ${className}`.trim()} role="tablist" aria-label={label}>
+    {items.map(item => <button key={item.key} role="tab" aria-selected={value === item.key} aria-current={value === item.key ? "page" : undefined} onClick={() => onChange(item.key)}>{item.label}</button>)}
+  </nav>;
+}
+
+export function Segmented<T extends string | number>({ label, options, value, onChange, disabled }: { label: string; options: { value: T; label: string }[]; value: T; onChange: (value: T) => void; disabled?: boolean }) {
+  return <div className="segmented" role="radiogroup" aria-label={label}>
+    <span className="segmented-label">{label}</span>
+    <div className="segmented-options">
+      {options.map(option => <button key={String(option.value)} type="button" role="radio" aria-checked={value === option.value} className={value === option.value ? "segmented-option active" : "segmented-option"} disabled={disabled} onClick={() => onChange(option.value)}>{option.label}</button>)}
+    </div>
+  </div>;
+}
+
+type SelectOption = { value: string; label: ReactNode; hint?: string };
+
+export function Select({ id, label, value, options, onChange, disabled, placeholder = "선택하세요" }: { id?: string; label?: string; value: string; options: SelectOption[]; onChange: (value: string) => void; disabled?: boolean; placeholder?: string }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const root = useRef<HTMLDivElement>(null);
+  const listId = `${id || "select"}-list`;
+  const current = options.find(option => option.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) { if (!root.current?.contains(event.target as Node)) setOpen(false); }
+    function onEscape(event: KeyboardEvent) { if (event.key === "Escape") setOpen(false); }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onEscape);
+    return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onEscape); };
+  }, [open]);
+
+  function choose(option: SelectOption) { onChange(option.value); setOpen(false); }
+
+  function onKeyDown(event: React.KeyboardEvent) {
+    if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const direction = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+      const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1 : Math.min(options.length - 1, Math.max(0, (active < 0 ? options.findIndex(o => o.value === value) : active) + direction));
+      setActive(next);
+      if (!open) setOpen(true);
+    } else if (["Enter", " "].includes(event.key)) {
+      event.preventDefault();
+      if (open && active >= 0) choose(options[active]); else setOpen(previous => !previous);
+    } else if (event.key === "Tab") setOpen(false);
+  }
+
+  const control = <div className={`select${open ? " open" : ""}`} ref={root}>
+    <button type="button" id={id} className="select-trigger" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-labelledby={label ? `${id}-label` : undefined} onClick={() => setOpen(previous => !previous)} onKeyDown={onKeyDown}>
+      <span className={current ? "select-value" : "select-value placeholder"}>{current ? current.label : placeholder}</span>
+      <svg className="select-caret" width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+    </button>
+    {open ? <ul className="select-list" role="listbox" aria-labelledby={label ? `${id}-label` : undefined} id={listId} tabIndex={-1}>
+      {options.map((option, index) => <li key={option.value} role="option" aria-selected={option.value === value} className={`select-option${index === active ? " active" : ""}${option.value === value ? " selected" : ""}`} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}>
+        <span>{option.label}</span>{option.hint ? <small>{option.hint}</small> : null}
+      </li>)}
+    </ul> : null}
+  </div>;
+  return label ? <div className="select-field"><span className="select-label" id={`${id}-label`}>{label}</span>{control}</div> : control;
+}
+
+export function FileField({ name, accept, required, disabled, button = "파일 선택", empty = "선택된 파일 없음" }: { name: string; accept?: string; required?: boolean; disabled?: boolean; button?: string; empty?: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [filename, setFilename] = useState("");
+  useEffect(() => {
+    const form = input.current?.form;
+    const reset = () => setFilename("");
+    form?.addEventListener("reset", reset);
+    return () => form?.removeEventListener("reset", reset);
+  }, []);
+  return <label className={`file-field${disabled ? " disabled" : ""}`}>
+    <input ref={input} type="file" name={name} accept={accept} required={required} disabled={disabled} onChange={event => setFilename(event.target.files?.[0]?.name || "")} />
+    <span className="file-button">{button}</span>
+    <span className={filename ? "file-name" : "file-name empty"}>{filename || empty}</span>
+  </label>;
+}
+
+export function ConfirmDialog({ open, title, description, confirmLabel = "확인", danger, busy, onConfirm, onCancel }: { open: boolean; title: string; description?: string; confirmLabel?: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
+  const confirm = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (open) confirm.current?.focus(); }, [open]);
+  if (!open) return null;
+  return <div className="modal-overlay" onKeyDown={event => { if (event.key === "Escape") onCancel(); }} onClick={onCancel}>
+    <div className="modal-card" role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
+      <h3>{title}</h3>
+      {description ? <p>{description}</p> : null}
+      <div className="modal-actions">
+        <button className="button quiet" onClick={onCancel}>취소</button>
+        <button ref={confirm} className={danger ? "button danger" : "button primary"} disabled={busy} onClick={onConfirm}>{confirmLabel}</button>
+      </div>
+    </div>
+  </div>;
+}

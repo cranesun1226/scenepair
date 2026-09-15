@@ -6,6 +6,7 @@ import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-
 import { CreatorMatching } from "./creator-matching";
 import { RoleEntry } from "./role-entry";
 import { AccountContact } from "./account-contact";
+import { ConfirmDialog, Segmented, Select } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
 
 type Session = { user: { name: string } | null; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
@@ -15,7 +16,7 @@ function OAuthForm({ csrf, configured, mode = "add", channelId, label = "YouTube
   return <form method="post" action="/api/auth/youtube/start/" className="oauth-form">
     <input type="hidden" name="csrfmiddlewaretoken" value={csrf} /><input type="hidden" name="mode" value={mode} />
     {channelId ? <input type="hidden" name="channel_id" value={channelId} /> : null}
-    <label className="consent"><input type="checkbox" name="consent" value="yes" required disabled={!configured} /><span><a href="/terms" target="_blank" rel="noreferrer">이용 안내</a>와 <a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리 안내</a>를 확인하고, YouTube 채널 분석을 위한 읽기 전용 데이터 수집에 동의합니다.</span></label>
+    <label className="consent"><input type="checkbox" className="check" name="consent" value="yes" required disabled={!configured} /><span><a href="/terms" target="_blank" rel="noreferrer">이용 안내</a>와 <a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리 안내</a>를 확인하고, YouTube 채널 분석을 위한 읽기 전용 데이터 수집에 동의합니다.</span></label>
     <button className="button primary" disabled={!configured || !csrf} type="submit">{label}</button>
   </form>;
 }
@@ -36,6 +37,7 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [confirming, setConfirming] = useState<"" | "disconnect" | "delete">("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -109,12 +111,12 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
       <div className="dashboard-heading"><div><h1>내 광고 협업</h1><p>{session.user.name}님의 광고 제안과 진행 중 협업</p></div><button className="button quiet" disabled={busy} onClick={() => void act("auth/logout/", {}, true)}>로그아웃</button></div>
       {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
       {connecting ? <section className="connect-panel channel-confirm"><h2>연결할 채널을 확인하세요</h2><p>선택한 채널의 분석 데이터를 수집합니다. 다른 채널은 연결 후 추가할 수 있습니다.</p>
-        {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
+        {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
         <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="button quiet" href="/">대시보드로 돌아가기</a>
       </section> : <>
         <nav className="tabs workspace-tabs" role="tablist" aria-label="인플루언서 메뉴">{[["collaboration", "광고 협업"], ["overview", "내 채널"], ["settings", "설정"]].map(([key, title]) => { const selected = tab === key || (key === "overview" && ["audience", "videos"].includes(tab)); return <button key={key} role="tab" aria-selected={selected} aria-current={selected ? "page" : undefined} onClick={() => setTab(key)}>{title}</button>; })}</nav>
         {tab === "settings" ? <AccountContact csrf={session.csrf_token} /> : null}
-        <div className="channel-toolbar"><label>내 채널<select value={selected} onChange={e => setSelected(e.target.value)} disabled={!channels.length}>{channels.length ? channels.map(c => <option value={c.id} key={c.id}>{channelTitle(c)}</option>) : <option value="">연결된 채널 없음</option>}</select></label>
+        <div className="channel-toolbar"><Select id="channel-picker" label="내 채널" value={selected} onChange={setSelected} disabled={!channels.length} options={channels.length ? channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined })) : [{ value: "", label: "연결된 채널 없음" }]} />
           {tab === "settings" ? <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="add" label="채널 추가" /> : null}
         </div>
         {!channel ? <section className="empty-state"><h2>광고 제안을 받을 채널을 연결하세요</h2><p>채널 연결 후 협업 조건을 등록하면 포투런이 광고 제안을 연결합니다.</p>{tab !== "settings" ? <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" /> : null}{tab === "collaboration" ? <CreatorMatching csrf={session.csrf_token} /> : null}</section> : <>
@@ -123,7 +125,7 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
           </section> : null}
           {channel.status !== "CONNECTED" ? <div className="reconnect-notice"><p>{channel.status === "PAUSED" ? "저장된 YouTube 데이터를 삭제하고 수집을 중단했습니다. 다시 분석하려면 채널을 연결해 주세요." : message("REAUTH_REQUIRED")}</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label="채널 다시 연결" /></div> : null}
           {tab !== "collaboration" && tab !== "settings" ? <div className="dashboard-controls"><nav className="tabs" role="tablist" aria-label="채널 분석 메뉴">{[["overview", "성과 개요"], ["audience", "시청자 분석"], ["videos", "영상"]].map(([key, title]) => <button key={key} role="tab" aria-selected={tab === key} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>{title}</button>)}</nav>
-            <label className="period-label">분석 기간<select value={period} onChange={e => setPeriod(Number(e.target.value))}>{[28, 90, 365].map(p => <option key={p} value={p}>최근 {p}일</option>)}</select></label>
+            <Segmented label="분석 기간" value={period} onChange={setPeriod} options={[{ value: 28, label: "28일" }, { value: 90, label: "90일" }, { value: 365, label: "1년" }]} />
           </div> : null}
           {analysisActive ? <div className="sync-line"><span role="status">{syncing ? "YouTube 데이터를 수집하고 있습니다. 완료되면 자동으로 표시됩니다." : channel.last_synced_at ? `마지막 데이터 업데이트 · ${timestamp(channel.last_synced_at)} (한국 시간)` : "첫 데이터 수집을 기다리고 있습니다."}</span><button className="button quiet" disabled={busy || syncing || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>데이터 새로고침</button></div> : null}
           {tab !== "collaboration" && sync.error_code ? <div className="notice">{message(sync.error_code)}</div> : null}
@@ -144,11 +146,13 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
             {videos.length ? <div className="table-scroll" tabIndex={0} aria-label="최근 공개 영상 표"><table><thead><tr><th>영상</th><th>게시일</th><th>길이</th><th>누적 조회수</th><th>좋아요</th><th>댓글</th></tr></thead><tbody>{videos.map(v => <tr key={v.youtube_id}><td><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}`} target="_blank" rel="noreferrer">{v.title}</a><small className="video-date">수집 {timestamp(v.collected_at)}</small></td><td>{v.published_at?.slice(0, 10)}</td><td>{v.duration?.replace("PT", "").replace("H", "시간 ").replace("M", "분 ").replace("S", "초")}</td><td>{number(v.view_count)}</td><td>{number(v.like_count)}</td><td>{number(v.comment_count)}</td></tr>)}</tbody></table></div> : <p className="empty-report">확인된 공개 영상이 없습니다.</p>}
           </section> : <section className="report-section settings"><h2>채널 연결 설정</h2><p>채널 분석 데이터는 기본 비공개입니다. 브랜드 협업에서 특정 기업에 공유를 승인한 항목만 해당 기업에 제공됩니다. 자동 수집은 24시간마다 진행됩니다.</p><p>연결 해제와 데이터 삭제는 Porturun에 저장된 데이터만 삭제하며 YouTube 영상·채널에는 영향을 주지 않습니다. Google 권한 철회가 같은 Google 계정의 다른 채널에 영향을 줄 수 있으며, 해당 채널은 다시 연결해야 합니다.</p>
             <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label="YouTube 권한 다시 연결" />
-            <div className="danger-actions"><button className="button danger" disabled={busy} onClick={() => { if (window.confirm("이 채널의 저장 데이터를 삭제하고 연결을 해제할까요? 같은 Google 계정의 다른 채널도 재연결이 필요할 수 있습니다.")) void act(`channels/${selected}/disconnect/`, {}, true); }}>채널 연결 해제</button>
-              <button className="button danger" disabled={busy || channel.status === "PAUSED"} onClick={() => { if (window.confirm("저장된 YouTube 데이터를 삭제하고 자동 수집을 중단할까요? YouTube 원본에는 영향을 주지 않습니다.")) void act(`channels/${selected}/data/delete/`, {}, true); }}>저장 데이터 삭제·수집 중단</button></div>
+            <div className="danger-actions"><button className="button danger" disabled={busy} onClick={() => setConfirming("disconnect")}>채널 연결 해제</button>
+              <button className="button danger" disabled={busy || channel.status === "PAUSED"} onClick={() => setConfirming("delete")}>저장 데이터 삭제·수집 중단</button></div>
           </section>}
         </>}
       </>}
     </>}
+    <ConfirmDialog open={confirming === "disconnect"} danger busy={busy} title="채널 연결을 해제할까요?" description="이 채널의 저장 데이터를 삭제하고 연결을 해제합니다. 같은 Google 계정의 다른 채널도 재연결이 필요할 수 있습니다." confirmLabel="연결 해제" onCancel={() => setConfirming("")} onConfirm={() => { setConfirming(""); void act(`channels/${selected}/disconnect/`, {}, true); }} />
+    <ConfirmDialog open={confirming === "delete"} danger busy={busy} title="저장 데이터를 삭제할까요?" description="저장된 YouTube 데이터를 삭제하고 자동 수집을 중단합니다. YouTube 원본에는 영향을 주지 않습니다." confirmLabel="삭제·수집 중단" onCancel={() => setConfirming("")} onConfirm={() => { setConfirming(""); void act(`channels/${selected}/data/delete/`, {}, true); }} />
   </main>;
 }
