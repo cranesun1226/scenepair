@@ -1,16 +1,13 @@
 import { message, number, timestamp, type Report, type Row } from "@/lib/creator-api";
-
-const TYPES: Record<string, string> = { videoondemand: "롱폼 일반 영상", shorts: "Shorts", livestream: "라이브", story: "스토리", unspecified: "유형 미확인" };
-export function contentTypeLabel(value: string | number) { return TYPES[String(value).replace(/_/g, "").toLowerCase()] || String(value); }
-const GENDERS: Record<string, string> = { female: "여성", male: "남성", user_specified: "사용자 지정" };
+import { ageGroupLabel, contentTypeLabel, countryLabel, deviceLabel, genderLabel, trafficSourceLabel } from "@/lib/creator-labels";
 
 export function ReportNote({ report }: { report?: Report }) {
   if (!report) return <p className="report-note">첫 동기화를 기다리고 있습니다.</p>;
   return <div className="report-note">
-    <span>YouTube 인증 · 채널 전체 · 태평양 시간 기준</span>
-    <span>요청 {report.requested_start} ~ {report.requested_end}</span>
-    <span>{report.actual_end ? `확인된 데이터 ${report.actual_start} ~ ${report.actual_end}` : "실제 집계 종료일 확인되지 않음"} · 수집 {timestamp(report.collected_at)} (한국 시간)</span>
-    {report.status === "EMPTY_OR_LIMITED" ? <strong>반환된 데이터가 없습니다. 활동이 없거나 개인정보 보호 등으로 제한되었을 수 있습니다.</strong> : null}
+    <span>채널 전체 통계 · 미국 태평양 시간 기준</span>
+    <span>분석 기간 {report.requested_start} ~ {report.requested_end}</span>
+    <span>{report.actual_end ? `집계 기간 ${report.actual_start} ~ ${report.actual_end}` : "집계된 기간을 확인할 수 없습니다."} · 업데이트 {timestamp(report.collected_at)} (한국 시간)</span>
+    {report.status === "EMPTY_OR_LIMITED" ? <strong>해당 기간의 데이터가 없거나 개인정보 보호로 제공이 제한될 수 있습니다.</strong> : null}
     {!["AVAILABLE", "EMPTY_OR_LIMITED"].includes(report.status) ? <strong>{message(report.status)}{report.rows.length ? " 아래 값은 이전 수집 데이터입니다." : ""}</strong> : null}
   </div>;
 }
@@ -50,19 +47,19 @@ export function AudienceReports({ reports }: { reports: Record<string, Report> }
     <ReportTable title="콘텐츠 유형별 성과" report={reports.content} columns={[
       { key: "creatorContentType", title: "콘텐츠", format: contentTypeLabel },
       { key: "engagedViews", title: "유효 조회수", format: count }, { key: "views", title: "조회수", format: count },
-      { key: "averageViewDuration", title: "평균 시청(초)", format: v => number(v, 1) },
+      { key: "averageViewDuration", title: "평균 시청 시간(초)", format: v => number(v, 1) },
     ]} />
     <ReportTable title="시청자 연령·성별" report={reports.demographics} columns={[
-      { key: "ageGroup", title: "연령", format: v => String(v).replace("age", "").replace("65-", "65+") },
-      { key: "gender", title: "성별", format: v => GENDERS[String(v)] || String(v) },
+      { key: "ageGroup", title: "연령", format: ageGroupLabel },
+      { key: "gender", title: "성별", format: genderLabel },
       { key: "viewerPercentage", title: "로그인 시청자 비율", format: v => `${number(v, 1)}%` },
     ]} />
     <p className="audience-disclaimer">연령·성별은 로그인 시청자에 대한 YouTube 통계입니다. 전체 시청자 구성을 보장하지 않으며, 누락된 구간의 비율을 임의로 보정하지 않습니다.</p>
     <div className="report-grid">{([
-      ["countries", "국가별 조회", "country", "국가"], ["devices", "기기별 조회", "deviceType", "기기"],
-      ["traffic", "유입 경로별 조회", "insightTrafficSourceType", "유입 경로"],
-    ] as const).map(([key, title, dimension, label]) => <ReportTable key={key} title={title} report={reports[key]} columns={[
-      { key: dimension, title: label }, { key: "engagedViews", title: "유효 조회수", format: count }, { key: "views", title: "조회수", format: count },
+      ["countries", "국가별 조회수", "country", "국가", countryLabel], ["devices", "기기별 조회수", "deviceType", "기기", deviceLabel],
+      ["traffic", "유입 경로별 조회수", "insightTrafficSourceType", "유입 경로", trafficSourceLabel],
+    ] as const).map(([key, title, dimension, label, format]) => <ReportTable key={key} title={title} report={reports[key]} columns={[
+      { key: dimension, title: label, format }, { key: "engagedViews", title: "유효 조회수", format: count }, { key: "views", title: "조회수", format: count },
     ]} />)}</div>
   </>;
 }
