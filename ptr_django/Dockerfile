@@ -23,7 +23,8 @@ FROM base AS production
 RUN uv sync --frozen --no-dev
 COPY . .
 RUN DEBUG=False DJANGO_SECRET_KEY=build-only-placeholder-key-with-more-than-fifty-characters-0000 \
-    PUBLIC_SITE_URL=https://build.invalid python manage.py collectstatic --noinput \
+    PUBLIC_SITE_URL=https://build.invalid INFLUENCER_SITE_URL=https://influencer.build.invalid \
+    ADVERTISER_SITE_URL=https://advertiser.build.invalid python manage.py collectstatic --noinput \
     && useradd --create-home app \
     && chown -R app:app /app
 USER app

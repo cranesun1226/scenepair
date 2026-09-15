@@ -9,10 +9,15 @@ export DEPLOY_PROJECT="porturun-$RELEASE_TAG"
 export HTTP_BIND="127.0.0.1:${SMOKE_HTTP_PORT:-19080}"
 export HTTPS_BIND="127.0.0.1:${SMOKE_HTTPS_PORT:-19443}"
 export BACKUP_DIR="$workspace/backups"
-unset SITE_HOST ACME_EMAIL DJANGO_SECRET_KEY POSTGRES_PASSWORD
+unset SITE_HOST INFLUENCER_HOST ADVERTISER_HOST PUBLIC_SITE_URL INFLUENCER_SITE_URL ADVERTISER_SITE_URL ACME_EMAIL DJANGO_SECRET_KEY POSTGRES_PASSWORD GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET YOUTUBE_TOKEN_ENCRYPTION_KEY
 umask 077
 cat > "$DEPLOY_ENV_FILE" <<ENV
 SITE_HOST=localhost
+INFLUENCER_HOST=influencer.localhost
+ADVERTISER_HOST=advertiser.localhost
+PUBLIC_SITE_URL=https://localhost:${SMOKE_HTTPS_PORT:-19443}
+INFLUENCER_SITE_URL=https://influencer.localhost:${SMOKE_HTTPS_PORT:-19443}
+ADVERTISER_SITE_URL=https://advertiser.localhost:${SMOKE_HTTPS_PORT:-19443}
 ACME_EMAIL=smoke@example.com
 DJANGO_SECRET_KEY=$(openssl rand -hex 48)
 POSTGRES_PASSWORD=$(openssl rand -hex 32)
@@ -30,21 +35,34 @@ trap cleanup EXIT
 scripts/production check
 "${compose[@]}" up -d --wait postgres
 "${compose[@]}" run --rm --no-deps django python manage.py migrate --noinput
-"${compose[@]}" up -d --wait --wait-timeout 180
+if ! "${compose[@]}" up -d --wait --wait-timeout 180; then
+    "${compose[@]}" exec -T next node -e "fetch('http://127.0.0.1:3000/api/health/').then(r=>console.log('Next health status:',r.status,'URL:',r.url)).catch(e=>console.log('Next health error:',e.name,e.cause?.code))" || true
+    exit 1
+fi
 
 url="https://localhost:${SMOKE_HTTPS_PORT:-19443}"
 curl --retry 10 --retry-connrefused --retry-delay 1 --fail --silent --show-error -k "$url/api/health/" > "$workspace/health.json"
 curl --fail --silent --show-error -k "$url/" > /dev/null
+influencer_url="https://influencer.localhost:${SMOKE_HTTPS_PORT:-19443}"
+advertiser_url="https://advertiser.localhost:${SMOKE_HTTPS_PORT:-19443}"
+curl --fail --silent --show-error -k --resolve "influencer.localhost:${SMOKE_HTTPS_PORT:-19443}:127.0.0.1" "$influencer_url/" > "$workspace/influencer.html"
+curl --fail --silent --show-error -k --resolve "advertiser.localhost:${SMOKE_HTTPS_PORT:-19443}:127.0.0.1" "$advertiser_url/" > "$workspace/advertiser.html"
+curl --fail --silent --show-error -k --resolve "influencer.localhost:${SMOKE_HTTPS_PORT:-19443}:127.0.0.1" -D "$workspace/influencer-headers" "$influencer_url/api/auth/me/" > "$workspace/session.json"
+"${compose[@]}" exec -T django python -c 'import sys; assert "채널 분석을 준비하고 있습니다" in sys.stdin.read()' < "$workspace/influencer.html"
+"${compose[@]}" exec -T django python -c 'import sys; assert "광고주 서비스를" in sys.stdin.read()' < "$workspace/advertiser.html"
+"${compose[@]}" exec -T django python -c 'import json,sys; d=json.load(sys.stdin); assert d["user"] is None and d["oauth_configured"] is False' < "$workspace/session.json"
+"${compose[@]}" exec -T django python -c 'import sys; s=sys.stdin.read().lower(); assert "secure" in s and "domain=" not in s and "no-store" in s' < "$workspace/influencer-headers"
+[[ "$(curl --silent -k -o /dev/null -w '%{http_code}' "$url/api/auth/me/")" = 404 ]]
 curl --fail --silent --show-error -k -D "$workspace/headers" "$url/admin/login/" > "$workspace/admin.html"
 [[ "$(curl --silent -o /dev/null -w '%{http_code}' "http://localhost:${SMOKE_HTTP_PORT:-19080}/")" = 308 ]]
 "${compose[@]}" exec -T django python -c 'import json,sys; assert json.load(sys.stdin)=={"status":"ok"}' < "$workspace/health.json"
-"${compose[@]}" exec -T django python -c 'import sys; s=sys.stdin.read().lower(); assert "secure" in s and "csrftoken=" in s and "strict-transport-security:" in s' < "$workspace/headers"
+"${compose[@]}" exec -T django python -c 'import sys; s=sys.stdin.read().lower(); assert "secure" in s and "porturun_influencer_csrf=" in s and "strict-transport-security:" in s' < "$workspace/headers"
 css=$("${compose[@]}" exec -T django python -c 'import re,sys; print(re.search(r"href=\"(/static/admin/css/base[^\"]+)\"",sys.stdin.read())[1])' < "$workspace/admin.html")
 curl --fail --silent --show-error -k "$url$css" > /dev/null
 
 scripts/production backup
 running_services=$("${compose[@]}" ps --status running --services)
-for service in caddy gateway next django; do
+for service in caddy gateway next youtube-worker django; do
     ! grep -qx "$service" <<< "$running_services"
 done
 backup=$(find "$BACKUP_DIR" -name COMPLETE -print)
@@ -53,4 +71,4 @@ backup=${backup%/COMPLETE}
 "${compose[@]}" exec -T postgres pg_restore -U porturun -d smoke_restore --exit-on-error --no-owner < "$backup/database.dump"
 "${compose[@]}" exec -T postgres psql -U porturun -d smoke_restore -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM django_migrations;'
 scripts/production up
-echo '운영 이미지·HTTPS·DB 상태·관리자 CSS·보안 쿠키·백업 복원 검증 통과'
+echo '운영 이미지·세 진입점·HTTPS·DB 상태·관리자 CSS·보안 쿠키·worker 중지·백업 복원 검증 통과'

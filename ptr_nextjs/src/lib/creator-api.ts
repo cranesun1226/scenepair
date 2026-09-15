@@ -1,0 +1,57 @@
+export type Row = Record<string, string | number | null>;
+export type Report = {
+  status: string; error_code?: string; rows: Row[]; source: string; scope: string;
+  requested_start: string; requested_end: string; query_end: string;
+  actual_start: string | null; actual_end: string | null; collected_at: string; last_attempt_at?: string;
+};
+export type Channel = {
+  id: string; youtube_id: string | null; status: string; metadata_at: string | null; last_synced_at: string | null;
+  metadata: { title?: string; description?: string; thumbnail?: string; country?: string; subscriber_count?: string | null; video_count?: string | null; view_count?: string | null };
+};
+export type Video = { youtube_id: string; title: string; published_at: string; duration: string; view_count: string | null; like_count: string | null; comment_count: string | null; collected_at: string };
+export type Dashboard = { channel: Channel; period: number; reports: Record<string, Report> };
+
+export function channelTitle(channel: Channel) {
+  return channel.metadata.title || (channel.status === "PAUSED" ? "데이터 삭제된 채널" : channel.status === "REAUTH_REQUIRED" ? "재연결이 필요한 채널" : "채널 정보 수집 대기");
+}
+
+export const MESSAGES: Record<string, string> = {
+  OAUTH_NOT_CONFIGURED: "Google 연결을 준비하고 있습니다. 설정이 완료되면 채널을 연결할 수 있습니다.",
+  INVALID_OAUTH_STATE: "인증 시간이 지났거나 이미 사용된 요청입니다. 다시 시작해 주세요.",
+  CONSENT_CANCELLED: "Google 연결을 취소했습니다. 원할 때 다시 시작할 수 있습니다.",
+  PARTIAL_PERMISSION: "가입이 완료되었습니다. 채널 분석을 위해 YouTube와 Analytics 읽기 권한을 승인해 주세요.",
+  NO_CHANNEL: "가입이 완료되었습니다. 이 Google 계정에서 연결 가능한 YouTube 채널을 찾지 못했습니다.",
+  REAUTH_REQUIRED: "Google 접근 권한이 만료되었습니다. 채널을 다시 연결해 주세요.",
+  CHANNEL_CONFLICT: "이 채널은 다른 Porturun 계정에 연결되어 있습니다. 기존 계정으로 로그인해 주세요.",
+  CONNECTION_CONFLICT: "연결 요청이 겹쳤습니다. 다시 로그인해 주세요.",
+  WRONG_CHANNEL: "선택한 채널과 다른 채널입니다. 원래 채널을 선택해 다시 연결해 주세요.",
+  CONNECTION_EXPIRED: "채널 확인 시간이 지났습니다. Google 연결을 다시 시작해 주세요.",
+  SYNC_COOLDOWN: "새로고침은 10분 간격으로 가능합니다. 잠시 후 다시 시도해 주세요.",
+  LOGIN_REQUIRED: "로그인이 필요합니다. Google 계정으로 다시 시작해 주세요.",
+  QUOTA_EXCEEDED: "YouTube 수집 한도에 도달했습니다. 다음 자동 갱신에서 다시 시도합니다.",
+  ACCESS_DENIED: "이 보고서에 대한 접근 권한을 확인하지 못했습니다. 채널 소유 권한을 확인해 주세요.",
+  TRANSIENT_ERROR: "YouTube 연결이 잠시 원활하지 않습니다. 잠시 후 다시 시도해 주세요.",
+  TOKEN_UNAVAILABLE: "저장된 연결 정보를 사용할 수 없습니다. 채널을 다시 연결해 주세요.",
+  INVALID_IDENTITY: "Google 인증을 확인하지 못했습니다. 다시 시작해 주세요.",
+  CHANNEL_UNAVAILABLE: "YouTube 채널을 확인할 수 없습니다. 채널 상태를 확인하고 다시 연결해 주세요.",
+  UNSUPPORTED_REPORT: "YouTube API에서 이 보고서 조합을 지원하지 않습니다.",
+  PARTIAL_DATA: "일부 보고서를 수집하지 못했습니다. 수집된 데이터와 각 보고서의 상태를 확인해 주세요.",
+  LOGIN_DISABLED: "사용할 수 없는 계정입니다.",
+};
+export function message(code: string) { return MESSAGES[code] || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."; }
+export async function api<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/${path}`, {
+    method: csrf ? "POST" : "GET", credentials: "same-origin", cache: "no-store", signal,
+    headers: csrf ? { "Content-Type": "application/json", "X-CSRFToken": csrf } : undefined,
+    body: csrf ? JSON.stringify(data || {}) : undefined,
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "REQUEST_FAILED");
+  return payload as T;
+}
+export function number(value: string | number | null | undefined, digits = 0) {
+  return value === undefined || value === null || value === "" ? "—" : Number(value).toLocaleString("ko-KR", { maximumFractionDigits: digits });
+}
+export function timestamp(value?: string | null) {
+  return value ? new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "아직 수집되지 않음";
+}

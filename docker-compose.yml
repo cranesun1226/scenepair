@@ -4,9 +4,14 @@ x-django-environment: &django-environment
   DEBUG: "True"
   DJANGO_SECRET_KEY: porturun-local-development-only
   DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
-  ALLOWED_HOSTS: localhost,127.0.0.1,django
-  CSRF_TRUSTED_ORIGINS: http://localhost:${NEXT_HOST_PORT:-3100},http://localhost:${DJANGO_HOST_PORT:-8100}
-  PUBLIC_SITE_URL: http://localhost:${NEXT_HOST_PORT:-3100}
+  ALLOWED_HOSTS: localhost,127.0.0.1,django,next
+  CSRF_TRUSTED_ORIGINS: http://localhost:3100
+  PUBLIC_SITE_URL: http://localhost:3000
+  INFLUENCER_SITE_URL: http://localhost:3100
+  ADVERTISER_SITE_URL: http://localhost:3200
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  YOUTUBE_TOKEN_ENCRYPTION_KEY: ${YOUTUBE_TOKEN_ENCRYPTION_KEY:-}
 
 x-django-container: &django-container
   build:
@@ -29,11 +34,14 @@ x-next-container: &next-container
     context: ./ptr_nextjs
     target: development
     args:
-      NEXT_PUBLIC_SITE_URL: http://localhost:${NEXT_HOST_PORT:-3100}
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
   image: ${COMPOSE_PROJECT_NAME:-porturun}-next-development
   environment:
     API_ORIGIN: http://django:8000
-    NEXT_PUBLIC_SITE_URL: http://localhost:${NEXT_HOST_PORT:-3100}
+    NEXT_PUBLIC_SITE_URL: http://localhost:3000
+    PUBLIC_SITE_URL: http://localhost:3000
+    INFLUENCER_SITE_URL: http://localhost:3100
+    ADVERTISER_SITE_URL: http://localhost:3200
   init: true
 
 services:
@@ -72,8 +80,6 @@ services:
   next:
     <<: *next-container
     command: sh -c "CI=true pnpm install --frozen-lockfile && pnpm exec next dev --hostname 0.0.0.0 --port 3000"
-    ports:
-      - "127.0.0.1:${NEXT_HOST_PORT:-3100}:3000"
     volumes:
       - ./ptr_nextjs:/app
       - next_node_modules:/app/node_modules
@@ -82,7 +88,7 @@ services:
       django:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(response => { if (!response.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health/').then(response => { if (!response.ok) process.exit(1) }).catch(() => process.exit(1))"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -96,6 +102,29 @@ services:
   next-check:
     <<: *next-container
     profiles: [tools]
+
+  youtube-worker:
+    <<: *django-service
+    command: python manage.py youtube_worker
+    depends_on:
+      django:
+        condition: service_healthy
+    restart: unless-stopped
+
+  gateway:
+    image: nginx:1.28-alpine
+    init: true
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3100:3100"
+      - "127.0.0.1:3200:3200"
+    volumes:
+      - ./deploy/nginx.development.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      next:
+        condition: service_healthy
+      django:
+        condition: service_healthy
 
 volumes:
   pgdata:

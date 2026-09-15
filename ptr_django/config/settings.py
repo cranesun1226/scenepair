@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import environ
 from django.core.exceptions import ImproperlyConfigured
@@ -17,7 +18,12 @@ CSRF_TRUSTED_ORIGINS = env.list(
     "CSRF_TRUSTED_ORIGINS",
     default=["http://localhost:3100"],
 )
-PUBLIC_SITE_URL = env("PUBLIC_SITE_URL", default="http://localhost:3100").rstrip("/")
+PUBLIC_SITE_URL = env("PUBLIC_SITE_URL", default="http://localhost:3000").rstrip("/")
+INFLUENCER_SITE_URL = env("INFLUENCER_SITE_URL", default="http://localhost:3100").rstrip("/")
+ADVERTISER_SITE_URL = env("ADVERTISER_SITE_URL", default="http://localhost:3200").rstrip("/")
+GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")
+GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET", default="")
+YOUTUBE_TOKEN_ENCRYPTION_KEY = env("YOUTUBE_TOKEN_ENCRYPTION_KEY", default="")
 
 # 운영에서는 공개 포트가 없는 앱 앞의 신뢰된 프록시만 이 헤더를 설정한다.
 TRUST_PROXY = env.bool("TRUST_PROXY", default=False)
@@ -34,6 +40,20 @@ if not DEBUG:
         raise ImproperlyConfigured("운영 PUBLIC_SITE_URL에는 HTTPS가 필요합니다.")
     if "*" in ALLOWED_HOSTS:
         raise ImproperlyConfigured("운영 ALLOWED_HOSTS에 와일드카드를 사용할 수 없습니다.")
+    for role_url in [INFLUENCER_SITE_URL, ADVERTISER_SITE_URL]:
+        if not role_url.startswith("https://"):
+            raise ImproperlyConfigured("운영 역할별 진입점에는 HTTPS가 필요합니다.")
+
+if (
+    len(
+        {
+            urlsplit(url).netloc
+            for url in [PUBLIC_SITE_URL, INFLUENCER_SITE_URL, ADVERTISER_SITE_URL]
+        }
+    )
+    != 3
+):
+    raise ImproperlyConfigured("메인·인플루언서·광고주 진입점을 서로 다르게 설정하세요.")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -42,6 +62,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "creators",
 ]
 
 MIDDLEWARE = [
@@ -102,10 +123,23 @@ STORAGES = {
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_NAME = "porturun_influencer_session"
+SESSION_COOKIE_DOMAIN = None
 SESSION_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_NAME = "porturun_influencer_csrf"
+CSRF_COOKIE_DOMAIN = None
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {"remove_query": {"()": "creators.logging.RemoveQueryString"}},
+    "handlers": {"safe_console": {"class": "logging.StreamHandler", "filters": ["remove_query"]}},
+    "loggers": {
+        "django.server": {"handlers": ["safe_console"], "level": "INFO", "propagate": False}
+    },
+}

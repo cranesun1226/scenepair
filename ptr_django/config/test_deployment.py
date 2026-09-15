@@ -21,6 +21,8 @@ class ProductionSettingsTests(SimpleTestCase):
             "DEBUG": "False",
             "DJANGO_SECRET_KEY": "a-production-test-key-" + "x" * 64,
             "PUBLIC_SITE_URL": "https://app.example.com",
+            "INFLUENCER_SITE_URL": "https://influencer.app.example.com",
+            "ADVERTISER_SITE_URL": "https://advertiser.app.example.com",
             "ALLOWED_HOSTS": "app.example.com,localhost,127.0.0.1",
             "TRUST_PROXY": "True",
             **overrides,
