@@ -26,8 +26,8 @@ test("조건 확정된 요청과 날짜가 잘못된 제안은 응답 가능한 
 });
 
 test("초안과 보완 요청은 기존 요청을 이어서 작성하도록 안내한다", () => {
-  assert.deepEqual(businessNextAction(campaign("DRAFT"), [], now), { tab: "new", label: "요청 이어쓰기" });
-  assert.deepEqual(businessNextAction(campaign("NEEDS_INFO"), [], now), { tab: "new", label: "조건 보완하기" });
+  assert.deepEqual(businessNextAction(campaign("DRAFT"), [], now), { tab: "requests", compose: true, label: "요청 이어쓰기" });
+  assert.deepEqual(businessNextAction(campaign("NEEDS_INFO"), [], now), { tab: "requests", compose: true, label: "조건 보완하기" });
 });
 
 test("같은 요청의 최신 조건 승인과 후보 확인을 안내한다", () => {

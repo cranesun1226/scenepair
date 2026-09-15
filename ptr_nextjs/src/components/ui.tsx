@@ -19,6 +19,8 @@ export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "succ
   return <span className={`status-badge tone-${tone}`}>{children}</span>;
 }
 
+export const CAMPAIGN_TONES: Record<string, "neutral" | "success" | "warn" | "info"> = { DRAFT: "neutral", NEEDS_INFO: "warn", RECEIVED: "info", SOURCING: "info", PROPOSED: "info", NEGOTIATING: "info", AGREED: "success", CLOSED: "neutral", COMPLETED: "success" };
+
 export function Tabs({ label, items, value, onChange, className = "" }: { label: string; items: { key: string; label: ReactNode }[]; value: string; onChange: (key: string) => void; className?: string }) {
   return <nav className={`tabs ${className}`.trim()} role="tablist" aria-label={label}>
     {items.map(item => <button key={item.key} role="tab" aria-selected={value === item.key} aria-current={value === item.key ? "page" : undefined} onClick={() => onChange(item.key)}>{item.label}</button>)}
