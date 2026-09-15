@@ -29,6 +29,16 @@ https://influencer.porturun.com/api/auth/google/callback/
 
 `.env.example`의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `YOUTUBE_TOKEN_ENCRYPTION_KEY`를 로컬 `.env`에서 설정한다. 실제 값을 코드·문서·채팅·로그에 남기지 않는다. Fernet 키는 안전한 로컬 환경에서 생성해 파일로 직접 보관하며 화면에 출력하지 않는다. 기존 암호화 키를 바꾸면 저장된 승인 정보를 읽을 수 없으므로 백업과 재연결을 고려한다.
 
+두 YouTube API도 Google OAuth 클라이언트를 함께 사용하므로 별도의 `YOUTUBE_API_KEY`, YouTube client ID·secret은 필요하지 않다. `YOUTUBE_TOKEN_ENCRYPTION_KEY`는 Google 비밀키가 아니라 Porturun이 저장한 OAuth 토큰을 암호화하는 별도의 키다.
+
+Google 클라이언트 값을 `.env`에 등록한 뒤 다음 명령으로 암호화 키를 직접 등록한다. 실제 키는 출력하지 않으며 기존 키가 있으면 교체하지 않는다. 환경 파일 권한은 `600`으로 설정한다.
+
+```bash
+python3 scripts/generate-youtube-key
+```
+
+운영에서는 서버에서 `python3 /opt/porturun/scripts/generate-youtube-key /etc/porturun/production.env`를 실행할 수 있다. 로컬과 운영에서 각각 생성하고 기존 키를 보존한다. 다운로드한 OAuth JSON은 앱이 직접 읽지 않으므로 저장소 밖에서 보관한다. `.env.example`에는 항목 이름과 빈 값만 유지한다.
+
 설정 후 `just up django youtube-worker`로 재기동한다. 설정이 없거나 암호화 키가 유효하지 않으면 가입 버튼을 비활성화하고 worker는 외부 API를 호출하지 않는다.
 
 운영 환경 파일은 서버 전용 `/etc/porturun/production.env`를 사용하며 다음 호스트를 지정한다. 이 작업으로 운영 환경 파일이나 DNS를 변경하지 않는다.
