@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, channelTitle, message, number, timestamp, type Channel, type Dashboard, type Video } from "@/lib/creator-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
+import { countryLabel } from "@/lib/creator-labels";
 
 type Session = { user: { name: string } | null; csrf_token: string; oauth_configured: boolean };
 type SyncStatus = { status: string; error_code: string };
@@ -117,23 +118,23 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
           <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="add" label="채널 추가" />
         </div>
         {!channel ? <section className="empty-state"><h2>첫 채널을 연결해 주세요</h2><p>본인이 접근할 수 있는 채널을 연결하면 실제 성과와 시청자 분석을 시작합니다.<br />다른 Google 계정의 채널도 추가할 수 있습니다.</p></section> : <>
-          <section className="channel-summary"><div><div className="channel-identity">{channel.metadata.thumbnail ? <img className="channel-thumbnail" src={channel.metadata.thumbnail} alt="" width={52} height={52} /> : null}<h2>{channelTitle(channel)}</h2></div><p>{channel.metadata.country || "국가 미설정"} · 공개 구독자 {channel.metadata.subscriber_count == null ? "미제공" : `${number(channel.metadata.subscriber_count)}명`} · 공개 영상 {number(channel.metadata.video_count)}개 · 누적 조회 {number(channel.metadata.view_count)}회</p>{channel.metadata.description ? <details className="channel-description"><summary>채널 소개</summary><p>{channel.metadata.description}</p></details> : null}<p className="small-muted">YouTube 공개 데이터 · 구독자 수는 유효숫자 세 자리로 내림된 값 · 수집 {timestamp(channel.metadata_at)} (한국 시간)</p></div>
+          <section className="channel-summary"><div><div className="channel-identity">{channel.metadata.thumbnail ? <img className="channel-thumbnail" src={channel.metadata.thumbnail} alt="" width={52} height={52} /> : null}<h2>{channelTitle(channel)}</h2></div><p>{channel.metadata.country ? countryLabel(channel.metadata.country) : "국가 미설정"} · 구독자 {channel.metadata.subscriber_count == null ? "비공개 또는 미제공" : `${number(channel.metadata.subscriber_count)}명`} · 공개 영상 {number(channel.metadata.video_count)}개 · 누적 조회수 {number(channel.metadata.view_count)}회</p>{channel.metadata.description ? <details className="channel-description"><summary>채널 소개</summary><p>{channel.metadata.description}</p></details> : null}<p className="small-muted">YouTube 공개 통계 · 구독자 수는 앞 세 자리까지만 표시됩니다. · 업데이트 {timestamp(channel.metadata_at)} (한국 시간)</p></div>
             {channel.youtube_id ? <a className="button quiet" href={`https://www.youtube.com/channel/${encodeURIComponent(channel.youtube_id)}`} target="_blank" rel="noreferrer">YouTube에서 보기 ↗</a> : null}
           </section>
           {channel.status !== "CONNECTED" ? <div className="reconnect-notice"><p>{channel.status === "PAUSED" ? "저장된 YouTube 데이터를 삭제하고 수집을 중단했습니다. 다시 분석하려면 채널을 연결해 주세요." : message("REAUTH_REQUIRED")}</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label="채널 다시 연결" /></div> : null}
           <div className="dashboard-controls"><nav className="tabs" aria-label="채널 분석 메뉴">{[["overview", "성과 개요"], ["audience", "시청자 분석"], ["videos", "영상"], ["settings", "연결 설정"]].map(([key, title]) => <button key={key} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>{title}</button>)}</nav>
             <label className="period-label">분석 기간<select value={period} onChange={e => setPeriod(Number(e.target.value))}>{[28, 90, 365].map(p => <option key={p} value={p}>최근 {p}일</option>)}</select></label>
           </div>
-          <div className="sync-line"><span role="status">{syncing ? "YouTube 데이터를 수집하고 있습니다. 완료되면 자동으로 표시됩니다." : `마지막 전체 동기화 · ${timestamp(channel.last_synced_at)} (한국 시간)`}</span><button className="button quiet" disabled={busy || syncing || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>새로고침</button></div>
+          <div className="sync-line"><span role="status">{syncing ? "YouTube 데이터를 수집하고 있습니다. 완료되면 자동으로 표시됩니다." : channel.last_synced_at ? `마지막 데이터 업데이트 · ${timestamp(channel.last_synced_at)} (한국 시간)` : "첫 데이터 수집을 기다리고 있습니다."}</span><button className="button quiet" disabled={busy || syncing || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>데이터 새로고침</button></div>
           {sync.error_code ? <div className="notice">{message(sync.error_code)}</div> : null}
           {loading ? <p role="status">분석 데이터를 불러오고 있습니다…</p> : tab === "overview" ? <>
             <div className="metric-grid">{[
               ["유효 조회수", summary?.engagedViews, "회"], ["조회수", summary?.views, "회"],
               ["시청시간", summary?.estimatedMinutesWatched != null ? Number(summary.estimatedMinutesWatched) / 60 : undefined, "시간"],
-              ["평균 시청 지속시간", summary?.averageViewDuration, "초"],
+              ["평균 시청 시간", summary?.averageViewDuration, "초"],
             ].map(([title, value, unit]) => <div className="metric" key={String(title)}><span>{title}</span><strong>{number(value as string | number | undefined, 1)}<small>{unit}</small></strong></div>)}</div>
-            <ReportNote report={reports.summary} /><p className="small-muted">유효 조회수와 조회수는 YouTube가 정의하는 서로 다른 지표입니다. 이 분석은 광고 성과나 미래 조회수를 보장하지 않습니다.</p>
-            <dl className="secondary-metrics">{[["평균 시청 비율", "averageViewPercentage", "%"], ["구독 증가", "subscribersGained", "명"], ["구독 감소", "subscribersLost", "명"], ["좋아요", "likes", "개"], ["댓글", "comments", "개"], ["공유", "shares", "회"]].map(([title, key, unit]) => <div key={key}><dt>{title}</dt><dd>{number(summary?.[key], 1)} {unit}</dd></div>)}</dl>
+            <ReportNote report={reports.summary} /><p className="small-muted">유효 조회수와 조회수는 YouTube의 집계 기준이 다른 지표입니다.</p>
+            <dl className="secondary-metrics">{[["평균 시청 비율", "averageViewPercentage", "%"], ["늘어난 구독자", "subscribersGained", "명"], ["줄어든 구독자", "subscribersLost", "명"], ["좋아요", "likes", "개"], ["댓글", "comments", "개"], ["공유", "shares", "회"]].map(([title, key, unit]) => <div key={key}><dt>{title}</dt><dd>{number(summary?.[key], 1)} {unit}</dd></div>)}</dl>
             <DailyChart report={reports.daily} />
             <ReportTable title={`최근 ${period}일 상위 영상 · 조회수 순`} report={reports.top_videos} columns={[
               { key: "video", title: "영상", format: id => videos.find(v => v.youtube_id === id)?.title || String(id) },
