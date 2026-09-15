@@ -15,7 +15,7 @@
 1. Google Cloud 프로젝트를 만들고 **YouTube Data API v3**, **YouTube Analytics API**를 활성화한다.
 2. Google Auth Platform에서 앱 이름, 지원 이메일, 개인정보처리방침·이용약관 URL과 승인 도메인을 설정한다. 공개 출시 전 운영자 정보·개인정보 문의 창구를 포함한 정식 개인정보처리방침을 확정한다.
 3. 외부 테스트 앱으로 시작하고 실제 연결에 사용할 Google 계정을 테스트 사용자로 등록한다. 테스트 모드는 refresh token의 수명이 제한될 수 있으므로 자동 갱신이 영구적으로 유지된다고 가정하지 않는다.
-4. 다음 범위를 등록한다: `openid`, `email`, `profile`, `https://www.googleapis.com/auth/youtube.readonly`, `https://www.googleapis.com/auth/yt-analytics.readonly`. 영상 쓰기·수익 정보 범위는 사용하지 않는다.
+4. 다음 범위를 등록한다: `openid`, `https://www.googleapis.com/auth/youtube.readonly`, `https://www.googleapis.com/auth/yt-analytics.readonly`. 영상 쓰기·수익 정보 범위는 사용하지 않는다.
 5. 웹 애플리케이션 OAuth 클라이언트를 만들고 다음 승인 리디렉션 URI를 등록한다. 경로 끝 `/`까지 일치해야 한다.
 
 ```text
@@ -39,7 +39,7 @@ python3 scripts/generate-youtube-key
 
 운영에서는 서버에서 `python3 /opt/porturun/scripts/generate-youtube-key /etc/porturun/production.env`를 실행할 수 있다. 로컬과 운영에서 각각 생성하고 기존 키를 보존한다. 다운로드한 OAuth JSON은 앱이 직접 읽지 않으므로 저장소 밖에서 보관한다. `.env.example`에는 항목 이름과 빈 값만 유지한다.
 
-설정 후 `just up django youtube-worker`로 재기동한다. 설정이 없거나 암호화 키가 유효하지 않으면 가입 버튼을 비활성화하고 worker는 외부 API를 호출하지 않는다.
+설정 후 `just up django youtube-worker`로 재기동한다. 설정이 없거나 암호화 키가 유효하지 않으면 YouTube 연결 버튼을 비활성화하고 worker는 외부 API를 호출하지 않는다. 카카오 가입·로그인은 독립적으로 사용할 수 있다.
 
 운영 환경 파일은 서버 전용 `/etc/porturun/production.env`를 사용하며 다음 호스트를 지정한다. 이 작업으로 운영 환경 파일이나 DNS를 변경하지 않는다.
 
@@ -53,8 +53,8 @@ ADVERTISER_HOST=advertiser.porturun.com
 
 ## 연결 확인
 
-1. 메인에서 인플루언서로 이동하고 이용·데이터 수집 안내에 동의한다.
-2. Google 로그인·권한 승인을 사용자가 직접 완료한다.
+1. 메인에서 인플루언서로 이동하고 카카오로 가입·로그인한 뒤 YouTube 채널 연결을 선택하고 데이터 수집 안내에 동의한다.
+2. YouTube 계정 선택·권한 승인을 사용자가 직접 완료한다. 이 승인으로 포투런 계정이 새로 생성되거나 바뀌지 않는다.
 3. 반환된 채널을 확인·선택한 뒤 연결한다. 채널 목록은 한 번의 OAuth가 모든 채널을 반환한다고 가정하지 않는다.
 4. 첫 수집은 worker에서 실행한다. 이후 채널별 24시간마다 자동 수집하며 수동 갱신은 10분 간격으로 제한한다.
 5. 28일·90일·365일과 채널 전환, 시청자 분석, 공개 영상 화면을 확인한다. Analytics 기간은 태평양 시간, 수집 시각은 한국 시간으로 표시한다.
