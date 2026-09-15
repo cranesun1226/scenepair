@@ -1,0 +1,52 @@
+"""포트가 쿠키를 구분하지 않는 로컬에서도 역할별 세션을 분리한다."""
+
+from urllib.parse import urlsplit
+
+from django.conf import settings
+from django.contrib.sessions.middleware import SessionMiddleware
+from django.utils.deprecation import MiddlewareMixin
+
+
+def is_business(request):
+    return request.get_host().lower() == urlsplit(settings.ADVERTISER_SITE_URL).netloc.lower()
+
+
+def rename_cookie(response, source, target):
+    if source in response.cookies:
+        original = response.cookies[source]
+        response.cookies[target] = original.value
+        for key in original.keys():
+            response.cookies[target][key] = original[key]
+        del response.cookies[source]
+
+
+class SurfaceSessionMiddleware(SessionMiddleware):
+    def process_request(self, request):
+        if is_business(request):
+            request.COOKIES = {
+                **request.COOKIES,
+                settings.SESSION_COOKIE_NAME: request.COOKIES.get("porturun_business_session", ""),
+            }
+        super().process_request(request)
+
+    def process_response(self, request, response):
+        response = super().process_response(request, response)
+        if is_business(request):
+            rename_cookie(response, settings.SESSION_COOKIE_NAME, "porturun_business_session")
+        return response
+
+
+class SurfaceCsrfMiddleware(MiddlewareMixin):
+    """기본 CSRF 검증 앞뒤에서 기업 쿠키 이름만 변환한다."""
+
+    def process_request(self, request):
+        if is_business(request):
+            request.COOKIES = {
+                **request.COOKIES,
+                settings.CSRF_COOKIE_NAME: request.COOKIES.get("porturun_business_csrf", ""),
+            }
+
+    def process_response(self, request, response):
+        if is_business(request):
+            rename_cookie(response, settings.CSRF_COOKIE_NAME, "porturun_business_csrf")
+        return response

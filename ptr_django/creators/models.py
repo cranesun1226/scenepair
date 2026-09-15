@@ -69,6 +69,9 @@ class Channel(models.Model):
     data_generation = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    def __str__(self):
+        return self.metadata.get("title") or self.youtube_id or "채널 연결 대기"
+
 
 class Video(models.Model):
     channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name="videos")

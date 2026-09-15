@@ -50,13 +50,13 @@ def callback_uri():
     return settings.INFLUENCER_SITE_URL + "/api/auth/google/callback/"
 
 
-def authorization_url(state, challenge, nonce):
+def authorization_url(state, challenge, nonce, scopes=None):
     return "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(
         {
             "client_id": settings.GOOGLE_CLIENT_ID,
             "redirect_uri": callback_uri(),
             "response_type": "code",
-            "scope": " ".join(SCOPES),
+            "scope": " ".join(scopes or SCOPES),
             "state": state,
             "nonce": nonce,
             "code_challenge": challenge,

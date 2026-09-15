@@ -143,6 +143,11 @@ def start(request):
 @require_GET
 @sensitive_variables()
 def callback(request):
+    from matching.auth import land_business_callback
+
+    business_response = land_business_callback(request)
+    if business_response is not None:
+        return business_response
     state = request.GET.get("state", "")
     browser = request.session.get("oauth_browser", "")
     with transaction.atomic():
@@ -190,6 +195,13 @@ def callback(request):
                 CreatorProfile.objects.get_or_create(
                     user=user, defaults={"consented_at": timezone.now()}
                 )
+                from matching.models import ContactPreference
+
+                email = identity.get("email", "")
+                if email:
+                    ContactPreference.objects.update_or_create(
+                        user=user, defaults={"email": email}
+                    )
             if not user.is_active:
                 return bounce("LOGIN_DISABLED")
             login(request, user)

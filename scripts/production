@@ -19,7 +19,7 @@ validate() {
 }
 
 stop_app() {
-    "${compose[@]}" stop caddy gateway next youtube-worker django
+    "${compose[@]}" stop caddy gateway next youtube-worker matching-worker django
 }
 
 backup() {

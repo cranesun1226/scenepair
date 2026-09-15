@@ -8,6 +8,8 @@ def health(request):
 
 
 urlpatterns = [
+    path("api/business/", include("matching.business_urls")),
+    path("api/matching/", include("matching.urls")),
     path("api/", include("creators.views")),
     path("admin/", admin.site.urls),
     path("api/health/", health, name="health"),

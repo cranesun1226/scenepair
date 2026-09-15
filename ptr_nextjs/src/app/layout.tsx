@@ -33,7 +33,7 @@ export default function RootLayout({
         <a href="#main" className="skip-link">본문으로 건너뛰기</a>
         <header className="site-header">
           <BrandLogo href={SURFACE_URLS.main} />
-          <a className="header-link" href={SURFACE_URLS.influencer}>인플루언서</a>
+          <nav className="header-nav" aria-label="서비스 메뉴"><a className="header-link" href={SURFACE_URLS.advertiser}>기업</a><a className="header-link" href={SURFACE_URLS.influencer}>인플루언서</a></nav>
         </header>
         {children}
         <footer className="site-footer">

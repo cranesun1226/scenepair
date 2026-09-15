@@ -330,3 +330,75 @@ td a { text-decoration-color: #bdcabc; text-underline-offset: 4px; }
   .trend-chart { min-height: 160px; padding-inline: 0; }
   .trend-chart text { font-size: 28px; }
 }
+
+/* 기업 인증과 비공개 운영 매칭 */
+.header-nav { display: flex; gap: 24px; align-items: center; }
+.business-page { width: min(1120px, calc(100% - 48px)); margin-inline: auto; flex: 1; padding-block: 48px 80px; }
+.business-welcome { gap: 52px; }
+.welcome-steps { padding-left: 22px; color: var(--muted); font-size: 15px; line-height: 2; }
+.business-tabs { border-bottom: 1px solid var(--line); margin-bottom: 32px; }
+.matching-section { margin-block: 28px 40px; }
+.matching-section h2, .creator-matching h2 { margin: 0; font-size: 24px; letter-spacing: -.03em; }
+.section-description { color: var(--muted); line-height: 1.8; font-size: 14px; max-width: 800px; }
+.matching-form { display: flex; flex-direction: column; gap: 20px; max-width: 840px; }
+.matching-form label:not(.consent) { display: flex; flex-direction: column; gap: 9px; font-size: 14px; font-weight: 600; min-width: 0; }
+.matching-form input:not([type="checkbox"]), .matching-form textarea { width: 100%; min-width: 0; min-height: 44px; border: 1px solid #d4dcd6; border-radius: 8px; padding: 12px; color: var(--ink); background: white; font: inherit; }
+.matching-form textarea { min-height: 110px; resize: vertical; line-height: 1.7; }
+textarea:focus-visible { outline: 3px solid #599e70; outline-offset: 4px; }
+.matching-form input[type="file"] { font-size: 12px; padding: 10px; }
+.matching-form > .button { align-self: start; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 24px; }
+.full-width { grid-column: 1 / -1; }
+.form-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.verification-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 36px; align-items: start; }
+.card-list { display: flex; flex-direction: column; gap: 24px; }
+.matching-card { border: 1px solid var(--line); border-radius: 14px; padding: 28px; min-width: 0; }
+.matching-card h3 { font-size: 21px; margin: 0 0 12px; line-height: 1.5; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.matching-card p { font-size: 14px; line-height: 1.8; overflow-wrap: anywhere; }
+.card-heading { display: flex; justify-content: space-between; gap: 18px; align-items: start; margin-bottom: 16px; }
+.card-heading > div { min-width: 0; }
+.card-heading > p { margin: 0; }
+.status-badge { display: inline-block; font-size: 12px; line-height: 1.6; background: var(--green-soft); color: var(--green); border-radius: 6px; padding: 5px 9px; flex-shrink: 0; }
+.success-notice { background: var(--green-soft); color: var(--green); padding: 16px 20px; border-radius: 8px; font-size: 14px; line-height: 1.8; margin-bottom: 24px; }
+.document-row { display: flex; gap: 12px; justify-content: space-between; align-items: center; margin-top: 14px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.document-row > span { min-width: 0; }
+.document-row > button { flex-shrink: 0; }
+.preserve-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.unread-dot { display: inline-block; width: 6px; height: 6px; background: var(--green); border-radius: 50%; margin-left: 5px; vertical-align: middle; }
+.offer-card .eyebrow { font-size: 12px; margin-bottom: 10px; letter-spacing: 0; }
+.offer-summary { display: flex; gap: 18px; flex-wrap: wrap; }
+.campaign-details { padding-block: 16px; border-block: 1px solid var(--line); margin-bottom: 18px; font-size: 14px; }
+.campaign-details summary, .offer-card details summary { cursor: pointer; padding-block: 10px; line-height: 1.6; }
+.detail-list { display: grid; gap: 16px; font-size: 14px; }
+.detail-list > div { display: grid; grid-template-columns: 130px 1fr; gap: 18px; }
+.detail-list dt { color: var(--muted); }
+.detail-list dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.response-form, .final-terms, .discussion, .contact-sharing { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 24px; }
+.response-form h4, .final-terms h4, .discussion h4 { margin: 0 0 14px; font-size: 16px; }
+.consent-fields { border: 1px solid var(--line); padding: 14px 18px; border-radius: 8px; }
+.consent-fields legend { font-size: 12px; color: var(--muted); }
+.discussion-message { padding: 16px; margin-bottom: 14px; background: #f8faf8; border-radius: 8px; font-size: 13px; }
+.discussion-message p { margin-block: 8px; }
+.offer-stats { padding: 18px; margin-block: 16px; background: #f8faf8; border-radius: 8px; display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; }
+.offer-stats > p { width: 100%; margin: 0; }
+.shared-rows { max-height: 260px; overflow: auto; }
+.creator-matching { text-align: left; }
+@media (max-width: 800px) {
+  .verification-grid { grid-template-columns: 1fr; }
+  .creator-matching > .card-heading { flex-direction: column; }
+}
+@media (max-width: 640px) {
+  .business-page { width: calc(100% - 32px); padding-block: 32px 56px; }
+  .header-nav { gap: 14px; }
+  .header-link { font-size: 12px; }
+  .brand-image { width: 130px; }
+  .form-grid { grid-template-columns: 1fr; gap: 20px; }
+  .matching-card { padding: 22px 18px; }
+  .card-heading { flex-wrap: wrap; gap: 12px; }
+  .form-actions { flex-direction: column; }
+  .form-actions > .button { width: 100%; }
+  .detail-list > div { grid-template-columns: 1fr; gap: 6px; }
+  .business-tabs { gap: 14px; }
+  .business-welcome { gap: 24px; }
+  .matching-section h2 { font-size: 22px; }
+}

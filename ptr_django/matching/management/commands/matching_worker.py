@@ -1,0 +1,22 @@
+"""매칭 알림과 인증자료 보관 기간을 관리한다."""
+
+import time
+
+from django.core.management.base import BaseCommand
+
+from matching.services import dispatch_notifications, housekeeping
+
+
+class Command(BaseCommand):
+    help = "매칭 알림 발송·제안 만료·인증자료 보관 기간을 처리한다"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--once", action="store_true")
+
+    def handle(self, *args, **options):
+        while True:
+            housekeeping()
+            dispatch_notifications()
+            if options["once"]:
+                return
+            time.sleep(30)

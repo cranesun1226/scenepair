@@ -24,7 +24,7 @@ x-backend: &backend
     INFLUENCER_SITE_URL: ${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}}
     ADVERTISER_SITE_URL: ${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
     ALLOWED_HOSTS: ${SITE_HOST},${INFLUENCER_HOST:-influencer.porturun.com},${ADVERTISER_HOST:-advertiser.porturun.com},localhost,127.0.0.1,django
-    CSRF_TRUSTED_ORIGINS: ${PUBLIC_SITE_URL:-https://${SITE_HOST}},${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}}
+    CSRF_TRUSTED_ORIGINS: ${PUBLIC_SITE_URL:-https://${SITE_HOST}},${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}},${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
     DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY가 필요합니다}
     DATABASE_URL: postgres://porturun:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD가 필요합니다}@postgres:5432/porturun
   depends_on:
@@ -94,6 +94,13 @@ services:
   youtube-worker:
     <<: *backend
     command: python manage.py youtube_worker
+    depends_on:
+      django:
+        condition: service_healthy
+
+  matching-worker:
+    <<: *backend
+    command: python manage.py matching_worker
     depends_on:
       django:
         condition: service_healthy

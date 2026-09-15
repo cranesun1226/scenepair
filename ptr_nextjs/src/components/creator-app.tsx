@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, channelTitle, message, number, timestamp, type Channel, type Dashboard, type Video } from "@/lib/creator-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
+import { CreatorMatching } from "./creator-matching";
 import { countryLabel } from "@/lib/creator-labels";
 
 type Session = { user: { name: string } | null; csrf_token: string; oauth_configured: boolean };
@@ -105,7 +106,7 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
       <div className="connect-panel"><h2>YouTube 채널 연결</h2><p>채널 정보, 공개 영상, 조회수·시청시간 및 시청자 통계를 읽기 전용으로 가져옵니다. 영상 업로드·수정 권한은 요청하지 않습니다.</p>
         {!session.oauth_configured ? <div className="setup-notice" role="status">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
         <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} />
-        <p className="small-muted">인증 데이터는 본인에게만 표시됩니다. 설정에서 연결 해제와 데이터 삭제가 가능합니다.</p>
+        <p className="small-muted">채널 분석 데이터는 기본적으로 본인에게만 표시됩니다. 브랜드 협업 참여와 기업 공유는 별도로 승인합니다. 설정에서 연결 해제와 데이터 삭제가 가능합니다.</p>
       </div>
     </section> : <>
       <div className="dashboard-heading"><div><h1>내 채널 분석</h1><p>{session.user.name}님의 YouTube 대시보드</p></div><button className="button quiet" disabled={busy} onClick={() => void act("auth/logout/", {}, true)}>로그아웃</button></div>
@@ -117,17 +118,17 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
         <div className="channel-toolbar"><label>분석할 채널<select value={selected} onChange={e => setSelected(e.target.value)} disabled={!channels.length}>{channels.length ? channels.map(c => <option value={c.id} key={c.id}>{channelTitle(c)}</option>) : <option value="">연결된 채널 없음</option>}</select></label>
           <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="add" label="채널 추가" />
         </div>
-        {!channel ? <section className="empty-state"><h2>첫 채널을 연결해 주세요</h2><p>본인이 접근할 수 있는 채널을 연결하면 실제 성과와 시청자 분석을 시작합니다.<br />다른 Google 계정의 채널도 추가할 수 있습니다.</p></section> : <>
+        {!channel ? <section className="empty-state"><h2>첫 채널을 연결해 주세요</h2><p>본인이 접근할 수 있는 채널을 연결하면 실제 성과와 시청자 분석을 시작합니다.<br />다른 Google 계정의 채널도 추가할 수 있습니다.</p><CreatorMatching csrf={session.csrf_token} /></section> : <>
           <section className="channel-summary"><div><div className="channel-identity">{channel.metadata.thumbnail ? <img className="channel-thumbnail" src={channel.metadata.thumbnail} alt="" width={52} height={52} /> : null}<h2>{channelTitle(channel)}</h2></div><p>{channel.metadata.country ? countryLabel(channel.metadata.country) : "국가 미설정"} · 구독자 {channel.metadata.subscriber_count == null ? "비공개 또는 미제공" : `${number(channel.metadata.subscriber_count)}명`} · 공개 영상 {number(channel.metadata.video_count)}개 · 누적 조회수 {number(channel.metadata.view_count)}회</p>{channel.metadata.description ? <details className="channel-description"><summary>채널 소개</summary><p>{channel.metadata.description}</p></details> : null}<p className="small-muted">YouTube 공개 통계 · 구독자 수는 앞 세 자리까지만 표시됩니다. · 업데이트 {timestamp(channel.metadata_at)} (한국 시간)</p></div>
             {channel.youtube_id ? <a className="button quiet" href={`https://www.youtube.com/channel/${encodeURIComponent(channel.youtube_id)}`} target="_blank" rel="noreferrer">YouTube에서 보기 ↗</a> : null}
           </section>
           {channel.status !== "CONNECTED" ? <div className="reconnect-notice"><p>{channel.status === "PAUSED" ? "저장된 YouTube 데이터를 삭제하고 수집을 중단했습니다. 다시 분석하려면 채널을 연결해 주세요." : message("REAUTH_REQUIRED")}</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label="채널 다시 연결" /></div> : null}
-          <div className="dashboard-controls"><nav className="tabs" aria-label="채널 분석 메뉴">{[["overview", "성과 개요"], ["audience", "시청자 분석"], ["videos", "영상"], ["settings", "연결 설정"]].map(([key, title]) => <button key={key} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>{title}</button>)}</nav>
+          <div className="dashboard-controls"><nav className="tabs" aria-label="채널 분석 메뉴">{[["overview", "성과 개요"], ["audience", "시청자 분석"], ["videos", "영상"], ["collaboration", "브랜드 협업"], ["settings", "연결 설정"]].map(([key, title]) => <button key={key} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>{title}</button>)}</nav>
             <label className="period-label">분석 기간<select value={period} onChange={e => setPeriod(Number(e.target.value))}>{[28, 90, 365].map(p => <option key={p} value={p}>최근 {p}일</option>)}</select></label>
           </div>
           <div className="sync-line"><span role="status">{syncing ? "YouTube 데이터를 수집하고 있습니다. 완료되면 자동으로 표시됩니다." : channel.last_synced_at ? `마지막 데이터 업데이트 · ${timestamp(channel.last_synced_at)} (한국 시간)` : "첫 데이터 수집을 기다리고 있습니다."}</span><button className="button quiet" disabled={busy || syncing || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>데이터 새로고침</button></div>
           {sync.error_code ? <div className="notice">{message(sync.error_code)}</div> : null}
-          {loading ? <p role="status">분석 데이터를 불러오고 있습니다…</p> : tab === "overview" ? <>
+          {loading ? <p role="status">분석 데이터를 불러오고 있습니다…</p> : tab === "collaboration" ? <CreatorMatching channelId={selected} csrf={session.csrf_token} channelStatus={channel.status} /> : tab === "overview" ? <>
             <div className="metric-grid">{[
               ["유효 조회수", summary?.engagedViews, "회"], ["조회수", summary?.views, "회"],
               ["시청시간", summary?.estimatedMinutesWatched != null ? Number(summary.estimatedMinutesWatched) / 60 : undefined, "시간"],
@@ -142,7 +143,7 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
             ]} />
           </> : tab === "audience" ? <AudienceReports reports={reports} /> : tab === "videos" ? <section className="report-section"><h2>최근 공개 영상</h2><p className="report-note">최근 공개 영상 최대 50개 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</p>
             {videos.length ? <div className="table-scroll" tabIndex={0} aria-label="최근 공개 영상 표"><table><thead><tr><th>영상</th><th>게시일</th><th>길이</th><th>누적 조회수</th><th>좋아요</th><th>댓글</th></tr></thead><tbody>{videos.map(v => <tr key={v.youtube_id}><td><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}`} target="_blank" rel="noreferrer">{v.title}</a><small className="video-date">수집 {timestamp(v.collected_at)}</small></td><td>{v.published_at?.slice(0, 10)}</td><td>{v.duration?.replace("PT", "").replace("H", "시간 ").replace("M", "분 ").replace("S", "초")}</td><td>{number(v.view_count)}</td><td>{number(v.like_count)}</td><td>{number(v.comment_count)}</td></tr>)}</tbody></table></div> : <p className="empty-report">확인된 공개 영상이 없습니다.</p>}
-          </section> : <section className="report-section settings"><h2>채널 연결 설정</h2><p>본인의 인증 데이터는 다른 사용자에게 공개되지 않습니다. 자동 수집은 24시간마다 진행됩니다.</p><p>연결 해제와 데이터 삭제는 Porturun에 저장된 데이터만 삭제하며 YouTube 영상·채널에는 영향을 주지 않습니다. Google 권한 철회가 같은 Google 계정의 다른 채널에 영향을 줄 수 있으며, 해당 채널은 다시 연결해야 합니다.</p>
+          </section> : <section className="report-section settings"><h2>채널 연결 설정</h2><p>채널 분석 데이터는 기본 비공개입니다. 브랜드 협업에서 특정 기업에 공유를 승인한 항목만 해당 기업에 제공됩니다. 자동 수집은 24시간마다 진행됩니다.</p><p>연결 해제와 데이터 삭제는 Porturun에 저장된 데이터만 삭제하며 YouTube 영상·채널에는 영향을 주지 않습니다. Google 권한 철회가 같은 Google 계정의 다른 채널에 영향을 줄 수 있으며, 해당 채널은 다시 연결해야 합니다.</p>
             <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label="Google 권한 다시 연결" />
             <div className="danger-actions"><button className="button danger" disabled={busy} onClick={() => { if (window.confirm("이 채널의 저장 데이터를 삭제하고 연결을 해제할까요? 같은 Google 계정의 다른 채널도 재연결이 필요할 수 있습니다.")) void act(`channels/${selected}/disconnect/`, {}, true); }}>채널 연결 해제</button>
               <button className="button danger" disabled={busy || channel.status === "PAUSED"} onClick={() => { if (window.confirm("저장된 YouTube 데이터를 삭제하고 자동 수집을 중단할까요? YouTube 원본에는 영향을 주지 않습니다.")) void act(`channels/${selected}/data/delete/`, {}, true); }}>저장 데이터 삭제·수집 중단</button></div>

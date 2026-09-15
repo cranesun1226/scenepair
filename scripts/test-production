@@ -49,7 +49,7 @@ curl --fail --silent --show-error -k --resolve "influencer.localhost:${SMOKE_HTT
 curl --fail --silent --show-error -k --resolve "advertiser.localhost:${SMOKE_HTTPS_PORT:-19443}:127.0.0.1" "$advertiser_url/" > "$workspace/advertiser.html"
 curl --fail --silent --show-error -k --resolve "influencer.localhost:${SMOKE_HTTPS_PORT:-19443}:127.0.0.1" -D "$workspace/influencer-headers" "$influencer_url/api/auth/me/" > "$workspace/session.json"
 "${compose[@]}" exec -T django python -c 'import sys; assert "채널 분석을 준비하고 있습니다" in sys.stdin.read()' < "$workspace/influencer.html"
-"${compose[@]}" exec -T django python -c 'import sys; assert "광고주 서비스를" in sys.stdin.read()' < "$workspace/advertiser.html"
+"${compose[@]}" exec -T django python -c 'import sys; assert "기업 서비스를 준비하고 있습니다" in sys.stdin.read()' < "$workspace/advertiser.html"
 "${compose[@]}" exec -T django python -c 'import json,sys; d=json.load(sys.stdin); assert d["user"] is None and d["oauth_configured"] is False' < "$workspace/session.json"
 "${compose[@]}" exec -T django python -c 'import sys; s=sys.stdin.read().lower(); assert "secure" in s and "domain=" not in s and "no-store" in s' < "$workspace/influencer-headers"
 [[ "$(curl --silent -k -o /dev/null -w '%{http_code}' "$url/api/auth/me/")" = 404 ]]
@@ -62,7 +62,7 @@ curl --fail --silent --show-error -k "$url$css" > /dev/null
 
 scripts/production backup
 running_services=$("${compose[@]}" ps --status running --services)
-for service in caddy gateway next youtube-worker django; do
+for service in caddy gateway next youtube-worker matching-worker django; do
     ! grep -qx "$service" <<< "$running_services"
 done
 backup=$(find "$BACKUP_DIR" -name COMPLETE -print)
