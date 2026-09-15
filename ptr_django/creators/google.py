@@ -86,7 +86,9 @@ def provider_request(method, url, **kwargs):
         reasons = (
             [e.get("reason") for e in error.get("errors", [])] if isinstance(error, dict) else []
         )
-        if error == "invalid_grant" or response.status_code == 401:
+        if "youtubeSignupRequired" in reasons:
+            code = "NO_CHANNEL"
+        elif error == "invalid_grant" or response.status_code == 401:
             code = "REAUTH_REQUIRED"
         elif any(r in ["quotaExceeded", "dailyLimitExceeded"] for r in reasons):
             code = "QUOTA_EXCEEDED"
