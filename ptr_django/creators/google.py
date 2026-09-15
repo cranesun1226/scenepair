@@ -14,7 +14,7 @@ from google.oauth2.id_token import verify_oauth2_token
 
 YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 ANALYTICS_SCOPE = "https://www.googleapis.com/auth/yt-analytics.readonly"
-SCOPES = ["openid", "email", "profile", YOUTUBE_SCOPE, ANALYTICS_SCOPE]
+SCOPES = ["openid", YOUTUBE_SCOPE, ANALYTICS_SCOPE]
 
 
 class ProviderError(Exception):
@@ -120,11 +120,7 @@ def exchange_code(code, verifier, nonce):
         )
     except Exception:
         raise ProviderError("INVALID_IDENTITY") from None
-    if (
-        identity.get("nonce") != nonce
-        or not identity.get("sub")
-        or identity.get("email_verified") is not True
-    ):
+    if identity.get("nonce") != nonce or not identity.get("sub"):
         raise ProviderError("INVALID_IDENTITY")
     return tokens, identity
 

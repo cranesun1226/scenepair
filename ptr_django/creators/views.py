@@ -10,7 +10,7 @@ from functools import wraps
 from urllib.parse import urlsplit
 
 from django.conf import settings
-from django.contrib.auth import get_user_model, login, logout
+from django.contrib.auth import logout
 from django.db import IntegrityError, transaction
 from django.http import HttpResponseRedirect, JsonResponse
 from django.middleware.csrf import get_token
@@ -20,8 +20,10 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_POST
 
+from accounts import kakao
+
 from . import google
-from .models import Channel, CreatorProfile, GoogleIdentity, OAuthAttempt, PendingConnection
+from .models import Channel, CreatorProfile, OAuthAttempt, PendingConnection
 from .services import connect_channels, enqueue, remove_channel, verified_channels
 
 
@@ -91,11 +93,12 @@ def me(request):
             "user": {"name": user.first_name or "유튜버"} if authenticated else None,
             "csrf_token": get_token(request),
             "oauth_configured": google.configured(),
+            "kakao_configured": kakao.configured(),
         }
     )
 
 
-@influencer_api(auth=False)
+@influencer_api()
 @require_POST
 @sensitive_variables()
 @sensitive_post_parameters()
@@ -103,23 +106,16 @@ def start(request):
     if not google.configured():
         return error("OAUTH_NOT_CONFIGURED", 503)
     data = request.POST if request.content_type != "application/json" else body(request)
-    mode = data.get("mode", "login")
-    if mode not in ["login", "add", "reconnect"]:
+    mode = data.get("mode", "add")
+    if mode not in ["add", "reconnect"]:
         return error("INVALID_REQUEST")
-    if mode == "login" and data.get("consent") != "yes":
+    if data.get("consent") != "yes":
         return error("CONSENT_REQUIRED")
-    owner = None
+    owner = request.user
     target = None
-    if mode != "login":
-        if (
-            not request.user.is_authenticated
-            or not CreatorProfile.objects.filter(user=request.user).exists()
-        ):
-            return error("LOGIN_REQUIRED", 401)
-        owner = request.user
-        if mode == "reconnect":
-            target = uuid.UUID(str(data.get("channel_id", "")))
-            Channel.objects.get(pk=target, user=owner)
+    if mode == "reconnect":
+        target = uuid.UUID(str(data.get("channel_id", "")))
+        Channel.objects.get(pk=target, user=owner)
     browser = request.session.get("oauth_browser") or secrets.token_urlsafe(32)
     request.session["oauth_browser"] = browser
     state, verifier, nonce = (secrets.token_urlsafe(48) for _ in range(3))
@@ -143,11 +139,6 @@ def start(request):
 @require_GET
 @sensitive_variables()
 def callback(request):
-    from matching.auth import land_business_callback
-
-    business_response = land_business_callback(request)
-    if business_response is not None:
-        return business_response
     state = request.GET.get("state", "")
     browser = request.session.get("oauth_browser", "")
     with transaction.atomic():
@@ -162,7 +153,7 @@ def callback(request):
             or not secrets.compare_digest(attempt.browser_hash, digest(browser))
         ):
             return bounce("INVALID_OAUTH_STATE")
-        if attempt.mode != "login" and (
+        if attempt.mode not in ["add", "reconnect"] or (
             not request.user.is_authenticated or request.user.pk != attempt.user_id
         ):
             return bounce("INVALID_OAUTH_STATE")
@@ -176,37 +167,7 @@ def callback(request):
         tokens, identity = google.exchange_code(
             request.GET["code"], google.decrypt(attempt.verifier_encrypted), attempt.nonce
         )
-        if attempt.mode == "login":
-            with transaction.atomic():
-                # 같은 subject로 동시에 가입해도 고립된 사용자를 남기지 않는다.
-                existing = (
-                    GoogleIdentity.objects.filter(subject=identity["sub"])
-                    .select_related("user")
-                    .first()
-                )
-                if existing:
-                    user = existing.user
-                else:
-                    user = get_user_model().objects.create_user(
-                        username="google_" + uuid.uuid4().hex,
-                        first_name=str(identity.get("name", ""))[:150],
-                    )
-                    GoogleIdentity.objects.create(subject=identity["sub"], user=user)
-                CreatorProfile.objects.get_or_create(
-                    user=user, defaults={"consented_at": timezone.now()}
-                )
-                from matching.models import ContactPreference
-
-                email = identity.get("email", "")
-                if email:
-                    ContactPreference.objects.update_or_create(
-                        user=user, defaults={"email": email}
-                    )
-            if not user.is_active:
-                return bounce("LOGIN_DISABLED")
-            login(request, user)
-        else:
-            user = request.user
+        user = request.user
         scopes = set(tokens.get("scope", "").split())
         if not {google.YOUTUBE_SCOPE, google.ANALYTICS_SCOPE}.issubset(scopes):
             return bounce("PARTIAL_PERMISSION")
@@ -412,7 +373,7 @@ def delete_data(request, channel_id):
 
 urlpatterns = [
     path("auth/me/", me),
-    path("auth/google/start/", start),
+    path("auth/youtube/start/", start),
     path("auth/google/callback/", callback),
     path("auth/logout/", signout),
     path("channels/", channels),

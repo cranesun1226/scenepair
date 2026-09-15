@@ -402,3 +402,9 @@ textarea:focus-visible { outline: 3px solid #599e70; outline-offset: 4px; }
   .business-welcome { gap: 24px; }
   .matching-section h2 { font-size: 22px; }
 }
+/* 카카오 가입과 공통 계정 연락처 */
+.kakao-button { background: #fee500; color: #191919; display: inline-flex; justify-content: center; align-items: center; gap: 9px; border-color: #fee500; }
+.kakao-button:hover { background: #f4dc00; }
+.account-contact { margin: 24px 0; }
+.account-contact > summary { cursor: pointer; font-size: 20px; font-weight: 700; line-height: 1.5; }
+.account-contact[open] > summary { margin-bottom: 16px; }

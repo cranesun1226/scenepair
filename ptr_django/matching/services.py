@@ -180,7 +180,12 @@ def dispatch_notifications():
             if not notification:
                 return
             preference = ContactPreference.objects.filter(user=notification.user).first()
-            if not preference or not preference.email_enabled or not preference.email:
+            if (
+                not preference
+                or not preference.email_enabled
+                or not preference.email_verified
+                or not preference.email
+            ):
                 notification.email_status = "SKIPPED"
             else:
                 base = (
@@ -217,10 +222,13 @@ def models_email_due():
 
 
 def housekeeping():
-    from .models import BusinessOAuthAttempt, CorporateEmailChallenge, VerificationDocument
+    from accounts.models import ContactEmailChallenge, KakaoAttempt
+
+    from .models import CorporateEmailChallenge, VerificationDocument
 
     now = timezone.now()
-    BusinessOAuthAttempt.objects.filter(expires_at__lt=now).delete()
+    KakaoAttempt.objects.filter(expires_at__lt=now).delete()
+    ContactEmailChallenge.objects.filter(expires_at__lt=now).delete()
     CorporateEmailChallenge.objects.filter(expires_at__lt=now).delete()
     VerificationDocument.objects.filter(business__reviewed_at__lt=now - timedelta(days=30)).exclude(
         business__status="IN_REVIEW"

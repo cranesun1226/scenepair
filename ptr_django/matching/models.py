@@ -19,7 +19,7 @@ class BusinessAccount(models.Model):
     name = models.CharField("기업명", max_length=120, blank=True)
     website = models.URLField("기업 사이트", blank=True)
     representative = models.CharField("담당자 이름", max_length=80, blank=True)
-    login_email = models.EmailField("Google에서 확인된 연락 이메일")
+    login_email = models.EmailField("연락 이메일", blank=True)
     corporate_email = models.EmailField("회사 이메일", blank=True)
     status = models.CharField("인증 상태", max_length=24, choices=Status, default=Status.UNVERIFIED)
     review_note = models.TextField("기업에 전달할 검수 안내", blank=True)
@@ -44,18 +44,6 @@ class BusinessAccount(models.Model):
     class Meta:
         verbose_name = "기업 인증"
         verbose_name_plural = "기업 인증"
-
-
-class BusinessOAuthAttempt(models.Model):
-    state_hash = models.CharField(max_length=64, unique=True)
-    browser_hash = models.CharField(max_length=64)
-    verifier_encrypted = models.TextField()
-    nonce = models.CharField(max_length=128)
-    code_encrypted = models.TextField(blank=True)
-    returned = models.BooleanField(default=False)
-    cancelled = models.BooleanField(default=False)
-    consumed = models.BooleanField(default=False)
-    expires_at = models.DateTimeField()
 
 
 class CorporateEmailChallenge(models.Model):
@@ -86,6 +74,10 @@ class ContactPreference(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     email = models.EmailField(blank=True)
     email_enabled = models.BooleanField(default=False)
+    email_verified = models.BooleanField(default=False)
+    phone = models.CharField("연락 전화번호", max_length=16, blank=True)
+    phone_source = models.CharField(max_length=16, blank=True)
+    consented_at = models.DateTimeField(null=True, blank=True)
 
 
 class CollaborationProfile(models.Model):

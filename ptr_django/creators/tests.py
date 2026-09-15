@@ -19,7 +19,6 @@ from . import google, sync
 from .models import (
     Channel,
     CreatorProfile,
-    GoogleIdentity,
     MetricSnapshot,
     OAuthAttempt,
     OAuthGrant,
@@ -63,7 +62,8 @@ class CreatorTests(TestCase):
         return Channel.objects.get(youtube_id=(item or ITEM)["id"])
 
     def begin(self, **extra):
-        response = self.client.post("/api/auth/google/start/", {"consent": "yes", **extra})
+        self.client.force_login(self.user)
+        response = self.client.post("/api/auth/youtube/start/", {"consent": "yes", **extra})
         self.assertEqual(response.status_code, 302)
         params = parse_qs(urlsplit(response.url).query)
         return params
@@ -80,7 +80,7 @@ class CreatorTests(TestCase):
                 "/api/auth/google/callback/", {"state": state, "code": "synthetic-code"}
             )
 
-    def test_oauth_signup_and_repeat_login(self):
+    def test_youtube_connection_keeps_existing_account(self):
         params = self.begin()
         self.assertEqual(params["code_challenge_method"], ["S256"])
         self.assertEqual(
@@ -89,17 +89,29 @@ class CreatorTests(TestCase):
         self.assertEqual(set(params["scope"][0].split()), set(google.SCOPES))
         result = self.finish(params["state"][0])
         self.assertTrue(result.url.endswith("/connect"))
-        identity = GoogleIdentity.objects.get(subject="login-subject")
-        self.assertEqual(self.client.session["_auth_user_id"], str(identity.user_id))
-        self.assertEqual(identity.user.email, "")
-        pending = PendingConnection.objects.get(user=identity.user)
+        self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))
+        pending = PendingConnection.objects.get(user=self.user)
         self.assertNotIn("synthetic-access", pending.payload_encrypted)
         self.assertNotIn(
             "id_token", json.loads(google.decrypt(pending.payload_encrypted))["tokens"]
         )
-        params = self.begin()
-        self.finish(params["state"][0])
-        self.assertEqual(GoogleIdentity.objects.filter(subject="login-subject").count(), 1)
+        self.finish(self.begin()["state"][0])
+        self.assertEqual(get_user_model().objects.count(), 1)
+
+    def test_google_cannot_create_account(self):
+        self.assertEqual(
+            self.client.post("/api/auth/google/start/", {"consent": "yes"}).status_code, 404
+        )
+        self.assertEqual(
+            self.client.post("/api/auth/youtube/start/", {"consent": "yes"}).status_code, 401
+        )
+        self.client.force_login(self.user)
+        self.assertEqual(
+            self.client.post(
+                "/api/auth/youtube/start/", {"mode": "login", "consent": "yes"}
+            ).status_code,
+            400,
+        )
 
     def test_callback_state_replay_and_other_browser_rejected(self):
         state = self.begin()["state"][0]
@@ -133,7 +145,7 @@ class CreatorTests(TestCase):
             ).url,
         )
 
-    def test_partial_permissions_keep_google_account(self):
+    def test_partial_permissions_keep_kakao_session(self):
         state = self.begin()["state"][0]
         with patch(
             "creators.views.google.exchange_code",
@@ -141,17 +153,16 @@ class CreatorTests(TestCase):
         ):
             response = self.client.get("/api/auth/google/callback/", {"state": state, "code": "x"})
         self.assertIn("PARTIAL_PERMISSION", response.url)
-        self.assertTrue(GoogleIdentity.objects.filter(subject="partial-subject").exists())
+        self.assertEqual(get_user_model().objects.count(), 1)
         self.assertEqual(Channel.objects.count(), 0)
         self.assertIn("_auth_user_id", self.client.session)
 
     def test_add_other_google_subject_does_not_register_login_identity(self):
-        GoogleIdentity.objects.create(user=self.user, subject="original-login")
         self.client.force_login(self.user)
         state = self.begin(mode="add")["state"][0]
         self.finish(state)
         self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))
-        self.assertFalse(GoogleIdentity.objects.filter(subject="login-subject").exists())
+        self.assertEqual(get_user_model().objects.count(), 1)
         response = self.client.post(
             "/api/channels/connection/confirm/",
             json.dumps({"channel_ids": [ITEM["id"]]}),
@@ -216,23 +227,25 @@ class CreatorTests(TestCase):
     def test_mutations_require_csrf(self):
         client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost:3100")
         self.assertEqual(
-            client.post("/api/auth/google/start/", {"consent": "yes"}).status_code, 403
+            client.post("/api/auth/youtube/start/", {"consent": "yes"}).status_code, 403
         )
         response = client.get("/api/auth/me/")
         self.assertNotIn("Domain=", response.cookies.output())
         token = response.json()["csrf_token"]
+        client.force_login(self.user)
         self.assertEqual(
             client.post(
-                "/api/auth/google/start/", {"consent": "yes"}, HTTP_X_CSRFTOKEN=token
+                "/api/auth/youtube/start/", {"consent": "yes"}, HTTP_X_CSRFTOKEN=token
             ).status_code,
             302,
         )
 
     def test_configuration_missing_disables_oauth_and_worker(self):
+        self.client.force_login(self.user)
         with override_settings(GOOGLE_CLIENT_SECRET=""):
             self.assertFalse(self.client.get("/api/auth/me/").json()["oauth_configured"])
             self.assertEqual(
-                self.client.post("/api/auth/google/start/", {"consent": "yes"}).status_code, 503
+                self.client.post("/api/auth/youtube/start/", {"consent": "yes"}).status_code, 503
             )
             with patch("creators.sync.google.provider_request") as request:
                 self.assertFalse(sync.tick())
