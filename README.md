@@ -1,3 +1,9 @@
 # Porturun · 포투런
 
-Port U Run - 고객이 명확하지 않은 초기 창업자, 소규모 광고 집행을 희망하는 창업자들을 위해, 비슷한 제품군을 묶어 함께 마케팅하고 빠르게 첫 고객을 연결하는 플랫폼
+Port U Run
+기업과 인플루언서들을 연결해주는 포트
+
+- Django 5.2
+- Next.js 16
+- PostgreSQL 17
+- Docker Compose 기반 개발·운영 구성

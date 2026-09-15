@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     name: "포투런 · Porturun",
     short_name: "포투런",
-    description: "제품 URL로 시작하는 AI 광고 소재 제작과 소액 Meta 광고 테스트.",
+    description: "새로운 서비스를 준비 중인 포투런입니다.",
     lang: "ko",
     start_url: "/",
     scope: "/",

@@ -1,35 +1,12 @@
 name: porturun
 
 x-django-environment: &django-environment
-  DEBUG: ${DEBUG:-True}
-  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-porturun-local-development-only}
+  DEBUG: "True"
+  DJANGO_SECRET_KEY: porturun-local-development-only
   DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
-  ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,django}
-  CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:3100,http://localhost:8100}
-  PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
-  KAKAO_APP_ID: ${KAKAO_APP_ID:-}
-  KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
-  KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
-  KAKAO_ADMIN_KEY: ${KAKAO_ADMIN_KEY:-}
-  KAKAO_IDENTITY_HMAC_KEY: ${KAKAO_IDENTITY_HMAC_KEY:-local-kakao-identity-hmac-key-change-before-deployment}
-  AI_CREATIVE_ENABLED: ${AI_CREATIVE_ENABLED:-False}
-  BILLING_MODE: ${BILLING_MODE:-disabled}
-  BILLING_PROVIDER: ${BILLING_PROVIDER:-fake}
-  BILLING_ENCRYPTION_KEY: ${BILLING_ENCRYPTION_KEY:-}
-  TOSS_TEST_CLIENT_KEY: ${TOSS_TEST_CLIENT_KEY:-}
-  TOSS_TEST_SECRET_KEY: ${TOSS_TEST_SECRET_KEY:-}
-  TOSS_TEST_MID: ${TOSS_TEST_MID:-}
-  TOSS_TEST_VARIANT_KEY: ${TOSS_TEST_VARIANT_KEY:-}
-  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-
-x-meta-environment: &meta-environment
-  META_APP_ID: ${META_APP_ID:-}
-  META_APP_SECRET: ${META_APP_SECRET:-}
-  META_READ_LOGIN_CONFIG_ID: ${META_READ_LOGIN_CONFIG_ID:-}
-  META_TOKEN_ENCRYPTION_KEY: ${META_TOKEN_ENCRYPTION_KEY:-}
-  META_TOKEN_ENCRYPTION_KEY_RING: ${META_TOKEN_ENCRYPTION_KEY_RING:-}
-  META_SUBJECT_HMAC_KEY: ${META_SUBJECT_HMAC_KEY:-local-meta-subject-hmac-key-change-before-deployment}
-  META_PUBLISH_LOGIN_CONFIG_ID: ${META_PUBLISH_LOGIN_CONFIG_ID:-}
+  ALLOWED_HOSTS: localhost,127.0.0.1,django
+  CSRF_TRUSTED_ORIGINS: http://localhost:${NEXT_HOST_PORT:-3100},http://localhost:${DJANGO_HOST_PORT:-8100}
+  PUBLIC_SITE_URL: http://localhost:${NEXT_HOST_PORT:-3100}
 
 x-django-container: &django-container
   build:
@@ -52,11 +29,11 @@ x-next-container: &next-container
     context: ./ptr_nextjs
     target: development
     args:
-      NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
+      NEXT_PUBLIC_SITE_URL: http://localhost:${NEXT_HOST_PORT:-3100}
   image: ${COMPOSE_PROJECT_NAME:-porturun}-next-development
   environment:
     API_ORIGIN: http://django:8000
-    NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3100}
+    NEXT_PUBLIC_SITE_URL: http://localhost:${NEXT_HOST_PORT:-3100}
   init: true
 
 services:
@@ -82,13 +59,8 @@ services:
   django:
     <<: *django-service
     command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
-    environment:
-      <<: [*django-environment, *meta-environment]
     ports:
       - "127.0.0.1:${DJANGO_HOST_PORT:-8100}:8000"
-    volumes:
-      - ./ptr_django:/app
-      - creative_media:/var/lib/porturun/creative
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3)"]
       interval: 5s
@@ -96,50 +68,6 @@ services:
       retries: 20
       start_period: 10s
     stop_grace_period: 10s
-
-  account-worker:
-    <<: *django-service
-    command: python manage.py process_account_jobs --loop
-    depends_on:
-      django:
-        condition: service_healthy
-    stop_grace_period: 30s
-
-  meta-worker:
-    <<: *django-service
-    command: python manage.py process_meta_jobs --loop
-    environment:
-      <<: [*django-environment, *meta-environment]
-    depends_on:
-      django:
-        condition: service_healthy
-    stop_grace_period: 30s
-
-  creative-worker:
-    <<: *django-service
-    command: python manage.py process_creative_jobs --loop
-    environment:
-      <<: [*django-environment, *meta-environment]
-    volumes:
-      - ./ptr_django:/app
-      - creative_media:/var/lib/porturun/creative
-    depends_on:
-      django:
-        condition: service_healthy
-    stop_grace_period: 30s
-
-  billing-worker:
-    <<: *django-service
-    command: python manage.py process_billing_jobs --loop
-    environment:
-      <<: [*django-environment, *meta-environment]
-    volumes:
-      - ./ptr_django:/app
-      - creative_media:/var/lib/porturun/creative
-    depends_on:
-      django:
-        condition: service_healthy
-    stop_grace_period: 30s
 
   next:
     <<: *next-container
@@ -171,6 +99,5 @@ services:
 
 volumes:
   pgdata:
-  creative_media:
   next_node_modules:
   next_cache:

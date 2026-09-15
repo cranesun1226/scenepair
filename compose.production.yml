@@ -25,8 +25,6 @@ x-backend: &backend
     CSRF_TRUSTED_ORIGINS: https://${SITE_HOST}
     DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY가 필요합니다}
     DATABASE_URL: postgres://porturun:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD가 필요합니다}@postgres:5432/porturun
-  volumes:
-    - creative_media:/var/lib/porturun/creative
   depends_on:
     postgres:
       condition: service_healthy
@@ -57,35 +55,6 @@ services:
       timeout: 5s
       retries: 12
       start_period: 15s
-
-  account-worker:
-    <<: *backend
-    command: python manage.py process_account_jobs --loop
-    depends_on:
-      django:
-        condition: service_healthy
-
-  meta-worker:
-    <<: *backend
-    command: python manage.py process_meta_jobs --loop
-    depends_on:
-      django:
-        condition: service_healthy
-
-  creative-worker:
-    <<: *backend
-    command: python manage.py process_creative_jobs --loop
-    stop_grace_period: 660s
-    depends_on:
-      django:
-        condition: service_healthy
-
-  billing-worker:
-    <<: *backend
-    command: python manage.py process_billing_jobs --loop
-    depends_on:
-      django:
-        condition: service_healthy
 
   next:
     <<: *runtime
@@ -134,6 +103,5 @@ services:
 
 volumes:
   pgdata:
-  creative_media:
   caddy_data:
   caddy_config:
