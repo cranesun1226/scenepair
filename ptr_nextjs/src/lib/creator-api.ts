@@ -19,7 +19,7 @@ export const MESSAGES: Record<string, string> = {
   OAUTH_NOT_CONFIGURED: "Google 연결을 준비하고 있습니다. 설정이 완료되면 채널을 연결할 수 있습니다.",
   INVALID_OAUTH_STATE: "인증 시간이 지났거나 이미 사용된 요청입니다. 다시 시작해 주세요.",
   CONSENT_CANCELLED: "Google 연결을 취소했습니다. 원할 때 다시 시작할 수 있습니다.",
-  PARTIAL_PERMISSION: "가입이 완료되었습니다. 채널 분석을 위해 YouTube와 Analytics 읽기 권한을 승인해 주세요.",
+  PARTIAL_PERMISSION: "가입이 완료되었습니다. 채널 분석을 위해 YouTube와 시청 통계의 읽기 권한을 허용해 주세요.",
   NO_CHANNEL: "가입이 완료되었습니다. 이 Google 계정에서 연결 가능한 YouTube 채널을 찾지 못했습니다.",
   REAUTH_REQUIRED: "Google 접근 권한이 만료되었습니다. 채널을 다시 연결해 주세요.",
   CHANNEL_CONFLICT: "이 채널은 다른 Porturun 계정에 연결되어 있습니다. 기존 계정으로 로그인해 주세요.",
@@ -34,7 +34,7 @@ export const MESSAGES: Record<string, string> = {
   TOKEN_UNAVAILABLE: "저장된 연결 정보를 사용할 수 없습니다. 채널을 다시 연결해 주세요.",
   INVALID_IDENTITY: "Google 인증을 확인하지 못했습니다. 다시 시작해 주세요.",
   CHANNEL_UNAVAILABLE: "YouTube 채널을 확인할 수 없습니다. 채널 상태를 확인하고 다시 연결해 주세요.",
-  UNSUPPORTED_REPORT: "YouTube API에서 이 보고서 조합을 지원하지 않습니다.",
+  UNSUPPORTED_REPORT: "YouTube에서 이 분석 항목을 제공하지 않습니다. 다른 보고서를 확인해 주세요.",
   PARTIAL_DATA: "일부 보고서를 수집하지 못했습니다. 수집된 데이터와 각 보고서의 상태를 확인해 주세요.",
   LOGIN_DISABLED: "사용할 수 없는 계정입니다.",
 };
