@@ -11,6 +11,7 @@ class KakaoIdentity(models.Model):
     linked = models.BooleanField(default=True)
     unlinked_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    signup_terms = models.JSONField("카카오 가입 약관 동의 내역", default=list)
 
 
 class KakaoAttempt(models.Model):

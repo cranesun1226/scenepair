@@ -79,8 +79,6 @@ def start(request):
     side = surface(request)
     if not kakao.configured():
         return bounce(side, "KAKAO_NOT_CONFIGURED")
-    if request.POST.get("consent") != "yes":
-        return bounce(side, "CONSENT_REQUIRED")
     state, browser = secrets.token_urlsafe(48), secrets.token_urlsafe(48)
     request.session["kakao_browser"] = browser
     KakaoAttempt.objects.create(
@@ -150,19 +148,20 @@ def callback(request):
                     existing.linked = True
                     existing.save(update_fields=["linked"])
             else:
+                terms = kakao.validate_signup_terms(identity.get("signup_terms"))
                 user = get_user_model().objects.create_user(
                     username="kakao_" + uuid.uuid4().hex,
                     first_name=identity["name"],
                 )
-                KakaoIdentity.objects.create(user=user, subject_hash=identity["subject_hash"])
-            if side == "creator":
-                CreatorProfile.objects.get_or_create(
-                    user=user, defaults={"consented_at": timezone.now()}
+                KakaoIdentity.objects.create(
+                    user=user, subject_hash=identity["subject_hash"], signup_terms=terms
                 )
+            if side == "creator":
+                CreatorProfile.objects.get_or_create(user=user)
             else:
                 BusinessAccount.objects.get_or_create(
                     user=user,
-                    defaults={"consented_at": timezone.now(), "login_email": identity["email"]},
+                    defaults={"login_email": identity["email"]},
                 )
             preference, _ = ContactPreference.objects.get_or_create(user=user)
             if identity["email"] and not preference.email:

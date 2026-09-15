@@ -9,7 +9,7 @@ from django.db.models import Q
 
 class CreatorProfile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    consented_at = models.DateTimeField()
+    consented_at = models.DateTimeField(null=True, blank=True)
     consent_version = models.CharField(max_length=32, default="youtube-v1")
 
 

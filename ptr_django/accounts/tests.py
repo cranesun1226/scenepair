@@ -25,7 +25,12 @@ IDENTITY = {
     "name": "검증 사용자",
     "email": "",
     "phone": "",
+    "signup_terms": [
+        {"tag": "test_terms", "required": True, "agreed": True, "agreed_by": "KAUTH", "agreed_at": "2026-01-01T00:00:00Z"},
+        {"tag": "test_privacy", "required": True, "agreed": True, "agreed_by": "KAUTH", "agreed_at": "2026-01-01T00:00:00Z"},
+    ],
 }
+TERMS_RESPONSE = {"id": 456, "service_terms": IDENTITY["signup_terms"]}
 
 
 @override_settings(
@@ -34,12 +39,13 @@ IDENTITY = {
     KAKAO_CLIENT_SECRET="synthetic-secret",
     KAKAO_ADMIN_KEY="synthetic-admin",
     KAKAO_IDENTITY_HMAC_KEY="test-hmac-key-with-at-least-32-characters",
+    KAKAO_SIGNUP_TERMS_TAGS=["test_terms", "test_privacy"],
     YOUTUBE_TOKEN_ENCRYPTION_KEY=TEST_KEY,
 )
 class AccountTests(TestCase):
     def begin(self, client, business=False):
         path = "/api/business" if business else "/api"
-        response = client.post(path + "/auth/kakao/start/", {"consent": "yes"})
+        response = client.post(path + "/auth/kakao/start/")
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.url.startswith("https://kauth.kakao.com/oauth/authorize?"))
         params = parse_qs(urlsplit(response.url).query)
@@ -74,11 +80,75 @@ class AccountTests(TestCase):
         self.assertTrue(user.username.startswith("kakao_"))
         self.assertFalse(user.has_usable_password())
         self.assertTrue(CreatorProfile.objects.filter(user=user).exists())
+        self.assertIsNone(CreatorProfile.objects.get(user=user).consented_at)
         self.assertEqual(Channel.objects.count(), 0)
         self.assertEqual(OAuthGrant.objects.count(), 0)
         self.assertEqual(PendingConnection.objects.count(), 0)
         self.assertEqual(browser.session["_auth_user_id"], str(user.pk))
         self.assertFalse(ContactPreference.objects.get(user=user).email_enabled)
+
+    def test_signup_records_only_verified_kakao_service_terms(self):
+        browser, user = self.member()
+        terms = KakaoIdentity.objects.get(user=user).signup_terms
+        self.assertEqual({term["tag"] for term in terms}, {"test_terms", "test_privacy"})
+        self.assertTrue(all(term["agreed_by"] == "KAUTH" for term in terms))
+        self.assertNotIn("access_token", json.dumps(terms))
+        self.assertNotIn("signup_terms", browser.get("/api/auth/me/").json())
+
+    def test_signup_rejects_missing_unverified_or_malformed_terms(self):
+        original = IDENTITY["signup_terms"]
+        invalid = [None, [], original[:1], original + [original[0]]]
+        for key, value in [
+            ("agreed", False), ("agreed", 1), ("required", False),
+            ("agreed_by", "APP"), ("agreed_at", "invalid"),
+            ("agreed_at", "2026-99-01T00:00:00Z"), ("agreed_at", "2026-01-01T00:00:00"),
+            ("agreed_at", "2099-01-01T00:00:00Z"),
+        ]:
+            invalid.append([{**original[0], key: value}, original[1]])
+        for terms in invalid:
+            with self.subTest(terms=terms):
+                browser = Client(HTTP_HOST="localhost:3100")
+                response = self.finish(browser, self.begin(browser), identity={**IDENTITY, "signup_terms": terms})
+                self.assertIn("KAKAO_TERMS_REQUIRED", response.url)
+                self.assertEqual(get_user_model().objects.count(), 0)
+                self.assertEqual(KakaoIdentity.objects.count(), 0)
+                self.assertNotIn("_auth_user_id", browser.session)
+
+    def test_optional_signup_terms_do_not_block_signup_or_existing_login(self):
+        browser, user = self.member()
+        browser.post("/api/auth/logout/")
+        with override_settings(KAKAO_SIGNUP_TERMS_TAGS=[]):
+            response = self.finish(browser, self.begin(browser), identity={**IDENTITY, "signup_terms": []})
+            self.assertEqual(response.url, "http://localhost:3100/")
+            self.assertEqual(browser.session["_auth_user_id"], str(user.pk))
+            other = Client(HTTP_HOST="localhost:3100")
+            response = self.finish(other, self.begin(other), identity={**IDENTITY, "subject_hash": "new-subject"})
+            self.assertEqual(response.url, "http://localhost:3100/")
+            self.assertEqual(get_user_model().objects.count(), 2)
+            self.assertEqual(KakaoIdentity.objects.get(subject_hash="new-subject").signup_terms, [])
+
+    def test_provider_terms_are_bound_to_kakao_user_and_fail_closed(self):
+        for terms in [{**TERMS_RESPONSE, "id": 999}, {"id": 456, "service_terms": []}]:
+            with patch("accounts.kakao.provider_request", side_effect=[{"access_token": "synthetic"}, {"id": 456}, terms]):
+                with self.assertRaises(kakao.ProviderError):
+                    kakao.exchange_code("synthetic", "creator")
+        with patch("accounts.kakao.provider_request", side_effect=[{"access_token": "synthetic"}, {"id": 456}, kakao.ProviderError()]):
+            with self.assertRaises(kakao.ProviderError):
+                kakao.exchange_code("synthetic", "creator")
+
+    def test_existing_provider_login_does_not_query_signup_terms(self):
+        _, user = self.member()
+        KakaoIdentity.objects.filter(user=user).update(subject_hash=kakao.subject_hash(456))
+        with override_settings(KAKAO_SIGNUP_TERMS_TAGS=[]), patch("accounts.kakao.provider_request", side_effect=[{"access_token": "synthetic"}, {"id": 456}]) as provider:
+            result = kakao.exchange_code("synthetic", "creator")
+        self.assertEqual(result["signup_terms"], [])
+        self.assertEqual(provider.call_count, 2)
+
+    def test_new_provider_signup_without_terms_configuration_skips_terms_api(self):
+        with override_settings(KAKAO_SIGNUP_TERMS_TAGS=[]), patch("accounts.kakao.provider_request", side_effect=[{"access_token": "synthetic"}, {"id": 456}]) as provider:
+            result = kakao.exchange_code("synthetic", "creator")
+        self.assertEqual(result["signup_terms"], [])
+        self.assertEqual(provider.call_count, 2)
 
     def test_same_kakao_uses_one_account_on_both_surfaces(self):
         creator, user = self.member()
@@ -157,12 +227,13 @@ class AccountTests(TestCase):
         self.assertEqual(get_user_model().objects.count(), 1)
         self.assertEqual(browser.session["_auth_user_id"], str(user.pk))
 
-    def test_csrf_consent_surface_and_configuration_required(self):
+    def test_csrf_surface_and_configuration_required_without_prelogin_consent(self):
         client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost:3100")
         self.assertEqual(client.post("/api/auth/kakao/start/", {"consent": "yes"}).status_code, 403)
         csrf = client.get("/api/auth/me/").json()["csrf_token"]
         response = client.post("/api/auth/kakao/start/", {"csrfmiddlewaretoken": csrf})
-        self.assertIn("CONSENT_REQUIRED", response.url)
+        self.assertTrue(response.url.startswith("https://kauth.kakao.com/oauth/authorize?"))
+        self.assertEqual(parse_qs(urlsplit(response.url).query)["service_terms"], ["test_terms,test_privacy"])
         with override_settings(KAKAO_REST_API_KEY=""):
             self.assertFalse(client.get("/api/auth/me/").json()["kakao_configured"])
             response = client.post(
@@ -350,6 +421,7 @@ class AccountTests(TestCase):
                         "phone_number": "+82 10-1234-5678",
                     },
                 },
+                TERMS_RESPONSE,
             ],
         ):
             result = kakao.exchange_code("synthetic", "creator")
@@ -364,6 +436,7 @@ class AccountTests(TestCase):
                     "id": 456,
                     "kakao_account": {"email": "synthetic@example.com", "is_email_verified": False},
                 },
+                TERMS_RESPONSE,
             ],
         ):
             self.assertEqual(kakao.exchange_code("x", "creator")["email"], "")

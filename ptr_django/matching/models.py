@@ -31,7 +31,7 @@ class BusinessAccount(models.Model):
         related_name="business_reviews",
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
-    consented_at = models.DateTimeField()
+    consented_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     @property

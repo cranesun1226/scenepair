@@ -17,6 +17,8 @@ export function channelTitle(channel: Channel) {
 
 export const MESSAGES: Record<string, string> = {
   KAKAO_NOT_CONFIGURED: "카카오 로그인 설정을 준비하고 있습니다.",
+  KAKAO_SIGNUP_NOT_CONFIGURED: "카카오 회원가입을 준비 중입니다. 기존 회원은 로그인할 수 있습니다.",
+  KAKAO_TERMS_REQUIRED: "회원가입에 필요한 약관 동의를 확인하지 못했습니다. 카카오로 다시 시작해 주세요.",
   KAKAO_CANCELLED: "카카오 로그인을 취소했습니다. 원할 때 다시 시작할 수 있습니다.",
   KAKAO_UNAVAILABLE: "카카오 인증에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.",
   INVALID_KAKAO_IDENTITY: "카카오 계정을 확인하지 못했습니다. 다시 로그인해 주세요.",

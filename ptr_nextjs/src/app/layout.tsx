@@ -31,7 +31,7 @@ export default async function RootLayout({
     <html lang="ko">
       <body>
         <a href="#main" className="skip-link">본문으로 건너뛰기</a>
-        {surface !== "main" ? <nav className="surface-back" aria-label="홈 이동"><a href={SURFACE_URLS.main}>역할 선택</a></nav> : null}
+        {surface !== "main" ? <nav className="surface-back" aria-label="홈 이동"><a href={SURFACE_URLS.main} aria-label="홈화면으로 이동"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z" /></svg></a></nav> : null}
         {children}
         <footer className="site-footer">
           <span>© {new Date().getFullYear()} Porturun</span>
