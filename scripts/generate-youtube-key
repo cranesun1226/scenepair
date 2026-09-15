@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""YouTube 토큰 암호화 키를 환경 파일에 출력 없이 등록한다."""
+
+import base64
+import os
+import secrets
+import sys
+import tempfile
+from pathlib import Path
+
+
+def main():
+    target = (
+        Path(sys.argv[1])
+        if len(sys.argv) == 2
+        else Path(__file__).resolve().parent.parent / ".env"
+    )
+    if len(sys.argv) > 2:
+        raise SystemExit("사용법: python3 scripts/generate-youtube-key [환경 파일 경로]")
+    if not target.is_file() or target.is_symlink():
+        raise SystemExit("기존 일반 환경 파일의 경로를 지정하세요.")
+    content = target.read_text()
+    lines = content.splitlines(keepends=True)
+    matches = []
+    for index, line in enumerate(lines):
+        key, separator, value = line.strip().removeprefix("export ").partition("=")
+        if separator and key.strip() == "YOUTUBE_TOKEN_ENCRYPTION_KEY":
+            matches.append((index, value.strip()))
+    if len(matches) > 1:
+        raise SystemExit("암호화 키 항목이 중복되어 있습니다. 중복 항목을 먼저 정리하세요.")
+    if matches and matches[0][1].split("#", 1)[0].strip() not in ("", "''", '""'):
+        raise SystemExit("기존 암호화 키를 유지합니다. 새 키를 생성하지 않았습니다.")
+    generated = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
+    entry = f"YOUTUBE_TOKEN_ENCRYPTION_KEY={generated}\n"
+    if matches:
+        lines[matches[0][0]] = entry
+    else:
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines.append(entry)
+    descriptor, temporary = tempfile.mkstemp(prefix=".youtube-key-", dir=target.parent)
+    try:
+        with os.fdopen(descriptor, "w") as output:
+            output.write("".join(lines))
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, target)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    print("환경 파일에 YouTube 암호화 키를 등록했습니다. 파일 권한: 600")
+
+
+if __name__ == "__main__":
+    main()
