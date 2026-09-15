@@ -99,19 +99,39 @@ def collect_public(job, channel, token, generation):
         raise google.ProviderError("CHANNEL_UNAVAILABLE")
     metadata = channel_metadata(data["items"][0])
     playlist = metadata.get("uploads_playlist")
-    ids = []
-    if playlist:
+    videos, page_token, seen_pages = [], "", {""}
+    while playlist and len(videos) < 50:
+        if not current_channel(job, generation):
+            return
+        page = {"pageToken": page_token} if page_token else {}
         uploaded = google.data_api(
-            token, "playlistItems", part="contentDetails", playlistId=playlist, maxResults=50
+            token,
+            "playlistItems",
+            part="contentDetails",
+            playlistId=playlist,
+            maxResults=50,
+            **page,
         )
         ids = [item["contentDetails"]["videoId"] for item in uploaded.get("items", [])]
-    videos = (
-        google.data_api(
-            token, "videos", part="snippet,statistics,contentDetails,status", id=",".join(ids)
-        ).get("items", [])
-        if ids
-        else []
-    )
+        if ids:
+            if not current_channel(job, generation):
+                return
+            returned = google.data_api(
+                token, "videos", part="snippet,statistics,contentDetails,status", id=",".join(ids)
+            ).get("items", [])
+            by_id = {item["id"]: item for item in returned}
+            videos.extend(
+                by_id[video_id]
+                for video_id in ids
+                if video_id in by_id
+                and by_id[video_id].get("status", {}).get("privacyStatus") == "public"
+            )
+        page_token = uploaded.get("nextPageToken")
+        if not page_token or len(videos) >= 50:
+            break
+        if page_token in seen_pages:
+            raise google.ProviderError("PROVIDER_ERROR")
+        seen_pages.add(page_token)
     with transaction.atomic():
         locked = Channel.objects.select_for_update().filter(pk=channel.pk).first()
         if not locked or not current_channel(job, generation):
@@ -120,7 +140,7 @@ def collect_public(job, channel, token, generation):
         locked.metadata, locked.metadata_at = metadata, now
         locked.save(update_fields=["metadata", "metadata_at"])
         locked.videos.all().delete()
-        for item in videos:
+        for item in videos[:50]:
             if item.get("status", {}).get("privacyStatus") != "public":
                 continue
             snippet, stats = item.get("snippet", {}), item.get("statistics", {})

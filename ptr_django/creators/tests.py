@@ -385,6 +385,50 @@ class CreatorTests(TestCase):
         summaries = [call for call in reports.call_args_list if not call.kwargs.get("dimensions")]
         self.assertEqual(summaries[0].args[3], actual)
 
+    def test_recent_public_videos_continue_past_private_uploads_and_stop_at_fifty(self):
+        channel = self.connect()
+        pages = []
+
+        def public(token, resource, **params):
+            if resource == "channels":
+                return {"items": [ITEM]}
+            if resource == "playlistItems":
+                page = params.get("pageToken", "first")
+                pages.append(page)
+                start = 0 if page == "first" else 50
+                return {
+                    "items": [
+                        {"contentDetails": {"videoId": f"video-{i}"}}
+                        for i in range(start, start + 50)
+                    ],
+                    "nextPageToken": "second" if page == "first" else "third",
+                }
+            return {
+                "items": [
+                    {
+                        "id": video_id,
+                        "status": {
+                            "privacyStatus": "private"
+                            if int(video_id.split("-")[1]) < 10
+                            else "public"
+                        },
+                    }
+                    for video_id in reversed(params["id"].split(","))
+                ]
+            }
+
+        with (
+            patch("creators.sync.google.data_api", side_effect=public),
+            patch("creators.sync.google.analytics", side_effect=self.mock_analytics),
+        ):
+            sync.tick()
+        self.assertEqual(pages, ["first", "second"])
+        self.assertEqual(channel.videos.count(), 50)
+        self.assertEqual(
+            set(channel.videos.values_list("youtube_id", flat=True)),
+            {f"video-{i}" for i in range(10, 60)},
+        )
+
     def test_partial_report_failure_keeps_success_timestamp_and_other_reports(self):
         channel = self.connect()
         old = timezone.now() - timedelta(days=2)
