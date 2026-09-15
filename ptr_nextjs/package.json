@@ -11,6 +11,7 @@
     "build": "next build",
     "start": "next start --hostname 0.0.0.0 --port 3000",
     "typecheck": "next typegen && tsc --noEmit",
+    "test:unit": "node --experimental-strip-types --test tests/*.test.mjs",
     "generate:brand": "node scripts/generate-brand-assets.mjs"
   },
   "dependencies": {

@@ -87,6 +87,7 @@ check-backend: env
 check-frontend: env
     {{ compose }} --profile tools build next-check
     {{ compose }} --profile tools run --rm --no-deps next-check pnpm typecheck
+    {{ compose }} --profile tools run --rm --no-deps next-check pnpm test:unit
     {{ compose }} --profile tools run --rm --no-deps next-check pnpm build
 
 check: config check-backend test-backend check-frontend

@@ -213,6 +213,30 @@ button:disabled { opacity: .48; cursor: not-allowed; }
   .entry-option:hover { transform: none; }
 }
 .entry-option strong { font-size: 26px; line-height: 1.45; word-break: keep-all; }
+.surface-back { width: min(1120px, calc(100% - 48px)); margin: 20px auto 0; }
+.surface-back a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 14px; text-decoration: none; }
+.role-entry { width: min(760px, 100%); margin: 0 auto; padding: 48px 0 72px; text-align: center; }
+.role-entry h1 { font-size: clamp(32px, 4.5vw, 54px); line-height: 1.25; letter-spacing: -.05em; margin: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.role-entry-description { color: var(--muted); font-size: 18px; line-height: 1.7; margin: 24px 0 32px; word-break: keep-all; }
+.role-entry .oauth-form { width: min(440px, 100%); margin: 0 auto; gap: 12px; }
+.role-entry .consent { text-align: left; align-items: center; min-height: 44px; margin: 0; }
+.role-entry .kakao-button { min-height: 52px; }
+.workspace-tabs { margin-bottom: 24px; }
+.workspace-start { padding: 32px; border-radius: 16px; background: #f3f8ed; margin-bottom: 24px; }
+.business-page .workspace-start { background: #eff5f7; }
+.workspace-start h2, .workspace-start h3 { margin: 0 0 16px; word-break: keep-all; }
+.workspace-start p { color: var(--muted); line-height: 1.7; word-break: keep-all; }
+.workspace-history { margin-top: 32px; }
+.workspace-history summary { min-height: 44px; padding-block: 12px; cursor: pointer; }
+.inline-action { background: none; border: 0; color: var(--green); padding: 4px; text-decoration: underline; cursor: pointer; min-height: 44px; }
+@media (max-width: 640px) {
+  .surface-back { width: calc(100% - 32px); margin-top: 8px; }
+  .role-entry { padding: 24px 0 40px; }
+  .role-entry .entry-symbol { width: 64px; margin-bottom: 20px; }
+  .role-entry h1 { font-size: clamp(30px, 7.8vw, 40px); }
+  .role-entry-description { font-size: 16px; margin: 20px 0 24px; }
+  .workspace-start { padding: 24px 20px; }
+}
 .button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border: 1px solid transparent; border-radius: 8px; font-size: 14px; font-weight: 650; line-height: 1.5; text-decoration: none; cursor: pointer; background: white; text-align: center; }
 .button.primary { color: white; background: var(--green); }
 .button.quiet { border-color: var(--line); color: var(--ink); }
