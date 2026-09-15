@@ -36,13 +36,25 @@ class CampaignForm(forms.ModelForm):
         ]
         widgets = {"deliverables": forms.Textarea, "rights": forms.Textarea}
 
+    def __init__(self, *args, require_complete=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.require_complete = require_complete
+        if not require_complete:
+            for field in self.fields.values():
+                field.required = False
+
     def clean(self):
         data = super().clean()
-        if data.get("budget_min", 0) <= 0 or data.get("budget_max", 0) < data.get("budget_min", 0):
-            raise forms.ValidationError(
-                "총예산은 양수이며 최대 예산이 최소 예산 이상이어야 합니다."
-            )
-        if data.get("revisions", 0) > 20:
+        budget_min, budget_max = data.get("budget_min"), data.get("budget_max")
+        if self.require_complete:
+            if not budget_min or not budget_max or budget_max < budget_min:
+                raise forms.ValidationError(
+                    "총예산은 양수이며 최대 예산이 최소 예산 이상이어야 합니다."
+                )
+        elif budget_min is not None and budget_max is not None and budget_max < budget_min:
+            raise forms.ValidationError("최대 예산은 최소 예산 이상으로 입력해 주세요.")
+        revisions = data.get("revisions")
+        if revisions is not None and revisions > 20:
             raise forms.ValidationError("수정 횟수는 20회 이하로 입력해 주세요.")
         return data
 
