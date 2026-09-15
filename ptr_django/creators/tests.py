@@ -301,10 +301,19 @@ class CreatorTests(TestCase):
         response.json.return_value = {
             "error": {"message": "synthetic-private-error", "errors": [{"reason": "quotaExceeded"}]}
         }
-        with patch("creators.google.requests.request", return_value=response):
+        with (
+            patch("creators.google.requests.request", return_value=response),
+            self.assertLogs("creators.google", level="WARNING") as captured,
+        ):
             with self.assertRaises(google.ProviderError) as failure:
-                google.data_api("synthetic", "channels")
+                google.provider_request(
+                    "GET",
+                    "https://www.googleapis.com/youtube/v3/channels?key=synthetic-private-key",
+                    headers={"Authorization": "Bearer synthetic-private-token"},
+                )
             self.assertEqual(str(failure.exception), "QUOTA_EXCEEDED")
+        self.assertIn("endpoint=/youtube/v3/channels status=403 code=QUOTA_EXCEEDED", captured.output[0])
+        self.assertNotIn("synthetic-private", " ".join(captured.output))
         with patch(
             "creators.google.requests.request",
             side_effect=requests.ConnectionError("synthetic-private-error"),

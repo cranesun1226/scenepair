@@ -1,8 +1,9 @@
 """Google OAuth와 YouTube 읽기 전용 API를 서버에서 호출한다."""
 
+import logging
 from datetime import timedelta
 from functools import partial
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import requests
 from cryptography.fernet import Fernet, InvalidToken
@@ -15,6 +16,7 @@ from google.oauth2.id_token import verify_oauth2_token
 YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 ANALYTICS_SCOPE = "https://www.googleapis.com/auth/yt-analytics.readonly"
 SCOPES = ["openid", YOUTUBE_SCOPE, ANALYTICS_SCOPE]
+logger = logging.getLogger(__name__)
 
 
 class ProviderError(Exception):
@@ -96,6 +98,12 @@ def provider_request(method, url, **kwargs):
             code = "UNSUPPORTED_REPORT"
         else:
             code = "PROVIDER_ERROR"
+        logger.warning(
+            "YouTube 제공자 요청 실패: endpoint=%s status=%s code=%s",
+            urlsplit(url).path,
+            response.status_code,
+            code,
+        )
         raise ProviderError(code)
     return data
 
