@@ -103,7 +103,7 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
   const reports = dashboard?.reports || {};
   const summary = reports.summary?.rows[0];
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
-  return <main id="main" className="creator-page">
+  return <main id="main" className={`creator-page${session && !session.user ? " creator-page--entry" : ""}`}>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {!session ? <p className="loading" role="status">광고 제안을 준비하고 있습니다…</p> : !session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : <>
       <div className="dashboard-heading"><div><h1>내 광고 협업</h1><p>{session.user.name}님의 광고 제안과 진행 중 협업</p></div><button className="button quiet" disabled={busy} onClick={() => void act("auth/logout/", {}, true)}>로그아웃</button></div>
