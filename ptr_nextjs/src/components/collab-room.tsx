@@ -67,6 +67,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
   const [form, setForm] = useState("");
   const [live, setLive] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const sendingRef = useRef(false);
   const lastReadRef = useRef(0);
   const markedRef = useRef(0);
   const roomRef = useRef<Room | undefined>(undefined);
@@ -151,14 +152,15 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body = text.trim();
-    if (!body || busy) return;
+    if (!body || busy || sendingRef.current) return;
+    sendingRef.current = true;
     setBusy(true); setError("");
     try {
       const result = await matchingApi<{ message: RoomMessage }>(`${prefix}/offers/${offer.id}/room/messages/`, csrf, { client_key: crypto.randomUUID(), text: body });
       mergeMessage(result.message);
       setText("");
     } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    finally { sendingRef.current = false; setBusy(false); }
   }
 
   if (!room) return <p role="status" className="small-muted">협업방을 불러오고 있습니다…</p>;

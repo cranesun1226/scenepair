@@ -200,12 +200,23 @@ class RoomTests(TestCase):
                 "submit_work",
                 business=False,
                 kind="PLAN",
+                url="https://docs.example.com/plan",
                 note="콘티 초안",
             ).status_code,
             200,
         )
         self.offer.refresh_from_db()
         self.assertEqual(self.offer.progress, "REVIEW")
+        self.assertEqual(
+            self.progress(
+                self.creator,
+                "submit_work",
+                business=False,
+                kind="DRAFT",
+                url="javascript:alert(1)",
+            ).status_code,
+            400,
+        )
         submission = Submission.objects.get(offer=self.offer, kind="PLAN")
         self.assertEqual(
             self.progress(

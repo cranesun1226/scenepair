@@ -430,7 +430,7 @@ class MessageAdmin(admin.ModelAdmin):
         return False
 
     def save_model(self, request, obj, form, change):
-        from .services import notify_room
+        from .rooms import notify_room
 
         obj.author, obj.side, obj.kind = request.user, "operator", Message.Kind.TEXT
         super().save_model(request, obj, form, change)
@@ -501,12 +501,13 @@ class NotificationAdmin(ReadOnlyAdmin):
 
 @admin.register(ContactPreference)
 class ContactPreferenceAdmin(ReadOnlyAdmin):
-    list_display = ["user", "email_verified", "email_enabled", "phone_source"]
+    list_display = ["user", "email_verified", "email_enabled", "talk_enabled", "phone_source"]
     fields = [
         "user",
         "email",
         "email_verified",
         "email_enabled",
+        "talk_enabled",
         "phone",
         "phone_source",
     ]

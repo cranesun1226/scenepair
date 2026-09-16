@@ -574,6 +574,10 @@ def offer_action_view(side):
         data = body(request)
         action = data.get("action")
         if action == "revoke_share" and side == "creator":
+            if offer.status == "CONFIRMED":
+                raise ValidationError(
+                    "확정된 협업의 공유 철회는 포투런과 협의해 주세요."
+                )
             offer.shared_fields, offer.share_consented_at, offer.creator_contact_consent = (
                 [],
                 None,

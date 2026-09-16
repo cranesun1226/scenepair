@@ -1,7 +1,9 @@
 """협업 대화방의 메시지 기록과 진행 단계 전이를 한 곳에서 검증·처리한다."""
 
+from urllib.parse import urlsplit
+
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -52,14 +54,16 @@ def post_message(offer, author, side, text, client_key=""):
         if existing:
             return existing, False
     try:
-        message = Message.objects.create(
-            offer=offer,
-            author=author,
-            side=side,
-            kind=Message.Kind.TEXT,
-            text=text,
-            client_key=client_key,
-        )
+        # 세이브포인트로 제한해 상위 원자 블록 안에서도 중복 재시도를 안전하게 되돌린다.
+        with transaction.atomic():
+            message = Message.objects.create(
+                offer=offer,
+                author=author,
+                side=side,
+                kind=Message.Kind.TEXT,
+                text=text,
+                client_key=client_key,
+            )
     except IntegrityError:
         if not client_key:
             raise
@@ -96,6 +100,14 @@ def card(offer, author, side, card_type, text, payload=None):
     )
     notify_room(offer, exclude=author, text=text)
     return message
+
+
+def http_url(value):
+    """공개 링크는 http/https만 허용해 렌더링 시 스킴 주입을 막는다."""
+    url = value.strip()
+    if len(url) > 2000 or urlsplit(url).scheme not in ["http", "https"]:
+        raise ValidationError("http(s) 링크를 입력해 주세요.")
+    return url
 
 
 def set_progress(offer, progress):
@@ -162,12 +174,10 @@ def submit_work(offer, user, side, data):
     brief = latest_brief(offer)
     if not brief or not brief.acknowledged_at:
         raise ValidationError("제작 가이드 확인 후 제출할 수 있습니다.")
-    url = str(data.get("url", "")).strip()
     note = str(data.get("note", "")).strip()
-    if kind == Submission.Kind.DRAFT and not url:
-        raise ValidationError("초안은 일부공개 영상 링크를 함께 등록해 주세요.")
-    if len(url) > 2000 or len(note) > MESSAGE_LIMIT:
-        raise ValidationError("링크와 메모 길이를 확인해 주세요.")
+    url = http_url(str(data.get("url", "")))
+    if len(note) > MESSAGE_LIMIT:
+        raise ValidationError("메모 길이를 확인해 주세요.")
     if offer.submissions.filter(kind=kind, status=Submission.Status.SUBMITTED).exists():
         raise ValidationError("이전 제출물의 검수가 끝난 뒤 새 버전을 제출할 수 있습니다.")
     version = offer.submissions.filter(kind=kind).count() + 1
@@ -292,9 +302,7 @@ def report_live(offer, user, side, data):
         and not offer.publication.confirmed_at
     ):
         raise ValidationError("최종 승인 후 공개된 콘텐츠만 등록할 수 있습니다.")
-    url = str(data.get("url", "")).strip()
-    if not url or len(url) > 2000:
-        raise ValidationError("공개된 콘텐츠 링크를 입력해 주세요.")
+    url = http_url(str(data.get("url", "")))
     published = None
     if data.get("published_at"):
         published = parse_datetime(str(data["published_at"]))
