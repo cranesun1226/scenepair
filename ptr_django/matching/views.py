@@ -837,19 +837,23 @@ def room_events_view(side):
         async def stream():
             last, tick = last_id, 0
             deadline = time.monotonic() + 300
-            while time.monotonic() < deadline:
-                rows = await sync_to_async(_room_updates)(offer.pk, last, user.pk)
-                for row in rows:
-                    last = row["id"]
-                    yield "id: {}\ndata: {}\n\n".format(
-                        row["id"], json.dumps(row, ensure_ascii=False)
-                    )
-                tick += 1
-                if tick % 8 == 0:
-                    yield ": ping\n\n"
-                await asyncio.sleep(2)
+            try:
+                while time.monotonic() < deadline:
+                    rows = await sync_to_async(_room_updates)(offer.pk, last, user.pk)
+                    for row in rows:
+                        last = row["id"]
+                        yield "id: {}\ndata: {}\n\n".format(
+                            row["id"], json.dumps(row, ensure_ascii=False)
+                        )
+                    tick += 1
+                    if tick % 8 == 0:
+                        yield ": ping\n\n"
+                    await asyncio.sleep(2)
+                    await sync_to_async(close_old_connections)()
+                yield "event: close\ndata: {}\n\n"
+            finally:
+                # 클라이언트 중단·종료 시 스레드 풀이 쥐고 있는 DB 연결을 반환한다.
                 await sync_to_async(close_old_connections)()
-            yield "event: close\ndata: {}\n\n"
 
         response = StreamingHttpResponse(stream(), content_type="text/event-stream")
         response["Cache-Control"] = "private, no-store"
