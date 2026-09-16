@@ -93,13 +93,6 @@ class MetricSnapshot(models.Model):
                 fields=["channel", "report", "period"], name="unique_channel_report"
             )
         ]
-
-
-class AudienceSnapshot(MetricSnapshot):
-    class Meta:
-        proxy = True
-
-
 class SyncJob(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name="jobs")

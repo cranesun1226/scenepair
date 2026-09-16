@@ -2,19 +2,6 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-type ButtonProps = {
-  variant?: "primary" | "quiet" | "danger";
-  type?: "button" | "submit";
-  disabled?: boolean;
-  formNoValidate?: boolean;
-  onClick?: () => void;
-  children: ReactNode;
-};
-
-export function Button({ variant = "quiet", type = "button", disabled, formNoValidate, onClick, children }: ButtonProps) {
-  return <button className={`button ${variant}`} type={type} disabled={disabled} formNoValidate={formNoValidate} onClick={onClick}>{children}</button>;
-}
-
 export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "success" | "warn" | "danger" | "info"; children: ReactNode }) {
   return <span className={`status-badge tone-${tone}`}>{children}</span>;
 }
@@ -142,15 +129,6 @@ export function Chips({ label, options, values, onChange, exclusive, noneLabel }
       })}
       {noneLabel ? <button type="button" className={values.length ? "chip" : "chip active"} aria-pressed={!values.length} onClick={() => onChange([])}>{noneLabel}</button> : null}
     </div>
-  </div>;
-}
-
-export function Switch({ label, checked, onChange, disabled, hint }: { label: ReactNode; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean; hint?: string }) {
-  return <div className="switch-field">
-    <button type="button" role="switch" aria-checked={checked} aria-label={typeof label === "string" ? label : undefined} className={checked ? "switch active" : "switch"} disabled={disabled} onClick={() => onChange(!checked)}>
-      <span className="switch-knob" aria-hidden="true" />
-    </button>
-    <span className="switch-text">{label}{hint ? <small>{hint}</small> : null}</span>
   </div>;
 }
 
