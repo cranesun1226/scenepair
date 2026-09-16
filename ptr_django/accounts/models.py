@@ -23,4 +23,3 @@ class KakaoAttempt(models.Model):
     consumed = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=timezone.now)
 
-

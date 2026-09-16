@@ -20,7 +20,21 @@ urlpatterns = [
     path("campaigns/<uuid:campaign_id>/close/", views.close_campaign),
     path("offers/", views.offers_view("business")),
     path("offers/<uuid:offer_id>/action/", views.offer_action_view("business")),
-    path("offers/<uuid:offer_id>/discussion/", views.discussion_view("business")),
+    path("offers/<uuid:offer_id>/room/", views.room_view("business")),
+    path("offers/<uuid:offer_id>/room/messages/", views.room_messages_view("business")),
+    path("offers/<uuid:offer_id>/room/read/", views.room_read_view("business")),
+    path("offers/<uuid:offer_id>/room/progress/", views.room_progress_view("business")),
+    path("offers/<uuid:offer_id>/room/events/", views.room_events_view("business")),
+    path("offers/<uuid:offer_id>/room/files/", views.room_file_upload_view("business")),
+    path(
+        "offers/<uuid:offer_id>/room/files/<uuid:file_id>/",
+        views.room_file_download_view("business"),
+    ),
+    path("phrases/", views.quick_phrases_view("business")),
+    path(
+        "phrases/<int:phrase_id>/delete/",
+        views.quick_phrase_delete_view("business"),
+    ),
     path("notifications/", views.notifications_view("business")),
     path("notifications/<int:notification_id>/read/", views.read_notification_view("business")),
 ]

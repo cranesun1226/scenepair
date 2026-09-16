@@ -171,6 +171,15 @@ class MatchOffer(models.Model):
         EXPIRED = "EXPIRED", "응답 기한 만료"
         WITHDRAWN = "WITHDRAWN", "제안 종료"
 
+    class Progress(models.TextChoices):
+        NONE = "NONE", "조건 협의"
+        BRIEF = "BRIEF", "가이드 확인"
+        PRODUCTION = "PRODUCTION", "제작 중"
+        REVIEW = "REVIEW", "검수 중"
+        SCHEDULED = "SCHEDULED", "공개 예정"
+        LIVE = "LIVE", "공개됨"
+        SETTLED = "SETTLED", "정산 확인됨"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     campaign = models.ForeignKey(Campaign, on_delete=models.CASCADE, related_name="offers")
     channel = models.ForeignKey(
@@ -191,6 +200,9 @@ class MatchOffer(models.Model):
     business_approved_version = models.PositiveIntegerField(default=0)
     creator_approved_version = models.PositiveIntegerField(default=0)
     confirmed_at = models.DateTimeField(null=True, blank=True)
+    progress = models.CharField(
+        "협업 진행 단계", max_length=16, choices=Progress, default=Progress.NONE
+    )
     expires_at = models.DateTimeField("제안 응답 기한")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -208,25 +220,266 @@ class MatchOffer(models.Model):
         ]
 
 
-class Discussion(models.Model):
-    offer = models.ForeignKey(MatchOffer, on_delete=models.CASCADE, related_name="discussion")
+class Message(models.Model):
+    """협업 대화의 한 항목. 기록 보존을 위해 수정·삭제하지 않는다."""
+
+    class Kind(models.TextChoices):
+        TEXT = "TEXT", "메시지"
+        SYSTEM = "SYSTEM", "진행 기록"
+        CARD = "CARD", "진행 카드"
+
+    offer = models.ForeignKey(MatchOffer, on_delete=models.CASCADE, related_name="messages")
     author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     side = models.CharField(
         max_length=16, choices=[("business", "기업"), ("creator", "유튜버"), ("operator", "포투런")]
     )
+    kind = models.CharField("항목 종류", max_length=12, choices=Kind, default=Kind.TEXT)
     text = models.TextField()
+    payload = models.JSONField("카드·기록 데이터", default=dict)
+    client_key = models.CharField("보낸 쪽 중복 방지 키", max_length=64, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        verbose_name = "협의 기록"
-        verbose_name_plural = "협의 기록"
+        verbose_name = "협업 대화"
+        verbose_name_plural = "협업 대화"
+        ordering = ["id"]
+        indexes = [models.Index(fields=["offer", "id"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["offer", "author", "client_key"],
+                condition=Q(client_key__gt=""),
+                name="one_matching_message_per_client_key",
+            )
+        ]
+
+
+class RoomFile(models.Model):
+    """협업 대화에 첨부된 자료. 방 참여자만 내려받을 수 있고 삭제하지 않는다."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    offer = models.ForeignKey(MatchOffer, on_delete=models.CASCADE, related_name="files")
+    uploader = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL
+    )
+    filename = models.CharField(max_length=120)
+    content_type = models.CharField(max_length=64)
+    content = models.BinaryField()
+    size = models.PositiveIntegerField()
+    message = models.ForeignKey(
+        Message, null=True, blank=True, on_delete=models.SET_NULL, related_name="files"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "협업 첨부 자료"
+        verbose_name_plural = "협업 첨부 자료"
+
+
+class QuickPhrase(models.Model):
+    """협업 대화 입력창에서 바로 넣는 사용자별 자주 쓰는 문구."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="quick_phrases"
+    )
+    surface = models.CharField(
+        max_length=16, choices=[("business", "기업"), ("creator", "유튜버")]
+    )
+    text = models.CharField(max_length=200)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "자주 쓰는 문구"
+        verbose_name_plural = "자주 쓰는 문구"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "surface", "text"], name="one_phrase_per_surface_text"
+            )
+        ]
+
+
+class RoomReadCursor(models.Model):
+    """참여자별 협업 대화 읽음 위치."""
+
+    offer = models.ForeignKey(MatchOffer, on_delete=models.CASCADE, related_name="read_cursors")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    last_read_id = models.BigIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "대화 읽음 위치"
+        verbose_name_plural = "대화 읽음 위치"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["offer", "user"], name="one_read_cursor_per_room_member"
+            )
+        ]
+
+
+class Brief(models.Model):
+    """기업이 전달하고 유튜버가 확인하는 제작 가이드 버전."""
+
+    offer = models.ForeignKey(MatchOffer, on_delete=models.CASCADE, related_name="briefs")
+    version = models.PositiveIntegerField()
+    key_points = models.TextField("소구 포인트·핵심 키워드", blank=True)
+    required = models.TextField("필수 메시지·광고 표기", blank=True)
+    forbidden = models.TextField("금지 표현·주의 사항", blank=True)
+    notes = models.TextField("제품 발송·촬영·일정 안내", blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL
+    )
+    created_by_side = models.CharField(
+        max_length=16, choices=[("business", "기업"), ("operator", "포투런")]
+    )
+    acknowledged_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="acknowledged_briefs",
+    )
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "제작 가이드"
+        verbose_name_plural = "제작 가이드"
+        constraints = [
+            models.UniqueConstraint(fields=["offer", "version"], name="one_brief_per_version")
+        ]
+
+
+class Submission(models.Model):
+    """기획안·가편집본 등 검수를 위해 유튜버가 제출한 산출물 버전."""
+
+    class Kind(models.TextChoices):
+        PLAN = "PLAN", "기획안·콘티"
+        DRAFT = "DRAFT", "영상 초안"
+
+    class Status(models.TextChoices):
+        SUBMITTED = "SUBMITTED", "검수 대기"
+        CHANGES_REQUESTED = "CHANGES_REQUESTED", "수정 요청"
+        APPROVED = "APPROVED", "승인"
+
+    offer = models.ForeignKey(MatchOffer, on_delete=models.CASCADE, related_name="submissions")
+    kind = models.CharField("산출물 종류", max_length=12, choices=Kind)
+    version = models.PositiveIntegerField()
+    url = models.URLField("일부공개 영상·자료 링크", blank=True)
+    note = models.TextField("제출 메모", blank=True)
+    status = models.CharField("검수 상태", max_length=20, choices=Status, default=Status.SUBMITTED)
+    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    review_note = models.TextField("검수 의견", blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_submissions",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "검수 제출물"
+        verbose_name_plural = "검수 제출물"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["offer", "kind", "version"], name="one_submission_per_version"
+            )
+        ]
+
+
+class ReviewComment(models.Model):
+    """제출물에 다는 타임코드 기반 검수 의견. 해결 여부를 추적한다."""
+
+    class Kind(models.TextChoices):
+        REQUIRED = "REQUIRED", "필수 수정"
+        SUGGESTION = "SUGGESTION", "권고"
+        QUESTION = "QUESTION", "질문"
+
+    submission = models.ForeignKey(
+        Submission, on_delete=models.CASCADE, related_name="comments"
+    )
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    side = models.CharField(
+        max_length=16, choices=[("business", "기업"), ("creator", "유튜버"), ("operator", "포투런")]
+    )
+    seconds = models.PositiveIntegerField("영상 위치(초)", null=True, blank=True)
+    kind = models.CharField("의견 종류", max_length=12, choices=Kind, default=Kind.REQUIRED)
+    text = models.TextField()
+    resolved = models.BooleanField("반영 완료", default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "검수 의견"
+        verbose_name_plural = "검수 의견"
+
+
+class Publication(models.Model):
+    """콘텐츠 공개 확인 기록. URL과 광고 표기 체크를 보존한다."""
+
+    offer = models.OneToOneField(MatchOffer, on_delete=models.CASCADE, related_name="publication")
+    url = models.URLField("공개 콘텐츠 링크")
+    video_id = models.CharField("유튜브 영상 ID", max_length=64, blank=True)
+    metrics = models.JSONField("공개 성과(조회수·좋아요·댓글)", default=dict)
+    metrics_at = models.DateTimeField("성과 집계 시각", null=True, blank=True)
+    published_at = models.DateTimeField("공개 시각", null=True, blank=True)
+    checks = models.JSONField("공개 확인 항목", default=dict)
+    reported_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="confirmed_publications",
+    )
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "공개 확인"
+        verbose_name_plural = "공개 확인"
+
+
+class Settlement(models.Model):
+    """외부에서 진행한 지급의 완료 확인 기록."""
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "지급 대기"
+        PAID = "PAID", "지급 완료 보고"
+        CONFIRMED = "CONFIRMED", "수령 확인"
+
+    offer = models.OneToOneField(MatchOffer, on_delete=models.CASCADE, related_name="settlement")
+    status = models.CharField("정산 상태", max_length=12, choices=Status, default=Status.PENDING)
+    amount = models.PositiveBigIntegerField("지급액(원)", null=True, blank=True)
+    note = models.TextField("지급 조건 메모", blank=True)
+    reported_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reported_settlements",
+    )
+    reported_at = models.DateTimeField(null=True, blank=True)
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="confirmed_settlements",
+    )
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "정산 확인"
+        verbose_name_plural = "정산 확인"
 
 
 class Notification(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     surface = models.CharField(max_length=16, choices=[("business", "기업"), ("creator", "유튜버")])
     text = models.CharField(max_length=300)
-    target = models.CharField("이동할 화면", max_length=24, blank=True)
+    target = models.CharField("이동할 화면", max_length=64, blank=True)
     read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     email_status = models.CharField(max_length=16, default="PENDING")

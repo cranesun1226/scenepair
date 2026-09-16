@@ -44,15 +44,14 @@ def callback_uri(surface):
 
 def authorization_url(state, surface):
     # 콘솔에서 승인된 동의항목만 사용한다. 전화번호 미제공으로 가입을 막지 않는다.
-    return "https://kauth.kakao.com/oauth/authorize?" + urlencode(
-        {
-            "client_id": settings.KAKAO_REST_API_KEY,
-            "redirect_uri": callback_uri(surface),
-            "response_type": "code",
-            "state": state,
-            **({"service_terms": ",".join(required_terms_tags())} if settings.KAKAO_SIGNUP_TERMS_TAGS else {}),
-        }
-    )
+    params = {
+        "client_id": settings.KAKAO_REST_API_KEY,
+        "redirect_uri": callback_uri(surface),
+        "response_type": "code",
+        "state": state,
+        **({"service_terms": ",".join(required_terms_tags())} if settings.KAKAO_SIGNUP_TERMS_TAGS else {}),
+    }
+    return "https://kauth.kakao.com/oauth/authorize?" + urlencode(params)
 
 
 def required_terms_tags():
@@ -182,10 +181,11 @@ def exchange_code(code, surface):
     hashed_subject = subject_hash(subject)
     # 토큰은 이 요청 안에서만 사용하고, 신규 가입의 실제 카카오 동의 내역만 보존한다.
     terms = [] if KakaoIdentity.objects.filter(subject_hash=hashed_subject).exists() else signup_terms(token, subject)
-    return {
+    result = {
         "subject_hash": hashed_subject,
         "name": str(profile.get("nickname", ""))[:150] if isinstance(profile, dict) else "",
         "email": email,
         "phone": phone,
         "signup_terms": terms,
     }
+    return result

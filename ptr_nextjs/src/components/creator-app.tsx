@@ -126,7 +126,7 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
 
   function openNotification(target: string) {
     setBellOpen(false); setError("");
-    if (["offers", "ongoing"].includes(target)) { setTab("collab"); setCollabSection("offers"); }
+    if (["offers", "ongoing", "room"].includes(target)) { setTab("collab"); setCollabSection("offers"); }
     else if (target === "profile") { setTab("collab"); setCollabSection("profile"); }
     else setTab("settings");
   }

@@ -189,7 +189,7 @@ export function BusinessApp({ notice }: { notice?: string }) {
 
   function openNotification(target: string) {
     setBellOpen(false); setError(""); setSuccess("");
-    setTab(target === "profile" ? "settings" : ["requests", "offers", "settings", "home"].includes(target) ? target : "home");
+    setTab(target === "profile" ? "settings" : ["requests", "settings", "home"].includes(target) ? target : ["offers", "ongoing", "room"].includes(target) ? "offers" : "home");
   }
 
   const business = session?.business;

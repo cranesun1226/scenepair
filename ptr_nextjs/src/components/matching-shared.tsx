@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { number, timestamp } from "@/lib/creator-api";
 import { countryLabel } from "@/lib/creator-labels";
 import { matchingApi, type MatchingNotification, type Offer } from "@/lib/matching-api";
+import { CollabRoom } from "./collab-room";
 import { Badge } from "./ui";
 
 const OFFER_TONES: Record<string, "neutral" | "success" | "warn" | "info"> = { SENT: "warn", COUNTER: "warn", INTERESTED: "info", SELECTED: "info", CONFIRMED: "success", DECLINED: "neutral", WITHDRAWN: "neutral", EXPIRED: "neutral" };
@@ -40,12 +41,12 @@ function SharedStatistics({ offer }: { offer: Offer }) {
 function OfferCard({ offer, side, csrf, reload, setError }: { offer: Offer; side: "business" | "creator"; csrf: string; reload: () => Promise<void>; setError: (error: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
   const [fee, setFee] = useState(String(offer.creator_fee || offer.proposed_fee));
   const [idea, setIdea] = useState(offer.idea);
   const [schedule, setSchedule] = useState(offer.available_schedule);
   const [summary, setSummary] = useState(offer.shared_fields.includes("summary"));
   const [audience, setAudience] = useState(offer.shared_fields.includes("audience"));
-  const [text, setText] = useState("");
   const prefix = side === "business" ? "business" : "matching";
   const expiresMs = new Date(offer.expires_at).getTime();
   const expired = expiresMs <= Date.now();
@@ -61,16 +62,11 @@ function OfferCard({ offer, side, csrf, reload, setError }: { offer: Offer; side
     catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
-  async function sendDiscussion(event: React.FormEvent) {
-    event.preventDefault(); setBusy(true); setError("");
-    try { await matchingApi(`${prefix}/offers/${offer.id}/discussion/`, csrf, { text }); setText(""); await reload(); }
-    catch (error) { setError((error as Error).message); }
-    finally { setBusy(false); }
-  }
   const sharedFields = [...(summary ? ["summary"] : []), ...(audience ? ["audience"] : [])];
 
   return <article className="matching-card offer-card">
-    <div className="card-heading"><div><p className="eyebrow">{offer.campaign.title}</p><h3>{side === "business" ? offer.channel_title : offer.campaign.brand}</h3></div><Badge tone={expired && ["SENT", "COUNTER", "INTERESTED"].includes(offer.status) ? "warn" : OFFER_TONES[offer.status] || "neutral"}>{expired && ["SENT", "COUNTER", "INTERESTED"].includes(offer.status) ? "응답 기한 만료" : offer.status_label}</Badge></div>
+    <div className="card-heading"><div><p className="eyebrow">{offer.campaign.title}</p><h3>{side === "business" ? offer.channel_title : offer.campaign.brand}{offer.room?.unread ? <span className="unread-badge" aria-label={`읽지 않은 메시지 ${offer.room.unread}개`}>{offer.room.unread > 9 ? "9+" : offer.room.unread}</span> : null}</h3></div><Badge tone={expired && ["SENT", "COUNTER", "INTERESTED"].includes(offer.status) ? "warn" : OFFER_TONES[offer.status] || "neutral"}>{expired && ["SENT", "COUNTER", "INTERESTED"].includes(offer.status) ? "응답 기한 만료" : offer.status_label}</Badge></div>
+    {offer.room && offer.status !== "INTERESTED" && (offer.room.open || offer.room.last_text) ? <p className="room-summary-line">{offer.room.progress_label}{offer.room.last_text ? ` · ${offer.room.last_text}` : ""}</p> : null}
     {side === "creator" ? <p className="small-muted">{offer.company_name} · {offer.company_verification}</p> : <p className="small-muted">유튜버가 참여 의향과 기업 공유를 승인한 후보입니다.</p>}
     <div className="offer-summary"><p>제안 보수 <strong>{number(offer.proposed_fee)}원</strong>{offer.creator_fee ? ` · 유튜버 희망 ${number(offer.creator_fee)}원` : ""}</p>{["SENT", "COUNTER", "INTERESTED"].includes(offer.status) ? <p>응답 기한 <strong className={`d-day${expired || daysLeft <= 2 ? " urgent" : ""}`}>{expired ? "만료" : daysLeft <= 0 ? "오늘 마감" : `D-${daysLeft}`}</strong> <span className="small-muted">{dateOf(offer.expires_at)}</span></p> : null}</div>
     <details className="campaign-details"><summary>캠페인 조건 확인</summary><dl className="detail-list">{[["브랜드·제품", offer.campaign.brand], ["목표", offer.campaign.objective], ["목표 시청자", offer.campaign.audience], ["기업 총예산", `${number(offer.campaign.budget_min)}~${number(offer.campaign.budget_max)}원`], ["콘텐츠 형식", offer.campaign.format], ["일정", offer.campaign.schedule], ["산출물·필수 메시지", offer.campaign.deliverables], ["활용 권리", offer.campaign.rights], ["수정 횟수", `${offer.campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>{offer.campaign.product_url ? <a href={offer.campaign.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}</details>
@@ -86,11 +82,11 @@ function OfferCard({ offer, side, csrf, reload, setError }: { offer: Offer; side
     {offer.final_terms ? <section className="final-terms"><h4>최종 거래 조건 · 버전 {offer.terms_version}</h4><p className="preserve-text">{offer.final_terms}</p><p className="small-muted">포투런 이용료는 무료입니다. 광고 보수 지급·계약은 외부에서 진행합니다. 양쪽이 같은 버전을 승인해야 조건이 확정됩니다.</p>{offer.status === "SELECTED" && active ? <button className="button primary" disabled={busy || approved === offer.terms_version} onClick={() => void act("approve_terms", { terms_version: offer.terms_version })}>{approved === offer.terms_version ? "승인 완료 · 상대방 확인 대기" : "최종 조건 승인"}</button> : null}</section> : null}
     {["INTERESTED", "SELECTED", "CONFIRMED"].includes(offer.status) ? (() => {
       const manage = <>
-        <section className="discussion"><h4>포투런과 함께 협의하기</h4>{offer.discussion.map(item => <div className="discussion-message" key={item.id}><strong>{item.side === "business" ? "기업" : item.side === "creator" ? "유튜버" : "포투런"}</strong><p className="preserve-text">{item.text}</p><span className="small-muted">{timestamp(item.created_at)}</span></div>)}{!["CLOSED", "COMPLETED"].includes(offer.campaign.status) ? <form className="matching-form" onSubmit={sendDiscussion}><label>협의 내용<textarea required maxLength={3000} value={text} onChange={e => setText(e.target.value)} placeholder="조건 변경이나 문의를 남겨주세요. 포투런이 조율합니다." /></label><button className="button quiet" disabled={busy} type="submit">협의 내용 보내기</button></form> : null}</section>
+        <CollabRoom offer={offer} side={side} csrf={csrf} onChanged={reload} />
         {["SELECTED", "CONFIRMED"].includes(offer.status) ? <section className="contact-sharing"><label className="consent"><input type="checkbox" className="check" checked={offer.contact_consent} disabled={busy} onChange={e => void act("contact", { consent: e.target.checked })} /><span>이 상대방에게 확인된 계정 이메일 공유를 승인합니다. 양쪽이 승인할 때만 표시됩니다.</span></label>{offer.contacts ? <p className="preserve-text">기업: {offer.contacts.business}<br />유튜버: {offer.contacts.creator}</p> : null}</section> : null}
         {side === "creator" ? <button className="button quiet" disabled={busy} onClick={() => void act("revoke_share")}>기업에 대한 정보 공유 철회</button> : null}
       </>;
-      return offer.status === "INTERESTED" ? <details className="offer-manage"><summary>협의·공유 관리</summary>{manage}</details> : manage;
+      return offer.status === "INTERESTED" ? <details className="offer-manage" onToggle={e => { if ((e.target as HTMLDetailsElement).open) setManageOpen(true); }}><summary>협의·공유 관리{offer.room?.unread ? ` · 새 메시지 ${offer.room.unread}개` : ""}</summary>{manageOpen ? manage : null}</details> : manage;
     })() : null}
   </article>;
 }

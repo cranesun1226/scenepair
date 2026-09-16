@@ -88,7 +88,12 @@ def bounce(code=None, destination="/"):
 def me(request):
     user = request.user
     authenticated = user.is_authenticated and CreatorProfile.objects.filter(user=user).exists()
-    contact = {"email": "", "email_enabled": False, "email_verified": False, "email_available": False}
+    contact = {
+        "email": "",
+        "email_enabled": False,
+        "email_verified": False,
+        "email_available": False,
+    }
     if authenticated:
         from matching.models import ContactPreference
         from matching.services import email_ready

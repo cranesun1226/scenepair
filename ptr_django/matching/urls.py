@@ -7,7 +7,21 @@ urlpatterns = [
     path("channels/<uuid:channel_id>/profile/save/", views.save_collaboration),
     path("offers/", views.offers_view("creator")),
     path("offers/<uuid:offer_id>/action/", views.offer_action_view("creator")),
-    path("offers/<uuid:offer_id>/discussion/", views.discussion_view("creator")),
+    path("offers/<uuid:offer_id>/room/", views.room_view("creator")),
+    path("offers/<uuid:offer_id>/room/messages/", views.room_messages_view("creator")),
+    path("offers/<uuid:offer_id>/room/read/", views.room_read_view("creator")),
+    path("offers/<uuid:offer_id>/room/progress/", views.room_progress_view("creator")),
+    path("offers/<uuid:offer_id>/room/events/", views.room_events_view("creator")),
+    path("offers/<uuid:offer_id>/room/files/", views.room_file_upload_view("creator")),
+    path(
+        "offers/<uuid:offer_id>/room/files/<uuid:file_id>/",
+        views.room_file_download_view("creator"),
+    ),
+    path("phrases/", views.quick_phrases_view("creator")),
+    path(
+        "phrases/<int:phrase_id>/delete/",
+        views.quick_phrase_delete_view("creator"),
+    ),
     path("notifications/", views.notifications_view("creator")),
     path("notifications/<int:notification_id>/read/", views.read_notification_view("creator")),
 ]

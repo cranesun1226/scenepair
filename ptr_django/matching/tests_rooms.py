@@ -1,0 +1,695 @@
+"""협업 대화방의 권한·읽음·진행 전이와 알림 경계를 검증한다."""
+
+import asyncio
+import base64
+import json
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import (
+    AsyncClient,
+    Client,
+    TestCase,
+    TransactionTestCase,
+    override_settings,
+)
+from django.utils import timezone
+
+from creators import google
+from creators.models import Channel, CreatorProfile, OAuthGrant, Video
+
+from . import rooms
+from .models import (
+    BusinessAccount,
+    Campaign,
+    CollaborationProfile,
+    MatchOffer,
+    Message,
+    Notification,
+    Publication,
+    QuickPhrase,
+    RoomReadCursor,
+    Submission,
+)
+from .services import refresh_publications
+
+KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
+CAMPAIGN = {
+    "title": "검증용 캠페인",
+    "brand": "검증용 브랜드",
+    "category": "생활·리빙",
+    "objective": "브랜드·제품 인지도",
+    "audience": "상관 없음",
+    "budget_min": 1000000,
+    "budget_max": 2000000,
+    "format": "롱폼 영상 PPL",
+    "schedule": "협의",
+    "deliverables": "영상 1건",
+    "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
+    "revisions": 1,
+}
+
+
+@override_settings(
+    GOOGLE_CLIENT_ID="synthetic-client",
+    GOOGLE_CLIENT_SECRET="synthetic-secret",
+    YOUTUBE_TOKEN_ENCRYPTION_KEY=KEY,
+    MATCHING_EMAIL_ENABLED=False,
+)
+class RoomTests(TestCase):
+    def setUp(self):
+        self.brand_user = get_user_model().objects.create_user(username="room-business-test")
+        self.creator_user = get_user_model().objects.create_user(username="room-creator-test")
+        self.other = get_user_model().objects.create_user(username="room-other-test")
+        self.business = BusinessAccount.objects.create(
+            user=self.brand_user,
+            name="검증기업",
+            website="https://brand.example.com",
+            representative="검증 담당자",
+            status="EMAIL_CONFIRMED",
+        )
+        CreatorProfile.objects.create(user=self.creator_user)
+        CreatorProfile.objects.create(user=self.other)
+        self.channel = Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="synthetic-room-channel",
+            metadata={"title": "검증 채널"},
+            status="CONNECTED",
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        CollaborationProfile.objects.create(
+            channel=self.channel,
+            available=True,
+            consented_at=timezone.now(),
+        )
+        self.campaign = Campaign.objects.create(
+            business=self.business, status="AGREED", **CAMPAIGN
+        )
+        self.offer = MatchOffer.objects.create(
+            campaign=self.campaign,
+            channel=self.channel,
+            status="CONFIRMED",
+            proposed_fee=1000000,
+            creator_fee=1000000,
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+        self.brand = Client(HTTP_HOST="localhost:3200")
+        self.creator = Client(HTTP_HOST="localhost:3100")
+        self.brand.force_login(self.brand_user)
+        self.brand.cookies["porturun_business_session"] = self.brand.cookies[
+            "porturun_influencer_session"
+        ].value
+        self.creator.force_login(self.creator_user)
+
+    def post(self, client, path, data):
+        return client.post(path, json.dumps(data), content_type="application/json")
+
+    def room(self, client, business=True, **params):
+        base = "/api/business" if business else "/api/matching"
+        query = ("?" + "&".join(f"{k}={v}" for k, v in params.items())) if params else ""
+        return client.get(f"{base}/offers/{self.offer.pk}/room/{query}")
+
+    def message(self, client, text, business=True, **extra):
+        base = "/api/business" if business else "/api/matching"
+        return self.post(
+            client, f"{base}/offers/{self.offer.pk}/room/messages/", {"text": text, **extra}
+        )
+
+    def progress(self, client, action, business=True, **extra):
+        base = "/api/business" if business else "/api/matching"
+        return self.post(
+            client, f"{base}/offers/{self.offer.pk}/room/progress/", {"action": action, **extra}
+        )
+
+    def test_room_is_scoped_to_participants(self):
+        self.assertEqual(self.room(self.brand).status_code, 200)
+        self.assertEqual(self.room(self.creator, business=False).status_code, 200)
+        outsider = Client(HTTP_HOST="localhost:3100")
+        outsider.force_login(self.other)
+        self.assertEqual(self.room(outsider, business=False).status_code, 404)
+        self.assertEqual(self.message(outsider, "침입", business=False).status_code, 404)
+        self.assertEqual(
+            self.creator.get(f"/api/business/offers/{self.offer.pk}/room/").status_code, 404
+        )
+
+    def test_message_idempotency_unread_and_read_cursor(self):
+        first = self.message(self.brand, "안녕하세요", client_key="key-1")
+        self.assertEqual(first.status_code, 201)
+        again = self.message(self.brand, "안녕하세요", client_key="key-1")
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(Message.objects.filter(offer=self.offer).count(), 1)
+        room = self.room(self.creator, business=False).json()["room"]
+        self.assertEqual(room["unread"], 1)
+        self.assertEqual(room["messages"][0]["mine"], False)
+        last = room["last_id"]
+        self.post(
+            self.creator,
+            f"/api/matching/offers/{self.offer.pk}/room/read/",
+            {"last_read_id": last},
+        )
+        self.assertEqual(RoomReadCursor.objects.get(user=self.creator_user).last_read_id, last)
+        self.assertEqual(self.room(self.creator, business=False).json()["room"]["unread"], 0)
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.creator_user, text__contains="새 메시지"
+            ).exists()
+        )
+
+    def test_incremental_room_fetch(self):
+        self.message(self.brand, "첫 번째")
+        state = self.room(self.creator, business=False).json()["room"]
+        self.message(self.creator, "두 번째", business=False)
+        delta = self.room(self.creator, business=False, after=state["last_id"]).json()["room"]
+        self.assertEqual([m["text"] for m in delta["messages"]], ["두 번째"])
+        self.assertEqual(delta["messages"][0]["mine"], True)
+
+    def test_full_collaboration_flow(self):
+        self.assertEqual(self.progress(self.brand, "submit_work").status_code, 400)
+        self.assertEqual(
+            self.progress(
+                self.creator, "share_brief", business=False, key_points="소구"
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.progress(
+                self.brand,
+                "share_brief",
+                key_points="핵심 소구",
+                required="유료 광고 표기",
+            ).status_code,
+            200,
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "BRIEF")
+        self.assertEqual(
+            self.progress(self.creator, "submit_work", business=False, kind="PLAN").status_code,
+            400,
+        )
+        self.assertEqual(
+            self.progress(self.creator, "acknowledge_brief", business=False).status_code, 200
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "PRODUCTION")
+
+        self.assertEqual(
+            self.progress(
+                self.creator,
+                "submit_work",
+                business=False,
+                kind="PLAN",
+                url="https://docs.example.com/plan",
+                note="콘티 초안",
+            ).status_code,
+            200,
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "REVIEW")
+        self.assertEqual(
+            self.progress(
+                self.creator,
+                "submit_work",
+                business=False,
+                kind="DRAFT",
+                url="javascript:alert(1)",
+            ).status_code,
+            400,
+        )
+        submission = Submission.objects.get(offer=self.offer, kind="PLAN")
+        self.assertEqual(
+            self.progress(
+                self.brand, "review", submission_id=submission.pk, decision="approve"
+            ).status_code,
+            200,
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "PRODUCTION")
+
+        self.assertEqual(
+            self.progress(
+                self.creator,
+                "submit_work",
+                business=False,
+                kind="DRAFT",
+                url="https://youtu.be/synthetic",
+            ).status_code,
+            200,
+        )
+        draft = Submission.objects.get(offer=self.offer, kind="DRAFT")
+        self.assertEqual(
+            self.progress(
+                self.brand,
+                "review",
+                submission_id=draft.pk,
+                decision="changes",
+                note="인트로 수정",
+                comments=[{"seconds": 63, "kind": "REQUIRED", "text": "1:03 자막 오타"}],
+            ).status_code,
+            200,
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "PRODUCTION")
+        comment = draft.comments.get()
+        self.assertEqual(comment.seconds, 63)
+        self.assertEqual(
+            self.progress(
+                self.creator,
+                "resolve_comment",
+                business=False,
+                comment_id=comment.pk,
+                resolved=True,
+            ).status_code,
+            200,
+        )
+        self.assertTrue(draft.comments.get().resolved)
+
+        self.assertEqual(
+            self.progress(
+                self.creator,
+                "submit_work",
+                business=False,
+                kind="DRAFT",
+                url="https://youtu.be/synthetic-v2",
+            ).status_code,
+            200,
+        )
+        draft_v2 = Submission.objects.get(offer=self.offer, kind="DRAFT", version=2)
+        self.assertEqual(
+            self.progress(
+                self.brand, "review", submission_id=draft_v2.pk, decision="approve"
+            ).status_code,
+            200,
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "SCHEDULED")
+
+        self.assertEqual(
+            self.progress(
+                self.creator,
+                "report_live",
+                business=False,
+                url="https://youtu.be/synthetic-live",
+            ).status_code,
+            200,
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "LIVE")
+        self.assertEqual(
+            self.progress(
+                self.brand,
+                "verify_live",
+                checks={"paid_promotion": True, "description_tag": True, "link_works": True},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.progress(self.brand, "report_settlement", note="계약금액 송금").status_code,
+            200,
+        )
+        self.assertEqual(
+            self.progress(self.creator, "confirm_settlement", business=False).status_code, 200
+        )
+        self.offer.refresh_from_db()
+        self.campaign.refresh_from_db()
+        self.assertEqual(self.offer.progress, "SETTLED")
+        self.assertEqual(self.campaign.status, "COMPLETED")
+        kinds = [m.kind for m in self.offer.messages.all()]
+        self.assertIn("CARD", kinds)
+        self.assertIn("SYSTEM", kinds)
+        self.assertTrue(
+            Notification.objects.filter(user=self.brand_user).exists()
+            and Notification.objects.filter(user=self.creator_user).exists()
+        )
+
+    def test_progress_requires_confirmed_offer(self):
+        self.offer.status = "SELECTED"
+        self.offer.save(update_fields=["status"])
+        self.assertEqual(
+            self.progress(self.brand, "share_brief", key_points="소구").status_code, 400
+        )
+        self.assertEqual(self.message(self.brand, "협의 메시지").status_code, 201)
+
+    def test_chat_closed_after_campaign_done(self):
+        self.campaign.status = "COMPLETED"
+        self.campaign.save(update_fields=["status"])
+        self.assertEqual(self.message(self.brand, "완료 후 메시지").status_code, 400)
+        self.assertEqual(self.room(self.brand).status_code, 200)
+        self.assertFalse(self.room(self.brand).json()["room"]["open"])
+
+    def test_revision_limit_warning(self):
+        self.progress(self.brand, "share_brief", key_points="소구")
+        self.progress(self.creator, "acknowledge_brief", business=False)
+        for version in [1, 2]:
+            self.progress(
+                self.creator,
+                "submit_work",
+                business=False,
+                kind="DRAFT",
+                url=f"https://youtu.be/v{version}",
+            )
+            submission = Submission.objects.get(
+                offer=self.offer, kind="DRAFT", version=version
+            )
+            self.progress(
+                self.brand,
+                "review",
+                submission_id=submission.pk,
+                decision="changes",
+                note=f"수정 {version}",
+            )
+        card = (
+            Message.objects.filter(offer=self.offer, kind="CARD")
+            .order_by("-id")
+            .first()
+        )
+        self.assertIn("수정 횟수", card.text)
+
+    def test_brief_versioning_relocks_acknowledgement(self):
+        self.progress(self.brand, "share_brief", key_points="v1")
+        self.progress(self.creator, "acknowledge_brief", business=False)
+        self.progress(self.brand, "share_brief", key_points="v2")
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "BRIEF")
+        room = self.room(self.creator, business=False).json()["room"]
+        self.assertEqual(room["brief"]["version"], 2)
+        self.assertIsNone(room["brief"]["acknowledged_at"])
+
+    def upload(self, client, name, content, business=True):
+        base = "/api/business" if business else "/api/matching"
+        return client.post(
+            f"{base}/offers/{self.offer.pk}/room/files/",
+            {"file": SimpleUploadedFile(name, content)},
+        )
+
+    def test_file_upload_attach_and_download(self):
+        upload = self.upload(self.brand, "기획안.pdf", b"%PDF-1.4 sample")
+        self.assertEqual(upload.status_code, 201)
+        file_id = upload.json()["file"]["id"]
+        # 텍스트 없이 파일만 보낼 수 있다.
+        sent = self.message(self.brand, "", file_ids=[file_id])
+        self.assertEqual(sent.status_code, 201)
+        payload = sent.json()["message"]["payload"]
+        self.assertEqual(payload["files"][0]["filename"], "기획안.pdf")
+        # 이미 사용한 파일은 다시 첨부할 수 없다.
+        self.assertEqual(self.message(self.brand, "재사용", file_ids=[file_id]).status_code, 400)
+        # 상대방이 내려받을 수 있고, 무관한 사용자는 거부된다.
+        base = f"/api/matching/offers/{self.offer.pk}/room/files/{file_id}/"
+        response = self.creator.get(base)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"%PDF-1.4 sample")
+        self.assertIn("attachment", response["Content-Disposition"])
+        outsider = Client(HTTP_HOST="localhost:3100")
+        outsider.force_login(self.other)
+        self.assertEqual(outsider.get(base).status_code, 404)
+        # 다른 사람이 올린 파일은 내 메시지에 붙일 수 없다.
+        others = self.upload(self.creator, "상대방.pdf", b"%PDF-1.4 x", business=False)
+        other_id = others.json()["file"]["id"]
+        self.assertEqual(
+            self.message(self.brand, "가로채기", file_ids=[other_id]).status_code, 400
+        )
+
+    def test_file_upload_rejects_bad_type_and_closed_room(self):
+        self.assertEqual(self.upload(self.brand, "악성.exe", b"MZ fake").status_code, 400)
+        self.assertEqual(
+            self.upload(self.brand, "위장.pdf", b"not a pdf").status_code, 400
+        )
+        self.assertEqual(
+            self.upload(self.brand, "문서.docx", b"not a zip").status_code, 400
+        )
+        self.assertEqual(
+            self.upload(self.creator, "메모.txt", "안녕하세요".encode(), business=False)
+            .status_code,
+            201,
+        )
+        self.campaign.status = "COMPLETED"
+        self.campaign.save(update_fields=["status"])
+        self.assertEqual(self.upload(self.brand, "끝.pdf", b"%PDF-1.4").status_code, 400)
+
+    def test_peer_last_read_marker(self):
+        self.message(self.brand, "확인해 주세요")
+        last_id = Message.objects.get(offer=self.offer).pk
+        room = self.room(self.brand).json()["room"]
+        self.assertEqual(room["peer_last_read"], 0)
+        self.post(
+            self.creator,
+            f"/api/matching/offers/{self.offer.pk}/room/read/",
+            {"last_read_id": last_id},
+        )
+        room = self.room(self.brand).json()["room"]
+        self.assertEqual(room["peer_last_read"], last_id)
+
+    def test_before_pagination(self):
+        Message.objects.bulk_create(
+            Message(offer=self.offer, author=self.brand_user, side="business", text=f"m{i}")
+            for i in range(120)
+        )
+        first_page = self.room(self.brand).json()["room"]
+        self.assertEqual(len(first_page["messages"]), 100)
+        self.assertTrue(first_page["has_more"])
+        older = self.room(
+            self.brand, before=first_page["messages"][0]["id"]
+        ).json()["room"]
+        self.assertEqual(len(older["messages"]), 20)
+        self.assertFalse(older["has_more"])
+        self.assertLess(older["messages"][-1]["id"], first_page["messages"][0]["id"])
+
+    def test_youtube_video_id_parsing(self):
+        valid = "abcDEF12345"
+        for url in [
+            f"https://youtu.be/{valid}",
+            f"https://www.youtube.com/watch?v={valid}&t=3s",
+            f"https://www.youtube.com/shorts/{valid}",
+            f"https://youtube.com/embed/{valid}",
+        ]:
+            self.assertEqual(rooms.youtube_video_id(url), valid)
+        for url in [
+            "https://docs.example.com/plan",
+            "https://www.youtube.com/watch?v=short",
+            "https://youtu.be/",
+            "javascript:alert(1)",
+        ]:
+            self.assertEqual(rooms.youtube_video_id(url), "")
+
+    def test_publication_metrics_from_synced_video(self):
+        self.offer.progress = "LIVE"
+        self.offer.save(update_fields=["progress"])
+        Publication.objects.create(
+            offer=self.offer,
+            url="https://youtu.be/abcDEF12345",
+            video_id="abcDEF12345",
+        )
+        Video.objects.create(
+            channel=self.channel,
+            youtube_id="abcDEF12345",
+            fetched_at=timezone.now(),
+            metadata={"view_count": "1234", "like_count": "56", "comment_count": "7"},
+        )
+        refresh_publications()
+        publication = Publication.objects.get(offer=self.offer)
+        self.assertEqual(
+            publication.metrics, {"views": 1234, "likes": 56, "comments": 7}
+        )
+        self.assertIsNotNone(publication.metrics_at)
+        self.assertTrue(
+            self.offer.messages.filter(
+                kind="SYSTEM", text__contains="성과 집계"
+            ).exists()
+        )
+        room = self.room(self.brand).json()["room"]
+        self.assertEqual(room["publication"]["metrics"]["views"], 1234)
+
+    @patch("creators.google.data_api")
+    def test_publication_metrics_via_youtube_api(self, data_api):
+        grant = OAuthGrant.objects.create(
+            user=self.creator_user,
+            subject="synthetic-subject",
+            access_encrypted=google.encrypt("synthetic-google-token"),
+            expires_at=timezone.now() + timedelta(hours=1),
+        )
+        self.channel.grant = grant
+        self.channel.save(update_fields=["grant"])
+        self.offer.progress = "SCHEDULED"
+        self.offer.save(update_fields=["progress"])
+        self.progress(
+            self.creator,
+            "report_live",
+            business=False,
+            url="https://youtu.be/abcDEF12345",
+        )
+        publication = Publication.objects.get(offer=self.offer)
+        self.assertEqual(publication.video_id, "abcDEF12345")
+        data_api.return_value = {
+            "items": [
+                {
+                    "statistics": {
+                        "viewCount": "9000",
+                        "likeCount": "120",
+                        "commentCount": "30",
+                    }
+                }
+            ]
+        }
+        refresh_publications()
+        publication.refresh_from_db()
+        self.assertEqual(publication.metrics["views"], 9000)
+        # 영상을 교체하면 집계가 초기화된다.
+        self.progress(
+            self.creator,
+            "report_live",
+            business=False,
+            url="https://youtu.be/zzzzz99999x",
+        )
+        publication.refresh_from_db()
+        self.assertEqual(publication.metrics, {})
+        self.assertIsNone(publication.metrics_at)
+
+    def test_verify_live_requires_check_and_settlement_waits_for_it(self):
+        self.offer.progress = "SCHEDULED"
+        self.offer.save(update_fields=["progress"])
+        self.progress(
+            self.creator,
+            "report_live",
+            business=False,
+            url="https://youtu.be/abcDEF12345",
+            published_at="2026-09-16T15:30",
+        )
+        # 시간대 없는 입력도 서비스 시간대로 해석해 저장한다.
+        self.assertTrue(
+            timezone.is_aware(Publication.objects.get(offer=self.offer).published_at)
+        )
+        # 공개 확인 전에는 지급 보고가 막힌다.
+        self.assertEqual(
+            self.progress(self.brand, "report_settlement", amount=1000).status_code, 400
+        )
+        # 확인 항목 없이는 공개 확인을 완료할 수 없다.
+        self.assertEqual(
+            self.progress(self.brand, "verify_live", checks={}).status_code, 400
+        )
+        self.assertEqual(
+            self.progress(
+                self.brand,
+                "verify_live",
+                checks={"paid_promotion": True, "link_works": False},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.progress(self.brand, "report_settlement", amount=1000).status_code, 200
+        )
+
+    def test_settlement_amount_recorded(self):
+        self.offer.progress = "LIVE"
+        self.offer.save(update_fields=["progress"])
+        Publication.objects.create(
+            offer=self.offer, url="https://youtu.be/abcDEF12345", confirmed_at=timezone.now()
+        )
+        self.assertEqual(
+            self.progress(self.brand, "report_settlement", amount=-1).status_code, 400
+        )
+        self.assertEqual(
+            self.progress(
+                self.brand, "report_settlement", amount=1500000, note="세금계산서 발행 완료"
+            ).status_code,
+            200,
+        )
+        settlement = self.offer.settlement
+        self.assertEqual(settlement.amount, 1500000)
+        card = Message.objects.filter(offer=self.offer, kind="CARD").order_by("-id").first()
+        self.assertIn("1,500,000", card.text)
+        room = self.room(self.creator, business=False).json()["room"]
+        self.assertEqual(room["settlement"]["amount"], 1500000)
+
+    def test_quick_phrases_crud_and_limit(self):
+        base = "/api/business/phrases/"
+        self.assertEqual(self.brand.get(base).json()["phrases"], [])
+        created = self.post(self.brand, base, {"text": "자료 전달드립니다."})
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(self.post(self.brand, base, {"text": "자료 전달드립니다."}).status_code, 201)
+        self.assertEqual(len(self.brand.get(base).json()["phrases"]), 1)
+        for i in range(9):
+            self.post(self.brand, base, {"text": f"문구{i}"})
+        self.assertEqual(
+            self.post(self.brand, base, {"text": "초과"}).status_code, 400
+        )
+        phrase_id = self.brand.get(base).json()["phrases"][0]["id"]
+        self.post(self.brand, f"{base}{phrase_id}/delete/", {})
+        self.assertEqual(len(self.brand.get(base).json()["phrases"]), 9)
+        # 표면이 다르면 다른 목록이다.
+        self.assertEqual(self.creator.get("/api/matching/phrases/").json()["phrases"], [])
+        # 다른 사용자의 문구는 삭제되지 않는다.
+        self.post(self.creator, "/api/matching/phrases/", {"text": "유튜버 문구"})
+        mine = QuickPhrase.objects.get(user=self.creator_user)
+        self.post(self.brand, f"{base}{mine.pk}/delete/", {})
+        self.assertTrue(QuickPhrase.objects.filter(pk=mine.pk).exists())
+
+    def test_room_events_requires_auth_and_surface(self):
+        path = f"/api/matching/offers/{self.offer.pk}/room/events/"
+        self.assertEqual(Client(HTTP_HOST="localhost:3100").get(path).status_code, 401)
+        self.assertEqual(self.creator.get(path.replace("/matching/", "/business/")).status_code, 404)
+
+
+@override_settings(INFLUENCER_SITE_URL="http://testserver")
+class RoomEventTests(TransactionTestCase):
+    """SSE 스트림은 비동기 스레드에서 DB를 읽으므로 커밋되는 트랜잭션 케이스가 필요하다."""
+
+    def setUp(self):
+        self.brand_user = get_user_model().objects.create_user(username="sse-business-test")
+        self.creator_user = get_user_model().objects.create_user(username="sse-creator-test")
+        self.business = BusinessAccount.objects.create(
+            user=self.brand_user,
+            name="검증기업",
+            website="https://brand.example.com",
+            representative="검증 담당자",
+            status="EMAIL_CONFIRMED",
+        )
+        CreatorProfile.objects.create(user=self.creator_user)
+        self.channel = Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="synthetic-sse-channel",
+            metadata={"title": "검증 채널"},
+            status="CONNECTED",
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        self.campaign = Campaign.objects.create(
+            business=self.business, status="AGREED", **CAMPAIGN
+        )
+        self.offer = MatchOffer.objects.create(
+            campaign=self.campaign,
+            channel=self.channel,
+            status="CONFIRMED",
+            proposed_fee=1000000,
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+
+    def test_room_events_streams_new_messages(self):
+        Message.objects.create(
+            offer=self.offer,
+            author=self.brand_user,
+            side="business",
+            text="실시간 검증",
+        )
+        sync = Client(HTTP_HOST="localhost:3100")
+        sync.force_login(self.creator_user)
+
+        async def scenario():
+            client = AsyncClient()
+            client.cookies.update(sync.cookies)
+            response = await client.get(
+                f"/api/matching/offers/{self.offer.pk}/room/events/"
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], "text/event-stream")
+            stream = response.streaming_content.__aiter__()
+            try:
+                frame = await asyncio.wait_for(stream.__anext__(), timeout=10)
+                text = frame if isinstance(frame, str) else frame.decode()
+                self.assertIn('"실시간 검증"', text)
+                self.assertIn("data:", text)
+            finally:
+                await stream.aclose()
+
+        asyncio.run(scenario())
