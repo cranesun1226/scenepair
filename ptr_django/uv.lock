@@ -463,7 +463,7 @@ requires-dist = [
     { name = "django-environ", specifier = ">=0.12,<0.13" },
     { name = "google-auth", specifier = ">=2.40,<3" },
     { name = "gunicorn", specifier = ">=23,<24" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.5,<4" },
     { name = "requests", specifier = ">=2.32,<3" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32,<0.35" },
     { name = "whitenoise", specifier = ">=6.9,<7" },
