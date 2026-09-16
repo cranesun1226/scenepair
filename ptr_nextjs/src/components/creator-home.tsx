@@ -9,7 +9,7 @@ function daysLeft(expires: string) {
   return left <= 0 ? "오늘 마감" : `D-${left}`;
 }
 
-export function CreatorHome({ name, channel, offers, notifications, onGo, onNotify }: { name: string; channel?: Channel; offers: Offer[]; notifications: MatchingNotification[]; onGo: (tab: string, section?: string) => void; onNotify: () => void }) {
+export function CreatorHome({ channel, offers, notifications, onGo, onNotify }: { channel?: Channel; offers: Offer[]; notifications: MatchingNotification[]; onGo: (tab: string, section?: string) => void; onNotify: () => void }) {
   const groups = groupCreatorOffers(offers, Date.now());
   const pending = groups.proposals.filter(offer => ["SENT", "COUNTER"].includes(offer.status));
   const responded = groups.proposals.filter(offer => offer.status === "INTERESTED");

@@ -1,4 +1,4 @@
-import { message, number, timestamp, type Report, type Row } from "@/lib/creator-api";
+import { message, number, type Report, type Row } from "@/lib/creator-api";
 import { ageGroupLabel, contentTypeLabel, countryLabel, deviceLabel, genderLabel, trafficSourceLabel } from "@/lib/creator-labels";
 import { InfoTip } from "./ui";
 

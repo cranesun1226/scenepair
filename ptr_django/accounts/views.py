@@ -9,7 +9,7 @@ from functools import wraps
 from urllib.parse import urlsplit
 
 from django.conf import settings
-from django.contrib.auth import get_user_model, login, logout
+from django.contrib.auth import get_user_model, login
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -276,10 +276,3 @@ def unlink(request):
     response = JsonResponse({"ok": True})
     response["Cache-Control"] = "no-store"
     return response
-
-
-@account_api()
-@require_POST
-def signout(request):
-    logout(request)
-    return JsonResponse({"ok": True})
