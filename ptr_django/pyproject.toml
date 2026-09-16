@@ -7,6 +7,7 @@ dependencies = [
   "django-environ>=0.12,<0.13",
   "psycopg[binary]>=3.2,<4",
   "gunicorn>=23,<24",
+  "uvicorn[standard]>=0.32,<0.35",
   "whitenoise>=6.9,<7",
   "google-auth>=2.40,<3",
   "requests>=2.32,<3",
