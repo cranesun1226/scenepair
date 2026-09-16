@@ -7,6 +7,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import (
     AsyncClient,
     Client,
@@ -18,8 +19,10 @@ from django.utils import timezone
 
 from accounts import kakao
 from accounts.models import KakaoToken
-from creators.models import Channel, CreatorProfile
+from creators import google
+from creators.models import Channel, CreatorProfile, OAuthGrant, Video
 
+from . import rooms
 from .models import (
     BusinessAccount,
     Campaign,
@@ -28,10 +31,13 @@ from .models import (
     MatchOffer,
     Message,
     Notification,
+    Publication,
+    QuickPhrase,
+    RoomFile,
     RoomReadCursor,
     Submission,
 )
-from .services import dispatch_notifications
+from .services import dispatch_notifications, refresh_publications
 
 KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
 CAMPAIGN = {
@@ -445,6 +451,220 @@ class RoomTests(TestCase):
         self.assertEqual(
             kakao.decrypt(KakaoToken.objects.get().access_encrypted), "synthetic-new"
         )
+
+    def upload(self, client, name, content, business=True):
+        base = "/api/business" if business else "/api/matching"
+        return client.post(
+            f"{base}/offers/{self.offer.pk}/room/files/",
+            {"file": SimpleUploadedFile(name, content)},
+        )
+
+    def test_file_upload_attach_and_download(self):
+        upload = self.upload(self.brand, "기획안.pdf", b"%PDF-1.4 sample")
+        self.assertEqual(upload.status_code, 201)
+        file_id = upload.json()["file"]["id"]
+        # 텍스트 없이 파일만 보낼 수 있다.
+        sent = self.message(self.brand, "", file_ids=[file_id])
+        self.assertEqual(sent.status_code, 201)
+        payload = sent.json()["message"]["payload"]
+        self.assertEqual(payload["files"][0]["filename"], "기획안.pdf")
+        # 이미 사용한 파일은 다시 첨부할 수 없다.
+        self.assertEqual(self.message(self.brand, "재사용", file_ids=[file_id]).status_code, 400)
+        # 상대방이 내려받을 수 있고, 무관한 사용자는 거부된다.
+        base = f"/api/matching/offers/{self.offer.pk}/room/files/{file_id}/"
+        response = self.creator.get(base)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"%PDF-1.4 sample")
+        self.assertIn("attachment", response["Content-Disposition"])
+        outsider = Client(HTTP_HOST="localhost:3100")
+        outsider.force_login(self.other)
+        self.assertEqual(outsider.get(base).status_code, 404)
+        # 다른 사람이 올린 파일은 내 메시지에 붙일 수 없다.
+        others = self.upload(self.creator, "상대방.pdf", b"%PDF-1.4 x", business=False)
+        other_id = others.json()["file"]["id"]
+        self.assertEqual(
+            self.message(self.brand, "가로채기", file_ids=[other_id]).status_code, 400
+        )
+
+    def test_file_upload_rejects_bad_type_and_closed_room(self):
+        self.assertEqual(self.upload(self.brand, "악성.exe", b"MZ fake").status_code, 400)
+        self.assertEqual(
+            self.upload(self.brand, "위장.pdf", b"not a pdf").status_code, 400
+        )
+        self.assertEqual(
+            self.upload(self.brand, "문서.docx", b"not a zip").status_code, 400
+        )
+        self.assertEqual(
+            self.upload(self.creator, "메모.txt", "안녕하세요".encode(), business=False)
+            .status_code,
+            201,
+        )
+        self.campaign.status = "COMPLETED"
+        self.campaign.save(update_fields=["status"])
+        self.assertEqual(self.upload(self.brand, "끝.pdf", b"%PDF-1.4").status_code, 400)
+
+    def test_peer_last_read_marker(self):
+        self.message(self.brand, "확인해 주세요")
+        last_id = Message.objects.get(offer=self.offer).pk
+        room = self.room(self.brand).json()["room"]
+        self.assertEqual(room["peer_last_read"], 0)
+        self.post(
+            self.creator,
+            f"/api/matching/offers/{self.offer.pk}/room/read/",
+            {"last_read_id": last_id},
+        )
+        room = self.room(self.brand).json()["room"]
+        self.assertEqual(room["peer_last_read"], last_id)
+
+    def test_before_pagination(self):
+        Message.objects.bulk_create(
+            Message(offer=self.offer, author=self.brand_user, side="business", text=f"m{i}")
+            for i in range(120)
+        )
+        first_page = self.room(self.brand).json()["room"]
+        self.assertEqual(len(first_page["messages"]), 100)
+        self.assertTrue(first_page["has_more"])
+        older = self.room(
+            self.brand, before=first_page["messages"][0]["id"]
+        ).json()["room"]
+        self.assertEqual(len(older["messages"]), 20)
+        self.assertFalse(older["has_more"])
+        self.assertLess(older["messages"][-1]["id"], first_page["messages"][0]["id"])
+
+    def test_youtube_video_id_parsing(self):
+        valid = "abcDEF12345"
+        for url in [
+            f"https://youtu.be/{valid}",
+            f"https://www.youtube.com/watch?v={valid}&t=3s",
+            f"https://www.youtube.com/shorts/{valid}",
+            f"https://youtube.com/embed/{valid}",
+        ]:
+            self.assertEqual(rooms.youtube_video_id(url), valid)
+        for url in [
+            "https://docs.example.com/plan",
+            "https://www.youtube.com/watch?v=short",
+            "https://youtu.be/",
+            "javascript:alert(1)",
+        ]:
+            self.assertEqual(rooms.youtube_video_id(url), "")
+
+    def test_publication_metrics_from_synced_video(self):
+        self.offer.progress = "LIVE"
+        self.offer.save(update_fields=["progress"])
+        Publication.objects.create(
+            offer=self.offer,
+            url="https://youtu.be/abcDEF12345",
+            video_id="abcDEF12345",
+        )
+        Video.objects.create(
+            channel=self.channel,
+            youtube_id="abcDEF12345",
+            fetched_at=timezone.now(),
+            metadata={"view_count": "1234", "like_count": "56", "comment_count": "7"},
+        )
+        refresh_publications()
+        publication = Publication.objects.get(offer=self.offer)
+        self.assertEqual(
+            publication.metrics, {"views": 1234, "likes": 56, "comments": 7}
+        )
+        self.assertIsNotNone(publication.metrics_at)
+        self.assertTrue(
+            self.offer.messages.filter(
+                kind="SYSTEM", text__contains="성과 집계"
+            ).exists()
+        )
+        room = self.room(self.brand).json()["room"]
+        self.assertEqual(room["publication"]["metrics"]["views"], 1234)
+
+    @patch("creators.google.data_api")
+    def test_publication_metrics_via_youtube_api(self, data_api):
+        grant = OAuthGrant.objects.create(
+            user=self.creator_user,
+            subject="synthetic-subject",
+            access_encrypted=google.encrypt("synthetic-google-token"),
+            expires_at=timezone.now() + timedelta(hours=1),
+        )
+        self.channel.grant = grant
+        self.channel.save(update_fields=["grant"])
+        self.offer.progress = "SCHEDULED"
+        self.offer.save(update_fields=["progress"])
+        self.progress(
+            self.creator,
+            "report_live",
+            business=False,
+            url="https://youtu.be/abcDEF12345",
+        )
+        publication = Publication.objects.get(offer=self.offer)
+        self.assertEqual(publication.video_id, "abcDEF12345")
+        data_api.return_value = {
+            "items": [
+                {
+                    "statistics": {
+                        "viewCount": "9000",
+                        "likeCount": "120",
+                        "commentCount": "30",
+                    }
+                }
+            ]
+        }
+        refresh_publications()
+        publication.refresh_from_db()
+        self.assertEqual(publication.metrics["views"], 9000)
+        # 영상을 교체하면 집계가 초기화된다.
+        self.progress(
+            self.creator,
+            "report_live",
+            business=False,
+            url="https://youtu.be/zzzzz99999x",
+        )
+        publication.refresh_from_db()
+        self.assertEqual(publication.metrics, {})
+        self.assertIsNone(publication.metrics_at)
+
+    def test_settlement_amount_recorded(self):
+        self.offer.progress = "LIVE"
+        self.offer.save(update_fields=["progress"])
+        Publication.objects.create(
+            offer=self.offer, url="https://youtu.be/abcDEF12345", confirmed_at=timezone.now()
+        )
+        self.assertEqual(
+            self.progress(self.brand, "report_settlement", amount=-1).status_code, 400
+        )
+        self.assertEqual(
+            self.progress(
+                self.brand, "report_settlement", amount=1500000, note="세금계산서 발행 완료"
+            ).status_code,
+            200,
+        )
+        settlement = self.offer.settlement
+        self.assertEqual(settlement.amount, 1500000)
+        card = Message.objects.filter(offer=self.offer, kind="CARD").order_by("-id").first()
+        self.assertIn("1,500,000", card.text)
+        room = self.room(self.creator, business=False).json()["room"]
+        self.assertEqual(room["settlement"]["amount"], 1500000)
+
+    def test_quick_phrases_crud_and_limit(self):
+        base = "/api/business/phrases/"
+        self.assertEqual(self.brand.get(base).json()["phrases"], [])
+        created = self.post(self.brand, base, {"text": "자료 전달드립니다."})
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(self.post(self.brand, base, {"text": "자료 전달드립니다."}).status_code, 201)
+        self.assertEqual(len(self.brand.get(base).json()["phrases"]), 1)
+        for i in range(9):
+            self.post(self.brand, base, {"text": f"문구{i}"})
+        self.assertEqual(
+            self.post(self.brand, base, {"text": "초과"}).status_code, 400
+        )
+        phrase_id = self.brand.get(base).json()["phrases"][0]["id"]
+        self.post(self.brand, f"{base}{phrase_id}/delete/", {})
+        self.assertEqual(len(self.brand.get(base).json()["phrases"]), 9)
+        # 표면이 다르면 다른 목록이다.
+        self.assertEqual(self.creator.get("/api/matching/phrases/").json()["phrases"], [])
+        # 다른 사용자의 문구는 삭제되지 않는다.
+        self.post(self.creator, "/api/matching/phrases/", {"text": "유튜버 문구"})
+        mine = QuickPhrase.objects.get(user=self.creator_user)
+        self.post(self.brand, f"{base}{mine.pk}/delete/", {})
+        self.assertTrue(QuickPhrase.objects.filter(pk=mine.pk).exists())
 
     def test_room_events_requires_auth_and_surface(self):
         path = f"/api/matching/offers/{self.offer.pk}/room/events/"

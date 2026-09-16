@@ -332,7 +332,7 @@ def refresh_publications():
                     }
             except google.ProviderError:
                 stats = None
-        first = publication.metrics_at is None
+        first = not publication.metrics and bool(stats)
         if stats:
             publication.metrics = {
                 "views": stats.get("views", 0),
@@ -342,7 +342,7 @@ def refresh_publications():
         # 실패해도 시각을 올려 같은 영상을 매 틱 재시도하지 않는다.
         publication.metrics_at = now
         publication.save(update_fields=["metrics", "metrics_at"])
-        if first and stats:
+        if first:
             metrics = publication.metrics
             rooms.record(
                 publication.offer,
