@@ -14,13 +14,22 @@ from django.contrib.auth import logout
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.mail import send_mail
 from django.db import close_old_connections, transaction
-from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
+from django.http import (
+    HttpResponse,
+    HttpResponseNotAllowed,
+    JsonResponse,
+    StreamingHttpResponse,
+)
 from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.utils.http import content_disposition_header
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import (
+    require_GET,
+    require_http_methods,
+    require_POST,
+)
 
 from accounts import kakao
 from creators import google
@@ -724,7 +733,10 @@ def room_view(side):
             after = before = 0
         return JsonResponse(
             {
-                "offer": offer_data(offer, side, request.user),
+                # 증분 조회는 대화 상태만 보내고 제안 정보는 첫 로드에만 담는다.
+                "offer": (
+                    None if (after or before) else offer_data(offer, side, request.user)
+                ),
                 "room": rooms.room_state(offer, request.user, side, after, before),
             }
         )
@@ -820,6 +832,7 @@ def room_file_download_view(side):
 
 def quick_phrases_view(side):
     @surface_api(side)
+    @require_http_methods(["GET", "POST"])
     def view(request):
         if request.method == "GET":
             return JsonResponse(
@@ -876,6 +889,8 @@ def room_events_view(side):
     """협업방 새 메시지를 SSE로 전달한다. 연결은 최대 5분, 이후 클라이언트가 재접속한다."""
 
     async def view(request, offer_id):
+        if request.method != "GET":
+            return HttpResponseNotAllowed(["GET"])
         expected = (
             settings.ADVERTISER_SITE_URL
             if side == "business"

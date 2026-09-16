@@ -430,6 +430,9 @@ def report_live(offer, user, side, data):
         published = parse_datetime(str(data["published_at"]))
         if published is None:
             raise ValidationError("공개 시각 형식을 확인해 주세요.")
+        if timezone.is_naive(published):
+            # datetime-local 입력에는 시간대가 없어 서비스 기준 시간대로 해석한다.
+            published = timezone.make_aware(published, timezone.get_default_timezone())
     video_id = youtube_video_id(url)
     previous = Publication.objects.filter(offer=offer).values_list("video_id", flat=True).first()
     publication, _ = Publication.objects.update_or_create(
@@ -469,7 +472,11 @@ def verify_live(offer, user, side, data):
     if publication.confirmed_at:
         raise ValidationError("이미 공개 확인이 완료되었습니다.")
     checks = data.get("checks") or {}
-    if not isinstance(checks, dict) or not set(checks).issubset(LIVE_CHECKS):
+    if (
+        not isinstance(checks, dict)
+        or not set(checks).issubset(LIVE_CHECKS)
+        or not any(checks.values())
+    ):
         raise ValidationError("확인 항목을 다시 선택해 주세요.")
     publication.checks = {key: value is True for key, value in checks.items()}
     publication.confirmed_by, publication.confirmed_at = user, timezone.now()
@@ -486,9 +493,12 @@ def verify_live(offer, user, side, data):
 
 
 def report_settlement(offer, user, side, data):
-    """기업·운영자가 외부 지급 완료를 보고한다."""
-    if offer.progress != MatchOffer.Progress.LIVE:
-        raise ValidationError("콘텐츠 공개 후 정산을 기록할 수 있습니다.")
+    """기업·운영자가 외부 지급 완료를 보고한다. 공개 확인이 끝난 협업만 가능하다."""
+    publication = getattr(offer, "publication", None)
+    if offer.progress != MatchOffer.Progress.LIVE or not (
+        publication and publication.confirmed_at
+    ):
+        raise ValidationError("공개 확인이 완료된 협업만 정산을 기록할 수 있습니다.")
     settlement, _ = Settlement.objects.get_or_create(offer=offer)
     if settlement.status != Settlement.Status.PENDING:
         raise ValidationError("이미 지급 완료가 보고되었습니다.")
@@ -590,8 +600,11 @@ def available_actions(offer, side):
         if publication and not publication.confirmed_at:
             actions.append("verify_live")
         settlement = getattr(offer, "settlement", None)
-        if progress == MatchOffer.Progress.LIVE and (
-            not settlement or settlement.status == Settlement.Status.PENDING
+        if (
+            progress == MatchOffer.Progress.LIVE
+            and publication
+            and publication.confirmed_at
+            and (not settlement or settlement.status == Settlement.Status.PENDING)
         ):
             actions.append("report_settlement")
     else:

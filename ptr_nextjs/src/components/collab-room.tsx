@@ -96,14 +96,21 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
   }, []);
 
   const load = useCallback(async (after = 0) => {
-    const data = await matchingApi<{ room: Room }>(`${prefix}/offers/${offer.id}/room/${after ? `?after=${after}` : ""}`);
-    setRoom(previous => {
-      if (!after || !previous) return data.room;
-      const known = new Set(previous.messages.map(item => item.id));
-      // 증분 응답의 has_more는 항상 false라 기존 값을 유지한다.
-      return { ...data.room, has_more: previous.has_more, messages: [...previous.messages, ...data.room.messages.filter(item => !known.has(item.id))] };
-    });
-    if (!after) lastReadRef.current = data.room.last_read;
+    let cursor = after;
+    for (;;) {
+      const data = await matchingApi<{ room: Room }>(`${prefix}/offers/${offer.id}/room/${cursor ? `?after=${cursor}` : ""}`);
+      setRoom(previous => {
+        if (!cursor || !previous) return data.room;
+        const known = new Set(previous.messages.map(item => item.id));
+        // 증분 응답의 has_more는 항상 false라 기존 값을 유지한다.
+        return { ...data.room, has_more: previous.has_more, messages: [...previous.messages, ...data.room.messages.filter(item => !known.has(item.id))] };
+      });
+      if (!after) lastReadRef.current = data.room.last_read;
+      // 서버 증분 응답은 200개로 잘린다. last_id까지 못 받았으면 이어서 요청한다.
+      const lastFetched = data.room.messages[data.room.messages.length - 1];
+      if (!cursor || !lastFetched || lastFetched.id >= data.room.last_id) return;
+      cursor = lastFetched.id;
+    }
   }, [offer.id, prefix]);
 
   useEffect(() => {
@@ -159,7 +166,14 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
     setBusy(true); setError("");
     try {
       const result = await matchingApi<{ room: Room }>(`${prefix}/offers/${offer.id}/room/progress/`, csrf, { action, ...data });
-      setRoom(result.room);
+      // 응답은 최근 100개만 담으므로 불러온 과거 메시지는 앞에 이어 붙인다.
+      setRoom(previous => {
+        if (!previous) return result.room;
+        const known = new Set(result.room.messages.map(item => item.id));
+        const first = result.room.messages[0]?.id ?? Number.MAX_SAFE_INTEGER;
+        const older = previous.messages.filter(item => !known.has(item.id) && item.id < first);
+        return { ...result.room, has_more: older.length ? previous.has_more : result.room.has_more, messages: [...older, ...result.room.messages] };
+      });
       setForm("");
       if (action === "confirm_settlement") await onChanged?.();
     } catch (e) { setError((e as Error).message); }

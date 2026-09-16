@@ -546,6 +546,40 @@ class RoomTests(TestCase):
         self.assertEqual(publication.metrics, {})
         self.assertIsNone(publication.metrics_at)
 
+    def test_verify_live_requires_check_and_settlement_waits_for_it(self):
+        self.offer.progress = "SCHEDULED"
+        self.offer.save(update_fields=["progress"])
+        self.progress(
+            self.creator,
+            "report_live",
+            business=False,
+            url="https://youtu.be/abcDEF12345",
+            published_at="2026-09-16T15:30",
+        )
+        # 시간대 없는 입력도 서비스 시간대로 해석해 저장한다.
+        self.assertTrue(
+            timezone.is_aware(Publication.objects.get(offer=self.offer).published_at)
+        )
+        # 공개 확인 전에는 지급 보고가 막힌다.
+        self.assertEqual(
+            self.progress(self.brand, "report_settlement", amount=1000).status_code, 400
+        )
+        # 확인 항목 없이는 공개 확인을 완료할 수 없다.
+        self.assertEqual(
+            self.progress(self.brand, "verify_live", checks={}).status_code, 400
+        )
+        self.assertEqual(
+            self.progress(
+                self.brand,
+                "verify_live",
+                checks={"paid_promotion": True, "link_works": False},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.progress(self.brand, "report_settlement", amount=1000).status_code, 200
+        )
+
     def test_settlement_amount_recorded(self):
         self.offer.progress = "LIVE"
         self.offer.save(update_fields=["progress"])
