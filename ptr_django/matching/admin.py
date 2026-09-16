@@ -20,7 +20,9 @@ from .models import (
     Notification,
     OperationLog,
     Publication,
+    QuickPhrase,
     ReviewComment,
+    RoomFile,
     Settlement,
     Submission,
     VerificationDocument,
@@ -475,12 +477,25 @@ class SubmissionAdmin(ReadOnlyAdmin):
 
 @admin.register(Publication)
 class PublicationAdmin(ReadOnlyAdmin):
-    list_display = ["offer", "url", "published_at", "confirmed_at"]
+    list_display = ["offer", "url", "published_at", "confirmed_at", "metrics_at"]
 
 
 @admin.register(Settlement)
 class SettlementAdmin(ReadOnlyAdmin):
-    list_display = ["offer", "status", "reported_at", "confirmed_at"]
+    list_display = ["offer", "status", "amount", "reported_at", "confirmed_at"]
+
+
+@admin.register(RoomFile)
+class RoomFileAdmin(ReadOnlyAdmin):
+    list_display = ["offer", "filename", "content_type", "size", "created_at"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).defer("content")
+
+
+@admin.register(QuickPhrase)
+class QuickPhraseAdmin(ReadOnlyAdmin):
+    list_display = ["user", "surface", "text", "created_at"]
 
 
 @admin.register(OperationLog)

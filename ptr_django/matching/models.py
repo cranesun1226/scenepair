@@ -254,6 +254,50 @@ class Message(models.Model):
         ]
 
 
+class RoomFile(models.Model):
+    """협업 대화에 첨부된 자료. 방 참여자만 내려받을 수 있고 삭제하지 않는다."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    offer = models.ForeignKey(MatchOffer, on_delete=models.CASCADE, related_name="files")
+    uploader = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL
+    )
+    filename = models.CharField(max_length=120)
+    content_type = models.CharField(max_length=64)
+    content = models.BinaryField()
+    size = models.PositiveIntegerField()
+    message = models.ForeignKey(
+        Message, null=True, blank=True, on_delete=models.SET_NULL, related_name="files"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "협업 첨부 자료"
+        verbose_name_plural = "협업 첨부 자료"
+
+
+class QuickPhrase(models.Model):
+    """협업 대화 입력창에서 바로 넣는 사용자별 자주 쓰는 문구."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="quick_phrases"
+    )
+    surface = models.CharField(
+        max_length=16, choices=[("business", "기업"), ("creator", "유튜버")]
+    )
+    text = models.CharField(max_length=200)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "자주 쓰는 문구"
+        verbose_name_plural = "자주 쓰는 문구"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "surface", "text"], name="one_phrase_per_surface_text"
+            )
+        ]
+
+
 class RoomReadCursor(models.Model):
     """참여자별 협업 대화 읽음 위치."""
 
@@ -376,6 +420,9 @@ class Publication(models.Model):
 
     offer = models.OneToOneField(MatchOffer, on_delete=models.CASCADE, related_name="publication")
     url = models.URLField("공개 콘텐츠 링크")
+    video_id = models.CharField("유튜브 영상 ID", max_length=64, blank=True)
+    metrics = models.JSONField("공개 성과(조회수·좋아요·댓글)", default=dict)
+    metrics_at = models.DateTimeField("성과 집계 시각", null=True, blank=True)
     published_at = models.DateTimeField("공개 시각", null=True, blank=True)
     checks = models.JSONField("공개 확인 항목", default=dict)
     reported_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
@@ -404,6 +451,7 @@ class Settlement(models.Model):
 
     offer = models.OneToOneField(MatchOffer, on_delete=models.CASCADE, related_name="settlement")
     status = models.CharField("정산 상태", max_length=12, choices=Status, default=Status.PENDING)
+    amount = models.PositiveBigIntegerField("지급액(원)", null=True, blank=True)
     note = models.TextField("지급 조건 메모", blank=True)
     reported_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
