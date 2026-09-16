@@ -21,8 +21,9 @@ export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "succ
 
 export const CAMPAIGN_TONES: Record<string, "neutral" | "success" | "warn" | "info"> = { DRAFT: "neutral", NEEDS_INFO: "warn", RECEIVED: "info", SOURCING: "info", PROPOSED: "info", NEGOTIATING: "info", AGREED: "success", CLOSED: "neutral", COMPLETED: "success" };
 
-export function Tabs({ label, items, value, onChange, className = "" }: { label: string; items: { key: string; label: ReactNode }[]; value: string; onChange: (key: string) => void; className?: string }) {
-  return <nav className={`tabs ${className}`.trim()} role="tablist" aria-label={label}>
+export function Tabs({ label, items, value, onChange, className = "", variant = "underline" }: { label: string; items: { key: string; label: ReactNode }[]; value: string; onChange: (key: string) => void; className?: string; variant?: "underline" | "pill" }) {
+  const isPill = variant === "pill";
+  return <nav className={`tabs ${isPill ? "tabs--pill" : ""} ${className}`.trim()} role="tablist" aria-label={label}>
     {items.map(item => <button key={item.key} role="tab" aria-selected={value === item.key} aria-current={value === item.key ? "page" : undefined} onClick={() => onChange(item.key)}>{item.label}</button>)}
   </nav>;
 }
@@ -44,6 +45,10 @@ export function Select({ id, label, inlineLabel, value, options, onChange, disab
   const root = useRef<HTMLDivElement>(null);
   const listId = `${id || "select"}-list`;
   const current = options.find(option => option.value === value);
+  const valueId = id ? `${id}-value` : undefined;
+  const prefixId = id ? `${id}-prefix` : undefined;
+  const labelId = label && id ? `${id}-label` : undefined;
+  const labelledBy = labelId ? `${labelId}${valueId ? ` ${valueId}` : ""}` : prefixId && valueId ? `${prefixId} ${valueId}` : undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -70,12 +75,12 @@ export function Select({ id, label, inlineLabel, value, options, onChange, disab
   }
 
   const control = <div className={`select${open ? " open" : ""}`} ref={root}>
-    <button type="button" id={id} className="select-trigger" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={inlineLabel ? `${inlineLabel} 선택` : undefined} aria-labelledby={label ? `${id}-label` : undefined} onClick={() => setOpen(previous => !previous)} onKeyDown={onKeyDown}>
-      {inlineLabel ? <span className="select-prefix">{inlineLabel}</span> : null}
-      <span className={current ? "select-value" : "select-value placeholder"}>{current ? current.label : placeholder}</span>
+    <button type="button" id={id} className="select-trigger" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-labelledby={labelledBy} onClick={() => setOpen(previous => !previous)} onKeyDown={onKeyDown}>
+      {inlineLabel ? <span id={prefixId} className="select-prefix">{inlineLabel}</span> : null}
+      <span id={valueId} className={current ? "select-value" : "select-value placeholder"}>{current ? current.label : placeholder}</span>
       <svg className="select-caret" width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
     </button>
-    {open ? <ul className="select-list" role="listbox" aria-labelledby={label ? `${id}-label` : undefined} id={listId} tabIndex={-1}>
+    {open ? <ul className="select-list" role="listbox" aria-labelledby={labelledBy} id={listId} tabIndex={-1}>
       {options.map((option, index) => <li key={option.value} role="option" aria-selected={option.value === value} className={`select-option${index === active ? " active" : ""}${option.value === value ? " selected" : ""}`} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}>
         <span>{option.label}</span>{option.hint ? <small>{option.hint}</small> : null}
       </li>)}
