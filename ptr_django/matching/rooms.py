@@ -1,0 +1,569 @@
+"""협업 대화방의 메시지 기록과 진행 단계 전이를 한 곳에서 검증·처리한다."""
+
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+from .models import (
+    Brief,
+    MatchOffer,
+    Message,
+    Publication,
+    ReviewComment,
+    RoomReadCursor,
+    Settlement,
+    Submission,
+)
+from .services import notify
+
+CHAT_STATUSES = {"INTERESTED", "SELECTED", "CONFIRMED"}
+DONE_CAMPAIGNS = {"CLOSED", "COMPLETED"}
+MESSAGE_LIMIT = 3000
+LIVE_CHECKS = {"paid_promotion", "description_tag", "pinned_comment", "link_works"}
+COMMENT_KINDS = {choice for choice, _ in ReviewComment.Kind.choices}
+
+
+def room_open(offer):
+    """대화·진행 기록을 남길 수 있는 제안인지 확인한다."""
+    return offer.status in CHAT_STATUSES and offer.campaign.status not in DONE_CAMPAIGNS
+
+
+def counterparts(offer):
+    return [
+        (offer.campaign.business.user, "business"),
+        (offer.channel.user, "creator"),
+    ]
+
+
+def notify_room(offer, exclude=None, text="협업 대화에 새 소식이 있습니다."):
+    for user, surface in counterparts(offer):
+        if exclude is not None and user.pk == exclude.pk:
+            continue
+        notify(user, surface, text, target="room")
+
+
+def post_message(offer, author, side, text, client_key=""):
+    """메시지를 저장하고 상대방에게 알린다. client_key로 재시도 중복을 막는다."""
+    if client_key:
+        existing = Message.objects.filter(
+            offer=offer, author=author, client_key=client_key
+        ).first()
+        if existing:
+            return existing, False
+    try:
+        message = Message.objects.create(
+            offer=offer,
+            author=author,
+            side=side,
+            kind=Message.Kind.TEXT,
+            text=text,
+            client_key=client_key,
+        )
+    except IntegrityError:
+        if not client_key:
+            raise
+        return (
+            Message.objects.get(offer=offer, author=author, client_key=client_key),
+            False,
+        )
+    notify_room(offer, exclude=author, text="협업 대화에 새 메시지가 도착했습니다.")
+    return message, True
+
+
+def record(offer, text, payload=None):
+    """수정·확인 같은 진행 이력을 시스템 메시지로 남긴다."""
+    message = Message.objects.create(
+        offer=offer,
+        side="operator",
+        kind=Message.Kind.SYSTEM,
+        text=text,
+        payload=payload or {},
+    )
+    notify_room(offer, text=text)
+    return message
+
+
+def card(offer, author, side, card_type, text, payload=None):
+    """가이드·제출물·승인처럼 액션이 붙는 카드를 대화에 남긴다."""
+    message = Message.objects.create(
+        offer=offer,
+        author=author,
+        side=side,
+        kind=Message.Kind.CARD,
+        text=text,
+        payload={"card": card_type, **(payload or {})},
+    )
+    notify_room(offer, exclude=author, text=text)
+    return message
+
+
+def set_progress(offer, progress):
+    if offer.progress != progress:
+        offer.progress = progress
+        offer.save(update_fields=["progress", "updated_at"])
+
+
+def latest_brief(offer):
+    return offer.briefs.order_by("-version").first()
+
+
+def share_brief(offer, user, side, data):
+    """기업·운영자가 제작 가이드 새 버전을 전달한다."""
+    if offer.progress in [
+        MatchOffer.Progress.SCHEDULED,
+        MatchOffer.Progress.LIVE,
+        MatchOffer.Progress.SETTLED,
+    ]:
+        raise ValidationError("공개 단계 이후에는 가이드를 변경할 수 없습니다.")
+    fields = {}
+    for key in ["key_points", "required", "forbidden", "notes"]:
+        value = str(data.get(key, "")).strip()
+        if len(value) > MESSAGE_LIMIT:
+            raise ValidationError("가이드 항목은 3000자 이하로 입력해 주세요.")
+        fields[key] = value
+    if not any(fields.values()):
+        raise ValidationError("전달할 가이드 내용을 입력해 주세요.")
+    version = (latest_brief(offer).version if latest_brief(offer) else 0) + 1
+    brief = Brief.objects.create(
+        offer=offer, version=version, created_by=user, created_by_side=side, **fields
+    )
+    set_progress(offer, MatchOffer.Progress.BRIEF)
+    card(
+        offer,
+        user,
+        side,
+        "brief",
+        f"제작 가이드 v{version}이 전달되었습니다. 유튜버가 확인하면 제작이 시작됩니다.",
+        {"brief_id": brief.pk, "version": version},
+    )
+    return brief
+
+
+def acknowledge_brief(offer, user, side, data):
+    """유튜버가 최신 가이드 확인을 기록하고 제작 단계로 넘긴다."""
+    brief = latest_brief(offer)
+    if not brief:
+        raise ValidationError("확인할 제작 가이드가 없습니다.")
+    if brief.acknowledged_at:
+        raise ValidationError("이미 확인한 가이드입니다.")
+    brief.acknowledged_by, brief.acknowledged_at = user, timezone.now()
+    brief.save(update_fields=["acknowledged_by", "acknowledged_at"])
+    set_progress(offer, MatchOffer.Progress.PRODUCTION)
+    record(offer, f"유튜버가 제작 가이드 v{brief.version}을 확인했습니다. 제작이 시작됩니다.")
+    return brief
+
+
+def submit_work(offer, user, side, data):
+    """유튜버가 기획안이나 영상 초안을 제출한다."""
+    kind = str(data.get("kind", "")).upper()
+    if kind not in [Submission.Kind.PLAN, Submission.Kind.DRAFT]:
+        raise ValidationError("제출 종류를 선택해 주세요.")
+    brief = latest_brief(offer)
+    if not brief or not brief.acknowledged_at:
+        raise ValidationError("제작 가이드 확인 후 제출할 수 있습니다.")
+    url = str(data.get("url", "")).strip()
+    note = str(data.get("note", "")).strip()
+    if kind == Submission.Kind.DRAFT and not url:
+        raise ValidationError("초안은 일부공개 영상 링크를 함께 등록해 주세요.")
+    if len(url) > 2000 or len(note) > MESSAGE_LIMIT:
+        raise ValidationError("링크와 메모 길이를 확인해 주세요.")
+    if offer.submissions.filter(kind=kind, status=Submission.Status.SUBMITTED).exists():
+        raise ValidationError("이전 제출물의 검수가 끝난 뒤 새 버전을 제출할 수 있습니다.")
+    version = offer.submissions.filter(kind=kind).count() + 1
+    submission = Submission.objects.create(
+        offer=offer, kind=kind, version=version, url=url, note=note, submitted_by=user
+    )
+    set_progress(offer, MatchOffer.Progress.REVIEW)
+    label = "기획안" if kind == Submission.Kind.PLAN else "영상 초안"
+    card(
+        offer,
+        user,
+        "creator",
+        "submission",
+        f"{label} v{version}이 제출되었습니다. 기업의 검수를 기다립니다.",
+        {"submission_id": submission.pk, "kind": kind, "version": version},
+    )
+    return submission
+
+
+def review_submission(offer, user, side, data):
+    """기업·운영자가 대기 중인 제출물을 승인하거나 수정을 요청한다."""
+    try:
+        submission = offer.submissions.get(
+            pk=int(data.get("submission_id", 0)), status=Submission.Status.SUBMITTED
+        )
+    except (Submission.DoesNotExist, ValueError, TypeError):
+        raise ValidationError("검수 대기 중인 제출물을 찾지 못했습니다.") from None
+    decision = str(data.get("decision", ""))
+    if decision not in ["approve", "changes"]:
+        raise ValidationError("승인 또는 수정 요청을 선택해 주세요.")
+    note = str(data.get("note", "")).strip()
+    if len(note) > MESSAGE_LIMIT:
+        raise ValidationError("검수 의견은 3000자 이하로 입력해 주세요.")
+    if decision == "changes" and not note and not data.get("comments"):
+        raise ValidationError("수정 요청에는 의견이나 타임코드 메모가 필요합니다.")
+    comments = data.get("comments") or []
+    if not isinstance(comments, list) or len(comments) > 50:
+        raise ValidationError("검수 의견은 50개까지 등록할 수 있습니다.")
+    submission.status = (
+        Submission.Status.APPROVED
+        if decision == "approve"
+        else Submission.Status.CHANGES_REQUESTED
+    )
+    submission.review_note = note
+    submission.reviewed_by, submission.reviewed_at = user, timezone.now()
+    submission.save(
+        update_fields=["status", "review_note", "reviewed_by", "reviewed_at"]
+    )
+    for item in comments:
+        if not isinstance(item, dict):
+            raise ValidationError("검수 의견 형식을 확인해 주세요.")
+        text = str(item.get("text", "")).strip()
+        seconds = item.get("seconds")
+        kind = str(item.get("kind", "REQUIRED")).upper()
+        if not text or len(text) > 1000 or kind not in COMMENT_KINDS:
+            raise ValidationError("검수 의견 내용을 확인해 주세요.")
+        if seconds is not None and (
+            not isinstance(seconds, int) or seconds < 0 or seconds > 86400
+        ):
+            raise ValidationError("타임코드는 영상 내 초 단위로 입력해 주세요.")
+        ReviewComment.objects.create(
+            submission=submission,
+            author=user,
+            side=side,
+            seconds=seconds,
+            kind=kind,
+            text=text,
+        )
+    if decision == "approve":
+        progress = (
+            MatchOffer.Progress.SCHEDULED
+            if submission.kind == Submission.Kind.DRAFT
+            else MatchOffer.Progress.PRODUCTION
+        )
+        summary = "승인되었습니다."
+    else:
+        progress = MatchOffer.Progress.PRODUCTION
+        requested = offer.submissions.filter(
+            kind=Submission.Kind.DRAFT, status=Submission.Status.CHANGES_REQUESTED
+        ).count()
+        summary = "수정이 요청되었습니다."
+        if submission.kind == Submission.Kind.DRAFT and requested > offer.campaign.revisions:
+            summary += (
+                f" 약속된 수정 횟수({offer.campaign.revisions}회)를 넘긴 요청입니다. "
+                "추가 비용·범위를 포투런과 협의해 주세요."
+            )
+    set_progress(offer, progress)
+    label = "기획안" if submission.kind == Submission.Kind.PLAN else "영상 초안"
+    card(
+        offer,
+        user,
+        side,
+        "review",
+        f"{label} v{submission.version} {summary}",
+        {
+            "submission_id": submission.pk,
+            "decision": decision,
+            "comments": submission.comments.count(),
+        },
+    )
+    return submission
+
+
+def resolve_comment(offer, user, side, data):
+    """유튜버가 검수 의견의 반영 여부를 표시한다."""
+    try:
+        comment = ReviewComment.objects.get(
+            pk=int(data.get("comment_id", 0)), submission__offer=offer
+        )
+    except (ReviewComment.DoesNotExist, ValueError, TypeError):
+        raise ValidationError("검수 의견을 찾지 못했습니다.") from None
+    comment.resolved = data.get("resolved") is True
+    comment.save(update_fields=["resolved"])
+    return comment
+
+
+def report_live(offer, user, side, data):
+    """유튜버가 콘텐츠 공개 사실과 링크를 등록한다."""
+    if offer.progress != MatchOffer.Progress.SCHEDULED and not (
+        offer.progress == MatchOffer.Progress.LIVE
+        and hasattr(offer, "publication")
+        and not offer.publication.confirmed_at
+    ):
+        raise ValidationError("최종 승인 후 공개된 콘텐츠만 등록할 수 있습니다.")
+    url = str(data.get("url", "")).strip()
+    if not url or len(url) > 2000:
+        raise ValidationError("공개된 콘텐츠 링크를 입력해 주세요.")
+    published = None
+    if data.get("published_at"):
+        published = parse_datetime(str(data["published_at"]))
+        if published is None:
+            raise ValidationError("공개 시각 형식을 확인해 주세요.")
+    publication, _ = Publication.objects.update_or_create(
+        offer=offer,
+        defaults={"url": url, "published_at": published, "reported_by": user},
+    )
+    if publication.confirmed_at:
+        publication.confirmed_by = publication.confirmed_at = None
+        publication.checks = {}
+        publication.save(update_fields=["confirmed_by", "confirmed_at", "checks"])
+    set_progress(offer, MatchOffer.Progress.LIVE)
+    card(
+        offer,
+        user,
+        "creator",
+        "live",
+        "콘텐츠가 공개되었습니다. 기업이 광고 표기와 링크를 확인합니다.",
+        {"url": url},
+    )
+    return publication
+
+
+def verify_live(offer, user, side, data):
+    """기업·운영자가 공개 링크와 광고 표기를 확인해 기록한다."""
+    publication = getattr(offer, "publication", None)
+    if not publication:
+        raise ValidationError("등록된 공개 콘텐츠가 없습니다.")
+    if publication.confirmed_at:
+        raise ValidationError("이미 공개 확인이 완료되었습니다.")
+    checks = data.get("checks") or {}
+    if not isinstance(checks, dict) or not set(checks).issubset(LIVE_CHECKS):
+        raise ValidationError("확인 항목을 다시 선택해 주세요.")
+    publication.checks = {key: value is True for key, value in checks.items()}
+    publication.confirmed_by, publication.confirmed_at = user, timezone.now()
+    publication.save(update_fields=["checks", "confirmed_by", "confirmed_at"])
+    card(
+        offer,
+        user,
+        side,
+        "live_confirmed",
+        "기업이 공개 콘텐츠와 광고 표기를 확인했습니다. 지급 완료 후 정산을 기록해 주세요.",
+        {"checks": publication.checks},
+    )
+    return publication
+
+
+def report_settlement(offer, user, side, data):
+    """기업·운영자가 외부 지급 완료를 보고한다."""
+    if offer.progress != MatchOffer.Progress.LIVE:
+        raise ValidationError("콘텐츠 공개 후 정산을 기록할 수 있습니다.")
+    settlement, _ = Settlement.objects.get_or_create(offer=offer)
+    if settlement.status != Settlement.Status.PENDING:
+        raise ValidationError("이미 지급 완료가 보고되었습니다.")
+    note = str(data.get("note", "")).strip()
+    if len(note) > 1000:
+        raise ValidationError("지급 메모는 1000자 이하로 입력해 주세요.")
+    settlement.status = Settlement.Status.PAID
+    settlement.note = note
+    settlement.reported_by, settlement.reported_at = user, timezone.now()
+    settlement.save(update_fields=["status", "note", "reported_by", "reported_at"])
+    card(
+        offer,
+        user,
+        side,
+        "settlement_report",
+        "지급 완료가 보고되었습니다. 유튜버가 수령을 확인하면 협업이 완료됩니다.",
+    )
+    return settlement
+
+
+def confirm_settlement(offer, user, side, data):
+    """유튜버가 지급 수령을 확인하고 협업을 완료한다."""
+    settlement = getattr(offer, "settlement", None)
+    if not settlement or settlement.status != Settlement.Status.PAID:
+        raise ValidationError("확인할 지급 보고가 없습니다.")
+    settlement.status = Settlement.Status.CONFIRMED
+    settlement.confirmed_by, settlement.confirmed_at = user, timezone.now()
+    settlement.save(update_fields=["status", "confirmed_by", "confirmed_at"])
+    set_progress(offer, MatchOffer.Progress.SETTLED)
+    campaign = offer.campaign
+    campaign.status = "COMPLETED"
+    campaign.public_note = "콘텐츠 공개와 지급 확인이 완료되어 협업이 종료되었습니다."
+    campaign.next_update_at = None
+    campaign.save(update_fields=["status", "public_note", "next_update_at"])
+    record(offer, "유튜버가 지급 수령을 확인했습니다. 이번 협업이 완료되었습니다.")
+    return settlement
+
+
+# 허용 측 → 실행 함수. 모든 핸들러는 (offer, user, side, data)를 받는다.
+ACTIONS = {
+    "share_brief": ({"business"}, share_brief),
+    "acknowledge_brief": ({"creator"}, acknowledge_brief),
+    "submit_work": ({"creator"}, submit_work),
+    "review": ({"business"}, review_submission),
+    "resolve_comment": ({"creator"}, resolve_comment),
+    "report_live": ({"creator"}, report_live),
+    "verify_live": ({"business"}, verify_live),
+    "report_settlement": ({"business"}, report_settlement),
+    "confirm_settlement": ({"creator"}, confirm_settlement),
+}
+
+
+def apply_action(offer, user, side, action, data):
+    if action not in ACTIONS:
+        raise ValidationError("사용할 수 없는 진행 작업입니다.")
+    allowed, handler = ACTIONS[action]
+    if side not in allowed:
+        raise ValidationError("현재 역할에서는 사용할 수 없는 작업입니다.")
+    if offer.status != "CONFIRMED" or offer.campaign.status in DONE_CAMPAIGNS:
+        raise ValidationError("최종 조건이 확정된 협업에서만 진행할 수 있습니다.")
+    return handler(offer, user, side, data)
+
+
+def available_actions(offer, side):
+    """현재 단계에서 이 사용자에게 보여줄 카드 액션 목록."""
+    if offer.status != "CONFIRMED" or offer.campaign.status in DONE_CAMPAIGNS:
+        return []
+    progress = offer.progress
+    brief = latest_brief(offer)
+    actions = []
+    if side == "business":
+        if progress in [
+            MatchOffer.Progress.NONE,
+            MatchOffer.Progress.BRIEF,
+            MatchOffer.Progress.PRODUCTION,
+            MatchOffer.Progress.REVIEW,
+        ]:
+            actions.append("share_brief")
+        if offer.submissions.filter(status=Submission.Status.SUBMITTED).exists():
+            actions.append("review")
+        publication = getattr(offer, "publication", None)
+        if publication and not publication.confirmed_at:
+            actions.append("verify_live")
+        settlement = getattr(offer, "settlement", None)
+        if progress == MatchOffer.Progress.LIVE and (
+            not settlement or settlement.status == Settlement.Status.PENDING
+        ):
+            actions.append("report_settlement")
+    else:
+        if brief and not brief.acknowledged_at:
+            actions.append("acknowledge_brief")
+        if brief and brief.acknowledged_at:
+            actions += ["submit_plan", "submit_draft"]
+        if progress in [MatchOffer.Progress.SCHEDULED, MatchOffer.Progress.LIVE]:
+            publication = getattr(offer, "publication", None)
+            if not publication or not publication.confirmed_at:
+                actions.append("report_live")
+        settlement = getattr(offer, "settlement", None)
+        if settlement and settlement.status == Settlement.Status.PAID:
+            actions.append("confirm_settlement")
+    return actions
+
+
+def mark_read(offer, user, last_read_id):
+    last_id = offer.messages.order_by("-id").values_list("id", flat=True).first() or 0
+    cursor, _ = RoomReadCursor.objects.update_or_create(
+        offer=offer, user=user, defaults={"last_read_id": min(int(last_read_id), last_id)}
+    )
+    return cursor
+
+
+def unread_count(offer, user):
+    cursor = RoomReadCursor.objects.filter(offer=offer, user=user).first()
+    last_read = cursor.last_read_id if cursor else 0
+    return offer.messages.filter(id__gt=last_read).exclude(author=user).count()
+
+
+def message_data(message, user):
+    return {
+        "id": message.pk,
+        "kind": message.kind,
+        "side": message.side,
+        "text": message.text,
+        "payload": message.payload,
+        "mine": message.author_id == user.pk if message.author_id else False,
+        "created_at": message.created_at,
+    }
+
+
+def brief_data(brief):
+    if not brief:
+        return None
+    return {
+        "id": brief.pk,
+        "version": brief.version,
+        "key_points": brief.key_points,
+        "required": brief.required,
+        "forbidden": brief.forbidden,
+        "notes": brief.notes,
+        "created_by_side": brief.created_by_side,
+        "acknowledged_at": brief.acknowledged_at,
+        "created_at": brief.created_at,
+    }
+
+
+def submission_data(submission):
+    return {
+        "id": submission.pk,
+        "kind": submission.kind,
+        "version": submission.version,
+        "url": submission.url,
+        "note": submission.note,
+        "status": submission.status,
+        "status_label": submission.get_status_display(),
+        "review_note": submission.review_note,
+        "reviewed_at": submission.reviewed_at,
+        "created_at": submission.created_at,
+        "comments": [
+            {
+                "id": comment.pk,
+                "seconds": comment.seconds,
+                "kind": comment.kind,
+                "text": comment.text,
+                "side": comment.side,
+                "resolved": comment.resolved,
+                "created_at": comment.created_at,
+            }
+            for comment in submission.comments.all()
+        ],
+    }
+
+
+def publication_data(publication):
+    if not publication:
+        return None
+    return {
+        "url": publication.url,
+        "published_at": publication.published_at,
+        "checks": publication.checks,
+        "confirmed_at": publication.confirmed_at,
+    }
+
+
+def settlement_data(settlement):
+    if not settlement:
+        return None
+    return {
+        "status": settlement.status,
+        "status_label": settlement.get_status_display(),
+        "note": settlement.note,
+        "reported_at": settlement.reported_at,
+        "confirmed_at": settlement.confirmed_at,
+    }
+
+
+def room_state(offer, user, side, after=0):
+    """대화방 화면에 필요한 진행 객체·메시지·읽음 정보를 한 번에 돌려준다."""
+    if after:
+        messages = list(offer.messages.filter(id__gt=after).order_by("id")[:200])
+    else:
+        messages = list(offer.messages.order_by("-id")[:100])[::-1]
+    return {
+        "open": room_open(offer),
+        "progress": offer.progress,
+        "progress_label": offer.get_progress_display(),
+        "messages": [message_data(message, user) for message in messages],
+        "last_id": offer.messages.order_by("-id").values_list("id", flat=True).first() or 0,
+        "unread": unread_count(offer, user),
+        "actions": available_actions(offer, side),
+        "brief": brief_data(latest_brief(offer)),
+        "submissions": [
+            submission_data(submission)
+            for submission in offer.submissions.prefetch_related("comments").order_by(
+                "kind", "version"
+            )
+        ],
+        "publication": publication_data(getattr(offer, "publication", None)),
+        "settlement": settlement_data(getattr(offer, "settlement", None)),
+    }

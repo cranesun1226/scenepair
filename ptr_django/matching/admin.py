@@ -10,14 +10,19 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from .models import (
+    Brief,
     BusinessAccount,
     Campaign,
     CollaborationProfile,
     ContactPreference,
-    Discussion,
     MatchOffer,
+    Message,
     Notification,
     OperationLog,
+    Publication,
+    ReviewComment,
+    Settlement,
+    Submission,
     VerificationDocument,
 )
 from .services import ACTIVE_CAMPAIGNS, ensure_sourceable, log, notify, publish_offer
@@ -264,9 +269,20 @@ class OfferAdminForm(forms.ModelForm):
         return data
 
 
-class DiscussionInline(admin.TabularInline):
-    model = Discussion
-    fields = ["side", "text", "created_at"]
+class MessageInline(admin.TabularInline):
+    model = Message
+    fields = ["kind", "side", "text", "created_at"]
+    readonly_fields = fields
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+class BriefInline(admin.TabularInline):
+    model = Brief
+    fields = ["version", "created_by_side", "acknowledged_at", "created_at"]
     readonly_fields = fields
     extra = 0
     can_delete = False
@@ -278,8 +294,8 @@ class DiscussionInline(admin.TabularInline):
 @admin.register(MatchOffer)
 class OfferAdmin(admin.ModelAdmin):
     form = OfferAdminForm
-    list_display = ["campaign", "channel", "status", "expires_at"]
-    list_filter = ["status"]
+    list_display = ["campaign", "channel", "status", "progress", "expires_at"]
+    list_filter = ["status", "progress"]
     readonly_fields = [
         "status",
         "creator_fee",
@@ -297,7 +313,7 @@ class OfferAdmin(admin.ModelAdmin):
         "updated_at",
     ]
     actions = ["send_offer", "withdraw_offer"]
-    inlines = [DiscussionInline]
+    inlines = [MessageInline, BriefInline]
 
     def get_object(self, request, object_id, from_field=None):
         obj = super().get_object(request, object_id, from_field)
@@ -366,6 +382,12 @@ class OfferAdmin(admin.ModelAdmin):
                 target="offers",
             )
         super().save_model(request, obj, form, change)
+        if change and "progress" in form.changed_data:
+            from .rooms import record
+
+            record(
+                obj, f"포투런이 협업 단계를 '{obj.get_progress_display()}'로 조정했습니다."
+            )
         log(request.user, "섭외 제안·최종 조건 기록", campaign=obj.campaign)
 
 
@@ -388,34 +410,32 @@ class CollaborationAdmin(admin.ModelAdmin):
         return False
 
 
-@admin.register(Discussion)
-class DiscussionAdmin(admin.ModelAdmin):
-    list_display = ["offer", "side", "created_at"]
-    fields = ["offer", "text", "side", "author", "created_at"]
-    readonly_fields = ["side", "author", "created_at"]
+@admin.register(Message)
+class MessageAdmin(admin.ModelAdmin):
+    list_display = ["offer", "side", "kind", "created_at"]
+    fields = ["offer", "kind", "text", "side", "author", "created_at"]
+    readonly_fields = ["side", "author", "created_at", "kind"]
 
     def get_readonly_fields(self, request, obj=None):
         return self.readonly_fields + (["offer", "text"] if obj else [])
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        if not obj:
+            form.base_fields.pop("kind", None)
+            form.base_fields["text"].help_text = "기업·유튜버 모두에게 보이는 운영 안내로 기록됩니다."
+        return form
 
     def has_delete_permission(self, request, obj=None):
         return False
 
     def save_model(self, request, obj, form, change):
-        obj.author, obj.side = request.user, "operator"
+        from .services import notify_room
+
+        obj.author, obj.side, obj.kind = request.user, "operator", Message.Kind.TEXT
         super().save_model(request, obj, form, change)
-        notify(
-            obj.offer.channel.user,
-            "creator",
-            "포투런이 새로운 협의 내용을 안내했습니다.",
-            target=(
-                "ongoing" if obj.offer.status in ["SELECTED", "CONFIRMED"] else "offers"
-            ),
-        )
-        notify(
-            obj.offer.campaign.business.user,
-            "business",
-            "포투런이 새로운 협의 내용을 안내했습니다.",
-            target="offers",
+        notify_room(
+            obj.offer, exclude=request.user, text="포투런이 협업 대화에 새 안내를 남겼습니다."
         )
 
 
@@ -430,6 +450,39 @@ class ReadOnlyAdmin(admin.ModelAdmin):
         return False
 
 
+class ReviewCommentInline(admin.TabularInline):
+    model = ReviewComment
+    fields = ["seconds", "kind", "text", "resolved", "side", "created_at"]
+    readonly_fields = fields
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Brief)
+class BriefAdmin(ReadOnlyAdmin):
+    list_display = ["offer", "version", "created_by_side", "acknowledged_at", "created_at"]
+
+
+@admin.register(Submission)
+class SubmissionAdmin(ReadOnlyAdmin):
+    list_display = ["offer", "kind", "version", "status", "created_at"]
+    list_filter = ["kind", "status"]
+    inlines = [ReviewCommentInline]
+
+
+@admin.register(Publication)
+class PublicationAdmin(ReadOnlyAdmin):
+    list_display = ["offer", "url", "published_at", "confirmed_at"]
+
+
+@admin.register(Settlement)
+class SettlementAdmin(ReadOnlyAdmin):
+    list_display = ["offer", "status", "reported_at", "confirmed_at"]
+
+
 @admin.register(OperationLog)
 class LogAdmin(ReadOnlyAdmin):
     list_display = ["action", "actor", "campaign", "business", "created_at"]
@@ -437,7 +490,13 @@ class LogAdmin(ReadOnlyAdmin):
 
 @admin.register(Notification)
 class NotificationAdmin(ReadOnlyAdmin):
-    list_display = ["surface", "text", "email_status", "email_attempts", "created_at"]
+    list_display = [
+        "surface",
+        "text",
+        "email_status",
+        "kakao_status",
+        "created_at",
+    ]
 
 
 @admin.register(ContactPreference)

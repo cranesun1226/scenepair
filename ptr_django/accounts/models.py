@@ -14,6 +14,16 @@ class KakaoIdentity(models.Model):
     signup_terms = models.JSONField("카카오 가입 약관 동의 내역", default=list)
 
 
+class KakaoToken(models.Model):
+    """카카오톡 '나에게 보내기' 발송에 필요한 최소 토큰. 암호화해 보관한다."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    access_encrypted = models.TextField()
+    refresh_encrypted = models.TextField(blank=True)
+    expires_at = models.DateTimeField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class KakaoAttempt(models.Model):
     state_hash = models.CharField(max_length=64, unique=True)
     browser_hash = models.CharField(max_length=64)
