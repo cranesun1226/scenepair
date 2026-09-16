@@ -20,7 +20,7 @@
 - 운영은 AWS Lightsail의 `porturun-production` SSH 별칭으로 접속하며, 저장소는 `/opt/porturun`입니다. 메인·인플루언서·기업 진입점은 각각 `porturun.com`, `influencer.porturun.com`, `advertiser.porturun.com`입니다.
 - 로컬 설정은 `.env`, 운영 설정은 서버 전용 `/etc/porturun/production.env`입니다. 운영 비밀값을 로컬로 복사하지 않으며, 환경 파일은 `600` 권한으로 보호합니다.
 - 배포는 PR을 `main`에 병합한 뒤 서버에서 `DEPLOY_ENV_FILE=/etc/porturun/production.env`, `RELEASE_TAG=<병합한 전체 SHA>`, `BACKUP_DIR=/var/backups/porturun`을 지정해 `scripts/production deploy`로 실행합니다. 이후 SHA·실제 컨테이너 이미지 ID·서비스 상태·공개 HTTPS 응답을 확인합니다.
-- [Google Cloud Console](https://console.cloud.google.com/)은 Google 로그인과 YouTube Data·Analytics API를 관리합니다. OAuth 범위·콜백·암호화 키는 [설정 안내](docs/youtube-setup.md)를 따르며, 기존 토큰 암호화 키를 임의로 교체하지 않습니다.
+- [Google Cloud Console](https://console.cloud.google.com/)은 Google 로그인과 YouTube Data·Analytics API를 관리합니다. OAuth 범위·콜백 URL·암호화 키는 현재 저장소 설정과 콘솔 등록값을 먼저 대조하며, 기존 토큰 암호화 키를 임의로 교체하지 않습니다.
 - [Google Workspace 관리자](https://admin.google.com/)는 기업 인증·매칭 알림 메일을 관리합니다. SMTP는 `smtp-relay.gmail.com:587`, TLS, `noreply@porturun.com`이며 운영 서버 IP로 인증하므로 SMTP 아이디·비밀번호는 비웁니다. 로컬에 같은 설정이 있어도 허용 IP 밖에서는 발송할 수 없습니다. 개발 검증을 위해 릴레이 허용 범위를 넓히지 않습니다.
 - [Google Search Console](https://search.google.com/search-console)과 [Naver Search Advisor](https://searchadvisor.naver.com/)는 `porturun.com`의 소유권·사이트맵·색인을 관리합니다. 제출 성공을 실제 색인·검색 노출로 간주하지 않습니다.
 - 콘솔의 현재 설정을 먼저 확인하고 필요한 항목만 변경합니다. 로그인·본인 확인·권한 동의는 사용자가 직접 처리하며, 새 유료 자원·보안 허용 범위 변경·실제 메일 발송은 명시적으로 승인된 범위에서만 진행합니다.
