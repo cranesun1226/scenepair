@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { timestamp } from "@/lib/creator-api";
-import { matchingApi, type Offer, type ReviewComment, type Room, type RoomMessage, type Submission } from "@/lib/matching-api";
+import { matchingApi, type Offer, type QuickPhrase, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
 import { Badge } from "./ui";
 
 const STEPS: { key: string; label: string }[] = [
@@ -59,14 +59,26 @@ function parseTimecode(value: string): number | null {
   return Math.round(seconds);
 }
 
+function fileSize(size: number) {
+  return size >= 1048576 ? `${(size / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.ceil(size / 1024))}KB`;
+}
+
+function messageFiles(message: RoomMessage): RoomFile[] {
+  const files = message.payload.files;
+  return Array.isArray(files) ? (files as RoomFile[]) : [];
+}
+
 export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; side: "business" | "creator"; csrf: string; onChanged?: () => Promise<void> }) {
   const [room, setRoom] = useState<Room>();
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<RoomFile[]>([]);
+  const [phrases, setPhrases] = useState<QuickPhrase[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState("");
   const [live, setLive] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const sendingRef = useRef(false);
   const lastReadRef = useRef(0);
   const markedRef = useRef(0);
@@ -74,6 +86,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
   useEffect(() => { roomRef.current = room; }, [room]);
 
   const prefix = side === "business" ? "business" : "matching";
+  const fileHref = (id: string) => `/api/${prefix}/offers/${offer.id}/room/files/${id}/`;
 
   const mergeMessage = useCallback((message: RoomMessage) => {
     setRoom(previous => {
@@ -95,8 +108,11 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
   useEffect(() => {
     const controller = new AbortController();
     void load().catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    void matchingApi<{ phrases: QuickPhrase[] }>(`${prefix}/phrases/`)
+      .then(result => setPhrases(result.phrases))
+      .catch(() => {});
     return () => controller.abort();
-  }, [load]);
+  }, [load, prefix]);
 
   // 실시간 채널(SSE) + 끊김 시 폴링 대비책
   useEffect(() => {
@@ -152,15 +168,61 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body = text.trim();
-    if (!body || busy || sendingRef.current) return;
+    if ((!body && !files.length) || busy || sendingRef.current) return;
     sendingRef.current = true;
     setBusy(true); setError("");
     try {
-      const result = await matchingApi<{ message: RoomMessage }>(`${prefix}/offers/${offer.id}/room/messages/`, csrf, { client_key: crypto.randomUUID(), text: body });
+      const result = await matchingApi<{ message: RoomMessage }>(`${prefix}/offers/${offer.id}/room/messages/`, csrf, { client_key: crypto.randomUUID(), text: body, file_ids: files.map(item => item.id) });
       mergeMessage(result.message);
       setText("");
+      setFiles([]);
     } catch (e) { setError((e as Error).message); }
     finally { sendingRef.current = false; setBusy(false); }
+  }
+
+  async function uploadFile(list: FileList | null) {
+    const upload = list?.[0];
+    if (!upload) return;
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setBusy(true); setError("");
+    try {
+      const data = new FormData();
+      data.append("file", upload);
+      const result = await matchingApi<{ file: RoomFile }>(`${prefix}/offers/${offer.id}/room/files/`, csrf, data);
+      setFiles(previous => [...previous, result.file]);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function loadOlder() {
+    const first = roomRef.current?.messages[0];
+    if (!first || busy) return;
+    const node = scrollRef.current;
+    const height = node ? node.scrollHeight : 0;
+    setBusy(true);
+    try {
+      const data = await matchingApi<{ room: Room }>(`${prefix}/offers/${offer.id}/room/?before=${first.id}`);
+      setRoom(previous => previous ? { ...previous, messages: [...data.room.messages, ...previous.messages], has_more: data.room.has_more } : previous);
+      // 위에 이어 붙였으므로 보던 위치를 유지한다.
+      requestAnimationFrame(() => { if (node) node.scrollTop = node.scrollHeight - height; });
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function savePhrase() {
+    const value = text.trim();
+    if (!value || phrases.some(item => item.text === value)) return;
+    try {
+      const result = await matchingApi<{ phrase: QuickPhrase }>(`${prefix}/phrases/`, csrf, { text: value });
+      setPhrases(previous => previous.some(item => item.id === result.phrase.id) ? previous : [...previous, result.phrase]);
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  async function dropPhrase(id: number) {
+    try {
+      await matchingApi(`${prefix}/phrases/${id}/delete/`, csrf, {});
+      setPhrases(previous => previous.filter(item => item.id !== id));
+    } catch (e) { setError((e as Error).message); }
   }
 
   if (!room) return <p role="status" className="small-muted">협업방을 불러오고 있습니다…</p>;
@@ -178,7 +240,8 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
     </div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     <div className="room-messages" ref={scrollRef}>
-      {room.messages.map(message => <RoomEntry key={message.id} message={message} unreadMarker={firstUnread === message.id} />)}
+      {room.has_more ? <button type="button" className="room-older" disabled={busy} onClick={() => void loadOlder()}>이전 메시지 더 보기</button> : null}
+      {room.messages.map(message => <RoomEntry key={message.id} message={message} unreadMarker={firstUnread === message.id} peerUnread={message.mine && message.id > room.peer_last_read} fileHref={fileHref} />)}
       {!room.messages.length ? <p className="room-empty">아직 대화가 없습니다. 첫 메시지를 보내 보세요.</p> : null}
     </div>
     <RoomState room={room} side={side} busy={busy} onAct={act} />
@@ -193,17 +256,38 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
     {form === "verify_live" ? <VerifyForm busy={busy} onSubmit={data => void act("verify_live", data)} /> : null}
     {form === "report_settlement" ? <SettleForm busy={busy} onSubmit={data => void act("report_settlement", data)} /> : null}
     {room.open ? <form className="room-composer" onSubmit={send}>
-      <textarea aria-label="메시지 입력" maxLength={5000} rows={2} placeholder="메시지를 입력하세요" value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-      <button className="button primary" type="submit" disabled={busy || !text.trim()}>보내기</button>
+      <div className="composer-tools">
+        <button type="button" className="button quiet" disabled={busy || files.length >= 5} onClick={() => fileInputRef.current?.click()}>파일 첨부</button>
+        <input ref={fileInputRef} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.txt,.hwp,.docx,.pptx,.xlsx,.zip" onChange={event => void uploadFile(event.target.files)} />
+        <details className="phrase-menu">
+          <summary className="button quiet">자주 쓰는 문구</summary>
+          <div className="phrase-list">
+            {phrases.map(item => <div key={item.id} className="phrase-item">
+              <button type="button" className="phrase-text" onClick={event => { setText(previous => previous ? previous + "\n" + item.text : item.text); event.currentTarget.closest("details")?.removeAttribute("open"); }}>{item.text}</button>
+              <button type="button" className="phrase-delete" aria-label="문구 삭제" onClick={() => void dropPhrase(item.id)}>×</button>
+            </div>)}
+            {!phrases.length ? <p className="small-muted">저장한 문구가 없습니다.</p> : null}
+            <button type="button" className="button quiet" disabled={!text.trim() || phrases.length >= 10 || phrases.some(item => item.text === text.trim())} onClick={() => void savePhrase()}>현재 입력을 문구로 저장</button>
+          </div>
+        </details>
+      </div>
+      <div className="composer-input">
+        {files.length ? <ul className="composer-files">
+          {files.map(item => <li key={item.id}>{item.filename} <small>({fileSize(item.size)})</small> <button type="button" aria-label="첨부 취소" onClick={() => setFiles(previous => previous.filter(file => file.id !== item.id))}>×</button></li>)}
+        </ul> : null}
+        <textarea aria-label="메시지 입력" maxLength={5000} rows={2} placeholder="메시지를 입력하세요" value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+      </div>
+      <button className="button primary" type="submit" disabled={busy || (!text.trim() && !files.length)}>보내기</button>
     </form> : <p className="small-muted">종료된 협업입니다. 대화 내용은 기록으로 보관됩니다.</p>}
   </section>;
 }
 
-function RoomEntry({ message, unreadMarker }: { message: RoomMessage; unreadMarker: boolean }) {
+function RoomEntry({ message, unreadMarker, peerUnread, fileHref }: { message: RoomMessage; unreadMarker: boolean; peerUnread: boolean; fileHref: (id: string) => string }) {
+  const files = messageFiles(message);
   const content = <>{unreadMarker ? <div className="room-unread-divider" role="separator"><span>여기부터 새 메시지</span></div> : null}
     {message.kind === "SYSTEM" ? <p className="room-system">{message.text}<small>{timestamp(message.created_at)}</small></p>
-    : message.kind === "CARD" ? <div className={`room-card-entry${message.mine ? " mine" : ""}`}><CardMessage message={message} /><small>{SIDE_LABELS[message.side]} · {timestamp(message.created_at)}</small></div>
-    : <div className={`room-bubble${message.mine ? " mine" : ""}`}>{!message.mine ? <small className="room-side">{SIDE_LABELS[message.side]}</small> : null}<p>{message.text}</p><small className="room-time">{timestamp(message.created_at)}</small></div>}
+    : message.kind === "CARD" ? <div className={`room-card-entry${message.mine ? " mine" : ""}`}><CardMessage message={message} /><small>{SIDE_LABELS[message.side]} · {timestamp(message.created_at)}{peerUnread ? <em className="room-peer-unread">읽음 전</em> : null}</small></div>
+    : <div className={`room-bubble${message.mine ? " mine" : ""}`}>{!message.mine ? <small className="room-side">{SIDE_LABELS[message.side]}</small> : null}{message.text ? <p>{message.text}</p> : null}{files.length ? <div className="room-files">{files.map(item => <a key={item.id} className="room-file" href={fileHref(item.id)}>{item.filename} <small>({fileSize(item.size)})</small></a>)}</div> : null}<small className="room-time">{timestamp(message.created_at)}{peerUnread ? <em className="room-peer-unread">읽음 전</em> : null}</small></div>}
   </>;
   return content;
 }
@@ -241,9 +325,11 @@ function RoomState({ room, side, busy, onAct }: { room: Room; side: "business" |
       <h4>공개 상태 {publication.confirmed_at ? <Badge tone="success">확인됨</Badge> : <Badge tone="info">확인 대기</Badge>}</h4>
       <p><a href={publication.url} target="_blank" rel="noreferrer">{publication.url}</a>{publication.published_at ? ` · 게시 ${timestamp(publication.published_at)}` : ""}</p>
       {Object.keys(publication.checks).length ? <div className="check-list">{LIVE_CHECKS.map(check => <span key={check.key} className={publication.checks[check.key] ? "check-item on" : "check-item"}>{check.label}</span>)}</div> : null}
+      {Object.keys(publication.metrics).length ? <p className="room-metrics">조회수 <strong>{(publication.metrics.views ?? 0).toLocaleString()}</strong>회 · 좋아요 <strong>{(publication.metrics.likes ?? 0).toLocaleString()}</strong> · 댓글 <strong>{(publication.metrics.comments ?? 0).toLocaleString()}</strong>{publication.metrics_at ? <small> · {timestamp(publication.metrics_at)} 집계</small> : null}</p> : publication.video_id ? <p className="small-muted">성과 집계를 준비하고 있습니다.</p> : null}
     </section> : null}
     {settlement ? <section className="state-block">
       <h4>정산 <Badge tone={settlement.status === "CONFIRMED" ? "success" : "info"}>{settlement.status_label}</Badge></h4>
+      {settlement.amount ? <p>지급액 {settlement.amount.toLocaleString()}원</p> : null}
       {settlement.note ? <p>{settlement.note}</p> : null}
       {settlement.reported_at ? <p className="small-muted">지급 보고 {timestamp(settlement.reported_at)}{settlement.confirmed_at ? ` · 수령 확인 ${timestamp(settlement.confirmed_at)}` : ""}</p> : null}
     </section> : null}
@@ -361,9 +447,12 @@ function VerifyForm({ busy, onSubmit }: { busy: boolean; onSubmit: (data: Record
 }
 
 function SettleForm({ busy, onSubmit }: { busy: boolean; onSubmit: (data: Record<string, unknown>) => void }) {
+  const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  return <form className="room-form" onSubmit={e => { e.preventDefault(); onSubmit({ note }); }}>
+  const value = amount.trim() ? Number(amount.replace(/,/g, "")) : undefined;
+  return <form className="room-form" onSubmit={e => { e.preventDefault(); if (value !== undefined && (!Number.isInteger(value) || value <= 0)) return; onSubmit({ amount: value, note }); }}>
     <h4>지급 완료 보고</h4>
+    <label>지급액 (원, 선택)<input inputMode="numeric" maxLength={14} value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d]/g, ""))} placeholder="1500000" /></label>
     <label className="full-width">메모 (선택)<textarea maxLength={1000} rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="지급 방법·일자 등 확인에 필요한 메모" /></label>
     <p className="small-muted">실제 지급은 외부에서 진행되며, 여기서는 완료 사실만 기록합니다.</p>
     <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>지급 완료 보고</button></div>
