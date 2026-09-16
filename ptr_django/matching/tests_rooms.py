@@ -33,7 +33,6 @@ from .models import (
     Notification,
     Publication,
     QuickPhrase,
-    RoomFile,
     RoomReadCursor,
     Submission,
 )

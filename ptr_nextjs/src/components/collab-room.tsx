@@ -100,7 +100,8 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
     setRoom(previous => {
       if (!after || !previous) return data.room;
       const known = new Set(previous.messages.map(item => item.id));
-      return { ...data.room, messages: [...previous.messages, ...data.room.messages.filter(item => !known.has(item.id))] };
+      // 증분 응답의 has_more는 항상 false라 기존 값을 유지한다.
+      return { ...data.room, has_more: previous.has_more, messages: [...previous.messages, ...data.room.messages.filter(item => !known.has(item.id))] };
     });
     if (!after) lastReadRef.current = data.room.last_read;
   }, [offer.id, prefix]);
