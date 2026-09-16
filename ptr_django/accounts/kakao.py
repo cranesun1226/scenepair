@@ -2,10 +2,13 @@
 
 import hashlib
 import hmac
+import json
 import re
+from datetime import timedelta
 from urllib.parse import urlencode
 
 import requests
+from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
@@ -29,6 +32,34 @@ def configured():
     )
 
 
+def talk_configured():
+    """카카오톡 '나에게 보내기' 사용 준비: 동의항목 신청과 토큰 암호화 키가 필요하다."""
+    if not configured() or not settings.KAKAO_TALK_MESSAGE:
+        return False
+    try:
+        Fernet(_encryption_key().encode())
+    except (ValueError, TypeError):
+        return False
+    return True
+
+
+def _encryption_key():
+    return settings.KAKAO_TOKEN_ENCRYPTION_KEY or settings.YOUTUBE_TOKEN_ENCRYPTION_KEY
+
+
+@sensitive_variables()
+def encrypt(value):
+    return Fernet(_encryption_key().encode()).encrypt(value.encode()).decode()
+
+
+@sensitive_variables()
+def decrypt(value):
+    try:
+        return Fernet(_encryption_key().encode()).decrypt(value.encode()).decode()
+    except (ValueError, InvalidToken):
+        raise ProviderError("TOKEN_UNAVAILABLE") from None
+
+
 def subject_hash(subject):
     return hmac.new(
         settings.KAKAO_IDENTITY_HMAC_KEY.encode(),
@@ -44,15 +75,16 @@ def callback_uri(surface):
 
 def authorization_url(state, surface):
     # 콘솔에서 승인된 동의항목만 사용한다. 전화번호 미제공으로 가입을 막지 않는다.
-    return "https://kauth.kakao.com/oauth/authorize?" + urlencode(
-        {
-            "client_id": settings.KAKAO_REST_API_KEY,
-            "redirect_uri": callback_uri(surface),
-            "response_type": "code",
-            "state": state,
-            **({"service_terms": ",".join(required_terms_tags())} if settings.KAKAO_SIGNUP_TERMS_TAGS else {}),
-        }
-    )
+    params = {
+        "client_id": settings.KAKAO_REST_API_KEY,
+        "redirect_uri": callback_uri(surface),
+        "response_type": "code",
+        "state": state,
+        **({"service_terms": ",".join(required_terms_tags())} if settings.KAKAO_SIGNUP_TERMS_TAGS else {}),
+    }
+    if talk_configured():
+        params["scope"] = "talk_message"
+    return "https://kauth.kakao.com/oauth/authorize?" + urlencode(params)
 
 
 def required_terms_tags():
@@ -182,10 +214,83 @@ def exchange_code(code, surface):
     hashed_subject = subject_hash(subject)
     # 토큰은 이 요청 안에서만 사용하고, 신규 가입의 실제 카카오 동의 내역만 보존한다.
     terms = [] if KakaoIdentity.objects.filter(subject_hash=hashed_subject).exists() else signup_terms(token, subject)
-    return {
+    result = {
         "subject_hash": hashed_subject,
         "name": str(profile.get("nickname", ""))[:150] if isinstance(profile, dict) else "",
         "email": email,
         "phone": phone,
         "signup_terms": terms,
     }
+    if talk_configured():
+        result["talk_tokens"] = {
+            "access_token": token,
+            "refresh_token": tokens.get("refresh_token"),
+            "expires_in": tokens.get("expires_in"),
+            "scope": str(tokens.get("scope", "")),
+        }
+    return result
+
+
+@sensitive_variables()
+def refresh_access(token_row):
+    """만료된 카카오 토큰을 갱신해 저장한다. 갱신 토큰 회전도 함께 반영한다."""
+    data = provider_request(
+        "POST",
+        "https://kauth.kakao.com/oauth/token",
+        data={
+            "grant_type": "refresh_token",
+            "client_id": settings.KAKAO_REST_API_KEY,
+            "client_secret": settings.KAKAO_CLIENT_SECRET,
+            "refresh_token": decrypt(token_row.refresh_encrypted),
+        },
+    )
+    access = data.get("access_token")
+    if not isinstance(access, str) or not access:
+        raise ProviderError()
+    token_row.access_encrypted = encrypt(access)
+    if data.get("refresh_token"):
+        token_row.refresh_encrypted = encrypt(data["refresh_token"])
+    token_row.expires_at = timezone.now() + timedelta(
+        seconds=int(data.get("expires_in") or 0)
+    )
+    token_row.save()
+    return access
+
+
+@sensitive_variables()
+def access_token_for(user):
+    """유효한 카카오 접근 토큰을 돌려준다. 없거나 갱신 불가면 None."""
+    from .models import KakaoToken
+
+    token_row = KakaoToken.objects.filter(user=user).first()
+    if not token_row:
+        return None
+    if token_row.expires_at <= timezone.now() + timedelta(minutes=5):
+        if not token_row.refresh_encrypted:
+            return None
+        refresh_access(token_row)
+    return decrypt(token_row.access_encrypted)
+
+
+def send_memo(user, text, url):
+    """카카오톡 '나에게 보내기'로 진행 안내를 보낸다. 성공 여부를 돌려준다."""
+    token = access_token_for(user)
+    if not token:
+        return False
+    result = provider_request(
+        "POST",
+        "https://kapi.kakao.com/v2/api/talk/memo/default/send",
+        headers={"Authorization": "Bearer " + token},
+        data={
+            "template_object": json.dumps(
+                {
+                    "object_type": "text",
+                    "text": text[:200],
+                    "link": {"web_url": url, "mobile_web_url": url},
+                    "button_title": "포투런에서 확인",
+                },
+                ensure_ascii=False,
+            )
+        },
+    )
+    return result.get("result_code") == 0

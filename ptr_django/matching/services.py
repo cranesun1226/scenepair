@@ -169,17 +169,22 @@ def email_ready():
 
 
 def dispatch_notifications():
+    if email_ready():
+        dispatch_emails()
+    if settings.KAKAO_TALK_MESSAGE:
+        dispatch_kakao()
+
+
+def dispatch_emails():
     from django.core.mail import send_mail
 
-    if not email_ready():
-        return
     # 행 잠금으로 worker 중복 발송을 막고 실패는 원문 없이 재시도한다.
     for _ in range(30):
         with transaction.atomic():
             notification = (
                 Notification.objects.select_for_update(skip_locked=True)
                 .filter(email_status="PENDING")
-                .filter(models_email_due())
+                .filter(notification_due("next_email_at"))
                 .order_by("created_at")
                 .first()
             )
@@ -194,16 +199,11 @@ def dispatch_notifications():
             ):
                 notification.email_status = "SKIPPED"
             else:
-                base = (
-                    settings.ADVERTISER_SITE_URL
-                    if notification.surface == "business"
-                    else settings.INFLUENCER_SITE_URL
-                )
                 try:
                     count = send_mail(
                         "[포투런] 새로운 진행 안내가 있습니다",
                         "새로운 인증·매칭 안내가 있습니다. 로그인 후 상세 내용을 확인해 주세요.\n"
-                        + base,
+                        + surface_url(notification.surface),
                         settings.DEFAULT_FROM_EMAIL,
                         [preference.email],
                     )
@@ -221,10 +221,63 @@ def dispatch_notifications():
             notification.save()
 
 
-def models_email_due():
+def dispatch_kakao():
+    """카카오톡 '나에게 보내기' 안내를 보낸다. 토큰·동의가 없으면 건너뛴다."""
+    from accounts import kakao
+    from accounts.models import KakaoToken
+
+    for _ in range(30):
+        with transaction.atomic():
+            notification = (
+                Notification.objects.select_for_update(skip_locked=True)
+                .filter(kakao_status="PENDING")
+                .filter(notification_due("next_kakao_at"))
+                .order_by("created_at")
+                .first()
+            )
+            if not notification:
+                return
+            preference = ContactPreference.objects.filter(
+                user=notification.user
+            ).first()
+            if (
+                not preference
+                or not preference.talk_enabled
+                or not KakaoToken.objects.filter(user=notification.user).exists()
+            ):
+                notification.kakao_status = "SKIPPED"
+            else:
+                try:
+                    if not kakao.send_memo(
+                        notification.user,
+                        notification.text,
+                        surface_url(notification.surface),
+                    ):
+                        raise ValueError
+                    notification.kakao_status = "SENT"
+                except Exception:
+                    notification.kakao_attempts += 1
+                    notification.kakao_status = (
+                        "FAILED" if notification.kakao_attempts >= 5 else "PENDING"
+                    )
+                    notification.next_kakao_at = timezone.now() + timedelta(
+                        minutes=2**notification.kakao_attempts
+                    )
+            notification.save()
+
+
+def surface_url(surface):
+    return (
+        settings.ADVERTISER_SITE_URL
+        if surface == "business"
+        else settings.INFLUENCER_SITE_URL
+    )
+
+
+def notification_due(field):
     from django.db.models import Q
 
-    return Q(next_email_at__isnull=True) | Q(next_email_at__lte=timezone.now())
+    return Q(**{field + "__isnull": True}) | Q(**{field + "__lte": timezone.now()})
 
 
 def housekeeping():

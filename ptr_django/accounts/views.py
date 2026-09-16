@@ -20,7 +20,7 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from . import kakao
-from .models import KakaoAttempt, KakaoIdentity
+from .models import KakaoAttempt, KakaoIdentity, KakaoToken
 
 
 def digest(value):
@@ -170,6 +170,26 @@ def callback(request):
                 preference.phone, preference.phone_source = identity["phone"], "kakao"
             preference.save()
             BusinessAccount.objects.filter(user=user).update(login_email=preference.email)
+            tokens = identity.get("talk_tokens")
+            if tokens is not None:
+                if "talk_message" in tokens["scope"]:
+                    KakaoToken.objects.update_or_create(
+                        user=user,
+                        defaults={
+                            "access_encrypted": kakao.encrypt(tokens["access_token"]),
+                            "refresh_encrypted": kakao.encrypt(tokens["refresh_token"])
+                            if tokens.get("refresh_token")
+                            else "",
+                            "expires_at": timezone.now()
+                            + timedelta(seconds=int(tokens.get("expires_in") or 0)),
+                        },
+                    )
+                    preference.talk_enabled = True
+                    preference.save(update_fields=["talk_enabled"])
+                else:
+                    KakaoToken.objects.filter(user=user).delete()
+                    preference.talk_enabled = False
+                    preference.save(update_fields=["talk_enabled"])
         login(request, user)
         request.session.pop("kakao_browser", None)
         return bounce(side)
@@ -208,6 +228,29 @@ def email_notifications(request):
     preference.email_enabled = enabled
     preference.save(update_fields=["email_enabled"])
     return JsonResponse({"email_enabled": preference.email_enabled})
+
+
+@account_api()
+@require_POST
+@transaction.atomic
+def talk_notifications(request):
+    """카카오톡 '나에게 보내기'로 진행 안내를 받을지 선택한다."""
+    from matching.models import ContactPreference
+
+    preference, _ = ContactPreference.objects.select_for_update().get_or_create(
+        user=request.user
+    )
+    enabled = body(request).get("enabled") is True
+    if enabled:
+        if not kakao.talk_configured():
+            raise ValidationError("카카오톡 알림을 준비 중입니다. 잠시 후 다시 시도해 주세요.")
+        if not KakaoToken.objects.filter(user=request.user).exists():
+            raise ValidationError(
+                "카카오 로그인에서 카카오톡 알림 동의가 필요합니다. 다시 로그인해 주세요."
+            )
+    preference.talk_enabled = enabled
+    preference.save(update_fields=["talk_enabled"])
+    return JsonResponse({"talk_enabled": preference.talk_enabled})
 
 
 def invalidate_sessions(user_id):
@@ -269,7 +312,9 @@ def unlink(request):
             phone_source="",
             email_verified=False,
             email_enabled=False,
+            talk_enabled=False,
         )
+        KakaoToken.objects.filter(user=identity.user).delete()
         from matching.models import BusinessAccount
 
         BusinessAccount.objects.filter(user=identity.user).update(login_email="")
