@@ -38,7 +38,7 @@ export function Segmented<T extends string | number>({ label, options, value, on
 
 type SelectOption = { value: string; label: ReactNode; hint?: string };
 
-export function Select({ id, label, value, options, onChange, disabled, placeholder = "선택하세요" }: { id?: string; label?: string; value: string; options: SelectOption[]; onChange: (value: string) => void; disabled?: boolean; placeholder?: string }) {
+export function Select({ id, label, inlineLabel, value, options, onChange, disabled, placeholder = "선택하세요" }: { id?: string; label?: string; inlineLabel?: string; value: string; options: SelectOption[]; onChange: (value: string) => void; disabled?: boolean; placeholder?: string }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const root = useRef<HTMLDivElement>(null);
@@ -70,7 +70,8 @@ export function Select({ id, label, value, options, onChange, disabled, placehol
   }
 
   const control = <div className={`select${open ? " open" : ""}`} ref={root}>
-    <button type="button" id={id} className="select-trigger" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-labelledby={label ? `${id}-label` : undefined} onClick={() => setOpen(previous => !previous)} onKeyDown={onKeyDown}>
+    <button type="button" id={id} className="select-trigger" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={inlineLabel ? `${inlineLabel} 선택` : undefined} aria-labelledby={label ? `${id}-label` : undefined} onClick={() => setOpen(previous => !previous)} onKeyDown={onKeyDown}>
+      {inlineLabel ? <span className="select-prefix">{inlineLabel}</span> : null}
       <span className={current ? "select-value" : "select-value placeholder"}>{current ? current.label : placeholder}</span>
       <svg className="select-caret" width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
     </button>

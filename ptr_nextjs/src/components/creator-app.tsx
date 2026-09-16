@@ -156,7 +156,7 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
     {!session ? <p className="loading" role="status">광고 제안을 준비하고 있습니다…</p> : !session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : <>
       <div className="dashboard-heading"><div><h1>내 광고 협업</h1><p>{session.user.name}님의 광고 제안과 진행 중 협업</p></div>
         <div className="heading-actions">
-          {channels.length ? <Select id="channel-picker" label="내 채널" value={selected} onChange={setSelected} options={channelOptions} /> : null}
+          {channels.length ? <Select id="channel-picker" inlineLabel="채널" value={selected} onChange={setSelected} options={channelOptions} /> : null}
           <NotificationBell items={notifications} busy={busy} open={bellOpen} onOpenChange={setBellOpen} onRead={readNotification} onOpen={item => openNotification(item.target)} />
           <button className="button quiet" disabled={busy} onClick={() => void act("auth/logout/", {}, true)}>로그아웃</button>
         </div>
