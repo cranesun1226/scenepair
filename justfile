@@ -6,7 +6,7 @@ compose := "docker compose"
 default:
     @just --list
 
-setup: doctor env up
+setup: doctor env hooks up
     @echo ""
     @echo "Porturun 개발 환경이 준비되었습니다."
     @echo "메인: http://localhost:3000 · 인플루언서: http://localhost:3100 · 광고주: http://localhost:3200"
@@ -17,6 +17,10 @@ doctor:
     @docker compose version >/dev/null || { echo "오류: Docker Compose v2가 필요합니다." >&2; exit 1; }
     @docker info >/dev/null 2>&1 || { echo "오류: Docker 데몬을 실행해 주세요." >&2; exit 1; }
     @echo "Docker 개발 환경을 사용할 수 있습니다."
+
+hooks:
+    @git config core.hooksPath .githooks
+    @echo "git hooks 경로를 .githooks로 설정했습니다. (main 직접 push 차단)"
 
 env:
     @if [[ -f .env ]]; then \
