@@ -1,4 +1,4 @@
-FROM node:24-slim AS deps
+FROM node:26-slim AS deps
 
 WORKDIR /app
 RUN npm install -g pnpm@10.29.3
@@ -21,7 +21,7 @@ ARG API_ORIGIN=http://django:8000
 ENV API_ORIGIN=$API_ORIGIN
 RUN pnpm build
 
-FROM node:24-slim AS runner
+FROM node:26-slim AS runner
 
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
