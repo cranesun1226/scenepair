@@ -4,18 +4,18 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
   "django>=5.2,<5.3",
-  "django-environ>=0.12,<0.13",
-  "psycopg[binary]>=3.2,<4",
+  "django-environ>=0.14.0,<0.15",
+  "psycopg[binary]>=3.3.5,<4",
   "gunicorn>=23,<24",
-  "uvicorn[standard]>=0.32,<0.35",
+  "uvicorn[standard]>=0.52.4,<0.53",
   "whitenoise>=6.9,<7",
   "google-auth>=2.40,<3",
   "requests>=2.32,<3",
-  "cryptography>=45,<47",
+  "cryptography>=50.0.1,<51",
 ]
 
 [dependency-groups]
-dev = ["ruff>=0.12,<1"]
+dev = ["ruff>=0.16.7,<1"]
 
 [tool.ruff]
 line-length = 100
