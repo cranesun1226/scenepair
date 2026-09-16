@@ -2,25 +2,28 @@
 
 import { useEffect, useState } from "react";
 import { api, channelTitle, message, number, timestamp, type Channel, type Dashboard, type Video } from "@/lib/creator-api";
-import { matchingApi, type MatchingNotification, type Offer } from "@/lib/matching-api";
+import { matchingApi, type ContactInfo, type MatchingNotification, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { CreatorMatching } from "./creator-matching";
 import { CreatorHome } from "./creator-home";
 import { RoleEntry } from "./role-entry";
-import { AccountContact } from "./account-contact";
 import { NotificationBell } from "./matching-shared";
-import { ConfirmDialog, Segmented, Select, Tabs } from "./ui";
+import { ConfirmDialog, InfoTip, Segmented, Select, Tabs } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
 
-type Session = { user: { name: string } | null; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
+type Session = { user: { name: string } | null; contact: ContactInfo; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
 type SyncStatus = { status: string; error_code: string };
 
-function OAuthForm({ csrf, configured, mode = "add", channelId, label = "YouTube 채널 연결" }: { csrf: string; configured: boolean; mode?: string; channelId?: string; label?: string }) {
+function YouTubeIcon() {
+  return <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8ZM9.6 15.6V8.4L15.8 12Z" /></svg>;
+}
+
+function OAuthForm({ csrf, configured, mode = "add", channelId, label = "YouTube 채널 연결", compact = false }: { csrf: string; configured: boolean; mode?: string; channelId?: string; label?: string; compact?: boolean }) {
   return <form method="post" action="/api/auth/youtube/start/" className="oauth-form">
     <input type="hidden" name="csrfmiddlewaretoken" value={csrf} /><input type="hidden" name="mode" value={mode} />
     {channelId ? <input type="hidden" name="channel_id" value={channelId} /> : null}
-    <label className="consent"><input type="checkbox" className="check" name="consent" value="yes" required disabled={!configured} /><span><a href="/terms" target="_blank" rel="noreferrer">이용 안내</a>와 <a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리 안내</a>를 확인하고, YouTube 채널 분석을 위한 읽기 전용 데이터 수집에 동의합니다.</span></label>
-    <button className="button primary" disabled={!configured || !csrf} type="submit">{label}</button>
+    {!compact ? <p className="action-consent">연결하면 채널 분석을 위한 읽기 전용 데이터를 수집합니다. <a href="/terms" target="_blank" rel="noreferrer">이용 안내</a> · <a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리 안내</a></p> : null}
+    <button className="button youtube-button" disabled={!configured || !csrf} type="submit"><YouTubeIcon />{label}</button>
   </form>;
 }
 
@@ -44,7 +47,7 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [confirming, setConfirming] = useState<"" | "disconnect" | "delete">("");
+  const [confirming, setConfirming] = useState<{ type: "disconnect" | "delete"; id: string } | null>(null);
 
   async function loadWorkspace(signal?: AbortSignal) {
     const [proposals, alerts] = await Promise.all([
@@ -57,7 +60,6 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
   useEffect(() => {
     const controller = new AbortController();
     async function initialize() {
-      if (!connecting && new URLSearchParams(window.location.search).has("verify_contact")) setTab("settings");
       try {
         const me = await api<Session>("auth/me/", undefined, undefined, controller.signal);
         setSession(me);
@@ -129,6 +131,21 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
     else setTab("settings");
   }
 
+  async function toggleEmail(enabled: boolean) {
+    if (!session) return;
+    setError("");
+    try {
+      const result = await matchingApi<{ email_enabled: boolean }>("account/email-notifications/", session.csrf_token, { enabled });
+      setSession(previous => previous && { ...previous, contact: { ...previous.contact, email_enabled: result.email_enabled } });
+    } catch (err) { setError(message((err as Error).message)); }
+  }
+
+  function channelStatusLabel(channel: Channel) {
+    if (channel.status === "CONNECTED") return "연결됨";
+    if (channel.status === "PAUSED") return "수집 중단 · 저장 데이터 삭제됨";
+    return "재연결 필요";
+  }
+
   const channel = channels.find(c => c.id === selected);
   const reports = dashboard?.reports || {};
   const summary = reports.summary?.rows[0];
@@ -153,12 +170,14 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
         {tab === "home" ? <CreatorHome name={session.user.name} channel={channel} offers={offers} notifications={notifications} onGo={(next, section) => { setTab(next); if (section) setCollabSection(section); }} onNotify={() => setBellOpen(true)} /> : null}
         {tab === "collab" ? <CreatorMatching channelId={selected || undefined} csrf={session.csrf_token} channelStatus={channel?.status} offers={offers} section={collabSection} onSection={setCollabSection} onChanged={loadWorkspace} /> : null}
         {tab === "channel" ? !channel ? <section className="empty-state"><h2>분석할 채널을 연결하세요</h2><p>YouTube 채널을 연결하면 성과와 시청자 분석을 확인할 수 있습니다.</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" /></section> : <>
-          <section className="channel-summary"><div><div className="channel-identity">{channel.metadata.thumbnail ? <img className="channel-thumbnail" src={channel.metadata.thumbnail} alt="" width={52} height={52} /> : null}<h2>{channelTitle(channel)}</h2></div><p>{channel.metadata.country ? countryLabel(channel.metadata.country) : "국가 미설정"} · 구독자 {channel.metadata.subscriber_count == null ? "비공개 또는 미제공" : `${number(channel.metadata.subscriber_count)}명`} · 공개 영상 {number(channel.metadata.video_count)}개 · 누적 조회수 {number(channel.metadata.view_count)}회</p>{channel.metadata.description ? <details className="channel-description"><summary>채널 소개</summary><p>{channel.metadata.description}</p></details> : null}<p className="small-muted">YouTube 공개 통계 · 구독자 수는 앞 세 자리까지만 표시됩니다. · 업데이트 {timestamp(channel.metadata_at)} (한국 시간)</p></div>
+          <section className="channel-summary"><div><div className="channel-identity">{channel.metadata.thumbnail ? <img className="channel-thumbnail" src={channel.metadata.thumbnail} alt="" width={52} height={52} /> : null}<h2>{channelTitle(channel)} <InfoTip label="채널 통계 기준">YouTube 공개 통계입니다. 구독자 수는 앞 세 자리까지만 표시됩니다. · 업데이트 {timestamp(channel.metadata_at)} (한국 시간)</InfoTip></h2></div><p>{channel.metadata.country ? countryLabel(channel.metadata.country) : "국가 미설정"} · 구독자 {channel.metadata.subscriber_count == null ? "비공개 또는 미제공" : `${number(channel.metadata.subscriber_count)}명`} · 공개 영상 {number(channel.metadata.video_count)}개 · 누적 조회수 {number(channel.metadata.view_count)}회</p>{channel.metadata.description ? <details className="channel-description"><summary>채널 소개</summary><p>{channel.metadata.description}</p></details> : null}</div>
             {channel.youtube_id ? <a className="button quiet" href={`https://www.youtube.com/channel/${encodeURIComponent(channel.youtube_id)}`} target="_blank" rel="noreferrer">YouTube에서 보기 ↗</a> : null}
           </section>
           {channel.status !== "CONNECTED" ? <div className="reconnect-notice"><p>{channel.status === "PAUSED" ? "저장된 YouTube 데이터를 삭제하고 수집을 중단했습니다. 다시 분석하려면 채널을 연결해 주세요." : message("REAUTH_REQUIRED")}</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label="채널 다시 연결" /></div> : null}
           <div className="dashboard-controls"><Tabs label="채널 분석 메뉴" value={sub} onChange={setSub} items={[{ key: "overview", label: "성과 개요" }, { key: "audience", label: "시청자 분석" }, { key: "videos", label: "영상" }]} />
-            <Segmented label="분석 기간" value={period} onChange={setPeriod} options={[{ value: 28, label: "28일" }, { value: 90, label: "90일" }, { value: 365, label: "1년" }]} />
+            <div className="period-label"><Segmented label="분석 기간" value={period} onChange={setPeriod} options={[{ value: 28, label: "28일" }, { value: 90, label: "90일" }, { value: 365, label: "1년" }]} />
+              <InfoTip label="분석 기준 안내">{reports.summary ? <>분석 기간 {reports.summary.requested_start} ~ {reports.summary.requested_end} · {reports.summary.actual_end ? `집계 기간 ${reports.summary.actual_start} ~ ${reports.summary.actual_end}` : "집계된 기간을 확인할 수 없습니다."} · 업데이트 {timestamp(reports.summary.collected_at)} (한국 시간)<br /></> : null}채널 전체 통계이며 YouTube 통계는 미국 태평양 시간 기준입니다.</InfoTip>
+            </div>
           </div>
           <div className="sync-line"><span role="status">{syncing ? "YouTube 데이터를 수집하고 있습니다. 완료되면 자동으로 표시됩니다." : channel.last_synced_at ? `마지막 데이터 업데이트 · ${timestamp(channel.last_synced_at)} (한국 시간)` : "첫 데이터 수집을 기다리고 있습니다."}</span><button className="button quiet" disabled={busy || syncing || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>데이터 새로고침</button></div>
           {sync.error_code ? <div className="notice">{message(sync.error_code)}</div> : null}
@@ -167,33 +186,48 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
               ["유효 조회수", summary?.engagedViews, "회"], ["조회수", summary?.views, "회"],
               ["시청시간", summary?.estimatedMinutesWatched != null ? Number(summary.estimatedMinutesWatched) / 60 : undefined, "시간"],
               ["평균 시청 시간", summary?.averageViewDuration, "초"],
-            ].map(([title, value, unit]) => <div className="metric" key={String(title)}><span>{title}</span><strong>{number(value as string | number | undefined, 1)}<small>{unit}</small></strong></div>)}</div>
-            <ReportNote report={reports.summary} /><p className="small-muted">유효 조회수와 조회수는 YouTube의 집계 기준이 다른 지표입니다.</p>
+            ].map(([title, value, unit], index) => <div className="metric" key={String(title)}><span>{title}{index === 0 ? <> <InfoTip label="유효 조회수 안내">유효 조회수와 조회수는 YouTube의 집계 기준이 다른 지표입니다.</InfoTip></> : null}</span><strong>{number(value as string | number | undefined, 1)}<small>{unit}</small></strong></div>)}</div>
+            <ReportNote report={reports.summary} />
             <dl className="secondary-metrics">{[["평균 시청 비율", "averageViewPercentage", "%"], ["늘어난 구독자", "subscribersGained", "명"], ["줄어든 구독자", "subscribersLost", "명"], ["좋아요", "likes", "개"], ["댓글", "comments", "개"], ["공유", "shares", "회"]].map(([title, key, unit]) => <div key={key}><dt>{title}</dt><dd>{number(summary?.[key], 1)} {unit}</dd></div>)}</dl>
             <DailyChart report={reports.daily} />
             <ReportTable title={`최근 ${period}일 상위 영상 · 조회수 순`} report={reports.top_videos} columns={[
               { key: "video", title: "영상", format: id => videos.find(v => v.youtube_id === id)?.title || String(id) },
               { key: "engagedViews", title: "기간 내 유효 조회수", format: v => number(v) }, { key: "views", title: "기간 내 조회수", format: v => number(v) },
             ]} />
-          </> : sub === "audience" ? <AudienceReports reports={reports} /> : <section className="report-section"><h2>최근 공개 영상</h2><p className="report-note">최근 공개 영상 최대 50개 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</p>
+          </> : sub === "audience" ? <AudienceReports reports={reports} /> : <section className="report-section"><h2>최근 공개 영상 <InfoTip label="영상 통계 기준">최근 공개 영상 최대 50개 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</InfoTip></h2>
             {videos.length ? <div className="table-scroll" tabIndex={0} aria-label="최근 공개 영상 표"><table><thead><tr><th>영상</th><th>게시일</th><th>길이</th><th>누적 조회수</th><th>좋아요</th><th>댓글</th></tr></thead><tbody>{videos.map(v => <tr key={v.youtube_id}><td><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}`} target="_blank" rel="noreferrer">{v.title}</a><small className="video-date">수집 {timestamp(v.collected_at)}</small></td><td>{v.published_at?.slice(0, 10)}</td><td>{v.duration?.replace("PT", "").replace("H", "시간 ").replace("M", "분 ").replace("S", "초")}</td><td>{number(v.view_count)}</td><td>{number(v.like_count)}</td><td>{number(v.comment_count)}</td></tr>)}</tbody></table></div> : <p className="empty-report">확인된 공개 영상이 없습니다.</p>}
           </section>}
         </> : null}
         {tab === "settings" ? <div className="settings-groups">
-          <section className="report-section settings"><h2>채널 연결</h2><p>연결된 채널의 읽기 전용 데이터만 수집합니다. 채널 추가와 권한 재연결은 Google 동의 화면에서 진행됩니다.</p>
-            <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="add" label="채널 추가" />
-            {channel && channel.status !== "CONNECTED" ? <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label={`${channelTitle(channel)} 다시 연결`} /> : null}
+          <section className="report-section settings"><h2>채널 관리</h2><p>연결된 채널의 읽기 전용 데이터만 수집합니다. 권한 부여와 철회는 Google 동의 화면에서 진행됩니다. 연결 해제·데이터 삭제는 Porturun에 저장된 데이터에만 적용되며 YouTube 영상·채널에는 영향을 주지 않습니다.</p>
+            <div className="channel-manage-list">
+              {channels.map(c => <div className="channel-manage-row" key={c.id}>
+                <div className="channel-identity">{c.metadata.thumbnail ? <img className="channel-thumbnail" src={c.metadata.thumbnail} alt="" width={40} height={40} /> : null}<div><h3>{channelTitle(c)}</h3><p>{channelStatusLabel(c)} · 마지막 수집 {timestamp(c.last_synced_at)}</p></div></div>
+                <div className="channel-manage-actions">
+                  {c.status !== "CONNECTED" ? <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={c.id} label="다시 연결" compact /> : null}
+                  <button className="button quiet" disabled={busy} onClick={() => setConfirming({ type: "disconnect", id: c.id })}>연결 해제</button>
+                  {c.status !== "PAUSED" ? <button className="button danger" disabled={busy} onClick={() => setConfirming({ type: "delete", id: c.id })}>데이터 삭제</button> : null}
+                </div>
+              </div>)}
+              {!channels.length ? <p className="small-muted">연결된 채널이 없습니다.</p> : null}
+            </div>
+            <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="add" label="YouTube 채널 추가" />
           </section>
-          <section className="report-section settings"><h2>데이터·권한</h2><p>연결 해제와 데이터 삭제는 Porturun에 저장된 데이터만 삭제하며 YouTube 영상·채널에는 영향을 주지 않습니다. Google 권한 철회가 같은 Google 계정의 다른 채널에 영향을 줄 수 있으며, 해당 채널은 다시 연결해야 합니다.</p>
-            {channel ? <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label="YouTube 권한 다시 연결" /> : <p className="small-muted">연결된 채널이 없습니다.</p>}
-            {channel ? <div className="danger-actions"><button className="button danger" disabled={busy} onClick={() => setConfirming("disconnect")}>채널 연결 해제</button>
-              <button className="button danger" disabled={busy || channel.status === "PAUSED"} onClick={() => setConfirming("delete")}>저장 데이터 삭제·수집 중단</button></div> : null}
+          <section className="report-section settings"><h2>알림</h2>
+            {session.contact.email_verified && session.contact.email ? <div className="switch-field">
+              <button type="button" role="switch" aria-checked={session.contact.email_enabled} aria-label="이메일 알림" className={session.contact.email_enabled ? "switch active" : "switch"} onClick={() => void toggleEmail(!session.contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>
+              <span className="switch-text">진행 안내를 카카오 계정 이메일로도 받기<small>{session.contact.email}</small></span>
+            </div> : <p className="small-muted">카카오 계정에 확인된 이메일이 없어 이메일 알림을 사용할 수 없습니다. 제안과 진행 안내는 화면의 알림으로 확인할 수 있습니다.</p>}
           </section>
-          <AccountContact csrf={session.csrf_token} />
+          <section className="report-section settings"><h2>계정</h2>
+            <p>{session.user.name}님 · 카카오 계정으로 로그인 중입니다.</p>
+            <button className="button quiet" disabled={busy} onClick={() => void act("auth/logout/", {}, true)}>로그아웃</button>
+            <p className="small-muted">계정 연동 해제와 탈퇴는 카카오 계정의 연결된 서비스 관리에서 진행할 수 있습니다.</p>
+          </section>
         </div> : null}
       </>}
     </>}
-    <ConfirmDialog open={confirming === "disconnect"} danger busy={busy} title="채널 연결을 해제할까요?" description="이 채널의 저장 데이터를 삭제하고 연결을 해제합니다. 같은 Google 계정의 다른 채널도 재연결이 필요할 수 있습니다." confirmLabel="연결 해제" onCancel={() => setConfirming("")} onConfirm={() => { setConfirming(""); void act(`channels/${selected}/disconnect/`, {}, true); }} />
-    <ConfirmDialog open={confirming === "delete"} danger busy={busy} title="저장 데이터를 삭제할까요?" description="저장된 YouTube 데이터를 삭제하고 자동 수집을 중단합니다. YouTube 원본에는 영향을 주지 않습니다." confirmLabel="삭제·수집 중단" onCancel={() => setConfirming("")} onConfirm={() => { setConfirming(""); void act(`channels/${selected}/data/delete/`, {}, true); }} />
+    <ConfirmDialog open={confirming?.type === "disconnect"} danger busy={busy} title="채널 연결을 해제할까요?" description="이 채널의 저장 데이터를 삭제하고 연결을 해제합니다. 같은 Google 계정의 다른 채널도 재연결이 필요할 수 있습니다." confirmLabel="연결 해제" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/disconnect/`, {}, true); }} />
+    <ConfirmDialog open={confirming?.type === "delete"} danger busy={busy} title="저장 데이터를 삭제할까요?" description="저장된 YouTube 데이터를 삭제하고 자동 수집을 중단합니다. YouTube 원본에는 영향을 주지 않습니다." confirmLabel="삭제·수집 중단" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/data/delete/`, {}, true); }} />
   </main>;
 }

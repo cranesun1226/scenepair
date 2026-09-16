@@ -71,13 +71,14 @@ class VerificationDocument(models.Model):
 
 
 class ContactPreference(models.Model):
+    """카카오가 제공한 서비스 연락 수단이다. 회원이 직접 등록·수정하지 않는다."""
+
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     email = models.EmailField(blank=True)
     email_enabled = models.BooleanField(default=False)
     email_verified = models.BooleanField(default=False)
     phone = models.CharField("연락 전화번호", max_length=16, blank=True)
     phone_source = models.CharField(max_length=16, blank=True)
-    consented_at = models.DateTimeField(null=True, blank=True)
 
 
 class CollaborationProfile(models.Model):
@@ -88,6 +89,7 @@ class CollaborationProfile(models.Model):
     categories = models.CharField("협업 가능 업종", max_length=300, blank=True)
     excluded_categories = models.CharField("제외 업종", max_length=300, blank=True)
     minimum_fee = models.PositiveBigIntegerField("최소 희망 보수(원)", default=0)
+    maximum_fee = models.PositiveBigIntegerField("최대 희망 보수(원)", null=True, blank=True)
     formats = models.CharField("가능한 콘텐츠 형식", max_length=120, blank=True)
     availability = models.CharField("가능 일정", max_length=300, blank=True)
     notes = models.TextField("협업 조건", blank=True)
@@ -118,7 +120,7 @@ class Campaign(models.Model):
     business = models.ForeignKey(
         BusinessAccount, on_delete=models.CASCADE, related_name="campaigns"
     )
-    title = models.CharField("요청 제목", max_length=120)
+    title = models.CharField("요청 제목", max_length=120, blank=True)
     brand = models.CharField("브랜드·제품", max_length=120)
     product_url = models.URLField("제품 URL", blank=True)
     category = models.CharField("업종", max_length=80)

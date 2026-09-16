@@ -32,15 +32,15 @@ KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
 CAMPAIGN = {
     "title": "검증용 캠페인",
     "brand": "검증용 브랜드",
-    "category": "생활",
-    "objective": "제품 인지도",
-    "audience": "국내 성인",
+    "category": "생활·리빙",
+    "objective": "브랜드·제품 인지도",
+    "audience": "상관 없음",
     "budget_min": 1000000,
     "budget_max": 2000000,
-    "format": "YouTube 롱폼 PPL",
-    "schedule": "검증 일정",
+    "format": "롱폼 영상 PPL",
+    "schedule": "협의",
     "deliverables": "영상 1건",
-    "rights": "게시만 허용",
+    "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
     "revisions": 1,
 }
 
@@ -146,27 +146,26 @@ class MatchingTests(TestCase):
             self.brand.post("/api/business/auth/google/start/", {"consent": "yes"}).status_code, 404
         )
 
-    def test_changing_contact_email_retracts_previous_offer_contact_consent(self):
+    def test_contact_consent_requires_verified_email(self):
         self.prepare_selected()
-        self.offer.creator_contact_consent = True
-        self.offer.business_contact_consent = True
-        self.offer.save()
-        response = self.post(
-            self.creator,
-            "/api/account/contact/save/",
-            {"email": "new-synthetic@example.com", "phone": "", "consent": True},
+        ContactPreference.objects.filter(user=self.creator_user).update(email_verified=False)
+        self.assertEqual(
+            self.post(
+                self.creator,
+                f"/api/matching/offers/{self.offer.pk}/action/",
+                {"action": "contact", "consent": True},
+            ).status_code,
+            400,
         )
-        self.assertEqual(response.status_code, 200)
-        self.offer.refresh_from_db()
-        self.assertFalse(self.offer.creator_contact_consent)
-        self.assertTrue(self.offer.business_contact_consent)
-        self.assertIsNone(self.brand.get("/api/business/offers/").json()["offers"][0]["contacts"])
-        response = self.post(
-            self.creator,
-            f"/api/matching/offers/{self.offer.pk}/action/",
-            {"action": "contact", "consent": True},
+        ContactPreference.objects.filter(user=self.creator_user).update(email_verified=True)
+        self.assertEqual(
+            self.post(
+                self.creator,
+                f"/api/matching/offers/{self.offer.pk}/action/",
+                {"action": "contact", "consent": True},
+            ).status_code,
+            200,
         )
-        self.assertEqual(response.status_code, 400)
 
     def test_company_cookie_does_not_log_in_creator(self):
         browser = Client(HTTP_HOST="localhost:3200")
@@ -264,11 +263,10 @@ class MatchingTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(CorporateEmailChallenge.objects.exists())
 
-    def test_document_is_private_and_requires_valid_type_consent(self):
+    def test_document_is_private_and_requires_valid_type(self):
         response = self.brand.post(
             "/api/business/verification/documents/",
             {
-                "consent": "yes",
                 "document": SimpleUploadedFile(
                     "private-original-name.pdf",
                     b"%PDF-1.4\nsynthetic",
@@ -286,15 +284,15 @@ class MatchingTests(TestCase):
         )
         response = self.brand.post(
             "/api/business/verification/documents/",
-            {"consent": "yes", "document": SimpleUploadedFile("fake.pdf", b"<script>bad</script>")},
+            {"document": SimpleUploadedFile("fake.pdf", b"<script>bad</script>")},
         )
         self.assertEqual(response.status_code, 400)
         response = self.brand.post(
             "/api/business/verification/documents/",
             {"document": SimpleUploadedFile("test.pdf", b"%PDF-test")},
         )
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(VerificationDocument.objects.count(), 1)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(VerificationDocument.objects.count(), 2)
 
     def test_document_cleanup_preserves_pending_reviews(self):
         doc = VerificationDocument.objects.create(
@@ -337,11 +335,38 @@ class MatchingTests(TestCase):
         self.campaign.refresh_from_db()
         self.assertEqual(self.campaign.title, CAMPAIGN["title"])
 
+    def test_collaboration_requires_selected_conditions_and_fee_range(self):
+        path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
+        self.assertEqual(self.post(self.creator, path, {"available": True}).status_code, 400)
+        payload = {
+            "available": True,
+            "categories": "테크·가전·IT",
+            "excluded_categories": "금융·재테크",
+            "formats": "롱폼 영상 PPL, Shorts",
+            "minimum_fee": 1000000,
+            "maximum_fee": 500000,
+            "availability": "제안별 협의",
+        }
+        self.assertEqual(self.post(self.creator, path, payload).status_code, 400)
+        payload["maximum_fee"] = 3000000
+        self.assertEqual(self.post(self.creator, path, payload).status_code, 200)
+        profile = CollaborationProfile.objects.get(channel=self.channel)
+        self.assertEqual(profile.formats, "롱폼 영상 PPL, Shorts")
+        self.assertEqual(profile.categories, "테크·가전·IT")
+        self.assertIsNotNone(profile.consented_at)
+        self.assertEqual(
+            self.post(
+                self.creator, path, {**payload, "categories": "목록에 없는 업종"}
+            ).status_code,
+            400,
+        )
+
     def test_offer_hidden_before_real_interest_and_share_consent(self):
         publish_offer(self.offer.pk, self.brand_user)
         self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
-        self.assertEqual(self.respond(share_consent=False).status_code, 400)
-        self.assertEqual(self.respond().status_code, 200)
+        self.assertEqual(self.respond(share_consent=None).status_code, 200)
+        self.offer.refresh_from_db()
+        self.assertIsNotNone(self.offer.share_consented_at)
         self.assertEqual(
             self.brand.get("/api/business/offers/").json()["offers"][0]["channel_title"],
             "검증 채널",

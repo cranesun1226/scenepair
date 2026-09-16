@@ -124,8 +124,12 @@ def business_me(request):
             "business": business_data(business) if business else None,
             "csrf_token": get_token(request),
             "oauth_configured": kakao.configured(),
-            "email_available": email_ready(),
-            "email_enabled": bool(preference and preference.email_enabled),
+            "contact": {
+                "email": preference.email if preference else "",
+                "email_enabled": bool(preference and preference.email_enabled),
+                "email_verified": bool(preference and preference.email_verified),
+                "email_available": email_ready(),
+            },
         }
     )
 
@@ -153,14 +157,6 @@ def save_business(request):
         CorporateEmailChallenge.objects.filter(business=business).delete()
         log(request.user, "기업 정보 변경·인증 초기화", business=business)
     business.save()
-    preference, _ = ContactPreference.objects.get_or_create(
-        user=request.user, defaults={"email": business.login_email}
-    )
-    if "email_enabled" in data:
-        preference.email_enabled = data.get("email_enabled") is True
-    if preference.email_enabled and not preference.email_verified:
-        raise ValidationError("계정 연락처에서 이메일 수신 확인을 완료해 주세요.")
-    preference.save()
     return JsonResponse({"business": business_data(business)})
 
 
@@ -257,8 +253,6 @@ def submit_document(request):
         raise ValidationError(
             "최대 3개까지 제출할 수 있습니다. 기존 자료를 삭제한 뒤 다시 첨부해 주세요."
         )
-    if request.POST.get("consent") != "yes":
-        raise ValidationError("검수를 위한 자료 처리에 동의해 주세요.")
     content, content_type, filename = safe_document(request.FILES.get("document"))
     VerificationDocument.objects.create(
         business=business, content=content, content_type=content_type, filename=filename
@@ -401,14 +395,8 @@ def close_campaign(request, campaign_id):
 def collaboration(request, channel_id):
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     profile, _ = CollaborationProfile.objects.get_or_create(channel=channel)
-    preference, _ = ContactPreference.objects.get_or_create(user=request.user)
     return JsonResponse(
-        {
-            "profile": {key: getattr(profile, key) for key in CollaborationForm.Meta.fields},
-            "email": preference.email,
-            "email_enabled": preference.email_enabled,
-            "email_available": email_ready(),
-        }
+        {"profile": {key: getattr(profile, key) for key in CollaborationForm.Meta.fields}}
     )
 
 
@@ -421,8 +409,8 @@ def save_collaboration(request, channel_id):
     data = body(request)
     profile = form_instance(CollaborationForm(data, instance=profile))
     if profile.available:
-        if channel.status != "CONNECTED" or data.get("consent") is not True:
-            raise ValidationError("연결된 채널로 매칭 참여와 운영팀의 조건 검토에 동의해 주세요.")
+        if channel.status != "CONNECTED":
+            raise ValidationError("연결된 채널에서만 매칭에 참여할 수 있습니다.")
         profile.consented_at = timezone.now()
     else:
         profile.consented_at = None
@@ -430,12 +418,6 @@ def save_collaboration(request, channel_id):
             shared_fields=[], share_consented_at=None, creator_contact_consent=False
         )
     profile.save()
-    preference, _ = ContactPreference.objects.get_or_create(user=request.user)
-    if "email_enabled" in data:
-        preference.email_enabled = data.get("email_enabled") is True
-    if preference.email_enabled and not preference.email_verified:
-        raise ValidationError("계정 연락처에서 이메일 수신 확인을 완료해 주세요.")
-    preference.save()
     return JsonResponse({"ok": True})
 
 
@@ -610,10 +592,6 @@ def offer_action_view(side):
                     raise ValidationError(
                         "희망 보수·아이디어·일정과 올바른 공유 항목을 입력해 주세요."
                     )
-                if action == "interested" and data.get("share_consent") is not True:
-                    raise ValidationError(
-                        "이 기업에 채널 정보와 제안 조건을 공유하는 데 동의해 주세요."
-                    )
                 offer.creator_fee, offer.idea, offer.available_schedule = fee, idea, schedule
                 offer.status = "INTERESTED" if action == "interested" else "COUNTER"
                 offer.shared_fields = fields if action == "interested" else []
@@ -683,7 +661,9 @@ def offer_action_view(side):
                 )
                 company_email = side == "business" and bool(campaign.business.corporate_email)
                 if not preference and not company_email:
-                    raise ValidationError("연락 이메일의 수신 확인을 마친 뒤 공유를 승인해 주세요.")
+                    raise ValidationError(
+                        "확인된 이메일이 없어 연락처를 공유할 수 없습니다. 카카오 계정의 이메일 제공에 동의하거나 회사 이메일 인증을 완료해 주세요."
+                    )
             if side == "business":
                 offer.business_contact_consent = data.get("consent") is True
             else:

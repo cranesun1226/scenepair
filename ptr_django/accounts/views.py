@@ -1,4 +1,4 @@
-"""카카오로 계정을 생성하고 역할별 세션과 연락처를 관리한다."""
+"""카카오로 계정을 생성하고 역할별 세션과 이메일 알림을 관리한다."""
 
 import hashlib
 import json
@@ -12,8 +12,6 @@ from django.conf import settings
 from django.contrib.auth import get_user_model, login, logout
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
-from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.http import HttpResponseRedirect, JsonResponse
 from django.utils import timezone
@@ -22,7 +20,7 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from . import kakao
-from .models import ContactEmailChallenge, KakaoAttempt, KakaoIdentity
+from .models import KakaoAttempt, KakaoIdentity
 
 
 def digest(value):
@@ -181,21 +179,6 @@ def callback(request):
         return bounce(side, exc.code)
 
 
-def contact_data(user):
-    from matching.models import ContactPreference
-    from matching.services import email_ready
-
-    preference, _ = ContactPreference.objects.get_or_create(user=user)
-    return {
-        "email": preference.email,
-        "email_verified": preference.email_verified,
-        "email_enabled": preference.email_enabled,
-        "email_available": email_ready(),
-        "phone": preference.phone,
-        "phone_source": preference.phone_source,
-    }
-
-
 def body(request):
     data = json.loads(request.body or b"{}")
     if not isinstance(data, dict):
@@ -204,126 +187,27 @@ def body(request):
 
 
 @account_api()
-@require_GET
-def contact(request):
-    return JsonResponse(contact_data(request.user))
-
-
-@account_api()
 @require_POST
-@sensitive_post_parameters()
 @transaction.atomic
-def save_contact(request):
-    from matching.models import BusinessAccount, ContactPreference, MatchOffer
-
-    data = body(request)
-    preference, _ = ContactPreference.objects.get_or_create(user=request.user)
-    preference = ContactPreference.objects.select_for_update().get(pk=preference.pk)
-    email = str(data.get("email", "")).strip().lower()
-    phone = kakao.normalize_phone(data.get("phone", ""))
-    if email:
-        validate_email(email)
-        if len(email) > 254:
-            raise ValidationError("이메일 주소를 확인해 주세요.")
-    changed = (email, phone) != (preference.email, preference.phone)
-    if changed and (email or phone) and data.get("consent") is not True:
-        raise ValidationError("연락처를 저장하려면 서비스 진행 연락을 위한 이용에 동의해 주세요.")
-    if email != preference.email:
-        preference.email_verified = False
-        preference.email_enabled = False
-        ContactEmailChallenge.objects.filter(user=request.user).delete()
-        MatchOffer.objects.filter(channel__user=request.user).update(creator_contact_consent=False)
-        MatchOffer.objects.filter(campaign__business__user=request.user).update(
-            business_contact_consent=False
-        )
-    if phone != preference.phone:
-        preference.phone_source = "manual" if phone else ""
-    preference.email, preference.phone = email, phone
-    if data.get("email_enabled") is True and not preference.email_verified:
-        raise ValidationError("이메일 수신 확인을 완료한 뒤 알림을 켜 주세요.")
-    preference.email_enabled = data.get("email_enabled") is True
-    if changed:
-        preference.consented_at = timezone.now() if email or phone else None
-    preference.save()
-    BusinessAccount.objects.filter(user=request.user).update(login_email=email)
-    return JsonResponse(contact_data(request.user))
-
-
-@account_api()
-@require_POST
-@sensitive_variables()
-@transaction.atomic
-def request_email(request):
+def email_notifications(request):
+    """카카오가 제공한 검증 이메일로 진행 안내를 받을지 선택한다."""
     from matching.models import ContactPreference
     from matching.services import email_ready
 
-    preference = ContactPreference.objects.select_for_update().get(user=request.user)
-    if not preference.email:
-        raise ValidationError("연락 이메일을 먼저 저장해 주세요.")
-    if not email_ready():
-        raise ValidationError("이메일 발송을 준비 중입니다. 서비스 내 알림을 확인해 주세요.")
-    if ContactEmailChallenge.objects.filter(
-        user=request.user, created_at__gt=timezone.now() - timedelta(minutes=2)
-    ).exists():
-        raise ValidationError("인증 메일은 2분 간격으로 요청할 수 있습니다.")
-    token = secrets.token_urlsafe(48)
-    ContactEmailChallenge.objects.filter(user=request.user).delete()
-    ContactEmailChallenge.objects.create(
-        user=request.user,
-        email=preference.email,
-        token_hash=digest(token),
-        expires_at=timezone.now() + timedelta(minutes=30),
+    preference, _ = ContactPreference.objects.select_for_update().get_or_create(
+        user=request.user
     )
-    base = (
-        settings.ADVERTISER_SITE_URL
-        if surface(request) == "business"
-        else settings.INFLUENCER_SITE_URL
-    )
-    try:
-        sent = send_mail(
-            "[포투런] 연락 이메일을 확인해 주세요",
-            "요청한 계정으로 로그인한 브라우저에서 아래 링크를 열어 주세요. 30분간 유효합니다.\n"
-            + base
-            + "/?verify_contact=1#"
-            + token,
-            settings.DEFAULT_FROM_EMAIL,
-            [preference.email],
-        )
-        if sent != 1:
-            raise ValueError
-    except Exception:
-        raise ValidationError(
-            "인증 메일을 보내지 못했습니다. 잠시 후 다시 요청해 주세요."
-        ) from None
-    return JsonResponse({"sent": True})
-
-
-@account_api()
-@require_POST
-@sensitive_variables()
-@transaction.atomic
-def confirm_email(request):
-    from matching.models import ContactPreference
-
-    preference = ContactPreference.objects.select_for_update().get(user=request.user)
-    challenge = (
-        ContactEmailChallenge.objects.select_for_update()
-        .filter(
-            user=request.user,
-            email=preference.email,
-            token_hash=digest(str(body(request).get("token", ""))),
-            expires_at__gt=timezone.now(),
-        )
-        .first()
-    )
-    if not challenge:
-        raise ValidationError(
-            "인증 링크가 만료되었거나 요청한 계정이 다릅니다. 다시 요청해 주세요."
-        )
-    preference.email_verified = True
-    preference.save(update_fields=["email_verified"])
-    challenge.delete()
-    return JsonResponse({"ok": True})
+    enabled = body(request).get("enabled") is True
+    if enabled:
+        if not (preference.email and preference.email_verified):
+            raise ValidationError(
+                "카카오 계정에 확인된 이메일이 없어 이메일 알림을 켤 수 없습니다."
+            )
+        if not email_ready():
+            raise ValidationError("이메일 발송을 준비 중입니다. 잠시 후 다시 시도해 주세요.")
+    preference.email_enabled = enabled
+    preference.save(update_fields=["email_enabled"])
+    return JsonResponse({"email_enabled": preference.email_enabled})
 
 
 def invalidate_sessions(user_id):
@@ -379,7 +263,6 @@ def unlink(request):
         for channel in Channel.objects.filter(user=identity.user):
             remove_channel(channel.pk, identity.user)
         PendingConnection.objects.filter(user=identity.user).delete()
-        ContactEmailChallenge.objects.filter(user=identity.user).delete()
         ContactPreference.objects.filter(user=identity.user).update(
             email="",
             phone="",
