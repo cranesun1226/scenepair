@@ -228,13 +228,12 @@ def models_email_due():
 
 
 def housekeeping():
-    from accounts.models import ContactEmailChallenge, KakaoAttempt
+    from accounts.models import KakaoAttempt
 
     from .models import CorporateEmailChallenge, VerificationDocument
 
     now = timezone.now()
     KakaoAttempt.objects.filter(expires_at__lt=now).delete()
-    ContactEmailChallenge.objects.filter(expires_at__lt=now).delete()
     CorporateEmailChallenge.objects.filter(expires_at__lt=now).delete()
     VerificationDocument.objects.filter(business__reviewed_at__lt=now - timedelta(days=30)).exclude(
         business__status="IN_REVIEW"

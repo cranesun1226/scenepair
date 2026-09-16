@@ -371,7 +371,15 @@ class OfferAdmin(admin.ModelAdmin):
 
 @admin.register(CollaborationProfile)
 class CollaborationAdmin(admin.ModelAdmin):
-    list_display = ["channel", "available", "categories", "minimum_fee", "availability"]
+    list_display = [
+        "channel",
+        "available",
+        "categories",
+        "minimum_fee",
+        "maximum_fee",
+        "formats",
+        "availability",
+    ]
     list_filter = ["available"]
     search_fields = ["categories", "channel__metadata__title"]
     readonly_fields = [field.name for field in CollaborationProfile._meta.fields]
@@ -434,7 +442,7 @@ class NotificationAdmin(ReadOnlyAdmin):
 
 @admin.register(ContactPreference)
 class ContactPreferenceAdmin(ReadOnlyAdmin):
-    list_display = ["user", "email_verified", "email_enabled", "phone_source", "consented_at"]
+    list_display = ["user", "email_verified", "email_enabled", "phone_source"]
     fields = [
         "user",
         "email",
@@ -442,7 +450,6 @@ class ContactPreferenceAdmin(ReadOnlyAdmin):
         "email_enabled",
         "phone",
         "phone_source",
-        "consented_at",
     ]
 
     def get_object(self, request, object_id, from_field=None):

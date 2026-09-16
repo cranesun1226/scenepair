@@ -18,7 +18,7 @@ from creators.tests import TEST_KEY
 from matching.models import BusinessAccount, ContactPreference
 
 from . import kakao
-from .models import ContactEmailChallenge, KakaoAttempt, KakaoIdentity
+from .models import KakaoAttempt, KakaoIdentity
 
 IDENTITY = {
     "subject_hash": "synthetic-subject-hash",
@@ -62,9 +62,9 @@ class AccountTests(TestCase):
                 {"state": state, "code": "synthetic-code"},
             )
 
-    def post(self, client, path, data):
+    def post(self, client, data):
         return client.post(
-            "/api/account/contact/" + path, json.dumps(data), content_type="application/json"
+            "/api/account/email-notifications/", json.dumps(data), content_type="application/json"
         )
 
     def member(self):
@@ -248,106 +248,25 @@ class AccountTests(TestCase):
         browser = Client(HTTP_HOST="localhost:3100")
         identity = {**IDENTITY, "email": "synthetic@example.com", "phone": "+821012345678"}
         self.finish(browser, self.begin(browser), identity=identity)
-        contact = browser.get("/api/account/contact/").json()
+        contact = browser.get("/api/auth/me/").json()["contact"]
         self.assertTrue(contact["email_verified"])
         self.assertFalse(contact["email_enabled"])
-        self.assertEqual(contact["phone_source"], "kakao")
-        self.assertNotIn("subject_hash", contact)
+        self.assertNotIn("subject_hash", json.dumps(contact))
+        self.assertEqual(ContactPreference.objects.get().phone_source, "kakao")
 
-    def test_contact_change_needs_consent_and_invalidates_email_verification(self):
+    @override_settings(MATCHING_EMAIL_ENABLED=True)
+    def test_email_notifications_need_verified_kakao_email(self):
         browser, user = self.member()
-        self.assertEqual(
-            self.post(browser, "save/", {"email": "synthetic@example.com"}).status_code, 400
+        self.assertEqual(self.post(browser, {"enabled": True}).status_code, 400)
+        ContactPreference.objects.filter(user=user).update(
+            email="synthetic@example.com", email_verified=True
         )
-        self.assertEqual(
-            self.post(
-                browser,
-                "save/",
-                {"email": "synthetic@example.com", "phone": "010-1234-5678", "consent": True},
-            ).status_code,
-            200,
-        )
-        preference = ContactPreference.objects.get(user=user)
-        self.assertEqual(preference.phone, "+821012345678")
-        self.assertEqual(preference.phone_source, "manual")
-        self.assertFalse(preference.email_verified)
-        self.assertEqual(
-            self.post(
-                browser,
-                "save/",
-                {"email": preference.email, "phone": preference.phone, "email_enabled": True},
-            ).status_code,
-            400,
-        )
-        preference.email_verified = True
-        preference.save()
-        self.assertEqual(
-            self.post(
-                browser,
-                "save/",
-                {"email": preference.email, "phone": preference.phone, "email_enabled": True},
-            ).status_code,
-            200,
-        )
-        self.assertEqual(
-            self.post(
-                browser,
-                "save/",
-                {"email": "other@example.com", "phone": preference.phone, "consent": True},
-            ).status_code,
-            200,
-        )
-        preference.refresh_from_db()
-        self.assertFalse(preference.email_verified)
-        self.assertFalse(preference.email_enabled)
-        self.assertEqual(
-            self.post(browser, "save/", {"email": "bad", "consent": True}).status_code, 400
-        )
-        self.assertEqual(
-            self.post(browser, "save/", {"phone": "010<script>", "consent": True}).status_code, 400
-        )
-
-    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="synthetic-smtp")
-    @patch("accounts.views.send_mail", return_value=1)
-    def test_contact_email_owner_expiry_replay_and_fragment(self, send):
-        browser, user = self.member()
-        self.post(browser, "save/", {"email": "synthetic@example.com", "consent": True})
-        with patch("accounts.views.secrets.token_urlsafe", return_value="synthetic-proof"):
-            self.assertEqual(self.post(browser, "email/", {}).status_code, 200)
-        self.assertIn("#synthetic-proof", send.call_args.args[1])
-        self.assertNotIn("synthetic-proof", ContactEmailChallenge.objects.get().token_hash)
-        self.assertEqual(self.post(browser, "email/", {}).status_code, 400)
-        other = Client(HTTP_HOST="localhost:3100")
-        other_user = get_user_model().objects.create_user(username="synthetic-other")
-        ContactPreference.objects.create(user=other_user, email="synthetic@example.com")
-        other.force_login(other_user)
-        self.assertEqual(
-            self.post(other, "email/confirm/", {"token": "synthetic-proof"}).status_code, 400
-        )
-        self.assertEqual(self.post(browser, "email/confirm/", {"token": "wrong"}).status_code, 400)
-        self.assertEqual(
-            self.post(browser, "email/confirm/", {"token": "synthetic-proof"}).status_code, 200
-        )
-        self.assertTrue(ContactPreference.objects.get(user=user).email_verified)
-        self.assertEqual(
-            self.post(browser, "email/confirm/", {"token": "synthetic-proof"}).status_code, 400
-        )
-        with patch("accounts.views.secrets.token_urlsafe", return_value="expired-proof"):
-            self.post(browser, "email/", {})
-        ContactEmailChallenge.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
-        self.assertEqual(
-            self.post(browser, "email/confirm/", {"token": "expired-proof"}).status_code, 400
-        )
-
-    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="synthetic-smtp")
-    @patch("accounts.views.send_mail", side_effect=RuntimeError("synthetic-private"))
-    def test_mail_failure_does_not_leave_challenge_or_expose_error(self, send):
-        browser, _ = self.member()
-        self.post(browser, "save/", {"email": "synthetic@example.com", "consent": True})
-        response = self.post(browser, "email/", {})
-        self.assertEqual(response.status_code, 400)
-        self.assertNotIn("synthetic-private", response.content.decode())
-        self.assertFalse(ContactEmailChallenge.objects.exists())
+        self.assertEqual(self.post(browser, {"enabled": True}).status_code, 200)
+        self.assertTrue(ContactPreference.objects.get(user=user).email_enabled)
+        self.assertEqual(self.post(browser, {"enabled": False}).status_code, 200)
+        self.assertFalse(ContactPreference.objects.get(user=user).email_enabled)
+        ContactPreference.objects.filter(user=user).update(email_verified=False)
+        self.assertEqual(self.post(browser, {"enabled": True}).status_code, 400)
 
     def test_unlink_requires_admin_app_and_valid_subject_and_is_idempotent(self):
         browser, user = self.member()

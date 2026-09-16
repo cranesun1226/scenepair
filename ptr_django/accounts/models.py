@@ -1,4 +1,4 @@
-"""카카오 중심 계정과 연락처 인증 요청을 보존한다."""
+"""카카오 중심 계정과 로그인 시도 기록을 보존한다."""
 
 from django.conf import settings
 from django.db import models
@@ -24,9 +24,3 @@ class KakaoAttempt(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
 
 
-class ContactEmailChallenge(models.Model):
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    email = models.EmailField()
-    token_hash = models.CharField(max_length=64, unique=True)
-    expires_at = models.DateTimeField()
-    created_at = models.DateTimeField(auto_now_add=True)

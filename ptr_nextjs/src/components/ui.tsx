@@ -99,6 +99,55 @@ export function FileField({ name, accept, required, disabled, button = "파일 �
   </label>;
 }
 
+export function InfoTip({ label = "안내", children }: { label?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) { if (!root.current?.contains(event.target as Node)) setOpen(false); }
+    function onEscape(event: KeyboardEvent) { if (event.key === "Escape") setOpen(false); }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onEscape);
+    return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onEscape); };
+  }, [open]);
+  return <span className="info-tip" ref={root}>
+    <button type="button" className="info-button" aria-label={label} aria-expanded={open} onClick={() => setOpen(previous => !previous)}>
+      <svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7.5 6.6v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /><circle cx="7.5" cy="4.4" r="1" fill="currentColor" /></svg>
+    </button>
+    {open ? <span className="info-bubble" role="tooltip">{children}</span> : null}
+  </span>;
+}
+
+export function Chips({ label, options, values, onChange, exclusive, noneLabel }: { label: string; options: { value: string; label: string; hint?: string }[]; values: string[]; onChange: (values: string[]) => void; exclusive?: string; noneLabel?: string }) {
+  function toggle(value: string) {
+    if (value === exclusive) {
+      onChange(values.includes(value) ? [] : [value]);
+      return;
+    }
+    const next = values.filter(item => item !== exclusive);
+    onChange(next.includes(value) ? next.filter(item => item !== value) : [...next, value]);
+  }
+  return <div className="chip-field">
+    <span className="chip-label" id={`chips-${label}`}>{label}</span>
+    <div className="chip-group" role="group" aria-labelledby={`chips-${label}`}>
+      {options.map(option => {
+        const pressed = values.includes(option.value);
+        return <button key={option.value} type="button" className={pressed ? "chip active" : "chip"} aria-pressed={pressed} title={option.hint} onClick={() => toggle(option.value)}>{option.label}</button>;
+      })}
+      {noneLabel ? <button type="button" className={values.length ? "chip" : "chip active"} aria-pressed={!values.length} onClick={() => onChange([])}>{noneLabel}</button> : null}
+    </div>
+  </div>;
+}
+
+export function Switch({ label, checked, onChange, disabled, hint }: { label: ReactNode; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean; hint?: string }) {
+  return <div className="switch-field">
+    <button type="button" role="switch" aria-checked={checked} aria-label={typeof label === "string" ? label : undefined} className={checked ? "switch active" : "switch"} disabled={disabled} onClick={() => onChange(!checked)}>
+      <span className="switch-knob" aria-hidden="true" />
+    </button>
+    <span className="switch-text">{label}{hint ? <small>{hint}</small> : null}</span>
+  </div>;
+}
+
 export function ConfirmDialog({ open, title, description, confirmLabel = "확인", danger, busy, onConfirm, onCancel }: { open: boolean; title: string; description?: string; confirmLabel?: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
   const confirm = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (open) confirm.current?.focus(); }, [open]);

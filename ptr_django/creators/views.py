@@ -88,9 +88,22 @@ def bounce(code=None, destination="/"):
 def me(request):
     user = request.user
     authenticated = user.is_authenticated and CreatorProfile.objects.filter(user=user).exists()
+    contact = {"email": "", "email_enabled": False, "email_verified": False, "email_available": False}
+    if authenticated:
+        from matching.models import ContactPreference
+        from matching.services import email_ready
+
+        preference = ContactPreference.objects.filter(user=user).first()
+        contact = {
+            "email": preference.email if preference else "",
+            "email_enabled": bool(preference and preference.email_enabled),
+            "email_verified": bool(preference and preference.email_verified),
+            "email_available": email_ready(),
+        }
     return JsonResponse(
         {
             "user": {"name": user.first_name or "유튜버"} if authenticated else None,
+            "contact": contact,
             "csrf_token": get_token(request),
             "oauth_configured": google.configured(),
             "kakao_configured": kakao.configured(),
@@ -109,8 +122,6 @@ def start(request):
     mode = data.get("mode", "add")
     if mode not in ["add", "reconnect"]:
         return error("INVALID_REQUEST")
-    if data.get("consent") != "yes":
-        return error("CONSENT_REQUIRED")
     owner = request.user
     target = None
     if mode == "reconnect":
@@ -261,6 +272,10 @@ def confirm_connection(request):
             )
         except IntegrityError:
             return error("CHANNEL_CONFLICT", 409)
+        # 채널 연결 확정 행위 자체가 읽기 전용 수집 동의로 처리된다.
+        CreatorProfile.objects.filter(user=request.user).update(
+            consented_at=timezone.now()
+        )
         connection.delete()
     return JsonResponse({"ok": True})
 
