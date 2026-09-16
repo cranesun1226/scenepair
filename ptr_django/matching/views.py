@@ -14,9 +14,10 @@ from django.contrib.auth import logout
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.mail import send_mail
 from django.db import close_old_connections, transaction
-from django.http import JsonResponse, StreamingHttpResponse
+from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.middleware.csrf import get_token
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_POST
@@ -36,6 +37,7 @@ from .models import (
     CorporateEmailChallenge,
     MatchOffer,
     Notification,
+    QuickPhrase,
     VerificationDocument,
 )
 from .services import (
@@ -458,12 +460,15 @@ def room_summary(offer, user):
         if message.id > last_read and message.author_id != user.pk
     )
     last = messages[-1] if messages else None
+    preview = ""
+    if last:
+        preview = last.text[:80] or ("파일을 보냈습니다" if last.payload.get("files") else "")
     return {
         "open": rooms.room_open(offer),
         "progress": offer.progress,
         "progress_label": offer.get_progress_display(),
         "unread": unread,
-        "last_text": (last.text[:80] if last else ""),
+        "last_text": preview,
         "last_at": last.created_at if last else None,
     }
 
@@ -722,12 +727,13 @@ def room_view(side):
         offer = get_offer(request, offer_id, side)
         try:
             after = max(0, int(request.GET.get("after", 0)))
+            before = max(0, int(request.GET.get("before", 0)))
         except (TypeError, ValueError):
-            after = 0
+            after = before = 0
         return JsonResponse(
             {
                 "offer": offer_data(offer, side, request.user),
-                "room": rooms.room_state(offer, request.user, side, after),
+                "room": rooms.room_state(offer, request.user, side, after, before),
             }
         )
 
@@ -745,12 +751,15 @@ def room_messages_view(side):
         data = body(request)
         text = str(data.get("text", "")).strip()
         client_key = str(data.get("client_key", "")).strip()
-        if not text or len(text) > rooms.MESSAGE_LIMIT:
-            raise ValidationError("메시지는 1~3000자로 입력해 주세요.")
+        files = rooms.attach_files(offer, request.user, data.get("file_ids") or [])
+        if not text and not files:
+            raise ValidationError("메시지나 첨부 파일을 입력해 주세요.")
+        if len(text) > rooms.MESSAGE_LIMIT:
+            raise ValidationError("메시지는 3000자 이하로 입력해 주세요.")
         if len(client_key) > 64:
             raise ValidationError("잘못된 요청입니다.")
         message, created = rooms.post_message(
-            offer, request.user, side, text, client_key
+            offer, request.user, side, text, client_key, files
         )
         return JsonResponse(
             {"message": rooms.message_data(message, request.user)},
@@ -782,6 +791,71 @@ def room_progress_view(side):
         return JsonResponse(
             {"room": rooms.room_state(offer, request.user, side)}
         )
+
+    return view
+
+
+def room_file_upload_view(side):
+    @surface_api(side)
+    @require_POST
+    @transaction.atomic
+    def view(request, offer_id):
+        offer = get_offer(request, offer_id, side, lock=True)
+        item = rooms.store_file(offer, request.user, request.FILES.get("file"))
+        return JsonResponse({"file": rooms.file_data(item)}, status=201)
+
+    return view
+
+
+def room_file_download_view(side):
+    """방 참여자만 첨부 자료를 내려받는다. 본문은 항상 첨부 응답으로만 보낸다."""
+
+    @surface_api(side)
+    @require_GET
+    def view(request, offer_id, file_id):
+        offer = get_offer(request, offer_id, side)
+        item = offer.files.get(pk=file_id)
+        response = HttpResponse(bytes(item.content), content_type=item.content_type)
+        response["Content-Disposition"] = content_disposition_header(
+            True, item.filename
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "sandbox"
+        return response
+
+    return view
+
+
+def quick_phrases_view(side):
+    @surface_api(side)
+    def view(request):
+        if request.method == "GET":
+            return JsonResponse(
+                {
+                    "phrases": [
+                        {"id": item.pk, "text": item.text}
+                        for item in QuickPhrase.objects.filter(
+                            user=request.user, surface=side
+                        ).order_by("created_at")
+                    ]
+                }
+            )
+        phrase = rooms.save_phrase(
+            request.user, side, str(body(request).get("text", ""))
+        )
+        return JsonResponse({"phrase": {"id": phrase.pk, "text": phrase.text}}, status=201)
+
+    return view
+
+
+def quick_phrase_delete_view(side):
+    @surface_api(side)
+    @require_POST
+    def view(request, phrase_id):
+        QuickPhrase.objects.filter(
+            pk=phrase_id, user=request.user, surface=side
+        ).delete()
+        return JsonResponse({"ok": True})
 
     return view
 

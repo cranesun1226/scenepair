@@ -25,6 +25,16 @@ urlpatterns = [
     path("offers/<uuid:offer_id>/room/read/", views.room_read_view("business")),
     path("offers/<uuid:offer_id>/room/progress/", views.room_progress_view("business")),
     path("offers/<uuid:offer_id>/room/events/", views.room_events_view("business")),
+    path("offers/<uuid:offer_id>/room/files/", views.room_file_upload_view("business")),
+    path(
+        "offers/<uuid:offer_id>/room/files/<uuid:file_id>/",
+        views.room_file_download_view("business"),
+    ),
+    path("phrases/", views.quick_phrases_view("business")),
+    path(
+        "phrases/<int:phrase_id>/delete/",
+        views.quick_phrase_delete_view("business"),
+    ),
     path("notifications/", views.notifications_view("business")),
     path("notifications/<int:notification_id>/read/", views.read_notification_view("business")),
 ]

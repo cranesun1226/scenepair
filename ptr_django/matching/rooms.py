@@ -1,6 +1,9 @@
 """협업 대화방의 메시지 기록과 진행 단계 전이를 한 곳에서 검증·처리한다."""
 
-from urllib.parse import urlsplit
+import os
+import re
+import uuid
+from urllib.parse import parse_qs, urlsplit
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -12,7 +15,9 @@ from .models import (
     MatchOffer,
     Message,
     Publication,
+    QuickPhrase,
     ReviewComment,
+    RoomFile,
     RoomReadCursor,
     Settlement,
     Submission,
@@ -24,6 +29,11 @@ DONE_CAMPAIGNS = {"CLOSED", "COMPLETED"}
 MESSAGE_LIMIT = 3000
 LIVE_CHECKS = {"paid_promotion", "description_tag", "pinned_comment", "link_works"}
 COMMENT_KINDS = {choice for choice, _ in ReviewComment.Kind.choices}
+FILE_LIMIT = 10 * 1024 * 1024
+FILE_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".hwp", ".docx", ".pptx", ".xlsx", ".zip"}
+OFFICE_EXTENSIONS = {".docx", ".pptx", ".xlsx", ".zip"}
+PHRASE_LIMIT = 10
+YOUTUBE_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
 
 def room_open(offer):
@@ -45,14 +55,18 @@ def notify_room(offer, exclude=None, text="협업 대화에 새 소식이 있습
         notify(user, surface, text, target="room")
 
 
-def post_message(offer, author, side, text, client_key=""):
+def post_message(offer, author, side, text, client_key="", files=None):
     """메시지를 저장하고 상대방에게 알린다. client_key로 재시도 중복을 막는다."""
+    files = files or []
     if client_key:
         existing = Message.objects.filter(
             offer=offer, author=author, client_key=client_key
         ).first()
         if existing:
             return existing, False
+    payload = (
+        {"files": [file_data(item) for item in files]} if files else {}
+    )
     try:
         # 세이브포인트로 제한해 상위 원자 블록 안에서도 중복 재시도를 안전하게 되돌린다.
         with transaction.atomic():
@@ -62,6 +76,7 @@ def post_message(offer, author, side, text, client_key=""):
                 side=side,
                 kind=Message.Kind.TEXT,
                 text=text,
+                payload=payload,
                 client_key=client_key,
             )
     except IntegrityError:
@@ -71,8 +86,87 @@ def post_message(offer, author, side, text, client_key=""):
             Message.objects.get(offer=offer, author=author, client_key=client_key),
             False,
         )
+    if files:
+        # 아직 다른 메시지에 붙지 않은 파일만 연결한다.
+        attached = RoomFile.objects.filter(
+            pk__in=[item.pk for item in files], message__isnull=True
+        ).update(message=message)
+        if attached != len(files):
+            raise ValidationError("이미 사용한 첨부 자료가 있습니다.")
     notify_room(offer, exclude=author, text="협업 대화에 새 메시지가 도착했습니다.")
     return message, True
+
+
+def clean_filename(name):
+    """경로·제어문자를 제거한 안전한 표시용 파일명."""
+    cleaned = re.sub(r"[^\w.\-() ]", "_", os.path.basename(str(name or ""))).strip(" .")
+    return cleaned[:120] or "첨부자료"
+
+
+def store_file(offer, user, upload):
+    """첨부 자료의 형식·크기·내용을 확인해 방에 보관한다."""
+    if not room_open(offer):
+        raise ValidationError("대화를 남길 수 있는 협업이 아닙니다.")
+    if not upload or not upload.size or upload.size > FILE_LIMIT:
+        raise ValidationError("10MB 이하의 파일을 첨부해 주세요.")
+    filename = clean_filename(upload.name)
+    extension = "." + filename.rsplit(".", 1)[1].lower() if "." in filename else ""
+    if extension not in FILE_EXTENSIONS:
+        raise ValidationError("PDF·이미지·문서·압축 파일만 첨부할 수 있습니다.")
+    content = upload.read()
+    if content.startswith(b"%PDF-") and extension == ".pdf":
+        content_type = "application/pdf"
+    elif content.startswith(b"\x89PNG\r\n\x1a\n") and extension == ".png":
+        content_type = "image/png"
+    elif content.startswith(b"\xff\xd8\xff") and extension in [".jpg", ".jpeg"]:
+        content_type = "image/jpeg"
+    elif content.startswith(b"PK\x03\x04") and extension in OFFICE_EXTENSIONS:
+        content_type = "application/zip"
+    elif content.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1") and extension == ".hwp":
+        content_type = "application/x-hwp"
+    elif extension == ".txt":
+        try:
+            content.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValidationError("텍스트 파일 내용을 확인해 주세요.") from None
+        content_type = "text/plain; charset=utf-8"
+    else:
+        raise ValidationError("파일 내용이 확장자와 일치하지 않습니다.")
+    if offer.files.count() >= 100:
+        raise ValidationError("협업방당 첨부 자료는 100개까지 보관합니다.")
+    return RoomFile.objects.create(
+        offer=offer,
+        uploader=user,
+        filename=filename,
+        content_type=content_type,
+        content=content,
+        size=len(content),
+    )
+
+
+def file_data(item):
+    return {"id": str(item.pk), "filename": item.filename, "size": item.size}
+
+
+def attach_files(offer, user, file_ids):
+    """메시지에 붙일 내 업로드를 확인한다. 다른 사람·이미 사용한 파일은 안 된다."""
+    ids = []
+    for value in file_ids or []:
+        try:
+            ids.append(uuid.UUID(str(value)))
+        except (ValueError, AttributeError, TypeError):
+            raise ValidationError("첨부 정보를 확인해 주세요.") from None
+    if not ids:
+        return []
+    if len(set(ids)) > 5:
+        raise ValidationError("메시지당 파일은 5개까지 첨부할 수 있습니다.")
+    files = list(RoomFile.objects.filter(offer=offer, pk__in=set(ids)))
+    if (
+        len(files) != len(set(ids))
+        or any(item.uploader_id != user.pk or item.message_id for item in files)
+    ):
+        raise ValidationError("첨부할 수 없는 파일이 포함되어 있습니다.")
+    return files
 
 
 def record(offer, text, payload=None):
@@ -108,6 +202,34 @@ def http_url(value):
     if len(url) > 2000 or urlsplit(url).scheme not in ["http", "https"]:
         raise ValidationError("http(s) 링크를 입력해 주세요.")
     return url
+
+
+def youtube_video_id(url):
+    """YouTube 공개 링크에서 영상 ID를 추출한다. 인식하지 못하면 빈 문자열."""
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    candidate = ""
+    if host == "youtu.be":
+        candidate = parsed.path.strip("/").split("/")[0]
+    elif host == "youtube.com" or host.endswith(".youtube.com"):
+        if parsed.path == "/watch":
+            candidate = parse_qs(parsed.query).get("v", [""])[0]
+        else:
+            parts = parsed.path.strip("/").split("/")
+            if len(parts) > 1 and parts[0] in ["shorts", "live", "embed", "v"]:
+                candidate = parts[1]
+    return candidate if YOUTUBE_VIDEO_ID.fullmatch(candidate) else ""
+
+
+def save_phrase(user, surface, text):
+    """자주 쓰는 문구를 저장한다. 표면·사용자별 10개까지."""
+    text = text.strip()
+    if not text or len(text) > 200:
+        raise ValidationError("문구는 1~200자로 입력해 주세요.")
+    if QuickPhrase.objects.filter(user=user, surface=surface).count() >= PHRASE_LIMIT:
+        raise ValidationError(f"자주 쓰는 문구는 {PHRASE_LIMIT}개까지 저장합니다.")
+    phrase, _ = QuickPhrase.objects.get_or_create(user=user, surface=surface, text=text)
+    return phrase
 
 
 def set_progress(offer, progress):
@@ -308,10 +430,21 @@ def report_live(offer, user, side, data):
         published = parse_datetime(str(data["published_at"]))
         if published is None:
             raise ValidationError("공개 시각 형식을 확인해 주세요.")
+    video_id = youtube_video_id(url)
+    previous = Publication.objects.filter(offer=offer).values_list("video_id", flat=True).first()
     publication, _ = Publication.objects.update_or_create(
         offer=offer,
-        defaults={"url": url, "published_at": published, "reported_by": user},
+        defaults={
+            "url": url,
+            "published_at": published,
+            "reported_by": user,
+            "video_id": video_id,
+        },
     )
+    if previous is not None and previous != video_id:
+        # 다른 영상으로 교체되면 이전 집계를 폐기한다.
+        publication.metrics, publication.metrics_at = {}, None
+        publication.save(update_fields=["metrics", "metrics_at"])
     if publication.confirmed_at:
         publication.confirmed_by = publication.confirmed_at = None
         publication.checks = {}
@@ -362,16 +495,33 @@ def report_settlement(offer, user, side, data):
     note = str(data.get("note", "")).strip()
     if len(note) > 1000:
         raise ValidationError("지급 메모는 1000자 이하로 입력해 주세요.")
+    amount = data.get("amount")
+    if amount in (None, ""):
+        amount = None
+    else:
+        try:
+            amount = int(amount)
+        except (TypeError, ValueError):
+            raise ValidationError("지급액을 확인해 주세요.") from None
+        if amount <= 0 or amount > 100_000_000_000:
+            raise ValidationError("지급액을 확인해 주세요.")
     settlement.status = Settlement.Status.PAID
+    settlement.amount = amount
     settlement.note = note
     settlement.reported_by, settlement.reported_at = user, timezone.now()
-    settlement.save(update_fields=["status", "note", "reported_by", "reported_at"])
+    settlement.save(update_fields=["status", "amount", "note", "reported_by", "reported_at"])
     card(
         offer,
         user,
         side,
         "settlement_report",
-        "지급 완료가 보고되었습니다. 유튜버가 수령을 확인하면 협업이 완료됩니다.",
+        (
+            f"{amount:,}원 지급이 보고되었습니다."
+            if amount
+            else "지급 완료가 보고되었습니다."
+        )
+        + " 유튜버가 수령을 확인하면 협업이 완료됩니다.",
+        {"amount": amount},
     )
     return settlement
 
@@ -537,6 +687,9 @@ def publication_data(publication):
         return None
     return {
         "url": publication.url,
+        "video_id": publication.video_id,
+        "metrics": publication.metrics,
+        "metrics_at": publication.metrics_at,
         "published_at": publication.published_at,
         "checks": publication.checks,
         "confirmed_at": publication.confirmed_at,
@@ -549,21 +702,37 @@ def settlement_data(settlement):
     return {
         "status": settlement.status,
         "status_label": settlement.get_status_display(),
+        "amount": settlement.amount,
         "note": settlement.note,
         "reported_at": settlement.reported_at,
         "confirmed_at": settlement.confirmed_at,
     }
 
 
-def room_state(offer, user, side, after=0):
+def room_state(offer, user, side, after=0, before=0):
     """대화방 화면에 필요한 진행 객체·메시지·읽음 정보를 한 번에 돌려준다."""
-    if after:
+    if before:
+        messages = list(offer.messages.filter(id__lt=before).order_by("-id")[:50])[::-1]
+        has_more = (
+            offer.messages.filter(id__lt=messages[0].id).exists() if messages else False
+        )
+    elif after:
         messages = list(offer.messages.filter(id__gt=after).order_by("id")[:200])
+        has_more = False
     else:
         messages = list(offer.messages.order_by("-id")[:100])[::-1]
+        has_more = (
+            offer.messages.filter(id__lt=messages[0].id).exists() if messages else False
+        )
     cursor = RoomReadCursor.objects.filter(offer=offer, user=user).first()
+    peer_id = (
+        offer.channel.user_id if side == "business" else offer.campaign.business.user_id
+    )
+    peer = RoomReadCursor.objects.filter(offer=offer, user_id=peer_id).first()
     return {
         "last_read": cursor.last_read_id if cursor else 0,
+        "peer_last_read": peer.last_read_id if peer else 0,
+        "has_more": has_more,
         "open": room_open(offer),
         "progress": offer.progress,
         "progress_label": offer.get_progress_display(),

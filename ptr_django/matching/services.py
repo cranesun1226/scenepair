@@ -7,6 +7,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import (
@@ -278,6 +279,76 @@ def notification_due(field):
     from django.db.models import Q
 
     return Q(**{field + "__isnull": True}) | Q(**{field + "__lte": timezone.now()})
+
+
+def refresh_publications():
+    """공개 단계 협업 영상의 조회수·좋아요·댓글을 모은다.
+
+    채널 동기화가 모은 Video 행을 먼저 쓰고, 없으면 유튜버 승인 토큰으로
+    YouTube Data API를 호출한다. 6시간마다 다시 집계한다.
+    """
+    from creators import google
+
+    from . import rooms
+    from .models import Publication
+
+    now = timezone.now()
+    stale = now - timedelta(hours=6)
+    candidates = (
+        Publication.objects.select_related("offer__channel__grant")
+        .filter(offer__progress=MatchOffer.Progress.LIVE, video_id__gt="")
+        .filter(Q(metrics_at__isnull=True) | Q(metrics_at__lte=stale))
+        .order_by("metrics_at")[:20]
+    )
+    for publication in candidates:
+        channel = publication.offer.channel
+        stats = None
+        video = channel.videos.filter(youtube_id=publication.video_id).first()
+        if video:
+            stats = {
+                "views": video.metadata.get("view_count"),
+                "likes": video.metadata.get("like_count"),
+                "comments": video.metadata.get("comment_count"),
+            }
+            stats = {
+                key: int(value) for key, value in stats.items() if str(value).isdigit()
+            } or None
+        elif (
+            channel.grant_id
+            and channel.grant.active
+            and google.configured()
+        ):
+            try:
+                token = google.access_token(channel.grant)
+                items = google.data_api(
+                    token, "videos", part="statistics", id=publication.video_id
+                ).get("items") or []
+                raw = items[0].get("statistics", {}) if items else {}
+                if raw:
+                    stats = {
+                        "views": int(raw.get("viewCount", 0)),
+                        "likes": int(raw.get("likeCount", 0)),
+                        "comments": int(raw.get("commentCount", 0)),
+                    }
+            except google.ProviderError:
+                stats = None
+        first = publication.metrics_at is None
+        if stats:
+            publication.metrics = {
+                "views": stats.get("views", 0),
+                "likes": stats.get("likes", 0),
+                "comments": stats.get("comments", 0),
+            }
+        # 실패해도 시각을 올려 같은 영상을 매 틱 재시도하지 않는다.
+        publication.metrics_at = now
+        publication.save(update_fields=["metrics", "metrics_at"])
+        if first and stats:
+            metrics = publication.metrics
+            rooms.record(
+                publication.offer,
+                "공개 영상 성과 집계를 시작했습니다. "
+                f"조회수 {metrics['views']:,}회 · 좋아요 {metrics['likes']:,} · 댓글 {metrics['comments']:,}",
+            )
 
 
 def housekeeping():
