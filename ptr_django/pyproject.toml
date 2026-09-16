@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
   "django>=5.2,<5.3",
-  "django-environ>=0.12,<0.13",
+  "django-environ>=0.14.0,<0.15",
   "psycopg[binary]>=3.2,<4",
   "gunicorn>=23,<24",
   "uvicorn[standard]>=0.32,<0.35",
