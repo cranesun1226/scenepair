@@ -77,7 +77,6 @@ class ContactPreference(models.Model):
     email = models.EmailField(blank=True)
     email_enabled = models.BooleanField(default=False)
     email_verified = models.BooleanField(default=False)
-    talk_enabled = models.BooleanField("카카오톡 알림", default=False)
     phone = models.CharField("연락 전화번호", max_length=16, blank=True)
     phone_source = models.CharField(max_length=16, blank=True)
 
@@ -486,9 +485,6 @@ class Notification(models.Model):
     email_status = models.CharField(max_length=16, default="PENDING")
     email_attempts = models.PositiveSmallIntegerField(default=0)
     next_email_at = models.DateTimeField(null=True, blank=True)
-    kakao_status = models.CharField(max_length=16, default="PENDING")
-    kakao_attempts = models.PositiveSmallIntegerField(default=0)
-    next_kakao_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name = "매칭 알림"

@@ -172,8 +172,6 @@ def email_ready():
 def dispatch_notifications():
     if email_ready():
         dispatch_emails()
-    if settings.KAKAO_TALK_MESSAGE:
-        dispatch_kakao()
 
 
 def dispatch_emails():
@@ -218,51 +216,6 @@ def dispatch_emails():
                     )
                     notification.next_email_at = timezone.now() + timedelta(
                         minutes=2**notification.email_attempts
-                    )
-            notification.save()
-
-
-def dispatch_kakao():
-    """카카오톡 '나에게 보내기' 안내를 보낸다. 토큰·동의가 없으면 건너뛴다."""
-    from accounts import kakao
-    from accounts.models import KakaoToken
-
-    for _ in range(30):
-        with transaction.atomic():
-            notification = (
-                Notification.objects.select_for_update(skip_locked=True)
-                .filter(kakao_status="PENDING")
-                .filter(notification_due("next_kakao_at"))
-                .order_by("created_at")
-                .first()
-            )
-            if not notification:
-                return
-            preference = ContactPreference.objects.filter(
-                user=notification.user
-            ).first()
-            if (
-                not preference
-                or not preference.talk_enabled
-                or not KakaoToken.objects.filter(user=notification.user).exists()
-            ):
-                notification.kakao_status = "SKIPPED"
-            else:
-                try:
-                    if not kakao.send_memo(
-                        notification.user,
-                        notification.text,
-                        surface_url(notification.surface),
-                    ):
-                        raise ValueError
-                    notification.kakao_status = "SENT"
-                except Exception:
-                    notification.kakao_attempts += 1
-                    notification.kakao_status = (
-                        "FAILED" if notification.kakao_attempts >= 5 else "PENDING"
-                    )
-                    notification.next_kakao_at = timezone.now() + timedelta(
-                        minutes=2**notification.kakao_attempts
                     )
             notification.save()
 

@@ -35,29 +35,9 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.AddField(
-            model_name='contactpreference',
-            name='talk_enabled',
-            field=models.BooleanField(default=False, verbose_name='카카오톡 알림'),
-        ),
-        migrations.AddField(
             model_name='matchoffer',
             name='progress',
             field=models.CharField(choices=[('NONE', '조건 협의'), ('BRIEF', '가이드 확인'), ('PRODUCTION', '제작 중'), ('REVIEW', '검수 중'), ('SCHEDULED', '공개 예정'), ('LIVE', '공개됨'), ('SETTLED', '정산 확인됨')], default='NONE', max_length=16, verbose_name='협업 진행 단계'),
-        ),
-        migrations.AddField(
-            model_name='notification',
-            name='kakao_attempts',
-            field=models.PositiveSmallIntegerField(default=0),
-        ),
-        migrations.AddField(
-            model_name='notification',
-            name='kakao_status',
-            field=models.CharField(default='PENDING', max_length=16),
-        ),
-        migrations.AddField(
-            model_name='notification',
-            name='next_kakao_at',
-            field=models.DateTimeField(blank=True, null=True),
         ),
         migrations.AlterField(
             model_name='notification',

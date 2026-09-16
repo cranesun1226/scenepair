@@ -509,20 +509,18 @@ class NotificationAdmin(ReadOnlyAdmin):
         "surface",
         "text",
         "email_status",
-        "kakao_status",
         "created_at",
     ]
 
 
 @admin.register(ContactPreference)
 class ContactPreferenceAdmin(ReadOnlyAdmin):
-    list_display = ["user", "email_verified", "email_enabled", "talk_enabled", "phone_source"]
+    list_display = ["user", "email_verified", "email_enabled", "phone_source"]
     fields = [
         "user",
         "email",
         "email_verified",
         "email_enabled",
-        "talk_enabled",
         "phone",
         "phone_source",
     ]

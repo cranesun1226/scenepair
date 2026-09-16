@@ -88,9 +88,13 @@ def bounce(code=None, destination="/"):
 def me(request):
     user = request.user
     authenticated = user.is_authenticated and CreatorProfile.objects.filter(user=user).exists()
-    contact = {"email": "", "email_enabled": False, "email_verified": False, "email_available": False, "talk_enabled": False, "talk_available": False}
+    contact = {
+        "email": "",
+        "email_enabled": False,
+        "email_verified": False,
+        "email_available": False,
+    }
     if authenticated:
-        from accounts.models import KakaoToken
         from matching.models import ContactPreference
         from matching.services import email_ready
 
@@ -100,9 +104,6 @@ def me(request):
             "email_enabled": bool(preference and preference.email_enabled),
             "email_verified": bool(preference and preference.email_verified),
             "email_available": email_ready(),
-            "talk_enabled": bool(preference and preference.talk_enabled),
-            "talk_available": kakao.talk_configured()
-            and KakaoToken.objects.filter(user=user).exists(),
         }
     return JsonResponse(
         {

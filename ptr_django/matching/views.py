@@ -123,8 +123,6 @@ def business_me(request):
         else None
     )
     preference = ContactPreference.objects.filter(user=request.user).first() if business else None
-    from accounts.models import KakaoToken
-
     return JsonResponse(
         {
             "user": {"name": request.user.first_name or "기업 담당자"} if business else None,
@@ -136,12 +134,6 @@ def business_me(request):
                 "email_enabled": bool(preference and preference.email_enabled),
                 "email_verified": bool(preference and preference.email_verified),
                 "email_available": email_ready(),
-                "talk_enabled": bool(preference and preference.talk_enabled),
-                "talk_available": bool(
-                    business
-                    and kakao.talk_configured()
-                    and KakaoToken.objects.filter(user=request.user).exists()
-                ),
             },
         }
     )

@@ -1,4 +1,4 @@
-"""협업 대화방의 권한·읽음·진행 전이와 카카오톡 발송 경계를 검증한다."""
+"""협업 대화방의 권한·읽음·진행 전이와 알림 경계를 검증한다."""
 
 import asyncio
 import base64
@@ -17,8 +17,6 @@ from django.test import (
 )
 from django.utils import timezone
 
-from accounts import kakao
-from accounts.models import KakaoToken
 from creators import google
 from creators.models import Channel, CreatorProfile, OAuthGrant, Video
 
@@ -27,7 +25,6 @@ from .models import (
     BusinessAccount,
     Campaign,
     CollaborationProfile,
-    ContactPreference,
     MatchOffer,
     Message,
     Notification,
@@ -36,7 +33,7 @@ from .models import (
     RoomReadCursor,
     Submission,
 )
-from .services import dispatch_notifications, refresh_publications
+from .services import refresh_publications
 
 KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
 CAMPAIGN = {
@@ -60,7 +57,6 @@ CAMPAIGN = {
     GOOGLE_CLIENT_SECRET="synthetic-secret",
     YOUTUBE_TOKEN_ENCRYPTION_KEY=KEY,
     MATCHING_EMAIL_ENABLED=False,
-    KAKAO_TALK_MESSAGE=False,
 )
 class RoomTests(TestCase):
     def setUp(self):
@@ -380,76 +376,6 @@ class RoomTests(TestCase):
         room = self.room(self.creator, business=False).json()["room"]
         self.assertEqual(room["brief"]["version"], 2)
         self.assertIsNone(room["brief"]["acknowledged_at"])
-
-    @override_settings(KAKAO_TALK_MESSAGE=True)
-    @patch("accounts.kakao.provider_request")
-    def test_kakao_dispatch_sends_memo(self, request_mock):
-        request_mock.return_value = {"result_code": 0}
-        KakaoToken.objects.create(
-            user=self.creator_user,
-            access_encrypted=kakao.encrypt("synthetic-access"),
-            refresh_encrypted=kakao.encrypt("synthetic-refresh"),
-            expires_at=timezone.now() + timedelta(hours=1),
-        )
-        ContactPreference.objects.create(
-            user=self.creator_user, talk_enabled=True
-        )
-        notification = Notification.objects.create(
-            user=self.creator_user, surface="creator", text="새 메시지가 도착했습니다."
-        )
-        dispatch_notifications()
-        notification.refresh_from_db()
-        self.assertEqual(notification.kakao_status, "SENT")
-        args = request_mock.call_args
-        self.assertEqual(args.args[1], "https://kapi.kakao.com/v2/api/talk/memo/default/send")
-        self.assertIn("synthetic-access", args.kwargs["headers"]["Authorization"])
-
-    @override_settings(KAKAO_TALK_MESSAGE=True)
-    def test_kakao_dispatch_skips_without_consent_or_token(self):
-        ContactPreference.objects.create(user=self.creator_user, talk_enabled=True)
-        first = Notification.objects.create(
-            user=self.creator_user, surface="creator", text="알림"
-        )
-        dispatch_notifications()
-        first.refresh_from_db()
-        self.assertEqual(first.kakao_status, "SKIPPED")
-        KakaoToken.objects.create(
-            user=self.brand_user,
-            access_encrypted=kakao.encrypt("synthetic-access"),
-            expires_at=timezone.now() + timedelta(hours=1),
-        )
-        ContactPreference.objects.create(user=self.brand_user, talk_enabled=False)
-        second = Notification.objects.create(
-            user=self.brand_user, surface="business", text="알림"
-        )
-        dispatch_notifications()
-        second.refresh_from_db()
-        self.assertEqual(second.kakao_status, "SKIPPED")
-
-    @override_settings(KAKAO_TALK_MESSAGE=True)
-    @patch("accounts.kakao.provider_request")
-    def test_kakao_dispatch_refreshes_expired_token(self, request_mock):
-        request_mock.side_effect = [
-            {"access_token": "synthetic-new", "expires_in": 3600},
-            {"result_code": 0},
-        ]
-        KakaoToken.objects.create(
-            user=self.creator_user,
-            access_encrypted=kakao.encrypt("synthetic-old"),
-            refresh_encrypted=kakao.encrypt("synthetic-refresh"),
-            expires_at=timezone.now() - timedelta(minutes=1),
-        )
-        ContactPreference.objects.create(user=self.creator_user, talk_enabled=True)
-        notification = Notification.objects.create(
-            user=self.creator_user, surface="creator", text="알림"
-        )
-        dispatch_notifications()
-        notification.refresh_from_db()
-        self.assertEqual(notification.kakao_status, "SENT")
-        self.assertEqual(request_mock.call_count, 2)
-        self.assertEqual(
-            kakao.decrypt(KakaoToken.objects.get().access_encrypted), "synthetic-new"
-        )
 
     def upload(self, client, name, content, business=True):
         base = "/api/business" if business else "/api/matching"

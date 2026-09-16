@@ -140,15 +140,6 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
     } catch (err) { setError(message((err as Error).message)); }
   }
 
-  async function toggleTalk(enabled: boolean) {
-    if (!session) return;
-    setError("");
-    try {
-      const result = await matchingApi<{ talk_enabled: boolean }>("account/talk-notifications/", session.csrf_token, { enabled });
-      setSession(previous => previous && { ...previous, contact: { ...previous.contact, talk_enabled: result.talk_enabled } });
-    } catch (err) { setError(message((err as Error).message)); }
-  }
-
   function channelStatusLabel(channel: Channel) {
     if (channel.status === "CONNECTED") return "연결됨";
     if (channel.status === "PAUSED") return "수집 중단 · 저장 데이터 삭제됨";
@@ -223,10 +214,6 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
             <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="add" label="YouTube 채널 추가" />
           </section>
           <section className="report-section settings"><h2>알림</h2>
-            {session.contact.talk_available ? <div className="switch-field">
-              <button type="button" role="switch" aria-checked={session.contact.talk_enabled} aria-label="카카오톡 알림" className={session.contact.talk_enabled ? "switch active" : "switch"} onClick={() => void toggleTalk(!session.contact.talk_enabled)}><span className="switch-knob" aria-hidden="true" /></button>
-              <span className="switch-text">새 메시지와 진행 안내를 카카오톡으로 받기<small>카카오톡 '나와의 채팅'으로 알림을 보내드립니다</small></span>
-            </div> : <p className="small-muted">카카오 로그인의 '카카오톡 메시지 전송' 동의를 허용하면 카카오톡으로 진행 안내를 받을 수 있습니다. 동의는 다음 로그인 때 다시 확인할 수 있습니다.</p>}
             {session.contact.email_verified && session.contact.email ? <div className="switch-field">
               <button type="button" role="switch" aria-checked={session.contact.email_enabled} aria-label="이메일 알림" className={session.contact.email_enabled ? "switch active" : "switch"} onClick={() => void toggleEmail(!session.contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>
               <span className="switch-text">진행 안내를 카카오 계정 이메일로도 받기<small>{session.contact.email}</small></span>

@@ -1,7 +1,7 @@
 import { message, type Report } from "./creator-api";
 
 export type Business = { name: string; website: string; representative: string; login_email: string; corporate_email: string; status: string; status_label: string; verified: boolean; review_note: string; documents: { id: string; filename: string; uploaded_at: string }[] };
-export type ContactInfo = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean; talk_enabled: boolean; talk_available: boolean };
+export type ContactInfo = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
 export type BusinessSession = { user: { name: string } | null; business: Business | null; csrf_token: string; oauth_configured: boolean; contact: ContactInfo };
 export type Campaign = { id: string; title: string; brand: string; product_url: string; category: string; objective: string; audience: string; budget_min: number; budget_max: number; format: string; schedule: string; deliverables: string; rights: string; revisions: number; status: string; status_label: string; public_note: string; next_update_at: string | null; created_at: string };
 export type RoomFile = { id: string; filename: string; size: number };
