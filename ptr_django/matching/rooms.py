@@ -441,6 +441,10 @@ def available_actions(offer, side):
             actions.append("acknowledge_brief")
         if brief and brief.acknowledged_at:
             actions += ["submit_plan", "submit_draft"]
+        if ReviewComment.objects.filter(
+            submission__offer=offer, resolved=False
+        ).exists():
+            actions.append("resolve_comment")
         if progress in [MatchOffer.Progress.SCHEDULED, MatchOffer.Progress.LIVE]:
             publication = getattr(offer, "publication", None)
             if not publication or not publication.confirmed_at:
@@ -549,7 +553,9 @@ def room_state(offer, user, side, after=0):
         messages = list(offer.messages.filter(id__gt=after).order_by("id")[:200])
     else:
         messages = list(offer.messages.order_by("-id")[:100])[::-1]
+    cursor = RoomReadCursor.objects.filter(offer=offer, user=user).first()
     return {
+        "last_read": cursor.last_read_id if cursor else 0,
         "open": room_open(offer),
         "progress": offer.progress,
         "progress_label": offer.get_progress_display(),

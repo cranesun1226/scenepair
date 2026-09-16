@@ -182,6 +182,15 @@ export function BusinessApp({ notice }: { notice?: string }) {
     } catch (e) { setError((e as Error).message); }
   }
 
+  async function toggleTalk(enabled: boolean) {
+    if (!session) return;
+    setError("");
+    try {
+      const result = await matchingApi<{ talk_enabled: boolean }>("account/talk-notifications/", session.csrf_token, { enabled });
+      setSession(previous => previous && { ...previous, contact: { ...previous.contact, talk_enabled: result.talk_enabled } });
+    } catch (e) { setError((e as Error).message); }
+  }
+
   function openCompose(campaign?: Campaign) {
     setEditing(campaign?.id); setDraft(campaign ? toDraft(campaign) : emptyDraft);
     setComposing(true); setTab("requests"); setError(""); setSuccess("");
@@ -189,7 +198,7 @@ export function BusinessApp({ notice }: { notice?: string }) {
 
   function openNotification(target: string) {
     setBellOpen(false); setError(""); setSuccess("");
-    setTab(target === "profile" ? "settings" : ["requests", "offers", "settings", "home"].includes(target) ? target : "home");
+    setTab(target === "profile" ? "settings" : ["requests", "settings", "home"].includes(target) ? target : ["offers", "ongoing", "room"].includes(target) ? "offers" : "home");
   }
 
   const business = session?.business;
@@ -277,6 +286,10 @@ export function BusinessApp({ notice }: { notice?: string }) {
           {needsVerification ? verification(business) : <p className="small-muted">인증이 완료되었습니다. {business.corporate_email ? `회사 이메일 ${business.corporate_email}` : "제출 자료로 검수되었습니다."}</p>}
         </section>
         <section className="report-section settings"><h2>알림</h2>
+          {session.contact.talk_available ? <div className="switch-field">
+            <button type="button" role="switch" aria-checked={session.contact.talk_enabled} aria-label="카카오톡 알림" className={session.contact.talk_enabled ? "switch active" : "switch"} onClick={() => void toggleTalk(!session.contact.talk_enabled)}><span className="switch-knob" aria-hidden="true" /></button>
+            <span className="switch-text">새 메시지와 진행 안내를 카카오톡으로 받기<small>카카오톡 '나와의 채팅'으로 알림을 보내드립니다</small></span>
+          </div> : <p className="small-muted">카카오 로그인의 '카카오톡 메시지 전송' 동의를 허용하면 카카오톡으로 진행 안내를 받을 수 있습니다. 동의는 다음 로그인 때 다시 확인할 수 있습니다.</p>}
           {session.contact.email_verified && session.contact.email ? <div className="switch-field">
             <button type="button" role="switch" aria-checked={session.contact.email_enabled} aria-label="이메일 알림" className={session.contact.email_enabled ? "switch active" : "switch"} onClick={() => void toggleEmail(!session.contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>
             <span className="switch-text">진행 안내를 카카오 계정 이메일로도 받기<small>{session.contact.email}</small></span>
