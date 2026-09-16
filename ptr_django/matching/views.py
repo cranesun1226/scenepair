@@ -1,17 +1,20 @@
 """각 진입점에서 본인의 기업·협업·제안만 읽고 변경한다."""
 
+import asyncio
 import json
 import secrets
+import time
 from datetime import timedelta
 from functools import wraps
 from urllib.parse import urlsplit
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import logout
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.mail import send_mail
-from django.db import transaction
-from django.http import JsonResponse
+from django.db import close_old_connections, transaction
+from django.http import JsonResponse, StreamingHttpResponse
 from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -23,6 +26,7 @@ from creators import google
 from creators.models import Channel, CreatorProfile
 from creators.views import body, digest, error
 
+from . import rooms
 from .forms import BusinessForm, CampaignForm, CollaborationForm
 from .models import (
     BusinessAccount,
@@ -30,7 +34,6 @@ from .models import (
     CollaborationProfile,
     ContactPreference,
     CorporateEmailChallenge,
-    Discussion,
     MatchOffer,
     Notification,
     VerificationDocument,
@@ -118,6 +121,8 @@ def business_me(request):
         else None
     )
     preference = ContactPreference.objects.filter(user=request.user).first() if business else None
+    from accounts.models import KakaoToken
+
     return JsonResponse(
         {
             "user": {"name": request.user.first_name or "기업 담당자"} if business else None,
@@ -129,6 +134,12 @@ def business_me(request):
                 "email_enabled": bool(preference and preference.email_enabled),
                 "email_verified": bool(preference and preference.email_verified),
                 "email_available": email_ready(),
+                "talk_enabled": bool(preference and preference.talk_enabled),
+                "talk_available": bool(
+                    business
+                    and kakao.talk_configured()
+                    and KakaoToken.objects.filter(user=request.user).exists()
+                ),
             },
         }
     )
@@ -434,7 +445,30 @@ def get_offer(request, offer_id, side, lock=False):
     return query.exclude(status="DRAFT").get(pk=offer_id, channel__user=request.user)
 
 
-def offer_data(offer, side):
+def room_summary(offer, user):
+    """방 목록 카드에 표시할 읽지 않은 수와 마지막 메시지. 목록 조회 시 미리 가져온다."""
+    messages = list(offer.messages.all())
+    cursor = next(
+        (item for item in offer.read_cursors.all() if item.user_id == user.pk), None
+    )
+    last_read = cursor.last_read_id if cursor else 0
+    unread = sum(
+        1
+        for message in messages
+        if message.id > last_read and message.author_id != user.pk
+    )
+    last = messages[-1] if messages else None
+    return {
+        "open": rooms.room_open(offer),
+        "progress": offer.progress,
+        "progress_label": offer.get_progress_display(),
+        "unread": unread,
+        "last_text": (last.text[:80] if last else ""),
+        "last_at": last.created_at if last else None,
+    }
+
+
+def offer_data(offer, side, user=None):
     profile = CollaborationProfile.objects.filter(channel=offer.channel, available=True).first()
     sharing = (
         offer.share_consented_at
@@ -502,7 +536,7 @@ def offer_data(offer, side):
         if side == "business"
         else offer.creator_contact_consent,
         "contacts": contacts,
-        "discussion": list(offer.discussion.values("id", "side", "text", "created_at")),
+        "room": room_summary(offer, user) if user else None,
     }
 
 
@@ -512,7 +546,7 @@ def offers_view(side):
     def view(request):
         query = (
             MatchOffer.objects.select_related("campaign__business", "channel__user")
-            .prefetch_related("discussion")
+            .prefetch_related("messages", "read_cursors")
             .order_by("-created_at")
         )
         if side == "business":
@@ -523,7 +557,7 @@ def offers_view(side):
             )
         else:
             query = query.filter(channel__user=request.user).exclude(status="DRAFT")
-        return JsonResponse({"offers": [offer_data(o, side) for o in query]})
+        return JsonResponse({"offers": [offer_data(o, side, request.user) for o in query]})
 
     return view
 
@@ -677,35 +711,150 @@ def offer_action_view(side):
     return view
 
 
-def discussion_view(side):
+def room_view(side):
+    @surface_api(side)
+    @require_GET
+    def view(request, offer_id):
+        offer = get_offer(request, offer_id, side)
+        try:
+            after = max(0, int(request.GET.get("after", 0)))
+        except (TypeError, ValueError):
+            after = 0
+        return JsonResponse(
+            {
+                "offer": offer_data(offer, side, request.user),
+                "room": rooms.room_state(offer, request.user, side, after),
+            }
+        )
+
+    return view
+
+
+def room_messages_view(side):
     @surface_api(side)
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
-        candidate = get_offer(request, offer_id, side)
-        Campaign.objects.select_for_update().get(pk=candidate.campaign_id)
         offer = get_offer(request, offer_id, side, lock=True)
-        if offer.status not in ["INTERESTED", "SELECTED", "CONFIRMED"] or offer.campaign.status in [
-            "CLOSED",
-            "COMPLETED",
-        ]:
-            raise ValidationError("협의 가능한 제안이 아닙니다.")
-        text = str(body(request).get("text", "")).strip()
-        if not text or len(text) > 3000:
-            raise ValidationError("협의 내용은 1~3000자로 입력해 주세요.")
-        Discussion.objects.create(offer=offer, author=request.user, side=side, text=text)
-        other = offer.channel.user if side == "business" else offer.campaign.business.user
-        notify(
-            other,
-            "creator" if side == "business" else "business",
-            "매칭 제안에 새로운 협의 내용이 등록되었습니다.",
-            target=(
-                "offers"
-                if side == "business"
-                else ("ongoing" if offer.status in ["SELECTED", "CONFIRMED"] else "offers")
-            ),
+        if not rooms.room_open(offer):
+            raise ValidationError("대화를 남길 수 있는 협업이 아닙니다.")
+        data = body(request)
+        text = str(data.get("text", "")).strip()
+        client_key = str(data.get("client_key", "")).strip()
+        if not text or len(text) > rooms.MESSAGE_LIMIT:
+            raise ValidationError("메시지는 1~3000자로 입력해 주세요.")
+        if len(client_key) > 64:
+            raise ValidationError("잘못된 요청입니다.")
+        message, created = rooms.post_message(
+            offer, request.user, side, text, client_key
         )
-        return JsonResponse({"ok": True}, status=201)
+        return JsonResponse(
+            {"message": rooms.message_data(message, request.user)},
+            status=201 if created else 200,
+        )
+
+    return view
+
+
+def room_read_view(side):
+    @surface_api(side)
+    @require_POST
+    def view(request, offer_id):
+        offer = get_offer(request, offer_id, side)
+        rooms.mark_read(offer, request.user, body(request).get("last_read_id", 0))
+        return JsonResponse({"ok": True})
+
+    return view
+
+
+def room_progress_view(side):
+    @surface_api(side)
+    @require_POST
+    @transaction.atomic
+    def view(request, offer_id):
+        offer = get_offer(request, offer_id, side, lock=True)
+        data = body(request)
+        rooms.apply_action(offer, request.user, side, str(data.get("action", "")), data)
+        return JsonResponse(
+            {"room": rooms.room_state(offer, request.user, side)}
+        )
+
+    return view
+
+
+def _room_updates(offer_id, last_id, user_id):
+    """SSE 한 틱에 보낼 새 메시지를 읽는다. 동기 함수로 두어 스레드에서 실행한다."""
+    rows = []
+    for message in (
+        rooms.Message.objects.filter(offer_id=offer_id, id__gt=last_id).order_by("id")[:100]
+    ):
+        rows.append(
+            {
+                "id": message.pk,
+                "kind": message.kind,
+                "side": message.side,
+                "text": message.text,
+                "payload": message.payload,
+                "mine": message.author_id == user_id if message.author_id else False,
+                "created_at": message.created_at.isoformat(),
+            }
+        )
+    return rows
+
+
+def room_events_view(side):
+    """협업방 새 메시지를 SSE로 전달한다. 연결은 최대 5분, 이후 클라이언트가 재접속한다."""
+
+    async def view(request, offer_id):
+        expected = (
+            settings.ADVERTISER_SITE_URL
+            if side == "business"
+            else settings.INFLUENCER_SITE_URL
+        )
+        if request.get_host().lower() != urlsplit(expected).netloc.lower():
+            return error("WRONG_SURFACE", 404)
+        user = await sync_to_async(
+            lambda: request.user if request.user.is_authenticated else None
+        )()
+        model = BusinessAccount if side == "business" else CreatorProfile
+        if not user or not await model.objects.filter(user=user).aexists():
+            return error("LOGIN_REQUIRED", 401)
+        try:
+            offer = await sync_to_async(get_offer)(request, offer_id, side)
+        except ObjectDoesNotExist:
+            return error("NOT_FOUND", 404)
+        try:
+            last_id = max(
+                0,
+                int(
+                    request.headers.get("Last-Event-ID")
+                    or request.GET.get("after", 0)
+                ),
+            )
+        except (TypeError, ValueError):
+            last_id = 0
+
+        async def stream():
+            last, tick = last_id, 0
+            deadline = time.monotonic() + 300
+            while time.monotonic() < deadline:
+                rows = await sync_to_async(_room_updates)(offer.pk, last, user.pk)
+                for row in rows:
+                    last = row["id"]
+                    yield "id: {}\ndata: {}\n\n".format(
+                        row["id"], json.dumps(row, ensure_ascii=False)
+                    )
+                tick += 1
+                if tick % 8 == 0:
+                    yield ": ping\n\n"
+                await asyncio.sleep(2)
+                await sync_to_async(close_old_connections)()
+            yield "event: close\ndata: {}\n\n"
+
+        response = StreamingHttpResponse(stream(), content_type="text/event-stream")
+        response["Cache-Control"] = "private, no-store"
+        response["X-Accel-Buffering"] = "no"
+        return response
 
     return view
 
