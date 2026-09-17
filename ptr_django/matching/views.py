@@ -1021,10 +1021,19 @@ def _room_updates(offer_id, last_id, user_id, side, session_key):
     except ObjectDoesNotExist:
         return None
 
+    # 동의 철회가 위의 권한 검사 직후 커밋돼도 메시지 조회에서 다시 제외한다.
+    query = rooms.Message.objects.filter(offer_id=offer_id, id__gt=last_id)
+    if side == "business":
+        query = query.filter(
+            offer__campaign__business__user_id=user_id,
+            offer__status__in=VISIBLE_OFFERS,
+            offer__share_consented_at__isnull=False,
+        )
+    else:
+        query = query.filter(offer__channel__user_id=user_id).exclude(offer__status="DRAFT")
+
     rows = []
-    for message in (
-        rooms.Message.objects.filter(offer_id=offer_id, id__gt=last_id).order_by("id")[:100]
-    ):
+    for message in query.order_by("id")[:100]:
         rows.append(
             {
                 "id": message.pk,

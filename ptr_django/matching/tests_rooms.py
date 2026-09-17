@@ -44,6 +44,7 @@ from .models import (
     Submission,
 )
 from .services import refresh_publications
+from .views import _room_updates, get_offer
 from .workspace import offer_next_action
 
 KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
@@ -869,3 +870,18 @@ class RoomEventTests(TransactionTestCase):
                 await stream.aclose()
 
         asyncio.run(scenario())
+
+    def test_room_poll_excludes_message_committed_after_share_revocation(self):
+        sync = Client(HTTP_HOST="localhost:3200")
+        sync.force_login(self.brand_user)
+        session_key = sync.cookies["porturun_influencer_session"].value
+
+        def revoke_after_authorization(*args, **kwargs):
+            offer = get_offer(*args, **kwargs)
+            MatchOffer.objects.filter(pk=offer.pk).update(share_consented_at=None)
+            Message.objects.create(offer=offer, side="operator", text="철회 후 비밀")
+            return offer
+
+        with patch("matching.views.get_offer", side_effect=revoke_after_authorization):
+            rows = _room_updates(self.offer.pk, 0, self.brand_user.pk, "business", session_key)
+        self.assertEqual(rows, [])
