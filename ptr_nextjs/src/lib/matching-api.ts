@@ -5,7 +5,7 @@ export type ContactInfo = { email: string; email_enabled: boolean; email_verifie
 export type BusinessSession = { user: { name: string } | null; business: Business | null; csrf_token: string; oauth_configured: boolean; contact: ContactInfo };
 export type NextAction = { label: string; actor: "business" | "creator" | "operator" | "none"; due_at: string | null; key: string };
 export type ConsultationSummary = { unread: number; last_text: string; last_at: string | null };
-export type Campaign = { id: string; title: string; brand: string; product_url: string; category: string; objective: string; audience: string; budget_min: number; budget_max: number; format: string; schedule: string; deliverables: string; rights: string; revisions: number; status: string; status_label: string; public_note: string; next_update_at: string | null; created_at: string; next_action: NextAction; consultation: ConsultationSummary | null };
+export type Campaign = { id: string; title: string; brand: string; product_url: string; category: string; objective: string; audience: string; budget_min: number; budget_max: number; format: string; schedule: string; deliverables: string; rights: string; revisions: number; status: string; status_label: string; mode: string; mode_label: string; published_at: string | null; public_note: string; next_update_at: string | null; created_at: string; next_action: NextAction; consultation: ConsultationSummary | null };
 export type RoomFile = { id: string; filename: string; size: number };
 export type RoomMessage = { id: number; kind: "TEXT" | "SYSTEM" | "CARD"; side: string; text: string; payload: Record<string, unknown>; mine: boolean; created_at: string };
 export type ReviewComment = { id: number; seconds: number | null; kind: string; text: string; side: string; resolved: boolean; created_at: string };
@@ -20,6 +20,8 @@ export type SchedulePlan = { version: number; confirmed: boolean; business_appro
 export type Offer = { id: string; updated_at: string; campaign: Campaign; company_name: string; company_verification: string; channel_title: string; channel_youtube_id: string | null; status: string; status_label: string; proposed_fee: number; creator_fee: number | null; idea: string; available_schedule: string; operator_note: string; expires_at: string; shared_fields: string[]; reports: Record<string, Report>; final_terms: string; terms_version: number; business_approved_version: number; creator_approved_version: number; contact_consent: boolean; contacts: { business: string; creator: string } | null; room: RoomSummary | null; next_action: NextAction; schedule_effective: SchedulePlan | null; schedule_pending: SchedulePlan | null };
 export type Consultation = { messages: RoomMessage[]; has_more: boolean; last_id: number; last_read: number; open: boolean };
 export type MatchingNotification = { id: number; text: string; target: string; read_at: string | null; created_at: string };
+export type SafetyReport = { id: number; reason: string; reason_label: string; status: string; status_label: string; offer_id: string | null; campaign_id: string | null; created_at: string };
+export type SafetyBlock = { id: number; display: string; created_at: string };
 export type Collaboration = { available: boolean; categories: string; excluded_categories: string; minimum_fee: number; maximum_fee: number | null; formats: string; availability: string; notes: string };
 
 export async function matchingApi<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {

@@ -4,6 +4,7 @@ import asyncio
 import json
 import secrets
 import time
+import uuid
 from datetime import timedelta
 from functools import wraps
 from importlib import import_module
@@ -39,9 +40,10 @@ from creators.models import Channel, CreatorProfile
 from creators.views import body, digest, error
 
 from . import rooms
-from .constants import MAX_CAMPAIGNS_PER_BUSINESS, MAX_DRAFT_CAMPAIGNS
+from .constants import MAX_CAMPAIGNS_PER_BUSINESS, MAX_DRAFT_CAMPAIGNS, MAX_REPORTS_PER_DAY
 from .forms import BusinessForm, CampaignForm, CollaborationForm
 from .models import (
+    Block,
     BusinessAccount,
     Campaign,
     CampaignMessage,
@@ -52,6 +54,7 @@ from .models import (
     MatchOffer,
     Notification,
     QuickPhrase,
+    Report,
     VerificationDocument,
 )
 from .services import (
@@ -334,6 +337,8 @@ def campaign_data(campaign, user=None):
         "rights",
         "revisions",
         "status",
+        "mode",
+        "published_at",
         "public_note",
         "next_update_at",
         "created_at",
@@ -342,6 +347,7 @@ def campaign_data(campaign, user=None):
         "id": str(campaign.pk),
         **{key: getattr(campaign, key) for key in fields},
         "status_label": campaign.get_status_display(),
+        "mode_label": campaign.get_mode_display(),
         "next_action": campaign_next_action(campaign),
         "consultation": consultation_summary(campaign, user) if user else None,
     }
@@ -1002,6 +1008,168 @@ def quick_phrase_delete_view(side):
         QuickPhrase.objects.filter(
             pk=phrase_id, user=request.user, surface=side
         ).delete()
+        return JsonResponse({"ok": True})
+
+    return view
+
+
+def parse_context_id(value):
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, AttributeError, TypeError):
+        raise ValidationError("신고·차단 대상을 확인해 주세요.") from None
+
+
+def report_target(request, side, data):
+    """신고 대상 제안·캠페인과 피신고자를 참여자 기준으로 확인한다.
+
+    상대방의 사용자 ID를 주고받지 않고, 서버가 권한 있는 제안·캠페인에서
+    피신고자를 찾는다. 기업은 본인 캠페인이라 제안으로만 신고한다.
+    """
+    offer = None
+    if data.get("offer_id"):
+        offer = get_offer(request, parse_context_id(data.get("offer_id")), side)
+        campaign = offer.campaign
+    elif data.get("campaign_id"):
+        campaign_id = parse_context_id(data.get("campaign_id"))
+        if side == "business":
+            raise ValidationError("제안을 선택해 신고해 주세요.")
+        engaged = (
+            MatchOffer.objects.select_related("campaign__business")
+            .filter(campaign_id=campaign_id, channel__user=request.user)
+            .exclude(status="DRAFT")
+            .first()
+        )
+        if not engaged:
+            raise MatchOffer.DoesNotExist
+        campaign = engaged.campaign
+    else:
+        raise ValidationError("신고할 제안 또는 캠페인을 선택해 주세요.")
+    if side == "business":
+        reported = offer.channel.user
+    else:
+        reported = campaign.business.user
+    if reported.pk == request.user.pk:
+        raise ValidationError("본인은 신고할 수 없습니다.")
+    return offer, campaign, reported
+
+
+def report_data(item):
+    return {
+        "id": item.pk,
+        "reason": item.reason,
+        "reason_label": item.get_reason_display(),
+        "status": item.status,
+        "status_label": item.get_status_display(),
+        "offer_id": str(item.offer_id) if item.offer_id else None,
+        "campaign_id": str(item.campaign_id) if item.campaign_id else None,
+        "created_at": item.created_at,
+    }
+
+
+def reports_view(side):
+    @surface_api(side)
+    @require_http_methods(["GET", "POST"])
+    def view(request):
+        if request.method == "GET":
+            return JsonResponse(
+                {
+                    "reports": [
+                        report_data(item)
+                        for item in Report.objects.filter(reporter=request.user).order_by(
+                            "-created_at"
+                        )[:100]
+                    ]
+                }
+            )
+        data = body(request)
+        reason = str(data.get("reason", "")).upper()
+        if reason not in {choice for choice, _ in Report.Reason.choices}:
+            raise ValidationError("신고 사유를 선택해 주세요.")
+        detail = str(data.get("detail", "")).strip()
+        if len(detail) > 1000:
+            raise ValidationError("신고 내용은 1000자 이하로 입력해 주세요.")
+        day_ago = timezone.now() - timedelta(days=1)
+        if (
+            Report.objects.filter(reporter=request.user, created_at__gt=day_ago).count()
+            >= MAX_REPORTS_PER_DAY
+        ):
+            raise ValidationError("오늘 신고 가능한 횟수를 초과했습니다.")
+        offer, campaign, reported = report_target(request, side, data)
+        try:
+            with transaction.atomic():
+                report = Report.objects.create(
+                    reporter=request.user,
+                    reported_user=reported,
+                    offer=offer,
+                    campaign=campaign,
+                    reason=reason,
+                    detail=detail,
+                )
+        except IntegrityError:
+            raise ValidationError("이미 신고한 내용입니다.") from None
+        log(request.user, "직접 거래 신고 접수", campaign=campaign)
+        return JsonResponse({"report": report_data(report)}, status=201)
+
+    return view
+
+
+def block_target(request, side, data):
+    """차단할 상대방을 권한 있는 제안에서 찾는다."""
+    if not data.get("offer_id"):
+        raise ValidationError("차단할 상대방의 제안을 선택해 주세요.")
+    offer = get_offer(request, parse_context_id(data.get("offer_id")), side)
+    if side == "business":
+        return offer, offer.channel.user
+    return offer, offer.campaign.business.user
+
+
+def block_data(item, side):
+    if side == "business":
+        channel = (
+            Channel.objects.filter(user=item.blocked_user).order_by("created_at").first()
+        )
+        display = (channel.metadata.get("title") if channel else "") or "차단한 크리에이터"
+    else:
+        business = BusinessAccount.objects.filter(user=item.blocked_user).first()
+        display = (business.name if business else "") or "차단한 기업"
+    return {"id": item.pk, "display": display, "created_at": item.created_at}
+
+
+def blocks_view(side):
+    @surface_api(side)
+    @require_http_methods(["GET", "POST"])
+    def view(request):
+        if request.method == "GET":
+            return JsonResponse(
+                {
+                    "blocks": [
+                        block_data(item, side)
+                        for item in Block.objects.filter(user=request.user).order_by(
+                            "-created_at"
+                        )[:100]
+                    ]
+                }
+            )
+        offer, counterpart = block_target(request, side, body(request))
+        if counterpart.pk == request.user.pk:
+            raise ValidationError("본인은 차단할 수 없습니다.")
+        try:
+            with transaction.atomic():
+                block = Block.objects.create(user=request.user, blocked_user=counterpart)
+        except IntegrityError:
+            raise ValidationError("이미 차단한 상대방입니다.") from None
+        log(request.user, "직접 거래 상대방 차단", campaign=offer.campaign)
+        return JsonResponse({"block": block_data(block, side)}, status=201)
+
+    return view
+
+
+def block_delete_view(side):
+    @surface_api(side)
+    @require_POST
+    def view(request, block_id):
+        Block.objects.filter(pk=block_id, user=request.user).delete()
         return JsonResponse({"ok": True})
 
     return view

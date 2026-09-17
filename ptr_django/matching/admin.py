@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from .models import (
+    Block,
     Brief,
     BusinessAccount,
     Campaign,
@@ -23,6 +24,7 @@ from .models import (
     OperationLog,
     Publication,
     QuickPhrase,
+    Report,
     ReviewComment,
     RoomFile,
     SchedulePlan,
@@ -174,8 +176,11 @@ class CampaignAdminForm(forms.ModelForm):
             "CLOSED",
         ]:
             raise forms.ValidationError("확정 또는 종료된 요청을 다시 접수할 수 없습니다.")
-        if status in ACTIVE_CAMPAIGNS and (
-            not data.get("public_note") or not data.get("next_update_at")
+        mode = data.get("mode") or original.mode
+        if (
+            status in ACTIVE_CAMPAIGNS
+            and mode == "OPERATOR"
+            and (not data.get("public_note") or not data.get("next_update_at"))
         ):
             raise forms.ValidationError("진행 안내와 다음 안내 시점을 입력해 주세요.")
         if status not in ["DRAFT", "CLOSED"] and not original.business.verified:
@@ -199,8 +204,8 @@ class CampaignMessageInline(admin.TabularInline):
 @admin.register(Campaign)
 class CampaignAdmin(admin.ModelAdmin):
     form = CampaignAdminForm
-    list_display = ["title", "business", "status", "operator", "next_update_at", "latest_consultation"]
-    list_filter = ["status", "category"]
+    list_display = ["title", "business", "status", "mode", "operator", "next_update_at", "latest_consultation"]
+    list_filter = ["status", "mode", "category"]
     search_fields = ["title", "business__name", "brand"]
     readonly_fields = [
         "business",
@@ -546,6 +551,52 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(Block)
+class BlockAdmin(ReadOnlyAdmin):
+    list_display = ["user", "blocked_user", "created_at"]
+
+
+@admin.register(Report)
+class ReportAdmin(admin.ModelAdmin):
+    list_display = ["reason", "status", "reporter", "reported_user", "campaign", "created_at"]
+    list_filter = ["reason", "status"]
+    readonly_fields = [
+        "reporter",
+        "reported_user",
+        "offer",
+        "campaign",
+        "reason",
+        "detail",
+        "created_at",
+    ]
+    fields = [*readonly_fields, "status"]
+    actions = ["mark_reviewed", "mark_actioned", "mark_dismissed"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def review_reports(self, request, queryset, status):
+        for report in queryset.select_related("campaign"):
+            report.status = status
+            report.save(update_fields=["status"])
+            log(request.user, "직접 거래 신고 처리: " + status, campaign=report.campaign)
+
+    @admin.action(description="선택한 신고를 검토 완료로 표시")
+    def mark_reviewed(self, request, queryset):
+        self.review_reports(request, queryset, "REVIEWED")
+
+    @admin.action(description="선택한 신고를 조치 완료로 표시")
+    def mark_actioned(self, request, queryset):
+        self.review_reports(request, queryset, "ACTIONED")
+
+    @admin.action(description="선택한 신고를 기각으로 표시")
+    def mark_dismissed(self, request, queryset):
+        self.review_reports(request, queryset, "DISMISSED")
 
 
 class ReviewCommentInline(admin.TabularInline):

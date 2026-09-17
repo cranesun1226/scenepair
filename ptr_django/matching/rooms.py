@@ -3,6 +3,7 @@
 import os
 import re
 import uuid
+from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from django.core.exceptions import ValidationError
@@ -10,6 +11,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from .constants import MAX_MESSAGES_PER_MINUTE
 from .models import (
     Brief,
     MatchOffer,
@@ -64,6 +66,13 @@ def post_message(offer, author, side, text, client_key="", files=None):
         ).first()
         if existing:
             return existing, False
+    # 재시도 중복은 위에서 걸러지므로 새로 쓰는 메시지만 분당 상한을 센다.
+    minute_ago = timezone.now() - timedelta(minutes=1)
+    if (
+        Message.objects.filter(offer=offer, author=author, created_at__gt=minute_ago).count()
+        >= MAX_MESSAGES_PER_MINUTE
+    ):
+        raise ValidationError("메시지를 잠시 후 다시 보내 주세요.")
     payload = (
         {"files": [file_data(item) for item in files]} if files else {}
     )

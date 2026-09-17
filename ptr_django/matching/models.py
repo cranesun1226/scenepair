@@ -4,7 +4,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 
 
 class BusinessAccount(models.Model):
@@ -116,6 +116,10 @@ class Campaign(models.Model):
         COMPLETED = "COMPLETED", "완료"
         CLOSED = "CLOSED", "종료"
 
+    class Mode(models.TextChoices):
+        DIRECT = "DIRECT", "직접 거래"
+        OPERATOR = "OPERATOR", "운영 중재"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(
         BusinessAccount, on_delete=models.CASCADE, related_name="campaigns"
@@ -134,6 +138,8 @@ class Campaign(models.Model):
     rights = models.TextField("콘텐츠 활용 범위")
     revisions = models.PositiveSmallIntegerField("검수·수정 횟수", default=1)
     status = models.CharField("진행 상태", max_length=24, choices=Status, default=Status.DRAFT)
+    mode = models.CharField("운영 방식", max_length=16, choices=Mode, default=Mode.DIRECT)
+    published_at = models.DateTimeField("크리에이터 공개 시각", null=True, blank=True)
     public_note = models.TextField("기업에 전달할 진행 안내", blank=True)
     next_update_at = models.DateTimeField("다음 안내 시점", null=True, blank=True)
     operator = models.ForeignKey(
@@ -572,3 +578,84 @@ class OperationLog(models.Model):
     class Meta:
         verbose_name = "운영 이력"
         verbose_name_plural = "운영 이력"
+
+
+class Report(models.Model):
+    """직접 거래에서 접수하는 스팸·외부 유도·부적절 행위 신고."""
+
+    class Reason(models.TextChoices):
+        SPAM = "SPAM", "스팸·도배"
+        OFF_PLATFORM = "OFF_PLATFORM", "외부 유도"
+        ABUSE = "ABUSE", "폭언·협박"
+        INAPPROPRIATE = "INAPPROPRIATE", "부적절한 제안"
+        OTHER = "OTHER", "기타"
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "검토 대기"
+        REVIEWED = "REVIEWED", "검토 완료"
+        ACTIONED = "ACTIONED", "조치 완료"
+        DISMISSED = "DISMISSED", "기각"
+
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="filed_reports"
+    )
+    reported_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="received_reports"
+    )
+    offer = models.ForeignKey(
+        MatchOffer, null=True, blank=True, on_delete=models.CASCADE, related_name="reports"
+    )
+    campaign = models.ForeignKey(
+        Campaign, null=True, blank=True, on_delete=models.CASCADE, related_name="reports"
+    )
+    reason = models.CharField("신고 사유", max_length=16, choices=Reason)
+    detail = models.TextField("신고 내용", blank=True)
+    status = models.CharField("처리 상태", max_length=16, choices=Status, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "직접 거래 신고"
+        verbose_name_plural = "직접 거래 신고"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(offer__isnull=False) | Q(campaign__isnull=False),
+                name="report_needs_context",
+            ),
+            models.UniqueConstraint(
+                fields=["reporter", "offer"],
+                condition=Q(offer__isnull=False),
+                name="one_report_per_offer",
+            ),
+            models.UniqueConstraint(
+                fields=["reporter", "campaign"],
+                condition=Q(campaign__isnull=False),
+                name="one_report_per_campaign",
+            ),
+            models.CheckConstraint(
+                condition=~Q(reporter=F("reported_user")), name="report_not_self"
+            ),
+        ]
+
+
+class Block(models.Model):
+    """직접 거래 상대방 차단. 신규 접촉만 막고 기존 기록은 보존한다."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="blocks"
+    )
+    blocked_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="blocked_by"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "직접 거래 차단"
+        verbose_name_plural = "직접 거래 차단"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "blocked_user"], name="one_block_per_user"
+            ),
+            models.CheckConstraint(
+                condition=~Q(user=F("blocked_user")), name="block_not_self"
+            ),
+        ]

@@ -11,6 +11,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .models import (
+    Block,
     Campaign,
     ContactPreference,
     MatchOffer,
@@ -70,6 +71,16 @@ def notify(user, surface, text, target=""):
 
 def log(actor, action, campaign=None, business=None):
     OperationLog.objects.create(actor=actor, action=action, campaign=campaign, business=business)
+
+
+def blocked_between(first_id, second_id):
+    """어느 한쪽이라도 차단했으면 신규 접촉을 막는다. 기존 기록은 유지한다."""
+    if not first_id or not second_id or first_id == second_id:
+        return False
+    return Block.objects.filter(
+        Q(user_id=first_id, blocked_user_id=second_id)
+        | Q(user_id=second_id, blocked_user_id=first_id)
+    ).exists()
 
 
 def ensure_sourceable(offer):

@@ -39,6 +39,9 @@ urlpatterns = [
         "phrases/<int:phrase_id>/delete/",
         views.quick_phrase_delete_view("business"),
     ),
+    path("reports/", views.reports_view("business")),
+    path("blocks/", views.blocks_view("business")),
+    path("blocks/<int:block_id>/delete/", views.block_delete_view("business")),
     path("notifications/", views.notifications_view("business")),
     path("notifications/<int:notification_id>/read/", views.read_notification_view("business")),
 ]
