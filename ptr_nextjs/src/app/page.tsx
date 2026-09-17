@@ -8,8 +8,8 @@ import { currentSurface, SURFACE_URLS } from "@/lib/surface";
 export default async function Home({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   const surface = await currentSurface();
   if (surface === "unknown") notFound();
-  if (surface === "influencer") return <CreatorApp notice={(await searchParams).notice} />;
-  if (surface === "advertiser") return <BusinessApp notice={(await searchParams).notice} />;
+  if (surface === "influencer") return <CreatorApp notice={(await searchParams).notice} mainSiteUrl={SURFACE_URLS.main} />;
+  if (surface === "advertiser") return <BusinessApp notice={(await searchParams).notice} mainSiteUrl={SURFACE_URLS.main} />;
   return <main id="main" className="entry-page">
     <section className="entry-message">
       <Image src={symbol} alt="포투런" className="entry-symbol" sizes="88px" priority />

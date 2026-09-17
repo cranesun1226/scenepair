@@ -23,6 +23,7 @@ import {
 import { RoleEntry } from "./role-entry";
 import { NotificationBell } from "./matching-shared";
 import { CollaborationWorkspace } from "./collaboration-workspace";
+import { SurfaceBrand } from "./surface-brand";
 import { Badge, ConfirmDialog, FileField, Segmented, Select, Tabs } from "./ui";
 
 type DraftState = {
@@ -85,7 +86,7 @@ function draftPayload(draft: DraftState) {
   };
 }
 
-export function BusinessApp({ notice }: { notice?: string }) {
+export function BusinessApp({ notice, mainSiteUrl }: { notice?: string; mainSiteUrl: string }) {
   const [session, setSession] = useState<BusinessSession>();
   const [tab, setTab] = useState("workspace");
   const [step, setStep] = useState(0);
@@ -273,7 +274,7 @@ export function BusinessApp({ notice }: { notice?: string }) {
   return <main id="main" className={`business-page${session && !session.user ? " business-page--entry" : ""}${tab === "workspace" && !composing ? " workspace-page" : ""}`}>
     {error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}
     {loading ? <p role="status" className="loading">광고 협업을 준비하고 있습니다…</p> : !session?.user ? <RoleEntry csrf={session?.csrf_token || ""} configured={!!session?.oauth_configured} business /> : <>
-      <div className="dashboard-heading"><div><h1>내 광고 협업</h1><p>{business?.name || session.user.name} · 섭외와 조건 협의를 한곳에서</p></div>
+      <div className="dashboard-heading"><SurfaceBrand href={mainSiteUrl} />
         <div className="heading-actions">
           <NotificationBell items={notifications} busy={busy} open={bellOpen} onOpenChange={setBellOpen} onRead={async id => { await act(`notifications/${id}/read/`, {}, ""); }} onOpen={item => openNotification(item.target)} />
           <button className="button quiet" disabled={busy} onClick={async () => { await act("auth/logout/", {}, ""); window.location.assign("/"); }}>로그아웃</button>

@@ -6,6 +6,7 @@ import { matchingApi, type ContactInfo, type MatchingNotification, type Offer } 
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { CreatorMatching } from "./creator-matching";
 import { CollaborationWorkspace } from "./collaboration-workspace";
+import { SurfaceBrand } from "./surface-brand";
 import { RoleEntry } from "./role-entry";
 import { NotificationBell } from "./matching-shared";
 import { ConfirmDialog, InfoTip, Segmented, Select, Tabs } from "./ui";
@@ -27,7 +28,7 @@ function OAuthForm({ csrf, configured, mode = "add", channelId, label = "YouTube
   </form>;
 }
 
-export function CreatorApp({ notice, connecting = false }: { notice?: string; connecting?: boolean }) {
+export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice?: string; connecting?: boolean; mainSiteUrl: string }) {
   const [session, setSession] = useState<Session>();
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
@@ -152,7 +153,7 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
   return <main id="main" className={`creator-page${session && !session.user ? " creator-page--entry" : ""}${tab === "workspace" ? " workspace-page" : ""}`}>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {!session ? <p className="loading" role="status">광고 제안을 준비하고 있습니다…</p> : !session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : <>
-      <div className="dashboard-heading"><div><h1>내 광고 협업</h1><p>{session.user.name}님의 광고 제안과 진행 중 협업</p></div>
+      <div className="dashboard-heading"><SurfaceBrand href={mainSiteUrl} />
         <div className="heading-actions">
           {channels.length ? <Select id="channel-picker" inlineLabel="채널" value={selected} onChange={setSelected} options={channelOptions} /> : null}
           <NotificationBell items={notifications} busy={busy} open={bellOpen} onOpenChange={setBellOpen} onRead={readNotification} onOpen={item => openNotification(item.target)} />
