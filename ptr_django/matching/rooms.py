@@ -38,6 +38,23 @@ FILE_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".hwp", ".docx", ".p
 OFFICE_EXTENSIONS = {".docx", ".pptx", ".xlsx", ".zip"}
 PHRASE_LIMIT = 10
 YOUTUBE_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+PHONE_NUMBER = re.compile(r"01[016789]-?\d{3,4}-?\d{4}")
+OFF_PLATFORM_KEYWORDS = ("카톡 아이디", "카카오톡 아이디", "텔레그램 아이디", "라인 아이디")
+OFF_PLATFORM_LATIN = ("telegram", "kakaotalk")
+
+
+def contains_off_platform_contact(text):
+    """휴대폰 번호·외부 메신저 아이디 공유 시도를 찾는다.
+
+    대화 메시지에만 적용한다. 제작 가이드의 발송 연락처 같은 정당한
+    안내는 막지 않고, 연락이 필요하면 연락처 공유 승인을 쓰도록 안내한다.
+    """
+    if PHONE_NUMBER.search(text or ""):
+        return True
+    if any(keyword in (text or "") for keyword in OFF_PLATFORM_KEYWORDS):
+        return True
+    lowered = (text or "").lower()
+    return any(keyword in lowered for keyword in OFF_PLATFORM_LATIN)
 
 
 def room_open(offer):
@@ -68,6 +85,11 @@ def post_message(offer, author, side, text, client_key="", files=None):
         ).first()
         if existing:
             return existing, False
+    if contains_off_platform_contact(text):
+        raise ValidationError(
+            "연락처·외부 메신저 공유는 대화에 직접 남길 수 없습니다. "
+            "연락처 공유 승인을 이용해 주세요."
+        )
     # 재시도 중복은 위에서 걸러지므로 새로 쓰는 메시지만 분당 상한을 센다.
     minute_ago = timezone.now() - timedelta(minutes=1)
     if (

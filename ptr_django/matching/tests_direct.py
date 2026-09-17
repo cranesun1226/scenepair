@@ -1171,6 +1171,135 @@ class DirectSeparationTests(TestCase):
         self.assertEqual(response.json()["detail"], "지원 검토 기한이 지났습니다.")
 
 
+@override_settings(MATCHING_EMAIL_ENABLED=False)
+class DirectTrustTests(TestCase):
+    def setUp(self):
+        self.brand_user = get_user_model().objects.create_user(username="trust-business-test")
+        self.creator_user = get_user_model().objects.create_user(username="trust-creator-test")
+        self.business = BusinessAccount.objects.create(
+            user=self.brand_user,
+            name="신뢰기업",
+            website="https://trust.example.com",
+            representative="신뢰 담당자",
+            login_email="manager@trust.example.com",
+            status="EMAIL_CONFIRMED",
+            consented_at=timezone.now(),
+        )
+        CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
+        self.channel = Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="synthetic-trust-channel",
+            metadata={"title": "신뢰 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        CollaborationProfile.objects.create(
+            channel=self.channel,
+            available=True,
+            formats="롱폼 영상 PPL",
+            availability="제안별 협의",
+            consented_at=timezone.now(),
+        )
+        self.campaign = Campaign.objects.create(
+            business=self.business,
+            status="RECEIVED",
+            mode="DIRECT",
+            published_at=timezone.now(),
+            title="신뢰 캠페인",
+            **DIRECT_CAMPAIGN,
+        )
+        self.brand = Client(HTTP_HOST="localhost:3200")
+        self.creator = Client(HTTP_HOST="localhost:3100")
+        self.brand.force_login(self.brand_user)
+        self.brand.cookies["porturun_business_session"] = self.brand.cookies[
+            "porturun_influencer_session"
+        ].value
+        self.creator.force_login(self.creator_user)
+
+    def post(self, client, path, data):
+        return client.post(path, json.dumps(data), content_type="application/json")
+
+    def test_reputation_counts(self):
+        Campaign.objects.create(
+            business=self.business, status="COMPLETED", mode="DIRECT", **DIRECT_CAMPAIGN
+        )
+        item = self.creator.get("/api/matching/campaigns/").json()["campaigns"][0]
+        self.assertEqual(
+            item["company_reputation"], {"completed_campaigns": 1, "active_campaigns": 1}
+        )
+        apply = self.post(
+            self.creator,
+            f"/api/matching/campaigns/{self.campaign.pk}/apply/",
+            {"channel_id": str(self.channel.pk), **DIRECT_PITCH},
+        )
+        self.assertEqual(apply.status_code, 201)
+        ongoing_campaign = Campaign.objects.create(
+            business=self.business, status="AGREED", mode="DIRECT", **DIRECT_CAMPAIGN
+        )
+        MatchOffer.objects.create(
+            campaign=ongoing_campaign,
+            channel=self.channel,
+            status="CONFIRMED",
+            progress="NONE",
+            proposed_fee=1000000,
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+        done_campaign = Campaign.objects.create(
+            business=self.business, status="COMPLETED", mode="DIRECT", **DIRECT_CAMPAIGN
+        )
+        MatchOffer.objects.create(
+            campaign=done_campaign,
+            channel=self.channel,
+            status="CONFIRMED",
+            progress="SETTLED",
+            proposed_fee=1000000,
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+        inbox = self.brand.get("/api/business/offers/").json()["offers"]
+        applied = next(offer for offer in inbox if offer["status"] == "APPLIED")
+        self.assertEqual(applied["channel_title"], "신뢰 채널")
+        self.assertEqual(
+            applied["creator_reputation"], {"completed_collabs": 1, "active_collabs": 1}
+        )
+        creator_view = self.creator.get("/api/matching/offers/").json()["offers"]
+        self.assertIsNone(next(o for o in creator_view if o["status"] == "APPLIED")["creator_reputation"])
+
+    def test_off_platform_contact_is_blocked_in_messages(self):
+        from .rooms import contains_off_platform_contact
+
+        self.assertTrue(contains_off_platform_contact("010-1234-5678로 연락주세요"))
+        self.assertTrue(contains_off_platform_contact("01012345678 문자주세요"))
+        self.assertTrue(contains_off_platform_contact("카톡 아이디 abc123으로 보내주세요"))
+        self.assertTrue(contains_off_platform_contact("Reach me on Telegram"))
+        self.assertFalse(contains_off_platform_contact("010으로 시작하는 번호가 있나요"))
+        self.assertFalse(contains_off_platform_contact("다음 주 수요일에 공개할게요"))
+        apply = self.post(
+            self.creator,
+            f"/api/matching/campaigns/{self.campaign.pk}/apply/",
+            {"channel_id": str(self.channel.pk), **DIRECT_PITCH},
+        )
+        self.assertEqual(apply.status_code, 201)
+        offer = MatchOffer.objects.get()
+        shortlist = self.post(
+            self.brand, f"/api/business/offers/{offer.pk}/action/", {"action": "shortlist"}
+        )
+        self.assertEqual(shortlist.status_code, 200)
+        blocked = self.post(
+            self.creator,
+            f"/api/matching/offers/{offer.pk}/room/messages/",
+            {"text": "010-1234-5678로 연락주세요", "client_key": "spam-1"},
+        )
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn("연락처 공유 승인", blocked.json()["detail"])
+        allowed = self.post(
+            self.creator,
+            f"/api/matching/offers/{offer.pk}/room/messages/",
+            {"text": "기획안을 이번 주에 보내드릴게요", "client_key": "spam-2"},
+        )
+        self.assertEqual(allowed.status_code, 201)
+
+
 class DirectModeMigrationTests(TransactionTestCase):
     def test_existing_campaigns_backfill_to_operator_mode(self):
         from django.db.migrations.executor import MigrationExecutor

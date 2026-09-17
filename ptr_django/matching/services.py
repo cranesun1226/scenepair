@@ -83,6 +83,24 @@ def blocked_between(first_id, second_id):
     ).exists()
 
 
+def creator_reputation(channel):
+    """기업이 후보를 비교하는 읽기 전용 완료·진행 건수."""
+    base = MatchOffer.objects.filter(channel=channel)
+    return {
+        "completed_collabs": base.filter(progress="SETTLED").count(),
+        "active_collabs": base.filter(status="CONFIRMED").exclude(progress="SETTLED").count(),
+    }
+
+
+def business_reputation(business):
+    """크리에이터가 캠페인을 고르는 읽기 전용 완료·진행 건수."""
+    campaigns = Campaign.objects.filter(business=business)
+    return {
+        "completed_campaigns": campaigns.filter(status="COMPLETED").count(),
+        "active_campaigns": campaigns.filter(status__in=ACTIVE_CAMPAIGNS).count(),
+    }
+
+
 def ensure_sourceable(offer):
     if not offer.campaign.business.verified or offer.campaign.status not in ACTIVE_CAMPAIGNS:
         raise ValidationError("인증된 기업의 진행 중인 요청만 섭외할 수 있습니다.")

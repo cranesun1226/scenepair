@@ -68,8 +68,10 @@ from .services import (
     SHARED_FIELDS,
     VISIBLE_OFFERS,
     blocked_between,
+    business_reputation,
     confirm_if_approved,
     corporate_domain,
+    creator_reputation,
     email_ready,
     log,
     notify,
@@ -561,12 +563,13 @@ def publish_campaign(request, campaign_id):
     return JsonResponse({"campaign": campaign_data(campaign, request.user)})
 
 
-def market_item(campaign, mine):
+def market_item(campaign, mine, reputations):
     application = mine.get(campaign.pk)
     return {
         **campaign_data(campaign),
         "company_name": campaign.business.name,
         "company_verification": campaign.business.get_status_display(),
+        "company_reputation": reputations.get(campaign.business_id),
         "my_application": (
             {
                 "offer_id": str(application.pk),
@@ -626,9 +629,12 @@ def market_campaigns(request):
     total = query.count()
     page = list(query[offset : offset + limit])
     mine = own_applications(request.user, page)
+    reputations = {}
+    for campaign in page:
+        reputations.setdefault(campaign.business_id, business_reputation(campaign.business))
     return JsonResponse(
         {
-            "campaigns": [market_item(campaign, mine) for campaign in page],
+            "campaigns": [market_item(campaign, mine, reputations) for campaign in page],
             "total": total,
             "limit": limit,
             "offset": offset,
@@ -644,7 +650,8 @@ def market_campaign_detail(request, campaign_id):
     except (Campaign.DoesNotExist, ValueError):
         raise Campaign.DoesNotExist from None
     mine = own_applications(request.user, [campaign])
-    return JsonResponse({"campaign": market_item(campaign, mine)})
+    reputations = {campaign.business_id: business_reputation(campaign.business)}
+    return JsonResponse({"campaign": market_item(campaign, mine, reputations)})
 
 
 def clean_application_pitch(data):
@@ -884,6 +891,9 @@ def offer_data(offer, side, user=None):
         if side == "business"
         else offer.creator_contact_consent,
         "contacts": contacts,
+        "creator_reputation": creator_reputation(offer.channel)
+        if sharing and side == "business"
+        else None,
         "room": room_summary(offer, user) if user else None,
         "schedule_effective": effective_schedule,
         "schedule_pending": pending_schedule,
