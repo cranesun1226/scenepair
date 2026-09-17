@@ -450,17 +450,18 @@ class SchedulePlanAdminForm(forms.ModelForm):
         offer = data.get("offer")
         if offer and offer.status not in [MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED]:
             raise forms.ValidationError("협의 중이거나 확정된 협업에만 일정안을 제안할 수 있습니다.")
-        dates = [data.get(name) for name in (
-            "brief_due_at", "plan_due_at", "plan_review_due_at", "draft_due_at",
-            "draft_review_due_at", "publication_due_at", "settlement_due_at",
-        )]
-        if not any(dates):
-            raise forms.ValidationError("적어도 하나의 단계 기한을 입력해 주세요.")
-        present = [date for date in dates if date]
-        if present != sorted(present):
-            raise forms.ValidationError("단계별 기한을 진행 순서대로 입력해 주세요.")
-        if offer and offer.schedule_plans.exists() and not data.get("note"):
-            raise forms.ValidationError("일정 변경 사유를 입력해 주세요.")
+        if offer:
+            from .rooms import validate_schedule_plan
+            from .workspace import SCHEDULE_FIELDS
+
+            try:
+                validate_schedule_plan(
+                    offer,
+                    {name: data.get(name) for name in SCHEDULE_FIELDS},
+                    data.get("note"),
+                )
+            except ValidationError as exc:
+                raise forms.ValidationError(exc.messages) from None
         return data
 
 

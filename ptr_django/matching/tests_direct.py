@@ -696,6 +696,281 @@ class DirectMarketTests(TestCase):
         self.assertEqual(campaign["next_action"]["label"], "캠페인 공개")
 
 
+@override_settings(MATCHING_EMAIL_ENABLED=False)
+class DirectNegotiationTests(TestCase):
+    def setUp(self):
+        self.brand_user = get_user_model().objects.create_user(username="deal-business-test")
+        self.creator_user = get_user_model().objects.create_user(username="deal-creator-test")
+        self.business = BusinessAccount.objects.create(
+            user=self.brand_user,
+            name="협의기업",
+            website="https://deal.example.com",
+            representative="협의 담당자",
+            login_email="manager@deal.example.com",
+            status="EMAIL_CONFIRMED",
+            consented_at=timezone.now(),
+        )
+        CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
+        self.channel = Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="synthetic-deal-channel",
+            metadata={"title": "협의 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        CollaborationProfile.objects.create(
+            channel=self.channel,
+            available=True,
+            formats="롱폼 영상 PPL",
+            availability="제안별 협의",
+            consented_at=timezone.now(),
+        )
+        self.campaign = Campaign.objects.create(
+            business=self.business,
+            status="RECEIVED",
+            mode="DIRECT",
+            published_at=timezone.now(),
+            title="협의 캠페인",
+            **DIRECT_CAMPAIGN,
+        )
+        self.brand = Client(HTTP_HOST="localhost:3200")
+        self.creator = Client(HTTP_HOST="localhost:3100")
+        self.brand.force_login(self.brand_user)
+        self.brand.cookies["porturun_business_session"] = self.brand.cookies[
+            "porturun_influencer_session"
+        ].value
+        self.creator.force_login(self.creator_user)
+
+    def post(self, client, path, data):
+        return client.post(path, json.dumps(data), content_type="application/json")
+
+    def offer_action(self, client, offer_id, payload):
+        prefix = "business" if client == self.brand else "matching"
+        return self.post(client, f"/api/{prefix}/offers/{offer_id}/action/", payload)
+
+    def prepare_selected(self):
+        apply = self.post(
+            self.creator,
+            f"/api/matching/campaigns/{self.campaign.pk}/apply/",
+            {"channel_id": str(self.channel.pk), **DIRECT_PITCH},
+        )
+        self.assertEqual(apply.status_code, 201)
+        offer = MatchOffer.objects.get()
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "shortlist"}).status_code, 200
+        )
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "select"}).status_code, 200
+        )
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, "SELECTED")
+        return offer
+
+    def propose_schedule(self, client, offer_id, payload):
+        prefix = "business" if client == self.brand else "matching"
+        return self.post(client, f"/api/{prefix}/offers/{offer_id}/schedule/propose/", payload)
+
+    def test_propose_terms_both_sides_and_confirm(self):
+        offer = self.prepare_selected()
+        response = self.offer_action(
+            self.brand, offer.pk, {"action": "propose_terms", "final_terms": "기업 제안 조건"}
+        )
+        self.assertEqual(response.status_code, 200)
+        offer.refresh_from_db()
+        self.assertEqual((offer.final_terms, offer.terms_version), ("기업 제안 조건", 1))
+        self.assertTrue(offer.messages.filter(payload__card="terms").exists())
+        self.assertEqual(
+            self.offer_action(
+                self.brand, offer.pk, {"action": "approve_terms", "terms_version": 1}
+            ).status_code,
+            200,
+        )
+        response = self.offer_action(
+            self.creator, offer.pk, {"action": "propose_terms", "final_terms": "수정 제안 조건"}
+        )
+        self.assertEqual(response.status_code, 200)
+        offer.refresh_from_db()
+        self.assertEqual(offer.terms_version, 2)
+        self.assertEqual((offer.business_approved_version, offer.creator_approved_version), (0, 0))
+        self.assertEqual(
+            self.offer_action(
+                self.brand, offer.pk, {"action": "approve_terms", "terms_version": 2}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.offer_action(
+                self.creator, offer.pk, {"action": "approve_terms", "terms_version": 2}
+            ).status_code,
+            200,
+        )
+        offer.refresh_from_db()
+        self.campaign.refresh_from_db()
+        self.assertEqual(offer.status, "CONFIRMED")
+        self.assertEqual(self.campaign.status, "AGREED")
+
+    def test_propose_terms_guards(self):
+        offer = self.prepare_selected()
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "propose_terms", "final_terms": ""}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.offer_action(
+                self.brand, offer.pk, {"action": "propose_terms", "final_terms": "가" * 5001}
+            ).status_code,
+            400,
+        )
+        self.campaign.mode = "OPERATOR"
+        self.campaign.save()
+        self.assertEqual(
+            self.offer_action(
+                self.brand, offer.pk, {"action": "propose_terms", "final_terms": "운영 모드 제안"}
+            ).status_code,
+            400,
+        )
+        self.campaign.mode = "DIRECT"
+        self.campaign.save()
+        second = Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="synthetic-deal-second",
+            metadata={"title": "두 번째 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        CollaborationProfile.objects.create(
+            channel=second,
+            available=True,
+            formats="Shorts",
+            availability="제안별 협의",
+            consented_at=timezone.now(),
+        )
+        self.assertEqual(
+            self.post(
+                self.creator,
+                f"/api/matching/campaigns/{self.campaign.pk}/apply/",
+                {"channel_id": str(second.pk), **DIRECT_PITCH},
+            ).status_code,
+            201,
+        )
+        applied = MatchOffer.objects.get(channel=second)
+        self.assertEqual(
+            self.offer_action(
+                self.creator, applied.pk, {"action": "propose_terms", "final_terms": "시기상조"}
+            ).status_code,
+            400,
+        )
+
+    def test_propose_schedule_flow(self):
+        offer = self.prepare_selected()
+        first = (timezone.now() + timedelta(days=3)).isoformat()
+        second = (timezone.now() + timedelta(days=10)).isoformat()
+        response = self.propose_schedule(
+            self.brand, offer.pk, {"brief_due_at": first, "plan_due_at": second}
+        )
+        self.assertEqual(response.status_code, 201)
+        pending = response.json()["schedule"][1]
+        self.assertEqual(pending["version"], 1)
+        self.assertFalse(pending["confirmed"])
+        self.assertEqual(
+            self.post(
+                self.creator,
+                f"/api/matching/offers/{offer.pk}/schedule/ack/",
+                {"version": 1},
+            ).status_code,
+            200,
+        )
+        response = self.post(
+            self.brand, f"/api/business/offers/{offer.pk}/schedule/ack/", {"version": 1}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["schedule"][0]["confirmed"])
+        self.assertEqual(
+            self.propose_schedule(
+                self.creator, offer.pk, {"brief_due_at": first, "plan_due_at": second}
+            ).status_code,
+            400,
+        )
+        response = self.propose_schedule(
+            self.creator,
+            offer.pk,
+            {"brief_due_at": first, "plan_due_at": second, "note": "일정 조정"},
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["schedule"][1]["version"], 2)
+        self.assertEqual(
+            self.propose_schedule(
+                self.brand,
+                offer.pk,
+                {"brief_due_at": second, "plan_due_at": first, "note": "역전"},
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.propose_schedule(self.brand, offer.pk, {"note": "기한 없음"}).status_code, 400
+        )
+        self.assertEqual(
+            self.propose_schedule(
+                self.brand, offer.pk, {"brief_due_at": "not-a-date", "note": "형식 오류"}
+            ).status_code,
+            400,
+        )
+
+    def test_propose_schedule_guards(self):
+        offer = self.prepare_selected()
+        self.campaign.mode = "OPERATOR"
+        self.campaign.save()
+        first = (timezone.now() + timedelta(days=3)).isoformat()
+        self.assertEqual(
+            self.propose_schedule(self.brand, offer.pk, {"brief_due_at": first}).status_code, 400
+        )
+        self.campaign.mode = "DIRECT"
+        self.campaign.save()
+        offer.status = "INTERESTED"
+        offer.save()
+        self.assertEqual(
+            self.propose_schedule(self.brand, offer.pk, {"brief_due_at": first}).status_code, 400
+        )
+
+    def test_schedule_admin_form_shared_validation(self):
+        from .admin import SchedulePlanAdminForm
+        from .models import SchedulePlan
+
+        offer = self.prepare_selected()
+        form_class = modelform_factory(
+            SchedulePlan,
+            form=SchedulePlanAdminForm,
+            fields=[
+                "offer", "brief_due_at", "plan_due_at", "plan_review_due_at",
+                "draft_due_at", "draft_review_due_at", "publication_due_at",
+                "settlement_due_at", "note",
+            ],
+        )
+        base = {
+            "offer": str(offer.pk),
+            "brief_due_at": "2026-12-01 10:00:00",
+            "plan_due_at": "",
+            "plan_review_due_at": "",
+            "draft_due_at": "",
+            "draft_review_due_at": "",
+            "publication_due_at": "",
+            "settlement_due_at": "",
+            "note": "",
+        }
+        self.assertTrue(form_class(base).is_valid(), form_class(base).errors)
+        reversed_dates = {**base, "plan_due_at": "2026-11-01 10:00:00"}
+        self.assertFalse(form_class(reversed_dates).is_valid())
+        SchedulePlan.objects.create(
+            offer=offer, version=1, brief_due_at=timezone.now() + timedelta(days=1)
+        )
+        self.assertFalse(form_class(base).is_valid())
+        self.assertTrue(form_class({**base, "note": "일정 조정"}).is_valid())
+
+    def test_selected_next_action_direct(self):
+        self.prepare_selected()
+        offer = self.brand.get("/api/business/offers/").json()["offers"][0]
+        self.assertEqual(offer["next_action"]["label"], "최종 조건 제안")
+        self.assertEqual(offer["next_action"]["key"], "propose_terms")
+
+
 class DirectModeMigrationTests(TransactionTestCase):
     def test_existing_campaigns_backfill_to_operator_mode(self):
         from django.db.migrations.executor import MigrationExecutor

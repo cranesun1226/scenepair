@@ -79,6 +79,8 @@ def offer_next_action(offer, side, effective=None, pending=None):
         return action("후보 선택", "business", offer.expires_at, "select")
     if offer.status == MatchOffer.Status.SELECTED:
         if not offer.final_terms:
+            if offer.campaign.mode == "DIRECT":
+                return action("최종 조건 제안", "business", key="propose_terms")
             return action("최종 조건 안내 대기", "operator")
         if offer.business_approved_version != offer.terms_version:
             return action("최종 조건 확인", "business", key="approve_terms")

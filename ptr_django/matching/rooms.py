@@ -21,10 +21,12 @@ from .models import (
     ReviewComment,
     RoomFile,
     RoomReadCursor,
+    SchedulePlan,
     Settlement,
     Submission,
 )
 from .services import notify
+from .workspace import SCHEDULE_FIELDS
 
 CHAT_STATUSES = {"INTERESTED", "SELECTED", "CONFIRMED"}
 DONE_CAMPAIGNS = {"CLOSED", "COMPLETED"}
@@ -203,6 +205,55 @@ def card(offer, author, side, card_type, text, payload=None):
     )
     notify_room(offer, exclude=author, text=text)
     return message
+
+
+def parse_schedule_datetimes(data):
+    """일정안의 단계별 기한 문자열을 자각 시각으로 바꾼다."""
+    dates = {}
+    for field in SCHEDULE_FIELDS:
+        raw = data.get(field)
+        if raw in (None, ""):
+            dates[field] = None
+            continue
+        parsed = parse_datetime(str(raw))
+        if parsed is None:
+            raise ValidationError("일정 형식을 확인해 주세요.")
+        if timezone.is_naive(parsed):
+            # datetime-local 입력에는 시간대가 없어 서비스 기준 시간대로 해석한다.
+            parsed = timezone.make_aware(parsed, timezone.get_default_timezone())
+        dates[field] = parsed
+    return dates
+
+
+def validate_schedule_plan(offer, dates, note):
+    """운영 화면과 사용자 API가 공유하는 일정안 검증."""
+    picked = [dates[field] for field in SCHEDULE_FIELDS if dates.get(field)]
+    if not picked:
+        raise ValidationError("적어도 하나의 단계 기한을 입력해 주세요.")
+    if picked != sorted(picked):
+        raise ValidationError("단계별 기한을 진행 순서대로 입력해 주세요.")
+    if offer.schedule_plans.exists() and not str(note or "").strip():
+        raise ValidationError("일정 변경 사유를 입력해 주세요.")
+
+
+def propose_schedule_plan(offer, user, side, data):
+    """기업·크리에이터가 협업 일정안 새 버전을 제안한다."""
+    note = str(data.get("note", "")).strip()
+    if len(note) > 300:
+        raise ValidationError("변경 사유는 300자 이하로 입력해 주세요.")
+    dates = parse_schedule_datetimes(data)
+    validate_schedule_plan(offer, dates, note)
+    last = offer.schedule_plans.order_by("-version").first()
+    plan = SchedulePlan.objects.create(
+        offer=offer,
+        version=(last.version + 1 if last else 1),
+        note=note,
+        proposed_by=user,
+        **dates,
+    )
+    who = "기업" if side == "business" else "유튜버"
+    record(offer, f"{who}가 협업 일정안 v{plan.version}을 제안했습니다. 양측 확인 후 기한이 확정됩니다.")
+    return plan
 
 
 def http_url(value):

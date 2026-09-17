@@ -1075,6 +1075,26 @@ def offer_action_view(side):
                 target=f"offer:{offer.pk}",
             )
             log(request.user, "크리에이터 캠페인 지원 수정", campaign=campaign)
+        elif action == "propose_terms":
+            if offer.status != "SELECTED":
+                raise ValidationError("협의 중인 후보의 최종 조건만 제안할 수 있습니다.")
+            if campaign.mode != "DIRECT":
+                raise ValidationError("최종 조건은 포투런이 등록합니다.")
+            terms = str(data.get("final_terms", "")).strip()
+            if not terms or len(terms) > 5000:
+                raise ValidationError("최종 조건을 1~5000자로 입력해 주세요.")
+            offer.final_terms = terms
+            offer.terms_version += 1
+            offer.business_approved_version = offer.creator_approved_version = 0
+            rooms.card(
+                offer,
+                request.user,
+                side,
+                "terms",
+                f"최종 거래 조건 v{offer.terms_version}이 제안되었습니다. 양쪽이 확인하면 확정됩니다.",
+                {"terms_version": offer.terms_version},
+            )
+            log(request.user, f"{side} 최종 조건 제안 v{offer.terms_version}", campaign=campaign)
         elif action == "approve_terms":
             if (
                 offer.status != "SELECTED"
@@ -1118,6 +1138,22 @@ def offer_action_view(side):
         offer.save()
         confirm_if_approved(offer)
         return JsonResponse({"ok": True})
+
+    return view
+
+
+def schedule_propose_view(side):
+    @surface_api(side)
+    @require_POST
+    @transaction.atomic
+    def view(request, offer_id):
+        offer = get_offer(request, offer_id, side, lock=True)
+        if offer.status not in (MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED):
+            raise ValidationError("협의 중인 협업에만 일정안을 제안할 수 있습니다.")
+        if offer.campaign.mode != "DIRECT":
+            raise ValidationError("일정안은 포투런이 제안합니다.")
+        rooms.propose_schedule_plan(offer, request.user, side, body(request))
+        return JsonResponse({"schedule": schedule_state(offer, side)}, status=201)
 
     return view
 
