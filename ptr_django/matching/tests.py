@@ -92,8 +92,9 @@ class MatchingTests(TestCase):
             email_enabled=True,
             email_verified=True,
         )
+        # 운영 섭외 흐름을 검증하므로 운영 중재 모드로 고정한다.
         self.campaign = Campaign.objects.create(
-            business=self.business, status="SOURCING", **CAMPAIGN
+            business=self.business, status="SOURCING", mode="OPERATOR", **CAMPAIGN
         )
         self.offer = MatchOffer.objects.create(
             campaign=self.campaign,

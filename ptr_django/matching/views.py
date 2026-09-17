@@ -469,6 +469,8 @@ def campaign_consultation_message(request, campaign_id):
     campaign = Campaign.objects.select_for_update().get(pk=campaign_id, business__user=request.user)
     if campaign.status in (Campaign.Status.DRAFT, Campaign.Status.CLOSED, Campaign.Status.COMPLETED):
         raise ValidationError("상담 메시지를 남길 수 없는 의뢰입니다.")
+    if campaign.mode == "DIRECT":
+        raise ValidationError("직접 거래 캠페인은 상담방을 사용하지 않습니다. 협업 목록에서 지원을 검토해 주세요.")
     data = body(request)
     message_text = str(data.get("text", "")).strip()
     client_key = str(data.get("client_key", "")).strip()
@@ -961,6 +963,14 @@ def offer_action_view(side):
             and offer.status != "SELECTED"
             and offer.expires_at <= timezone.now()
         ):
+            if campaign.mode == "DIRECT" and offer.status == "APPLIED":
+                raise ValidationError(
+                    "지원 검토 기한이 지났습니다."
+                    if side == "business"
+                    else "지원 기한이 지났습니다. 다른 캠페인에 지원해 보세요."
+                )
+            if campaign.mode == "DIRECT":
+                raise ValidationError("제안 기한이 지났습니다.")
             raise ValidationError("제안 기한이 지났습니다. 포투런에 재협의를 요청해 주세요.")
         if side == "creator" and action in ["interested", "counter", "decline"]:
             if offer.status not in ["SENT", "COUNTER", "INTERESTED"]:
@@ -1023,7 +1033,9 @@ def offer_action_view(side):
             notify(
                 offer.channel.user,
                 "creator",
-                "기업이 협의를 요청했습니다. 포투런이 최종 조건을 조율합니다.",
+                "기업이 협의를 요청했습니다. 최종 조건을 직접 협의해 주세요."
+                if campaign.mode == "DIRECT"
+                else "기업이 협의를 요청했습니다. 포투런이 최종 조건을 조율합니다.",
                 target=f"offer:{offer.pk}",
             )
             log(request.user, "기업 후보 협의 요청", campaign=campaign)

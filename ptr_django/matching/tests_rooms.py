@@ -96,8 +96,9 @@ class RoomTests(TestCase):
             available=True,
             consented_at=timezone.now(),
         )
+        # 상담방·운영 화면을 검증하므로 운영 중재 모드로 고정한다.
         self.campaign = Campaign.objects.create(
-            business=self.business, status="AGREED", **CAMPAIGN
+            business=self.business, status="AGREED", mode="OPERATOR", **CAMPAIGN
         )
         self.offer = MatchOffer.objects.create(
             campaign=self.campaign,

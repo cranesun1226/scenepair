@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from creators.models import Channel, CreatorProfile
 
-from .admin import CampaignAdminForm, ReportAdmin
+from .admin import CampaignAdminForm, OfferAdminForm, ReportAdmin, SchedulePlanAdminForm
 from .models import (
     Block,
     BusinessAccount,
@@ -23,6 +23,7 @@ from .models import (
     MatchOffer,
     OperationLog,
     Report,
+    SchedulePlan,
 )
 from .services import blocked_between, publish_offer
 
@@ -935,6 +936,9 @@ class DirectNegotiationTests(TestCase):
         from .models import SchedulePlan
 
         offer = self.prepare_selected()
+        # 운영 화면의 일정안 제안은 운영 중재 모드에서만 가능하다.
+        self.campaign.mode = "OPERATOR"
+        self.campaign.save()
         form_class = modelform_factory(
             SchedulePlan,
             form=SchedulePlanAdminForm,
@@ -969,6 +973,202 @@ class DirectNegotiationTests(TestCase):
         offer = self.brand.get("/api/business/offers/").json()["offers"][0]
         self.assertEqual(offer["next_action"]["label"], "최종 조건 제안")
         self.assertEqual(offer["next_action"]["key"], "propose_terms")
+
+
+@override_settings(MATCHING_EMAIL_ENABLED=False)
+class DirectSeparationTests(TestCase):
+    def setUp(self):
+        self.brand_user = get_user_model().objects.create_user(username="split-business-test")
+        self.creator_user = get_user_model().objects.create_user(username="split-creator-test")
+        self.business = BusinessAccount.objects.create(
+            user=self.brand_user,
+            name="분리기업",
+            website="https://split.example.com",
+            representative="분리 담당자",
+            login_email="manager@split.example.com",
+            status="EMAIL_CONFIRMED",
+            consented_at=timezone.now(),
+        )
+        CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
+        self.channel = Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="synthetic-split-channel",
+            metadata={"title": "분리 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        CollaborationProfile.objects.create(
+            channel=self.channel,
+            available=True,
+            formats="롱폼 영상 PPL",
+            availability="제안별 협의",
+            consented_at=timezone.now(),
+        )
+        self.campaign = Campaign.objects.create(
+            business=self.business,
+            status="RECEIVED",
+            mode="DIRECT",
+            published_at=timezone.now(),
+            title="분리 캠페인",
+            **DIRECT_CAMPAIGN,
+        )
+        self.brand = Client(HTTP_HOST="localhost:3200")
+        self.creator = Client(HTTP_HOST="localhost:3100")
+        self.brand.force_login(self.brand_user)
+        self.brand.cookies["porturun_business_session"] = self.brand.cookies[
+            "porturun_influencer_session"
+        ].value
+        self.creator.force_login(self.creator_user)
+
+    def post(self, client, path, data):
+        return client.post(path, json.dumps(data), content_type="application/json")
+
+    def offer_action(self, client, offer_id, payload):
+        prefix = "business" if client == self.brand else "matching"
+        return self.post(client, f"/api/{prefix}/offers/{offer_id}/action/", payload)
+
+    def test_direct_consultation_write_blocked_read_open(self):
+        path = f"/api/business/campaigns/{self.campaign.pk}/consultation/"
+        self.assertEqual(self.brand.get(path).status_code, 200)
+        response = self.post(self.brand, path + "messages/", {"text": "직접 모드 상담"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("직접 거래", response.json()["detail"])
+        operator = Campaign.objects.create(
+            business=self.business, status="RECEIVED", mode="OPERATOR", **DIRECT_CAMPAIGN
+        )
+        response = self.post(
+            self.brand,
+            f"/api/business/campaigns/{operator.pk}/consultation/messages/",
+            {"text": "운영 모드 상담"},
+        )
+        self.assertEqual(response.status_code, 201)
+
+    def test_admin_blocks_direct_operator_actions(self):
+        offer_form = modelform_factory(
+            MatchOffer,
+            form=OfferAdminForm,
+            fields=["campaign", "channel", "proposed_fee", "expires_at", "operator_note", "final_terms"],
+        )
+        payload = {
+            "campaign": self.campaign.pk,
+            "channel": self.channel.pk,
+            "proposed_fee": 1000000,
+            "expires_at": (timezone.now() + timedelta(days=1)).isoformat(),
+        }
+        direct_new = offer_form(payload)
+        self.assertFalse(direct_new.is_valid())
+        self.assertIn("직접 거래", " ".join(direct_new.non_field_errors()))
+        self.campaign.mode = "OPERATOR"
+        self.campaign.save()
+        self.assertTrue(offer_form(payload).is_valid(), offer_form(payload).errors)
+        self.campaign.mode = "DIRECT"
+        self.campaign.save()
+        selected = MatchOffer.objects.create(
+            campaign=self.campaign,
+            channel=self.channel,
+            status="SELECTED",
+            source="CREATOR_APPLIED",
+            proposed_fee=0,
+            creator_fee=1000000,
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+        terms_form = modelform_factory(MatchOffer, form=OfferAdminForm, fields=["final_terms"])
+        changed = terms_form({"final_terms": "운영 수정 조건"}, instance=selected)
+        self.assertFalse(changed.is_valid())
+        self.assertIn("직접 거래", " ".join(changed.non_field_errors()))
+        plan_form = modelform_factory(
+            SchedulePlan,
+            form=SchedulePlanAdminForm,
+            fields=["offer", "brief_due_at", "note"],
+        )
+        plan = plan_form(
+            {"offer": str(selected.pk), "brief_due_at": "2026-12-01 10:00:00", "note": ""}
+        )
+        self.assertFalse(plan.is_valid())
+        self.assertIn("직접 거래", " ".join(plan.non_field_errors()))
+        campaign_form = modelform_factory(Campaign, form=CampaignAdminForm, fields="__all__")
+        base = {
+            "business": self.business.pk,
+            "title": "분리 캠페인",
+            "brand": "분리 브랜드",
+            "category": "생활·리빙",
+            "objective": "브랜드·제품 인지도",
+            "audience": "상관 없음",
+            "budget_min": 1000000,
+            "budget_max": 2000000,
+            "format": "롱폼 영상 PPL",
+            "schedule": "협의",
+            "deliverables": "영상 1건",
+            "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
+            "revisions": 1,
+            "status": "RECEIVED",
+            "mode": "DIRECT",
+            "public_note": "",
+            "reply_text": "직접 모드 답장",
+        }
+        reply = campaign_form(base, instance=self.campaign)
+        self.assertFalse(reply.is_valid())
+        self.assertIn("상담 답장", " ".join(reply.non_field_errors()))
+
+    def test_direct_flow_has_no_operator_copy(self):
+        from .models import Notification
+
+        apply = self.post(
+            self.creator,
+            f"/api/matching/campaigns/{self.campaign.pk}/apply/",
+            {"channel_id": str(self.channel.pk), **DIRECT_PITCH},
+        )
+        self.assertEqual(apply.status_code, 201)
+        offer = MatchOffer.objects.get()
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "shortlist"}).status_code, 200
+        )
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "select"}).status_code, 200
+        )
+        select_note = Notification.objects.filter(user=self.creator_user).order_by("-created_at").first()
+        self.assertIn("직접 협의", select_note.text)
+        self.assertEqual(
+            self.offer_action(
+                self.brand, offer.pk, {"action": "propose_terms", "final_terms": "직접 조건"}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.offer_action(
+                self.brand, offer.pk, {"action": "approve_terms", "terms_version": 1}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.offer_action(
+                self.creator, offer.pk, {"action": "approve_terms", "terms_version": 1}
+            ).status_code,
+            200,
+        )
+        self.campaign.refresh_from_db()
+        self.assertNotIn("포투런", self.campaign.public_note)
+        self.assertIsNone(self.campaign.next_update_at)
+        second = Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="synthetic-split-second",
+            metadata={"title": "두 번째 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        expired = MatchOffer.objects.create(
+            campaign=self.campaign,
+            channel=second,
+            status="APPLIED",
+            source="CREATOR_APPLIED",
+            creator_fee=1000000,
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() - timedelta(minutes=1),
+        )
+        self.campaign.status = "RECEIVED"
+        self.campaign.save()
+        response = self.offer_action(self.brand, expired.pk, {"action": "shortlist"})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"], "지원 검토 기한이 지났습니다.")
 
 
 class DirectModeMigrationTests(TransactionTestCase):

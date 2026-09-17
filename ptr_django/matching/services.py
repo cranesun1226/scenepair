@@ -132,8 +132,12 @@ def confirm_if_approved(offer):
         campaign = Campaign.objects.select_for_update().get(pk=offer.campaign_id)
         campaign.status = "AGREED"
         campaign.published_at = None
-        campaign.public_note = "양쪽이 최종 조건을 확인했습니다. 계약과 지급은 외부에서 진행하며 포투런이 완료 여부를 확인합니다."
-        campaign.next_update_at = timezone.now() + timedelta(days=3)
+        if campaign.mode == "DIRECT":
+            campaign.public_note = "양쪽이 최종 조건을 확인했습니다. 계약과 지급은 외부에서 진행하며 완료 여부를 기록해 주세요."
+            campaign.next_update_at = None
+        else:
+            campaign.public_note = "양쪽이 최종 조건을 확인했습니다. 계약과 지급은 외부에서 진행하며 포투런이 완료 여부를 확인합니다."
+            campaign.next_update_at = timezone.now() + timedelta(days=3)
         campaign.save()
         for other in campaign.offers.exclude(pk=offer.pk).exclude(
             status__in=["DECLINED", "WITHDRAWN", "EXPIRED"]

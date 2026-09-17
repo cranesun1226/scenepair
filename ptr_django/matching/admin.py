@@ -183,6 +183,8 @@ class CampaignAdminForm(forms.ModelForm):
             and (not data.get("public_note") or not data.get("next_update_at"))
         ):
             raise forms.ValidationError("진행 안내와 다음 안내 시점을 입력해 주세요.")
+        if data.get("reply_text") and mode == "DIRECT":
+            raise forms.ValidationError("직접 거래 캠페인은 상담 답장을 사용하지 않습니다.")
         if status not in ["DRAFT", "CLOSED"] and not original.business.verified:
             raise forms.ValidationError("기업 인증이 필요합니다.")
         if data.get("reply_text") and status in ["DRAFT", "CLOSED", "COMPLETED"]:
@@ -268,7 +270,9 @@ class CampaignAdmin(admin.ModelAdmin):
                 notify(
                     offer.channel.user,
                     "creator",
-                    "포투런이 캠페인 종료를 안내했습니다. 협의 기록을 확인해 주세요.",
+                    "캠페인이 종료되었습니다. 협의 기록을 확인해 주세요."
+                    if obj.mode == "DIRECT"
+                    else "포투런이 캠페인 종료를 안내했습니다. 협의 기록을 확인해 주세요.",
                     target=f"offer:{offer.pk}",
                 )
 
@@ -281,7 +285,11 @@ class OfferAdminForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         if self.instance.pk and MatchOffer.objects.filter(pk=self.instance.pk).exists():
-            original = MatchOffer.objects.get(pk=self.instance.pk)
+            original = MatchOffer.objects.select_related("campaign").get(pk=self.instance.pk)
+            if original.campaign.mode == "DIRECT" and "final_terms" in self.changed_data:
+                raise forms.ValidationError(
+                    "직접 거래 협업의 최종 조건은 양측이 직접 제안합니다."
+                )
             if original.status == "CONFIRMED" and any(
                 key in self.changed_data
                 for key in ["proposed_fee", "operator_note", "expires_at", "final_terms"]
@@ -298,6 +306,10 @@ class OfferAdminForm(forms.ModelForm):
                     "발송한 제안 금액은 수정하지 않고 최종 조건에 변경 합의를 기록합니다."
                 )
         else:
+            if data.get("campaign") and data["campaign"].mode == "DIRECT":
+                raise forms.ValidationError(
+                    "직접 거래 캠페인은 운영 섭외 대신 크리에이터 지원을 사용합니다."
+                )
             try:
                 candidate = MatchOffer(
                     **{
@@ -450,6 +462,8 @@ class SchedulePlanAdminForm(forms.ModelForm):
         offer = data.get("offer")
         if offer and offer.status not in [MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED]:
             raise forms.ValidationError("협의 중이거나 확정된 협업에만 일정안을 제안할 수 있습니다.")
+        if offer and offer.campaign.mode == "DIRECT":
+            raise forms.ValidationError("직접 거래 협업의 일정안은 양측이 직접 제안합니다.")
         if offer:
             from .rooms import validate_schedule_plan
             from .workspace import SCHEDULE_FIELDS
