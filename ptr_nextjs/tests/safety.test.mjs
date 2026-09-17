@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REPORT_DETAIL_LIMIT, REPORT_REASONS, reportReasonLabel, validateApplicationInput, validateReportInput } from "../src/lib/safety.ts";
+import { REPORT_DETAIL_LIMIT, REPORT_REASONS, reportReasonLabel, validateApplicationInput, validateReportInput, validateScheduleInput, validateTermsInput } from "../src/lib/safety.ts";
 
 test("신고 사유 다섯 가지와 내용 길이 제한을 제공한다", () => {
   assert.deepEqual(REPORT_REASONS.map(reason => reason.value), ["SPAM", "OFF_PLATFORM", "ABUSE", "INAPPROPRIATE", "OTHER"]);
@@ -22,4 +22,17 @@ test("지원 보수·아이디어·일정·공유 항목을 전송 전에 검증
   assert.equal(validateApplicationInput({ ...valid, idea: "" }), "콘텐츠 아이디어를 1~5000자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, schedule: " ".repeat(301) }), "가능 일정을 1~300자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, sharedFields: ["unknown"] }), "공유 항목을 확인해 주세요.");
+});
+
+test("최종 조건 길이를 전송 전에 검증한다", () => {
+  assert.equal(validateTermsInput("보수 100만원"), "");
+  assert.equal(validateTermsInput("  "), "최종 조건을 1~5000자로 입력해 주세요.");
+  assert.equal(validateTermsInput("가".repeat(5001)), "최종 조건을 1~5000자로 입력해 주세요.");
+});
+
+test("일정안은 최소 하나의 기한과 진행 순서를 전송 전에 검증한다", () => {
+  assert.equal(validateScheduleInput({}), "적어도 하나의 단계 기한을 입력해 주세요.");
+  assert.equal(validateScheduleInput({ brief_due_at: "not-a-date" }), "일정 형식을 확인해 주세요.");
+  assert.equal(validateScheduleInput({ brief_due_at: "2026-12-10T10:00", plan_due_at: "2026-12-01T10:00" }), "단계별 기한을 진행 순서대로 입력해 주세요.");
+  assert.equal(validateScheduleInput({ brief_due_at: "2026-12-01T10:00", plan_due_at: "2026-12-10T10:00" }), "");
 });

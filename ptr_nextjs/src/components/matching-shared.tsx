@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { number, timestamp } from "@/lib/creator-api";
 import { countryLabel } from "@/lib/creator-labels";
 import { matchingApi, type MatchingNotification, type Offer } from "@/lib/matching-api";
+import { validateTermsInput } from "@/lib/safety";
 import { CollabRoom } from "./collab-room";
 import { Badge } from "./ui";
 
@@ -43,6 +44,8 @@ export function OfferCard({ offer, side, csrf, reload, setError, showRoom = true
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
+  const [proposing, setProposing] = useState(false);
+  const [terms, setTerms] = useState(offer.final_terms);
   const [fee, setFee] = useState(String(offer.creator_fee || offer.proposed_fee));
   const [idea, setIdea] = useState(offer.idea);
   const [schedule, setSchedule] = useState(offer.available_schedule);
@@ -84,6 +87,12 @@ export function OfferCard({ offer, side, csrf, reload, setError, showRoom = true
       <div className="form-actions"><button className="button primary" disabled={busy} type="submit">{applied ? "수정한 지원 전달" : offer.status === "INTERESTED" ? "수정한 응답 전달" : "참여 의향 전달"}</button>{applied ? null : <button className="button quiet" type="button" disabled={busy || !fee || !idea || !schedule} onClick={() => void act("counter", { creator_fee: Number(fee), idea, available_schedule: schedule, shared_fields: [] })}>조건 조율 요청</button>}{editing ? <button className="button quiet" type="button" disabled={busy} onClick={() => setEditing(false)}>수정 취소</button> : null}<button className="button quiet" type="button" disabled={busy} onClick={() => void act(applied ? "withdraw" : "decline")}>{applied ? "지원 철회" : "거절"}</button></div>
     </form> : null}
     {offer.final_terms ? <section className="final-terms"><h4>최종 거래 조건 · 버전 {offer.terms_version}</h4><p className="preserve-text">{offer.final_terms}</p><p className="small-muted">포투런 이용료는 무료입니다. 광고 보수 지급·계약은 외부에서 진행합니다. 양쪽이 같은 버전을 승인해야 조건이 확정됩니다.</p>{offer.status === "SELECTED" && active ? <button className="button primary" disabled={busy || approved === offer.terms_version} onClick={() => void act("approve_terms", { terms_version: offer.terms_version })}>{approved === offer.terms_version ? "승인 완료 · 상대방 확인 대기" : "최종 조건 승인"}</button> : null}</section> : null}
+    {offer.status === "SELECTED" && active && offer.campaign.mode === "DIRECT" ? (proposing ? <form className="matching-form terms-form" onSubmit={event => { event.preventDefault(); const invalid = validateTermsInput(terms); if (invalid) { setError(invalid); return; } setProposing(false); void act("propose_terms", { final_terms: terms.trim() }); }}>
+      <h4>{offer.final_terms ? "최종 조건 다시 제안" : "최종 조건 제안"}</h4>
+      <label className="full-width">거래 조건<textarea required maxLength={5000} rows={4} value={terms} onChange={e => setTerms(e.target.value)} placeholder="보수·일정·산출물·수정 범위 등 합의할 조건" /></label>
+      <p className="small-muted">제안하면 버전이 올라가고 양쪽 승인이 초기화됩니다.</p>
+      <div className="form-actions"><button className="button primary" disabled={busy} type="submit">제안하기</button><button className="button quiet" type="button" disabled={busy} onClick={() => setProposing(false)}>취소</button></div>
+    </form> : <div className="form-actions"><button className="button quiet" disabled={busy} onClick={() => { setTerms(offer.final_terms); setProposing(true); }}>{offer.final_terms ? "조건 다시 제안" : "조건 제안하기"}</button></div>) : null}
     {["INTERESTED", "SELECTED", "CONFIRMED"].includes(offer.status) ? (() => {
       const manage = <>
         {showRoom ? <CollabRoom offer={offer} side={side} csrf={csrf} onChanged={reload} /> : null}

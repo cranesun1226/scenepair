@@ -33,3 +33,29 @@ export function validateApplicationInput({ fee, idea, schedule, sharedFields }: 
   if (!sharedFields.every(field => allowed.has(field))) return "공유 항목을 확인해 주세요.";
   return "";
 }
+
+export const TERMS_LIMIT = 5000;
+
+export function validateTermsInput(text: string) {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > TERMS_LIMIT) return "최종 조건을 1~5000자로 입력해 주세요.";
+  return "";
+}
+
+export const SCHEDULE_FIELDS = ["brief_due_at", "plan_due_at", "plan_review_due_at", "draft_due_at", "draft_review_due_at", "publication_due_at", "settlement_due_at"];
+
+export function validateScheduleInput(dates: Record<string, string>) {
+  const picked: number[] = [];
+  for (const field of SCHEDULE_FIELDS) {
+    const raw = (dates[field] || "").trim();
+    if (!raw) continue;
+    const time = Date.parse(raw);
+    if (Number.isNaN(time)) return "일정 형식을 확인해 주세요.";
+    picked.push(time);
+  }
+  if (!picked.length) return "적어도 하나의 단계 기한을 입력해 주세요.";
+  for (let index = 1; index < picked.length; index++) {
+    if (picked[index] < picked[index - 1]) return "단계별 기한을 진행 순서대로 입력해 주세요.";
+  }
+  return "";
+}
