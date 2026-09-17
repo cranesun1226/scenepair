@@ -35,10 +35,10 @@ export default async function RootLayout({
         <a href="#main" className="skip-link">본문으로 건너뛰기</a>
         {surface !== "main" ? <nav className="surface-back" aria-label="홈 이동"><a href={SURFACE_URLS.main} aria-label="포투런 홈으로 이동"><Image src={logo} alt="" className="surface-back-logo" /></a></nav> : null}
         {children}
-        <footer className="site-footer">
+        {surface === "main" ? <footer className="site-footer">
           <span>© {new Date().getFullYear()} Porturun</span>
           <nav aria-label="서비스 안내"><a href="/privacy">개인정보 처리 안내</a><a href="/terms">이용 안내</a></nav>
-        </footer>
+        </footer> : null}
       </body>
     </html>
   );

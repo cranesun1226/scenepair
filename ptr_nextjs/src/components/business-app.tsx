@@ -24,7 +24,9 @@ import { RoleEntry } from "./role-entry";
 import { NotificationBell } from "./matching-shared";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { SurfaceBrand } from "./surface-brand";
-import { Badge, ConfirmDialog, FileField, Segmented, Select, Tabs } from "./ui";
+import { Badge, ConfirmDialog, FileField, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
+
+import { useUrlTab } from "./use-url-tab";
 
 type DraftState = {
   brand: string; productUrl: string; category: string; objective: string;
@@ -88,7 +90,7 @@ function draftPayload(draft: DraftState) {
 
 export function BusinessApp({ notice, mainSiteUrl }: { notice?: string; mainSiteUrl: string }) {
   const [session, setSession] = useState<BusinessSession>();
-  const [tab, setTab] = useState("workspace");
+  const [tab, setTab] = useUrlTab("tab", ["workspace", "company", "settings"], "workspace");
   const [step, setStep] = useState(0);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -108,6 +110,8 @@ export function BusinessApp({ notice, mainSiteUrl }: { notice?: string; mainSite
   const [composing, setComposing] = useState(false);
   const [closing, setClosing] = useState<Campaign>();
   const uploadRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => { if (tab !== "workspace") setComposing(false); }, [tab]);
 
   async function reload(signal?: AbortSignal) {
     const me = await matchingApi<BusinessSession>("business/auth/me/", undefined, undefined, signal);
@@ -198,7 +202,7 @@ export function BusinessApp({ notice, mainSiteUrl }: { notice?: string; mainSite
       window.history.pushState(null, "", url);
       window.dispatchEvent(new PopStateEvent("popstate"));
     }
-    setTab(target === "profile" || target === "settings" ? "settings" : "workspace");
+    setTab(target === "profile" ? "company" : target === "settings" ? "settings" : "workspace");
   }
 
   function advanceStep() {
@@ -217,7 +221,7 @@ export function BusinessApp({ notice, mainSiteUrl }: { notice?: string; mainSite
 
   const infoForm = (after: string) => <form className="matching-form profile-form" onSubmit={saveBusiness}><div className="form-grid"><label>기업명<input required maxLength={120} value={name} onChange={e => setName(e.target.value)} /></label><label>담당자 이름<input required maxLength={80} value={representative} onChange={e => setRepresentative(e.target.value)} /></label><label className="full-width">기업 사이트 URL<input type="url" required value={website} onChange={e => setWebsite(e.target.value)} placeholder="https://company.co.kr" /></label></div><button className="button primary" disabled={busy} type="submit">{after}</button></form>;
 
-  const verification = (business: Business) => <div className="verification-grid"><section className="matching-card"><h3>회사 이메일로 인증</h3><p>기업 사이트와 같은 도메인의 이메일을 사용해 주세요. 해당 주소로 받은 인증 링크를 확인합니다.</p><form className="matching-form" onSubmit={e => { e.preventDefault(); void act("verification/email/", { email }, "인증 메일을 보냈습니다. 요청한 계정으로 로그인한 브라우저에서 링크를 열어주세요."); }}><label>회사 이메일<input type="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} /></label><button className="button primary" disabled={busy} type="submit">인증 메일 받기</button></form></section><section className="matching-card"><h3>회사 이메일이 없나요?</h3><p>재직증명서, 사업자등록증 또는 기업과 담당자의 관계를 확인할 수 있는 자료를 제출해 주세요. 검수 후 연락드리겠습니다.</p><p className="small-muted">주민등록번호·개인 주소 등 불필요한 개인정보는 가려주세요. PDF·PNG·JPG, 파일당 5MB 이하, 최대 3개. 자료는 운영자만 열람하며 검수 처리 후 30일이 지나면 삭제합니다.</p><form ref={uploadRef} className="matching-form" onSubmit={upload}><div className="matching-label"><span>인증자료 첨부</span><FileField name="document" accept=".pdf,.png,.jpg,.jpeg" required /></div><p className="action-consent">제출하면 기업 인증 검수를 위한 자료 처리에 동의하는 것으로 처리됩니다.</p><button className="button quiet" disabled={busy} type="submit">자료 제출·검수 요청</button></form>{business.documents.map(document => <div className="document-row" key={document.id}><span>{document.filename} · {timestamp(document.uploaded_at)}</span><button className="button quiet" disabled={busy} onClick={() => void act(`verification/documents/${document.id}/delete/`, {}, "자료를 삭제했습니다.")}>삭제</button></div>)}</section></div>;
+  const verification = (business: Business) => <div className="verification-grid"><section className="matching-card"><h3>회사 이메일로 인증</h3><p>기업 사이트와 같은 도메인의 이메일을 사용해 주세요. 해당 주소로 받은 인증 링크를 확인합니다.</p><form className="matching-form" onSubmit={e => { e.preventDefault(); void act("verification/email/", { email }, "인증 메일을 보냈습니다. 요청한 계정으로 로그인한 브라우저에서 링크를 열어주세요."); }}><label>회사 이메일<input type="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} /></label><button className="button primary" disabled={busy} type="submit">인증 메일 받기</button></form></section><section className="matching-card"><h3>회사 이메일이 없나요?</h3><p>재직증명서, 사업자등록증 또는 기업과 담당자의 관계를 확인할 수 있는 자료를 제출해 주세요. 검수 후 연락드리겠습니다.</p><p className="small-muted">주민등록번호·개인 주소 등 불필요한 개인정보는 가려주세요. PDF·PNG·JPG, 파일당 5MB 이하, 최대 3개. 자료는 운영자만 열람하며 검수 처리 후 30일이 지나면 삭제합니다.</p><form ref={uploadRef} className="matching-form" onSubmit={upload}><div className="matching-label"><span>인증자료 첨부</span><FileField name="document" accept=".pdf,.png,.jpg,.jpeg" required /></div><p className="action-consent">제출하면 기업 인증 검수를 위한 자료 처리에 동의하는 것으로 처리됩니다.</p><LegalNotice /><button className="button quiet" disabled={busy} type="submit">자료 제출·검수 요청</button></form>{business.documents.map(document => <div className="document-row" key={document.id}><span>{document.filename} · {timestamp(document.uploaded_at)}</span><button className="button quiet" disabled={busy} onClick={() => void act(`verification/documents/${document.id}/delete/`, {}, "자료를 삭제했습니다.")}>삭제</button></div>)}</section></div>;
 
   const onboardingPanel = business ? <section className="matching-section onboarding">
     <h2>매칭 요청을 접수하려면 기업 인증이 필요합니다</h2>
@@ -232,7 +236,7 @@ export function BusinessApp({ notice, mainSiteUrl }: { notice?: string; mainSite
     </> : <>
       {business.review_note ? <p className="setup-notice">{business.review_note}</p> : null}
       {verification(business)}
-      <p className="section-description">기업 정보가 바뀌었다면 <button className="inline-action" onClick={() => setTab("settings")}>설정에서 수정</button>할 수 있습니다.</p>
+      <p className="section-description">기업 정보가 바뀌었다면 <button className="inline-action" onClick={() => setTab("company")}>기업 정보에서 수정</button>할 수 있습니다.</p>
     </>}
   </section> : null;
 
@@ -280,16 +284,19 @@ export function BusinessApp({ notice, mainSiteUrl }: { notice?: string; mainSite
           <button className="button quiet" disabled={busy} onClick={async () => { await act("auth/logout/", {}, ""); window.location.assign("/"); }}>로그아웃</button>
         </div>
       </div>
-      <Tabs className="business-tabs" label="기업 메뉴" value={tab} onChange={key => { setTab(key); setError(""); setSuccess(""); setComposing(false); }} items={[{ key: "workspace", label: "협업" }, { key: "settings", label: "프로필·설정" }]} />
+      <Tabs className="business-tabs" label="기업 메뉴" value={tab} onChange={key => { setTab(key); setError(""); setSuccess(""); setComposing(false); }} items={[{ key: "workspace", label: "협업" }, { key: "company", label: "기업 정보" }, { key: "settings", label: "설정" }]} />
+      <TabPanel label="기업 메뉴" value={tab}>
       {verificationToken ? <section className="setup-notice"><p>요청한 회사 이메일의 인증 링크를 확인합니다.</p><button className="button primary" disabled={busy} onClick={async () => { const ok = await act("verification/email/confirm/", { token: verificationToken }, "회사 이메일 확인이 완료되었습니다."); if (ok) { setVerificationToken(""); sessionStorage.removeItem("porturun_company_proof"); window.history.replaceState(null, "", "/"); openCompose(); } }}>회사 이메일 인증 완료하기</button></section> : null}
-      {tab === "workspace" ? composing ? (onboarding && !editing ? onboardingPanel : <section className="matching-section"><h2>{editing ? "의뢰서 수정" : "새 광고 의뢰"}</h2><p className="section-description">목표와 조건을 단계별로 알려주세요. 접수 후 포투런 상담방이 열립니다.</p>{campaignForm}</section>) : <CollaborationWorkspace side="business" campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onProfile={() => setTab("settings")} /> : null}
-      {tab === "settings" && business ? <div className="settings-groups">
+      {tab === "workspace" ? composing ? (onboarding && !editing ? onboardingPanel : <section className="matching-section"><h2>{editing ? "의뢰서 수정" : "새 광고 의뢰"}</h2><p className="section-description">목표와 조건을 단계별로 알려주세요. 접수 후 포투런 상담방이 열립니다.</p>{campaignForm}</section>) : <CollaborationWorkspace side="business" campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onProfile={() => setTab("company")} /> : null}
+      {tab === "company" && business ? <div className="settings-groups">
         <section className="report-section settings"><div className="card-heading"><h2>기업 정보</h2><Badge tone={business.verified ? "success" : "warn"}>{business.status_label}</Badge></div>
           <p className="section-description">기업 정보가 변경되면 인증을 다시 진행합니다. 인증은 거래 이행이나 지급 능력을 보증하지 않습니다.</p>
           {business.review_note ? <p className="small-muted">{business.review_note}</p> : null}
           {infoForm("기업 정보 저장")}
-          {needsVerification ? verification(business) : <p className="small-muted">인증이 완료되었습니다. {business.corporate_email ? `회사 이메일 ${business.corporate_email}` : "제출 자료로 검수되었습니다."}</p>}
+          {needsVerification ? verification(business) : <LegalNotice />}
         </section>
+      </div> : null}
+      {tab === "settings" ? <div className="settings-groups">
         <section className="report-section settings"><h2>알림</h2>
           {session.contact.email_verified && session.contact.email ? <div className="switch-field">
             <button type="button" role="switch" aria-checked={session.contact.email_enabled} aria-label="이메일 알림" className={session.contact.email_enabled ? "switch active" : "switch"} onClick={() => void toggleEmail(!session.contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>
@@ -299,9 +306,10 @@ export function BusinessApp({ notice, mainSiteUrl }: { notice?: string; mainSite
         <section className="report-section settings"><h2>계정</h2>
           <p>{session.user.name}님 · 카카오 계정으로 로그인 중입니다.</p>
           <button className="button quiet" disabled={busy} onClick={async () => { await act("auth/logout/", {}, ""); window.location.assign("/"); }}>로그아웃</button>
-          <p className="small-muted">계정 연동 해제와 탈퇴는 카카오 계정의 연결된 서비스 관리에서 진행할 수 있습니다.</p>
+          <p className="small-muted">계정 연동 해제와 탈퇴는 카카오 계정의 연결된 서비스 관리에서 진행할 수 있습니다.</p><LegalNotice />
         </section>
       </div> : null}
+      </TabPanel>
       <ConfirmDialog open={!!closing} danger busy={busy} title="이 요청을 종료할까요?" description="진행 중인 섭외 제안도 함께 종료됩니다. 종료 후에는 다시 열 수 없습니다." confirmLabel="요청 종료" onCancel={() => setClosing(undefined)} onConfirm={() => { const target = closing; setClosing(undefined); if (target) void act(`campaigns/${target.id}/close/`, {}, "요청을 종료했습니다."); }} />
     </>}
   </main>;

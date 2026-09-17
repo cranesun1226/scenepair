@@ -8,10 +8,26 @@ export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "succ
 
 export const CAMPAIGN_TONES: Record<string, "neutral" | "success" | "warn" | "info"> = { DRAFT: "neutral", NEEDS_INFO: "warn", RECEIVED: "info", SOURCING: "info", PROPOSED: "info", NEGOTIATING: "info", AGREED: "success", CLOSED: "neutral", COMPLETED: "success" };
 
+function tabId(label: string) { return `tabs-${encodeURIComponent(label)}`; }
+
+export function TabPanel({ label, value, children }: { label: string; value: string; children: ReactNode }) {
+  return <div role="tabpanel" id={`${tabId(label)}-panel`} aria-labelledby={`${tabId(label)}-${value}`} tabIndex={0}>{children}</div>;
+}
+
+export function LegalNotice() {
+  return <details className="legal-notice small-muted"><summary>법적 안내</summary><a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리 안내</a> · <a href="/terms" target="_blank" rel="noreferrer">이용 안내</a></details>;
+}
+
 export function Tabs({ label, items, value, onChange, className = "", variant = "underline" }: { label: string; items: { key: string; label: ReactNode }[]; value: string; onChange: (key: string) => void; className?: string; variant?: "underline" | "pill" }) {
   const isPill = variant === "pill";
   return <nav className={`tabs ${isPill ? "tabs--pill" : ""} ${className}`.trim()} role="tablist" aria-label={label}>
-    {items.map(item => <button key={item.key} role="tab" aria-selected={value === item.key} aria-current={value === item.key ? "page" : undefined} onClick={() => onChange(item.key)}>{item.label}</button>)}
+    {items.map((item, index) => <button type="button" key={item.key} id={`${tabId(label)}-${item.key}`} role="tab" aria-selected={value === item.key} aria-controls={`${tabId(label)}-panel`} tabIndex={value === item.key ? 0 : -1} onClick={() => onChange(item.key)} onKeyDown={event => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + items.length) % items.length;
+      onChange(items[next].key);
+      document.getElementById(`${tabId(label)}-${items[next].key}`)?.focus();
+    }}>{item.label}</button>)}
   </nav>;
 }
 
