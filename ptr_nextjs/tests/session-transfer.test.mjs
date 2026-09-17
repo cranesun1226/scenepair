@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  asBusinessSession,
+  asCreatorSession,
+  decodeSessionHeader,
+  encodeSessionHeader,
+  parseSetCookie,
+  sessionEndpointForSurface,
+  sessionHasUser,
+} from "../src/lib/session-transfer.ts";
+
+const creator = {
+  user: { name: "포투런 유튜버" },
+  contact: { email: "", email_enabled: false, email_verified: false, email_available: false },
+  csrf_token: "token",
+  oauth_configured: true,
+  kakao_configured: true,
+};
+
+test("역할별 세션 조회 경로를 선택한다", () => {
+  assert.equal(sessionEndpointForSurface("influencer"), "auth/me/");
+  assert.equal(sessionEndpointForSurface("advertiser"), "business/auth/me/");
+  assert.equal(sessionEndpointForSurface("main"), null);
+  assert.equal(sessionEndpointForSurface("unknown"), null);
+});
+
+test("세션 전달 헤더는 한글 이름을 보존하고 손상된 값은 버린다", () => {
+  assert.deepEqual(decodeSessionHeader(encodeSessionHeader(creator)), creator);
+  assert.equal(decodeSessionHeader(null), null);
+  assert.equal(decodeSessionHeader(""), null);
+  assert.equal(decodeSessionHeader("깨진-값"), null);
+  assert.equal(decodeSessionHeader(Buffer.from("plain", "utf8").toString("base64url")), null);
+});
+
+test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
+  assert.deepEqual(asCreatorSession(creator), creator);
+  assert.deepEqual(asCreatorSession({ ...creator, user: null }), { ...creator, user: null });
+  assert.equal(asCreatorSession({ ...creator, csrf_token: "" }), null);
+  assert.equal(asCreatorSession({ ...creator, contact: null }), null);
+  assert.equal(asCreatorSession({ ...creator, kakao_configured: "yes" }), null);
+  assert.equal(asCreatorSession(null), null);
+
+  const business = {
+    user: { name: "기업 담당자" },
+    business: null,
+    csrf_token: "token",
+    oauth_configured: true,
+    contact: { email: "", email_enabled: false, email_verified: false, email_available: false },
+  };
+  assert.deepEqual(asBusinessSession(business), business);
+  assert.equal(asBusinessSession({ ...business, business: "이름" }), null);
+  assert.equal(asBusinessSession({ ...business, oauth_configured: 1 }), null);
+});
+
+test("로그인 여부는 user 존재로만 판단한다", () => {
+  assert.equal(sessionHasUser(creator), true);
+  assert.equal(sessionHasUser({ ...creator, user: null }), false);
+  assert.equal(sessionHasUser(null), false);
+  assert.equal(sessionHasUser({ user: "이름" }), false);
+});
+
+test("Django Set-Cookie를 응답 쿠키 옵션으로 옮긴다", () => {
+  assert.deepEqual(parseSetCookie("porturun_influencer_csrf=abc123; Path=/; SameSite=Lax"), {
+    name: "porturun_influencer_csrf",
+    value: "abc123",
+    options: { path: "/", sameSite: "lax" },
+  });
+  const secure = parseSetCookie("porturun_business_session=xyz; Expires=Wed, 21 Oct 2030 07:28:00 GMT; Max-Age=3600; HttpOnly; Secure; SameSite=Strict; Path=/");
+  assert.equal(secure?.name, "porturun_business_session");
+  assert.equal(secure?.options.httpOnly, true);
+  assert.equal(secure?.options.secure, true);
+  assert.equal(secure?.options.sameSite, "strict");
+  assert.equal(secure?.options.maxAge, 3600);
+  assert.ok(secure?.options.expires instanceof Date);
+  assert.equal(parseSetCookie(""), null);
+  assert.equal(parseSetCookie("이름없는쿠키"), null);
+});

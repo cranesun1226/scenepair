@@ -10,6 +10,8 @@ export type Channel = {
 };
 export type Video = { youtube_id: string; title: string; published_at: string; duration: string; view_count: string | null; like_count: string | null; comment_count: string | null; collected_at: string };
 export type Dashboard = { channel: Channel; period: number; reports: Record<string, Report> };
+export type CreatorContact = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
+export type CreatorSession = { user: { name: string } | null; contact: CreatorContact; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
 
 export function channelTitle(channel: Channel) {
   return channel.metadata.title || (channel.status === "PAUSED" ? "데이터 삭제된 채널" : channel.status === "REAUTH_REQUIRED" ? "재연결이 필요한 채널" : "채널 정보 수집 대기");

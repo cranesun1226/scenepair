@@ -6,6 +6,11 @@ export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "succ
   return <span className={`status-badge tone-${tone}`}>{children}</span>;
 }
 
+/** 데이터 도착 전 최종 영역의 높이를 미리 확보해 레이아웃 이동을 막는다. */
+export function LoadingBlock({ label, tall = false }: { label: string; tall?: boolean }) {
+  return <p className={`loading-block${tall ? " loading-block--tall" : ""}`} role="status">{label}</p>;
+}
+
 export const CAMPAIGN_TONES: Record<string, "neutral" | "success" | "warn" | "info"> = { DRAFT: "neutral", NEEDS_INFO: "warn", RECEIVED: "info", SOURCING: "info", PROPOSED: "info", NEGOTIATING: "info", AGREED: "success", CLOSED: "neutral", COMPLETED: "success" };
 
 function tabId(label: string) { return `tabs-${encodeURIComponent(label)}`; }

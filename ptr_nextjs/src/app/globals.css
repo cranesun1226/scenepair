@@ -184,6 +184,7 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 .surface-back-logo { height: 26px; width: auto; }
 .surface-brand { display: inline-flex; align-items: center; min-height: 44px; flex-shrink: 0; text-decoration: none; }
 .surface-brand-logo { display: block; width: 128px; height: auto; }
+/* SSR 세션을 받지 못한 폴백 경로에서만 동작한다. 정상 경로는 레이아웃이 서버에서 분기한다. */
 body:has(.dashboard-heading) > .surface-back { display: none; }
 .creator-page--entry, .business-page--entry { display: grid; align-content: center; }
 .role-entry { width: 100%; margin: 0 auto; display: grid; grid-template-columns: 1.2fr 1fr; align-items: center; gap: 64px; padding: 48px 0 72px; }
@@ -311,7 +312,14 @@ td a { text-decoration-color: #bdcabc; text-underline-offset: 4px; }
 .document-page h1 { font-size: 32px; letter-spacing: -.04em; }
 .document-page h2 { font-size: 22px; margin-top: 36px; }
 .document-page p { font-size: 15px; color: var(--muted); line-height: 1.9; word-break: keep-all; }
-.loading { padding-block: 50px; color: var(--muted); }
+.loading { min-height: 36vh; margin: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); }
+.loading-block { min-height: 320px; margin: 0; padding: 24px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); background: var(--surface-tint); border-radius: 12px; animation: skeleton-pulse 1.6s ease-in-out infinite; }
+.loading-block--tall { min-height: var(--workspace-min-height); }
+.is-updating { opacity: .55; }
+@keyframes skeleton-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-block { animation: none; }
+}
 @media (max-width: 800px) {
   .metric-grid { grid-template-columns: repeat(2, 1fr); }
   .secondary-metrics { grid-template-columns: repeat(3, 1fr); }
@@ -686,9 +694,12 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
   .room-composer { flex-direction: column; align-items: stretch; }
 }
 
+/* 로딩 영역과 실제 협업 공간이 같은 높이를 예약한다. */
+.workspace-page { --workspace-min-height: min(690px, calc(100vh - 230px)); }
+
 /* 채팅 중심 협업 공간 */
 .creator-page.app-page, .business-page.app-page { width: min(1280px, calc(100% - 48px)); }
-.collaboration-workspace { display: grid; grid-template-columns: minmax(245px, 290px) minmax(0, 1fr) minmax(260px, 310px); grid-template-rows: minmax(0, 1fr); min-height: min(690px, calc(100vh - 230px)); max-height: calc(100vh - 230px); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); overflow: hidden; }
+.collaboration-workspace { display: grid; grid-template-columns: minmax(245px, 290px) minmax(0, 1fr) minmax(260px, 310px); grid-template-rows: minmax(0, 1fr); min-height: var(--workspace-min-height); max-height: calc(100vh - 230px); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); overflow: hidden; }
 .workspace-list, .workspace-main, .workspace-context { min-width: 0; min-height: 0; }
 .workspace-list { display: flex; flex-direction: column; border-right: 1px solid var(--line); background: #fbfcf9; }
 .workspace-list-header { display: flex; flex-direction: column; gap: 14px; padding: 20px 16px 16px; }
@@ -769,7 +780,8 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 @media (max-width: 700px) {
   .creator-page.app-page, .business-page.app-page { width: calc(100% - 32px); }
   .workspace-page .heading-actions .select, .workspace-page .heading-actions .select-field { flex: 1 1 120px; width: auto; min-width: 0; }
-  .collaboration-workspace { display: block; max-height: none; min-height: 520px; }
+  .workspace-page { --workspace-min-height: 522px; } /* 목록 520px + 테두리 */
+  .collaboration-workspace { display: block; max-height: none; }
   .workspace-list { min-height: 520px; border: 0; }
   .workspace-main, .workspace-context { display: none; }
   .collaboration-workspace.mobile-detail .workspace-list { display: none; }
