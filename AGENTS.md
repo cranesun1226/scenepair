@@ -33,3 +33,14 @@
 - 병합 후 로컬 작업 브랜치만 삭제하며, 원격 브랜치는 명시 요청 없이 삭제하지 않습니다.
 - 커밋 제목은 `[플래그] 한국어 현재형 요약` 형식으로 쓰고 마침표를 붙이지 않습니다.
 - 플래그는 `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `build`, `ci`, `perf`, `revert` 중에서 선택합니다.
+
+## 브라우저 활용 및 실사용 점검 (Browser Automation)
+
+Use `agent-browser` for web automation. Run `agent-browser --help` for all commands.
+
+Core workflow:
+
+1. `agent-browser open <url>` - Navigate to page
+2. `agent-browser snapshot -i` - Get interactive elements with refs (@e1, @e2)
+3. `agent-browser click @e1` / `fill @e2 "text"` - Interact using refs
+4. Re-snapshot after page changes
