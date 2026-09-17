@@ -1,29 +1,40 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
+
+export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+/** 협업 스레드 선택을 같은 화면의 워크스페이스에 알리는 내부 이벤트. */
+export const THREAD_EVENT = "porturun:thread-change";
+
+export function notifyThreadChange() {
+  window.dispatchEvent(new Event(THREAD_EVENT));
+}
+
+function readParameter(parameter: string, allowed: readonly string[], fallback: string) {
+  const next = new URL(window.location.href).searchParams.get(parameter) || fallback;
+  return allowed.includes(next) ? next : fallback;
+}
 
 // 채팅 등 다른 URL 상태를 보존하면서 탭을 새로고침·뒤로가기와 동기화한다.
+// 첫 렌더는 서버와 같은 fallback으로 맞추고 페인트 전에 URL 값으로 확정해 탭 깜빡임을 막는다.
 export function useUrlTab(parameter: string, allowed: readonly string[], fallback: string) {
   const [value, setValue] = useState(fallback);
   const choices = allowed.join(",");
-  useEffect(() => {
-    const read = () => {
-      const next = new URL(window.location.href).searchParams.get(parameter) || fallback;
-      setValue(choices.split(",").includes(next) ? next : fallback);
-    };
-    read();
-    window.addEventListener("popstate", read);
-    return () => window.removeEventListener("popstate", read);
+  useIsomorphicLayoutEffect(() => {
+    const sync = () => setValue(readParameter(parameter, choices.split(","), fallback));
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
   }, [parameter, choices, fallback]);
-  useEffect(() => { window.scrollTo({ top: 0, behavior: "instant" }); }, [value]);
   function select(next: string) {
     if (!allowed.includes(next)) return;
     const url = new URL(window.location.href);
     if (url.searchParams.get(parameter) !== next) {
       url.searchParams.set(parameter, next);
       window.history.pushState(null, "", url);
-      window.dispatchEvent(new PopStateEvent("popstate"));
     }
+    window.scrollTo({ top: 0, behavior: "instant" });
     setValue(next);
   }
   return [value, select] as const;

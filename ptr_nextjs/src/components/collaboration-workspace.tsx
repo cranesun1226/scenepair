@@ -6,6 +6,7 @@ import { matchingApi, type Campaign, type Consultation, type NextAction, type Of
 import { CollabRoom } from "./collab-room";
 import { OfferCard } from "./matching-shared";
 import { Badge } from "./ui";
+import { THREAD_EVENT, useIsomorphicLayoutEffect } from "./use-url-tab";
 
 type Side = "business" | "creator";
 type RoomItem = { id: string; kind: "campaign" | "offer"; title: string; subtitle: string; status: string; lastText: string; lastAt: string | null; unread: number; action: NextAction; campaign?: Campaign; offer?: Offer };
@@ -157,7 +158,7 @@ export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onC
   const currentId = current?.id || "";
   const filterHasNoItems = items.length > 0 && visible.length === 0;
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const fromUrl = new URLSearchParams(window.location.search).get("thread") || "";
     if (items.some(item => item.id === fromUrl)) { setSelected(fromUrl); setMobileDetail(true); }
     else if (!selected || !items.some(item => item.id === selected)) setSelected(active[0]?.id || history[0]?.id || "");
@@ -169,7 +170,8 @@ export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onC
       else setMobileDetail(false);
     };
     window.addEventListener("popstate", handle);
-    return () => window.removeEventListener("popstate", handle);
+    window.addEventListener(THREAD_EVENT, handle);
+    return () => { window.removeEventListener("popstate", handle); window.removeEventListener(THREAD_EVENT, handle); };
   }, [items]);
   function open(item: RoomItem) {
     setSelected(item.id); setMobileDetail(true); setError("");
