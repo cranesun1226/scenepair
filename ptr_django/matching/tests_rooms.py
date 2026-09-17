@@ -7,8 +7,10 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from asgiref.sync import sync_to_async
 from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.contrib.sessions.models import Session
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import (
     AsyncClient,
@@ -784,6 +786,85 @@ class RoomEventTests(TransactionTestCase):
                 text = frame if isinstance(frame, str) else frame.decode()
                 self.assertIn('"실시간 검증"', text)
                 self.assertIn("data:", text)
+            finally:
+                await stream.aclose()
+
+        asyncio.run(scenario())
+
+    @override_settings(
+        INFLUENCER_SITE_URL="http://localhost:3100",
+        ADVERTISER_SITE_URL="http://testserver",
+    )
+    def test_room_events_stop_after_share_revocation(self):
+        self.campaign.status = "NEGOTIATING"
+        self.campaign.save(update_fields=["status"])
+        self.offer.status = "INTERESTED"
+        self.offer.save(update_fields=["status"])
+        Message.objects.create(offer=self.offer, side="operator", text="첫 메시지")
+        sync = Client(HTTP_HOST="testserver")
+        sync.force_login(self.brand_user)
+        sync.cookies["porturun_business_session"] = sync.cookies[
+            "porturun_influencer_session"
+        ].value
+
+        def revoke_and_post():
+            creator = Client(HTTP_HOST="localhost:3100")
+            creator.force_login(self.creator_user)
+            response = creator.post(
+                f"/api/matching/offers/{self.offer.pk}/action/",
+                json.dumps({"action": "revoke_share"}),
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 200)
+            Message.objects.create(offer=self.offer, side="operator", text="철회 후 비밀")
+
+        async def scenario():
+            client = AsyncClient()
+            client.cookies.update(sync.cookies)
+            response = await client.get(
+                f"/api/business/offers/{self.offer.pk}/room/events/"
+            )
+            self.assertEqual(response.status_code, 200)
+            stream = response.streaming_content.__aiter__()
+            try:
+                first = await asyncio.wait_for(stream.__anext__(), timeout=10)
+                self.assertIn("첫 메시지", first.decode() if isinstance(first, bytes) else first)
+                await sync_to_async(revoke_and_post)()
+                next_frame = await asyncio.wait_for(stream.__anext__(), timeout=10)
+                text = next_frame.decode() if isinstance(next_frame, bytes) else next_frame
+                self.assertIn("event: close", text)
+                self.assertNotIn("철회 후 비밀", text)
+            finally:
+                await stream.aclose()
+
+        asyncio.run(scenario())
+
+    def test_room_events_stop_after_session_invalidation(self):
+        Message.objects.create(offer=self.offer, side="operator", text="첫 메시지")
+        sync = Client(HTTP_HOST="testserver")
+        sync.force_login(self.creator_user)
+        session_key = sync.cookies["porturun_influencer_session"].value
+
+        def invalidate_and_post():
+            Session.objects.filter(session_key=session_key).delete()
+            Message.objects.create(offer=self.offer, side="operator", text="로그아웃 후 비밀")
+
+        async def scenario():
+            client = AsyncClient()
+            client.cookies.update(sync.cookies)
+            response = await client.get(
+                f"/api/matching/offers/{self.offer.pk}/room/events/"
+            )
+            self.assertEqual(response.status_code, 200)
+            stream = response.streaming_content.__aiter__()
+            try:
+                first = await asyncio.wait_for(stream.__anext__(), timeout=10)
+                self.assertIn("첫 메시지", first.decode() if isinstance(first, bytes) else first)
+                await sync_to_async(invalidate_and_post)()
+                next_frame = await asyncio.wait_for(stream.__anext__(), timeout=10)
+                text = next_frame.decode() if isinstance(next_frame, bytes) else next_frame
+                self.assertIn("event: close", text)
+                self.assertNotIn("로그아웃 후 비밀", text)
             finally:
                 await stream.aclose()
 

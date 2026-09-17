@@ -6,10 +6,12 @@ import secrets
 import time
 from datetime import timedelta
 from functools import wraps
+from importlib import import_module
+from types import SimpleNamespace
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.contrib.auth import logout
+from django.contrib.auth import get_user, logout
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, close_old_connections, transaction
@@ -995,8 +997,20 @@ def quick_phrase_delete_view(side):
     return view
 
 
-def _room_updates(offer_id, last_id, user_id):
-    """SSE 한 틱에 보낼 새 메시지를 읽는다. 동기 함수로 두어 스레드에서 실행한다."""
+def _room_updates(offer_id, last_id, user_id, side, session_key):
+    """각 조회 전에 현재 세션과 제안 접근 권한을 다시 확인한다."""
+    if not session_key:
+        return None
+    session = import_module(settings.SESSION_ENGINE).SessionStore(session_key=session_key)
+    user = get_user(SimpleNamespace(session=session))
+    model = BusinessAccount if side == "business" else CreatorProfile
+    if not user.is_authenticated or user.pk != user_id or not model.objects.filter(user=user).exists():
+        return None
+    try:
+        get_offer(SimpleNamespace(user=user), offer_id, side)
+    except ObjectDoesNotExist:
+        return None
+
     rows = []
     for message in (
         rooms.Message.objects.filter(offer_id=offer_id, id__gt=last_id).order_by("id")[:100]
@@ -1052,9 +1066,14 @@ def room_events_view(side):
         async def stream():
             last, tick = last_id, 0
             deadline = time.monotonic() + 300
+            session_key = request.session.session_key
             try:
                 while time.monotonic() < deadline:
-                    rows = await sync_to_async(_room_updates)(offer.pk, last, user.pk)
+                    rows = await sync_to_async(_room_updates)(
+                        offer.pk, last, user.pk, side, session_key
+                    )
+                    if rows is None:
+                        break
                     for row in rows:
                         last = row["id"]
                         yield "id: {}\ndata: {}\n\n".format(
