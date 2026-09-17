@@ -9,6 +9,7 @@ import { CreatorMatching } from "./creator-matching";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { SurfaceBrand } from "./surface-brand";
 import { RoleEntry } from "./role-entry";
+import { BlockList } from "./safety-report";
 import { NotificationBell } from "./matching-shared";
 import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
@@ -231,6 +232,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
           </TabPanel>
         </> : null}
         {tab === "settings" ? <div className="settings-groups">
+          <BlockList side="creator" csrf={session.csrf_token} />
           <section className="report-section settings"><h2>알림</h2>
             {session.contact.email_verified && session.contact.email ? <div className="switch-field">
               <button type="button" role="switch" aria-checked={session.contact.email_enabled} aria-label="이메일 알림" className={session.contact.email_enabled ? "switch active" : "switch"} onClick={() => void toggleEmail(!session.contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>

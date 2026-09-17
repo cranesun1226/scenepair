@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { channelTitle, number, timestamp, type Channel } from "@/lib/creator-api";
 import { matchingApi, type MarketCampaign } from "@/lib/matching-api";
 import { CATEGORIES, CONTENT_FORMATS } from "@/lib/matching-options";
-import { SHARED_DATA_OPTIONS, validateApplicationInput } from "@/lib/safety";
+import { SHARED_DATA_OPTIONS, companyReputationLabel, validateApplicationInput } from "@/lib/safety";
 import { Badge, Select } from "./ui";
 
 const CLOSED_APPLICATIONS = ["DECLINED", "WITHDRAWN", "EXPIRED"];
@@ -87,13 +87,13 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
       <div className="market-list" role="listbox" aria-label="공개 캠페인 목록">
         {campaigns.map(campaign => <button key={campaign.id} type="button" role="option" aria-selected={campaign.id === selected} className={campaign.id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(campaign.id); setError(""); setSuccess(""); }}>
           <strong>{campaign.title || campaign.brand}</strong>
-          <small>{campaign.company_name} · {campaign.company_verification}</small>
+          <small>{campaign.company_name} · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</small>
           <span>{campaign.category} · {campaign.format} · {number(campaign.budget_min)}~{number(campaign.budget_max)}원</span>
           {campaign.my_application ? <em>지원 상태: {campaign.my_application.status_label}</em> : null}
         </button>)}
       </div>
       {current ? <article className="matching-card market-detail">
-        <div className="card-heading"><div><p className="eyebrow">{current.company_name} · {current.company_verification}</p><h3>{current.title || current.brand}</h3></div><Badge tone="info">{current.format}</Badge></div>
+        <div className="card-heading"><div><p className="eyebrow">{current.company_name} · {current.company_verification} · {companyReputationLabel(current.company_reputation)}</p><h3>{current.title || current.brand}</h3></div><Badge tone="info">{current.format}</Badge></div>
         <dl className="detail-list">{[["캠페인 목표", current.objective], ["목표 시청자", current.audience], ["기업 총예산", `${number(current.budget_min)}~${number(current.budget_max)}원`], ["희망 일정", current.schedule], ["산출물·필수 메시지", current.deliverables], ["활용 권리", current.rights], ["수정 횟수", `${current.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {current.product_url ? <a href={current.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
         <p className="small-muted">공개 {current.published_at ? timestamp(current.published_at) : ""}</p>

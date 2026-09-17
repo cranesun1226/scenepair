@@ -42,6 +42,16 @@ export function validateTermsInput(text: string) {
   return "";
 }
 
+export function creatorReputationLabel(reputation: { completed_collabs: number; active_collabs: number } | null) {
+  if (!reputation) return "";
+  return `완료한 협업 ${reputation.completed_collabs}건 · 진행 중 ${reputation.active_collabs}건`;
+}
+
+export function companyReputationLabel(reputation: { completed_campaigns: number; active_campaigns: number } | null) {
+  if (!reputation) return "";
+  return `완료한 캠페인 ${reputation.completed_campaigns}건 · 진행 중 ${reputation.active_campaigns}건`;
+}
+
 export const SCHEDULE_FIELDS = ["brief_due_at", "plan_due_at", "plan_review_due_at", "draft_due_at", "draft_review_due_at", "publication_due_at", "settlement_due_at"];
 
 export function validateScheduleInput(dates: Record<string, string>) {

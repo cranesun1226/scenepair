@@ -22,6 +22,7 @@ import {
 } from "@/lib/matching-options";
 import { RoleEntry } from "./role-entry";
 import { NotificationBell } from "./matching-shared";
+import { BlockList } from "./safety-report";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { SurfaceBrand } from "./surface-brand";
 import { Badge, ConfirmDialog, FileField, LoadingBlock, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
@@ -299,6 +300,7 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
         </section>
       </div> : null}
       {tab === "settings" ? <div className="settings-groups">
+        <BlockList side="business" csrf={session.csrf_token} />
         <section className="report-section settings"><h2>알림</h2>
           {session.contact.email_verified && session.contact.email ? <div className="switch-field">
             <button type="button" role="switch" aria-checked={session.contact.email_enabled} aria-label="이메일 알림" className={session.contact.email_enabled ? "switch active" : "switch"} onClick={() => void toggleEmail(!session.contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>

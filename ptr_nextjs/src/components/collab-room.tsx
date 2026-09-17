@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type QuickPhrase, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
-import { ReportButton } from "./safety-report";
+import { BlockButton, ReportButton } from "./safety-report";
 import { Badge } from "./ui";
 
 const STEPS: { key: string; label: string }[] = [
@@ -256,6 +256,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
       </ol>
       {!live ? <span className="room-live-note" role="status">실시간 연결을 다시 시도하고 있습니다</span> : null}
       <ReportButton offerId={offer.id} side={side} csrf={csrf} />
+      <BlockButton offerId={offer.id} side={side} csrf={csrf} />
     </div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     <div className="room-messages" ref={scrollRef}>
