@@ -7,7 +7,6 @@ import secrets
 import uuid
 from datetime import timedelta
 from functools import wraps
-from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import logout
@@ -21,6 +20,7 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts import kakao
+from config.surfaces import host_matches_surface
 
 from . import google
 from .models import Channel, CreatorProfile, OAuthAttempt, PendingConnection
@@ -37,7 +37,7 @@ def influencer_api(auth=True):
     def decorator(view):
         @wraps(view)
         def wrapped(request, *args, **kwargs):
-            if request.get_host().lower() != urlsplit(settings.INFLUENCER_SITE_URL).netloc.lower():
+            if not host_matches_surface(request.get_host(), settings.INFLUENCER_SITE_URL):
                 return error("WRONG_SURFACE", 404)
             if auth and (
                 not request.user.is_authenticated

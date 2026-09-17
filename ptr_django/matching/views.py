@@ -6,7 +6,6 @@ import secrets
 import time
 from datetime import timedelta
 from functools import wraps
-from urllib.parse import urlsplit
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
@@ -32,6 +31,7 @@ from django.views.decorators.http import (
 )
 
 from accounts import kakao
+from config.surfaces import host_matches_surface
 from creators import google
 from creators.models import Channel, CreatorProfile
 from creators.views import body, digest, error
@@ -72,7 +72,7 @@ def surface_api(side, authenticated=True):
             expected = (
                 settings.ADVERTISER_SITE_URL if side == "business" else settings.INFLUENCER_SITE_URL
             )
-            if request.get_host().lower() != urlsplit(expected).netloc.lower():
+            if not host_matches_surface(request.get_host(), expected):
                 return error("WRONG_SURFACE", 404)
             model = BusinessAccount if side == "business" else CreatorProfile
             if authenticated and (
@@ -1026,7 +1026,7 @@ def room_events_view(side):
             if side == "business"
             else settings.INFLUENCER_SITE_URL
         )
-        if request.get_host().lower() != urlsplit(expected).netloc.lower():
+        if not host_matches_surface(request.get_host(), expected):
             return error("WRONG_SURFACE", 404)
         user = await sync_to_async(
             lambda: request.user if request.user.is_authenticated else None

@@ -1,14 +1,14 @@
 """포트가 쿠키를 구분하지 않는 로컬에서도 역할별 세션을 분리한다."""
 
-from urllib.parse import urlsplit
-
 from django.conf import settings
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.utils.deprecation import MiddlewareMixin
 
+from config.surfaces import host_matches_surface
+
 
 def is_business(request):
-    return request.get_host().lower() == urlsplit(settings.ADVERTISER_SITE_URL).netloc.lower()
+    return host_matches_surface(request.get_host(), settings.ADVERTISER_SITE_URL)
 
 
 def rename_cookie(response, source, target):
