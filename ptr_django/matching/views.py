@@ -456,11 +456,13 @@ def campaign_consultation_message(request, campaign_id):
     except IntegrityError:
         item = campaign.consultation_messages.get(author=request.user, client_key=client_key)
         return JsonResponse({"message": consultation_message_data(item, request.user)})
+    log(request.user, "기업 상담 메시지 접수", campaign=campaign)
     return JsonResponse({"message": consultation_message_data(item, request.user)}, status=201)
 
 
 @surface_api("business")
 @require_POST
+@transaction.atomic
 def campaign_consultation_read(request, campaign_id):
     campaign = Campaign.objects.get(pk=campaign_id, business__user=request.user)
     try:
@@ -468,7 +470,9 @@ def campaign_consultation_read(request, campaign_id):
     except (TypeError, ValueError):
         raise ValidationError("읽음 위치를 확인해 주세요.") from None
     last = campaign.consultation_messages.order_by("-id").values_list("id", flat=True).first() or 0
-    cursor, _ = CampaignReadCursor.objects.get_or_create(campaign=campaign, user=request.user)
+    cursor, _ = CampaignReadCursor.objects.select_for_update().get_or_create(
+        campaign=campaign, user=request.user
+    )
     cursor.last_read_id = max(cursor.last_read_id, min(requested, last))
     cursor.save(update_fields=["last_read_id", "updated_at"])
     return JsonResponse({"ok": True})

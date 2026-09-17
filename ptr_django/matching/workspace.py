@@ -1,5 +1,7 @@
 """협업 목록과 현황 패널에 공통으로 표시할 다음 행동을 계산한다."""
 
+from django.utils import timezone
+
 from .models import Campaign, MatchOffer, Submission
 
 SCHEDULE_FIELDS = (
@@ -58,6 +60,8 @@ def _latest_submission(offer, kind):
 def offer_next_action(offer, side, effective=None, pending=None):
     """상태 전이의 주체를 하나로 요약한다. 기한은 양측 확인된 일정만 사용한다."""
     if offer.campaign.status in (Campaign.Status.CLOSED, Campaign.Status.COMPLETED):
+        return action("진행 기록 확인", "none")
+    if offer.status in (MatchOffer.Status.SENT, MatchOffer.Status.COUNTER, MatchOffer.Status.INTERESTED) and offer.expires_at <= timezone.now():
         return action("진행 기록 확인", "none")
     if offer.status in (MatchOffer.Status.SENT, MatchOffer.Status.COUNTER):
         return action("제안 응답", "creator", offer.expires_at, "respond")

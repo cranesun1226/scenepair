@@ -4,6 +4,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import F, Max
 from django.http import HttpResponse, HttpResponseForbidden
 from django.urls import path, reverse
 from django.utils import timezone
@@ -221,7 +222,12 @@ class CampaignAdmin(admin.ModelAdmin):
     ]
     inlines = [CampaignMessageInline]
 
-    @admin.display(description="최근 상담")
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(
+            latest_consultation_at=Max("consultation_messages__created_at")
+        ).order_by(F("latest_consultation_at").desc(nulls_last=True), "-updated_at")
+
+    @admin.display(description="최근 상담", ordering="latest_consultation_at")
     def latest_consultation(self, obj):
         last = obj.consultation_messages.order_by("-id").first()
         return f"{last.get_side_display()} · {last.created_at:%m/%d %H:%M}" if last else "-"

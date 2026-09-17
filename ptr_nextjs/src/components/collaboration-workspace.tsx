@@ -44,8 +44,11 @@ function buildItems(side: Side, campaigns: Campaign[], offers: Offer[]): RoomIte
 }
 
 function isHistory(item: RoomItem) {
+  const expiredOffer = item.kind === "offer" &&
+    ["SENT", "COUNTER", "INTERESTED"].includes(item.status) &&
+    new Date(item.offer?.expires_at || 0).getTime() <= Date.now();
   return ["CLOSED", "COMPLETED"].includes(item.campaign?.status || item.offer?.campaign.status || "") ||
-    ["DECLINED", "EXPIRED", "WITHDRAWN"].includes(item.status);
+    ["DECLINED", "EXPIRED", "WITHDRAWN"].includes(item.status) || expiredOffer;
 }
 
 function isMine(item: RoomItem, side: Side) {
@@ -160,6 +163,7 @@ export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onC
     const handle = () => {
       const fromUrl = new URLSearchParams(window.location.search).get("thread") || "";
       if (items.some(item => item.id === fromUrl)) { setSelected(fromUrl); setMobileDetail(true); }
+      else setMobileDetail(false);
     };
     window.addEventListener("popstate", handle);
     return () => window.removeEventListener("popstate", handle);
@@ -183,7 +187,7 @@ export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onC
       {error ? <div role="alert" className="notice">{error}</div> : null}
       <NextActionCard action={current.action} side={side} />
       {current.offer?.schedule_pending ? <details className="workspace-main-schedule"><summary>협업 일정안 v{current.offer.schedule_pending.version} 확인</summary><SchedulePanel offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details> : null}
-      {current.kind === "campaign" && current.campaign ? current.campaign.status === "DRAFT" || current.campaign.status === "NEEDS_INFO" ? <div className="workspace-empty-detail"><h2>{current.title}</h2><p>의뢰 내용을 작성하면 포투런 상담방이 열립니다.</p><button className="button primary" onClick={() => onEdit?.(current.campaign!)}>의뢰서 이어쓰기</button></div> : <ConsultationRoom key={current.id} campaign={current.campaign} csrf={csrf} onChanged={onChanged} onError={setError} /> : null}
+      {current.kind === "campaign" && current.campaign ? current.campaign.status === "DRAFT" ? <div className="workspace-empty-detail"><h2>{current.title}</h2><p>의뢰 내용을 작성하면 포투런 상담방이 열립니다.</p><button className="button primary" onClick={() => onEdit?.(current.campaign!)}>의뢰서 이어쓰기</button></div> : <ConsultationRoom key={current.id} campaign={current.campaign} csrf={csrf} onChanged={onChanged} onError={setError} /> : null}
       {current.kind === "offer" && current.offer ? ["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-offer-room"><div className="workspace-room-heading"><span>{current.subtitle}</span><h2>{current.title}</h2></div><CollabRoom key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div> : <div className="workspace-offer-intro"><h2>{current.title}</h2><p>제안 내용을 확인하고 참여 여부를 알려주세요.</p><OfferCard offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}
     </> : <div className="workspace-empty-detail"><h2>진행 중인 협업을 여기서 확인하세요</h2><p>{side === "business" ? "새 의뢰를 작성하면 포투런과의 상담이 시작됩니다." : "광고 제안이 도착하면 이곳에 표시됩니다."}</p>{side === "business" && onNew ? <button className="button primary" onClick={onNew}>새 의뢰 작성</button> : <button className="button quiet" onClick={onProfile}>협업 조건 확인</button>}</div>}</main>
     {current ? <aside className="workspace-context"><div className="workspace-context-top"><h2>협업 현황</h2><Badge tone={isHistory(current) ? "neutral" : "info"}>{current.kind === "campaign" ? current.campaign?.status_label : current.offer?.status_label}</Badge></div>

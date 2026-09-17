@@ -29,10 +29,12 @@ from .models import (
     BusinessAccount,
     Campaign,
     CampaignMessage,
+    CampaignReadCursor,
     CollaborationProfile,
     MatchOffer,
     Message,
     Notification,
+    OperationLog,
     Publication,
     QuickPhrase,
     RoomReadCursor,
@@ -40,6 +42,7 @@ from .models import (
     Submission,
 )
 from .services import refresh_publications
+from .workspace import offer_next_action
 
 KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
 CAMPAIGN = {
@@ -148,11 +151,21 @@ class RoomTests(TestCase):
         self.assertEqual(first.status_code, 201)
         self.assertEqual(again.status_code, 200)
         self.assertEqual(self.campaign.consultation_messages.count(), 1)
+        self.assertTrue(
+            OperationLog.objects.filter(
+                campaign=self.campaign, action="기업 상담 메시지 접수"
+            ).exists()
+        )
         CampaignMessage.objects.create(campaign=self.campaign, author=self.other, side="operator", text="가능 일정을 확인하겠습니다.")
         listed = self.brand.get(path).json()
         self.assertEqual(len(listed["messages"]), 2)
         self.assertEqual(self.brand.get("/api/business/campaigns/").json()["campaigns"][0]["consultation"]["unread"], 1)
         self.assertEqual(self.post(self.brand, path + "read/", {"last_read_id": listed["last_id"]}).status_code, 200)
+        self.assertEqual(self.post(self.brand, path + "read/", {"last_read_id": 1}).status_code, 200)
+        self.assertEqual(
+            CampaignReadCursor.objects.get(campaign=self.campaign, user=self.brand_user).last_read_id,
+            listed["last_id"],
+        )
         self.assertEqual(self.brand.get("/api/business/campaigns/").json()["campaigns"][0]["consultation"]["unread"], 0)
         BusinessAccount.objects.create(user=self.other)
         outsider = Client(HTTP_HOST="localhost:3200")
@@ -164,6 +177,24 @@ class RoomTests(TestCase):
         self.campaign.status = Campaign.Status.CLOSED
         self.campaign.save(update_fields=["status"])
         self.assertEqual(self.post(self.brand, path + "messages/", {"text": "닫힌 뒤"}).status_code, 400)
+
+    def test_needs_info_consultation_is_open(self):
+        self.campaign.status = Campaign.Status.NEEDS_INFO
+        self.campaign.save(update_fields=["status"])
+        path = f"/api/business/campaigns/{self.campaign.pk}/consultation/"
+        self.assertTrue(self.brand.get(path).json()["open"])
+        self.assertEqual(
+            self.post(self.brand, path + "messages/", {"text": "보완 내용을 확인했습니다."}).status_code,
+            201,
+        )
+
+    def test_expired_response_offer_has_no_action_owner(self):
+        for status in ("SENT", "COUNTER", "INTERESTED"):
+            self.offer.status = status
+            self.offer.expires_at = timezone.now() - timedelta(minutes=1)
+            self.offer.save(update_fields=["status", "expires_at"])
+            next_action = offer_next_action(self.offer, "business")
+            self.assertEqual(next_action, {"label": "진행 기록 확인", "actor": "none", "due_at": None, "key": ""})
 
     def test_schedule_requires_latest_version_and_both_confirmations(self):
         path_business = f"/api/business/offers/{self.offer.pk}/schedule/ack/"

@@ -192,6 +192,7 @@ export function BusinessApp({ notice }: { notice?: string }) {
   function openNotification(target: string) {
     setBellOpen(false); setError(""); setSuccess("");
     if (target.startsWith("campaign:") || target.startsWith("offer:")) {
+      setComposing(false);
       const url = new URL(window.location.href); url.searchParams.set("thread", target);
       window.history.pushState(null, "", url);
       window.dispatchEvent(new PopStateEvent("popstate"));
