@@ -39,6 +39,7 @@ from creators.models import Channel, CreatorProfile
 from creators.views import body, digest, error
 
 from . import rooms
+from .constants import MAX_CAMPAIGNS_PER_BUSINESS, MAX_DRAFT_CAMPAIGNS
 from .forms import BusinessForm, CampaignForm, CollaborationForm
 from .models import (
     BusinessAccount,
@@ -378,6 +379,15 @@ def save_campaign(request, campaign_id=None):
     campaign = form_instance(
         CampaignForm(data, instance=campaign, require_complete=submit)
     )
+    if campaign_id is None:
+        existing = Campaign.objects.filter(business=business)
+        if existing.count() >= MAX_CAMPAIGNS_PER_BUSINESS:
+            raise ValidationError("저장 가능한 매칭 요청 수를 초과했습니다. 포투런에 문의해 주세요.")
+        if not submit and existing.filter(status=Campaign.Status.DRAFT).count() >= MAX_DRAFT_CAMPAIGNS:
+            raise ValidationError(
+                f"초안은 최대 {MAX_DRAFT_CAMPAIGNS}개까지 저장할 수 있습니다. "
+                "기존 초안을 수정하거나 접수해 주세요."
+            )
     for key in ["budget_min", "budget_max", "revisions"]:
         if getattr(campaign, key) is None:
             setattr(campaign, key, Campaign._meta.get_field(key).get_default())
