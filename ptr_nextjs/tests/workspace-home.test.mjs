@@ -8,13 +8,13 @@ const offer = (status, overrides = {}) => ({ id: status, status, campaign: campa
 
 test("응답 가능한 제안과 진행 중 협업을 분리하고 종료·만료 기록을 보존한다", () => {
   const result = groupCreatorOffers([
-    offer("SENT"), offer("COUNTER"), offer("INTERESTED"), offer("SELECTED"),
+    offer("APPLIED"), offer("SENT"), offer("COUNTER"), offer("INTERESTED"), offer("SELECTED"),
     offer("CONFIRMED", { campaign: campaign("AGREED") }),
     offer("SENT", { expires_at: "2026-09-15T12:00:00Z" }),
     offer("CONFIRMED", { campaign: campaign("COMPLETED") }),
     offer("SELECTED", { campaign: campaign("CLOSED") }), offer("DECLINED"),
   ], now);
-  assert.deepEqual(result.proposals.map(o => o.status), ["SENT", "COUNTER", "INTERESTED"]);
+  assert.deepEqual(result.proposals.map(o => o.status), ["APPLIED", "SENT", "COUNTER", "INTERESTED"]);
   assert.deepEqual(result.ongoing.map(o => o.status), ["SELECTED", "CONFIRMED"]);
   assert.equal(result.history.length, 4);
 });
@@ -34,6 +34,7 @@ test("같은 요청의 최신 조건 승인과 후보 확인을 안내한다", (
   const c = campaign();
   assert.equal(businessNextAction(c, [offer("SELECTED", { final_terms: "조건", terms_version: 2, business_approved_version: 1 })], now).label, "최종 조건 확인");
   assert.equal(businessNextAction(c, [offer("SELECTED", { final_terms: "조건", business_approved_version: 1 })], now).label, "협업 확인");
+  assert.equal(businessNextAction(c, [offer("APPLIED")], now).label, "지원 검토");
   assert.equal(businessNextAction(c, [offer("INTERESTED")], now).label, "후보 확인");
 });
 

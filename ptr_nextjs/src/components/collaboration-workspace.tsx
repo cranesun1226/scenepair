@@ -46,7 +46,7 @@ function buildItems(side: Side, campaigns: Campaign[], offers: Offer[]): RoomIte
 
 function isHistory(item: RoomItem) {
   const expiredOffer = item.kind === "offer" &&
-    ["SENT", "COUNTER", "INTERESTED"].includes(item.status) &&
+    ["APPLIED", "SENT", "COUNTER", "INTERESTED"].includes(item.status) &&
     new Date(item.offer?.expires_at || 0).getTime() <= Date.now();
   return ["CLOSED", "COMPLETED"].includes(item.campaign?.status || item.offer?.campaign.status || "") ||
     ["DECLINED", "EXPIRED", "WITHDRAWN"].includes(item.status) || expiredOffer;
@@ -138,7 +138,7 @@ function ConsultationRoom({ campaign, csrf, onChanged, onError }: { campaign: Ca
   </div>;
 }
 
-export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onChanged, onNew, onEdit, onClose, onProfile }: { side: Side; campaigns?: Campaign[]; offers: Offer[]; csrf: string; onChanged: () => Promise<void>; onNew?: () => void; onEdit?: (campaign: Campaign) => void; onClose?: (campaign: Campaign) => void; onProfile: () => void }) {
+export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onChanged, onNew, onEdit, onClose, onPublish, onProfile }: { side: Side; campaigns?: Campaign[]; offers: Offer[]; csrf: string; onChanged: () => Promise<void>; onNew?: () => void; onEdit?: (campaign: Campaign) => void; onClose?: (campaign: Campaign) => void; onPublish?: (campaign: Campaign, publish: boolean) => void; onProfile: () => void }) {
   const [selected, setSelected] = useState("");
   const [filter, setFilter] = useState("all");
   const [error, setError] = useState("");
@@ -198,7 +198,7 @@ export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onC
     {current ? <aside className="workspace-context"><div className="workspace-context-top"><h2>협업 현황</h2><Badge tone={isHistory(current) ? "neutral" : "info"}>{current.kind === "campaign" ? current.campaign?.status_label : current.offer?.status_label}</Badge></div>
       <NextActionCard action={current.action} side={side} />
       {current.kind === "offer" && current.offer ? <><SchedulePanel offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} />{["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-context-section"><h3>제안·확정 조건</h3><OfferCard offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}</> : null}
-      {current.kind === "campaign" && current.campaign ? <div className="workspace-context-section"><h3>의뢰 요약</h3><dl className="schedule-rows"><div><dt>브랜드</dt><dd>{current.campaign.brand}</dd></div><div><dt>콘텐츠</dt><dd>{current.campaign.format || "협의 중"}</dd></div><div><dt>희망 일정</dt><dd>{current.campaign.schedule || "협의 중"}</dd></div></dl>{current.campaign.public_note ? <p>{current.campaign.public_note}</p> : null}{onClose && !["AGREED", "CLOSED", "COMPLETED"].includes(current.campaign.status) ? <button className="button danger" onClick={() => onClose(current.campaign!)}>의뢰 종료</button> : null}</div> : null}
+      {current.kind === "campaign" && current.campaign ? <div className="workspace-context-section"><h3>의뢰 요약</h3><dl className="schedule-rows"><div><dt>브랜드</dt><dd>{current.campaign.brand}</dd></div><div><dt>콘텐츠</dt><dd>{current.campaign.format || "협의 중"}</dd></div><div><dt>희망 일정</dt><dd>{current.campaign.schedule || "협의 중"}</dd></div><div><dt>공개 상태</dt><dd>{current.campaign.mode === "DIRECT" ? (current.campaign.published_at ? "크리에이터 공개 중" : "비공개") : "운영 중재"}</dd></div></dl>{current.campaign.public_note ? <p>{current.campaign.public_note}</p> : null}{onPublish && current.campaign.mode === "DIRECT" && !["DRAFT", "NEEDS_INFO", "AGREED", "CLOSED", "COMPLETED"].includes(current.campaign.status) ? <button className="button quiet" onClick={() => onPublish(current.campaign!, !current.campaign!.published_at)}>{current.campaign.published_at ? "비공개로 전환" : "캠페인 공개"}</button> : null}{onClose && !["AGREED", "CLOSED", "COMPLETED"].includes(current.campaign.status) ? <button className="button danger" onClick={() => onClose(current.campaign!)}>의뢰 종료</button> : null}</div> : null}
     </aside> : null}
   </section>;
 }
