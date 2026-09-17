@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { fetchUpstreamSession } from "./lib/upstream-session";
+
 import { surfaceForHost, type Surface } from "./lib/surface-host";
 import {
   SESSION_HEADER,
@@ -28,31 +30,20 @@ export async function proxy(request: NextRequest) {
   if (!endpoint || !host) return NextResponse.next();
 
   const apiOrigin = (process.env.API_ORIGIN || "http://127.0.0.1:8100").replace(/\/$/, "");
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 2500);
   try {
-    const upstream = await fetch(`${apiOrigin}/api/${endpoint}`, {
-      headers: { host, cookie: request.headers.get("cookie") || "", accept: "application/json" },
-      cache: "no-store",
-      signal: controller.signal,
-    });
-    if (!upstream.ok) return NextResponse.next();
-    const session = await upstream.json();
+    const upstream = await fetchUpstreamSession(
+      new URL(`${apiOrigin}/api/${endpoint}`), host, request.headers.get("cookie") || "",
+    );
+    if (!upstream) return NextResponse.next();
     const headers = new Headers(request.headers);
-    headers.set(SESSION_HEADER, encodeSessionHeader(session));
+    headers.set(SESSION_HEADER, encodeSessionHeader(upstream.session));
     const response = NextResponse.next({ request: { headers } });
-    const setCookies =
-      typeof upstream.headers.getSetCookie === "function"
-        ? upstream.headers.getSetCookie()
-        : [upstream.headers.get("set-cookie") || ""].filter(Boolean);
-    for (const line of setCookies) {
+    for (const line of upstream.setCookies) {
       const parsed = parseSetCookie(line);
       if (parsed) response.cookies.set(parsed.name, parsed.value, parsed.options);
     }
     return response;
   } catch {
     return NextResponse.next();
-  } finally {
-    clearTimeout(timeout);
   }
 }
