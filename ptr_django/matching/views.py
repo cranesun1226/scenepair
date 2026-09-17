@@ -6,10 +6,12 @@ import secrets
 import time
 from datetime import timedelta
 from functools import wraps
+from importlib import import_module
+from types import SimpleNamespace
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.contrib.auth import logout
+from django.contrib.auth import get_user, logout
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, close_old_connections, transaction
@@ -37,6 +39,7 @@ from creators.models import Channel, CreatorProfile
 from creators.views import body, digest, error
 
 from . import rooms
+from .constants import MAX_CAMPAIGNS_PER_BUSINESS, MAX_DRAFT_CAMPAIGNS
 from .forms import BusinessForm, CampaignForm, CollaborationForm
 from .models import (
     BusinessAccount,
@@ -376,6 +379,15 @@ def save_campaign(request, campaign_id=None):
     campaign = form_instance(
         CampaignForm(data, instance=campaign, require_complete=submit)
     )
+    if campaign_id is None:
+        existing = Campaign.objects.filter(business=business)
+        if existing.count() >= MAX_CAMPAIGNS_PER_BUSINESS:
+            raise ValidationError("저장 가능한 매칭 요청 수를 초과했습니다. 포투런에 문의해 주세요.")
+        if not submit and existing.filter(status=Campaign.Status.DRAFT).count() >= MAX_DRAFT_CAMPAIGNS:
+            raise ValidationError(
+                f"초안은 최대 {MAX_DRAFT_CAMPAIGNS}개까지 저장할 수 있습니다. "
+                "기존 초안을 수정하거나 접수해 주세요."
+            )
     for key in ["budget_min", "budget_max", "revisions"]:
         if getattr(campaign, key) is None:
             setattr(campaign, key, Campaign._meta.get_field(key).get_default())
@@ -995,12 +1007,33 @@ def quick_phrase_delete_view(side):
     return view
 
 
-def _room_updates(offer_id, last_id, user_id):
-    """SSE 한 틱에 보낼 새 메시지를 읽는다. 동기 함수로 두어 스레드에서 실행한다."""
+def _room_updates(offer_id, last_id, user_id, side, session_key):
+    """각 조회 전에 현재 세션과 제안 접근 권한을 다시 확인한다."""
+    if not session_key:
+        return None
+    session = import_module(settings.SESSION_ENGINE).SessionStore(session_key=session_key)
+    user = get_user(SimpleNamespace(session=session))
+    model = BusinessAccount if side == "business" else CreatorProfile
+    if not user.is_authenticated or user.pk != user_id or not model.objects.filter(user=user).exists():
+        return None
+    try:
+        get_offer(SimpleNamespace(user=user), offer_id, side)
+    except ObjectDoesNotExist:
+        return None
+
+    # 동의 철회가 위의 권한 검사 직후 커밋돼도 메시지 조회에서 다시 제외한다.
+    query = rooms.Message.objects.filter(offer_id=offer_id, id__gt=last_id)
+    if side == "business":
+        query = query.filter(
+            offer__campaign__business__user_id=user_id,
+            offer__status__in=VISIBLE_OFFERS,
+            offer__share_consented_at__isnull=False,
+        )
+    else:
+        query = query.filter(offer__channel__user_id=user_id).exclude(offer__status="DRAFT")
+
     rows = []
-    for message in (
-        rooms.Message.objects.filter(offer_id=offer_id, id__gt=last_id).order_by("id")[:100]
-    ):
+    for message in query.order_by("id")[:100]:
         rows.append(
             {
                 "id": message.pk,
@@ -1052,9 +1085,14 @@ def room_events_view(side):
         async def stream():
             last, tick = last_id, 0
             deadline = time.monotonic() + 300
+            session_key = request.session.session_key
             try:
                 while time.monotonic() < deadline:
-                    rows = await sync_to_async(_room_updates)(offer.pk, last, user.pk)
+                    rows = await sync_to_async(_room_updates)(
+                        offer.pk, last, user.pk, side, session_key
+                    )
+                    if rows is None:
+                        break
                     for row in rows:
                         last = row["id"]
                         yield "id: {}\ndata: {}\n\n".format(

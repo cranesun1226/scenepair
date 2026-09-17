@@ -3,7 +3,9 @@
 from django import forms
 
 from .constants import (
+    CAMPAIGN_DELIVERABLES_MAX_LENGTH,
     CAMPAIGN_OBJECTIVES,
+    CAMPAIGN_RIGHTS_MAX_LENGTH,
     CATEGORIES,
     CONTENT_FORMATS,
     join_list,
@@ -26,6 +28,11 @@ class BusinessForm(forms.ModelForm):
 
 
 class CampaignForm(forms.ModelForm):
+    deliverables = forms.CharField(
+        max_length=CAMPAIGN_DELIVERABLES_MAX_LENGTH, widget=forms.Textarea
+    )
+    rights = forms.CharField(max_length=CAMPAIGN_RIGHTS_MAX_LENGTH, widget=forms.Textarea)
+
     class Meta:
         model = Campaign
         fields = [
@@ -43,7 +50,6 @@ class CampaignForm(forms.ModelForm):
             "rights",
             "revisions",
         ]
-        widgets = {"deliverables": forms.Textarea, "rights": forms.Textarea}
 
     def __init__(self, *args, require_complete=True, **kwargs):
         super().__init__(*args, **kwargs)

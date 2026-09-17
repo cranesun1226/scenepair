@@ -330,6 +330,59 @@ class MatchingTests(TestCase):
         )
         self.assertEqual(Campaign.objects.filter(status="DRAFT").count(), 1)
 
+    def test_campaign_text_limits_apply_to_drafts_and_submissions(self):
+        path = "/api/business/campaigns/save/"
+        for submit in (False, True):
+            for field, limit in (("deliverables", 5000), ("rights", 1000)):
+                response = self.post(
+                    self.brand,
+                    path,
+                    {**CAMPAIGN, field: "가" * (limit + 1), "submit": submit},
+                )
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(Campaign.objects.count(), 1)
+        response = self.post(
+            self.brand, path, {**CAMPAIGN, "deliverables": "가" * 5000}
+        )
+        self.assertEqual(response.status_code, 201)
+
+    def test_campaign_draft_quota_allows_edits_and_direct_submissions(self):
+        path = "/api/business/campaigns/save/"
+        draft_ids = []
+        for index in range(10):
+            response = self.post(self.brand, path, {**CAMPAIGN, "title": f"초안 {index}"})
+            self.assertEqual(response.status_code, 201)
+            draft_ids.append(response.json()["campaign"]["id"])
+        self.assertEqual(self.post(self.brand, path, CAMPAIGN).status_code, 400)
+        updated = self.post(
+            self.brand,
+            f"/api/business/campaigns/{draft_ids[0]}/save/",
+            {**CAMPAIGN, "title": "수정한 초안"},
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["campaign"]["title"], "수정한 초안")
+        self.assertEqual(
+            self.post(self.brand, path, {**CAMPAIGN, "submit": True}).status_code, 201
+        )
+
+    def test_campaign_total_quota_blocks_new_rows_but_allows_draft_edits(self):
+        closed = [Campaign(business=self.business, status="CLOSED", **CAMPAIGN) for _ in range(198)]
+        draft = Campaign(business=self.business, status="DRAFT", **CAMPAIGN)
+        Campaign.objects.bulk_create([*closed, draft])
+        self.assertEqual(Campaign.objects.filter(business=self.business).count(), 200)
+        self.assertEqual(
+            self.post(self.brand, "/api/business/campaigns/save/", CAMPAIGN).status_code, 400
+        )
+        self.assertEqual(
+            self.post(
+                self.brand,
+                f"/api/business/campaigns/{draft.pk}/save/",
+                {**CAMPAIGN, "title": "한도 내 수정"},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(Campaign.objects.filter(business=self.business).count(), 200)
+
     def test_active_campaign_cannot_be_rewritten(self):
         response = self.post(
             self.brand,

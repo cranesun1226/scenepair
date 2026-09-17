@@ -1,11 +1,12 @@
 import type { MetadataRoute } from "next";
+import { SITE_DESCRIPTION } from "@/lib/site";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
     name: "포투런 · Porturun",
     short_name: "포투런",
-    description: "새로운 서비스를 준비 중인 포투런입니다.",
+    description: SITE_DESCRIPTION,
     lang: "ko",
     start_url: "/",
     scope: "/",

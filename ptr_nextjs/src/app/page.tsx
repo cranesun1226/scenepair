@@ -1,9 +1,16 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Image from "next/image";
 import symbol from "../../public/brand/symbol-color.png";
 import { BusinessApp } from "@/components/business-app";
 import { CreatorApp } from "@/components/creator-app";
 import { currentSurface, SURFACE_URLS } from "@/lib/surface";
+import { publicPageMetadata, SITE_DESCRIPTION } from "@/lib/site";
+
+export async function generateMetadata(): Promise<Metadata> {
+  if (await currentSurface() !== "main") return { robots: { index: false, follow: false } };
+  return publicPageMetadata("포투런 | 유튜버와 브랜드의 광고 협업", SITE_DESCRIPTION, "/");
+}
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   const surface = await currentSurface();
