@@ -1,20 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, channelTitle, message, number, timestamp, type Channel, type Dashboard, type Video } from "@/lib/creator-api";
-import { matchingApi, type ContactInfo, type MatchingNotification, type Offer } from "@/lib/matching-api";
+import { api, channelTitle, message, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
+import { matchingApi, type MatchingNotification, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { CreatorMatching } from "./creator-matching";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { SurfaceBrand } from "./surface-brand";
 import { RoleEntry } from "./role-entry";
 import { NotificationBell } from "./matching-shared";
-import { ConfirmDialog, InfoTip, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
+import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
 
-import { useUrlTab } from "./use-url-tab";
+import { notifyThreadChange, useUrlTab } from "./use-url-tab";
 
-type Session = { user: { name: string } | null; contact: ContactInfo; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
+type Session = CreatorSession;
 type SyncStatus = { status: string; error_code: string };
 
 function YouTubeIcon() {
@@ -31,8 +31,8 @@ function OAuthForm({ csrf, configured, mode = "add", channelId, label = "YouTube
   </form>;
 }
 
-export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice?: string; connecting?: boolean; mainSiteUrl: string }) {
-  const [session, setSession] = useState<Session>();
+export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSession }: { notice?: string; connecting?: boolean; mainSiteUrl: string; initialSession?: Session }) {
+  const [session, setSession] = useState<Session | undefined>(initialSession);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
   const [period, setPeriod] = useState(28);
@@ -49,6 +49,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice
   const [error, setError] = useState(notice ? message(notice) : "");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [confirming, setConfirming] = useState<{ type: "disconnect" | "delete"; id: string } | null>(null);
 
@@ -69,7 +70,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice
         if (me.user) {
           const list = await api<{ channels: Channel[] }>("channels/", undefined, undefined, controller.signal);
           setChannels(list.channels); setSelected(list.channels[0]?.id || "");
-          void loadWorkspace(controller.signal).catch(() => {});
+          void loadWorkspace(controller.signal).catch(() => {}).finally(() => { if (!controller.signal.aborted) setWorkspaceReady(true); });
           if (connecting) {
             const connection = await api<{ channels: typeof pending }>("channels/connection/", undefined, undefined, controller.signal);
             setPending(connection.channels); setChecked(connection.channels.map(c => c.youtube_id));
@@ -85,7 +86,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice
     if (!selected || connecting || tab !== "channel") return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    setDashboard(undefined); setVideos([]); setLoading(true);
+    setLoading(true);
     async function load() {
       try {
         const [data, latest, status] = await Promise.all([
@@ -129,7 +130,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice
 
   function openNotification(target: string) {
     setBellOpen(false); setError("");
-    if (target.startsWith("offer:")) { const url = new URL(window.location.href); url.searchParams.set("thread", target); window.history.pushState(null, "", url); window.dispatchEvent(new PopStateEvent("popstate")); }
+    if (target.startsWith("offer:")) { const url = new URL(window.location.href); url.searchParams.set("thread", target); window.history.pushState(null, "", url); notifyThreadChange(); }
     if (target === "profile") setSub("profile");
     setTab(target === "profile" ? "channel" : target === "settings" ? "settings" : "workspace");
   }
@@ -171,7 +172,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice
       </section> : <>
         <Tabs className="workspace-tabs" label="인플루언서 메뉴" value={tab} onChange={key => { setTab(key); setError(""); }} items={[{ key: "workspace", label: "협업" }, { key: "channel", label: "채널" }, { key: "settings", label: "설정" }]} />
         <TabPanel label="인플루언서 메뉴" value={tab}>
-        {tab === "workspace" ? <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setSub("profile"); setTab("channel"); }} /> : null}
+        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="협업 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setSub("profile"); setTab("channel"); }} />) : null}
 
         {tab === "channel" ? <>
           <div className="channel-navigation">
@@ -206,9 +207,9 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice
               <InfoTip label="분석 기준 안내">{reports.summary ? <>분석 기간 {reports.summary.requested_start} ~ {reports.summary.requested_end} · {reports.summary.actual_end ? `집계 기간 ${reports.summary.actual_start} ~ ${reports.summary.actual_end}` : "집계된 기간을 확인할 수 없습니다."} · 업데이트 {timestamp(reports.summary.collected_at)} (한국 시간)<br /></> : null}채널 전체 통계이며 YouTube 통계는 미국 태평양 시간 기준입니다.</InfoTip>
             </div>
           </div>
-          <div className="sync-line"><span role="status">{syncing ? "YouTube 데이터를 수집하고 있습니다. 완료되면 자동으로 표시됩니다." : channel.last_synced_at ? `마지막 데이터 업데이트 · ${timestamp(channel.last_synced_at)} (한국 시간)` : "첫 데이터 수집을 기다리고 있습니다."}</span><button className="button quiet" disabled={busy || syncing || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>데이터 새로고침</button></div>
+          <div className="sync-line"><span role="status">{loading && dashboard ? "최신 데이터를 불러오고 있습니다…" : syncing ? "YouTube 데이터를 수집하고 있습니다. 완료되면 자동으로 표시됩니다." : channel.last_synced_at ? `마지막 데이터 업데이트 · ${timestamp(channel.last_synced_at)} (한국 시간)` : "첫 데이터 수집을 기다리고 있습니다."}</span><button className="button quiet" disabled={busy || syncing || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>데이터 새로고침</button></div>
           {sync.error_code ? <div className="notice">{message(sync.error_code)}</div> : null}
-          {loading ? <p role="status">분석 데이터를 불러오고 있습니다…</p> : sub === "overview" ? <>
+          {!dashboard && loading ? <LoadingBlock label="분석 데이터를 불러오고 있습니다…" /> : <div className={loading ? "is-updating" : undefined} aria-busy={loading || undefined}>{sub === "overview" ? <>
             <div className="metric-grid">{[
               ["유효 조회수", summary?.engagedViews, "회"], ["조회수", summary?.views, "회"],
               ["시청시간", summary?.estimatedMinutesWatched != null ? Number(summary.estimatedMinutesWatched) / 60 : undefined, "시간"],
@@ -223,7 +224,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice
             ]} />
           </> : sub === "audience" ? <AudienceReports reports={reports} /> : <section className="report-section"><h2>최근 공개 영상 <InfoTip label="영상 통계 기준">최근 공개 영상 최대 50개 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</InfoTip></h2>
             {videos.length ? <div className="table-scroll" tabIndex={0} aria-label="최근 공개 영상 표"><table><thead><tr><th>영상</th><th>게시일</th><th>길이</th><th>누적 조회수</th><th>좋아요</th><th>댓글</th></tr></thead><tbody>{videos.map(v => <tr key={v.youtube_id}><td><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}`} target="_blank" rel="noreferrer">{v.title}</a><small className="video-date">수집 {timestamp(v.collected_at)}</small></td><td>{v.published_at?.slice(0, 10)}</td><td>{v.duration?.replace("PT", "").replace("H", "시간 ").replace("M", "분 ").replace("S", "초")}</td><td>{number(v.view_count)}</td><td>{number(v.like_count)}</td><td>{number(v.comment_count)}</td></tr>)}</tbody></table></div> : <p className="empty-report">확인된 공개 영상이 없습니다.</p>}
-          </section>}
+          </section>}</div>}
         </> : null}
           </TabPanel>
         </> : null}

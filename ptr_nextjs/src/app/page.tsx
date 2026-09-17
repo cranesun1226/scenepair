@@ -4,6 +4,7 @@ import Image from "next/image";
 import symbol from "../../public/brand/symbol-color.png";
 import { BusinessApp } from "@/components/business-app";
 import { CreatorApp } from "@/components/creator-app";
+import { getBusinessSession, getCreatorSession } from "@/lib/server-session";
 import { currentSurface, SURFACE_URLS } from "@/lib/surface";
 import { publicPageMetadata, SITE_DESCRIPTION } from "@/lib/site";
 
@@ -15,9 +16,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function Home({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   const surface = await currentSurface();
   if (surface === "unknown") notFound();
-  if (surface === "influencer") return <CreatorApp notice={(await searchParams).notice} mainSiteUrl={SURFACE_URLS.main} />;
-  if (surface === "advertiser") return <BusinessApp notice={(await searchParams).notice} mainSiteUrl={SURFACE_URLS.main} />;
+  if (surface === "influencer") return <CreatorApp initialSession={(await getCreatorSession()) || undefined} notice={(await searchParams).notice} mainSiteUrl={SURFACE_URLS.main} />;
+  if (surface === "advertiser") return <BusinessApp initialSession={(await getBusinessSession()) || undefined} notice={(await searchParams).notice} mainSiteUrl={SURFACE_URLS.main} />;
   return <main id="main" className="entry-page">
+    <link rel="preconnect" href={SURFACE_URLS.influencer} />
+    <link rel="preconnect" href={SURFACE_URLS.advertiser} />
     <section className="entry-message">
       <Image src={symbol} alt="포투런" className="entry-symbol" sizes="88px" priority />
       <h1>Port U Run</h1>
