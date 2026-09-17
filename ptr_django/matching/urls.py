@@ -5,6 +5,9 @@ from . import views
 urlpatterns = [
     path("channels/<uuid:channel_id>/profile/", views.collaboration),
     path("channels/<uuid:channel_id>/profile/save/", views.save_collaboration),
+    path("campaigns/", views.market_campaigns),
+    path("campaigns/<uuid:campaign_id>/", views.market_campaign_detail),
+    path("campaigns/<uuid:campaign_id>/apply/", views.apply_campaign),
     path("offers/", views.offers_view("creator")),
     path("offers/<uuid:offer_id>/action/", views.offer_action_view("creator")),
     path("offers/<uuid:offer_id>/schedule/ack/", views.schedule_ack_view("creator")),

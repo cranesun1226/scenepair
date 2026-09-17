@@ -39,7 +39,7 @@ FREE_DOMAINS = {
     "aol.com",
     "mail.com",
 }
-VISIBLE_OFFERS = {"INTERESTED", "SELECTED", "CONFIRMED"}
+VISIBLE_OFFERS = {"APPLIED", "INTERESTED", "SELECTED", "CONFIRMED"}
 ACTIVE_CAMPAIGNS = {"RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"}
 SHARED_FIELDS = {"summary", "audience"}
 
@@ -131,6 +131,7 @@ def confirm_if_approved(offer):
         offer.save()
         campaign = Campaign.objects.select_for_update().get(pk=offer.campaign_id)
         campaign.status = "AGREED"
+        campaign.published_at = None
         campaign.public_note = "양쪽이 최종 조건을 확인했습니다. 계약과 지급은 외부에서 진행하며 포투런이 완료 여부를 확인합니다."
         campaign.next_update_at = timezone.now() + timedelta(days=3)
         campaign.save()
@@ -328,14 +329,28 @@ def housekeeping():
     ).delete()
     Notification.objects.filter(created_at__lt=now - timedelta(days=90)).delete()
     for offer in MatchOffer.objects.filter(
-        status__in=["SENT", "COUNTER", "INTERESTED"], expires_at__lt=now
+        status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"], expires_at__lt=now
     ):
         with transaction.atomic():
             Campaign.objects.select_for_update().get(pk=offer.campaign_id)
             changed = MatchOffer.objects.filter(
-                pk=offer.pk, status__in=["SENT", "COUNTER", "INTERESTED"]
+                pk=offer.pk, status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"]
             ).update(status="EXPIRED")
             if changed:
+                if offer.status == "APPLIED":
+                    notify(
+                        offer.channel.user,
+                        "creator",
+                        "캠페인 지원의 검토 기한이 지났습니다. 다른 캠페인에 지원해 보세요.",
+                        target=f"offer:{offer.pk}",
+                    )
+                    notify(
+                        offer.campaign.business.user,
+                        "business",
+                        "검토하지 않은 캠페인 지원이 만료되었습니다.",
+                        target=f"offer:{offer.pk}",
+                    )
+                    continue
                 notify(
                     offer.channel.user,
                     "creator",

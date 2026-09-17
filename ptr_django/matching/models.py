@@ -208,6 +208,7 @@ class CampaignReadCursor(models.Model):
 class MatchOffer(models.Model):
     class Status(models.TextChoices):
         DRAFT = "DRAFT", "운영 초안"
+        APPLIED = "APPLIED", "지원 접수"
         SENT = "SENT", "참여 의향 확인 중"
         INTERESTED = "INTERESTED", "참여 의향 확인"
         COUNTER = "COUNTER", "조건 변경 요청"
@@ -226,12 +227,19 @@ class MatchOffer(models.Model):
         LIVE = "LIVE", "공개됨"
         SETTLED = "SETTLED", "정산 확인됨"
 
+    class Source(models.TextChoices):
+        OPERATOR_SOURCED = "OPERATOR_SOURCED", "운영 섭외"
+        CREATOR_APPLIED = "CREATOR_APPLIED", "크리에이터 지원"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     campaign = models.ForeignKey(Campaign, on_delete=models.CASCADE, related_name="offers")
     channel = models.ForeignKey(
         "creators.Channel", on_delete=models.CASCADE, related_name="match_offers"
     )
     status = models.CharField("제안 상태", max_length=24, choices=Status, default=Status.DRAFT)
+    source = models.CharField(
+        "제안 출처", max_length=16, choices=Source, default=Source.OPERATOR_SOURCED
+    )
     proposed_fee = models.PositiveBigIntegerField("제안 보수(원)", default=0)
     creator_fee = models.PositiveBigIntegerField("유튜버 희망 보수(원)", null=True, blank=True)
     idea = models.TextField("콘텐츠 아이디어·응답", blank=True)

@@ -40,7 +40,13 @@ from creators.models import Channel, CreatorProfile
 from creators.views import body, digest, error
 
 from . import rooms
-from .constants import MAX_CAMPAIGNS_PER_BUSINESS, MAX_DRAFT_CAMPAIGNS, MAX_REPORTS_PER_DAY
+from .constants import (
+    APPLICATION_REVIEW_DAYS,
+    MAX_APPLICATIONS_PER_DAY,
+    MAX_CAMPAIGNS_PER_BUSINESS,
+    MAX_DRAFT_CAMPAIGNS,
+    MAX_REPORTS_PER_DAY,
+)
 from .forms import BusinessForm, CampaignForm, CollaborationForm
 from .models import (
     Block,
@@ -61,6 +67,7 @@ from .services import (
     ACTIVE_CAMPAIGNS,
     SHARED_FIELDS,
     VISIBLE_OFFERS,
+    blocked_between,
     confirm_if_approved,
     corporate_domain,
     email_ready,
@@ -403,7 +410,12 @@ def save_campaign(request, campaign_id=None):
                 "기업 인증 완료 후 매칭 요청을 접수할 수 있습니다. 초안 저장은 가능합니다."
             )
         campaign.status = "RECEIVED"
-        campaign.public_note = "포투런이 캠페인 조건을 확인합니다. 검토 후 섭외 진행 여부와 다음 안내 시점을 알려드립니다."
+        if campaign.mode == "DIRECT":
+            campaign.published_at = timezone.now()
+            campaign.public_note = "캠페인이 크리에이터에게 공개되었습니다. 지원이 도착하면 검토해 주세요."
+            campaign.next_update_at = None
+        else:
+            campaign.public_note = "포투런이 캠페인 조건을 확인합니다. 검토 후 섭외 진행 여부와 다음 안내 시점을 알려드립니다."
     campaign.save()
     log(
         request.user,
@@ -505,6 +517,7 @@ def close_campaign(request, campaign_id):
         raise ValidationError("조건 확정 이후 종료는 포투런에 협의를 요청해 주세요.")
     campaign.status, campaign.public_note = "CLOSED", "기업이 요청을 종료했습니다."
     campaign.next_update_at = None
+    campaign.published_at = None
     campaign.save()
     for offer in campaign.offers.exclude(status__in=["DECLINED", "EXPIRED", "WITHDRAWN"]):
         offer.status = "WITHDRAWN"
@@ -517,6 +530,215 @@ def close_campaign(request, campaign_id):
         )
     log(request.user, "기업 요청 종료", campaign=campaign)
     return JsonResponse({"ok": True})
+
+
+@surface_api("business")
+@require_POST
+@transaction.atomic
+def publish_campaign(request, campaign_id):
+    campaign = Campaign.objects.select_for_update().get(pk=campaign_id, business__user=request.user)
+    if campaign.mode != "DIRECT":
+        raise ValidationError("직접 거래 캠페인만 공개 상태를 변경할 수 있습니다.")
+    if campaign.status in ["DRAFT", "NEEDS_INFO"]:
+        raise ValidationError("의뢰를 접수하면 자동으로 공개됩니다.")
+    if campaign.status in ["AGREED", "COMPLETED", "CLOSED"]:
+        raise ValidationError("조건 확정 이후에는 공개 상태를 변경할 수 없습니다.")
+    publish = body(request).get("publish")
+    if publish is True:
+        if not campaign.business.verified:
+            raise ValidationError("기업 인증 완료 후 캠페인을 공개할 수 있습니다.")
+        campaign.published_at = timezone.now()
+        log(request.user, "직접 거래 캠페인 공개", campaign=campaign)
+    elif publish is False:
+        campaign.published_at = None
+        log(request.user, "직접 거래 캠페인 비공개", campaign=campaign)
+    else:
+        raise ValidationError("공개 여부를 확인해 주세요.")
+    campaign.save(update_fields=["published_at"])
+    campaign.refresh_from_db()
+    return JsonResponse({"campaign": campaign_data(campaign, request.user)})
+
+
+def market_item(campaign, mine):
+    application = mine.get(campaign.pk)
+    return {
+        **campaign_data(campaign),
+        "company_name": campaign.business.name,
+        "company_verification": campaign.business.get_status_display(),
+        "my_application": (
+            {
+                "offer_id": str(application.pk),
+                "channel_id": str(application.channel_id),
+                "status": application.status,
+                "status_label": application.get_status_display(),
+            }
+            if application
+            else None
+        ),
+    }
+
+
+def market_queryset(user):
+    """차단 관계와 본인 기업을 제외한 공개 직접 거래 캠페인."""
+    blocked_ids = set(
+        Block.objects.filter(user=user).values_list("blocked_user_id", flat=True)
+    ) | set(Block.objects.filter(blocked_user=user).values_list("user_id", flat=True))
+    return (
+        Campaign.objects.select_related("business")
+        .filter(
+            mode="DIRECT",
+            published_at__isnull=False,
+            status__in=ACTIVE_CAMPAIGNS,
+            business__status__in=["EMAIL_CONFIRMED", "REVIEW_APPROVED"],
+        )
+        .exclude(business__user=user)
+        .exclude(business__user_id__in=blocked_ids)
+        .order_by("-published_at")
+    )
+
+
+def own_applications(user, campaigns):
+    mine = {}
+    for offer in MatchOffer.objects.filter(
+        channel__user=user, campaign__in=campaigns
+    ).order_by("created_at"):
+        mine[offer.campaign_id] = offer
+    return mine
+
+
+@surface_api("creator")
+@require_GET
+def market_campaigns(request):
+    query = market_queryset(request.user)
+    category = str(request.GET.get("category", "")).strip()
+    if category:
+        query = query.filter(category=category)
+    format_ = str(request.GET.get("format", "")).strip()
+    if format_:
+        query = query.filter(format=format_)
+    try:
+        limit = min(max(int(request.GET.get("limit", 20)), 1), 50)
+        offset = max(int(request.GET.get("offset", 0)), 0)
+    except (TypeError, ValueError):
+        raise ValidationError("목록 위치를 확인해 주세요.") from None
+    total = query.count()
+    page = list(query[offset : offset + limit])
+    mine = own_applications(request.user, page)
+    return JsonResponse(
+        {
+            "campaigns": [market_item(campaign, mine) for campaign in page],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+    )
+
+
+@surface_api("creator")
+@require_GET
+def market_campaign_detail(request, campaign_id):
+    try:
+        campaign = market_queryset(request.user).get(pk=campaign_id)
+    except (Campaign.DoesNotExist, ValueError):
+        raise Campaign.DoesNotExist from None
+    mine = own_applications(request.user, [campaign])
+    return JsonResponse({"campaign": market_item(campaign, mine)})
+
+
+def clean_application_pitch(data):
+    """지원·지원 수정의 보수·아이디어·일정·공유 항목을 검증한다."""
+    try:
+        fee = int(data.get("creator_fee", 0))
+    except (TypeError, ValueError):
+        raise ValidationError("희망 보수를 확인해 주세요.") from None
+    idea = str(data.get("idea", "")).strip()
+    schedule = str(data.get("available_schedule", "")).strip()
+    fields = data.get("shared_fields", [])
+    if (
+        fee <= 0
+        or not idea
+        or len(idea) > 5000
+        or not schedule
+        or len(schedule) > 300
+        or not isinstance(fields, list)
+        or not set(fields).issubset(SHARED_FIELDS)
+    ):
+        raise ValidationError("희망 보수·아이디어·일정과 올바른 공유 항목을 입력해 주세요.")
+    return fee, idea, schedule, fields
+
+
+@surface_api("creator")
+@require_POST
+@transaction.atomic
+def apply_campaign(request, campaign_id):
+    campaign = (
+        Campaign.objects.select_for_update()
+        .select_related("business")
+        .filter(mode="DIRECT", published_at__isnull=False, status__in=ACTIVE_CAMPAIGNS)
+        .get(pk=campaign_id)
+    )
+    if campaign.business.user_id == request.user.pk:
+        raise ValidationError("본인 기업의 캠페인에는 지원할 수 없습니다.")
+    if not campaign.business.verified:
+        raise ValidationError("기업 인증을 다시 확인하고 있습니다. 확인 후 지원할 수 있습니다.")
+    if blocked_between(request.user.pk, campaign.business.user_id):
+        raise ValidationError("차단 관계인 캠페인은 지원할 수 없습니다.")
+    data = body(request)
+    try:
+        channel_id = uuid.UUID(str(data.get("channel_id", "")))
+    except (ValueError, AttributeError, TypeError):
+        raise ValidationError("지원할 채널을 선택해 주세요.") from None
+    channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
+    profile = CollaborationProfile.objects.filter(channel=channel, available=True).first()
+    if channel.status != "CONNECTED" or not profile or not profile.consented_at:
+        raise ValidationError("연결된 채널의 매칭 참여 조건을 먼저 저장해 주세요.")
+    day_ago = timezone.now() - timedelta(days=1)
+    if (
+        MatchOffer.objects.filter(
+            channel__user=request.user, source="CREATOR_APPLIED", created_at__gt=day_ago
+        ).count()
+        >= MAX_APPLICATIONS_PER_DAY
+    ):
+        raise ValidationError("오늘 지원 가능한 횟수를 초과했습니다.")
+    fee, idea, schedule, fields = clean_application_pitch(data)
+    existing = MatchOffer.objects.select_for_update().filter(
+        campaign=campaign, channel=channel
+    ).first()
+    if existing and existing.status not in ["DECLINED", "WITHDRAWN", "EXPIRED"]:
+        raise ValidationError("이미 지원했거나 협의 중인 캠페인입니다.")
+    expires_at = timezone.now() + timedelta(days=APPLICATION_REVIEW_DAYS)
+    if existing:
+        existing.status = "APPLIED"
+        existing.source = "CREATOR_APPLIED"
+        existing.proposed_fee = 0
+        existing.creator_fee, existing.idea, existing.available_schedule = fee, idea, schedule
+        existing.shared_fields = fields
+        existing.share_consented_at = timezone.now()
+        existing.expires_at = expires_at
+        existing.save()
+        offer = existing
+    else:
+        offer = MatchOffer.objects.create(
+            campaign=campaign,
+            channel=channel,
+            status="APPLIED",
+            source="CREATOR_APPLIED",
+            proposed_fee=0,
+            creator_fee=fee,
+            idea=idea,
+            available_schedule=schedule,
+            shared_fields=fields,
+            share_consented_at=timezone.now(),
+            expires_at=expires_at,
+        )
+    notify(
+        campaign.business.user,
+        "business",
+        "새 캠페인 지원이 도착했습니다. 지원 내용을 검토해 주세요.",
+        target=f"offer:{offer.pk}",
+    )
+    log(request.user, "크리에이터 캠페인 지원", campaign=campaign)
+    return JsonResponse({"offer": offer_data(offer, "creator", request.user)}, status=201)
 
 
 @surface_api("creator")
@@ -642,6 +864,8 @@ def offer_data(offer, side, user=None):
         "channel_youtube_id": offer.channel.youtube_id if sharing or side == "creator" else None,
         "status": offer.status,
         "status_label": offer.get_status_display(),
+        "source": offer.source,
+        "source_label": offer.get_source_display(),
         "proposed_fee": offer.proposed_fee,
         "creator_fee": offer.creator_fee,
         "idea": offer.idea,
@@ -682,6 +906,13 @@ def offers_view(side):
             )
         else:
             query = query.filter(channel__user=request.user).exclude(status="DRAFT")
+        campaign_id = request.GET.get("campaign_id")
+        if campaign_id:
+            try:
+                uuid.UUID(str(campaign_id))
+            except (ValueError, AttributeError, TypeError):
+                raise ValidationError("요청을 확인해 주세요.") from None
+            query = query.filter(campaign_id=campaign_id)
         return JsonResponse({"offers": [offer_data(o, side, request.user) for o in query]})
 
     return view
@@ -708,6 +939,9 @@ def offer_action_view(side):
                 None,
                 False,
             )
+            if offer.status == "APPLIED":
+                # 검토 전 지원의 공유 철회는 지원 철회와 같다.
+                offer.status = "WITHDRAWN"
             offer.save()
             notify(
                 campaign.business.user,
@@ -793,6 +1027,54 @@ def offer_action_view(side):
                 target=f"offer:{offer.pk}",
             )
             log(request.user, "기업 후보 협의 요청", campaign=campaign)
+        elif side == "business" and action in ["shortlist", "decline"]:
+            if offer.status != "APPLIED":
+                raise ValidationError("검토 대기 중인 지원에만 사용할 수 있습니다.")
+            if action == "decline":
+                offer.status = "DECLINED"
+                notify(
+                    offer.channel.user,
+                    "creator",
+                    "캠페인 지원 검토가 종료되었습니다. 다른 캠페인 지원을 기다립니다.",
+                    target=f"offer:{offer.pk}",
+                )
+                log(request.user, "기업 캠페인 지원 거절", campaign=campaign)
+            else:
+                offer.status = "INTERESTED"
+                if campaign.status in ["RECEIVED", "SOURCING"]:
+                    campaign.status = "PROPOSED"
+                    campaign.save()
+                notify(
+                    offer.channel.user,
+                    "creator",
+                    "기업이 지원을 확인하고 협업방을 열었습니다. 조건을 협의해 주세요.",
+                    target=f"offer:{offer.pk}",
+                )
+                log(request.user, "기업 캠페인 지원 숏리스트", campaign=campaign)
+        elif side == "creator" and action == "withdraw":
+            if offer.status != "APPLIED":
+                raise ValidationError("검토 대기 중인 지원만 철회할 수 있습니다.")
+            offer.status = "WITHDRAWN"
+            notify(
+                campaign.business.user,
+                "business",
+                "크리에이터가 캠페인 지원을 철회했습니다.",
+                target=f"offer:{offer.pk}",
+            )
+            log(request.user, "크리에이터 캠페인 지원 철회", campaign=campaign)
+        elif side == "creator" and action == "update_application":
+            if offer.status != "APPLIED":
+                raise ValidationError("검토 대기 중인 지원만 수정할 수 있습니다.")
+            fee, idea, schedule, fields = clean_application_pitch(data)
+            offer.creator_fee, offer.idea, offer.available_schedule = fee, idea, schedule
+            offer.shared_fields = fields
+            notify(
+                campaign.business.user,
+                "business",
+                "크리에이터가 캠페인 지원 내용을 수정했습니다.",
+                target=f"offer:{offer.pk}",
+            )
+            log(request.user, "크리에이터 캠페인 지원 수정", campaign=campaign)
         elif action == "approve_terms":
             if (
                 offer.status != "SELECTED"

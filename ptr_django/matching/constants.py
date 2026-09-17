@@ -47,6 +47,9 @@ MAX_APPLICATIONS_PER_DAY = 10
 MAX_REPORTS_PER_DAY = 20
 MAX_MESSAGES_PER_MINUTE = 20
 
+# 크리에이터 지원의 기업 검토 기한.
+APPLICATION_REVIEW_DAYS = 14
+
 # 이전 자유 입력값을 새 분류로 연결한다.
 LEGACY_FORMATS = {"YouTube 롱폼 PPL": "롱폼 영상 PPL"}
 

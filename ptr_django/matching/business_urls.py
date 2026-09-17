@@ -18,6 +18,7 @@ urlpatterns = [
     path("campaigns/save/", views.save_campaign),
     path("campaigns/<uuid:campaign_id>/save/", views.save_campaign),
     path("campaigns/<uuid:campaign_id>/close/", views.close_campaign),
+    path("campaigns/<uuid:campaign_id>/publish/", views.publish_campaign),
     path("campaigns/<uuid:campaign_id>/consultation/", views.campaign_consultation),
     path("campaigns/<uuid:campaign_id>/consultation/messages/", views.campaign_consultation_message),
     path("campaigns/<uuid:campaign_id>/consultation/read/", views.campaign_consultation_read),

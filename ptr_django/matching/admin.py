@@ -339,8 +339,8 @@ class BriefInline(admin.TabularInline):
 @admin.register(MatchOffer)
 class OfferAdmin(admin.ModelAdmin):
     form = OfferAdminForm
-    list_display = ["campaign", "channel", "status", "progress", "expires_at"]
-    list_filter = ["status", "progress"]
+    list_display = ["campaign", "channel", "status", "source", "progress", "expires_at"]
+    list_filter = ["status", "source", "progress"]
     readonly_fields = [
         "status",
         "creator_fee",

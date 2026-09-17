@@ -322,6 +322,380 @@ class DirectSafetyTests(TestCase):
             OperationLog.objects.filter(action="직접 거래 신고 처리: ACTIONED").exists()
         )
 
+DIRECT_CAMPAIGN = {
+    "brand": "지원형 브랜드",
+    "category": "생활·리빙",
+    "objective": "브랜드·제품 인지도",
+    "audience": "상관 없음",
+    "budget_min": 1000000,
+    "budget_max": 2000000,
+    "format": "롱폼 영상 PPL",
+    "schedule": "협의",
+    "deliverables": "영상 1건",
+    "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
+    "revisions": 1,
+}
+
+DIRECT_PITCH = {
+    "creator_fee": 1200000,
+    "idea": "지원 아이디어",
+    "available_schedule": "지원 일정",
+    "shared_fields": ["summary"],
+}
+
+
+@override_settings(MATCHING_EMAIL_ENABLED=False)
+class DirectMarketTests(TestCase):
+    def setUp(self):
+        self.brand_user = get_user_model().objects.create_user(username="market-business-test")
+        self.creator_user = get_user_model().objects.create_user(username="market-creator-test")
+        self.business = BusinessAccount.objects.create(
+            user=self.brand_user,
+            name="지원형기업",
+            website="https://market.example.com",
+            representative="지원 담당자",
+            login_email="manager@market.example.com",
+            status="EMAIL_CONFIRMED",
+            consented_at=timezone.now(),
+        )
+        CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
+        self.channel = Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="synthetic-market-channel",
+            metadata={"title": "지원 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        CollaborationProfile.objects.create(
+            channel=self.channel,
+            available=True,
+            formats="롱폼 영상 PPL",
+            availability="제안별 협의",
+            consented_at=timezone.now(),
+        )
+        self.campaign = Campaign.objects.create(
+            business=self.business,
+            status="RECEIVED",
+            mode="DIRECT",
+            published_at=timezone.now(),
+            title="지원형 캠페인",
+            **DIRECT_CAMPAIGN,
+        )
+        self.brand = Client(HTTP_HOST="localhost:3200")
+        self.creator = Client(HTTP_HOST="localhost:3100")
+        self.brand.force_login(self.brand_user)
+        self.brand.cookies["porturun_business_session"] = self.brand.cookies[
+            "porturun_influencer_session"
+        ].value
+        self.creator.force_login(self.creator_user)
+
+    def post(self, client, path, data):
+        return client.post(path, json.dumps(data), content_type="application/json")
+
+    def apply(self, campaign=None, channel=None, **extra):
+        campaign = campaign or self.campaign
+        channel = channel or self.channel
+        return self.post(
+            self.creator,
+            f"/api/matching/campaigns/{campaign.pk}/apply/",
+            {"channel_id": str(channel.pk), **DIRECT_PITCH, **extra},
+        )
+
+    def make_channel(self, youtube_id):
+        channel = Channel.objects.create(
+            user=self.creator_user,
+            youtube_id=youtube_id,
+            metadata={"title": f"지원 채널 {youtube_id}"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        CollaborationProfile.objects.create(
+            channel=channel,
+            available=True,
+            formats="롱폼 영상 PPL",
+            availability="제안별 협의",
+            consented_at=timezone.now(),
+        )
+        return channel
+
+    def offer_action(self, client, offer_id, payload):
+        prefix = "business" if client == self.brand else "matching"
+        return self.post(client, f"/api/{prefix}/offers/{offer_id}/action/", payload)
+
+    def test_submit_publishes_direct_only(self):
+        response = self.post(
+            self.brand, "/api/business/campaigns/save/", {**DIRECT_CAMPAIGN, "submit": True}
+        )
+        self.assertEqual(response.status_code, 201)
+        campaign = response.json()["campaign"]
+        self.assertEqual(campaign["status"], "RECEIVED")
+        self.assertIsNotNone(campaign["published_at"])
+        self.assertIn("공개", campaign["public_note"])
+        operator = Campaign.objects.create(
+            business=self.business, status="DRAFT", mode="OPERATOR", **DIRECT_CAMPAIGN
+        )
+        response = self.post(
+            self.brand,
+            f"/api/business/campaigns/{operator.pk}/save/",
+            {**DIRECT_CAMPAIGN, "submit": True},
+        )
+        self.assertEqual(response.status_code, 200)
+        submitted = response.json()["campaign"]
+        self.assertIsNone(submitted["published_at"])
+        self.assertIn("포투런", submitted["public_note"])
+
+    def test_publish_toggle(self):
+        path = f"/api/business/campaigns/{self.campaign.pk}/publish/"
+        self.assertEqual(self.post(self.brand, path, {"publish": False}).status_code, 200)
+        self.campaign.refresh_from_db()
+        self.assertIsNone(self.campaign.published_at)
+        self.assertEqual(self.post(self.brand, path, {"publish": True}).status_code, 200)
+        self.campaign.refresh_from_db()
+        self.assertIsNotNone(self.campaign.published_at)
+        self.assertEqual(self.post(self.brand, path, {}).status_code, 400)
+        draft = Campaign.objects.create(
+            business=self.business, status="DRAFT", mode="DIRECT", **DIRECT_CAMPAIGN
+        )
+        self.assertEqual(
+            self.post(self.brand, f"/api/business/campaigns/{draft.pk}/publish/", {"publish": True}).status_code,
+            400,
+        )
+        self.campaign.mode = "OPERATOR"
+        self.campaign.save()
+        self.assertEqual(self.post(self.brand, path, {"publish": False}).status_code, 400)
+
+    def test_market_list_masks_filters_and_paginates(self):
+        hidden = Campaign.objects.create(
+            business=self.business,
+            status="RECEIVED",
+            mode="DIRECT",
+            published_at=None,
+            title="비공개 캠페인",
+            **{**DIRECT_CAMPAIGN, "format": "Shorts"},
+        )
+        payload = self.creator.get("/api/matching/campaigns/").json()
+        self.assertEqual(payload["total"], 1)
+        item = payload["campaigns"][0]
+        self.assertEqual(item["company_name"], "지원형기업")
+        self.assertEqual(item["company_verification"], "회사 이메일 확인")
+        self.assertNotIn("manager@market.example.com", json.dumps(item))
+        self.assertIsNone(item["my_application"])
+        self.assertEqual(
+            self.creator.get("/api/matching/campaigns/?category=게임").json()["total"], 0
+        )
+        self.assertEqual(
+            self.creator.get("/api/matching/campaigns/?format=Shorts").json()["total"], 0
+        )
+        hidden.published_at = timezone.now()
+        hidden.save()
+        self.assertEqual(
+            self.creator.get("/api/matching/campaigns/?format=Shorts").json()["total"], 1
+        )
+        self.assertEqual(
+            self.creator.get("/api/matching/campaigns/?limit=1&offset=1").json()["campaigns"][0][
+                "format"
+            ],
+            "롱폼 영상 PPL",
+        )
+        self.assertEqual(self.creator.get("/api/matching/campaigns/?limit=x").status_code, 400)
+        detail = self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/").json()["campaign"]
+        self.assertEqual(detail["brand"], "지원형 브랜드")
+        Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
+        self.assertEqual(self.creator.get("/api/matching/campaigns/").json()["total"], 0)
+        self.assertEqual(
+            self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/").status_code, 404
+        )
+
+    def test_own_business_campaign_is_excluded(self):
+        business = BusinessAccount.objects.create(
+            user=self.creator_user,
+            name="겸직기업",
+            website="https://dual.example.com",
+            representative="겸직 담당자",
+            status="EMAIL_CONFIRMED",
+        )
+        own = Campaign.objects.create(
+            business=business,
+            status="RECEIVED",
+            mode="DIRECT",
+            published_at=timezone.now(),
+            **DIRECT_CAMPAIGN,
+        )
+        ids = [item["id"] for item in self.creator.get("/api/matching/campaigns/").json()["campaigns"]]
+        self.assertNotIn(str(own.pk), ids)
+        self.assertEqual(
+            self.post(
+                self.creator,
+                f"/api/matching/campaigns/{own.pk}/apply/",
+                {"channel_id": str(self.channel.pk), **DIRECT_PITCH},
+            ).status_code,
+            400,
+        )
+
+    def test_apply_and_business_inbox(self):
+        response = self.apply()
+        self.assertEqual(response.status_code, 201)
+        offer = response.json()["offer"]
+        self.assertEqual(offer["status"], "APPLIED")
+        self.assertEqual(offer["source"], "CREATOR_APPLIED")
+        self.assertIsNotNone(offer["expires_at"])
+        inbox = self.brand.get("/api/business/offers/").json()["offers"]
+        self.assertEqual(len(inbox), 1)
+        self.assertEqual(inbox[0]["channel_title"], "지원 채널")
+        self.assertEqual(inbox[0]["idea"], "지원 아이디어")
+        filtered = self.brand.get(
+            f"/api/business/offers/?campaign_id={self.campaign.pk}"
+        ).json()["offers"]
+        self.assertEqual(len(filtered), 1)
+        self.assertEqual(self.brand.get("/api/business/offers/?campaign_id=nope").status_code, 400)
+        mine = self.creator.get("/api/matching/campaigns/").json()["campaigns"][0]["my_application"]
+        self.assertEqual(mine["status"], "APPLIED")
+
+    def test_apply_guards(self):
+        self.assertEqual(self.apply(channel_id="not-a-uuid").status_code, 400)
+        self.channel.status = "PAUSED"
+        self.channel.save()
+        self.assertEqual(self.apply().status_code, 400)
+        self.channel.status = "CONNECTED"
+        self.channel.save()
+        CollaborationProfile.objects.filter(channel=self.channel).update(available=False)
+        self.assertEqual(self.apply().status_code, 400)
+        CollaborationProfile.objects.filter(channel=self.channel).update(available=True)
+        self.assertEqual(self.apply(creator_fee=0).status_code, 400)
+        self.assertEqual(self.apply(shared_fields=["unknown"]).status_code, 400)
+        self.business.status = "UNVERIFIED"
+        self.business.save()
+        self.assertEqual(self.apply().status_code, 400)
+        self.business.status = "EMAIL_CONFIRMED"
+        self.business.save()
+        self.assertEqual(self.apply().status_code, 201)
+        self.assertEqual(self.apply().status_code, 400)
+        Block.objects.create(user=self.brand_user, blocked_user=self.creator_user)
+        self.assertEqual(self.apply(channel=self.make_channel("blocked-channel")).status_code, 400)
+
+    @patch("matching.views.MAX_APPLICATIONS_PER_DAY", 0)
+    def test_apply_daily_cap(self):
+        self.assertEqual(self.apply().status_code, 400)
+
+    def test_reapply_after_decline(self):
+        self.assertEqual(self.apply().status_code, 201)
+        offer = MatchOffer.objects.get()
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "decline"}).status_code, 200
+        )
+        response = self.apply(idea="다시 쓴 아이디어")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["offer"]["idea"], "다시 쓴 아이디어")
+        self.assertEqual(MatchOffer.objects.count(), 1)
+
+    def test_shortlist_opens_room_and_withdraw_update(self):
+        self.assertEqual(self.apply().status_code, 201)
+        offer = MatchOffer.objects.get()
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "shortlist"}).status_code, 200
+        )
+        offer.refresh_from_db()
+        self.campaign.refresh_from_db()
+        self.assertEqual(offer.status, "INTERESTED")
+        self.assertEqual(self.campaign.status, "PROPOSED")
+        message = self.post(
+            self.creator,
+            f"/api/matching/offers/{offer.pk}/room/messages/",
+            {"text": "협의 메시지", "client_key": "shortlist-room"},
+        )
+        self.assertEqual(message.status_code, 201)
+        second = self.make_channel("second-channel")
+        self.assertEqual(self.apply(channel=second).status_code, 201)
+        second_offer = MatchOffer.objects.get(channel=second)
+        self.assertEqual(
+            self.offer_action(
+                self.creator, second_offer.pk, {"action": "update_application", **DIRECT_PITCH, "idea": "수정한 아이디어"}
+            ).status_code,
+            200,
+        )
+        second_offer.refresh_from_db()
+        self.assertEqual(second_offer.idea, "수정한 아이디어")
+        self.assertEqual(
+            self.offer_action(self.creator, second_offer.pk, {"action": "withdraw"}).status_code, 200
+        )
+        second_offer.refresh_from_db()
+        self.assertEqual(second_offer.status, "WITHDRAWN")
+        self.assertEqual(
+            self.offer_action(self.creator, offer.pk, {"action": "withdraw"}).status_code, 400
+        )
+
+    def test_close_and_confirm_unpublish(self):
+        self.assertEqual(self.apply().status_code, 201)
+        offer = MatchOffer.objects.get()
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "shortlist"}).status_code, 200
+        )
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "select"}).status_code, 200
+        )
+        offer.refresh_from_db()
+        offer.final_terms = "직접 조건"
+        offer.terms_version = 1
+        offer.save()
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "approve_terms", "terms_version": 1}).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.offer_action(
+                self.creator, offer.pk, {"action": "approve_terms", "terms_version": 1}
+            ).status_code,
+            200,
+        )
+        self.campaign.refresh_from_db()
+        self.assertEqual(self.campaign.status, "AGREED")
+        self.assertIsNone(self.campaign.published_at)
+        self.assertEqual(self.creator.get("/api/matching/campaigns/").json()["total"], 0)
+        closing = Campaign.objects.create(
+            business=self.business,
+            status="RECEIVED",
+            mode="DIRECT",
+            published_at=timezone.now(),
+            **DIRECT_CAMPAIGN,
+        )
+        self.assertEqual(
+            self.post(self.brand, f"/api/business/campaigns/{closing.pk}/close/", {}).status_code,
+            200,
+        )
+        closing.refresh_from_db()
+        self.assertIsNone(closing.published_at)
+
+    def test_applied_expiry(self):
+        from matching.services import housekeeping
+
+        self.assertEqual(self.apply().status_code, 201)
+        offer = MatchOffer.objects.get()
+        offer.expires_at = timezone.now() - timedelta(minutes=1)
+        offer.save()
+        housekeeping()
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, "EXPIRED")
+
+    def test_direct_next_actions(self):
+        item = self.creator.get("/api/matching/campaigns/").json()["campaigns"][0]
+        self.assertEqual(item["next_action"]["label"], "지원 도착 대기")
+        self.assertEqual(item["next_action"]["actor"], "none")
+        self.assertEqual(self.apply().status_code, 201)
+        campaign = self.brand.get("/api/business/campaigns/").json()["campaigns"][0]
+        self.assertEqual(campaign["next_action"]["label"], "지원 검토")
+        self.assertEqual(campaign["next_action"]["key"], "shortlist")
+        offer = self.brand.get("/api/business/offers/").json()["offers"][0]
+        self.assertEqual(offer["next_action"]["label"], "지원 검토")
+        self.campaign.published_at = None
+        self.campaign.save()
+        campaign = self.brand.get("/api/business/campaigns/").json()["campaigns"][0]
+        self.assertEqual(campaign["next_action"]["label"], "지원 검토")
+        applied = MatchOffer.objects.get()
+        self.assertEqual(
+            self.offer_action(self.creator, applied.pk, {"action": "withdraw"}).status_code, 200
+        )
+        campaign = self.brand.get("/api/business/campaigns/").json()["campaigns"][0]
+        self.assertEqual(campaign["next_action"]["label"], "캠페인 공개")
+
+
 class DirectModeMigrationTests(TransactionTestCase):
     def test_existing_campaigns_backfill_to_operator_mode(self):
         from django.db.migrations.executor import MigrationExecutor
