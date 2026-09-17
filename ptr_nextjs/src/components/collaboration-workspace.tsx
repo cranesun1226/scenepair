@@ -29,7 +29,7 @@ function dateLabel(value: string | null) {
 function buildItems(side: Side, campaigns: Campaign[], offers: Offer[]): RoomItem[] {
   const requests: RoomItem[] = side === "business" ? campaigns.map(campaign => ({
     id: `campaign:${campaign.id}`, kind: "campaign", campaign,
-    title: campaign.title || campaign.brand || "작성 중인 의뢰", subtitle: "포투런 상담",
+    title: campaign.title || campaign.brand || "작성 중인 의뢰", subtitle: campaign.mode === "DIRECT" ? "직접 거래" : "포투런 상담",
     status: campaign.status, lastText: campaign.consultation?.last_text || campaign.public_note || campaign.status_label,
     lastAt: campaign.consultation?.last_at || campaign.created_at, unread: campaign.consultation?.unread || 0,
     action: campaign.next_action,
@@ -162,6 +162,19 @@ function ConsultationRoom({ campaign, csrf, onChanged, onError }: { campaign: Ca
   </div>;
 }
 
+function DirectCampaignPanel({ campaign, offers }: { campaign: Campaign; offers: Offer[] }) {
+  const related = offers.filter(offer => offer.campaign.id === campaign.id);
+  const applied = related.filter(offer => offer.status === "APPLIED").length;
+  const talking = related.filter(offer => ["INTERESTED", "SELECTED", "CONFIRMED"].includes(offer.status)).length;
+  return <div className="consultation-room">
+    <div className="workspace-room-heading"><span>직접 거래</span><h2>{campaign.title || campaign.brand}</h2><p>크리에이터와 직접 협의하는 캠페인입니다.</p></div>
+    <div className="workspace-conversation">
+      <div className="consultation-intro"><strong>캠페인 현황</strong><p>{campaign.brand} · {campaign.format} · {campaign.schedule}</p><span>{campaign.published_at ? "크리에이터에게 공개 중" : "비공개"} · 검토 대기 지원 {applied}건 · 협의 중 {talking}건</span></div>
+      <p className="small-muted">지원 내용은 협업 목록의 제안 카드에서 검토하고, 관심 있는 후보와 협업방에서 협의하세요. 공개 상태는 오른쪽 협업 현황에서 변경할 수 있습니다.</p>
+    </div>
+  </div>;
+}
+
 export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onChanged, onNew, onEdit, onClose, onPublish, onProfile }: { side: Side; campaigns?: Campaign[]; offers: Offer[]; csrf: string; onChanged: () => Promise<void>; onNew?: () => void; onEdit?: (campaign: Campaign) => void; onClose?: (campaign: Campaign) => void; onPublish?: (campaign: Campaign, publish: boolean) => void; onProfile: () => void }) {
   const [selected, setSelected] = useState("");
   const [filter, setFilter] = useState("all");
@@ -216,9 +229,9 @@ export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onC
       {error ? <div role="alert" className="notice">{error}</div> : null}
       <NextActionCard action={current.action} side={side} />
       {current.offer?.schedule_pending ? <details className="workspace-main-schedule"><summary>협업 일정안 v{current.offer.schedule_pending.version} 확인</summary><SchedulePanel offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details> : null}
-      {current.kind === "campaign" && current.campaign ? current.campaign.status === "DRAFT" ? <div className="workspace-empty-detail"><h2>{current.title}</h2><p>의뢰 내용을 작성하면 포투런 상담방이 열립니다.</p><button className="button primary" onClick={() => onEdit?.(current.campaign!)}>의뢰서 이어쓰기</button></div> : <ConsultationRoom key={current.id} campaign={current.campaign} csrf={csrf} onChanged={onChanged} onError={setError} /> : null}
+      {current.kind === "campaign" && current.campaign ? current.campaign.status === "DRAFT" ? <div className="workspace-empty-detail"><h2>{current.title}</h2><p>{current.campaign.mode === "DIRECT" ? "의뢰를 접수하면 크리에이터에게 바로 공개됩니다." : "의뢰 내용을 작성하면 포투런 상담방이 열립니다."}</p><button className="button primary" onClick={() => onEdit?.(current.campaign!)}>의뢰서 이어쓰기</button></div> : current.campaign.mode === "DIRECT" ? <DirectCampaignPanel campaign={current.campaign} offers={offers} /> : <ConsultationRoom key={current.id} campaign={current.campaign} csrf={csrf} onChanged={onChanged} onError={setError} /> : null}
       {current.kind === "offer" && current.offer ? ["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-offer-room"><div className="workspace-room-heading"><span>{current.subtitle}</span><h2>{current.title}</h2></div><CollabRoom key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div> : <div className="workspace-offer-intro"><h2>{current.title}</h2><p>제안 내용을 확인하고 참여 여부를 알려주세요.</p><OfferCard offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}
-    </> : <div className="workspace-empty-detail"><h2>{filterHasNoItems ? "이 필터에 해당하는 협업이 없습니다" : "진행 중인 협업을 여기서 확인하세요"}</h2><p>{filterHasNoItems ? "전체 협업을 선택하면 다른 상태의 협업도 확인할 수 있습니다." : side === "business" ? "새 의뢰를 작성하면 포투런과의 상담이 시작됩니다." : "광고 제안이 도착하면 이곳에 표시됩니다."}</p>{filterHasNoItems ? <button className="button quiet" onClick={() => setFilter("all")}>전체 협업 보기</button> : side === "business" && onNew ? <button className="button primary" onClick={onNew}>새 의뢰 작성</button> : <button className="button quiet" onClick={onProfile}>협업 조건 확인</button>}</div>}</div>
+    </> : <div className="workspace-empty-detail"><h2>{filterHasNoItems ? "이 필터에 해당하는 협업이 없습니다" : "진행 중인 협업을 여기서 확인하세요"}</h2><p>{filterHasNoItems ? "전체 협업을 선택하면 다른 상태의 협업도 확인할 수 있습니다." : side === "business" ? "새 의뢰를 작성하면 크리에이터에게 바로 공개됩니다." : "광고 제안·지원 현황이 이곳에 표시됩니다."}</p>{filterHasNoItems ? <button className="button quiet" onClick={() => setFilter("all")}>전체 협업 보기</button> : side === "business" && onNew ? <button className="button primary" onClick={onNew}>새 의뢰 작성</button> : <button className="button quiet" onClick={onProfile}>협업 조건 확인</button>}</div>}</div>
     {current ? <aside className="workspace-context"><div className="workspace-context-top"><h2>협업 현황</h2><Badge tone={isHistory(current) ? "neutral" : "info"}>{current.kind === "campaign" ? current.campaign?.status_label : current.offer?.status_label}</Badge></div>
       <NextActionCard action={current.action} side={side} />
       {current.kind === "offer" && current.offer ? <><SchedulePanel offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} />{["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-context-section"><h3>제안·확정 조건</h3><OfferCard offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}</> : null}
