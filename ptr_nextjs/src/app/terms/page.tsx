@@ -1,3 +1,12 @@
+import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/site";
+import { currentSurface } from "@/lib/surface";
+
+export async function generateMetadata(): Promise<Metadata> {
+  if (await currentSurface() !== "main") return { robots: { index: false, follow: false } };
+  return publicPageMetadata("이용 안내 | 포투런", "포투런의 계정, 채널 분석, 기업 인증 및 광고 협업 이용 안내를 확인하세요.", "/terms");
+}
+
 export default function Terms() {
   return <main id="main" className="document-page"><h1>이용 안내</h1><p>Porturun의 유튜버 서비스는 본인이 접근 권한을 가진 YouTube 채널을 연결하고 성과·시청자를 확인하는 초기 분석 서비스입니다.</p>
     <h2>계정과 연락처</h2><p>카카오 계정 하나로 가입·로그인합니다. 가입 후 YouTube 연결이나 기업 인증을 진행합니다. 서비스 진행 연락은 카카오 계정이 제공한 이메일·전화번호와 서비스 내 알림으로 이루어지며, 이메일 알림은 설정에서 선택할 수 있습니다. 연락처는 광고성 안내에 사용하지 않습니다.</p>

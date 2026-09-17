@@ -1,3 +1,12 @@
+import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/site";
+import { currentSurface } from "@/lib/surface";
+
+export async function generateMetadata(): Promise<Metadata> {
+  if (await currentSurface() !== "main") return { robots: { index: false, follow: false } };
+  return publicPageMetadata("개인정보 처리 안내 | 포투런", "포투런의 계정, 채널 데이터, 기업 공유 동의 및 정보 삭제에 관한 안내를 확인하세요.", "/privacy");
+}
+
 export default function Privacy() {
   return <main id="main" className="document-page"><h1>개인정보 처리 안내</h1>
     <p>Porturun은 카카오 인증으로 계정을 식별하고, 승인한 YouTube 채널 분석과 기업·유튜버의 비공개 매칭을 위해 정보를 처리합니다. 채널 분석 데이터는 기본 비공개이며, 유튜버가 특정 기업에 공유를 승인한 정보만 해당 기업에 제공합니다.</p>
