@@ -157,6 +157,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice
   return <main id="main" className={`creator-page${session && !session.user ? " creator-page--entry" : ""}${tab === "workspace" ? " workspace-page" : ""}`}>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {!session ? <p className="loading" role="status">광고 제안을 준비하고 있습니다…</p> : !session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : <>
+      <h1 className="visually-hidden">인플루언서 작업 공간</h1>
       <div className="dashboard-heading"><SurfaceBrand href={mainSiteUrl} />
         <div className="heading-actions">
           <NotificationBell items={notifications} busy={busy} open={bellOpen} onOpenChange={setBellOpen} onRead={readNotification} onOpen={item => openNotification(item.target)} />
@@ -178,7 +179,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice
           <Tabs variant="pill" label="채널 메뉴" value={sub} onChange={setSub} items={[{ key: "profile", label: "협업 조건" }, { key: "overview", label: "성과 개요" }, { key: "audience", label: "시청자 분석" }, { key: "videos", label: "영상" }, { key: "manage", label: "연결 관리" }]} />
           </div>
           <TabPanel label="채널 메뉴" value={sub}>
-        {sub === "profile" ? <CreatorMatching channelId={selected || undefined} csrf={session.csrf_token} channelStatus={channel?.status} offers={offers} section="profile" onSection={() => {}} onChanged={loadWorkspace} profileOnly /> : null}
+        {sub === "profile" ? channel ? <CreatorMatching channelId={selected} csrf={session.csrf_token} channelStatus={channel.status} offers={offers} section="profile" onSection={() => {}} onChanged={loadWorkspace} profileOnly /> : <section className="empty-state"><h2>협업 조건을 등록할 채널을 연결하세요</h2><p>YouTube 채널을 연결하면 협업 조건을 등록할 수 있습니다.</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" /></section> : null}
           {sub === "manage" ? <>
           <section className="report-section settings"><h2>채널 관리</h2><p>연결된 채널의 읽기 전용 데이터만 수집합니다. 권한 부여와 철회는 Google 동의 화면에서 진행됩니다. 연결 해제·데이터 삭제는 Porturun에 저장된 데이터에만 적용되며 YouTube 영상·채널에는 영향을 주지 않습니다.</p>
             <div className="channel-manage-list">
