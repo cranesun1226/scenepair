@@ -154,7 +154,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl }: { notice
   const summary = reports.summary?.rows[0];
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
-  return <main id="main" className={`creator-page${session && !session.user ? " creator-page--entry" : ""}${tab === "workspace" ? " workspace-page" : ""}`}>
+  return <main id="main" className={`creator-page${session && !session.user ? " creator-page--entry" : ""}${session?.user ? " app-page" : ""}${tab === "workspace" ? " workspace-page" : ""}`}>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {!session ? <p className="loading" role="status">광고 제안을 준비하고 있습니다…</p> : !session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : <>
       <h1 className="visually-hidden">인플루언서 작업 공간</h1>

@@ -275,7 +275,7 @@ export function BusinessApp({ notice, mainSiteUrl }: { notice?: string; mainSite
     {!business?.verified ? <p className="action-consent">기업 인증을 완료하면 매칭 요청을 접수할 수 있습니다.</p> : null}
   </form>;
 
-  return <main id="main" className={`business-page${session && !session.user ? " business-page--entry" : ""}${tab === "workspace" && !composing ? " workspace-page" : ""}`}>
+  return <main id="main" className={`business-page${session && !session.user ? " business-page--entry" : ""}${session?.user ? " app-page" : ""}${tab === "workspace" && !composing ? " workspace-page" : ""}`}>
     {error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}
     {loading ? <p role="status" className="loading">광고 협업을 준비하고 있습니다…</p> : !session?.user ? <RoleEntry csrf={session?.csrf_token || ""} configured={!!session?.oauth_configured} business /> : <>
       <div className="dashboard-heading"><SurfaceBrand href={mainSiteUrl} />

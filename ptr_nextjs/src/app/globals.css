@@ -687,8 +687,8 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 }
 
 /* 채팅 중심 협업 공간 */
-.creator-page.workspace-page, .business-page.workspace-page { width: min(1480px, calc(100% - 48px)); }
-.collaboration-workspace { display: grid; grid-template-columns: minmax(245px, 290px) minmax(0, 1fr) minmax(260px, 310px); min-height: min(690px, calc(100vh - 230px)); max-height: calc(100vh - 230px); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); overflow: hidden; }
+.creator-page.app-page, .business-page.app-page { width: min(1280px, calc(100% - 48px)); }
+.collaboration-workspace { display: grid; grid-template-columns: minmax(245px, 290px) minmax(0, 1fr) minmax(260px, 310px); grid-template-rows: minmax(0, 1fr); min-height: min(690px, calc(100vh - 230px)); max-height: calc(100vh - 230px); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); overflow: hidden; }
 .workspace-list, .workspace-main, .workspace-context { min-width: 0; min-height: 0; }
 .workspace-list { display: flex; flex-direction: column; border-right: 1px solid var(--line); background: #fbfcf9; }
 .workspace-list-header { display: flex; flex-direction: column; gap: 14px; padding: 20px 16px 16px; }
@@ -767,7 +767,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
   .workspace-main { min-height: 520px; }
 }
 @media (max-width: 700px) {
-  .creator-page.workspace-page, .business-page.workspace-page { width: calc(100% - 24px); }
+  .creator-page.app-page, .business-page.app-page { width: calc(100% - 32px); }
   .workspace-page .heading-actions .select, .workspace-page .heading-actions .select-field { flex: 1 1 120px; width: auto; min-width: 0; }
   .collaboration-workspace { display: block; max-height: none; min-height: 520px; }
   .workspace-list { min-height: 520px; border: 0; }
