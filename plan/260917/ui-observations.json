@@ -1,0 +1,92 @@
+{
+  "observed_at": "2026-09-17",
+  "browser": "Codex In-app Browser",
+  "viewport": {
+    "width": 636,
+    "height": 994,
+    "source": "tab.playwright.evaluate innerWidth/innerHeight"
+  },
+  "method": "공개 로그인 전 화면의 접근성 트리와 현재 화면 스크린샷을 읽었다. 계정 생성, 로그인, 입력 제출, 결제, 연락처 전송은 하지 않았다.",
+  "observations": [
+    {
+      "service": "크몽",
+      "url": "https://kmong.com/",
+      "source_type": "observed_public_ui",
+      "screen": "homepage",
+      "observed": [
+        "헤더에 크몽 Biz, 엔터프라이즈, 전문가 등록, 로그인, 회원가입이 함께 노출된다.",
+        "히어로에 ‘성공이 필요한 순간, 딱 맞는 전문가를 찾아보세요’라는 검색 중심 메시지와 검색창이 있다.",
+        "인기 키워드, 업종 카테고리, 가격·평점이 포함된 서비스 카드와 포트폴리오 진입점이 있다.",
+        "후반부에서 키워드 검색→실시간 문의→안전 결제→결과물 수령의 4단계 메시지를 보여준다.",
+        "기업용 전담 매니저와 프로젝트 매칭 메시지가 별도 영역으로 분리되어 있다."
+      ],
+      "porturun_implication": "발견 화면의 비교 정보는 참고하되, Porturun은 공개 상품 진열보다 캠페인별 후보·조건·완료 상태를 중심에 둔다."
+    },
+    {
+      "service": "숨고",
+      "url": "https://soomgo.com/",
+      "source_type": "observed_public_ui",
+      "screen": "homepage",
+      "observed": [
+        "주소 선택과 주변 정보 보기 기능이 검색보다 먼저 노출된다.",
+        "서비스 검색, AI 견적 요청, ‘견적비교’와 ‘바로예약’ 탭이 분리되어 있다.",
+        "지역과 상황별 인기 서비스가 카테고리·추천 콘텐츠로 구성된다.",
+        "고수 찾기·포트폴리오·커뮤니티가 별도 진입점으로 제공된다.",
+        "전문가용 영역에서 요청서를 받고 조건이 맞는 고객에게 견적을 보내며 채팅·전화로 상담한다는 흐름을 설명한다."
+      ],
+      "porturun_implication": "탐색·견적 비교와 이미 선택된 협업의 실행을 화면과 상태에서 분리한다."
+    },
+    {
+      "service": "위시켓",
+      "url": "https://www.wishket.com/",
+      "source_type": "observed_public_ui",
+      "screen": "homepage",
+      "observed": [
+        "프로젝트 등록, 프로젝트 찾기, 파트너스 찾기, 이용방법, 포트폴리오가 헤더 핵심 메뉴다.",
+        "공고 등록→제안서·비교 견적→선택이라는 문구와 무료 매칭 시작하기가 전면에 있다.",
+        "프로젝트 매니저 상담, 검증된 전문가, 안전한 대금보호, 프로젝트 의뢰→지원자 비교→프로젝트 진행을 함께 제시한다.",
+        "유사 사례 검색 AI를 프로젝트 등록 전에 배치해 요구사항을 구조화하는 보조 진입점을 둔다."
+      ],
+      "porturun_implication": "운영자·매니저가 프로젝트 성공 기준을 보완하는 관리형 매칭 포지션이 Porturun의 방향과 맞는다."
+    },
+    {
+      "service": "Upwork",
+      "url": "https://www.upwork.com/i/how-it-works/client/",
+      "source_type": "observed_public_ui",
+      "screen": "client_how_it_works",
+      "observed": [
+        "‘Post your project’에서 guided prompts로 job post를 만드는 단계를 둔다.",
+        "‘Hire experts’에서 적합성 탐색을, ‘Drive results’에서 협업·결제를 분리해 설명한다.",
+        "포트폴리오·리뷰·직접 메시지·영상통화·AI 도구를 채용 확신의 요소로 묶는다.",
+        "FAQ 탭에서 시작, 전문가 찾기, 신뢰 채용, 작업 관리, 결제를 나누어 후속 질문을 설명한다."
+      ],
+      "porturun_implication": "초기 폼을 완벽한 자유 서술로 두기보다 guided brief로 구성하고, 실행실에는 관리·검수·지급 상태를 분리한다."
+    },
+    {
+      "service": "Collabstr",
+      "url": "https://collabstr.com/faq",
+      "source_type": "observed_public_ui",
+      "screen": "faq",
+      "observed": [
+        "For Influencers와 For Brands 질문 영역을 나누어 양측의 후속 규칙을 별도로 설명한다.",
+        "크리에이터 서비스 패키지, 커스텀 오퍼, 주문 수락·거절, 제품 배송을 설명한다.",
+        "결제를 플랫폼이 보류하고 작업 완료·브랜드 승인 후 지급하며, 수락·수정·분쟁 기한을 명시한다.",
+        "신원과 소셜 감사는 플랫폼 자기소개로 제시하고, 플랫폼은 대행사가 아닌 셀프서비스라고 설명한다."
+      ],
+      "porturun_implication": "양측이 서로 다른 업무를 놓치지 않도록 제안·제출·검수·지급 규칙을 협업방에 시간 제한과 함께 표시한다."
+    },
+    {
+      "service": "카페24 Creator Marketing",
+      "url": "https://support.cafe24.com/hc/ko/articles/57113877090585-%EC%B9%B4%ED%8E%98%EC%8A%9824-%ED%81%AC%EB%A6%AC%EC%97%90%EC%9D%B4%ED%84%B0-%EB%A7%88%EC%BC%80%ED%8C%85-%EC%95%8C%EC%95%84%EB%B3%B4%EA%B8%B0",
+      "source_type": "observed_public_ui",
+      "screen": "official_help",
+      "observed": [
+        "브랜디드/PPL, 체험단, 공동구매를 캠페인 유형으로 구분한다.",
+        "캠페인 등록→크리에이터 모집·선정→콘텐츠 검수→정산을 한 화면에서 진행한다고 설명한다.",
+        "조회수·매출·ROAS를 캠페인 리포트에서 확인한다고 설명한다.",
+        "시작하기·운영하기·정산하기의 큰 단계로 운영자의 일을 묶는다."
+      ],
+      "porturun_implication": "캠페인 유형을 먼저 고정하면 보상·권리·제품·검수·성과의 필수 상태를 과도하게 일반화하지 않을 수 있다."
+    }
+  ]
+}

@@ -141,6 +141,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
       stopPolling();
       const message: RoomMessage = JSON.parse(event.data);
       mergeMessage(message);
+      void onChanged?.();
       if (message.kind !== "TEXT") void load(current()).catch(() => {});
     };
     source.onerror = startPolling;
@@ -153,7 +154,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
   useEffect(() => {
     if (!room || !room.last_id || room.last_id <= markedRef.current) return;
     markedRef.current = room.last_id;
-    void matchingApi(`${prefix}/offers/${offer.id}/room/read/`, csrf, { last_read_id: room.last_id }).catch(() => {});
+    void matchingApi(`${prefix}/offers/${offer.id}/room/read/`, csrf, { last_read_id: room.last_id }).then(() => onChanged?.()).catch(() => {});
   }, [room?.last_id, offer.id, prefix, csrf]);
 
   // 새 메시지 도착 시 하단으로 스크롤
@@ -175,7 +176,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
         return { ...result.room, has_more: older.length ? previous.has_more : result.room.has_more, messages: [...older, ...result.room.messages] };
       });
       setForm("");
-      if (action === "confirm_settlement") await onChanged?.();
+      await onChanged?.();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -191,6 +192,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
       mergeMessage(result.message);
       setText("");
       setFiles([]);
+      await onChanged?.();
     } catch (e) { setError((e as Error).message); }
     finally { sendingRef.current = false; setBusy(false); }
   }

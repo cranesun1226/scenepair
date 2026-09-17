@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { surfaceForHost, type Surface } from "./surface-host";
 
 export const SURFACE_URLS = {
   main: process.env.PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
@@ -6,7 +7,8 @@ export const SURFACE_URLS = {
   advertiser: process.env.ADVERTISER_SITE_URL || "http://localhost:3200",
 };
 
+export { surfaceForHost } from "./surface-host";
+
 export async function currentSurface() {
-  const host = (await headers()).get("host")?.toLowerCase();
-  return (Object.entries(SURFACE_URLS).find(([, url]) => new URL(url).host.toLowerCase() === host)?.[0] || "unknown") as "main" | "influencer" | "advertiser" | "unknown";
+  return surfaceForHost((await headers()).get("host"), SURFACE_URLS as Record<Surface, string>);
 }

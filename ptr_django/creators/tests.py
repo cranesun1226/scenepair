@@ -210,6 +210,11 @@ class CreatorTests(TestCase):
             self.assertEqual(response.status_code, 404)
         self.assertEqual(self.client.get("/api/channels/").status_code, 401)
 
+    def test_loopback_alias_can_open_creator_session(self):
+        response = Client(HTTP_HOST="127.0.0.1:3100").get("/api/auth/me/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("csrf_token", response.json())
+
     def test_channel_apis_reject_other_owner(self):
         channel = self.connect()
         outsider = get_user_model().objects.create_user(username="outsider")

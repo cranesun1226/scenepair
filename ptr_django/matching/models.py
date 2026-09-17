@@ -159,6 +159,46 @@ class Campaign(models.Model):
         ]
 
 
+class CampaignMessage(models.Model):
+    """의뢰 접수 후 기업과 포투런이 나누는 상담 기록."""
+
+    campaign = models.ForeignKey(Campaign, on_delete=models.CASCADE, related_name="consultation_messages")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    side = models.CharField(max_length=16, choices=[("business", "기업"), ("operator", "포투런")])
+    text = models.TextField()
+    client_key = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "의뢰 상담 메시지"
+        verbose_name_plural = "의뢰 상담 메시지"
+        ordering = ["id"]
+        indexes = [models.Index(fields=["campaign", "id"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["campaign", "author", "client_key"],
+                condition=Q(client_key__gt=""),
+                name="one_consultation_message_per_client_key",
+            )
+        ]
+
+
+class CampaignReadCursor(models.Model):
+    """기업 담당자의 상담방 읽음 위치."""
+
+    campaign = models.ForeignKey(Campaign, on_delete=models.CASCADE, related_name="consultation_cursors")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    last_read_id = models.BigIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "의뢰 상담 읽음 위치"
+        verbose_name_plural = "의뢰 상담 읽음 위치"
+        constraints = [
+            models.UniqueConstraint(fields=["campaign", "user"], name="one_consultation_cursor_per_user")
+        ]
+
+
 class MatchOffer(models.Model):
     class Status(models.TextChoices):
         DRAFT = "DRAFT", "운영 초안"
@@ -218,6 +258,35 @@ class MatchOffer(models.Model):
                 fields=["campaign", "channel"], name="one_matching_offer_per_channel"
             )
         ]
+
+
+class SchedulePlan(models.Model):
+    """운영자가 제안하고 양측이 확인하는 협업 단계별 기한 버전."""
+
+    offer = models.ForeignKey(MatchOffer, on_delete=models.CASCADE, related_name="schedule_plans")
+    version = models.PositiveIntegerField(default=0)
+    brief_due_at = models.DateTimeField("가이드 전달 기한", null=True, blank=True)
+    plan_due_at = models.DateTimeField("기획안 제출 기한", null=True, blank=True)
+    plan_review_due_at = models.DateTimeField("기획안 검수 기한", null=True, blank=True)
+    draft_due_at = models.DateTimeField("초안 제출 기한", null=True, blank=True)
+    draft_review_due_at = models.DateTimeField("초안 검수 기한", null=True, blank=True)
+    publication_due_at = models.DateTimeField("공개 기한", null=True, blank=True)
+    settlement_due_at = models.DateTimeField("외부 지급 보고 기한", null=True, blank=True)
+    note = models.CharField("변경 사유·안내", max_length=300, blank=True)
+    proposed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    business_approved_at = models.DateTimeField(null=True, blank=True)
+    creator_approved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "협업 일정안"
+        verbose_name_plural = "협업 일정안"
+        ordering = ["version"]
+        constraints = [models.UniqueConstraint(fields=["offer", "version"], name="one_schedule_plan_per_version")]
+
+    @property
+    def confirmed(self):
+        return bool(self.business_approved_at and self.creator_approved_at)
 
 
 class Message(models.Model):

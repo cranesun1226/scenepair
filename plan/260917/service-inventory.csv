@@ -1,0 +1,60 @@
+service,region,archetype,matching_mode,post_match_pattern,trust_or_qc,payment_or_resolution,source_url,source_type,confidence,notes
+크몽,KR,상품형 재능 마켓·기업 외주,상품 검색·문의·기업 담당 매칭,"요구사항→진행→결과물→수정→구매자 확인","판매자 프로필·포트폴리오·평점·기업용 검증","에스크로·결과물 확인·자동 확정 안내",https://kmong.com/;https://kmong.com/seller/become-a-seller;https://support.kmong.com/hc/ko/articles/13179212554137--%EC%84%9C%EB%B9%84%EC%8A%A4-%EC%86%8C%EA%B0%9C-%EC%89%BD%EA%B3%A0-%ED%8E%B8%ED%95%98%EA%B3%A0-%EC%95%88%EC%A0%84%ED%95%9C-%ED%81%AC%EB%AA%BD-%EC%9D%B4%EC%9A%A9-%EB%B0%A9%EB%B2%95,official_home+official_help,high,상품형 서비스의 진행·수정·확정 규칙을 직접 확인
+숨고,KR,역경매·지역 서비스,요청서→여러 견적→채팅·전화→고용·예약,"요청 조건·일정·금액 기록→완료 확인→후기","고수 프로필·평점·후기·일부 검증 배지","숨고페이·완료 확인·품질 보증·증거 기반 분쟁",https://soomgo.com/;https://frontend-next.soomgo.com/prices/%EC%B2%AD%EC%86%8C-%EB%8F%84%EC%9A%B0%EB%AF%B8;https://help.soomgo.com/hc/ko/articles/60846920110233--%EB%B6%84%EC%9F%81-%EC%88%A8%EA%B3%A0%ED%8E%98%EC%9D%B4%EB%A1%9C-%EC%95%88%EC%A0%84%ED%95%98%EA%B2%8C-%EA%B1%B0%EB%9E%98%ED%95%98%EB%A0%A4%EB%A9%B4-%EB%AC%B4%EC%97%87%EC%9D%84-%ED%99%95%EC%9D%B8%ED%95%B4%EC%95%BC-%ED%95%98%EB%82%98%EC%9A%94,official_home+official_help,high,역경매의 강점과 리드 이탈 위험을 함께 참고
+위시켓,KR,관리형 IT 프로젝트,프로젝트 공고→제안서·비교 견적→매니저 상담→선정,"계약일·지급일·검수·납기·완료를 매니저가 안내","신원·레퍼런스·리뷰·전문가 등급","안심계약·결과물 확인·안심중재",https://www.wishket.com/;https://www.wishket.com/news-center/detail/243/;https://www.wishket.com/trust-safety/,official_home+official_help,high,운영형 매칭·매니저·분쟁 절차를 직접 확인
+김과외,KR,교육·개인 매칭,추천 또는 조건 검색→상담→체험·수업,"상담·체험·후기·평판·안전 기능","신원·학력 검증·리뷰·이상 계정 모니터링","안전 연락·고객센터 중심",https://kimstudy.com/;https://apps.apple.com/kr/app/%EA%B9%80%EA%B3%BC%EC%99%B8-%EB%8C%80%ED%95%9C%EB%AF%BC%EA%B5%AD-%EB%8C%80%ED%91%9C-%ED%94%8C%EB%9E%AB%ED%8F%BC/id1392809044,official_home+official_app,high,매칭 전 신뢰와 매칭 후 안전을 참고
+탈잉,KR,클래스·전문가,클래스·코칭 상품 탐색→결제·수강,"커리큘럼·후기·수강 경험","강사 프로필·리뷰","상품 결제·환불 정책",https://taling.me,official_home,medium,교육 상품형 인접 모델
+클래스101,KR,교육·콘텐츠 구독,콘텐츠·클래스 탐색→수강,"커리큘럼·콘텐츠·커뮤니티","강사·콘텐츠 리뷰","구독·상품 환불 정책",https://class101.net,official_home,medium,교육 콘텐츠형 인접 모델
+라우드소싱,KR,디자인 콘테스트,브리프→다수 시안→우승 후보·심사→핸드오버,"심사·우승작 선택·후속 수정","포트폴리오·참여작·심사","콘테스트 상금·우승 후 전달",https://help.loud.kr/hc/ko/sections/4415626743193-%EC%BD%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EC%8B%AC%EC%82%AC,official_help,high,콘테스트 심사 패턴을 참고
+크라우드웍스,KR,작업자·데이터 품질,Task·시나리오 설계→작업자 매칭→제출→자동·사람 검수,"Task·Scenario·Sub-Task 구조화·수정","자동 QC·전문 검수·품질 기준","작업 완료·검수·정산",https://www.crowdworks.ai/data/physicalai,official_product,high,검수자와 작업자를 분리하는 품질 모델
+Talentbank,KR,검증 전문가·프로젝트,프로젝트 상품·전문가 검색→기업 의뢰,"기간·예상금액·문제 해결 프로젝트","전문가 경력·레퍼런스","프로젝트 기반 보상",https://www.talentbank.co.kr/common/expertListIndex,official_home,high,기업 문제 해결형 인접 모델
+REVU,KR,인플루언서 캠페인,모집·지원→선정→콘텐츠 제출→검수→배포,"알림·리마인드·대시보드·결과 보고","캠페인·콘텐츠 데이터","캠페인 운영·정산",https://corp.revu.net/en-US/service;https://intro.revu.link/en/,official_home+official_product,high,크리에이터 캠페인 수명주기 참고
+크리플래닛,KR,인플루언서 운영 대행,추천·모집→선정→커뮤니케이션→콘텐츠→보고,"가이드라인·콘텐츠 검수·운영 대행","크리에이터 적합도·직접 운영","캠페인 운영·정산",https://www.biz.creplanet.co.kr/,official_home,high,서비스 자기소개 기준으로 표시
+Infls AI,KR,크리에이터 캠페인·거래,검색→비교→가격→아웃리치→전자계약→보고,"게시 전 검수·10% reserve·마일스톤을 자기소개","프로필·소셜 데이터","에스크로·분쟁 중재를 자기소개",https://infls.ai/guide/overview,official_help,medium,신규 서비스 자기소개·실사용 범위 별도 확인
+Krewpick,KR,인플루언서 커머스,적합도 제안→선정→링크·콘텐츠→판매·정산,"콘텐츠 관리·검수·배송","크리에이터 적합도·성과","판매 링크·정산·배송",https://krewpick.co.kr/,official_home,medium,서비스 자기소개 기준으로 표시
+카페24 Creator Marketing,KR,쇼핑몰 내 크리에이터 캠페인,캠페인 등록→지원→선정→콘텐츠 검수→정산,"브랜디드/PPL·체험단·공동구매 유형별 흐름","쇼핑몰·크리에이터 캠페인 관리","결제·정산·조회수·매출·ROAS 보고",https://support.cafe24.com/hc/ko/articles/57113877090585-%EC%B9%B4%ED%8E%98%EC%8A%9824-%ED%81%AC%EB%A6%AC%EC%97%90%EC%9D%B4%ED%84%B0-%EB%A7%88%EC%BC%80%ED%8C%85-%EC%95%8C%EC%95%84%EB%B3%B4%EA%B8%B0,official_help,high,캠페인 유형 분리와 보고 화면 참고
+미소,KR,홈서비스·예약,서비스·시간·지역 선택→예약→방문 완료,"자동 일정·결제·반복 플랜","파트너 평점·후기·품질 관리","예약 결제·품질 보증·고객센터",https://www.miso.kr/carwash,official_product,high,반복 서비스와 품질 보증 패턴 참고
+Startover,KR,매장 거래·시공 연결,매장 등록→인수자·철거·인테리어 매칭→계약,"운영팀 검수·표준계약서·단계별 검수","운영팀 승인 매물","에스크로·단계별 정산을 자기소개",https://startover.co.kr/,official_home,medium,서비스 자기소개 기준으로 표시
+크렐로,KR,제조·공정 매칭,생산자 매칭→공정 설계→생산→품질 검수,"PM 밀착 관리·공정 공개·품질 검수","생산자·공장·품질 기준","견적·생산·배송",https://creallo.com/ko,official_home,high,공정과 품질 책임자 분리 참고
+공팔리터,KR,체험단·리뷰,제품·캠페인 모집→체험→리뷰 제출,"콘텐츠·후기·캠페인 운영","참여자·콘텐츠 기준","제품 제공·보상",,market_scan,low,공식 자료 재확인 필요
+리뷰플레이스,KR,체험단·리뷰,캠페인 지원→선정→방문·콘텐츠 제출,"방문·콘텐츠·후기 관리","참여자·후기","제품·방문 제공·보상",,market_scan,low,공식 자료 재확인 필요
+유커넥,KR,인플루언서 캠페인,캠페인 모집·선정→콘텐츠·성과,"캠페인 운영·성과 관리","인플루언서 데이터","캠페인 보상·정산",,market_scan,low,공식 자료 재확인 필요
+CUPPA,KR,게임 크리에이터 마켓,게임·크리에이터 연결→콘텐츠·조회수 보상,"게임별 콘텐츠·조회수","크리에이터·콘텐츠","조회수 기반 보상",https://www.cuppa.co.kr/,official_home,medium,게임 크리에이터 인접 모델
+프레이픽,KR,숏폼 제작·인플루언서,브랜드 요구→출연자·콘텐츠 제작,"룩앤필·제품별 검수 항목","출연자·콘텐츠 품질","제작비·캠페인 운영",https://prefic.co.kr/,official_home,medium,서비스 자기소개 기준으로 표시
+Fiverr,Global,상품형 재능 마켓,검색·제안·거래,상품 패키지→주문 전 요청→제출→수정·해결,"판매자 프로필·리뷰·요청 전 정렬","플랫폼 결제·부분 환불·해결센터",https://www.fiverr.com;https://help.fiverr.com/hc/en-us/articles/36625767376017-Managing-orders-with-Request-to-order;https://help.fiverr.com/hc/en-us/articles/37332596984849-Partial-refunds,official_home+official_help,high,상품·부분 해결·빠른 응답 참고
+Upwork,Global,역경매·프로젝트 관리,검색·제안·거래,guided post→제안·고용→workroom→마일스톤→검수,"포트폴리오·리뷰·AI 보조·workroom","마일스톤·14일 검토·분쟁·지급 보호",https://www.upwork.com/i/how-it-works/client/;https://support.upwork.com/hc/en-us/articles/44564821903763-Understanding-milestones-on-fixed-price-contracts;https://support.upwork.com/hc/en-us/articles/6033145650963-Contract-Workroom-for-freelancers,official_home+official_help,high,프로젝트 관리의 대표 기준
+Toptal,Global,고신뢰 큐레이션,검색·제안·거래,기업 요구→내부 선별→매칭→trial,"심사·시험 프로젝트·domain expert","trial·재매칭·3% 미만 수용을 자기소개",https://www.toptal.com/how;https://www.toptal.com/faq,official_home+official_help,high,서비스 자기소개 기준으로 표시
+99designs,Global,콘테스트·디자인 핸드오버,검색·제안·거래,브리프→콘테스트·1-to-1→우승 선택→수정→파일·권리,"브리프·우승 후보·핸드오버","결과물 승인·자동 지급·디자인 양도",https://99designs.com/how-it-works;https://support.99designs.com/hc/en-us/articles/204108779-What-is-the-design-handover,official_home+official_help,high,수정·최종 파일·권리 참고
+PeoplePerHour,Global,역경매·오퍼,검색·제안·거래,프로젝트 게시·AI 제안→선정→project stream,"프로젝트 스트림·파일·피드백","예치금·자동 해제·분쟁",https://www.peopleperhour.com/how-it-works;https://support.peopleperhour.com/hc/en-us/articles/205217357-Escrow,official_home+official_help,high,스트림·예치 단위 참고
+Contra,Global,프리랜서 프로젝트,검색·제안·거래,프로필·프로젝트→계약→작업·승인,"프로젝트 범위·지급·일정·계약","고정·시간제 예치·승인·분쟁 지원",https://contra.com/;https://help.contra.com/en/articles/9322763-paid-projects,official_home+official_help,high,프로젝트 객체 참고
+Malt,Global,프리랜서 관리,검색·제안·거래,기업 요구→프리랜서·계약→프로젝트,"계약·월 단위·송장","선지급·송장·지급",https://www.malt.com/en-gb/;https://help.malt.com/kb/guide/en/how-payment-works-uwVsgBYBcm/Steps/2726093,official_home+official_help,high,계약·송장 참고
+Freelancer.com,Global,역경매·마일스톤,검색·제안·거래,프로젝트 게시→제안→마일스톤→제출,"프로필·리뷰·마일스톤","마일스톤 증거·분쟁",https://www.freelancer.com/faq/topic.php?id=25,official_help,high,분쟁 단위를 참고
+Thumbtack,Global,지역 서비스 견적,검색·제안·거래,서비스·지역 검색→프로필·리뷰→채팅·가격→예약,"검증 리뷰·비용 가이드","앱 내 예약·거래",https://www.thumbtack.com/how-it-works,official_home,high,견적·예약 전환 참고
+Bark,Global,리드 판매형 역경매,검색·제안·거래,요청 질문→매칭→전문가가 리드 선택,"Verified 배지·리뷰·평점·일부만 검증","리드당 비용·직접 거래",https://help.bark.com/hc/en-sg/articles/13342669635484-What-is-Bark-and-how-does-it-work;https://help.bark.com/hc/en-us/articles/17035153606044-Are-professionals-verified-on-Bark,official_help,high,리드 모델과 검증 배지 한계 참고
+Taskrabbit,Global,지역 서비스 예약,검색·제안·거래,카테고리·지역→시간·가격·리뷰 필터→예약·채팅,"프로필·리뷰·플랫폼 결제 원칙","완료 후 리뷰·품질 이슈·지원",https://support.taskrabbit.com/hc/en-us/articles/46260422073755-How-Do-I-Hire-a-Tasker;https://support.taskrabbit.com/hc/en-us/articles/46260428700059-How-Do-I-Leave-a-Review,official_help,high,예약·완료 후 리뷰 참고
+Angi,Global,주택 서비스 견적·예약,검색·제안·거래,비교·조사→견적·예약,"승인 전문가·리뷰 무결성·표준","불만 해결·보증 정책",https://www.angi.com/faq/;https://legal.angi.com/,official_home+official_policy,high,전문가 기준·불만 처리 참고
+Collabstr,Global,크리에이터 상품·거래,검색·제안·거래,크리에이터 서비스 검색→구매·커스텀 오퍼→제출→승인,"신원·소셜 감사·이전 브랜드 거래","결제 보류·72시간 수락·72시간 수정·분쟁",https://collabstr.com/faq;https://collabstr.com/features/approve-and-pay/,official_help+observed_public_ui,high,크리에이터 거래의 직접 참고
+Aspire,Global,크리에이터 캠페인 운영,검색·제안·거래,크리에이터 검색·지원→브리프→콘텐츠→검수→게시·지급,"가이드라인·콘텐츠 필드·팀 승인","검수 기한·자동 승인·지급 단계",https://www.aspire.io/platform/manage;https://help.aspireiq.com/en/articles/7931868-how-to-set-up-a-brief-template;https://help.aspireiq.com/en/articles/5674125-how-do-i-review-content,official_product+official_help,high,브리프·체크리스트·승인 참고
+GRIN,Global,인플루언서 CRM·캠페인,검색·제안·거래,creator sourcing→activation→task·콘텐츠→승인·리포트,"creator score·콘텐츠 승인 이력·권리","지급·tracking·캠페인 관리",https://help.grin.co/docs/setting-up-your-campaign;https://help.grin.co/docs/approving-content,official_help,high,대규모 캠페인 운영 참고
+Billo,Global,UGC 생산,검색·제안·거래,브리프·선별 질문→지원→선정·제품→업로드→내부 QC→수정·승인,"내부 품질 확인·수정 2회","승인 시 라이선스·소유권",https://help.billo.app/en/articles/5279357-getting-started-guide-for-brands;https://help.billo.app/en/articles/10368596-how-does-billo-work,official_help,high,UGC QC와 권리 참고
+JoinBrands,Global,UGC·게시 캠페인,검색·제안·거래,작업 선택→제작→승인→지급,"엄격한 기한·수정 최소화","승인 후 virtual wallet",https://joinbrands.com/creator/;https://joinbrands.com/solutions/,official_home,high,정액 작업·기한 참고
+Insense,Global,UGC·광고 소재,검색·제안·거래,지원→초안→브랜드 승인→피드백→최종→지급,"브랜드 승인·요구사항","요건 완료 후 wallet 지급",https://help-creators.insense.pro/4524,official_help,high,제출·피드백·지급 참고
+Cohley,Global,선별형 크리에이터,검색·제안·거래,사람 중심 지원·포트폴리오 검토→paid brief→제출·승인,"human review·소셜·포트폴리오·인증 통계","승인·지급 상태·30일 지급 일정 안내",https://www.cohley.com/creators;https://www.cohley.com/faq,official_home+official_help,high,선별과 운영 이력 참고
+CreatorIQ,Global,엔터프라이즈 인플루언서 CRM,검색·제안·거래,크리에이터 검색·초대→캠페인 운영,"크리에이터 데이터·성과·권리","계약·지급·성과",https://www.creatoriq.com/,official_home,medium,시장 스캔
+Captiv8,Global,엔터프라이즈 인플루언서 CRM,검색·제안·거래,검색·캠페인→콘텐츠·성과,"소셜 분석·캠페인 데이터","캠페인 지급·리포트",https://captiv8.io/,official_home,medium,시장 스캔
+Mavrck,Global,인플루언서 캠페인 운영,검색·제안·거래,발견·모집→콘텐츠·성과,"크리에이터·캠페인 데이터","캠페인·커머스 성과",https://www.mavrck.co/,official_home,medium,시장 스캔
+Modash,Global,크리에이터 검색·분석,검색·제안·거래,검색·필터→리스트·분석,"소셜·오디언스 분석","SaaS형 캠페인 관리",https://www.modash.io/,official_home,medium,발견·분석 인접 모델
+Heepsy,Global,크리에이터 검색·분석,검색·제안·거래,검색·필터→캠페인 탐색,"소셜·오디언스 지표","SaaS·캠페인 관리",https://www.heepsy.com/,official_home,medium,발견·분석 인접 모델
+Influencity,Global,인플루언서 플랫폼,검색·제안·거래,검색·분석→캠페인·보고,"오디언스 분석·캠페인 데이터","캠페인·보고",https://influencity.com/,official_home,medium,시장 스캔
+Kolsquare,Global,KOL 캠페인 운영,검색·제안·거래,검색·캠페인→콘텐츠·성과,"KOL 데이터·분석","캠페인·보고",https://www.kolsquare.com/,official_home,medium,시장 스캔
+LTK,Global,크리에이터 커머스,검색·제안·거래,크리에이터·상품→콘텐츠·affiliate,"크리에이터·상품 데이터","affiliate·판매 성과",https://company.shopltk.com/,official_home,medium,커머스 인접 모델
+TRIBE,Global,크리에이터 브리프·콘텐츠,검색·제안·거래,브랜드 브리프→크리에이터 지원→콘텐츠,"브리프·콘텐츠 검수","캠페인 보상",https://www.tribegroup.co/,official_home,medium,시장 스캔
+Trend.io,Global,UGC·콘텐츠 제작,검색·제안·거래,브리프→제작자→콘텐츠·수정,"콘텐츠 품질·브리프","제작비·라이선스",https://www.trend.io/,official_home,medium,시장 스캔
+MentorCruise,Global,멘토 매칭,검색·제안·거래,프로필·조건→멘토 매칭→정기 세션,"프로필·후기·적합성","구독·정기 결제",https://mentorcruise.com/,official_home,medium,반복 협업·재구매 참고
+Superprof,Global,교육·개인 매칭,검색·제안·거래,과목·지역 검색→연락·수업,"프로필·평점·후기","수업료·플랫폼 정책",https://www.superprof.com/,official_home,medium,교육 인접 모델
+Preply,Global,온라인 튜터 매칭,검색·제안·거래,목표·필터→trial→정기 수업,"튜터 프로필·리뷰·trial","구독·trial·환불 정책",https://preply.com/,official_home,medium,trial·재매칭 참고
+Wyzant,Global,교육·개인 매칭,검색·제안·거래,과목·지역→튜터 선택→수업,"프로필·리뷰·신원","플랫폼 결제·정책",https://www.wyzant.com/,official_home,medium,교육 인접 모델
+Catalant,Global,전문가 프로젝트,검색·제안·거래,기업 문제→전문가 큐레이션→프로젝트,"경력·기업 검증·매니저","프로젝트 계약·지급",https://gocatalant.com/,official_home,medium,기업 프로젝트 인접 모델
+Braintrust,Global,전문 인력 네트워크,검색·제안·거래,기업 요구→전문가 매칭→계약·업무,"네트워크·경력·추천","계약·지급",https://www.usebraintrust.com/,official_home,medium,전문 인력 인접 모델
+Worksome,Global,프리랜서 관리,검색·제안·거래,기업·프리랜서→계약·워크플로,"컴플라이언스·계약·승인","송장·지급·분류",https://www.worksome.com/,official_home,medium,계약 운영 인접 모델
+Deel contractor,Global,계약·프리랜서 지급,검색·제안·거래,계약 생성→서명→송장·지급,"계약·컴플라이언스","글로벌 지급·세금 지원",https://www.deel.com/,official_home,medium,결제·법무 인접 모델

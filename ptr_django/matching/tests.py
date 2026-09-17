@@ -177,6 +177,11 @@ class MatchingTests(TestCase):
         self.assertIsNotNone(browser.get("/api/business/auth/me/").json()["business"])
         self.assertIsNone(browser.get("/api/auth/me/", HTTP_HOST="localhost:3100").json()["user"])
 
+    def test_loopback_alias_can_open_business_session(self):
+        response = Client(HTTP_HOST="127.0.0.1:3200").get("/api/business/auth/me/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("porturun_business_csrf", response.cookies)
+
     def test_wrong_surface_and_other_owners_are_rejected(self):
         self.assertEqual(self.creator.get("/api/business/campaigns/").status_code, 404)
         other_client = Client(HTTP_HOST="localhost:3100")

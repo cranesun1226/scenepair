@@ -6,7 +6,6 @@ import secrets
 import uuid
 from datetime import timedelta
 from functools import wraps
-from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model, login
@@ -19,6 +18,8 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from config.surfaces import host_matches_surface
+
 from . import kakao
 from .models import KakaoAttempt, KakaoIdentity
 
@@ -28,10 +29,9 @@ def digest(value):
 
 
 def surface(request):
-    host = request.get_host().lower()
-    if host == urlsplit(settings.INFLUENCER_SITE_URL).netloc.lower():
+    if host_matches_surface(request.get_host(), settings.INFLUENCER_SITE_URL):
         return "creator"
-    if host == urlsplit(settings.ADVERTISER_SITE_URL).netloc.lower():
+    if host_matches_surface(request.get_host(), settings.ADVERTISER_SITE_URL):
         return "business"
     return None
 
