@@ -15,6 +15,7 @@ fi
 
 validate() {
     "${compose[@]}" config --quiet
+    "${compose[@]}" run --rm --no-deps gateway nginx -t
     "${compose[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
 }
 
