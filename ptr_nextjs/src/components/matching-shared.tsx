@@ -38,7 +38,7 @@ function SharedStatistics({ offer }: { offer: Offer }) {
   return <>{summary ? <div className="offer-stats"><span>최근 28일 유효 조회 <strong>{number(summary.engagedViews)}회</strong></span><span>최근 28일 조회 <strong>{number(summary.views)}회</strong></span><p className="small-muted">YouTube 인증 데이터 · 수집 {timestamp(offer.reports.summary.collected_at)} · 향후 광고 성과를 보장하지 않습니다.</p></div> : null}{Object.entries(offer.reports).filter(([key]) => key !== "summary").map(([key, report]) => <details key={key}><summary>{key === "demographics" ? "연령·성별" : "국가별 시청자"} · 공유 승인 데이터</summary><div className="shared-rows">{report.rows.map((row, index) => <p key={index}>{Object.entries(row).map(([field, value]) => `${field === "country" ? "국가" : field === "ageGroup" ? "연령" : field === "gender" ? "성별" : field === "viewerPercentage" ? "시청자 비율" : field === "views" ? "조회수" : field}: ${field === "country" ? countryLabel(String(value)) : field === "gender" ? value === "male" ? "남성" : value === "female" ? "여성" : "기타" : value}`).join(" · ")}</p>)}</div><p className="small-muted">수집 {timestamp(report.collected_at)}</p></details>)}</>;
 }
 
-function OfferCard({ offer, side, csrf, reload, setError }: { offer: Offer; side: "business" | "creator"; csrf: string; reload: () => Promise<void>; setError: (error: string) => void }) {
+export function OfferCard({ offer, side, csrf, reload, setError, showRoom = true }: { offer: Offer; side: "business" | "creator"; csrf: string; reload: () => Promise<void>; setError: (error: string) => void; showRoom?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
@@ -82,7 +82,7 @@ function OfferCard({ offer, side, csrf, reload, setError }: { offer: Offer; side
     {offer.final_terms ? <section className="final-terms"><h4>최종 거래 조건 · 버전 {offer.terms_version}</h4><p className="preserve-text">{offer.final_terms}</p><p className="small-muted">포투런 이용료는 무료입니다. 광고 보수 지급·계약은 외부에서 진행합니다. 양쪽이 같은 버전을 승인해야 조건이 확정됩니다.</p>{offer.status === "SELECTED" && active ? <button className="button primary" disabled={busy || approved === offer.terms_version} onClick={() => void act("approve_terms", { terms_version: offer.terms_version })}>{approved === offer.terms_version ? "승인 완료 · 상대방 확인 대기" : "최종 조건 승인"}</button> : null}</section> : null}
     {["INTERESTED", "SELECTED", "CONFIRMED"].includes(offer.status) ? (() => {
       const manage = <>
-        <CollabRoom offer={offer} side={side} csrf={csrf} onChanged={reload} />
+        {showRoom ? <CollabRoom offer={offer} side={side} csrf={csrf} onChanged={reload} /> : null}
         {["SELECTED", "CONFIRMED"].includes(offer.status) ? <section className="contact-sharing"><label className="consent"><input type="checkbox" className="check" checked={offer.contact_consent} disabled={busy} onChange={e => void act("contact", { consent: e.target.checked })} /><span>이 상대방에게 확인된 계정 이메일 공유를 승인합니다. 양쪽이 승인할 때만 표시됩니다.</span></label>{offer.contacts ? <p className="preserve-text">기업: {offer.contacts.business}<br />유튜버: {offer.contacts.creator}</p> : null}</section> : null}
         {side === "creator" ? <button className="button quiet" disabled={busy} onClick={() => void act("revoke_share")}>기업에 대한 정보 공유 철회</button> : null}
       </>;

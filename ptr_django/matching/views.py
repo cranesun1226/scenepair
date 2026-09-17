@@ -13,7 +13,7 @@ from django.conf import settings
 from django.contrib.auth import logout
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.mail import send_mail
-from django.db import close_old_connections, transaction
+from django.db import IntegrityError, close_old_connections, transaction
 from django.http import (
     HttpResponse,
     HttpResponseNotAllowed,
@@ -41,6 +41,8 @@ from .forms import BusinessForm, CampaignForm, CollaborationForm
 from .models import (
     BusinessAccount,
     Campaign,
+    CampaignMessage,
+    CampaignReadCursor,
     CollaborationProfile,
     ContactPreference,
     CorporateEmailChallenge,
@@ -60,6 +62,7 @@ from .services import (
     notify,
     safe_document,
 )
+from .workspace import campaign_next_action, offer_next_action, schedule_state
 
 
 def surface_api(side, authenticated=True):
@@ -301,7 +304,18 @@ def delete_document(request, document_id):
     return JsonResponse({"ok": True})
 
 
-def campaign_data(campaign):
+def consultation_summary(campaign, user):
+    last = campaign.consultation_messages.order_by("-id").first()
+    cursor = CampaignReadCursor.objects.filter(campaign=campaign, user=user).first()
+    last_read = cursor.last_read_id if cursor else 0
+    return {
+        "unread": campaign.consultation_messages.filter(id__gt=last_read, side="operator").count(),
+        "last_text": last.text[:80] if last else "",
+        "last_at": last.created_at if last else None,
+    }
+
+
+def campaign_data(campaign, user=None):
     fields = [
         "title",
         "brand",
@@ -325,6 +339,8 @@ def campaign_data(campaign):
         "id": str(campaign.pk),
         **{key: getattr(campaign, key) for key in fields},
         "status_label": campaign.get_status_display(),
+        "next_action": campaign_next_action(campaign),
+        "consultation": consultation_summary(campaign, user) if user else None,
     }
 
 
@@ -334,7 +350,7 @@ def campaigns(request):
     return JsonResponse(
         {
             "campaigns": [
-                campaign_data(c)
+                campaign_data(c, request.user)
                 for c in Campaign.objects.filter(business__user=request.user).order_by(
                     "-created_at"
                 )
@@ -377,8 +393,85 @@ def save_campaign(request, campaign_id=None):
         campaign=campaign,
     )
     return JsonResponse(
-        {"campaign": campaign_data(campaign)}, status=201 if not campaign_id else 200
+        {"campaign": campaign_data(campaign, request.user)}, status=201 if not campaign_id else 200
     )
+
+
+def consultation_message_data(item, user):
+    return {
+        "id": item.pk,
+        "kind": "TEXT",
+        "side": item.side,
+        "text": item.text,
+        "payload": {},
+        "mine": item.author_id == user.pk if item.author_id else False,
+        "created_at": item.created_at,
+    }
+
+
+@surface_api("business")
+@require_GET
+def campaign_consultation(request, campaign_id):
+    campaign = Campaign.objects.get(pk=campaign_id, business__user=request.user)
+    before = request.GET.get("before")
+    try:
+        before_id = int(before) if before else 0
+    except ValueError:
+        raise ValidationError("메시지 위치를 확인해 주세요.") from None
+    query = campaign.consultation_messages
+    if before_id:
+        query = query.filter(id__lt=before_id)
+    messages = list(query.order_by("-id")[:100])[::-1]
+    cursor = CampaignReadCursor.objects.filter(campaign=campaign, user=request.user).first()
+    return JsonResponse({
+        "messages": [consultation_message_data(item, request.user) for item in messages],
+        "has_more": bool(messages and campaign.consultation_messages.filter(id__lt=messages[0].pk).exists()),
+        "last_id": campaign.consultation_messages.order_by("-id").values_list("id", flat=True).first() or 0,
+        "last_read": cursor.last_read_id if cursor else 0,
+        "open": campaign.status not in (Campaign.Status.DRAFT, Campaign.Status.CLOSED, Campaign.Status.COMPLETED),
+    })
+
+
+@surface_api("business")
+@require_POST
+@transaction.atomic
+def campaign_consultation_message(request, campaign_id):
+    campaign = Campaign.objects.select_for_update().get(pk=campaign_id, business__user=request.user)
+    if campaign.status in (Campaign.Status.DRAFT, Campaign.Status.CLOSED, Campaign.Status.COMPLETED):
+        raise ValidationError("상담 메시지를 남길 수 없는 의뢰입니다.")
+    data = body(request)
+    message_text = str(data.get("text", "")).strip()
+    client_key = str(data.get("client_key", "")).strip()
+    if not message_text or len(message_text) > 3000 or len(client_key) > 64:
+        raise ValidationError("메시지는 1~3000자로 입력해 주세요.")
+    if client_key:
+        existing = campaign.consultation_messages.filter(author=request.user, client_key=client_key).first()
+        if existing:
+            return JsonResponse({"message": consultation_message_data(existing, request.user)})
+    try:
+        with transaction.atomic():
+            item = CampaignMessage.objects.create(
+                campaign=campaign, author=request.user, side="business", text=message_text, client_key=client_key
+            )
+    except IntegrityError:
+        item = campaign.consultation_messages.get(author=request.user, client_key=client_key)
+        return JsonResponse({"message": consultation_message_data(item, request.user)})
+    return JsonResponse({"message": consultation_message_data(item, request.user)}, status=201)
+
+
+@surface_api("business")
+@require_POST
+def campaign_consultation_read(request, campaign_id):
+    campaign = Campaign.objects.get(pk=campaign_id, business__user=request.user)
+    try:
+        requested = max(0, int(body(request).get("last_read_id", 0)))
+    except (TypeError, ValueError):
+        raise ValidationError("읽음 위치를 확인해 주세요.") from None
+    last = campaign.consultation_messages.order_by("-id").values_list("id", flat=True).first() or 0
+    cursor, _ = CampaignReadCursor.objects.get_or_create(campaign=campaign, user=request.user)
+    cursor.last_read_id = max(cursor.last_read_id, min(requested, last))
+    cursor.save(update_fields=["last_read_id", "updated_at"])
+    return JsonResponse({"ok": True})
 
 
 @surface_api("business")
@@ -398,7 +491,7 @@ def close_campaign(request, campaign_id):
             offer.channel.user,
             "creator",
             "기업이 캠페인 요청을 종료했습니다.",
-            target="ongoing",
+            target=f"offer:{offer.pk}",
         )
     log(request.user, "기업 요청 종료", campaign=campaign)
     return JsonResponse({"ok": True})
@@ -475,6 +568,7 @@ def room_summary(offer, user):
 
 
 def offer_data(offer, side, user=None):
+    effective_schedule, pending_schedule = schedule_state(offer, side)
     profile = CollaborationProfile.objects.filter(channel=offer.channel, available=True).first()
     sharing = (
         offer.share_consented_at
@@ -543,6 +637,9 @@ def offer_data(offer, side, user=None):
         else offer.creator_contact_consent,
         "contacts": contacts,
         "room": room_summary(offer, user) if user else None,
+        "schedule_effective": effective_schedule,
+        "schedule_pending": pending_schedule,
+        "next_action": offer_next_action(offer, side, effective_schedule, pending_schedule),
     }
 
 
@@ -594,7 +691,7 @@ def offer_action_view(side):
                 campaign.business.user,
                 "business",
                 "유튜버가 후보 정보 공유를 철회했습니다. 포투런이 진행 여부를 확인합니다.",
-                target="offers",
+                target=f"offer:{offer.pk}",
             )
             return JsonResponse({"ok": True})
         if campaign.status not in ACTIVE_CAMPAIGNS and not (
@@ -647,7 +744,7 @@ def offer_action_view(side):
                         campaign.business.user,
                         "business",
                         "참여 의향을 확인한 유튜버 후보가 도착했습니다.",
-                        target="offers",
+                        target=f"offer:{offer.pk}",
                     )
             log(request.user, "유튜버 제안 응답: " + action, campaign=campaign)
         elif side == "business" and action == "select":
@@ -671,7 +768,7 @@ def offer_action_view(side):
                 offer.channel.user,
                 "creator",
                 "기업이 협의를 요청했습니다. 포투런이 최종 조건을 조율합니다.",
-                target="ongoing",
+                target=f"offer:{offer.pk}",
             )
             log(request.user, "기업 후보 협의 요청", campaign=campaign)
         elif action == "approve_terms":
@@ -717,6 +814,35 @@ def offer_action_view(side):
         offer.save()
         confirm_if_approved(offer)
         return JsonResponse({"ok": True})
+
+    return view
+
+
+def schedule_ack_view(side):
+    @surface_api(side)
+    @require_POST
+    @transaction.atomic
+    def view(request, offer_id):
+        offer = get_offer(request, offer_id, side, lock=True)
+        if offer.status not in (MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED):
+            raise ValidationError("협의 중인 협업의 일정만 확인할 수 있습니다.")
+        plan = offer.schedule_plans.select_for_update().order_by("-version").first()
+        if not plan:
+            raise ValidationError("확인할 일정안이 없습니다.")
+        try:
+            version = int(body(request).get("version", 0))
+        except (TypeError, ValueError):
+            raise ValidationError("일정안 버전을 확인해 주세요.") from None
+        if version != plan.version:
+            raise ValidationError("최신 일정안을 다시 확인해 주세요.")
+        field = "business_approved_at" if side == "business" else "creator_approved_at"
+        if not getattr(plan, field):
+            setattr(plan, field, timezone.now())
+            plan.save(update_fields=[field])
+            rooms.record(offer, f"협업 일정안 v{plan.version}을 {('기업' if side == 'business' else '유튜버')}가 확인했습니다.")
+            if plan.confirmed:
+                rooms.record(offer, f"협업 일정안 v{plan.version}의 기한이 양측 확인으로 확정되었습니다.")
+        return JsonResponse({"schedule": schedule_state(offer, side)})
 
     return view
 

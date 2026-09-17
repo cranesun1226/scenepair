@@ -1,0 +1,195 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { timestamp } from "@/lib/creator-api";
+import { matchingApi, type Campaign, type Consultation, type NextAction, type Offer, type RoomMessage, type SchedulePlan } from "@/lib/matching-api";
+import { CollabRoom } from "./collab-room";
+import { OfferCard } from "./matching-shared";
+import { Badge } from "./ui";
+
+type Side = "business" | "creator";
+type RoomItem = { id: string; kind: "campaign" | "offer"; title: string; subtitle: string; status: string; lastText: string; lastAt: string | null; unread: number; action: NextAction; campaign?: Campaign; offer?: Offer };
+const ACTORS: Record<string, string> = { business: "광고주", creator: "크리에이터", operator: "포투런", none: "완료" };
+const SCHEDULE_ROWS: { key: keyof SchedulePlan; label: string }[] = [
+  { key: "brief_due_at", label: "가이드 전달" },
+  { key: "plan_due_at", label: "기획안 제출" },
+  { key: "plan_review_due_at", label: "기획안 검수" },
+  { key: "draft_due_at", label: "초안 제출" },
+  { key: "draft_review_due_at", label: "초안 검수" },
+  { key: "publication_due_at", label: "공개" },
+  { key: "settlement_due_at", label: "지급 완료 보고" },
+];
+
+function dateLabel(value: string | null) {
+  return value ? timestamp(value) : "기한 미정";
+}
+
+function buildItems(side: Side, campaigns: Campaign[], offers: Offer[]): RoomItem[] {
+  const requests: RoomItem[] = side === "business" ? campaigns.map(campaign => ({
+    id: `campaign:${campaign.id}`, kind: "campaign", campaign,
+    title: campaign.title || campaign.brand || "작성 중인 의뢰", subtitle: "포투런 상담",
+    status: campaign.status, lastText: campaign.consultation?.last_text || campaign.public_note || campaign.status_label,
+    lastAt: campaign.consultation?.last_at || campaign.created_at, unread: campaign.consultation?.unread || 0,
+    action: campaign.next_action,
+  })) : [];
+  const proposals: RoomItem[] = offers.map(offer => ({
+    id: `offer:${offer.id}`, kind: "offer", offer,
+    title: side === "business" ? offer.channel_title : offer.campaign.brand,
+    subtitle: `${offer.campaign.title || offer.campaign.brand} · ${offer.status_label}`,
+    status: offer.status, lastText: offer.room?.last_text || offer.operator_note || offer.status_label,
+    lastAt: offer.room?.last_at || offer.updated_at, unread: offer.room?.unread || 0,
+    action: offer.next_action,
+  }));
+  return [...requests, ...proposals];
+}
+
+function isHistory(item: RoomItem) {
+  return ["CLOSED", "COMPLETED"].includes(item.campaign?.status || item.offer?.campaign.status || "") ||
+    ["DECLINED", "EXPIRED", "WITHDRAWN"].includes(item.status);
+}
+
+function isMine(item: RoomItem, side: Side) {
+  return !isHistory(item) && item.action.actor === side;
+}
+
+function NextActionCard({ action, side }: { action: NextAction; side: Side }) {
+  const mine = action.actor === side;
+  return <div className={`workspace-next-action${mine ? " mine" : ""}`}>
+    <div><span className="workspace-next-caption">{mine ? "내 다음 행동" : "다음 진행"}</span><strong>{action.label}</strong><small>{ACTORS[action.actor]} 담당 · {dateLabel(action.due_at)}</small></div>
+  </div>;
+}
+
+function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer; side: Side; csrf: string; onChanged: () => Promise<void>; onError: (value: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const pending = offer.schedule_pending;
+  const effective = offer.schedule_effective;
+  async function approve() {
+    if (!pending) return;
+    setBusy(true); onError("");
+    try {
+      const prefix = side === "business" ? "business" : "matching";
+      await matchingApi(`${prefix}/offers/${offer.id}/schedule/ack/`, csrf, { version: pending.version });
+      await onChanged();
+    } catch (error) { onError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <section className="workspace-context-section">
+    <h3>협업 일정</h3>
+    {pending ? <div className="schedule-proposal"><strong>일정안 v{pending.version} · 양측 확인 대기</strong>{pending.note ? <p>{pending.note}</p> : null}<ScheduleRows plan={pending} />
+      {pending.mine_approved ? <p className="small-muted">확인 완료 · 상대방 확인을 기다립니다.</p> : <button className="button primary" disabled={busy} onClick={() => void approve()}>일정안 확인</button>}
+    </div> : null}
+    {effective ? <details open={!pending}><summary>확정된 일정 v{effective.version}</summary><ScheduleRows plan={effective} /></details> : !pending ? <p className="small-muted">포투런이 단계별 기한을 제안하면 양쪽이 확인합니다.</p> : null}
+  </section>;
+}
+
+function ScheduleRows({ plan }: { plan: SchedulePlan }) {
+  return <dl className="schedule-rows">{SCHEDULE_ROWS.filter(row => plan[row.key]).map(row => <div key={row.key}><dt>{row.label}</dt><dd>{dateLabel(plan[row.key] as string)}</dd></div>)}</dl>;
+}
+
+function ConsultationRoom({ campaign, csrf, onChanged, onError }: { campaign: Campaign; csrf: string; onChanged: () => Promise<void>; onError: (value: string) => void }) {
+  const [room, setRoom] = useState<Consultation>();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const lastIdRef = useRef(0);
+  const changedRef = useRef(onChanged);
+  const errorRef = useRef(onError);
+  useEffect(() => { changedRef.current = onChanged; errorRef.current = onError; }, [onChanged, onError]);
+  const load = useCallback(async (before = 0) => {
+    const data = await matchingApi<Consultation>(`business/campaigns/${campaign.id}/consultation/${before ? `?before=${before}` : ""}`);
+    if (before) setRoom(previous => previous ? { ...previous, has_more: data.has_more, messages: [...data.messages, ...previous.messages] } : data);
+    else {
+      setRoom(previous => previous && previous.messages.length > data.messages.length && previous.last_id === data.last_id ? previous : data);
+      if (data.last_id !== lastIdRef.current) { lastIdRef.current = data.last_id; void changedRef.current(); }
+      if (data.last_id > data.last_read) void matchingApi(`business/campaigns/${campaign.id}/consultation/read/`, csrf, { last_read_id: data.last_id }).then(() => changedRef.current()).catch(() => {});
+    }
+  }, [campaign.id, csrf]);
+  useEffect(() => {
+    void load().catch(error => errorRef.current((error as Error).message));
+    const timer = setInterval(() => void load().catch(() => {}), 5000);
+    return () => clearInterval(timer);
+  }, [load]);
+  useEffect(() => { if (room) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }); }, [room?.last_id]);
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = text.trim();
+    if (!value || busy) return;
+    setBusy(true); onError("");
+    try {
+      await matchingApi(`business/campaigns/${campaign.id}/consultation/messages/`, csrf, { text: value, client_key: crypto.randomUUID() });
+      setText(""); await load();
+    } catch (error) { onError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="consultation-room">
+    <div className="workspace-room-heading"><span>포투런 상담방</span><h2>{campaign.title || campaign.brand}</h2><p>광고 의뢰의 조건과 진행 안내를 이곳에서 확인하세요.</p></div>
+    <div className="workspace-conversation" ref={scrollRef}>
+      {room?.has_more ? <button className="button quiet" onClick={() => void load(room.messages[0]?.id)}>이전 메시지 더 보기</button> : null}
+      <div className="consultation-intro"><strong>광고 의뢰 접수</strong><p>{campaign.brand} · {campaign.format} · {campaign.schedule}</p><span>{campaign.public_note || campaign.status_label}</span></div>
+      {room?.messages.map((item: RoomMessage) => <div className={`room-bubble${item.mine ? " mine" : ""}`} key={item.id}>{!item.mine ? <small className="room-side">포투런</small> : null}<p>{item.text}</p><small className="room-time">{timestamp(item.created_at)}</small></div>)}
+    </div>
+    {room?.open ? <form className="room-composer" onSubmit={send}><textarea aria-label="상담 메시지 입력" maxLength={3000} rows={2} placeholder="포투런에 문의하거나 조건을 알려주세요" value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button type="submit" className="button primary" disabled={busy || !text.trim()}>보내기</button></form> : <p className="small-muted">상담이 종료되었습니다. 기록을 확인할 수 있습니다.</p>}
+  </div>;
+}
+
+export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onChanged, onNew, onEdit, onClose, onProfile }: { side: Side; campaigns?: Campaign[]; offers: Offer[]; csrf: string; onChanged: () => Promise<void>; onNew?: () => void; onEdit?: (campaign: Campaign) => void; onClose?: (campaign: Campaign) => void; onProfile: () => void }) {
+  const [selected, setSelected] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [error, setError] = useState("");
+  const [mobileDetail, setMobileDetail] = useState(false);
+  const reloadRef = useRef(onChanged);
+  useEffect(() => { reloadRef.current = onChanged; }, [onChanged]);
+  useEffect(() => {
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void reloadRef.current().catch(() => {}); }, 15000);
+    return () => clearInterval(timer);
+  }, []);
+  const items = useMemo(() => buildItems(side, campaigns, offers), [side, campaigns, offers]);
+  const active = useMemo(() => items.filter(item => !isHistory(item)).sort((a, b) => Number(isMine(b, side)) - Number(isMine(a, side)) || new Date(b.lastAt || 0).getTime() - new Date(a.lastAt || 0).getTime()), [items, side]);
+  const history = useMemo(() => items.filter(isHistory).sort((a, b) => new Date(b.lastAt || 0).getTime() - new Date(a.lastAt || 0).getTime()), [items]);
+  const visible = filter === "needs" ? active.filter(item => isMine(item, side)) : filter === "active" ? active : filter === "history" ? history : [...active, ...history];
+  const current = items.find(item => item.id === selected) || null;
+
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("thread") || "";
+    if (items.some(item => item.id === fromUrl)) { setSelected(fromUrl); setMobileDetail(true); }
+    else if (!selected || !items.some(item => item.id === selected)) setSelected(active[0]?.id || history[0]?.id || "");
+  }, [items, active, history, selected]);
+  useEffect(() => {
+    const handle = () => {
+      const fromUrl = new URLSearchParams(window.location.search).get("thread") || "";
+      if (items.some(item => item.id === fromUrl)) { setSelected(fromUrl); setMobileDetail(true); }
+    };
+    window.addEventListener("popstate", handle);
+    return () => window.removeEventListener("popstate", handle);
+  }, [items]);
+  function open(item: RoomItem) {
+    setSelected(item.id); setMobileDetail(true); setError("");
+    const url = new URL(window.location.href); url.searchParams.set("thread", item.id);
+    window.history.pushState(null, "", url);
+  }
+  function back() {
+    setMobileDetail(false);
+    const url = new URL(window.location.href); url.searchParams.delete("thread");
+    window.history.replaceState(null, "", url);
+  }
+  return <section className={`collaboration-workspace${mobileDetail ? " mobile-detail" : ""}`} aria-label="광고 협업">
+    <aside className="workspace-list"><div className="workspace-list-header"><h2>협업</h2>{side === "business" && onNew ? <button className="button primary" onClick={onNew}>+ 새 의뢰</button> : null}</div>
+      <div className="workspace-filters" role="group" aria-label="협업 목록 필터">{[["all", "전체"], ["needs", "응답 필요"], ["active", "진행 중"], ["history", "완료·종료"]].map(([key, label]) => <button key={key} type="button" className={filter === key ? "active" : ""} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}{key === "needs" ? ` ${active.filter(item => isMine(item, side)).length}` : ""}</button>)}</div>
+      <div className="workspace-room-list">{visible.length ? visible.map(item => <button className={`workspace-room-item${selected === item.id ? " selected" : ""}`} key={item.id} onClick={() => open(item)}><span className="workspace-room-icon">{item.kind === "campaign" ? "P" : item.title.charAt(0)}</span><span className="workspace-room-copy"><strong>{item.title}</strong><small>{item.subtitle}</small><span>{item.lastText}</span>{isMine(item, side) ? <em>내 행동: {item.action.label}</em> : null}</span>{item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>{item.unread > 9 ? "9+" : item.unread}</b> : null}</button>) : <p className="workspace-list-empty">표시할 협업이 없습니다.</p>}</div>
+    </aside>
+    <main className="workspace-main">{current ? <><div className="workspace-mobile-back"><button className="button quiet" onClick={back}>← 협업 목록</button></div>
+      {error ? <div role="alert" className="notice">{error}</div> : null}
+      <NextActionCard action={current.action} side={side} />
+      {current.offer?.schedule_pending ? <details className="workspace-main-schedule"><summary>협업 일정안 v{current.offer.schedule_pending.version} 확인</summary><SchedulePanel offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details> : null}
+      {current.kind === "campaign" && current.campaign ? current.campaign.status === "DRAFT" || current.campaign.status === "NEEDS_INFO" ? <div className="workspace-empty-detail"><h2>{current.title}</h2><p>의뢰 내용을 작성하면 포투런 상담방이 열립니다.</p><button className="button primary" onClick={() => onEdit?.(current.campaign!)}>의뢰서 이어쓰기</button></div> : <ConsultationRoom key={current.id} campaign={current.campaign} csrf={csrf} onChanged={onChanged} onError={setError} /> : null}
+      {current.kind === "offer" && current.offer ? ["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-offer-room"><div className="workspace-room-heading"><span>{current.subtitle}</span><h2>{current.title}</h2></div><CollabRoom key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div> : <div className="workspace-offer-intro"><h2>{current.title}</h2><p>제안 내용을 확인하고 참여 여부를 알려주세요.</p><OfferCard offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}
+    </> : <div className="workspace-empty-detail"><h2>진행 중인 협업을 여기서 확인하세요</h2><p>{side === "business" ? "새 의뢰를 작성하면 포투런과의 상담이 시작됩니다." : "광고 제안이 도착하면 이곳에 표시됩니다."}</p>{side === "business" && onNew ? <button className="button primary" onClick={onNew}>새 의뢰 작성</button> : <button className="button quiet" onClick={onProfile}>협업 조건 확인</button>}</div>}</main>
+    {current ? <aside className="workspace-context"><div className="workspace-context-top"><h2>협업 현황</h2><Badge tone={isHistory(current) ? "neutral" : "info"}>{current.kind === "campaign" ? current.campaign?.status_label : current.offer?.status_label}</Badge></div>
+      <NextActionCard action={current.action} side={side} />
+      {current.kind === "offer" && current.offer ? <><SchedulePanel offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} />{["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-context-section"><h3>제안·확정 조건</h3><OfferCard offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}</> : null}
+      {current.kind === "campaign" && current.campaign ? <div className="workspace-context-section"><h3>의뢰 요약</h3><dl className="schedule-rows"><div><dt>브랜드</dt><dd>{current.campaign.brand}</dd></div><div><dt>콘텐츠</dt><dd>{current.campaign.format || "협의 중"}</dd></div><div><dt>희망 일정</dt><dd>{current.campaign.schedule || "협의 중"}</dd></div></dl>{current.campaign.public_note ? <p>{current.campaign.public_note}</p> : null}{onClose && !["AGREED", "CLOSED", "COMPLETED"].includes(current.campaign.status) ? <button className="button danger" onClick={() => onClose(current.campaign!)}>의뢰 종료</button> : null}</div> : null}
+    </aside> : null}
+  </section>;
+}

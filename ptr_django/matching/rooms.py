@@ -52,7 +52,7 @@ def notify_room(offer, exclude=None, text="협업 대화에 새 소식이 있습
     for user, surface in counterparts(offer):
         if exclude is not None and user.pk == exclude.pk:
             continue
-        notify(user, surface, text, target="room")
+        notify(user, surface, text, target=f"offer:{offer.pk}")
 
 
 def post_message(offer, author, side, text, client_key="", files=None):

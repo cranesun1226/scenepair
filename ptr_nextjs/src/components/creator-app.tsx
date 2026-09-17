@@ -5,7 +5,7 @@ import { api, channelTitle, message, number, timestamp, type Channel, type Dashb
 import { matchingApi, type ContactInfo, type MatchingNotification, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { CreatorMatching } from "./creator-matching";
-import { CreatorHome } from "./creator-home";
+import { CollaborationWorkspace } from "./collaboration-workspace";
 import { RoleEntry } from "./role-entry";
 import { NotificationBell } from "./matching-shared";
 import { ConfirmDialog, InfoTip, Segmented, Select, Tabs } from "./ui";
@@ -32,9 +32,8 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
   const [period, setPeriod] = useState(28);
-  const [tab, setTab] = useState("home");
+  const [tab, setTab] = useState("workspace");
   const [sub, setSub] = useState("overview");
-  const [collabSection, setCollabSection] = useState("offers");
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [videos, setVideos] = useState<Video[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -126,9 +125,8 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
 
   function openNotification(target: string) {
     setBellOpen(false); setError("");
-    if (["offers", "ongoing", "room"].includes(target)) { setTab("collab"); setCollabSection("offers"); }
-    else if (target === "profile") { setTab("collab"); setCollabSection("profile"); }
-    else setTab("settings");
+    if (target.startsWith("offer:")) { const url = new URL(window.location.href); url.searchParams.set("thread", target); window.history.pushState(null, "", url); window.dispatchEvent(new PopStateEvent("popstate")); }
+    setTab(target === "profile" ? "channel" : target === "settings" ? "settings" : "workspace");
   }
 
   async function toggleEmail(enabled: boolean) {
@@ -151,7 +149,7 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
   const summary = reports.summary?.rows[0];
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
-  return <main id="main" className={`creator-page${session && !session.user ? " creator-page--entry" : ""}`}>
+  return <main id="main" className={`creator-page${session && !session.user ? " creator-page--entry" : ""}${tab === "workspace" ? " workspace-page" : ""}`}>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {!session ? <p className="loading" role="status">광고 제안을 준비하고 있습니다…</p> : !session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : <>
       <div className="dashboard-heading"><div><h1>내 광고 협업</h1><p>{session.user.name}님의 광고 제안과 진행 중 협업</p></div>
@@ -166,9 +164,9 @@ export function CreatorApp({ notice, connecting = false }: { notice?: string; co
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
         <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="button quiet" href="/">대시보드로 돌아가기</a>
       </section> : <>
-        <Tabs className="workspace-tabs" label="인플루언서 메뉴" value={tab} onChange={key => { setTab(key); setError(""); }} items={[{ key: "home", label: "홈" }, { key: "collab", label: "제안·협업" }, { key: "channel", label: "채널 분석" }, { key: "settings", label: "설정" }]} />
-        {tab === "home" ? <CreatorHome channel={channel} offers={offers} notifications={notifications} onGo={(next, section) => { setTab(next); if (section) setCollabSection(section); }} onNotify={() => setBellOpen(true)} /> : null}
-        {tab === "collab" ? <CreatorMatching channelId={selected || undefined} csrf={session.csrf_token} channelStatus={channel?.status} offers={offers} section={collabSection} onSection={setCollabSection} onChanged={loadWorkspace} /> : null}
+        <Tabs className="workspace-tabs" label="인플루언서 메뉴" value={tab} onChange={key => { setTab(key); setError(""); }} items={[{ key: "workspace", label: "협업" }, { key: "channel", label: "내 채널·프로필" }, { key: "settings", label: "설정" }]} />
+        {tab === "workspace" ? <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => setTab("channel")} /> : null}
+        {tab === "channel" ? <CreatorMatching channelId={selected || undefined} csrf={session.csrf_token} channelStatus={channel?.status} offers={offers} section="profile" onSection={() => {}} onChanged={loadWorkspace} profileOnly /> : null}
         {tab === "channel" ? !channel ? <section className="empty-state"><h2>분석할 채널을 연결하세요</h2><p>YouTube 채널을 연결하면 성과와 시청자 분석을 확인할 수 있습니다.</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" /></section> : <>
           <section className="channel-summary"><div><div className="channel-identity">{channel.metadata.thumbnail ? <img className="channel-thumbnail" src={channel.metadata.thumbnail} alt="" width={52} height={52} /> : null}<h2>{channelTitle(channel)} <InfoTip label="채널 통계 기준">YouTube 공개 통계입니다. 구독자 수는 앞 세 자리까지만 표시됩니다. · 업데이트 {timestamp(channel.metadata_at)} (한국 시간)</InfoTip></h2></div><p>{channel.metadata.country ? countryLabel(channel.metadata.country) : "국가 미설정"} · 구독자 {channel.metadata.subscriber_count == null ? "비공개 또는 미제공" : `${number(channel.metadata.subscriber_count)}명`} · 공개 영상 {number(channel.metadata.video_count)}개 · 누적 조회수 {number(channel.metadata.view_count)}회</p>{channel.metadata.description ? <details className="channel-description"><summary>채널 소개</summary><p>{channel.metadata.description}</p></details> : null}</div>
             {channel.youtube_id ? <a className="button quiet" href={`https://www.youtube.com/channel/${encodeURIComponent(channel.youtube_id)}`} target="_blank" rel="noreferrer">YouTube에서 보기 ↗</a> : null}

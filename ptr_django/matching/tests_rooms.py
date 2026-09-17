@@ -4,13 +4,16 @@ import asyncio
 import base64
 import json
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import (
     AsyncClient,
     Client,
+    RequestFactory,
     TestCase,
     TransactionTestCase,
     override_settings,
@@ -21,9 +24,11 @@ from creators import google
 from creators.models import Channel, CreatorProfile, OAuthGrant, Video
 
 from . import rooms
+from .admin import CampaignAdmin, SchedulePlanAdmin
 from .models import (
     BusinessAccount,
     Campaign,
+    CampaignMessage,
     CollaborationProfile,
     MatchOffer,
     Message,
@@ -31,6 +36,7 @@ from .models import (
     Publication,
     QuickPhrase,
     RoomReadCursor,
+    SchedulePlan,
     Submission,
 )
 from .services import refresh_publications
@@ -134,6 +140,64 @@ class RoomTests(TestCase):
         self.assertEqual(
             self.creator.get(f"/api/business/offers/{self.offer.pk}/room/").status_code, 404
         )
+
+    def test_campaign_consultation_is_private_idempotent_and_readable(self):
+        path = f"/api/business/campaigns/{self.campaign.pk}/consultation/"
+        first = self.post(self.brand, path + "messages/", {"text": "게시일을 조정할 수 있나요?", "client_key": "same-key"})
+        again = self.post(self.brand, path + "messages/", {"text": "게시일을 조정할 수 있나요?", "client_key": "same-key"})
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(self.campaign.consultation_messages.count(), 1)
+        CampaignMessage.objects.create(campaign=self.campaign, author=self.other, side="operator", text="가능 일정을 확인하겠습니다.")
+        listed = self.brand.get(path).json()
+        self.assertEqual(len(listed["messages"]), 2)
+        self.assertEqual(self.brand.get("/api/business/campaigns/").json()["campaigns"][0]["consultation"]["unread"], 1)
+        self.assertEqual(self.post(self.brand, path + "read/", {"last_read_id": listed["last_id"]}).status_code, 200)
+        self.assertEqual(self.brand.get("/api/business/campaigns/").json()["campaigns"][0]["consultation"]["unread"], 0)
+        BusinessAccount.objects.create(user=self.other)
+        outsider = Client(HTTP_HOST="localhost:3200")
+        outsider.force_login(self.other)
+        outsider.cookies["porturun_business_session"] = outsider.cookies[
+            "porturun_influencer_session"
+        ].value
+        self.assertEqual(outsider.get(path).status_code, 404)
+        self.campaign.status = Campaign.Status.CLOSED
+        self.campaign.save(update_fields=["status"])
+        self.assertEqual(self.post(self.brand, path + "messages/", {"text": "닫힌 뒤"}).status_code, 400)
+
+    def test_schedule_requires_latest_version_and_both_confirmations(self):
+        path_business = f"/api/business/offers/{self.offer.pk}/schedule/ack/"
+        path_creator = f"/api/matching/offers/{self.offer.pk}/schedule/ack/"
+        first = SchedulePlan.objects.create(offer=self.offer, version=1, plan_due_at=timezone.now() + timedelta(days=2))
+        self.assertIsNone(self.brand.get("/api/business/offers/").json()["offers"][0]["schedule_effective"])
+        self.assertEqual(self.post(self.brand, path_business, {"version": 1}).status_code, 200)
+        self.assertFalse(self.offer.schedule_plans.get(pk=first.pk).confirmed)
+        self.assertEqual(self.post(self.creator, path_creator, {"version": 1}).status_code, 200)
+        self.assertTrue(self.offer.schedule_plans.get(pk=first.pk).confirmed)
+        second = SchedulePlan.objects.create(offer=self.offer, version=2, plan_due_at=timezone.now() + timedelta(days=3), note="납기 변경")
+        listing = self.brand.get("/api/business/offers/").json()["offers"][0]
+        self.assertEqual(listing["schedule_effective"]["version"], 1)
+        self.assertEqual(listing["schedule_pending"]["version"], 2)
+        self.assertEqual(self.post(self.brand, path_business, {"version": 1}).status_code, 400)
+        self.assertEqual(self.post(self.brand, path_business, {"version": 2}).status_code, 200)
+        self.assertFalse(self.offer.schedule_plans.get(pk=second.pk).confirmed)
+
+    def test_operator_can_reply_and_propose_immutable_schedule_in_admin(self):
+        operator = get_user_model().objects.create_superuser(username="chat-qa-operator")
+        request = RequestFactory().post("/admin/matching/campaign/")
+        request.user = operator
+        CampaignAdmin(Campaign, admin.site).save_model(
+            request, self.campaign, SimpleNamespace(cleaned_data={"reply_text": "포투런 상담 답변"}, changed_data=["reply_text"]), True
+        )
+        reply = self.campaign.consultation_messages.get()
+        self.assertEqual(reply.side, "operator")
+        self.assertEqual(reply.author, operator)
+        self.assertTrue(Notification.objects.filter(user=self.brand_user, target=f"campaign:{self.campaign.pk}").exists())
+        schedule = SchedulePlan(offer=self.offer, plan_due_at=timezone.now() + timedelta(days=2))
+        SchedulePlanAdmin(SchedulePlan, admin.site).save_model(request, schedule, None, False)
+        self.assertEqual(schedule.version, 1)
+        self.assertEqual(schedule.proposed_by, operator)
+        self.assertFalse(schedule.confirmed)
 
     def test_message_idempotency_unread_and_read_cursor(self):
         first = self.message(self.brand, "안녕하세요", client_key="key-1")

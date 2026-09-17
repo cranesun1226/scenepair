@@ -13,6 +13,7 @@ from .models import (
     Brief,
     BusinessAccount,
     Campaign,
+    CampaignMessage,
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
@@ -23,6 +24,7 @@ from .models import (
     QuickPhrase,
     ReviewComment,
     RoomFile,
+    SchedulePlan,
     Settlement,
     Submission,
     VerificationDocument,
@@ -147,6 +149,12 @@ class BusinessAdmin(admin.ModelAdmin):
 
 
 class CampaignAdminForm(forms.ModelForm):
+    reply_text = forms.CharField(
+        label="상담 답장", required=False, max_length=3000,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text="저장하면 기업의 의뢰 상담방에 메시지로 전달됩니다.",
+    )
+
     class Meta:
         model = Campaign
         fields = "__all__"
@@ -171,13 +179,26 @@ class CampaignAdminForm(forms.ModelForm):
             raise forms.ValidationError("진행 안내와 다음 안내 시점을 입력해 주세요.")
         if status not in ["DRAFT", "CLOSED"] and not original.business.verified:
             raise forms.ValidationError("기업 인증이 필요합니다.")
+        if data.get("reply_text") and status in ["DRAFT", "CLOSED", "COMPLETED"]:
+            raise forms.ValidationError("접수된 진행 중 의뢰에만 상담 답장을 보낼 수 있습니다.")
         return data
+
+
+class CampaignMessageInline(admin.TabularInline):
+    model = CampaignMessage
+    fields = ["side", "text", "created_at"]
+    readonly_fields = fields
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Campaign)
 class CampaignAdmin(admin.ModelAdmin):
     form = CampaignAdminForm
-    list_display = ["title", "business", "status", "operator", "next_update_at"]
+    list_display = ["title", "business", "status", "operator", "next_update_at", "latest_consultation"]
     list_filter = ["status", "category"]
     search_fields = ["title", "business__name", "brand"]
     readonly_fields = [
@@ -198,6 +219,12 @@ class CampaignAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     ]
+    inlines = [CampaignMessageInline]
+
+    @admin.display(description="최근 상담")
+    def latest_consultation(self, obj):
+        last = obj.consultation_messages.order_by("-id").first()
+        return f"{last.get_side_display()} · {last.created_at:%m/%d %H:%M}" if last else "-"
 
     def has_add_permission(self, request):
         return False
@@ -211,13 +238,18 @@ class CampaignAdmin(admin.ModelAdmin):
     @transaction.atomic
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
+        reply = form.cleaned_data.get("reply_text", "").strip()
+        if reply and obj.status not in [Campaign.Status.DRAFT, Campaign.Status.CLOSED, Campaign.Status.COMPLETED]:
+            CampaignMessage.objects.create(campaign=obj, author=request.user, side="operator", text=reply)
+            notify(obj.business.user, "business", "포투런이 의뢰 상담에 답장을 남겼습니다.", target=f"campaign:{obj.pk}")
         log(request.user, "운영 진행 안내: " + obj.status, campaign=obj)
-        notify(
-            obj.business.user,
-            "business",
-            "매칭 요청의 진행 안내가 업데이트되었습니다.",
-            target="requests",
-        )
+        if {"status", "public_note", "next_update_at"}.intersection(form.changed_data):
+            notify(
+                obj.business.user,
+                "business",
+                "매칭 요청의 진행 안내가 업데이트되었습니다.",
+                target=f"campaign:{obj.pk}",
+            )
         if obj.status == "CLOSED":
             for offer in obj.offers.exclude(status__in=["WITHDRAWN", "DECLINED", "EXPIRED"]):
                 offer.status = "WITHDRAWN"
@@ -226,7 +258,7 @@ class CampaignAdmin(admin.ModelAdmin):
                     offer.channel.user,
                     "creator",
                     "포투런이 캠페인 종료를 안내했습니다. 협의 기록을 확인해 주세요.",
-                    target="ongoing",
+                    target=f"offer:{offer.pk}",
                 )
 
 
@@ -357,13 +389,13 @@ class OfferAdmin(admin.ModelAdmin):
                     offer.channel.user,
                     "creator",
                     "포투런이 매칭 제안을 종료했습니다.",
-                    target="ongoing",
+                    target=f"offer:{offer.pk}",
                 )
                 notify(
                     campaign.business.user,
                     "business",
                     "포투런이 후보 제안을 종료했습니다. 요청 진행 안내를 확인해 주세요.",
-                    target="requests",
+                    target=f"campaign:{campaign.pk}",
                 )
 
     @transaction.atomic
@@ -375,13 +407,13 @@ class OfferAdmin(admin.ModelAdmin):
                 obj.channel.user,
                 "creator",
                 "최종 거래 조건이 등록·변경되었습니다. 내용을 확인한 뒤 승인해 주세요.",
-                target="ongoing",
+                target=f"offer:{obj.pk}",
             )
             notify(
                 obj.campaign.business.user,
                 "business",
                 "최종 거래 조건이 등록·변경되었습니다. 내용을 확인한 뒤 승인해 주세요.",
-                target="offers",
+                target=f"offer:{obj.pk}",
             )
         super().save_model(request, obj, form, change)
         if change and "progress" in form.changed_data:
@@ -391,6 +423,64 @@ class OfferAdmin(admin.ModelAdmin):
                 obj, f"포투런이 협업 단계를 '{obj.get_progress_display()}'로 조정했습니다."
             )
         log(request.user, "섭외 제안·최종 조건 기록", campaign=obj.campaign)
+
+
+class SchedulePlanAdminForm(forms.ModelForm):
+    class Meta:
+        model = SchedulePlan
+        fields = [
+            "offer", "brief_due_at", "plan_due_at", "plan_review_due_at",
+            "draft_due_at", "draft_review_due_at", "publication_due_at",
+            "settlement_due_at", "note",
+        ]
+
+    def clean(self):
+        data = super().clean()
+        offer = data.get("offer")
+        if offer and offer.status not in [MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED]:
+            raise forms.ValidationError("협의 중이거나 확정된 협업에만 일정안을 제안할 수 있습니다.")
+        dates = [data.get(name) for name in (
+            "brief_due_at", "plan_due_at", "plan_review_due_at", "draft_due_at",
+            "draft_review_due_at", "publication_due_at", "settlement_due_at",
+        )]
+        if not any(dates):
+            raise forms.ValidationError("적어도 하나의 단계 기한을 입력해 주세요.")
+        present = [date for date in dates if date]
+        if present != sorted(present):
+            raise forms.ValidationError("단계별 기한을 진행 순서대로 입력해 주세요.")
+        if offer and offer.schedule_plans.exists() and not data.get("note"):
+            raise forms.ValidationError("일정 변경 사유를 입력해 주세요.")
+        return data
+
+
+@admin.register(SchedulePlan)
+class SchedulePlanAdmin(admin.ModelAdmin):
+    form = SchedulePlanAdminForm
+    list_display = ["offer", "version", "business_approved_at", "creator_approved_at", "created_at"]
+    readonly_fields = ["version", "proposed_by", "business_approved_at", "creator_approved_at", "created_at"]
+
+    def get_readonly_fields(self, request, obj=None):
+        return [field.name for field in SchedulePlan._meta.fields] if obj else self.readonly_fields
+
+    def has_change_permission(self, request, obj=None):
+        return False if obj else super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @transaction.atomic
+    def save_model(self, request, obj, form, change):
+        if change:
+            raise ValidationError("등록된 일정안은 변경할 수 없습니다. 새 버전을 제안해 주세요.")
+        MatchOffer.objects.select_for_update().get(pk=obj.offer_id)
+        last = obj.offer.schedule_plans.order_by("-version").first()
+        obj.version = last.version + 1 if last else 1
+        obj.proposed_by = request.user
+        super().save_model(request, obj, form, change)
+        from .rooms import record
+
+        record(obj.offer, f"포투런이 협업 일정안 v{obj.version}을 제안했습니다. 양측 확인 후 기한이 확정됩니다.")
+        log(request.user, "협업 일정안 제안", campaign=obj.offer.campaign)
 
 
 @admin.register(CollaborationProfile)

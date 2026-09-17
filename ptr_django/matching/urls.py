@@ -7,6 +7,7 @@ urlpatterns = [
     path("channels/<uuid:channel_id>/profile/save/", views.save_collaboration),
     path("offers/", views.offers_view("creator")),
     path("offers/<uuid:offer_id>/action/", views.offer_action_view("creator")),
+    path("offers/<uuid:offer_id>/schedule/ack/", views.schedule_ack_view("creator")),
     path("offers/<uuid:offer_id>/room/", views.room_view("creator")),
     path("offers/<uuid:offer_id>/room/messages/", views.room_messages_view("creator")),
     path("offers/<uuid:offer_id>/room/read/", views.room_read_view("creator")),
