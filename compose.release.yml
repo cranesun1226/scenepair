@@ -1,0 +1,105 @@
+# blue/green 릴리스는 기존 공개 포트와 DB 네트워크에만 연결한다.
+x-runtime: &runtime
+  restart: unless-stopped
+  init: true
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+x-backend: &backend
+  <<: *runtime
+  image: porturun-django:${RELEASE_TAG:?RELEASE_TAG가 필요합니다}
+  build:
+    context: ./ptr_django
+    target: production
+  env_file: ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE이 필요합니다}
+  environment:
+    DEBUG: "False"
+    TRUST_PROXY: "True"
+    PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://${SITE_HOST:?SITE_HOST가 필요합니다}}
+    INFLUENCER_SITE_URL: ${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}}
+    ADVERTISER_SITE_URL: ${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
+    ALLOWED_HOSTS: ${SITE_HOST},${INFLUENCER_HOST:-influencer.porturun.com},${ADVERTISER_HOST:-advertiser.porturun.com},localhost,127.0.0.1,${BACKEND_HOST:?BACKEND_HOST가 필요합니다}
+    CSRF_TRUSTED_ORIGINS: ${PUBLIC_SITE_URL:-https://${SITE_HOST}},${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}},${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY가 필요합니다}
+    DATABASE_URL: postgres://porturun:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD가 필요합니다}@postgres:5432/porturun
+  stop_grace_period: 90s
+  networks: [production]
+
+services:
+  django:
+    <<: *backend
+    networks:
+      production:
+        aliases: ["${BACKEND_HOST:?BACKEND_HOST가 필요합니다}"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  next:
+    <<: *runtime
+    image: porturun-next:${RELEASE_TAG:?RELEASE_TAG가 필요합니다}-${DEPLOY_SLOT:?DEPLOY_SLOT이 필요합니다}
+    build:
+      context: ./ptr_nextjs
+      target: runner
+      args:
+        NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://${SITE_HOST:?SITE_HOST가 필요합니다}}
+        API_ORIGIN: http://${BACKEND_HOST:?BACKEND_HOST가 필요합니다}:8000
+    environment:
+      API_ORIGIN: http://${BACKEND_HOST}:8000
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://${SITE_HOST}}
+      INFLUENCER_SITE_URL: ${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}}
+      ADVERTISER_SITE_URL: ${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
+    networks:
+      production:
+        aliases: ["${FRONTEND_HOST:?FRONTEND_HOST가 필요합니다}"]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health/').then(r => {if(!r.ok) process.exit(1)}).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      django:
+        condition: service_healthy
+
+  gateway:
+    <<: *runtime
+    image: nginx:1.28-alpine
+    environment:
+      BACKEND_HOST: ${BACKEND_HOST}
+      FRONTEND_HOST: ${FRONTEND_HOST}
+      RELEASE_TAG: ${RELEASE_TAG}
+      NGINX_ENVSUBST_FILTER: ^(BACKEND_HOST|FRONTEND_HOST|RELEASE_TAG)$$
+    volumes:
+      - ./deploy/nginx.release.conf.template:/etc/nginx/templates/default.conf.template:ro
+    networks:
+      production:
+        aliases: ["${GATEWAY_HOST:?GATEWAY_HOST가 필요합니다}"]
+    depends_on:
+      django:
+        condition: service_healthy
+      next:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/api/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  youtube-worker:
+    <<: *backend
+    command: python manage.py youtube_worker
+    profiles: [workers]
+
+  matching-worker:
+    <<: *backend
+    command: python manage.py matching_worker
+    profiles: [workers]
+
+networks:
+  production:
+    external: true
+    name: ${PRODUCTION_NETWORK:?PRODUCTION_NETWORK가 필요합니다}
