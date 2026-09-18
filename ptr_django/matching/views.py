@@ -42,10 +42,13 @@ from creators.views import body, digest, error
 from . import rooms
 from .constants import (
     APPLICATION_REVIEW_DAYS,
+    CATEGORIES,
+    CONTENT_FORMATS,
     MAX_APPLICATIONS_PER_DAY,
     MAX_CAMPAIGNS_PER_BUSINESS,
     MAX_DRAFT_CAMPAIGNS,
     MAX_REPORTS_PER_DAY,
+    split_list,
 )
 from .forms import BusinessForm, CampaignForm, CollaborationForm
 from .models import (
@@ -567,6 +570,125 @@ def publish_campaign(request, campaign_id):
     campaign.save(update_fields=["published_at"])
     campaign.refresh_from_db()
     return JsonResponse({"campaign": campaign_data(campaign, request.user)})
+
+
+def creator_item(channel, proposal=None):
+    profile = channel.collaboration
+    return {
+        "channel_id": str(channel.pk),
+        "title": channel.metadata.get("title", "채널"),
+        "youtube_id": channel.youtube_id,
+        "categories": split_list(profile.categories),
+        "formats": split_list(profile.formats),
+        "minimum_fee": profile.minimum_fee,
+        "maximum_fee": profile.maximum_fee,
+        "availability": profile.availability,
+        "notes": profile.notes,
+        "reputation": creator_reputation(channel),
+        "my_proposal": (
+            {
+                "offer_id": str(proposal.pk),
+                "status": proposal.status,
+                "status_label": proposal.get_status_display(),
+                "source": proposal.source,
+                "expires_at": proposal.expires_at,
+            }
+            if proposal
+            else None
+        ),
+    }
+
+
+def creator_queryset(user):
+    """차단 관계와 본인 채널을 제외한 협업 가능 채널."""
+    blocked_ids = set(
+        Block.objects.filter(user=user).values_list("blocked_user_id", flat=True)
+    ) | set(Block.objects.filter(blocked_user=user).values_list("user_id", flat=True))
+    return (
+        Channel.objects.select_related("collaboration")
+        .filter(
+            status="CONNECTED",
+            collaboration__available=True,
+            collaboration__consented_at__isnull=False,
+        )
+        .exclude(user=user)
+        .exclude(user_id__in=blocked_ids)
+        .order_by("-collaboration__updated_at")
+    )
+
+
+def directory_campaign(user, campaign_id):
+    if not campaign_id:
+        return None
+    try:
+        uuid.UUID(str(campaign_id))
+    except (ValueError, AttributeError, TypeError):
+        raise ValidationError("요청을 확인해 주세요.") from None
+    return Campaign.objects.get(pk=campaign_id, business__user=user)
+
+
+def own_proposals(campaign, channels):
+    mine = {}
+    if campaign is None:
+        return mine
+    for offer in MatchOffer.objects.filter(
+        campaign=campaign, channel__in=channels
+    ).order_by("created_at"):
+        mine[offer.channel_id] = offer
+    return mine
+
+
+@surface_api("business")
+@require_GET
+def creator_directory(request):
+    business = BusinessAccount.objects.get(user=request.user)
+    if not business.verified:
+        raise ValidationError("기업 인증 완료 후 크리에이터를 탐색할 수 있습니다.")
+    query = creator_queryset(request.user)
+    category = str(request.GET.get("category", "")).strip()
+    if category:
+        if category not in CATEGORIES:
+            query = query.none()
+        else:
+            query = query.filter(collaboration__categories__icontains=category)
+    format_ = str(request.GET.get("format", "")).strip()
+    if format_:
+        if format_ not in CONTENT_FORMATS:
+            query = query.none()
+        else:
+            query = query.filter(collaboration__formats__icontains=format_)
+    try:
+        limit = min(max(int(request.GET.get("limit", 20)), 1), 50)
+        offset = max(int(request.GET.get("offset", 0)), 0)
+    except (TypeError, ValueError):
+        raise ValidationError("목록 위치를 확인해 주세요.") from None
+    campaign = directory_campaign(request.user, request.GET.get("campaign_id"))
+    total = query.count()
+    page = list(query[offset : offset + limit])
+    mine = own_proposals(campaign, page)
+    return JsonResponse(
+        {
+            "creators": [creator_item(channel, mine.get(channel.pk)) for channel in page],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+    )
+
+
+@surface_api("business")
+@require_GET
+def creator_directory_detail(request, channel_id):
+    business = BusinessAccount.objects.get(user=request.user)
+    if not business.verified:
+        raise ValidationError("기업 인증 완료 후 크리에이터를 탐색할 수 있습니다.")
+    try:
+        channel = creator_queryset(request.user).get(pk=channel_id)
+    except (Channel.DoesNotExist, ValueError):
+        raise Channel.DoesNotExist from None
+    campaign = directory_campaign(request.user, request.GET.get("campaign_id"))
+    mine = own_proposals(campaign, [channel])
+    return JsonResponse({"creator": creator_item(channel, mine.get(channel.pk))})
 
 
 def market_item(campaign, mine, reputations):
