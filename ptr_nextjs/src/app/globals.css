@@ -219,7 +219,7 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 .surface-brand { display: inline-flex; align-items: center; min-height: 44px; flex-shrink: 0; text-decoration: none; }
 .surface-brand-logo { display: block; width: 128px; height: auto; }
 /* SSR 세션을 받지 못한 폴백 경로에서만 동작한다. 정상 경로는 레이아웃이 서버에서 분기한다. */
-body:has(.app-header) > .surface-back { display: none; }
+body:has(.app-header, .console, .console-entry) > .surface-back { display: none; }
 .app-page--entry { width: min(1120px, calc(100% - 48px)); display: grid; align-content: center; }
 .role-entry { width: 100%; margin: 0 auto; display: grid; grid-template-columns: 1.2fr 1fr; align-items: center; gap: 64px; padding: 48px 0 72px; }
 .role-entry-message, .role-entry-login { min-width: 0; }

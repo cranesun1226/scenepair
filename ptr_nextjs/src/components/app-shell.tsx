@@ -1,36 +1,56 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import Image from "next/image";
+import logo from "../../public/brand/logo-color.webp";
+import symbol from "../../public/brand/symbol-color.png";
 import type { MatchingNotification } from "@/lib/matching-api";
+import { CONSOLE_NAV, consoleTabKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
 import { NotificationBell } from "./matching-shared";
 import { BlockList } from "./safety-report";
-import { SurfaceBrand } from "./surface-brand";
-import { LegalNotice, TabPanel, Tabs } from "./ui";
+import { LegalNotice } from "./ui";
 
-type AppRole = "creator" | "business";
-
-const APP_NAVIGATION = {
-  creator: {
-    title: "인플루언서 작업 공간",
-    label: "인플루언서 메뉴",
-    tabs: [{ key: "workspace", label: "채팅" }, { key: "market", label: "탐색" }, { key: "channel", label: "채널" }, { key: "settings", label: "설정" }],
-  },
-  business: {
-    title: "기업 작업 공간",
-    label: "기업 메뉴",
-    tabs: [{ key: "workspace", label: "채팅" }, { key: "creators", label: "탐색" }, { key: "company", label: "기업" }, { key: "settings", label: "설정" }],
-  },
-} satisfies Record<AppRole, { title: string; label: string; tabs: { key: string; label: string }[] }>;
-
-export const APP_TAB_KEYS = {
-  creator: APP_NAVIGATION.creator.tabs.map(tab => tab.key),
-  business: APP_NAVIGATION.business.tabs.map(tab => tab.key),
+export const APP_TAB_KEYS: Record<ConsoleRole, string[]> = {
+  creator: consoleTabKeys("creator"),
+  business: consoleTabKeys("business"),
 };
 
+const ROLE_LABEL: Record<ConsoleRole, string> = { creator: "인플루언서", business: "광고주" };
+
+function initials(name: string) {
+  const clean = name.trim();
+  if (!clean) return "?";
+  const parts = clean.split(/\s+/);
+  if (parts.length > 1) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  return clean.slice(0, 2).toUpperCase();
+}
+
+function NavIcon({ tabKey }: { tabKey: string }) {
+  const common = { width: 19, height: 19, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
+  switch (tabKey) {
+    case "overview":
+      return <svg {...common}><rect x="2.5" y="2.5" width="6.2" height="6.2" rx="1.6" /><rect x="11.3" y="2.5" width="6.2" height="6.2" rx="1.6" /><rect x="2.5" y="11.3" width="6.2" height="6.2" rx="1.6" /><rect x="11.3" y="11.3" width="6.2" height="6.2" rx="1.6" /></svg>;
+    case "workspace":
+      return <svg {...common}><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h9A2.5 2.5 0 0 1 17 5.5v5a2.5 2.5 0 0 1-2.5 2.5H8l-3.4 2.8a.6.6 0 0 1-1-1L4.6 13H3.6A2.6 2.6 0 0 1 3 10.5Z" /></svg>;
+    case "market":
+    case "creators":
+      return <svg {...common}><circle cx="10" cy="10" r="7.2" /><path d="m13.6 6.4-2.3 4.9-4.9 2.3 2.3-4.9Z" /></svg>;
+    case "channel":
+      return <svg {...common}><path d="M3 17h14" /><path d="M6 17v-5.5M10 17V6.5M14 17v-8.5" /></svg>;
+    case "company":
+      return <svg {...common}><rect x="3.5" y="3.5" width="13" height="13" rx="1.6" /><path d="M7.2 16.5v-4.2h5.6v4.2M7.2 7h5.6" /></svg>;
+    default:
+      return <svg {...common}><circle cx="10" cy="10" r="2.6" /><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4" /></svg>;
+  }
+}
+
 type AppChrome = {
-  role: AppRole;
+  role: ConsoleRole;
   homeUrl: string;
+  userName: string;
   notifications: MatchingNotification[];
+  /** 읽지 않은 알림 수. 채팅 메뉴 배지로도 쓴다. */
+  unread: number;
   busy: boolean;
   bellOpen: boolean;
   onBellOpenChange: (open: boolean) => void;
@@ -40,31 +60,94 @@ type AppChrome = {
   navigation?: { value: string; onChange: (key: string) => void };
 };
 
-/** 두 앱의 헤더·1차 탐색·본문 경계를 한 곳에서 구성한다. */
-export function AppShell({ entry = false, workspace = false, alert, status, chrome, children }: {
+/** 사이드바 우선 콘솔 셸: 고정 사이드바 + 스크롤 메인 컬럼. */
+export function AppShell({ entry = false, wide = false, alert, status, chrome, children }: {
   entry?: boolean;
-  workspace?: boolean;
+  wide?: boolean;
   alert?: string;
   status?: string;
   chrome?: AppChrome;
   children: ReactNode;
 }) {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigation = chrome?.navigation;
-  const config = chrome ? APP_NAVIGATION[chrome.role] : null;
-  return <main id="main" className={entry ? "app-page app-page--entry" : `app-page${workspace ? " app-page--workspace" : ""}`}>
-    {chrome && config ? <header className="app-header">
-      <h1 className="visually-hidden">{config.title}</h1>
-      <SurfaceBrand href={chrome.homeUrl} />
-      <div className="heading-actions">
-        <NotificationBell items={chrome.notifications} busy={chrome.busy} open={chrome.bellOpen} onOpenChange={chrome.onBellOpenChange} onRead={chrome.onReadNotification} onOpen={chrome.onOpenNotification} />
-        <button className="button quiet" disabled={chrome.busy} onClick={chrome.onLogout}>로그아웃</button>
+  const role = chrome?.role;
+  const sections = role ? CONSOLE_NAV[role] : [];
+  const meta = role && navigation ? consoleTabMeta(role, navigation.value) : undefined;
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    function onKeyDown(event: KeyboardEvent) { if (event.key === "Escape") setSidebarOpen(false); }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen]);
+
+  if (entry || !chrome) {
+    return <main id="main" className="console-entry">
+      <div className="console-entry-brand">
+        <Image src={logo} alt="포투런" className="console-entry-logo" priority sizes="132px" />
       </div>
-    </header> : null}
-    {navigation && config ? <Tabs className="app-tabs" label={config.label} value={navigation.value} onChange={navigation.onChange} items={config.tabs} /> : null}
-    {alert ? <div role="alert" className="notice">{alert}</div> : null}
-    {status ? <div role="status" className="success-notice">{status}</div> : null}
-    {navigation && config ? <TabPanel className="app-content" label={config.label} value={navigation.value}>{children}</TabPanel> : <div className="app-content">{children}</div>}
-  </main>;
+      <div className="console-entry-body">
+        {alert ? <div role="alert" className="notice">{alert}</div> : null}
+        {status ? <div role="status" className="success-notice">{status}</div> : null}
+        {children}
+      </div>
+    </main>;
+  }
+
+  function select(key: string) {
+    setSidebarOpen(false);
+    navigation?.onChange(key);
+  }
+
+  return <div className="console">
+    <aside className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
+      <a className="console-brand" href={chrome.homeUrl} aria-label="포투런 홈으로 이동">
+        <Image src={symbol} alt="" className="console-brand-symbol" priority sizes="30px" />
+        <span className="console-brand-name">Porturun<small>{ROLE_LABEL[chrome.role]} 콘솔</small></span>
+      </a>
+      {navigation ? <nav className="console-nav" aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
+        {sections.map(section => <div className="console-nav-section" key={section.id}>
+          <h2 className="visually-hidden">{section.label}</h2>
+          {section.items.map(item => {
+            const active = navigation.value === item.key;
+            const badge = item.key === "workspace" && chrome.unread > 0 ? chrome.unread : 0;
+            return <button key={item.key} type="button" className="console-nav-item" aria-current={active ? "page" : undefined} onClick={() => select(item.key)}>
+              <NavIcon tabKey={item.key} />
+              <span>{item.label}</span>
+              {badge > 0 ? <span className="console-nav-badge" aria-label={`읽지 않은 알림 ${badge}개`}>{badge > 9 ? "9+" : badge}</span> : null}
+            </button>;
+          })}
+        </div>)}
+      </nav> : null}
+      <div className="console-sidebar-footer">
+        <div className="console-user">
+          <span className="console-avatar" aria-hidden="true">{initials(chrome.userName)}</span>
+          <span className="console-user-name">{chrome.userName}<small>{ROLE_LABEL[chrome.role]}</small></span>
+        </div>
+        <button type="button" className="console-logout" title="로그아웃" aria-label="로그아웃" disabled={chrome.busy} onClick={chrome.onLogout}>
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 3.5H5.8A2.3 2.3 0 0 0 3.5 5.8v8.4a2.3 2.3 0 0 0 2.3 2.3H8" /><path d="M13 6.5 16.5 10 13 13.5M16.3 10H7.5" /></svg>
+        </button>
+      </div>
+    </aside>
+    {sidebarOpen ? <button type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={() => setSidebarOpen(false)} /> : null}
+    <main id="main" className="console-main">
+      <div className="console-topbar">
+        <button type="button" className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}>
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" /></svg>
+        </button>
+        {meta ? <span className="console-topbar-title">{meta.label}<small>{meta.caption}</small></span> : null}
+        <div className="console-topbar-actions">
+          <NotificationBell items={chrome.notifications} busy={chrome.busy} open={chrome.bellOpen} onOpenChange={chrome.onBellOpenChange} onRead={chrome.onReadNotification} onOpen={chrome.onOpenNotification} />
+        </div>
+      </div>
+      <div className={`console-content${wide ? " console-content--wide" : ""}`}>
+        {alert ? <div role="alert" className="notice">{alert}</div> : null}
+        {status ? <div role="status" className="success-notice">{status}</div> : null}
+        {children}
+      </div>
+    </main>
+  </div>;
 }
 
 /** 양 탭 공통 설정 묶음: 차단·알림·계정 순서를 고정한다. */
