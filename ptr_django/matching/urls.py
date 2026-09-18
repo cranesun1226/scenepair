@@ -5,9 +5,13 @@ from . import views
 urlpatterns = [
     path("channels/<uuid:channel_id>/profile/", views.collaboration),
     path("channels/<uuid:channel_id>/profile/save/", views.save_collaboration),
+    path("campaigns/", views.market_campaigns),
+    path("campaigns/<uuid:campaign_id>/", views.market_campaign_detail),
+    path("campaigns/<uuid:campaign_id>/apply/", views.apply_campaign),
     path("offers/", views.offers_view("creator")),
     path("offers/<uuid:offer_id>/action/", views.offer_action_view("creator")),
     path("offers/<uuid:offer_id>/schedule/ack/", views.schedule_ack_view("creator")),
+    path("offers/<uuid:offer_id>/schedule/propose/", views.schedule_propose_view("creator")),
     path("offers/<uuid:offer_id>/room/", views.room_view("creator")),
     path("offers/<uuid:offer_id>/room/messages/", views.room_messages_view("creator")),
     path("offers/<uuid:offer_id>/room/read/", views.room_read_view("creator")),
@@ -23,6 +27,9 @@ urlpatterns = [
         "phrases/<int:phrase_id>/delete/",
         views.quick_phrase_delete_view("creator"),
     ),
+    path("reports/", views.reports_view("creator")),
+    path("blocks/", views.blocks_view("creator")),
+    path("blocks/<int:block_id>/delete/", views.block_delete_view("creator")),
     path("notifications/", views.notifications_view("creator")),
     path("notifications/<int:notification_id>/read/", views.read_notification_view("creator")),
 ]

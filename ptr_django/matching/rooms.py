@@ -2,7 +2,9 @@
 
 import os
 import re
+import unicodedata
 import uuid
+from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from django.core.exceptions import ValidationError
@@ -10,6 +12,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from .constants import MAX_MESSAGES_PER_MINUTE
 from .models import (
     Brief,
     MatchOffer,
@@ -19,10 +22,12 @@ from .models import (
     ReviewComment,
     RoomFile,
     RoomReadCursor,
+    SchedulePlan,
     Settlement,
     Submission,
 )
 from .services import notify
+from .workspace import SCHEDULE_FIELDS, current_schedule_plans
 
 CHAT_STATUSES = {"INTERESTED", "SELECTED", "CONFIRMED"}
 DONE_CAMPAIGNS = {"CLOSED", "COMPLETED"}
@@ -34,6 +39,25 @@ FILE_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".hwp", ".docx", ".p
 OFFICE_EXTENSIONS = {".docx", ".pptx", ".xlsx", ".zip"}
 PHRASE_LIMIT = 10
 YOUTUBE_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+PHONE_NUMBER = re.compile(r"(?<!\d)(?:01[016789]|\+82[\s.-]?1[016789])[\s.-]?\d{3,4}[\s.-]?\d{4}(?!\d)")
+MESSENGER_CONTACT = re.compile(r"(?:카톡|카카오톡|텔레그램|라인)\s*(?:아이디|id)|(?:https?://)?(?:open\.kakao\.com|t\.me|line\.me)/", re.I)
+OFF_PLATFORM_KEYWORDS = ("카톡 아이디", "카카오톡 아이디", "텔레그램 아이디", "라인 아이디")
+OFF_PLATFORM_LATIN = ("telegram", "kakaotalk")
+
+
+def contains_off_platform_contact(text):
+    """휴대폰 번호·외부 메신저 아이디 공유 시도를 찾는다.
+
+    대화 메시지에만 적용한다. 제작 가이드의 발송 연락처 같은 정당한
+    안내는 막지 않고, 연락이 필요하면 연락처 공유 승인을 쓰도록 안내한다.
+    """
+    text = unicodedata.normalize("NFKC", text or "")
+    if PHONE_NUMBER.search(text) or MESSENGER_CONTACT.search(text):
+        return True
+    if any(keyword in (text or "") for keyword in OFF_PLATFORM_KEYWORDS):
+        return True
+    lowered = (text or "").lower()
+    return any(keyword in lowered for keyword in OFF_PLATFORM_LATIN)
 
 
 def room_open(offer):
@@ -64,6 +88,18 @@ def post_message(offer, author, side, text, client_key="", files=None):
         ).first()
         if existing:
             return existing, False
+    if contains_off_platform_contact(text):
+        raise ValidationError(
+            "연락처·외부 메신저 공유는 대화에 직접 남길 수 없습니다. "
+            "연락처 공유 승인을 이용해 주세요."
+        )
+    # 재시도 중복은 위에서 걸러지므로 새로 쓰는 메시지만 분당 상한을 센다.
+    minute_ago = timezone.now() - timedelta(minutes=1)
+    if (
+        Message.objects.filter(offer=offer, author=author, created_at__gt=minute_ago).count()
+        >= MAX_MESSAGES_PER_MINUTE
+    ):
+        raise ValidationError("메시지를 잠시 후 다시 보내 주세요.")
     payload = (
         {"files": [file_data(item) for item in files]} if files else {}
     )
@@ -194,6 +230,59 @@ def card(offer, author, side, card_type, text, payload=None):
     )
     notify_room(offer, exclude=author, text=text)
     return message
+
+
+def parse_schedule_datetimes(data):
+    """일정안의 단계별 기한 문자열을 자각 시각으로 바꾼다."""
+    dates = {}
+    for field in SCHEDULE_FIELDS:
+        raw = data.get(field)
+        if raw in (None, ""):
+            dates[field] = None
+            continue
+        parsed = parse_datetime(str(raw))
+        if parsed is None:
+            raise ValidationError("일정 형식을 확인해 주세요.")
+        if timezone.is_naive(parsed):
+            # datetime-local 입력에는 시간대가 없어 서비스 기준 시간대로 해석한다.
+            parsed = timezone.make_aware(parsed, timezone.get_default_timezone())
+        dates[field] = parsed
+    return dates
+
+
+def validate_schedule_plan(offer, dates, note):
+    """운영 화면과 사용자 API가 공유하는 일정안 검증."""
+    picked = [dates[field] for field in SCHEDULE_FIELDS if dates.get(field)]
+    if not picked:
+        raise ValidationError("적어도 하나의 단계 기한을 입력해 주세요.")
+    if picked != sorted(picked):
+        raise ValidationError("단계별 기한을 진행 순서대로 입력해 주세요.")
+    if current_schedule_plans(offer).exists() and not str(note or "").strip():
+        raise ValidationError("일정 변경 사유를 입력해 주세요.")
+
+
+def propose_schedule_plan(offer, user, side, data):
+    """기업·크리에이터가 협업 일정안 새 버전을 제안한다."""
+    note = str(data.get("note", "")).strip()
+    if len(note) > 300:
+        raise ValidationError("변경 사유는 300자 이하로 입력해 주세요.")
+    dates = parse_schedule_datetimes(data)
+    validate_schedule_plan(offer, dates, note)
+    last = offer.schedule_plans.order_by("-version").first()
+    try:
+        with transaction.atomic():
+            plan = SchedulePlan.objects.create(
+                offer=offer,
+                version=(last.version + 1 if last else 1),
+                note=note,
+                proposed_by=user,
+                **dates,
+            )
+    except IntegrityError:
+        raise ValidationError("일정안을 다시 제안해 주세요.") from None
+    who = "기업" if side == "business" else "유튜버"
+    record(offer, f"{who}가 협업 일정안 v{plan.version}을 제안했습니다. 양측 확인 후 기한이 확정됩니다.")
+    return plan
 
 
 def http_url(value):

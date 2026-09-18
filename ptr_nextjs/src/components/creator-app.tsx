@@ -4,10 +4,12 @@ import { useEffect, useState } from "react";
 import { api, channelTitle, message, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
 import { matchingApi, type MatchingNotification, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
+import { CreatorMarket } from "./creator-market";
 import { CreatorMatching } from "./creator-matching";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { SurfaceBrand } from "./surface-brand";
 import { RoleEntry } from "./role-entry";
+import { BlockList } from "./safety-report";
 import { NotificationBell } from "./matching-shared";
 import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
@@ -36,7 +38,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
   const [period, setPeriod] = useState(28);
-  const [tab, setTab] = useUrlTab("tab", ["workspace", "channel", "settings"], "workspace");
+  const [tab, setTab] = useUrlTab("tab", ["workspace", "market", "channel", "settings"], "workspace");
   const [sub, setSub] = useUrlTab("channelTab", ["profile", "overview", "audience", "videos", "manage"], "overview");
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [videos, setVideos] = useState<Video[]>([]);
@@ -170,9 +172,10 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
         <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="button quiet" href="/">대시보드로 돌아가기</a>
       </section> : <>
-        <Tabs className="workspace-tabs" label="인플루언서 메뉴" value={tab} onChange={key => { setTab(key); setError(""); }} items={[{ key: "workspace", label: "협업" }, { key: "channel", label: "채널" }, { key: "settings", label: "설정" }]} />
+        <Tabs className="workspace-tabs" label="인플루언서 메뉴" value={tab} onChange={key => { setTab(key); setError(""); }} items={[{ key: "workspace", label: "협업" }, { key: "market", label: "캠페인 찾기" }, { key: "channel", label: "채널" }, { key: "settings", label: "설정" }]} />
         <TabPanel label="인플루언서 메뉴" value={tab}>
         {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="협업 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setSub("profile"); setTab("channel"); }} />) : null}
+        {tab === "market" ? <CreatorMarket channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} /> : null}
 
         {tab === "channel" ? <>
           <div className="channel-navigation">
@@ -229,6 +232,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
           </TabPanel>
         </> : null}
         {tab === "settings" ? <div className="settings-groups">
+          <BlockList side="creator" csrf={session.csrf_token} />
           <section className="report-section settings"><h2>알림</h2>
             {session.contact.email_verified && session.contact.email ? <div className="switch-field">
               <button type="button" role="switch" aria-checked={session.contact.email_enabled} aria-label="이메일 알림" className={session.contact.email_enabled ? "switch active" : "switch"} onClick={() => void toggleEmail(!session.contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>

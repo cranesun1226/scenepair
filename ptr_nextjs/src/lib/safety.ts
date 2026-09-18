@@ -1,0 +1,79 @@
+export const REPORT_REASONS = [
+  { value: "SPAM", label: "스팸·도배" },
+  { value: "OFF_PLATFORM", label: "외부 유도" },
+  { value: "ABUSE", label: "폭언·협박" },
+  { value: "INAPPROPRIATE", label: "부적절한 제안" },
+  { value: "OTHER", label: "기타" },
+];
+
+export const REPORT_DETAIL_LIMIT = 1000;
+
+export function reportReasonLabel(value: string) {
+  return REPORT_REASONS.find(reason => reason.value === value)?.label || "신고";
+}
+
+export function validateReportInput({ reason, detail }: { reason: string; detail: string }) {
+  if (!REPORT_REASONS.some(reason_ => reason_.value === reason)) return "신고 사유를 선택해 주세요.";
+  if (detail.trim().length > REPORT_DETAIL_LIMIT) return "신고 내용은 1000자 이하로 입력해 주세요.";
+  return "";
+}
+
+export const SHARED_DATA_OPTIONS = [
+  { value: "summary", label: "최근 28일 성과 개요" },
+  { value: "audience", label: "최근 28일 연령·성별·국가별 시청자" },
+];
+
+export const APPLICATION_LIMITS = { idea: 5000, schedule: 300 };
+
+export function validateApplicationInput({ fee, idea, schedule, sharedFields }: { fee: number; idea: string; schedule: string; sharedFields: string[] }) {
+  if (!Number.isInteger(fee) || fee <= 0) return "희망 보수를 확인해 주세요.";
+  if (!idea.trim() || idea.trim().length > APPLICATION_LIMITS.idea) return "콘텐츠 아이디어를 1~5000자로 입력해 주세요.";
+  if (!schedule.trim() || schedule.trim().length > APPLICATION_LIMITS.schedule) return "가능 일정을 1~300자로 입력해 주세요.";
+  const allowed = new Set(SHARED_DATA_OPTIONS.map(option => option.value));
+  if (!sharedFields.every(field => allowed.has(field))) return "공유 항목을 확인해 주세요.";
+  return "";
+}
+
+export const PROPOSAL_LIMITS = { note: 5000 };
+
+export function validateProposalInput({ fee, note }: { fee: number; note: string }) {
+  if (!Number.isInteger(fee) || fee <= 0) return "제안 보수를 확인해 주세요.";
+  if (!note.trim() || note.trim().length > PROPOSAL_LIMITS.note) return "제안 메시지를 1~5000자로 입력해 주세요.";
+  return "";
+}
+
+export const TERMS_LIMIT = 5000;
+
+export function validateTermsInput(text: string) {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > TERMS_LIMIT) return "최종 조건을 1~5000자로 입력해 주세요.";
+  return "";
+}
+
+export function creatorReputationLabel(reputation: { completed_collabs: number; active_collabs: number } | null) {
+  if (!reputation) return "";
+  return `완료한 협업 ${reputation.completed_collabs}건 · 진행 중 ${reputation.active_collabs}건`;
+}
+
+export function companyReputationLabel(reputation: { completed_campaigns: number; active_campaigns: number } | null) {
+  if (!reputation) return "";
+  return `완료한 캠페인 ${reputation.completed_campaigns}건 · 진행 중 ${reputation.active_campaigns}건`;
+}
+
+export const SCHEDULE_FIELDS = ["brief_due_at", "plan_due_at", "plan_review_due_at", "draft_due_at", "draft_review_due_at", "publication_due_at", "settlement_due_at"];
+
+export function validateScheduleInput(dates: Record<string, string>) {
+  const picked: number[] = [];
+  for (const field of SCHEDULE_FIELDS) {
+    const raw = (dates[field] || "").trim();
+    if (!raw) continue;
+    const time = Date.parse(raw);
+    if (Number.isNaN(time)) return "일정 형식을 확인해 주세요.";
+    picked.push(time);
+  }
+  if (!picked.length) return "적어도 하나의 단계 기한을 입력해 주세요.";
+  for (let index = 1; index < picked.length; index++) {
+    if (picked[index] < picked[index - 1]) return "단계별 기한을 진행 순서대로 입력해 주세요.";
+  }
+  return "";
+}

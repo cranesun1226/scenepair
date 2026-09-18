@@ -11,6 +11,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .models import (
+    Block,
     Campaign,
     ContactPreference,
     MatchOffer,
@@ -38,7 +39,7 @@ FREE_DOMAINS = {
     "aol.com",
     "mail.com",
 }
-VISIBLE_OFFERS = {"INTERESTED", "SELECTED", "CONFIRMED"}
+VISIBLE_OFFERS = {"APPLIED", "INTERESTED", "SELECTED", "CONFIRMED"}
 ACTIVE_CAMPAIGNS = {"RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"}
 SHARED_FIELDS = {"summary", "audience"}
 
@@ -72,7 +73,37 @@ def log(actor, action, campaign=None, business=None):
     OperationLog.objects.create(actor=actor, action=action, campaign=campaign, business=business)
 
 
+def blocked_between(first_id, second_id):
+    """어느 한쪽이라도 차단했으면 신규 접촉을 막는다. 기존 기록은 유지한다."""
+    if not first_id or not second_id or first_id == second_id:
+        return False
+    return Block.objects.filter(
+        Q(user_id=first_id, blocked_user_id=second_id)
+        | Q(user_id=second_id, blocked_user_id=first_id)
+    ).exists()
+
+
+def creator_reputation(channel):
+    """기업이 후보를 비교하는 읽기 전용 완료·진행 건수."""
+    base = MatchOffer.objects.filter(channel=channel)
+    return {
+        "completed_collabs": base.filter(progress="SETTLED").count(),
+        "active_collabs": base.filter(status="CONFIRMED").exclude(progress="SETTLED").count(),
+    }
+
+
+def business_reputation(business):
+    """크리에이터가 캠페인을 고르는 읽기 전용 완료·진행 건수."""
+    campaigns = Campaign.objects.filter(business=business)
+    return {
+        "completed_campaigns": campaigns.filter(status="COMPLETED").count(),
+        "active_campaigns": campaigns.filter(status__in=ACTIVE_CAMPAIGNS).count(),
+    }
+
+
 def ensure_sourceable(offer):
+    if offer.campaign.mode == "DIRECT":
+        raise ValidationError("직접 거래 캠페인은 크리에이터 지원을 사용합니다.")
     if not offer.campaign.business.verified or offer.campaign.status not in ACTIVE_CAMPAIGNS:
         raise ValidationError("인증된 기업의 진행 중인 요청만 섭외할 수 있습니다.")
     if (
@@ -120,8 +151,13 @@ def confirm_if_approved(offer):
         offer.save()
         campaign = Campaign.objects.select_for_update().get(pk=offer.campaign_id)
         campaign.status = "AGREED"
-        campaign.public_note = "양쪽이 최종 조건을 확인했습니다. 계약과 지급은 외부에서 진행하며 포투런이 완료 여부를 확인합니다."
-        campaign.next_update_at = timezone.now() + timedelta(days=3)
+        campaign.published_at = None
+        if campaign.mode == "DIRECT":
+            campaign.public_note = "양쪽이 최종 조건을 확인했습니다. 계약과 지급은 외부에서 진행하며 완료 여부를 기록해 주세요."
+            campaign.next_update_at = None
+        else:
+            campaign.public_note = "양쪽이 최종 조건을 확인했습니다. 계약과 지급은 외부에서 진행하며 포투런이 완료 여부를 확인합니다."
+            campaign.next_update_at = timezone.now() + timedelta(days=3)
         campaign.save()
         for other in campaign.offers.exclude(pk=offer.pk).exclude(
             status__in=["DECLINED", "WITHDRAWN", "EXPIRED"]
@@ -317,24 +353,53 @@ def housekeeping():
     ).delete()
     Notification.objects.filter(created_at__lt=now - timedelta(days=90)).delete()
     for offer in MatchOffer.objects.filter(
-        status__in=["SENT", "COUNTER", "INTERESTED"], expires_at__lt=now
+        status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"], expires_at__lt=now
     ):
         with transaction.atomic():
             Campaign.objects.select_for_update().get(pk=offer.campaign_id)
             changed = MatchOffer.objects.filter(
-                pk=offer.pk, status__in=["SENT", "COUNTER", "INTERESTED"]
+                pk=offer.pk, status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"]
             ).update(status="EXPIRED")
             if changed:
+                if offer.status == "APPLIED":
+                    notify(
+                        offer.channel.user,
+                        "creator",
+                        "캠페인 지원의 검토 기한이 지났습니다. 다른 캠페인에 지원해 보세요.",
+                        target=f"offer:{offer.pk}",
+                    )
+                    notify(
+                        offer.campaign.business.user,
+                        "business",
+                        "검토하지 않은 캠페인 지원이 만료되었습니다.",
+                        target=f"offer:{offer.pk}",
+                    )
+                    continue
+                direct = (
+                    offer.source == "BUSINESS_SOURCED"
+                    and offer.campaign.mode == "DIRECT"
+                )
                 notify(
                     offer.channel.user,
                     "creator",
-                    "캠페인 제안의 응답 기한이 지났습니다. 필요한 경우 포투런에 재협의를 요청해 주세요.",
+                    "기업 직접 제안의 응답 기한이 지났습니다. 기업이 다시 제안하면 응답할 수 있습니다."
+                    if direct
+                    else "캠페인 제안의 응답 기한이 지났습니다. 필요한 경우 포투런에 재협의를 요청해 주세요.",
                     target=f"offer:{offer.pk}",
                 )
+                if direct and offer.status in ["SENT", "COUNTER"]:
+                    notify(
+                        offer.campaign.business.user,
+                        "business",
+                        "크리에이터가 응답하지 않아 직접 제안이 만료되었습니다.",
+                        target=f"offer:{offer.pk}",
+                    )
                 if offer.status == "INTERESTED":
                     notify(
                         offer.campaign.business.user,
                         "business",
-                        "후보 제안의 유효기간이 지났습니다. 포투런이 진행 조건을 다시 확인합니다.",
+                        "직접 제안한 후보의 유효기간이 지났습니다. 필요하면 다시 제안해 주세요."
+                        if direct
+                        else "후보 제안의 유효기간이 지났습니다. 포투런이 진행 조건을 다시 확인합니다.",
                         target=f"offer:{offer.pk}",
                     )

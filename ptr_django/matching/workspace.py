@@ -32,8 +32,15 @@ def schedule_data(plan, side):
     }
 
 
+def current_schedule_plans(offer):
+    plans = offer.schedule_plans.all()
+    if offer.source == "CREATOR_APPLIED" and offer.share_consented_at:
+        plans = plans.filter(created_at__gte=offer.share_consented_at)
+    return plans
+
+
 def schedule_state(offer, side):
-    plans = list(offer.schedule_plans.order_by("-version"))
+    plans = list(current_schedule_plans(offer).order_by("-version"))
     effective = next((plan for plan in plans if plan.confirmed), None)
     pending = plans[0] if plans and not plans[0].confirmed else None
     return schedule_data(effective, side), schedule_data(pending, side)
@@ -50,6 +57,18 @@ def campaign_next_action(campaign):
         return action("의뢰 조건 보완", "business", key="compose")
     if campaign.status in (Campaign.Status.CLOSED, Campaign.Status.COMPLETED):
         return action("진행 기록 확인", "none")
+    if campaign.mode == Campaign.Mode.DIRECT:
+        if campaign.status == Campaign.Status.AGREED:
+            return action("협업 진행 확인", "none")
+        if campaign.offers.filter(status=MatchOffer.Status.APPLIED).exists():
+            return action("지원 검토", "business", key="shortlist")
+        if campaign.offers.filter(
+            status=MatchOffer.Status.SENT, source="BUSINESS_SOURCED"
+        ).exists():
+            return action("제안 응답 대기", "none")
+        if campaign.published_at:
+            return action("지원 도착 대기", "none")
+        return action("캠페인 공개", "business", key="publish")
     return action("포투런 진행 안내 대기", "operator", campaign.next_update_at)
 
 
@@ -61,14 +80,18 @@ def offer_next_action(offer, side, effective=None, pending=None):
     """상태 전이의 주체를 하나로 요약한다. 기한은 양측 확인된 일정만 사용한다."""
     if offer.campaign.status in (Campaign.Status.CLOSED, Campaign.Status.COMPLETED):
         return action("진행 기록 확인", "none")
-    if offer.status in (MatchOffer.Status.SENT, MatchOffer.Status.COUNTER, MatchOffer.Status.INTERESTED) and offer.expires_at <= timezone.now():
+    if offer.status in (MatchOffer.Status.APPLIED, MatchOffer.Status.SENT, MatchOffer.Status.COUNTER, MatchOffer.Status.INTERESTED) and offer.expires_at <= timezone.now():
         return action("진행 기록 확인", "none")
+    if offer.status == MatchOffer.Status.APPLIED:
+        return action("지원 검토", "business", offer.expires_at, "shortlist")
     if offer.status in (MatchOffer.Status.SENT, MatchOffer.Status.COUNTER):
         return action("제안 응답", "creator", offer.expires_at, "respond")
     if offer.status == MatchOffer.Status.INTERESTED:
         return action("후보 선택", "business", offer.expires_at, "select")
     if offer.status == MatchOffer.Status.SELECTED:
         if not offer.final_terms:
+            if offer.campaign.mode == "DIRECT":
+                return action("최종 조건 제안", "business", key="propose_terms")
             return action("최종 조건 안내 대기", "operator")
         if offer.business_approved_version != offer.terms_version:
             return action("최종 조건 확인", "business", key="approve_terms")

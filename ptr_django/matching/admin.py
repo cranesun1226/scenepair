@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from .models import (
+    Block,
     Brief,
     BusinessAccount,
     Campaign,
@@ -23,6 +24,7 @@ from .models import (
     OperationLog,
     Publication,
     QuickPhrase,
+    Report,
     ReviewComment,
     RoomFile,
     SchedulePlan,
@@ -174,10 +176,15 @@ class CampaignAdminForm(forms.ModelForm):
             "CLOSED",
         ]:
             raise forms.ValidationError("확정 또는 종료된 요청을 다시 접수할 수 없습니다.")
-        if status in ACTIVE_CAMPAIGNS and (
-            not data.get("public_note") or not data.get("next_update_at")
+        mode = data.get("mode") or original.mode
+        if (
+            status in ACTIVE_CAMPAIGNS
+            and mode == "OPERATOR"
+            and (not data.get("public_note") or not data.get("next_update_at"))
         ):
             raise forms.ValidationError("진행 안내와 다음 안내 시점을 입력해 주세요.")
+        if data.get("reply_text") and mode == "DIRECT":
+            raise forms.ValidationError("직접 거래 캠페인은 상담 답장을 사용하지 않습니다.")
         if status not in ["DRAFT", "CLOSED"] and not original.business.verified:
             raise forms.ValidationError("기업 인증이 필요합니다.")
         if data.get("reply_text") and status in ["DRAFT", "CLOSED", "COMPLETED"]:
@@ -199,8 +206,8 @@ class CampaignMessageInline(admin.TabularInline):
 @admin.register(Campaign)
 class CampaignAdmin(admin.ModelAdmin):
     form = CampaignAdminForm
-    list_display = ["title", "business", "status", "operator", "next_update_at", "latest_consultation"]
-    list_filter = ["status", "category"]
+    list_display = ["title", "business", "status", "mode", "operator", "next_update_at", "latest_consultation"]
+    list_filter = ["status", "mode", "category"]
     search_fields = ["title", "business__name", "brand"]
     readonly_fields = [
         "business",
@@ -263,7 +270,9 @@ class CampaignAdmin(admin.ModelAdmin):
                 notify(
                     offer.channel.user,
                     "creator",
-                    "포투런이 캠페인 종료를 안내했습니다. 협의 기록을 확인해 주세요.",
+                    "캠페인이 종료되었습니다. 협의 기록을 확인해 주세요."
+                    if obj.mode == "DIRECT"
+                    else "포투런이 캠페인 종료를 안내했습니다. 협의 기록을 확인해 주세요.",
                     target=f"offer:{offer.pk}",
                 )
 
@@ -276,7 +285,11 @@ class OfferAdminForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         if self.instance.pk and MatchOffer.objects.filter(pk=self.instance.pk).exists():
-            original = MatchOffer.objects.get(pk=self.instance.pk)
+            original = MatchOffer.objects.select_related("campaign").get(pk=self.instance.pk)
+            if original.campaign.mode == "DIRECT" and "final_terms" in self.changed_data:
+                raise forms.ValidationError(
+                    "직접 거래 협업의 최종 조건은 양측이 직접 제안합니다."
+                )
             if original.status == "CONFIRMED" and any(
                 key in self.changed_data
                 for key in ["proposed_fee", "operator_note", "expires_at", "final_terms"]
@@ -293,6 +306,10 @@ class OfferAdminForm(forms.ModelForm):
                     "발송한 제안 금액은 수정하지 않고 최종 조건에 변경 합의를 기록합니다."
                 )
         else:
+            if data.get("campaign") and data["campaign"].mode == "DIRECT":
+                raise forms.ValidationError(
+                    "직접 거래 캠페인은 운영 섭외 대신 크리에이터 지원을 사용합니다."
+                )
             try:
                 candidate = MatchOffer(
                     **{
@@ -334,10 +351,11 @@ class BriefInline(admin.TabularInline):
 @admin.register(MatchOffer)
 class OfferAdmin(admin.ModelAdmin):
     form = OfferAdminForm
-    list_display = ["campaign", "channel", "status", "progress", "expires_at"]
-    list_filter = ["status", "progress"]
+    list_display = ["campaign", "channel", "status", "source", "progress", "expires_at"]
+    list_filter = ["status", "source", "progress"]
     readonly_fields = [
         "status",
+        "business_note",
         "creator_fee",
         "idea",
         "available_schedule",
@@ -445,17 +463,20 @@ class SchedulePlanAdminForm(forms.ModelForm):
         offer = data.get("offer")
         if offer and offer.status not in [MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED]:
             raise forms.ValidationError("협의 중이거나 확정된 협업에만 일정안을 제안할 수 있습니다.")
-        dates = [data.get(name) for name in (
-            "brief_due_at", "plan_due_at", "plan_review_due_at", "draft_due_at",
-            "draft_review_due_at", "publication_due_at", "settlement_due_at",
-        )]
-        if not any(dates):
-            raise forms.ValidationError("적어도 하나의 단계 기한을 입력해 주세요.")
-        present = [date for date in dates if date]
-        if present != sorted(present):
-            raise forms.ValidationError("단계별 기한을 진행 순서대로 입력해 주세요.")
-        if offer and offer.schedule_plans.exists() and not data.get("note"):
-            raise forms.ValidationError("일정 변경 사유를 입력해 주세요.")
+        if offer and offer.campaign.mode == "DIRECT":
+            raise forms.ValidationError("직접 거래 협업의 일정안은 양측이 직접 제안합니다.")
+        if offer:
+            from .rooms import validate_schedule_plan
+            from .workspace import SCHEDULE_FIELDS
+
+            try:
+                validate_schedule_plan(
+                    offer,
+                    {name: data.get(name) for name in SCHEDULE_FIELDS},
+                    data.get("note"),
+                )
+            except ValidationError as exc:
+                raise forms.ValidationError(exc.messages) from None
         return data
 
 
@@ -546,6 +567,52 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(Block)
+class BlockAdmin(ReadOnlyAdmin):
+    list_display = ["user", "blocked_user", "created_at"]
+
+
+@admin.register(Report)
+class ReportAdmin(admin.ModelAdmin):
+    list_display = ["reason", "status", "reporter", "reported_user", "campaign", "created_at"]
+    list_filter = ["reason", "status"]
+    readonly_fields = [
+        "reporter",
+        "reported_user",
+        "offer",
+        "campaign",
+        "reason",
+        "detail",
+        "created_at",
+    ]
+    fields = [*readonly_fields, "status"]
+    actions = ["mark_reviewed", "mark_actioned", "mark_dismissed"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def review_reports(self, request, queryset, status):
+        for report in queryset.select_related("campaign"):
+            report.status = status
+            report.save(update_fields=["status"])
+            log(request.user, "직접 거래 신고 처리: " + status, campaign=report.campaign)
+
+    @admin.action(description="선택한 신고를 검토 완료로 표시")
+    def mark_reviewed(self, request, queryset):
+        self.review_reports(request, queryset, "REVIEWED")
+
+    @admin.action(description="선택한 신고를 조치 완료로 표시")
+    def mark_actioned(self, request, queryset):
+        self.review_reports(request, queryset, "ACTIONED")
+
+    @admin.action(description="선택한 신고를 기각으로 표시")
+    def mark_dismissed(self, request, queryset):
+        self.review_reports(request, queryset, "DISMISSED")
 
 
 class ReviewCommentInline(admin.TabularInline):
