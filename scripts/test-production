@@ -8,7 +8,12 @@ export RELEASE_TAG="$(git rev-parse HEAD)"
 export DEPLOY_PROJECT="porturun-smoke-$(date +%s)-$$"
 export PRODUCTION_NETWORK="${DEPLOY_PROJECT}_default"
 export HTTP_BIND="127.0.0.1:${SMOKE_HTTP_PORT:-19080}"
-export HTTPS_BIND="127.0.0.1:${SMOKE_HTTPS_PORT:-19443}"
+if [[ "${SMOKE_DEFAULT_HTTPS:-0}" = 1 ]]; then
+    export SMOKE_HTTPS_PORT=443
+    unset HTTPS_BIND
+else
+    export HTTPS_BIND="127.0.0.1:${SMOKE_HTTPS_PORT:-19443}"
+fi
 export BACKUP_DIR="$workspace/backups"
 export SMOKE_INSECURE_TLS=1
 umask 077
