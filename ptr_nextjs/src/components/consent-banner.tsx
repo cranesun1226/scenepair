@@ -3,7 +3,12 @@
 import posthog from "posthog-js";
 import { useEffect, useState } from "react";
 
-import { POSTHOG_READY_EVENT, writeConsentChoice } from "@/lib/posthog";
+import {
+  POSTHOG_READY_EVENT,
+  readConsentChoice,
+  shouldShowConsentBanner,
+  writeConsentChoice,
+} from "@/lib/posthog";
 
 const REOPEN_KEY = "porturun_consent_reopen";
 
@@ -35,7 +40,7 @@ export function ConsentBanner() {
     const revealIfReady = () => {
       if (!active || !posthog.__loaded) return;
       const reopen = consumeReopenRequest();
-      if (reopen || (!posthog.has_opted_in_capturing() && !posthog.has_opted_out_capturing())) {
+      if (shouldShowConsentBanner(reopen, readConsentChoice())) {
         setVisible(true);
       }
     };

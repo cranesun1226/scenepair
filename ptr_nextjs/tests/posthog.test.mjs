@@ -12,6 +12,7 @@ import {
   posthogClientOptions,
   sanitizePostHogEvent,
   sanitizePostHogNetworkRequest,
+  shouldShowConsentBanner,
   stripPostHogQuery,
 } from "../src/lib/posthog.ts";
 
@@ -114,6 +115,13 @@ test("동의 쿠키를 읽고 쓴다", () => {
     consentCookieHeader("denied", false),
     "porturun_analytics_consent=denied; Max-Age=31536000; Path=/; SameSite=Lax",
   );
+});
+
+test("동의 배너는 PostHog 기본 opt-out이 아니라 명시적 선택을 따른다", () => {
+  assert.equal(shouldShowConsentBanner(false, null), true);
+  assert.equal(shouldShowConsentBanner(true, "granted"), true);
+  assert.equal(shouldShowConsentBanner(false, "granted"), false);
+  assert.equal(shouldShowConsentBanner(false, "denied"), false);
 });
 
 test("식별·리셋 전이를 상태 조합대로 정한다", () => {
