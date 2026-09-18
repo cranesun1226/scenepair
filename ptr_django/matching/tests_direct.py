@@ -62,6 +62,7 @@ class DirectSafetyTests(TestCase):
             business=self.business,
             status="SOURCING",
             title="검증용 캠페인",
+            mode="OPERATOR",
             brand="검증용 브랜드",
             category="생활·리빙",
             objective="브랜드·제품 인지도",
@@ -218,6 +219,7 @@ class DirectSafetyTests(TestCase):
             business=self.business,
             status="SOURCING",
             brand="두 번째 브랜드",
+            mode="OPERATOR",
             category="생활·리빙",
             objective="브랜드·제품 인지도",
             audience="상관 없음",
@@ -587,6 +589,54 @@ class DirectMarketTests(TestCase):
         self.assertEqual(response.json()["offer"]["idea"], "다시 쓴 아이디어")
         self.assertEqual(MatchOffer.objects.count(), 1)
 
+    @patch("matching.views.MAX_APPLICATIONS_PER_DAY", 2)
+    def test_reapplications_count_toward_daily_limit(self):
+        for _ in range(2):
+            self.assertEqual(self.apply().status_code, 201)
+            offer = MatchOffer.objects.get()
+            self.assertEqual(
+                self.offer_action(self.creator, offer.pk, {"action": "withdraw"}).status_code,
+                200,
+            )
+        self.assertEqual(self.apply().status_code, 400)
+        self.assertEqual(MatchOffer.objects.count(), 1)
+
+    def test_expired_application_can_reapply_before_housekeeping(self):
+        self.assertEqual(self.apply().status_code, 201)
+        offer = MatchOffer.objects.get()
+        offer.expires_at = timezone.now() - timedelta(seconds=1)
+        offer.business_contact_consent = offer.creator_contact_consent = True
+        offer.save()
+        self.assertEqual(self.apply().status_code, 201)
+        offer.refresh_from_db()
+        self.assertGreater(offer.expires_at, timezone.now())
+        self.assertFalse(offer.business_contact_consent)
+        self.assertFalse(offer.creator_contact_consent)
+
+    def test_direct_counter_does_not_hide_shortlisted_candidate(self):
+        self.assertEqual(self.apply().status_code, 201)
+        offer = MatchOffer.objects.get()
+        self.offer_action(self.brand, offer.pk, {"action": "shortlist"})
+        response = self.offer_action(
+            self.creator, offer.pk, {"action": "counter", **DIRECT_PITCH}
+        )
+        self.assertEqual(response.status_code, 400)
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, "INTERESTED")
+        self.assertEqual(len(self.brand.get("/api/business/offers/").json()["offers"]), 1)
+
+    def test_operator_cannot_send_a_direct_offer(self):
+        offer = MatchOffer.objects.create(
+            campaign=self.campaign, channel=self.channel, proposed_fee=1000000,
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+        from django.core.exceptions import ValidationError
+
+        with self.assertRaises(ValidationError):
+            publish_offer(offer.pk, self.brand_user)
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, "DRAFT")
+
     def test_shortlist_opens_room_and_withdraw_update(self):
         self.assertEqual(self.apply().status_code, 201)
         offer = MatchOffer.objects.get()
@@ -914,6 +964,59 @@ class DirectNegotiationTests(TestCase):
             ).status_code,
             400,
         )
+
+    def test_direct_share_withdrawal_releases_selected_candidate(self):
+        offer = self.prepare_selected()
+        response = self.offer_action(self.creator, offer.pk, {"action": "revoke_share"})
+        self.assertEqual(response.status_code, 200)
+        offer.refresh_from_db()
+        self.campaign.refresh_from_db()
+        self.assertEqual(offer.status, "WITHDRAWN")
+        self.assertEqual(self.campaign.status, "PROPOSED")
+        self.assertIsNone(offer.share_consented_at)
+        self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
+
+    def test_reapplication_does_not_reuse_old_terms_or_schedule_approvals(self):
+        offer = self.prepare_selected()
+        self.offer_action(self.brand, offer.pk, {"action": "propose_terms", "final_terms": "이전 협의 조건"})
+        self.propose_schedule(self.creator, offer.pk, {
+            "brief_due_at": (timezone.now() + timedelta(days=1)).isoformat(),
+        })
+        self.offer_action(self.creator, offer.pk, {"action": "revoke_share"})
+        response = self.post(self.creator, f"/api/matching/campaigns/{self.campaign.pk}/apply/", {
+            "channel_id": str(self.channel.pk), **DIRECT_PITCH,
+        })
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["offer"]["final_terms"], "")
+        self.assertIsNone(response.json()["offer"]["schedule_pending"])
+        self.assertIsNone(response.json()["offer"]["schedule_effective"])
+        self.offer_action(self.brand, offer.pk, {"action": "shortlist"})
+        self.offer_action(self.brand, offer.pk, {"action": "select"})
+        self.assertEqual(self.post(self.brand, f"/api/business/offers/{offer.pk}/schedule/ack/", {"version": 1}).status_code, 400)
+        response = self.propose_schedule(self.creator, offer.pk, {
+            "brief_due_at": (timezone.now() + timedelta(days=2)).isoformat(),
+        })
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(offer.schedule_plans.count(), 2)
+
+    def test_closed_campaign_schedule_is_read_only(self):
+        offer = self.prepare_selected()
+        response = self.propose_schedule(self.creator, offer.pk, {
+            "brief_due_at": (timezone.now() + timedelta(days=1)).isoformat(),
+        })
+        self.assertEqual(response.status_code, 201)
+        for status in ["CLOSED", "COMPLETED"]:
+            self.campaign.status = status
+            self.campaign.save()
+            for client, prefix in [(self.creator, "matching"), (self.brand, "business")]:
+                with self.subTest(status=status, side=prefix):
+                    self.assertEqual(self.propose_schedule(client, offer.pk, {
+                        "brief_due_at": (timezone.now() + timedelta(days=2)).isoformat(),
+                        "note": "종료 후 변경 시도",
+                    }).status_code, 400)
+                    response = self.post(client, f"/api/{prefix}/offers/{offer.pk}/schedule/ack/", {"version": 1})
+                    self.assertEqual(response.status_code, 400)
+        self.assertEqual(offer.schedule_plans.count(), 1)
 
     def test_propose_schedule_guards(self):
         offer = self.prepare_selected()
@@ -1300,6 +1403,10 @@ class DirectTrustTests(TestCase):
 
         self.assertTrue(contains_off_platform_contact("010-1234-5678로 연락주세요"))
         self.assertTrue(contains_off_platform_contact("01012345678 문자주세요"))
+        for contact in ["010 1234 5678", "010.1234.5678", "+82 10 1234 5678", "０１０１２３４５６７８", "카톡ID test", "카톡아이디 test", "https://open.kakao.com/o/test", "https://t.me/test", "https://line.me/R/test"]:
+            with self.subTest(contact=contact):
+                self.assertTrue(contains_off_platform_contact(contact))
+        self.assertFalse(contains_off_platform_contact("주문번호 1010123456789"))
         self.assertTrue(contains_off_platform_contact("카톡 아이디 abc123으로 보내주세요"))
         self.assertTrue(contains_off_platform_contact("Reach me on Telegram"))
         self.assertFalse(contains_off_platform_contact("010으로 시작하는 번호가 있나요"))
