@@ -727,6 +727,10 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .workspace-room-copy small, .workspace-room-copy span { color: var(--muted); font-size: 11px; }
 .workspace-room-copy em { color: var(--green); font-size: 11px; font-style: normal; font-weight: 700; }
 .workspace-room-item b { min-width: 20px; padding: 3px 5px; border-radius: 10px; background: var(--danger); color: white; font-size: 10px; text-align: center; }
+.workspace-room-top { display: flex; align-items: baseline; gap: 8px; }
+.workspace-room-top strong { flex: 1; min-width: 0; }
+.workspace-room-top time { flex-shrink: 0; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.workspace-room-copy .status-badge { font-size: 10px; line-height: 1.5; padding: 1px 7px; margin-right: 6px; vertical-align: 1px; }
 .workspace-list-empty { padding: 22px; color: var(--muted); font-size: 13px; }
 .workspace-main { display: flex; flex-direction: column; overflow-y: auto; }
 .workspace-main > .notice { margin: 12px 18px 0; }
@@ -776,6 +780,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .workspace-empty-detail { display: grid; align-content: center; justify-items: center; flex: 1; padding: 28px; text-align: center; }
 .workspace-empty-detail h2 { font-size: 19px; }
 .workspace-empty-detail p { color: var(--muted); font-size: 13px; }
+.empty-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .workspace-mobile-back { display: none; }
 .request-step-heading p { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--green); }
 .request-step-track { height: 5px; border-radius: 8px; background: var(--line); overflow: hidden; margin-bottom: 20px; }
