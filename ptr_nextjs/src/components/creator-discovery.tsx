@@ -69,9 +69,12 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread, onN
     }
   }, [campaigns, campaignId, proposable]);
 
-  // 의뢰 작성 후 복귀하면 방금 만든 캠페인을 제안 대상으로 자동 선택한다.
+  // 의뢰 작성 후 복귀하면 방금 만든 캠페인을 제안 대상으로 자동 선택한다. 한 번만 적용한다.
+  const consumedHighlight = useRef("");
   useEffect(() => {
-    if (highlightCampaignId && proposable.some(campaign => campaign.id === highlightCampaignId)) {
+    if (!highlightCampaignId || highlightCampaignId === consumedHighlight.current) return;
+    if (proposable.some(campaign => campaign.id === highlightCampaignId)) {
+      consumedHighlight.current = highlightCampaignId;
       setCampaignId(highlightCampaignId);
     }
   }, [highlightCampaignId, proposable]);

@@ -238,7 +238,7 @@ function ContextTerms({ offer, side, csrf, reload, setError }: { offer: Offer; s
       {offer.idea ? <p className="preserve-text">{offer.idea}</p> : null}
       {offer.available_schedule ? <p>가능 일정: {offer.available_schedule}</p> : null}
       {side === "creator" && offer.source === "BUSINESS_SOURCED" && offer.business_note ? <p className="preserve-text">기업 제안 메시지: {offer.business_note}</p> : null}
-      <p className="small-muted">전체 내용과 응답은 채팅에서 확인하세요.</p>
+      <p className="small-muted">전체 내용과 응답은 대화 화면에서 확인하세요.</p>
     </div>;
   }
   return <div className="workspace-context-section"><h3>제안·확정 조건</h3><OfferCard key={offer.id} offer={offer} side={side} csrf={csrf} reload={reload} setError={setError} showRoom={false} /></div>;

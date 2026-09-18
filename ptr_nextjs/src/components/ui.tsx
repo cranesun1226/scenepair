@@ -32,10 +32,10 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     document.body.style.overflow = "hidden";
     return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = previous; };
   }, [onClose]);
-  return <div className="modal-overlay">
-    <div className="modal-card" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="modal-head"><h2>{title}</h2><button type="button" className="button quiet modal-close" onClick={onClose} aria-label="닫기">×</button></div>
-      <div className="modal-body">{children}</div>
+  return <div className="dialog-overlay">
+    <div className="dialog-card" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="dialog-head"><h2>{title}</h2><button type="button" className="button quiet dialog-close" onClick={onClose} aria-label="닫기">×</button></div>
+      <div className="dialog-body">{children}</div>
     </div>
   </div>;
 }

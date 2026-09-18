@@ -58,8 +58,11 @@ export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, on
     if (!campaigns.some(campaign => campaign.id === selected)) setSelected(campaigns[0]?.id || "");
   }, [campaigns, selected]);
 
+  const consumedHighlight = useRef("");
   useEffect(() => {
-    if (highlightRequestId && campaigns.some(campaign => campaign.id === highlightRequestId)) {
+    if (!highlightRequestId || highlightRequestId === consumedHighlight.current) return;
+    if (campaigns.some(campaign => campaign.id === highlightRequestId)) {
+      consumedHighlight.current = highlightRequestId;
       setSelected(highlightRequestId);
       setMobileDetail(true);
     }
@@ -90,7 +93,7 @@ export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, on
           return <button key={campaign.id} type="button" aria-pressed={campaign.id === selected} className={campaign.id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(campaign.id); setMobileDetail(true); setError(""); }}>
             <strong>{campaign.title || campaign.brand || "작성 중인 의뢰"}</strong>
             <small>{campaign.status_label} · {campaign.mode === "DIRECT" ? "직접 거래" : "포투런 상담"}</small>
-            <span>지원 {count.applied} · 제안 {count.proposed} · 협의 {count.talking}</span>
+            <span>지원 {count.applied} · 제안 {count.proposed} · 협의 {count.talking}{campaign.consultation && campaign.consultation.unread > 0 ? ` · 새 상담 ${campaign.consultation.unread}` : ""}</span>
           </button>;
         })}
       </div>
