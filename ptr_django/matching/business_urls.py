@@ -24,6 +24,7 @@ urlpatterns = [
     path("campaigns/<uuid:campaign_id>/consultation/read/", views.campaign_consultation_read),
     path("creators/", views.creator_directory),
     path("creators/<uuid:channel_id>/", views.creator_directory_detail),
+    path("offers/propose/", views.propose_creator),
     path("offers/", views.offers_view("business")),
     path("offers/<uuid:offer_id>/action/", views.offer_action_view("business")),
     path("offers/<uuid:offer_id>/schedule/ack/", views.schedule_ack_view("business")),

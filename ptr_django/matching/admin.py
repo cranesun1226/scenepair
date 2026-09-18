@@ -355,6 +355,7 @@ class OfferAdmin(admin.ModelAdmin):
     list_filter = ["status", "source", "progress"]
     readonly_fields = [
         "status",
+        "business_note",
         "creator_fee",
         "idea",
         "available_schedule",

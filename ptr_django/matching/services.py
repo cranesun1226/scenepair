@@ -375,16 +375,31 @@ def housekeeping():
                         target=f"offer:{offer.pk}",
                     )
                     continue
+                direct = (
+                    offer.source == "BUSINESS_SOURCED"
+                    and offer.campaign.mode == "DIRECT"
+                )
                 notify(
                     offer.channel.user,
                     "creator",
-                    "캠페인 제안의 응답 기한이 지났습니다. 필요한 경우 포투런에 재협의를 요청해 주세요.",
+                    "기업 직접 제안의 응답 기한이 지났습니다. 기업이 다시 제안하면 응답할 수 있습니다."
+                    if direct
+                    else "캠페인 제안의 응답 기한이 지났습니다. 필요한 경우 포투런에 재협의를 요청해 주세요.",
                     target=f"offer:{offer.pk}",
                 )
+                if direct and offer.status in ["SENT", "COUNTER"]:
+                    notify(
+                        offer.campaign.business.user,
+                        "business",
+                        "크리에이터가 응답하지 않아 직접 제안이 만료되었습니다.",
+                        target=f"offer:{offer.pk}",
+                    )
                 if offer.status == "INTERESTED":
                     notify(
                         offer.campaign.business.user,
                         "business",
-                        "후보 제안의 유효기간이 지났습니다. 포투런이 진행 조건을 다시 확인합니다.",
+                        "직접 제안한 후보의 유효기간이 지났습니다. 필요하면 다시 제안해 주세요."
+                        if direct
+                        else "후보 제안의 유효기간이 지났습니다. 포투런이 진행 조건을 다시 확인합니다.",
                         target=f"offer:{offer.pk}",
                     )

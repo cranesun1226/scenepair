@@ -62,6 +62,10 @@ def campaign_next_action(campaign):
             return action("협업 진행 확인", "none")
         if campaign.offers.filter(status=MatchOffer.Status.APPLIED).exists():
             return action("지원 검토", "business", key="shortlist")
+        if campaign.offers.filter(
+            status=MatchOffer.Status.SENT, source="BUSINESS_SOURCED"
+        ).exists():
+            return action("제안 응답 대기", "none")
         if campaign.published_at:
             return action("지원 도착 대기", "none")
         return action("캠페인 공개", "business", key="publish")

@@ -16,6 +16,7 @@ from django.contrib.auth import get_user, logout
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, close_old_connections, transaction
+from django.db.models import Q
 from django.http import (
     HttpResponse,
     HttpResponseNotAllowed,
@@ -45,6 +46,7 @@ from .constants import (
     CATEGORIES,
     CONTENT_FORMATS,
     MAX_APPLICATIONS_PER_DAY,
+    MAX_BUSINESS_PROPOSALS_PER_DAY,
     MAX_CAMPAIGNS_PER_BUSINESS,
     MAX_DRAFT_CAMPAIGNS,
     MAX_REPORTS_PER_DAY,
@@ -691,6 +693,100 @@ def creator_directory_detail(request, channel_id):
     return JsonResponse({"creator": creator_item(channel, mine.get(channel.pk))})
 
 
+@surface_api("business")
+@require_POST
+@transaction.atomic
+def propose_creator(request):
+    business = BusinessAccount.objects.select_for_update().get(user=request.user)
+    if not business.verified:
+        raise ValidationError("기업 인증 완료 후 크리에이터에게 제안할 수 있습니다.")
+    data = body(request)
+    try:
+        campaign_id = uuid.UUID(str(data.get("campaign_id", "")))
+        channel_id = uuid.UUID(str(data.get("channel_id", "")))
+    except (ValueError, AttributeError, TypeError):
+        raise ValidationError("제안할 캠페인과 크리에이터를 선택해 주세요.") from None
+    campaign = Campaign.objects.select_for_update().get(pk=campaign_id, business=business)
+    if campaign.mode != "DIRECT":
+        raise ValidationError("직접 거래 캠페인에서만 크리에이터에게 제안할 수 있습니다.")
+    if campaign.status not in ACTIVE_CAMPAIGNS:
+        raise ValidationError("진행 중인 캠페인에만 제안할 수 있습니다.")
+    channel = Channel.objects.select_for_update().get(pk=channel_id)
+    if channel.user_id == request.user.pk:
+        raise ValidationError("본인 채널에는 제안할 수 없습니다.")
+    if blocked_between(request.user.pk, channel.user_id):
+        raise ValidationError("차단 관계인 크리에이터에게는 제안할 수 없습니다.")
+    profile = CollaborationProfile.objects.filter(channel=channel, available=True).first()
+    if channel.status != "CONNECTED" or not profile or not profile.consented_at:
+        raise ValidationError("협업에 참여 중인 채널에만 제안할 수 있습니다.")
+    try:
+        fee = int(data.get("proposed_fee", 0))
+    except (TypeError, ValueError):
+        raise ValidationError("제안 보수를 확인해 주세요.") from None
+    note = str(data.get("business_note", "")).strip()
+    if fee <= 0:
+        raise ValidationError("제안 보수를 확인해 주세요.")
+    if not note or len(note) > 5000:
+        raise ValidationError("제안 메시지를 1~5000자로 입력해 주세요.")
+    day_ago = timezone.now() - timedelta(days=1)
+    if (
+        OperationLog.objects.filter(
+            actor=request.user, action="기업 직접 제안 발송", created_at__gt=day_ago
+        ).count()
+        >= MAX_BUSINESS_PROPOSALS_PER_DAY
+    ):
+        raise ValidationError("오늘 제안 가능한 횟수를 초과했습니다.")
+    existing = MatchOffer.objects.select_for_update().filter(
+        campaign=campaign, channel=channel
+    ).first()
+    if existing and existing.status not in ["DECLINED", "WITHDRAWN", "EXPIRED"] and not (
+        existing.source == "BUSINESS_SOURCED"
+        and existing.status in ["SENT", "INTERESTED"]
+        and existing.expires_at <= timezone.now()
+    ):
+        raise ValidationError("이미 지원·협의 중인 크리에이터입니다.")
+    expires_at = timezone.now() + timedelta(days=APPLICATION_REVIEW_DAYS)
+    if existing:
+        existing.status = "SENT"
+        existing.source = "BUSINESS_SOURCED"
+        existing.proposed_fee = fee
+        existing.business_note = note
+        existing.creator_fee = None
+        existing.idea = ""
+        existing.available_schedule = ""
+        existing.operator_note = ""
+        existing.shared_fields = []
+        existing.share_consented_at = None
+        existing.business_contact_consent = existing.creator_contact_consent = False
+        existing.business_approved_version = existing.creator_approved_version = 0
+        existing.final_terms = ""
+        existing.expires_at = expires_at
+        existing.save()
+        offer = existing
+    else:
+        try:
+            with transaction.atomic():
+                offer = MatchOffer.objects.create(
+                    campaign=campaign,
+                    channel=channel,
+                    status="SENT",
+                    source="BUSINESS_SOURCED",
+                    proposed_fee=fee,
+                    business_note=note,
+                    expires_at=expires_at,
+                )
+        except IntegrityError:
+            raise ValidationError("이미 지원·협의 중인 크리에이터입니다.") from None
+    notify(
+        channel.user,
+        "creator",
+        "기업이 직접 보낸 캠페인 제안이 도착했습니다. 조건을 확인하고 응답해 주세요.",
+        target=f"offer:{offer.pk}",
+    )
+    log(request.user, "기업 직접 제안 발송", campaign=campaign)
+    return JsonResponse({"offer": offer_data(offer, "business", request.user)}, status=201)
+
+
 def market_item(campaign, mine, reputations):
     application = mine.get(campaign.pk)
     return {
@@ -927,10 +1023,11 @@ def get_offer(request, offer_id, side, lock=False):
     query = query.select_related("campaign__business", "channel__user")
     if side == "business":
         return query.get(
-            pk=offer_id,
-            campaign__business__user=request.user,
-            status__in=VISIBLE_OFFERS,
-            share_consented_at__isnull=False,
+            Q(pk=offer_id, campaign__business__user=request.user)
+            & (
+                Q(status__in=VISIBLE_OFFERS, share_consented_at__isnull=False)
+                | Q(source="BUSINESS_SOURCED", status__in=["SENT", "COUNTER"])
+            )
         )
     return query.exclude(status="DRAFT").get(pk=offer_id, channel__user=request.user)
 
@@ -970,7 +1067,13 @@ def offer_data(offer, side, user=None):
         and offer.channel.status == "CONNECTED"
         and offer.campaign.business.verified
     )
-    metadata = offer.channel.metadata if sharing or side == "creator" else {}
+    # 기업이 직접 고른 제안 대상은 공유 전에도 표시한다. 인증 데이터는 공유 후에만 연다.
+    known = (
+        sharing
+        or side == "creator"
+        or (side == "business" and offer.source == "BUSINESS_SOURCED")
+    )
+    metadata = offer.channel.metadata if known else {}
     reports = {}
     if side == "business" and sharing:
         for snapshot in offer.channel.snapshots.filter(
@@ -1011,7 +1114,7 @@ def offer_data(offer, side, user=None):
         "company_name": offer.campaign.business.name,
         "company_verification": offer.campaign.business.get_status_display(),
         "channel_title": metadata.get("title", "공유 승인 대기"),
-        "channel_youtube_id": offer.channel.youtube_id if sharing or side == "creator" else None,
+        "channel_youtube_id": offer.channel.youtube_id if known else None,
         "status": offer.status,
         "status_label": offer.get_status_display(),
         "source": offer.source,
@@ -1021,6 +1124,7 @@ def offer_data(offer, side, user=None):
         "idea": offer.idea,
         "available_schedule": offer.available_schedule,
         "operator_note": offer.operator_note,
+        "business_note": offer.business_note,
         "expires_at": offer.expires_at,
         "shared_fields": offer.shared_fields if sharing else [],
         "reports": reports,
@@ -1053,9 +1157,11 @@ def offers_view(side):
         )
         if side == "business":
             query = query.filter(
-                campaign__business__user=request.user,
-                status__in=VISIBLE_OFFERS,
-                share_consented_at__isnull=False,
+                Q(campaign__business__user=request.user)
+                & (
+                    Q(status__in=VISIBLE_OFFERS, share_consented_at__isnull=False)
+                    | Q(source="BUSINESS_SOURCED", status__in=["SENT", "COUNTER"])
+                )
             )
         else:
             query = query.filter(channel__user=request.user).exclude(status="DRAFT")
@@ -1249,6 +1355,20 @@ def offer_action_view(side):
                 target=f"offer:{offer.pk}",
             )
             log(request.user, "크리에이터 캠페인 지원 수정", campaign=campaign)
+        elif side == "business" and action == "withdraw":
+            if offer.source != "BUSINESS_SOURCED" or offer.status not in [
+                "SENT",
+                "INTERESTED",
+            ]:
+                raise ValidationError("응답 대기 중인 직접 제안만 철회할 수 있습니다.")
+            offer.status = "WITHDRAWN"
+            notify(
+                offer.channel.user,
+                "creator",
+                "기업이 직접 제안을 철회했습니다.",
+                target=f"offer:{offer.pk}",
+            )
+            log(request.user, "기업 직접 제안 철회", campaign=campaign)
         elif action == "propose_terms":
             if offer.status != "SELECTED":
                 raise ValidationError("협의 중인 후보의 최종 조건만 제안할 수 있습니다.")
