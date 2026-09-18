@@ -4,6 +4,13 @@ import type { BusinessSession } from "./matching-api";
 /** 미들웨어가 SSR에 초기 세션을 전달할 때 쓰는 내부 요청 헤더. */
 export const SESSION_HEADER = "x-porturun-session";
 
+/** 클라이언트가 보낸 내부 세션 헤더를 제거한 뒤 프록시가 조회한 값만 전달한다. */
+export function requestHeadersWithoutSession(headers: Headers): Headers {
+  const forwarded = new Headers(headers);
+  forwarded.delete(SESSION_HEADER);
+  return forwarded;
+}
+
 export function sessionEndpointForSurface(surface: string): "auth/me/" | "business/auth/me/" | null {
   if (surface === "influencer") return "auth/me/";
   if (surface === "advertiser") return "business/auth/me/";
@@ -29,11 +36,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isUser(value: unknown): boolean {
   return value === null || isRecord(value);
-}
-
-/** 어떤 역할 세션이든 로그인 여부만 확인할 때 쓴다. */
-export function sessionHasUser(value: unknown): boolean {
-  return isRecord(value) && isRecord(value.user);
 }
 
 export function asCreatorSession(value: unknown): CreatorSession | null {

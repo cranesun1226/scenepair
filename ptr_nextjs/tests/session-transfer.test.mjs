@@ -6,8 +6,8 @@ import {
   decodeSessionHeader,
   encodeSessionHeader,
   parseSetCookie,
+  requestHeadersWithoutSession,
   sessionEndpointForSurface,
-  sessionHasUser,
 } from "../src/lib/session-transfer.ts";
 
 const creator = {
@@ -23,6 +23,14 @@ test("역할별 세션 조회 경로를 선택한다", () => {
   assert.equal(sessionEndpointForSurface("advertiser"), "business/auth/me/");
   assert.equal(sessionEndpointForSurface("main"), null);
   assert.equal(sessionEndpointForSurface("unknown"), null);
+});
+
+test("브라우저가 보낸 내부 세션 헤더는 서버 렌더링으로 전달하지 않는다", () => {
+  const incoming = new Headers({ "x-porturun-session": "forged", cookie: "sample=1" });
+  const forwarded = requestHeadersWithoutSession(incoming);
+  assert.equal(forwarded.get("x-porturun-session"), null);
+  assert.equal(forwarded.get("cookie"), "sample=1");
+  assert.equal(incoming.get("x-porturun-session"), "forged");
 });
 
 test("세션 전달 헤더는 한글 이름을 보존하고 손상된 값은 버린다", () => {
@@ -51,13 +59,6 @@ test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
   assert.deepEqual(asBusinessSession(business), business);
   assert.equal(asBusinessSession({ ...business, business: "이름" }), null);
   assert.equal(asBusinessSession({ ...business, oauth_configured: 1 }), null);
-});
-
-test("로그인 여부는 user 존재로만 판단한다", () => {
-  assert.equal(sessionHasUser(creator), true);
-  assert.equal(sessionHasUser({ ...creator, user: null }), false);
-  assert.equal(sessionHasUser(null), false);
-  assert.equal(sessionHasUser({ user: "이름" }), false);
 });
 
 test("Django Set-Cookie를 응답 쿠키 옵션으로 옮긴다", () => {
