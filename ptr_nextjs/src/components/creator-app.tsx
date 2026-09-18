@@ -7,6 +7,7 @@ import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-
 import { CreatorMarket } from "./creator-market";
 import { CreatorMatching } from "./creator-matching";
 import { CollaborationWorkspace } from "./collaboration-workspace";
+import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { RoleEntry } from "./role-entry";
 import { APP_TAB_KEYS, AppShell, SettingsGroups } from "./app-shell";
 import { CreatorOverview } from "./overview";
@@ -37,7 +38,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
   const [period, setPeriod] = useState(28);
-  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.creator, "overview");
+  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.creator, CONSOLE_DEFAULT_TAB);
   const [sub, setSub] = useUrlTab("channelTab", ["profile", "overview", "audience", "videos", "manage"], "overview");
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [videos, setVideos] = useState<Video[]>([]);

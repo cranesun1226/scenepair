@@ -33,11 +33,13 @@ function OverviewHero({ hint, title, description, steps, allDoneNote }: { hint: 
 }
 
 function OverviewStats({ stats }: { stats: Stat[] }) {
-  return <div className="stat-grid" role="list" aria-label="협업 현황">
-    {stats.map(stat => stat.onOpen
-      ? <button key={stat.label} type="button" className="stat-card" role="listitem" onClick={stat.onOpen}><strong>{stat.value}</strong><span>{stat.label}</span><small>{stat.caption}</small></button>
-      : <div key={stat.label} className="stat-card" role="listitem"><strong>{stat.value}</strong><span>{stat.label}</span><small>{stat.caption}</small></div>)}
-  </div>;
+  return <ul className="stat-grid" aria-label="협업 현황">
+    {stats.map(stat => <li key={stat.label}>
+      {stat.onOpen
+        ? <button type="button" className="stat-card" onClick={stat.onOpen}><strong>{stat.value}</strong><span>{stat.label}</span><small>{stat.caption}</small></button>
+        : <div className="stat-card"><strong>{stat.value}</strong><span>{stat.label}</span><small>{stat.caption}</small></div>}
+    </li>)}
+  </ul>;
 }
 
 function OverviewTasks({ tasks, onOpen, empty }: { tasks: Task[]; onOpen: (id: string) => void; empty: string }) {

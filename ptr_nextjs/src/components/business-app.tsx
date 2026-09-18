@@ -20,6 +20,7 @@ import {
   parseSchedule,
   splitList,
 } from "@/lib/matching-options";
+import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { RoleEntry } from "./role-entry";
 import { APP_TAB_KEYS, AppShell, SettingsGroups } from "./app-shell";
 import { BusinessOverview } from "./overview";
@@ -91,7 +92,7 @@ function draftPayload(draft: DraftState) {
 
 export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: string; mainSiteUrl: string; initialSession?: BusinessSession }) {
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
-  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, "overview");
+  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB);
   const [step, setStep] = useState(0);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);

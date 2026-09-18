@@ -60,7 +60,7 @@ export function consoleTabKeys(role: ConsoleRole): string[] {
 }
 
 /** 탭 키가 역할의 내비게이션에 속하는지 확인한다. */
-export function isConsoleTab(role: ConsoleRole, key: string): key is string {
+export function isConsoleTab(role: ConsoleRole, key: string): boolean {
   return consoleTabKeys(role).includes(key);
 }
 

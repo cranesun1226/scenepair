@@ -115,7 +115,8 @@ export function AppShell({ entry = false, wide = false, alert, status, chrome, c
             return <button key={item.key} type="button" className="console-nav-item" aria-current={active ? "page" : undefined} onClick={() => select(item.key)}>
               <NavIcon tabKey={item.key} />
               <span>{item.label}</span>
-              {badge > 0 ? <span className="console-nav-badge" aria-label={`읽지 않은 알림 ${badge}개`}>{badge > 9 ? "9+" : badge}</span> : null}
+              {badge > 0 ? <span className="console-nav-badge" aria-hidden="true">{badge > 9 ? "9+" : badge}</span> : null}
+              {badge > 0 ? <span className="visually-hidden">, 읽지 않은 알림 {badge}개</span> : null}
             </button>;
           })}
         </div>)}
@@ -132,6 +133,7 @@ export function AppShell({ entry = false, wide = false, alert, status, chrome, c
     </aside>
     {sidebarOpen ? <button type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={() => setSidebarOpen(false)} /> : null}
     <main id="main" className="console-main">
+      <h1 className="visually-hidden">Porturun {ROLE_LABEL[chrome.role]} 콘솔</h1>
       <div className="console-topbar">
         <button type="button" className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" /></svg>
