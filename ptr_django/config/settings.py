@@ -4,6 +4,13 @@ from urllib.parse import urlsplit
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
+from config.analytics import (
+    configure as configure_posthog,
+)
+from config.analytics import (
+    posthog_request_filter,
+    posthog_tag_map,
+)
 from config.sentry import init_sentry, parse_traces_sample_rate, resolve_environment
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -158,6 +165,9 @@ SENTRY_RELEASE = env("SENTRY_RELEASE", default="").strip()
 SENTRY_TRACES_SAMPLE_RATE = parse_traces_sample_rate(
     env("SENTRY_TRACES_SAMPLE_RATE", default=""), DEBUG
 )
+POSTHOG_PROJECT_API_KEY = env("POSTHOG_PROJECT_API_KEY", default="").strip()
+POSTHOG_HOST = env("POSTHOG_HOST", default="").strip() or "https://us.i.posthog.com"
+POSTHOG_ID_SALT = env("POSTHOG_ID_SALT", default="").strip() or SECRET_KEY
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
 SECURE_CONTENT_TYPE_NOSNIFF = True
@@ -172,6 +182,18 @@ LOGGING = {
         "django.server": {"handlers": ["safe_console"], "level": "INFO", "propagate": False}
     },
 }
+
+POSTHOG_CLIENT = configure_posthog(POSTHOG_PROJECT_API_KEY, POSTHOG_HOST)
+POSTHOG_MW_CLIENT = POSTHOG_CLIENT
+# 에러는 Sentry 전담이므로 PostHog 예외 캡처는 끈다.
+POSTHOG_MW_CAPTURE_EXCEPTIONS = False
+POSTHOG_MW_REQUEST_FILTER = posthog_request_filter
+POSTHOG_MW_TAG_MAP = posthog_tag_map
+if POSTHOG_CLIENT is not None:
+    MIDDLEWARE.insert(
+        MIDDLEWARE.index("django.contrib.auth.middleware.AuthenticationMiddleware") + 1,
+        "posthog.integrations.django.PosthogContextMiddleware",
+    )
 
 # DSN이 비어 있으면 Sentry를 초기화하지 않고 조용히 넘어간다.
 init_sentry(
