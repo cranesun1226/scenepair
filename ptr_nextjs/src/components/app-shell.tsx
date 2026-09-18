@@ -161,6 +161,7 @@ export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEm
   onLogout: () => void;
 }) {
   return <div className="settings-groups">
+    <div className="page-header"><div><h2>설정</h2><p>차단·알림·계정을 관리합니다.</p></div></div>
     <BlockList side={side} csrf={csrf} />
     <section className="report-section settings"><h2>알림</h2>
       {contact.email_verified && contact.email ? <div className="switch-field">

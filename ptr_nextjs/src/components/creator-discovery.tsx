@@ -94,7 +94,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged }: { campaigns: Ca
   }
 
   return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="탐색">
-    <div className="card-heading"><h2>탐색</h2><p className="small-muted">협업에 참여한 크리에이터에게 캠페인을 직접 제안하세요. 제안하면 해당 크리에이터에게 캠페인 조건과 제안 메시지가 전달됩니다.</p></div>
+    <div className="page-header"><div><h2>크리에이터 찾기</h2><p>협업에 참여한 크리에이터에게 캠페인을 직접 제안하세요. 제안하면 해당 크리에이터에게 캠페인 조건과 제안 메시지가 전달됩니다.</p></div></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice">{success}</div> : null}
     <div className="market-filters">
