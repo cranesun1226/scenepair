@@ -209,11 +209,6 @@ button:disabled { opacity: .48; cursor: not-allowed; }
   .entry-option:hover { transform: none; }
 }
 .entry-option strong { font-size: 26px; line-height: 1.45; word-break: keep-all; }
-.surface-back { width: min(1120px, calc(100% - 48px)); margin: 20px auto 0; }
-.surface-back a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; color: var(--muted); text-decoration: none; }
-.surface-back-logo { height: 26px; width: auto; }
-/* SSR 세션을 받지 못한 폴백 경로에서만 동작한다. 정상 경로는 레이아웃이 서버에서 분기한다. */
-body:has(.console, .console-entry) > .surface-back { display: none; }
 .role-entry { width: 100%; margin: 0 auto; display: grid; grid-template-columns: 1.2fr 1fr; align-items: center; gap: 64px; padding: 48px 0 72px; }
 .role-entry-message, .role-entry-login { min-width: 0; }
 .role-entry h1 { font-size: clamp(32px, 4vw, 54px); line-height: 1.25; letter-spacing: -.05em; margin: 0; word-break: keep-all; overflow-wrap: anywhere; }
@@ -232,7 +227,6 @@ body:has(.console, .console-entry) > .surface-back { display: none; }
   .role-entry { grid-template-columns: 1fr; gap: 32px; padding-block: 32px 48px; }
 }
 @media (max-width: 640px) {
-  .surface-back { width: calc(100% - 32px); margin-top: 8px; }
   .role-entry { padding: 24px 0 40px; }
   .role-entry h1 { font-size: clamp(26px, 7.8vw, 40px); }
   .role-entry-description { font-size: 16px; margin: 20px 0 24px; }
@@ -315,7 +309,6 @@ td a { text-decoration-color: #bdcabc; text-underline-offset: 4px; }
 .document-page h1 { font-size: 32px; letter-spacing: -.04em; }
 .document-page h2 { font-size: 22px; margin-top: 36px; }
 .document-page p { font-size: 15px; color: var(--muted); line-height: 1.9; word-break: keep-all; }
-.loading { min-height: 36vh; margin: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); }
 .loading-block { min-height: 320px; margin: 0; padding: 24px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); background: var(--surface-tint); border-radius: 12px; animation: skeleton-pulse 1.6s ease-in-out infinite; }
 .loading-block--tall { min-height: 560px; flex: 1; }
 .is-updating { opacity: .55; }

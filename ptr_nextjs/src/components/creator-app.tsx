@@ -9,7 +9,7 @@ import { CreatorMatching } from "./creator-matching";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { RoleEntry } from "./role-entry";
-import { APP_TAB_KEYS, AppShell, SettingsGroups } from "./app-shell";
+import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups } from "./app-shell";
 import { CreatorOverview } from "./overview";
 import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
@@ -51,6 +51,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const [error, setError] = useState(notice ? message(notice) : "");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [ready, setReady] = useState(false);
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [confirming, setConfirming] = useState<{ type: "disconnect" | "delete"; id: string } | null>(null);
@@ -67,22 +68,27 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
     const controller = new AbortController();
     async function initialize() {
       try {
-        const me = await api<Session>("auth/me/", undefined, undefined, controller.signal);
-        setSession(me);
+        const me = initialSession || await api<Session>("auth/me/", undefined, undefined, controller.signal);
+        if (!initialSession) setSession(me);
         if (me.user) {
-          const list = await api<{ channels: Channel[] }>("channels/", undefined, undefined, controller.signal);
-          setChannels(list.channels); setSelected(list.channels[0]?.id || "");
-          void loadWorkspace(controller.signal).catch(() => {}).finally(() => { if (!controller.signal.aborted) setWorkspaceReady(true); });
-          if (connecting) {
-            const connection = await api<{ channels: typeof pending }>("channels/connection/", undefined, undefined, controller.signal);
-            setPending(connection.channels); setChecked(connection.channels.map(c => c.youtube_id));
-          }
+          await Promise.all([
+            api<{ channels: Channel[] }>("channels/", undefined, undefined, controller.signal).then(list => {
+              if (!controller.signal.aborted) { setChannels(list.channels); setSelected(list.channels[0]?.id || ""); }
+            }),
+            loadWorkspace(controller.signal).catch(err => {
+              if (!controller.signal.aborted) setError(message((err as Error).message));
+            }).finally(() => { if (!controller.signal.aborted) setWorkspaceReady(true); }),
+            connecting ? api<{ channels: typeof pending }>("channels/connection/", undefined, undefined, controller.signal).then(connection => {
+              if (!controller.signal.aborted) { setPending(connection.channels); setChecked(connection.channels.map(c => c.youtube_id)); }
+            }) : Promise.resolve(),
+          ]);
         }
       } catch (err) { if (!controller.signal.aborted) setError(message((err as Error).message)); }
+      finally { if (!controller.signal.aborted) setReady(true); }
     }
     void initialize();
     return () => controller.abort();
-  }, [connecting]);
+  }, [connecting, initialSession]);
 
   useEffect(() => {
     if (!selected || connecting || tab !== "channel") return;
@@ -165,14 +171,15 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const summary = reports.summary?.rows[0];
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
-  return <AppShell entry={!!session && !session.user} wide={!!session?.user && !connecting && tab === "workspace"} alert={error} chrome={session?.user ? {
-    role: "creator", homeUrl: mainSiteUrl, userName: session.user.name, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
+  if (!session) return <SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" homeUrl={mainSiteUrl} />;
+  return <AppShell homeUrl={mainSiteUrl} wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user ? {
+    role: "creator", userName: session.user.name, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
     onBellOpenChange: setBellOpen, onReadNotification: readNotification,
     onOpenNotification: item => openNotification(item.target),
     onLogout: () => void act("auth/logout/", {}, true),
     navigation: connecting ? undefined : { value: tab, onChange: key => { setTab(key); setError(""); } },
   } : undefined}>
-    {!session ? <p className="loading" role="status">광고 제안을 준비하고 있습니다…</p> : !session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : <>
+    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="대시보드를 불러오고 있습니다…" /> : <>
       {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
       {connecting ? <section className="connect-panel channel-confirm"><h2>채널 연결 확인</h2><p>선택한 채널의 분석 데이터를 수집합니다. 다른 채널은 연결 후 추가할 수 있습니다.</p>
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
