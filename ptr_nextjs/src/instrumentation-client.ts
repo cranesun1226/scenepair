@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import posthog from "posthog-js";
 
-import { posthogClientOptions } from "./lib/posthog";
+import { POSTHOG_READY_EVENT, posthogClientOptions } from "./lib/posthog";
 import { sentryBaseOptions } from "./lib/sentry";
 
 Sentry.init({
@@ -23,5 +23,8 @@ const posthogOptions = posthogClientOptions({
   secure: typeof window !== "undefined" && window.location.protocol === "https:",
 });
 if (posthogOptions && process.env.NEXT_PUBLIC_POSTHOG_KEY) {
-  posthog.init(process.env.NEXT_PUBLIC_POSTHOG_KEY, posthogOptions);
+  posthog.init(process.env.NEXT_PUBLIC_POSTHOG_KEY, {
+    ...posthogOptions,
+    loaded: () => window.dispatchEvent(new Event(POSTHOG_READY_EVENT)),
+  });
 }

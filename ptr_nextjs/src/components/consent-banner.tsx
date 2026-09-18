@@ -3,7 +3,7 @@
 import posthog from "posthog-js";
 import { useEffect, useState } from "react";
 
-import { writeConsentChoice } from "@/lib/posthog";
+import { POSTHOG_READY_EVENT, writeConsentChoice } from "@/lib/posthog";
 
 const REOPEN_KEY = "porturun_consent_reopen";
 
@@ -31,11 +31,22 @@ export function ConsentBanner() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    if (!posthog.__loaded) return;
-    const reopen = consumeReopenRequest();
-    if (reopen || (!posthog.has_opted_in_capturing() && !posthog.has_opted_out_capturing())) {
-      setVisible(true);
-    }
+    let active = true;
+    const revealIfReady = () => {
+      if (!active || !posthog.__loaded) return;
+      const reopen = consumeReopenRequest();
+      if (reopen || (!posthog.has_opted_in_capturing() && !posthog.has_opted_out_capturing())) {
+        setVisible(true);
+      }
+    };
+
+    // instrumentation-client가 먼저 완료되거나 늦게 완료되는 두 경우를 모두 처리한다.
+    window.addEventListener(POSTHOG_READY_EVENT, revealIfReady);
+    revealIfReady();
+    return () => {
+      active = false;
+      window.removeEventListener(POSTHOG_READY_EVENT, revealIfReady);
+    };
   }, []);
 
   function choose(choice: "granted" | "denied") {

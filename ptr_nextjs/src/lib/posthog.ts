@@ -3,6 +3,9 @@ import type { CapturedNetworkRequest, CaptureResult, PostHogConfig } from "posth
 /** 수집 프록시 경로. 광고 차단 목록의 일반명(analytics 등)을 피했다. */
 export const POSTHOG_PROXY_PATH = "/phx-relay";
 
+/** PostHog 비동기 초기화가 끝났음을 동의 UI에 알리는 브라우저 이벤트. */
+export const POSTHOG_READY_EVENT = "porturun:posthog-loaded";
+
 /** Django 서버 수집 게이트와 공유하는 동의 미러 쿠키. */
 export const POSTHOG_CONSENT_COOKIE = "porturun_analytics_consent";
 
