@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, channelTitle, message, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
+import { api, channelTitle, identityChannel, message, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
 import { matchingApi, type MatchingNotification, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { CreatorMarket } from "./creator-market";
@@ -168,13 +168,14 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   }
 
   const channel = channels.find(c => c.id === selected);
+  const identity = identityChannel(channels);
   const reports = dashboard?.reports || {};
   const summary = reports.summary?.rows[0];
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
   if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" homeUrl={mainSiteUrl} /></>;
   return <AppShell homeUrl={mainSiteUrl} wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user ? {
-    role: "creator", userName: session.user.name, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
+    role: "creator", userName: session.user.name, identityName: identity ? channelTitle(identity) : undefined, avatarUrl: identity?.metadata.thumbnail || undefined, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
     onBellOpenChange: setBellOpen, onReadNotification: readNotification,
     onOpenNotification: item => openNotification(item.target),
     onLogout: () => void act("auth/logout/", {}, true),

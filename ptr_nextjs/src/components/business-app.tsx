@@ -294,7 +294,7 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
 
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" homeUrl={mainSiteUrl} /></>;
   return <AppShell homeUrl={mainSiteUrl} wide={!!session.user && tab === "workspace" && !composing} alert={error} status={success} chrome={session.user ? {
-    role: "business", userName: session.user.name, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
+    role: "business", userName: session.user.name, identityName: business?.name || undefined, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
     onBellOpenChange: setBellOpen,
     onReadNotification: async id => { await act(`notifications/${id}/read/`, {}, ""); },
     onOpenNotification: item => openNotification(item.target),
