@@ -1,0 +1,36 @@
+/** 채팅 스레드 목록 표시에 쓰는 순수 헬퍼. React 없이 동작한다. */
+
+export type StageTone = "info" | "warn" | "success" | "neutral";
+
+/** ISO 시각을 목록에 표시할 상대 시간으로 바꾼다. */
+export function timeAgo(value: string | null | undefined, now = Date.now()): string {
+  if (!value) return "";
+  const target = new Date(value).getTime();
+  if (Number.isNaN(target)) return "";
+  const diff = now - target;
+  if (diff < 60_000) return "방금 전";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}분 전`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}시간 전`;
+  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}일 전`;
+  const date = new Date(target);
+  const sameYear = date.getFullYear() === new Date(now).getFullYear();
+  const monthDay = `${date.getMonth() + 1}월 ${date.getDate()}일`;
+  return sameYear ? monthDay : `${date.getFullYear()}. ${monthDay}`;
+}
+
+const OFFER_STAGES: Record<string, { label: string; tone: StageTone }> = {
+  APPLIED: { label: "검토 대기", tone: "info" },
+  SENT: { label: "응답 대기", tone: "warn" },
+  COUNTER: { label: "조율 중", tone: "warn" },
+  INTERESTED: { label: "협의 중", tone: "info" },
+  SELECTED: { label: "조건 확정 중", tone: "info" },
+  CONFIRMED: { label: "진행 중", tone: "success" },
+  DECLINED: { label: "종료", tone: "neutral" },
+  WITHDRAWN: { label: "종료", tone: "neutral" },
+  EXPIRED: { label: "종료", tone: "neutral" },
+};
+
+/** 제안 9개 원시 상태를 목록 뱃지에 쓸 5단계로 묶는다. 모르는 상태는 null. */
+export function offerStage(status: string): { label: string; tone: StageTone } | null {
+  return OFFER_STAGES[status] || null;
+}
