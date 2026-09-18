@@ -32,9 +32,9 @@ check_host() {
             return 1
         fi
     else
-        if ! grep -Eqi '^x-porturun-release: [0-9a-f]{40}\r?$' "$headers"; then
+        if ! grep -Eqi '^x-porturun-release: [0-9a-f]{40}[[:space:]]*$' "$headers"; then
             echo "릴리스 헤더 누락: $host" >&2
-            grep -Ei '^(HTTP/|server:|content-type:|cf-mitigated:)' "$headers" >&2 || true
+            grep -Ei '^(HTTP/|server:|content-type:|cf-mitigated:|x-porturun-release:)' "$headers" >&2 || true
             rm -f "$headers"
             return 1
         fi
