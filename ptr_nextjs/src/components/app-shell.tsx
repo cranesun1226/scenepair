@@ -36,9 +36,11 @@ function NavIcon({ tabKey }: { tabKey: string }) {
     case "creators":
       return <svg {...common}><circle cx="10" cy="10" r="7.2" /><path d="m13.6 6.4-2.3 4.9-4.9 2.3 2.3-4.9Z" /></svg>;
     case "channel":
-      return <svg {...common}><path d="M3 17h14" /><path d="M6 17v-5.5M10 17V6.5M14 17v-8.5" /></svg>;
+      return <svg {...common}><path d="M3 17h14" /><path d="M6.2 17v-3.4M10 17v-6M13.8 17V8.6" /></svg>;
     case "company":
-      return <svg {...common}><rect x="3.5" y="3.5" width="13" height="13" rx="1.6" /><path d="M7.2 16.5v-4.2h5.6v4.2M7.2 7h5.6" /></svg>;
+      return <svg {...common}><rect x="4" y="3.5" width="12" height="13" rx="1.6" /><path d="M7.6 7h1.2M11.2 7h1.2M7.6 9.8h1.2M11.2 9.8h1.2" /><path d="M8.6 16.5v-3h2.8v3" /></svg>;
+    case "settings":
+      return <svg {...common}><circle cx="10" cy="10" r="5" /><g fill="currentColor" stroke="none"><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(45 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(90 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(135 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(180 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(225 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(270 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(315 10 10)" /></g><circle cx="10" cy="10" r="1.7" /></svg>;
     default:
       return <svg {...common}><circle cx="10" cy="10" r="2.6" /><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4" /></svg>;
   }
