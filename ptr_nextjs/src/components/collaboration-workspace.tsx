@@ -66,6 +66,7 @@ function NextActionCard({ action, side }: { action: NextAction; side: Side }) {
 function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer; side: Side; csrf: string; onChanged: () => Promise<void>; onError: (value: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [proposing, setProposing] = useState(false);
+  const [formError, setFormError] = useState("");
   const [dates, setDates] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
   const pending = offer.schedule_pending;
@@ -85,29 +86,36 @@ function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer
   async function propose(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const invalid = validateScheduleInput(dates);
-    if (invalid) { onError(invalid); return; }
-    if ((pending || effective) && !note.trim()) { onError("일정 변경 사유를 입력해 주세요."); return; }
-    if (note.trim().length > 300) { onError("변경 사유는 300자 이하로 입력해 주세요."); return; }
-    setBusy(true); onError("");
+    if (invalid) { setFormError(invalid); return; }
+    if ((pending || effective) && !note.trim()) { setFormError("일정 변경 사유를 입력해 주세요."); return; }
+    if (note.trim().length > 300) { setFormError("변경 사유는 300자 이하로 입력해 주세요."); return; }
+    setBusy(true); setFormError("");
     try {
       await matchingApi(`${prefix}/offers/${offer.id}/schedule/propose/`, csrf, { ...dates, note: note.trim() });
       setDates({}); setNote(""); setProposing(false);
       await onChanged();
-    } catch (error) { onError((error as Error).message); }
+    } catch (error) { setFormError((error as Error).message); }
     finally { setBusy(false); }
   }
+
+  function closePropose() { setProposing(false); setFormError(""); }
   return <section className="workspace-context-section">
     <h3>일정</h3>
     {pending ? <div className="schedule-proposal"><strong>일정안 v{pending.version} · 양측 확인 대기</strong>{pending.note ? <p>{pending.note}</p> : null}<ScheduleRows plan={pending} />
       {pending.mine_approved ? <p className="small-muted">확인 완료 · 상대방 확인을 기다립니다.</p> : <button className="button primary" disabled={busy || closed} onClick={() => void approve()}>일정안 확인</button>}
     </div> : null}
     {effective ? <details open={!pending}><summary>확정된 일정 v{effective.version}</summary><ScheduleRows plan={effective} /></details> : !pending ? <p className="small-muted">{offer.campaign.mode === "DIRECT" ? "단계별 기한을 제안하면 양쪽이 확인합니다." : "포투런이 단계별 기한을 제안하면 양쪽이 확인합니다."}</p> : null}
-    {canPropose ? (proposing ? <form className="matching-form schedule-form" onSubmit={propose}>
-      <h4>새 일정안 제안</h4>
-      {SCHEDULE_ROWS.map(row => <label key={row.key}>{row.label}<input type="datetime-local" value={dates[row.key] || ""} onChange={e => setDates(previous => ({ ...previous, [row.key]: e.target.value }))} /></label>)}
-      <label className="full-width">변경 사유{(pending || effective) ? " (필수)" : " (선택)"}<input required={Boolean(pending || effective)} maxLength={300} value={note} onChange={e => setNote(e.target.value)} placeholder="일정을 조정하는 이유" /></label>
-      <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>일정안 제안</button><button className="button quiet" type="button" disabled={busy} onClick={() => setProposing(false)}>취소</button></div>
-    </form> : <button className="button quiet" disabled={busy} onClick={() => setProposing(true)}>새 일정안 제안</button>) : null}
+    {canPropose ? <>
+      <button className="button quiet" disabled={busy} onClick={() => { setFormError(""); setProposing(true); }}>새 일정안 제안</button>
+      {proposing ? <Modal title="새 일정안 제안" onClose={closePropose}>
+        {formError ? <div role="alert" className="notice">{formError}</div> : null}
+        <form className="matching-form schedule-form" onSubmit={propose}>
+          {SCHEDULE_ROWS.map(row => <label key={row.key}>{row.label}<input type="datetime-local" value={dates[row.key] || ""} onChange={e => setDates(previous => ({ ...previous, [row.key]: e.target.value }))} /></label>)}
+          <label className="full-width">변경 사유{(pending || effective) ? " (필수)" : " (선택)"}<input required={Boolean(pending || effective)} maxLength={300} value={note} onChange={e => setNote(e.target.value)} placeholder="일정을 조정하는 이유" /></label>
+          <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>일정안 제안</button></div>
+        </form>
+      </Modal> : null}
+    </> : null}
   </section>;
 }
 
