@@ -5,7 +5,7 @@ import Image from "next/image";
 import logo from "../../public/brand/logo-color.webp";
 import symbol from "../../public/brand/symbol-color.png";
 import type { MatchingNotification } from "@/lib/matching-api";
-import { CONSOLE_DEFAULT_TAB, CONSOLE_NAV, consoleTabKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
+import { CONSOLE_NAV, consoleTabKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
 import { NotificationBell } from "./matching-shared";
 import { BlockList } from "./safety-report";
 import { LegalNotice } from "./ui";
@@ -137,10 +137,6 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
           })}
         </div>)}
       </nav> : null}
-      {navigation ? <div className="console-help">
-        <p>도움이 필요하신가요?<small>시작 가이드에서 다음 단계를 확인하세요.</small></p>
-        <button type="button" className="console-help-action" onClick={() => select(CONSOLE_DEFAULT_TAB)}>시작 가이드 보기</button>
-      </div> : null}
       <div className="console-sidebar-footer">
         <div className="console-user">
           <span className="console-avatar" aria-hidden="true">{initials(chrome.userName)}</span>
