@@ -230,6 +230,7 @@ class MatchOffer(models.Model):
     class Source(models.TextChoices):
         OPERATOR_SOURCED = "OPERATOR_SOURCED", "운영 섭외"
         CREATOR_APPLIED = "CREATOR_APPLIED", "크리에이터 지원"
+        BUSINESS_SOURCED = "BUSINESS_SOURCED", "기업 직접 제안"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     campaign = models.ForeignKey(Campaign, on_delete=models.CASCADE, related_name="offers")
@@ -245,6 +246,7 @@ class MatchOffer(models.Model):
     idea = models.TextField("콘텐츠 아이디어·응답", blank=True)
     available_schedule = models.CharField("유튜버 가능 일정", max_length=300, blank=True)
     operator_note = models.TextField("유튜버에게 전달할 제안 안내", blank=True)
+    business_note = models.TextField("기업이 전달할 제안 메시지", blank=True)
     shared_fields = models.JSONField("기업 공유 승인 항목", default=list)
     share_consented_at = models.DateTimeField(null=True, blank=True)
     creator_contact_consent = models.BooleanField(default=False)
