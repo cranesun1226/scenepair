@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import logo from "../../public/brand/logo-color.webp";
 import symbol from "../../public/brand/symbol-color.png";
 import type { MatchingNotification } from "@/lib/matching-api";
-import { CONSOLE_NAV, consoleTabKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
+import { CONSOLE_DEFAULT_TAB, CONSOLE_NAV, consoleTabKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
 import { NotificationBell } from "./matching-shared";
 import { BlockList } from "./safety-report";
 import { LegalNotice } from "./ui";
@@ -77,6 +77,8 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
   children: ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
   const navigation = chrome?.navigation;
   const role = chrome?.role;
   const sections = role ? CONSOLE_NAV[role] : [];
@@ -87,6 +89,11 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
     function onKeyDown(event: KeyboardEvent) { if (event.key === "Escape") setSidebarOpen(false); }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (wasOpen.current && !sidebarOpen) menuButtonRef.current?.focus();
+    wasOpen.current = sidebarOpen;
   }, [sidebarOpen]);
 
   if (!chrome) {
@@ -130,6 +137,10 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
           })}
         </div>)}
       </nav> : null}
+      {navigation ? <div className="console-help">
+        <p>도움이 필요하신가요?<small>시작 가이드에서 다음 단계를 확인하세요.</small></p>
+        <button type="button" className="console-help-action" onClick={() => select(CONSOLE_DEFAULT_TAB)}>시작 가이드 보기</button>
+      </div> : null}
       <div className="console-sidebar-footer">
         <div className="console-user">
           <span className="console-avatar" aria-hidden="true">{initials(chrome.userName)}</span>
@@ -144,7 +155,7 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
     <main id="main" className="console-main">
       <h1 className="visually-hidden">Porturun {ROLE_LABEL[chrome.role]} 콘솔</h1>
       <div className="console-topbar">
-        <button type="button" className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}>
+        <button type="button" ref={menuButtonRef} className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" /></svg>
         </button>
         {meta ? <span className="console-topbar-title">{meta.label}<small>{meta.caption}</small></span> : null}
