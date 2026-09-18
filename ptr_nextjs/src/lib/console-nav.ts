@@ -23,16 +23,12 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
       id: "collab", label: "협업", items: [
         { key: "overview", label: "개요", caption: "시작 가이드와 협업 현황" },
         { key: "workspace", label: "채팅", caption: "제안·협의 채팅방" },
-        { key: "market", label: "탐색", caption: "공개 캠페인에 직접 지원" },
-      ],
-    },
-    {
-      id: "channel", label: "채널", items: [
-        { key: "channel", label: "채널 분석", caption: "조건·성과·시청자·연결 관리" },
+        { key: "market", label: "지원", caption: "공개 캠페인을 둘러보고 바로 지원" },
       ],
     },
     {
       id: "manage", label: "관리", items: [
+        { key: "channel", label: "채널", caption: "조건·성과·시청자·연결 관리" },
         { key: "settings", label: "설정", caption: "알림·차단·계정" },
       ],
     },
@@ -42,12 +38,12 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
       id: "collab", label: "협업", items: [
         { key: "overview", label: "개요", caption: "시작 가이드와 협업 현황" },
         { key: "workspace", label: "채팅", caption: "의뢰·제안 채팅방" },
-        { key: "creators", label: "크리에이터 찾기", caption: "조건에 맞는 크리에이터에 직접 제안" },
+        { key: "creators", label: "섭외", caption: "조건에 맞는 크리에이터를 직접 섭외" },
       ],
     },
     {
       id: "manage", label: "관리", items: [
-        { key: "company", label: "기업 정보", caption: "기업 정보·인증 관리" },
+        { key: "company", label: "기업", caption: "기업 정보·인증 관리" },
         { key: "settings", label: "설정", caption: "알림·차단·계정" },
       ],
     },

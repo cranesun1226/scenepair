@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Image from "next/image";
 import logo from "../../public/brand/logo-color.webp";
 import symbol from "../../public/brand/symbol-color.png";
@@ -20,9 +20,7 @@ const ROLE_LABEL: Record<ConsoleRole, string> = { creator: "인플루언서", bu
 function initials(name: string) {
   const clean = name.trim();
   if (!clean) return "?";
-  const parts = clean.split(/\s+/);
-  if (parts.length > 1) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-  return clean.slice(0, 2).toUpperCase();
+  return clean.split(/\s+/)[0].slice(0, 2).toUpperCase();
 }
 
 function NavIcon({ tabKey }: { tabKey: string }) {
@@ -36,9 +34,11 @@ function NavIcon({ tabKey }: { tabKey: string }) {
     case "creators":
       return <svg {...common}><circle cx="10" cy="10" r="7.2" /><path d="m13.6 6.4-2.3 4.9-4.9 2.3 2.3-4.9Z" /></svg>;
     case "channel":
-      return <svg {...common}><path d="M3 17h14" /><path d="M6 17v-5.5M10 17V6.5M14 17v-8.5" /></svg>;
+      return <svg {...common}><path d="M3 17h14" /><path d="M6.2 17v-3.4M10 17v-6M13.8 17V8.6" /></svg>;
     case "company":
-      return <svg {...common}><rect x="3.5" y="3.5" width="13" height="13" rx="1.6" /><path d="M7.2 16.5v-4.2h5.6v4.2M7.2 7h5.6" /></svg>;
+      return <svg {...common}><rect x="4" y="3.5" width="12" height="13" rx="1.6" /><path d="M7.6 7h1.2M11.2 7h1.2M7.6 9.8h1.2M11.2 9.8h1.2" /><path d="M8.6 16.5v-3h2.8v3" /></svg>;
+    case "settings":
+      return <svg {...common}><circle cx="10" cy="10" r="5" /><g fill="currentColor" stroke="none"><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(45 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(90 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(135 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(180 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(225 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(270 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(315 10 10)" /></g><circle cx="10" cy="10" r="1.7" /></svg>;
     default:
       return <svg {...common}><circle cx="10" cy="10" r="2.6" /><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4" /></svg>;
   }
@@ -47,6 +47,10 @@ function NavIcon({ tabKey }: { tabKey: string }) {
 type AppChrome = {
   role: ConsoleRole;
   userName: string;
+  /** 역할 정체성 이름(채널명·기업명). 없으면 userName으로 폴백한다. */
+  identityName?: string;
+  /** 정체성 아바타 사진 URL. 없으면 이니셜 폴백을 쓴다. */
+  avatarUrl?: string;
   notifications: MatchingNotification[];
   /** 읽지 않은 알림 수. 채팅 메뉴 배지로도 쓴다. */
   unread: number;
@@ -58,6 +62,32 @@ type AppChrome = {
   onLogout: () => void;
   navigation?: { value: string; onChange: (key: string) => void };
 };
+
+/** 사이드바 하단 정체성 행: 채널명·기업명을 앞에, 로그인 이름을 뒤에 둔다. */
+function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, accountRef, accountButtonRef, firstMenuItemRef, onSelect }: {
+  chrome: AppChrome;
+  navigation: AppChrome["navigation"];
+  menuOpen: boolean;
+  onMenuOpenChange: (open: boolean) => void;
+  accountRef: RefObject<HTMLDivElement | null>;
+  accountButtonRef: RefObject<HTMLButtonElement | null>;
+  firstMenuItemRef: RefObject<HTMLButtonElement | null>;
+  onSelect: (key: string) => void;
+}) {
+  const identity = chrome.identityName?.trim() || chrome.userName;
+  const detail = identity === chrome.userName ? ROLE_LABEL[chrome.role] : chrome.userName;
+  return <div className="console-account" ref={accountRef}>
+    {menuOpen ? <div className="console-menu" role="menu" aria-label="계정 메뉴">
+      {navigation ? <button ref={firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" onClick={() => { onMenuOpenChange(false); accountButtonRef.current?.focus(); onSelect("settings"); }}>설정</button> : null}
+      <button ref={navigation ? undefined : firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" disabled={chrome.busy} onClick={chrome.onLogout}>로그아웃</button>
+    </div> : null}
+    <button ref={accountButtonRef} type="button" className="console-account-trigger" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => onMenuOpenChange(!menuOpen)}>
+      {chrome.avatarUrl ? <img className="console-avatar-photo" src={chrome.avatarUrl} alt="" width={34} height={34} /> : <span className="console-avatar" aria-hidden="true">{initials(identity)}</span>}
+      <span className="console-user-name">{identity}<small>{detail}</small></span>
+      <svg className="console-account-chevron" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 5-5 5 5" /></svg>
+    </button>
+  </div>;
+}
 
 /** 세션 조회가 실패해도 로그인 화면을 먼저 그리지 않는다. */
 export function SessionLoading({ error, label, homeUrl }: { error?: string; label: string; homeUrl: string }) {
@@ -77,6 +107,12 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
   children: ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
+  const accountButtonRef = useRef<HTMLButtonElement>(null);
+  const firstMenuItemRef = useRef<HTMLButtonElement>(null);
   const navigation = chrome?.navigation;
   const role = chrome?.role;
   const sections = role ? CONSOLE_NAV[role] : [];
@@ -88,6 +124,24 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (wasOpen.current && !sidebarOpen) menuButtonRef.current?.focus();
+    wasOpen.current = sidebarOpen;
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (menuOpen) firstMenuItemRef.current?.focus();
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onPointerDown(event: PointerEvent) { if (accountRef.current && !accountRef.current.contains(event.target as Node)) setMenuOpen(false); }
+    function onKeyDown(event: KeyboardEvent) { if (event.key === "Escape") { setMenuOpen(false); accountButtonRef.current?.focus(); } }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onKeyDown); };
+  }, [menuOpen]);
 
   if (!chrome) {
     return <main id="main" className="console-entry">
@@ -113,11 +167,11 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
     <aside className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
       <a className="console-brand" href={homeUrl} aria-label="포투런 홈으로 이동">
         <Image src={symbol} alt="" className="console-brand-symbol" priority sizes="30px" />
-        <span className="console-brand-name">Porturun<small>{ROLE_LABEL[chrome.role]} 콘솔</small></span>
+        <span className="console-brand-text">Porturun<span className="console-role-chip" data-role={chrome.role}>{ROLE_LABEL[chrome.role]}</span></span>
       </a>
       {navigation ? <nav className="console-nav" aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
-        {sections.map(section => <div className="console-nav-section" key={section.id}>
-          <h2 className="visually-hidden">{section.label}</h2>
+        {sections.map((section, index) => <div className="console-nav-section" key={section.id}>
+          <h2 className={index === 0 ? "visually-hidden" : "console-nav-heading"}>{section.label}</h2>
           {section.items.map(item => {
             const active = navigation.value === item.key;
             const badge = item.key === "workspace" && chrome.unread > 0 ? chrome.unread : 0;
@@ -130,21 +184,13 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
           })}
         </div>)}
       </nav> : null}
-      <div className="console-sidebar-footer">
-        <div className="console-user">
-          <span className="console-avatar" aria-hidden="true">{initials(chrome.userName)}</span>
-          <span className="console-user-name">{chrome.userName}<small>{ROLE_LABEL[chrome.role]}</small></span>
-        </div>
-        <button type="button" className="console-logout" title="로그아웃" aria-label="로그아웃" disabled={chrome.busy} onClick={chrome.onLogout}>
-          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 3.5H5.8A2.3 2.3 0 0 0 3.5 5.8v8.4a2.3 2.3 0 0 0 2.3 2.3H8" /><path d="M13 6.5 16.5 10 13 13.5M16.3 10H7.5" /></svg>
-        </button>
-      </div>
+      <AccountMenu chrome={chrome} navigation={navigation} menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} accountRef={accountRef} accountButtonRef={accountButtonRef} firstMenuItemRef={firstMenuItemRef} onSelect={select} />
     </aside>
     {sidebarOpen ? <button type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={() => setSidebarOpen(false)} /> : null}
     <main id="main" className="console-main">
       <h1 className="visually-hidden">Porturun {ROLE_LABEL[chrome.role]} 콘솔</h1>
       <div className="console-topbar">
-        <button type="button" className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}>
+        <button type="button" ref={menuButtonRef} className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" /></svg>
         </button>
         {meta ? <span className="console-topbar-title">{meta.label}<small>{meta.caption}</small></span> : null}

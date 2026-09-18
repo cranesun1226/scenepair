@@ -17,6 +17,11 @@ export function channelTitle(channel: Channel) {
   return channel.metadata.title || (channel.status === "PAUSED" ? "데이터 삭제된 채널" : channel.status === "REAUTH_REQUIRED" ? "재연결이 필요한 채널" : "채널 정보 수집 대기");
 }
 
+/** 사이드바 정체성에 쓰는 대표 채널: 연결된 채널 우선, 없으면 첫 채널. */
+export function identityChannel(channels: Channel[]): Channel | undefined {
+  return channels.find(channel => channel.status === "CONNECTED") ?? channels[0];
+}
+
 export const MESSAGES: Record<string, string> = {
   KAKAO_NOT_CONFIGURED: "카카오 로그인 설정을 준비하고 있습니다.",
   KAKAO_SIGNUP_NOT_CONFIGURED: "카카오 회원가입을 준비 중입니다. 기존 회원은 로그인할 수 있습니다.",

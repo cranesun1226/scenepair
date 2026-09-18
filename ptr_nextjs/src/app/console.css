@@ -18,24 +18,31 @@
   --console-warn-soft: #faf2e2;
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
   background: var(--console-bg);
   color: var(--console-body);
 }
 
 /* 고정형 사이드바: 전체 높이를 차지하고 내부만 스크롤된다. */
 .console-sidebar {
+  --console-muted: #5b665f;
   position: sticky;
   top: 0;
   height: 100dvh;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 18px 14px 14px;
+  padding: 18px 14px calc(14px + env(safe-area-inset-bottom));
   background: var(--console-sidebar-bg);
   border-right: 1px solid var(--console-line);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.console-sidebar button:focus-visible,
+.console-sidebar a:focus-visible {
+  outline: 2px solid var(--console-accent);
+  outline-offset: 2px;
 }
 
 .console-brand {
@@ -54,19 +61,31 @@
   height: 30px;
 }
 
-.console-brand-name {
-  font-size: 16px;
+.console-brand-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  font-size: 15px;
   font-weight: 750;
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
 
-.console-brand-name small {
-  display: block;
+.console-role-chip {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e2efe5;
+  color: #1a5230;
   font-size: 11px;
-  font-weight: 600;
-  color: var(--console-muted);
+  font-weight: 700;
   letter-spacing: 0;
+}
+
+.console-role-chip[data-role="business"] {
+  background: #e6e9ee;
+  color: #3a4653;
 }
 
 .console-nav {
@@ -83,12 +102,21 @@
   border-top: 1px solid var(--console-line);
 }
 
+.console-nav-heading {
+  margin: 0 0 6px;
+  padding: 0 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--console-muted);
+}
+
 .console-nav-item {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 44px;
+  min-height: 40px;
   padding: 9px 12px;
   border: 0;
   border-radius: 10px;
@@ -99,6 +127,7 @@
   font-weight: 600;
   text-align: left;
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 .console-nav-item svg {
@@ -112,11 +141,11 @@
 
 .console-nav-item[aria-current="page"] {
   background: var(--console-accent-soft);
-  color: var(--console-accent);
+  color: var(--console-accent-strong);
 }
 
 .console-nav-item[aria-current="page"] svg {
-  color: var(--console-accent);
+  color: var(--console-accent-strong);
 }
 
 .console-nav-badge {
@@ -133,20 +162,85 @@
   font-weight: 750;
 }
 
-.console-sidebar-footer {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 8px 2px;
-  border-top: 1px solid var(--console-line);
+.console-account {
+  position: relative;
+  margin-top: 4px;
 }
 
-.console-user {
-  flex: 1;
+.console-account-trigger {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 0;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--console-line);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.7);
+  color: var(--console-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.console-account-trigger:hover {
+  background: #fff;
+}
+
+.console-account-trigger .console-user-name {
+  flex: 1;
+}
+
+.console-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--console-line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 28px rgb(17 28 46 / 0.14);
+}
+
+.console-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #2c3a31;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.console-menu-item:hover {
+  background: #e8efe6;
+}
+
+.console-menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (pointer: coarse) {
+  .console-nav-item {
+    min-height: 44px;
+  }
+
+  .console-menu-item {
+    min-height: 44px;
+  }
 }
 
 .console-avatar {
@@ -156,10 +250,18 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--console-accent);
-  color: #fff;
+  background: #dde5df;
+  color: #33402f;
   font-size: 13px;
   font-weight: 750;
+}
+
+.console-avatar-photo {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
 }
 
 .console-user-name {
@@ -179,22 +281,14 @@
   color: var(--console-muted);
 }
 
-.console-logout {
+.console-account-chevron {
   flex-shrink: 0;
-  display: inline-grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: transparent;
   color: var(--console-muted);
-  cursor: pointer;
+  transition: transform 120ms ease;
 }
 
-.console-logout:hover {
-  background: #e8efe6;
-  color: var(--console-ink);
+.console-account-trigger[aria-expanded="true"] .console-account-chevron {
+  transform: rotate(180deg);
 }
 
 /* 스크롤 가능한 메인 컬럼. */
@@ -744,6 +838,12 @@ button.stat-card:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .console-sidebar {
+    transition: none;
+  }
+
+  .console-nav-item,
+  .console-account-trigger,
+  .console-account-chevron {
     transition: none;
   }
 }

@@ -25,9 +25,25 @@ test("섹션 안에서 탭 키가 중복되지 않는다", () => {
 });
 
 test("탭 메타데이터 조회와 소속 판별이 동작한다", () => {
-  assert.equal(consoleTabMeta("creator", "market")?.label, "탐색");
-  assert.equal(consoleTabMeta("business", "company")?.label, "기업 정보");
+  assert.equal(consoleTabMeta("creator", "market")?.label, "지원");
+  assert.equal(consoleTabMeta("business", "creators")?.label, "섭외");
+  assert.equal(consoleTabMeta("creator", "channel")?.label, "채널");
+  assert.equal(consoleTabMeta("business", "company")?.label, "기업");
   assert.equal(consoleTabMeta("creator", "company"), undefined);
   assert.equal(isConsoleTab("business", "settings"), true);
   assert.equal(isConsoleTab("creator", "unknown"), false);
+});
+
+test("양 역할의 섹션은 메인 3개·관리 2개로 균등하게 나뉜다", () => {
+  for (const role of ["creator", "business"]) {
+    assert.deepEqual(CONSOLE_NAV[role].map(section => section.items.length), [3, 2]);
+  }
+});
+
+test("사이드바 라벨은 모두 두 글자로 통일된다", () => {
+  for (const role of ["creator", "business"]) {
+    for (const key of consoleTabKeys(role)) {
+      assert.equal([...(consoleTabMeta(role, key)?.label ?? "")].length, 2);
+    }
+  }
 });
