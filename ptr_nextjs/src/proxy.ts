@@ -7,6 +7,7 @@ import {
   SESSION_HEADER,
   encodeSessionHeader,
   parseSetCookie,
+  requestHeadersWithoutSession,
   sessionEndpointForSurface,
 } from "./lib/session-transfer";
 
@@ -21,21 +22,22 @@ export const config = { matcher: ["/", "/connect"] };
 /**
  * 역할 진입점의 첫 화면을 SSR로 완성하기 위해 세션을 미리 조회한다.
  * 원래 Host를 그대로 전달해야 Django의 진입점 판별·쿠키 분리 로직이 동작한다.
- * 조회에 실패하면 응답을 그대로 통과시켜 기존 클라이언트 로딩 경로를 쓴다.
+ * 조회에 실패하면 내부 헤더를 제거하고 클라이언트에서 세션을 확인한다.
  */
 export async function proxy(request: NextRequest) {
-  if (request.method !== "GET") return NextResponse.next();
+  const headers = requestHeadersWithoutSession(request.headers);
+  const next = () => NextResponse.next({ request: { headers } });
+  if (request.method !== "GET") return next();
   const host = request.headers.get("host");
   const endpoint = host ? sessionEndpointForSurface(surfaceForHost(host, SURFACE_URLS)) : null;
-  if (!endpoint || !host) return NextResponse.next();
+  if (!endpoint || !host) return next();
 
   const apiOrigin = (process.env.API_ORIGIN || "http://127.0.0.1:8100").replace(/\/$/, "");
   try {
     const upstream = await fetchUpstreamSession(
       new URL(`${apiOrigin}/api/${endpoint}`), host, request.headers.get("cookie") || "",
     );
-    if (!upstream) return NextResponse.next();
-    const headers = new Headers(request.headers);
+    if (!upstream) return next();
     headers.set(SESSION_HEADER, encodeSessionHeader(upstream.session));
     const response = NextResponse.next({ request: { headers } });
     for (const line of upstream.setCookies) {
@@ -44,6 +46,6 @@ export async function proxy(request: NextRequest) {
     }
     return response;
   } catch {
-    return NextResponse.next();
+    return next();
   }
 }

@@ -303,11 +303,30 @@
   padding-top: 22px;
 }
 
+.console-entry-home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .console-entry-logo {
   display: block;
   width: 132px;
   height: auto;
 }
+
+.session-loading {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  color: #68716b;
+}
+
+.session-loading p { margin: 0 0 20px; }
+
+.session-loading-actions { display: flex; justify-content: center; gap: 12px; }
 
 .console-entry-body {
   flex: 1;

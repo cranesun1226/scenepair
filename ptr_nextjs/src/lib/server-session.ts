@@ -8,7 +8,6 @@ import {
   asBusinessSession,
   asCreatorSession,
   decodeSessionHeader,
-  sessionHasUser,
 } from "./session-transfer";
 
 const readTransfer = cache(async (): Promise<unknown> =>
@@ -23,9 +22,4 @@ export const getCreatorSession = cache(async (): Promise<CreatorSession | null> 
 /** 미들웨어가 전달한 광고주 세션. */
 export const getBusinessSession = cache(async (): Promise<BusinessSession | null> =>
   asBusinessSession(await readTransfer()),
-);
-
-/** 레이아웃이 로그인 전용 분기를 SSR 단계에서 결정할 때 쓴다. */
-export const hasSessionUser = cache(async (): Promise<boolean> =>
-  sessionHasUser(await readTransfer()),
 );
