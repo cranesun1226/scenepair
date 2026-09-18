@@ -19,6 +19,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: 공개 HTTPS·API 확인
-        env:
-          CHECK_RESOLVE_IP: ${{ secrets.PRODUCTION_ORIGIN_IP }}
         run: scripts/check-public
