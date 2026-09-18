@@ -20,7 +20,7 @@ scripts/production deploy
 
 ## 배포 후
 
-`scripts/production verify`로 Caddy, PostgreSQL, 활성 슬롯의 컨테이너·이미지 태그·완료된 DB 백업·세 공개 HTTPS 진입점·`/api/health/`를 확인한다. `/data/active-slot`과 `/data/previous-slot`은 Caddy 데이터 볼륨에 있다. 원격 Git HEAD도 배포한 `main`의 전체 SHA인지 확인한다. 배포 명령은 서비스 전환 과정에서 같은 검증을 실행한다. GitHub Actions의 `Production health`는 30분마다 외부에서 공개 HTTPS와 API를 검사한다. 이 일정은 모니터링 서비스의 즉시 장애 감지는 대신하지 않으며, 검사 실패 알림을 받을 운영자는 GitHub Actions 알림 설정을 확인한다.
+`scripts/production verify`로 Caddy, PostgreSQL, 활성 슬롯의 컨테이너·이미지 태그·완료된 DB 백업·세 공개 HTTPS 진입점·`/api/health/`를 확인한다. `/data/active-slot`과 `/data/previous-slot`은 Caddy 데이터 볼륨에 있다. 원격 Git HEAD도 배포한 `main`의 전체 SHA인지 확인한다. 배포 명령은 서비스 전환 과정에서 같은 검증을 실행한다. GitHub Actions의 `Production health`는 30분마다 외부에서 원본 서버의 HTTPS와 API를 검사한다. Cloudflare가 GitHub 러너의 공개 경로 요청에 HTML을 돌려주는 경우가 있어, 원본 IP는 저장소 비밀 설정 `PRODUCTION_ORIGIN_IP`로 전달하고 로그에 남기지 않는다. Cloudflare를 거친 경로는 배포 중과 배포 후 `scripts/production verify`에서 확인한다. 이 일정은 즉시 장애 감지를 대신하지 않으며, 검사 실패 알림을 받을 운영자는 GitHub Actions 알림 설정을 확인한다.
 
 앱 문제가 생기면 이전 앱과 현재 DB 스키마의 호환성을 확인한 뒤 `scripts/production rollback`을 실행한다. 이 명령은 이전 슬롯이 살아 있고 건강할 때 경로와 worker를 되돌린다. DB 마이그레이션은 자동으로 되돌리지 않는다. 이미 기록된 백업은 별도 복구 판단에 사용한다.
 
