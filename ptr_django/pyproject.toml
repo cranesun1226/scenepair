@@ -12,6 +12,7 @@ dependencies = [
   "google-auth>=2.40,<3",
   "requests>=2.32,<3",
   "cryptography>=50.0.1,<51",
+  "sentry-sdk>=2,<3",
 ]
 
 [dependency-groups]

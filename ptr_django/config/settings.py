@@ -4,6 +4,8 @@ from urllib.parse import urlsplit
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
+from config.sentry import init_sentry, parse_traces_sample_rate, resolve_environment
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 env = environ.Env()
 environ.Env.read_env(BASE_DIR.parent / ".env")
@@ -150,6 +152,12 @@ EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 EMAIL_TIMEOUT = 15
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@porturun.com")
 MATCHING_EMAIL_ENABLED = env.bool("MATCHING_EMAIL_ENABLED", default=False)
+SENTRY_DSN = env("SENTRY_DSN", default="").strip()
+SENTRY_ENVIRONMENT = resolve_environment(env("SENTRY_ENVIRONMENT", default=""), DEBUG)
+SENTRY_RELEASE = env("SENTRY_RELEASE", default="").strip()
+SENTRY_TRACES_SAMPLE_RATE = parse_traces_sample_rate(
+    env("SENTRY_TRACES_SAMPLE_RATE", default=""), DEBUG
+)
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
 SECURE_CONTENT_TYPE_NOSNIFF = True
@@ -164,3 +172,11 @@ LOGGING = {
         "django.server": {"handlers": ["safe_console"], "level": "INFO", "propagate": False}
     },
 }
+
+# DSN이 비어 있으면 Sentry를 초기화하지 않고 조용히 넘어간다.
+init_sentry(
+    dsn=SENTRY_DSN,
+    environment=SENTRY_ENVIRONMENT,
+    release=SENTRY_RELEASE,
+    traces_sample_rate=SENTRY_TRACES_SAMPLE_RATE,
+)

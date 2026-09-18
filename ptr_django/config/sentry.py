@@ -1,0 +1,170 @@
+"""Sentry 초기화와 전송 전 개인정보 제거.
+
+OAuth code·토큰은 URL 쿼리에 담겨 오가므로 에러 이벤트에 그대로 실리면
+외부(Sentry)로 유출된다. 접근 로그에서 쿼리를 지우는 것과 같은 이유로
+Sentry 전송 직전에 URL·헤더·예외 메시지를 정제한다.
+"""
+
+import logging
+import re
+
+REDACTED = "[REDACTED]"
+
+_SENSITIVE_HEADERS = frozenset(
+    {
+        "cookie",
+        "set-cookie",
+        "authorization",
+        "proxy-authorization",
+        "x-csrftoken",
+    }
+)
+_SENSITIVE_PARAMS = (
+    "code",
+    "state",
+    "token",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "client_secret",
+    "password",
+)
+_SENSITIVE_PARAM_RE = re.compile(
+    r"([?&](?:" + "|".join(_SENSITIVE_PARAMS) + r")=)[^&\s\"']*",
+    re.IGNORECASE,
+)
+_QUERY_RE = re.compile(r"\?[^#\s]*")
+
+
+def strip_query(value):
+    """URL에서 쿼리 문자열을 떼고 흔적만 남긴다."""
+    if not isinstance(value, str):
+        return value
+    return _QUERY_RE.sub("?%s" % REDACTED, value, count=1)
+
+
+def redact_sensitive_params(value):
+    """예외 메시지 등에 섞인 민감 쿼리 파라미터 값을 지운다."""
+    if not isinstance(value, str):
+        return value
+    return _SENSITIVE_PARAM_RE.sub(r"\1%s" % REDACTED, value)
+
+
+def _scrub_headers(headers):
+    if not isinstance(headers, dict):
+        return headers
+    return {
+        name: (REDACTED if str(name).lower() in _SENSITIVE_HEADERS else value)
+        for name, value in headers.items()
+    }
+
+
+def _scrub_request(request):
+    if not isinstance(request, dict):
+        return
+    if "url" in request:
+        request["url"] = strip_query(request["url"])
+    if request.get("query_string"):
+        request["query_string"] = REDACTED
+    if "headers" in request:
+        request["headers"] = _scrub_headers(request["headers"])
+    if "cookies" in request:
+        request["cookies"] = REDACTED
+
+
+def _scrub_exception_values(event):
+    exception = event.get("exception")
+    if not isinstance(exception, dict):
+        return
+    values = exception.get("values")
+    if not isinstance(values, list):
+        return
+    for entry in values:
+        if isinstance(entry, dict) and "value" in entry:
+            entry["value"] = redact_sensitive_params(entry["value"])
+
+
+def _scrub_breadcrumbs(event):
+    breadcrumbs = event.get("breadcrumbs")
+    if not isinstance(breadcrumbs, dict):
+        return
+    values = breadcrumbs.get("values")
+    if not isinstance(values, list):
+        return
+    for crumb in values:
+        if not isinstance(crumb, dict):
+            continue
+        if "message" in crumb:
+            crumb["message"] = redact_sensitive_params(crumb["message"])
+        data = crumb.get("data")
+        if isinstance(data, dict) and "url" in data:
+            data["url"] = strip_query(data["url"])
+
+
+def resolve_environment(raw, debug):
+    """환경 이름을 정한다. 빈 값이면 DEBUG 기준으로 기본값을 쓴다."""
+    if raw and str(raw).strip():
+        return str(raw).strip()
+    return "development" if debug else "production"
+
+
+def parse_traces_sample_rate(raw, debug):
+    """트레이스 샘플율을 정한다. 빈 값·숫자 아님·범위 밖이면 기본값을 쓴다."""
+    try:
+        value = float(raw) if raw not in (None, "") else None
+    except (TypeError, ValueError):
+        value = None
+    if value is None or not 0 <= value <= 1:
+        return 1.0 if debug else 0.2
+    return value
+
+
+def scrub_event(event, hint=None):
+    """Sentry 전송 직전에 민감 정보를 제거한다. hint는 훅 시그니처용으로 무시한다."""
+    if not isinstance(event, dict):
+        return event
+    _scrub_request(event.get("request"))
+    _scrub_exception_values(event)
+    _scrub_breadcrumbs(event)
+    user = event.get("user")
+    if isinstance(user, dict):
+        user.pop("ip_address", None)
+    return event
+
+
+def build_options(*, dsn, environment, release, traces_sample_rate):
+    """Sentry 초기화 옵션을 만든다. DSN이 없으면 None을 돌려준다."""
+    if not dsn:
+        return None
+    from sentry_sdk.integrations.django import DjangoIntegration
+    from sentry_sdk.integrations.logging import LoggingIntegration
+
+    return dict(
+        dsn=dsn,
+        environment=environment,
+        release=release or None,
+        traces_sample_rate=traces_sample_rate,
+        send_default_pii=False,
+        before_send=scrub_event,
+        before_send_transaction=scrub_event,
+        integrations=[
+            DjangoIntegration(),
+            LoggingIntegration(level=logging.INFO, event_level=logging.ERROR),
+        ],
+    )
+
+
+def init_sentry(*, dsn, environment, release, traces_sample_rate):
+    """DSN이 있을 때만 Sentry를 초기화한다. 초기화 여부를 돌려준다."""
+    options = build_options(
+        dsn=dsn,
+        environment=environment,
+        release=release,
+        traces_sample_rate=traces_sample_rate,
+    )
+    if options is None:
+        return False
+    import sentry_sdk
+
+    sentry_sdk.init(**options)
+    return True
