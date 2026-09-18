@@ -7,7 +7,7 @@ import { validateScheduleInput } from "@/lib/safety";
 import { dDay, offerStage, timeAgo, type StageTone } from "@/lib/thread-format";
 import { CollabRoom } from "./collab-room";
 import { OfferCard } from "./matching-shared";
-import { Badge, Modal } from "./ui";
+import { Badge, Modal, Tabs } from "./ui";
 import { THREAD_EVENT, useIsomorphicLayoutEffect } from "./use-url-tab";
 
 type Side = "business" | "creator";
@@ -216,6 +216,46 @@ function OfferDetailBody({ offer, side }: { offer: Offer; side: Side }) {
   </div>;
 }
 
+function ContextSummary({ offer, side }: { offer: Offer; side: Side }) {
+  const due = EXPIRING_OFFER.includes(offer.status) ? dDay(offer.expires_at) : null;
+  return <div className="workspace-context-section">
+    <dl className="schedule-rows">
+      <div><dt>상대</dt><dd>{side === "business" ? offer.channel_title : offer.campaign.brand}</dd></div>
+      <div><dt>캠페인</dt><dd>{offer.campaign.title || offer.campaign.brand}</dd></div>
+      {offer.proposed_fee ? <div><dt>제안 보수</dt><dd>{number(offer.proposed_fee)}원</dd></div> : null}
+      {offer.creator_fee ? <div><dt>희망 보수</dt><dd>{number(offer.creator_fee)}원</dd></div> : null}
+      {offer.room ? <div><dt>진행 단계</dt><dd>{offer.room.progress_label}</dd></div> : null}
+      {due ? <div><dt>응답 기한</dt><dd>{due.label}</dd></div> : null}
+    </dl>
+  </div>;
+}
+
+function ContextTerms({ offer, side, csrf, reload, setError }: { offer: Offer; side: Side; csrf: string; reload: () => Promise<void>; setError: (error: string) => void }) {
+  if (!["INTERESTED", "SELECTED", "CONFIRMED"].includes(offer.status)) {
+    return <div className="workspace-context-section"><h3>제안 조건</h3>
+      {offer.proposed_fee ? <p>제안 보수 <strong>{number(offer.proposed_fee)}원</strong></p> : null}
+      {offer.creator_fee ? <p>희망 보수 <strong>{number(offer.creator_fee)}원</strong></p> : null}
+      {offer.idea ? <p className="preserve-text">{offer.idea}</p> : null}
+      {offer.available_schedule ? <p>가능 일정: {offer.available_schedule}</p> : null}
+      {side === "creator" && offer.source === "BUSINESS_SOURCED" && offer.business_note ? <p className="preserve-text">기업 제안 메시지: {offer.business_note}</p> : null}
+      <p className="small-muted">전체 내용과 응답은 채팅에서 확인하세요.</p>
+    </div>;
+  }
+  return <div className="workspace-context-section"><h3>제안·확정 조건</h3><OfferCard key={offer.id} offer={offer} side={side} csrf={csrf} reload={reload} setError={setError} showRoom={false} /></div>;
+}
+
+function OfferContextPanel({ item, side, csrf, onChanged, setError }: { item: RoomItem; side: Side; csrf: string; onChanged: () => Promise<void>; setError: (error: string) => void }) {
+  const [tab, setTab] = useState("summary");
+  const offer = item.offer;
+  if (!offer) return null;
+  return <>
+    <div className="workspace-context-top"><h2>현황</h2><Badge tone={isHistory(item) ? "neutral" : "info"}>{offer.status_label}</Badge></div>
+    <NextActionCard action={item.action} side={side} />
+    <Tabs variant="pill" label="현황 정보" value={tab} onChange={setTab} items={[{ key: "summary", label: "요약" }, { key: "schedule", label: "일정" }, { key: "terms", label: "조건" }]} />
+    {tab === "summary" ? <ContextSummary offer={offer} side={side} /> : tab === "schedule" ? <SchedulePanel key={item.id} offer={offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /> : <ContextTerms key={item.id} offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} />}
+  </>;
+}
+
 export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, onProfile, onDiscover, onMarket }: { side: Side; offers: Offer[]; csrf: string; onChanged: () => Promise<void>; onNew?: () => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void }) {
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
@@ -274,10 +314,7 @@ export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, o
       {current.offer?.schedule_pending ? <details className="workspace-main-schedule"><summary>일정안 v{current.offer.schedule_pending.version} 확인</summary><SchedulePanel key={current.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details> : null}
       {current.offer ? ["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-offer-room"><OfferRoomHeader offer={current.offer} side={side} onDetail={() => setDetail(current.offer || null)} /><CollabRoom key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div> : <div className="workspace-offer-intro"><h2>{current.title}</h2><p>{current.offer.status === "APPLIED" ? side === "business" ? "지원 내용을 확인하고 협의할 후보를 선택하세요." : "기업이 지원을 검토하고 있습니다. 검토 전에는 지원을 수정하거나 철회할 수 있습니다." : side === "business" && current.offer.status === "SENT" && current.offer.source === "BUSINESS_SOURCED" ? "크리에이터의 응답을 기다리고 있습니다. 응답 전에는 제안을 철회할 수 있습니다." : side === "creator" && current.offer.status === "SENT" && current.offer.source === "BUSINESS_SOURCED" ? "기업이 직접 보낸 제안입니다. 조건을 확인하고 응답하세요." : "제안 내용과 진행 기록을 확인하세요."}</p><OfferCard key={current.id} offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}
     </> : <div className="workspace-empty-detail"><h2>아직 시작된 대화가 없어요</h2><p>{side === "business" ? "조건에 맞는 크리에이터를 찾아 제안하면 여기서 대화가 시작됩니다." : "공개 캠페인을 둘러보고 지원하면 여기서 대화가 시작됩니다."}</p>{side === "business" ? <div className="empty-actions">{onDiscover ? <button className="button primary" onClick={onDiscover}>크리에이터 섭외하기</button> : null}{onNew ? <button className={onDiscover ? "button quiet" : "button primary"} onClick={onNew}>의뢰 작성하기</button> : null}</div> : <div className="empty-actions">{onMarket ? <button className="button primary" onClick={onMarket}>캠페인 둘러보기</button> : null}<button className={onMarket ? "button quiet" : "button primary"} onClick={onProfile}>협업 조건 등록하기</button></div>}</div>}</div>
-    {current ? <aside className="workspace-context"><div className="workspace-context-top"><h2>현황</h2><Badge tone={isHistory(current) ? "neutral" : "info"}>{current.offer?.status_label}</Badge></div>
-      <NextActionCard action={current.action} side={side} />
-      {current.offer ? <><SchedulePanel key={current.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} />{["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-context-section"><h3>제안·확정 조건</h3><OfferCard key={current.id} offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}</> : null}
-    </aside> : null}
+    {current?.offer ? <aside className="workspace-context"><OfferContextPanel item={current} side={side} csrf={csrf} onChanged={onChanged} setError={setError} /></aside> : null}
     {detail ? <Modal title={side === "business" ? "제안 요약" : "캠페인 공고"} onClose={() => setDetail(null)}><OfferDetailBody offer={detail} side={side} /></Modal> : null}
   </section>;
 }
