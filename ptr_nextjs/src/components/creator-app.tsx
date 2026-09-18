@@ -7,10 +7,8 @@ import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-
 import { CreatorMarket } from "./creator-market";
 import { CreatorMatching } from "./creator-matching";
 import { CollaborationWorkspace } from "./collaboration-workspace";
-import { SurfaceBrand } from "./surface-brand";
 import { RoleEntry } from "./role-entry";
-import { BlockList } from "./safety-report";
-import { NotificationBell } from "./matching-shared";
+import { AppHeader, AppShell, AppTabs, SettingsGroups } from "./app-shell";
 import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
 
@@ -157,22 +155,15 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const summary = reports.summary?.rows[0];
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
-  return <main id="main" className={`creator-page${session && !session.user ? " creator-page--entry" : ""}${session?.user ? " app-page" : ""}${tab === "workspace" ? " workspace-page" : ""}`}>
-    {error ? <div role="alert" className="notice">{error}</div> : null}
+  return <AppShell entry={!!session && !session.user} workspace={tab === "workspace"} alert={error}>
     {!session ? <p className="loading" role="status">광고 제안을 준비하고 있습니다…</p> : !session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : <>
-      <h1 className="visually-hidden">인플루언서 작업 공간</h1>
-      <div className="dashboard-heading"><SurfaceBrand href={mainSiteUrl} />
-        <div className="heading-actions">
-          <NotificationBell items={notifications} busy={busy} open={bellOpen} onOpenChange={setBellOpen} onRead={readNotification} onOpen={item => openNotification(item.target)} />
-          <button className="button quiet" disabled={busy} onClick={() => void act("auth/logout/", {}, true)}>로그아웃</button>
-        </div>
-      </div>
+      <AppHeader title="인플루언서 작업 공간" homeUrl={mainSiteUrl} notifications={notifications} busy={busy} bellOpen={bellOpen} onBellOpenChange={setBellOpen} onReadNotification={readNotification} onOpenNotification={item => openNotification(item.target)} onLogout={() => void act("auth/logout/", {}, true)} />
       {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
       {connecting ? <section className="connect-panel channel-confirm"><h2>연결할 채널을 확인하세요</h2><p>선택한 채널의 분석 데이터를 수집합니다. 다른 채널은 연결 후 추가할 수 있습니다.</p>
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
         <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="button quiet" href="/">대시보드로 돌아가기</a>
       </section> : <>
-        <Tabs className="workspace-tabs" label="인플루언서 메뉴" value={tab} onChange={key => { setTab(key); setError(""); }} items={[{ key: "workspace", label: "협업" }, { key: "market", label: "캠페인 찾기" }, { key: "channel", label: "채널" }, { key: "settings", label: "설정" }]} />
+        <AppTabs label="인플루언서 메뉴" value={tab} onChange={key => { setTab(key); setError(""); }} tabs={[{ key: "workspace", label: "협업" }, { key: "market", label: "캠페인 찾기" }, { key: "channel", label: "채널" }, { key: "settings", label: "설정" }]} />
         <TabPanel label="인플루언서 메뉴" value={tab}>
         {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="협업 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setSub("profile"); setTab("channel"); }} />) : null}
         {tab === "market" ? <CreatorMarket channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} /> : null}
@@ -231,24 +222,11 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
         </> : null}
           </TabPanel>
         </> : null}
-        {tab === "settings" ? <div className="settings-groups">
-          <BlockList side="creator" csrf={session.csrf_token} />
-          <section className="report-section settings"><h2>알림</h2>
-            {session.contact.email_verified && session.contact.email ? <div className="switch-field">
-              <button type="button" role="switch" aria-checked={session.contact.email_enabled} aria-label="이메일 알림" className={session.contact.email_enabled ? "switch active" : "switch"} onClick={() => void toggleEmail(!session.contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>
-              <span className="switch-text">진행 안내를 카카오 계정 이메일로도 받기<small>{session.contact.email}</small></span>
-            </div> : <p className="small-muted">카카오 계정에 확인된 이메일이 없어 이메일 알림을 사용할 수 없습니다. 제안과 진행 안내는 화면의 알림으로 확인할 수 있습니다.</p>}
-          </section>
-          <section className="report-section settings"><h2>계정</h2>
-            <p>{session.user.name}님 · 카카오 계정으로 로그인 중입니다.</p>
-            <button className="button quiet" disabled={busy} onClick={() => void act("auth/logout/", {}, true)}>로그아웃</button>
-            <p className="small-muted">계정 연동 해제와 탈퇴는 카카오 계정의 연결된 서비스 관리에서 진행할 수 있습니다.</p><LegalNotice />
-          </section>
-        </div> : null}
+        {tab === "settings" ? <SettingsGroups side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} /> : null}
         </TabPanel>
       </>}
     </>}
     <ConfirmDialog open={confirming?.type === "disconnect"} danger busy={busy} title="채널 연결을 해제할까요?" description="이 채널의 저장 데이터를 삭제하고 연결을 해제합니다. 같은 Google 계정의 다른 채널도 재연결이 필요할 수 있습니다." confirmLabel="연결 해제" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/disconnect/`, {}, true); }} />
     <ConfirmDialog open={confirming?.type === "delete"} danger busy={busy} title="저장 데이터를 삭제할까요?" description="저장된 YouTube 데이터를 삭제하고 자동 수집을 중단합니다. YouTube 원본에는 영향을 주지 않습니다." confirmLabel="삭제·수집 중단" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/data/delete/`, {}, true); }} />
-  </main>;
+  </AppShell>;
 }

@@ -21,12 +21,10 @@ import {
   splitList,
 } from "@/lib/matching-options";
 import { RoleEntry } from "./role-entry";
-import { NotificationBell } from "./matching-shared";
-import { BlockList } from "./safety-report";
+import { AppHeader, AppShell, AppTabs, SettingsGroups } from "./app-shell";
 import { CreatorDiscovery } from "./creator-discovery";
 import { CollaborationWorkspace } from "./collaboration-workspace";
-import { SurfaceBrand } from "./surface-brand";
-import { Badge, ConfirmDialog, FileField, LoadingBlock, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
+import { Badge, ConfirmDialog, FileField, LoadingBlock, Segmented, Select, TabPanel, LegalNotice } from "./ui";
 
 import { notifyThreadChange, useUrlTab } from "./use-url-tab";
 
@@ -279,16 +277,10 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     {!business?.verified ? <p className="action-consent">기업 인증을 완료하면 매칭 요청을 접수할 수 있습니다.</p> : null}
   </form>;
 
-  return <main id="main" className={`business-page${session && !session.user ? " business-page--entry" : ""}${session?.user ? " app-page" : ""}${tab === "workspace" && !composing ? " workspace-page" : ""}`}>
-    {error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}
+  return <AppShell entry={!!session && !session.user} workspace={tab === "workspace" && !composing} alert={error} status={success}>
     {loading ? <p role="status" className="loading">광고 협업을 준비하고 있습니다…</p> : !session?.user ? <RoleEntry csrf={session?.csrf_token || ""} configured={!!session?.oauth_configured} business /> : <>
-      <div className="dashboard-heading"><SurfaceBrand href={mainSiteUrl} />
-        <div className="heading-actions">
-          <NotificationBell items={notifications} busy={busy} open={bellOpen} onOpenChange={setBellOpen} onRead={async id => { await act(`notifications/${id}/read/`, {}, ""); }} onOpen={item => openNotification(item.target)} />
-          <button className="button quiet" disabled={busy} onClick={async () => { await act("auth/logout/", {}, ""); window.location.assign("/"); }}>로그아웃</button>
-        </div>
-      </div>
-      <Tabs className="business-tabs" label="기업 메뉴" value={tab} onChange={key => { setTab(key); setError(""); setSuccess(""); setComposing(false); }} items={[{ key: "workspace", label: "협업" }, { key: "creators", label: "크리에이터 찾기" }, { key: "company", label: "기업 정보" }, { key: "settings", label: "설정" }]} />
+      <AppHeader title="기업 작업 공간" homeUrl={mainSiteUrl} notifications={notifications} busy={busy} bellOpen={bellOpen} onBellOpenChange={setBellOpen} onReadNotification={async id => { await act(`notifications/${id}/read/`, {}, ""); }} onOpenNotification={item => openNotification(item.target)} onLogout={() => { void act("auth/logout/", {}, "").then(() => window.location.assign("/")); }} />
+      <AppTabs label="기업 메뉴" value={tab} onChange={key => { setTab(key); setError(""); setSuccess(""); setComposing(false); }} tabs={[{ key: "workspace", label: "협업" }, { key: "creators", label: "크리에이터 찾기" }, { key: "company", label: "기업 정보" }, { key: "settings", label: "설정" }]} />
       <TabPanel label="기업 메뉴" value={tab}>
       {verificationToken ? <section className="setup-notice"><p>요청한 회사 이메일의 인증 링크를 확인합니다.</p><button className="button primary" disabled={busy} onClick={async () => { const ok = await act("verification/email/confirm/", { token: verificationToken }, "회사 이메일 확인이 완료되었습니다."); if (ok) { setVerificationToken(""); sessionStorage.removeItem("porturun_company_proof"); window.history.replaceState(null, "", "/"); openCompose(); } }}>회사 이메일 인증 완료하기</button></section> : null}
       {tab === "workspace" ? composing ? (onboarding && !editing ? onboardingPanel : <section className="matching-section"><h2>{editing ? "의뢰서 수정" : "새 광고 의뢰"}</h2><p className="section-description">목표와 조건을 단계별로 알려주세요. {editingMode === "DIRECT" ? "접수하면 크리에이터에게 바로 공개됩니다." : "접수 후 포투런 상담방이 열립니다."}</p>{campaignForm}</section>) : (!workspaceReady && !campaigns.length && !offers.length ? <LoadingBlock tall label="협업 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onProfile={() => setTab("company")} />) : null}
@@ -301,22 +293,9 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
           {needsVerification ? verification(business) : <LegalNotice />}
         </section>
       </div> : null}
-      {tab === "settings" ? <div className="settings-groups">
-        <BlockList side="business" csrf={session.csrf_token} />
-        <section className="report-section settings"><h2>알림</h2>
-          {session.contact.email_verified && session.contact.email ? <div className="switch-field">
-            <button type="button" role="switch" aria-checked={session.contact.email_enabled} aria-label="이메일 알림" className={session.contact.email_enabled ? "switch active" : "switch"} onClick={() => void toggleEmail(!session.contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>
-            <span className="switch-text">진행 안내를 카카오 계정 이메일로도 받기<small>{session.contact.email}</small></span>
-          </div> : <p className="small-muted">카카오 계정에 확인된 이메일이 없어 이메일 알림을 사용할 수 없습니다. 진행 안내는 화면의 알림으로 확인할 수 있습니다.</p>}
-        </section>
-        <section className="report-section settings"><h2>계정</h2>
-          <p>{session.user.name}님 · 카카오 계정으로 로그인 중입니다.</p>
-          <button className="button quiet" disabled={busy} onClick={async () => { await act("auth/logout/", {}, ""); window.location.assign("/"); }}>로그아웃</button>
-          <p className="small-muted">계정 연동 해제와 탈퇴는 카카오 계정의 연결된 서비스 관리에서 진행할 수 있습니다.</p><LegalNotice />
-        </section>
-      </div> : null}
+      {tab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void act("auth/logout/", {}, "").then(() => window.location.assign("/")); }} /> : null}
       </TabPanel>
       <ConfirmDialog open={!!closing} danger busy={busy} title="이 요청을 종료할까요?" description="진행 중인 섭외 제안도 함께 종료됩니다. 종료 후에는 다시 열 수 없습니다." confirmLabel="요청 종료" onCancel={() => setClosing(undefined)} onConfirm={() => { const target = closing; setClosing(undefined); if (target) void act(`campaigns/${target.id}/close/`, {}, "요청을 종료했습니다."); }} />
     </>}
-  </main>;
+  </AppShell>;
 }
