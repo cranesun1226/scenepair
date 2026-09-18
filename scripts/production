@@ -84,8 +84,8 @@ public_check() {
     local host port suffix url headers
     local -a curl_args=(-fsS --max-time 15 --retry 5 --retry-connrefused --retry-delay 1)
     local -a request_args
-    port="${HTTPS_BIND##*:}"
-    [[ "${HTTPS_BIND:-}" ]] || port=443
+    port="${HTTPS_BIND:-0.0.0.0:443}"
+    port="${port##*:}"
     suffix=''
     [[ "$port" = 443 ]] || suffix=":$port"
     if [[ "${SMOKE_INSECURE_TLS:-}" = 1 && "$DEPLOY_PROJECT" = porturun-smoke-* ]]; then
