@@ -20,9 +20,7 @@ const ROLE_LABEL: Record<ConsoleRole, string> = { creator: "인플루언서", bu
 function initials(name: string) {
   const clean = name.trim();
   if (!clean) return "?";
-  const parts = clean.split(/\s+/);
-  if (parts.length > 1) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-  return clean.slice(0, 2).toUpperCase();
+  return clean.split(/\s+/)[0].slice(0, 2).toUpperCase();
 }
 
 function NavIcon({ tabKey }: { tabKey: string }) {
@@ -115,11 +113,11 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
     <aside className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
       <a className="console-brand" href={homeUrl} aria-label="포투런 홈으로 이동">
         <Image src={symbol} alt="" className="console-brand-symbol" priority sizes="30px" />
-        <span className="console-brand-name">Porturun<small>{ROLE_LABEL[chrome.role]} 콘솔</small></span>
+        <span className="console-brand-text">Porturun<span className="console-role-chip" data-role={chrome.role}>{ROLE_LABEL[chrome.role]}</span></span>
       </a>
       {navigation ? <nav className="console-nav" aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
-        {sections.map(section => <div className="console-nav-section" key={section.id}>
-          <h2 className="visually-hidden">{section.label}</h2>
+        {sections.map((section, index) => <div className="console-nav-section" key={section.id}>
+          <h2 className={index === 0 ? "visually-hidden" : "console-nav-heading"}>{section.label}</h2>
           {section.items.map(item => {
             const active = navigation.value === item.key;
             const badge = item.key === "workspace" && chrome.unread > 0 ? chrome.unread : 0;
