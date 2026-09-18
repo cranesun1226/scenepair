@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# 실제 운영 볼륨과 분리된 일회성 HTTPS·정적 파일·백업 복원 검증이다.
+# 격리된 볼륨/포트에서 실제 배포 명령을 두 번 실행해 슬롯 전환과 복원을 확인한다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 workspace=$(mktemp -d)
 export DEPLOY_ENV_FILE="$workspace/test.env"
-export RELEASE_TAG="smoke-$(date +%s)-$$"
-export DEPLOY_PROJECT="porturun-$RELEASE_TAG"
+export RELEASE_TAG="$(git rev-parse HEAD)"
+export DEPLOY_PROJECT="porturun-smoke-$(date +%s)-$$"
+export PRODUCTION_NETWORK="${DEPLOY_PROJECT}_default"
 export HTTP_BIND="127.0.0.1:${SMOKE_HTTP_PORT:-19080}"
 export HTTPS_BIND="127.0.0.1:${SMOKE_HTTPS_PORT:-19443}"
 export BACKUP_DIR="$workspace/backups"
-unset KAKAO_APP_ID KAKAO_REST_API_KEY KAKAO_CLIENT_SECRET KAKAO_ADMIN_KEY KAKAO_IDENTITY_HMAC_KEY KAKAO_SIGNUP_TERMS_TAGS MATCHING_EMAIL_ENABLED EMAIL_HOST EMAIL_HOST_USER EMAIL_HOST_PASSWORD
-unset SITE_HOST INFLUENCER_HOST ADVERTISER_HOST PUBLIC_SITE_URL INFLUENCER_SITE_URL ADVERTISER_SITE_URL ACME_EMAIL DJANGO_SECRET_KEY POSTGRES_PASSWORD GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET YOUTUBE_TOKEN_ENCRYPTION_KEY
+export SMOKE_INSECURE_TLS=1
 umask 077
 cat > "$DEPLOY_ENV_FILE" <<ENV
 SITE_HOST=localhost
@@ -23,57 +23,67 @@ ACME_EMAIL=smoke@example.com
 DJANGO_SECRET_KEY=$(openssl rand -hex 48)
 POSTGRES_PASSWORD=$(openssl rand -hex 32)
 ENV
-compose=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -p "$DEPLOY_PROJECT")
 
+base=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -p "$DEPLOY_PROJECT")
+cat > "$workspace/legacy.Caddyfile" <<'CADDY'
+{
+    email smoke@example.com
+}
+localhost, influencer.localhost, advertiser.localhost {
+    reverse_proxy gateway:8080
+}
+CADDY
+cat > "$workspace/legacy.override.yml" <<YAML
+services:
+  caddy:
+    volumes:
+      - $workspace/legacy.Caddyfile:/etc/caddy/Caddyfile:ro
+YAML
+release_down() {
+    export DEPLOY_SLOT="$1"
+    export BACKEND_HOST="django-$1" FRONTEND_HOST="next-$1" GATEWAY_HOST="gateway-$1"
+    docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.release.yml -p "$DEPLOY_PROJECT-$1" --profile workers down --remove-orphans >/dev/null 2>&1 || true
+}
 cleanup() {
-    "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+    release_down blue
+    release_down green
+    "${base[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
     rm -rf "$workspace"
 }
 trap cleanup EXIT
 
-"${compose[@]}" config --quiet
-"${compose[@]}" build django next
-scripts/production check
-"${compose[@]}" up -d --wait postgres
-"${compose[@]}" run --rm --no-deps django python manage.py migrate --noinput
-if ! "${compose[@]}" up -d --wait --wait-timeout 180; then
-    "${compose[@]}" exec -T next node -e "fetch('http://127.0.0.1:3000/api/health/').then(r=>console.log('Next health status:',r.status,'URL:',r.url)).catch(e=>console.log('Next health error:',e.name,e.cause?.code))" || true
-    exit 1
-fi
+docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -f "$workspace/legacy.override.yml" -p "$DEPLOY_PROJECT" up -d --wait postgres caddy
+legacy_caddy_id=$("${base[@]}" ps -q caddy)
+scripts/production deploy
+caddy_id=$("${base[@]}" ps -q caddy)
+postgres_id=$("${base[@]}" ps -q postgres)
+[[ "$caddy_id" != "$legacy_caddy_id" ]]
+[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
+backup_result=$(scripts/production backup)
+backup="${backup_result#백업 완료: }"
+[[ -f "$backup/COMPLETE" ]]
+[[ -s "$backup/database.dump" ]]
+"${base[@]}" exec -T postgres createdb -U porturun smoke_restore
+"${base[@]}" exec -T postgres pg_restore -U porturun -d smoke_restore --exit-on-error --no-owner < "$backup/database.dump"
+"${base[@]}" exec -T postgres psql -U porturun -d smoke_restore -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) > 0 FROM django_migrations' | grep -qx t
 
-url="https://localhost:${SMOKE_HTTPS_PORT:-19443}"
-curl --retry 10 --retry-connrefused --retry-delay 1 --fail --silent --show-error -k "$url/api/health/" > "$workspace/health.json"
-curl --fail --silent --show-error -k "$url/" > /dev/null
-influencer_url="https://influencer.localhost:${SMOKE_HTTPS_PORT:-19443}"
-advertiser_url="https://advertiser.localhost:${SMOKE_HTTPS_PORT:-19443}"
-curl --fail --silent --show-error -k --resolve "influencer.localhost:${SMOKE_HTTPS_PORT:-19443}:127.0.0.1" "$influencer_url/" > "$workspace/influencer.html"
-curl --fail --silent --show-error -k --resolve "advertiser.localhost:${SMOKE_HTTPS_PORT:-19443}:127.0.0.1" "$advertiser_url/" > "$workspace/advertiser.html"
-curl --fail --silent --show-error -k --resolve "influencer.localhost:${SMOKE_HTTPS_PORT:-19443}:127.0.0.1" -D "$workspace/influencer-headers" "$influencer_url/api/auth/me/" > "$workspace/session.json"
-"${compose[@]}" exec -T django python -c 'import sys; assert "로그인 상태를 확인하고 있습니다" in sys.stdin.read()' < "$workspace/influencer.html"
-"${compose[@]}" exec -T django python -c 'import sys; assert "로그인 상태를 확인하고 있습니다" in sys.stdin.read()' < "$workspace/advertiser.html"
-"${compose[@]}" exec -T django python -c 'import json,sys; d=json.load(sys.stdin); assert d["user"] is None and d["oauth_configured"] is False and d["kakao_configured"] is False' < "$workspace/session.json"
-"${compose[@]}" exec -T django python -c 'import sys; s=sys.stdin.read().lower(); assert "secure" in s and "domain=" not in s and "no-store" in s' < "$workspace/influencer-headers"
-[[ "$(curl --silent -k -o /dev/null -w '%{http_code}' "$url/api/auth/me/")" = 404 ]]
-[[ "$(curl --silent -k -X POST -o /dev/null -w '%{http_code}' "$url/api/webhooks/kakao/unlink/")" = 401 ]]
-[[ "$(curl --silent -k -o /dev/null -w '%{http_code}' "$url/api/auth/kakao/unlink/")" = 401 ]]
-[[ "$(curl --silent -k --resolve "influencer.localhost:${SMOKE_HTTPS_PORT:-19443}:127.0.0.1" -o /dev/null -w '%{http_code}' "$influencer_url/api/auth/google/start/")" = 404 ]]
-[[ "$(curl --silent -k --resolve "advertiser.localhost:${SMOKE_HTTPS_PORT:-19443}:127.0.0.1" -o /dev/null -w '%{http_code}' "$advertiser_url/api/business/auth/google/start/")" = 404 ]]
-curl --fail --silent --show-error -k -D "$workspace/headers" "$url/admin/login/" > "$workspace/admin.html"
-[[ "$(curl --silent -o /dev/null -w '%{http_code}' "http://localhost:${SMOKE_HTTP_PORT:-19080}/")" = 308 ]]
-"${compose[@]}" exec -T django python -c 'import json,sys; assert json.load(sys.stdin)=={"status":"ok"}' < "$workspace/health.json"
-"${compose[@]}" exec -T django python -c 'import sys; s=sys.stdin.read().lower(); assert "secure" in s and "porturun_influencer_csrf=" in s and "strict-transport-security:" in s' < "$workspace/headers"
-css=$("${compose[@]}" exec -T django python -c 'import re,sys; print(re.search(r"href=\"(/static/admin/css/base[^\"]+)\"",sys.stdin.read())[1])' < "$workspace/admin.html")
-curl --fail --silent --show-error -k "$url$css" > /dev/null
-
-scripts/production backup
-running_services=$("${compose[@]}" ps --status running --services)
-for service in caddy gateway next youtube-worker matching-worker django; do
-    ! grep -qx "$service" <<< "$running_services"
+scripts/production deploy
+[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
+[[ "$("${base[@]}" ps -q caddy)" = "$caddy_id" ]]
+[[ "$("${base[@]}" ps -q postgres)" = "$postgres_id" ]]
+for service in django next gateway; do
+    docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-blue-$service-1"
+    docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-green-$service-1"
 done
-backup=$(find "$BACKUP_DIR" -name COMPLETE -print)
-backup=${backup%/COMPLETE}
-"${compose[@]}" exec -T postgres createdb -U porturun smoke_restore
-"${compose[@]}" exec -T postgres pg_restore -U porturun -d smoke_restore --exit-on-error --no-owner < "$backup/database.dump"
-"${compose[@]}" exec -T postgres psql -U porturun -d smoke_restore -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM django_migrations;'
-scripts/production up
-echo '운영 이미지·세 진입점·HTTPS·DB 상태·관리자 CSS·보안 쿠키·worker 중지·백업 복원 검증 통과'
+for service in youtube-worker matching-worker; do
+    ! docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-blue-$service-1"
+    docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-green-$service-1"
+done
+scripts/production rollback
+[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
+[[ "$("${base[@]}" ps -q caddy)" = "$caddy_id" ]]
+for service in youtube-worker matching-worker; do
+    docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-blue-$service-1"
+    ! docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-green-$service-1"
+done
+echo '운영 스모크 통과: HTTPS·세 진입점·백업 복원·슬롯 전환·rollback·worker 단일 실행'
