@@ -3,6 +3,7 @@ import Image from "next/image";
 import logo from "../../public/brand/logo-color.webp";
 import "pretendard/dist/web/static/pretendard.css";
 import "./globals.css";
+import "./console.css";
 
 import { SITE_DESCRIPTION, SITE_NAME_KO, SITE_NAME_LATIN, SITE_ORIGIN } from "@/lib/site";
 import { currentSurface, SURFACE_URLS } from "@/lib/surface";

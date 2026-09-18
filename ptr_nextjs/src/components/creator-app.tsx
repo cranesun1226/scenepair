@@ -7,8 +7,10 @@ import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-
 import { CreatorMarket } from "./creator-market";
 import { CreatorMatching } from "./creator-matching";
 import { CollaborationWorkspace } from "./collaboration-workspace";
+import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { RoleEntry } from "./role-entry";
 import { APP_TAB_KEYS, AppShell, SettingsGroups } from "./app-shell";
+import { CreatorOverview } from "./overview";
 import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
 
@@ -36,7 +38,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
   const [period, setPeriod] = useState(28);
-  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.creator, "workspace");
+  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.creator, CONSOLE_DEFAULT_TAB);
   const [sub, setSub] = useUrlTab("channelTab", ["profile", "overview", "audience", "videos", "manage"], "overview");
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [videos, setVideos] = useState<Video[]>([]);
@@ -135,6 +137,14 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
     setTab(target === "profile" ? "channel" : target === "settings" ? "settings" : "workspace");
   }
 
+  function openThread(id: string) {
+    setError("");
+    const url = new URL(window.location.href); url.searchParams.set("thread", id);
+    window.history.pushState(null, "", url);
+    notifyThreadChange();
+    setTab("workspace");
+  }
+
   async function toggleEmail(enabled: boolean) {
     if (!session) return;
     setError("");
@@ -155,8 +165,8 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const summary = reports.summary?.rows[0];
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
-  return <AppShell entry={!!session && !session.user} workspace={!!session?.user && !connecting && tab === "workspace"} alert={error} chrome={session?.user ? {
-    role: "creator", homeUrl: mainSiteUrl, notifications, busy, bellOpen,
+  return <AppShell entry={!!session && !session.user} wide={!!session?.user && !connecting && tab === "workspace"} alert={error} chrome={session?.user ? {
+    role: "creator", homeUrl: mainSiteUrl, userName: session.user.name, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
     onBellOpenChange: setBellOpen, onReadNotification: readNotification,
     onOpenNotification: item => openNotification(item.target),
     onLogout: () => void act("auth/logout/", {}, true),
@@ -168,10 +178,12 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
         <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="button quiet" href="/">채팅으로 돌아가기</a>
       </section> : <>
+        {tab === "overview" ? <CreatorOverview offers={offers} channels={channels} unread={notifications.filter(item => !item.read_at).length} onWorkspace={() => setTab("workspace")} onOpenThread={openThread} onMarket={() => setTab("market")} onChannelManage={() => { setSub("manage"); setTab("channel"); }} onOpenAlerts={() => setBellOpen(true)} /> : null}
         {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setSub("profile"); setTab("channel"); }} />) : null}
         {tab === "market" ? <CreatorMarket channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} /> : null}
 
         {tab === "channel" ? <>
+          <div className="page-header"><div><h2>채널 분석</h2><p>협업 조건과 채널 성과·시청자를 확인하고 연결을 관리합니다.</p></div></div>
           <div className="channel-navigation">
           {channels.length ? <Select id="channel-picker" inlineLabel="채널" value={selected} onChange={setSelected} options={channelOptions} /> : null}
           <Tabs variant="pill" label="채널 메뉴" value={sub} onChange={setSub} items={[{ key: "profile", label: "조건" }, { key: "overview", label: "성과" }, { key: "audience", label: "시청자" }, { key: "videos", label: "영상" }, { key: "manage", label: "연결" }]} />

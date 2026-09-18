@@ -20,8 +20,10 @@ import {
   parseSchedule,
   splitList,
 } from "@/lib/matching-options";
+import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { RoleEntry } from "./role-entry";
 import { APP_TAB_KEYS, AppShell, SettingsGroups } from "./app-shell";
+import { BusinessOverview } from "./overview";
 import { CreatorDiscovery } from "./creator-discovery";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { Badge, ConfirmDialog, FileField, LoadingBlock, Segmented, Select, LegalNotice } from "./ui";
@@ -90,7 +92,7 @@ function draftPayload(draft: DraftState) {
 
 export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: string; mainSiteUrl: string; initialSession?: BusinessSession }) {
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
-  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, "workspace");
+  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB);
   const [step, setStep] = useState(0);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -206,6 +208,14 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     setTab(target === "profile" ? "company" : target === "settings" ? "settings" : "workspace");
   }
 
+  function openThread(id: string) {
+    setComposing(false); setError(""); setSuccess("");
+    const url = new URL(window.location.href); url.searchParams.set("thread", id);
+    window.history.pushState(null, "", url);
+    notifyThreadChange();
+    setTab("workspace");
+  }
+
   function advanceStep() {
     const invalid = step === 0 ? !draft.brand.trim() || !draft.category
       : step === 1 ? !draft.objective || (draft.scheduleType === "DATE" && !draft.scheduleDate) || (draft.scheduleType === "RANGE" && (!draft.scheduleFrom || !draft.scheduleUntil))
@@ -277,8 +287,8 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     {!business?.verified ? <p className="action-consent">기업 인증을 완료하면 매칭 요청을 접수할 수 있습니다.</p> : null}
   </form>;
 
-  return <AppShell entry={!!session && !session.user} workspace={!!session?.user && tab === "workspace" && !composing} alert={error} status={success} chrome={session?.user ? {
-    role: "business", homeUrl: mainSiteUrl, notifications, busy, bellOpen,
+  return <AppShell entry={!!session && !session.user} wide={!!session?.user && tab === "workspace" && !composing} alert={error} status={success} chrome={session?.user ? {
+    role: "business", homeUrl: mainSiteUrl, userName: session.user.name, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
     onBellOpenChange: setBellOpen,
     onReadNotification: async id => { await act(`notifications/${id}/read/`, {}, ""); },
     onOpenNotification: item => openNotification(item.target),
@@ -287,11 +297,13 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
   } : undefined}>
     {loading ? <p role="status" className="loading">광고 협업을 준비하고 있습니다…</p> : !session?.user ? <RoleEntry csrf={session?.csrf_token || ""} configured={!!session?.oauth_configured} business /> : <>
       {verificationToken ? <section className="setup-notice"><p>요청한 회사 이메일의 인증 링크를 확인합니다.</p><button className="button primary" disabled={busy} onClick={async () => { const ok = await act("verification/email/confirm/", { token: verificationToken }, "회사 이메일 확인이 완료되었습니다."); if (ok) { setVerificationToken(""); sessionStorage.removeItem("porturun_company_proof"); window.history.replaceState(null, "", "/"); openCompose(); } }}>회사 이메일 인증 완료하기</button></section> : null}
+      {tab === "overview" ? <BusinessOverview campaigns={campaigns} offers={offers} unread={notifications.filter(item => !item.read_at).length} verified={!!business?.verified} onWorkspace={() => setTab("workspace")} onOpenThread={openThread} onCompose={() => openCompose()} onDiscover={() => setTab("creators")} onCompany={() => setTab("company")} onOpenAlerts={() => setBellOpen(true)} /> : null}
       {tab === "workspace" ? composing ? (onboarding && !editing ? onboardingPanel : <section className="matching-section"><h2>{editing ? "의뢰 수정" : "새 의뢰"}</h2><p className="section-description">목표와 조건을 단계별로 알려주세요. {editingMode === "DIRECT" ? "접수하면 크리에이터에게 바로 공개됩니다." : "접수 후 포투런 상담방이 열립니다."}</p>{campaignForm}</section>) : (!workspaceReady && !campaigns.length && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onProfile={() => setTab("company")} />) : null}
       {tab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} /> : null}
       {tab === "company" && business ? <div className="settings-groups">
-        <section className="report-section settings"><div className="card-heading"><h2>기업</h2><Badge tone={business.verified ? "success" : "warn"}>{business.status_label}</Badge></div>
-          <p className="section-description">기업 정보가 변경되면 인증을 다시 진행합니다. 인증은 거래 이행이나 지급 능력을 보증하지 않습니다.</p>
+        <div className="page-header"><div><h2>기업 정보</h2><p>기업 정보가 변경되면 인증을 다시 진행합니다.</p></div><div className="page-header-actions"><Badge tone={business.verified ? "success" : "warn"}>{business.status_label}</Badge></div></div>
+        <section className="report-section settings">
+          <p className="section-description">인증은 거래 이행이나 지급 능력을 보증하지 않습니다.</p>
           {business.review_note ? <p className="small-muted">{business.review_note}</p> : null}
           {infoForm("기업 저장")}
           {needsVerification ? verification(business) : <LegalNotice />}

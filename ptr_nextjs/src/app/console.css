@@ -1,0 +1,730 @@
+/* 사이드바 우선 콘솔 셸. 참조(image.png) 기반의 B2B 개발자 콘솔 스타일. */
+
+.console {
+  --console-bg: #ffffff;
+  --console-sidebar-bg: #f5f8f3;
+  --console-line: #e2e8e1;
+  --console-ink: #19231d;
+  --console-body: #33402f;
+  --console-muted: #68716b;
+  --console-accent: #256b3f;
+  --console-accent-strong: #1a5230;
+  --console-accent-soft: #e7f2e9;
+  --console-hero: #edf3ec;
+  --console-danger: #a03d35;
+  --console-success: #1c6a3c;
+  --console-success-soft: #e9f4ec;
+  --console-warn: #8a5a12;
+  --console-warn-soft: #faf2e2;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  background: var(--console-bg);
+  color: var(--console-body);
+}
+
+/* 고정형 사이드바: 전체 높이를 차지하고 내부만 스크롤된다. */
+.console-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 14px 14px;
+  background: var(--console-sidebar-bg);
+  border-right: 1px solid var(--console-line);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.console-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 2px 10px 14px;
+  text-decoration: none;
+  color: var(--console-ink);
+}
+
+.console-brand-symbol {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+}
+
+.console-brand-name {
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.console-brand-name small {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--console-muted);
+  letter-spacing: 0;
+}
+
+.console-nav {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 8px;
+}
+
+.console-nav-section + .console-nav-section {
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--console-line);
+}
+
+.console-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #2c3a31;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.console-nav-item svg {
+  flex-shrink: 0;
+  color: #7a857c;
+}
+
+.console-nav-item:hover {
+  background: #e8efe6;
+}
+
+.console-nav-item[aria-current="page"] {
+  background: var(--console-accent-soft);
+  color: var(--console-accent);
+}
+
+.console-nav-item[aria-current="page"] svg {
+  color: var(--console-accent);
+}
+
+.console-nav-badge {
+  margin-left: auto;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--console-danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.console-sidebar-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 8px 2px;
+  border-top: 1px solid var(--console-line);
+}
+
+.console-user {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.console-avatar {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--console-accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.console-user-name {
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--console-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-user-name small {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--console-muted);
+}
+
+.console-logout {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--console-muted);
+  cursor: pointer;
+}
+
+.console-logout:hover {
+  background: #e8efe6;
+  color: var(--console-ink);
+}
+
+/* 스크롤 가능한 메인 컬럼. */
+.console-main {
+  min-width: 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.console-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 28px;
+  background: rgb(255 255 255 / 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--console-line);
+}
+
+.console-menu-button {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--console-line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--console-ink);
+  cursor: pointer;
+}
+
+.console-topbar-title {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--console-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-topbar-title small {
+  margin-left: 8px;
+  font-weight: 500;
+  color: var(--console-muted);
+}
+
+.console-topbar-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.console-topbar .bell-button {
+  width: 40px;
+  height: 40px;
+  border-color: var(--console-line);
+  border-radius: 10px;
+  color: var(--console-body);
+}
+
+.console-topbar .bell-button:hover {
+  border-color: #b3c6b5;
+  background: #f1f5ef;
+}
+
+.console-content {
+  flex: 1;
+  width: 100%;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 28px 32px 80px;
+}
+
+.console-content--wide {
+  max-width: 1440px;
+  padding: 22px 24px 48px;
+}
+
+.console-content > .notice:first-child,
+.console-content > .success-notice:first-child {
+  margin-top: 0;
+}
+
+/* 로그인 전 진입 셸. */
+.console-entry {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  color: var(--console-body);
+}
+
+.console-entry-brand {
+  width: min(1120px, calc(100% - 48px));
+  margin: 0 auto;
+  padding-top: 22px;
+}
+
+.console-entry-logo {
+  display: block;
+  width: 132px;
+  height: auto;
+}
+
+.console-entry-body {
+  flex: 1;
+  width: min(1120px, calc(100% - 48px));
+  margin: 0 auto;
+  display: grid;
+  align-items: center;
+  padding-block: 24px 72px;
+}
+
+/* 페이지 머리말. */
+.page-header {
+  margin: 0 0 20px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.page-header h2 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.025em;
+  color: var(--console-ink);
+}
+
+.page-header p {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--console-muted);
+  line-height: 1.7;
+}
+
+.page-header-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 개요 히어로: 시작 가이드. */
+.hero-card {
+  background: var(--console-hero);
+  border-radius: 18px;
+  padding: 28px 28px 30px;
+  margin-bottom: 18px;
+}
+
+.hero-card-hint {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--console-accent);
+}
+
+.hero-card h2 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: -0.03em;
+  color: var(--console-accent);
+}
+
+.hero-card > p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--console-body);
+  line-height: 1.7;
+  max-width: 72ch;
+}
+
+.hero-steps {
+  list-style: none;
+  margin: 22px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.hero-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  background: #fff;
+  border: 1px solid var(--console-line);
+  border-radius: 14px;
+  min-width: 0;
+}
+
+.hero-step-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hero-step-num {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--console-accent-soft);
+  color: var(--console-accent);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.hero-step.done .hero-step-num {
+  background: var(--console-success-soft);
+  color: var(--console-success);
+}
+
+.hero-step h3 {
+  margin: 0;
+  font-size: 14.5px;
+  letter-spacing: -0.01em;
+  color: var(--console-ink);
+}
+
+.hero-step p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--console-muted);
+}
+
+.hero-step-action {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.hero-step-action .button {
+  width: 100%;
+}
+
+.hero-done-note {
+  margin: 18px 0 0;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--console-success-soft);
+  color: var(--console-success);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+
+/* 지표 카드 그리드. */
+.stat-grid {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.stat-grid > li {
+  min-width: 0;
+}
+
+button.stat-card {
+  width: 100%;
+  height: 100%;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stat-card {
+  min-width: 0;
+  padding: 20px 20px 18px;
+  background: #fff;
+  border: 1px solid var(--console-line);
+  border-radius: 14px;
+  color: var(--console-body);
+}
+
+button.stat-card:hover {
+  border-color: #b3c6b5;
+  background: #f6faf4;
+}
+
+.stat-card strong {
+  display: block;
+  font-size: 30px;
+  letter-spacing: -0.04em;
+  color: var(--console-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-card > span {
+  display: block;
+  margin-top: 4px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--console-ink);
+}
+
+.stat-card small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--console-muted);
+  line-height: 1.6;
+}
+
+/* 바로 처리하기 목록. */
+.action-list-card {
+  background: #fff;
+  border: 1px solid var(--console-line);
+  border-radius: 14px;
+  padding: 8px;
+}
+
+.action-list-card h3 {
+  margin: 0;
+  padding: 12px 14px 10px;
+  font-size: 14px;
+  color: var(--console-ink);
+}
+
+.action-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.action-list li + li {
+  border-top: 1px solid var(--console-line);
+}
+
+.action-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--console-body);
+}
+
+.action-item:hover {
+  background: #f0f5ee;
+}
+
+.action-item-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.action-item-copy strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--console-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-item-copy small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--console-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-item-go {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--console-accent);
+  white-space: nowrap;
+}
+
+.action-empty {
+  margin: 0;
+  padding: 18px 14px 20px;
+  font-size: 13px;
+  color: var(--console-muted);
+  line-height: 1.7;
+}
+
+/* 콘솔 안의 공용 요소 톤 정리. */
+.console .button.primary {
+  background: var(--console-accent);
+}
+
+.console .button.primary:hover:not(:disabled) {
+  background: var(--console-accent-strong);
+}
+
+.console .notice,
+.console .success-notice,
+.console .setup-notice,
+.console .reconnect-notice {
+  margin-top: 0;
+}
+
+.console a {
+  text-underline-offset: 3px;
+}
+
+/* 콘솔 맥락의 기존 화면 보정: 상단 고정 바와 겹치지 않게 sticky 기준을 내린다. */
+.console .market-list {
+  top: 84px;
+  max-height: calc(100dvh - 108px);
+}
+
+@media (min-width: 921px) {
+  .console-content--wide .collaboration-workspace {
+    min-height: max(560px, calc(100dvh - 240px));
+  }
+}
+
+.console-scrim {
+  display: none;
+}
+
+@media (max-width: 1080px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 920px) {
+  .console {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .console-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: min(300px, 84vw);
+    transform: translateX(-103%);
+    transition: transform 0.22s ease;
+    box-shadow: none;
+  }
+
+  .console-sidebar.open {
+    transform: none;
+    box-shadow: 0 0 48px rgb(17 28 46 / 0.22);
+  }
+
+  .console-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: block;
+    border: 0;
+    padding: 0;
+    background: rgb(17 28 46 / 0.42);
+    cursor: pointer;
+  }
+
+  .console-menu-button {
+    display: inline-flex;
+  }
+
+  .console-topbar {
+    padding-inline: 14px;
+  }
+
+  .console-topbar-title small {
+    display: none;
+  }
+
+  .console-content {
+    padding: 20px 16px 64px;
+  }
+
+  .console-content--wide {
+    padding: 14px 12px 40px;
+  }
+
+  .hero-card {
+    padding: 22px 18px 24px;
+  }
+
+  .hero-card h2 {
+    font-size: 20px;
+  }
+
+  .hero-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .stat-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .stat-card {
+    padding: 14px 14px 12px;
+  }
+
+  .stat-card strong {
+    font-size: 23px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .console-sidebar {
+    transition: none;
+  }
+}
