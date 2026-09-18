@@ -21,10 +21,10 @@ import {
   splitList,
 } from "@/lib/matching-options";
 import { RoleEntry } from "./role-entry";
-import { AppHeader, AppShell, AppTabs, SettingsGroups } from "./app-shell";
+import { APP_TAB_KEYS, AppShell, SettingsGroups } from "./app-shell";
 import { CreatorDiscovery } from "./creator-discovery";
 import { CollaborationWorkspace } from "./collaboration-workspace";
-import { Badge, ConfirmDialog, FileField, LoadingBlock, Segmented, Select, TabPanel, LegalNotice } from "./ui";
+import { Badge, ConfirmDialog, FileField, LoadingBlock, Segmented, Select, LegalNotice } from "./ui";
 
 import { notifyThreadChange, useUrlTab } from "./use-url-tab";
 
@@ -90,7 +90,7 @@ function draftPayload(draft: DraftState) {
 
 export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: string; mainSiteUrl: string; initialSession?: BusinessSession }) {
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
-  const [tab, setTab] = useUrlTab("tab", ["workspace", "creators", "company", "settings"], "workspace");
+  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, "workspace");
   const [step, setStep] = useState(0);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -277,11 +277,15 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     {!business?.verified ? <p className="action-consent">기업 인증을 완료하면 매칭 요청을 접수할 수 있습니다.</p> : null}
   </form>;
 
-  return <AppShell entry={!!session && !session.user} workspace={tab === "workspace" && !composing} alert={error} status={success}>
+  return <AppShell entry={!!session && !session.user} workspace={!!session?.user && tab === "workspace" && !composing} alert={error} status={success} chrome={session?.user ? {
+    role: "business", homeUrl: mainSiteUrl, notifications, busy, bellOpen,
+    onBellOpenChange: setBellOpen,
+    onReadNotification: async id => { await act(`notifications/${id}/read/`, {}, ""); },
+    onOpenNotification: item => openNotification(item.target),
+    onLogout: () => { void act("auth/logout/", {}, "").then(() => window.location.assign("/")); },
+    navigation: { value: tab, onChange: key => { setTab(key); setError(""); setSuccess(""); setComposing(false); } },
+  } : undefined}>
     {loading ? <p role="status" className="loading">광고 협업을 준비하고 있습니다…</p> : !session?.user ? <RoleEntry csrf={session?.csrf_token || ""} configured={!!session?.oauth_configured} business /> : <>
-      <AppHeader title="기업 작업 공간" homeUrl={mainSiteUrl} notifications={notifications} busy={busy} bellOpen={bellOpen} onBellOpenChange={setBellOpen} onReadNotification={async id => { await act(`notifications/${id}/read/`, {}, ""); }} onOpenNotification={item => openNotification(item.target)} onLogout={() => { void act("auth/logout/", {}, "").then(() => window.location.assign("/")); }} />
-      <AppTabs label="기업 메뉴" value={tab} onChange={key => { setTab(key); setError(""); setSuccess(""); setComposing(false); }} tabs={[{ key: "workspace", label: "채팅" }, { key: "creators", label: "탐색" }, { key: "company", label: "기업" }, { key: "settings", label: "설정" }]} />
-      <TabPanel label="기업 메뉴" value={tab}>
       {verificationToken ? <section className="setup-notice"><p>요청한 회사 이메일의 인증 링크를 확인합니다.</p><button className="button primary" disabled={busy} onClick={async () => { const ok = await act("verification/email/confirm/", { token: verificationToken }, "회사 이메일 확인이 완료되었습니다."); if (ok) { setVerificationToken(""); sessionStorage.removeItem("porturun_company_proof"); window.history.replaceState(null, "", "/"); openCompose(); } }}>회사 이메일 인증 완료하기</button></section> : null}
       {tab === "workspace" ? composing ? (onboarding && !editing ? onboardingPanel : <section className="matching-section"><h2>{editing ? "의뢰 수정" : "새 의뢰"}</h2><p className="section-description">목표와 조건을 단계별로 알려주세요. {editingMode === "DIRECT" ? "접수하면 크리에이터에게 바로 공개됩니다." : "접수 후 포투런 상담방이 열립니다."}</p>{campaignForm}</section>) : (!workspaceReady && !campaigns.length && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onProfile={() => setTab("company")} />) : null}
       {tab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} /> : null}
@@ -294,7 +298,6 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
         </section>
       </div> : null}
       {tab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void act("auth/logout/", {}, "").then(() => window.location.assign("/")); }} /> : null}
-      </TabPanel>
       <ConfirmDialog open={!!closing} danger busy={busy} title="이 요청을 종료할까요?" description="진행 중인 섭외 제안도 함께 종료됩니다. 종료 후에는 다시 열 수 없습니다." confirmLabel="요청 종료" onCancel={() => setClosing(undefined)} onConfirm={() => { const target = closing; setClosing(undefined); if (target) void act(`campaigns/${target.id}/close/`, {}, "요청을 종료했습니다."); }} />
     </>}
   </AppShell>;
