@@ -1327,6 +1327,13 @@ def offer_action_view(side):
                         "참여 의향을 확인한 유튜버 후보가 도착했습니다.",
                         target=f"offer:{offer.pk}",
                     )
+                else:
+                    notify(
+                        campaign.business.user,
+                        "business",
+                        "유튜버가 조건 조율을 요청했습니다. 제안 내용을 확인해 주세요.",
+                        target=f"offer:{offer.pk}",
+                    )
             log(request.user, "유튜버 제안 응답: " + action, campaign=campaign)
         elif side == "business" and action == "select":
             if (
@@ -1461,6 +1468,20 @@ def offer_action_view(side):
                 offer.business_approved_version = offer.terms_version
             else:
                 offer.creator_approved_version = offer.terms_version
+            mutual = (
+                offer.business_approved_version
+                == offer.creator_approved_version
+                == offer.terms_version
+            )
+            if not mutual:
+                peer_user = offer.channel.user if side == "business" else campaign.business.user
+                peer_surface = "creator" if side == "business" else "business"
+                peer_text = (
+                    "기업이 최종 조건을 승인했습니다. 내용을 확인한 뒤 승인해 주세요."
+                    if side == "business"
+                    else "유튜버가 최종 조건을 승인했습니다. 내용을 확인한 뒤 승인해 주세요."
+                )
+                notify(peer_user, peer_surface, peer_text, target=f"offer:{offer.pk}")
             log(request.user, f"{side} 최종 조건 승인 v{offer.terms_version}", campaign=campaign)
             analytics_event = "offer_terms_approved"
         elif action == "contact":
@@ -1477,10 +1498,20 @@ def offer_action_view(side):
                     raise ValidationError(
                         "확인된 이메일이 없어 연락처를 공유할 수 없습니다. 카카오 계정의 이메일 제공에 동의하거나 회사 이메일 인증을 완료해 주세요."
                     )
+            was_mutual = offer.business_contact_consent and offer.creator_contact_consent
             if side == "business":
                 offer.business_contact_consent = data.get("consent") is True
             else:
                 offer.creator_contact_consent = data.get("consent") is True
+            if offer.business_contact_consent and offer.creator_contact_consent and not was_mutual:
+                peer_user = offer.channel.user if side == "business" else campaign.business.user
+                peer_surface = "creator" if side == "business" else "business"
+                notify(
+                    peer_user,
+                    peer_surface,
+                    "양쪽이 승인해 확인된 이메일이 공유됩니다.",
+                    target=f"offer:{offer.pk}",
+                )
         else:
             raise ValidationError("사용할 수 없는 제안 작업입니다.")
         offer.save()

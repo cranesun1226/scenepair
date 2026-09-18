@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { number } from "@/lib/creator-api";
-import { matchingApi, type BusinessCreator, type Campaign } from "@/lib/matching-api";
+import { matchingApi, type BusinessCreator, type Campaign, type Offer } from "@/lib/matching-api";
 import { CATEGORIES, CONTENT_FORMATS } from "@/lib/matching-options";
 import { creatorReputationLabel, validateProposalInput } from "@/lib/safety";
 import { Badge, Select } from "./ui";
@@ -12,7 +12,7 @@ const EXPIRING_PROPOSALS = ["SENT", "INTERESTED"];
 const ACTIVE_CAMPAIGNS = ["RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"];
 const PAGE_SIZE = 20;
 
-export function CreatorDiscovery({ campaigns, csrf, onChanged }: { campaigns: Campaign[]; csrf: string; onChanged: () => Promise<void> }) {
+export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread, onNew, highlightCampaignId = "" }: { campaigns: Campaign[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onNew: () => void; highlightCampaignId?: string }) {
   const sectionRef = useRef<HTMLElement>(null);
   const [category, setCategory] = useState("");
   const [format, setFormat] = useState("");
@@ -27,6 +27,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged }: { campaigns: Ca
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [successOffer, setSuccessOffer] = useState("");
   const [fee, setFee] = useState("");
   const [note, setNote] = useState("");
 
@@ -68,6 +69,16 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged }: { campaigns: Ca
     }
   }, [campaigns, campaignId, proposable]);
 
+  // 의뢰 작성 후 복귀하면 방금 만든 캠페인을 제안 대상으로 자동 선택한다. 한 번만 적용한다.
+  const consumedHighlight = useRef("");
+  useEffect(() => {
+    if (!highlightCampaignId || highlightCampaignId === consumedHighlight.current) return;
+    if (proposable.some(campaign => campaign.id === highlightCampaignId)) {
+      consumedHighlight.current = highlightCampaignId;
+      setCampaignId(highlightCampaignId);
+    }
+  }, [highlightCampaignId, proposable]);
+
   const current = creators.find(creator => creator.channel_id === selected) || null;
   const proposed = current?.my_proposal && !CLOSED_PROPOSALS.includes(current.my_proposal.status)
     && !(EXPIRING_PROPOSALS.includes(current.my_proposal.status) && new Date(current.my_proposal.expires_at).getTime() <= Date.now());
@@ -79,14 +90,15 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged }: { campaigns: Ca
     if (invalid || !campaignId) { setError(invalid || "제안할 캠페인을 선택해 주세요."); return; }
     setBusy(true); setError(""); setSuccess("");
     try {
-      await matchingApi("business/offers/propose/", csrf, {
+      const result = await matchingApi<{ offer: Offer }>("business/offers/propose/", csrf, {
         campaign_id: campaignId,
         channel_id: current.channel_id,
         proposed_fee: Number(fee),
         business_note: note.trim(),
       });
       setFee(""); setNote("");
-      setSuccess("크리에이터에게 직접 제안을 보냈습니다. 응답 상황은 채팅 탭에서 확인할 수 있습니다.");
+      setSuccess("크리에이터에게 직접 제안을 보냈습니다. 응답이 오면 채팅에서 이어서 협의합니다.");
+      setSuccessOffer(result.offer.id);
       await reload();
       await onChanged();
     } catch (e) { setError((e as Error).message); }
@@ -96,17 +108,17 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged }: { campaigns: Ca
   return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="섭외">
     <div className="page-header"><div><h2>섭외</h2><p>협업에 참여한 크리에이터에게 캠페인을 직접 제안하세요. 제안하면 해당 크리에이터에게 캠페인 조건과 제안 메시지가 전달됩니다.</p></div></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
-    {success ? <div role="status" className="success-notice">{success}</div> : null}
+    {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
     <div className="market-filters">
       <Select id="discovery-campaign" label="제안 캠페인" value={campaignId} disabled={busy} onChange={value => { setCampaignId(value); setOffset(0); setMobileDetail(false); }} options={proposable.map(campaign => ({ value: campaign.id, label: campaign.title || campaign.brand }))} placeholder="캠페인 선택" />
       <Select id="discovery-category" label="업종" value={category} disabled={busy} onChange={value => { setCategory(value); setOffset(0); setMobileDetail(false); }} options={[{ value: "", label: "전체" }, ...CATEGORIES.map(value => ({ value, label: value }))]} />
       <Select id="discovery-format" label="콘텐츠 형식" value={format} disabled={busy} onChange={value => { setFormat(value); setOffset(0); setMobileDetail(false); }} options={[{ value: "", label: "전체" }, ...CONTENT_FORMATS.map(option => ({ value: option.value, label: option.label }))]} />
     </div>
-    {!proposable.length ? <p className="setup-notice">제안할 수 있는 직접 거래 캠페인이 없습니다. 채팅 탭에서 새 의뢰를 작성해 주세요.</p> : null}
+    {!proposable.length ? <div className="setup-notice notice-action"><span>제안할 수 있는 직접 거래 캠페인이 없습니다. 의뢰를 작성하면 바로 이어서 제안할 수 있습니다.</span><button className="button primary" type="button" disabled={busy} onClick={onNew}>새 의뢰 만들기</button></div> : null}
     {loading ? <p role="status">크리에이터를 불러오고 있습니다…</p> : creators.length ? <div className="market-layout">
       <div className="market-list" role="group" aria-label="협업 가능 크리에이터 목록">
         <p className="small-muted">협업 가능 크리에이터 {number(total)}명</p>
-        {creators.map(creator => <button key={creator.channel_id} type="button" disabled={busy} aria-pressed={creator.channel_id === selected} className={creator.channel_id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(creator.channel_id); setMobileDetail(true); setError(""); setSuccess(""); }}>
+        {creators.map(creator => <button key={creator.channel_id} type="button" disabled={busy} aria-pressed={creator.channel_id === selected} className={creator.channel_id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(creator.channel_id); setMobileDetail(true); setError(""); setSuccess(""); setSuccessOffer(""); }}>
           <strong>{creator.title}</strong>
           <small>{creatorReputationLabel(creator.reputation)}</small>
           <span>{creator.categories.join(", ") || "업종 협의"} · {creator.formats.join(", ") || "형식 협의"}</span>
@@ -123,7 +135,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged }: { campaigns: Ca
         <div className="card-heading"><div><p className="eyebrow">{creatorReputationLabel(current.reputation)}</p><h3>{current.title}</h3></div><Badge tone="info">{current.formats[0] || "형식 협의"}</Badge></div>
         <dl className="detail-list">{[["협업 가능 업종", current.categories.join(", ") || "협의"], ["가능한 콘텐츠 형식", current.formats.join(", ") || "협의"], ["희망 보수", current.maximum_fee ? `${number(current.minimum_fee)}~${number(current.maximum_fee)}원` : `${number(current.minimum_fee)}원~`], ["가능 일정", current.availability || "협의"], ["협업 조건", current.notes || "별도 안내 없음"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {current.youtube_id ? <a href={`https://www.youtube.com/channel/${encodeURIComponent(current.youtube_id)}`} target="_blank" rel="noreferrer">YouTube 채널 보기 ↗</a> : null}
-        {proposed ? <p role="status" className="setup-notice">제안 상태: {current.my_proposal!.status_label} · 진행 상황은 채팅 탭에서 확인하세요.</p> : !campaignId ? <p className="setup-notice">제안할 캠페인을 먼저 선택해 주세요.</p> : <form className="matching-form" onSubmit={submit}>
+        {proposed ? <div role="status" className="setup-notice notice-action"><span>제안 상태: {current.my_proposal!.status_label} · 채팅에서 크리에이터와 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${current.my_proposal!.offer_id}`)}>채팅에서 이어하기</button></div> : !campaignId ? <p className="setup-notice">제안할 캠페인을 먼저 선택해 주세요.</p> : <form className="matching-form" onSubmit={submit}>
           <h4>{current.my_proposal ? "다시 제안하기" : "이 크리에이터에게 제안하기"}</h4>
           <label>제안 보수(원)<input type="number" min="1" required value={fee} onChange={e => setFee(e.target.value)} /></label>
           <label>제안 메시지<textarea required maxLength={5000} value={note} onChange={e => setNote(e.target.value)} placeholder="캠페인 소개·협업 조건·일정 안내" /></label>

@@ -189,8 +189,8 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
         <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="button quiet" href="/">채팅으로 돌아가기</a>
       </section> : <>
         {tab === "overview" ? <CreatorOverview offers={offers} channels={channels} unread={notifications.filter(item => !item.read_at).length} onWorkspace={() => setTab("workspace")} onOpenThread={openThread} onMarket={() => setTab("market")} onChannelManage={() => { setSub("manage"); setTab("channel"); }} onOpenAlerts={() => setBellOpen(true)} /> : null}
-        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setSub("profile"); setTab("channel"); }} />) : null}
-        {tab === "market" ? <CreatorMarket channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} /> : null}
+        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setSub("profile"); setTab("channel"); }} onMarket={() => setTab("market")} />) : null}
+        {tab === "market" ? <CreatorMarket channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setSub("manage"); setTab("channel"); }} /> : null}
 
         {tab === "channel" ? <>
           <div className="page-header"><div><h2>채널</h2><p>협업 조건과 채널 성과·시청자를 확인하고 연결을 관리합니다.</p></div></div>

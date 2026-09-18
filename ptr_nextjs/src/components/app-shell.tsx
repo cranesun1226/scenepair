@@ -30,6 +30,8 @@ function NavIcon({ tabKey }: { tabKey: string }) {
       return <svg {...common}><rect x="2.5" y="2.5" width="6.2" height="6.2" rx="1.6" /><rect x="11.3" y="2.5" width="6.2" height="6.2" rx="1.6" /><rect x="2.5" y="11.3" width="6.2" height="6.2" rx="1.6" /><rect x="11.3" y="11.3" width="6.2" height="6.2" rx="1.6" /></svg>;
     case "workspace":
       return <svg {...common}><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h9A2.5 2.5 0 0 1 17 5.5v5a2.5 2.5 0 0 1-2.5 2.5H8l-3.4 2.8a.6.6 0 0 1-1-1L4.6 13H3.6A2.6 2.6 0 0 1 3 10.5Z" /></svg>;
+    case "requests":
+      return <svg {...common}><rect x="5" y="3" width="10" height="14" rx="1.6" /><path d="M8 7.5h4M8 10.2h4M8 12.8h2.6" /></svg>;
     case "market":
     case "creators":
       return <svg {...common}><circle cx="10" cy="10" r="7.2" /><path d="m13.6 6.4-2.3 4.9-4.9 2.3 2.3-4.9Z" /></svg>;

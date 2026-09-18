@@ -37,7 +37,8 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
     {
       id: "collab", label: "협업", items: [
         { key: "overview", label: "개요", caption: "시작 가이드와 협업 현황" },
-        { key: "workspace", label: "채팅", caption: "의뢰·제안 채팅방" },
+        { key: "workspace", label: "채팅", caption: "크리에이터와 협의 채팅방" },
+        { key: "requests", label: "의뢰", caption: "의뢰별 지원자와 상담 관리" },
         { key: "creators", label: "섭외", caption: "조건에 맞는 크리에이터를 직접 섭외" },
       ],
     },

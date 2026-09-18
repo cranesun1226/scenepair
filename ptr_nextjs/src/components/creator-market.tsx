@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { channelTitle, number, timestamp, type Channel } from "@/lib/creator-api";
-import { matchingApi, type MarketCampaign } from "@/lib/matching-api";
+import { matchingApi, type MarketCampaign, type Offer } from "@/lib/matching-api";
 import { CATEGORIES, CONTENT_FORMATS } from "@/lib/matching-options";
 import { SHARED_DATA_OPTIONS, companyReputationLabel, validateApplicationInput } from "@/lib/safety";
 import { Badge, Select } from "./ui";
@@ -10,7 +10,7 @@ import { Badge, Select } from "./ui";
 const CLOSED_APPLICATIONS = ["DECLINED", "WITHDRAWN", "EXPIRED"];
 const PAGE_SIZE = 20;
 
-export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel[]; csrf: string; onChanged: () => Promise<void> }) {
+export function CreatorMarket({ channels, csrf, onChanged, onOpenThread, onConnectChannel }: { channels: Channel[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onConnectChannel: () => void }) {
   const sectionRef = useRef<HTMLElement>(null);
   const [category, setCategory] = useState("");
   const [format, setFormat] = useState("");
@@ -19,11 +19,12 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
   const [retry, setRetry] = useState(0);
   const [campaigns, setCampaigns] = useState<MarketCampaign[]>([]);
   const [total, setTotal] = useState(0);
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("campaign") || "");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [successOffer, setSuccessOffer] = useState("");
   const [channelId, setChannelId] = useState("");
   const [fee, setFee] = useState("");
   const [idea, setIdea] = useState("");
@@ -59,6 +60,16 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
     if (window.matchMedia("(max-width: 700px)").matches) sectionRef.current?.scrollIntoView({ block: "start" });
   }, [mobileDetail]);
 
+  // 채널 연결을 위해 탭을 옮겼다가 돌아와도 보던 공고를 유지한다.
+  useEffect(() => {
+    if (!selected) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("campaign") !== selected) {
+      url.searchParams.set("campaign", selected);
+      window.history.replaceState(null, "", url);
+    }
+  }, [selected]);
+
   useEffect(() => {
     if (!channels.some(channel => channel.id === channelId && channel.status === "CONNECTED")) {
       setChannelId(channels.find(channel => channel.status === "CONNECTED")?.id || "");
@@ -76,7 +87,7 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
     if (invalid || !channelId) { setError(invalid || "지원할 채널을 선택해 주세요."); return; }
     setBusy(true); setError(""); setSuccess("");
     try {
-      await matchingApi(`matching/campaigns/${current.id}/apply/`, csrf, {
+      const result = await matchingApi<{ offer: Offer }>(`matching/campaigns/${current.id}/apply/`, csrf, {
         channel_id: channelId,
         creator_fee: Number(fee),
         idea: idea.trim(),
@@ -84,7 +95,8 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
         shared_fields: shared,
       });
       setFee(""); setIdea(""); setSchedule(""); setShared([]);
-      setSuccess("캠페인에 지원했습니다. 기업의 검토 결과는 채팅 탭에서 확인할 수 있습니다.");
+      setSuccess("캠페인에 지원했습니다. 기업이 검토하면 채팅에서 이어서 협의합니다.");
+      setSuccessOffer(result.offer.id);
       await reload();
       await onChanged();
     } catch (e) { setError((e as Error).message); }
@@ -94,7 +106,7 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
   return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="지원">
     <div className="page-header"><div><h2>지원</h2><p>인증된 기업의 공개 캠페인에 직접 지원하세요. 지원하면 해당 기업에 채널 이름·주소와 지원 내용이 공유됩니다.</p></div></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
-    {success ? <div role="status" className="success-notice">{success}</div> : null}
+    {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
     <div className="market-filters">
       <Select id="market-category" label="업종" value={category} disabled={busy} onChange={value => { setCategory(value); setOffset(0); setMobileDetail(false); }} options={[{ value: "", label: "전체" }, ...CATEGORIES.map(value => ({ value, label: value }))]} />
       <Select id="market-format" label="콘텐츠 형식" value={format} disabled={busy} onChange={value => { setFormat(value); setOffset(0); setMobileDetail(false); }} options={[{ value: "", label: "전체" }, ...CONTENT_FORMATS.map(option => ({ value: option.value, label: option.label }))]} />
@@ -102,7 +114,7 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
     {loading ? <p role="status">캠페인을 불러오고 있습니다…</p> : campaigns.length ? <div className="market-layout">
       <div className="market-list" role="group" aria-label="공개 캠페인 목록">
         <p className="small-muted">공개 캠페인 {number(total)}건</p>
-        {campaigns.map(campaign => <button key={campaign.id} type="button" disabled={busy} aria-pressed={campaign.id === selected} className={campaign.id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(campaign.id); setMobileDetail(true); setError(""); setSuccess(""); }}>
+        {campaigns.map(campaign => <button key={campaign.id} type="button" disabled={busy} aria-pressed={campaign.id === selected} className={campaign.id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(campaign.id); setMobileDetail(true); setError(""); setSuccess(""); setSuccessOffer(""); }}>
           <strong>{campaign.title || campaign.brand}</strong>
           <small>{campaign.company_name} · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</small>
           <span>{campaign.category} · {campaign.format} · {number(campaign.budget_min)}~{number(campaign.budget_max)}원</span>
@@ -120,7 +132,7 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
         <dl className="detail-list">{[["캠페인 목표", current.objective], ["목표 시청자", current.audience], ["기업 총예산", `${number(current.budget_min)}~${number(current.budget_max)}원`], ["희망 일정", current.schedule], ["산출물·필수 메시지", current.deliverables], ["활용 권리", current.rights], ["수정 횟수", `${current.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {current.product_url ? <a href={current.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
         <p className="small-muted">공개 {current.published_at ? timestamp(current.published_at) : ""}</p>
-        {applied ? <p role="status" className="setup-notice">지원 상태: {current.my_application!.status_label} · 진행 상황은 채팅 탭에서 확인하세요.</p> : !channelId ? <p className="setup-notice">지원하려면 채널 탭에서 YouTube 채널을 연결하고 조건을 저장해 주세요.</p> : <form className="matching-form" onSubmit={submit}>
+        {applied ? <div role="status" className="setup-notice notice-action"><span>지원 상태: {current.my_application!.status_label} · 채팅에서 기업과 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${current.my_application!.offer_id}`)}>채팅에서 이어하기</button></div> : !channelId ? <p className="setup-notice">지원하려면 <button type="button" className="inline-action" onClick={onConnectChannel}>채널 탭에서 YouTube 채널을 연결</button>하고 조건을 저장해 주세요.</p> : <form className="matching-form" onSubmit={submit}>
           <h4>{current.my_application ? "다시 지원하기" : "이 캠페인에 지원하기"}</h4>
           <Select id="apply-channel" label="지원 채널" value={channelId} disabled={busy} onChange={setChannelId} options={channels.filter(channel => channel.status === "CONNECTED").map(channel => ({ value: channel.id, label: channelTitle(channel) }))} />
           <label>희망 보수(원)<input type="number" min="1" required value={fee} onChange={e => setFee(e.target.value)} /></label>

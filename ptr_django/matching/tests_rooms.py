@@ -257,6 +257,46 @@ class RoomTests(TestCase):
             ).exists()
         )
 
+    def test_pre_chat_inquiry_allows_first_exchange_only(self):
+        self.offer.status = "APPLIED"
+        self.offer.save(update_fields=["status"])
+        rooms.record(self.offer, "지원이 접수되었습니다.")
+        self.assertTrue(self.room(self.creator, business=False).json()["room"]["open"])
+        first = self.message(self.creator, "지원 조건을 문의합니다.", business=False)
+        self.assertEqual(first.status_code, 201)
+        # 시스템 기록은 답장으로 세지 않으므로 답장 전 두 번째 문의는 막힌다.
+        blocked = self.message(self.creator, "추가 문의입니다.", business=False)
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn("답장", blocked.json()["detail"])
+        reply = self.message(self.brand, "조건을 안내합니다.")
+        self.assertEqual(reply.status_code, 201)
+        followup = self.message(self.creator, "확인했습니다.", business=False)
+        self.assertEqual(followup.status_code, 201)
+
+    def test_pre_chat_limit_applies_to_sent_and_counter(self):
+        for status in ("SENT", "COUNTER"):
+            self.offer.status = status
+            self.offer.source = "BUSINESS_SOURCED"
+            self.offer.save(update_fields=["status", "source"])
+            Message.objects.filter(offer=self.offer).delete()
+            self.assertEqual(self.message(self.brand, "제안을 검토해 주세요.").status_code, 201)
+            self.assertEqual(self.message(self.brand, "다시 확인합니다.").status_code, 400)
+            self.assertEqual(self.message(self.creator, "검토했습니다.", business=False).status_code, 201)
+            self.assertEqual(self.message(self.brand, "협의합시다.").status_code, 201)
+
+    def test_closed_offer_room_is_read_only(self):
+        self.offer.status = "DECLINED"
+        self.offer.save(update_fields=["status"])
+        room = self.room(self.creator, business=False).json()["room"]
+        self.assertFalse(room["open"])
+        self.assertEqual(self.message(self.creator, "종료 뒤 문의", business=False).status_code, 400)
+        self.offer.status = "APPLIED"
+        self.offer.save(update_fields=["status"])
+        self.campaign.status = Campaign.Status.CLOSED
+        self.campaign.save(update_fields=["status"])
+        self.assertFalse(self.room(self.creator, business=False).json()["room"]["open"])
+        self.assertEqual(self.message(self.creator, "종료 뒤 문의", business=False).status_code, 400)
+
     def test_incremental_room_fetch(self):
         self.message(self.brand, "첫 번째")
         state = self.room(self.creator, business=False).json()["room"]
