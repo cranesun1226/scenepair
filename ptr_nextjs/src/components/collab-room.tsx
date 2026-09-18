@@ -259,7 +259,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
       <BlockButton offerId={offer.id} side={side} csrf={csrf} />
     </div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
-    <div className="room-messages" ref={scrollRef}>
+    <div className="room-messages ph-no-capture" ref={scrollRef}>
       {room.has_more ? <button type="button" className="room-older" disabled={busy} onClick={() => void loadOlder()}>이전 메시지 더 보기</button> : null}
       {room.messages.map(message => <RoomEntry key={message.id} message={message} unreadMarker={firstUnread === message.id} peerUnread={message.mine && message.id > room.peer_last_read} fileHref={fileHref} />)}
       {!room.messages.length ? <p className="room-empty">아직 대화가 없습니다. 첫 메시지를 보내 보세요.</p> : null}

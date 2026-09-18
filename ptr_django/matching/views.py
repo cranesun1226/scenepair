@@ -35,6 +35,7 @@ from django.views.decorators.http import (
 )
 
 from accounts import kakao
+from config.analytics import capture_event, current_analytics_id
 from config.surfaces import host_matches_surface
 from creators import google
 from creators.models import Channel, CreatorProfile
@@ -67,6 +68,7 @@ from .models import (
     OperationLog,
     QuickPhrase,
     Report,
+    Settlement,
     VerificationDocument,
 )
 from .services import (
@@ -164,6 +166,9 @@ def business_me(request):
     return JsonResponse(
         {
             "user": {"name": request.user.first_name or "기업 담당자"} if business else None,
+            "analytics_id": (
+                current_analytics_id(request.user) if business else None
+            ),
             "business": business_data(business) if business else None,
             "csrf_token": get_token(request),
             "oauth_configured": kakao.configured(),
@@ -180,6 +185,7 @@ def business_me(request):
 @surface_api("business")
 @require_POST
 def business_logout(request):
+    capture_event(request, "auth_logged_out")
     logout(request)
     return JsonResponse({"ok": True})
 
@@ -300,6 +306,7 @@ def submit_document(request):
     VerificationDocument.objects.create(
         business=business, content=content, content_type=content_type, filename=filename
     )
+    entered_review = business.status != "IN_REVIEW"
     business.status = "IN_REVIEW"
     business.reviewed_at = business.reviewed_by = None
     business.review_note = "자료를 검수한 뒤 결과 또는 보완 요청을 안내드립니다."
@@ -311,6 +318,8 @@ def submit_document(request):
         target="profile",
     )
     log(request.user, "기업 인증자료 검수 접수", business=business)
+    if entered_review:
+        capture_event(request, "business_profile_submitted")
     return JsonResponse({"ok": True}, status=201)
 
 
@@ -544,6 +553,7 @@ def close_campaign(request, campaign_id):
             target=f"offer:{offer.pk}",
         )
     log(request.user, "기업 요청 종료", campaign=campaign)
+    capture_event(request, "campaign_closed", {"campaign_id": campaign.pk})
     return JsonResponse({"ok": True})
 
 
@@ -571,6 +581,20 @@ def publish_campaign(request, campaign_id):
         raise ValidationError("공개 여부를 확인해 주세요.")
     campaign.save(update_fields=["published_at"])
     campaign.refresh_from_db()
+    if publish is True:
+        capture_event(
+            request,
+            "campaign_published",
+            {
+                "campaign_id": campaign.pk,
+                "category": campaign.category,
+                "format": campaign.format,
+                "budget_min": campaign.budget_min,
+                "budget_max": campaign.budget_max,
+            },
+        )
+    else:
+        capture_event(request, "campaign_unpublished", {"campaign_id": campaign.pk})
     return JsonResponse({"campaign": campaign_data(campaign, request.user)})
 
 
@@ -784,6 +808,11 @@ def propose_creator(request):
         target=f"offer:{offer.pk}",
     )
     log(request.user, "기업 직접 제안 발송", campaign=campaign)
+    capture_event(
+        request,
+        "offer_created",
+        {"source": offer.source, "campaign_id": campaign.pk, "offer_id": offer.pk},
+    )
     return JsonResponse({"offer": offer_data(offer, "business", request.user)}, status=201)
 
 
@@ -984,6 +1013,11 @@ def apply_campaign(request, campaign_id):
         target=f"offer:{offer.pk}",
     )
     log(request.user, "크리에이터 캠페인 지원", campaign=campaign)
+    capture_event(
+        request,
+        "offer_created",
+        {"source": offer.source, "campaign_id": campaign.pk, "offer_id": offer.pk},
+    )
     return JsonResponse({"offer": offer_data(offer, "creator", request.user)}, status=201)
 
 
@@ -1188,6 +1222,8 @@ def offer_action_view(side):
         offer = get_offer(request, offer_id, side, lock=True)
         data = body(request)
         action = data.get("action")
+        analytics_event = None
+        analytics_props = {}
         if campaign.mode == "DIRECT" and action == "counter":
             raise ValidationError("협업방에서 조건을 직접 협의하고 응답 수정으로 전달해 주세요.")
         if action == "revoke_share" and side == "creator":
@@ -1219,6 +1255,15 @@ def offer_action_view(side):
                 else "유튜버가 후보 정보 공유를 철회했습니다. 포투런이 진행 여부를 확인합니다.",
                 target=f"campaign:{campaign.pk}" if campaign.mode == "DIRECT" else f"offer:{offer.pk}",
             )
+            capture_event(
+                request,
+                "offer_withdrawn",
+                {
+                    "source": offer.source,
+                    "campaign_id": campaign.pk,
+                    "offer_id": offer.pk,
+                },
+            )
             return JsonResponse({"ok": True})
         if campaign.status not in ACTIVE_CAMPAIGNS and not (
             action == "contact" and campaign.status == "AGREED"
@@ -1245,7 +1290,9 @@ def offer_action_view(side):
                 raise ValidationError("이미 협의가 시작된 제안입니다.")
             if action == "decline":
                 offer.status, offer.shared_fields, offer.share_consented_at = "DECLINED", [], None
+                analytics_event = "offer_declined"
             else:
+                analytics_event, analytics_props = "offer_responded", {"response": action}
                 profile = CollaborationProfile.objects.get(channel=offer.channel, available=True)
                 if offer.channel.status != "CONNECTED" or not profile.consented_at:
                     raise ValidationError("매칭 참여와 채널 연결을 확인해 주세요.")
@@ -1297,6 +1344,7 @@ def offer_action_view(side):
             ):
                 raise ValidationError("유튜버의 참여 조건을 다시 확인해야 합니다.")
             offer.status, campaign.status = "SELECTED", "NEGOTIATING"
+            analytics_event, analytics_props = "offer_selected", {"action": "select"}
             campaign.save()
             notify(
                 offer.channel.user,
@@ -1312,6 +1360,7 @@ def offer_action_view(side):
                 raise ValidationError("검토 대기 중인 지원에만 사용할 수 있습니다.")
             if action == "decline":
                 offer.status = "DECLINED"
+                analytics_event = "offer_declined"
                 notify(
                     offer.channel.user,
                     "creator",
@@ -1321,6 +1370,7 @@ def offer_action_view(side):
                 log(request.user, "기업 캠페인 지원 거절", campaign=campaign)
             else:
                 offer.status = "INTERESTED"
+                analytics_event, analytics_props = "offer_selected", {"action": "shortlist"}
                 if campaign.status in ["RECEIVED", "SOURCING"]:
                     campaign.status = "PROPOSED"
                     campaign.save()
@@ -1335,6 +1385,7 @@ def offer_action_view(side):
             if offer.status != "APPLIED":
                 raise ValidationError("검토 대기 중인 지원만 철회할 수 있습니다.")
             offer.status = "WITHDRAWN"
+            analytics_event = "offer_withdrawn"
             notify(
                 campaign.business.user,
                 "business",
@@ -1362,6 +1413,7 @@ def offer_action_view(side):
             ]:
                 raise ValidationError("응답 대기 중인 직접 제안만 철회할 수 있습니다.")
             offer.status = "WITHDRAWN"
+            analytics_event = "offer_withdrawn"
             notify(
                 offer.channel.user,
                 "creator",
@@ -1389,6 +1441,7 @@ def offer_action_view(side):
                 {"terms_version": offer.terms_version},
             )
             log(request.user, f"{side} 최종 조건 제안 v{offer.terms_version}", campaign=campaign)
+            analytics_event = "offer_terms_proposed"
         elif action == "approve_terms":
             if (
                 offer.status != "SELECTED"
@@ -1409,6 +1462,7 @@ def offer_action_view(side):
             else:
                 offer.creator_approved_version = offer.terms_version
             log(request.user, f"{side} 최종 조건 승인 v{offer.terms_version}", campaign=campaign)
+            analytics_event = "offer_terms_approved"
         elif action == "contact":
             if offer.status not in ["SELECTED", "CONFIRMED"]:
                 raise ValidationError("협의 중인 후보와만 연락처 공유를 승인할 수 있습니다.")
@@ -1431,6 +1485,19 @@ def offer_action_view(side):
             raise ValidationError("사용할 수 없는 제안 작업입니다.")
         offer.save()
         confirm_if_approved(offer)
+        offer_props = {
+            "source": offer.source,
+            "campaign_id": campaign.pk,
+            "offer_id": offer.pk,
+        }
+        if analytics_event in ("offer_terms_proposed", "offer_terms_approved"):
+            analytics_props = {**analytics_props, "terms_version": offer.terms_version}
+        if analytics_event is not None:
+            capture_event(
+                request, analytics_event, {**offer_props, **analytics_props}
+            )
+        if action == "approve_terms" and offer.status == "CONFIRMED":
+            capture_event(request, "offer_confirmed", offer_props)
         return JsonResponse({"ok": True})
 
     return view
@@ -1529,6 +1596,12 @@ def room_messages_view(side):
         message, created = rooms.post_message(
             offer, request.user, side, text, client_key, files
         )
+        if created:
+            capture_event(
+                request,
+                "room_message_sent",
+                {"kind": message.kind, "offer_id": offer.pk},
+            )
         return JsonResponse(
             {"message": rooms.message_data(message, request.user)},
             status=201 if created else 200,
@@ -1555,7 +1628,21 @@ def room_progress_view(side):
     def view(request, offer_id):
         offer = get_offer(request, offer_id, side, lock=True)
         data = body(request)
-        rooms.apply_action(offer, request.user, side, str(data.get("action", "")), data)
+        progress_action = str(data.get("action", ""))
+        rooms.apply_action(offer, request.user, side, progress_action, data)
+        if progress_action in ("report_settlement", "confirm_settlement"):
+            amount = (
+                Settlement.objects.filter(offer=offer)
+                .values_list("amount", flat=True)
+                .first()
+            )
+            capture_event(
+                request,
+                "settlement_reported"
+                if progress_action == "report_settlement"
+                else "settlement_confirmed",
+                {"amount": amount, "offer_id": offer.pk},
+            )
         return JsonResponse(
             {"room": rooms.room_state(offer, request.user, side)}
         )
@@ -1725,6 +1812,15 @@ def reports_view(side):
         except IntegrityError:
             raise ValidationError("이미 신고한 내용입니다.") from None
         log(request.user, "직접 거래 신고 접수", campaign=campaign)
+        capture_event(
+            request,
+            "safety_report_created",
+            {
+                "reason": reason,
+                "offer_id": offer.pk if offer else None,
+                "campaign_id": campaign.pk if campaign else None,
+            },
+        )
         return JsonResponse({"report": report_data(report)}, status=201)
 
     return view

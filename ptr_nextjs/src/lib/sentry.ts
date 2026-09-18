@@ -1,0 +1,98 @@
+import type { ErrorEvent, Event as SentryEvent } from "@sentry/nextjs";
+
+/** OAuth code·토큰은 URL 쿼리에 담겨 오가므로 Sentry 전송 직전에 지운다. */
+export const SENTRY_REDACTED = "[REDACTED]";
+
+const SENSITIVE_HEADERS = new Set([
+  "cookie",
+  "set-cookie",
+  "authorization",
+  "proxy-authorization",
+  "x-csrftoken",
+]);
+
+const SENSITIVE_PARAM_PATTERN =
+  "code|state|token|access_token|refresh_token|id_token|client_secret|password";
+const SENSITIVE_PARAM_RE = new RegExp(`([?&#](?:${SENSITIVE_PARAM_PATTERN})=)[^&#\\s"']*`, "gi");
+const QUERY_RE = /\?[^#\s]*/;
+// `#section` 같은 앵커는 살리고 `#access_token=...` 같은 토큰 프래그먼트만 지운다.
+const FRAGMENT_TOKEN_RE = /#[^#\s]*=[^#\s]*/;
+
+export function stripQuery(value: string): string {
+  return value.replace(QUERY_RE, `?${SENTRY_REDACTED}`).replace(FRAGMENT_TOKEN_RE, `#${SENTRY_REDACTED}`);
+}
+
+export function redactSensitiveParams(value: string): string {
+  return value.replace(SENSITIVE_PARAM_RE, `$1${SENTRY_REDACTED}`);
+}
+
+/** @sentry/core의 TransactionEvent와 같은 구조. */
+export interface TransactionLike extends SentryEvent {
+  type: "transaction";
+}
+
+export function scrubSentryEvent<T extends SentryEvent>(event: T): T {
+  const request = event.request;
+  if (request) {
+    if (typeof request.url === "string") request.url = stripQuery(request.url);
+    if (request.query_string) request.query_string = SENTRY_REDACTED;
+    if (request.headers) {
+      for (const name of Object.keys(request.headers)) {
+        if (SENSITIVE_HEADERS.has(name.toLowerCase())) request.headers[name] = SENTRY_REDACTED;
+      }
+    }
+    if (request.cookies) {
+      for (const name of Object.keys(request.cookies)) {
+        request.cookies[name] = SENTRY_REDACTED;
+      }
+    }
+  }
+  for (const entry of event.exception?.values ?? []) {
+    if (typeof entry.value === "string") entry.value = redactSensitiveParams(entry.value);
+  }
+  for (const crumb of event.breadcrumbs ?? []) {
+    if (typeof crumb.message === "string") crumb.message = redactSensitiveParams(crumb.message);
+    if (crumb.data && typeof crumb.data.url === "string") {
+      crumb.data.url = stripQuery(crumb.data.url);
+    }
+  }
+  if (event.user?.ip_address) delete event.user.ip_address;
+  if (typeof event.transaction === "string") event.transaction = stripQuery(event.transaction);
+  for (const span of event.spans ?? []) {
+    if (typeof span.description === "string") span.description = stripQuery(span.description);
+    const spanUrl = (span.data as Record<string, unknown> | undefined)?.url;
+    if (typeof spanUrl === "string" && span.data) {
+      (span.data as Record<string, unknown>).url = stripQuery(spanUrl);
+    }
+  }
+  return event;
+}
+
+export interface SentryRuntimeOptions {
+  dsn: string | undefined;
+  environment: string | undefined;
+  release: string | undefined;
+  tracesSampleRate: string | undefined;
+}
+
+/** 샘플율은 환경변수로 조절하고, 없으면 개발 100%·운영 10%를 쓴다. */
+export function resolveTracesSampleRate(raw: string | undefined): number {
+  if (raw !== undefined && raw !== "") {
+    const parsed = Number.parseFloat(raw);
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) return parsed;
+  }
+  return process.env.NODE_ENV === "development" ? 1.0 : 0.1;
+}
+
+export function sentryBaseOptions(options: SentryRuntimeOptions) {
+  return {
+    dsn: options.dsn || undefined,
+    environment: options.environment,
+    release: options.release || undefined,
+    tracesSampleRate: resolveTracesSampleRate(options.tracesSampleRate),
+    sendDefaultPii: false,
+    beforeSend: (event: ErrorEvent): ErrorEvent => scrubSentryEvent(event),
+    // @sentry/nextjs가 트랜잭션 타입을 직접 내보내지 않아 구조로 받는다.
+    beforeSendTransaction: (event: TransactionLike): TransactionLike => scrubSentryEvent(event),
+  };
+}

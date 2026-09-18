@@ -18,6 +18,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from config.analytics import capture_event, identify_current
 from config.surfaces import host_matches_surface
 
 from . import kakao
@@ -172,6 +173,13 @@ def callback(request):
             BusinessAccount.objects.filter(user=user).update(login_email=preference.email)
         login(request, user)
         request.session.pop("kakao_browser", None)
+        distinct_id = identify_current(user)
+        capture_event(
+            request,
+            "auth_signed_up" if existing is None else "auth_logged_in",
+            {"method": "kakao"},
+            distinct_id=distinct_id,
+        )
         return bounce(side)
     except IntegrityError:
         return bounce(side, "CONNECTION_CONFLICT")

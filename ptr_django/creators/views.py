@@ -20,6 +20,7 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts import kakao
+from config.analytics import capture_event, current_analytics_id
 from config.surfaces import host_matches_surface
 
 from . import google
@@ -108,6 +109,9 @@ def me(request):
     return JsonResponse(
         {
             "user": {"name": user.first_name or "유튜버"} if authenticated else None,
+            "analytics_id": (
+                current_analytics_id(user) if authenticated else None
+            ),
             "contact": contact,
             "csrf_token": get_token(request),
             "oauth_configured": google.configured(),
@@ -220,6 +224,7 @@ def callback(request):
 @require_POST
 def signout(request):
     PendingConnection.objects.filter(user=request.user).delete()
+    capture_event(request, "auth_logged_out")
     logout(request)
     return JsonResponse({"ok": True})
 
@@ -282,6 +287,9 @@ def confirm_connection(request):
             consented_at=timezone.now()
         )
         connection.delete()
+        capture_event(
+            request, "creator_youtube_connected", {"channel_count": len(items)}
+        )
     return JsonResponse({"ok": True})
 
 

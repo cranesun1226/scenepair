@@ -10,6 +10,8 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
+from config.analytics import capture_event, current_analytics_id
+
 from .models import (
     Block,
     Brief,
@@ -148,6 +150,16 @@ class BusinessAdmin(admin.ModelAdmin):
                 "기업 인증 검수 결과가 도착했습니다. 기업 정보에서 확인해 주세요.",
                 target="profile",
             )
+            if obj.status == "VERIFIED":
+                # 운영자 행위라 브라우저 동의를 물을 수 없어 계정 기록으로만 남긴다.
+                capture_event(
+                    request,
+                    "business_verified",
+                    distinct_id=current_analytics_id(obj.user),
+                    require_consent=False,
+                    surface="advertiser",
+                    role="business",
+                )
         super().save_model(request, obj, form, change)
 
 
