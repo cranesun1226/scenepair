@@ -17,6 +17,11 @@ const FRAGMENT_TOKEN_RE = /#[^#\s]*=[^#\s]*/;
 
 export type ConsentChoice = "granted" | "denied";
 
+/** PostHog의 기본 opt-out 상태와 무관하게 명시적인 동의 선택만으로 배너 노출을 결정한다. */
+export function shouldShowConsentBanner(reopen: boolean, choice: ConsentChoice | null): boolean {
+  return reopen || choice === null;
+}
+
 export function stripPostHogQuery(value: string): string {
   return value.replace(QUERY_RE, `?${POSTHOG_REDACTED}`).replace(FRAGMENT_TOKEN_RE, `#${POSTHOG_REDACTED}`);
 }
