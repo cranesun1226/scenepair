@@ -266,13 +266,17 @@ def propose_schedule_plan(offer, user, side, data):
     dates = parse_schedule_datetimes(data)
     validate_schedule_plan(offer, dates, note)
     last = offer.schedule_plans.order_by("-version").first()
-    plan = SchedulePlan.objects.create(
-        offer=offer,
-        version=(last.version + 1 if last else 1),
-        note=note,
-        proposed_by=user,
-        **dates,
-    )
+    try:
+        with transaction.atomic():
+            plan = SchedulePlan.objects.create(
+                offer=offer,
+                version=(last.version + 1 if last else 1),
+                note=note,
+                proposed_by=user,
+                **dates,
+            )
+    except IntegrityError:
+        raise ValidationError("일정안을 다시 제안해 주세요.") from None
     who = "기업" if side == "business" else "유튜버"
     record(offer, f"{who}가 협업 일정안 v{plan.version}을 제안했습니다. 양측 확인 후 기한이 확정됩니다.")
     return plan

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from django.contrib import admin
 from django.contrib.auth import get_user_model
-from django.db import connection
+from django.db import IntegrityError, connection
 from django.forms import modelform_factory
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
@@ -1264,6 +1264,36 @@ class DirectTrustTests(TestCase):
         )
         creator_view = self.creator.get("/api/matching/offers/").json()["offers"]
         self.assertIsNone(next(o for o in creator_view if o["status"] == "APPLIED")["creator_reputation"])
+
+    def test_concurrent_create_conflicts_return_400(self):
+        other_channel = Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="synthetic-trust-race",
+            metadata={"title": "경합 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        offer = MatchOffer.objects.create(
+            campaign=self.campaign,
+            channel=other_channel,
+            status="SELECTED",
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+        with patch("django.db.models.query.QuerySet.create", side_effect=IntegrityError("dup")):
+            response = self.post(
+                self.creator,
+                f"/api/matching/campaigns/{self.campaign.pk}/apply/",
+                {"channel_id": str(self.channel.pk), **DIRECT_PITCH},
+            )
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("이미 지원", response.json()["detail"])
+            response = self.post(
+                self.brand,
+                f"/api/business/offers/{offer.pk}/schedule/propose/",
+                {"brief_due_at": (timezone.now() + timedelta(days=1)).isoformat()},
+            )
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("다시 제안", response.json()["detail"])
 
     def test_off_platform_contact_is_blocked_in_messages(self):
         from .rooms import contains_off_platform_contact

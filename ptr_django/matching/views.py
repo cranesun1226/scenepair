@@ -727,19 +727,23 @@ def apply_campaign(request, campaign_id):
         existing.save()
         offer = existing
     else:
-        offer = MatchOffer.objects.create(
-            campaign=campaign,
-            channel=channel,
-            status="APPLIED",
-            source="CREATOR_APPLIED",
-            proposed_fee=0,
-            creator_fee=fee,
-            idea=idea,
-            available_schedule=schedule,
-            shared_fields=fields,
-            share_consented_at=timezone.now(),
-            expires_at=expires_at,
-        )
+        try:
+            with transaction.atomic():
+                offer = MatchOffer.objects.create(
+                    campaign=campaign,
+                    channel=channel,
+                    status="APPLIED",
+                    source="CREATOR_APPLIED",
+                    proposed_fee=0,
+                    creator_fee=fee,
+                    idea=idea,
+                    available_schedule=schedule,
+                    shared_fields=fields,
+                    share_consented_at=timezone.now(),
+                    expires_at=expires_at,
+                )
+        except IntegrityError:
+            raise ValidationError("이미 지원했거나 협의 중인 캠페인입니다.") from None
     notify(
         campaign.business.user,
         "business",
