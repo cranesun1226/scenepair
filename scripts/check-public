@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# 공개 경로를 독립적으로 검사한다. CHECK_RELEASE_TAG가 있으면 해당 릴리스까지 확인한다.
+set -euo pipefail
+
+site_host="${SITE_HOST:-porturun.com}"
+influencer_host="${INFLUENCER_HOST:-influencer.porturun.com}"
+advertiser_host="${ADVERTISER_HOST:-advertiser.porturun.com}"
+port="${CHECK_HTTPS_PORT:-443}"
+[[ "$port" =~ ^[0-9]+$ ]] && (( port >= 1 && port <= 65535 ))
+suffix=''
+[[ "$port" = 443 ]] || suffix=":$port"
+
+curl_args=(-fsS --max-time 15 --retry 5 --retry-connrefused --retry-delay 1)
+[[ "${CHECK_INSECURE_TLS:-0}" = 1 ]] && curl_args+=(-k)
+
+check_host() {
+    local host="$1" headers url
+    local -a request_args=("${curl_args[@]}")
+    [[ -z "${CHECK_RESOLVE_IP:-}" ]] || request_args+=(--resolve "$host:$port:$CHECK_RESOLVE_IP")
+    url="https://$host$suffix"
+    headers=$(mktemp)
+    if ! curl "${request_args[@]}" -D "$headers" "$url/" -o /dev/null; then
+        rm -f "$headers"
+        return 1
+    fi
+    if [[ "${CHECK_SKIP_RELEASE_HEADER:-0}" = 1 ]]; then
+        :
+    elif [[ -n "${CHECK_RELEASE_TAG:-}" ]]; then
+        if ! grep -Fqi "x-porturun-release: $CHECK_RELEASE_TAG" "$headers"; then
+            echo "릴리스 헤더 불일치: $host" >&2
+            rm -f "$headers"
+            return 1
+        fi
+    else
+        if ! grep -Eqi '^x-porturun-release: [0-9a-f]{40}\r?$' "$headers"; then
+            echo "릴리스 헤더 누락: $host" >&2
+            rm -f "$headers"
+            return 1
+        fi
+    fi
+    rm -f "$headers"
+}
+
+for host in "$site_host" "$influencer_host" "$advertiser_host"; do
+    check_host "$host"
+done
+
+request_args=("${curl_args[@]}")
+[[ -z "${CHECK_RESOLVE_IP:-}" ]] || request_args+=(--resolve "$site_host:$port:$CHECK_RESOLVE_IP")
+curl "${request_args[@]}" "https://$site_host$suffix/api/health/" |
+    python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status":"ok"}'
+echo '공개 HTTPS·세 진입점·API 상태 확인 완료'
