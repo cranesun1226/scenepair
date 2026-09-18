@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  POSTHOG_READY_EVENT,
   POSTHOG_PROXY_PATH,
   consentCookieHeader,
   identifyTransition,
@@ -71,6 +72,14 @@ test("클라이언트와 리라이트가 같은 프록시 경로를 쓴다", () 
   assert.ok(config.includes("posthogPath}/static/:path*"), "에셋 리라이트가 없다");
   assert.ok(config.includes("posthogPath}/array/:path*"), "설정 리라이트가 없다");
   assert.ok(config.includes("posthogPath}/:path*"), "수집 리라이트가 없다");
+});
+
+test("동의 UI가 비동기 초기화 완료 이벤트를 공유한다", () => {
+  assert.equal(POSTHOG_READY_EVENT, "porturun:posthog-loaded");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const instrumentation = readFileSync(join(root, "src/instrumentation-client.ts"), "utf8");
+  assert.ok(instrumentation.includes("POSTHOG_READY_EVENT"));
+  assert.ok(instrumentation.includes("loaded: () => window.dispatchEvent"));
 });
 
 test("클라이언트 옵션은 키가 없으면 null, 있으면 동의·예외·프록시를 고정한다", () => {
