@@ -1,4 +1,4 @@
-import type { ErrorEvent } from "@sentry/nextjs";
+import type { ErrorEvent, Event as SentryEvent } from "@sentry/nextjs";
 
 /** OAuth code·토큰은 URL 쿼리에 담겨 오가므로 Sentry 전송 직전에 지운다. */
 export const SENTRY_REDACTED = "[REDACTED]";
@@ -13,18 +13,25 @@ const SENSITIVE_HEADERS = new Set([
 
 const SENSITIVE_PARAM_PATTERN =
   "code|state|token|access_token|refresh_token|id_token|client_secret|password";
-const SENSITIVE_PARAM_RE = new RegExp(`([?&](?:${SENSITIVE_PARAM_PATTERN})=)[^&\\s"']*`, "gi");
+const SENSITIVE_PARAM_RE = new RegExp(`([?&#](?:${SENSITIVE_PARAM_PATTERN})=)[^&#\\s"']*`, "gi");
 const QUERY_RE = /\?[^#\s]*/;
+// `#section` 같은 앵커는 살리고 `#access_token=...` 같은 토큰 프래그먼트만 지운다.
+const FRAGMENT_TOKEN_RE = /#[^#\s]*=[^#\s]*/;
 
 export function stripQuery(value: string): string {
-  return value.replace(QUERY_RE, `?${SENTRY_REDACTED}`);
+  return value.replace(QUERY_RE, `?${SENTRY_REDACTED}`).replace(FRAGMENT_TOKEN_RE, `#${SENTRY_REDACTED}`);
 }
 
 export function redactSensitiveParams(value: string): string {
   return value.replace(SENSITIVE_PARAM_RE, `$1${SENTRY_REDACTED}`);
 }
 
-export function scrubSentryEvent(event: ErrorEvent): ErrorEvent {
+/** @sentry/core의 TransactionEvent와 같은 구조. */
+export interface TransactionLike extends SentryEvent {
+  type: "transaction";
+}
+
+export function scrubSentryEvent<T extends SentryEvent>(event: T): T {
   const request = event.request;
   if (request) {
     if (typeof request.url === "string") request.url = stripQuery(request.url);
@@ -50,6 +57,14 @@ export function scrubSentryEvent(event: ErrorEvent): ErrorEvent {
     }
   }
   if (event.user?.ip_address) delete event.user.ip_address;
+  if (typeof event.transaction === "string") event.transaction = stripQuery(event.transaction);
+  for (const span of event.spans ?? []) {
+    if (typeof span.description === "string") span.description = stripQuery(span.description);
+    const spanUrl = (span.data as Record<string, unknown> | undefined)?.url;
+    if (typeof spanUrl === "string" && span.data) {
+      (span.data as Record<string, unknown>).url = stripQuery(spanUrl);
+    }
+  }
   return event;
 }
 
@@ -77,5 +92,7 @@ export function sentryBaseOptions(options: SentryRuntimeOptions) {
     tracesSampleRate: resolveTracesSampleRate(options.tracesSampleRate),
     sendDefaultPii: false,
     beforeSend: (event: ErrorEvent): ErrorEvent => scrubSentryEvent(event),
+    // @sentry/nextjs가 트랜잭션 타입을 직접 내보내지 않아 구조로 받는다.
+    beforeSendTransaction: (event: TransactionLike): TransactionLike => scrubSentryEvent(event),
   };
 }

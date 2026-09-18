@@ -12,6 +12,11 @@ test("URL 쿼리와 민감 헤더·쿠키를 지운다", () => {
     stripQuery("https://app.example.com/connect/?code=secret&next=/"),
     "https://app.example.com/connect/?[REDACTED]",
   );
+  assert.equal(
+    stripQuery("https://app.example.com/cb/#access_token=secret"),
+    "https://app.example.com/cb/#[REDACTED]",
+  );
+  assert.equal(stripQuery("https://app.example.com/x/#section"), "https://app.example.com/x/#section");
   const event = scrubSentryEvent({
     request: {
       url: "https://app.example.com/connect/?code=secret",
@@ -40,6 +45,25 @@ test("예외 메시지의 민감 파라미터 값만 지운다", () => {
   assert.equal(event.exception.values[0].value, "GET /x/?token=[REDACTED]");
   assert.equal(event.breadcrumbs[0].message, "GET /connect/?code=[REDACTED]");
   assert.deepEqual(event.user, { id: "7" });
+});
+
+test("예외 프래그먼트·트랜잭션·스팬 URL을 지운다", () => {
+  assert.equal(
+    redactSensitiveParams("failed: /cb/#code=secret-code"),
+    "failed: /cb/#code=[REDACTED]",
+  );
+  const event = scrubSentryEvent({
+    transaction: "/connect/?code=secret-code",
+    spans: [
+      { description: "GET https://app.example.com/api/x/?token=t" },
+      { data: { url: "https://app.example.com/y/?state=s" } },
+      { description: "db query" },
+    ],
+  });
+  assert.equal(event.transaction, "/connect/?[REDACTED]");
+  assert.equal(event.spans[0].description, "GET https://app.example.com/api/x/?[REDACTED]");
+  assert.equal(event.spans[1].data.url, "https://app.example.com/y/?[REDACTED]");
+  assert.equal(event.spans[2].description, "db query");
 });
 
 test("샘플율은 환경변수·범위·기본값을 순서대로 적용한다", () => {

@@ -79,6 +79,50 @@ class ScrubEventTests(SimpleTestCase):
         self.assertIsNone(scrub_event(None))
         self.assertEqual(scrub_event({}), {})
 
+    def test_fragment_tokens_redacted_but_anchors_kept(self):
+        event = scrub_event(
+            {
+                "request": {
+                    "url": "https://app.example.com/cb/#access_token=secret",
+                },
+                "exception": {
+                    "values": [{"value": "failed: /cb/#code=secret-code"}],
+                },
+            }
+        )
+        self.assertEqual(
+            event["request"]["url"], "https://app.example.com/cb/#[REDACTED]"
+        )
+        self.assertEqual(
+            event["exception"]["values"][0]["value"],
+            "failed: /cb/#code=[REDACTED]",
+        )
+        anchored = scrub_event({"request": {"url": "https://app.example.com/x/#section"}})
+        self.assertEqual(anchored["request"]["url"], "https://app.example.com/x/#section")
+
+    def test_transaction_and_spans_are_redacted(self):
+        event = scrub_event(
+            {
+                "transaction": "/connect/?code=secret-code",
+                "spans": [
+                    {"description": "GET https://app.example.com/api/x/?token=t"},
+                    {"data": {"url": "https://app.example.com/y/?state=s"}},
+                    {"description": "db query"},
+                    "bogus",
+                ],
+            }
+        )
+        self.assertEqual(event["transaction"], "/connect/?[REDACTED]")
+        self.assertEqual(
+            event["spans"][0]["description"],
+            "GET https://app.example.com/api/x/?[REDACTED]",
+        )
+        self.assertEqual(
+            event["spans"][1]["data"]["url"], "https://app.example.com/y/?[REDACTED]"
+        )
+        self.assertEqual(event["spans"][2]["description"], "db query")
+        self.assertEqual(event["spans"][3], "bogus")
+
 
 class ResolveOptionsTests(SimpleTestCase):
     def test_environment_prefers_explicit_value(self):

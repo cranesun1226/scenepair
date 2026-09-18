@@ -30,17 +30,20 @@ _SENSITIVE_PARAMS = (
     "password",
 )
 _SENSITIVE_PARAM_RE = re.compile(
-    r"([?&](?:" + "|".join(_SENSITIVE_PARAMS) + r")=)[^&\s\"']*",
+    r"([?&#](?:" + "|".join(_SENSITIVE_PARAMS) + r")=)[^&#\s\"']*",
     re.IGNORECASE,
 )
 _QUERY_RE = re.compile(r"\?[^#\s]*")
+# `#section` 같은 앵커는 살리고 `#access_token=...` 같은 토큰 프래그먼트만 지운다.
+_FRAGMENT_TOKEN_RE = re.compile(r"#[^#\s]*=[^#\s]*")
 
 
 def strip_query(value):
     """URL에서 쿼리 문자열을 떼고 흔적만 남긴다."""
     if not isinstance(value, str):
         return value
-    return _QUERY_RE.sub("?%s" % REDACTED, value, count=1)
+    stripped = _QUERY_RE.sub("?%s" % REDACTED, value, count=1)
+    return _FRAGMENT_TOKEN_RE.sub("#%s" % REDACTED, stripped, count=1)
 
 
 def redact_sensitive_params(value):
@@ -119,6 +122,23 @@ def parse_traces_sample_rate(raw, debug):
     return value
 
 
+def _scrub_transaction(event):
+    """트레이스 이벤트의 트랜잭션명·스팬 URL에서 쿼리를 지운다."""
+    if isinstance(event.get("transaction"), str):
+        event["transaction"] = strip_query(event["transaction"])
+    spans = event.get("spans")
+    if not isinstance(spans, list):
+        return
+    for span in spans:
+        if not isinstance(span, dict):
+            continue
+        if isinstance(span.get("description"), str):
+            span["description"] = strip_query(span["description"])
+        data = span.get("data")
+        if isinstance(data, dict) and isinstance(data.get("url"), str):
+            data["url"] = strip_query(data["url"])
+
+
 def scrub_event(event, hint=None):
     """Sentry 전송 직전에 민감 정보를 제거한다. hint는 훅 시그니처용으로 무시한다."""
     if not isinstance(event, dict):
@@ -126,6 +146,7 @@ def scrub_event(event, hint=None):
     _scrub_request(event.get("request"))
     _scrub_exception_values(event)
     _scrub_breadcrumbs(event)
+    _scrub_transaction(event)
     user = event.get("user")
     if isinstance(user, dict):
         user.pop("ip_address", None)

@@ -53,13 +53,15 @@ Sentry 조직에 프로젝트 2개를 만든다.
 ## 개인정보 처리
 
 - `send_default_pii=False`로 IP 등 기본 개인정보 수집을 끈다.
-- 전송 직전(`before_send` / `beforeSend`)에 URL 쿼리 전체,
+- 전송 직전(`before_send` / `beforeSend`, 트랜잭션 포함)에 URL 쿼리 전체와
+  토큰 형태 프래그먼트(`#access_token=...`, 일반 앵커는 유지),
   `Cookie`·`Authorization`·`X-CSRFToken` 계열 헤더, 쿠키 값,
-  예외·브레드크럼 안의 `code`·`state`·`token` 계열 파라미터 값을 `[REDACTED]`로 바꾼다.
+  예외·브레드크럼 안의 `code`·`state`·`token` 계열 파라미터 값,
+  트랜잭션명·스팬 URL의 쿼리를 `[REDACTED]`로 바꾼다.
 - 관련 로직은 `ptr_django/config/sentry.py`와 `ptr_nextjs/src/lib/sentry.ts`에 있고,
   회귀 테스트가 `config/test_sentry.py`·`tests/sentry-scrub.test.mjs`에 있다.
 
-## 다음 순서 (PostHog)
+## PostHog와 역할 분담
 
-같은 브랜치(`feat/add-sentry-posthog`)에서 PostHog를 이어서 도입할 예정이다.
-제품 분석 이벤트 택소노미와 함께 정리한다.
+제품 분석·리플레이는 [PostHog 설계](posthog.md) 전담이다. 에러 추적은
+Sentry가 맡고 PostHog 예외 캡처(`capture_exceptions`)는 끈다.
