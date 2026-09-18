@@ -106,7 +106,3 @@ export function OfferCard({ offer, side, csrf, reload, setError, showRoom = true
     })() : null}
   </article>;
 }
-
-export function OfferList({ offers, side, csrf, reload, setError, ongoing = false }: { offers: Offer[]; side: "business" | "creator"; csrf: string; reload: () => Promise<void>; setError: (error: string) => void; ongoing?: boolean }) {
-  return <section className="matching-section"><h2>{ongoing ? "진행 중 협업" : side === "business" ? "받은 후보 제안" : "받은 광고 제안"}</h2><p className="section-description">{ongoing ? "조건과 협의 내용을 한곳에서 확인하세요." : side === "business" ? "보수·타겟·일정을 비교하고 협의를 요청하세요." : "조건을 확인하고 참여·조건 변경·거절을 선택하세요."}</p>{offers.length ? <div className="card-list">{offers.map(offer => <OfferCard key={offer.id + offer.updated_at} offer={offer} side={side} csrf={csrf} reload={reload} setError={setError} />)}</div> : <p className="empty-report">{ongoing ? "진행 중인 협업이 없습니다." : side === "business" ? "후보를 기다리고 있어요. 요청 현황에서 진행 안내를 확인하세요." : "새 광고 제안을 기다리고 있어요. 제안이 도착하면 이곳에 표시됩니다."}</p>}</section>;
-}

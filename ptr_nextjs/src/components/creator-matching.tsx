@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { matchingApi, type Collaboration, type Offer } from "@/lib/matching-api";
+import { matchingApi, type Collaboration } from "@/lib/matching-api";
 import {
   AVAILABILITY,
   CATEGORIES,
@@ -10,9 +10,7 @@ import {
   parseAvailability,
   splitList,
 } from "@/lib/matching-options";
-import { OfferList } from "./matching-shared";
-import { Chips, Segmented, Tabs } from "./ui";
-import { groupCreatorOffers } from "@/lib/workspace-home";
+import { Chips, Segmented } from "./ui";
 
 type ProfileState = {
   available: boolean;
@@ -80,19 +78,12 @@ function validate(state: ProfileState) {
   return "";
 }
 
-export function CreatorMatching({ channelId, csrf, channelStatus, offers, section, onSection, onChanged, profileOnly = false }: { channelId?: string; csrf: string; channelStatus?: string; offers: Offer[]; section: string; onSection: (key: string) => void; onChanged: () => Promise<void>; profileOnly?: boolean }) {
-  const [now, setNow] = useState(Date.now);
+export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: { channelId?: string; csrf: string; channelStatus?: string; onChanged: () => Promise<void> }) {
   const [state, setState] = useState(emptyState);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const groups = groupCreatorOffers(offers, now);
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
 
   async function reload(signal?: AbortSignal) {
     const conditions: { profile: Collaboration } | null = channelId
@@ -179,14 +170,5 @@ export function CreatorMatching({ channelId, csrf, channelStatus, offers, sectio
     <button className="button primary" type="submit" disabled={busy}>{busy ? "저장 중…" : "조건 저장"}</button>
   </form>;
 
-  return <section className="creator-matching"><div className="card-heading"><h2>{profileOnly ? "조건" : "광고 제안과 협업"}</h2></div>{!profileOnly ? <Tabs variant="pill" className="matching-tabs" label="협업 메뉴" value={section} onChange={key => { onSection(key); setError(""); setSuccess(""); }} items={[{ key: "offers", label: `받은 제안·협업${groups.proposals.length ? ` ${groups.proposals.length}` : ""}` }, { key: "profile", label: "협업 조건" }]} /> : null}<div role={!profileOnly ? "tabpanel" : undefined} id={!profileOnly ? `tabs-${encodeURIComponent("협업 메뉴")}-panel` : undefined} aria-labelledby={!profileOnly ? `tabs-${encodeURIComponent("협업 메뉴")}-${section}` : undefined} tabIndex={!profileOnly ? 0 : undefined}>{error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <p role="status">협업 정보를 확인하고 있습니다…</p> : <>
-    {section === "offers" && channelId && !state.available ? <div className="workspace-start"><h3>어떤 광고 제안을 받고 싶으세요?</h3><p>가능한 업종과 보수, 일정을 등록해 주세요.</p><button className="button primary" onClick={() => onSection("profile")}>협업 조건 등록</button></div> : null}
-    {section === "profile" ? channelId ? <section className="matching-section"><p className="section-description">채널 분석과 별도로 조건을 등록해 주세요. 조건에 맞는 제안이 오거나 탐색에서 직접 지원할 수 있습니다.</p>{profileForm}</section> : <p className="empty-report">위에서 채널을 선택해 주세요.</p> : null}
-    {section === "offers" ? <>
-      <OfferList offers={groups.proposals} side="creator" csrf={csrf} reload={reload} setError={setError} />
-      {groups.ongoing.length ? <OfferList offers={groups.ongoing} side="creator" csrf={csrf} reload={reload} setError={setError} ongoing /> : null}
-      {groups.history.length ? <details className="workspace-history"><summary>지난 제안·협업</summary><OfferList offers={groups.history} side="creator" csrf={csrf} reload={reload} setError={setError} ongoing /></details> : null}
-      {state.available && !groups.proposals.length ? <button className="button quiet" onClick={() => onSection("profile")}>협업 조건 수정</button> : null}
-    </> : null}
-  </>}</div></section>;
+  return <section className="creator-matching"><div className="card-heading"><h2>조건</h2></div>{error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <p role="status">조건을 불러오고 있습니다…</p> : channelId ? <section className="matching-section"><p className="section-description">채널 분석과 별도로 조건을 등록해 주세요. 조건에 맞는 제안이 오거나 탐색에서 직접 지원할 수 있습니다.</p>{profileForm}</section> : <p className="empty-report">위에서 채널을 선택해 주세요.</p>}</section>;
 }
