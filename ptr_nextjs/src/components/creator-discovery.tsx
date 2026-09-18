@@ -86,15 +86,15 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged }: { campaigns: Ca
         business_note: note.trim(),
       });
       setFee(""); setNote("");
-      setSuccess("크리에이터에게 직접 제안을 보냈습니다. 응답 상황은 협업 탭에서 확인할 수 있습니다.");
+      setSuccess("크리에이터에게 직접 제안을 보냈습니다. 응답 상황은 채팅 탭에서 확인할 수 있습니다.");
       await reload();
       await onChanged();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
 
-  return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="크리에이터 찾기">
-    <div className="card-heading"><h2>크리에이터 찾기</h2><p className="small-muted">협업에 참여한 크리에이터에게 캠페인을 직접 제안하세요. 제안하면 해당 크리에이터에게 캠페인 조건과 제안 메시지가 전달됩니다.</p></div>
+  return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="탐색">
+    <div className="card-heading"><h2>탐색</h2><p className="small-muted">협업에 참여한 크리에이터에게 캠페인을 직접 제안하세요. 제안하면 해당 크리에이터에게 캠페인 조건과 제안 메시지가 전달됩니다.</p></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice">{success}</div> : null}
     <div className="market-filters">
@@ -102,7 +102,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged }: { campaigns: Ca
       <Select id="discovery-category" label="업종" value={category} disabled={busy} onChange={value => { setCategory(value); setOffset(0); setMobileDetail(false); }} options={[{ value: "", label: "전체" }, ...CATEGORIES.map(value => ({ value, label: value }))]} />
       <Select id="discovery-format" label="콘텐츠 형식" value={format} disabled={busy} onChange={value => { setFormat(value); setOffset(0); setMobileDetail(false); }} options={[{ value: "", label: "전체" }, ...CONTENT_FORMATS.map(option => ({ value: option.value, label: option.label }))]} />
     </div>
-    {!proposable.length ? <p className="setup-notice">제안할 수 있는 직접 거래 캠페인이 없습니다. 협업 탭에서 새 의뢰를 작성해 주세요.</p> : null}
+    {!proposable.length ? <p className="setup-notice">제안할 수 있는 직접 거래 캠페인이 없습니다. 채팅 탭에서 새 의뢰를 작성해 주세요.</p> : null}
     {loading ? <p role="status">크리에이터를 불러오고 있습니다…</p> : creators.length ? <div className="market-layout">
       <div className="market-list" role="group" aria-label="협업 가능 크리에이터 목록">
         <p className="small-muted">협업 가능 크리에이터 {number(total)}명</p>
@@ -123,7 +123,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged }: { campaigns: Ca
         <div className="card-heading"><div><p className="eyebrow">{creatorReputationLabel(current.reputation)}</p><h3>{current.title}</h3></div><Badge tone="info">{current.formats[0] || "형식 협의"}</Badge></div>
         <dl className="detail-list">{[["협업 가능 업종", current.categories.join(", ") || "협의"], ["가능한 콘텐츠 형식", current.formats.join(", ") || "협의"], ["희망 보수", current.maximum_fee ? `${number(current.minimum_fee)}~${number(current.maximum_fee)}원` : `${number(current.minimum_fee)}원~`], ["가능 일정", current.availability || "협의"], ["협업 조건", current.notes || "별도 안내 없음"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {current.youtube_id ? <a href={`https://www.youtube.com/channel/${encodeURIComponent(current.youtube_id)}`} target="_blank" rel="noreferrer">YouTube 채널 보기 ↗</a> : null}
-        {proposed ? <p role="status" className="setup-notice">제안 상태: {current.my_proposal!.status_label} · 진행 상황은 협업 탭에서 확인하세요.</p> : !campaignId ? <p className="setup-notice">제안할 캠페인을 먼저 선택해 주세요.</p> : <form className="matching-form" onSubmit={submit}>
+        {proposed ? <p role="status" className="setup-notice">제안 상태: {current.my_proposal!.status_label} · 진행 상황은 채팅 탭에서 확인하세요.</p> : !campaignId ? <p className="setup-notice">제안할 캠페인을 먼저 선택해 주세요.</p> : <form className="matching-form" onSubmit={submit}>
           <h4>{current.my_proposal ? "다시 제안하기" : "이 크리에이터에게 제안하기"}</h4>
           <label>제안 보수(원)<input type="number" min="1" required value={fee} onChange={e => setFee(e.target.value)} /></label>
           <label>제안 메시지<textarea required maxLength={5000} value={note} onChange={e => setNote(e.target.value)} placeholder="캠페인 소개·협업 조건·일정 안내" /></label>

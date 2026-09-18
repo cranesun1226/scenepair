@@ -243,15 +243,15 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
     } catch (e) { setError((e as Error).message); }
   }
 
-  if (!room) return <p role="status" className="small-muted">협업방을 불러오고 있습니다…</p>;
+  if (!room) return <p role="status" className="small-muted">채팅방을 불러오고 있습니다…</p>;
 
   const stepIndex = Math.max(0, STEPS.findIndex(step => step.key === room.progress));
   const dockActions = room.actions.filter(action => ACTION_LABELS[action]);
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
 
-  return <section className="collab-room" aria-label="협업 대화방">
+  return <section className="collab-room" aria-label="채팅방">
     <div className="room-progress">
-      <ol className="stepper" aria-label="협업 진행 단계">
+      <ol className="stepper" aria-label="진행 단계">
         {STEPS.map((step, index) => <li key={step.key} className={index < stepIndex ? "done" : index === stepIndex ? "current" : ""}>{step.label}</li>)}
       </ol>
       {!live ? <span className="room-live-note" role="status">실시간 연결을 다시 시도하고 있습니다</span> : null}

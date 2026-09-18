@@ -10,7 +10,7 @@ import { publicPageMetadata, SITE_DESCRIPTION } from "@/lib/site";
 
 export async function generateMetadata(): Promise<Metadata> {
   if (await currentSurface() !== "main") return { robots: { index: false, follow: false } };
-  return publicPageMetadata("포투런 | 유튜버와 브랜드의 광고 협업", SITE_DESCRIPTION, "/");
+  return publicPageMetadata("포투런 | 크리에이터와 브랜드의 광고 협업", SITE_DESCRIPTION, "/");
 }
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
