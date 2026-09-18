@@ -23,6 +23,7 @@ import {
 import { RoleEntry } from "./role-entry";
 import { NotificationBell } from "./matching-shared";
 import { BlockList } from "./safety-report";
+import { CreatorDiscovery } from "./creator-discovery";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { SurfaceBrand } from "./surface-brand";
 import { Badge, ConfirmDialog, FileField, LoadingBlock, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
@@ -91,7 +92,7 @@ function draftPayload(draft: DraftState) {
 
 export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: string; mainSiteUrl: string; initialSession?: BusinessSession }) {
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
-  const [tab, setTab] = useUrlTab("tab", ["workspace", "company", "settings"], "workspace");
+  const [tab, setTab] = useUrlTab("tab", ["workspace", "creators", "company", "settings"], "workspace");
   const [step, setStep] = useState(0);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -287,10 +288,11 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
           <button className="button quiet" disabled={busy} onClick={async () => { await act("auth/logout/", {}, ""); window.location.assign("/"); }}>로그아웃</button>
         </div>
       </div>
-      <Tabs className="business-tabs" label="기업 메뉴" value={tab} onChange={key => { setTab(key); setError(""); setSuccess(""); setComposing(false); }} items={[{ key: "workspace", label: "협업" }, { key: "company", label: "기업 정보" }, { key: "settings", label: "설정" }]} />
+      <Tabs className="business-tabs" label="기업 메뉴" value={tab} onChange={key => { setTab(key); setError(""); setSuccess(""); setComposing(false); }} items={[{ key: "workspace", label: "협업" }, { key: "creators", label: "크리에이터 찾기" }, { key: "company", label: "기업 정보" }, { key: "settings", label: "설정" }]} />
       <TabPanel label="기업 메뉴" value={tab}>
       {verificationToken ? <section className="setup-notice"><p>요청한 회사 이메일의 인증 링크를 확인합니다.</p><button className="button primary" disabled={busy} onClick={async () => { const ok = await act("verification/email/confirm/", { token: verificationToken }, "회사 이메일 확인이 완료되었습니다."); if (ok) { setVerificationToken(""); sessionStorage.removeItem("porturun_company_proof"); window.history.replaceState(null, "", "/"); openCompose(); } }}>회사 이메일 인증 완료하기</button></section> : null}
       {tab === "workspace" ? composing ? (onboarding && !editing ? onboardingPanel : <section className="matching-section"><h2>{editing ? "의뢰서 수정" : "새 광고 의뢰"}</h2><p className="section-description">목표와 조건을 단계별로 알려주세요. {editingMode === "DIRECT" ? "접수하면 크리에이터에게 바로 공개됩니다." : "접수 후 포투런 상담방이 열립니다."}</p>{campaignForm}</section>) : (!workspaceReady && !campaigns.length && !offers.length ? <LoadingBlock tall label="협업 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onProfile={() => setTab("company")} />) : null}
+      {tab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} /> : null}
       {tab === "company" && business ? <div className="settings-groups">
         <section className="report-section settings"><div className="card-heading"><h2>기업 정보</h2><Badge tone={business.verified ? "success" : "warn"}>{business.status_label}</Badge></div>
           <p className="section-description">기업 정보가 변경되면 인증을 다시 진행합니다. 인증은 거래 이행이나 지급 능력을 보증하지 않습니다.</p>

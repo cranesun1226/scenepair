@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REPORT_DETAIL_LIMIT, REPORT_REASONS, companyReputationLabel, creatorReputationLabel, reportReasonLabel, validateApplicationInput, validateReportInput, validateScheduleInput, validateTermsInput } from "../src/lib/safety.ts";
+import { REPORT_DETAIL_LIMIT, REPORT_REASONS, companyReputationLabel, creatorReputationLabel, reportReasonLabel, validateApplicationInput, validateProposalInput, validateReportInput, validateScheduleInput, validateTermsInput } from "../src/lib/safety.ts";
 
 test("신고 사유 다섯 가지와 내용 길이 제한을 제공한다", () => {
   assert.deepEqual(REPORT_REASONS.map(reason => reason.value), ["SPAM", "OFF_PLATFORM", "ABUSE", "INAPPROPRIATE", "OTHER"]);
@@ -22,6 +22,13 @@ test("지원 보수·아이디어·일정·공유 항목을 전송 전에 검증
   assert.equal(validateApplicationInput({ ...valid, idea: "" }), "콘텐츠 아이디어를 1~5000자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, schedule: " ".repeat(301) }), "가능 일정을 1~300자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, sharedFields: ["unknown"] }), "공유 항목을 확인해 주세요.");
+});
+
+test("직접 제안 보수·메시지를 전송 전에 검증한다", () => {
+  assert.equal(validateProposalInput({ fee: 1000000, note: "함께 협업하고 싶습니다" }), "");
+  assert.equal(validateProposalInput({ fee: 0, note: "함께 협업하고 싶습니다" }), "제안 보수를 확인해 주세요.");
+  assert.equal(validateProposalInput({ fee: 1000000, note: "  " }), "제안 메시지를 1~5000자로 입력해 주세요.");
+  assert.equal(validateProposalInput({ fee: 1000000, note: "가".repeat(5001) }), "제안 메시지를 1~5000자로 입력해 주세요.");
 });
 
 test("최종 조건 길이를 전송 전에 검증한다", () => {

@@ -34,6 +34,14 @@ export function validateApplicationInput({ fee, idea, schedule, sharedFields }: 
   return "";
 }
 
+export const PROPOSAL_LIMITS = { note: 5000 };
+
+export function validateProposalInput({ fee, note }: { fee: number; note: string }) {
+  if (!Number.isInteger(fee) || fee <= 0) return "제안 보수를 확인해 주세요.";
+  if (!note.trim() || note.trim().length > PROPOSAL_LIMITS.note) return "제안 메시지를 1~5000자로 입력해 주세요.";
+  return "";
+}
+
 export const TERMS_LIMIT = 5000;
 
 export function validateTermsInput(text: string) {
