@@ -10,7 +10,7 @@ port="${CHECK_HTTPS_PORT:-443}"
 suffix=''
 [[ "$port" = 443 ]] || suffix=":$port"
 
-curl_args=(-fsS --max-time 15 --retry 5 --retry-connrefused --retry-delay 1)
+curl_args=(-fsS --max-time 15 --retry 5 --retry-connrefused --retry-delay 1 --user-agent Porturun-Healthcheck/1.0)
 [[ "${CHECK_INSECURE_TLS:-0}" = 1 ]] && curl_args+=(-k)
 
 check_host() {
@@ -32,8 +32,9 @@ check_host() {
             return 1
         fi
     else
-        if ! grep -Eqi '^x-porturun-release: [0-9a-f]{40}\r?$' "$headers"; then
+        if ! grep -Eqi '^x-porturun-release: [0-9a-f]{40}[[:space:]]*$' "$headers"; then
             echo "릴리스 헤더 누락: $host" >&2
+            grep -Ei '^(HTTP/|server:|content-type:|cf-mitigated:|x-porturun-release:)' "$headers" >&2 || true
             rm -f "$headers"
             return 1
         fi
