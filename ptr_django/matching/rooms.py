@@ -30,6 +30,7 @@ from .services import notify
 from .workspace import SCHEDULE_FIELDS, current_schedule_plans
 
 CHAT_STATUSES = {"INTERESTED", "SELECTED", "CONFIRMED"}
+PRE_CHAT_STATUSES = {"APPLIED", "SENT", "COUNTER"}
 DONE_CAMPAIGNS = {"CLOSED", "COMPLETED"}
 MESSAGE_LIMIT = 3000
 LIVE_CHECKS = {"paid_promotion", "description_tag", "pinned_comment", "link_works"}
@@ -62,7 +63,9 @@ def contains_off_platform_contact(text):
 
 def room_open(offer):
     """대화·진행 기록을 남길 수 있는 제안인지 확인한다."""
-    return offer.status in CHAT_STATUSES and offer.campaign.status not in DONE_CAMPAIGNS
+    return (
+        offer.status in CHAT_STATUSES or offer.status in PRE_CHAT_STATUSES
+    ) and offer.campaign.status not in DONE_CAMPAIGNS
 
 
 def counterparts(offer):
@@ -100,6 +103,17 @@ def post_message(offer, author, side, text, client_key="", files=None):
         >= MAX_MESSAGES_PER_MINUTE
     ):
         raise ValidationError("메시지를 잠시 후 다시 보내 주세요.")
+    if offer.status in PRE_CHAT_STATUSES:
+        # 협의 전 문의는 첫 교환까지만 허용한다. 시스템 기록은 답장으로 세지 않는다.
+        peer = "creator" if side == "business" else "business"
+        peer_replied = Message.objects.filter(
+            offer=offer, kind=Message.Kind.TEXT, side=peer
+        ).exists()
+        mine_sent = Message.objects.filter(
+            offer=offer, kind=Message.Kind.TEXT, side=side
+        ).exists()
+        if mine_sent and not peer_replied:
+            raise ValidationError("상대방이 답장하면 대화를 이어갈 수 있습니다.")
     payload = (
         {"files": [file_data(item) for item in files]} if files else {}
     )
