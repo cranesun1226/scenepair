@@ -84,15 +84,15 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
         shared_fields: shared,
       });
       setFee(""); setIdea(""); setSchedule(""); setShared([]);
-      setSuccess("캠페인에 지원했습니다. 기업의 검토 결과는 협업 탭에서 확인할 수 있습니다.");
+      setSuccess("캠페인에 지원했습니다. 기업의 검토 결과는 채팅 탭에서 확인할 수 있습니다.");
       await reload();
       await onChanged();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
 
-  return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="캠페인 찾기">
-    <div className="card-heading"><h2>캠페인 찾기</h2><p className="small-muted">인증된 기업의 공개 캠페인에 직접 지원하세요. 지원하면 해당 기업에 채널 이름·주소와 지원 내용이 공유됩니다.</p></div>
+  return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="탐색">
+    <div className="card-heading"><h2>탐색</h2><p className="small-muted">인증된 기업의 공개 캠페인에 직접 지원하세요. 지원하면 해당 기업에 채널 이름·주소와 지원 내용이 공유됩니다.</p></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice">{success}</div> : null}
     <div className="market-filters">
@@ -120,7 +120,7 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
         <dl className="detail-list">{[["캠페인 목표", current.objective], ["목표 시청자", current.audience], ["기업 총예산", `${number(current.budget_min)}~${number(current.budget_max)}원`], ["희망 일정", current.schedule], ["산출물·필수 메시지", current.deliverables], ["활용 권리", current.rights], ["수정 횟수", `${current.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {current.product_url ? <a href={current.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
         <p className="small-muted">공개 {current.published_at ? timestamp(current.published_at) : ""}</p>
-        {applied ? <p role="status" className="setup-notice">지원 상태: {current.my_application!.status_label} · 진행 상황은 협업 탭에서 확인하세요.</p> : !channelId ? <p className="setup-notice">지원하려면 채널 탭에서 YouTube 채널을 연결하고 협업 조건을 저장해 주세요.</p> : <form className="matching-form" onSubmit={submit}>
+        {applied ? <p role="status" className="setup-notice">지원 상태: {current.my_application!.status_label} · 진행 상황은 채팅 탭에서 확인하세요.</p> : !channelId ? <p className="setup-notice">지원하려면 채널 탭에서 YouTube 채널을 연결하고 조건을 저장해 주세요.</p> : <form className="matching-form" onSubmit={submit}>
           <h4>{current.my_application ? "다시 지원하기" : "이 캠페인에 지원하기"}</h4>
           <Select id="apply-channel" label="지원 채널" value={channelId} disabled={busy} onChange={setChannelId} options={channels.filter(channel => channel.status === "CONNECTED").map(channel => ({ value: channel.id, label: channelTitle(channel) }))} />
           <label>희망 보수(원)<input type="number" min="1" required value={fee} onChange={e => setFee(e.target.value)} /></label>

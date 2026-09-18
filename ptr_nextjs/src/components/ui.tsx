@@ -15,8 +15,8 @@ export const CAMPAIGN_TONES: Record<string, "neutral" | "success" | "warn" | "in
 
 function tabId(label: string) { return `tabs-${encodeURIComponent(label)}`; }
 
-export function TabPanel({ label, value, children }: { label: string; value: string; children: ReactNode }) {
-  return <div role="tabpanel" id={`${tabId(label)}-panel`} aria-labelledby={`${tabId(label)}-${value}`} tabIndex={0}>{children}</div>;
+export function TabPanel({ label, value, children, className }: { label: string; value: string; children: ReactNode; className?: string }) {
+  return <div className={className} role="tabpanel" id={`${tabId(label)}-panel`} aria-labelledby={`${tabId(label)}-${value}`} tabIndex={0}>{children}</div>;
 }
 
 export function LegalNotice() {

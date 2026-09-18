@@ -11,7 +11,7 @@ import {
 } from "../src/lib/session-transfer.ts";
 
 const creator = {
-  user: { name: "포투런 유튜버" },
+  user: { name: "포투런 크리에이터" },
   contact: { email: "", email_enabled: false, email_verified: false, email_available: false },
   csrf_token: "token",
   oauth_configured: true,

@@ -83,7 +83,7 @@ export function BlockList({ side, csrf }: { side: "business" | "creator"; csrf: 
     finally { setBusy(false); }
   }
 
-  return <section className="report-section settings"><h2>차단한 상대방</h2>
+  return <section className="report-section settings"><h2>차단</h2>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {blocks.length ? <div className="card-list">{blocks.map(block => <div className="document-row" key={block.id}><span>{block.display}</span><button className="button quiet" disabled={busy} onClick={() => void unblock(block.id)}>차단 해제</button></div>)}</div> : <p className="small-muted">차단한 상대방이 없습니다.</p>}
     <p className="small-muted">차단하면 상대방의 캠페인이 목록에 보이지 않고 서로 새로 지원할 수 없습니다. 이미 오간 지원·대화 기록은 보관됩니다.</p>

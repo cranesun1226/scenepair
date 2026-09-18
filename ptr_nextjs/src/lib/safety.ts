@@ -19,7 +19,7 @@ export function validateReportInput({ reason, detail }: { reason: string; detail
 }
 
 export const SHARED_DATA_OPTIONS = [
-  { value: "summary", label: "최근 28일 성과 개요" },
+  { value: "summary", label: "최근 28일 성과" },
   { value: "audience", label: "최근 28일 연령·성별·국가별 시청자" },
 ];
 

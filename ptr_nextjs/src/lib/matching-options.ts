@@ -1,4 +1,4 @@
-/** 광고주 요청과 유튜버 협업 조건이 공유하는 선택형 분류. 서버 `matching/constants.py`와 동일하게 유지한다. */
+/** 광고주 요청과 크리에이터 협업 조건이 공유하는 선택형 분류. 서버 `matching/constants.py`와 동일하게 유지한다. */
 
 export const CATEGORIES = [
   "뷰티·패션",
