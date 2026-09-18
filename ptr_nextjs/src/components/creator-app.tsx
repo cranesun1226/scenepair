@@ -192,7 +192,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
         {tab === "market" ? <CreatorMarket channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} /> : null}
 
         {tab === "channel" ? <>
-          <div className="page-header"><div><h2>채널 분석</h2><p>협업 조건과 채널 성과·시청자를 확인하고 연결을 관리합니다.</p></div></div>
+          <div className="page-header"><div><h2>채널</h2><p>협업 조건과 채널 성과·시청자를 확인하고 연결을 관리합니다.</p></div></div>
           <div className="channel-navigation">
           {channels.length ? <Select id="channel-picker" inlineLabel="채널" value={selected} onChange={setSelected} options={channelOptions} /> : null}
           <Tabs variant="pill" label="채널 메뉴" value={sub} onChange={setSub} items={[{ key: "profile", label: "조건" }, { key: "overview", label: "성과" }, { key: "audience", label: "시청자" }, { key: "videos", label: "영상" }, { key: "manage", label: "연결" }]} />
