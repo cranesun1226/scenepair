@@ -23,6 +23,23 @@ export function LegalNotice() {
   return <details className="legal-notice small-muted"><summary>법적 안내</summary><a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리 안내</a> · <a href="/terms" target="_blank" rel="noreferrer">이용 안내</a></details>;
 }
 
+/** Esc로 닫히는 공용 모달. 폼 유실을 막기 위해 오버레이 클릭으로는 닫지 않는다. */
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = previous; };
+  }, [onClose]);
+  return <div className="modal-overlay">
+    <div className="modal-card" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="modal-head"><h2>{title}</h2><button type="button" className="button quiet modal-close" onClick={onClose} aria-label="닫기">×</button></div>
+      <div className="modal-body">{children}</div>
+    </div>
+  </div>;
+}
+
 export function Tabs({ label, items, value, onChange, className = "", variant = "underline" }: { label: string; items: { key: string; label: ReactNode }[]; value: string; onChange: (key: string) => void; className?: string; variant?: "underline" | "pill" }) {
   const isPill = variant === "pill";
   return <nav className={`tabs ${isPill ? "tabs--pill" : ""} ${className}`.trim()} role="tablist" aria-label={label}>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { offerStage, timeAgo } from "../src/lib/thread-format.ts";
+import { dDay, offerStage, timeAgo } from "../src/lib/thread-format.ts";
 
 const NOW = new Date("2026-09-18T12:00:00+09:00").getTime();
 
@@ -33,4 +33,13 @@ test("제안 상태를 목록 뱃지용 5단계로 묶는다", () => {
   assert.deepEqual(offerStage("WITHDRAWN"), { label: "종료", tone: "neutral" });
   assert.deepEqual(offerStage("EXPIRED"), { label: "종료", tone: "neutral" });
   assert.equal(offerStage("UNKNOWN"), null);
+});
+
+test("응답 기한을 D-day 뱃지로 표시한다", () => {
+  assert.deepEqual(dDay(new Date(NOW - 1000).toISOString(), NOW), { label: "기한 만료", urgent: true });
+  assert.deepEqual(dDay(new Date(NOW + 3 * 3_600_000).toISOString(), NOW), { label: "오늘 마감", urgent: true });
+  assert.deepEqual(dDay(new Date(NOW + 2 * 86_400_000).toISOString(), NOW), { label: "D-2", urgent: true });
+  assert.deepEqual(dDay(new Date(NOW + 9 * 86_400_000).toISOString(), NOW), { label: "D-9", urgent: false });
+  assert.equal(dDay(null, NOW), null);
+  assert.equal(dDay("not-a-date", NOW), null);
 });

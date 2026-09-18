@@ -427,6 +427,18 @@ textarea:focus-visible { outline: 3px solid #599e70; outline-offset: 4px; }
 .success-notice { background: var(--green-soft); color: var(--green); padding: 16px 20px; border-radius: 10px; font-size: 14px; line-height: 1.8; margin-bottom: 24px; }
 .notice-action { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .notice-action .button { flex-shrink: 0; }
+.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-start; justify-content: center; padding: 32px 16px; background: rgb(17 28 46 / 0.45); overflow-y: auto; }
+.modal-card { width: min(720px, 100%); max-height: calc(100dvh - 64px); display: flex; flex-direction: column; background: var(--surface); border-radius: 18px; box-shadow: 0 24px 64px rgb(17 28 46 / 0.28); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 24px 0; }
+.modal-head h2 { margin: 0; font-size: 19px; letter-spacing: -0.02em; }
+.modal-close { font-size: 20px; line-height: 1; padding: 8px 12px; }
+.modal-body { padding: 12px 24px 24px; overflow-y: auto; }
+@media (max-width: 700px) {
+  .modal-overlay { padding: 12px; }
+  .modal-card { max-height: calc(100dvh - 24px); }
+  .modal-head { padding: 16px 16px 0; }
+  .modal-body { padding: 10px 16px 16px; }
+}
 .document-row { display: flex; gap: 12px; justify-content: space-between; align-items: center; margin-top: 14px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .document-row > span { min-width: 0; }
 .document-row > button { flex-shrink: 0; }

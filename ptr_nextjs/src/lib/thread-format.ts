@@ -34,3 +34,14 @@ const OFFER_STAGES: Record<string, { label: string; tone: StageTone }> = {
 export function offerStage(status: string): { label: string; tone: StageTone } | null {
   return OFFER_STAGES[status] || null;
 }
+
+/** 응답 기한을 목록 뱃지에 쓸 D-day로 바꾼다. 기한이 없으면 null. */
+export function dDay(expiresAt: string | null | undefined, now = Date.now()): { label: string; urgent: boolean } | null {
+  if (!expiresAt) return null;
+  const target = new Date(expiresAt).getTime();
+  if (Number.isNaN(target)) return null;
+  if (target <= now) return { label: "기한 만료", urgent: true };
+  const daysLeft = Math.ceil((target - now) / 86_400_000);
+  if (daysLeft <= 1) return { label: "오늘 마감", urgent: true };
+  return { label: `D-${daysLeft}`, urgent: daysLeft <= 2 };
+}
