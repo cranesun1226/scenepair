@@ -113,6 +113,8 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
   const [editing, setEditing] = useState<string>();
   const [composing, setComposing] = useState(false);
   const [closing, setClosing] = useState<Campaign>();
+  const [composeReturn, setComposeReturn] = useState<"creators" | null>(null);
+  const [lastCampaignId, setLastCampaignId] = useState("");
   const uploadRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => { if (tab !== "workspace") setComposing(false); }, [tab]);
@@ -171,9 +173,15 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     setBusy(true); setError(""); setSuccess("");
     try {
       const saved = await matchingApi<{ campaign: Campaign }>(`business/campaigns/${editing ? `${editing}/` : ""}save/`, session.csrf_token, { ...draftPayload(draft), submit });
-      const url = new URL(window.location.href); url.searchParams.set("thread", `campaign:${saved.campaign.id}`);
+      // 섭외 탭에서 시작한 의뢰는 접수 후 섭외로 복귀해 바로 제안으로 잇는다.
+      const backToCreators = composeReturn === "creators" && submit;
+      const url = new URL(window.location.href);
+      if (backToCreators) { url.searchParams.delete("thread"); setLastCampaignId(saved.campaign.id); }
+      else url.searchParams.set("thread", `campaign:${saved.campaign.id}`);
       window.history.replaceState(null, "", url); notifyThreadChange();
-      await reload(); setDraft(emptyDraft); setEditing(undefined); setComposing(false); setTab("workspace"); setSuccess(submit ? (saved.campaign.mode === "DIRECT" ? "캠페인을 공개했습니다. 지원이 도착하면 검토해 주세요." : "매칭 요청을 접수했습니다. 포투런 상담방에서 진행 안내를 확인하세요.") : "요청 초안을 저장했습니다.");
+      await reload(); setDraft(emptyDraft); setEditing(undefined); setComposing(false); setComposeReturn(null);
+      if (backToCreators) { setTab("creators"); setSuccess("캠페인을 공개했습니다. 제안할 크리에이터를 선택해 주세요."); }
+      else { setTab("workspace"); setSuccess(submit ? (saved.campaign.mode === "DIRECT" ? "캠페인을 공개했습니다. 지원이 도착하면 검토해 주세요." : "매칭 요청을 접수했습니다. 포투런 상담방에서 진행 안내를 확인하세요.") : "요청 초안을 저장했습니다."); }
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -197,9 +205,9 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     } catch (e) { setError((e as Error).message); }
   }
 
-  function openCompose(campaign?: Campaign) {
+  function openCompose(campaign?: Campaign, returnTo: "creators" | null = null) {
     setEditing(campaign?.id); setDraft(campaign ? toDraft(campaign) : emptyDraft);
-    setComposing(true); setStep(0); setTab("workspace"); setError(""); setSuccess("");
+    setComposing(true); setStep(0); setTab("workspace"); setError(""); setSuccess(""); setComposeReturn(returnTo);
   }
 
   function openNotification(target: string) {
@@ -288,7 +296,7 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
       <Select id="campaign-rights-use" label="2차 활용" value={draft.rightsUse} onChange={use => setDraft(p => ({ ...p, rightsUse: use }))} options={SECONDARY_USE.map(value => ({ value, label: value }))} />
       <Select id="campaign-rights-competitor" label="경쟁사 제한" value={draft.rightsCompetitor} onChange={competitor => setDraft(p => ({ ...p, rightsCompetitor: competitor }))} options={COMPETITOR_LIMIT.map(value => ({ value, label: value }))} />
     </div></fieldset>
-    <div className="form-actions">{step > 0 ? <button className="button quiet" type="button" onClick={() => { setError(""); setStep(step - 1); }}>이전</button> : null}<button className="button quiet" type="submit" name="action" value="draft" formNoValidate disabled={busy}>초안 저장</button>{step < 3 ? <button className="button primary" type="button" onClick={advanceStep}>다음</button> : <button className="button primary" type="submit" name="action" value="submit" disabled={busy || !business?.verified}>매칭 요청 접수</button>}<button className="button quiet" type="button" onClick={() => { setComposing(false); setEditing(undefined); setDraft(emptyDraft); }}>목록으로</button></div>
+    <div className="form-actions">{step > 0 ? <button className="button quiet" type="button" onClick={() => { setError(""); setStep(step - 1); }}>이전</button> : null}<button className="button quiet" type="submit" name="action" value="draft" formNoValidate disabled={busy}>초안 저장</button>{step < 3 ? <button className="button primary" type="button" onClick={advanceStep}>다음</button> : <button className="button primary" type="submit" name="action" value="submit" disabled={busy || !business?.verified}>매칭 요청 접수</button>}<button className="button quiet" type="button" onClick={() => { if (composeReturn === "creators") setTab("creators"); setComposing(false); setEditing(undefined); setDraft(emptyDraft); setComposeReturn(null); }}>목록으로</button></div>
     {!business?.verified ? <p className="action-consent">기업 인증을 완료하면 매칭 요청을 접수할 수 있습니다.</p> : null}
   </form>;
 
@@ -305,8 +313,8 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.oauth_configured} business /> : loading ? <LoadingBlock tall label="대시보드를 불러오고 있습니다…" /> : <>
       {verificationToken ? <section className="setup-notice"><p>요청한 회사 이메일의 인증 링크를 확인합니다.</p><button className="button primary" disabled={busy} onClick={async () => { const ok = await act("verification/email/confirm/", { token: verificationToken }, "회사 이메일 확인이 완료되었습니다."); if (ok) { setVerificationToken(""); sessionStorage.removeItem("porturun_company_proof"); window.history.replaceState(null, "", "/"); openCompose(); } }}>회사 이메일 인증 완료하기</button></section> : null}
       {tab === "overview" ? <BusinessOverview campaigns={campaigns} offers={offers} unread={notifications.filter(item => !item.read_at).length} verified={!!business?.verified} onWorkspace={() => setTab("workspace")} onOpenThread={openThread} onCompose={() => openCompose()} onDiscover={() => setTab("creators")} onCompany={() => setTab("company")} onOpenAlerts={() => setBellOpen(true)} /> : null}
-      {tab === "workspace" ? composing ? (onboarding && !editing ? onboardingPanel : <section className="matching-section"><h2>{editing ? "의뢰 수정" : "새 의뢰"}</h2><p className="section-description">목표와 조건을 단계별로 알려주세요. {editingMode === "DIRECT" ? "접수하면 크리에이터에게 바로 공개됩니다." : "접수 후 포투런 상담방이 열립니다."}</p>{campaignForm}</section>) : (!workspaceReady && !campaigns.length && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onProfile={() => setTab("company")} />) : null}
-      {tab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} /> : null}
+      {tab === "workspace" ? composing ? (onboarding && !editing ? onboardingPanel : <section className="matching-section"><h2>{editing ? "의뢰 수정" : "새 의뢰"}</h2><p className="section-description">목표와 조건을 단계별로 알려주세요. {editingMode === "DIRECT" ? "접수하면 크리에이터에게 바로 공개됩니다." : "접수 후 포투런 상담방이 열립니다."}</p>{campaignForm}</section>) : (!workspaceReady && !campaigns.length && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onProfile={() => setTab("company")} onDiscover={() => setTab("creators")} />) : null}
+      {tab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} onNew={() => openCompose(undefined, "creators")} highlightCampaignId={lastCampaignId} /> : null}
       {tab === "company" && business ? <div className="settings-groups">
         <div className="page-header"><div><h2>기업</h2><p>기업 정보가 변경되면 인증을 다시 진행합니다.</p></div><div className="page-header-actions"><Badge tone={business.verified ? "success" : "warn"}>{business.status_label}</Badge></div></div>
         <section className="report-section settings">
