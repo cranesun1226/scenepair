@@ -2,6 +2,7 @@
 
 import os
 import re
+import unicodedata
 import uuid
 from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
@@ -26,7 +27,7 @@ from .models import (
     Submission,
 )
 from .services import notify
-from .workspace import SCHEDULE_FIELDS
+from .workspace import SCHEDULE_FIELDS, current_schedule_plans
 
 CHAT_STATUSES = {"INTERESTED", "SELECTED", "CONFIRMED"}
 DONE_CAMPAIGNS = {"CLOSED", "COMPLETED"}
@@ -38,7 +39,8 @@ FILE_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".hwp", ".docx", ".p
 OFFICE_EXTENSIONS = {".docx", ".pptx", ".xlsx", ".zip"}
 PHRASE_LIMIT = 10
 YOUTUBE_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
-PHONE_NUMBER = re.compile(r"01[016789]-?\d{3,4}-?\d{4}")
+PHONE_NUMBER = re.compile(r"(?<!\d)(?:01[016789]|\+82[\s.-]?1[016789])[\s.-]?\d{3,4}[\s.-]?\d{4}(?!\d)")
+MESSENGER_CONTACT = re.compile(r"(?:카톡|카카오톡|텔레그램|라인)\s*(?:아이디|id)|(?:https?://)?(?:open\.kakao\.com|t\.me|line\.me)/", re.I)
 OFF_PLATFORM_KEYWORDS = ("카톡 아이디", "카카오톡 아이디", "텔레그램 아이디", "라인 아이디")
 OFF_PLATFORM_LATIN = ("telegram", "kakaotalk")
 
@@ -49,7 +51,8 @@ def contains_off_platform_contact(text):
     대화 메시지에만 적용한다. 제작 가이드의 발송 연락처 같은 정당한
     안내는 막지 않고, 연락이 필요하면 연락처 공유 승인을 쓰도록 안내한다.
     """
-    if PHONE_NUMBER.search(text or ""):
+    text = unicodedata.normalize("NFKC", text or "")
+    if PHONE_NUMBER.search(text) or MESSENGER_CONTACT.search(text):
         return True
     if any(keyword in (text or "") for keyword in OFF_PLATFORM_KEYWORDS):
         return True
@@ -254,7 +257,7 @@ def validate_schedule_plan(offer, dates, note):
         raise ValidationError("적어도 하나의 단계 기한을 입력해 주세요.")
     if picked != sorted(picked):
         raise ValidationError("단계별 기한을 진행 순서대로 입력해 주세요.")
-    if offer.schedule_plans.exists() and not str(note or "").strip():
+    if current_schedule_plans(offer).exists() and not str(note or "").strip():
         raise ValidationError("일정 변경 사유를 입력해 주세요.")
 
 

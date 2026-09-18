@@ -102,6 +102,8 @@ def business_reputation(business):
 
 
 def ensure_sourceable(offer):
+    if offer.campaign.mode == "DIRECT":
+        raise ValidationError("직접 거래 캠페인은 크리에이터 지원을 사용합니다.")
     if not offer.campaign.business.verified or offer.campaign.status not in ACTIVE_CAMPAIGNS:
         raise ValidationError("인증된 기업의 진행 중인 요청만 섭외할 수 있습니다.")
     if (

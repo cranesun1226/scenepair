@@ -32,8 +32,15 @@ def schedule_data(plan, side):
     }
 
 
+def current_schedule_plans(offer):
+    plans = offer.schedule_plans.all()
+    if offer.source == "CREATOR_APPLIED" and offer.share_consented_at:
+        plans = plans.filter(created_at__gte=offer.share_consented_at)
+    return plans
+
+
 def schedule_state(offer, side):
-    plans = list(offer.schedule_plans.order_by("-version"))
+    plans = list(current_schedule_plans(offer).order_by("-version"))
     effective = next((plan for plan in plans if plan.confirmed), None)
     pending = plans[0] if plans and not plans[0].confirmed else None
     return schedule_data(effective, side), schedule_data(pending, side)

@@ -59,6 +59,7 @@ from .models import (
     CorporateEmailChallenge,
     MatchOffer,
     Notification,
+    OperationLog,
     QuickPhrase,
     Report,
     VerificationDocument,
@@ -77,7 +78,12 @@ from .services import (
     notify,
     safe_document,
 )
-from .workspace import campaign_next_action, offer_next_action, schedule_state
+from .workspace import (
+    campaign_next_action,
+    current_schedule_plans,
+    offer_next_action,
+    schedule_state,
+)
 
 
 def surface_api(side, authenticated=True):
@@ -576,6 +582,7 @@ def market_item(campaign, mine, reputations):
                 "channel_id": str(application.channel_id),
                 "status": application.status,
                 "status_label": application.get_status_display(),
+                "expires_at": application.expires_at,
             }
             if application
             else None
@@ -631,7 +638,8 @@ def market_campaigns(request):
     mine = own_applications(request.user, page)
     reputations = {}
     for campaign in page:
-        reputations.setdefault(campaign.business_id, business_reputation(campaign.business))
+        if campaign.business_id not in reputations:
+            reputations[campaign.business_id] = business_reputation(campaign.business)
     return JsonResponse(
         {
             "campaigns": [market_item(campaign, mine, reputations) for campaign in page],
@@ -680,6 +688,8 @@ def clean_application_pitch(data):
 @require_POST
 @transaction.atomic
 def apply_campaign(request, campaign_id):
+    # 여러 채널·캠페인에 동시에 지원해도 사용자별 상한을 공유한다.
+    CreatorProfile.objects.select_for_update().get(user=request.user)
     campaign = (
         Campaign.objects.select_for_update()
         .select_related("business")
@@ -703,8 +713,8 @@ def apply_campaign(request, campaign_id):
         raise ValidationError("연결된 채널의 매칭 참여 조건을 먼저 저장해 주세요.")
     day_ago = timezone.now() - timedelta(days=1)
     if (
-        MatchOffer.objects.filter(
-            channel__user=request.user, source="CREATOR_APPLIED", created_at__gt=day_ago
+        OperationLog.objects.filter(
+            actor=request.user, action="크리에이터 캠페인 지원", created_at__gt=day_ago
         ).count()
         >= MAX_APPLICATIONS_PER_DAY
     ):
@@ -713,7 +723,9 @@ def apply_campaign(request, campaign_id):
     existing = MatchOffer.objects.select_for_update().filter(
         campaign=campaign, channel=channel
     ).first()
-    if existing and existing.status not in ["DECLINED", "WITHDRAWN", "EXPIRED"]:
+    if existing and existing.status not in ["DECLINED", "WITHDRAWN", "EXPIRED"] and not (
+        existing.status in ["APPLIED", "INTERESTED"] and existing.expires_at <= timezone.now()
+    ):
         raise ValidationError("이미 지원했거나 협의 중인 캠페인입니다.")
     expires_at = timezone.now() + timedelta(days=APPLICATION_REVIEW_DAYS)
     if existing:
@@ -724,6 +736,9 @@ def apply_campaign(request, campaign_id):
         existing.shared_fields = fields
         existing.share_consented_at = timezone.now()
         existing.expires_at = expires_at
+        existing.business_contact_consent = existing.creator_contact_consent = False
+        existing.business_approved_version = existing.creator_approved_version = 0
+        existing.final_terms = ""
         existing.save()
         offer = existing
     else:
@@ -945,6 +960,8 @@ def offer_action_view(side):
         offer = get_offer(request, offer_id, side, lock=True)
         data = body(request)
         action = data.get("action")
+        if campaign.mode == "DIRECT" and action == "counter":
+            raise ValidationError("협업방에서 조건을 직접 협의하고 응답 수정으로 전달해 주세요.")
         if action == "revoke_share" and side == "creator":
             if offer.status == "CONFIRMED":
                 raise ValidationError(
@@ -955,15 +972,24 @@ def offer_action_view(side):
                 None,
                 False,
             )
-            if offer.status == "APPLIED":
+            if campaign.mode == "DIRECT" and offer.status in ["APPLIED", "INTERESTED", "SELECTED"]:
+                if offer.status == "SELECTED" and campaign.status == "NEGOTIATING":
+                    campaign.status = "PROPOSED"
+                    campaign.save(update_fields=["status", "updated_at"])
+                offer.status = "WITHDRAWN"
+                offer.business_contact_consent = False
+                offer.business_approved_version = offer.creator_approved_version = 0
+            elif offer.status == "APPLIED":
                 # 검토 전 지원의 공유 철회는 지원 철회와 같다.
                 offer.status = "WITHDRAWN"
             offer.save()
             notify(
                 campaign.business.user,
                 "business",
-                "유튜버가 후보 정보 공유를 철회했습니다. 포투런이 진행 여부를 확인합니다.",
-                target=f"offer:{offer.pk}",
+                "크리에이터가 정보 공유와 지원을 철회했습니다. 다른 후보와 협의할 수 있습니다."
+                if campaign.mode == "DIRECT"
+                else "유튜버가 후보 정보 공유를 철회했습니다. 포투런이 진행 여부를 확인합니다.",
+                target=f"campaign:{campaign.pk}" if campaign.mode == "DIRECT" else f"offer:{offer.pk}",
             )
             return JsonResponse({"ok": True})
         if campaign.status not in ACTIVE_CAMPAIGNS and not (
@@ -1178,6 +1204,8 @@ def schedule_propose_view(side):
             raise ValidationError("협의 중인 협업에만 일정안을 제안할 수 있습니다.")
         if offer.campaign.mode != "DIRECT":
             raise ValidationError("일정안은 포투런이 제안합니다.")
+        if offer.campaign.status in ["CLOSED", "COMPLETED"]:
+            raise ValidationError("종료된 협업의 일정은 변경할 수 없습니다.")
         rooms.propose_schedule_plan(offer, request.user, side, body(request))
         return JsonResponse({"schedule": schedule_state(offer, side)}, status=201)
 
@@ -1192,7 +1220,9 @@ def schedule_ack_view(side):
         offer = get_offer(request, offer_id, side, lock=True)
         if offer.status not in (MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED):
             raise ValidationError("협의 중인 협업의 일정만 확인할 수 있습니다.")
-        plan = offer.schedule_plans.select_for_update().order_by("-version").first()
+        if offer.campaign.status in ["CLOSED", "COMPLETED"]:
+            raise ValidationError("종료된 협업의 일정은 변경할 수 없습니다.")
+        plan = current_schedule_plans(offer).select_for_update().order_by("-version").first()
         if not plan:
             raise ValidationError("확인할 일정안이 없습니다.")
         try:
