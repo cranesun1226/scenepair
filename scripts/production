@@ -81,34 +81,48 @@ check_prerequisites() {
 }
 
 public_check() {
-    local host port suffix url headers
-    local -a curl_args=(-fsS --max-time 15 --retry 5 --retry-connrefused --retry-delay 1)
-    local -a request_args
+    local expected_tag="$RELEASE_TAG" port
     port="${HTTPS_BIND:-0.0.0.0:443}"
     port="${port##*:}"
-    suffix=''
-    [[ "$port" = 443 ]] || suffix=":$port"
-    if [[ "${SMOKE_INSECURE_TLS:-}" = 1 && "$DEPLOY_PROJECT" = porturun-smoke-* ]]; then
-        curl_args+=(-k)
-    fi
-    for host in "$site_host" "$influencer_host" "$advertiser_host"; do
-        url="https://$host$suffix"
-        headers=$(mktemp)
-        request_args=("${curl_args[@]}")
-        if [[ "$DEPLOY_PROJECT" = porturun-smoke-* ]]; then
-            request_args+=(--resolve "$host:$port:127.0.0.1")
+    [[ "${SKIP_RELEASE_HEADER:-0}" != 1 ]] || expected_tag=''
+    SITE_HOST="$site_host" INFLUENCER_HOST="$influencer_host" ADVERTISER_HOST="$advertiser_host" \
+        CHECK_HTTPS_PORT="$port" CHECK_RELEASE_TAG="$expected_tag" \
+        CHECK_SKIP_RELEASE_HEADER="${SKIP_RELEASE_HEADER:-0}" \
+        CHECK_RESOLVE_IP="$( [[ "$DEPLOY_PROJECT" = porturun-smoke-* ]] && printf 127.0.0.1 || true )" \
+        CHECK_INSECURE_TLS="$( [[ "${SMOKE_INSECURE_TLS:-0}" = 1 && "$DEPLOY_PROJECT" = porturun-smoke-* ]] && printf 1 || printf 0 )" \
+        scripts/check-public
+}
+
+verify_release() {
+    local slot="$1" tag="$2" service name image candidate backup_found=0
+    [[ "$slot" = blue || "$slot" = green ]] || { echo '검증할 활성 슬롯이 없습니다.' >&2; return 1; }
+    [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || { echo '릴리스 태그가 전체 SHA가 아닙니다.' >&2; return 1; }
+    "${base[@]}" ps --status running --services | grep -qx caddy
+    "${base[@]}" ps --status running --services | grep -qx postgres
+    for service in django next gateway youtube-worker matching-worker; do
+        name="$DEPLOY_PROJECT-$slot-$service-1"
+        [[ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ]] || { echo "중지된 서비스: $name" >&2; return 1; }
+        if [[ "$service" = django || "$service" = next || "$service" = gateway ]]; then
+            [[ "$(docker inspect -f '{{.State.Health.Status}}' "$name")" = healthy ]] || { echo "비정상 서비스: $name" >&2; return 1; }
         fi
-        curl "${request_args[@]}" -D "$headers" "$url/" -o /dev/null
-        if [[ "${SKIP_RELEASE_HEADER:-0}" != 1 ]]; then
-            grep -Fqi "x-porturun-release: $RELEASE_TAG" "$headers"
+        if [[ "$service" = django || "$service" = youtube-worker || "$service" = matching-worker ]]; then
+            image="porturun-django:$tag"
+        elif [[ "$service" = next ]]; then
+            image="porturun-next:$tag-$slot"
+        else
+            continue
         fi
-        rm -f "$headers"
+        [[ "$(docker inspect -f '{{.Config.Image}}' "$name")" = "$image" ]] || { echo "이미지 태그 불일치: $name" >&2; return 1; }
     done
-    request_args=("${curl_args[@]}")
-    if [[ "$DEPLOY_PROJECT" = porturun-smoke-* ]]; then
-        request_args+=(--resolve "$site_host:$port:127.0.0.1")
-    fi
-    curl "${request_args[@]}" "https://$site_host$suffix/api/health/" | python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status":"ok"}'
+    : "${BACKUP_DIR:?BACKUP_DIR 절대 경로가 필요합니다}"
+    for candidate in "$BACKUP_DIR"/*-"$tag"-*; do
+        if [[ -f "$candidate/COMPLETE" && -s "$candidate/database.dump" && "$(cat "$candidate/release.txt" 2>/dev/null)" = "$tag" ]]; then
+            backup_found=1
+            break
+        fi
+    done
+    [[ "$backup_found" = 1 ]] || { echo "완료된 DB 백업을 찾지 못했습니다: $tag" >&2; return 1; }
+    echo "슬롯·이미지·컨테이너·백업 확인 완료: $slot $tag"
 }
 
 old_worker_name() {
@@ -215,6 +229,7 @@ deploy() {
     for service in youtube-worker matching-worker; do
         "${release[@]}" --profile workers ps --status running --services | grep -qx "$service"
     done
+    verify_release "$new_slot" "$RELEASE_TAG"
     printf '%s\n' "$old_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/previous-slot'
     printf '%s\n' "$new_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/active-slot'
     cutover_started=0
@@ -262,7 +277,8 @@ case "${1:-help}" in
     backup) "${base[@]}" up -d --wait postgres; backup ;;
     check) "${base[@]}" config --quiet; select_slot blue; "${release[@]}" config --quiet ;;
     status) "${base[@]}" ps; slot=$(active_slot); if [[ "$slot" = blue || "$slot" = green ]]; then select_slot "$slot"; "${release[@]}" --profile workers ps; fi ;;
+    verify) slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 슬롯이 없습니다.' >&2; exit 1; }; tag=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1"); tag="${tag#porturun-django:}"; verify_release "$slot" "$tag"; host_values=$("${base[@]}" config --format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["services"]["caddy"]["environment"]; print("\t".join((e["SITE_HOST"], e["INFLUENCER_HOST"], e["ADVERTISER_HOST"])))'); IFS=$'\t' read -r site_host influencer_host advertiser_host <<< "$host_values"; RELEASE_TAG="$tag" public_check ;;
     logs) shift; if [[ "${1:-}" = caddy || "${1:-}" = postgres ]]; then "${base[@]}" logs --tail=100 "$@"; else slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" --profile workers logs --tail=100 "$@"; fi ;;
     manage) shift; slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" exec django python manage.py "$@" ;;
-    *) echo '사용법: scripts/production {deploy|rollback|backup|check|status|logs [서비스]|manage 명령}' >&2; exit 1 ;;
+    *) echo '사용법: scripts/production {deploy|rollback|backup|check|status|verify|logs [서비스]|manage 명령}' >&2; exit 1 ;;
 esac

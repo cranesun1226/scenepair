@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: 개발 검사와 단위 테스트
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          docker compose config --quiet
+          docker compose up -d --wait postgres
+          docker compose --profile tools build django-check next-check
+          docker compose --profile tools run --rm --no-deps django-check python manage.py check
+          docker compose --profile tools run --rm --no-deps django-check python manage.py makemigrations --check --dry-run
+          docker compose --profile tools run --rm --no-deps django-check ruff check .
+          docker compose --profile tools run --rm --no-deps django-check python manage.py test
+          docker compose --profile tools run --rm --no-deps next-check pnpm typecheck
+          docker compose --profile tools run --rm --no-deps next-check pnpm test:unit
+          docker compose --profile tools run --rm --no-deps next-check pnpm build
+      - name: 컨테이너 로그
+        if: failure()
+        run: docker compose logs --tail=100 postgres
+      - name: 정리
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+  release-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: 배포·백업 복원·롤백 통합 검사
+        run: scripts/test-production
