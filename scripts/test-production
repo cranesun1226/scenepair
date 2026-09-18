@@ -74,6 +74,7 @@ backup="${backup_result#백업 완료: }"
 
 scripts/production deploy
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
+scripts/production verify
 [[ "$("${base[@]}" ps -q caddy)" = "$caddy_id" ]]
 [[ "$("${base[@]}" ps -q postgres)" = "$postgres_id" ]]
 for service in django next gateway; do
@@ -86,6 +87,7 @@ for service in youtube-worker matching-worker; do
 done
 scripts/production rollback
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
+scripts/production verify
 [[ "$("${base[@]}" ps -q caddy)" = "$caddy_id" ]]
 for service in youtube-worker matching-worker; do
     docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-blue-$service-1"
