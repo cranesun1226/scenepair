@@ -1,0 +1,40 @@
+# Caddy가 덮어쓴 클라이언트 주소만 사용한다. 이 포트는 호스트에 공개하지 않는다.
+limit_req_zone $http_x_forwarded_for zone=api:10m rate=10r/s;
+limit_conn_zone $http_x_forwarded_for zone=sse_per_ip:10m;
+limit_conn_zone $server_addr zone=sse_total:1m;
+server {
+    listen 8080;
+    add_header X-Porturun-Release "${RELEASE_TAG}" always;
+    client_max_body_size 12m;
+    # OAuth code와 개인정보가 로그에 남지 않도록 접근 로그를 끈다.
+    access_log off;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $backend http://${BACKEND_HOST}:8000;
+    set $frontend http://${FRONTEND_HOST}:3000;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_http_version 1.1;
+    proxy_read_timeout 90s;
+    # SSE는 요청 속도와 별도로 살아 있는 연결 수를 제한한다.
+    location ~ ^/api/(business|matching)/offers/[^/]+/room/events/$ {
+        limit_req zone=api burst=40 nodelay;
+        limit_req_status 429;
+        limit_conn sse_per_ip 20;
+        limit_conn sse_total 200;
+        limit_conn_status 429;
+        proxy_pass $backend;
+    }
+    location ~ ^/(api|admin)(/|$) {
+        limit_req zone=api burst=40 nodelay;
+        limit_req_status 429;
+        proxy_pass $backend;
+    }
+    location /static/ {
+        proxy_pass $backend;
+    }
+    location / {
+        proxy_pass $frontend;
+    }
+}

@@ -4,8 +4,5 @@
 {$SITE_HOST}, {$INFLUENCER_HOST}, {$ADVERTISER_HOST} {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=3600"
-	reverse_proxy gateway:8080 {
-		header_up X-Forwarded-For {remote_host}
-		header_up X-Forwarded-Proto {scheme}
-	}
+	import /data/route.caddy
 }

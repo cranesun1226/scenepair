@@ -1,64 +1,268 @@
 #!/usr/bin/env bash
-# 로컬 just의 dotenv 설정을 사용하지 않는 독립적인 운영 진입점이다.
+# 고정된 Caddy/PostgreSQL 앞에서 두 릴리스 슬롯을 교대로 준비하고 전환한다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
 : "${DEPLOY_ENV_FILE:?운영 환경 파일의 절대 경로가 필요합니다}"
-: "${RELEASE_TAG:?검증한 커밋 SHA 또는 기존 이미지 태그가 필요합니다}"
 [[ "$DEPLOY_ENV_FILE" = /* && -f "$DEPLOY_ENV_FILE" ]] || { echo '환경 파일의 절대 경로를 확인하세요.' >&2; exit 1; }
-export DEPLOY_ENV_FILE RELEASE_TAG
-compose=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -p "${DEPLOY_PROJECT:-porturun-production}")
+export RELEASE_TAG="${RELEASE_TAG:-$(git rev-parse HEAD)}"
+export DEPLOY_PROJECT="${DEPLOY_PROJECT:-porturun-production}"
+export PRODUCTION_NETWORK="${DEPLOY_PROJECT}_default"
+base=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -p "$DEPLOY_PROJECT")
 
 if command -v flock >/dev/null; then
     exec 9>"${DEPLOY_ENV_FILE}.lock"
     flock -n 9 || { echo '다른 운영 명령이 실행 중입니다.' >&2; exit 1; }
 fi
 
-validate() {
-    "${compose[@]}" config --quiet
-    "${compose[@]}" run --rm --no-deps gateway nginx -t
-    "${compose[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
+select_slot() {
+    export DEPLOY_SLOT="$1"
+    export BACKEND_HOST="django-$DEPLOY_SLOT"
+    export FRONTEND_HOST="next-$DEPLOY_SLOT"
+    export GATEWAY_HOST="gateway-$DEPLOY_SLOT"
+    release=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.release.yml -p "$DEPLOY_PROJECT-$DEPLOY_SLOT")
 }
 
-stop_app() {
-    "${compose[@]}" stop caddy gateway next youtube-worker matching-worker django
+active_slot() {
+    "${base[@]}" exec -T caddy cat /data/active-slot 2>/dev/null || printf 'legacy\n'
+}
+
+write_route() {
+    local upstream="$1"
+    local route
+    route=$(printf 'reverse_proxy %s:8080\n' "$upstream")
+    if "${base[@]}" ps --status running --services | grep -qx caddy; then
+        printf '%s\n' "$route" | "${base[@]}" exec -T caddy sh -c 'cat > /data/route.caddy.tmp && mv /data/route.caddy.tmp /data/route.caddy'
+    else
+        printf '%s\n' "$route" | "${base[@]}" run --rm --no-deps -T --entrypoint sh caddy -c 'cat > /data/route.caddy.tmp && mv /data/route.caddy.tmp /data/route.caddy'
+    fi
+}
+
+reload_caddy() {
+    "${base[@]}" exec -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+    "${base[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 }
 
 backup() {
     : "${BACKUP_DIR:?BACKUP_DIR 절대 경로가 필요합니다}"
-    [[ "$BACKUP_DIR" = /* ]] || exit 1
+    [[ "$BACKUP_DIR" = /* ]] || { echo 'BACKUP_DIR은 절대 경로여야 합니다.' >&2; exit 1; }
     umask 077
     mkdir -p "$BACKUP_DIR"
-    destination="$BACKUP_DIR/$(date -u +%Y%m%dT%H%M%SZ)-$RELEASE_TAG"
-    mkdir "$destination"
-    "${compose[@]}" exec -T postgres pg_dump -U porturun -d porturun -Fc > "$destination/database.dump"
+    local database_bytes available_bytes destination
+    database_bytes=$("${base[@]}" exec -T postgres psql -U porturun -d porturun -Atqc "SELECT pg_database_size('porturun')")
+    available_bytes=$(df -Pk "$BACKUP_DIR" | awk 'NR==2 {print $4 * 1024}')
+    (( available_bytes > database_bytes * 2 )) || { echo '백업 디스크 여유 공간이 부족합니다.' >&2; exit 1; }
+    destination=$(mktemp -d "$BACKUP_DIR/$(date -u +%Y%m%dT%H%M%SZ)-$RELEASE_TAG-XXXXXX")
+    if ! "${base[@]}" exec -T postgres pg_dump -U porturun -d porturun -Fc > "$destination/database.dump"; then
+        rm -rf "$destination"
+        return 1
+    fi
+    "${base[@]}" exec -T postgres pg_restore --list < "$destination/database.dump" > /dev/null
     printf '%s\n' "$RELEASE_TAG" > "$destination/release.txt"
     touch "$destination/COMPLETE"
     echo "백업 완료: $destination"
 }
 
-case "${1:-help}" in
-    deploy)
+check_prerequisites() {
+    command -v docker >/dev/null
+    command -v curl >/dev/null
+    docker info >/dev/null
+    "${base[@]}" config --quiet
+    : "${BACKUP_DIR:?BACKUP_DIR 절대 경로가 필요합니다}"
+    [[ "$BACKUP_DIR" = /* && "$BACKUP_DIR" != "$PWD"* ]] || { echo '백업은 저장소 밖의 절대 경로에 두세요.' >&2; exit 1; }
+    local env_mode
+    env_mode=$(stat -c %a "$DEPLOY_ENV_FILE" 2>/dev/null || stat -f %Lp "$DEPLOY_ENV_FILE")
+    (( (8#$env_mode & 077) == 0 )) || { echo '운영 환경 파일 권한을 600 이하로 제한하세요.' >&2; exit 1; }
+    if [[ "$DEPLOY_PROJECT" != porturun-smoke-* ]]; then
         [[ -z "$(git status --porcelain)" ]] || { echo '커밋하지 않은 변경이 있습니다.' >&2; exit 1; }
         [[ "$RELEASE_TAG" = "$(git rev-parse HEAD)" ]] || { echo 'RELEASE_TAG는 체크아웃한 전체 커밋 SHA여야 합니다.' >&2; exit 1; }
-        : "${BACKUP_DIR:?기존 DB 보호를 위해 BACKUP_DIR을 지정하세요}"
-        "${compose[@]}" build django next
-        validate
-        "${compose[@]}" up -d --wait postgres
-        stop_app
-        backup
-        "${compose[@]}" run --rm --no-deps django python manage.py migrate --noinput
-        "${compose[@]}" up -d --wait --wait-timeout 180
-        echo '기동 완료. 공개 HTTPS 상태를 확인하세요.'
-        ;;
-    backup)
-        stop_app
-        backup
-        echo '서비스가 중지된 상태입니다. 백업을 외부로 복사한 뒤 up을 실행하세요.'
-        ;;
-    check) validate ;;
-    up) "${compose[@]}" up -d --wait --wait-timeout 180 ;;
-    status) "${compose[@]}" ps ;;
-    logs) shift; "${compose[@]}" logs --tail=100 "$@" ;;
-    manage) shift; "${compose[@]}" exec django python manage.py "$@" ;;
-    *) echo '사용법: scripts/production {deploy|backup|check|up|status|logs [서비스]|manage 명령}' ; exit 1 ;;
+        [[ "$RELEASE_TAG" = "$(git rev-parse origin/main)" ]] || { echo '병합된 origin/main의 SHA만 배포할 수 있습니다.' >&2; exit 1; }
+    fi
+}
+
+public_check() {
+    local host port suffix url headers
+    local -a curl_args=(-fsS --max-time 15 --retry 5 --retry-connrefused --retry-delay 1)
+    local -a request_args
+    port="${HTTPS_BIND##*:}"
+    [[ "${HTTPS_BIND:-}" ]] || port=443
+    suffix=''
+    [[ "$port" = 443 ]] || suffix=":$port"
+    if [[ "${SMOKE_INSECURE_TLS:-}" = 1 && "$DEPLOY_PROJECT" = porturun-smoke-* ]]; then
+        curl_args+=(-k)
+    fi
+    for host in "$site_host" "$influencer_host" "$advertiser_host"; do
+        url="https://$host$suffix"
+        headers=$(mktemp)
+        request_args=("${curl_args[@]}")
+        if [[ "$DEPLOY_PROJECT" = porturun-smoke-* ]]; then
+            request_args+=(--resolve "$host:$port:127.0.0.1")
+        fi
+        curl "${request_args[@]}" -D "$headers" "$url/" -o /dev/null
+        if [[ "${SKIP_RELEASE_HEADER:-0}" != 1 ]]; then
+            grep -Fqi "x-porturun-release: $RELEASE_TAG" "$headers"
+        fi
+        rm -f "$headers"
+    done
+    request_args=("${curl_args[@]}")
+    if [[ "$DEPLOY_PROJECT" = porturun-smoke-* ]]; then
+        request_args+=(--resolve "$site_host:$port:127.0.0.1")
+    fi
+    curl "${request_args[@]}" "https://$site_host$suffix/api/health/" | python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status":"ok"}'
+}
+
+old_worker_name() {
+    if [[ "$old_slot" = legacy ]]; then
+        printf '%s-%s-1\n' "$DEPLOY_PROJECT" "$1"
+    else
+        printf '%s-%s-%s-1\n' "$DEPLOY_PROJECT" "$old_slot" "$1"
+    fi
+}
+
+new_worker_name() {
+    if [[ "$new_slot" = legacy ]]; then
+        printf '%s-%s-1\n' "$DEPLOY_PROJECT" "$1"
+    else
+        printf '%s-%s-%s-1\n' "$DEPLOY_PROJECT" "$new_slot" "$1"
+    fi
+}
+
+stop_old_workers() {
+    local service name
+    old_workers_stopped=1
+    for service in youtube-worker matching-worker; do
+        name=$(old_worker_name "$service")
+        if docker container inspect "$name" >/dev/null 2>&1; then
+            docker stop "$name" >/dev/null
+        fi
+    done
+}
+
+restore_old_workers() {
+    local service name
+    for service in youtube-worker matching-worker; do
+        name=$(old_worker_name "$service")
+        if docker container inspect "$name" >/dev/null 2>&1; then
+            docker start "$name" >/dev/null
+        fi
+    done
+}
+
+rollback_on_error() {
+    local result=$?
+    trap - EXIT
+    if (( result != 0 )) && [[ "${cutover_started:-0}" = 1 ]]; then
+        echo '전환 중 실패: 이전 경로를 복원합니다.' >&2
+        if write_route "$old_upstream"; then
+            if "${base[@]}" ps --status running --services | grep -qx caddy; then
+                reload_caddy || echo '자동 경로 복원 실패: Caddy 상태를 즉시 확인하세요.' >&2
+            else
+                "${base[@]}" up -d --wait caddy || echo 'Caddy 재시작 실패: 상태를 즉시 확인하세요.' >&2
+            fi
+        else
+            echo '자동 경로 복원 실패: Caddy 상태를 즉시 확인하세요.' >&2
+        fi
+        if [[ "${old_workers_stopped:-0}" = 1 ]]; then
+            local service name
+            for service in youtube-worker matching-worker; do
+                name=$(new_worker_name "$service")
+                if docker container inspect "$name" >/dev/null 2>&1; then docker stop "$name" >/dev/null || true; fi
+            done
+            restore_old_workers || echo '이전 worker 재시작 실패: 상태를 확인하세요.' >&2
+        fi
+    fi
+    exit "$result"
+}
+
+deploy() {
+    check_prerequisites
+    "${base[@]}" up -d --wait postgres
+    old_slot=$(active_slot)
+    [[ "$old_slot" = legacy || "$old_slot" = blue || "$old_slot" = green ]] || { echo '활성 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
+    old_upstream=gateway
+    [[ "$old_slot" = legacy ]] || old_upstream="gateway-$old_slot"
+    new_slot=blue
+    [[ "$old_slot" = blue ]] && new_slot=green
+    select_slot "$new_slot"
+    "${release[@]}" config --quiet
+    "${release[@]}" build django next
+    "${release[@]}" run --rm --no-deps gateway nginx -t
+    "${release[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
+    backup
+    "${release[@]}" run --rm --no-deps django python manage.py migrate --noinput
+    "${release[@]}" up -d --wait --wait-timeout 180 django next gateway
+    "${release[@]}" exec -T gateway wget -q -O - http://127.0.0.1:8080/api/health/ | python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status":"ok"}'
+
+    host_values=$("${base[@]}" config --format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["services"]["caddy"]["environment"]; print("\t".join((e["SITE_HOST"], e["INFLUENCER_HOST"], e["ADVERTISER_HOST"])))')
+    IFS=$'\t' read -r site_host influencer_host advertiser_host <<< "$host_values"
+    cutover_started=1
+    old_workers_stopped=0
+    trap rollback_on_error EXIT
+    write_route "gateway-$new_slot"
+    if "${base[@]}" ps --status running --services | grep -qx caddy; then
+        if [[ "$old_slot" = legacy ]]; then
+            # 구 컨테이너는 Git이 교체한 Caddyfile의 이전 inode를 바인드할 수 있다.
+            "${base[@]}" up -d --no-deps --force-recreate --wait caddy
+        else
+            reload_caddy
+        fi
+    else
+        "${base[@]}" up -d --wait caddy
+    fi
+    public_check
+    stop_old_workers
+    "${release[@]}" --profile workers up -d youtube-worker matching-worker
+    for service in youtube-worker matching-worker; do
+        "${release[@]}" --profile workers ps --status running --services | grep -qx "$service"
+    done
+    printf '%s\n' "$old_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/previous-slot'
+    printf '%s\n' "$new_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/active-slot'
+    cutover_started=0
+    trap - EXIT
+    echo "배포 완료: $RELEASE_TAG ($old_slot → $new_slot)"
+}
+
+rollback() {
+    old_slot=$(active_slot)
+    [[ "$old_slot" = blue || "$old_slot" = green ]] || { echo '되돌릴 활성 슬롯이 없습니다.' >&2; exit 1; }
+    new_slot=$("${base[@]}" exec -T caddy cat /data/previous-slot)
+    [[ "$new_slot" = legacy || "$new_slot" = blue || "$new_slot" = green ]] || { echo '이전 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
+    old_upstream="gateway-$old_slot"
+    local previous_upstream=gateway service name
+    [[ "$new_slot" = legacy ]] || previous_upstream="gateway-$new_slot"
+    local gateway_name="$DEPLOY_PROJECT-$new_slot-gateway-1"
+    [[ "$new_slot" = legacy ]] && gateway_name="$DEPLOY_PROJECT-gateway-1"
+    docker exec "$gateway_name" wget -q -O /dev/null http://127.0.0.1:8080/api/health/
+    for service in youtube-worker matching-worker; do
+        name=$(new_worker_name "$service")
+        docker container inspect "$name" >/dev/null
+    done
+    cutover_started=1
+    old_workers_stopped=0
+    trap rollback_on_error EXIT
+    write_route "$previous_upstream"
+    reload_caddy
+    host_values=$("${base[@]}" config --format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["services"]["caddy"]["environment"]; print("\t".join((e["SITE_HOST"], e["INFLUENCER_HOST"], e["ADVERTISER_HOST"])))')
+    IFS=$'\t' read -r site_host influencer_host advertiser_host <<< "$host_values"
+    SKIP_RELEASE_HEADER=1 public_check
+    stop_old_workers
+    for service in youtube-worker matching-worker; do
+        docker start "$(new_worker_name "$service")" >/dev/null
+    done
+    printf '%s\n' "$old_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/previous-slot'
+    printf '%s\n' "$new_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/active-slot'
+    cutover_started=0
+    trap - EXIT
+    echo "이전 슬롯으로 복귀: $old_slot → $new_slot"
+}
+
+case "${1:-help}" in
+    deploy) deploy ;;
+    rollback) rollback ;;
+    backup) "${base[@]}" up -d --wait postgres; backup ;;
+    check) "${base[@]}" config --quiet; select_slot blue; "${release[@]}" config --quiet ;;
+    status) "${base[@]}" ps; slot=$(active_slot); if [[ "$slot" = blue || "$slot" = green ]]; then select_slot "$slot"; "${release[@]}" --profile workers ps; fi ;;
+    logs) shift; if [[ "${1:-}" = caddy || "${1:-}" = postgres ]]; then "${base[@]}" logs --tail=100 "$@"; else slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" --profile workers logs --tail=100 "$@"; fi ;;
+    manage) shift; slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" exec django python manage.py "$@" ;;
+    *) echo '사용법: scripts/production {deploy|rollback|backup|check|status|logs [서비스]|manage 명령}' >&2; exit 1 ;;
 esac
