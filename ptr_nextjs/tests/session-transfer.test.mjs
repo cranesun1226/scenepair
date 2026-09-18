@@ -47,6 +47,11 @@ test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
   assert.equal(asCreatorSession({ ...creator, csrf_token: "" }), null);
   assert.equal(asCreatorSession({ ...creator, contact: null }), null);
   assert.equal(asCreatorSession({ ...creator, kakao_configured: "yes" }), null);
+  assert.deepEqual(
+    asCreatorSession({ ...creator, analytics_id: "opaque-id" }),
+    { ...creator, analytics_id: "opaque-id" },
+  );
+  assert.equal(asCreatorSession({ ...creator, analytics_id: 7 }), null);
   assert.equal(asCreatorSession(null), null);
 
   const business = {
@@ -57,8 +62,13 @@ test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
     contact: { email: "", email_enabled: false, email_verified: false, email_available: false },
   };
   assert.deepEqual(asBusinessSession(business), business);
+  assert.deepEqual(
+    asBusinessSession({ ...business, analytics_id: null }),
+    { ...business, analytics_id: null },
+  );
   assert.equal(asBusinessSession({ ...business, business: "이름" }), null);
   assert.equal(asBusinessSession({ ...business, oauth_configured: 1 }), null);
+  assert.equal(asBusinessSession({ ...business, analytics_id: 7 }), null);
 });
 
 test("Django Set-Cookie를 응답 쿠키 옵션으로 옮긴다", () => {

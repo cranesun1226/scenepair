@@ -91,6 +91,37 @@ a {
   transform: translateY(0);
 }
 
+.consent-banner {
+  position: fixed;
+  z-index: 20;
+  inset-inline: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.consent-banner p {
+  margin: 0;
+  flex: 1 1 320px;
+}
+
+.consent-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
 .site-footer,
 .pivot-page {
   width: min(1120px, calc(100% - 48px));

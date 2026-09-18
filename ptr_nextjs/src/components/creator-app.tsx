@@ -15,6 +15,7 @@ import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel
 import { countryLabel } from "@/lib/creator-labels";
 
 import { notifyThreadChange, useUrlTab } from "./use-url-tab";
+import { PostHogSync } from "./posthog-sync";
 
 type Session = CreatorSession;
 type SyncStatus = { status: string; error_code: string };
@@ -171,7 +172,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const summary = reports.summary?.rows[0];
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
-  if (!session) return <SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" homeUrl={mainSiteUrl} />;
+  if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" homeUrl={mainSiteUrl} /></>;
   return <AppShell homeUrl={mainSiteUrl} wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user ? {
     role: "creator", userName: session.user.name, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
     onBellOpenChange: setBellOpen, onReadNotification: readNotification,
@@ -179,6 +180,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
     onLogout: () => void act("auth/logout/", {}, true),
     navigation: connecting ? undefined : { value: tab, onChange: key => { setTab(key); setError(""); } },
   } : undefined}>
+    <PostHogSync analyticsId={session.analytics_id ?? null} surface="influencer" role={session.user ? "creator" : null} />
     {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="대시보드를 불러오고 있습니다…" /> : <>
       {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
       {connecting ? <section className="connect-panel channel-confirm"><h2>채널 연결 확인</h2><p>선택한 채널의 분석 데이터를 수집합니다. 다른 채널은 연결 후 추가할 수 있습니다.</p>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { publicPageMetadata } from "@/lib/site";
 import { currentSurface } from "@/lib/surface";
+import { ConsentSettings } from "@/components/consent-settings";
 
 export async function generateMetadata(): Promise<Metadata> {
   if (await currentSurface() !== "main") return { robots: { index: false, follow: false } };
@@ -14,6 +15,7 @@ export default function Privacy() {
     <h2>접근 권한과 보관</h2><p>가입·로그인은 카카오를 통해 진행하며, 카카오 인증 토큰은 계정 확인에만 사용하고 보관하지 않습니다. YouTube 연결을 선택한 경우에만 채널·시청 통계의 읽기 전용 권한과 연결 주체 확인 권한을 요청합니다. YouTube 계정으로 포투런 계정을 생성하지 않습니다. 자동 수집에 필요한 연결 정보는 서버에 암호화해 저장하며, 브라우저에 제공하지 않습니다. 분석 데이터는 30일 이내 갱신하거나 삭제합니다. 가입·로그인에는 카카오 서비스를, YouTube 데이터 수집에는 Google 서비스를 이용합니다.</p>
     <p>기업도 카카오로 가입하며, 회사 이메일 수신 확인 또는 자료 검수로 기업을 별도 인증합니다. 기업 가입·인증에는 YouTube 권한을 요청하지 않습니다. 기업 인증자료는 공개 URL 없이 저장하고 권한이 있는 운영자만 다운로드할 수 있습니다. 검수 처리 후 30일이 지난 자료는 삭제하며, 제출한 기업은 기업 화면에서 자료를 먼저 삭제할 수 있습니다. 서비스 내 알림은 90일간 보관합니다. 계정·캠페인·거래 기록의 삭제나 개인정보 문의는 제안의 협의 창구를 통해 운영팀에 요청할 수 있습니다.</p>
     <h2>기업 공유와 동의 철회</h2><p>매칭에 참여하면 포투런 운영팀이 채널 분석과 협업 조건을 검토합니다. 제안에 참여 의향을 전달하는 행동 자체가 해당 기업에 채널 이름·주소·보수·일정·아이디어를 공유하는 동의로 처리됩니다. 최근 28일 성과와 시청자 통계는 선택해 공유할 수 있습니다. 제안에서 정보 공유를 철회하거나 협업 참여를 중단하면 기업의 분석 정보 접근을 중단합니다. 연락 이메일은 협의 중인 상대방과 양쪽이 공유를 승인한 경우에만 표시합니다. 이미 상대방이 확인·저장한 정보까지 회수할 수는 없습니다.</p>
+    <h2>이용 분석 수집 설정</h2><p>서비스 개선을 위한 익명 이용 분석(PostHog)은 허용한 경우에만 수집합니다. 페이지 조회·클릭·세션 재생이 대상이며, 입력값·연락처·메시지·첨부 파일명은 수집하지 않습니다. URL의 쿼리 문자열도 수집 전에 제거합니다.</p><ConsentSettings />
     <h2>연결 해제와 삭제</h2><p>이메일 알림은 설정에서 중단할 수 있고, 연락처는 카카오 계정에서 관리됩니다. 카카오에서 포투런 연결을 해제하면 웹훅으로 계정 접근을 중지하고 연락처·YouTube 데이터·수집 작업을 정리합니다. 진행 중인 기업·캠페인·거래 기록은 자동으로 지우지 않으며 운영팀에 삭제를 요청할 수 있습니다.</p><p>채널 탭의 연결에서 채널 연결을 해제하거나 저장 데이터를 삭제할 수 있습니다. 로컬 데이터와 수집 작업은 즉시 삭제·중단하고, 마지막 채널의 Google 승인 철회는 서버에서 처리하며 실패 시 재시도합니다. 같은 Google 계정의 다른 채널은 재연결이 필요할 수 있습니다. YouTube 원본 영상이나 채널은 삭제하지 않습니다.</p>
     <p>Google에서도 <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">앱 접근 권한을 철회</a>할 수 있습니다. <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google 개인정보처리방침</a>과 <a href="https://www.kakao.com/policy/privacy" target="_blank" rel="noreferrer">카카오 개인정보처리방침</a>도 확인해 주세요.</p>
     <p className="small-muted">현재 초기 서비스의 개인정보 처리 안내입니다. 공개 출시 전 운영자 정보와 개인정보 문의 창구를 포함한 정식 개인정보처리방침을 확정합니다.</p><a href="/">돌아가기</a>

@@ -9,10 +9,19 @@ const config: NextConfig = {
   skipTrailingSlashRedirect: true,
   async rewrites() {
     const api = process.env.API_ORIGIN || "http://127.0.0.1:8100";
+    // src/lib/posthog.ts의 POSTHOG_PROXY_PATH와 동일하게 유지한다(일치 테스트 있음).
+    const posthogPath = "/phx-relay";
+    const posthogApi = (process.env.POSTHOG_HOST || "https://us.i.posthog.com").replace(/\/$/, "");
+    const posthogAssets = posthogApi.includes(".i.posthog.com")
+      ? posthogApi.replace(".i.posthog.com", "-assets.i.posthog.com")
+      : posthogApi;
     return [
       { source: "/api/:path*/", destination: `${api}/api/:path*/` },
       { source: "/admin/:path*/", destination: `${api}/admin/:path*/` },
       { source: "/static/:path*", destination: `${api}/static/:path*` },
+      { source: `${posthogPath}/static/:path*`, destination: `${posthogAssets}/static/:path*` },
+      { source: `${posthogPath}/array/:path*`, destination: `${posthogAssets}/array/:path*` },
+      { source: `${posthogPath}/:path*`, destination: `${posthogApi}/:path*` },
     ];
   },
   async headers() {
