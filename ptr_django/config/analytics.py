@@ -89,8 +89,11 @@ def _jsonable(value):
 
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
-    if isinstance(value, (uuid.UUID, decimal.Decimal)):
+    if isinstance(value, uuid.UUID):
         return str(value)
+    if isinstance(value, decimal.Decimal):
+        # 금액 집계가 깨지지 않도록 숫자형을 유지한다.
+        return int(value) if value == value.to_integral_value() else float(value)
     if isinstance(value, (datetime.datetime, datetime.date)):
         return value.isoformat()
     if isinstance(value, dict):

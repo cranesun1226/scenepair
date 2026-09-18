@@ -9,11 +9,13 @@ export const POSTHOG_CONSENT_COOKIE = "porturun_analytics_consent";
 export const POSTHOG_REDACTED = "[REDACTED]";
 
 const QUERY_RE = /\?[^#\s]*/;
+// `#section` 같은 앵커는 살리고 `#access_token=...` 같은 토큰 프래그먼트만 지운다.
+const FRAGMENT_TOKEN_RE = /#[^#\s]*=[^#\s]*/;
 
 export type ConsentChoice = "granted" | "denied";
 
 export function stripPostHogQuery(value: string): string {
-  return value.replace(QUERY_RE, `?${POSTHOG_REDACTED}`);
+  return value.replace(QUERY_RE, `?${POSTHOG_REDACTED}`).replace(FRAGMENT_TOKEN_RE, `#${POSTHOG_REDACTED}`);
 }
 
 function sanitizeUrlProperty(value: unknown): unknown {
@@ -26,6 +28,7 @@ function sanitizeUrlProperty(value: unknown): unknown {
  */
 export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult | null {
   if (!event) return event;
+  if (!event.properties) event.properties = {};
   const properties = event.properties as Record<string, unknown>;
   properties.$current_url = sanitizeUrlProperty(properties.$current_url);
   properties.$referrer = sanitizeUrlProperty(properties.$referrer);

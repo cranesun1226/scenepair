@@ -20,6 +20,14 @@ test("URL 쿼리를 흔적만 남기고 지운다", () => {
     "https://app.example.com/connect/?[REDACTED]",
   );
   assert.equal(stripPostHogQuery("https://app.example.com/plain/"), "https://app.example.com/plain/");
+  assert.equal(
+    stripPostHogQuery("https://app.example.com/cb/#access_token=secret"),
+    "https://app.example.com/cb/#[REDACTED]",
+  );
+  assert.equal(
+    stripPostHogQuery("https://app.example.com/x/#section"),
+    "https://app.example.com/x/#section",
+  );
 });
 
 test("전송 직전에 URL·리퍼러·요소 href 쿼리를 치환한다", () => {
@@ -37,6 +45,8 @@ test("전송 직전에 URL·리퍼러·요소 href 쿼리를 치환한다", () =
   assert.equal(event.properties.$elements[0].href, "https://app.example.com/x/?[REDACTED]");
   assert.equal(event.properties.$elements[1].tag_name, "button");
   assert.equal(sanitizePostHogEvent(null), null);
+  const bare = sanitizePostHogEvent({ uuid: "u", event: "$pageview", properties: undefined });
+  assert.deepEqual(bare.properties.$current_url, undefined);
 });
 
 test("리플레이 네트워크 기록에서 본문을 버리고 URL 쿼리를 지운다", () => {

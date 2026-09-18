@@ -117,7 +117,12 @@ class CaptureTests(TestCase):
                 capture_event(
                     request,
                     "offer_created",
-                    {"offer_id": offer_id, "amount": Decimal("1000"), "drop": None},
+                    {
+                        "offer_id": offer_id,
+                        "amount": Decimal("1000"),
+                        "ratio": Decimal("1.5"),
+                        "drop": None,
+                    },
                 )
             )
         self.assertEqual(len(fake.captures), 1)
@@ -127,7 +132,8 @@ class CaptureTests(TestCase):
         self.assertEqual(kwargs["properties"]["surface"], "advertiser")
         self.assertEqual(kwargs["properties"]["role"], "business")
         self.assertEqual(kwargs["properties"]["offer_id"], str(offer_id))
-        self.assertEqual(kwargs["properties"]["amount"], "1000")
+        self.assertEqual(kwargs["properties"]["amount"], 1000)
+        self.assertEqual(kwargs["properties"]["ratio"], 1.5)
         self.assertNotIn("drop", kwargs["properties"])
         self.assertFalse(kwargs["disable_geoip"])
 

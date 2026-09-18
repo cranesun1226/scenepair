@@ -28,7 +28,7 @@
 |---|---|---|---|
 | `auth_signed_up` | `accounts/views.py` `callback` 신규 분기 | `surface`, `role`, `method=kakao` | |
 | `auth_logged_in` | `accounts/views.py` `callback` 기존 분기 | `surface`, `role`, `method=kakao` | |
-| `auth_logged_out` | `matching/views.py` `business_logout` (+ 크리에이터 로그아웃이 있으면 동일) | `surface`, `role` | 세션 파기 전 캡처 |
+| `auth_logged_out` | `matching/views.py` `business_logout`, `creators/views.py` `signout` | `surface`, `role` | 세션 파기 전 캡처 |
 | `creator_youtube_connected` | `creators/views.py` `confirm_connection` | `surface`, `channel_count` | 채널 ID는 싣지 않음 |
 | `business_profile_submitted` | `matching/views.py` `submit_document`의 `IN_REVIEW` 진입 시 | `surface` | 재진입이면 다시 찍힘 |
 | `business_verified` | `matching/admin.py` 기업 승인 저장 | `surface=advertiser`, `role=business` | 운영자 행위라 동의 게이트 예외, 귀속은 기업 유저 |
