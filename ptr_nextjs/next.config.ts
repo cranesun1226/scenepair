@@ -1,3 +1,4 @@
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
@@ -28,4 +29,11 @@ const config: NextConfig = {
   },
 };
 
-export default config;
+// SENTRY_AUTH_TOKEN이 없으면 소스맵 업로드만 건너뛰고 빌드는 그대로 통과한다.
+export default withSentryConfig(config, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  tunnelRoute: "/sentry-tunnel",
+});

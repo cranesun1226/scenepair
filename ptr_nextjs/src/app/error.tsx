@@ -1,6 +1,18 @@
 "use client";
 
-export default function ErrorPage({ reset }: { reset: () => void }) {
+import * as Sentry from "@sentry/nextjs";
+import { useEffect } from "react";
+
+export default function ErrorPage({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  useEffect(() => {
+    Sentry.captureException(error);
+  }, [error]);
   return (
     <main id="main" className="pivot-page error-page">
       <h1>화면을 불러오지 못했습니다.</h1>
