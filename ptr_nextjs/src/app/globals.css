@@ -726,10 +726,12 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .workspace-list-header { display: flex; flex-direction: column; gap: 14px; padding: 20px 16px 16px; }
 .workspace-list-header h2, .workspace-context-top h2 { margin: 0; font-size: 19px; letter-spacing: -.03em; }
 .workspace-list-header .button { width: 100%; }
-.workspace-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 14px; border-bottom: 1px solid var(--line); }
-.workspace-filters button { border: 1px solid var(--line); border-radius: 999px; background: white; padding: 6px 10px; font: inherit; font-size: 11px; color: var(--muted); cursor: pointer; }
-.workspace-filters button.active { background: var(--ink); border-color: var(--ink); color: white; }
-.workspace-room-list { overflow-y: auto; flex: 1; }
+.workspace-room-list { overflow-y: auto; flex: 1; border-top: 1px solid var(--line); }
+.workspace-section-title { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 14px 6px; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; color: var(--muted); }
+.workspace-section-count { min-width: 20px; height: 18px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 999px; background: var(--neutral-soft); color: var(--muted); font-size: 10px; font-weight: 800; }
+.workspace-history { border-top: 1px solid var(--line); margin-top: 6px; }
+.workspace-history > summary { cursor: pointer; list-style: none; }
+.workspace-history > summary::-webkit-details-marker { display: none; }
 .workspace-room-item { width: 100%; min-height: 94px; display: flex; align-items: flex-start; gap: 10px; padding: 14px 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .workspace-room-item:hover, .workspace-room-item.selected { background: var(--brand-soft); }
 .workspace-room-icon { flex: 0 0 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--green); color: white; font-size: 13px; font-weight: 700; }
@@ -742,6 +744,9 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .workspace-room-top { display: flex; align-items: baseline; gap: 8px; }
 .workspace-room-top strong { flex: 1; min-width: 0; }
 .workspace-room-top time { flex-shrink: 0; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.workspace-room-meta { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.workspace-dday { font-size: 10px; font-weight: 800; white-space: nowrap; color: var(--warn); background: var(--warn-soft); padding: 2px 7px; border-radius: 999px; }
+.workspace-dday.urgent { color: var(--danger); background: var(--danger-soft); }
 .workspace-room-copy .status-badge { font-size: 10px; line-height: 1.5; padding: 1px 7px; margin-right: 6px; vertical-align: 1px; }
 .workspace-list-empty { padding: 22px; color: var(--muted); font-size: 13px; }
 .workspace-main { display: flex; flex-direction: column; overflow-y: auto; }
@@ -755,6 +760,14 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .workspace-next-action strong { font-size: 14px; }
 .workspace-next-action small { color: var(--muted); font-size: 11px; }
 .workspace-room-heading { padding: 6px 20px 14px; border-bottom: 1px solid var(--line); }
+.workspace-room-header { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.workspace-room-avatar { flex-shrink: 0; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: var(--green-soft); color: var(--green); font-size: 15px; font-weight: 800; }
+.workspace-room-identity { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.workspace-room-identity strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-room-identity small { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-room-header .status-badge, .workspace-room-header .button { flex-shrink: 0; }
+.offer-detail { display: flex; flex-direction: column; gap: 14px; }
+.offer-detail .detail-list { margin: 0; }
 .workspace-room-heading span { font-size: 11px; color: var(--muted); }
 .workspace-room-heading h2 { margin: 3px 0 0; font-size: 19px; }
 .workspace-offer-room, .consultation-room { display: flex; flex: 1; min-height: 0; flex-direction: column; }

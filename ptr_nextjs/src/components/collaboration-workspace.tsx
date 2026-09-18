@@ -1,17 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { timestamp } from "@/lib/creator-api";
+import { number, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Campaign, type Consultation, type NextAction, type Offer, type RoomMessage, type SchedulePlan } from "@/lib/matching-api";
 import { validateScheduleInput } from "@/lib/safety";
-import { offerStage, timeAgo, type StageTone } from "@/lib/thread-format";
+import { dDay, offerStage, timeAgo, type StageTone } from "@/lib/thread-format";
 import { CollabRoom } from "./collab-room";
 import { OfferCard } from "./matching-shared";
-import { Badge } from "./ui";
+import { Badge, Modal } from "./ui";
 import { THREAD_EVENT, useIsomorphicLayoutEffect } from "./use-url-tab";
 
 type Side = "business" | "creator";
-type RoomItem = { id: string; kind: "campaign" | "offer"; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; lastText: string; lastAt: string | null; unread: number; action: NextAction; campaign?: Campaign; offer?: Offer };
+type RoomItem = { id: string; kind: "campaign" | "offer"; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; dDayLabel: string | null; dDayUrgent: boolean; lastText: string; lastAt: string | null; unread: number; action: NextAction; campaign?: Campaign; offer?: Offer };
+const EXPIRING_OFFER = ["APPLIED", "SENT", "COUNTER", "INTERESTED"];
 const ACTORS: Record<string, string> = { business: "광고주", creator: "크리에이터", operator: "포투런", none: "완료" };
 const SCHEDULE_ROWS: { key: keyof SchedulePlan; label: string }[] = [
   { key: "brief_due_at", label: "가이드 전달" },
@@ -31,18 +32,20 @@ function buildItems(side: Side, campaigns: Campaign[], offers: Offer[]): RoomIte
   const requests: RoomItem[] = side === "business" ? campaigns.map(campaign => ({
     id: `campaign:${campaign.id}`, kind: "campaign", campaign,
     title: campaign.title || campaign.brand || "작성 중인 의뢰", subtitle: campaign.mode === "DIRECT" ? "직접 거래" : "포투런 상담",
-    status: campaign.status, stage: campaign.status_label, stageTone: "neutral",
+    status: campaign.status, stage: campaign.status_label, stageTone: "neutral", dDayLabel: null, dDayUrgent: false,
     lastText: campaign.consultation?.last_text || campaign.public_note || campaign.status_label,
     lastAt: campaign.consultation?.last_at || campaign.created_at, unread: campaign.consultation?.unread || 0,
     action: campaign.next_action,
   })) : [];
   const proposals: RoomItem[] = offers.map(offer => {
     const stage = offerStage(offer.status);
+    const due = EXPIRING_OFFER.includes(offer.status) ? dDay(offer.expires_at) : null;
     return {
       id: `offer:${offer.id}`, kind: "offer", offer,
       title: side === "business" ? offer.channel_title : offer.campaign.brand,
       subtitle: offer.campaign.title || offer.campaign.brand,
       status: offer.status, stage: stage?.label || offer.status_label, stageTone: stage?.tone || "neutral",
+      dDayLabel: due?.label || null, dDayUrgent: due?.urgent || false,
       lastText: offer.room?.last_text || offer.operator_note || offer.status_label,
       lastAt: offer.room?.last_at || offer.updated_at, unread: offer.room?.unread || 0,
       action: offer.next_action,
@@ -184,10 +187,55 @@ function DirectCampaignPanel({ campaign, offers }: { campaign: Campaign; offers:
   </div>;
 }
 
+function byRecent(a: RoomItem, b: RoomItem) {
+  return new Date(b.lastAt || 0).getTime() - new Date(a.lastAt || 0).getTime();
+}
+
+function RoomRow({ item, side, selected, onOpen }: { item: RoomItem; side: Side; selected: boolean; onOpen: (item: RoomItem) => void }) {
+  return <button className={`workspace-room-item${selected ? " selected" : ""}`} onClick={() => onOpen(item)}><span className="workspace-room-icon">{item.kind === "campaign" ? "P" : item.title.charAt(0)}</span><span className="workspace-room-copy"><span className="workspace-room-top"><strong>{item.title}</strong><span className="workspace-room-meta">{item.dDayLabel ? <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>{item.dDayLabel}</span> : null}<time dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span></span><small><Badge tone={item.stageTone}>{item.stage}</Badge>{item.subtitle}</small><span>{item.lastText}</span>{isMine(item, side) ? <em>내 행동: {item.action.label}</em> : null}</span>{item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>{item.unread > 9 ? "9+" : item.unread}</b> : null}</button>;
+}
+
+function RoomSection({ title, items, side, currentId, onOpen }: { title: string; items: RoomItem[]; side: Side; currentId: string; onOpen: (item: RoomItem) => void }) {
+  if (!items.length) return null;
+  return <div className="workspace-section"><h3 className="workspace-section-title">{title}<span className="workspace-section-count">{items.length}</span></h3>{items.map(item => <RoomRow key={item.id} item={item} side={side} selected={currentId === item.id} onOpen={onOpen} />)}</div>;
+}
+
+function OfferRoomHeader({ offer, side, onDetail }: { offer: Offer; side: Side; onDetail: () => void }) {
+  const name = side === "business" ? offer.channel_title : offer.campaign.brand;
+  const stage = offerStage(offer.status);
+  return <div className="workspace-room-header">
+    <span className="workspace-room-avatar" aria-hidden="true">{name.charAt(0)}</span>
+    <span className="workspace-room-identity"><strong>{name}</strong><small>{offer.campaign.title || offer.campaign.brand}</small></span>
+    {stage ? <Badge tone={stage.tone}>{stage.label}</Badge> : <Badge tone="neutral">{offer.status_label}</Badge>}
+    <button type="button" className="button quiet" onClick={onDetail}>{side === "business" ? "제안 요약" : "공고 보기"}</button>
+  </div>;
+}
+
+function OfferDetailBody({ offer, side }: { offer: Offer; side: Side }) {
+  if (side === "business") {
+    return <div className="offer-detail">
+      <dl className="detail-list">
+        <div><dt>채널</dt><dd>{offer.channel_title}</dd></div>
+        {offer.proposed_fee ? <div><dt>제안 보수</dt><dd>{number(offer.proposed_fee)}원</dd></div> : null}
+        {offer.creator_fee ? <div><dt>희망 보수</dt><dd>{number(offer.creator_fee)}원</dd></div> : null}
+        {offer.idea ? <div><dt>아이디어·조건</dt><dd className="preserve-text">{offer.idea}</dd></div> : null}
+        {offer.available_schedule ? <div><dt>가능 일정</dt><dd>{offer.available_schedule}</dd></div> : null}
+        {offer.business_note ? <div><dt>제안 메시지</dt><dd className="preserve-text">{offer.business_note}</dd></div> : null}
+      </dl>
+      {offer.channel_youtube_id ? <a href={`https://www.youtube.com/channel/${encodeURIComponent(offer.channel_youtube_id)}`} target="_blank" rel="noreferrer">YouTube 채널 보기 ↗</a> : null}
+    </div>;
+  }
+  const campaign = offer.campaign;
+  return <div className="offer-detail">
+    <dl className="detail-list">{[["브랜드·제품", campaign.brand], ["목표", campaign.objective], ["목표 시청자", campaign.audience], ["기업 총예산", `${number(campaign.budget_min)}~${number(campaign.budget_max)}원`], ["콘텐츠 형식", campaign.format], ["일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
+    {campaign.product_url ? <a href={campaign.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
+  </div>;
+}
+
 export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onChanged, onNew, onEdit, onClose, onPublish, onProfile, onDiscover, onMarket }: { side: Side; campaigns?: Campaign[]; offers: Offer[]; csrf: string; onChanged: () => Promise<void>; onNew?: () => void; onEdit?: (campaign: Campaign) => void; onClose?: (campaign: Campaign) => void; onPublish?: (campaign: Campaign, publish: boolean) => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void }) {
   const [selected, setSelected] = useState("");
-  const [filter, setFilter] = useState("all");
   const [error, setError] = useState("");
+  const [detail, setDetail] = useState<Offer | null>(null);
   const [mobileDetail, setMobileDetail] = useState(false);
   const reloadRef = useRef(onChanged);
   useEffect(() => { reloadRef.current = onChanged; }, [onChanged]);
@@ -196,19 +244,19 @@ export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onC
     return () => clearInterval(timer);
   }, []);
   const items = useMemo(() => buildItems(side, campaigns, offers), [side, campaigns, offers]);
-  const active = useMemo(() => items.filter(item => !isHistory(item)).sort((a, b) => Number(isMine(b, side)) - Number(isMine(a, side)) || new Date(b.lastAt || 0).getTime() - new Date(a.lastAt || 0).getTime()), [items, side]);
-  const history = useMemo(() => items.filter(isHistory).sort((a, b) => new Date(b.lastAt || 0).getTime() - new Date(a.lastAt || 0).getTime()), [items]);
-  const visible = filter === "needs" ? active.filter(item => isMine(item, side)) : filter === "active" ? active : filter === "history" ? history : [...active, ...history];
-  // 필터로 현재 항목이 숨겨져도 목록과 상세가 서로 다른 협업을 가리키지 않도록 한다.
-  const current = visible.find(item => item.id === selected) || visible[0] || null;
+  const mine = useMemo(() => items.filter(item => item.kind === "offer" && !isHistory(item) && isMine(item, side)).sort(byRecent), [items, side]);
+  const progressing = useMemo(() => items.filter(item => item.kind === "offer" && !isHistory(item) && !isMine(item, side)).sort(byRecent), [items, side]);
+  const requests = useMemo(() => items.filter(item => item.kind === "campaign" && !isHistory(item)).sort(byRecent), [items]);
+  const history = useMemo(() => items.filter(isHistory).sort(byRecent), [items]);
+  const ordered = useMemo(() => [...mine, ...progressing, ...requests, ...history], [mine, progressing, requests, history]);
+  const current = ordered.find(item => item.id === selected) || ordered[0] || null;
   const currentId = current?.id || "";
-  const filterHasNoItems = items.length > 0 && visible.length === 0;
 
   useIsomorphicLayoutEffect(() => {
     const fromUrl = new URLSearchParams(window.location.search).get("thread") || "";
     if (items.some(item => item.id === fromUrl)) { setSelected(fromUrl); setMobileDetail(true); }
-    else if (!selected || !items.some(item => item.id === selected)) setSelected(active[0]?.id || history[0]?.id || "");
-  }, [items, active, history, selected]);
+    else if (!selected || !items.some(item => item.id === selected)) setSelected(ordered[0]?.id || "");
+  }, [items, ordered, selected]);
   useEffect(() => {
     const handle = () => {
       const fromUrl = new URLSearchParams(window.location.search).get("thread") || "";
@@ -230,21 +278,26 @@ export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onC
     window.history.replaceState(null, "", url);
   }
   return <section className={`collaboration-workspace${mobileDetail ? " mobile-detail" : ""}`} aria-label="채팅">
-    <aside className="workspace-list"><div className="workspace-list-header"><h2>채팅</h2>{side === "business" && onNew ? <button className="button primary" onClick={onNew}>+ 새 의뢰</button> : null}</div>
-      <div className="workspace-filters" role="group" aria-label="채팅 목록 필터">{[["all", "전체"], ["needs", "응답 필요"], ["active", "진행 중"], ["history", "완료·종료"]].map(([key, label]) => <button key={key} type="button" className={filter === key ? "active" : ""} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}{key === "needs" ? ` ${active.filter(item => isMine(item, side)).length}` : ""}</button>)}</div>
-      <div className="workspace-room-list">{visible.length ? visible.map(item => <button className={`workspace-room-item${currentId === item.id ? " selected" : ""}`} key={item.id} onClick={() => open(item)}><span className="workspace-room-icon">{item.kind === "campaign" ? "P" : item.title.charAt(0)}</span><span className="workspace-room-copy"><span className="workspace-room-top"><strong>{item.title}</strong><time dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span><small><Badge tone={item.stageTone}>{item.stage}</Badge>{item.subtitle}</small><span>{item.lastText}</span>{isMine(item, side) ? <em>내 행동: {item.action.label}</em> : null}</span>{item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>{item.unread > 9 ? "9+" : item.unread}</b> : null}</button>) : <p className="workspace-list-empty">표시할 협업이 없습니다.</p>}</div>
+    <aside className="workspace-list"><div className="workspace-list-header"><h2>채팅</h2></div>
+      <div className="workspace-room-list">{ordered.length ? <>
+        <RoomSection title="응답 필요" items={mine} side={side} currentId={currentId} onOpen={open} />
+        <RoomSection title="진행 중" items={progressing} side={side} currentId={currentId} onOpen={open} />
+        {side === "business" ? <RoomSection title="내 의뢰·상담" items={requests} side={side} currentId={currentId} onOpen={open} /> : null}
+        <div className="workspace-section"><details className="workspace-history" open={!mine.length && !progressing.length && !requests.length}><summary className="workspace-section-title">완료·종료{history.length ? <span className="workspace-section-count">{history.length}</span> : null}</summary>{history.length ? history.map(item => <RoomRow key={item.id} item={item} side={side} selected={currentId === item.id} onOpen={open} />) : <p className="workspace-list-empty">완료·종료된 협업이 없습니다.</p>}</details></div>
+      </> : <p className="workspace-list-empty">아직 협업이 없습니다.</p>}</div>
     </aside>
     <div className="workspace-main">{current ? <><div className="workspace-mobile-back"><button className="button quiet" onClick={back}>← 채팅 목록</button></div>
       {error ? <div role="alert" className="notice">{error}</div> : null}
       <NextActionCard action={current.action} side={side} />
       {current.offer?.schedule_pending ? <details className="workspace-main-schedule"><summary>일정안 v{current.offer.schedule_pending.version} 확인</summary><SchedulePanel key={current.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details> : null}
       {current.kind === "campaign" && current.campaign ? current.campaign.status === "DRAFT" ? <div className="workspace-empty-detail"><h2>{current.title}</h2><p>{current.campaign.mode === "DIRECT" ? "의뢰를 접수하면 크리에이터에게 바로 공개됩니다." : "의뢰 내용을 작성하면 포투런 상담방이 열립니다."}</p><button className="button primary" onClick={() => onEdit?.(current.campaign!)}>의뢰서 이어쓰기</button></div> : current.campaign.mode === "DIRECT" ? <DirectCampaignPanel campaign={current.campaign} offers={offers} /> : <ConsultationRoom key={current.id} campaign={current.campaign} csrf={csrf} onChanged={onChanged} onError={setError} /> : null}
-      {current.kind === "offer" && current.offer ? ["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-offer-room"><div className="workspace-room-heading"><span>{current.subtitle}</span><h2>{current.title}</h2></div><CollabRoom key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div> : <div className="workspace-offer-intro"><h2>{current.title}</h2><p>{current.offer.status === "APPLIED" ? side === "business" ? "지원 내용을 확인하고 협의할 후보를 선택하세요." : "기업이 지원을 검토하고 있습니다. 검토 전에는 지원을 수정하거나 철회할 수 있습니다." : side === "business" && current.offer.status === "SENT" && current.offer.source === "BUSINESS_SOURCED" ? "크리에이터의 응답을 기다리고 있습니다. 응답 전에는 제안을 철회할 수 있습니다." : side === "creator" && current.offer.status === "SENT" && current.offer.source === "BUSINESS_SOURCED" ? "기업이 직접 보낸 제안입니다. 조건을 확인하고 응답하세요." : "제안 내용과 진행 기록을 확인하세요."}</p><OfferCard key={current.id} offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}
-    </> : <div className="workspace-empty-detail"><h2>{filterHasNoItems ? "이 필터에 해당하는 협업이 없습니다" : "아직 시작된 대화가 없어요"}</h2><p>{filterHasNoItems ? "전체 협업을 선택하면 다른 상태의 협업도 확인할 수 있습니다." : side === "business" ? "조건에 맞는 크리에이터를 찾아 제안하면 여기서 대화가 시작됩니다." : "공개 캠페인을 둘러보고 지원하면 여기서 대화가 시작됩니다."}</p>{filterHasNoItems ? <button className="button quiet" onClick={() => setFilter("all")}>전체 협업 보기</button> : side === "business" ? <div className="empty-actions">{onDiscover ? <button className="button primary" onClick={onDiscover}>크리에이터 섭외하기</button> : null}{onNew ? <button className={onDiscover ? "button quiet" : "button primary"} onClick={onNew}>의뢰 작성하기</button> : null}</div> : <div className="empty-actions">{onMarket ? <button className="button primary" onClick={onMarket}>캠페인 둘러보기</button> : null}<button className={onMarket ? "button quiet" : "button primary"} onClick={onProfile}>협업 조건 등록하기</button></div>}</div>}</div>
+      {current.kind === "offer" && current.offer ? ["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-offer-room"><OfferRoomHeader offer={current.offer} side={side} onDetail={() => setDetail(current.offer || null)} /><CollabRoom key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div> : <div className="workspace-offer-intro"><h2>{current.title}</h2><p>{current.offer.status === "APPLIED" ? side === "business" ? "지원 내용을 확인하고 협의할 후보를 선택하세요." : "기업이 지원을 검토하고 있습니다. 검토 전에는 지원을 수정하거나 철회할 수 있습니다." : side === "business" && current.offer.status === "SENT" && current.offer.source === "BUSINESS_SOURCED" ? "크리에이터의 응답을 기다리고 있습니다. 응답 전에는 제안을 철회할 수 있습니다." : side === "creator" && current.offer.status === "SENT" && current.offer.source === "BUSINESS_SOURCED" ? "기업이 직접 보낸 제안입니다. 조건을 확인하고 응답하세요." : "제안 내용과 진행 기록을 확인하세요."}</p><OfferCard key={current.id} offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}
+    </> : <div className="workspace-empty-detail"><h2>아직 시작된 대화가 없어요</h2><p>{side === "business" ? "조건에 맞는 크리에이터를 찾아 제안하면 여기서 대화가 시작됩니다." : "공개 캠페인을 둘러보고 지원하면 여기서 대화가 시작됩니다."}</p>{side === "business" ? <div className="empty-actions">{onDiscover ? <button className="button primary" onClick={onDiscover}>크리에이터 섭외하기</button> : null}{onNew ? <button className={onDiscover ? "button quiet" : "button primary"} onClick={onNew}>의뢰 작성하기</button> : null}</div> : <div className="empty-actions">{onMarket ? <button className="button primary" onClick={onMarket}>캠페인 둘러보기</button> : null}<button className={onMarket ? "button quiet" : "button primary"} onClick={onProfile}>협업 조건 등록하기</button></div>}</div>}</div>
     {current ? <aside className="workspace-context"><div className="workspace-context-top"><h2>현황</h2><Badge tone={isHistory(current) ? "neutral" : "info"}>{current.kind === "campaign" ? current.campaign?.status_label : current.offer?.status_label}</Badge></div>
       <NextActionCard action={current.action} side={side} />
       {current.kind === "offer" && current.offer ? <><SchedulePanel key={current.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} />{["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-context-section"><h3>제안·확정 조건</h3><OfferCard key={current.id} offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}</> : null}
       {current.kind === "campaign" && current.campaign ? <div className="workspace-context-section"><h3>의뢰 요약</h3><dl className="schedule-rows"><div><dt>브랜드</dt><dd>{current.campaign.brand}</dd></div><div><dt>콘텐츠</dt><dd>{current.campaign.format || "협의 중"}</dd></div><div><dt>희망 일정</dt><dd>{current.campaign.schedule || "협의 중"}</dd></div><div><dt>공개 상태</dt><dd>{current.campaign.mode === "DIRECT" ? (current.campaign.published_at ? "크리에이터 공개 중" : "비공개") : "운영 중재"}</dd></div></dl>{current.campaign.public_note ? <p>{current.campaign.public_note}</p> : null}{onPublish && current.campaign.mode === "DIRECT" && !["DRAFT", "NEEDS_INFO", "AGREED", "CLOSED", "COMPLETED"].includes(current.campaign.status) ? <button className="button quiet" onClick={() => onPublish(current.campaign!, !current.campaign!.published_at)}>{current.campaign.published_at ? "비공개로 전환" : "캠페인 공개"}</button> : null}{onClose && !["AGREED", "CLOSED", "COMPLETED"].includes(current.campaign.status) ? <button className="button danger" onClick={() => onClose(current.campaign!)}>의뢰 종료</button> : null}</div> : null}
     </aside> : null}
+    {detail ? <Modal title={side === "business" ? "제안 요약" : "캠페인 공고"} onClose={() => setDetail(null)}><OfferDetailBody offer={detail} side={side} /></Modal> : null}
   </section>;
 }
