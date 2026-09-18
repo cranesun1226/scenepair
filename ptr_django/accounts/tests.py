@@ -254,7 +254,7 @@ class AccountTests(TestCase):
         self.assertNotIn("subject_hash", json.dumps(contact))
         self.assertEqual(ContactPreference.objects.get().phone_source, "kakao")
 
-    @override_settings(MATCHING_EMAIL_ENABLED=True)
+    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="smtp.test.invalid")
     def test_email_notifications_need_verified_kakao_email(self):
         browser, user = self.member()
         self.assertEqual(self.post(browser, {"enabled": True}).status_code, 400)
