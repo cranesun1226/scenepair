@@ -9,6 +9,7 @@ import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups } from "./app-sh
 import { BusinessOverview } from "./overview";
 import { CreatorDiscovery } from "./creator-discovery";
 import { CollaborationWorkspace } from "./collaboration-workspace";
+import { BusinessRequests } from "./business-requests";
 import { CampaignComposerModal, type CampaignDraftPayload } from "./campaign-composer";
 import { Badge, ConfirmDialog, FileField, LoadingBlock, LegalNotice } from "./ui";
 
@@ -33,6 +34,7 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
   const [email, setEmail] = useState("");
   const [verificationToken, setVerificationToken] = useState("");
   const [composer, setComposer] = useState<{ campaignId?: string; returnTo: "creators" | null } | null>(null);
+  const [lastRequestId, setLastRequestId] = useState("");
   const [closing, setClosing] = useState<Campaign>();
   const [lastCampaignId, setLastCampaignId] = useState("");
   const uploadRef = useRef<HTMLFormElement>(null);
@@ -93,11 +95,11 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
       const backToCreators = target?.returnTo === "creators" && submit;
       const url = new URL(window.location.href);
       if (backToCreators) { url.searchParams.delete("thread"); setLastCampaignId(saved.campaign.id); }
-      else url.searchParams.set("thread", `campaign:${saved.campaign.id}`);
+      else { url.searchParams.delete("thread"); url.searchParams.set("request", saved.campaign.id); setLastRequestId(saved.campaign.id); }
       window.history.replaceState(null, "", url); notifyThreadChange();
       await reload(); setComposer(null);
       if (backToCreators) { setTab("creators"); setSuccess("캠페인을 공개했습니다. 제안할 크리에이터를 선택해 주세요."); }
-      else { setTab("workspace"); setSuccess(submit ? (saved.campaign.mode === "DIRECT" ? "캠페인을 공개했습니다. 지원이 도착하면 검토해 주세요." : "매칭 요청을 접수했습니다. 포투런 상담방에서 진행 안내를 확인하세요.") : "요청 초안을 저장했습니다."); }
+      else { setTab("requests"); setSuccess(submit ? (saved.campaign.mode === "DIRECT" ? "캠페인을 공개했습니다. 지원이 도착하면 검토해 주세요." : "매칭 요청을 접수했습니다. 포투런 상담방에서 진행 안내를 확인하세요.") : "요청 초안을 저장했습니다."); }
       return "";
     } catch (e) { return (e as Error).message; }
     finally { setBusy(false); }
@@ -133,9 +135,18 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     setError(""); setSuccess("");
   }
 
+  function openCampaignRequest(id: string) {
+    setError(""); setSuccess("");
+    setLastRequestId(id);
+    const url = new URL(window.location.href); url.searchParams.set("request", id);
+    window.history.pushState(null, "", url);
+    setTab("requests");
+  }
+
   function openNotification(target: string) {
     setBellOpen(false); setError(""); setSuccess("");
-    if (target.startsWith("campaign:") || target.startsWith("offer:")) {
+    if (target.startsWith("campaign:")) { openCampaignRequest(target.slice("campaign:".length)); return; }
+    if (target.startsWith("offer:")) {
       const url = new URL(window.location.href); url.searchParams.set("thread", target);
       window.history.pushState(null, "", url);
       notifyThreadChange();
@@ -170,8 +181,9 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
     {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.oauth_configured} business /> : loading ? <LoadingBlock tall label="대시보드를 불러오고 있습니다…" /> : <>
       {verificationToken ? <section className="setup-notice"><p>요청한 회사 이메일의 인증 링크를 확인합니다.</p><button className="button primary" disabled={busy} onClick={async () => { const ok = await act("verification/email/confirm/", { token: verificationToken }, "회사 이메일 확인이 완료되었습니다."); if (ok) { setVerificationToken(""); sessionStorage.removeItem("porturun_company_proof"); window.history.replaceState(null, "", "/"); openCompose(); } }}>회사 이메일 인증 완료하기</button></section> : null}
-      {tab === "overview" ? <BusinessOverview campaigns={campaigns} offers={offers} unread={notifications.filter(item => !item.read_at).length} verified={!!business?.verified} onWorkspace={() => setTab("workspace")} onOpenThread={openThread} onCompose={() => openCompose()} onDiscover={() => setTab("creators")} onCompany={() => setTab("company")} onOpenAlerts={() => setBellOpen(true)} /> : null}
-      {tab === "workspace" ? (!workspaceReady && !campaigns.length && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onProfile={() => setTab("company")} onDiscover={() => setTab("creators")} />) : null}
+      {tab === "overview" ? <BusinessOverview campaigns={campaigns} offers={offers} unread={notifications.filter(item => !item.read_at).length} verified={!!business?.verified} onWorkspace={() => setTab("workspace")} onOpenThread={openThread} onOpenCampaign={openCampaignRequest} onCompose={() => openCompose()} onDiscover={() => setTab("creators")} onRequests={() => setTab("requests")} onCompany={() => setTab("company")} onOpenAlerts={() => setBellOpen(true)} /> : null}
+      {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onProfile={() => setTab("company")} onDiscover={() => setTab("creators")} />) : null}
+      {tab === "requests" ? <BusinessRequests campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onOpenThread={openThread} highlightRequestId={lastRequestId} /> : null}
       {tab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} onNew={() => openCompose(undefined, "creators")} highlightCampaignId={lastCampaignId} /> : null}
       {tab === "company" && business ? <div className="settings-groups">
         <div className="page-header"><div><h2>기업</h2><p>기업 정보가 변경되면 인증을 다시 진행합니다.</p></div><div className="page-header-actions"><Badge tone={business.verified ? "success" : "warn"}>{business.status_label}</Badge></div></div>

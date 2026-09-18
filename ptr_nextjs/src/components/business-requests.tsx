@@ -1,0 +1,112 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { number } from "@/lib/creator-api";
+import type { Campaign, Offer } from "@/lib/matching-api";
+import { offerStage } from "@/lib/thread-format";
+import { ConsultationRoom } from "./collaboration-workspace";
+import { Badge, CAMPAIGN_TONES } from "./ui";
+
+const PUBLISH_HIDDEN = ["DRAFT", "NEEDS_INFO", "AGREED", "CLOSED", "COMPLETED"];
+const CLOSE_HIDDEN = ["AGREED", "CLOSED", "COMPLETED"];
+
+function counts(offers: Offer[], campaignId: string) {
+  const related = offers.filter(offer => offer.campaign.id === campaignId);
+  return {
+    applied: related.filter(offer => offer.status === "APPLIED").length,
+    proposed: related.filter(offer => offer.status === "SENT" && offer.source === "BUSINESS_SOURCED").length,
+    talking: related.filter(offer => ["INTERESTED", "SELECTED", "CONFIRMED"].includes(offer.status)).length,
+  };
+}
+
+function ApplicantList({ campaignId, offers, onOpenThread }: { campaignId: string; offers: Offer[]; onOpenThread: (id: string) => void }) {
+  const related = offers
+    .filter(offer => offer.campaign.id === campaignId)
+    .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+  if (!related.length) return <p className="small-muted">아직 지원·제안 내역이 없습니다.</p>;
+  return <div className="request-applicants"><h4>지원·제안 {related.length}건</h4>
+    <ul className="action-list">{related.map(offer => {
+      const stage = offerStage(offer.status);
+      const fee = offer.creator_fee || offer.proposed_fee;
+      return <li key={offer.id}><button type="button" className="action-item" onClick={() => onOpenThread(`offer:${offer.id}`)}>
+        <span className="action-item-copy"><strong>{offer.channel_title}</strong><small>{stage?.label || offer.status_label}{fee ? ` · ${number(fee)}원` : ""}{offer.room?.unread ? " · 새 메시지" : ""}</small></span>
+        <span className="action-item-go">채팅 열기 →</span>
+      </button></li>;
+    })}</ul>
+  </div>;
+}
+
+/** 광고주의 의뢰 목록. 지원 현황·공개·상담을 의뢰 단위로 관리한다. */
+export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, onEdit, onClose, onPublish, onOpenThread, highlightRequestId = "" }: {
+  campaigns: Campaign[];
+  offers: Offer[];
+  csrf: string;
+  onChanged: () => Promise<void>;
+  onNew: () => void;
+  onEdit: (campaign: Campaign) => void;
+  onClose: (campaign: Campaign) => void;
+  onPublish: (campaign: Campaign, publish: boolean) => void;
+  onOpenThread: (id: string) => void;
+  highlightRequestId?: string;
+}) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const [selected, setSelected] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("request") || "");
+  const [mobileDetail, setMobileDetail] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!campaigns.some(campaign => campaign.id === selected)) setSelected(campaigns[0]?.id || "");
+  }, [campaigns, selected]);
+
+  useEffect(() => {
+    if (highlightRequestId && campaigns.some(campaign => campaign.id === highlightRequestId)) {
+      setSelected(highlightRequestId);
+      setMobileDetail(true);
+    }
+  }, [highlightRequestId, campaigns]);
+
+  useEffect(() => {
+    if (!selected) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("request") !== selected) {
+      url.searchParams.set("request", selected);
+      window.history.replaceState(null, "", url);
+    }
+  }, [selected]);
+
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 700px)").matches) sectionRef.current?.scrollIntoView({ block: "start" });
+  }, [mobileDetail]);
+
+  const current = campaigns.find(campaign => campaign.id === selected) || null;
+
+  return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="내 의뢰">
+    <div className="page-header"><div><h2>내 의뢰</h2><p>의뢰별 지원 현황을 확인하고 상담을 이어가세요.</p></div><div className="page-header-actions"><button className="button primary" onClick={onNew}>+ 새 의뢰</button></div></div>
+    {error ? <div role="alert" className="notice">{error}</div> : null}
+    {!campaigns.length ? <div className="empty-report"><p>아직 작성한 의뢰가 없습니다.</p><p>의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다.</p><button className="button primary" onClick={onNew}>새 의뢰 작성</button></div> : <div className="market-layout">
+      <div className="market-list" role="group" aria-label="내 의뢰 목록">
+        {campaigns.map(campaign => {
+          const count = counts(offers, campaign.id);
+          return <button key={campaign.id} type="button" aria-pressed={campaign.id === selected} className={campaign.id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(campaign.id); setMobileDetail(true); setError(""); }}>
+            <strong>{campaign.title || campaign.brand || "작성 중인 의뢰"}</strong>
+            <small>{campaign.status_label} · {campaign.mode === "DIRECT" ? "직접 거래" : "포투런 상담"}</small>
+            <span>지원 {count.applied} · 제안 {count.proposed} · 협의 {count.talking}</span>
+          </button>;
+        })}
+      </div>
+      {current ? <article className="matching-card market-detail">
+        <button type="button" className="button quiet market-back" onClick={() => setMobileDetail(false)}>← 의뢰 목록</button>
+        <div className="card-heading"><div><p className="eyebrow">{current.mode === "DIRECT" ? "직접 거래" : "포투런 상담"}</p><h3>{current.title || current.brand || "작성 중인 의뢰"}</h3></div><Badge tone={CAMPAIGN_TONES[current.status] || "neutral"}>{current.status_label}</Badge></div>
+        <dl className="detail-list">{[["브랜드", current.brand], ["콘텐츠", current.format || "협의 중"], ["희망 일정", current.schedule || "협의 중"], ["공개 상태", current.mode === "DIRECT" ? (current.published_at ? "크리에이터 공개 중" : "비공개") : "운영 중재"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        {current.public_note ? <p>{current.public_note}</p> : null}
+        <div className="form-actions">
+          {current.status === "DRAFT" ? <button className="button primary" onClick={() => onEdit(current)}>의뢰서 이어쓰기</button> : null}
+          {current.mode === "DIRECT" && !PUBLISH_HIDDEN.includes(current.status) ? <button className="button quiet" onClick={() => onPublish(current, !current.published_at)}>{current.published_at ? "비공개로 전환" : "캠페인 공개"}</button> : null}
+          {!CLOSE_HIDDEN.includes(current.status) ? <button className="button danger" onClick={() => onClose(current)}>의뢰 종료</button> : null}
+        </div>
+        <ApplicantList campaignId={current.id} offers={offers} onOpenThread={onOpenThread} />
+        {current.status !== "DRAFT" && current.mode !== "DIRECT" ? <ConsultationRoom key={current.id} campaign={current} csrf={csrf} onChanged={onChanged} onError={setError} /> : null}
+      </article> : null}
+    </div>}
+  </section>;
+}

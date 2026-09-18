@@ -69,15 +69,17 @@ function businessTasks(campaigns: Campaign[], offers: Offer[]): Task[] {
   return mine.slice(0, 4);
 }
 
-export function BusinessOverview({ campaigns, offers, unread, verified, onWorkspace, onOpenThread, onCompose, onDiscover, onCompany, onOpenAlerts }: {
+export function BusinessOverview({ campaigns, offers, unread, verified, onWorkspace, onOpenThread, onOpenCampaign, onCompose, onDiscover, onRequests, onCompany, onOpenAlerts }: {
   campaigns: Campaign[];
   offers: Offer[];
   unread: number;
   verified: boolean;
   onWorkspace: () => void;
   onOpenThread: (id: string) => void;
+  onOpenCampaign: (id: string) => void;
   onCompose: () => void;
   onDiscover: () => void;
+  onRequests: () => void;
   onCompany: () => void;
   onOpenAlerts: () => void;
 }) {
@@ -96,11 +98,11 @@ export function BusinessOverview({ campaigns, offers, unread, verified, onWorksp
       ]} />
     <OverviewStats stats={[
       { value: String(mineTotal), label: "내 차례", caption: "내가 응답해야 하는 협업", onOpen: onWorkspace },
-      { value: String(activeCampaigns), label: "진행 중 의뢰", caption: "종료 제외 · 채팅에서 확인", onOpen: onWorkspace },
-      { value: String(published), label: "공개 캠페인", caption: "크리에이터에게 공개 중", onOpen: onWorkspace },
+      { value: String(activeCampaigns), label: "진행 중 의뢰", caption: "종료 제외 · 의뢰에서 확인", onOpen: onRequests },
+      { value: String(published), label: "공개 캠페인", caption: "크리에이터에게 공개 중", onOpen: onRequests },
       { value: String(unread), label: "읽지 않은 알림", caption: "알림 패널에서 확인", onOpen: onOpenAlerts },
     ]} />
-    <OverviewTasks tasks={tasks} onOpen={onOpenThread} empty="지금 처리할 항목이 없습니다. 새 의뢰를 접수하면 이곳에 표시됩니다." />
+    <OverviewTasks tasks={tasks} onOpen={id => id.startsWith("campaign:") ? onOpenCampaign(id.slice("campaign:".length)) : onOpenThread(id)} empty="지금 처리할 항목이 없습니다. 새 의뢰를 접수하면 이곳에 표시됩니다." />
   </>;
 }
 
