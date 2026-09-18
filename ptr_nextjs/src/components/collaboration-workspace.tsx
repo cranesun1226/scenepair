@@ -72,7 +72,8 @@ function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer
   const pending = offer.schedule_pending;
   const effective = offer.schedule_effective;
   const prefix = side === "business" ? "business" : "matching";
-  const canPropose = offer.campaign.mode === "DIRECT" && ["SELECTED", "CONFIRMED"].includes(offer.status);
+  const closed = ["CLOSED", "COMPLETED"].includes(offer.campaign.status);
+  const canPropose = !closed && offer.campaign.mode === "DIRECT" && ["SELECTED", "CONFIRMED"].includes(offer.status);
   async function approve() {
     if (!pending) return;
     setBusy(true); onError("");
@@ -86,6 +87,7 @@ function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer
     event.preventDefault();
     const invalid = validateScheduleInput(dates);
     if (invalid) { onError(invalid); return; }
+    if ((pending || effective) && !note.trim()) { onError("일정 변경 사유를 입력해 주세요."); return; }
     if (note.trim().length > 300) { onError("변경 사유는 300자 이하로 입력해 주세요."); return; }
     setBusy(true); onError("");
     try {
@@ -98,13 +100,13 @@ function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer
   return <section className="workspace-context-section">
     <h3>협업 일정</h3>
     {pending ? <div className="schedule-proposal"><strong>일정안 v{pending.version} · 양측 확인 대기</strong>{pending.note ? <p>{pending.note}</p> : null}<ScheduleRows plan={pending} />
-      {pending.mine_approved ? <p className="small-muted">확인 완료 · 상대방 확인을 기다립니다.</p> : <button className="button primary" disabled={busy} onClick={() => void approve()}>일정안 확인</button>}
+      {pending.mine_approved ? <p className="small-muted">확인 완료 · 상대방 확인을 기다립니다.</p> : <button className="button primary" disabled={busy || closed} onClick={() => void approve()}>일정안 확인</button>}
     </div> : null}
     {effective ? <details open={!pending}><summary>확정된 일정 v{effective.version}</summary><ScheduleRows plan={effective} /></details> : !pending ? <p className="small-muted">{offer.campaign.mode === "DIRECT" ? "단계별 기한을 제안하면 양쪽이 확인합니다." : "포투런이 단계별 기한을 제안하면 양쪽이 확인합니다."}</p> : null}
-    {canPropose ? (proposing ? <form className="schedule-form" onSubmit={propose}>
+    {canPropose ? (proposing ? <form className="matching-form schedule-form" onSubmit={propose}>
       <h4>새 일정안 제안</h4>
       {SCHEDULE_ROWS.map(row => <label key={row.key}>{row.label}<input type="datetime-local" value={dates[row.key] || ""} onChange={e => setDates(previous => ({ ...previous, [row.key]: e.target.value }))} /></label>)}
-      <label className="full-width">변경 사유{(pending || effective) ? " (필수)" : " (선택)"}<input maxLength={300} value={note} onChange={e => setNote(e.target.value)} placeholder="일정을 조정하는 이유" /></label>
+      <label className="full-width">변경 사유{(pending || effective) ? " (필수)" : " (선택)"}<input required={Boolean(pending || effective)} maxLength={300} value={note} onChange={e => setNote(e.target.value)} placeholder="일정을 조정하는 이유" /></label>
       <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>일정안 제안</button><button className="button quiet" type="button" disabled={busy} onClick={() => setProposing(false)}>취소</button></div>
     </form> : <button className="button quiet" disabled={busy} onClick={() => setProposing(true)}>새 일정안 제안</button>) : null}
   </section>;
@@ -170,7 +172,7 @@ function DirectCampaignPanel({ campaign, offers }: { campaign: Campaign; offers:
     <div className="workspace-room-heading"><span>직접 거래</span><h2>{campaign.title || campaign.brand}</h2><p>크리에이터와 직접 협의하는 캠페인입니다.</p></div>
     <div className="workspace-conversation">
       <div className="consultation-intro"><strong>캠페인 현황</strong><p>{campaign.brand} · {campaign.format} · {campaign.schedule}</p><span>{campaign.published_at ? "크리에이터에게 공개 중" : "비공개"} · 검토 대기 지원 {applied}건 · 협의 중 {talking}건</span></div>
-      <p className="small-muted">지원 내용은 협업 목록의 제안 카드에서 검토하고, 관심 있는 후보와 협업방에서 협의하세요. 공개 상태는 오른쪽 협업 현황에서 변경할 수 있습니다.</p>
+      <p className="small-muted">지원 내용은 협업 목록의 제안 카드에서 검토하고, 관심 있는 후보와 협업방에서 협의하세요. 공개 상태는 협업 현황에서 변경할 수 있습니다.</p>
     </div>
   </div>;
 }
@@ -228,13 +230,13 @@ export function CollaborationWorkspace({ side, campaigns = [], offers, csrf, onC
     <div className="workspace-main">{current ? <><div className="workspace-mobile-back"><button className="button quiet" onClick={back}>← 협업 목록</button></div>
       {error ? <div role="alert" className="notice">{error}</div> : null}
       <NextActionCard action={current.action} side={side} />
-      {current.offer?.schedule_pending ? <details className="workspace-main-schedule"><summary>협업 일정안 v{current.offer.schedule_pending.version} 확인</summary><SchedulePanel offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details> : null}
+      {current.offer?.schedule_pending ? <details className="workspace-main-schedule"><summary>협업 일정안 v{current.offer.schedule_pending.version} 확인</summary><SchedulePanel key={current.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details> : null}
       {current.kind === "campaign" && current.campaign ? current.campaign.status === "DRAFT" ? <div className="workspace-empty-detail"><h2>{current.title}</h2><p>{current.campaign.mode === "DIRECT" ? "의뢰를 접수하면 크리에이터에게 바로 공개됩니다." : "의뢰 내용을 작성하면 포투런 상담방이 열립니다."}</p><button className="button primary" onClick={() => onEdit?.(current.campaign!)}>의뢰서 이어쓰기</button></div> : current.campaign.mode === "DIRECT" ? <DirectCampaignPanel campaign={current.campaign} offers={offers} /> : <ConsultationRoom key={current.id} campaign={current.campaign} csrf={csrf} onChanged={onChanged} onError={setError} /> : null}
-      {current.kind === "offer" && current.offer ? ["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-offer-room"><div className="workspace-room-heading"><span>{current.subtitle}</span><h2>{current.title}</h2></div><CollabRoom key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div> : <div className="workspace-offer-intro"><h2>{current.title}</h2><p>제안 내용을 확인하고 참여 여부를 알려주세요.</p><OfferCard offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}
+      {current.kind === "offer" && current.offer ? ["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-offer-room"><div className="workspace-room-heading"><span>{current.subtitle}</span><h2>{current.title}</h2></div><CollabRoom key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div> : <div className="workspace-offer-intro"><h2>{current.title}</h2><p>{current.offer.status === "APPLIED" ? side === "business" ? "지원 내용을 확인하고 협의할 후보를 선택하세요." : "기업이 지원을 검토하고 있습니다. 검토 전에는 지원을 수정하거나 철회할 수 있습니다." : "제안 내용과 진행 기록을 확인하세요."}</p><OfferCard key={current.id} offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}
     </> : <div className="workspace-empty-detail"><h2>{filterHasNoItems ? "이 필터에 해당하는 협업이 없습니다" : "진행 중인 협업을 여기서 확인하세요"}</h2><p>{filterHasNoItems ? "전체 협업을 선택하면 다른 상태의 협업도 확인할 수 있습니다." : side === "business" ? "새 의뢰를 작성하면 크리에이터에게 바로 공개됩니다." : "광고 제안·지원 현황이 이곳에 표시됩니다."}</p>{filterHasNoItems ? <button className="button quiet" onClick={() => setFilter("all")}>전체 협업 보기</button> : side === "business" && onNew ? <button className="button primary" onClick={onNew}>새 의뢰 작성</button> : <button className="button quiet" onClick={onProfile}>협업 조건 확인</button>}</div>}</div>
     {current ? <aside className="workspace-context"><div className="workspace-context-top"><h2>협업 현황</h2><Badge tone={isHistory(current) ? "neutral" : "info"}>{current.kind === "campaign" ? current.campaign?.status_label : current.offer?.status_label}</Badge></div>
       <NextActionCard action={current.action} side={side} />
-      {current.kind === "offer" && current.offer ? <><SchedulePanel offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} />{["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-context-section"><h3>제안·확정 조건</h3><OfferCard offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}</> : null}
+      {current.kind === "offer" && current.offer ? <><SchedulePanel key={current.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} />{["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-context-section"><h3>제안·확정 조건</h3><OfferCard key={current.id} offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /></div> : null}</> : null}
       {current.kind === "campaign" && current.campaign ? <div className="workspace-context-section"><h3>의뢰 요약</h3><dl className="schedule-rows"><div><dt>브랜드</dt><dd>{current.campaign.brand}</dd></div><div><dt>콘텐츠</dt><dd>{current.campaign.format || "협의 중"}</dd></div><div><dt>희망 일정</dt><dd>{current.campaign.schedule || "협의 중"}</dd></div><div><dt>공개 상태</dt><dd>{current.campaign.mode === "DIRECT" ? (current.campaign.published_at ? "크리에이터 공개 중" : "비공개") : "운영 중재"}</dd></div></dl>{current.campaign.public_note ? <p>{current.campaign.public_note}</p> : null}{onPublish && current.campaign.mode === "DIRECT" && !["DRAFT", "NEEDS_INFO", "AGREED", "CLOSED", "COMPLETED"].includes(current.campaign.status) ? <button className="button quiet" onClick={() => onPublish(current.campaign!, !current.campaign!.published_at)}>{current.campaign.published_at ? "비공개로 전환" : "캠페인 공개"}</button> : null}{onClose && !["AGREED", "CLOSED", "COMPLETED"].includes(current.campaign.status) ? <button className="button danger" onClick={() => onClose(current.campaign!)}>의뢰 종료</button> : null}</div> : null}
     </aside> : null}
   </section>;

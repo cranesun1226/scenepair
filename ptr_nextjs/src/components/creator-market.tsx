@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { channelTitle, number, timestamp, type Channel } from "@/lib/creator-api";
 import { matchingApi, type MarketCampaign } from "@/lib/matching-api";
 import { CATEGORIES, CONTENT_FORMATS } from "@/lib/matching-options";
@@ -8,10 +8,15 @@ import { SHARED_DATA_OPTIONS, companyReputationLabel, validateApplicationInput }
 import { Badge, Select } from "./ui";
 
 const CLOSED_APPLICATIONS = ["DECLINED", "WITHDRAWN", "EXPIRED"];
+const PAGE_SIZE = 20;
 
 export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel[]; csrf: string; onChanged: () => Promise<void> }) {
+  const sectionRef = useRef<HTMLElement>(null);
   const [category, setCategory] = useState("");
   const [format, setFormat] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [mobileDetail, setMobileDetail] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [campaigns, setCampaigns] = useState<MarketCampaign[]>([]);
   const [total, setTotal] = useState(0);
   const [selected, setSelected] = useState("");
@@ -25,8 +30,8 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
   const [schedule, setSchedule] = useState("");
   const [shared, setShared] = useState<string[]>([]);
 
-  async function reload(signal?: AbortSignal) {
-    const params = new URLSearchParams();
+  const reload = useCallback(async (signal?: AbortSignal) => {
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
     if (category) params.set("category", category);
     if (format) params.set("format", format);
     const query = params.size ? `?${params}` : "";
@@ -34,24 +39,35 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
     if (signal?.aborted) return;
     setCampaigns(data.campaigns);
     setTotal(data.total);
-    if (!data.campaigns.some(campaign => campaign.id === selected)) setSelected(data.campaigns[0]?.id || "");
-  }
+    setSelected(previous => data.campaigns.some(campaign => campaign.id === previous) ? previous : data.campaigns[0]?.id || "");
+  }, [category, format, offset]);
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setError("");
+    setLoading(true); setError(""); setCampaigns([]); setSuccess("");
     void reload(controller.signal)
       .catch(e => { if (!controller.signal.aborted) setError((e as Error).message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [category, format]);
+  }, [reload, retry]);
 
   useEffect(() => {
-    if (!channelId && channels.length) setChannelId(channels[0].id);
+    setFee(""); setIdea(""); setSchedule(""); setShared([]);
+  }, [selected]);
+
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 700px)").matches) sectionRef.current?.scrollIntoView({ block: "start" });
+  }, [mobileDetail]);
+
+  useEffect(() => {
+    if (!channels.some(channel => channel.id === channelId && channel.status === "CONNECTED")) {
+      setChannelId(channels.find(channel => channel.status === "CONNECTED")?.id || "");
+    }
   }, [channels, channelId]);
 
   const current = campaigns.find(campaign => campaign.id === selected) || null;
-  const applied = current?.my_application && !CLOSED_APPLICATIONS.includes(current.my_application.status);
+  const applied = current?.my_application && !CLOSED_APPLICATIONS.includes(current.my_application.status)
+    && !(["APPLIED", "INTERESTED"].includes(current.my_application.status) && new Date(current.my_application.expires_at).getTime() <= Date.now());
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -75,39 +91,46 @@ export function CreatorMarket({ channels, csrf, onChanged }: { channels: Channel
     finally { setBusy(false); }
   }
 
-  return <section className="creator-market" aria-label="캠페인 찾기">
+  return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="캠페인 찾기">
     <div className="card-heading"><h2>캠페인 찾기</h2><p className="small-muted">인증된 기업의 공개 캠페인에 직접 지원하세요. 지원하면 해당 기업에 채널 이름·주소와 지원 내용이 공유됩니다.</p></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice">{success}</div> : null}
     <div className="market-filters">
-      <Select id="market-category" label="업종" value={category} onChange={setCategory} options={[{ value: "", label: "전체" }, ...CATEGORIES.map(value => ({ value, label: value }))]} />
-      <Select id="market-format" label="콘텐츠 형식" value={format} onChange={setFormat} options={[{ value: "", label: "전체" }, ...CONTENT_FORMATS.map(option => ({ value: option.value, label: option.label }))]} />
+      <Select id="market-category" label="업종" value={category} disabled={busy} onChange={value => { setCategory(value); setOffset(0); setMobileDetail(false); }} options={[{ value: "", label: "전체" }, ...CATEGORIES.map(value => ({ value, label: value }))]} />
+      <Select id="market-format" label="콘텐츠 형식" value={format} disabled={busy} onChange={value => { setFormat(value); setOffset(0); setMobileDetail(false); }} options={[{ value: "", label: "전체" }, ...CONTENT_FORMATS.map(option => ({ value: option.value, label: option.label }))]} />
     </div>
     {loading ? <p role="status">캠페인을 불러오고 있습니다…</p> : campaigns.length ? <div className="market-layout">
-      <div className="market-list" role="listbox" aria-label="공개 캠페인 목록">
-        {campaigns.map(campaign => <button key={campaign.id} type="button" role="option" aria-selected={campaign.id === selected} className={campaign.id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(campaign.id); setError(""); setSuccess(""); }}>
+      <div className="market-list" role="group" aria-label="공개 캠페인 목록">
+        <p className="small-muted">공개 캠페인 {number(total)}건</p>
+        {campaigns.map(campaign => <button key={campaign.id} type="button" disabled={busy} aria-pressed={campaign.id === selected} className={campaign.id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(campaign.id); setMobileDetail(true); setError(""); setSuccess(""); }}>
           <strong>{campaign.title || campaign.brand}</strong>
           <small>{campaign.company_name} · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</small>
           <span>{campaign.category} · {campaign.format} · {number(campaign.budget_min)}~{number(campaign.budget_max)}원</span>
           {campaign.my_application ? <em>지원 상태: {campaign.my_application.status_label}</em> : null}
         </button>)}
+        <nav className="market-pagination" aria-label="캠페인 페이지">
+          <button className="button quiet" disabled={busy || offset === 0} onClick={() => setOffset(previous => Math.max(0, previous - PAGE_SIZE))}>이전</button>
+          <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>
+          <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => setOffset(previous => previous + PAGE_SIZE)}>다음</button>
+        </nav>
       </div>
       {current ? <article className="matching-card market-detail">
+        <button type="button" className="button quiet market-back" disabled={busy} onClick={() => setMobileDetail(false)}>← 캠페인 목록</button>
         <div className="card-heading"><div><p className="eyebrow">{current.company_name} · {current.company_verification} · {companyReputationLabel(current.company_reputation)}</p><h3>{current.title || current.brand}</h3></div><Badge tone="info">{current.format}</Badge></div>
         <dl className="detail-list">{[["캠페인 목표", current.objective], ["목표 시청자", current.audience], ["기업 총예산", `${number(current.budget_min)}~${number(current.budget_max)}원`], ["희망 일정", current.schedule], ["산출물·필수 메시지", current.deliverables], ["활용 권리", current.rights], ["수정 횟수", `${current.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {current.product_url ? <a href={current.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
         <p className="small-muted">공개 {current.published_at ? timestamp(current.published_at) : ""}</p>
-        {applied ? <p role="status" className="setup-notice">지원 상태: {current.my_application!.status_label} · 진행 상황은 협업 탭에서 확인하세요.</p> : <form className="matching-form" onSubmit={submit}>
+        {applied ? <p role="status" className="setup-notice">지원 상태: {current.my_application!.status_label} · 진행 상황은 협업 탭에서 확인하세요.</p> : !channelId ? <p className="setup-notice">지원하려면 채널 탭에서 YouTube 채널을 연결하고 협업 조건을 저장해 주세요.</p> : <form className="matching-form" onSubmit={submit}>
           <h4>{current.my_application ? "다시 지원하기" : "이 캠페인에 지원하기"}</h4>
-          <Select id="apply-channel" label="지원 채널" value={channelId} onChange={setChannelId} options={channels.map(channel => ({ value: channel.id, label: channelTitle(channel), hint: channel.status === "CONNECTED" ? undefined : "재연결 필요" }))} />
+          <Select id="apply-channel" label="지원 채널" value={channelId} disabled={busy} onChange={setChannelId} options={channels.filter(channel => channel.status === "CONNECTED").map(channel => ({ value: channel.id, label: channelTitle(channel) }))} />
           <label>희망 보수(원)<input type="number" min="1" required value={fee} onChange={e => setFee(e.target.value)} /></label>
           <label>콘텐츠 아이디어·조건<textarea required maxLength={5000} value={idea} onChange={e => setIdea(e.target.value)} placeholder="콘셉트·구성·소구 포인트" /></label>
           <label>가능 일정<input required maxLength={300} value={schedule} onChange={e => setSchedule(e.target.value)} placeholder="예: 10월 중순 공개 가능" /></label>
           <fieldset className="consent-fields"><legend>추가로 공유할 인증 데이터 (선택)</legend>{SHARED_DATA_OPTIONS.map(option => <label className="consent" key={option.value}><input type="checkbox" className="check" checked={shared.includes(option.value)} onChange={e => setShared(previous => e.target.checked ? [...previous, option.value] : previous.filter(item => item !== option.value))} /><span>{option.label}</span></label>)}</fieldset>
           <p className="action-consent">지원하면 {current.company_name}에 채널 이름·주소와 지원 내용이 공유됩니다.</p>
-          <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>지원하기</button></div>
+          <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>{busy ? "지원 중…" : "지원하기"}</button></div>
         </form>}
       </article> : null}
-    </div> : <p className="empty-report">조건에 맞는 공개 캠페인이 없습니다. {total ? "" : "새 캠페인이 공개되면 이곳에 표시됩니다."}</p>}
+    </div> : error ? <button className="button quiet" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button> : <div className="empty-report"><p>조건에 맞는 공개 캠페인이 없습니다.</p>{offset > 0 ? <button className="button quiet" onClick={() => setOffset(0)}>첫 페이지로</button> : <p>새 캠페인이 공개되면 이곳에 표시됩니다.</p>}</div>}
   </section>;
 }

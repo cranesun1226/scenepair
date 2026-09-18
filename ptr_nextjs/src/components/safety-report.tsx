@@ -28,7 +28,7 @@ export function ReportButton({ offerId, side, csrf }: { offerId: string; side: "
 
   return <div className="report-wrap">
     <button type="button" className="button quiet" aria-expanded={open} onClick={() => { setOpen(previous => !previous); setNotice(""); }}>신고</button>
-    {open ? <form className="report-form" onSubmit={submit}>
+    {open ? <form className="matching-form report-form" onSubmit={submit}>
       <Select id={`report-reason-${offerId}`} label="신고 사유" value={reason} onChange={setReason} options={REPORT_REASONS} />
       <label className="full-width">신고 내용 (선택)<textarea maxLength={1000} rows={2} value={detail} onChange={event => setDetail(event.target.value)} placeholder="어떤 일이 있었는지 알려주세요" /></label>
       {notice ? <p role={notice.startsWith("신고가 접수") ? "status" : "alert"} className="small-muted">{notice}</p> : null}

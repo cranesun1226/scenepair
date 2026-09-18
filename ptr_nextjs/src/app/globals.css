@@ -5,6 +5,36 @@
   --surface: #ffffff;
 }
 
+/* 직접 거래: 목록 탐색과 지원 입력을 분리하고 모바일에서는 상세만 연다. */
+.creator-market { padding-block: 24px; min-width: 0; }
+.creator-market > .card-heading { align-items: flex-start; flex-direction: column; gap: 8px; }
+.market-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 240px)); gap: 16px; margin-block: 24px; }
+.market-layout { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr); gap: 24px; align-items: start; }
+.market-list { display: flex; flex-direction: column; gap: 12px; min-width: 0; max-height: calc(100dvh - 48px); overflow-y: auto; position: sticky; top: 24px; padding: 4px; }
+.market-item { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: white; color: var(--ink); text-align: left; font: inherit; line-height: 1.6; cursor: pointer; overflow-wrap: anywhere; }
+.market-item:hover { background: #f6f8f6; }
+.market-item.selected { border-color: #34684b; background: #f2f8f3; box-shadow: inset 3px 0 #34684b; }
+.market-item small, .market-item span { color: var(--muted); font-size: 13px; }
+.market-item em { color: #34684b; font-size: 13px; font-style: normal; font-weight: 600; }
+.market-item:focus-visible { outline: 2px solid #34684b; outline-offset: 3px; }
+.market-detail { min-width: 0; overflow-wrap: anywhere; }
+.market-detail .matching-form { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
+.market-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 12px; font-size: 13px; }
+.creator-market .market-back { display: none; }
+.report-wrap { min-width: 0; }
+.report-form { margin-top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; }
+.schedule-form { margin-top: 16px; }
+.schedule-form input[type="datetime-local"] { max-width: 100%; font-size: 13px; }
+@media (max-width: 700px) {
+  .market-layout { grid-template-columns: minmax(0, 1fr); }
+  .market-list { max-height: none; overflow: visible; position: static; }
+  .market-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .market-detail { display: none; }
+  .market-detail-open .market-list { display: none; }
+  .market-detail-open .market-detail { display: block; }
+  .creator-market .market-back { display: inline-flex; margin-bottom: 16px; }
+}
+
 * {
   box-sizing: border-box;
 }
