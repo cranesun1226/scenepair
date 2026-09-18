@@ -6,6 +6,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.forms import modelform_factory
@@ -26,7 +27,14 @@ from .models import (
     Notification,
     VerificationDocument,
 )
-from .services import corporate_domain, dispatch_notifications, housekeeping, publish_offer
+from .services import (
+    corporate_domain,
+    dispatch_emails,
+    dispatch_notifications,
+    housekeeping,
+    notification_url,
+    publish_offer,
+)
 
 KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
 CAMPAIGN = {
@@ -502,6 +510,89 @@ class MatchingTests(TestCase):
         self.assertIsNotNone(
             self.brand.get("/api/business/offers/").json()["offers"][0]["contacts"]
         )
+
+    def test_counter_notifies_business(self):
+        publish_offer(self.offer.pk, self.brand_user)
+        self.assertEqual(self.respond("counter").status_code, 200)
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.brand_user,
+                target=f"offer:{self.offer.pk}",
+                text__contains="조율",
+            ).exists()
+        )
+
+    def test_first_approval_notifies_peer_before_confirm(self):
+        self.prepare_selected()
+        path = f"/api/business/offers/{self.offer.pk}/action/"
+        self.assertEqual(
+            self.post(self.brand, path, {"action": "approve_terms", "terms_version": 1}).status_code,
+            200,
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.status, "SELECTED")
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.creator_user,
+                target=f"offer:{self.offer.pk}",
+                text__contains="승인",
+            ).exists()
+        )
+        self.assertEqual(self.respond("approve_terms", terms_version=1).status_code, 200)
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.status, "CONFIRMED")
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.brand_user,
+                target=f"offer:{self.offer.pk}",
+                text__contains="확정",
+            ).exists()
+        )
+
+    def test_mutual_contact_consent_notifies_peer(self):
+        self.prepare_selected()
+        path = f"/api/business/offers/{self.offer.pk}/action/"
+        self.post(self.brand, path, {"action": "contact", "consent": True})
+        self.assertFalse(
+            Notification.objects.filter(
+                user=self.creator_user, text__contains="공유됩니다"
+            ).exists()
+        )
+        self.respond("contact", consent=True)
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.brand_user,
+                target=f"offer:{self.offer.pk}",
+                text__contains="공유됩니다",
+            ).exists()
+        )
+
+    def test_notification_url_points_to_console_deep_link(self):
+        offer_target = Notification(user=self.creator_user, surface="creator", target=f"offer:{self.offer.pk}")
+        self.assertIn(f"?tab=workspace&thread=offer:{self.offer.pk}", notification_url(offer_target))
+        campaign_target = Notification(user=self.brand_user, surface="business", target=f"campaign:{self.campaign.pk}")
+        self.assertIn(f"?tab=requests&request={self.campaign.pk}", notification_url(campaign_target))
+        business_profile = Notification(user=self.brand_user, surface="business", target="profile")
+        self.assertTrue(notification_url(business_profile).endswith("?tab=company"))
+        creator_profile = Notification(user=self.creator_user, surface="creator", target="profile")
+        self.assertTrue(notification_url(creator_profile).endswith("?tab=channel&channelTab=profile"))
+        settings_target = Notification(user=self.brand_user, surface="business", target="settings")
+        self.assertTrue(notification_url(settings_target).endswith("?tab=settings"))
+        bare = Notification(user=self.brand_user, surface="business", target="")
+        self.assertTrue(notification_url(bare).endswith("/"))
+
+    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="smtp.example.com")
+    def test_notification_email_contains_deep_link(self):
+        Notification.objects.create(
+            user=self.creator_user,
+            surface="creator",
+            text="검증 안내",
+            target=f"offer:{self.offer.pk}",
+        )
+        dispatch_emails()
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(f"?tab=workspace&thread=offer:{self.offer.pk}", mail.outbox[0].body)
+        self.assertNotIn("검증 안내", mail.outbox[0].body)
 
     def test_expired_offer_cannot_be_accepted(self):
         publish_offer(self.offer.pk, self.brand_user)

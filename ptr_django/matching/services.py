@@ -238,7 +238,7 @@ def dispatch_emails():
                     count = send_mail(
                         "[포투런] 새로운 진행 안내가 있습니다",
                         "새로운 인증·매칭 안내가 있습니다. 로그인 후 상세 내용을 확인해 주세요.\n"
-                        + surface_url(notification.surface),
+                        + notification_url(notification),
                         settings.DEFAULT_FROM_EMAIL,
                         [preference.email],
                     )
@@ -262,6 +262,24 @@ def surface_url(surface):
         if surface == "business"
         else settings.INFLUENCER_SITE_URL
     )
+
+
+def notification_url(notification):
+    """알림 타깃에 맞는 콘솔 딥링크. 본문에는 화면 주소만 담고 내용은 담지 않는다."""
+    base = surface_url(notification.surface)
+    target = notification.target or ""
+    if target.startswith("offer:"):
+        return f"{base}/?tab=workspace&thread={target}"
+    if target.startswith("campaign:"):
+        campaign_id = target.split(":", 1)[1]
+        return f"{base}/?tab=requests&request={campaign_id}"
+    if target == "profile":
+        if notification.surface == "business":
+            return f"{base}/?tab=company"
+        return f"{base}/?tab=channel&channelTab=profile"
+    if target == "settings":
+        return f"{base}/?tab=settings"
+    return base + "/"
 
 
 def notification_due(field):
