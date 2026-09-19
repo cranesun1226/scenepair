@@ -155,6 +155,38 @@ class MatchingTests(TestCase):
             self.brand.post("/api/business/auth/google/start/", {"consent": "yes"}).status_code, 404
         )
 
+    def test_unverified_creator_console_endpoints_require_verification(self):
+        self.channel.status = "PAUSED"
+        self.channel.save()
+        gated = [
+            self.creator.get("/api/matching/campaigns/"),
+            self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/"),
+            self.creator.get("/api/matching/offers/"),
+            self.creator.get(f"/api/matching/channels/{self.channel.pk}/profile/"),
+            self.post(
+                self.creator,
+                f"/api/matching/channels/{self.channel.pk}/profile/save/",
+                {},
+            ),
+            self.creator.get("/api/matching/notifications/"),
+            self.creator.get(f"/api/matching/offers/{self.offer.pk}/room/"),
+            self.creator.get(f"/api/matching/offers/{self.offer.pk}/room/events/"),
+        ]
+        for response in gated:
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()["error"], "VERIFICATION_REQUIRED")
+        # 채널 목록·세션은 인증 유지를 위해 미인증에도 연다.
+        self.assertEqual(self.creator.get("/api/channels/").status_code, 200)
+        me = self.creator.get("/api/auth/me/").json()
+        self.assertFalse(me["verified"])
+        self.assertEqual(me["verified_channel_count"], 0)
+        self.channel.status = "CONNECTED"
+        self.channel.save()
+        self.assertEqual(self.creator.get("/api/matching/campaigns/").status_code, 200)
+        me = self.creator.get("/api/auth/me/").json()
+        self.assertTrue(me["verified"])
+        self.assertEqual(me["verified_channel_count"], 1)
+
     def test_contact_consent_requires_verified_email(self):
         self.prepare_selected()
         ContactPreference.objects.filter(user=self.creator_user).update(email_verified=False)
@@ -200,7 +232,7 @@ class MatchingTests(TestCase):
             self.post(
                 other_client, f"/api/matching/channels/{self.channel.pk}/profile/save/", {}
             ).status_code,
-            404,
+            403,
         )
 
     def test_csrf_is_required_and_company_origin_works(self):

@@ -39,7 +39,14 @@ from config.analytics import capture_event, current_analytics_id
 from config.surfaces import host_matches_surface
 from creators import google
 from creators.models import Channel, CreatorProfile
-from creators.views import body, digest, error
+from creators.views import (
+    VerificationRequired,
+    body,
+    creator_verified,
+    digest,
+    error,
+    require_verified_creator,
+)
 
 from . import rooms
 from .constants import (
@@ -120,6 +127,8 @@ def surface_api(side, authenticated=True):
                 response = error("NOT_FOUND", 404)
             except google.ProviderError as exc:
                 response = error(exc.code, 400)
+            except VerificationRequired:
+                response = error("VERIFICATION_REQUIRED", 403)
             except Exception:
                 response = error("INTERNAL_ERROR", 503)
             response["Cache-Control"] = "private, no-store"
@@ -868,6 +877,7 @@ def own_applications(user, campaigns):
 @surface_api("creator")
 @require_GET
 def market_campaigns(request):
+    require_verified_creator(request.user)
     query = market_queryset(request.user)
     category = str(request.GET.get("category", "")).strip()
     if category:
@@ -900,6 +910,7 @@ def market_campaigns(request):
 @surface_api("creator")
 @require_GET
 def market_campaign_detail(request, campaign_id):
+    require_verified_creator(request.user)
     try:
         campaign = market_queryset(request.user).get(pk=campaign_id)
     except (Campaign.DoesNotExist, ValueError):
@@ -935,6 +946,7 @@ def clean_application_pitch(data):
 @require_POST
 @transaction.atomic
 def apply_campaign(request, campaign_id):
+    require_verified_creator(request.user)
     # 여러 채널·캠페인에 동시에 지원해도 사용자별 상한을 공유한다.
     CreatorProfile.objects.select_for_update().get(user=request.user)
     campaign = (
@@ -1024,6 +1036,7 @@ def apply_campaign(request, campaign_id):
 @surface_api("creator")
 @require_GET
 def collaboration(request, channel_id):
+    require_verified_creator(request.user)
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     profile, _ = CollaborationProfile.objects.get_or_create(channel=channel)
     return JsonResponse(
@@ -1035,6 +1048,7 @@ def collaboration(request, channel_id):
 @require_POST
 @transaction.atomic
 def save_collaboration(request, channel_id):
+    require_verified_creator(request.user)
     channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
     profile, _ = CollaborationProfile.objects.get_or_create(channel=channel)
     data = body(request)
@@ -1184,6 +1198,8 @@ def offers_view(side):
     @surface_api(side)
     @require_GET
     def view(request):
+        if side == "creator":
+            require_verified_creator(request.user)
         query = (
             MatchOffer.objects.select_related("campaign__business", "channel__user")
             .prefetch_related("messages", "read_cursors")
@@ -1216,6 +1232,8 @@ def offer_action_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         candidate = get_offer(request, offer_id, side)
         # 요청 단위 잠금으로 여러 후보가 동시에 확정되는 것을 막는다.
         campaign = Campaign.objects.select_for_update().get(pk=candidate.campaign_id)
@@ -1539,6 +1557,8 @@ def schedule_propose_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         offer = get_offer(request, offer_id, side, lock=True)
         if offer.status not in (MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED):
             raise ValidationError("협의 중인 협업에만 일정안을 제안할 수 있습니다.")
@@ -1557,6 +1577,8 @@ def schedule_ack_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         offer = get_offer(request, offer_id, side, lock=True)
         if offer.status not in (MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED):
             raise ValidationError("협의 중인 협업의 일정만 확인할 수 있습니다.")
@@ -1587,6 +1609,8 @@ def room_view(side):
     @surface_api(side)
     @require_GET
     def view(request, offer_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         offer = get_offer(request, offer_id, side)
         try:
             after = max(0, int(request.GET.get("after", 0)))
@@ -1611,6 +1635,8 @@ def room_messages_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         offer = get_offer(request, offer_id, side, lock=True)
         if not rooms.room_open(offer):
             raise ValidationError("대화를 남길 수 있는 협업이 아닙니다.")
@@ -1645,6 +1671,8 @@ def room_read_view(side):
     @surface_api(side)
     @require_POST
     def view(request, offer_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         offer = get_offer(request, offer_id, side)
         rooms.mark_read(offer, request.user, body(request).get("last_read_id", 0))
         return JsonResponse({"ok": True})
@@ -1657,6 +1685,8 @@ def room_progress_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         offer = get_offer(request, offer_id, side, lock=True)
         data = body(request)
         progress_action = str(data.get("action", ""))
@@ -1686,6 +1716,8 @@ def room_file_upload_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         offer = get_offer(request, offer_id, side, lock=True)
         item = rooms.store_file(offer, request.user, request.FILES.get("file"))
         return JsonResponse({"file": rooms.file_data(item)}, status=201)
@@ -1699,6 +1731,8 @@ def room_file_download_view(side):
     @surface_api(side)
     @require_GET
     def view(request, offer_id, file_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         offer = get_offer(request, offer_id, side)
         item = offer.files.get(pk=file_id)
         response = HttpResponse(bytes(item.content), content_type=item.content_type)
@@ -1716,6 +1750,8 @@ def quick_phrases_view(side):
     @surface_api(side)
     @require_http_methods(["GET", "POST"])
     def view(request):
+        if side == "creator":
+            require_verified_creator(request.user)
         if request.method == "GET":
             return JsonResponse(
                 {
@@ -1739,6 +1775,8 @@ def quick_phrase_delete_view(side):
     @surface_api(side)
     @require_POST
     def view(request, phrase_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         QuickPhrase.objects.filter(
             pk=phrase_id, user=request.user, surface=side
         ).delete()
@@ -1805,6 +1843,8 @@ def reports_view(side):
     @surface_api(side)
     @require_http_methods(["GET", "POST"])
     def view(request):
+        if side == "creator":
+            require_verified_creator(request.user)
         if request.method == "GET":
             return JsonResponse(
                 {
@@ -1883,6 +1923,8 @@ def blocks_view(side):
     @surface_api(side)
     @require_http_methods(["GET", "POST"])
     def view(request):
+        if side == "creator":
+            require_verified_creator(request.user)
         if request.method == "GET":
             return JsonResponse(
                 {
@@ -1912,6 +1954,8 @@ def block_delete_view(side):
     @surface_api(side)
     @require_POST
     def view(request, block_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         Block.objects.filter(pk=block_id, user=request.user).delete()
         return JsonResponse({"ok": True})
 
@@ -1978,6 +2022,8 @@ def room_events_view(side):
         model = BusinessAccount if side == "business" else CreatorProfile
         if not user or not await model.objects.filter(user=user).aexists():
             return error("LOGIN_REQUIRED", 401)
+        if side == "creator" and not await sync_to_async(creator_verified)(user):
+            return error("VERIFICATION_REQUIRED", 403)
         try:
             offer = await sync_to_async(get_offer)(request, offer_id, side)
         except ObjectDoesNotExist:
@@ -2031,6 +2077,8 @@ def notifications_view(side):
     @surface_api(side)
     @require_GET
     def view(request):
+        if side == "creator":
+            require_verified_creator(request.user)
         return JsonResponse(
             {
                 "notifications": list(
@@ -2048,6 +2096,8 @@ def read_notification_view(side):
     @surface_api(side)
     @require_POST
     def view(request, notification_id):
+        if side == "creator":
+            require_verified_creator(request.user)
         notification = Notification.objects.get(pk=notification_id, user=request.user, surface=side)
         notification.read_at = timezone.now()
         notification.save(update_fields=["read_at"])

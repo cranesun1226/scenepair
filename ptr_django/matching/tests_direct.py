@@ -51,6 +51,13 @@ class DirectSafetyTests(TestCase):
             metadata={"title": "검증 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
+        # 무관한 사용자의 접근 범위 검증이 인증 게이트에 가려지지 않게 한다.
+        Channel.objects.create(
+            user=self.other,
+            youtube_id="synthetic-direct-stranger-channel",
+            metadata={"title": "무관한 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
@@ -556,7 +563,7 @@ class DirectMarketTests(TestCase):
         self.assertEqual(self.apply(channel_id="not-a-uuid").status_code, 400)
         self.channel.status = "PAUSED"
         self.channel.save()
-        self.assertEqual(self.apply().status_code, 400)
+        self.assertEqual(self.apply().status_code, 403)
         self.channel.status = "CONNECTED"
         self.channel.save()
         CollaborationProfile.objects.filter(channel=self.channel).update(available=False)

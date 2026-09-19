@@ -34,6 +34,20 @@ def error(code, status=400):
     return response
 
 
+class VerificationRequired(Exception):
+    """콘솔 접근에 필요한 인증(연결 채널·기업 승인)이 없을 때 발생한다."""
+
+
+def creator_verified(user):
+    """인플루언서 인증 여부. 연결된 YouTube 채널이 1개 이상이면 인증이다."""
+    return Channel.objects.filter(user=user, status="CONNECTED").exists()
+
+
+def require_verified_creator(user):
+    if not creator_verified(user):
+        raise VerificationRequired
+
+
 def influencer_api(auth=True):
     def decorator(view):
         @wraps(view)
@@ -53,6 +67,8 @@ def influencer_api(auth=True):
                 response = error("NOT_FOUND", 404)
             except google.ProviderError as exc:
                 response = error(exc.code, 429 if exc.code == "SYNC_COOLDOWN" else 400)
+            except VerificationRequired:
+                response = error("VERIFICATION_REQUIRED", 403)
             except Exception:
                 # 개발 오류 화면에도 OAuth 토큰·응답 원문을 노출하지 않는다.
                 response = error("INTERNAL_ERROR", 503)
@@ -106,12 +122,19 @@ def me(request):
             "email_verified": bool(preference and preference.email_verified),
             "email_available": email_ready(),
         }
+    verified_count = (
+        Channel.objects.filter(user=user, status="CONNECTED").count()
+        if authenticated
+        else 0
+    )
     return JsonResponse(
         {
             "user": {"name": user.first_name or "유튜버"} if authenticated else None,
             "analytics_id": (
                 current_analytics_id(user) if authenticated else None
             ),
+            "verified": verified_count > 0,
+            "verified_channel_count": verified_count,
             "contact": contact,
             "csrf_token": get_token(request),
             "oauth_configured": google.configured(),
@@ -327,6 +350,7 @@ def period_from(request):
 @influencer_api()
 @require_GET
 def dashboard(request, channel_id):
+    require_verified_creator(request.user)
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     period = period_from(request)
     return JsonResponse(
@@ -346,6 +370,7 @@ def dashboard(request, channel_id):
 @influencer_api()
 @require_GET
 def videos(request, channel_id):
+    require_verified_creator(request.user)
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     return JsonResponse(
         {
@@ -364,6 +389,7 @@ def videos(request, channel_id):
 @influencer_api()
 @require_POST
 def sync_request(request, channel_id):
+    require_verified_creator(request.user)
     Channel.objects.get(pk=channel_id, user=request.user)
     if not google.configured():
         return error("OAUTH_NOT_CONFIGURED", 503)
@@ -374,6 +400,7 @@ def sync_request(request, channel_id):
 @influencer_api()
 @require_GET
 def sync_status(request, channel_id):
+    require_verified_creator(request.user)
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     job = channel.jobs.order_by("-created_at").first()
     return JsonResponse(
