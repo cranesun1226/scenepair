@@ -164,6 +164,17 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
     finally { setBusy(false); }
   }
 
+  async function logoutEverywhere() {
+    if (!session) return;
+    setBusy(true); setError("");
+    try { await matchingApi("account/logout-everywhere/", session.csrf_token, {}); window.location.assign("/"); }
+    catch (err) {
+      if (isLoginRequired(err)) { window.location.assign("/"); return; }
+      setError((err as Error).message);
+    }
+    finally { setBusy(false); }
+  }
+
   function channelStatusLabel(channel: Channel) {
     if (channel.status === "CONNECTED") return "연결됨";
     if (channel.status === "PAUSED") return "수집 중단 · 저장 데이터 삭제됨";
@@ -251,7 +262,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
         </> : null}
           </TabPanel>
         </> : null}
-        {tab === "settings" ? <SettingsGroups side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} onWithdraw={() => void withdraw()} /> : null}
+        {tab === "settings" ? <SettingsGroups side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
       </>}
     </>}
     <ConfirmDialog open={confirming?.type === "disconnect"} danger busy={busy} title="채널 연결을 해제할까요?" description="이 채널의 저장 데이터를 삭제하고 연결을 해제합니다. 같은 Google 계정의 다른 채널도 재연결이 필요할 수 있습니다." confirmLabel="연결 해제" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/disconnect/`, {}, true); }} />

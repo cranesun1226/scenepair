@@ -231,7 +231,7 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
 }
 
 /** 양 탭 공통 설정 묶음: 차단·알림·계정 순서를 고정한다. */
-export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEmail, onLogout, onWithdraw }: {
+export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEmail, onLogout, onLogoutEverywhere, onWithdraw }: {
   side: "business" | "creator";
   csrf: string;
   contact: { email: string; email_verified: boolean; email_enabled: boolean };
@@ -239,6 +239,7 @@ export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEm
   busy: boolean;
   onToggleEmail: (enabled: boolean) => void;
   onLogout: () => void;
+  onLogoutEverywhere: () => void;
   onWithdraw: () => void;
 }) {
   const [leaving, setLeaving] = useState(false);
@@ -254,6 +255,8 @@ export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEm
     <section className="report-section settings"><h2>계정</h2>
       <p>{userName}님 · 카카오 계정으로 로그인 중입니다.</p>
       <button className="button quiet" disabled={busy} onClick={onLogout}>로그아웃</button>
+      <button className="button quiet" disabled={busy} onClick={onLogoutEverywhere}>모든 기기에서 로그아웃</button>
+      <p className="small-muted">로그아웃해도 카카오 로그인은 유지됩니다. 공용 기기에서는 카카오 계정에서도 로그아웃해 주세요.</p>
       <p className="small-muted">탈퇴하면 로그인·알림·연결 정보가 바로 삭제되고, 다시 가입하면 새 계정으로 시작합니다. 진행 중인 정산이 있으면 먼저 마무리해 주세요.</p>
       <button className="button quiet" disabled={busy} onClick={() => setLeaving(true)}>탈퇴하기</button>
       <ConfirmDialog open={leaving} danger busy={busy} title="탈퇴할까요?" description="탈퇴는 즉시 확정됩니다. 연락처·알림·연결 정보는 바로 삭제되고, 캠페인·거래 기록은 5년간 보관됩니다." confirmLabel="탈퇴하기" onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); onWithdraw(); }} />

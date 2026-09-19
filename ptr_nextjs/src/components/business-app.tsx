@@ -131,6 +131,17 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     finally { setBusy(false); }
   }
 
+  async function logoutEverywhere() {
+    if (!session) return;
+    setBusy(true); setError(""); setSuccess("");
+    try { await matchingApi("account/logout-everywhere/", session.csrf_token, {}); window.location.assign("/"); }
+    catch (e) {
+      if (isLoginRequired(e)) { window.location.assign("/"); return; }
+      setError((e as Error).message);
+    }
+    finally { setBusy(false); }
+  }
+
   function openCompose(campaign?: Campaign, returnTo: "creators" | null = null) {
     setComposer({ campaignId: campaign?.id, returnTo });
     setError(""); setSuccess("");
@@ -192,7 +203,7 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
           <LegalNotice />
         </section>
       </div> : null}
-      {tab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onWithdraw={() => void withdraw()} /> : null}
+      {tab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
       <ConfirmDialog open={!!closing} danger busy={busy} title="이 요청을 종료할까요?" description="진행 중인 섭외 제안도 함께 종료됩니다. 종료 후에는 다시 열 수 없습니다." confirmLabel="요청 종료" onCancel={() => setClosing(undefined)} onConfirm={() => { const target = closing; setClosing(undefined); if (target) void act(`campaigns/${target.id}/close/`, {}, "요청을 종료했습니다."); }} />
       {composer ? <CampaignComposerModal campaign={composer.campaignId ? campaigns.find(campaign => campaign.id === composer.campaignId) : undefined} busy={busy} onSubmit={submitComposer} onClose={() => setComposer(null)} /> : null}
     </>}
