@@ -34,6 +34,7 @@ export const MESSAGES: Record<string, string> = {
   KAKAO_CANCELLED: "카카오 로그인을 취소했습니다. 원할 때 다시 시작할 수 있습니다.",
   KAKAO_UNAVAILABLE: "카카오 인증에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.",
   INVALID_KAKAO_IDENTITY: "카카오 계정을 확인하지 못했습니다. 다시 로그인해 주세요.",
+  INVALID_OAUTH_RESPONSE: "카카오 인증 응답을 확인하지 못했습니다. 카카오로 다시 시작해 주세요.",
   KAKAO_ACCOUNT_MISMATCH: "현재 계정과 다른 카카오 계정입니다. 로그아웃한 뒤 다시 시작해 주세요.",
   CONSENT_REQUIRED: "이용 안내와 개인정보 처리 안내를 확인하고 동의해 주세요.",
   OAUTH_NOT_CONFIGURED: "YouTube 연결을 준비하고 있습니다. 설정이 완료되면 채널을 연결할 수 있습니다.",

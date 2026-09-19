@@ -323,6 +323,23 @@ class AccountTests(TestCase):
             404,
         )
 
+    def test_single_surface_logout_keeps_other_surface_session(self):
+        creator, user = self.member()
+        business = Client(HTTP_HOST="localhost:3200")
+        self.finish(business, self.begin(business, True), True)
+
+        creator_logout = creator.post("/api/auth/logout/")
+        self.assertEqual(creator_logout.status_code, 200)
+        self.assertIsNone(creator.get("/api/auth/me/").json()["user"])
+        self.assertEqual(
+            business.get("/api/business/auth/me/").json()["user"]["name"],
+            user.first_name,
+        )
+
+        business_logout = business.post("/api/business/auth/logout/")
+        self.assertEqual(business_logout.status_code, 200)
+        self.assertIsNone(business.get("/api/business/auth/me/").json()["user"])
+
     def test_login_returns_to_requested_path(self):
         browser = Client(HTTP_HOST="localhost:3100")
         response = browser.post("/api/auth/kakao/start/", {"next": "/connect?tab=channel"})

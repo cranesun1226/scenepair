@@ -7,6 +7,7 @@ import {
   ApiError,
   api,
   isLoginRequired,
+  message,
   redirectHomeIfLoginRequired,
   responseErrorCode,
 } from "../src/lib/creator-api.ts";
@@ -64,6 +65,25 @@ test("손상된 응답 본문의 에러 코드는 REQUEST_FAILED로 처리된다
   assert.equal(responseErrorCode({}), "REQUEST_FAILED");
   assert.equal(responseErrorCode({ error: "" }), "REQUEST_FAILED");
   assert.equal(responseErrorCode({ error: 401 }), "REQUEST_FAILED");
+});
+
+test("카카오 콜백의 모든 사용자 복귀 상태를 구체적인 문구로 안내한다", () => {
+  const fallback = message("UNKNOWN_NOTICE");
+  for (const code of [
+    "KAKAO_NOT_CONFIGURED",
+    "KAKAO_SIGNUP_NOT_CONFIGURED",
+    "KAKAO_TERMS_REQUIRED",
+    "KAKAO_CANCELLED",
+    "KAKAO_UNAVAILABLE",
+    "INVALID_KAKAO_IDENTITY",
+    "INVALID_OAUTH_RESPONSE",
+    "INVALID_OAUTH_STATE",
+    "KAKAO_ACCOUNT_MISMATCH",
+    "CONNECTION_CONFLICT",
+    "LOGIN_DISABLED",
+  ]) {
+    assert.notEqual(message(code), fallback, `${code} 안내가 일반 오류 문구로 폴백했습니다`);
+  }
 });
 
 test("로그인 필요 리다이렉트는 브라우저에서만 홈으로 보낸다", () => {
