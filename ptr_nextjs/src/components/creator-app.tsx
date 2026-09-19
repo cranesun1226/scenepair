@@ -134,7 +134,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
 
   async function readNotification(id: number) {
     try { await matchingApi(`matching/notifications/${id}/read/`, session?.csrf_token, {}); await loadWorkspace(); }
-    catch (err) { setError(message((err as Error).message)); }
+    catch (err) { setError((err as Error).message); }
   }
 
   function openNotification(target: string) {
@@ -158,14 +158,14 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
     try {
       const result = await matchingApi<{ email_enabled: boolean }>("account/email-notifications/", session.csrf_token, { enabled });
       setSession(previous => previous && { ...previous, contact: { ...previous.contact, email_enabled: result.email_enabled } });
-    } catch (err) { setError(message((err as Error).message)); }
+    } catch (err) { setError((err as Error).message); }
   }
 
   async function withdraw() {
     if (!session) return;
     setBusy(true); setError("");
     try { await matchingApi("account/withdraw/", session.csrf_token, { confirm: true }); window.location.assign("/"); }
-    catch (err) { setError(message((err as Error).message)); }
+    catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
 
