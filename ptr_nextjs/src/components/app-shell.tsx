@@ -6,6 +6,7 @@ import logo from "../../public/brand/logo-color.webp";
 import symbol from "../../public/brand/symbol-color.png";
 import type { MatchingNotification } from "@/lib/matching-api";
 import { CONSOLE_NAV, consoleTabKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
+import { consumeNoticeParam } from "@/lib/url-notice";
 import { NotificationBell } from "./matching-shared";
 import { BlockList } from "./safety-report";
 import { ConfirmDialog, LegalNotice } from "./ui";
@@ -89,6 +90,26 @@ function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, accountRe
       <svg className="console-account-chevron" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 5-5 5 5" /></svg>
     </button>
   </div>;
+}
+
+/** 뒤로가기로 복원된 콘솔(bfcache)은 서버 기준으로 다시 그린다. */
+export function useBfcacheReload() {
+  useEffect(() => {
+    function onPageshow(event: PageTransitionEvent) {
+      if (event.persisted) window.location.reload();
+    }
+    window.addEventListener("pageshow", onPageshow);
+    return () => window.removeEventListener("pageshow", onPageshow);
+  }, []);
+}
+
+/** 화면에 표시한 notice는 주소에서 지워 새로고침·공유에 남지 않게 한다. */
+export function useConsumeNotice(notice?: string) {
+  useEffect(() => {
+    if (!notice) return;
+    const url = new URL(window.location.href);
+    if (consumeNoticeParam(url)) window.history.replaceState(null, "", url);
+  }, [notice]);
 }
 
 /** 세션 조회가 실패해도 로그인 화면을 먼저 그리지 않는다. */

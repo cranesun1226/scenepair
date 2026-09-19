@@ -7,7 +7,7 @@ import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { AdvertiserWaitlistGate, type WaitlistProfile } from "./advertiser-gate";
 import { RoleEntry } from "./role-entry";
-import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups } from "./app-shell";
+import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
 import { BusinessOverview } from "./overview";
 import { CreatorDiscovery } from "./creator-discovery";
 import { CollaborationWorkspace } from "./collaboration-workspace";
@@ -39,6 +39,8 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
   const [lastRequestId, setLastRequestId] = useState("");
   const [closing, setClosing] = useState<Campaign>();
   const [lastCampaignId, setLastCampaignId] = useState("");
+  useBfcacheReload();
+  useConsumeNotice(notice);
 
   async function reload(signal?: AbortSignal, knownSession?: BusinessSession) {
     const me = knownSession || await matchingApi<BusinessSession>("business/auth/me/", undefined, undefined, signal);

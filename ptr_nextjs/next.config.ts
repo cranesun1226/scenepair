@@ -35,6 +35,15 @@ const config: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
         ],
       },
+      // 콘솔 화면은 로그아웃 후 뒤로가기로 복원되지 않도록 저장하지 않는다.
+      {
+        source: "/",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }],
+      },
+      {
+        source: "/connect",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }],
+      },
     ];
   },
 };

@@ -11,7 +11,7 @@ import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { CreatorVerificationGate } from "./creator-gate";
 import { RoleEntry } from "./role-entry";
 import { OAuthForm } from "./youtube-connect";
-import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups } from "./app-shell";
+import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
 import { CreatorOverview } from "./overview";
 import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
@@ -44,6 +44,8 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [confirming, setConfirming] = useState<{ type: "disconnect" | "delete"; id: string } | null>(null);
+  useBfcacheReload();
+  useConsumeNotice(notice);
 
   async function loadWorkspace(signal?: AbortSignal) {
     const [proposals, alerts] = await Promise.all([
