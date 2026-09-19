@@ -1,17 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, channelTitle, identityChannel, message, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
+import { api, channelTitle, identityChannel, message, needsCreatorVerification, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
 import { matchingApi, type MatchingNotification, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { CreatorMarket } from "./creator-market";
 import { CreatorMatching } from "./creator-matching";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
+import { CreatorVerificationGate } from "./creator-gate";
 import { RoleEntry } from "./role-entry";
+import { OAuthForm } from "./youtube-connect";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups } from "./app-shell";
 import { CreatorOverview } from "./overview";
-import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel, LegalNotice } from "./ui";
+import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
 
 import { notifyThreadChange, useUrlTab } from "./use-url-tab";
@@ -19,20 +21,6 @@ import { PostHogSync } from "./posthog-sync";
 
 type Session = CreatorSession;
 type SyncStatus = { status: string; error_code: string };
-
-function YouTubeIcon() {
-  return <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8ZM9.6 15.6V8.4L15.8 12Z" /></svg>;
-}
-
-function OAuthForm({ csrf, configured, mode = "add", channelId, label = "YouTube 채널 연결", compact = false }: { csrf: string; configured: boolean; mode?: string; channelId?: string; label?: string; compact?: boolean }) {
-  return <form method="post" action="/api/auth/youtube/start/" className="oauth-form">
-    <input type="hidden" name="csrfmiddlewaretoken" value={csrf} /><input type="hidden" name="mode" value={mode} />
-    {channelId ? <input type="hidden" name="channel_id" value={channelId} /> : null}
-    {!compact ? <p className="action-consent">연결하면 채널 분석을 위한 읽기 전용 데이터를 수집합니다. </p> : null}
-    {!compact ? <LegalNotice /> : null}
-    <button className="button youtube-button" disabled={!configured || !csrf} type="submit"><YouTubeIcon />{label}</button>
-  </form>;
-}
 
 export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSession }: { notice?: string; connecting?: boolean; mainSiteUrl: string; initialSession?: Session }) {
   const [session, setSession] = useState<Session | undefined>(initialSession);
@@ -76,9 +64,10 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
             api<{ channels: Channel[] }>("channels/", undefined, undefined, controller.signal).then(list => {
               if (!controller.signal.aborted) { setChannels(list.channels); setSelected(list.channels[0]?.id || ""); }
             }),
-            loadWorkspace(controller.signal).catch(err => {
+            // 미인증 세션의 협업 API는 403이므로 인증 퍼널에서는 조회하지 않는다.
+            me.verified ? loadWorkspace(controller.signal).catch(err => {
               if (!controller.signal.aborted) setError(message((err as Error).message));
-            }).finally(() => { if (!controller.signal.aborted) setWorkspaceReady(true); }),
+            }).finally(() => { if (!controller.signal.aborted) setWorkspaceReady(true); }) : Promise.resolve(),
             connecting ? api<{ channels: typeof pending }>("channels/connection/", undefined, undefined, controller.signal).then(connection => {
               if (!controller.signal.aborted) { setPending(connection.channels); setChecked(connection.channels.map(c => c.youtube_id)); }
             }) : Promise.resolve(),
@@ -182,7 +171,8 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
   if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" homeUrl={mainSiteUrl} /></>;
-  return <AppShell homeUrl={mainSiteUrl} wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user ? {
+  const gated = needsCreatorVerification(session);
+  return <AppShell homeUrl={mainSiteUrl} wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user && !gated ? {
     role: "creator", userName: session.user.name, identityName: identity ? channelTitle(identity) : undefined, avatarUrl: identity?.metadata.thumbnail || undefined, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
     onBellOpenChange: setBellOpen, onReadNotification: readNotification,
     onOpenNotification: item => openNotification(item.target),
@@ -190,7 +180,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
     navigation: connecting ? undefined : { value: tab, onChange: key => { setTab(key); setError(""); } },
   } : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="influencer" role={session.user ? "creator" : null} />
-    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="대시보드를 불러오고 있습니다…" /> : <>
+    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="대시보드를 불러오고 있습니다…" /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
       {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
       {connecting ? <section className="connect-panel channel-confirm"><h2>채널 연결 확인</h2><p>선택한 채널의 분석 데이터를 수집합니다. 다른 채널은 연결 후 추가할 수 있습니다.</p>
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}

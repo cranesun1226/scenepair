@@ -136,7 +136,6 @@ export function CreatorOverview({ offers, channels, unread, onWorkspace, onOpenT
     <OverviewHero hint="시작 가이드" title="광고 협업 시작하기" description="채널 연결부터 캠페인 지원, 조건 협의까지 순서대로 진행하세요. 각 단계는 언제든 이어서 할 수 있습니다."
       allDoneNote="협업 준비가 끝났습니다. 새 캠페인을 탐색하거나 채팅에서 협의를 이어가세요."
       steps={[
-        { title: "YouTube 채널 연결", description: "분석 데이터로 채널 가치를 증명합니다.", done: connected > 0, doneLabel: "연결된 채널이 있습니다.", actionLabel: "채널 연결하기", onAction: onChannelManage },
         { title: "캠페인 지원", description: "인증 기업의 공개 캠페인에 직접 지원합니다.", done: offers.length > 0, doneLabel: "진행 중인 제안·지원이 있습니다.", actionLabel: "지원하기", onAction: onMarket },
         { title: "채팅에서 조건 협의", description: "보수·일정·산출물을 직접 조율합니다.", done: negotiating, doneLabel: "협의 중인 제안이 있습니다.", actionLabel: "채팅 열기", onAction: onWorkspace },
       ]} />
