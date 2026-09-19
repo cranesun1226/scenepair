@@ -84,7 +84,7 @@ function draftPayload(draft: DraftState) {
 export type CampaignDraftPayload = ReturnType<typeof draftPayload>;
 
 /** 어느 탭에서든 열리는 의뢰 작성·수정 모달. 저장은 부모가 처리하고 결과 메시지를 반환한다. */
-export function CampaignComposerModal({ campaign, verified, busy, onSubmit, onClose }: { campaign?: Campaign; verified: boolean; busy: boolean; onSubmit: (payload: CampaignDraftPayload, submit: boolean) => Promise<string>; onClose: () => void }) {
+export function CampaignComposerModal({ campaign, busy, onSubmit, onClose }: { campaign?: Campaign; busy: boolean; onSubmit: (payload: CampaignDraftPayload, submit: boolean) => Promise<string>; onClose: () => void }) {
   const [draft, setDraft] = useState<DraftState>(() => campaign ? toDraft(campaign) : emptyDraft);
   const [step, setStep] = useState(0);
   const [submitError, setSubmitError] = useState("");
@@ -143,8 +143,7 @@ export function CampaignComposerModal({ campaign, verified, busy, onSubmit, onCl
         <Select id="campaign-rights-use" label="2차 활용" value={draft.rightsUse} onChange={use => setDraft(p => ({ ...p, rightsUse: use }))} options={SECONDARY_USE.map(value => ({ value, label: value }))} />
         <Select id="campaign-rights-competitor" label="경쟁사 제한" value={draft.rightsCompetitor} onChange={competitor => setDraft(p => ({ ...p, rightsCompetitor: competitor }))} options={COMPETITOR_LIMIT.map(value => ({ value, label: value }))} />
       </div></fieldset>
-      <div className="form-actions">{step > 0 ? <button className="button quiet" type="button" onClick={() => { setSubmitError(""); setStep(step - 1); }}>이전</button> : null}<button className="button quiet" type="submit" name="action" value="draft" formNoValidate disabled={busy}>초안 저장</button>{step < 3 ? <button className="button primary" type="button" onClick={advanceStep}>다음</button> : <button className="button primary" type="submit" name="action" value="submit" disabled={busy || !verified}>매칭 요청 접수</button>}<button className="button quiet" type="button" disabled={busy} onClick={onClose}>닫기</button></div>
-      {!verified ? <p className="action-consent">기업 인증을 완료하면 매칭 요청을 접수할 수 있습니다.</p> : null}
+      <div className="form-actions">{step > 0 ? <button className="button quiet" type="button" onClick={() => { setSubmitError(""); setStep(step - 1); }}>이전</button> : null}<button className="button quiet" type="submit" name="action" value="draft" formNoValidate disabled={busy}>초안 저장</button>{step < 3 ? <button className="button primary" type="button" onClick={advanceStep}>다음</button> : <button className="button primary" type="submit" name="action" value="submit" disabled={busy}>매칭 요청 접수</button>}<button className="button quiet" type="button" disabled={busy} onClick={onClose}>닫기</button></div>
     </form>
   </Modal>;
 }

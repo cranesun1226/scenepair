@@ -46,7 +46,7 @@ class BusinessDirectoryTests(TestCase):
             website="https://directory.example.com",
             representative="탐색 담당자",
             login_email="manager@directory.example.com",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
             consented_at=timezone.now(),
         )
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
@@ -134,9 +134,9 @@ class BusinessDirectoryTests(TestCase):
     def test_directory_requires_verified_business(self):
         self.business.status = "UNVERIFIED"
         self.business.save()
-        self.assertEqual(self.brand.get("/api/business/creators/").status_code, 400)
+        self.assertEqual(self.brand.get("/api/business/creators/").status_code, 403)
         self.assertEqual(
-            self.brand.get(f"/api/business/creators/{self.channel.pk}/").status_code, 400
+            self.brand.get(f"/api/business/creators/{self.channel.pk}/").status_code, 403
         )
 
     def test_directory_excludes_blocked_unavailable_and_own(self):
@@ -211,7 +211,7 @@ class BusinessProposalTests(TestCase):
             website="https://proposal.example.com",
             representative="역제안 담당자",
             login_email="manager@proposal.example.com",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
             consented_at=timezone.now(),
         )
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
@@ -307,8 +307,8 @@ class BusinessProposalTests(TestCase):
         self.assertEqual(self.propose(channel_id=str(uuid.uuid4())).status_code, 404)
         self.business.status = "UNVERIFIED"
         self.business.save()
-        self.assertEqual(self.propose().status_code, 400)
-        self.business.status = "EMAIL_CONFIRMED"
+        self.assertEqual(self.propose().status_code, 403)
+        self.business.status = "REVIEW_APPROVED"
         self.business.save()
         self.campaign.status = "DRAFT"
         self.campaign.save()
@@ -324,7 +324,7 @@ class BusinessProposalTests(TestCase):
             name="다른기업",
             website="https://other.example.com",
             representative="다른 담당자",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
         )
         foreign = Campaign.objects.create(
             business=other, status="RECEIVED", mode="DIRECT", **DIRECT_CAMPAIGN

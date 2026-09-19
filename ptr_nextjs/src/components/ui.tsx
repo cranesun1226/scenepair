@@ -114,22 +114,6 @@ export function Select({ id, label, inlineLabel, value, options, onChange, disab
   return label ? <div className="select-field"><span className="select-label" id={`${id}-label`}>{label}</span>{control}</div> : control;
 }
 
-export function FileField({ name, accept, required, disabled, button = "파일 선택", empty = "선택된 파일 없음" }: { name: string; accept?: string; required?: boolean; disabled?: boolean; button?: string; empty?: string }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [filename, setFilename] = useState("");
-  useEffect(() => {
-    const form = input.current?.form;
-    const reset = () => setFilename("");
-    form?.addEventListener("reset", reset);
-    return () => form?.removeEventListener("reset", reset);
-  }, []);
-  return <label className={`file-field${disabled ? " disabled" : ""}`}>
-    <input ref={input} type="file" name={name} accept={accept} required={required} disabled={disabled} onChange={event => setFilename(event.target.files?.[0]?.name || "")} />
-    <span className="file-button">{button}</span>
-    <span className={filename ? "file-name" : "file-name empty"}>{filename || empty}</span>
-  </label>;
-}
-
 export function InfoTip({ label = "안내", children }: { label?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);

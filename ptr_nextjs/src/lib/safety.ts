@@ -60,6 +60,39 @@ export function companyReputationLabel(reputation: { completed_campaigns: number
   return `완료한 캠페인 ${reputation.completed_campaigns}건 · 진행 중 ${reputation.active_campaigns}건`;
 }
 
+export const WAITLIST_LIMITS = { name: 120, representative: 80, email: 254 };
+
+/** 담당자 전화번호를 숫자만 남기고 국내 형식으로 통일한다. 실패하면 빈 문자열을 반환한다. */
+export function normalizeWaitlistPhone(raw: string) {
+  const digits = raw.replace(/\D/g, "");
+  const compact = raw.replace(/[\s-]/g, "");
+  const local = compact.startsWith("+82") && digits.startsWith("82") ? `0${digits.slice(2)}` : digits;
+  return /^0\d{8,10}$/.test(local) ? local : "";
+}
+
+function isHttpUrl(value: string) {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function isEmail(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+export function validateWaitlistInput({ name, website, representative, phone, email }: { name: string; website: string; representative: string; phone: string; email: string }) {
+  if (!name.trim() || name.trim().length > WAITLIST_LIMITS.name) return "기업명을 1~120자로 입력해 주세요.";
+  if (!isHttpUrl(website)) return "기업 사이트 URL을 https:// 형식으로 입력해 주세요.";
+  if (!representative.trim() || representative.trim().length > WAITLIST_LIMITS.representative) return "담당자 이름을 1~80자로 입력해 주세요.";
+  if (!normalizeWaitlistPhone(phone)) return "담당자 전화번호를 확인해 주세요.";
+  const trimmedEmail = email.trim();
+  if (!isEmail(trimmedEmail) || trimmedEmail.length > WAITLIST_LIMITS.email) return "담당자 이메일을 확인해 주세요.";
+  return "";
+}
+
 export const SCHEDULE_FIELDS = ["brief_due_at", "plan_due_at", "plan_review_due_at", "draft_due_at", "draft_review_due_at", "publication_due_at", "settlement_due_at"];
 
 export function validateScheduleInput(dates: Record<string, string>) {

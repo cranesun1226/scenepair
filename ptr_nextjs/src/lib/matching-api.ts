@@ -1,6 +1,6 @@
 import { message, type Report } from "./creator-api";
 
-export type Business = { name: string; website: string; representative: string; login_email: string; corporate_email: string; status: string; status_label: string; verified: boolean; review_note: string; documents: { id: string; filename: string; uploaded_at: string }[] };
+export type Business = { name: string; website: string; representative: string; login_email: string; contact_phone: string; contact_email: string; waitlist_requested_at: string | null; status: string; status_label: string; verified: boolean; review_note: string };
 export type ContactInfo = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
 export type BusinessSession = { user: { name: string } | null; analytics_id?: string | null; business: Business | null; csrf_token: string; oauth_configured: boolean; contact: ContactInfo };
 export type NextAction = { label: string; actor: "business" | "creator" | "operator" | "none"; due_at: string | null; key: string };

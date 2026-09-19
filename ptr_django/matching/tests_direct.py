@@ -40,7 +40,7 @@ class DirectSafetyTests(TestCase):
             website="https://brand.example.com",
             representative="검증 담당자",
             login_email="manager@brand.example.com",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
             consented_at=timezone.now(),
         )
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
@@ -49,6 +49,13 @@ class DirectSafetyTests(TestCase):
             user=self.creator_user,
             youtube_id="synthetic-direct-channel",
             metadata={"title": "검증 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        # 무관한 사용자의 접근 범위 검증이 인증 게이트에 가려지지 않게 한다.
+        Channel.objects.create(
+            user=self.other,
+            youtube_id="synthetic-direct-stranger-channel",
+            metadata={"title": "무관한 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
         CollaborationProfile.objects.create(
@@ -358,7 +365,7 @@ class DirectMarketTests(TestCase):
             website="https://market.example.com",
             representative="지원 담당자",
             login_email="manager@market.example.com",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
             consented_at=timezone.now(),
         )
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
@@ -478,7 +485,7 @@ class DirectMarketTests(TestCase):
         self.assertEqual(payload["total"], 1)
         item = payload["campaigns"][0]
         self.assertEqual(item["company_name"], "지원형기업")
-        self.assertEqual(item["company_verification"], "회사 이메일 확인")
+        self.assertEqual(item["company_verification"], "승인 완료")
         self.assertNotIn("manager@market.example.com", json.dumps(item))
         self.assertIsNone(item["my_application"])
         self.assertEqual(
@@ -513,7 +520,7 @@ class DirectMarketTests(TestCase):
             name="겸직기업",
             website="https://dual.example.com",
             representative="겸직 담당자",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
         )
         own = Campaign.objects.create(
             business=business,
@@ -556,7 +563,7 @@ class DirectMarketTests(TestCase):
         self.assertEqual(self.apply(channel_id="not-a-uuid").status_code, 400)
         self.channel.status = "PAUSED"
         self.channel.save()
-        self.assertEqual(self.apply().status_code, 400)
+        self.assertEqual(self.apply().status_code, 403)
         self.channel.status = "CONNECTED"
         self.channel.save()
         CollaborationProfile.objects.filter(channel=self.channel).update(available=False)
@@ -567,7 +574,7 @@ class DirectMarketTests(TestCase):
         self.business.status = "UNVERIFIED"
         self.business.save()
         self.assertEqual(self.apply().status_code, 400)
-        self.business.status = "EMAIL_CONFIRMED"
+        self.business.status = "REVIEW_APPROVED"
         self.business.save()
         self.assertEqual(self.apply().status_code, 201)
         self.assertEqual(self.apply().status_code, 400)
@@ -758,7 +765,7 @@ class DirectNegotiationTests(TestCase):
             website="https://deal.example.com",
             representative="협의 담당자",
             login_email="manager@deal.example.com",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
             consented_at=timezone.now(),
         )
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
@@ -1089,7 +1096,7 @@ class DirectSeparationTests(TestCase):
             website="https://split.example.com",
             representative="분리 담당자",
             login_email="manager@split.example.com",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
             consented_at=timezone.now(),
         )
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
@@ -1285,7 +1292,7 @@ class DirectTrustTests(TestCase):
             website="https://trust.example.com",
             representative="신뢰 담당자",
             login_email="manager@trust.example.com",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
             consented_at=timezone.now(),
         )
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())

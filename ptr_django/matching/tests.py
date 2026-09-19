@@ -7,11 +7,8 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
-from django.core.exceptions import ValidationError
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.forms import modelform_factory
 from django.test import Client, TestCase, override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from creators.models import Channel, CreatorProfile, MetricSnapshot
@@ -22,13 +19,10 @@ from .models import (
     Campaign,
     CollaborationProfile,
     ContactPreference,
-    CorporateEmailChallenge,
     MatchOffer,
     Notification,
-    VerificationDocument,
 )
 from .services import (
-    corporate_domain,
     dispatch_emails,
     dispatch_notifications,
     housekeeping,
@@ -51,6 +45,13 @@ CAMPAIGN = {
     "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
     "revisions": 1,
 }
+WAITLIST_PROFILE = {
+    "name": "대기 기업",
+    "website": "https://waitlist.example.com",
+    "representative": "대기 담당자",
+    "contact_phone": "010-1234-5678",
+    "contact_email": "Manager@Waitlist.Example.com",
+}
 
 
 @override_settings(
@@ -70,7 +71,7 @@ class MatchingTests(TestCase):
             website="https://brand.example.com",
             representative="검증 담당자",
             login_email="manager@brand.example.com",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
             consented_at=timezone.now(),
         )
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
@@ -155,6 +156,38 @@ class MatchingTests(TestCase):
             self.brand.post("/api/business/auth/google/start/", {"consent": "yes"}).status_code, 404
         )
 
+    def test_unverified_creator_console_endpoints_require_verification(self):
+        self.channel.status = "PAUSED"
+        self.channel.save()
+        gated = [
+            self.creator.get("/api/matching/campaigns/"),
+            self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/"),
+            self.creator.get("/api/matching/offers/"),
+            self.creator.get(f"/api/matching/channels/{self.channel.pk}/profile/"),
+            self.post(
+                self.creator,
+                f"/api/matching/channels/{self.channel.pk}/profile/save/",
+                {},
+            ),
+            self.creator.get("/api/matching/notifications/"),
+            self.creator.get(f"/api/matching/offers/{self.offer.pk}/room/"),
+            self.creator.get(f"/api/matching/offers/{self.offer.pk}/room/events/"),
+        ]
+        for response in gated:
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()["error"], "VERIFICATION_REQUIRED")
+        # 채널 목록·세션은 인증 유지를 위해 미인증에도 연다.
+        self.assertEqual(self.creator.get("/api/channels/").status_code, 200)
+        me = self.creator.get("/api/auth/me/").json()
+        self.assertFalse(me["verified"])
+        self.assertEqual(me["verified_channel_count"], 0)
+        self.channel.status = "CONNECTED"
+        self.channel.save()
+        self.assertEqual(self.creator.get("/api/matching/campaigns/").status_code, 200)
+        me = self.creator.get("/api/auth/me/").json()
+        self.assertTrue(me["verified"])
+        self.assertEqual(me["verified_channel_count"], 1)
+
     def test_contact_consent_requires_verified_email(self):
         self.prepare_selected()
         ContactPreference.objects.filter(user=self.creator_user).update(email_verified=False)
@@ -200,7 +233,7 @@ class MatchingTests(TestCase):
             self.post(
                 other_client, f"/api/matching/channels/{self.channel.pk}/profile/save/", {}
             ).status_code,
-            404,
+            403,
         )
 
     def test_csrf_is_required_and_company_origin_works(self):
@@ -217,127 +250,89 @@ class MatchingTests(TestCase):
         )
         self.assertEqual(response.status_code, 302)
 
-    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="synthetic-smtp")
-    @patch("matching.views.send_mail", return_value=1)
-    def test_same_login_email_still_requires_company_mail_proof(self, send):
-        response = self.post(
-            self.brand, "/api/business/verification/email/", {"email": "manager@brand.example.com"}
-        )
-        self.assertFalse(response.json()["verified"])
-        self.assertTrue(CorporateEmailChallenge.objects.exists())
-        send.assert_called_once()
-        for email, site in [
-            ("manager@gmail.com", "https://gmail.com"),
-            ("a@other.example.com", "https://brand.example.com"),
-            ("a@brand.example.com", "https://brand.example.com.attacker.invalid"),
-        ]:
-            with self.assertRaises(ValidationError):
-                corporate_domain(email, site)
-
-    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="synthetic-smtp")
-    @patch("matching.views.send_mail", return_value=1)
-    def test_email_challenge_owner_expiry_replay_and_no_token_in_url(self, send):
-        with patch("matching.views.secrets.token_urlsafe", return_value="synthetic-email-proof"):
-            response = self.post(
-                self.brand,
-                "/api/business/verification/email/",
-                {"email": "other@brand.example.com"},
-            )
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("#synthetic-email-proof", send.call_args.args[1])
-        challenge = CorporateEmailChallenge.objects.get()
-        self.assertNotIn("synthetic-email-proof", challenge.token_hash)
-        self.assertEqual(
-            self.post(
-                self.brand, "/api/business/verification/email/confirm/", {"token": "wrong"}
-            ).status_code,
-            400,
-        )
-        self.assertEqual(
-            self.post(
-                self.brand,
-                "/api/business/verification/email/confirm/",
-                {"token": "synthetic-email-proof"},
-            ).status_code,
-            200,
-        )
-        self.assertEqual(
-            self.post(
-                self.brand,
-                "/api/business/verification/email/confirm/",
-                {"token": "synthetic-email-proof"},
-            ).status_code,
-            400,
-        )
-
-    def test_unconfigured_email_is_not_reported_sent(self):
-        response = self.post(
-            self.brand, "/api/business/verification/email/", {"email": "other@brand.example.com"}
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertFalse(CorporateEmailChallenge.objects.exists())
-
-    def test_document_is_private_and_requires_valid_type(self):
-        response = self.brand.post(
-            "/api/business/verification/documents/",
-            {
-                "document": SimpleUploadedFile(
-                    "private-original-name.pdf",
-                    b"%PDF-1.4\nsynthetic",
-                    content_type="application/pdf",
-                ),
-            },
-        )
-        self.assertEqual(response.status_code, 201)
-        document = VerificationDocument.objects.get()
-        self.assertEqual(document.filename, "기업인증자료.pdf")
-        self.business.refresh_from_db()
-        self.assertEqual(self.business.status, "IN_REVIEW")
-        self.assertEqual(
-            self.brand.get(reverse("admin:matching_document", args=[document.pk])).status_code, 302
-        )
-        response = self.brand.post(
-            "/api/business/verification/documents/",
-            {"document": SimpleUploadedFile("fake.pdf", b"<script>bad</script>")},
-        )
-        self.assertEqual(response.status_code, 400)
-        response = self.brand.post(
-            "/api/business/verification/documents/",
-            {"document": SimpleUploadedFile("test.pdf", b"%PDF-test")},
-        )
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(VerificationDocument.objects.count(), 2)
-
-    def test_document_cleanup_preserves_pending_reviews(self):
-        doc = VerificationDocument.objects.create(
-            business=self.business,
-            filename="자료.pdf",
-            content_type="application/pdf",
-            content=b"%PDF-test",
-        )
-        self.business.status = "IN_REVIEW"
-        self.business.reviewed_at = timezone.now() - timedelta(days=31)
-        self.business.save()
-        housekeeping()
-        self.assertTrue(VerificationDocument.objects.filter(pk=doc.pk).exists())
-        self.business.status = "REVIEW_APPROVED"
-        self.business.save()
-        housekeeping()
-        self.assertFalse(VerificationDocument.objects.filter(pk=doc.pk).exists())
-
-    def test_unverified_can_save_draft_but_cannot_submit(self):
+    def test_waitlist_registers_and_normalizes_contact(self):
         self.business.status = "UNVERIFIED"
         self.business.save()
+        response = self.post(self.brand, "/api/business/waitlist/", WAITLIST_PROFILE)
+        self.assertEqual(response.status_code, 201)
+        payload = response.json()["business"]
+        self.assertEqual(payload["status"], "WAITLIST")
+        self.assertEqual(payload["contact_phone"], "01012345678")
+        self.assertEqual(payload["contact_email"], "manager@waitlist.example.com")
+        self.assertIsNotNone(payload["waitlist_requested_at"])
+        self.assertFalse(payload["verified"])
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.status, "WAITLIST")
+        self.assertIsNotNone(self.business.waitlist_requested_at)
+
+    def test_waitlist_validates_contact(self):
+        self.business.status = "UNVERIFIED"
+        self.business.save()
+        for profile in [
+            {**WAITLIST_PROFILE, "contact_phone": "1234"},
+            {**WAITLIST_PROFILE, "contact_phone": ""},
+            {**WAITLIST_PROFILE, "contact_email": "not-an-email"},
+            {**WAITLIST_PROFILE, "name": ""},
+            {**WAITLIST_PROFILE, "website": "not-a-url"},
+        ]:
+            self.assertEqual(
+                self.post(self.brand, "/api/business/waitlist/", profile).status_code, 400
+            )
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.status, "UNVERIFIED")
+
+    def test_waitlist_resubmits_and_verified_cannot_rejoin(self):
+        self.business.status = "NEEDS_INFO"
+        self.business.review_note = "연락처를 확인해 주세요."
+        self.business.save()
+        response = self.post(self.brand, "/api/business/waitlist/", WAITLIST_PROFILE)
+        self.assertEqual(response.status_code, 200)
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.status, "WAITLIST")
+        self.assertEqual(self.business.review_note, "")
+        self.business.status = "REVIEW_APPROVED"
+        self.business.save()
         self.assertEqual(
-            self.post(self.brand, "/api/business/campaigns/save/", CAMPAIGN).status_code, 201
-        )
-        self.assertEqual(
-            self.post(
-                self.brand, "/api/business/campaigns/save/", {**CAMPAIGN, "submit": True}
-            ).status_code,
+            self.post(self.brand, "/api/business/waitlist/", WAITLIST_PROFILE).status_code,
             400,
         )
-        self.assertEqual(Campaign.objects.filter(status="DRAFT").count(), 1)
+
+    def test_unverified_business_console_endpoints_require_verification(self):
+        self.business.status = "WAITLIST"
+        self.business.save()
+        gated = [
+            self.brand.get("/api/business/campaigns/"),
+            self.post(self.brand, "/api/business/campaigns/save/", CAMPAIGN),
+            self.brand.get("/api/business/creators/"),
+            self.brand.get("/api/business/offers/"),
+            self.brand.get("/api/business/notifications/"),
+            self.brand.get(f"/api/business/offers/{self.offer.pk}/room/"),
+            self.post(self.brand, "/api/business/profile/", WAITLIST_PROFILE),
+        ]
+        for response in gated:
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()["error"], "VERIFICATION_REQUIRED")
+        # 세션·대기자 등록은 승인 전에도 연다.
+        me = self.brand.get("/api/business/auth/me/").json()
+        self.assertFalse(me["business"]["verified"])
+        self.assertEqual(me["business"]["status"], "WAITLIST")
+        resubmit = self.post(self.brand, "/api/business/waitlist/", WAITLIST_PROFILE)
+        self.assertEqual(resubmit.status_code, 200)
+        self.business.status = "REVIEW_APPROVED"
+        self.business.save()
+        self.assertEqual(self.brand.get("/api/business/campaigns/").status_code, 200)
+
+    def test_verified_business_profile_save_keeps_approval(self):
+        response = self.post(
+            self.brand,
+            "/api/business/profile/",
+            {**WAITLIST_PROFILE, "name": "변경된 기업"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.name, "변경된 기업")
+        self.assertEqual(self.business.status, "REVIEW_APPROVED")
+        self.assertEqual(self.business.contact_phone, "01012345678")
 
     def test_campaign_text_limits_apply_to_drafts_and_submissions(self):
         path = "/api/business/campaigns/save/"

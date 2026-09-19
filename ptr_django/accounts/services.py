@@ -14,7 +14,6 @@ from matching.models import (
     BusinessAccount,
     CollaborationProfile,
     ContactPreference,
-    CorporateEmailChallenge,
     MatchOffer,
     Notification,
     QuickPhrase,
@@ -66,13 +65,13 @@ def anonymize_for_withdrawal(user):
         notes="",
     )
     for business in BusinessAccount.objects.filter(user=user):
-        CorporateEmailChallenge.objects.filter(business=business).delete()
-        business.documents.all().delete()
         business.name = "탈퇴한 기업"
         business.website = ""
         business.representative = ""
         business.login_email = ""
-        business.corporate_email = ""
+        business.contact_phone = ""
+        business.contact_email = ""
+        business.waitlist_requested_at = None
         business.status = "UNVERIFIED"
         business.review_note = ""
         business.reviewed_by = None

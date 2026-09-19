@@ -223,6 +223,18 @@ def email_notifications(request):
     from matching.models import ContactPreference
     from matching.services import email_ready
 
+    side = surface(request)
+    if side == "creator":
+        from creators.models import Channel
+
+        if not Channel.objects.filter(user=request.user, status="CONNECTED").exists():
+            return JsonResponse({"error": "VERIFICATION_REQUIRED"}, status=403)
+    else:
+        from matching.models import BusinessAccount
+
+        business = BusinessAccount.objects.filter(user=request.user).first()
+        if not business or not business.verified:
+            return JsonResponse({"error": "VERIFICATION_REQUIRED"}, status=403)
     preference, _ = ContactPreference.objects.select_for_update().get_or_create(
         user=request.user
     )

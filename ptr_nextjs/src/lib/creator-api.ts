@@ -11,7 +11,12 @@ export type Channel = {
 export type Video = { youtube_id: string; title: string; published_at: string; duration: string; view_count: string | null; like_count: string | null; comment_count: string | null; collected_at: string };
 export type Dashboard = { channel: Channel; period: number; reports: Record<string, Report> };
 export type CreatorContact = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
-export type CreatorSession = { user: { name: string } | null; analytics_id?: string | null; contact: CreatorContact; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
+export type CreatorSession = { user: { name: string } | null; analytics_id?: string | null; verified: boolean; verified_channel_count: number; contact: CreatorContact; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
+
+/** 로그인했지만 연결된 채널이 없어 인증 퍼널을 보여야 하는 세션인지 확인한다. */
+export function needsCreatorVerification(session: CreatorSession) {
+  return session.user !== null && !session.verified;
+}
 
 export function channelTitle(channel: Channel) {
   return channel.metadata.title || (channel.status === "PAUSED" ? "데이터 삭제된 채널" : channel.status === "REAUTH_REQUIRED" ? "재연결이 필요한 채널" : "채널 정보 수집 대기");
@@ -43,6 +48,7 @@ export const MESSAGES: Record<string, string> = {
   CONNECTION_EXPIRED: "채널 확인 시간이 지났습니다. YouTube 연결을 다시 시작해 주세요.",
   SYNC_COOLDOWN: "새로고침은 10분 간격으로 가능합니다. 잠시 후 다시 시도해 주세요.",
   LOGIN_REQUIRED: "로그인이 필요합니다. 카카오 계정으로 다시 시작해 주세요.",
+  VERIFICATION_REQUIRED: "콘솔을 이용하려면 인증이 필요합니다. 인증을 완료한 뒤 다시 시도해 주세요.",
   QUOTA_EXCEEDED: "YouTube 수집 한도에 도달했습니다. 다음 자동 갱신에서 다시 시도합니다.",
   ACCESS_DENIED: "이 보고서에 대한 접근 권한을 확인하지 못했습니다. 채널 소유 권한을 확인해 주세요.",
   TRANSIENT_ERROR: "YouTube 연결이 잠시 원활하지 않습니다. 잠시 후 다시 시도해 주세요.",

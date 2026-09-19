@@ -113,6 +113,34 @@ class CreatorTests(TestCase):
             400,
         )
 
+    def test_me_reports_verification_and_gates_console_reads(self):
+        self.client.force_login(self.user)
+        me = self.client.get("/api/auth/me/").json()
+        self.assertFalse(me["verified"])
+        self.assertEqual(me["verified_channel_count"], 0)
+        channel = self.connect()
+        me = self.client.get("/api/auth/me/").json()
+        self.assertTrue(me["verified"])
+        self.assertEqual(me["verified_channel_count"], 1)
+        self.assertEqual(
+            self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28").status_code,
+            200,
+        )
+        channel.status = "PAUSED"
+        channel.save()
+        self.assertFalse(self.client.get("/api/auth/me/").json()["verified"])
+        gated = self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28")
+        self.assertEqual(gated.status_code, 403)
+        self.assertEqual(gated.json()["error"], "VERIFICATION_REQUIRED")
+        self.assertEqual(
+            self.client.get(f"/api/channels/{channel.pk}/videos/").status_code, 403
+        )
+        self.assertEqual(
+            self.client.get(f"/api/channels/{channel.pk}/sync/status/").status_code, 403
+        )
+        # 채널 목록·연결 흐름은 인증 유도를 위해 미인증에도 연다.
+        self.assertEqual(self.client.get("/api/channels/").status_code, 200)
+
     def test_callback_state_replay_and_other_browser_rejected(self):
         state = self.begin()["state"][0]
         other = Client(HTTP_HOST="localhost:3100")
@@ -219,6 +247,12 @@ class CreatorTests(TestCase):
         channel = self.connect()
         outsider = get_user_model().objects.create_user(username="outsider")
         CreatorProfile.objects.create(user=outsider, consented_at=timezone.now())
+        Channel.objects.create(
+            user=outsider,
+            youtube_id="synthetic-outsider-channel",
+            metadata={"title": "무관한 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
         self.client.force_login(outsider)
         for endpoint in ["dashboard/", "videos/", "sync/status/"]:
             self.assertEqual(

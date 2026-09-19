@@ -19,12 +19,25 @@ from .models import BusinessAccount, Campaign, CollaborationProfile
 class BusinessForm(forms.ModelForm):
     class Meta:
         model = BusinessAccount
-        fields = ["name", "website", "representative"]
+        fields = ["name", "website", "representative", "contact_phone", "contact_email"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
             field.required = True
+
+    def clean_contact_phone(self):
+        """구분자를 제거하고 국가번호를 국내 형식으로 통일해 저장한다."""
+        raw = str(self.cleaned_data.get("contact_phone") or "").strip()
+        digits = "".join(ch for ch in raw if ch.isdigit())
+        if raw.replace(" ", "").replace("-", "").startswith("+82"):
+            digits = "0" + digits[2:] if digits.startswith("82") else digits
+        if not digits.startswith("0") or not 9 <= len(digits) <= 11:
+            raise forms.ValidationError("담당자 전화번호를 확인해 주세요.")
+        return digits
+
+    def clean_contact_email(self):
+        return str(self.cleaned_data.get("contact_email") or "").strip().lower()
 
 
 class CampaignForm(forms.ModelForm):

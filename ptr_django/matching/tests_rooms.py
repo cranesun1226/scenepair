@@ -80,7 +80,7 @@ class RoomTests(TestCase):
             name="검증기업",
             website="https://brand.example.com",
             representative="검증 담당자",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
         )
         CreatorProfile.objects.create(user=self.creator_user)
         CreatorProfile.objects.create(user=self.other)
@@ -88,6 +88,14 @@ class RoomTests(TestCase):
             user=self.creator_user,
             youtube_id="synthetic-room-channel",
             metadata={"title": "검증 채널"},
+            status="CONNECTED",
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        # 무관한 사용자의 접근 범위 검증이 인증 게이트에 가려지지 않게 한다.
+        Channel.objects.create(
+            user=self.other,
+            youtube_id="synthetic-room-stranger-channel",
+            metadata={"title": "무관한 채널"},
             status="CONNECTED",
             next_sync_at=timezone.now() + timedelta(days=100),
         )
@@ -171,7 +179,15 @@ class RoomTests(TestCase):
             listed["last_id"],
         )
         self.assertEqual(self.brand.get("/api/business/campaigns/").json()["campaigns"][0]["consultation"]["unread"], 0)
-        BusinessAccount.objects.create(user=self.other)
+        BusinessAccount.objects.create(
+            user=self.other,
+            name="무관한 기업",
+            website="https://outsider.example.com",
+            representative="무관한 담당자",
+            contact_phone="01012345678",
+            contact_email="outsider@example.com",
+            status="REVIEW_APPROVED",
+        )
         outsider = Client(HTTP_HOST="localhost:3200")
         outsider.force_login(self.other)
         outsider.cookies["porturun_business_session"] = outsider.cookies[
@@ -782,7 +798,7 @@ class RoomEventTests(TransactionTestCase):
             name="검증기업",
             website="https://brand.example.com",
             representative="검증 담당자",
-            status="EMAIL_CONFIRMED",
+            status="REVIEW_APPROVED",
         )
         CreatorProfile.objects.create(user=self.creator_user)
         self.channel = Channel.objects.create(

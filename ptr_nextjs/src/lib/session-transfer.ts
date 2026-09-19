@@ -17,6 +17,11 @@ export function sessionEndpointForSurface(surface: string): "auth/me/" | "busine
   return null;
 }
 
+/** 로그인했지만 운영 승인이 없어 상담 대기 퍼널을 보여야 하는 광고주 세션인지 확인한다. */
+export function needsBusinessVerification(session: BusinessSession) {
+  return session.user !== null && session.business !== null && !session.business.verified;
+}
+
 export function encodeSessionHeader(value: unknown): string {
   return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
 }
