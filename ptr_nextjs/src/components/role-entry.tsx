@@ -1,7 +1,7 @@
 import { KakaoLogin } from "./kakao-login";
 
 const CREATOR_STEPS = ["YouTube 채널을 연결합니다", "원하는 조건을 등록합니다", "채널에 맞는 광고 제안을 받습니다"];
-const BUSINESS_STEPS = ["기업 정보와 인증을 완료합니다", "예산과 조건으로 매칭 요청을 접수합니다", "포투런이 인플루언서를 안내합니다"];
+const BUSINESS_STEPS = ["기업 정보로 상담을 신청합니다", "운영진 확인 후 콘솔이 열립니다", "예산과 조건으로 매칭 요청을 접수합니다"];
 
 export function RoleEntry({ business = false, csrf, configured }: { business?: boolean; csrf: string; configured: boolean }) {
   return <section className={`role-entry ${business ? "role-entry--business" : "role-entry--creator"}`}>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REPORT_DETAIL_LIMIT, REPORT_REASONS, companyReputationLabel, creatorReputationLabel, reportReasonLabel, validateApplicationInput, validateProposalInput, validateReportInput, validateScheduleInput, validateTermsInput } from "../src/lib/safety.ts";
+import { REPORT_DETAIL_LIMIT, REPORT_REASONS, companyReputationLabel, creatorReputationLabel, normalizeWaitlistPhone, reportReasonLabel, validateApplicationInput, validateProposalInput, validateReportInput, validateScheduleInput, validateTermsInput, validateWaitlistInput } from "../src/lib/safety.ts";
 
 test("신고 사유 다섯 가지와 내용 길이 제한을 제공한다", () => {
   assert.deepEqual(REPORT_REASONS.map(reason => reason.value), ["SPAM", "OFF_PLATFORM", "ABUSE", "INAPPROPRIATE", "OTHER"]);
@@ -49,4 +49,22 @@ test("평판 지표를 한 줄 문구로 표시한다", () => {
   assert.equal(companyReputationLabel({ completed_campaigns: 2, active_campaigns: 0 }), "완료한 캠페인 2건 · 진행 중 0건");
   assert.equal(creatorReputationLabel(null), "");
   assert.equal(companyReputationLabel(null), "");
+});
+
+test("담당자 전화번호를 국내 숫자 형식으로 통일한다", () => {
+  assert.equal(normalizeWaitlistPhone("010-1234-5678"), "01012345678");
+  assert.equal(normalizeWaitlistPhone("+82 10-1234-5678"), "01012345678");
+  assert.equal(normalizeWaitlistPhone("02-123-4567"), "021234567");
+  assert.equal(normalizeWaitlistPhone("1234"), "");
+  assert.equal(normalizeWaitlistPhone(""), "");
+});
+
+test("상담 신청 기업 정보와 담당자 연락처를 전송 전에 검증한다", () => {
+  const valid = { name: "검증기업", website: "https://company.co.kr", representative: "김담당", phone: "010-1234-5678", email: "manager@company.co.kr" };
+  assert.equal(validateWaitlistInput(valid), "");
+  assert.equal(validateWaitlistInput({ ...valid, name: "" }), "기업명을 1~120자로 입력해 주세요.");
+  assert.equal(validateWaitlistInput({ ...valid, website: "not-a-url" }), "기업 사이트 URL을 https:// 형식으로 입력해 주세요.");
+  assert.equal(validateWaitlistInput({ ...valid, representative: "  " }), "담당자 이름을 1~80자로 입력해 주세요.");
+  assert.equal(validateWaitlistInput({ ...valid, phone: "1234" }), "담당자 전화번호를 확인해 주세요.");
+  assert.equal(validateWaitlistInput({ ...valid, email: "not-an-email" }), "담당자 이메일을 확인해 주세요.");
 });
