@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { message } from "@/lib/creator-api";
+import { isLoginRequired, message } from "@/lib/creator-api";
 import { matchingApi, type BusinessSession, type Campaign, type MatchingNotification, type Offer } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
@@ -71,7 +71,11 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     if (!session) return false;
     setBusy(true); setError(""); setSuccess("");
     try { await matchingApi(`business/${path}`, session.csrf_token, data); await reload(); setSuccess(result); return true; }
-    catch (e) { setError((e as Error).message); return false; }
+    catch (e) {
+      // 세션이 이미 끝난 상태의 로그아웃은 성공으로 보고 홈으로 이동한다.
+      if (isLoginRequired(e)) { window.location.assign("/"); return false; }
+      setError((e as Error).message); return false;
+    }
     finally { setBusy(false); }
   }
 

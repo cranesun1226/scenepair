@@ -1,4 +1,4 @@
-import { message, type Report } from "./creator-api";
+import { ApiError, message, redirectHomeIfLoginRequired, responseErrorCode, type Report } from "./creator-api";
 
 export type Business = { name: string; website: string; representative: string; login_email: string; contact_phone: string; contact_email: string; waitlist_requested_at: string | null; status: string; status_label: string; verified: boolean; review_note: string };
 export type ContactInfo = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
@@ -37,7 +37,13 @@ export async function matchingApi<T>(path: string, csrf?: string, data?: unknown
     headers: csrf ? { "X-CSRFToken": csrf, ...(form ? {} : { "Content-Type": "application/json" }) } : undefined,
     body: csrf ? (form ? data : JSON.stringify(data || {})) : undefined,
   });
-  const payload = await response.json().catch(() => { throw new Error("서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요."); });
-  if (!response.ok) throw new Error(payload.detail || message(payload.error));
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok || !payload || typeof payload !== "object") {
+    const code = responseErrorCode(payload);
+    redirectHomeIfLoginRequired(code);
+    if (payload === null) throw new ApiError(code, "서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    const detail = (payload as { detail?: unknown }).detail;
+    throw new ApiError(code, typeof detail === "string" && detail ? detail : message(code));
+  }
   return payload as T;
 }

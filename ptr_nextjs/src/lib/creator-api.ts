@@ -60,14 +60,42 @@ export const MESSAGES: Record<string, string> = {
   LOGIN_DISABLED: "사용할 수 없는 계정입니다.",
 };
 export function message(code: string) { return MESSAGES[code] || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."; }
+
+/** 서버 에러 코드를 보존하는 API 에러. 화면 문구는 message(code)로 변환한다. */
+export class ApiError extends Error {
+  code: string;
+  constructor(code: string, message?: string) {
+    super(message ?? code);
+    this.name = "ApiError";
+    this.code = code;
+  }
+}
+export function isLoginRequired(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "LOGIN_REQUIRED";
+}
+/** 손상된 응답 본문에서도 안전하게 서버 에러 코드를 읽는다. */
+export function responseErrorCode(payload: unknown): string {
+  if (payload && typeof payload === "object" && typeof (payload as { error?: unknown }).error === "string" && (payload as { error: string }).error) {
+    return (payload as { error: string }).error;
+  }
+  return "REQUEST_FAILED";
+}
+/** 무효 세션의 401은 어느 화면에서든 로그인 화면으로 돌려보낸다. */
+export function redirectHomeIfLoginRequired(code: string): void {
+  if (code === "LOGIN_REQUIRED" && typeof window !== "undefined") window.location.assign("/");
+}
 export async function api<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api/${path}`, {
     method: csrf ? "POST" : "GET", credentials: "same-origin", cache: "no-store", signal,
     headers: csrf ? { "Content-Type": "application/json", "X-CSRFToken": csrf } : undefined,
     body: csrf ? JSON.stringify(data || {}) : undefined,
   });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || "REQUEST_FAILED");
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok || !payload || typeof payload !== "object") {
+    const code = responseErrorCode(payload);
+    redirectHomeIfLoginRequired(code);
+    throw new ApiError(code);
+  }
   return payload as T;
 }
 export function number(value: string | number | null | undefined, digits = 0) {

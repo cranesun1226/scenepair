@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, channelTitle, identityChannel, message, needsCreatorVerification, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
+import { api, channelTitle, identityChannel, isLoginRequired, message, needsCreatorVerification, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
 import { matchingApi, type MatchingNotification, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { CreatorMarket } from "./creator-market";
@@ -106,7 +106,11 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
     if (!session) return;
     setBusy(true); setError("");
     try { await api(path, session.csrf_token, data); if (reload) window.location.assign("/"); }
-    catch (err) { setError(message((err as Error).message)); }
+    catch (err) {
+      // 세션이 이미 끝난 상태(만료·타 기기 탈퇴 등)는 홈으로 돌려보낸다.
+      if (isLoginRequired(err)) { window.location.assign("/"); return; }
+      setError(message((err as Error).message));
+    }
     finally { setBusy(false); }
   }
 
