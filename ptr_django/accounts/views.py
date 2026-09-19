@@ -37,21 +37,26 @@ def surface(request):
     return None
 
 
+def has_surface_role(user, side):
+    """해당 진입점의 역할 프로필을 가진 활성 사용자인지 확인한다."""
+    if not user.is_authenticated or not user.is_active:
+        return False
+    if side == "creator":
+        from creators.models import CreatorProfile
+
+        return CreatorProfile.objects.filter(user=user).exists()
+    if side == "business":
+        from matching.models import BusinessAccount
+
+        return BusinessAccount.objects.filter(user=user).exists()
+    return False
+
+
 def authenticated_surface_user(request, side):
     """Return a valid role user and clear stale sessions before OAuth starts."""
     if not request.user.is_authenticated or not request.user.is_active:
         return None
-    if side == "creator":
-        from creators.models import CreatorProfile
-
-        valid = CreatorProfile.objects.filter(user=request.user).exists()
-    elif side == "business":
-        from matching.models import BusinessAccount
-
-        valid = BusinessAccount.objects.filter(user=request.user).exists()
-    else:
-        valid = False
-    if valid:
+    if has_surface_role(request.user, side):
         return request.user
     logout(request)
     return None
@@ -136,10 +141,15 @@ def callback(request):
             or not browser
             or not secrets.compare_digest(attempt.browser_hash, digest(browser))
         ):
+            # 로그인 상태에서 뒤로가기로 소비된 콜백에 돌아오면 에러 대신 홈으로 보낸다.
+            if has_surface_role(request.user, side):
+                return bounce(side)
             return bounce(side, "INVALID_OAUTH_STATE")
         if attempt.user_id and (
             not request.user.is_authenticated or request.user.pk != attempt.user_id
         ):
+            if has_surface_role(request.user, side):
+                return bounce(side)
             return bounce(side, "INVALID_OAUTH_STATE")
         attempt.consumed = True
         attempt.save(update_fields=["consumed"])
@@ -191,7 +201,11 @@ def callback(request):
             if identity["phone"] and not preference.phone:
                 preference.phone, preference.phone_source = identity["phone"], "kakao"
             preference.save()
-            BusinessAccount.objects.filter(user=user).update(login_email=preference.email)
+            # 카카오가 이메일을 주지 않은 로그인은 기존 기업 연락 이메일을 유지한다.
+            if identity["email"]:
+                BusinessAccount.objects.filter(user=user).update(
+                    login_email=preference.email
+                )
         login(request, user)
         request.session.pop("kakao_browser", None)
         distinct_id = identify_current(user)

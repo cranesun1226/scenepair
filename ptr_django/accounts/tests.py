@@ -199,6 +199,14 @@ class AccountTests(TestCase):
                 )
             exchange.assert_not_called()
         self.finish(browser, state)
+        # 로그인 상태의 뒤로가기(재사용)는 교환 없이 홈으로 돌려보낸다.
+        with patch("accounts.views.kakao.exchange_code") as exchange:
+            replay = browser.get(
+                "/api/auth/kakao/callback/", {"state": state, "code": "x"}
+            )
+            self.assertEqual(replay.url, "http://localhost:3100/")
+            exchange.assert_not_called()
+        browser.post("/api/auth/logout/")
         self.assertIn("INVALID_OAUTH_STATE", self.finish(browser, state).url)
         state = self.begin(browser)
         KakaoAttempt.objects.filter(consumed=False).update(
@@ -239,6 +247,55 @@ class AccountTests(TestCase):
         )
         self.assertEqual(get_user_model().objects.count(), 1)
         self.assertEqual(browser.session["_auth_user_id"], str(user.pk))
+
+    def test_logged_in_back_button_after_callback_returns_home_clean(self):
+        browser, user = self.member()
+        state = self.begin(browser)
+        self.assertEqual(self.finish(browser, state).url, "http://localhost:3100/")
+        replay = self.finish(browser, state)
+        self.assertEqual(replay.url, "http://localhost:3100/")
+        self.assertEqual(browser.session["_auth_user_id"], str(user.pk))
+        self.assertEqual(get_user_model().objects.count(), 1)
+
+    def test_login_without_kakao_email_preserves_business_login_email(self):
+        browser = Client(HTTP_HOST="localhost:3100")
+        self.finish(
+            browser,
+            self.begin(browser),
+            identity={**IDENTITY, "email": "synthetic@example.com"},
+        )
+        user = get_user_model().objects.get()
+        business = BusinessAccount.objects.create(
+            user=user, login_email="manager@example.com"
+        )
+        business_browser = Client(HTTP_HOST="localhost:3200")
+        response = self.finish(
+            business_browser,
+            self.begin(business_browser, True),
+            True,
+            identity={**IDENTITY, "email": ""},
+        )
+        self.assertEqual(response.url, "http://localhost:3200/")
+        business.refresh_from_db()
+        self.assertEqual(business.login_email, "manager@example.com")
+        fresh = Client(HTTP_HOST="localhost:3200")
+        self.finish(
+            fresh,
+            self.begin(fresh, True),
+            True,
+            identity={
+                **IDENTITY,
+                "subject_hash": "fresh-subject",
+                "email": "fresh@example.com",
+            },
+        )
+        fresh_user = get_user_model().objects.get(
+            kakaoidentity__subject_hash="fresh-subject"
+        )
+        self.assertEqual(
+            BusinessAccount.objects.get(user=fresh_user).login_email,
+            "fresh@example.com",
+        )
 
     def test_orphaned_surface_session_is_cleared_before_kakao_login(self):
         browser = Client(HTTP_HOST="localhost:3100")
