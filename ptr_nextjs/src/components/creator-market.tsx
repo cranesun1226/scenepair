@@ -104,7 +104,7 @@ export function CreatorMarket({ channels, csrf, onChanged, onOpenThread, onConne
   }
 
   return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="지원">
-    <div className="page-header"><div><h2>지원</h2><p>인증된 기업의 공개 캠페인에 직접 지원하세요. 지원하면 해당 기업에 채널 이름·주소와 지원 내용이 공유됩니다.</p></div></div>
+    <div className="page-header"><div><h2>지원</h2></div></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
     <div className="market-filters">

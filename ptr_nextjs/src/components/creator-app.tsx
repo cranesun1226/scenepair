@@ -193,7 +193,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
         {tab === "market" ? <CreatorMarket channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setSub("manage"); setTab("channel"); }} /> : null}
 
         {tab === "channel" ? <>
-          <div className="page-header"><div><h2>채널</h2><p>협업 조건과 채널 성과·시청자를 확인하고 연결을 관리합니다.</p></div></div>
+          <div className="page-header"><div><h2>채널</h2></div></div>
           <div className="channel-navigation">
           {channels.length ? <Select id="channel-picker" inlineLabel="채널" value={selected} onChange={setSelected} options={channelOptions} /> : null}
           <Tabs variant="pill" label="채널 메뉴" value={sub} onChange={setSub} items={[{ key: "profile", label: "조건" }, { key: "overview", label: "성과" }, { key: "audience", label: "시청자" }, { key: "videos", label: "영상" }, { key: "manage", label: "연결" }]} />
@@ -201,7 +201,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
           <TabPanel label="채널 메뉴" value={sub}>
         {sub === "profile" ? channel ? <CreatorMatching channelId={selected} csrf={session.csrf_token} channelStatus={channel.status} onChanged={loadWorkspace} /> : <section className="empty-state"><h2>채널 연결</h2><p>YouTube 채널을 연결하면 조건을 등록할 수 있습니다.</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" /></section> : null}
           {sub === "manage" ? <>
-          <section className="report-section settings"><h2>연결</h2><p>연결된 채널의 읽기 전용 데이터만 수집합니다. 권한 부여와 철회는 Google 동의 화면에서 진행됩니다. 연결 해제·데이터 삭제는 Porturun에 저장된 데이터에만 적용되며 YouTube 영상·채널에는 영향을 주지 않습니다.</p>
+          <section className="report-section settings"><p>연결된 채널의 읽기 전용 데이터만 수집합니다. 권한 부여와 철회는 Google 동의 화면에서 진행됩니다. 연결 해제·데이터 삭제는 Porturun에 저장된 데이터에만 적용되며 YouTube 영상·채널에는 영향을 주지 않습니다.</p>
             <div className="channel-manage-list">
               {channels.map(c => <div className="channel-manage-row" key={c.id}>
                 <div className="channel-identity">{c.metadata.thumbnail ? <img className="channel-thumbnail" src={c.metadata.thumbnail} alt="" width={40} height={40} /> : null}<div><h3>{channelTitle(c)}</h3><p>{channelStatusLabel(c)} · 마지막 수집 {timestamp(c.last_synced_at)}</p></div></div>

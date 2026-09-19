@@ -186,9 +186,9 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
       {tab === "requests" ? <BusinessRequests campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onOpenThread={openThread} highlightRequestId={lastRequestId} /> : null}
       {tab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} onNew={() => openCompose(undefined, "creators")} highlightCampaignId={lastCampaignId} /> : null}
       {tab === "company" && business ? <div className="settings-groups">
-        <div className="page-header"><div><h2>기업</h2><p>기업 정보가 변경되면 인증을 다시 진행합니다.</p></div><div className="page-header-actions"><Badge tone={business.verified ? "success" : "warn"}>{business.status_label}</Badge></div></div>
+        <div className="page-header"><div><h2>기업</h2></div><div className="page-header-actions"><Badge tone={business.verified ? "success" : "warn"}>{business.status_label}</Badge></div></div>
         <section className="report-section settings">
-          <p className="section-description">인증은 거래 이행이나 지급 능력을 보증하지 않습니다.</p>
+          <p className="section-description">인증은 거래 이행이나 지급 능력을 보증하지 않습니다. 기업 정보가 변경되면 인증을 다시 진행합니다.</p>
           {business.review_note ? <p className="small-muted">{business.review_note}</p> : null}
           {infoForm("기업 저장")}
           {needsVerification ? verification(business) : <LegalNotice />}

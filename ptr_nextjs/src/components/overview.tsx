@@ -13,6 +13,11 @@ function nextActionOf(item: Campaign | Offer): NextAction {
 
 function OverviewHero({ hint, title, description, steps, allDoneNote }: { hint: string; title: string; description: string; steps: Step[]; allDoneNote: string }) {
   const allDone = steps.every(step => step.done);
+  if (allDone) return <section className="hero-card hero-card--done" aria-label={title}>
+    <p className="hero-card-hint">{hint}</p>
+    <h2>{title}</h2>
+    <p className="hero-done-note">{allDoneNote}</p>
+  </section>;
   return <section className="hero-card" aria-label={title}>
     <p className="hero-card-hint">{hint}</p>
     <h2>{title}</h2>
@@ -28,7 +33,6 @@ function OverviewHero({ hint, title, description, steps, allDoneNote }: { hint: 
         </div>
       </li>)}
     </ol>
-    {allDone ? <p className="hero-done-note">{allDoneNote}</p> : null}
   </section>;
 }
 
