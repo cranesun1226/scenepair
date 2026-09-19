@@ -70,6 +70,20 @@ def bounce(side, notice=""):
     return response
 
 
+def csrf_failure(request, reason=""):
+    """CSRF 실패를 진입점에 맞게 돌려보낸다. fetch에는 JSON, 폼에는 홈 바운스."""
+    from django.views.csrf import csrf_failure as default_failure
+
+    side = surface(request)
+    if side is None or request.path.startswith("/admin/"):
+        return default_failure(request, reason)
+    if request.headers.get("X-CSRFToken"):
+        response = JsonResponse({"error": "CSRF_EXPIRED"}, status=403)
+        response["Cache-Control"] = "private, no-store"
+        return response
+    return bounce(side, "INVALID_OAUTH_STATE")
+
+
 def account_api(auth=True):
     def decorator(view):
         @wraps(view)
@@ -176,7 +190,8 @@ def callback(request):
                     return bounce(side, "INVALID_OAUTH_STATE")
                 if not existing.linked:
                     existing.linked = True
-                    existing.save(update_fields=["linked"])
+                    existing.unlinked_at = None
+                    existing.save(update_fields=["linked", "unlinked_at"])
             else:
                 terms = kakao.validate_signup_terms(identity.get("signup_terms"))
                 user = get_user_model().objects.create_user(

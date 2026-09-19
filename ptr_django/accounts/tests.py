@@ -320,7 +320,14 @@ class AccountTests(TestCase):
 
     def test_csrf_surface_and_configuration_required_without_prelogin_consent(self):
         client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost:3100")
-        self.assertEqual(client.post("/api/auth/kakao/start/", {"consent": "yes"}).status_code, 403)
+        expired = client.post("/api/auth/kakao/start/", {"consent": "yes"})
+        self.assertEqual(expired.status_code, 302)
+        self.assertIn("INVALID_OAUTH_STATE", expired.url)
+        stale = client.post(
+            "/api/auth/kakao/start/", {"consent": "yes"}, HTTP_X_CSRFTOKEN="stale"
+        )
+        self.assertEqual(stale.status_code, 403)
+        self.assertEqual(stale.json(), {"error": "CSRF_EXPIRED"})
         csrf = client.get("/api/auth/me/").json()["csrf_token"]
         response = client.post("/api/auth/kakao/start/", {"csrfmiddlewaretoken": csrf})
         self.assertTrue(response.url.startswith("https://kauth.kakao.com/oauth/authorize?"))
@@ -480,10 +487,13 @@ class AccountTests(TestCase):
         self.assertIn(
             "INVALID_OAUTH_STATE", self.finish(browser, old_state, identity=provider_identity).url
         )
+        identity.refresh_from_db()
+        self.assertIsNotNone(identity.unlinked_at)
         response = self.finish(browser, self.begin(browser), identity=provider_identity)
         self.assertEqual(response.url, "http://localhost:3100/")
         identity.refresh_from_db()
         self.assertTrue(identity.linked)
+        self.assertIsNone(identity.unlinked_at)
         self.assertEqual(get_user_model().objects.count(), 1)
         browser.post("/api/auth/logout/")
         user.is_active = False

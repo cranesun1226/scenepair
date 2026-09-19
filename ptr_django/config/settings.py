@@ -152,6 +152,7 @@ CSRF_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_NAME = "porturun_influencer_csrf"
 CSRF_COOKIE_DOMAIN = None
+CSRF_FAILURE_VIEW = "accounts.views.csrf_failure"
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_HOST = env("EMAIL_HOST", default="")
 EMAIL_PORT = env.int("EMAIL_PORT", default=587)

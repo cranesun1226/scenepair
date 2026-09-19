@@ -48,6 +48,7 @@ export const MESSAGES: Record<string, string> = {
   CONNECTION_EXPIRED: "채널 확인 시간이 지났습니다. YouTube 연결을 다시 시작해 주세요.",
   SYNC_COOLDOWN: "새로고침은 10분 간격으로 가능합니다. 잠시 후 다시 시도해 주세요.",
   LOGIN_REQUIRED: "로그인이 필요합니다. 카카오 계정으로 다시 시작해 주세요.",
+  CSRF_EXPIRED: "요청이 만료되었습니다. 다시 시도해 주세요.",
   VERIFICATION_REQUIRED: "콘솔을 이용하려면 인증이 필요합니다. 인증을 완료한 뒤 다시 시도해 주세요.",
   QUOTA_EXCEEDED: "YouTube 수집 한도에 도달했습니다. 다음 자동 갱신에서 다시 시도합니다.",
   ACCESS_DENIED: "이 보고서에 대한 접근 권한을 확인하지 못했습니다. 채널 소유 권한을 확인해 주세요.",

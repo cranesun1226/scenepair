@@ -265,9 +265,9 @@ class CreatorTests(TestCase):
 
     def test_mutations_require_csrf(self):
         client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost:3100")
-        self.assertEqual(
-            client.post("/api/auth/youtube/start/", {"consent": "yes"}).status_code, 403
-        )
+        expired = client.post("/api/auth/youtube/start/", {"consent": "yes"})
+        self.assertEqual(expired.status_code, 302)
+        self.assertIn("INVALID_OAUTH_STATE", expired.url)
         response = client.get("/api/auth/me/")
         self.assertNotIn("Domain=", response.cookies.output())
         token = response.json()["csrf_token"]

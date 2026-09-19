@@ -238,9 +238,10 @@ class MatchingTests(TestCase):
 
     def test_csrf_is_required_and_company_origin_works(self):
         client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost:3200")
-        self.assertEqual(
-            client.post("/api/business/auth/kakao/start/", {"consent": "yes"}).status_code, 403
-        )
+        expired = client.post("/api/business/auth/kakao/start/", {"consent": "yes"})
+        self.assertEqual(expired.status_code, 302)
+        self.assertIn("http://localhost:3200/", expired.url)
+        self.assertIn("INVALID_OAUTH_STATE", expired.url)
         me = client.get("/api/business/auth/me/")
         self.assertIn("porturun_business_csrf", me.cookies)
         response = client.post(
