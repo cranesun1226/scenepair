@@ -242,6 +242,27 @@ class AccountTests(TestCase):
         self.assertEqual(get_user_model().objects.count(), 1)
         self.assertEqual(browser.session["_auth_user_id"], str(user.pk))
 
+    def test_orphaned_surface_session_is_cleared_before_kakao_login(self):
+        browser = Client(HTTP_HOST="localhost:3100")
+        orphan = get_user_model().objects.create_user(username="orphaned-session")
+        browser.force_login(orphan)
+        self.assertIsNone(browser.get("/api/auth/me/").json()["user"])
+
+        state = self.begin(browser)
+        attempt = KakaoAttempt.objects.get(consumed=False)
+        self.assertIsNone(attempt.user_id)
+
+        response = self.finish(
+            browser,
+            state,
+            identity={**IDENTITY, "subject_hash": "orphan-recovery-subject"},
+        )
+        self.assertEqual(response.url, "http://localhost:3100/")
+        self.assertNotEqual(browser.session["_auth_user_id"], str(orphan.pk))
+        self.assertTrue(
+            CreatorProfile.objects.filter(user_id=browser.session["_auth_user_id"]).exists()
+        )
+
     def test_csrf_surface_and_configuration_required_without_prelogin_consent(self):
         client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost:3100")
         self.assertEqual(client.post("/api/auth/kakao/start/", {"consent": "yes"}).status_code, 403)

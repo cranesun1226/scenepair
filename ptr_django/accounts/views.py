@@ -37,6 +37,26 @@ def surface(request):
     return None
 
 
+def authenticated_surface_user(request, side):
+    """Return a valid role user and clear stale sessions before OAuth starts."""
+    if not request.user.is_authenticated or not request.user.is_active:
+        return None
+    if side == "creator":
+        from creators.models import CreatorProfile
+
+        valid = CreatorProfile.objects.filter(user=request.user).exists()
+    elif side == "business":
+        from matching.models import BusinessAccount
+
+        valid = BusinessAccount.objects.filter(user=request.user).exists()
+    else:
+        valid = False
+    if valid:
+        return request.user
+    logout(request)
+    return None
+
+
 def bounce(side, notice=""):
     base = settings.ADVERTISER_SITE_URL if side == "business" else settings.INFLUENCER_SITE_URL
     response = HttpResponseRedirect(base + "/" + ("?notice=" + notice if notice else ""))
@@ -78,13 +98,14 @@ def start(request):
     side = surface(request)
     if not kakao.configured():
         return bounce(side, "KAKAO_NOT_CONFIGURED")
+    user = authenticated_surface_user(request, side)
     state, browser = secrets.token_urlsafe(48), secrets.token_urlsafe(48)
     request.session["kakao_browser"] = browser
     KakaoAttempt.objects.create(
         state_hash=digest(state),
         browser_hash=digest(browser),
         surface=side,
-        user=request.user if request.user.is_authenticated else None,
+        user=user,
         expires_at=timezone.now() + timedelta(minutes=10),
     )
     return HttpResponseRedirect(kakao.authorization_url(state, side))
