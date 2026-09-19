@@ -7,18 +7,33 @@ from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 import requests
+from django.contrib.admin.sites import AdminSite
 from django.contrib.auth import get_user_model
+from django.contrib.messages.storage.cookie import CookieStorage
+from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import Client, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
 from creators.models import Channel, CreatorProfile, OAuthGrant, PendingConnection
 from creators.tests import TEST_KEY
-from matching.models import BusinessAccount, ContactPreference
+from matching.models import (
+    BusinessAccount,
+    Campaign,
+    ContactPreference,
+    CorporateEmailChallenge,
+    MatchOffer,
+    Notification,
+    OperationLog,
+    QuickPhrase,
+    VerificationDocument,
+)
 
 from . import kakao
-from .models import KakaoAttempt, KakaoIdentity
+from .admin import MemberAdmin
+from .models import KakaoAttempt, KakaoIdentity, WithdrawalRecord
+from .services import withdraw_user
 
 IDENTITY = {
     "subject_hash": "synthetic-subject-hash",
@@ -446,3 +461,254 @@ class AccountTests(TestCase):
         self.assertEqual(
             get_user_model().objects.filter(pk__in=[kakao_user.pk, staff.pk]).count(), 2
         )
+
+
+@override_settings(
+    KAKAO_APP_ID="123",
+    KAKAO_REST_API_KEY="synthetic-rest",
+    KAKAO_CLIENT_SECRET="synthetic-secret",
+    KAKAO_ADMIN_KEY="synthetic-admin",
+    KAKAO_IDENTITY_HMAC_KEY="test-hmac-key-with-at-least-32-characters",
+    KAKAO_SIGNUP_TERMS_TAGS=["test_terms", "test_privacy"],
+    YOUTUBE_TOKEN_ENCRYPTION_KEY=TEST_KEY,
+)
+class WithdrawalTests(TestCase):
+    def begin(self, client, business=False):
+        path = "/api/business" if business else "/api"
+        response = client.post(path + "/auth/kakao/start/")
+        params = parse_qs(urlsplit(response.url).query)
+        return params["state"][0]
+
+    def finish(self, client, state, business=False, identity=None):
+        with patch("accounts.views.kakao.exchange_code", return_value=identity or IDENTITY):
+            return client.get(
+                ("/api/business" if business else "/api") + "/auth/kakao/callback/",
+                {"state": state, "code": "synthetic-code"},
+            )
+
+    def member(self):
+        browser = Client(HTTP_HOST="localhost:3100")
+        self.finish(browser, self.begin(browser))
+        return browser, get_user_model().objects.get()
+
+    def leave(self, client, data=None):
+        return client.post(
+            "/api/account/withdraw/",
+            json.dumps({"confirm": True} if data is None else data),
+            content_type="application/json",
+        )
+
+    def grant(self, user):
+        return OAuthGrant.objects.create(
+            user=user,
+            subject="synthetic",
+            scopes=[],
+            access_encrypted="synthetic-encrypted",
+            expires_at=timezone.now(),
+        )
+
+    def channel(self, user, youtube_id):
+        return Channel.objects.create(
+            user=user,
+            grant=self.grant(user),
+            youtube_id=youtube_id,
+            next_sync_at=timezone.now(),
+        )
+
+    def campaign(self, business):
+        return Campaign.objects.create(
+            business=business,
+            brand="검증 브랜드",
+            category="검증 업종",
+            objective="검증 목표",
+            audience="검증 시청자",
+            budget_min=10000,
+            budget_max=20000,
+            format="검증 형식",
+            schedule="검증 일정",
+            deliverables="검증 산출물",
+            rights="검증 활용 범위",
+        )
+
+    def test_withdraw_requires_login_and_confirm(self):
+        browser, _ = self.member()
+        self.assertEqual(self.leave(browser, {}).status_code, 400)
+        self.assertEqual(self.leave(browser, {"confirm": False}).status_code, 400)
+        browser.post("/api/auth/logout/")
+        self.assertEqual(self.leave(browser).status_code, 401)
+        self.assertEqual(
+            Client(HTTP_HOST="localhost:3000").post("/api/account/withdraw/").status_code,
+            404,
+        )
+
+    def test_withdraw_erases_pii_but_keeps_transaction_skeleton(self):
+        browser, user = self.member()
+        ContactPreference.objects.filter(user=user).update(
+            email="synthetic@example.com",
+            email_verified=True,
+            email_enabled=True,
+            phone="+821012345678",
+            phone_source="kakao",
+        )
+        business = BusinessAccount.objects.create(
+            user=user,
+            name="검증 기업",
+            website="https://example.com",
+            representative="검증 담당자",
+            login_email="synthetic@example.com",
+            corporate_email="proof@example.com",
+            status="EMAIL_CONFIRMED",
+        )
+        CorporateEmailChallenge.objects.create(
+            business=business,
+            email="proof@example.com",
+            token_hash="synthetic-token",
+            expires_at=timezone.now() + timedelta(minutes=30),
+        )
+        VerificationDocument.objects.create(
+            business=business,
+            filename="proof.pdf",
+            content_type="application/pdf",
+            content=b"synthetic",
+        )
+        campaign = self.campaign(business)
+        plain = self.channel(user, "plain-channel")
+        traded = self.channel(user, "traded-channel")
+        offer = MatchOffer.objects.create(
+            campaign=campaign, channel=traded, expires_at=timezone.now() + timedelta(days=7)
+        )
+        Notification.objects.create(user=user, surface="creator", text="검증 알림")
+        QuickPhrase.objects.create(user=user, surface="creator", text="검증 문구")
+
+        self.assertEqual(self.leave(browser).status_code, 200)
+        self.assertIsNone(browser.get("/api/auth/me/").json()["user"])
+
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertEqual(user.first_name, "")
+        identity = KakaoIdentity.objects.get(user=user)
+        self.assertFalse(identity.linked)
+        self.assertIsNotNone(identity.withdrawn_at)
+        self.assertTrue(identity.subject_hash.startswith("withdrawn:"))
+        record = WithdrawalRecord.objects.get(user=user)
+        self.assertEqual(record.subject_hash, IDENTITY["subject_hash"])
+
+        contact = ContactPreference.objects.get(user=user)
+        self.assertEqual((contact.email, contact.phone, contact.phone_source), ("", "", ""))
+        self.assertFalse(contact.email_verified or contact.email_enabled)
+        business.refresh_from_db()
+        self.assertEqual(business.name, "탈퇴한 기업")
+        self.assertEqual(business.representative, "")
+        self.assertEqual(business.login_email, "")
+        self.assertEqual(business.corporate_email, "")
+        self.assertEqual(business.status, "UNVERIFIED")
+        self.assertEqual(business.documents.count(), 0)
+        self.assertEqual(CorporateEmailChallenge.objects.count(), 0)
+        self.assertTrue(Campaign.objects.filter(pk=campaign.pk).exists())
+        self.assertTrue(MatchOffer.objects.filter(pk=offer.pk).exists())
+        self.assertFalse(Channel.objects.filter(pk=plain.pk).exists())
+        traded.refresh_from_db()
+        self.assertEqual(traded.status, "WITHDRAWN")
+        self.assertIsNone(traded.youtube_id)
+        self.assertEqual(traded.metadata, {})
+        self.assertIsNone(traded.grant_id)
+        self.assertEqual(Notification.objects.count(), 0)
+        self.assertEqual(QuickPhrase.objects.count(), 0)
+        self.assertTrue(OperationLog.objects.filter(action="회원 탈퇴").exists())
+
+    def test_withdraw_blocked_by_unsettled_offer_only(self):
+        browser, user = self.member()
+        business = BusinessAccount.objects.create(user=user, name="검증 기업")
+        traded = self.channel(user, "traded-channel")
+        offer = MatchOffer.objects.create(
+            campaign=self.campaign(business),
+            channel=traded,
+            status="CONFIRMED",
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+        response = self.leave(browser)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("협업", response.json()["detail"])
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        offer.progress = "SETTLED"
+        offer.save()
+        self.assertEqual(self.leave(browser).status_code, 200)
+
+    def test_rejoin_after_withdraw_starts_fresh(self):
+        browser, user = self.member()
+        old_pk = user.pk
+        self.assertEqual(self.leave(browser).status_code, 200)
+        other = Client(HTTP_HOST="localhost:3100")
+        response = self.finish(other, self.begin(other))
+        self.assertEqual(response.url, "http://localhost:3100/")
+        self.assertEqual(get_user_model().objects.count(), 2)
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        fresh = get_user_model().objects.exclude(pk=old_pk).get()
+        self.assertEqual(other.session["_auth_user_id"], str(fresh.pk))
+        identity = KakaoIdentity.objects.get(user=fresh)
+        self.assertTrue(identity.linked)
+        self.assertIsNone(identity.withdrawn_at)
+        self.assertEqual(identity.subject_hash, IDENTITY["subject_hash"])
+
+    def test_withdraw_twice_fails(self):
+        _, user = self.member()
+        withdraw_user(user.pk)
+        with self.assertRaises(ValidationError):
+            withdraw_user(user.pk)
+
+    def test_housekeeping_purges_old_withdrawal_and_operation_logs(self):
+        from matching.services import housekeeping
+
+        _, user = self.member()
+        withdraw_user(user.pk)
+        WithdrawalRecord.objects.update(created_at=timezone.now() - timedelta(days=366))
+        OperationLog.objects.update(created_at=timezone.now() - timedelta(days=366))
+        housekeeping()
+        self.assertEqual(WithdrawalRecord.objects.count(), 0)
+        self.assertTrue(OperationLog.objects.exists())
+        OperationLog.objects.update(
+            created_at=timezone.now() - timedelta(days=365 * 3 + 1)
+        )
+        housekeeping()
+        self.assertEqual(OperationLog.objects.count(), 0)
+
+    def test_webhook_after_withdraw_does_not_touch_history(self):
+        browser, user = self.member()
+        identity = KakaoIdentity.objects.get(user=user)
+        identity.subject_hash = kakao.subject_hash(456)
+        identity.save()
+        self.assertEqual(self.leave(browser).status_code, 200)
+        response = Client(HTTP_HOST="localhost:3000").post(
+            "/api/webhooks/kakao/unlink/",
+            {"app_id": "123", "user_id": "456"},
+            HTTP_AUTHORIZATION="KakaoAK synthetic-admin",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(WithdrawalRecord.objects.count(), 1)
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+
+    def test_withdraw_from_business_surface(self):
+        browser, user = self.member()
+        business = Client(HTTP_HOST="localhost:3200")
+        self.finish(business, self.begin(business, True), True)
+        self.assertEqual(self.leave(business).status_code, 200)
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+
+    def test_operator_action_withdraws_member(self):
+        _, user = self.member()
+        staff = get_user_model().objects.create_user(
+            username="operator", is_staff=True, is_superuser=True
+        )
+        handler = MemberAdmin(get_user_model(), AdminSite())
+        request = RequestFactory().post("/admin/")
+        request.user = staff
+        request._messages = CookieStorage(request)
+        handler.withdraw_member(request, get_user_model().objects.filter(pk=user.pk))
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertEqual(WithdrawalRecord.objects.get(user=user).reason, "운영자 처리")
+        handler.withdraw_member(request, get_user_model().objects.filter(pk=user.pk))

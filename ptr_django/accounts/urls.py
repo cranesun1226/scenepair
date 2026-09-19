@@ -7,5 +7,6 @@ urlpatterns = [
     path("auth/kakao/callback/", views.callback),
     path("auth/kakao/unlink/", views.unlink),
     path("account/email-notifications/", views.email_notifications),
+    path("account/withdraw/", views.withdraw),
     path("webhooks/kakao/unlink/", views.unlink),
 ]

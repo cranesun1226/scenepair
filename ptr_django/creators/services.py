@@ -156,5 +156,29 @@ def remove_channel(channel_id, user, keep_placeholder=False):
     # 네트워크 철회는 worker에서 재시도하며, 로컬 수집은 위 트랜잭션에서 즉시 중지한다.
 
 
+@transaction.atomic
+def scrub_channel_for_withdrawal(channel_id, user):
+    """거래 기록이 남은 채널의 수집 데이터·토큰만 파기하고 골격은 남긴다."""
+    channel = Channel.objects.select_for_update().get(pk=channel_id, user=user)
+    PendingConnection.objects.filter(user=user).delete()
+    OAuthAttempt.objects.filter(user=user, consumed=False).delete()
+    grant_id = channel.grant_id
+    channel.jobs.all().delete()
+    channel.videos.all().delete()
+    channel.snapshots.all().delete()
+    channel.grant = None
+    channel.youtube_id = None
+    channel.metadata = {}
+    channel.metadata_at = None
+    channel.last_synced_at = None
+    channel.status = "WITHDRAWN"
+    channel.data_generation += 1
+    channel.save()
+    if grant_id and not Channel.objects.filter(grant_id=grant_id).exists():
+        OAuthGrant.objects.filter(pk=grant_id).update(
+            active=False, revoke_pending=True, updated_at=timezone.now()
+        )
+
+
 def new_lease():
     return uuid.uuid4()
