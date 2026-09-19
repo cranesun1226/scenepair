@@ -8,8 +8,7 @@ from datetime import timedelta
 from functools import wraps
 
 from django.conf import settings
-from django.contrib.auth import get_user_model, login
-from django.contrib.sessions.models import Session
+from django.contrib.auth import get_user_model, login, logout
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import HttpResponseRedirect, JsonResponse
@@ -23,6 +22,7 @@ from config.surfaces import host_matches_surface
 
 from . import kakao
 from .models import KakaoAttempt, KakaoIdentity
+from .services import apply_kakao_unlink, withdraw_user
 
 
 def digest(value):
@@ -34,6 +34,26 @@ def surface(request):
         return "creator"
     if host_matches_surface(request.get_host(), settings.ADVERTISER_SITE_URL):
         return "business"
+    return None
+
+
+def authenticated_surface_user(request, side):
+    """Return a valid role user and clear stale sessions before OAuth starts."""
+    if not request.user.is_authenticated or not request.user.is_active:
+        return None
+    if side == "creator":
+        from creators.models import CreatorProfile
+
+        valid = CreatorProfile.objects.filter(user=request.user).exists()
+    elif side == "business":
+        from matching.models import BusinessAccount
+
+        valid = BusinessAccount.objects.filter(user=request.user).exists()
+    else:
+        valid = False
+    if valid:
+        return request.user
+    logout(request)
     return None
 
 
@@ -78,13 +98,14 @@ def start(request):
     side = surface(request)
     if not kakao.configured():
         return bounce(side, "KAKAO_NOT_CONFIGURED")
+    user = authenticated_surface_user(request, side)
     state, browser = secrets.token_urlsafe(48), secrets.token_urlsafe(48)
     request.session["kakao_browser"] = browser
     KakaoAttempt.objects.create(
         state_hash=digest(state),
         browser_hash=digest(browser),
         surface=side,
-        user=request.user if request.user.is_authenticated else None,
+        user=user,
         expires_at=timezone.now() + timedelta(minutes=10),
     )
     return HttpResponseRedirect(kakao.authorization_url(state, side))
@@ -218,12 +239,6 @@ def email_notifications(request):
     return JsonResponse({"email_enabled": preference.email_enabled})
 
 
-def invalidate_sessions(user_id):
-    for session in Session.objects.all().iterator():
-        if str(session.get_decoded().get("_auth_user_id", "")) == str(user_id):
-            session.delete()
-
-
 def webhook_api(view):
     @wraps(view)
     def wrapped(request):
@@ -243,10 +258,6 @@ def webhook_api(view):
 @sensitive_variables()
 @transaction.atomic
 def unlink(request):
-    from creators.models import Channel, PendingConnection
-    from creators.services import remove_channel
-    from matching.models import ContactPreference
-
     expected = "KakaoAK " + settings.KAKAO_ADMIN_KEY
     if not settings.KAKAO_ADMIN_KEY or not secrets.compare_digest(
         request.headers.get("Authorization", ""), expected
@@ -264,23 +275,20 @@ def unlink(request):
         .first()
     )
     if identity:
-        identity.linked = False
-        identity.unlinked_at = timezone.now()
-        identity.save(update_fields=["linked", "unlinked_at"])
-        invalidate_sessions(identity.user_id)
-        for channel in Channel.objects.filter(user=identity.user):
-            remove_channel(channel.pk, identity.user)
-        PendingConnection.objects.filter(user=identity.user).delete()
-        ContactPreference.objects.filter(user=identity.user).update(
-            email="",
-            phone="",
-            phone_source="",
-            email_verified=False,
-            email_enabled=False,
-        )
-        from matching.models import BusinessAccount
-
-        BusinessAccount.objects.filter(user=identity.user).update(login_email="")
+        apply_kakao_unlink(identity.pk)
     response = JsonResponse({"ok": True})
     response["Cache-Control"] = "no-store"
     return response
+
+
+@account_api()
+@require_POST
+def withdraw(request):
+    """회원 탈퇴를 즉시 확정한다. 재가입은 새 계정으로 시작한다."""
+    data = body(request)
+    if data.get("confirm") is not True:
+        raise ValidationError("탈퇴 확인에 동의해 주세요.")
+    withdraw_user(request.user.pk, str(data.get("reason", "")))
+    capture_event(request, "auth_withdrawn")
+    logout(request)
+    return JsonResponse({"ok": True})

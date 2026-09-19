@@ -359,7 +359,7 @@ def refresh_publications():
 
 
 def housekeeping():
-    from accounts.models import KakaoAttempt
+    from accounts.models import KakaoAttempt, WithdrawalRecord
 
     from .models import CorporateEmailChallenge, VerificationDocument
 
@@ -370,6 +370,8 @@ def housekeeping():
         business__status="IN_REVIEW"
     ).delete()
     Notification.objects.filter(created_at__lt=now - timedelta(days=90)).delete()
+    WithdrawalRecord.objects.filter(created_at__lt=now - timedelta(days=365)).delete()
+    OperationLog.objects.filter(created_at__lt=now - timedelta(days=365 * 3)).delete()
     for offer in MatchOffer.objects.filter(
         status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"], expires_at__lt=now
     ):
