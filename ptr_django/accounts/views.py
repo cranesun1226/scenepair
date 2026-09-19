@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import re
 import secrets
 import uuid
 from datetime import timedelta
 from functools import wraps
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model, login, logout
@@ -22,7 +24,7 @@ from config.surfaces import host_matches_surface
 
 from . import kakao
 from .models import KakaoAttempt, KakaoIdentity
-from .services import apply_kakao_unlink, withdraw_user
+from .services import apply_kakao_unlink, invalidate_sessions, withdraw_user
 
 
 def digest(value):
@@ -62,12 +64,36 @@ def authenticated_surface_user(request, side):
     return None
 
 
-def bounce(side, notice=""):
+def bounce_path(side, path):
     base = settings.ADVERTISER_SITE_URL if side == "business" else settings.INFLUENCER_SITE_URL
-    response = HttpResponseRedirect(base + "/" + ("?notice=" + notice if notice else ""))
+    response = HttpResponseRedirect(base + path)
     response["Cache-Control"] = "private, no-store"
     response["Referrer-Policy"] = "no-referrer"
     return response
+
+
+def bounce(side, notice=""):
+    return bounce_path(side, "/" + ("?notice=" + notice if notice else ""))
+
+
+def sanitize_next(value):
+    """로그인 복귀 경로를 같은 진입점의 상대 경로로 제한하고 낡은 notice를 뺀다."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    if not value or len(value) > 500:
+        return ""
+    if not re.fullmatch(r"/(?!/)[^\r\n]*", value):
+        return ""
+    parts = urlsplit(value)
+    if parts.netloc:
+        return ""
+    pairs = [
+        (key, item)
+        for key, item in parse_qsl(parts.query, keep_blank_values=True)
+        if key != "notice"
+    ]
+    return urlunsplit(("", "", parts.path or "/", urlencode(pairs), ""))
 
 
 def csrf_failure(request, reason=""):
@@ -120,6 +146,7 @@ def start(request):
     user = authenticated_surface_user(request, side)
     state, browser = secrets.token_urlsafe(48), secrets.token_urlsafe(48)
     request.session["kakao_browser"] = browser
+    request.session["kakao_next"] = sanitize_next(request.POST.get("next", ""))
     KakaoAttempt.objects.create(
         state_hash=digest(state),
         browser_hash=digest(browser),
@@ -194,6 +221,7 @@ def callback(request):
                     existing.save(update_fields=["linked", "unlinked_at"])
             else:
                 terms = kakao.validate_signup_terms(identity.get("signup_terms"))
+                # 표시 이름은 최초 가입 때만 저장하고 이후 로그인에서 갱신하지 않는다.
                 user = get_user_model().objects.create_user(
                     username="kakao_" + uuid.uuid4().hex,
                     first_name=identity["name"],
@@ -209,6 +237,7 @@ def callback(request):
                     defaults={"login_email": identity["email"]},
                 )
             preference, _ = ContactPreference.objects.get_or_create(user=user)
+            # 저장된 연락처는 유지하고 비어 있을 때만 카카오 확인값으로 채운다.
             if identity["email"] and not preference.email:
                 preference.email, preference.email_verified = identity["email"], True
             elif identity["email"] and preference.email.lower() == identity["email"].lower():
@@ -223,6 +252,7 @@ def callback(request):
                 )
         login(request, user)
         request.session.pop("kakao_browser", None)
+        target = sanitize_next(request.session.pop("kakao_next", "")) or "/"
         distinct_id = identify_current(user)
         capture_event(
             request,
@@ -230,7 +260,7 @@ def callback(request):
             {"method": "kakao"},
             distinct_id=distinct_id,
         )
-        return bounce(side)
+        return bounce_path(side, target)
     except IntegrityError:
         return bounce(side, "CONNECTION_CONFLICT")
     except kakao.ProviderError as exc:
@@ -320,6 +350,16 @@ def unlink(request):
     response = JsonResponse({"ok": True})
     response["Cache-Control"] = "no-store"
     return response
+
+
+@account_api()
+@require_POST
+def logout_everywhere(request):
+    """모든 기기·진입점의 세션을 파기하고 현재 세션도 종료한다."""
+    capture_event(request, "auth_logged_out")
+    invalidate_sessions(request.user.pk)
+    logout(request)
+    return JsonResponse({"ok": True})
 
 
 @account_api()

@@ -297,6 +297,63 @@ class AccountTests(TestCase):
             "fresh@example.com",
         )
 
+    def test_logout_everywhere_clears_all_surfaces(self):
+        creator, _ = self.member()
+        business = Client(HTTP_HOST="localhost:3200")
+        self.finish(business, self.begin(business, True), True)
+        self.assertIsNotNone(business.get("/api/business/auth/me/").json()["user"])
+        response = creator.post(
+            "/api/account/logout-everywhere/",
+            json.dumps({}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(creator.get("/api/auth/me/").json()["user"])
+        self.assertIsNone(business.get("/api/business/auth/me/").json()["user"])
+        self.assertEqual(
+            Client(HTTP_HOST="localhost:3100")
+            .post("/api/account/logout-everywhere/")
+            .status_code,
+            401,
+        )
+        self.assertEqual(
+            Client(HTTP_HOST="localhost:3000")
+            .post("/api/account/logout-everywhere/")
+            .status_code,
+            404,
+        )
+
+    def test_login_returns_to_requested_path(self):
+        browser = Client(HTTP_HOST="localhost:3100")
+        response = browser.post("/api/auth/kakao/start/", {"next": "/connect?tab=channel"})
+        state = parse_qs(urlsplit(response.url).query)["state"][0]
+        callback = self.finish(browser, state)
+        self.assertEqual(callback.url, "http://localhost:3100/connect?tab=channel")
+
+    def test_login_ignores_unsafe_or_stale_next(self):
+        for next_value, expected in [
+            ("https://evil.example.com/", "http://localhost:3100/"),
+            ("//evil.example.com/", "http://localhost:3100/"),
+            ("javascript:alert(1)", "http://localhost:3100/"),
+            ("/?notice=KAKAO_CANCELLED", "http://localhost:3100/"),
+            (
+                "/connect?notice=KAKAO_CANCELLED&tab=channel",
+                "http://localhost:3100/connect?tab=channel",
+            ),
+        ]:
+            with self.subTest(next_value=next_value):
+                browser = Client(HTTP_HOST="localhost:3100")
+                response = browser.post("/api/auth/kakao/start/", {"next": next_value})
+                state = parse_qs(urlsplit(response.url).query)["state"][0]
+                self.assertEqual(self.finish(browser, state).url, expected)
+        browser = Client(HTTP_HOST="localhost:3100")
+        response = browser.post("/api/auth/kakao/start/", {"next": "/connect"})
+        state = parse_qs(urlsplit(response.url).query)["state"][0]
+        cancelled = browser.get(
+            "/api/auth/kakao/callback/", {"state": state, "error": "access_denied"}
+        )
+        self.assertEqual(cancelled.url, "http://localhost:3100/?notice=KAKAO_CANCELLED")
+
     def test_orphaned_surface_session_is_cleared_before_kakao_login(self):
         browser = Client(HTTP_HOST="localhost:3100")
         orphan = get_user_model().objects.create_user(username="orphaned-session")

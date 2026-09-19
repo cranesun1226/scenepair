@@ -26,6 +26,7 @@ WITHDRAWN_PREFIX = "withdrawn:"
 
 
 def invalidate_sessions(user_id):
+    # 전수 스캔이라 세션이 크게 늘면 유저별 세션 목록으로 교체한다.
     for session in Session.objects.all().iterator():
         if str(session.get_decoded().get("_auth_user_id", "")) == str(user_id):
             session.delete()
