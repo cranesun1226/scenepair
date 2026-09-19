@@ -22,12 +22,10 @@ from matching.models import (
     BusinessAccount,
     Campaign,
     ContactPreference,
-    CorporateEmailChallenge,
     MatchOffer,
     Notification,
     OperationLog,
     QuickPhrase,
-    VerificationDocument,
 )
 
 from . import kakao
@@ -293,6 +291,12 @@ class AccountTests(TestCase):
     @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="smtp.test.invalid")
     def test_email_notifications_need_verified_kakao_email(self):
         browser, user = self.member()
+        Channel.objects.create(
+            user=user,
+            youtube_id="synthetic-email-channel",
+            metadata={"title": "알림 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
         self.assertEqual(self.post(browser, {"enabled": True}).status_code, 400)
         ContactPreference.objects.filter(user=user).update(
             email="synthetic@example.com", email_verified=True
@@ -577,20 +581,10 @@ class WithdrawalTests(TestCase):
             website="https://example.com",
             representative="검증 담당자",
             login_email="synthetic@example.com",
-            corporate_email="proof@example.com",
-            status="EMAIL_CONFIRMED",
-        )
-        CorporateEmailChallenge.objects.create(
-            business=business,
-            email="proof@example.com",
-            token_hash="synthetic-token",
-            expires_at=timezone.now() + timedelta(minutes=30),
-        )
-        VerificationDocument.objects.create(
-            business=business,
-            filename="proof.pdf",
-            content_type="application/pdf",
-            content=b"synthetic",
+            contact_phone="01012345678",
+            contact_email="manager@example.com",
+            waitlist_requested_at=timezone.now(),
+            status="REVIEW_APPROVED",
         )
         campaign = self.campaign(business)
         plain = self.channel(user, "plain-channel")
@@ -621,10 +615,10 @@ class WithdrawalTests(TestCase):
         self.assertEqual(business.name, "탈퇴한 기업")
         self.assertEqual(business.representative, "")
         self.assertEqual(business.login_email, "")
-        self.assertEqual(business.corporate_email, "")
+        self.assertEqual(business.contact_phone, "")
+        self.assertEqual(business.contact_email, "")
+        self.assertIsNone(business.waitlist_requested_at)
         self.assertEqual(business.status, "UNVERIFIED")
-        self.assertEqual(business.documents.count(), 0)
-        self.assertEqual(CorporateEmailChallenge.objects.count(), 0)
         self.assertTrue(Campaign.objects.filter(pk=campaign.pk).exists())
         self.assertTrue(MatchOffer.objects.filter(pk=offer.pk).exists())
         self.assertFalse(Channel.objects.filter(pk=plain.pk).exists())

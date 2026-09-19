@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import secrets
 import time
 import uuid
 from datetime import timedelta
@@ -14,7 +13,6 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import get_user, logout
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
-from django.core.mail import send_mail
 from django.db import IntegrityError, close_old_connections, transaction
 from django.db.models import Q
 from django.http import (
@@ -27,7 +25,7 @@ from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.utils.http import content_disposition_header
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import (
     require_GET,
     require_http_methods,
@@ -43,7 +41,6 @@ from creators.views import (
     VerificationRequired,
     body,
     creator_verified,
-    digest,
     error,
     require_verified_creator,
 )
@@ -69,14 +66,12 @@ from .models import (
     CampaignReadCursor,
     CollaborationProfile,
     ContactPreference,
-    CorporateEmailChallenge,
     MatchOffer,
     Notification,
     OperationLog,
     QuickPhrase,
     Report,
     Settlement,
-    VerificationDocument,
 )
 from .services import (
     ACTIVE_CAMPAIGNS,
@@ -85,12 +80,10 @@ from .services import (
     blocked_between,
     business_reputation,
     confirm_if_approved,
-    corporate_domain,
     creator_reputation,
     email_ready,
     log,
     notify,
-    safe_document,
 )
 from .workspace import (
     campaign_next_action,
@@ -147,18 +140,34 @@ def form_instance(form):
     return form.save(commit=False)
 
 
+def require_verified_business(user):
+    business = BusinessAccount.objects.filter(user=user).first()
+    if not business or not business.verified:
+        raise VerificationRequired
+    return business
+
+
+def require_console_access(user, side):
+    """콘솔 API 호출 자격. 크리에이터는 연결 채널, 기업은 운영 승인이 필요하다."""
+    if side == "creator":
+        require_verified_creator(user)
+    else:
+        require_verified_business(user)
+
+
 def business_data(business):
     return {
         "name": business.name,
         "website": business.website,
         "representative": business.representative,
         "login_email": business.login_email,
-        "corporate_email": business.corporate_email,
+        "contact_phone": business.contact_phone,
+        "contact_email": business.contact_email,
+        "waitlist_requested_at": business.waitlist_requested_at,
         "status": business.status,
         "status_label": business.get_status_display(),
         "verified": business.verified,
         "review_note": business.review_note,
-        "documents": list(business.documents.values("id", "filename", "uploaded_at")),
     }
 
 
@@ -204,148 +213,52 @@ def business_logout(request):
 @sensitive_post_parameters()
 @transaction.atomic
 def save_business(request):
+    """승인된 기업의 정보 변경. 승인 상태는 유지하고 변경 이력만 남긴다."""
+    require_verified_business(request.user)
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
-    data = body(request)
-    previous = (business.name, business.website, business.representative)
-    business = form_instance(BusinessForm(data, instance=business))
-    if previous != (business.name, business.website, business.representative):
-        business.status = "UNVERIFIED"
-        business.corporate_email = business.review_note = ""
-        business.reviewed_at = business.reviewed_by = None
-        CorporateEmailChallenge.objects.filter(business=business).delete()
-        log(request.user, "기업 정보 변경·인증 초기화", business=business)
+    previous = (
+        business.name,
+        business.website,
+        business.representative,
+        business.contact_phone,
+        business.contact_email,
+    )
+    business = form_instance(BusinessForm(body(request), instance=business))
     business.save()
+    current = (
+        business.name,
+        business.website,
+        business.representative,
+        business.contact_phone,
+        business.contact_email,
+    )
+    if previous != current:
+        log(request.user, "기업 정보 변경", business=business)
     return JsonResponse({"business": business_data(business)})
 
 
 @surface_api("business")
 @require_POST
-@sensitive_variables()
 @sensitive_post_parameters()
 @transaction.atomic
-def verify_email(request):
+def submit_waitlist(request):
+    """상담 대기자 등록. 승인 전 기업이 정보를 제출하면 운영진이 연락한다."""
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
-    if not business.name or not business.website or not business.representative:
-        raise ValidationError("기업 정보를 먼저 저장해 주세요.")
-    email = str(body(request).get("email", "")).strip().lower()
-    corporate_domain(email, business.website)
-    if not email_ready():
-        raise ValidationError(
-            "회사 이메일 발송 설정을 준비 중입니다. 자료 검수를 신청하거나 발송 준비 후 다시 요청해 주세요."
-        )
-    if CorporateEmailChallenge.objects.filter(
-        business=business, created_at__gt=timezone.now() - timedelta(minutes=2)
-    ).exists():
-        raise ValidationError("인증 메일은 2분 간격으로 요청할 수 있습니다.")
-    token = secrets.token_urlsafe(48)
-    CorporateEmailChallenge.objects.filter(business=business).delete()
-    CorporateEmailChallenge.objects.create(
-        business=business,
-        email=email,
-        token_hash=digest(token),
-        expires_at=timezone.now() + timedelta(minutes=30),
-    )
-    # 토큰은 URL fragment에 두어 서버·프록시 접근 로그에 남기지 않는다.
-    link = settings.ADVERTISER_SITE_URL + "/?verify_email=1#" + token
-    try:
-        sent = send_mail(
-            "[포투런] 회사 이메일을 확인해 주세요",
-            "회사 이메일 인증을 요청하셨다면, 요청한 계정으로 로그인한 브라우저에서 아래 링크를 열어 확인해 주세요. 링크는 30분간 유효합니다.\n"
-            + link,
-            settings.DEFAULT_FROM_EMAIL,
-            [email],
-        )
-        if sent != 1:
-            raise ValueError
-    except Exception:
-        raise ValidationError(
-            "인증 메일을 보내지 못했습니다. 잠시 후 다시 요청하거나 자료 검수를 신청해 주세요."
-        ) from None
-    return JsonResponse({"verified": False, "sent": True})
-
-
-@surface_api("business")
-@require_POST
-@sensitive_variables()
-@sensitive_post_parameters()
-@transaction.atomic
-def confirm_email(request):
-    business = BusinessAccount.objects.select_for_update().get(user=request.user)
-    challenge = (
-        CorporateEmailChallenge.objects.select_for_update()
-        .filter(
-            business=business,
-            token_hash=digest(str(body(request).get("token", ""))),
-            consumed=False,
-            expires_at__gt=timezone.now(),
-        )
-        .first()
-    )
-    if not challenge:
-        raise ValidationError(
-            "인증 링크가 만료되었거나 요청한 계정이 다릅니다. 다시 요청해 주세요."
-        )
-    corporate_domain(challenge.email, business.website)
-    challenge.consumed = True
-    challenge.save()
-    business.corporate_email, business.status = challenge.email, "EMAIL_CONFIRMED"
-    business.reviewed_at = timezone.now()
-    business.review_note = (
-        "회사 이메일 수신 확인이 완료되었습니다. 거래 이행이나 지급 능력을 보증하지 않습니다."
-    )
+    if business.verified:
+        raise ValidationError("이미 승인된 기업입니다. 기업 정보에서 변경해 주세요.")
+    first_request = business.status == "UNVERIFIED"
+    business = form_instance(BusinessForm(body(request), instance=business))
+    business.status = "WAITLIST"
+    business.review_note = ""
+    business.reviewed_at = None
+    business.reviewed_by = None
+    business.waitlist_requested_at = timezone.now()
     business.save()
-    notify(request.user, "business", "회사 이메일 확인이 완료되었습니다.", target="profile")
-    log(request.user, "회사 이메일 수신 확인", business=business)
-    return JsonResponse({"ok": True})
-
-
-@surface_api("business")
-@require_POST
-@sensitive_post_parameters()
-@transaction.atomic
-def submit_document(request):
-    business = BusinessAccount.objects.select_for_update().get(user=request.user)
-    if not business.name or not business.website or not business.representative:
-        raise ValidationError("기업 정보를 먼저 저장해 주세요.")
-    if business.documents.count() >= 3:
-        raise ValidationError(
-            "최대 3개까지 제출할 수 있습니다. 기존 자료를 삭제한 뒤 다시 첨부해 주세요."
-        )
-    content, content_type, filename = safe_document(request.FILES.get("document"))
-    VerificationDocument.objects.create(
-        business=business, content=content, content_type=content_type, filename=filename
+    log(request.user, "기업 상담 신청 접수", business=business)
+    capture_event(request, "advertiser_waitlist_submitted")
+    return JsonResponse(
+        {"business": business_data(business)}, status=201 if first_request else 200
     )
-    entered_review = business.status != "IN_REVIEW"
-    business.status = "IN_REVIEW"
-    business.reviewed_at = business.reviewed_by = None
-    business.review_note = "자료를 검수한 뒤 결과 또는 보완 요청을 안내드립니다."
-    business.save()
-    notify(
-        request.user,
-        "business",
-        "기업 인증자료가 접수되었습니다. 검수 후 연락드리겠습니다.",
-        target="profile",
-    )
-    log(request.user, "기업 인증자료 검수 접수", business=business)
-    if entered_review:
-        capture_event(request, "business_profile_submitted")
-    return JsonResponse({"ok": True}, status=201)
-
-
-@surface_api("business")
-@require_POST
-@transaction.atomic
-def delete_document(request, document_id):
-    business = BusinessAccount.objects.select_for_update().get(user=request.user)
-    business.documents.get(pk=document_id).delete()
-    if business.status == "IN_REVIEW" and not business.documents.exists():
-        business.status, business.review_note = (
-            "UNVERIFIED",
-            "자료를 첨부해 검수를 다시 신청해 주세요.",
-        )
-        business.save()
-    log(request.user, "기업 인증자료 삭제", business=business)
-    return JsonResponse({"ok": True})
 
 
 def consultation_summary(campaign, user):
@@ -394,6 +307,7 @@ def campaign_data(campaign, user=None):
 @surface_api("business")
 @require_GET
 def campaigns(request):
+    require_verified_business(request.user)
     return JsonResponse(
         {
             "campaigns": [
@@ -410,6 +324,7 @@ def campaigns(request):
 @require_POST
 @transaction.atomic
 def save_campaign(request, campaign_id=None):
+    require_verified_business(request.user)
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
     data = body(request)
     campaign = (
@@ -437,9 +352,7 @@ def save_campaign(request, campaign_id=None):
             setattr(campaign, key, Campaign._meta.get_field(key).get_default())
     if submit:
         if not business.verified:
-            raise ValidationError(
-                "기업 인증 완료 후 매칭 요청을 접수할 수 있습니다. 초안 저장은 가능합니다."
-            )
+            raise ValidationError("기업 승인 후 매칭 요청을 접수할 수 있습니다.")
         campaign.status = "RECEIVED"
         if campaign.mode == "DIRECT":
             campaign.published_at = timezone.now()
@@ -473,6 +386,7 @@ def consultation_message_data(item, user):
 @surface_api("business")
 @require_GET
 def campaign_consultation(request, campaign_id):
+    require_verified_business(request.user)
     campaign = Campaign.objects.get(pk=campaign_id, business__user=request.user)
     before = request.GET.get("before")
     try:
@@ -497,6 +411,7 @@ def campaign_consultation(request, campaign_id):
 @require_POST
 @transaction.atomic
 def campaign_consultation_message(request, campaign_id):
+    require_verified_business(request.user)
     campaign = Campaign.objects.select_for_update().get(pk=campaign_id, business__user=request.user)
     if campaign.status in (Campaign.Status.DRAFT, Campaign.Status.CLOSED, Campaign.Status.COMPLETED):
         raise ValidationError("상담 메시지를 남길 수 없는 의뢰입니다.")
@@ -527,6 +442,7 @@ def campaign_consultation_message(request, campaign_id):
 @require_POST
 @transaction.atomic
 def campaign_consultation_read(request, campaign_id):
+    require_verified_business(request.user)
     campaign = Campaign.objects.get(pk=campaign_id, business__user=request.user)
     try:
         requested = max(0, int(body(request).get("last_read_id", 0)))
@@ -545,6 +461,7 @@ def campaign_consultation_read(request, campaign_id):
 @require_POST
 @transaction.atomic
 def close_campaign(request, campaign_id):
+    require_verified_business(request.user)
     campaign = Campaign.objects.select_for_update().get(pk=campaign_id, business__user=request.user)
     if campaign.status in ["AGREED", "COMPLETED", "CLOSED"]:
         raise ValidationError("조건 확정 이후 종료는 포투런에 협의를 요청해 주세요.")
@@ -570,6 +487,7 @@ def close_campaign(request, campaign_id):
 @require_POST
 @transaction.atomic
 def publish_campaign(request, campaign_id):
+    require_verified_business(request.user)
     campaign = Campaign.objects.select_for_update().get(pk=campaign_id, business__user=request.user)
     if campaign.mode != "DIRECT":
         raise ValidationError("직접 거래 캠페인만 공개 상태를 변경할 수 있습니다.")
@@ -580,7 +498,7 @@ def publish_campaign(request, campaign_id):
     publish = body(request).get("publish")
     if publish is True:
         if not campaign.business.verified:
-            raise ValidationError("기업 인증 완료 후 캠페인을 공개할 수 있습니다.")
+            raise ValidationError("기업 승인 후 캠페인을 공개할 수 있습니다.")
         campaign.published_at = timezone.now()
         log(request.user, "직접 거래 캠페인 공개", campaign=campaign)
     elif publish is False:
@@ -676,9 +594,7 @@ def own_proposals(campaign, channels):
 @surface_api("business")
 @require_GET
 def creator_directory(request):
-    business = BusinessAccount.objects.get(user=request.user)
-    if not business.verified:
-        raise ValidationError("기업 인증 완료 후 크리에이터를 탐색할 수 있습니다.")
+    require_verified_business(request.user)
     query = creator_queryset(request.user)
     category = str(request.GET.get("category", "")).strip()
     if category:
@@ -714,9 +630,7 @@ def creator_directory(request):
 @surface_api("business")
 @require_GET
 def creator_directory_detail(request, channel_id):
-    business = BusinessAccount.objects.get(user=request.user)
-    if not business.verified:
-        raise ValidationError("기업 인증 완료 후 크리에이터를 탐색할 수 있습니다.")
+    require_verified_business(request.user)
     try:
         channel = creator_queryset(request.user).get(pk=channel_id)
     except (Channel.DoesNotExist, ValueError):
@@ -730,9 +644,8 @@ def creator_directory_detail(request, channel_id):
 @require_POST
 @transaction.atomic
 def propose_creator(request):
+    require_verified_business(request.user)
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
-    if not business.verified:
-        raise ValidationError("기업 인증 완료 후 크리에이터에게 제안할 수 있습니다.")
     data = body(request)
     try:
         campaign_id = uuid.UUID(str(data.get("campaign_id", "")))
@@ -857,7 +770,7 @@ def market_queryset(user):
             mode="DIRECT",
             published_at__isnull=False,
             status__in=ACTIVE_CAMPAIGNS,
-            business__status__in=["EMAIL_CONFIRMED", "REVIEW_APPROVED"],
+            business__status="REVIEW_APPROVED",
         )
         .exclude(business__user=user)
         .exclude(business__user_id__in=blocked_ids)
@@ -958,7 +871,7 @@ def apply_campaign(request, campaign_id):
     if campaign.business.user_id == request.user.pk:
         raise ValidationError("본인 기업의 캠페인에는 지원할 수 없습니다.")
     if not campaign.business.verified:
-        raise ValidationError("기업 인증을 다시 확인하고 있습니다. 확인 후 지원할 수 있습니다.")
+        raise ValidationError("기업 승인을 다시 확인하고 있습니다. 확인 후 지원할 수 있습니다.")
     if blocked_between(request.user.pk, campaign.business.user_id):
         raise ValidationError("차단 관계인 캠페인은 지원할 수 없습니다.")
     data = body(request)
@@ -1147,7 +1060,7 @@ def offer_data(offer, side, user=None):
             user=offer.campaign.business.user
         ).first()
         contacts = {
-            "business": offer.campaign.business.corporate_email
+            "business": offer.campaign.business.contact_email
             or (
                 business_preference.email
                 if business_preference and business_preference.email_verified
@@ -1198,8 +1111,7 @@ def offers_view(side):
     @surface_api(side)
     @require_GET
     def view(request):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         query = (
             MatchOffer.objects.select_related("campaign__business", "channel__user")
             .prefetch_related("messages", "read_cursors")
@@ -1232,8 +1144,7 @@ def offer_action_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         candidate = get_offer(request, offer_id, side)
         # 요청 단위 잠금으로 여러 후보가 동시에 확정되는 것을 막는다.
         campaign = Campaign.objects.select_for_update().get(pk=candidate.campaign_id)
@@ -1511,10 +1422,10 @@ def offer_action_view(side):
                     .exclude(email="")
                     .exists()
                 )
-                company_email = side == "business" and bool(campaign.business.corporate_email)
+                company_email = side == "business" and bool(campaign.business.contact_email)
                 if not preference and not company_email:
                     raise ValidationError(
-                        "확인된 이메일이 없어 연락처를 공유할 수 없습니다. 카카오 계정의 이메일 제공에 동의하거나 회사 이메일 인증을 완료해 주세요."
+                        "확인된 이메일이 없어 연락처를 공유할 수 없습니다. 카카오 계정의 이메일 제공에 동의하거나 운영진에게 문의해 주세요."
                     )
             was_mutual = offer.business_contact_consent and offer.creator_contact_consent
             if side == "business":
@@ -1557,8 +1468,7 @@ def schedule_propose_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         offer = get_offer(request, offer_id, side, lock=True)
         if offer.status not in (MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED):
             raise ValidationError("협의 중인 협업에만 일정안을 제안할 수 있습니다.")
@@ -1577,8 +1487,7 @@ def schedule_ack_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         offer = get_offer(request, offer_id, side, lock=True)
         if offer.status not in (MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED):
             raise ValidationError("협의 중인 협업의 일정만 확인할 수 있습니다.")
@@ -1609,8 +1518,7 @@ def room_view(side):
     @surface_api(side)
     @require_GET
     def view(request, offer_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         offer = get_offer(request, offer_id, side)
         try:
             after = max(0, int(request.GET.get("after", 0)))
@@ -1635,8 +1543,7 @@ def room_messages_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         offer = get_offer(request, offer_id, side, lock=True)
         if not rooms.room_open(offer):
             raise ValidationError("대화를 남길 수 있는 협업이 아닙니다.")
@@ -1671,8 +1578,7 @@ def room_read_view(side):
     @surface_api(side)
     @require_POST
     def view(request, offer_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         offer = get_offer(request, offer_id, side)
         rooms.mark_read(offer, request.user, body(request).get("last_read_id", 0))
         return JsonResponse({"ok": True})
@@ -1685,8 +1591,7 @@ def room_progress_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         offer = get_offer(request, offer_id, side, lock=True)
         data = body(request)
         progress_action = str(data.get("action", ""))
@@ -1716,8 +1621,7 @@ def room_file_upload_view(side):
     @require_POST
     @transaction.atomic
     def view(request, offer_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         offer = get_offer(request, offer_id, side, lock=True)
         item = rooms.store_file(offer, request.user, request.FILES.get("file"))
         return JsonResponse({"file": rooms.file_data(item)}, status=201)
@@ -1731,8 +1635,7 @@ def room_file_download_view(side):
     @surface_api(side)
     @require_GET
     def view(request, offer_id, file_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         offer = get_offer(request, offer_id, side)
         item = offer.files.get(pk=file_id)
         response = HttpResponse(bytes(item.content), content_type=item.content_type)
@@ -1750,8 +1653,7 @@ def quick_phrases_view(side):
     @surface_api(side)
     @require_http_methods(["GET", "POST"])
     def view(request):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         if request.method == "GET":
             return JsonResponse(
                 {
@@ -1775,8 +1677,7 @@ def quick_phrase_delete_view(side):
     @surface_api(side)
     @require_POST
     def view(request, phrase_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         QuickPhrase.objects.filter(
             pk=phrase_id, user=request.user, surface=side
         ).delete()
@@ -1843,8 +1744,7 @@ def reports_view(side):
     @surface_api(side)
     @require_http_methods(["GET", "POST"])
     def view(request):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         if request.method == "GET":
             return JsonResponse(
                 {
@@ -1923,8 +1823,7 @@ def blocks_view(side):
     @surface_api(side)
     @require_http_methods(["GET", "POST"])
     def view(request):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         if request.method == "GET":
             return JsonResponse(
                 {
@@ -1954,8 +1853,7 @@ def block_delete_view(side):
     @surface_api(side)
     @require_POST
     def view(request, block_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         Block.objects.filter(pk=block_id, user=request.user).delete()
         return JsonResponse({"ok": True})
 
@@ -2024,6 +1922,10 @@ def room_events_view(side):
             return error("LOGIN_REQUIRED", 401)
         if side == "creator" and not await sync_to_async(creator_verified)(user):
             return error("VERIFICATION_REQUIRED", 403)
+        if side == "business":
+            business = await BusinessAccount.objects.filter(user=user).afirst()
+            if not business or not business.verified:
+                return error("VERIFICATION_REQUIRED", 403)
         try:
             offer = await sync_to_async(get_offer)(request, offer_id, side)
         except ObjectDoesNotExist:
@@ -2077,8 +1979,7 @@ def notifications_view(side):
     @surface_api(side)
     @require_GET
     def view(request):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         return JsonResponse(
             {
                 "notifications": list(
@@ -2096,8 +1997,7 @@ def read_notification_view(side):
     @surface_api(side)
     @require_POST
     def view(request, notification_id):
-        if side == "creator":
-            require_verified_creator(request.user)
+        require_console_access(request.user, side)
         notification = Notification.objects.get(pk=notification_id, user=request.user, surface=side)
         notification.read_at = timezone.now()
         notification.save(update_fields=["read_at"])

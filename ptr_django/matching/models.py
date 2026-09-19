@@ -10,17 +10,18 @@ from django.db.models import F, Q
 class BusinessAccount(models.Model):
     class Status(models.TextChoices):
         UNVERIFIED = "UNVERIFIED", "인증 전"
-        EMAIL_CONFIRMED = "EMAIL_CONFIRMED", "회사 이메일 확인"
-        IN_REVIEW = "IN_REVIEW", "자료 검수 중"
-        NEEDS_INFO = "NEEDS_INFO", "자료 보완 필요"
-        REVIEW_APPROVED = "REVIEW_APPROVED", "자료 검수 완료"
+        WAITLIST = "WAITLIST", "상담 대기"
+        NEEDS_INFO = "NEEDS_INFO", "보완 필요"
+        REVIEW_APPROVED = "REVIEW_APPROVED", "승인 완료"
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     name = models.CharField("기업명", max_length=120, blank=True)
     website = models.URLField("기업 사이트", blank=True)
     representative = models.CharField("담당자 이름", max_length=80, blank=True)
     login_email = models.EmailField("연락 이메일", blank=True)
-    corporate_email = models.EmailField("회사 이메일", blank=True)
+    contact_phone = models.CharField("담당자 전화번호", max_length=16, blank=True)
+    contact_email = models.EmailField("담당자 이메일", blank=True)
+    waitlist_requested_at = models.DateTimeField("상담 신청 시각", null=True, blank=True)
     status = models.CharField("인증 상태", max_length=24, choices=Status, default=Status.UNVERIFIED)
     review_note = models.TextField("기업에 전달할 검수 안내", blank=True)
     reviewed_by = models.ForeignKey(
@@ -36,7 +37,7 @@ class BusinessAccount(models.Model):
 
     @property
     def verified(self):
-        return self.status in [self.Status.EMAIL_CONFIRMED, self.Status.REVIEW_APPROVED]
+        return self.status == self.Status.REVIEW_APPROVED
 
     def __str__(self):
         return self.name or "기업 정보 등록 전"
@@ -44,30 +45,6 @@ class BusinessAccount(models.Model):
     class Meta:
         verbose_name = "기업 인증"
         verbose_name_plural = "기업 인증"
-
-
-class CorporateEmailChallenge(models.Model):
-    business = models.ForeignKey(BusinessAccount, on_delete=models.CASCADE)
-    email = models.EmailField()
-    token_hash = models.CharField(max_length=64, unique=True)
-    expires_at = models.DateTimeField()
-    created_at = models.DateTimeField(auto_now_add=True)
-    consumed = models.BooleanField(default=False)
-
-
-class VerificationDocument(models.Model):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    business = models.ForeignKey(
-        BusinessAccount, on_delete=models.CASCADE, related_name="documents"
-    )
-    filename = models.CharField(max_length=120)
-    content_type = models.CharField(max_length=64)
-    content = models.BinaryField()
-    uploaded_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        verbose_name = "비공개 인증자료"
-        verbose_name_plural = "비공개 인증자료"
 
 
 class ContactPreference(models.Model):

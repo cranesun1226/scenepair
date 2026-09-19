@@ -260,7 +260,7 @@ class HookFiringTests(TestCase):
             username="analytics-hook-creator"
         )
         self.business = BusinessAccount.objects.create(
-            user=self.brand_user, status="EMAIL_CONFIRMED"
+            user=self.brand_user, status="REVIEW_APPROVED"
         )
         CreatorProfile.objects.create(user=self.creator_user)
         self.channel = Channel.objects.create(

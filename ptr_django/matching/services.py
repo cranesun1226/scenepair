@@ -1,11 +1,9 @@
 """인증과 제안의 상태 전이를 운영 화면과 사용자 API에 공통 적용한다."""
 
 from datetime import timedelta
-from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -19,48 +17,9 @@ from .models import (
     OperationLog,
 )
 
-FREE_DOMAINS = {
-    "gmail.com",
-    "googlemail.com",
-    "naver.com",
-    "daum.net",
-    "hanmail.net",
-    "kakao.com",
-    "nate.com",
-    "outlook.com",
-    "hotmail.com",
-    "live.com",
-    "yahoo.com",
-    "yahoo.co.kr",
-    "icloud.com",
-    "me.com",
-    "proton.me",
-    "protonmail.com",
-    "aol.com",
-    "mail.com",
-}
 VISIBLE_OFFERS = {"APPLIED", "INTERESTED", "SELECTED", "CONFIRMED"}
 ACTIVE_CAMPAIGNS = {"RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"}
 SHARED_FIELDS = {"summary", "audience"}
-
-
-def corporate_domain(email, website):
-    validate_email(email)
-    domain = email.rsplit("@", 1)[1].lower().encode("idna").decode()
-    parsed = urlsplit(website)
-    host = (parsed.hostname or "").lower().encode("idna").decode()
-    if host.startswith("www."):
-        host = host[4:]
-    if (
-        parsed.scheme not in ["http", "https"]
-        or parsed.username
-        or domain in FREE_DOMAINS
-        or domain != host
-    ):
-        raise ValidationError(
-            "회사 사이트와 이메일의 도메인이 일치해야 합니다. 회사 이메일이 없으면 자료 검수를 신청해 주세요."
-        )
-    return domain
 
 
 def notify(user, surface, text, target=""):
@@ -182,23 +141,6 @@ def confirm_if_approved(offer):
             "기업과 최종 조건이 확정되었습니다. 거래 조건을 확인해 주세요.",
             target=f"offer:{offer.pk}",
         )
-
-
-def safe_document(upload):
-    if not upload or upload.size > 5 * 1024 * 1024 or upload.size == 0:
-        raise ValidationError("5MB 이하의 PDF·PNG·JPG 자료를 첨부해 주세요.")
-    content = upload.read()
-    if content.startswith(b"%PDF-") and upload.name.lower().endswith(".pdf"):
-        content_type = "application/pdf"
-    elif content.startswith(b"\x89PNG\r\n\x1a\n") and upload.name.lower().endswith(".png"):
-        content_type = "image/png"
-    elif content.startswith(b"\xff\xd8\xff") and upload.name.lower().endswith((".jpg", ".jpeg")):
-        content_type = "image/jpeg"
-    else:
-        raise ValidationError("PDF·PNG·JPG 파일만 제출할 수 있습니다.")
-    # 원본 파일명에 개인정보나 경로가 포함될 수 있어 저장하지 않는다.
-    extension = {"application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg"}[content_type]
-    return content, content_type, "기업인증자료." + extension
 
 
 def email_ready():
@@ -361,14 +303,8 @@ def refresh_publications():
 def housekeeping():
     from accounts.models import KakaoAttempt, WithdrawalRecord
 
-    from .models import CorporateEmailChallenge, VerificationDocument
-
     now = timezone.now()
     KakaoAttempt.objects.filter(expires_at__lt=now).delete()
-    CorporateEmailChallenge.objects.filter(expires_at__lt=now).delete()
-    VerificationDocument.objects.filter(business__reviewed_at__lt=now - timedelta(days=30)).exclude(
-        business__status="IN_REVIEW"
-    ).delete()
     Notification.objects.filter(created_at__lt=now - timedelta(days=90)).delete()
     WithdrawalRecord.objects.filter(created_at__lt=now - timedelta(days=365)).delete()
     OperationLog.objects.filter(created_at__lt=now - timedelta(days=365 * 3)).delete()

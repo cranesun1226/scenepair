@@ -5,10 +5,7 @@ from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F, Max
-from django.http import HttpResponse, HttpResponseForbidden
-from django.urls import path, reverse
 from django.utils import timezone
-from django.utils.html import format_html
 
 from config.analytics import capture_event, current_analytics_id
 
@@ -32,29 +29,8 @@ from .models import (
     SchedulePlan,
     Settlement,
     Submission,
-    VerificationDocument,
 )
 from .services import ACTIVE_CAMPAIGNS, ensure_sourceable, log, notify, publish_offer
-
-
-class DocumentInline(admin.TabularInline):
-    model = VerificationDocument
-    fields = ["download", "uploaded_at"]
-    readonly_fields = fields
-    extra = 0
-    can_delete = False
-
-    def get_queryset(self, request):
-        return super().get_queryset(request).defer("content")
-
-    def has_add_permission(self, request, obj=None):
-        return False
-
-    @admin.display(description="제출 자료")
-    def download(self, obj):
-        return format_html(
-            '<a href="{}">인증자료 다운로드</a>', reverse("admin:matching_document", args=[obj.pk])
-        )
 
 
 class BusinessReviewForm(forms.ModelForm):
@@ -66,10 +42,14 @@ class BusinessReviewForm(forms.ModelForm):
         data = super().clean()
         original = BusinessAccount.objects.get(pk=self.instance.pk) if self.instance.pk else None
         if original and data.get("status") != original.status:
-            if data.get("status") == "EMAIL_CONFIRMED":
-                raise forms.ValidationError("회사 이메일 확인은 사용자 인증 절차로만 처리합니다.")
-            if data.get("status") == "REVIEW_APPROVED" and not original.documents.exists():
-                raise forms.ValidationError("제출 자료가 있어야 검수를 완료할 수 있습니다.")
+            if data.get("status") == "REVIEW_APPROVED" and not (
+                original.name
+                and original.website
+                and original.representative
+                and original.contact_phone
+                and original.contact_email
+            ):
+                raise forms.ValidationError("기업 정보와 담당자 연락처가 모두 있어야 승인할 수 있습니다.")
             if not data.get("review_note"):
                 raise forms.ValidationError(
                     "기업에 전달할 검수 결과 또는 보완 내용을 입력해 주세요."
@@ -80,15 +60,17 @@ class BusinessReviewForm(forms.ModelForm):
 @admin.register(BusinessAccount)
 class BusinessAdmin(admin.ModelAdmin):
     form = BusinessReviewForm
-    list_display = ["name", "representative", "status", "updated_at"]
+    list_display = ["name", "representative", "contact_email", "status", "waitlist_requested_at", "updated_at"]
     list_filter = ["status"]
-    search_fields = ["name", "representative", "login_email"]
+    search_fields = ["name", "representative", "login_email", "contact_email", "contact_phone"]
     fields = [
         "name",
         "website",
         "representative",
         "login_email",
-        "corporate_email",
+        "contact_phone",
+        "contact_email",
+        "waitlist_requested_at",
         "status",
         "review_note",
         "reviewed_by",
@@ -99,11 +81,12 @@ class BusinessAdmin(admin.ModelAdmin):
         "website",
         "representative",
         "login_email",
-        "corporate_email",
+        "contact_phone",
+        "contact_email",
+        "waitlist_requested_at",
         "reviewed_by",
         "reviewed_at",
     ]
-    inlines = [DocumentInline]
 
     def has_add_permission(self, request):
         return False
@@ -114,31 +97,6 @@ class BusinessAdmin(admin.ModelAdmin):
             return BusinessAccount.objects.select_for_update().get(pk=obj.pk)
         return obj
 
-    def get_urls(self):
-        return [
-            path(
-                "document/<uuid:document_id>/",
-                self.admin_site.admin_view(self.document),
-                name="matching_document",
-            )
-        ] + super().get_urls()
-
-    def document(self, request, document_id):
-        if not self.has_view_permission(request):
-            return HttpResponseForbidden()
-        from django.shortcuts import get_object_or_404
-
-        document = get_object_or_404(VerificationDocument, pk=document_id)
-        log(request.user, "비공개 인증자료 열람", business=document.business)
-        response = HttpResponse(bytes(document.content), content_type=document.content_type)
-        response["Content-Disposition"] = (
-            'attachment; filename="verification.' + document.filename.rsplit(".", 1)[1] + '"'
-        )
-        response["Cache-Control"] = "private, no-store"
-        response["X-Content-Type-Options"] = "nosniff"
-        response["Content-Security-Policy"] = "sandbox"
-        return response
-
     @transaction.atomic
     def save_model(self, request, obj, form, change):
         if "status" in form.changed_data:
@@ -147,10 +105,10 @@ class BusinessAdmin(admin.ModelAdmin):
             notify(
                 obj.user,
                 "business",
-                "기업 인증 검수 결과가 도착했습니다. 기업 정보에서 확인해 주세요.",
+                "기업 승인 심사 결과가 도착했습니다. 기업 정보에서 확인해 주세요.",
                 target="profile",
             )
-            if obj.status == "VERIFIED":
+            if obj.status == "REVIEW_APPROVED":
                 # 운영자 행위라 브라우저 동의를 물을 수 없어 계정 기록으로만 남긴다.
                 capture_event(
                     request,
@@ -198,7 +156,7 @@ class CampaignAdminForm(forms.ModelForm):
         if data.get("reply_text") and mode == "DIRECT":
             raise forms.ValidationError("직접 거래 캠페인은 상담 답장을 사용하지 않습니다.")
         if status not in ["DRAFT", "CLOSED"] and not original.business.verified:
-            raise forms.ValidationError("기업 인증이 필요합니다.")
+            raise forms.ValidationError("기업 승인이 필요합니다.")
         if data.get("reply_text") and status in ["DRAFT", "CLOSED", "COMPLETED"]:
             raise forms.ValidationError("접수된 진행 중 의뢰에만 상담 답장을 보낼 수 있습니다.")
         return data
