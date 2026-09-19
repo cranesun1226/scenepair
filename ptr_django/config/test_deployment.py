@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-from django.test import SimpleTestCase, override_settings
+from django.test import Client, SimpleTestCase, override_settings
 
 
 class HealthTests(SimpleTestCase):
@@ -64,3 +64,30 @@ class ProductionSettingsTests(SimpleTestCase):
         response = self.client.get("/admin/login/", HTTP_X_FORWARDED_PROTO="https")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.client.get("/admin/login/").status_code, 301)
+
+
+class DebugStaticServingTests(SimpleTestCase):
+    """DEBUG에서도 runserver가 아닌 서버(uvicorn)에서 /static/을 서빙해야 한다."""
+
+    def test_whitenoise_enabled_in_debug(self):
+        environment = {**os.environ, "DEBUG": "True"}
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from config import settings; "
+                "assert 'whitenoise.middleware.WhiteNoiseMiddleware' "
+                "in settings.MIDDLEWARE; "
+                "assert settings.WHITENOISE_USE_FINDERS; "
+                "assert settings.WHITENOISE_AUTOREFRESH",
+            ],
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @override_settings(WHITENOISE_USE_FINDERS=True, WHITENOISE_AUTOREFRESH=True)
+    def test_admin_static_served_through_middleware(self):
+        response = Client().get("/static/admin/css/base.css")
+        self.assertEqual(response.status_code, 200)
