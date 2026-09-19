@@ -712,3 +712,32 @@ class WithdrawalTests(TestCase):
         self.assertFalse(user.is_active)
         self.assertEqual(WithdrawalRecord.objects.get(user=user).reason, "운영자 처리")
         handler.withdraw_member(request, get_user_model().objects.filter(pk=user.pk))
+
+    def test_operator_force_withdraw_bypasses_unsettled_offer(self):
+        _, user = self.member()
+        business = BusinessAccount.objects.create(user=user, name="검증 기업")
+        traded = self.channel(user, "traded-channel")
+        MatchOffer.objects.create(
+            campaign=self.campaign(business),
+            channel=traded,
+            status="CONFIRMED",
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+        staff = get_user_model().objects.create_user(
+            username="operator", is_staff=True, is_superuser=True
+        )
+        handler = MemberAdmin(get_user_model(), AdminSite())
+        request = RequestFactory().post("/admin/")
+        request.user = staff
+        request._messages = CookieStorage(request)
+        handler.withdraw_member(request, get_user_model().objects.filter(pk=user.pk))
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        handler.force_withdraw_member(
+            request, get_user_model().objects.filter(pk=user.pk)
+        )
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertEqual(
+            WithdrawalRecord.objects.get(user=user).reason, "운영자 강제 처리"
+        )

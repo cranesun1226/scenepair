@@ -108,12 +108,12 @@ def withdrawal_blocked(user):
 
 
 @transaction.atomic
-def withdraw_user(user_id, reason=""):
+def withdraw_user(user_id, reason="", force=False):
     """회원 탈퇴를 즉시 확정한다. 같은 카카오의 재가입은 새 계정으로 시작한다."""
     user = get_user_model().objects.select_for_update().get(pk=user_id)
     if WithdrawalRecord.objects.filter(user=user).exists():
         raise ValidationError("이미 탈퇴한 계정입니다.")
-    if withdrawal_blocked(user):
+    if not force and withdrawal_blocked(user):
         raise ValidationError(
             "진행 중인 협업이 있어 탈퇴할 수 없습니다. 정산까지 마친 뒤 다시 시도해 주세요."
         )

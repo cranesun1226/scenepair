@@ -17,7 +17,7 @@ class MemberAdmin(BaseUserAdmin):
     list_display = ["username", "first_name", "is_active", "kakao_linked", "date_joined"]
     list_filter = ["is_active"]
     search_fields = ["username", "first_name"]
-    actions = ["force_logout", "withdraw_member"]
+    actions = ["force_logout", "withdraw_member", "force_withdraw_member"]
 
     def has_add_permission(self, request):
         return False
@@ -50,6 +50,18 @@ class MemberAdmin(BaseUserAdmin):
                 )
             else:
                 log(request.user, "회원 탈퇴 처리: " + member.username)
+
+    @admin.action(description="선택한 회원을 강제 탈퇴 처리(미정산 협업 우회)")
+    def force_withdraw_member(self, request, queryset):
+        for member in queryset:
+            try:
+                withdraw_user(member.pk, "운영자 강제 처리", force=True)
+            except ValidationError as exc:
+                self.message_user(
+                    request, member.username + ": " + " ".join(exc.messages), messages.ERROR
+                )
+            else:
+                log(request.user, "회원 강제 탈퇴 처리: " + member.username)
 
 
 @admin.register(KakaoIdentity)
