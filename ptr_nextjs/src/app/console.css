@@ -10,7 +10,6 @@
   --console-accent: #256b3f;
   --console-accent-strong: #1a5230;
   --console-accent-soft: #e7f2e9;
-  --console-hero: #edf3ec;
   --console-danger: #a03d35;
   --console-success: #1c6a3c;
   --console-success-soft: #e9f4ec;
@@ -367,14 +366,14 @@
 .console-content {
   flex: 1;
   width: 100%;
-  max-width: 1160px;
+  max-width: 1360px;
   margin: 0 auto;
-  padding: 28px 32px 80px;
+  padding: 24px 32px 64px;
 }
 
 .console-content--wide {
-  max-width: 1440px;
-  padding: 22px 24px 48px;
+  max-width: 1600px;
+  padding: 20px 24px 48px;
 }
 
 .console-content > .notice:first-child,
@@ -431,11 +430,11 @@
   padding-block: 24px 72px;
 }
 
-/* 페이지 머리말. */
+/* 페이지 머리말. 상단 바가 탭 설명을 맡으므로 제목·동작만 한 줄로 둔다. */
 .page-header {
-  margin: 0 0 20px;
+  margin: 0 0 16px;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
@@ -448,25 +447,20 @@
   color: var(--console-ink);
 }
 
-.page-header p {
-  margin: 6px 0 0;
-  font-size: 13.5px;
-  color: var(--console-muted);
-  line-height: 1.7;
-}
-
 .page-header-actions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-/* 개요 히어로: 시작 가이드. */
+/* 개요 히어로: 시작 가이드. 바깥 상자 없이 본문 면에 직접 둔다. */
 .hero-card {
-  background: var(--console-hero);
-  border-radius: 18px;
-  padding: 28px 28px 30px;
-  margin-bottom: 18px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0 0 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--console-line);
 }
 
 .hero-card-hint {
@@ -493,22 +487,27 @@
 
 .hero-steps {
   list-style: none;
-  margin: 22px 0 0;
+  margin: 20px 0 0;
   padding: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: 24px;
 }
 
 .hero-step {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 18px;
-  background: #fff;
-  border: 1px solid var(--console-line);
-  border-radius: 14px;
+  padding: 14px 0 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--console-line);
+  border-radius: 0;
   min-width: 0;
+}
+
+.hero-step.done {
+  border-top-color: var(--console-accent);
 }
 
 .hero-step-top {
@@ -555,11 +554,16 @@
 }
 
 .hero-step-action .button {
-  width: 100%;
+  width: auto;
+  align-self: flex-start;
+}
+
+.hero-card--done {
+  padding-bottom: 16px;
 }
 
 .hero-done-note {
-  margin: 18px 0 0;
+  margin: 14px 0 0;
   padding: 14px 18px;
   border-radius: 12px;
   background: var(--console-success-soft);
@@ -569,14 +573,14 @@
   line-height: 1.7;
 }
 
-/* 지표 카드 그리드. */
+/* 지표 스트립. 상자 없이 윗구분선으로 나눈다. */
 .stat-grid {
   list-style: none;
-  margin: 0 0 18px;
+  margin: 0 0 22px;
   padding: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: 24px;
 }
 
 .stat-grid > li {
@@ -593,16 +597,16 @@ button.stat-card {
 
 .stat-card {
   min-width: 0;
-  padding: 20px 20px 18px;
-  background: #fff;
-  border: 1px solid var(--console-line);
-  border-radius: 14px;
+  padding: 14px 4px 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--console-line);
+  border-radius: 0;
   color: var(--console-body);
 }
 
-button.stat-card:hover {
-  border-color: #b3c6b5;
-  background: #f6faf4;
+button.stat-card:hover strong {
+  color: var(--console-accent);
 }
 
 .stat-card strong {
@@ -629,17 +633,17 @@ button.stat-card:hover {
   line-height: 1.6;
 }
 
-/* 바로 처리하기 목록. */
+/* 바로 처리하기 목록. 바깥 상자 없이 행 구분선만 둔다. */
 .action-list-card {
-  background: #fff;
-  border: 1px solid var(--console-line);
-  border-radius: 14px;
-  padding: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
 }
 
 .action-list-card h3 {
   margin: 0;
-  padding: 12px 14px 10px;
+  padding: 0 0 8px;
   font-size: 14px;
   color: var(--console-ink);
 }
@@ -650,6 +654,7 @@ button.stat-card:hover {
   padding: 0;
   display: flex;
   flex-direction: column;
+  border-top: 1px solid var(--console-line);
 }
 
 .action-list li + li {
@@ -661,9 +666,9 @@ button.stat-card:hover {
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 13px 14px;
+  padding: 13px 4px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 0;
   background: transparent;
   font: inherit;
   text-align: left;
@@ -709,7 +714,7 @@ button.stat-card:hover {
 
 .action-empty {
   margin: 0;
-  padding: 18px 14px 20px;
+  padding: 14px 4px;
   font-size: 13px;
   color: var(--console-muted);
   line-height: 1.7;
@@ -809,7 +814,7 @@ button.stat-card:hover {
   }
 
   .hero-card {
-    padding: 22px 18px 24px;
+    padding: 0 0 16px;
   }
 
   .hero-card h2 {
@@ -828,7 +833,7 @@ button.stat-card:hover {
   }
 
   .stat-card {
-    padding: 14px 14px 12px;
+    padding: 12px 4px 0;
   }
 
   .stat-card strong {

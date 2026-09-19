@@ -106,7 +106,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread, onN
   }
 
   return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="섭외">
-    <div className="page-header"><div><h2>섭외</h2><p>협업에 참여한 크리에이터에게 캠페인을 직접 제안하세요. 제안하면 해당 크리에이터에게 캠페인 조건과 제안 메시지가 전달됩니다.</p></div></div>
+    <div className="page-header"><div><h2>섭외</h2></div></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
     <div className="market-filters">
