@@ -9,7 +9,7 @@ import { LegalNotice } from "./ui";
 export type WaitlistProfile = { name: string; website: string; representative: string; contact_phone: string; contact_email: string };
 
 /** 승인 전 광고주를 상담 대기 등록으로 유도하는 전일 퍼널. 콘솔 내비게이션 없이 단독으로 그린다. */
-export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onLogout }: { business: Business; csrf: string; busy: boolean; onSubmit: (profile: WaitlistProfile) => Promise<void>; onLogout: () => void }) {
+export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onLogout }: { business: Business; csrf: string; busy: boolean; onSubmit: (profile: WaitlistProfile) => Promise<boolean>; onLogout: () => void }) {
   const [editing, setEditing] = useState(business.status !== "WAITLIST");
   const [name, setName] = useState(business.name);
   const [website, setWebsite] = useState(business.website);
@@ -23,7 +23,8 @@ export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onLogou
     const invalid = validateWaitlistInput({ name, website, representative, phone, email });
     if (invalid) { setError(invalid); return; }
     setError("");
-    await onSubmit({ name: name.trim(), website: website.trim(), representative: representative.trim(), contact_phone: phone.trim(), contact_email: email.trim() });
+    const ok = await onSubmit({ name: name.trim(), website: website.trim(), representative: representative.trim(), contact_phone: phone.trim(), contact_email: email.trim() });
+    if (ok) setEditing(false);
   }
 
   if (!editing) return <section className="role-entry role-entry--business">

@@ -85,7 +85,7 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
   }
 
   async function submitWaitlist(profile: WaitlistProfile) {
-    await act("waitlist/", profile, "상담 신청이 접수되었습니다. 운영진이 담당자 연락처로 연락드립니다.");
+    return await act("waitlist/", profile, "상담 신청이 접수되었습니다. 운영진이 담당자 연락처로 연락드립니다.");
   }
 
   async function submitComposer(payload: CampaignDraftPayload, submit: boolean): Promise<string> {
