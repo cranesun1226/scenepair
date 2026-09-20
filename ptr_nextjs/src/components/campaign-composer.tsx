@@ -6,9 +6,7 @@ import {
   AUDIENCE_AGES,
   AUDIENCE_GENDERS,
   CAMPAIGN_OBJECTIVES,
-  CATEGORIES,
   COMPETITOR_LIMIT,
-  CONTENT_FORMATS,
   REVISIONS,
   SECONDARY_USE,
   composeAudience,
@@ -17,48 +15,42 @@ import {
   parseAudience,
   parseRights,
   parseSchedule,
-  splitList,
 } from "@/lib/matching-options";
 import { Modal, Segmented, Select } from "./ui";
 
 type DraftState = {
-  brand: string; productUrl: string; category: string; objective: string;
+  brand: string; productUrl: string; objective: string;
   audienceAges: string[]; audienceGender: string;
   scheduleType: string; scheduleDate: string; scheduleFrom: string; scheduleUntil: string;
   scheduleFallback: string;
-  budgetMin: string; budgetMax: string; format: string; revisions: number;
+  budgetMin: string; budgetMax: string; revisions: number;
   deliverables: string; rightsUse: string; rightsCompetitor: string;
   legacy: string[];
 };
 
 const emptyDraft: DraftState = {
-  brand: "", productUrl: "", category: "", objective: "",
+  brand: "", productUrl: "", objective: "",
   audienceAges: [], audienceGender: "무관",
   scheduleType: "", scheduleDate: "", scheduleFrom: "", scheduleUntil: "",
   scheduleFallback: "",
-  budgetMin: "", budgetMax: "", format: "", revisions: 1,
+  budgetMin: "", budgetMax: "", revisions: 1,
   deliverables: "", rightsUse: "없음", rightsCompetitor: "없음",
   legacy: [],
 };
-
-const FORMAT_VALUES = CONTENT_FORMATS.map(option => option.value);
 
 function toDraft(campaign: Campaign): DraftState {
   const audience = parseAudience(campaign.audience);
   const schedule = parseSchedule(campaign.schedule);
   const rights = parseRights(campaign.rights);
-  const format = splitList(campaign.format)[0] || "";
-  const legacy = [audience.legacy, schedule.legacy, rights.legacy, FORMAT_VALUES.includes(format) ? "" : campaign.format].filter((item): item is string => !!item);
+  const legacy = [audience.legacy, schedule.legacy, rights.legacy].filter((item): item is string => !!item);
   return {
     brand: campaign.brand, productUrl: campaign.product_url,
-    category: CATEGORIES.includes(campaign.category) ? campaign.category : "",
     objective: CAMPAIGN_OBJECTIVES.includes(campaign.objective) ? campaign.objective : "",
     audienceAges: audience.ages, audienceGender: audience.gender,
     scheduleType: schedule.type, scheduleDate: schedule.date, scheduleFrom: schedule.from, scheduleUntil: schedule.until,
     scheduleFallback: schedule.legacy || "",
     budgetMin: campaign.budget_min ? String(campaign.budget_min) : "",
     budgetMax: campaign.budget_max ? String(campaign.budget_max) : "",
-    format: FORMAT_VALUES.includes(format) ? format : "",
     revisions: campaign.revisions,
     deliverables: campaign.deliverables,
     rightsUse: SECONDARY_USE.includes(rights.use) ? rights.use : "협의",
@@ -71,12 +63,10 @@ function draftPayload(draft: DraftState) {
   return {
     brand: draft.brand,
     product_url: draft.productUrl,
-    category: draft.category,
     objective: draft.objective,
     audience: composeAudience({ ages: draft.audienceAges, gender: draft.audienceGender }),
     budget_min: Number(draft.budgetMin) || 0,
     budget_max: Number(draft.budgetMax) || 0,
-    format: draft.format,
     schedule: composeSchedule({ type: draft.scheduleType, date: draft.scheduleDate, from: draft.scheduleFrom, until: draft.scheduleUntil }) || draft.scheduleFallback,
     deliverables: draft.deliverables,
     rights: composeRights({ use: draft.rightsUse, competitor: draft.rightsCompetitor }),
@@ -94,9 +84,9 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveO
   const mode = campaign?.mode || "DIRECT";
 
   function advanceStep() {
-    const invalid = step === 0 ? !draft.brand.trim() || !draft.category
+    const invalid = step === 0 ? !draft.brand.trim()
       : step === 1 ? !draft.objective || (draft.scheduleType === "DATE" && !draft.scheduleDate) || (draft.scheduleType === "RANGE" && (!draft.scheduleFrom || !draft.scheduleUntil))
-      : step === 2 ? !draft.format || !draft.budgetMin || !draft.budgetMax || Number(draft.budgetMax) < Number(draft.budgetMin)
+      : step === 2 ? !draft.budgetMin || !draft.budgetMax || Number(draft.budgetMax) < Number(draft.budgetMin)
       : false;
     if (invalid) { setSubmitError("현재 단계의 필수 항목을 확인해 주세요."); return; }
     setSubmitError(""); setStep(previous => Math.min(3, previous + 1));
@@ -120,7 +110,6 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveO
       {draft.legacy.length ? <p className="small-muted">이전 입력값은 새 선택지로 다시 선택해 주세요: {draft.legacy.join(" · ")}</p> : null}
       <fieldset className="form-section" hidden={step !== 0} disabled={step !== 0}><legend>기본 정보</legend><div className="form-grid">
         <label>브랜드·제품<input required maxLength={120} value={draft.brand} onChange={e => setDraft(p => ({ ...p, brand: e.target.value }))} placeholder="예: 슬립웰 베개" /></label>
-        <Select id="campaign-category" label="업종" value={draft.category} onChange={category => setDraft(p => ({ ...p, category }))} options={CATEGORIES.map(value => ({ value, label: value }))} placeholder="업종 선택" />
         <label className="full-width">제품 URL (선택)<input type="url" value={draft.productUrl} onChange={e => setDraft(p => ({ ...p, productUrl: e.target.value }))} placeholder="https://" /></label>
       </div></fieldset>
       <fieldset className="form-section" hidden={step !== 1} disabled={step !== 1}><legend>목표·시청자·일정</legend>
@@ -136,9 +125,8 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveO
         </div>
         <p className="small-muted">연령대를 선택하지 않으면 시청자는 상관 없음으로 처리됩니다.</p>
       </fieldset>
-      <fieldset className="form-section" hidden={step !== 2} disabled={step !== 2}><legend>예산·형식</legend><div className="form-grid">
+      <fieldset className="form-section" hidden={step !== 2} disabled={step !== 2}><legend>예산</legend><div className="form-grid">
         <div className="chip-field"><span className="chip-label">총예산 범위 (필수)</span><div className="range-inputs"><input type="number" min="0" inputMode="numeric" placeholder="최소 (원)" aria-label="최소 총예산" value={draft.budgetMin} onChange={e => setDraft(p => ({ ...p, budgetMin: e.target.value }))} /><span className="range-sep">~</span><input type="number" min="0" inputMode="numeric" placeholder="최대 (원)" aria-label="최대 총예산" value={draft.budgetMax} onChange={e => setDraft(p => ({ ...p, budgetMax: e.target.value }))} /></div></div>
-        <Select id="campaign-format" label="콘텐츠 형식" value={draft.format} onChange={format => setDraft(p => ({ ...p, format }))} options={CONTENT_FORMATS.map(option => ({ value: option.value, label: option.label, hint: option.hint }))} placeholder="형식 선택" />
         <Select id="campaign-revisions" label="검수·수정 횟수" value={String(draft.revisions)} onChange={value => setDraft(p => ({ ...p, revisions: Number(value) }))} options={REVISIONS.map(count => ({ value: String(count), label: count === 3 ? "3회" : `${count}회` }))} />
       </div><p className="small-muted">포투런 이용료는 무료입니다. 광고 보수·제품 제공·촬영 등 필요한 비용을 포함한 총예산을 입력해 주세요. 계약과 지급은 외부에서 진행합니다.</p></fieldset>
       <fieldset className="form-section" hidden={step !== 3} disabled={step !== 3}><legend>산출물·권리</legend><div className="form-grid">

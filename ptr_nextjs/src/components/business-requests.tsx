@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { number } from "@/lib/creator-api";
 import type { Campaign, Offer } from "@/lib/matching-api";
+import { feeRangeLabel } from "@/lib/matching-options";
 import { offerStage } from "@/lib/thread-format";
 import { ConsultationRoom } from "./collaboration-workspace";
 import { Badge, CAMPAIGN_TONES } from "./ui";
@@ -27,9 +28,9 @@ function ApplicantList({ campaignId, offers, onOpenThread }: { campaignId: strin
   return <div className="request-applicants"><h4>지원·제안 {related.length}건</h4>
     <ul className="action-list">{related.map(offer => {
       const stage = offerStage(offer.status);
-      const fee = offer.creator_fee || offer.proposed_fee;
+      const fee = feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max) || feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max);
       return <li key={offer.id}><button type="button" className="action-item" onClick={() => onOpenThread(`offer:${offer.id}`)}>
-        <span className="action-item-copy"><strong>{offer.channel_title}</strong><small>{stage?.label || offer.status_label}{fee ? ` · ${number(fee)}원` : ""}{offer.room?.unread ? " · 새 메시지" : ""}</small></span>
+        <span className="action-item-copy"><strong>{offer.channel_title}</strong><small>{stage?.label || offer.status_label}{fee ? ` · ${fee}` : ""}{offer.room?.unread ? " · 새 메시지" : ""}</small></span>
         <span className="action-item-go">채팅 열기 →</span>
       </button></li>;
     })}</ul>
@@ -101,7 +102,7 @@ export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, on
       {current ? <article className="matching-card market-detail">
         <button type="button" className="button quiet market-back" onClick={() => setMobileDetail(false)}>← 의뢰 목록</button>
         <div className="card-heading"><div><p className="eyebrow">{current.origin === "PITCH" ? "역제안 접수" : current.mode === "DIRECT" ? "직접 거래" : "포투런 상담"}</p><h3>{current.title || current.brand || "작성 중인 의뢰"}</h3></div><Badge tone={CAMPAIGN_TONES[current.status] || "neutral"}>{current.status_label}</Badge></div>
-        <dl className="detail-list">{[["브랜드", current.brand], ["콘텐츠", current.format || "협의 중"], ["희망 일정", current.schedule || "협의 중"], ["공개 상태", current.origin === "PITCH" ? "역제안 전용(비공개)" : current.mode === "DIRECT" ? (current.published_at ? "크리에이터 공개 중" : "비공개") : "운영 중재"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <dl className="detail-list">{[["브랜드", current.brand], ["희망 일정", current.schedule || "협의 중"], ["공개 상태", current.origin === "PITCH" ? "역제안 전용(비공개)" : current.mode === "DIRECT" ? (current.published_at ? "크리에이터 공개 중" : "비공개") : "운영 중재"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {current.public_note ? <p>{current.public_note}</p> : null}
         <div className="form-actions">
           {current.status === "DRAFT" ? <button className="button primary" onClick={() => onEdit(current)}>의뢰서 이어쓰기</button> : null}

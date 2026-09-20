@@ -16,28 +16,28 @@ test("사유 미선택과 초과 내용을 전송 전에 막는다", () => {
 });
 
 test("지원 보수·아이디어·일정·공유 항목을 전송 전에 검증한다", () => {
-  const valid = { fee: 1000000, idea: "아이디어", schedule: "10월", sharedFields: ["summary"] };
+  const valid = { feeMin: 100000, feeMax: 1000000, idea: "아이디어", schedule: "10월", sharedFields: ["summary"] };
   assert.equal(validateApplicationInput(valid), "");
-  assert.equal(validateApplicationInput({ ...valid, fee: 0 }), "희망 보수를 확인해 주세요.");
+  assert.equal(validateApplicationInput({ ...valid, feeMin: "" }), "희망 보수 최소 금액을 입력해 주세요.");
+  assert.equal(validateApplicationInput({ ...valid, feeMax: 100 }), "희망 보수 최대 금액은 최소 금액 이상으로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, idea: "" }), "콘텐츠 아이디어를 1~5000자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, schedule: " ".repeat(301) }), "가능 일정을 1~300자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, sharedFields: ["unknown"] }), "공유 항목을 확인해 주세요.");
 });
 
-test("역제안 채널·업종·형식을 지원 검증보다 먼저 확인한다", () => {
-  const valid = { channelId: "channel-1", category: "생활·리빙", format: "Shorts", fee: 1000000, idea: "아이디어", schedule: "10월", sharedFields: [] };
+test("역제안 채널을 지원 검증보다 먼저 확인한다", () => {
+  const valid = { channelId: "channel-1", feeMin: 100000, feeMax: 1000000, idea: "아이디어", schedule: "10월", sharedFields: [] };
   assert.equal(validatePitchInput(valid), "");
   assert.equal(validatePitchInput({ ...valid, channelId: "" }), "역제안할 채널을 선택해 주세요.");
-  assert.equal(validatePitchInput({ ...valid, category: "" }), "업종을 선택해 주세요.");
-  assert.equal(validatePitchInput({ ...valid, format: "" }), "콘텐츠 형식을 선택해 주세요.");
-  assert.equal(validatePitchInput({ ...valid, fee: 0 }), "희망 보수를 확인해 주세요.");
+  assert.equal(validatePitchInput({ ...valid, feeMin: 2000000 }), "희망 보수 최대 금액은 최소 금액 이상으로 입력해 주세요.");
 });
 
 test("직접 제안 보수·메시지를 전송 전에 검증한다", () => {
-  assert.equal(validateProposalInput({ fee: 1000000, note: "함께 협업하고 싶습니다" }), "");
-  assert.equal(validateProposalInput({ fee: 0, note: "함께 협업하고 싶습니다" }), "제안 보수를 확인해 주세요.");
-  assert.equal(validateProposalInput({ fee: 1000000, note: "  " }), "제안 메시지를 1~5000자로 입력해 주세요.");
-  assert.equal(validateProposalInput({ fee: 1000000, note: "가".repeat(5001) }), "제안 메시지를 1~5000자로 입력해 주세요.");
+  assert.equal(validateProposalInput({ feeMin: 100000, feeMax: 1000000, note: "함께 협업하고 싶습니다" }), "");
+  assert.equal(validateProposalInput({ feeMin: "", feeMax: 1000000, note: "함께 협업하고 싶습니다" }), "제안 보수 최소 금액을 입력해 주세요.");
+  assert.equal(validateProposalInput({ feeMin: 1000000, feeMax: 100000, note: "함께 협업하고 싶습니다" }), "제안 보수 최대 금액은 최소 금액 이상으로 입력해 주세요.");
+  assert.equal(validateProposalInput({ feeMin: 100000, feeMax: 1000000, note: "  " }), "제안 메시지를 1~5000자로 입력해 주세요.");
+  assert.equal(validateProposalInput({ feeMin: 100000, feeMax: 1000000, note: "가".repeat(5001) }), "제안 메시지를 1~5000자로 입력해 주세요.");
 });
 
 test("최종 조건 길이를 전송 전에 검증한다", () => {

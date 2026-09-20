@@ -133,7 +133,7 @@ export function InfoTip({ label = "안내", children }: { label?: string; childr
   </span>;
 }
 
-export function Chips({ label, options, values, onChange, exclusive, noneLabel }: { label: string; options: { value: string; label: string; hint?: string }[]; values: string[]; onChange: (values: string[]) => void; exclusive?: string; noneLabel?: string }) {
+export function Chips({ label, options, values, onChange, exclusive, noneLabel, disabled }: { label: string; options: { value: string; label: string; hint?: string }[]; values: string[]; onChange: (values: string[]) => void; exclusive?: string; noneLabel?: string; disabled?: boolean }) {
   function toggle(value: string) {
     if (value === exclusive) {
       onChange(values.includes(value) ? [] : [value]);
@@ -147,9 +147,9 @@ export function Chips({ label, options, values, onChange, exclusive, noneLabel }
     <div className="chip-group" role="group" aria-labelledby={`chips-${label}`}>
       {options.map(option => {
         const pressed = values.includes(option.value);
-        return <button key={option.value} type="button" className={pressed ? "chip active" : "chip"} aria-pressed={pressed} title={option.hint} onClick={() => toggle(option.value)}>{option.label}</button>;
+        return <button key={option.value} type="button" className={pressed ? "chip active" : "chip"} aria-pressed={pressed} title={option.hint} disabled={disabled} onClick={() => toggle(option.value)}>{option.label}</button>;
       })}
-      {noneLabel ? <button type="button" className={values.length ? "chip" : "chip active"} aria-pressed={!values.length} onClick={() => onChange([])}>{noneLabel}</button> : null}
+      {noneLabel ? <button type="button" className={values.length ? "chip" : "chip active"} aria-pressed={!values.length} disabled={disabled} onClick={() => onChange([])}>{noneLabel}</button> : null}
     </div>
   </div>;
 }

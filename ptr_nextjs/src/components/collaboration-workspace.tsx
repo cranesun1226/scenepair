@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { number, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Campaign, type Consultation, type NextAction, type Offer, type RoomMessage, type SchedulePlan } from "@/lib/matching-api";
 import { validateScheduleInput } from "@/lib/safety";
+import { feeRangeLabel } from "@/lib/matching-options";
 import { dDay, isPitchPending, offerStage, timeAgo, type StageTone } from "@/lib/thread-format";
 import { CollabRoom } from "./collab-room";
 import { OfferCard } from "./matching-shared";
@@ -179,7 +180,7 @@ export function ConsultationRoom({ campaign, csrf, onChanged, onError }: { campa
     <div className="workspace-room-heading"><span>포투런 상담방</span><h2>{campaign.title || campaign.brand}</h2><p>광고 의뢰의 조건과 진행 안내를 이곳에서 확인하세요.</p></div>
     <div className="workspace-conversation" ref={scrollRef}>
       {room?.has_more ? <button className="button quiet" onClick={() => void load(room.messages[0]?.id)}>이전 메시지 더 보기</button> : null}
-      <div className="consultation-intro"><strong>광고 의뢰 접수</strong><p>{campaign.brand} · {campaign.format} · {campaign.schedule}</p><span>{campaign.public_note || campaign.status_label}</span></div>
+      <div className="consultation-intro"><strong>광고 의뢰 접수</strong><p>{campaign.brand} · {campaign.schedule}</p><span>{campaign.public_note || campaign.status_label}</span></div>
       {room?.messages.map((item: RoomMessage) => <div className={`room-bubble${item.mine ? " mine" : ""}`} key={item.id}>{!item.mine ? <small className="room-side">포투런</small> : null}<p>{item.text}</p><small className="room-time">{timestamp(item.created_at)}</small></div>)}
     </div>
     {room?.open ? <form className="room-composer" onSubmit={send}><textarea aria-label="상담 메시지 입력" maxLength={3000} rows={2} placeholder="포투런에 문의하거나 조건을 알려주세요" value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button type="submit" className="button primary" disabled={busy || !text.trim()}>보내기</button></form> : <p className="small-muted">상담이 종료되었습니다. 기록을 확인할 수 있습니다.</p>}
@@ -216,8 +217,8 @@ function OfferDetailBody({ offer, side }: { offer: Offer; side: Side }) {
     return <div className="offer-detail">
       <dl className="detail-list">
         <div><dt>채널</dt><dd>{offer.channel_title}</dd></div>
-        {offer.proposed_fee ? <div><dt>제안 보수</dt><dd>{number(offer.proposed_fee)}원</dd></div> : null}
-        {offer.creator_fee ? <div><dt>희망 보수</dt><dd>{number(offer.creator_fee)}원</dd></div> : null}
+        {feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max) ? <div><dt>제안 보수</dt><dd>{feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max)}</dd></div> : null}
+        {feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max) ? <div><dt>희망 보수</dt><dd>{feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max)}</dd></div> : null}
         {offer.idea ? <div><dt>아이디어·조건</dt><dd className="preserve-text">{offer.idea}</dd></div> : null}
         {offer.available_schedule ? <div><dt>가능 일정</dt><dd>{offer.available_schedule}</dd></div> : null}
         {offer.business_note ? <div><dt>제안 메시지</dt><dd className="preserve-text">{offer.business_note}</dd></div> : null}
@@ -227,7 +228,7 @@ function OfferDetailBody({ offer, side }: { offer: Offer; side: Side }) {
   }
   const campaign = offer.campaign;
   return <div className="offer-detail">
-    <dl className="detail-list">{[["브랜드·제품", campaign.brand], ["목표", campaign.objective], ["목표 시청자", campaign.audience], ["기업 총예산", `${number(campaign.budget_min)}~${number(campaign.budget_max)}원`], ["콘텐츠 형식", campaign.format], ["일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
+    <dl className="detail-list">{[["브랜드·제품", campaign.brand], ["목표", campaign.objective], ["목표 시청자", campaign.audience], ["기업 총예산", `${number(campaign.budget_min)}~${number(campaign.budget_max)}원`], ["일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
     {campaign.product_url ? <a href={campaign.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
   </div>;
 }
@@ -238,8 +239,8 @@ function ContextSummary({ offer, side }: { offer: Offer; side: Side }) {
     <dl className="schedule-rows">
       <div><dt>상대</dt><dd>{side === "business" ? offer.channel_title : offer.campaign.brand}</dd></div>
       <div><dt>캠페인</dt><dd>{offer.campaign.title || offer.campaign.brand}</dd></div>
-      {offer.proposed_fee ? <div><dt>제안 보수</dt><dd>{number(offer.proposed_fee)}원</dd></div> : null}
-      {offer.creator_fee ? <div><dt>희망 보수</dt><dd>{number(offer.creator_fee)}원</dd></div> : null}
+      {feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max) ? <div><dt>제안 보수</dt><dd>{feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max)}</dd></div> : null}
+      {feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max) ? <div><dt>희망 보수</dt><dd>{feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max)}</dd></div> : null}
       {offer.room ? <div><dt>진행 단계</dt><dd>{offer.room.progress_label}</dd></div> : null}
       {due ? <div><dt>응답 기한</dt><dd>{due.label}</dd></div> : null}
     </dl>
@@ -249,8 +250,8 @@ function ContextSummary({ offer, side }: { offer: Offer; side: Side }) {
 function ContextTerms({ offer, side, csrf, reload, setError }: { offer: Offer; side: Side; csrf: string; reload: () => Promise<void>; setError: (error: string) => void }) {
   if (!["INTERESTED", "SELECTED", "CONFIRMED"].includes(offer.status)) {
     return <div className="workspace-context-section"><h3>제안 조건</h3>
-      {offer.proposed_fee ? <p>제안 보수 <strong>{number(offer.proposed_fee)}원</strong></p> : null}
-      {offer.creator_fee ? <p>희망 보수 <strong>{number(offer.creator_fee)}원</strong></p> : null}
+      {feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max) ? <p>제안 보수 <strong>{feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max)}</strong></p> : null}
+      {feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max) ? <p>희망 보수 <strong>{feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max)}</strong></p> : null}
       {offer.idea ? <p className="preserve-text">{offer.idea}</p> : null}
       {offer.available_schedule ? <p>가능 일정: {offer.available_schedule}</p> : null}
       {side === "creator" && offer.source === "BUSINESS_SOURCED" && offer.business_note ? <p className="preserve-text">기업 제안 메시지: {offer.business_note}</p> : null}
