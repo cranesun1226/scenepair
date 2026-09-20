@@ -1,7 +1,7 @@
 """양방향 탐색(기업·크리에이터·캠페인) 목록의 공통 필터·정렬·페이지네이션."""
 
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.db.models import Case, F, FloatField, Q, When
 from django.utils import timezone
 
 from .constants import PPL_TYPES
@@ -11,7 +11,14 @@ from .services import ACTIVE_CAMPAIGNS, business_reputation
 CLOSED_OFFER_STATUSES = {"DECLINED", "WITHDRAWN", "EXPIRED"}
 EXPIRING_OFFER_STATUSES = {"APPLIED", "SENT", "COUNTER", "INTERESTED"}
 
-CREATOR_ORDERINGS = {"updated", "fee_asc", "fee_desc", "subscribers_desc"}
+CREATOR_ORDERINGS = {
+    "updated",
+    "fee_asc",
+    "fee_desc",
+    "subscribers_desc",
+    "cpv_asc",
+    "cpv_desc",
+}
 DISCOVER_ORDERINGS = {"recent", "budget_desc"}
 
 OPEN_CAMPAIGN_LIMIT = 5
@@ -162,6 +169,18 @@ def parse_ppl_types(params):
     if unknown:
         raise ValidationError("PPL 유형을 확인해 주세요.")
     return codes
+
+
+def cpv_order(amount_field, avg_field):
+    """확정가 ÷ 평균 조회수 정렬식. 평균 0·미집계는 NULL로 뒤에 둔다."""
+    return Case(
+        When(
+            Q(**{f"{avg_field}__gt": 0}),
+            then=F(amount_field) * 1.0 / F(avg_field),
+        ),
+        default=None,
+        output_field=FloatField(),
+    )
 
 
 def company_queryset(user):

@@ -108,6 +108,8 @@ class Channel(models.Model):
     youtube_id = models.CharField("YouTube 채널 ID", max_length=64, unique=True, null=True)
     metadata = models.JSONField("원본 메타데이터", default=dict)
     status = models.CharField("연결 상태", max_length=24, choices=Status, default=Status.CONNECTED)
+    avg_views = models.PositiveBigIntegerField("최근 영상 평균 조회수", null=True, blank=True)
+    avg_views_at = models.DateTimeField("평균 조회수 집계 시각", null=True, blank=True)
     metadata_at = models.DateTimeField("메타데이터 갱신 시각", null=True)
     last_synced_at = models.DateTimeField("최근 동기화 시각", null=True)
     last_requested_at = models.DateTimeField("최근 요청 시각", null=True)

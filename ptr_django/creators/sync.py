@@ -18,7 +18,7 @@ from .models import (
     SyncJob,
     Video,
 )
-from .services import channel_metadata, enqueue, new_lease
+from .services import average_recent_views, channel_metadata, enqueue, new_lease
 
 METRICS = "engagedViews,views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,subscribersGained,subscribersLost,likes,comments,shares"
 REPORTS = {
@@ -160,6 +160,10 @@ def collect_public(job, channel, token, generation):
                     "content_type": "UNSPECIFIED",
                 },
             )
+        # 평균 조회수는 영상 교체와 같은 트랜잭션에서 갱신한다. 수집 실패 시 기존값을 유지한다.
+        locked.avg_views = average_recent_views(locked.videos.all())
+        locked.avg_views_at = now
+        locked.save(update_fields=["avg_views", "avg_views_at"])
 
 
 @sensitive_variables()
@@ -228,7 +232,9 @@ def cleanup():
     threshold = now - timedelta(days=30)
     MetricSnapshot.objects.filter(collected_at__lte=threshold).delete()
     Video.objects.filter(fetched_at__lte=threshold).delete()
-    Channel.objects.filter(metadata_at__lte=threshold).update(metadata={}, metadata_at=None)
+    Channel.objects.filter(metadata_at__lte=threshold).update(
+        metadata={}, metadata_at=None, avg_views=None, avg_views_at=None
+    )
     OAuthAttempt.objects.filter(expires_at__lt=now).delete()
     PendingConnection.objects.filter(expires_at__lt=now).delete()
     SyncJob.objects.filter(finished_at__lt=threshold).delete()
@@ -259,6 +265,8 @@ def invalidate_grant(grant_id, current_job=None):
         data_generation=F("data_generation") + 1,
         metadata={},
         metadata_at=None,
+        avg_views=None,
+        avg_views_at=None,
         last_synced_at=None,
     )
     Video.objects.filter(channel_id__in=affected).delete()

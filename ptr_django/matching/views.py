@@ -36,7 +36,7 @@ from accounts import kakao
 from config.analytics import capture_event, current_analytics_id
 from config.surfaces import host_matches_surface
 from creators import google
-from creators.models import Channel, CreatorProfile, Video
+from creators.models import Channel, CreatorProfile
 from creators.views import (
     VerificationRequired,
     body,
@@ -63,6 +63,7 @@ from .discovery import (
     channel_stats,
     company_item,
     company_queryset,
+    cpv_order,
     fee_overlap_q,
     open_offer_q,
     own_pitches,
@@ -94,7 +95,6 @@ from .services import (
     ACTIVE_CAMPAIGNS,
     SHARED_FIELDS,
     VISIBLE_OFFERS,
-    average_recent_views,
     blocked_between,
     business_reputation,
     close_dormant_pitch_shell,
@@ -581,8 +581,9 @@ def proposal_item(proposal):
     }
 
 
-def creator_row(price, proposal=None, avg_views=None):
+def creator_row(price, proposal=None):
     """기업 탐색의 1행. 채널이 아니라 채널×PPL 유형이 중복 행으로 뜬다."""
+    avg_views = price.profile.channel.avg_views
     return {
         **creator_base(price.profile.channel),
         "ppl_type": price.ppl_type,
@@ -623,19 +624,6 @@ def price_queryset(user):
         .exclude(profile__channel__user=user)
         .exclude(profile__channel__user_id__in=blocked_user_ids(user))
     )
-
-
-def avg_views_map(channels):
-    """페이지 채널들의 최근 영상 평균 조회수. 영상 조회는 1쿼리로 묶는다."""
-    grouped = {}
-    for video in Video.objects.filter(channel__in=list(channels)).only(
-        "channel_id", "metadata"
-    ):
-        grouped.setdefault(video.channel_id, []).append(video)
-    return {
-        channel.pk: average_recent_views(grouped.get(channel.pk, []))
-        for channel in channels
-    }
 
 
 def rank_price_rows(rows, min_subscribers, ordering):
@@ -715,6 +703,16 @@ def creator_directory(request):
         query = query.order_by("amount", "-profile__updated_at")
     elif ordering == "fee_desc":
         query = query.order_by("-amount", "-profile__updated_at")
+    elif ordering == "cpv_asc":
+        query = query.order_by(
+            cpv_order("amount", "profile__channel__avg_views").asc(nulls_last=True),
+            "-profile__updated_at",
+        )
+    elif ordering == "cpv_desc":
+        query = query.order_by(
+            cpv_order("amount", "profile__channel__avg_views").desc(nulls_last=True),
+            "-profile__updated_at",
+        )
     needs_python = min_subscribers is not None or ordering == "subscribers_desc"
     if needs_python:
         ranked = rank_price_rows(query, min_subscribers, ordering)
@@ -725,14 +723,10 @@ def creator_directory(request):
         page = list(query[offset : offset + limit])
     channels = {row.profile.channel.pk: row.profile.channel for row in page}
     mine = own_proposals(campaign, list(channels.values()))
-    avgs = avg_views_map(channels.values())
     return JsonResponse(
         {
             "creators": [
-                creator_row(
-                    row, mine.get(row.profile.channel.pk), avgs.get(row.profile.channel.pk)
-                )
-                for row in page
+                creator_row(row, mine.get(row.profile.channel.pk)) for row in page
             ],
             "total": total,
             "limit": limit,
@@ -755,7 +749,7 @@ def creator_directory_detail(request, channel_id):
         channel.collaboration.prices.all(),
         key=lambda item: PPL_TYPE_ORDER.index(item.ppl_type),
     )
-    avg = avg_views_map([channel]).get(channel.pk)
+    avg = channel.avg_views
     return JsonResponse(
         {
             "creator": {

@@ -477,6 +477,56 @@ class CreatorTests(TestCase):
         self.assertEqual(len(video_calls), 3)
         self.assertTrue(all(call.kwargs["metrics"] == sync.METRICS for call in video_calls))
 
+    def test_collect_stores_avg_views(self):
+        channel = self.connect()
+        with (
+            patch("creators.sync.google.data_api", side_effect=self.mock_public),
+            patch("creators.sync.google.analytics", side_effect=self.mock_analytics),
+        ):
+            self.assertTrue(sync.tick())
+        channel.refresh_from_db()
+        self.assertEqual(channel.avg_views, 30)
+        self.assertIsNotNone(channel.avg_views_at)
+
+    def test_public_failure_keeps_previous_avg_views(self):
+        channel = self.connect()
+        stamped = timezone.now() - timedelta(days=1)
+        channel.avg_views, channel.avg_views_at = 999, stamped
+        channel.save()
+
+        def failing_public(token, resource, **params):
+            if resource == "channels":
+                return {"items": [ITEM]}
+            raise google.ProviderError("PROVIDER_ERROR")
+
+        with (
+            patch("creators.sync.google.data_api", side_effect=failing_public),
+            patch("creators.sync.google.analytics", side_effect=self.mock_analytics),
+        ):
+            sync.tick()
+        channel.refresh_from_db()
+        self.assertEqual(channel.jobs.get().status, "PARTIAL")
+        self.assertEqual(channel.avg_views, 999)
+        self.assertEqual(channel.avg_views_at, stamped)
+
+    def test_disconnect_and_reauth_clear_avg_views(self):
+        channel = self.connect()
+        channel.avg_views, channel.avg_views_at = 30, timezone.now()
+        channel.save()
+        remove_channel(channel.pk, self.user, keep_placeholder=True)
+        channel.refresh_from_db()
+        self.assertIsNone(channel.avg_views)
+        self.assertIsNone(channel.avg_views_at)
+        second = self.connect(
+            subject="reauth-example", item={**ITEM, "id": "channel-reauth-example"}
+        )
+        second.avg_views, second.avg_views_at = 30, timezone.now()
+        second.save()
+        sync.invalidate_grant(second.grant_id)
+        second.refresh_from_db()
+        self.assertIsNone(second.avg_views)
+        self.assertIsNone(second.avg_views_at)
+
     def test_recent_public_videos_continue_past_private_uploads_and_stop_at_fifty(self):
         channel = self.connect()
         pages = []

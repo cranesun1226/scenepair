@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from creators.models import Channel, CreatorProfile, Video
+from creators.models import Channel, CreatorProfile
 
 from .models import (
     Block,
@@ -115,18 +115,9 @@ class BusinessDirectoryTests(TestCase):
         CollaborationPrice.objects.create(
             profile=self.profile, ppl_type="SHORTS", amount=1500000
         )
-        Video.objects.create(
-            channel=self.channel,
-            youtube_id="synthetic-video-high",
-            metadata={"view_count": "100000"},
-            fetched_at=timezone.now(),
-        )
-        Video.objects.create(
-            channel=self.channel,
-            youtube_id="synthetic-video-low",
-            metadata={"view_count": "50000"},
-            fetched_at=timezone.now(),
-        )
+        self.channel.avg_views = 75000
+        self.channel.avg_views_at = timezone.now()
+        self.channel.save()
         payload = self.brand.get("/api/business/creators/").json()
         self.assertEqual(payload["total"], 2)
         rows = {item["ppl_type"]: item for item in payload["creators"]}
@@ -141,6 +132,33 @@ class BusinessDirectoryTests(TestCase):
         self.assertEqual(
             self.brand.get("/api/business/creators/?ppl_type=BOGUS").status_code, 400
         )
+
+    def test_directory_orders_by_cpv_with_nulls_last(self):
+        cheap = self.make_channel("cpv-cheap-channel", prices={"SIMPLE": 100000})
+        cheap.avg_views = 10000
+        cheap.save()
+        pricey = self.make_channel("cpv-pricey-channel", prices={"BRANDED": 1000000})
+        pricey.avg_views = 10000
+        pricey.save()
+        # 평균 0과 미집계는 CPV가 없어 정렬 뒤에 둔다.
+        zero = self.make_channel("cpv-zero-channel", prices={"SIMPLE": 1000})
+        zero.avg_views = 0
+        zero.save()
+
+        def keys(query):
+            payload = self.brand.get(f"/api/business/creators/{query}").json()
+            return [
+                (item["channel_id"], item["ppl_type"], item["cpv"])
+                for item in payload["creators"]
+            ]
+
+        asc = keys("?ordering=cpv_asc")
+        # cheap 10.0 < pricey 100.0 < setup 미집계·zero 순(동점 NULL은 최신 조건 순).
+        self.assertEqual([row[2] for row in asc[:2]], [10.0, 100.0])
+        self.assertEqual([row[2] for row in asc[2:]], [None, None])
+        desc = keys("?ordering=cpv_desc")
+        self.assertEqual([row[2] for row in desc[:2]], [100.0, 10.0])
+        self.assertEqual([row[2] for row in desc[2:]], [None, None])
 
     def test_directory_hides_channels_without_prices(self):
         CollaborationPrice.objects.all().delete()

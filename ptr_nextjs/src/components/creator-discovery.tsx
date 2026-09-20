@@ -17,6 +17,8 @@ const PAGE_SIZE = 20;
 const DISCOVERY_ORDERINGS = [
   { value: "updated", label: "최신 조건 순" },
   { value: "fee_asc", label: "보수 낮은 순" },
+  { value: "cpv_asc", label: "예상 CPV 낮은 순" },
+  { value: "cpv_desc", label: "예상 CPV 높은 순" },
   { value: "subscribers_desc", label: "구독자 많은 순" },
 ];
 
