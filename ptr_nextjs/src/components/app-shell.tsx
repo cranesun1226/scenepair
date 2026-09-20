@@ -187,7 +187,7 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
     <aside className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
       <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
         <Image src={symbol} alt="" className="console-brand-symbol" priority sizes="30px" />
-        <span className="console-brand-text">Porturun<span className="console-role-chip" data-role={chrome.role}>{ROLE_LABEL[chrome.role]}</span></span>
+        <span className="console-brand-text">Porturun</span>
       </a>
       {navigation ? <nav className="console-nav" aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
         {sections.map(section => <div className="console-nav-section" key={section.id}>

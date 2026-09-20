@@ -61,30 +61,10 @@
 }
 
 .console-brand-text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
   font-size: 15px;
   font-weight: 750;
   letter-spacing: -0.02em;
   white-space: nowrap;
-}
-
-.console-role-chip {
-  display: inline-flex;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #e2efe5;
-  color: #1a5230;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-
-.console-role-chip[data-role="business"] {
-  background: #e6e9ee;
-  color: #3a4653;
 }
 
 .console-nav {
