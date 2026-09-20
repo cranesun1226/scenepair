@@ -5,15 +5,15 @@ import Image from "next/image";
 import logo from "../../public/brand/logo-color.webp";
 import symbol from "../../public/brand/symbol-color.png";
 import type { MatchingNotification } from "@/lib/matching-api";
-import { CONSOLE_NAV, consoleTabKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
+import { CONSOLE_NAV, consoleAllowedKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
 import { consumeNoticeParam } from "@/lib/url-notice";
 import { NotificationBell } from "./matching-shared";
 import { BlockList } from "./safety-report";
 import { ConfirmDialog, LegalNotice } from "./ui";
 
 export const APP_TAB_KEYS: Record<ConsoleRole, string[]> = {
-  creator: consoleTabKeys("creator"),
-  business: consoleTabKeys("business"),
+  creator: consoleAllowedKeys("creator"),
+  business: consoleAllowedKeys("business"),
 };
 
 const ROLE_LABEL: Record<ConsoleRole, string> = { creator: "인플루언서", business: "광고주" };
@@ -27,8 +27,6 @@ function initials(name: string) {
 function NavIcon({ tabKey }: { tabKey: string }) {
   const common = { width: 19, height: 19, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
   switch (tabKey) {
-    case "overview":
-      return <svg {...common}><rect x="2.5" y="2.5" width="6.2" height="6.2" rx="1.6" /><rect x="11.3" y="2.5" width="6.2" height="6.2" rx="1.6" /><rect x="2.5" y="11.3" width="6.2" height="6.2" rx="1.6" /><rect x="11.3" y="11.3" width="6.2" height="6.2" rx="1.6" /></svg>;
     case "workspace":
       return <svg {...common}><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h9A2.5 2.5 0 0 1 17 5.5v5a2.5 2.5 0 0 1-2.5 2.5H8l-3.4 2.8a.6.6 0 0 1-1-1L4.6 13H3.6A2.6 2.6 0 0 1 3 10.5Z" /></svg>;
     case "requests":
@@ -193,8 +191,8 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
         <span className="console-brand-text">Porturun<span className="console-role-chip" data-role={chrome.role}>{ROLE_LABEL[chrome.role]}</span></span>
       </a>
       {navigation ? <nav className="console-nav" aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
-        {sections.map((section, index) => <div className="console-nav-section" key={section.id}>
-          <h2 className={index === 0 ? "visually-hidden" : "console-nav-heading"}>{section.label}</h2>
+        {sections.map(section => <div className="console-nav-section" key={section.id}>
+          <h2 className="visually-hidden">{section.label}</h2>
           {section.items.map(item => {
             const active = navigation.value === item.key;
             const badge = item.key === "workspace" && chrome.unread > 0 ? chrome.unread : 0;

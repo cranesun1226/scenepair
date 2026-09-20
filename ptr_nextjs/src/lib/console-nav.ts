@@ -15,20 +15,20 @@ export type ConsoleNavSection = {
   items: ConsoleNavItem[];
 };
 
-export const CONSOLE_DEFAULT_TAB = "overview";
+/** 역할별 랜딩 탭. 사이드바 첫 항목(탐색)과 일치시킨다. */
+export const CONSOLE_DEFAULT_TAB: Record<ConsoleRole, string> = { creator: "market", business: "creators" };
 
 export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
   creator: [
     {
       id: "collab", label: "협업", items: [
-        { key: "overview", label: "개요", caption: "시작 가이드와 협업 현황" },
+        { key: "market", label: "탐색", caption: "협업할 캠페인을 탐색하고 지원" },
         { key: "workspace", label: "채팅", caption: "제안·협의 채팅방" },
-        { key: "market", label: "지원", caption: "공개 캠페인을 둘러보고 바로 지원" },
+        { key: "channel", label: "채널", caption: "조건·성과·시청자·연결 관리" },
       ],
     },
     {
-      id: "manage", label: "관리", items: [
-        { key: "channel", label: "채널", caption: "조건·성과·시청자·연결 관리" },
+      id: "settings", label: "설정", items: [
         { key: "settings", label: "설정", caption: "알림·차단·계정" },
       ],
     },
@@ -36,24 +36,36 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
   business: [
     {
       id: "collab", label: "협업", items: [
-        { key: "overview", label: "개요", caption: "시작 가이드와 협업 현황" },
+        { key: "creators", label: "탐색", caption: "협업할 크리에이터를 탐색하고 제안" },
         { key: "workspace", label: "채팅", caption: "크리에이터와 협의 채팅방" },
-        { key: "requests", label: "의뢰", caption: "의뢰별 지원자와 상담 관리" },
-        { key: "creators", label: "섭외", caption: "조건에 맞는 크리에이터를 직접 섭외" },
+        { key: "company", label: "기업", caption: "기업 정보·인증·의뢰 관리" },
       ],
     },
     {
-      id: "manage", label: "관리", items: [
-        { key: "company", label: "기업", caption: "기업 정보·인증 관리" },
+      id: "settings", label: "설정", items: [
         { key: "settings", label: "설정", caption: "알림·차단·계정" },
       ],
     },
   ],
 };
 
+/**
+ * 사이드바에는 노출하지 않지만 URL ?tab 값으로 허용하는 레거시 탭 키.
+ * requests는 기업 탭의 "내 의뢰" 서브뷰로 정규화된다.
+ */
+export const CONSOLE_HIDDEN_TABS: Record<ConsoleRole, string[]> = {
+  creator: [],
+  business: ["requests"],
+};
+
 /** 역할의 탭 키 목록을 사이드바 순서대로 반환한다. */
 export function consoleTabKeys(role: ConsoleRole): string[] {
   return CONSOLE_NAV[role].flatMap(section => section.items.map(item => item.key));
+}
+
+/** URL ?tab 값으로 허용하는 키 목록. 히든 레거시 키를 포함한다. */
+export function consoleAllowedKeys(role: ConsoleRole): string[] {
+  return [...consoleTabKeys(role), ...CONSOLE_HIDDEN_TABS[role]];
 }
 
 /** 탭 키가 역할의 내비게이션에 속하는지 확인한다. */
