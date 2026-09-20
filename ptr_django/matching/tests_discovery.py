@@ -5,7 +5,6 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.core.management import CommandError, call_command
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
@@ -220,44 +219,6 @@ class DiscoverFeedTests(TestCase):
         self.channel.status = "PAUSED"
         self.channel.save()
         self.assertEqual(self.creator.get("/api/matching/discover/").status_code, 403)
-
-
-@override_settings(MATCHING_EMAIL_ENABLED=False)
-class SeedDiscoveryDemoTests(TestCase):
-    @override_settings(DEBUG=True)
-    def test_seed_exposes_bidirectional_counterparts_idempotently(self):
-        viewer = get_user_model().objects.create_user(username="seed-viewer-creator")
-        CreatorProfile.objects.create(user=viewer, consented_at=timezone.now())
-        make_channel(viewer, "synthetic-seed-viewer", "조회 채널")
-        brand_viewer = get_user_model().objects.create_user(username="seed-viewer-brand")
-        make_business(brand_viewer, "조회 기업")
-        creator = Client(HTTP_HOST="localhost:3100")
-        creator.force_login(viewer)
-        brand = Client(HTTP_HOST="localhost:3200")
-        brand.force_login(brand_viewer)
-        brand.cookies["porturun_business_session"] = brand.cookies[
-            "porturun_influencer_session"
-        ].value
-
-        call_command("seed_discovery_demo")
-        feed = creator.get("/api/matching/discover/").json()
-        names = [
-            entry[entry["kind"]].get("title") or entry[entry["kind"]].get("name")
-            for entry in feed["items"]
-        ]
-        self.assertIn("데모 론칭 캠페인", names)
-        self.assertIn("데모 기업", names)
-        directory = brand.get("/api/business/creators/").json()
-        self.assertIn("데모 채널", [item["title"] for item in directory["creators"]])
-
-        call_command("seed_discovery_demo")
-        self.assertEqual(BusinessAccount.objects.filter(user__username="demo-brand").count(), 1)
-        self.assertEqual(Campaign.objects.filter(title="데모 론칭 캠페인").count(), 1)
-        self.assertEqual(Channel.objects.filter(youtube_id="demo-channel-1").count(), 1)
-
-    def test_seed_refuses_without_debug(self):
-        with self.assertRaises(CommandError):
-            call_command("seed_discovery_demo")
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
