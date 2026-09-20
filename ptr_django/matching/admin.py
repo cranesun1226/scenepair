@@ -288,6 +288,7 @@ class CampaignAdmin(ProtectedAdmin):
         "business_link",
         "status_display",
         "mode",
+        "origin",
         "operator_link",
         "next_update_display",
         "latest_consultation",
@@ -296,6 +297,7 @@ class CampaignAdmin(ProtectedAdmin):
         CampaignAttentionFilter,
         "status",
         "mode",
+        "origin",
         "category",
         ("business", admin.RelatedOnlyFieldListFilter),
     ]
@@ -309,6 +311,7 @@ class CampaignAdmin(ProtectedAdmin):
                 "fields": [
                     "status",
                     "mode",
+                    "origin",
                     "published_at",
                     "public_note",
                     "next_update_at",
@@ -351,6 +354,7 @@ class CampaignAdmin(ProtectedAdmin):
         "business_link",
         "budget_min_display",
         "budget_max_display",
+        "origin",
         "title",
         "brand",
         "product_url",

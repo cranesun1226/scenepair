@@ -103,8 +103,9 @@ def post_message(offer, author, side, text, client_key="", files=None):
         >= MAX_MESSAGES_PER_MINUTE
     ):
         raise ValidationError("메시지를 잠시 후 다시 보내 주세요.")
-    if offer.status in PRE_CHAT_STATUSES:
+    if offer.status in PRE_CHAT_STATUSES and offer.source != "CREATOR_PITCHED":
         # 협의 전 문의는 첫 교환까지만 허용한다. 시스템 기록은 답장으로 세지 않는다.
+        # 크리에이터 역제안은 수락 전에도 자유롭게 채팅으로 협의한다.
         peer = "creator" if side == "business" else "business"
         peer_replied = Message.objects.filter(
             offer=offer, kind=Message.Kind.TEXT, side=peer

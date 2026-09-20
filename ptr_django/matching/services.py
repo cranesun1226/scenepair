@@ -143,6 +143,20 @@ def confirm_if_approved(offer):
         )
 
 
+def close_dormant_pitch_shell(campaign):
+    """역제안이 모두 끝나 홀로 남은 쉘 캠페인을 정리한다."""
+    if campaign.origin != "PITCH" or campaign.status in ["CLOSED", "COMPLETED"]:
+        return False
+    if campaign.offers.exclude(status__in=["DECLINED", "WITHDRAWN", "EXPIRED"]).exists():
+        return False
+    campaign.status = "CLOSED"
+    campaign.published_at = None
+    campaign.next_update_at = None
+    campaign.public_note = "역제안이 종료되어 요청을 정리했습니다."
+    campaign.save()
+    return True
+
+
 def email_ready():
     return settings.MATCHING_EMAIL_ENABLED and bool(settings.EMAIL_HOST)
 
@@ -317,19 +331,26 @@ def housekeeping():
                 pk=offer.pk, status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"]
             ).update(status="EXPIRED")
             if changed:
+                pitched = offer.source == "CREATOR_PITCHED"
                 if offer.status == "APPLIED":
                     notify(
                         offer.channel.user,
                         "creator",
-                        "캠페인 지원의 검토 기한이 지났습니다. 다른 캠페인에 지원해 보세요.",
+                        "역제안의 검토 기한이 지났습니다. 다른 기업에 역제안해 보세요."
+                        if pitched
+                        else "캠페인 지원의 검토 기한이 지났습니다. 다른 캠페인에 지원해 보세요.",
                         target=f"offer:{offer.pk}",
                     )
                     notify(
                         offer.campaign.business.user,
                         "business",
-                        "검토하지 않은 캠페인 지원이 만료되었습니다.",
+                        "검토하지 않은 역제안이 만료되었습니다."
+                        if pitched
+                        else "검토하지 않은 캠페인 지원이 만료되었습니다.",
                         target=f"offer:{offer.pk}",
                     )
+                    if pitched:
+                        close_dormant_pitch_shell(offer.campaign)
                     continue
                 direct = (
                     offer.source == "BUSINESS_SOURCED"
@@ -338,7 +359,9 @@ def housekeeping():
                 notify(
                     offer.channel.user,
                     "creator",
-                    "기업 직접 제안의 응답 기한이 지났습니다. 기업이 다시 제안하면 응답할 수 있습니다."
+                    "역제안 협의의 유효기간이 지났습니다."
+                    if pitched
+                    else "기업 직접 제안의 응답 기한이 지났습니다. 기업이 다시 제안하면 응답할 수 있습니다."
                     if direct
                     else "캠페인 제안의 응답 기한이 지났습니다. 필요한 경우 포투런에 재협의를 요청해 주세요.",
                     target=f"offer:{offer.pk}",
@@ -354,8 +377,12 @@ def housekeeping():
                     notify(
                         offer.campaign.business.user,
                         "business",
-                        "직접 제안한 후보의 유효기간이 지났습니다. 필요하면 다시 제안해 주세요."
+                        "역제안 협의의 유효기간이 지났습니다."
+                        if pitched
+                        else "직접 제안한 후보의 유효기간이 지났습니다. 필요하면 다시 제안해 주세요."
                         if direct
                         else "후보 제안의 유효기간이 지났습니다. 포투런이 진행 조건을 다시 확인합니다.",
                         target=f"offer:{offer.pk}",
                     )
+                if pitched:
+                    close_dormant_pitch_shell(offer.campaign)
