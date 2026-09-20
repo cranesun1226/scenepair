@@ -111,16 +111,15 @@ export function useConsumeNotice(notice?: string) {
 }
 
 /** 세션 조회가 실패해도 로그인 화면을 먼저 그리지 않는다. */
-export function SessionLoading({ error, label, homeUrl }: { error?: string; label: string; homeUrl: string }) {
+export function SessionLoading({ error, label }: { error?: string; label: string }) {
   return <main id="main" className="session-loading">
-    {error ? <div role="alert"><p>{error}</p><div className="session-loading-actions"><button type="button" className="button quiet" onClick={() => window.location.reload()}>다시 시도</button><a className="button quiet" href={homeUrl}>홈으로</a></div></div>
+    {error ? <div role="alert"><p>{error}</p><div className="session-loading-actions"><button type="button" className="button quiet" onClick={() => window.location.reload()}>다시 시도</button><a className="button quiet" href="/">홈으로</a></div></div>
       : <p role="status">{label}</p>}
   </main>;
 }
 
 /** 사이드바 우선 콘솔 셸: 고정 사이드바 + 스크롤 메인 컬럼. */
-export function AppShell({ homeUrl, wide = false, alert, status, chrome, children }: {
-  homeUrl: string;
+export function AppShell({ wide = false, alert, status, chrome, children }: {
   wide?: boolean;
   alert?: string;
   status?: string;
@@ -167,7 +166,7 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
   if (!chrome) {
     return <main id="main" className="console-entry">
       <div className="console-entry-brand">
-        <a className="console-entry-home" href={homeUrl} aria-label="포투런 홈으로 이동">
+        <a className="console-entry-home" href="/" aria-label="포투런 홈으로 이동">
           <Image src={logo} alt="" className="console-entry-logo" priority sizes="132px" />
         </a>
       </div>
@@ -186,7 +185,7 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
 
   return <div className="console">
     <aside className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
-      <a className="console-brand" href={homeUrl} aria-label="포투런 홈으로 이동">
+      <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
         <Image src={symbol} alt="" className="console-brand-symbol" priority sizes="30px" />
         <span className="console-brand-text">Porturun<span className="console-role-chip" data-role={chrome.role}>{ROLE_LABEL[chrome.role]}</span></span>
       </a>

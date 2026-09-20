@@ -21,7 +21,7 @@ import { PostHogSync } from "./posthog-sync";
 type Session = CreatorSession;
 type SyncStatus = { status: string; error_code: string };
 
-export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSession }: { notice?: string; connecting?: boolean; mainSiteUrl: string; initialSession?: Session }) {
+export function CreatorApp({ notice, connecting = false, initialSession }: { notice?: string; connecting?: boolean; initialSession?: Session }) {
   const [session, setSession] = useState<Session | undefined>(initialSession);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
@@ -186,9 +186,9 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const summary = reports.summary?.rows[0];
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
-  if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" homeUrl={mainSiteUrl} /></>;
+  if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" /></>;
   const gated = needsCreatorVerification(session);
-  return <AppShell homeUrl={mainSiteUrl} wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user && !gated ? {
+  return <AppShell wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user && !gated ? {
     role: "creator", userName: session.user.name, identityName: identity ? channelTitle(identity) : undefined, avatarUrl: identity?.metadata.thumbnail || undefined, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
     onBellOpenChange: setBellOpen, onReadNotification: readNotification,
     onOpenNotification: item => openNotification(item.target),

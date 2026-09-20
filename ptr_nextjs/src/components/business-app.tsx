@@ -17,7 +17,7 @@ import { Badge, ConfirmDialog, LoadingBlock, LegalNotice, Tabs, TabPanel } from 
 import { notifyThreadChange, useUrlTab } from "./use-url-tab";
 import { PostHogSync } from "./posthog-sync";
 
-export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: string; mainSiteUrl: string; initialSession?: BusinessSession }) {
+export function BusinessApp({ notice, initialSession }: { notice?: string; initialSession?: BusinessSession }) {
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
   const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business);
   const [companySub, setCompanySub] = useUrlTab("companyTab", ["info", "requests"], "info");
@@ -184,8 +184,8 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
   const infoForm = (after: string) => <form className="matching-form profile-form" onSubmit={saveBusiness}><div className="form-grid"><label>기업명<input required maxLength={120} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label><label>담당자 이름<input required maxLength={80} value={representative} disabled={busy} onChange={e => setRepresentative(e.target.value)} /></label><label className="full-width">기업 사이트 URL<input type="url" required value={website} disabled={busy} onChange={e => setWebsite(e.target.value)} placeholder="https://company.co.kr" /></label><label>담당자 전화번호<input required inputMode="tel" maxLength={16} value={contactPhone} disabled={busy} onChange={e => setContactPhone(e.target.value)} placeholder="010-1234-5678" /></label><label>담당자 이메일<input type="email" required maxLength={254} value={contactEmail} disabled={busy} onChange={e => setContactEmail(e.target.value)} /></label></div><button className="button primary" disabled={busy} type="submit">{after}</button></form>;
 
 
-  if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" homeUrl={mainSiteUrl} /></>;
-  return <AppShell homeUrl={mainSiteUrl} wide={!!session.user && displayTab === "workspace"} alert={error} status={success} chrome={session.user && !gated ? {
+  if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
+  return <AppShell wide={!!session.user && displayTab === "workspace"} alert={error} status={success} chrome={session.user && !gated ? {
     role: "business", userName: session.user.name, identityName: business?.name || undefined, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
     onBellOpenChange: setBellOpen,
     onReadNotification: async id => { await act(`notifications/${id}/read/`, {}, ""); },
