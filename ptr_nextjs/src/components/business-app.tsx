@@ -194,9 +194,9 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
       {displayTab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setCompanySub("info"); setTab("company"); }} onDiscover={() => setTab("creators")} />) : null}
       {displayTab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "company" && business ? <>
-        <div className="page-header-actions"><Badge tone="success">{business.status_label}</Badge></div>
         <div className="channel-navigation">
           <Tabs variant="pill" label="기업 메뉴" value={companyView} onChange={setCompanySub} items={[{ key: "info", label: "기업 정보" }, { key: "requests", label: "내 의뢰" }]} />
+          <Badge tone="success">{business.status_label}</Badge>
         </div>
         <TabPanel label="기업 메뉴" value={companyView}>
           {companyView === "info" ? <div className="settings-groups">

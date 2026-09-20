@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "success" | "warn" | "danger" | "info"; children: ReactNode }) {
   return <span className={`status-badge tone-${tone}`}>{children}</span>;
@@ -117,6 +117,7 @@ export function Select({ id, label, inlineLabel, value, options, onChange, disab
 export function InfoTip({ label = "안내", children }: { label?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
+  const bubble = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
     function onPointerDown(event: PointerEvent) { if (!root.current?.contains(event.target as Node)) setOpen(false); }
@@ -125,11 +126,21 @@ export function InfoTip({ label = "안내", children }: { label?: string; childr
     document.addEventListener("keydown", onEscape);
     return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onEscape); };
   }, [open]);
+  // 가장자리 트리거에서는 가운데 정렬 말풍선이 화면을 벗어나므로 뷰포트 안으로 밀어 넣는다.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const node = bubble.current;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    const margin = 12;
+    if (rect.left < margin) node.style.translate = `${Math.ceil(margin - rect.left)}px 0`;
+    else if (rect.right > window.innerWidth - margin) node.style.translate = `${Math.floor(window.innerWidth - margin - rect.right)}px 0`;
+  }, [open]);
   return <span className="info-tip" ref={root}>
     <button type="button" className="info-button" aria-label={label} aria-expanded={open} onClick={() => setOpen(previous => !previous)}>
       <svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7.5 6.6v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /><circle cx="7.5" cy="4.4" r="1" fill="currentColor" /></svg>
     </button>
-    {open ? <span className="info-bubble" role="tooltip">{children}</span> : null}
+    {open ? <span ref={bubble} className="info-bubble" role="tooltip">{children}</span> : null}
   </span>;
 }
 

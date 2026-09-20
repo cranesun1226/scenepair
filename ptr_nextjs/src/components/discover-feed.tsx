@@ -33,6 +33,7 @@ function companyBudget(company: DirectoryCompany) {
 
 export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnectChannel }: { channels: Channel[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onConnectChannel: () => void }) {
   const sectionRef = useRef<HTMLElement>(null);
+  const detailOpened = useRef(false);
   const [keyword, setKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
   const [budgetRange, setBudgetRange] = useState<FeeRange>({ min: "", max: "" });
@@ -88,7 +89,15 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   }, [selected]);
 
   useEffect(() => {
-    if (window.matchMedia("(max-width: 700px)").matches) sectionRef.current?.scrollIntoView({ block: "start" });
+    if (!window.matchMedia("(max-width: 700px)").matches) return;
+    sectionRef.current?.scrollIntoView({ block: "start" });
+    // 목록·상세 전환 때 사라지는 버튼에 갇힌 포커스를 보이는 대상으로 옮긴다.
+    if (!detailOpened.current) {
+      detailOpened.current = true;
+      return;
+    }
+    const target = mobileDetail ? ".market-detail .market-back" : ".market-item.selected";
+    sectionRef.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }, [mobileDetail]);
 
   useEffect(() => {
