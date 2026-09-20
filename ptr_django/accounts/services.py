@@ -63,6 +63,11 @@ def anonymize_for_withdrawal(user):
         available=False,
         minimum_fee=0,
         maximum_fee=None,
+        categories="",
+        excluded_categories="",
+        formats="",
+        availability="",
+        notes="",
     )
     CollaborationPrice.objects.filter(profile__channel__user=user).delete()
     for business in BusinessAccount.objects.filter(user=user):

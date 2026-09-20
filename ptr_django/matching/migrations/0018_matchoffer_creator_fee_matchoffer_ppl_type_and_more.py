@@ -4,20 +4,6 @@ import django.db.models.deletion
 from django.db import migrations, models
 
 
-def backfill_creator_fees(apps, schema_editor):
-    """진행 중 오퍼의 구 범위 상한을 단일가로 옮긴다. 상한이 비면 하한을 쓴다."""
-    MatchOffer = apps.get_model("matching", "MatchOffer")
-    dirty = []
-    for offer in MatchOffer.objects.all().iterator():
-        fee = offer.creator_fee_max if offer.creator_fee_max is not None else offer.creator_fee_min
-        if fee is None:
-            continue
-        offer.creator_fee = fee
-        dirty.append(offer)
-    if dirty:
-        MatchOffer.objects.bulk_update(dirty, ["creator_fee"], batch_size=1000)
-
-
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -25,11 +11,6 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='matchoffer',
-            name='creator_fee',
-            field=models.PositiveBigIntegerField(blank=True, null=True, verbose_name='유튜버 희망 보수(원)'),
-        ),
         migrations.AddField(
             model_name='matchoffer',
             name='ppl_type',
@@ -50,5 +31,4 @@ class Migration(migrations.Migration):
                 'constraints': [models.UniqueConstraint(fields=('profile', 'ppl_type'), name='one_price_per_ppl_type')],
             },
         ),
-        migrations.RunPython(backfill_creator_fees, migrations.RunPython.noop),
     ]

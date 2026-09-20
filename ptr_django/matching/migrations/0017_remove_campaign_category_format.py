@@ -9,13 +9,5 @@ class Migration(migrations.Migration):
         ('matching', '0016_remove_matchoffer_creator_fee_and_more'),
     ]
 
-    operations = [
-        migrations.RemoveField(
-            model_name='campaign',
-            name='category',
-        ),
-        migrations.RemoveField(
-            model_name='campaign',
-            name='format',
-        ),
-    ]
+    # 미배포 브랜치의 파괴적 삭제를 취소한다. 구 슬롯은 이 컬럼을 계속 사용한다.
+    operations = []

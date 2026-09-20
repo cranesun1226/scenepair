@@ -80,6 +80,12 @@ class CollaborationProfile(models.Model):
         related_name="collaboration",
     )
     available = models.BooleanField("매칭 참여", default=False)
+    # 이전 배포 슬롯의 읽기·쓰기와 롤백을 위해 보존한다. 공개 API에서는 사용하지 않는다.
+    categories = models.CharField("이전 협업 가능 업종", max_length=300, blank=True, editable=False)
+    excluded_categories = models.CharField("이전 제외 업종", max_length=300, blank=True, editable=False)
+    formats = models.CharField("이전 콘텐츠 형식", max_length=120, blank=True, editable=False)
+    availability = models.CharField("이전 가능 일정", max_length=300, blank=True, editable=False)
+    notes = models.TextField("이전 협업 조건", blank=True, editable=False)
     # 구 범위 계약 잔재. 유형별 단일가(CollaborationPrice)로 이전 중이며 후속 마이그레이션에서 제거한다.
     minimum_fee = models.PositiveBigIntegerField("최소 희망 보수(원)", default=0)
     maximum_fee = models.PositiveBigIntegerField("최대 희망 보수(원)", null=True, blank=True)
@@ -161,6 +167,8 @@ class Campaign(models.Model):
     )
     brand = models.CharField("브랜드·제품", max_length=120)
     product_url = models.URLField("제품 URL", blank=True)
+    category = models.CharField("이전 업종", max_length=80, blank=True, editable=False)
+    format = models.CharField("이전 콘텐츠 형식", max_length=80, blank=True, editable=False)
     objective = models.CharField("캠페인 목표", max_length=300)
     audience = models.CharField("목표 시청자", max_length=300)
     budget_min = models.PositiveBigIntegerField("최소 총예산(원)")
@@ -171,7 +179,7 @@ class Campaign(models.Model):
     revisions = models.PositiveSmallIntegerField("검수·수정 횟수", default=1)
     status = models.CharField("진행 상태", max_length=24, choices=Status, default=Status.DRAFT)
     mode = models.CharField("운영 방식", max_length=16, choices=Mode, default=Mode.DIRECT)
-    origin = models.CharField("생성 경로", max_length=16, choices=Origin, default=Origin.BUSINESS)
+    origin = models.CharField("생성 경로", max_length=16, choices=Origin, default=Origin.BUSINESS, db_default="BUSINESS")
     published_at = models.DateTimeField("크리에이터 공개 시각", null=True, blank=True)
     public_note = models.TextField("기업에 전달할 진행 안내", blank=True)
     next_update_at = models.DateTimeField("다음 안내 시점", null=True, blank=True)
@@ -195,6 +203,10 @@ class Campaign(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=Q(budget_max__gte=models.F("budget_min")), name="matching_budget_order"
+            ),
+            models.CheckConstraint(
+                condition=~Q(origin="PITCH") | Q(mode="DIRECT", published_at__isnull=True),
+                name="matching_pitch_stays_private",
             )
         ]
 
@@ -308,7 +320,8 @@ class MatchOffer(models.Model):
     source = models.CharField(
         "제안 출처", max_length=16, choices=Source, default=Source.OPERATOR_SOURCED
     )
-    proposed_fee_min = models.PositiveBigIntegerField("제안 보수 최소(원)", default=0)
+    proposed_fee = models.PositiveBigIntegerField("이전 제안 보수(원)", default=0, editable=False)
+    proposed_fee_min = models.PositiveBigIntegerField("제안 보수 최소(원)", default=0, db_default=0)
     proposed_fee_max = models.PositiveBigIntegerField(
         "제안 보수 최대(원)", default=0, null=True, blank=True
     )
@@ -346,9 +359,19 @@ class MatchOffer(models.Model):
         "협업 진행 단계", max_length=16, choices=Progress, default=Progress.NONE
     )
     expires_at = models.DateTimeField("제안 응답 기한")
-    client_key = models.CharField("보낸 쪽 중복 방지 키", max_length=64, blank=True)
+    client_key = models.CharField("보낸 쪽 중복 방지 키", max_length=64, blank=True, db_default="")
     created_at = models.DateTimeField("생성 시각", auto_now_add=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
+
+    def save(self, *args, **kwargs):
+        # 신 코드에서 구 컬럼까지 저장할 때 stale 객체 값으로 범위를 되돌리지 않는다.
+        # 구 슬롯의 쓰기는 DB 트리거가 역방향으로 동기화한다.
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or {"proposed_fee_min", "proposed_fee_max"}.intersection(update_fields):
+            self.proposed_fee = self.proposed_fee_max if self.proposed_fee_max is not None else self.proposed_fee_min
+            if update_fields is not None:
+                kwargs["update_fields"] = {*update_fields, "proposed_fee"}
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.campaign.title} · {self.channel.metadata.get('title', '채널')}"

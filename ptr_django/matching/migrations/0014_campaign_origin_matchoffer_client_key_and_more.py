@@ -14,12 +14,12 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='campaign',
             name='origin',
-            field=models.CharField(choices=[('BUSINESS', '기업 작성'), ('PITCH', '역제안 생성')], default='BUSINESS', max_length=16, verbose_name='생성 경로'),
+            field=models.CharField(choices=[('BUSINESS', '기업 작성'), ('PITCH', '역제안 생성')], default='BUSINESS', db_default='BUSINESS', max_length=16, verbose_name='생성 경로'),
         ),
         migrations.AddField(
             model_name='matchoffer',
             name='client_key',
-            field=models.CharField(blank=True, max_length=64, verbose_name='보낸 쪽 중복 방지 키'),
+            field=models.CharField(blank=True, db_default='', max_length=64, verbose_name='보낸 쪽 중복 방지 키'),
         ),
         migrations.AlterField(
             model_name='matchoffer',
