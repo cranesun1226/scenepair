@@ -241,7 +241,6 @@ export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEm
 }) {
   const [leaving, setLeaving] = useState(false);
   return <div className="settings-groups">
-    <div className="page-header"><div><h2>설정</h2></div></div>
     <BlockList side={side} csrf={csrf} />
     <section className="report-section settings"><h2>알림</h2>
       {contact.email_verified && contact.email ? <div className="switch-field">

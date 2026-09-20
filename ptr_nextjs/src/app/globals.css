@@ -6,6 +6,7 @@
 }
 
 /* 직접 거래: 목록 탐색과 지원 입력을 분리하고 모바일에서는 상세만 연다. 목록은 행 구분선, 상세는 본문 면에 직접 둔다. */
+.page-header-actions { display: flex; justify-content: flex-end; margin-bottom: 16px; }
 .creator-market { padding-block: 0 8px; min-width: 0; }
 .market-filters { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; margin: 0 0 20px; }
 .market-filters .filter-keyword { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 600; flex: 1 1 200px; min-width: 0; }
