@@ -1,10 +1,8 @@
 """양방향 탐색(기업·크리에이터·캠페인) 목록의 공통 필터·정렬·페이지네이션."""
 
 from django.core.exceptions import ValidationError
-from django.db.models import Count, Max, Q
+from django.db.models import Q
 from django.utils import timezone
-
-from creators.models import Channel
 
 from .constants import CATEGORIES, CONTENT_FORMATS
 from .models import BusinessAccount, MatchOffer
@@ -14,8 +12,7 @@ CLOSED_OFFER_STATUSES = {"DECLINED", "WITHDRAWN", "EXPIRED"}
 EXPIRING_OFFER_STATUSES = {"APPLIED", "SENT", "COUNTER", "INTERESTED"}
 
 CREATOR_ORDERINGS = {"updated", "fee_asc", "fee_desc", "subscribers_desc"}
-CAMPAIGN_ORDERINGS = {"published", "budget_asc", "budget_desc"}
-COMPANY_ORDERINGS = {"recent_campaign", "completed_desc", "name"}
+DISCOVER_ORDERINGS = {"recent", "budget_desc"}
 
 OPEN_CAMPAIGN_LIMIT = 5
 
@@ -65,6 +62,33 @@ def parse_optional_int(raw, label):
     if value < 0:
         raise ValidationError(f"{label}을(를) 확인해 주세요.")
     return value
+
+
+def parse_discover_params(params):
+    """통합 탐색 피드의 검색 조건. 캠페인이든 기업이든 같은 조건으로 건다."""
+    categories = validate_categories(split_choices(params.get("category", "")))
+    formats = validate_formats(split_choices(params.get("format", "")))
+    keyword = str(params.get("keyword", "")).strip()[:120]
+    budget_min = parse_optional_int(params.get("budget_min"), "최소 예산")
+    budget_max = parse_optional_int(params.get("budget_max"), "최대 예산")
+    if budget_min is not None and budget_max is not None and budget_max < budget_min:
+        raise ValidationError("최대 예산은 최소 예산 이상으로 입력해 주세요.")
+    hide_contacted = str(params.get("hide_contacted", "")).lower() in ("1", "true")
+    ordering = str(params.get("ordering", "") or "recent").strip()
+    if ordering not in DISCOVER_ORDERINGS:
+        raise ValidationError("정렬 조건을 확인해 주세요.")
+    limit, offset = parse_page(params)
+    return {
+        "categories": categories,
+        "formats": formats,
+        "keyword": keyword,
+        "budget_min": budget_min,
+        "budget_max": budget_max,
+        "hide_contacted": hide_contacted,
+        "ordering": ordering,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 def open_offer_q():
@@ -192,21 +216,6 @@ def company_item(business, campaigns, my_pitch=None):
     }
 
 
-def annotate_companies(query):
-    return query.annotate(
-        _last_published=Max("campaigns__published_at"),
-        _completed=Count("campaigns", filter=Q(campaigns__status="COMPLETED")),
-    )
-
-
-def order_companies(query, ordering):
-    if ordering == "completed_desc":
-        return query.order_by("-_completed", "-_last_published", "name")
-    if ordering == "name":
-        return query.order_by("name")
-    return query.order_by("-_last_published", "-_completed", "name")
-
-
 def own_pitches(user, businesses):
     """기업별 최신 역제안 1건. 채널이 달라도 기업당 1스레드로 본다."""
     pitches = {}
@@ -221,12 +230,3 @@ def own_pitches(user, businesses):
     ):
         pitches.setdefault(offer.campaign.business_id, offer)
     return pitches
-
-
-def creator_public_queryset():
-    """협업 참여에 동의한 연결 채널. 호출자가 본인·차단 제외를 덧붙인다."""
-    return Channel.objects.select_related("collaboration").filter(
-        status="CONNECTED",
-        collaboration__available=True,
-        collaboration__consented_at__isnull=False,
-    )

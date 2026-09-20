@@ -1,4 +1,4 @@
-"""양방향 탐색(기업 디렉터리·필터·역제안) 경로를 검증한다."""
+"""양방향 탐색(통합 피드·필터·역제안) 경로를 검증한다."""
 
 import json
 from datetime import timedelta
@@ -85,7 +85,7 @@ def make_channel(user, youtube_id, title, subscriber_count="12000", **profile):
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
-class CompanyDirectoryTests(TestCase):
+class DiscoverFeedTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="pitch-business-test")
         self.creator_user = get_user_model().objects.create_user(username="pitch-creator-test")
@@ -108,86 +108,117 @@ class CompanyDirectoryTests(TestCase):
         self.creator = Client(HTTP_HOST="localhost:3100")
         self.creator.force_login(self.creator_user)
 
-    def test_lists_approved_companies_with_derived_profile(self):
-        payload = self.creator.get("/api/matching/companies/").json()
-        self.assertEqual(payload["total"], 2)
-        item = next(company for company in payload["companies"] if company["id"] == self.business.pk)
-        self.assertEqual(item["name"], "역제안기업")
-        self.assertEqual(item["website"], "https://pitch.example.com")
-        self.assertEqual(item["categories"], ["생활·리빙"])
-        self.assertEqual(item["formats"], ["롱폼 영상 PPL"])
-        self.assertEqual((item["budget_min"], item["budget_max"]), (1000000, 2000000))
-        self.assertEqual(len(item["open_campaigns"]), 1)
-        self.assertEqual(item["open_campaigns"][0]["title"], "역제안 공개 캠페인")
-        self.assertEqual(
-            item["reputation"], {"completed_campaigns": 0, "active_campaigns": 1}
+    def kinds(self, payload):
+        return [(entry["kind"], entry[entry["kind"]].get("title") or entry[entry["kind"]].get("name")) for entry in payload["items"]]
+
+    def test_mixes_campaigns_and_companies(self):
+        payload = self.creator.get("/api/matching/discover/").json()
+        self.assertEqual(payload["total"], 3)
+        kinds = sorted(entry["kind"] for entry in payload["items"])
+        self.assertEqual(kinds, ["campaign", "company", "company"])
+        campaign = next(entry["campaign"] for entry in payload["items"] if entry["kind"] == "campaign")
+        self.assertEqual(campaign["title"], "역제안 공개 캠페인")
+        self.assertEqual(campaign["company_name"], "역제안기업")
+        self.assertIsNone(campaign["my_application"])
+        company = next(
+            entry["company"] for entry in payload["items"]
+            if entry["kind"] == "company" and entry["company"]["id"] == self.business.pk
         )
-        self.assertIsNone(item["my_pitch"])
+        self.assertEqual(company["name"], "역제안기업")
+        self.assertEqual(company["website"], "https://pitch.example.com")
+        self.assertEqual(company["categories"], ["생활·리빙"])
+        self.assertEqual(company["formats"], ["롱폼 영상 PPL"])
+        self.assertEqual((company["budget_min"], company["budget_max"]), (1000000, 2000000))
+        self.assertEqual(len(company["open_campaigns"]), 1)
+        self.assertEqual(
+            company["reputation"], {"completed_campaigns": 0, "active_campaigns": 1}
+        )
+        self.assertIsNone(company["my_pitch"])
         raw = json.dumps(payload)
         for secret in ["역제안 담당자", "manager@pitch.example.com", "contact@pitch.example.com", "01012345678"]:
             self.assertNotIn(secret, raw)
 
     def test_company_without_campaigns_stays_visible(self):
-        payload = self.creator.get("/api/matching/companies/").json()
-        item = next(company for company in payload["companies"] if company["id"] == self.quiet.pk)
-        self.assertEqual(item["categories"], [])
-        self.assertEqual(item["open_campaigns"], [])
-        self.assertIsNone(item["budget_min"])
+        payload = self.creator.get("/api/matching/discover/").json()
+        company = next(
+            entry["company"] for entry in payload["items"]
+            if entry["kind"] == "company" and entry["company"]["id"] == self.quiet.pk
+        )
+        self.assertEqual(company["categories"], [])
+        self.assertEqual(company["open_campaigns"], [])
+        self.assertIsNone(company["budget_min"])
 
     def test_excludes_unverified_blocked_and_own(self):
         self.quiet.status = "WAITLIST"
         self.quiet.save()
-        self.assertEqual(self.creator.get("/api/matching/companies/").json()["total"], 1)
+        self.assertEqual(self.creator.get("/api/matching/discover/").json()["total"], 2)
         self.quiet.status = "REVIEW_APPROVED"
         self.quiet.save()
         Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
-        payload = self.creator.get("/api/matching/companies/").json()
+        payload = self.creator.get("/api/matching/discover/").json()
         self.assertEqual(payload["total"], 1)
-        self.assertEqual(payload["companies"][0]["id"], self.quiet.pk)
-        self.assertEqual(
-            self.creator.get(f"/api/matching/companies/{self.business.pk}/").status_code, 404
-        )
+        self.assertEqual(payload["items"][0]["company"]["id"], self.quiet.pk)
         Block.objects.all().delete()
         mine = make_business(self.creator_user, "내 기업")
-        self.assertNotIn(
-            mine.pk, [c["id"] for c in self.creator.get("/api/matching/companies/").json()["companies"]]
-        )
+        payload = self.creator.get("/api/matching/discover/").json()
+        company_ids = [entry["company"]["id"] for entry in payload["items"] if entry["kind"] == "company"]
+        self.assertNotIn(mine.pk, company_ids)
 
-    def test_filters_ordering_and_pagination(self):
+    def test_shared_filters_and_ordering(self):
         self.assertEqual(
-            self.creator.get("/api/matching/companies/?category=게임").json()["total"], 0
+            self.creator.get("/api/matching/discover/?category=게임").json()["total"], 0
         )
+        payload = self.creator.get("/api/matching/discover/?category=생활·리빙&format=롱폼 영상 PPL").json()
+        self.assertEqual(payload["total"], 2)
         self.assertEqual(
-            self.creator.get("/api/matching/companies/?category=생활·리빙&format=롱폼 영상 PPL").json()["total"],
-            1,
+            self.creator.get("/api/matching/discover/?keyword=조용한").json()["total"], 1
         )
-        self.assertEqual(
-            self.creator.get("/api/matching/companies/?keyword=조용한").json()["total"], 1
-        )
-        self.assertEqual(
-            self.creator.get("/api/matching/companies/?has_open_campaign=1").json()["total"], 1
-        )
+        budgeted = self.creator.get("/api/matching/discover/?budget_min=50000&budget_max=300000").json()
+        self.assertEqual(budgeted["total"], 0)
+        rich = self.creator.get("/api/matching/discover/?budget_min=500000").json()
+        self.assertEqual(rich["total"], 2)
+        ordered = self.creator.get("/api/matching/discover/?ordering=budget_desc").json()["items"]
+        self.assertEqual(ordered[0]["kind"], "campaign")
+        self.assertEqual(self.creator.get("/api/matching/discover/?ordering=nope").status_code, 400)
+        self.assertEqual(self.creator.get("/api/matching/discover/?category=없는업종").status_code, 400)
+        page = self.creator.get("/api/matching/discover/?limit=2&offset=2").json()
+        self.assertEqual((page["total"], len(page["items"])), (3, 1))
+
+    def test_hide_contacted_covers_applications_and_pitches(self):
         MatchOffer.objects.create(
-            campaign=self.campaign, channel=self.channel, status="APPLIED", source="CREATOR_PITCHED",
-            creator_fee=1200000, share_consented_at=timezone.now(),
+            campaign=self.campaign, channel=self.channel, status="APPLIED", source="CREATOR_APPLIED",
+            creator_fee=1500000, share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=14),
         )
-        hidden = self.creator.get("/api/matching/companies/?hide_pitched=1").json()
-        self.assertEqual([c["id"] for c in hidden["companies"]], [self.quiet.pk])
-        ordered = self.creator.get("/api/matching/companies/?ordering=name").json()["companies"]
-        self.assertEqual([c["name"] for c in ordered], ["역제안기업", "조용한기업"])
-        self.assertEqual(
-            self.creator.get("/api/matching/companies/?ordering=nope").status_code, 400
+        other_campaign = Campaign.objects.create(
+            business=self.quiet, status="RECEIVED", mode="DIRECT",
+            published_at=timezone.now(), title="조용한 캠페인",
+            **{**PITCH_CAMPAIGN, "budget_min": 100000, "budget_max": 200000},
         )
-        self.assertEqual(
-            self.creator.get("/api/matching/companies/?limit=1&offset=1").json()["companies"][0]["name"],
-            "조용한기업",
+        Campaign.objects.create(
+            business=self.quiet, status="RECEIVED", mode="DIRECT",
+            published_at=timezone.now(), title="조용한 캠페인 2",
+            **{**PITCH_CAMPAIGN, "budget_min": 100000, "budget_max": 200000},
         )
+        MatchOffer.objects.create(
+            campaign=other_campaign, channel=self.channel, status="APPLIED", source="CREATOR_PITCHED",
+            creator_fee=150000, share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=14),
+        )
+        payload = self.creator.get("/api/matching/discover/?hide_contacted=1").json()
+        kinds = sorted(entry["kind"] for entry in payload["items"])
+        # 지원한 캠페인과 역제안한 기업·캠페인이 함께 빠진다.
+        self.assertEqual(payload["total"], 2)
+        self.assertEqual(kinds, ["campaign", "company"])
+        campaign = next(entry["campaign"] for entry in payload["items"] if entry["kind"] == "campaign")
+        self.assertEqual(campaign["title"], "조용한 캠페인 2")
+        company = next(entry["company"] for entry in payload["items"] if entry["kind"] == "company")
+        self.assertEqual(company["name"], "역제안기업")
 
     def test_requires_verified_creator(self):
         self.channel.status = "PAUSED"
         self.channel.save()
-        self.assertEqual(self.creator.get("/api/matching/companies/").status_code, 403)
+        self.assertEqual(self.creator.get("/api/matching/discover/").status_code, 403)
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
@@ -270,43 +301,6 @@ class CreatorDirectoryFilterTests(TestCase):
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
-class MarketFilterTests(TestCase):
-    def setUp(self):
-        self.brand_user = get_user_model().objects.create_user(username="market-business-test")
-        self.creator_user = get_user_model().objects.create_user(username="market-creator-test")
-        self.business = make_business(self.brand_user, "예산기업")
-        CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
-        self.channel = make_channel(self.creator_user, "synthetic-market-channel", "예산 채널")
-        self.big = Campaign.objects.create(
-            business=self.business, status="RECEIVED", mode="DIRECT",
-            published_at=timezone.now(), title="대형 캠페인", **PITCH_CAMPAIGN,
-        )
-        self.small = Campaign.objects.create(
-            business=self.business, status="RECEIVED", mode="DIRECT",
-            published_at=timezone.now() - timedelta(days=1), title="소형 캠페인",
-            **{**PITCH_CAMPAIGN, "budget_min": 100000, "budget_max": 200000, "category": "게임", "format": "Shorts"},
-        )
-        self.creator = Client(HTTP_HOST="localhost:3100")
-        self.creator.force_login(self.creator_user)
-
-    def test_budget_keyword_ordering_and_hide_applied(self):
-        payload = self.creator.get("/api/matching/campaigns/?budget_min=50000&budget_max=300000").json()
-        self.assertEqual([c["title"] for c in payload["campaigns"]], ["소형 캠페인"])
-        payload = self.creator.get("/api/matching/campaigns/?keyword=대형").json()
-        self.assertEqual(payload["total"], 1)
-        payload = self.creator.get("/api/matching/campaigns/?ordering=budget_desc").json()
-        self.assertEqual([c["title"] for c in payload["campaigns"]], ["대형 캠페인", "소형 캠페인"])
-        MatchOffer.objects.create(
-            campaign=self.big, channel=self.channel, status="APPLIED", source="CREATOR_APPLIED",
-            creator_fee=1500000, share_consented_at=timezone.now(),
-            expires_at=timezone.now() + timedelta(days=14),
-        )
-        payload = self.creator.get("/api/matching/campaigns/?hide_applied=1").json()
-        self.assertEqual([c["title"] for c in payload["campaigns"]], ["소형 캠페인"])
-        self.assertEqual(self.creator.get("/api/matching/campaigns/?ordering=nope").status_code, 400)
-
-
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class PitchTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="pitcher-business-test")
@@ -362,11 +356,15 @@ class PitchTests(TestCase):
         self.assertTrue(room["room"]["open"])
         detail = self.creator.get(f"/api/matching/companies/{self.business.pk}/").json()["company"]
         self.assertEqual(detail["my_pitch"]["offer_id"], str(offer.pk))
+        feed = self.creator.get("/api/matching/discover/").json()
+        company = next(entry["company"] for entry in feed["items"] if entry["kind"] == "company")
+        self.assertEqual(company["my_pitch"]["offer_id"], str(offer.pk))
 
-    def test_pitch_shell_never_leaks_to_market(self):
+    def test_pitch_shell_never_leaks_to_feed(self):
         self.assertEqual(self.pitch().status_code, 201)
-        payload = self.creator.get("/api/matching/campaigns/").json()
-        self.assertEqual(payload["total"], 0)
+        payload = self.creator.get("/api/matching/discover/").json()
+        kinds = [entry["kind"] for entry in payload["items"]]
+        self.assertNotIn("campaign", kinds)
 
     def test_pitch_guards(self):
         self.assertEqual(self.pitch(channel_id="not-a-uuid").status_code, 400)
@@ -487,7 +485,7 @@ class PitchTests(TestCase):
         )
         self.assertEqual(published.status_code, 400)
 
-    def test_pitch_expiry_closes_shell_with_pitch_notice(self):
+    def test_pitch_expiry_closes_shell(self):
         self.assertEqual(self.pitch().status_code, 201)
         offer = MatchOffer.objects.get()
         offer.expires_at = timezone.now() - timedelta(seconds=1)

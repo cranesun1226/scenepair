@@ -160,7 +160,7 @@ class MatchingTests(TestCase):
         self.channel.status = "PAUSED"
         self.channel.save()
         gated = [
-            self.creator.get("/api/matching/campaigns/"),
+            self.creator.get("/api/matching/discover/"),
             self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/"),
             self.creator.get("/api/matching/offers/"),
             self.creator.get(f"/api/matching/channels/{self.channel.pk}/profile/"),
@@ -183,7 +183,7 @@ class MatchingTests(TestCase):
         self.assertEqual(me["verified_channel_count"], 0)
         self.channel.status = "CONNECTED"
         self.channel.save()
-        self.assertEqual(self.creator.get("/api/matching/campaigns/").status_code, 200)
+        self.assertEqual(self.creator.get("/api/matching/discover/").status_code, 200)
         me = self.creator.get("/api/auth/me/").json()
         self.assertTrue(me["verified"])
         self.assertEqual(me["verified_channel_count"], 1)

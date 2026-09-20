@@ -473,7 +473,7 @@ class DirectMarketTests(TestCase):
         self.campaign.save()
         self.assertEqual(self.post(self.brand, path, {"publish": False}).status_code, 400)
 
-    def test_market_list_masks_filters_and_paginates(self):
+    def test_discover_feed_masks_filters_and_paginates(self):
         hidden = Campaign.objects.create(
             business=self.business,
             status="RECEIVED",
@@ -482,35 +482,37 @@ class DirectMarketTests(TestCase):
             title="비공개 캠페인",
             **{**DIRECT_CAMPAIGN, "format": "Shorts"},
         )
-        payload = self.creator.get("/api/matching/campaigns/").json()
-        self.assertEqual(payload["total"], 1)
-        item = payload["campaigns"][0]
+        payload = self.creator.get("/api/matching/discover/").json()
+        self.assertEqual(payload["total"], 2)
+        kinds = sorted(item["kind"] for item in payload["items"])
+        self.assertEqual(kinds, ["campaign", "company"])
+        item = next(entry["campaign"] for entry in payload["items"] if entry["kind"] == "campaign")
         self.assertEqual(item["company_name"], "지원형기업")
         self.assertEqual(item["company_verification"], "승인 완료")
         self.assertNotIn("manager@market.example.com", json.dumps(item))
         self.assertIsNone(item["my_application"])
+        company = next(entry["company"] for entry in payload["items"] if entry["kind"] == "company")
+        self.assertEqual(company["name"], "지원형기업")
+        self.assertNotIn("manager@market.example.com", json.dumps(company))
         self.assertEqual(
-            self.creator.get("/api/matching/campaigns/?category=게임").json()["total"], 0
+            self.creator.get("/api/matching/discover/?category=게임").json()["total"], 0
         )
-        self.assertEqual(
-            self.creator.get("/api/matching/campaigns/?format=Shorts").json()["total"], 0
-        )
+        shorts = self.creator.get("/api/matching/discover/?format=Shorts").json()
+        self.assertEqual([entry["kind"] for entry in shorts["items"]], ["company"])
         hidden.published_at = timezone.now()
         hidden.save()
+        published = self.creator.get("/api/matching/discover/?format=Shorts").json()
+        self.assertEqual(published["total"], 2)
         self.assertEqual(
-            self.creator.get("/api/matching/campaigns/?format=Shorts").json()["total"], 1
+            self.creator.get("/api/matching/discover/?category=없는업종").status_code, 400
         )
-        self.assertEqual(
-            self.creator.get("/api/matching/campaigns/?limit=1&offset=1").json()["campaigns"][0][
-                "format"
-            ],
-            "롱폼 영상 PPL",
-        )
-        self.assertEqual(self.creator.get("/api/matching/campaigns/?limit=x").status_code, 400)
+        page = self.creator.get("/api/matching/discover/?limit=1&offset=1").json()
+        self.assertEqual((page["total"], len(page["items"])), (3, 1))
+        self.assertEqual(self.creator.get("/api/matching/discover/?limit=x").status_code, 400)
         detail = self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/").json()["campaign"]
         self.assertEqual(detail["brand"], "지원형 브랜드")
         Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
-        self.assertEqual(self.creator.get("/api/matching/campaigns/").json()["total"], 0)
+        self.assertEqual(self.creator.get("/api/matching/discover/").json()["total"], 0)
         self.assertEqual(
             self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/").status_code, 404
         )
@@ -530,8 +532,15 @@ class DirectMarketTests(TestCase):
             published_at=timezone.now(),
             **DIRECT_CAMPAIGN,
         )
-        ids = [item["id"] for item in self.creator.get("/api/matching/campaigns/").json()["campaigns"]]
-        self.assertNotIn(str(own.pk), ids)
+        payload = self.creator.get("/api/matching/discover/").json()
+        campaign_ids = [
+            entry["campaign"]["id"] for entry in payload["items"] if entry["kind"] == "campaign"
+        ]
+        company_ids = [
+            entry["company"]["id"] for entry in payload["items"] if entry["kind"] == "company"
+        ]
+        self.assertNotIn(str(own.pk), campaign_ids)
+        self.assertNotIn(business.pk, company_ids)
         self.assertEqual(
             self.post(
                 self.creator,
@@ -557,7 +566,8 @@ class DirectMarketTests(TestCase):
         ).json()["offers"]
         self.assertEqual(len(filtered), 1)
         self.assertEqual(self.brand.get("/api/business/offers/?campaign_id=nope").status_code, 400)
-        mine = self.creator.get("/api/matching/campaigns/").json()["campaigns"][0]["my_application"]
+        feed = self.creator.get("/api/matching/discover/").json()["items"]
+        mine = next(entry["campaign"] for entry in feed if entry["kind"] == "campaign")["my_application"]
         self.assertEqual(mine["status"], "APPLIED")
 
     def test_apply_guards(self):
@@ -707,7 +717,8 @@ class DirectMarketTests(TestCase):
         self.campaign.refresh_from_db()
         self.assertEqual(self.campaign.status, "AGREED")
         self.assertIsNone(self.campaign.published_at)
-        self.assertEqual(self.creator.get("/api/matching/campaigns/").json()["total"], 0)
+        feed = self.creator.get("/api/matching/discover/").json()["items"]
+        self.assertNotIn("campaign", [entry["kind"] for entry in feed])
         closing = Campaign.objects.create(
             business=self.business,
             status="RECEIVED",
@@ -734,7 +745,8 @@ class DirectMarketTests(TestCase):
         self.assertEqual(offer.status, "EXPIRED")
 
     def test_direct_next_actions(self):
-        item = self.creator.get("/api/matching/campaigns/").json()["campaigns"][0]
+        feed = self.creator.get("/api/matching/discover/").json()["items"]
+        item = next(entry["campaign"] for entry in feed if entry["kind"] == "campaign")
         self.assertEqual(item["next_action"]["label"], "지원 도착 대기")
         self.assertEqual(item["next_action"]["actor"], "none")
         self.assertEqual(self.apply().status_code, 201)
@@ -1333,7 +1345,8 @@ class DirectTrustTests(TestCase):
         Campaign.objects.create(
             business=self.business, status="COMPLETED", mode="DIRECT", **DIRECT_CAMPAIGN
         )
-        item = self.creator.get("/api/matching/campaigns/").json()["campaigns"][0]
+        feed = self.creator.get("/api/matching/discover/").json()["items"]
+        item = next(entry["campaign"] for entry in feed if entry["kind"] == "campaign")
         self.assertEqual(
             item["company_reputation"], {"completed_campaigns": 1, "active_campaigns": 1}
         )

@@ -14,7 +14,7 @@ from django.conf import settings
 from django.contrib.auth import get_user, logout
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import IntegrityError, close_old_connections, transaction
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.http import (
     HttpResponse,
     HttpResponseNotAllowed,
@@ -59,18 +59,15 @@ from .constants import (
     split_list,
 )
 from .discovery import (
-    CAMPAIGN_ORDERINGS,
-    COMPANY_ORDERINGS,
     CREATOR_ORDERINGS,
-    annotate_companies,
     blocked_user_ids,
     channel_stats,
     company_item,
     company_queryset,
     fee_overlap_q,
     open_offer_q,
-    order_companies,
     own_pitches,
+    parse_discover_params,
     parse_optional_int,
     parse_page,
     rank_python,
@@ -866,64 +863,137 @@ def own_applications(user, campaigns):
     return mine
 
 
-@surface_api("creator")
-@require_GET
-def market_campaigns(request):
-    require_verified_creator(request.user)
-    query = market_queryset(request.user)
-    categories = split_choices(request.GET.get("category", ""))
-    if categories:
-        try:
-            validate_categories(categories)
-        except ValidationError:
-            query = query.none()
-        else:
-            query = query.filter(category__in=categories)
-    formats = split_choices(request.GET.get("format", ""))
-    if formats:
-        try:
-            validate_formats(formats)
-        except ValidationError:
-            query = query.none()
-        else:
-            query = query.filter(format__in=formats)
-    keyword = str(request.GET.get("keyword", "")).strip()
-    if keyword:
-        query = query.filter(Q(title__icontains=keyword[:120]) | Q(brand__icontains=keyword[:120]))
-    budget_min = parse_optional_int(request.GET.get("budget_min"), "최소 예산")
-    budget_max = parse_optional_int(request.GET.get("budget_max"), "최대 예산")
-    if budget_min is not None and budget_max is not None and budget_max < budget_min:
-        raise ValidationError("최대 예산은 최소 예산 이상으로 입력해 주세요.")
+def filtered_market_queryset(user, spec):
+    """통합 피드의 캠페인 후보. 공개 직접 거래만 같은 조건으로 건다."""
+    query = market_queryset(user)
+    if spec["categories"]:
+        query = query.filter(category__in=spec["categories"])
+    if spec["formats"]:
+        query = query.filter(format__in=spec["formats"])
+    if spec["keyword"]:
+        query = query.filter(
+            Q(title__icontains=spec["keyword"]) | Q(brand__icontains=spec["keyword"])
+        )
     query = query.filter(
-        fee_overlap_q("budget_min", "budget_max", budget_min, budget_max, open_max=False)
+        fee_overlap_q(
+            "budget_min", "budget_max", spec["budget_min"], spec["budget_max"], open_max=False
+        )
     )
-    if str(request.GET.get("hide_applied", "")).lower() in ["1", "true"]:
+    if spec["hide_contacted"]:
         applied = MatchOffer.objects.filter(
-            open_offer_q(), channel__user=request.user
+            open_offer_q(), channel__user=user
         ).values("campaign_id")
         query = query.exclude(pk__in=applied)
-    ordering = str(request.GET.get("ordering", "") or "published").strip()
-    if ordering not in CAMPAIGN_ORDERINGS:
-        raise ValidationError("정렬 조건을 확인해 주세요.")
-    if ordering == "budget_asc":
-        query = query.order_by("budget_min", "-published_at")
-    elif ordering == "budget_desc":
-        query = query.order_by("-budget_max", "-published_at")
-    limit, offset = parse_page(request.GET)
-    total = query.count()
-    page = list(query[offset : offset + limit])
-    mine = own_applications(request.user, page)
+    return query
+
+
+def filtered_company_queryset(user, spec):
+    """통합 피드의 기업 후보. 조건마다 해당 캠페인을 보유했는지 따진다."""
+    # 부정은 JOIN 전체를 제외하므로 초안 제외는 긍정 목록으로 건다.
+    live = [status for status, _ in Campaign.Status.choices if status != "DRAFT"]
+    query = company_queryset(user)
+    if spec["categories"]:
+        query = query.filter(
+            campaigns__category__in=spec["categories"], campaigns__status__in=live
+        )
+    if spec["formats"]:
+        query = query.filter(
+            campaigns__format__in=spec["formats"], campaigns__status__in=live
+        )
+    if spec["budget_min"] is not None or spec["budget_max"] is not None:
+        budget_match = Q(campaigns__status__in=live)
+        if spec["budget_max"] is not None:
+            budget_match &= Q(campaigns__budget_min__lte=spec["budget_max"])
+        if spec["budget_min"] is not None:
+            budget_match &= Q(campaigns__budget_max__gte=spec["budget_min"])
+        query = query.filter(budget_match)
+    if spec["keyword"]:
+        query = query.filter(name__icontains=spec["keyword"])
+    if spec["hide_contacted"]:
+        pitched = MatchOffer.objects.filter(
+            open_offer_q(),
+            channel__user=user,
+            source="CREATOR_PITCHED",
+        ).values("campaign__business_id")
+        query = query.exclude(pk__in=pitched)
+    return query.distinct()
+
+
+def discover_sort_key(kind, row, ordering):
+    moment = row["published_at"] if kind == "campaign" else (
+        row["_last_published"] or row["updated_at"]
+    )
+    recent = -moment.timestamp() if moment else 0
+    budget = row["budget_max"] if kind == "campaign" else row["_budget_max"]
+    if ordering == "budget_desc":
+        return (-(budget if budget is not None else -1), recent)
+    return (recent, -(budget if budget is not None else -1))
+
+
+@surface_api("creator")
+@require_GET
+def discover_feed(request):
+    """캠페인과 기업을 한 목록으로 섞어 보여주는 통합 탐색 피드."""
+    require_verified_creator(request.user)
+    spec = parse_discover_params(request.GET)
+    campaigns = filtered_market_queryset(request.user, spec)
+    companies = filtered_company_queryset(request.user, spec)
+    camp_rows = [
+        {"kind": "campaign", "id": row["id"], **row}
+        for row in campaigns.values("id", "published_at", "budget_max")
+    ]
+    comp_rows = [
+        {"kind": "company", "id": row["id"], **row}
+        for row in companies.annotate(
+            _last_published=Max("campaigns__published_at"),
+            _budget_max=Max(
+                "campaigns__budget_max", filter=~Q(campaigns__status="DRAFT")
+            ),
+        ).values("id", "_last_published", "_budget_max", "updated_at")
+    ]
+    ranked = sorted(
+        camp_rows + comp_rows,
+        key=lambda row: discover_sort_key(row["kind"], row, spec["ordering"]),
+    )
+    total = len(ranked)
+    page = ranked[spec["offset"] : spec["offset"] + spec["limit"]]
+    camp_map = {
+        campaign.pk: campaign
+        for campaign in Campaign.objects.select_related("business").filter(
+            pk__in=[row["id"] for row in page if row["kind"] == "campaign"]
+        )
+    }
+    bus_ids = [row["id"] for row in page if row["kind"] == "company"]
+    bus_map = {
+        business.pk: business
+        for business in BusinessAccount.objects.filter(pk__in=bus_ids)
+    }
+    page_campaigns = [camp_map[row["id"]] for row in page if row["kind"] == "campaign"]
+    page_businesses = [bus_map[row["id"]] for row in page if row["kind"] == "company"]
+    mine = own_applications(request.user, page_campaigns)
     reputations = {}
-    for campaign in page:
+    for campaign in page_campaigns:
         if campaign.business_id not in reputations:
             reputations[campaign.business_id] = business_reputation(campaign.business)
+    campaigns_map = company_campaigns_map(page_businesses)
+    pitches = own_pitches(request.user, page_businesses)
+    items = []
+    for row in page:
+        if row["kind"] == "campaign":
+            campaign = camp_map[row["id"]]
+            items.append({"kind": "campaign", "campaign": market_item(campaign, mine, reputations)})
+        else:
+            business = bus_map[row["id"]]
+            items.append(
+                {
+                    "kind": "company",
+                    "company": company_item(
+                        business, campaigns_map.get(business.pk, []), pitches.get(business.pk)
+                    ),
+                }
+            )
     return JsonResponse(
-        {
-            "campaigns": [market_item(campaign, mine, reputations) for campaign in page],
-            "total": total,
-            "limit": limit,
-            "offset": offset,
-        }
+        {"items": items, "total": total, "limit": spec["limit"], "offset": spec["offset"]}
     )
 
 
@@ -947,67 +1017,6 @@ def company_campaigns_map(businesses):
     ):
         grouped.setdefault(campaign.business_id, []).append(campaign)
     return grouped
-
-
-@surface_api("creator")
-@require_GET
-def company_directory(request):
-    require_verified_creator(request.user)
-    query = company_queryset(request.user)
-    categories = split_choices(request.GET.get("category", ""))
-    formats = split_choices(request.GET.get("format", ""))
-    try:
-        if categories:
-            validate_categories(categories)
-        if formats:
-            validate_formats(formats)
-    except ValidationError:
-        query = query.none()
-    if categories or formats:
-        # 한 .filter() 호출로 같은 캠페인 행에 매칭한다. 초안은 제외한다.
-        match = Q()
-        if categories:
-            match &= Q(campaigns__category__in=categories)
-        if formats:
-            match &= Q(campaigns__format__in=formats)
-        match &= ~Q(campaigns__status="DRAFT")
-        query = query.filter(match)
-    keyword = str(request.GET.get("keyword", "")).strip()
-    if keyword:
-        query = query.filter(name__icontains=keyword[:120])
-    if str(request.GET.get("has_open_campaign", "")).lower() in ["1", "true"]:
-        query = query.filter(
-            campaigns__mode="DIRECT",
-            campaigns__published_at__isnull=False,
-            campaigns__status__in=ACTIVE_CAMPAIGNS,
-        )
-    if str(request.GET.get("hide_pitched", "")).lower() in ["1", "true"]:
-        pitched = MatchOffer.objects.filter(
-            open_offer_q(),
-            channel__user=request.user,
-            source="CREATOR_PITCHED",
-        ).values("campaign__business_id")
-        query = query.exclude(pk__in=pitched)
-    ordering = str(request.GET.get("ordering", "") or "recent_campaign").strip()
-    if ordering not in COMPANY_ORDERINGS:
-        raise ValidationError("정렬 조건을 확인해 주세요.")
-    query = order_companies(annotate_companies(query).distinct(), ordering)
-    limit, offset = parse_page(request.GET)
-    total = query.count()
-    page = list(query[offset : offset + limit])
-    campaigns_map = company_campaigns_map(page)
-    pitches = own_pitches(request.user, page)
-    return JsonResponse(
-        {
-            "companies": [
-                company_item(business, campaigns_map.get(business.pk, []), pitches.get(business.pk))
-                for business in page
-            ],
-            "total": total,
-            "limit": limit,
-            "offset": offset,
-        }
-    )
 
 
 @surface_api("creator")
