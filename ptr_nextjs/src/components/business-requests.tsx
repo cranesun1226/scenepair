@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { number } from "@/lib/creator-api";
 import type { Campaign, Offer } from "@/lib/matching-api";
 import { feeRangeLabel } from "@/lib/matching-options";
+import { creatorFeeSummary } from "./matching-shared";
 import { offerStage } from "@/lib/thread-format";
 import { ConsultationRoom } from "./collaboration-workspace";
 import { Badge, CAMPAIGN_TONES } from "./ui";
@@ -28,7 +29,7 @@ function ApplicantList({ campaignId, offers, onOpenThread }: { campaignId: strin
   return <div className="request-applicants"><h4>지원·제안 {related.length}건</h4>
     <ul className="action-list">{related.map(offer => {
       const stage = offerStage(offer.status);
-      const fee = feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max) || feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max);
+      const fee = creatorFeeSummary(offer) || feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max);
       return <li key={offer.id}><button type="button" className="action-item" onClick={() => onOpenThread(`offer:${offer.id}`)}>
         <span className="action-item-copy"><strong>{offer.channel_title}</strong><small>{stage?.label || offer.status_label}{fee ? ` · ${fee}` : ""}{offer.room?.unread ? " · 새 메시지" : ""}</small></span>
         <span className="action-item-go">채팅 열기 →</span>

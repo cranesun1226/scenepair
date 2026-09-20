@@ -7,7 +7,7 @@ import { validateScheduleInput } from "@/lib/safety";
 import { feeRangeLabel } from "@/lib/matching-options";
 import { dDay, isPitchPending, offerStage, timeAgo, type StageTone } from "@/lib/thread-format";
 import { CollabRoom } from "./collab-room";
-import { OfferCard } from "./matching-shared";
+import { OfferCard, creatorFeeSummary } from "./matching-shared";
 import { Badge, Modal, Tabs } from "./ui";
 import { THREAD_EVENT, useIsomorphicLayoutEffect } from "./use-url-tab";
 
@@ -218,7 +218,7 @@ function OfferDetailBody({ offer, side }: { offer: Offer; side: Side }) {
       <dl className="detail-list">
         <div><dt>채널</dt><dd>{offer.channel_title}</dd></div>
         {feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max) ? <div><dt>제안 보수</dt><dd>{feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max)}</dd></div> : null}
-        {feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max) ? <div><dt>희망 보수</dt><dd>{feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max)}</dd></div> : null}
+        {creatorFeeSummary(offer) ? <div><dt>희망 보수</dt><dd>{creatorFeeSummary(offer)}</dd></div> : null}
         {offer.idea ? <div><dt>아이디어·조건</dt><dd className="preserve-text">{offer.idea}</dd></div> : null}
         {offer.available_schedule ? <div><dt>가능 일정</dt><dd>{offer.available_schedule}</dd></div> : null}
         {offer.business_note ? <div><dt>제안 메시지</dt><dd className="preserve-text">{offer.business_note}</dd></div> : null}
@@ -240,7 +240,7 @@ function ContextSummary({ offer, side }: { offer: Offer; side: Side }) {
       <div><dt>상대</dt><dd>{side === "business" ? offer.channel_title : offer.campaign.brand}</dd></div>
       <div><dt>캠페인</dt><dd>{offer.campaign.title || offer.campaign.brand}</dd></div>
       {feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max) ? <div><dt>제안 보수</dt><dd>{feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max)}</dd></div> : null}
-      {feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max) ? <div><dt>희망 보수</dt><dd>{feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max)}</dd></div> : null}
+      {creatorFeeSummary(offer) ? <div><dt>희망 보수</dt><dd>{creatorFeeSummary(offer)}</dd></div> : null}
       {offer.room ? <div><dt>진행 단계</dt><dd>{offer.room.progress_label}</dd></div> : null}
       {due ? <div><dt>응답 기한</dt><dd>{due.label}</dd></div> : null}
     </dl>
@@ -251,7 +251,7 @@ function ContextTerms({ offer, side, csrf, reload, setError }: { offer: Offer; s
   if (!["INTERESTED", "SELECTED", "CONFIRMED"].includes(offer.status)) {
     return <div className="workspace-context-section"><h3>제안 조건</h3>
       {feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max) ? <p>제안 보수 <strong>{feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max)}</strong></p> : null}
-      {feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max) ? <p>희망 보수 <strong>{feeRangeLabel(offer.creator_fee_min, offer.creator_fee_max)}</strong></p> : null}
+      {creatorFeeSummary(offer) ? <p>희망 보수 <strong>{creatorFeeSummary(offer)}</strong></p> : null}
       {offer.idea ? <p className="preserve-text">{offer.idea}</p> : null}
       {offer.available_schedule ? <p>가능 일정: {offer.available_schedule}</p> : null}
       {side === "creator" && offer.source === "BUSINESS_SOURCED" && offer.business_note ? <p className="preserve-text">기업 제안 메시지: {offer.business_note}</p> : null}
@@ -326,7 +326,7 @@ export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, o
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [contextOpen]);
-  return <section className={`collaboration-workspace${mobileDetail ? " mobile-detail" : ""}`} aria-label="채팅">
+  return <section className={`collaboration-workspace${mobileDetail ? " mobile-detail" : ""}${ordered.length ? "" : " workspace-no-conversations"}`} aria-label="채팅">
     <aside className="workspace-list" aria-label="채팅 목록">
       <div className="workspace-room-list">{ordered.length ? <>
         <RoomSection title="응답 필요" items={mine} side={side} currentId={currentId} onOpen={open} />
