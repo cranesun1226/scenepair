@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import re
 import secrets
 import uuid
 from datetime import timedelta
 from functools import wraps
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model, login, logout
@@ -22,7 +24,7 @@ from config.surfaces import host_matches_surface
 
 from . import kakao
 from .models import KakaoAttempt, KakaoIdentity
-from .services import apply_kakao_unlink, withdraw_user
+from .services import apply_kakao_unlink, invalidate_sessions, withdraw_user
 
 
 def digest(value):
@@ -37,32 +39,75 @@ def surface(request):
     return None
 
 
+def has_surface_role(user, side):
+    """해당 진입점의 역할 프로필을 가진 활성 사용자인지 확인한다."""
+    if not user.is_authenticated or not user.is_active:
+        return False
+    if side == "creator":
+        from creators.models import CreatorProfile
+
+        return CreatorProfile.objects.filter(user=user).exists()
+    if side == "business":
+        from matching.models import BusinessAccount
+
+        return BusinessAccount.objects.filter(user=user).exists()
+    return False
+
+
 def authenticated_surface_user(request, side):
     """Return a valid role user and clear stale sessions before OAuth starts."""
     if not request.user.is_authenticated or not request.user.is_active:
         return None
-    if side == "creator":
-        from creators.models import CreatorProfile
-
-        valid = CreatorProfile.objects.filter(user=request.user).exists()
-    elif side == "business":
-        from matching.models import BusinessAccount
-
-        valid = BusinessAccount.objects.filter(user=request.user).exists()
-    else:
-        valid = False
-    if valid:
+    if has_surface_role(request.user, side):
         return request.user
     logout(request)
     return None
 
 
-def bounce(side, notice=""):
+def bounce_path(side, path):
     base = settings.ADVERTISER_SITE_URL if side == "business" else settings.INFLUENCER_SITE_URL
-    response = HttpResponseRedirect(base + "/" + ("?notice=" + notice if notice else ""))
+    response = HttpResponseRedirect(base + path)
     response["Cache-Control"] = "private, no-store"
     response["Referrer-Policy"] = "no-referrer"
     return response
+
+
+def bounce(side, notice=""):
+    return bounce_path(side, "/" + ("?notice=" + notice if notice else ""))
+
+
+def sanitize_next(value):
+    """로그인 복귀 경로를 같은 진입점의 상대 경로로 제한하고 낡은 notice를 뺀다."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    if not value or len(value) > 500:
+        return ""
+    if not re.fullmatch(r"/(?!/)[^\r\n]*", value):
+        return ""
+    parts = urlsplit(value)
+    if parts.netloc:
+        return ""
+    pairs = [
+        (key, item)
+        for key, item in parse_qsl(parts.query, keep_blank_values=True)
+        if key != "notice"
+    ]
+    return urlunsplit(("", "", parts.path or "/", urlencode(pairs), ""))
+
+
+def csrf_failure(request, reason=""):
+    """CSRF 실패를 진입점에 맞게 돌려보낸다. fetch에는 JSON, 폼에는 홈 바운스."""
+    from django.views.csrf import csrf_failure as default_failure
+
+    side = surface(request)
+    if side is None or request.path.startswith("/admin/"):
+        return default_failure(request, reason)
+    if request.headers.get("X-CSRFToken"):
+        response = JsonResponse({"error": "CSRF_EXPIRED"}, status=403)
+        response["Cache-Control"] = "private, no-store"
+        return response
+    return bounce(side, "INVALID_OAUTH_STATE")
 
 
 def account_api(auth=True):
@@ -101,6 +146,7 @@ def start(request):
     user = authenticated_surface_user(request, side)
     state, browser = secrets.token_urlsafe(48), secrets.token_urlsafe(48)
     request.session["kakao_browser"] = browser
+    request.session["kakao_next"] = sanitize_next(request.POST.get("next", ""))
     KakaoAttempt.objects.create(
         state_hash=digest(state),
         browser_hash=digest(browser),
@@ -136,10 +182,15 @@ def callback(request):
             or not browser
             or not secrets.compare_digest(attempt.browser_hash, digest(browser))
         ):
+            # 로그인 상태에서 뒤로가기로 소비된 콜백에 돌아오면 에러 대신 홈으로 보낸다.
+            if has_surface_role(request.user, side):
+                return bounce(side)
             return bounce(side, "INVALID_OAUTH_STATE")
         if attempt.user_id and (
             not request.user.is_authenticated or request.user.pk != attempt.user_id
         ):
+            if has_surface_role(request.user, side):
+                return bounce(side)
             return bounce(side, "INVALID_OAUTH_STATE")
         attempt.consumed = True
         attempt.save(update_fields=["consumed"])
@@ -166,9 +217,11 @@ def callback(request):
                     return bounce(side, "INVALID_OAUTH_STATE")
                 if not existing.linked:
                     existing.linked = True
-                    existing.save(update_fields=["linked"])
+                    existing.unlinked_at = None
+                    existing.save(update_fields=["linked", "unlinked_at"])
             else:
                 terms = kakao.validate_signup_terms(identity.get("signup_terms"))
+                # 표시 이름은 최초 가입 때만 저장하고 이후 로그인에서 갱신하지 않는다.
                 user = get_user_model().objects.create_user(
                     username="kakao_" + uuid.uuid4().hex,
                     first_name=identity["name"],
@@ -184,6 +237,7 @@ def callback(request):
                     defaults={"login_email": identity["email"]},
                 )
             preference, _ = ContactPreference.objects.get_or_create(user=user)
+            # 저장된 연락처는 유지하고 비어 있을 때만 카카오 확인값으로 채운다.
             if identity["email"] and not preference.email:
                 preference.email, preference.email_verified = identity["email"], True
             elif identity["email"] and preference.email.lower() == identity["email"].lower():
@@ -191,9 +245,14 @@ def callback(request):
             if identity["phone"] and not preference.phone:
                 preference.phone, preference.phone_source = identity["phone"], "kakao"
             preference.save()
-            BusinessAccount.objects.filter(user=user).update(login_email=preference.email)
+            # 카카오가 이메일을 주지 않은 로그인은 기존 기업 연락 이메일을 유지한다.
+            if identity["email"]:
+                BusinessAccount.objects.filter(user=user).update(
+                    login_email=preference.email
+                )
         login(request, user)
         request.session.pop("kakao_browser", None)
+        target = sanitize_next(request.session.pop("kakao_next", "")) or "/"
         distinct_id = identify_current(user)
         capture_event(
             request,
@@ -201,7 +260,7 @@ def callback(request):
             {"method": "kakao"},
             distinct_id=distinct_id,
         )
-        return bounce(side)
+        return bounce_path(side, target)
     except IntegrityError:
         return bounce(side, "CONNECTION_CONFLICT")
     except kakao.ProviderError as exc:
@@ -291,6 +350,16 @@ def unlink(request):
     response = JsonResponse({"ok": True})
     response["Cache-Control"] = "no-store"
     return response
+
+
+@account_api()
+@require_POST
+def logout_everywhere(request):
+    """모든 기기·진입점의 세션을 파기하고 현재 세션도 종료한다."""
+    capture_event(request, "auth_logged_out")
+    invalidate_sessions(request.user.pk)
+    logout(request)
+    return JsonResponse({"ok": True})
 
 
 @account_api()

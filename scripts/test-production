@@ -3,6 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 workspace=$(mktemp -d)
+# Docker에 bind mount할 파일만 Desktop가 항상 공유하는 저장소 경로에 둔다.
+# trap이 정상·실패 종료 모두에서 제거하며 git/docker 빌드 컨텍스트에서는 제외한다.
+mount_workspace=$(mktemp -d "$PWD/.porturun-smoke.XXXXXX")
 export DEPLOY_ENV_FILE="$workspace/test.env"
 export RELEASE_TAG="$(git rev-parse HEAD)"
 export DEPLOY_PROJECT="porturun-smoke-$(date +%s)-$$"
@@ -30,7 +33,7 @@ POSTGRES_PASSWORD=$(openssl rand -hex 32)
 ENV
 
 base=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -p "$DEPLOY_PROJECT")
-cat > "$workspace/legacy.Caddyfile" <<'CADDY'
+cat > "$mount_workspace/legacy.Caddyfile" <<'CADDY'
 {
     email smoke@example.com
 }
@@ -38,11 +41,14 @@ localhost, influencer.localhost, advertiser.localhost {
     reverse_proxy gateway:8080
 }
 CADDY
-cat > "$workspace/legacy.override.yml" <<YAML
+cat > "$mount_workspace/legacy.override.yml" <<YAML
 services:
   caddy:
-    volumes:
-      - $workspace/legacy.Caddyfile:/etc/caddy/Caddyfile:ro
+    # 기본 Caddyfile 마운트를 테스트용 기존 구성으로 대체한다.
+    volumes: !override
+      - $mount_workspace/legacy.Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
 YAML
 release_down() {
     export DEPLOY_SLOT="$1"
@@ -53,11 +59,11 @@ cleanup() {
     release_down blue
     release_down green
     "${base[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-    rm -rf "$workspace"
+    rm -rf "$workspace" "$mount_workspace"
 }
 trap cleanup EXIT
 
-docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -f "$workspace/legacy.override.yml" -p "$DEPLOY_PROJECT" up -d --wait postgres caddy
+docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -f "$mount_workspace/legacy.override.yml" -p "$DEPLOY_PROJECT" up -d --wait postgres caddy
 legacy_caddy_id=$("${base[@]}" ps -q caddy)
 scripts/production deploy
 caddy_id=$("${base[@]}" ps -q caddy)

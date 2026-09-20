@@ -15,5 +15,6 @@ staticfiles/
 test-results/
 playwright-report/
 .playwright-mcp/
+.porturun-smoke.*/
 .DS_Store
 *.tsbuildinfo

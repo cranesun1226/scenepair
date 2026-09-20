@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { message } from "@/lib/creator-api";
+import { isLoginRequired, message } from "@/lib/creator-api";
 import { matchingApi, type BusinessSession, type Campaign, type MatchingNotification, type Offer } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { AdvertiserWaitlistGate, type WaitlistProfile } from "./advertiser-gate";
 import { RoleEntry } from "./role-entry";
-import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups } from "./app-shell";
+import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
 import { BusinessOverview } from "./overview";
 import { CreatorDiscovery } from "./creator-discovery";
 import { CollaborationWorkspace } from "./collaboration-workspace";
@@ -39,6 +39,8 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
   const [lastRequestId, setLastRequestId] = useState("");
   const [closing, setClosing] = useState<Campaign>();
   const [lastCampaignId, setLastCampaignId] = useState("");
+  useBfcacheReload();
+  useConsumeNotice(notice);
 
   async function reload(signal?: AbortSignal, knownSession?: BusinessSession) {
     const me = knownSession || await matchingApi<BusinessSession>("business/auth/me/", undefined, undefined, signal);
@@ -71,7 +73,11 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     if (!session) return false;
     setBusy(true); setError(""); setSuccess("");
     try { await matchingApi(`business/${path}`, session.csrf_token, data); await reload(); setSuccess(result); return true; }
-    catch (e) { setError((e as Error).message); return false; }
+    catch (e) {
+      // 세션이 이미 끝난 상태의 로그아웃은 성공으로 보고 홈으로 이동한다.
+      if (isLoginRequired(e)) { window.location.assign("/"); return false; }
+      setError((e as Error).message); return false;
+    }
     finally { setBusy(false); }
   }
 
@@ -122,6 +128,17 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     setBusy(true); setError(""); setSuccess("");
     try { await matchingApi("account/withdraw/", session.csrf_token, { confirm: true }); window.location.assign("/"); }
     catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function logoutEverywhere() {
+    if (!session) return;
+    setBusy(true); setError(""); setSuccess("");
+    try { await matchingApi("account/logout-everywhere/", session.csrf_token, {}); window.location.assign("/"); }
+    catch (e) {
+      if (isLoginRequired(e)) { window.location.assign("/"); return; }
+      setError((e as Error).message);
+    }
     finally { setBusy(false); }
   }
 
@@ -186,7 +203,7 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
           <LegalNotice />
         </section>
       </div> : null}
-      {tab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onWithdraw={() => void withdraw()} /> : null}
+      {tab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
       <ConfirmDialog open={!!closing} danger busy={busy} title="이 요청을 종료할까요?" description="진행 중인 섭외 제안도 함께 종료됩니다. 종료 후에는 다시 열 수 없습니다." confirmLabel="요청 종료" onCancel={() => setClosing(undefined)} onConfirm={() => { const target = closing; setClosing(undefined); if (target) void act(`campaigns/${target.id}/close/`, {}, "요청을 종료했습니다."); }} />
       {composer ? <CampaignComposerModal campaign={composer.campaignId ? campaigns.find(campaign => campaign.id === composer.campaignId) : undefined} busy={busy} onSubmit={submitComposer} onClose={() => setComposer(null)} /> : null}
     </>}

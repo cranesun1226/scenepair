@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 
+from django.conf import settings
 from django.test import Client, SimpleTestCase, override_settings
 
 
@@ -12,6 +13,12 @@ class HealthTests(SimpleTestCase):
         response = self.client.get("/api/health/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
+
+
+class SessionPolicyTests(SimpleTestCase):
+    def test_login_session_lasts_two_weeks(self):
+        self.assertEqual(settings.SESSION_COOKIE_AGE, 60 * 60 * 24 * 14)
+        self.assertFalse(settings.SESSION_EXPIRE_AT_BROWSER_CLOSE)
 
 
 class ProductionSettingsTests(SimpleTestCase):

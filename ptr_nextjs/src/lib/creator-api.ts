@@ -34,6 +34,7 @@ export const MESSAGES: Record<string, string> = {
   KAKAO_CANCELLED: "카카오 로그인을 취소했습니다. 원할 때 다시 시작할 수 있습니다.",
   KAKAO_UNAVAILABLE: "카카오 인증에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.",
   INVALID_KAKAO_IDENTITY: "카카오 계정을 확인하지 못했습니다. 다시 로그인해 주세요.",
+  INVALID_OAUTH_RESPONSE: "카카오 인증 응답을 확인하지 못했습니다. 카카오로 다시 시작해 주세요.",
   KAKAO_ACCOUNT_MISMATCH: "현재 계정과 다른 카카오 계정입니다. 로그아웃한 뒤 다시 시작해 주세요.",
   CONSENT_REQUIRED: "이용 안내와 개인정보 처리 안내를 확인하고 동의해 주세요.",
   OAUTH_NOT_CONFIGURED: "YouTube 연결을 준비하고 있습니다. 설정이 완료되면 채널을 연결할 수 있습니다.",
@@ -48,6 +49,7 @@ export const MESSAGES: Record<string, string> = {
   CONNECTION_EXPIRED: "채널 확인 시간이 지났습니다. YouTube 연결을 다시 시작해 주세요.",
   SYNC_COOLDOWN: "새로고침은 10분 간격으로 가능합니다. 잠시 후 다시 시도해 주세요.",
   LOGIN_REQUIRED: "로그인이 필요합니다. 카카오 계정으로 다시 시작해 주세요.",
+  CSRF_EXPIRED: "요청이 만료되었습니다. 다시 시도해 주세요.",
   VERIFICATION_REQUIRED: "콘솔을 이용하려면 인증이 필요합니다. 인증을 완료한 뒤 다시 시도해 주세요.",
   QUOTA_EXCEEDED: "YouTube 수집 한도에 도달했습니다. 다음 자동 갱신에서 다시 시도합니다.",
   ACCESS_DENIED: "이 보고서에 대한 접근 권한을 확인하지 못했습니다. 채널 소유 권한을 확인해 주세요.",
@@ -60,14 +62,42 @@ export const MESSAGES: Record<string, string> = {
   LOGIN_DISABLED: "사용할 수 없는 계정입니다.",
 };
 export function message(code: string) { return MESSAGES[code] || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."; }
+
+/** 서버 에러 코드를 보존하는 API 에러. 화면 문구는 message(code)로 변환한다. */
+export class ApiError extends Error {
+  code: string;
+  constructor(code: string, message?: string) {
+    super(message ?? code);
+    this.name = "ApiError";
+    this.code = code;
+  }
+}
+export function isLoginRequired(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "LOGIN_REQUIRED";
+}
+/** 손상된 응답 본문에서도 안전하게 서버 에러 코드를 읽는다. */
+export function responseErrorCode(payload: unknown): string {
+  if (payload && typeof payload === "object" && typeof (payload as { error?: unknown }).error === "string" && (payload as { error: string }).error) {
+    return (payload as { error: string }).error;
+  }
+  return "REQUEST_FAILED";
+}
+/** 무효 세션의 401은 어느 화면에서든 로그인 화면으로 돌려보낸다. */
+export function redirectHomeIfLoginRequired(code: string): void {
+  if (code === "LOGIN_REQUIRED" && typeof window !== "undefined") window.location.assign("/");
+}
 export async function api<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api/${path}`, {
     method: csrf ? "POST" : "GET", credentials: "same-origin", cache: "no-store", signal,
     headers: csrf ? { "Content-Type": "application/json", "X-CSRFToken": csrf } : undefined,
     body: csrf ? JSON.stringify(data || {}) : undefined,
   });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || "REQUEST_FAILED");
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok || !payload || typeof payload !== "object") {
+    const code = responseErrorCode(payload);
+    redirectHomeIfLoginRequired(code);
+    throw new ApiError(code);
+  }
   return payload as T;
 }
 export function number(value: string | number | null | undefined, digits = 0) {

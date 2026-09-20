@@ -8,7 +8,7 @@ export function YouTubeIcon() {
 
 /** YouTube OAuth 시작 폼. 콘솔 채널 탭과 인증 퍼널이 공유한다. */
 export function OAuthForm({ csrf, configured, mode = "add", channelId, label = "YouTube 채널 연결", compact = false }: { csrf: string; configured: boolean; mode?: string; channelId?: string; label?: string; compact?: boolean }) {
-  return <form method="post" action="/api/auth/youtube/start/" className="oauth-form">
+  return <form method="post" action="/api/auth/youtube/start/" className="oauth-form" onSubmit={e => { e.currentTarget.querySelector("button[type=submit]")?.setAttribute("disabled", ""); }}>
     <input type="hidden" name="csrfmiddlewaretoken" value={csrf} /><input type="hidden" name="mode" value={mode} />
     {channelId ? <input type="hidden" name="channel_id" value={channelId} /> : null}
     {!compact ? <p className="action-consent">연결하면 채널 분석을 위한 읽기 전용 데이터를 수집합니다. </p> : null}

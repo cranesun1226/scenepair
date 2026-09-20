@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, channelTitle, identityChannel, message, needsCreatorVerification, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
+import { api, channelTitle, identityChannel, isLoginRequired, message, needsCreatorVerification, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
 import { matchingApi, type MatchingNotification, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { CreatorMarket } from "./creator-market";
@@ -11,7 +11,7 @@ import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { CreatorVerificationGate } from "./creator-gate";
 import { RoleEntry } from "./role-entry";
 import { OAuthForm } from "./youtube-connect";
-import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups } from "./app-shell";
+import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
 import { CreatorOverview } from "./overview";
 import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
@@ -44,6 +44,8 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [confirming, setConfirming] = useState<{ type: "disconnect" | "delete"; id: string } | null>(null);
+  useBfcacheReload();
+  useConsumeNotice(notice);
 
   async function loadWorkspace(signal?: AbortSignal) {
     const [proposals, alerts] = await Promise.all([
@@ -106,7 +108,11 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
     if (!session) return;
     setBusy(true); setError("");
     try { await api(path, session.csrf_token, data); if (reload) window.location.assign("/"); }
-    catch (err) { setError(message((err as Error).message)); }
+    catch (err) {
+      // 세션이 이미 끝난 상태(만료·타 기기 탈퇴 등)는 홈으로 돌려보낸다.
+      if (isLoginRequired(err)) { window.location.assign("/"); return; }
+      setError(message((err as Error).message));
+    }
     finally { setBusy(false); }
   }
 
@@ -155,6 +161,17 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
     setBusy(true); setError("");
     try { await matchingApi("account/withdraw/", session.csrf_token, { confirm: true }); window.location.assign("/"); }
     catch (err) { setError((err as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function logoutEverywhere() {
+    if (!session) return;
+    setBusy(true); setError("");
+    try { await matchingApi("account/logout-everywhere/", session.csrf_token, {}); window.location.assign("/"); }
+    catch (err) {
+      if (isLoginRequired(err)) { window.location.assign("/"); return; }
+      setError((err as Error).message);
+    }
     finally { setBusy(false); }
   }
 
@@ -245,7 +262,7 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
         </> : null}
           </TabPanel>
         </> : null}
-        {tab === "settings" ? <SettingsGroups side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} onWithdraw={() => void withdraw()} /> : null}
+        {tab === "settings" ? <SettingsGroups side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
       </>}
     </>}
     <ConfirmDialog open={confirming?.type === "disconnect"} danger busy={busy} title="채널 연결을 해제할까요?" description="이 채널의 저장 데이터를 삭제하고 연결을 해제합니다. 같은 Google 계정의 다른 채널도 재연결이 필요할 수 있습니다." confirmLabel="연결 해제" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/disconnect/`, {}, true); }} />

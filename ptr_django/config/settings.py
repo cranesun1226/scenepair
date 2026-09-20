@@ -143,6 +143,9 @@ STORAGES = {
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+# 로그인 유지 2주. 브라우저를 닫아도 유지되며 만료된 세션은 로그인 화면으로 이동한다.
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 14
+SESSION_EXPIRE_AT_BROWSER_CLOSE = False
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_NAME = "porturun_influencer_session"
 SESSION_COOKIE_DOMAIN = None
@@ -152,6 +155,7 @@ CSRF_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_NAME = "porturun_influencer_csrf"
 CSRF_COOKIE_DOMAIN = None
+CSRF_FAILURE_VIEW = "accounts.views.csrf_failure"
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_HOST = env("EMAIL_HOST", default="")
 EMAIL_PORT = env.int("EMAIL_PORT", default=587)

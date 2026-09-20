@@ -6,6 +6,7 @@ import logo from "../../public/brand/logo-color.webp";
 import symbol from "../../public/brand/symbol-color.png";
 import type { MatchingNotification } from "@/lib/matching-api";
 import { CONSOLE_NAV, consoleTabKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
+import { consumeNoticeParam } from "@/lib/url-notice";
 import { NotificationBell } from "./matching-shared";
 import { BlockList } from "./safety-report";
 import { ConfirmDialog, LegalNotice } from "./ui";
@@ -89,6 +90,26 @@ function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, accountRe
       <svg className="console-account-chevron" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 5-5 5 5" /></svg>
     </button>
   </div>;
+}
+
+/** 뒤로가기로 복원된 콘솔(bfcache)은 서버 기준으로 다시 그린다. */
+export function useBfcacheReload() {
+  useEffect(() => {
+    function onPageshow(event: PageTransitionEvent) {
+      if (event.persisted) window.location.reload();
+    }
+    window.addEventListener("pageshow", onPageshow);
+    return () => window.removeEventListener("pageshow", onPageshow);
+  }, []);
+}
+
+/** 화면에 표시한 notice는 주소에서 지워 새로고침·공유에 남지 않게 한다. */
+export function useConsumeNotice(notice?: string) {
+  useEffect(() => {
+    if (!notice) return;
+    const url = new URL(window.location.href);
+    if (consumeNoticeParam(url)) window.history.replaceState(null, "", url);
+  }, [notice]);
 }
 
 /** 세션 조회가 실패해도 로그인 화면을 먼저 그리지 않는다. */
@@ -210,7 +231,7 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
 }
 
 /** 양 탭 공통 설정 묶음: 차단·알림·계정 순서를 고정한다. */
-export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEmail, onLogout, onWithdraw }: {
+export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEmail, onLogout, onLogoutEverywhere, onWithdraw }: {
   side: "business" | "creator";
   csrf: string;
   contact: { email: string; email_verified: boolean; email_enabled: boolean };
@@ -218,6 +239,7 @@ export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEm
   busy: boolean;
   onToggleEmail: (enabled: boolean) => void;
   onLogout: () => void;
+  onLogoutEverywhere: () => void;
   onWithdraw: () => void;
 }) {
   const [leaving, setLeaving] = useState(false);
@@ -233,6 +255,8 @@ export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEm
     <section className="report-section settings"><h2>계정</h2>
       <p>{userName}님 · 카카오 계정으로 로그인 중입니다.</p>
       <button className="button quiet" disabled={busy} onClick={onLogout}>로그아웃</button>
+      <button className="button quiet" disabled={busy} onClick={onLogoutEverywhere}>모든 기기에서 로그아웃</button>
+      <p className="small-muted">로그아웃해도 카카오 로그인은 유지됩니다. 공용 기기에서는 카카오 계정에서도 로그아웃해 주세요.</p>
       <p className="small-muted">탈퇴하면 로그인·알림·연결 정보가 바로 삭제되고, 다시 가입하면 새 계정으로 시작합니다. 진행 중인 정산이 있으면 먼저 마무리해 주세요.</p>
       <button className="button quiet" disabled={busy} onClick={() => setLeaving(true)}>탈퇴하기</button>
       <ConfirmDialog open={leaving} danger busy={busy} title="탈퇴할까요?" description="탈퇴는 즉시 확정됩니다. 연락처·알림·연결 정보는 바로 삭제되고, 캠페인·거래 기록은 5년간 보관됩니다." confirmLabel="탈퇴하기" onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); onWithdraw(); }} />

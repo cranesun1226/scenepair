@@ -246,6 +246,7 @@ def callback(request):
 @influencer_api()
 @require_POST
 def signout(request):
+    # 로그아웃하면 미확정 YouTube 채널 연결도 함께 취소된다.
     PendingConnection.objects.filter(user=request.user).delete()
     capture_event(request, "auth_logged_out")
     logout(request)
