@@ -744,12 +744,15 @@ button.stat-card:hover strong {
     z-index: 50;
     width: min(300px, 84vw);
     transform: translateX(-103%);
-    transition: transform 0.22s ease;
+    visibility: hidden;
+    transition: transform 0.22s ease, visibility 0s linear 0.22s;
     box-shadow: none;
   }
 
   .console-sidebar.open {
     transform: none;
+    visibility: visible;
+    transition: transform 0.22s ease, visibility 0s;
     box-shadow: 0 0 48px rgb(17 28 46 / 0.22);
   }
 
