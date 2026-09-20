@@ -34,12 +34,10 @@ KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
 CAMPAIGN = {
     "title": "검증용 캠페인",
     "brand": "검증용 브랜드",
-    "category": "생활·리빙",
     "objective": "브랜드·제품 인지도",
     "audience": "상관 없음",
     "budget_min": 1000000,
     "budget_max": 2000000,
-    "format": "롱폼 영상 PPL",
     "schedule": "협의",
     "deliverables": "영상 1건",
     "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -84,9 +82,8 @@ class MatchingTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            categories="생활",
-            formats="롱폼",
-            availability="검증 일정",
+            minimum_fee=500000,
+            maximum_fee=1500000,
             consented_at=timezone.now(),
         )
         ContactPreference.objects.create(
@@ -108,7 +105,7 @@ class MatchingTests(TestCase):
         self.offer = MatchOffer.objects.create(
             campaign=self.campaign,
             channel=self.channel,
-            proposed_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=3),
         )
         self.brand = Client(HTTP_HOST="localhost:3200")
@@ -128,7 +125,7 @@ class MatchingTests(TestCase):
             f"/api/matching/offers/{self.offer.pk}/action/",
             {
                 "action": action,
-                "creator_fee": 1000000,
+                "creator_fee_min": 1000000, "creator_fee_max": 1000000,
                 "idea": "검증 아이디어",
                 "available_schedule": "검증 일정",
                 "share_consent": True,
@@ -398,30 +395,25 @@ class MatchingTests(TestCase):
         self.campaign.refresh_from_db()
         self.assertEqual(self.campaign.title, CAMPAIGN["title"])
 
-    def test_collaboration_requires_selected_conditions_and_fee_range(self):
+    def test_collaboration_requires_fee_range(self):
         path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
         self.assertEqual(self.post(self.creator, path, {"available": True}).status_code, 400)
         payload = {
             "available": True,
-            "categories": "테크·가전·IT",
-            "excluded_categories": "금융·재테크",
-            "formats": "롱폼 영상 PPL, Shorts",
             "minimum_fee": 1000000,
             "maximum_fee": 500000,
-            "availability": "제안별 협의",
         }
         self.assertEqual(self.post(self.creator, path, payload).status_code, 400)
         payload["maximum_fee"] = 3000000
         self.assertEqual(self.post(self.creator, path, payload).status_code, 200)
         profile = CollaborationProfile.objects.get(channel=self.channel)
-        self.assertEqual(profile.formats, "롱폼 영상 PPL, Shorts")
-        self.assertEqual(profile.categories, "테크·가전·IT")
+        self.assertEqual((profile.minimum_fee, profile.maximum_fee), (1000000, 3000000))
         self.assertIsNotNone(profile.consented_at)
         self.assertEqual(
             self.post(
-                self.creator, path, {**payload, "categories": "목록에 없는 업종"}
+                self.creator, path, {"available": True, "minimum_fee": 1000000}
             ).status_code,
-            400,
+            200,
         )
 
     def test_offer_hidden_before_real_interest_and_share_consent(self):
@@ -608,7 +600,8 @@ class MatchingTests(TestCase):
             fields=[
                 "campaign",
                 "channel",
-                "proposed_fee",
+                "proposed_fee_min",
+                "proposed_fee_max",
                 "expires_at",
                 "operator_note",
                 "final_terms",
@@ -618,7 +611,7 @@ class MatchingTests(TestCase):
             {
                 "campaign": self.campaign.pk,
                 "channel": self.channel.pk,
-                "proposed_fee": 1000000,
+                "proposed_fee_min": 1000000, "proposed_fee_max": 1000000,
                 "expires_at": (timezone.now() + timedelta(days=1)).isoformat(),
             }
         )

@@ -298,7 +298,6 @@ class CampaignAdmin(ProtectedAdmin):
         "status",
         "mode",
         "origin",
-        "category",
         ("business", admin.RelatedOnlyFieldListFilter),
     ]
     search_fields = ["title", "business__name", "brand", "business__contact_email"]
@@ -328,7 +327,6 @@ class CampaignAdmin(ProtectedAdmin):
                     "title",
                     "brand",
                     "product_url",
-                    "category",
                     "objective",
                     "audience",
                 ]
@@ -340,7 +338,6 @@ class CampaignAdmin(ProtectedAdmin):
                 "fields": [
                     "budget_min_display",
                     "budget_max_display",
-                    "format",
                     "schedule",
                     "deliverables",
                     "rights",
@@ -358,12 +355,10 @@ class CampaignAdmin(ProtectedAdmin):
         "title",
         "brand",
         "product_url",
-        "category",
         "objective",
         "audience",
         "budget_min",
         "budget_max",
-        "format",
         "schedule",
         "deliverables",
         "rights",
@@ -492,7 +487,13 @@ class OfferAdminForm(forms.ModelForm):
                 )
             if original.status == "CONFIRMED" and any(
                 key in self.changed_data
-                for key in ["proposed_fee", "operator_note", "expires_at", "final_terms"]
+                for key in [
+                    "proposed_fee_min",
+                    "proposed_fee_max",
+                    "operator_note",
+                    "expires_at",
+                    "final_terms",
+                ]
             ):
                 raise forms.ValidationError(
                     "확정 조건은 수정할 수 없습니다. 별도 협의 기록을 남겨주세요."
@@ -501,7 +502,10 @@ class OfferAdminForm(forms.ModelForm):
                 raise forms.ValidationError(
                     "기업이 협의를 요청한 후보의 최종 조건만 작성할 수 있습니다."
                 )
-            if original.status != "DRAFT" and "proposed_fee" in self.changed_data:
+            if original.status != "DRAFT" and any(
+                key in self.changed_data
+                for key in ["proposed_fee_min", "proposed_fee_max"]
+            ):
                 raise forms.ValidationError(
                     "발송한 제안 금액은 수정하지 않고 최종 조건에 변경 합의를 기록합니다."
                 )
@@ -514,7 +518,13 @@ class OfferAdminForm(forms.ModelForm):
                 candidate = MatchOffer(
                     **{
                         key: data[key]
-                        for key in ["campaign", "channel", "expires_at", "proposed_fee"]
+                        for key in [
+                            "campaign",
+                            "channel",
+                            "expires_at",
+                            "proposed_fee_min",
+                            "proposed_fee_max",
+                        ]
                         if key in data
                     }
                 )
@@ -574,8 +584,10 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
             "초기 제안",
             {
                 "fields": [
-                    "proposed_fee",
-                    "creator_fee",
+                    "proposed_fee_min",
+                    "proposed_fee_max",
+                    "creator_fee_min",
+                    "creator_fee_max",
                     "idea",
                     "available_schedule",
                     "operator_note",
@@ -614,7 +626,8 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
     readonly_fields = [
         "status",
         "business_note",
-        "creator_fee",
+        "creator_fee_min",
+        "creator_fee_max",
         "idea",
         "available_schedule",
         "shared_fields",
@@ -842,14 +855,11 @@ class CollaborationAdmin(ReadOnlyAdmin):
     list_display = [
         "channel",
         "available",
-        "categories",
         "minimum_fee",
         "maximum_fee",
-        "formats",
-        "availability",
     ]
     list_filter = ["available"]
-    search_fields = ["categories", "channel__metadata__title"]
+    search_fields = ["channel__metadata__title"]
     readonly_fields = [field.name for field in CollaborationProfile._meta.fields]
     list_select_related = ["channel"]
 

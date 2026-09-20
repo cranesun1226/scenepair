@@ -48,15 +48,12 @@ from creators.views import (
 from . import rooms
 from .constants import (
     APPLICATION_REVIEW_DAYS,
-    CATEGORIES,
-    CONTENT_FORMATS,
     MAX_APPLICATIONS_PER_DAY,
     MAX_BUSINESS_PROPOSALS_PER_DAY,
     MAX_CAMPAIGNS_PER_BUSINESS,
     MAX_DRAFT_CAMPAIGNS,
     MAX_PITCHES_PER_DAY,
     MAX_REPORTS_PER_DAY,
-    split_list,
 )
 from .discovery import (
     CREATOR_ORDERINGS,
@@ -71,9 +68,6 @@ from .discovery import (
     parse_optional_int,
     parse_page,
     rank_python,
-    split_choices,
-    validate_categories,
-    validate_formats,
 )
 from .forms import BusinessForm, CampaignForm, CollaborationForm
 from .models import (
@@ -296,12 +290,10 @@ def campaign_data(campaign, user=None):
         "title",
         "brand",
         "product_url",
-        "category",
         "objective",
         "audience",
         "budget_min",
         "budget_max",
-        "format",
         "schedule",
         "deliverables",
         "rights",
@@ -546,8 +538,6 @@ def publish_campaign(request, campaign_id):
             "campaign_published",
             {
                 "campaign_id": campaign.pk,
-                "category": campaign.category,
-                "format": campaign.format,
                 "budget_min": campaign.budget_min,
                 "budget_max": campaign.budget_max,
             },
@@ -564,12 +554,8 @@ def creator_item(channel, proposal=None):
         "title": channel.metadata.get("title", "채널"),
         "youtube_id": channel.youtube_id,
         **channel_stats(channel),
-        "categories": split_list(profile.categories),
-        "formats": split_list(profile.formats),
         "minimum_fee": profile.minimum_fee,
         "maximum_fee": profile.maximum_fee,
-        "availability": profile.availability,
-        "notes": profile.notes,
         "reputation": creator_reputation(channel),
         "my_proposal": (
             {
@@ -626,28 +612,6 @@ def own_proposals(campaign, channels):
 def creator_directory(request):
     require_verified_business(request.user)
     query = creator_queryset(request.user)
-    categories = split_choices(request.GET.get("category", ""))
-    if categories:
-        try:
-            validate_categories(categories)
-        except ValidationError:
-            query = query.none()
-        else:
-            category_q = Q()
-            for item in categories:
-                category_q |= Q(collaboration__categories__icontains=item)
-            query = query.filter(category_q)
-    formats = split_choices(request.GET.get("format", ""))
-    if formats:
-        try:
-            validate_formats(formats)
-        except ValidationError:
-            query = query.none()
-        else:
-            format_q = Q()
-            for item in formats:
-                format_q |= Q(collaboration__formats__icontains=item)
-            query = query.filter(format_q)
     keyword = str(request.GET.get("keyword", "")).strip()
     if keyword:
         query = query.filter(metadata__title__icontains=keyword[:120])
@@ -660,14 +624,6 @@ def creator_directory(request):
             "collaboration__minimum_fee", "collaboration__maximum_fee", fee_min, fee_max
         )
     )
-    availability = str(request.GET.get("availability", "")).strip()
-    if availability:
-        if availability == "기간 지정":
-            query = query.filter(collaboration__availability__contains="~")
-        elif availability in ["상시 가능", "제안별 협의"]:
-            query = query.filter(collaboration__availability=availability)
-        else:
-            query = query.none()
     campaign = directory_campaign(request.user, request.GET.get("campaign_id"))
     if str(request.GET.get("hide_contacted", "")).lower() in ["1", "true"]:
         contacted = MatchOffer.objects.filter(
@@ -744,13 +700,8 @@ def propose_creator(request):
     profile = CollaborationProfile.objects.filter(channel=channel, available=True).first()
     if channel.status != "CONNECTED" or not profile or not profile.consented_at:
         raise ValidationError("협업에 참여 중인 채널에만 제안할 수 있습니다.")
-    try:
-        fee = int(data.get("proposed_fee", 0))
-    except (TypeError, ValueError):
-        raise ValidationError("제안 보수를 확인해 주세요.") from None
+    fee_min, fee_max = clean_fee_range(data, "proposed_fee", "제안 보수")
     note = str(data.get("business_note", "")).strip()
-    if fee <= 0:
-        raise ValidationError("제안 보수를 확인해 주세요.")
     if not note or len(note) > 5000:
         raise ValidationError("제안 메시지를 1~5000자로 입력해 주세요.")
     day_ago = timezone.now() - timedelta(days=1)
@@ -774,9 +725,9 @@ def propose_creator(request):
     if existing:
         existing.status = "SENT"
         existing.source = "BUSINESS_SOURCED"
-        existing.proposed_fee = fee
+        existing.proposed_fee_min, existing.proposed_fee_max = fee_min, fee_max
         existing.business_note = note
-        existing.creator_fee = None
+        existing.creator_fee_min = existing.creator_fee_max = None
         existing.idea = ""
         existing.available_schedule = ""
         existing.operator_note = ""
@@ -796,7 +747,8 @@ def propose_creator(request):
                     channel=channel,
                     status="SENT",
                     source="BUSINESS_SOURCED",
-                    proposed_fee=fee,
+                    proposed_fee_min=fee_min,
+                    proposed_fee_max=fee_max,
                     business_note=note,
                     expires_at=expires_at,
                 )
@@ -866,10 +818,6 @@ def own_applications(user, campaigns):
 def filtered_market_queryset(user, spec):
     """통합 피드의 캠페인 후보. 공개 직접 거래만 같은 조건으로 건다."""
     query = market_queryset(user)
-    if spec["categories"]:
-        query = query.filter(category__in=spec["categories"])
-    if spec["formats"]:
-        query = query.filter(format__in=spec["formats"])
     if spec["keyword"]:
         query = query.filter(
             Q(title__icontains=spec["keyword"]) | Q(brand__icontains=spec["keyword"])
@@ -892,14 +840,6 @@ def filtered_company_queryset(user, spec):
     # 부정은 JOIN 전체를 제외하므로 초안 제외는 긍정 목록으로 건다.
     live = [status for status, _ in Campaign.Status.choices if status != "DRAFT"]
     query = company_queryset(user)
-    if spec["categories"]:
-        query = query.filter(
-            campaigns__category__in=spec["categories"], campaigns__status__in=live
-        )
-    if spec["formats"]:
-        query = query.filter(
-            campaigns__format__in=spec["formats"], campaigns__status__in=live
-        )
     if spec["budget_min"] is not None or spec["budget_max"] is not None:
         budget_match = Q(campaigns__status__in=live)
         if spec["budget_max"] is not None:
@@ -1061,10 +1001,6 @@ def pitch_company(request, business_id):
     profile = CollaborationProfile.objects.filter(channel=channel, available=True).first()
     if channel.status != "CONNECTED" or not profile or not profile.consented_at:
         raise ValidationError("연결된 채널의 매칭 참여 조건을 먼저 저장해 주세요.")
-    category = str(data.get("category", "")).strip()
-    format_ = str(data.get("format", "")).strip()
-    if category not in CATEGORIES or format_ not in CONTENT_FORMATS:
-        raise ValidationError("업종과 콘텐츠 형식을 목록에서 선택해 주세요.")
     client_key = str(data.get("client_key", "")).strip()
     if len(client_key) > 64:
         raise ValidationError("잘못된 요청입니다.")
@@ -1094,7 +1030,7 @@ def pitch_company(request, business_id):
         >= MAX_PITCHES_PER_DAY
     ):
         raise ValidationError("오늘 역제안 가능한 횟수를 초과했습니다.")
-    fee, idea, schedule, fields = clean_application_pitch(data)
+    fee_min, fee_max, idea, schedule, fields = clean_application_pitch(data)
     channel_title = channel.metadata.get("title", "채널")
     campaign = Campaign.objects.create(
         business=business,
@@ -1103,12 +1039,10 @@ def pitch_company(request, business_id):
         status=Campaign.Status.RECEIVED,
         title=f"역제안 · {channel_title}"[:120],
         brand=business.name,
-        category=category,
         objective="크리에이터 역제안 접수",
         audience="상관 없음",
-        budget_min=fee,
-        budget_max=fee,
-        format=format_,
+        budget_min=fee_min,
+        budget_max=fee_max if fee_max is not None else fee_min,
         schedule=schedule,
         deliverables=idea,
         rights="2차 활용: 협의 · 경쟁사 제한: 없음",
@@ -1122,8 +1056,8 @@ def pitch_company(request, business_id):
                 channel=channel,
                 status="APPLIED",
                 source="CREATOR_PITCHED",
-                proposed_fee=0,
-                creator_fee=fee,
+                creator_fee_min=fee_min,
+                creator_fee_max=fee_max,
                 idea=idea,
                 available_schedule=schedule,
                 shared_fields=fields,
@@ -1165,18 +1099,39 @@ def pitch_company(request, business_id):
     )
 
 
+def clean_fee_range(data, prefix, label):
+    """제안·지원 보수를 범위(최소 필수·최대 선택)로 검증한다."""
+    try:
+        fee_min = int(data.get(f"{prefix}_min"))
+    except (TypeError, ValueError):
+        raise ValidationError(f"{label} 최소 금액을 입력해 주세요.") from None
+    if fee_min < 0:
+        raise ValidationError(f"{label} 최소 금액을 입력해 주세요.") from None
+    raw_max = data.get(f"{prefix}_max")
+    if raw_max in (None, ""):
+        fee_max = None
+    else:
+        try:
+            fee_max = int(raw_max)
+        except (TypeError, ValueError):
+            raise ValidationError(f"{label} 최대 금액을 입력해 주세요.") from None
+        if fee_max < fee_min:
+            raise ValidationError(
+                f"{label} 최대 금액은 최소 금액 이상으로 입력해 주세요."
+            ) from None
+    if fee_min == 0 and fee_max in (None, 0):
+        raise ValidationError(f"{label}을 입력해 주세요.") from None
+    return fee_min, fee_max
+
+
 def clean_application_pitch(data):
     """지원·지원 수정의 보수·아이디어·일정·공유 항목을 검증한다."""
-    try:
-        fee = int(data.get("creator_fee", 0))
-    except (TypeError, ValueError):
-        raise ValidationError("희망 보수를 확인해 주세요.") from None
+    fee_min, fee_max = clean_fee_range(data, "creator_fee", "희망 보수")
     idea = str(data.get("idea", "")).strip()
     schedule = str(data.get("available_schedule", "")).strip()
     fields = data.get("shared_fields", [])
     if (
-        fee <= 0
-        or not idea
+        not idea
         or len(idea) > 5000
         or not schedule
         or len(schedule) > 300
@@ -1184,7 +1139,7 @@ def clean_application_pitch(data):
         or not set(fields).issubset(SHARED_FIELDS)
     ):
         raise ValidationError("희망 보수·아이디어·일정과 올바른 공유 항목을 입력해 주세요.")
-    return fee, idea, schedule, fields
+    return fee_min, fee_max, idea, schedule, fields
 
 
 @surface_api("creator")
@@ -1223,7 +1178,7 @@ def apply_campaign(request, campaign_id):
         >= MAX_APPLICATIONS_PER_DAY
     ):
         raise ValidationError("오늘 지원 가능한 횟수를 초과했습니다.")
-    fee, idea, schedule, fields = clean_application_pitch(data)
+    fee_min, fee_max, idea, schedule, fields = clean_application_pitch(data)
     existing = MatchOffer.objects.select_for_update().filter(
         campaign=campaign, channel=channel
     ).first()
@@ -1235,8 +1190,9 @@ def apply_campaign(request, campaign_id):
     if existing:
         existing.status = "APPLIED"
         existing.source = "CREATOR_APPLIED"
-        existing.proposed_fee = 0
-        existing.creator_fee, existing.idea, existing.available_schedule = fee, idea, schedule
+        existing.proposed_fee_min, existing.proposed_fee_max = 0, 0
+        existing.creator_fee_min, existing.creator_fee_max = fee_min, fee_max
+        existing.idea, existing.available_schedule = idea, schedule
         existing.shared_fields = fields
         existing.share_consented_at = timezone.now()
         existing.expires_at = expires_at
@@ -1253,8 +1209,8 @@ def apply_campaign(request, campaign_id):
                     channel=channel,
                     status="APPLIED",
                     source="CREATOR_APPLIED",
-                    proposed_fee=0,
-                    creator_fee=fee,
+                    creator_fee_min=fee_min,
+                    creator_fee_max=fee_max,
                     idea=idea,
                     available_schedule=schedule,
                     shared_fields=fields,
@@ -1412,8 +1368,10 @@ def offer_data(offer, side, user=None):
         "status_label": offer.get_status_display(),
         "source": offer.source,
         "source_label": offer.get_source_display(),
-        "proposed_fee": offer.proposed_fee,
-        "creator_fee": offer.creator_fee,
+        "proposed_fee_min": offer.proposed_fee_min,
+        "proposed_fee_max": offer.proposed_fee_max,
+        "creator_fee_min": offer.creator_fee_min,
+        "creator_fee_max": offer.creator_fee_max,
         "idea": offer.idea,
         "available_schedule": offer.available_schedule,
         "operator_note": offer.operator_note,
@@ -1562,15 +1520,14 @@ def offer_action_view(side):
                 profile = CollaborationProfile.objects.get(channel=offer.channel, available=True)
                 if offer.channel.status != "CONNECTED" or not profile.consented_at:
                     raise ValidationError("매칭 참여와 채널 연결을 확인해 주세요.")
-                fee = int(data.get("creator_fee", 0))
+                fee_min, fee_max = clean_fee_range(data, "creator_fee", "희망 보수")
                 idea, schedule = (
                     str(data.get("idea", "")).strip(),
                     str(data.get("available_schedule", "")).strip(),
                 )
                 fields = data.get("shared_fields", [])
                 if (
-                    fee <= 0
-                    or not idea
+                    not idea
                     or len(idea) > 5000
                     or not schedule
                     or len(schedule) > 300
@@ -1580,7 +1537,8 @@ def offer_action_view(side):
                     raise ValidationError(
                         "희망 보수·아이디어·일정과 올바른 공유 항목을 입력해 주세요."
                     )
-                offer.creator_fee, offer.idea, offer.available_schedule = fee, idea, schedule
+                offer.creator_fee_min, offer.creator_fee_max = fee_min, fee_max
+                offer.idea, offer.available_schedule = idea, schedule
                 offer.status = "INTERESTED" if action == "interested" else "COUNTER"
                 offer.shared_fields = fields if action == "interested" else []
                 offer.share_consented_at = timezone.now() if action == "interested" else None
@@ -1676,8 +1634,9 @@ def offer_action_view(side):
         elif side == "creator" and action == "update_application":
             if offer.status != "APPLIED":
                 raise ValidationError("검토 대기 중인 지원만 수정할 수 있습니다.")
-            fee, idea, schedule, fields = clean_application_pitch(data)
-            offer.creator_fee, offer.idea, offer.available_schedule = fee, idea, schedule
+            fee_min, fee_max, idea, schedule, fields = clean_application_pitch(data)
+            offer.creator_fee_min, offer.creator_fee_max = fee_min, fee_max
+            offer.idea, offer.available_schedule = idea, schedule
             offer.shared_fields = fields
             notify(
                 campaign.business.user,

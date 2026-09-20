@@ -61,8 +61,6 @@ class DirectSafetyTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -71,12 +69,10 @@ class DirectSafetyTests(TestCase):
             title="검증용 캠페인",
             mode="OPERATOR",
             brand="검증용 브랜드",
-            category="생활·리빙",
             objective="브랜드·제품 인지도",
             audience="상관 없음",
             budget_min=1000000,
             budget_max=2000000,
-            format="롱폼 영상 PPL",
             schedule="협의",
             deliverables="영상 1건",
             rights="2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -84,7 +80,7 @@ class DirectSafetyTests(TestCase):
         self.offer = MatchOffer.objects.create(
             campaign=self.campaign,
             channel=self.channel,
-            proposed_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=3),
         )
         self.brand = Client(HTTP_HOST="localhost:3200")
@@ -106,7 +102,7 @@ class DirectSafetyTests(TestCase):
             f"/api/matching/offers/{self.offer.pk}/action/",
             {
                 "action": "interested",
-                "creator_fee": 1000000,
+                "creator_fee_min": 1000000, "creator_fee_max": 1000000,
                 "idea": "검증 아이디어",
                 "available_schedule": "검증 일정",
                 "shared_fields": ["summary"],
@@ -119,12 +115,10 @@ class DirectSafetyTests(TestCase):
             "/api/business/campaigns/save/",
             {
                 "brand": "신규 브랜드",
-                "category": "생활·리빙",
                 "objective": "브랜드·제품 인지도",
                 "audience": "상관 없음",
                 "budget_min": 1000000,
                 "budget_max": 2000000,
-                "format": "롱폼 영상 PPL",
                 "schedule": "협의",
                 "deliverables": "영상 1건",
                 "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -143,12 +137,10 @@ class DirectSafetyTests(TestCase):
             "business": self.business.pk,
             "title": "검증용 캠페인",
             "brand": "검증용 브랜드",
-            "category": "생활·리빙",
             "objective": "브랜드·제품 인지도",
             "audience": "상관 없음",
             "budget_min": 1000000,
             "budget_max": 2000000,
-            "format": "롱폼 영상 PPL",
             "schedule": "협의",
             "deliverables": "영상 1건",
             "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -228,12 +220,10 @@ class DirectSafetyTests(TestCase):
             status="SOURCING",
             brand="두 번째 브랜드",
             mode="OPERATOR",
-            category="생활·리빙",
             objective="브랜드·제품 인지도",
             audience="상관 없음",
             budget_min=1000000,
             budget_max=2000000,
-            format="Shorts",
             schedule="협의",
             deliverables="영상 1건",
             rights="2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -241,7 +231,7 @@ class DirectSafetyTests(TestCase):
         other_offer = MatchOffer.objects.create(
             campaign=other_campaign,
             channel=self.channel,
-            proposed_fee=500000,
+            proposed_fee_min=500000, proposed_fee_max=500000,
             expires_at=timezone.now() + timedelta(days=3),
         )
         publish_offer(other_offer.pk, self.brand_user)
@@ -335,12 +325,10 @@ class DirectSafetyTests(TestCase):
 
 DIRECT_CAMPAIGN = {
     "brand": "지원형 브랜드",
-    "category": "생활·리빙",
     "objective": "브랜드·제품 인지도",
     "audience": "상관 없음",
     "budget_min": 1000000,
     "budget_max": 2000000,
-    "format": "롱폼 영상 PPL",
     "schedule": "협의",
     "deliverables": "영상 1건",
     "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -348,7 +336,7 @@ DIRECT_CAMPAIGN = {
 }
 
 DIRECT_PITCH = {
-    "creator_fee": 1200000,
+    "creator_fee_min": 1200000, "creator_fee_max": 1200000,
     "idea": "지원 아이디어",
     "available_schedule": "지원 일정",
     "shared_fields": ["summary"],
@@ -379,8 +367,6 @@ class DirectMarketTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -421,8 +407,6 @@ class DirectMarketTests(TestCase):
         CollaborationProfile.objects.create(
             channel=channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         return channel
@@ -480,7 +464,7 @@ class DirectMarketTests(TestCase):
             mode="DIRECT",
             published_at=None,
             title="비공개 캠페인",
-            **{**DIRECT_CAMPAIGN, "format": "Shorts"},
+            **{**DIRECT_CAMPAIGN, "budget_min": 5000000, "budget_max": 6000000},
         )
         payload = self.creator.get("/api/matching/discover/").json()
         self.assertEqual(payload["total"], 2)
@@ -495,16 +479,16 @@ class DirectMarketTests(TestCase):
         self.assertEqual(company["name"], "지원형기업")
         self.assertNotIn("manager@market.example.com", json.dumps(company))
         self.assertEqual(
-            self.creator.get("/api/matching/discover/?category=게임").json()["total"], 0
+            self.creator.get("/api/matching/discover/?keyword=없는키워드").json()["total"], 0
         )
-        shorts = self.creator.get("/api/matching/discover/?format=Shorts").json()
-        self.assertEqual([entry["kind"] for entry in shorts["items"]], ["company"])
+        pricey = self.creator.get("/api/matching/discover/?budget_min=5000000").json()
+        self.assertEqual([entry["kind"] for entry in pricey["items"]], ["company"])
         hidden.published_at = timezone.now()
         hidden.save()
-        published = self.creator.get("/api/matching/discover/?format=Shorts").json()
+        published = self.creator.get("/api/matching/discover/?budget_min=5000000").json()
         self.assertEqual(published["total"], 2)
         self.assertEqual(
-            self.creator.get("/api/matching/discover/?category=없는업종").status_code, 400
+            self.creator.get("/api/matching/discover/?budget_min=x").status_code, 400
         )
         page = self.creator.get("/api/matching/discover/?limit=1&offset=1").json()
         self.assertEqual((page["total"], len(page["items"])), (3, 1))
@@ -580,7 +564,7 @@ class DirectMarketTests(TestCase):
         CollaborationProfile.objects.filter(channel=self.channel).update(available=False)
         self.assertEqual(self.apply().status_code, 400)
         CollaborationProfile.objects.filter(channel=self.channel).update(available=True)
-        self.assertEqual(self.apply(creator_fee=0).status_code, 400)
+        self.assertEqual(self.apply(creator_fee_min=0, creator_fee_max=0).status_code, 400)
         self.assertEqual(self.apply(shared_fields=["unknown"]).status_code, 400)
         self.business.status = "UNVERIFIED"
         self.business.save()
@@ -645,7 +629,7 @@ class DirectMarketTests(TestCase):
 
     def test_operator_cannot_send_a_direct_offer(self):
         offer = MatchOffer.objects.create(
-            campaign=self.campaign, channel=self.channel, proposed_fee=1000000,
+            campaign=self.campaign, channel=self.channel, proposed_fee_min=1000000, proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=3),
         )
         from django.core.exceptions import ValidationError
@@ -791,8 +775,6 @@ class DirectNegotiationTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -910,8 +892,6 @@ class DirectNegotiationTests(TestCase):
         CollaborationProfile.objects.create(
             channel=second,
             available=True,
-            formats="Shorts",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.assertEqual(
@@ -1122,8 +1102,6 @@ class DirectSeparationTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -1169,12 +1147,12 @@ class DirectSeparationTests(TestCase):
         offer_form = modelform_factory(
             MatchOffer,
             form=OfferAdminForm,
-            fields=["campaign", "channel", "proposed_fee", "expires_at", "operator_note", "final_terms"],
+            fields=["campaign", "channel", "proposed_fee_min", "proposed_fee_max", "expires_at", "operator_note", "final_terms"],
         )
         payload = {
             "campaign": self.campaign.pk,
             "channel": self.channel.pk,
-            "proposed_fee": 1000000,
+            "proposed_fee_min": 1000000, "proposed_fee_max": 1000000,
             "expires_at": (timezone.now() + timedelta(days=1)).isoformat(),
         }
         direct_new = offer_form(payload)
@@ -1190,8 +1168,8 @@ class DirectSeparationTests(TestCase):
             channel=self.channel,
             status="SELECTED",
             source="CREATOR_APPLIED",
-            proposed_fee=0,
-            creator_fee=1000000,
+            proposed_fee_min=0, proposed_fee_max=0,
+            creator_fee_min=1000000, creator_fee_max=1000000,
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )
@@ -1214,12 +1192,10 @@ class DirectSeparationTests(TestCase):
             "business": self.business.pk,
             "title": "분리 캠페인",
             "brand": "분리 브랜드",
-            "category": "생활·리빙",
             "objective": "브랜드·제품 인지도",
             "audience": "상관 없음",
             "budget_min": 1000000,
             "budget_max": 2000000,
-            "format": "롱폼 영상 PPL",
             "schedule": "협의",
             "deliverables": "영상 1건",
             "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -1283,7 +1259,7 @@ class DirectSeparationTests(TestCase):
             channel=second,
             status="APPLIED",
             source="CREATOR_APPLIED",
-            creator_fee=1000000,
+            creator_fee_min=1000000, creator_fee_max=1000000,
             share_consented_at=timezone.now(),
             expires_at=timezone.now() - timedelta(minutes=1),
         )
@@ -1318,8 +1294,6 @@ class DirectTrustTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -1364,7 +1338,7 @@ class DirectTrustTests(TestCase):
             channel=self.channel,
             status="CONFIRMED",
             progress="NONE",
-            proposed_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )
@@ -1376,7 +1350,7 @@ class DirectTrustTests(TestCase):
             channel=self.channel,
             status="CONFIRMED",
             progress="SETTLED",
-            proposed_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )

@@ -33,7 +33,7 @@
 | `creator_youtube_connected` | `creators/views.py` `confirm_connection` | `surface`, `channel_count` | 채널 ID는 싣지 않음 |
 | `advertiser_waitlist_submitted` | `matching/views.py` `submit_waitlist` | `surface` | 재신청이면 다시 찍힘 |
 | `business_verified` | `matching/admin.py` 기업 승인 저장 | `surface=advertiser`, `role=business` | 귀속은 기업 유저 |
-| `campaign_published` | `matching/views.py` `publish_campaign` (공개) | `surface`, `category`, `format`, `budget_min`, `budget_max`, `campaign_id` | 제목·브랜드·URL 제외 |
+| `campaign_published` | `matching/views.py` `publish_campaign` (공개) | `surface`, `budget_min`, `budget_max`, `campaign_id` | 제목·브랜드·URL 제외 |
 | `campaign_unpublished` | `publish_campaign` (비공개 전환) | `surface`, `campaign_id` | |
 | `campaign_closed` | `matching/views.py` `close_campaign` | `surface`, `campaign_id` | |
 | `offer_created` | `propose_creator`·`apply_campaign`·`pitch_company` | `surface`, `role`(행위자), `source`, `campaign_id`, `offer_id` | 제안·지원·역제안 모두 이 하나로. `source`는 `OPERATOR_SOURCED`·`CREATOR_APPLIED`·`BUSINESS_SOURCED`·`CREATOR_PITCHED` 중 하나 |

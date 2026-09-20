@@ -22,12 +22,10 @@ from .models import (
 
 DIRECT_CAMPAIGN = {
     "brand": "역제안 브랜드",
-    "category": "생활·리빙",
     "objective": "브랜드·제품 인지도",
     "audience": "상관 없음",
     "budget_min": 1000000,
     "budget_max": 2000000,
-    "format": "롱폼 영상 PPL",
     "schedule": "협의",
     "deliverables": "영상 1건",
     "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -59,11 +57,8 @@ class BusinessDirectoryTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            categories="생활·리빙",
-            formats="롱폼 영상 PPL",
             minimum_fee=500000,
             maximum_fee=1500000,
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -89,11 +84,8 @@ class BusinessDirectoryTests(TestCase):
         )
         defaults = {
             "available": True,
-            "categories": "게임",
-            "formats": "Shorts",
             "minimum_fee": 300000,
             "maximum_fee": 800000,
-            "availability": "제안별 협의",
             "consented_at": timezone.now(),
         }
         CollaborationProfile.objects.create(channel=channel, **{**defaults, **profile})
@@ -105,8 +97,6 @@ class BusinessDirectoryTests(TestCase):
         item = payload["creators"][0]
         self.assertEqual(item["title"], "탐색 채널")
         self.assertEqual(item["youtube_id"], "synthetic-directory-channel")
-        self.assertEqual(item["categories"], ["생활·리빙"])
-        self.assertEqual(item["formats"], ["롱폼 영상 PPL"])
         self.assertEqual((item["minimum_fee"], item["maximum_fee"]), (500000, 1500000))
         self.assertEqual(
             item["reputation"], {"completed_collabs": 0, "active_collabs": 0}
@@ -117,13 +107,11 @@ class BusinessDirectoryTests(TestCase):
     def test_directory_filters_and_pagination(self):
         self.make_channel("second-directory-channel")
         self.assertEqual(
-            self.brand.get("/api/business/creators/?category=게임").json()["total"], 1
+            self.brand.get("/api/business/creators/?keyword=second-directory-channel").json()["total"],
+            1,
         )
         self.assertEqual(
-            self.brand.get("/api/business/creators/?format=Shorts").json()["total"], 1
-        )
-        self.assertEqual(
-            self.brand.get("/api/business/creators/?category=뷰티·패션").json()["total"],
+            self.brand.get("/api/business/creators/?fee_min=100000&fee_max=200000").json()["total"],
             0,
         )
         page = self.brand.get("/api/business/creators/?limit=1&offset=1").json()
@@ -179,7 +167,7 @@ class BusinessDirectoryTests(TestCase):
             channel=self.channel,
             status="SENT",
             source="BUSINESS_SOURCED",
-            proposed_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=14),
         )
         payload = self.brand.get(
@@ -224,11 +212,8 @@ class BusinessProposalTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            categories="생활·리빙",
-            formats="롱폼 영상 PPL",
             minimum_fee=500000,
             maximum_fee=1500000,
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -254,7 +239,7 @@ class BusinessProposalTests(TestCase):
         payload = {
             "campaign_id": str(self.campaign.pk),
             "channel_id": str(self.channel.pk),
-            "proposed_fee": 1000000,
+            "proposed_fee_min": 1000000, "proposed_fee_max": 1000000,
             "business_note": "역제안 메시지",
         }
         payload.update(extra)
@@ -270,7 +255,7 @@ class BusinessProposalTests(TestCase):
             offer.pk,
             {
                 "action": "interested",
-                "creator_fee": 1000000,
+                "creator_fee_min": 1000000, "creator_fee_max": 1000000,
                 "idea": "수락 아이디어",
                 "available_schedule": "수락 일정",
                 "shared_fields": ["summary"],
@@ -299,7 +284,7 @@ class BusinessProposalTests(TestCase):
         self.assertIsNone(outbox[0]["creator_reputation"])
 
     def test_propose_guards(self):
-        self.assertEqual(self.propose(proposed_fee=0).status_code, 400)
+        self.assertEqual(self.propose(proposed_fee_min=0, proposed_fee_max=0).status_code, 400)
         self.assertEqual(self.propose(business_note="").status_code, 400)
         self.assertEqual(self.propose(business_note="가" * 5001).status_code, 400)
         self.assertEqual(self.propose(campaign_id="not-a-uuid").status_code, 400)

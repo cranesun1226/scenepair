@@ -71,7 +71,9 @@ def ensure_sourceable(offer):
         or not offer.channel.collaboration.available
     ):
         raise ValidationError("채널 연결과 매칭 참여 동의를 확인해 주세요.")
-    if offer.expires_at <= timezone.now() or offer.proposed_fee <= 0:
+    if offer.expires_at <= timezone.now() or (
+        (offer.proposed_fee_min or 0) <= 0 and (offer.proposed_fee_max or 0) <= 0
+    ):
         raise ValidationError("미래의 응답 기한과 양수의 제안 보수가 필요합니다.")
 
 

@@ -240,12 +240,10 @@ class HookFiringTests(TestCase):
         self.campaign = Campaign.objects.create(
             business=self.business,
             brand="측정 브랜드",
-            category="생활",
             objective="인지도",
             audience="무관",
             budget_min=1000000,
             budget_max=2000000,
-            format="롱폼",
             schedule="협의",
             deliverables="영상 1건",
             rights="없음",
@@ -257,7 +255,7 @@ class HookFiringTests(TestCase):
             channel=self.channel,
             status="SENT",
             source="BUSINESS_SOURCED",
-            proposed_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=3),
         )
         self.brand = Client(HTTP_HOST="localhost:3200")

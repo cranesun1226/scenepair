@@ -21,12 +21,10 @@ from .services import housekeeping
 
 PITCH_CAMPAIGN = {
     "brand": "역제안 테스트 브랜드",
-    "category": "생활·리빙",
     "objective": "브랜드·제품 인지도",
     "audience": "상관 없음",
     "budget_min": 1000000,
     "budget_max": 2000000,
-    "format": "롱폼 영상 PPL",
     "schedule": "협의",
     "deliverables": "영상 1건",
     "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -34,9 +32,8 @@ PITCH_CAMPAIGN = {
 }
 
 PITCH_BODY = {
-    "category": "생활·리빙",
-    "format": "롱폼 영상 PPL",
-    "creator_fee": 1200000,
+    "creator_fee_min": 1000000,
+    "creator_fee_max": 1500000,
     "idea": "역제안 아이디어",
     "available_schedule": "10월 중순 공개 가능",
     "shared_fields": ["summary"],
@@ -73,11 +70,8 @@ def make_channel(user, youtube_id, title, subscriber_count="12000", **profile):
     )
     defaults = {
         "available": True,
-        "categories": "생활·리빙",
-        "formats": "롱폼 영상 PPL",
         "minimum_fee": 500000,
         "maximum_fee": 1500000,
-        "availability": "제안별 협의",
         "consented_at": timezone.now(),
     }
     CollaborationProfile.objects.create(channel=channel, **{**defaults, **profile})
@@ -126,8 +120,8 @@ class DiscoverFeedTests(TestCase):
         )
         self.assertEqual(company["name"], "역제안기업")
         self.assertEqual(company["website"], "https://pitch.example.com")
-        self.assertEqual(company["categories"], ["생활·리빙"])
-        self.assertEqual(company["formats"], ["롱폼 영상 PPL"])
+        self.assertNotIn("categories", company)
+        self.assertNotIn("formats", company)
         self.assertEqual((company["budget_min"], company["budget_max"]), (1000000, 2000000))
         self.assertEqual(len(company["open_campaigns"]), 1)
         self.assertEqual(
@@ -144,7 +138,7 @@ class DiscoverFeedTests(TestCase):
             entry["company"] for entry in payload["items"]
             if entry["kind"] == "company" and entry["company"]["id"] == self.quiet.pk
         )
-        self.assertEqual(company["categories"], [])
+        self.assertNotIn("categories", company)
         self.assertEqual(company["open_campaigns"], [])
         self.assertIsNone(company["budget_min"])
 
@@ -166,9 +160,9 @@ class DiscoverFeedTests(TestCase):
 
     def test_shared_filters_and_ordering(self):
         self.assertEqual(
-            self.creator.get("/api/matching/discover/?category=게임").json()["total"], 0
+            self.creator.get("/api/matching/discover/?keyword=없는키워드").json()["total"], 0
         )
-        payload = self.creator.get("/api/matching/discover/?category=생활·리빙&format=롱폼 영상 PPL").json()
+        payload = self.creator.get("/api/matching/discover/?keyword=역제안").json()
         self.assertEqual(payload["total"], 2)
         self.assertEqual(
             self.creator.get("/api/matching/discover/?keyword=조용한").json()["total"], 1
@@ -180,14 +174,14 @@ class DiscoverFeedTests(TestCase):
         ordered = self.creator.get("/api/matching/discover/?ordering=budget_desc").json()["items"]
         self.assertEqual(ordered[0]["kind"], "campaign")
         self.assertEqual(self.creator.get("/api/matching/discover/?ordering=nope").status_code, 400)
-        self.assertEqual(self.creator.get("/api/matching/discover/?category=없는업종").status_code, 400)
+        self.assertEqual(self.creator.get("/api/matching/discover/?budget_min=x").status_code, 400)
         page = self.creator.get("/api/matching/discover/?limit=2&offset=2").json()
         self.assertEqual((page["total"], len(page["items"])), (3, 1))
 
     def test_hide_contacted_covers_applications_and_pitches(self):
         MatchOffer.objects.create(
             campaign=self.campaign, channel=self.channel, status="APPLIED", source="CREATOR_APPLIED",
-            creator_fee=1500000, share_consented_at=timezone.now(),
+            creator_fee_min=1500000, creator_fee_max=1500000, share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=14),
         )
         other_campaign = Campaign.objects.create(
@@ -202,7 +196,7 @@ class DiscoverFeedTests(TestCase):
         )
         MatchOffer.objects.create(
             campaign=other_campaign, channel=self.channel, status="APPLIED", source="CREATOR_PITCHED",
-            creator_fee=150000, share_consented_at=timezone.now(),
+            creator_fee_min=150000, creator_fee_max=150000, share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=14),
         )
         payload = self.creator.get("/api/matching/discover/?hide_contacted=1").json()
@@ -231,12 +225,11 @@ class CreatorDirectoryFilterTests(TestCase):
         self.channel = make_channel(self.creator_user, "synthetic-filter-a", "가 채널", "12000")
         make_channel(
             self.creator_user, "synthetic-filter-b", "나 채널", "800",
-            categories="게임", formats="Shorts", minimum_fee=100000, maximum_fee=200000,
-            availability="상시 가능",
+            minimum_fee=100000, maximum_fee=200000,
         )
         make_channel(
             self.creator_user, "synthetic-filter-c", "다 채널", None,
-            minimum_fee=5000000, maximum_fee=None, availability="2026-10-01 ~ 2026-10-31",
+            minimum_fee=5000000, maximum_fee=None,
         )
         self.campaign = Campaign.objects.create(
             business=self.business,
@@ -264,15 +257,11 @@ class CreatorDirectoryFilterTests(TestCase):
         self.assertEqual(item["subscriber_count"], "12000")
         self.assertEqual(item["video_count"], "48")
 
-    def test_fee_overlap_and_availability(self):
+    def test_fee_overlap(self):
         total, titles = self.titles("?fee_min=100000&fee_max=300000")
         self.assertEqual((total, titles), (1, ["나 채널"]))
         total, _ = self.titles("?fee_min=6000000")
         self.assertEqual(total, 1)
-        total, titles = self.titles("?availability=상시 가능")
-        self.assertEqual((total, titles), (1, ["나 채널"]))
-        total, titles = self.titles("?availability=기간 지정")
-        self.assertEqual((total, titles), (1, ["다 채널"]))
         self.assertEqual(self.brand.get("/api/business/creators/?fee_min=5&fee_max=1").status_code, 400)
 
     def test_subscriber_filter_and_ordering(self):
@@ -292,7 +281,8 @@ class CreatorDirectoryFilterTests(TestCase):
             channel=self.channel,
             status="SENT",
             source="BUSINESS_SOURCED",
-            proposed_fee=1000000,
+            proposed_fee_min=1000000,
+            proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=14),
         )
         total, titles = self.titles(f"?hide_contacted=1&campaign_id={self.campaign.pk}")
@@ -335,13 +325,13 @@ class PitchTests(TestCase):
         payload = response.json()
         offer = MatchOffer.objects.get(pk=payload["offer"]["id"])
         self.assertEqual((offer.status, offer.source), ("APPLIED", "CREATOR_PITCHED"))
-        self.assertEqual(offer.creator_fee, 1200000)
+        self.assertEqual((offer.creator_fee_min, offer.creator_fee_max), (1000000, 1500000))
         self.assertIsNotNone(offer.share_consented_at)
         campaign = offer.campaign
         self.assertEqual(campaign.origin, "PITCH")
         self.assertEqual(campaign.status, "RECEIVED")
         self.assertIsNone(campaign.published_at)
-        self.assertEqual((campaign.budget_min, campaign.budget_max), (1200000, 1200000))
+        self.assertEqual((campaign.budget_min, campaign.budget_max), (1000000, 1500000))
         self.assertEqual(payload["offer"]["next_action"]["label"], "역제안 검토")
         self.assertEqual(payload["campaign"]["origin"], "PITCH")
         mine = self.creator.get("/api/matching/offers/").json()["offers"]
@@ -368,9 +358,8 @@ class PitchTests(TestCase):
 
     def test_pitch_guards(self):
         self.assertEqual(self.pitch(channel_id="not-a-uuid").status_code, 400)
-        self.assertEqual(self.pitch(category="없는업종").status_code, 400)
-        self.assertEqual(self.pitch(format="없는형식").status_code, 400)
-        self.assertEqual(self.pitch(creator_fee=0).status_code, 400)
+        self.assertEqual(self.pitch(creator_fee_min=0, creator_fee_max=0).status_code, 400)
+        self.assertEqual(self.pitch(creator_fee_min=2000000, creator_fee_max=1000000).status_code, 400)
         self.channel.status = "PAUSED"
         self.channel.save()
         self.assertEqual(self.pitch().status_code, 403)
@@ -432,7 +421,7 @@ class PitchTests(TestCase):
             self.creator,
             f"/api/matching/campaigns/{campaign.pk}/apply/",
             {
-                "channel_id": str(self.channel.pk), "creator_fee": 900000,
+                "channel_id": str(self.channel.pk), "creator_fee_min": 900000, "creator_fee_max": 900000,
                 "idea": "일반 지원", "available_schedule": "협의", "shared_fields": [],
             },
         )

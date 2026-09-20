@@ -4,7 +4,6 @@ from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
 
-from .constants import CATEGORIES, CONTENT_FORMATS
 from .models import BusinessAccount, MatchOffer
 from .services import ACTIVE_CAMPAIGNS, business_reputation
 
@@ -36,22 +35,6 @@ def blocked_user_ids(user):
     ) | set(Block.objects.filter(blocked_user=user).values_list("user_id", flat=True))
 
 
-def split_choices(raw):
-    return [item.strip() for item in str(raw or "").split(",") if item.strip()]
-
-
-def validate_categories(values):
-    if any(item not in CATEGORIES for item in values):
-        raise ValidationError("업종을 목록에서 선택해 주세요.")
-    return values
-
-
-def validate_formats(values):
-    if any(item not in CONTENT_FORMATS for item in values):
-        raise ValidationError("콘텐츠 형식을 목록에서 선택해 주세요.")
-    return values
-
-
 def parse_optional_int(raw, label):
     if raw is None or str(raw).strip() == "":
         return None
@@ -66,8 +49,6 @@ def parse_optional_int(raw, label):
 
 def parse_discover_params(params):
     """통합 탐색 피드의 검색 조건. 캠페인이든 기업이든 같은 조건으로 건다."""
-    categories = validate_categories(split_choices(params.get("category", "")))
-    formats = validate_formats(split_choices(params.get("format", "")))
     keyword = str(params.get("keyword", "")).strip()[:120]
     budget_min = parse_optional_int(params.get("budget_min"), "최소 예산")
     budget_max = parse_optional_int(params.get("budget_max"), "최대 예산")
@@ -79,8 +60,6 @@ def parse_discover_params(params):
         raise ValidationError("정렬 조건을 확인해 주세요.")
     limit, offset = parse_page(params)
     return {
-        "categories": categories,
-        "formats": formats,
         "keyword": keyword,
         "budget_min": budget_min,
         "budget_max": budget_max,
@@ -175,14 +154,10 @@ def company_queryset(user):
 def company_item(business, campaigns, my_pitch=None):
     """기업 디렉터리 1행. 담당자 연락처는 절대 싣지 않는다."""
     live = [c for c in campaigns if c.status != "DRAFT"]
-    categories = sorted({c.category for c in live if c.category})
-    formats = sorted({c.format for c in live if c.format})
     open_campaigns = [
         {
             "id": str(c.pk),
             "title": c.title or c.brand,
-            "category": c.category,
-            "format": c.format,
             "budget_min": c.budget_min,
             "budget_max": c.budget_max,
         }
@@ -197,8 +172,6 @@ def company_item(business, campaigns, my_pitch=None):
         "website": business.website,
         "verification": business.get_status_display(),
         "reputation": business_reputation(business),
-        "categories": categories,
-        "formats": formats,
         "budget_min": min((c.budget_min for c in live), default=None),
         "budget_max": max((c.budget_max for c in live), default=None),
         "open_campaigns": open_campaigns,

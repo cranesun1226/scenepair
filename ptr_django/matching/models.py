@@ -78,13 +78,8 @@ class CollaborationProfile(models.Model):
         related_name="collaboration",
     )
     available = models.BooleanField("매칭 참여", default=False)
-    categories = models.CharField("협업 가능 업종", max_length=300, blank=True)
-    excluded_categories = models.CharField("제외 업종", max_length=300, blank=True)
     minimum_fee = models.PositiveBigIntegerField("최소 희망 보수(원)", default=0)
     maximum_fee = models.PositiveBigIntegerField("최대 희망 보수(원)", null=True, blank=True)
-    formats = models.CharField("가능한 콘텐츠 형식", max_length=120, blank=True)
-    availability = models.CharField("가능 일정", max_length=300, blank=True)
-    notes = models.TextField("협업 조건", blank=True)
     consented_at = models.DateTimeField("조건 공유 동의 시각", null=True, blank=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
 
@@ -126,12 +121,10 @@ class Campaign(models.Model):
     title = models.CharField("요청 제목", max_length=120, blank=True)
     brand = models.CharField("브랜드·제품", max_length=120)
     product_url = models.URLField("제품 URL", blank=True)
-    category = models.CharField("업종", max_length=80)
     objective = models.CharField("캠페인 목표", max_length=300)
     audience = models.CharField("목표 시청자", max_length=300)
     budget_min = models.PositiveBigIntegerField("최소 총예산(원)")
     budget_max = models.PositiveBigIntegerField("최대 총예산(원)")
-    format = models.CharField("콘텐츠 형식", max_length=80)
     schedule = models.CharField("희망 일정", max_length=300)
     deliverables = models.TextField("산출물·필수 메시지")
     rights = models.TextField("콘텐츠 활용 범위")
@@ -275,8 +268,16 @@ class MatchOffer(models.Model):
     source = models.CharField(
         "제안 출처", max_length=16, choices=Source, default=Source.OPERATOR_SOURCED
     )
-    proposed_fee = models.PositiveBigIntegerField("제안 보수(원)", default=0)
-    creator_fee = models.PositiveBigIntegerField("유튜버 희망 보수(원)", null=True, blank=True)
+    proposed_fee_min = models.PositiveBigIntegerField("제안 보수 최소(원)", default=0)
+    proposed_fee_max = models.PositiveBigIntegerField(
+        "제안 보수 최대(원)", default=0, null=True, blank=True
+    )
+    creator_fee_min = models.PositiveBigIntegerField(
+        "유튜버 희망 보수 최소(원)", null=True, blank=True
+    )
+    creator_fee_max = models.PositiveBigIntegerField(
+        "유튜버 희망 보수 최대(원)", null=True, blank=True
+    )
     idea = models.TextField("콘텐츠 아이디어·응답", blank=True)
     available_schedule = models.CharField("유튜버 가능 일정", max_length=300, blank=True)
     operator_note = models.TextField("유튜버에게 전달할 제안 안내", blank=True)

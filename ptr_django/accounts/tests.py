@@ -685,12 +685,10 @@ class WithdrawalTests(TestCase):
         return Campaign.objects.create(
             business=business,
             brand="검증 브랜드",
-            category="검증 업종",
             objective="검증 목표",
             audience="검증 시청자",
             budget_min=10000,
             budget_max=20000,
-            format="검증 형식",
             schedule="검증 일정",
             deliverables="검증 산출물",
             rights="검증 활용 범위",

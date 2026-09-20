@@ -62,8 +62,6 @@ def anonymize_for_withdrawal(user):
         available=False,
         minimum_fee=0,
         maximum_fee=None,
-        availability="",
-        notes="",
     )
     for business in BusinessAccount.objects.filter(user=user):
         business.name = "탈퇴한 기업"
