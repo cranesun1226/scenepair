@@ -1,0 +1,52 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block bodyclass %}{{ block.super }} operations-search-page{% endblock %}
+{% block nav-breadcrumbs %}
+  <nav aria-label="{% translate 'Breadcrumbs' %}"><div class="breadcrumbs"><a href="{% url 'admin:index' %}">운영 홈</a> › 통합 검색</div></nav>
+{% endblock %}
+
+{% block content %}
+<div id="content-main" class="ops-search-page">
+  <section class="ops-search-panel">
+    <p class="ops-eyebrow">GLOBAL SEARCH</p>
+    <h1>통합 검색</h1>
+    <p>회원 이름·아이디·이메일, 기업명·담당자, 캠페인명·브랜드, 채널명·ID를 함께 찾습니다.</p>
+    <form class="ops-search ops-search--wide" method="get" role="search">
+      <label for="operations-search-page">검색어</label>
+      <div>
+        <input id="operations-search-page" name="q" type="search" minlength="2" value="{{ query }}" autofocus placeholder="두 글자 이상 입력">
+        <button type="submit">검색</button>
+      </div>
+    </form>
+  </section>
+
+  {% if query and not has_query %}
+    <div class="messagelist"><div class="warning">검색어를 두 글자 이상 입력해 주세요.</div></div>
+  {% elif has_query %}
+    <section class="ops-search-results" aria-live="polite">
+      <div class="ops-section-heading">
+        <h2>“{{ query }}” 검색 결과</h2>
+        <p>{{ results|length }}개 객체</p>
+      </div>
+      {% if results %}
+        <ul>
+          {% for result in results %}
+            <li>
+              <a href="{{ result.url }}">
+                <span class="ops-result-kind">{{ result.kind }}</span>
+                <strong>{{ result.title }}</strong>
+                <small>{{ result.subtitle }}</small>
+                <span aria-hidden="true">→</span>
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="ops-empty">일치하는 객체가 없습니다. 이름 일부나 이메일로 다시 검색해 보세요.</div>
+      {% endif %}
+    </section>
+  {% endif %}
+</div>
+{% endblock %}
+

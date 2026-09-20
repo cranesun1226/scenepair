@@ -1,0 +1,34 @@
+{% extends "admin/base_site.html" %}
+{% load admin_urls i18n %}
+
+{% block nav-breadcrumbs %}
+  <nav aria-label="{% translate 'Breadcrumbs' %}"><div class="breadcrumbs"><a href="{% url 'admin:index' %}">운영 홈</a> › <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a> › 확인</div></nav>
+{% endblock %}
+
+{% block content %}
+<div id="content-main" class="ops-confirmation">
+  <div class="ops-confirmation-card{% if danger %} ops-confirmation-card--danger{% endif %}">
+    <p class="ops-eyebrow">CONFIRM OPERATION</p>
+    <h1>{{ title }}</h1>
+    <p>{{ message }}</p>
+    <h2>대상 객체 · 총 {{ object_count }}개</h2>
+    {% if object_count > preview_limit %}
+      <p class="ops-confirmation-notice">목록에는 앞 {{ preview_limit }}개만 표시되며, 실행하면 선택한 {{ object_count }}개 전체에 적용됩니다.</p>
+    {% endif %}
+    <ul>
+      {% for object in queryset %}<li>{{ object }}</li>{% endfor %}
+    </ul>
+    <form method="post">
+      {% csrf_token %}
+      {% for value in selected %}<input type="hidden" name="{{ action_checkbox_name|default:'_selected_action' }}" value="{{ value }}">{% empty %}{% for object in queryset %}<input type="hidden" name="_selected_action" value="{{ object.pk }}">{% endfor %}{% endfor %}
+      <input type="hidden" name="action" value="{{ action_name }}">
+      <input type="hidden" name="confirm_action" value="{{ action_name }}">
+      <input type="hidden" name="select_across" value="{{ select_across }}">
+      <div class="submit-row">
+        <a class="button cancel-link" href="{% url opts|admin_urlname:'changelist' %}">취소</a>
+        <button type="submit"{% if danger %} class="deletelink-box"{% endif %}>{{ confirm_label }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "admin/base.html" %}
+{% load i18n static %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title }}{% endblock %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'admin/css/operations.css' %}">
+{% endblock %}
+
+{% block branding %}
+  <div id="site-name">
+    <a href="{% url 'admin:index' %}">{{ site_header }}</a>
+    <span class="ops-brand-subtitle">안전한 운영과 빠른 대응</span>
+  </div>
+  {% if user.is_anonymous %}{% include "admin/color_theme_toggle.html" %}{% endif %}
+{% endblock %}
+
+{% block nav-global %}
+  {% if user.is_authenticated and user.is_staff %}
+    <nav class="ops-global-nav" aria-label="운영 바로가기">
+      <a href="{% url 'admin:index' %}">운영 홈</a>
+      <a href="{% url 'admin:operations_search' %}">통합 검색</a>
+    </nav>
+  {% endif %}
+{% endblock %}
+
