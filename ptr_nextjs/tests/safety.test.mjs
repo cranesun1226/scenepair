@@ -15,21 +15,21 @@ test("사유 미선택과 초과 내용을 전송 전에 막는다", () => {
   assert.equal(validateReportInput({ reason: "SPAM", detail: "도배가 계속됩니다" }), "");
 });
 
-test("지원 보수·아이디어·일정·공유 항목을 전송 전에 검증한다", () => {
-  const valid = { feeMin: 100000, feeMax: 1000000, idea: "아이디어", schedule: "10월", sharedFields: ["summary"] };
+test("지원 보수·유형·아이디어·일정·공유 항목을 전송 전에 검증한다", () => {
+  const valid = { fee: 100000, pplType: "PLANNED", idea: "아이디어", schedule: "10월", sharedFields: ["summary"] };
   assert.equal(validateApplicationInput(valid), "");
-  assert.equal(validateApplicationInput({ ...valid, feeMin: "" }), "희망 보수 최소 금액을 입력해 주세요.");
-  assert.equal(validateApplicationInput({ ...valid, feeMax: 100 }), "희망 보수 최대 금액은 최소 금액 이상으로 입력해 주세요.");
+  assert.equal(validateApplicationInput({ ...valid, fee: 0 }), "희망 보수 확정가를 1원 이상으로 입력해 주세요.");
+  assert.equal(validateApplicationInput({ ...valid, pplType: "BOGUS" }), "PPL 유형을 선택해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, idea: "" }), "콘텐츠 아이디어를 1~5000자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, schedule: " ".repeat(301) }), "가능 일정을 1~300자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, sharedFields: ["unknown"] }), "공유 항목을 확인해 주세요.");
 });
 
 test("역제안 채널을 지원 검증보다 먼저 확인한다", () => {
-  const valid = { channelId: "channel-1", feeMin: 100000, feeMax: 1000000, idea: "아이디어", schedule: "10월", sharedFields: [] };
+  const valid = { channelId: "channel-1", fee: 100000, pplType: "SHORTS", idea: "아이디어", schedule: "10월", sharedFields: [] };
   assert.equal(validatePitchInput(valid), "");
   assert.equal(validatePitchInput({ ...valid, channelId: "" }), "역제안할 채널을 선택해 주세요.");
-  assert.equal(validatePitchInput({ ...valid, feeMin: 2000000 }), "희망 보수 최대 금액은 최소 금액 이상으로 입력해 주세요.");
+  assert.equal(validatePitchInput({ ...valid, pplType: "" }), "PPL 유형을 선택해 주세요.");
 });
 
 test("직접 제안 보수·메시지를 전송 전에 검증한다", () => {

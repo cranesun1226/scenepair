@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { channelTitle, number, timestamp, type Channel } from "@/lib/creator-api";
 import { matchingApi, type DirectoryCompany, type DiscoverItem, type MarketCampaign, type Offer } from "@/lib/matching-api";
-import { feeRangeLabel } from "@/lib/matching-options";
+import { PPL_TYPES, feeRangeLabel } from "@/lib/matching-options";
 import { SHARED_DATA_OPTIONS, companyReputationLabel, validateApplicationInput, validatePitchInput } from "@/lib/safety";
+import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
 import { Badge, Select } from "./ui";
 
@@ -49,7 +50,8 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   const [success, setSuccess] = useState("");
   const [successOffer, setSuccessOffer] = useState("");
   const [channelId, setChannelId] = useState("");
-  const [range, setRange] = useState<FeeRange>({ min: "", max: "" });
+  const [fee, setFee] = useState("");
+  const [pplType, setPplType] = useState("");
   const [idea, setIdea] = useState("");
   const [schedule, setSchedule] = useState("");
   const [shared, setShared] = useState<string[]>([]);
@@ -77,7 +79,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   }, [reload, retry]);
 
   useEffect(() => {
-    setRange({ min: "", max: "" }); setIdea(""); setSchedule(""); setShared([]);
+    setFee(""); setPplType(""); setIdea(""); setSchedule(""); setShared([]);
   }, [selected]);
 
   useEffect(() => {
@@ -116,21 +118,20 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   async function submitApply(event: React.FormEvent) {
     event.preventDefault();
     if (!campaign || busy) return;
-    const feeMin = range.min === "" ? NaN : Number(range.min);
-    const feeMax = range.max === "" ? null : Number(range.max);
-    const invalid = validateApplicationInput({ feeMin, feeMax, idea, schedule, sharedFields: shared });
+    const amount = fee === "" ? NaN : Number(fee);
+    const invalid = validateApplicationInput({ fee: amount, pplType, idea, schedule, sharedFields: shared });
     if (invalid || !channelId) { setError(invalid || "지원할 채널을 선택해 주세요."); return; }
     setBusy(true); setError(""); setSuccess("");
     try {
       const result = await matchingApi<{ offer: Offer }>(`matching/campaigns/${campaign.id}/apply/`, csrf, {
         channel_id: channelId,
-        creator_fee_min: feeMin,
-        creator_fee_max: feeMax,
+        creator_fee: amount,
+        ppl_type: pplType,
         idea: idea.trim(),
         available_schedule: schedule.trim(),
         shared_fields: shared,
       });
-      setRange({ min: "", max: "" }); setIdea(""); setSchedule(""); setShared([]);
+      setFee(""); setPplType(""); setIdea(""); setSchedule(""); setShared([]);
       setSuccess("캠페인에 지원했습니다. 기업이 검토하면 채팅에서 이어서 협의합니다.");
       setSuccessOffer(result.offer.id);
       await reload();
@@ -142,22 +143,21 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   async function submitPitch(event: React.FormEvent) {
     event.preventDefault();
     if (!company || busy) return;
-    const feeMin = range.min === "" ? NaN : Number(range.min);
-    const feeMax = range.max === "" ? null : Number(range.max);
-    const invalid = validatePitchInput({ channelId, feeMin, feeMax, idea, schedule, sharedFields: shared });
+    const amount = fee === "" ? NaN : Number(fee);
+    const invalid = validatePitchInput({ channelId, fee: amount, pplType, idea, schedule, sharedFields: shared });
     if (invalid) { setError(invalid); return; }
     setBusy(true); setError(""); setSuccess("");
     try {
       const result = await matchingApi<{ offer: Offer }>(`matching/companies/${company.id}/pitch/`, csrf, {
         channel_id: channelId,
-        creator_fee_min: feeMin,
-        creator_fee_max: feeMax,
+        creator_fee: amount,
+        ppl_type: pplType,
         idea: idea.trim(),
         available_schedule: schedule.trim(),
         shared_fields: shared,
         client_key: crypto.randomUUID(),
       });
-      setRange({ min: "", max: "" }); setIdea(""); setSchedule(""); setShared([]);
+      setFee(""); setPplType(""); setIdea(""); setSchedule(""); setShared([]);
       setSuccess("기업에 역제안을 보냈습니다. 수락 전에도 채팅에서 조건을 협의할 수 있습니다.");
       setSuccessOffer(result.offer.id);
       await reload();
@@ -170,11 +170,10 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
     <form className="market-filters" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
-      <label className="filter-keyword">검색<input value={keyword} disabled={busy} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="제목·브랜드·기업명" /></label>
+      <div className="market-keyword-search"><label className="filter-keyword">검색<input value={keyword} disabled={busy} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="제목·브랜드·기업명" /></label><button className="button quiet" type="submit" disabled={busy}>검색</button></div>
       <FeeRangePicker label="예산 범위" value={budgetRange} disabled={busy} resetLabel="전체" onChange={value => { setBudgetRange(value); resetPage(); }} />
       <Select id="discover-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={ORDERINGS} />
       <label className="consent"><input type="checkbox" className="check" checked={hideContacted} disabled={busy} onChange={e => { setHideContacted(e.target.checked); resetPage(); }} /><span>진행 중 제외</span></label>
-      <button className="button quiet" type="submit" disabled={busy}>검색</button>
     </form>
     {loading ? <p role="status">협업 기회를 불러오고 있습니다…</p> : items.length ? <div className="market-layout">
       <div className="market-list" role="group" aria-label="협업 기회 목록">
@@ -205,7 +204,8 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
         {applied ? <div role="status" className="setup-notice notice-action"><span>지원 상태: {campaign.my_application!.status_label} · 채팅에서 기업과 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${campaign.my_application!.offer_id}`)}>채팅에서 이어하기</button></div> : !channelId ? <p className="setup-notice">지원하려면 <button type="button" className="inline-action" onClick={onConnectChannel}>채널 탭에서 YouTube 채널을 연결</button>하고 조건을 저장해 주세요.</p> : <form className="matching-form" onSubmit={submitApply}>
           <h4>{campaign.my_application ? "다시 지원하기" : "이 캠페인에 지원하기"}</h4>
           <Select id="discover-apply-channel" label="지원 채널" value={channelId} disabled={busy} onChange={setChannelId} options={channels.filter(channel => channel.status === "CONNECTED").map(channel => ({ value: channel.id, label: channelTitle(channel) }))} />
-          <FeeRangePicker label="희망 보수 범위" value={range} onChange={setRange} disabled={busy} />
+          <Select id="discover-apply-ppl-type" label="PPL 유형" value={pplType} disabled={busy} onChange={setPplType} options={PPL_TYPES} />
+          <ExactFeeInput label="희망 보수 확정가" value={fee} onChange={setFee} disabled={busy} />
           <label>콘텐츠 아이디어·조건<textarea required maxLength={5000} value={idea} onChange={e => setIdea(e.target.value)} placeholder="콘셉트·구성·소구 포인트" /></label>
           <label>가능 일정<input required maxLength={300} value={schedule} onChange={e => setSchedule(e.target.value)} placeholder="예: 10월 중순 공개 가능" /></label>
           <fieldset className="consent-fields"><legend>추가로 공유할 인증 데이터 (선택)</legend>{SHARED_DATA_OPTIONS.map(option => <label className="consent" key={option.value}><input type="checkbox" className="check" checked={shared.includes(option.value)} onChange={e => setShared(previous => e.target.checked ? [...previous, option.value] : previous.filter(item => item !== option.value))} /><span>{option.label}</span></label>)}</fieldset>
@@ -223,7 +223,8 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
         {pitched ? <div role="status" className="setup-notice notice-action"><span>역제안 상태: {company.my_pitch!.status_label} · 채팅에서 기업과 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${company.my_pitch!.offer_id}`)}>채팅에서 이어하기</button></div> : !channelId ? <p className="setup-notice">역제안하려면 <button type="button" className="inline-action" onClick={onConnectChannel}>채널 탭에서 YouTube 채널을 연결</button>하고 조건을 저장해 주세요.</p> : <form className="matching-form" onSubmit={submitPitch}>
           <h4>{company.my_pitch ? "다시 역제안하기" : "이 기업에 역제안하기"}</h4>
           <Select id="discover-pitch-channel" label="역제안 채널" value={channelId} disabled={busy} onChange={setChannelId} options={channels.filter(channel => channel.status === "CONNECTED").map(channel => ({ value: channel.id, label: channelTitle(channel) }))} />
-          <FeeRangePicker label="희망 보수 범위" value={range} onChange={setRange} disabled={busy} />
+          <Select id="discover-pitch-ppl-type" label="PPL 유형" value={pplType} disabled={busy} onChange={setPplType} options={PPL_TYPES} />
+          <ExactFeeInput label="희망 보수 확정가" value={fee} onChange={setFee} disabled={busy} />
           <label>PPL 아이디어·조건<textarea required maxLength={5000} value={idea} onChange={e => setIdea(e.target.value)} placeholder="콘셉트·구성·소구 포인트" /></label>
           <label>가능 일정<input required maxLength={300} value={schedule} onChange={e => setSchedule(e.target.value)} placeholder="예: 10월 중순 공개 가능" /></label>
           <fieldset className="consent-fields"><legend>추가로 공유할 인증 데이터 (선택)</legend>{SHARED_DATA_OPTIONS.map(option => <label className="consent" key={option.value}><input type="checkbox" className="check" checked={shared.includes(option.value)} onChange={e => setShared(previous => e.target.checked ? [...previous, option.value] : previous.filter(item => item !== option.value))} /><span>{option.label}</span></label>)}</fieldset>

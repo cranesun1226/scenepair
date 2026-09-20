@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { matchingApi, type Collaboration } from "@/lib/matching-api";
-import { validateFeeRange } from "@/lib/safety";
-import { FeeRangePicker, type FeeRange } from "./fee-range";
+import { validatePplPrices } from "@/lib/safety";
+import { PplPriceRows } from "./fee-exact";
 
 export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: { channelId?: string; csrf: string; channelStatus?: string; onChanged: () => Promise<void> }) {
   const [available, setAvailable] = useState(false);
-  const [range, setRange] = useState<FeeRange>({ min: "", max: "" });
+  const [prices, setPrices] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -19,16 +19,13 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: {
       : null;
     if (conditions && !signal?.aborted) {
       setAvailable(conditions.profile.available);
-      setRange({
-        min: conditions.profile.minimum_fee ? String(conditions.profile.minimum_fee) : "",
-        max: conditions.profile.maximum_fee ? String(conditions.profile.maximum_fee) : "",
-      });
+      setPrices(Object.fromEntries(Object.entries(conditions.profile.prices || {}).map(([code, amount]) => [code, String(amount)])));
     }
     await onChanged();
   }
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setAvailable(false); setRange({ min: "", max: "" }); setError(""); setSuccess("");
+    setLoading(true); setAvailable(false); setPrices({}); setError(""); setSuccess("");
     void reload(controller.signal)
       .catch(e => { if (!controller.signal.aborted) setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -39,14 +36,15 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: {
     event.preventDefault();
     setBusy(true); setError(""); setSuccess("");
     try {
+      const payload: Record<string, number> = {};
       if (available) {
-        const message = validateFeeRange(range.min === "" ? NaN : Number(range.min), range.max === "" ? null : Number(range.max), "희망 보수");
+        for (const [code, raw] of Object.entries(prices)) payload[code] = Number(raw);
+        const message = validatePplPrices(payload);
         if (message) throw new Error(message);
       }
       await matchingApi(`matching/channels/${channelId}/profile/save/`, csrf, {
         available,
-        minimum_fee: range.min === "" ? 0 : Number(range.min),
-        maximum_fee: range.max === "" ? null : Number(range.max),
+        prices: payload,
       });
       await reload();
       setSuccess("조건을 저장했습니다.");
@@ -57,6 +55,7 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: {
     }
   }
 
+  const needsPrices = available && Object.keys(prices).length === 0;
   const profileForm = <form className="matching-form" onSubmit={save}>
     <div className="switch-field">
       <button type="button" role="switch" aria-checked={available} aria-label="이 채널로 브랜드 매칭에 참여" className={available ? "switch active" : "switch"} disabled={channelStatus !== "CONNECTED"} onClick={() => setAvailable(previous => !previous)}>
@@ -67,7 +66,8 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: {
       </span>
     </div>
     {available ? <>
-      <FeeRangePicker label="희망 보수 범위 (필수)" value={range} onChange={setRange} disabled={busy} />
+      {needsPrices ? <p role="status" className="setup-notice">보수 입력 방식이 바뀌었습니다. 유형별 확정가를 다시 입력해야 기업 탐색에 노출됩니다.</p> : null}
+      <PplPriceRows value={prices} onChange={setPrices} disabled={busy} />
       <p className="action-consent">저장하면 조건에 맞는 캠페인 제안을 받거나 원하는 캠페인에 직접 지원할 수 있습니다. 기업에는 개별 제안·지원에서 공유를 승인한 정보만 전달됩니다.</p>
     </> : null}
     <button className="button primary" type="submit" disabled={busy}>{busy ? "저장 중…" : "조건 저장"}</button>
