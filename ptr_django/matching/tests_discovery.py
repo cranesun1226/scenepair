@@ -426,6 +426,22 @@ class PitchTests(TestCase):
         prefix = "business" if client == self.brand else "matching"
         return self.post(client, f"/api/{prefix}/offers/{offer_id}/action/", payload)
 
+    @patch("matching.views.MAX_CAMPAIGNS_PER_BUSINESS", 1)
+    @patch("matching.views.MAX_ACTIVE_PITCHES_PER_BUSINESS", 1)
+    def test_received_pitch_does_not_exhaust_business_campaign_quota(self):
+        self.assertEqual(self.pitch().status_code, 201)
+        response = self.post(self.brand, "/api/business/campaigns/save/", PITCH_CAMPAIGN)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(self.business.campaigns.filter(origin="BUSINESS").count(), 1)
+        self.assertEqual(self.post(self.brand, "/api/business/campaigns/save/", PITCH_CAMPAIGN).status_code, 400)
+
+    @patch("matching.views.MAX_ACTIVE_PITCHES_PER_BUSINESS", 1)
+    def test_closed_pitch_history_does_not_block_future_pitches(self):
+        offer_id = self.pitch().json()["offer"]["id"]
+        self.assertEqual(self.offer_action(self.brand, offer_id, {"action": "decline"}).status_code, 200)
+        self.assertEqual(self.pitch().status_code, 201)
+        self.assertEqual(self.business.campaigns.filter(origin="PITCH").count(), 2)
+
     def test_idempotency_key_cannot_silently_target_another_business(self):
         self.assertEqual(self.pitch(client_key="same-target-key").status_code, 201)
         user = get_user_model().objects.create_user(username="other-pitch-target")
@@ -539,8 +555,8 @@ class PitchTests(TestCase):
         self.assertEqual(MatchOffer.objects.count(), 0)
         self.assertEqual(Campaign.objects.count(), 0)
 
-    @patch("matching.views.MAX_CAMPAIGNS_PER_BUSINESS", 0)
-    def test_pitch_respects_business_campaign_cap(self):
+    @patch("matching.views.MAX_ACTIVE_PITCHES_PER_BUSINESS", 0)
+    def test_pitch_respects_active_inbound_cap(self):
         self.assertEqual(self.pitch().status_code, 400)
         self.assertEqual(Campaign.objects.count(), 0)
         self.assertEqual(MatchOffer.objects.count(), 0)

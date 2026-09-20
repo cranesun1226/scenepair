@@ -48,6 +48,7 @@ from creators.views import (
 from . import rooms
 from .constants import (
     APPLICATION_REVIEW_DAYS,
+    MAX_ACTIVE_PITCHES_PER_BUSINESS,
     MAX_APPLICATIONS_PER_DAY,
     MAX_BUSINESS_PROPOSALS_PER_DAY,
     MAX_CAMPAIGNS_PER_BUSINESS,
@@ -372,7 +373,7 @@ def save_campaign(request, campaign_id=None):
         CampaignForm(data, instance=campaign, require_complete=submit)
     )
     if campaign_id is None:
-        existing = Campaign.objects.filter(business=business)
+        existing = Campaign.objects.filter(business=business, origin=Campaign.Origin.BUSINESS)
         if existing.count() >= MAX_CAMPAIGNS_PER_BUSINESS:
             raise ValidationError("저장 가능한 매칭 요청 수를 초과했습니다. 포투런에 문의해 주세요.")
         if not submit and existing.filter(status=Campaign.Status.DRAFT).count() >= MAX_DRAFT_CAMPAIGNS:
@@ -1154,8 +1155,8 @@ def pitch_company(request, business_id):
     ):
         raise ValidationError("오늘 역제안 가능한 횟수를 초과했습니다.")
     fee, ppl_type, idea, schedule, fields = clean_application_pitch(data)
-    if Campaign.objects.filter(business=business).count() >= MAX_CAMPAIGNS_PER_BUSINESS:
-        raise ValidationError("저장 가능한 매칭 요청 수를 초과했습니다. 포투런에 문의해 주세요.")
+    if Campaign.objects.filter(business=business, origin="PITCH", status__in=ACTIVE_CAMPAIGNS).count() >= MAX_ACTIVE_PITCHES_PER_BUSINESS:
+        raise ValidationError("기업이 검토 중인 역제안이 많습니다. 진행 중인 검토가 끝난 뒤 다시 제안해 주세요.")
     channel_title = channel.metadata.get("title", "채널")
     try:
         with transaction.atomic():
