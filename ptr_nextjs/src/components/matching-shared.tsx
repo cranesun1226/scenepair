@@ -6,6 +6,7 @@ import { countryLabel } from "@/lib/creator-labels";
 import { matchingApi, type MatchingNotification, type Offer } from "@/lib/matching-api";
 import { PPL_TYPES, feeRangeLabel, feeWonLabel } from "@/lib/matching-options";
 import { creatorReputationLabel, validateTermsInput } from "@/lib/safety";
+import { EXPIRING_OFFER_STATUSES } from "@/lib/thread-format";
 import { CollabRoom } from "./collab-room";
 import { ExactFeeInput } from "./fee-exact";
 import { Badge, Modal, Select } from "./ui";
@@ -17,7 +18,7 @@ export function creatorFeeSummary(offer: Offer): string | null {
 }
 
 const OFFER_TONES: Record<string, "neutral" | "success" | "warn" | "info"> = { APPLIED: "info", SENT: "warn", COUNTER: "warn", INTERESTED: "info", SELECTED: "info", CONFIRMED: "success", DECLINED: "neutral", WITHDRAWN: "neutral", EXPIRED: "neutral" };
-const EXPIRING_STATUSES = ["APPLIED", "SENT", "COUNTER", "INTERESTED"];
+const EXPIRING_STATUSES = EXPIRING_OFFER_STATUSES;
 
 export function NotificationBell({ items, busy, open, onOpenChange, onRead, onOpen }: { items: MatchingNotification[]; busy: boolean; open: boolean; onOpenChange: (open: boolean) => void; onRead: (id: number) => Promise<void>; onOpen: (item: MatchingNotification) => void }) {
   const wrap = useRef<HTMLDivElement>(null);

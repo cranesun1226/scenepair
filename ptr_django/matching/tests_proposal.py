@@ -431,6 +431,17 @@ class BusinessProposalTests(TestCase):
         self.assertEqual(response.json()["offer"]["business_note"], "다시 보낸 메시지")
         self.assertEqual(MatchOffer.objects.count(), 1)
 
+    def test_repropose_after_expiry(self):
+        self.assertEqual(self.propose().status_code, 201)
+        offer = MatchOffer.objects.get()
+        offer.status = "COUNTER"
+        offer.expires_at = timezone.now() - timedelta(seconds=1)
+        offer.save()
+        response = self.propose(business_note="기한 만료 후 다시 보낸 메시지")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["offer"]["status"], "SENT")
+        self.assertEqual(MatchOffer.objects.count(), 1)
+
     def test_business_withdraw(self):
         self.assertEqual(self.propose().status_code, 201)
         offer = MatchOffer.objects.get()

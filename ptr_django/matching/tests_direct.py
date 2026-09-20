@@ -483,7 +483,8 @@ class DirectMarketTests(TestCase):
             self.creator.get("/api/matching/discover/?keyword=없는키워드").json()["total"], 0
         )
         pricey = self.creator.get("/api/matching/discover/?budget_min=5000000").json()
-        self.assertEqual([entry["kind"] for entry in pricey["items"]], ["company"])
+        # 미공개 캠페인의 예산으로는 기업도 매칭되지 않는다. 공개해야 양쪽에 뜬다.
+        self.assertEqual(pricey["items"], [])
         hidden.published_at = timezone.now()
         hidden.save()
         published = self.creator.get("/api/matching/discover/?budget_min=5000000").json()
@@ -623,6 +624,17 @@ class DirectMarketTests(TestCase):
         self.assertGreater(offer.expires_at, timezone.now())
         self.assertFalse(offer.business_contact_consent)
         self.assertFalse(offer.creator_contact_consent)
+
+    def test_expired_counter_can_reapply(self):
+        self.assertEqual(self.apply().status_code, 201)
+        offer = MatchOffer.objects.get()
+        offer.status = "COUNTER"
+        offer.expires_at = timezone.now() - timedelta(seconds=1)
+        offer.save()
+        response = self.apply()
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["offer"]["status"], "APPLIED")
+        self.assertEqual(MatchOffer.objects.count(), 1)
 
     def test_direct_counter_does_not_hide_shortlisted_candidate(self):
         self.assertEqual(self.apply().status_code, 201)

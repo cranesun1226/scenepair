@@ -192,9 +192,18 @@ def company_queryset(user):
     )
 
 
+def is_open_campaign(campaign):
+    """피드에 노출되는 공개 직접 거래 캠페인. 시장 목록과 같은 기준이다."""
+    return (
+        campaign.mode == "DIRECT"
+        and campaign.published_at is not None
+        and campaign.status in ACTIVE_CAMPAIGNS
+    )
+
+
 def company_item(business, campaigns, my_pitch=None):
     """기업 디렉터리 1행. 담당자 연락처는 절대 싣지 않는다."""
-    live = [c for c in campaigns if c.status != "DRAFT"]
+    live = [c for c in campaigns if is_open_campaign(c)]
     open_campaigns = [
         {
             "id": str(c.pk),
@@ -202,10 +211,7 @@ def company_item(business, campaigns, my_pitch=None):
             "budget_min": c.budget_min,
             "budget_max": c.budget_max,
         }
-        for c in campaigns
-        if c.mode == "DIRECT"
-        and c.published_at
-        and c.status in ACTIVE_CAMPAIGNS
+        for c in live
     ][:OPEN_CAMPAIGN_LIMIT]
     return {
         "id": business.pk,

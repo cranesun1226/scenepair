@@ -5,7 +5,7 @@ import { number, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Campaign, type Consultation, type NextAction, type Offer, type RoomMessage, type SchedulePlan } from "@/lib/matching-api";
 import { validateScheduleInput } from "@/lib/safety";
 import { feeRangeLabel } from "@/lib/matching-options";
-import { dDay, isPitchPending, offerStage, timeAgo, type StageTone } from "@/lib/thread-format";
+import { EXPIRING_OFFER_STATUSES, dDay, isPitchPending, offerStage, timeAgo, type StageTone } from "@/lib/thread-format";
 import { CollabRoom } from "./collab-room";
 import { OfferCard, creatorFeeSummary } from "./matching-shared";
 import { Badge, Modal, Tabs } from "./ui";
@@ -13,7 +13,7 @@ import { THREAD_EVENT, useIsomorphicLayoutEffect } from "./use-url-tab";
 
 type Side = "business" | "creator";
 type RoomItem = { id: string; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; dDayLabel: string | null; dDayUrgent: boolean; lastText: string; lastAt: string | null; unread: number; action: NextAction; offer?: Offer };
-const EXPIRING_OFFER = ["APPLIED", "SENT", "COUNTER", "INTERESTED"];
+const EXPIRING_OFFER = EXPIRING_OFFER_STATUSES;
 const ACTORS: Record<string, string> = { business: "광고주", creator: "크리에이터", operator: "포투런", none: "완료" };
 const SCHEDULE_ROWS: { key: keyof SchedulePlan; label: string }[] = [
   { key: "brief_due_at", label: "가이드 전달" },

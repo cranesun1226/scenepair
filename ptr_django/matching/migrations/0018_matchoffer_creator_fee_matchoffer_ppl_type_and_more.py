@@ -7,12 +7,15 @@ from django.db import migrations, models
 def backfill_creator_fees(apps, schema_editor):
     """진행 중 오퍼의 구 범위 상한을 단일가로 옮긴다. 상한이 비면 하한을 쓴다."""
     MatchOffer = apps.get_model("matching", "MatchOffer")
+    dirty = []
     for offer in MatchOffer.objects.all().iterator():
-        fee = offer.creator_fee_max or offer.creator_fee_min
-        if not fee:
+        fee = offer.creator_fee_max if offer.creator_fee_max is not None else offer.creator_fee_min
+        if fee is None:
             continue
         offer.creator_fee = fee
-        offer.save(update_fields=["creator_fee"])
+        dirty.append(offer)
+    if dirty:
+        MatchOffer.objects.bulk_update(dirty, ["creator_fee"], batch_size=1000)
 
 
 class Migration(migrations.Migration):

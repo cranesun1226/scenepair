@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dDay, isPitchPending, offerStage, timeAgo } from "../src/lib/thread-format.ts";
+import { dDay, isOpenOfferRef, isPitchPending, offerStage, timeAgo } from "../src/lib/thread-format.ts";
 
 const NOW = new Date("2026-09-18T12:00:00+09:00").getTime();
 
@@ -54,4 +54,19 @@ test("수락 전 역제안만 채팅 최하위 그룹으로 묶는다", () => {
   assert.equal(isPitchPending({ ...live, expires_at: new Date(NOW - 1000).toISOString() }, NOW), false);
   assert.equal(isPitchPending({ ...live, campaign: { status: "CLOSED" } }, NOW), false);
   assert.equal(isPitchPending(null, NOW), false);
+});
+
+test("접촉 중 판정은 서버와 같은 기한형 4상태를 쓴다", () => {
+  const live = new Date(NOW + 86_400_000).toISOString();
+  const past = new Date(NOW - 1000).toISOString();
+  for (const status of ["APPLIED", "SENT", "COUNTER", "INTERESTED"]) {
+    assert.equal(isOpenOfferRef({ status, expires_at: live }, NOW), true);
+    assert.equal(isOpenOfferRef({ status, expires_at: past }, NOW), false);
+  }
+  assert.equal(isOpenOfferRef({ status: "SELECTED", expires_at: past }, NOW), true);
+  assert.equal(isOpenOfferRef({ status: "CONFIRMED", expires_at: past }, NOW), true);
+  for (const status of ["DECLINED", "WITHDRAWN", "EXPIRED"]) {
+    assert.equal(isOpenOfferRef({ status, expires_at: live }, NOW), false);
+  }
+  assert.equal(isOpenOfferRef(null, NOW), false);
 });

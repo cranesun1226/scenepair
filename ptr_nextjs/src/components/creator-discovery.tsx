@@ -6,11 +6,10 @@ import { countryLabel } from "@/lib/creator-labels";
 import { matchingApi, type BusinessCreator, type BusinessCreatorDetail, type Campaign, type Offer } from "@/lib/matching-api";
 import { PPL_TYPES, cpvLabel, feeWonLabel } from "@/lib/matching-options";
 import { creatorReputationLabel, validateProposalInput } from "@/lib/safety";
+import { isOpenOfferRef } from "@/lib/thread-format";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
 import { Badge, Chips, Select } from "./ui";
 
-const CLOSED_PROPOSALS = ["DECLINED", "WITHDRAWN", "EXPIRED"];
-const EXPIRING_PROPOSALS = ["SENT", "INTERESTED"];
 const ACTIVE_CAMPAIGNS = ["RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"];
 const PAGE_SIZE = 20;
 
@@ -27,8 +26,7 @@ function rowKey(row: BusinessCreator) {
 }
 
 function isOpenProposal(ref: BusinessCreator["my_proposal"]) {
-  return !!ref && !CLOSED_PROPOSALS.includes(ref.status)
-    && !(EXPIRING_PROPOSALS.includes(ref.status) && new Date(ref.expires_at).getTime() <= Date.now());
+  return isOpenOfferRef(ref);
 }
 
 export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: { campaigns: Campaign[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void }) {

@@ -65,6 +65,7 @@ from .discovery import (
     company_queryset,
     cpv_order,
     fee_overlap_q,
+    is_open_offer,
     open_offer_q,
     own_pitches,
     parse_discover_params,
@@ -657,6 +658,8 @@ def directory_campaign(user, campaign_id):
 
 
 def own_proposals(campaign, channels):
+    # 캠페인·채널당 1스레드다. 다시 제안하면 같은 오퍼를 덮어쓰므로
+    # 유형별 가격 행이 달라도 채널 단위로 같은 `my_proposal` 뱃지를 공유한다.
     mine = {}
     if campaign is None:
         return mine
@@ -811,11 +814,7 @@ def propose_creator(request):
     existing = MatchOffer.objects.select_for_update().filter(
         campaign=campaign, channel=channel
     ).first()
-    if existing and existing.status not in ["DECLINED", "WITHDRAWN", "EXPIRED"] and not (
-        existing.source == "BUSINESS_SOURCED"
-        and existing.status in ["SENT", "INTERESTED"]
-        and existing.expires_at <= timezone.now()
-    ):
+    if existing and is_open_offer(existing):
         raise ValidationError("이미 지원·협의 중인 크리에이터입니다.")
     expires_at = timezone.now() + timedelta(days=APPLICATION_REVIEW_DAYS)
     if existing:
@@ -914,7 +913,9 @@ def filtered_market_queryset(user, spec):
     query = market_queryset(user)
     if spec["keyword"]:
         query = query.filter(
-            Q(title__icontains=spec["keyword"]) | Q(brand__icontains=spec["keyword"])
+            Q(title__icontains=spec["keyword"])
+            | Q(brand__icontains=spec["keyword"])
+            | Q(business__name__icontains=spec["keyword"])
         )
     query = query.filter(
         fee_overlap_q(
@@ -922,7 +923,10 @@ def filtered_market_queryset(user, spec):
         )
     )
     if spec["ppl_types"]:
-        query = query.filter(desired_ppl_type__in=spec["ppl_types"])
+        # 희망 유형 미지정(레거시·미정)은 모든 유형 조건에 둔다. 숨기면 기존 캠페인이 필터에서 증발한다.
+        query = query.filter(
+            Q(desired_ppl_type__in=spec["ppl_types"]) | Q(desired_ppl_type__isnull=True)
+        )
     if spec["hide_contacted"]:
         applied = MatchOffer.objects.filter(
             open_offer_q(), channel__user=user
@@ -931,13 +935,20 @@ def filtered_market_queryset(user, spec):
     return query
 
 
+def open_company_campaign_q():
+    """기업 매칭에 쓰는 공개 캠페인 조건. 시장 목록·기업 카드와 같은 기준이다."""
+    return Q(
+        campaigns__mode="DIRECT",
+        campaigns__published_at__isnull=False,
+        campaigns__status__in=ACTIVE_CAMPAIGNS,
+    )
+
+
 def filtered_company_queryset(user, spec):
     """통합 피드의 기업 후보. 조건마다 해당 캠페인을 보유했는지 따진다."""
-    # 부정은 JOIN 전체를 제외하므로 초안 제외는 긍정 목록으로 건다.
-    live = [status for status, _ in Campaign.Status.choices if status != "DRAFT"]
     query = company_queryset(user)
     if spec["budget_min"] is not None or spec["budget_max"] is not None:
-        budget_match = Q(campaigns__status__in=live)
+        budget_match = open_company_campaign_q()
         if spec["budget_max"] is not None:
             budget_match &= Q(campaigns__budget_min__lte=spec["budget_max"])
         if spec["budget_min"] is not None:
@@ -947,8 +958,11 @@ def filtered_company_queryset(user, spec):
         query = query.filter(name__icontains=spec["keyword"])
     if spec["ppl_types"]:
         query = query.filter(
-            Q(campaigns__status__in=live)
-            & Q(campaigns__desired_ppl_type__in=spec["ppl_types"])
+            open_company_campaign_q()
+            & (
+                Q(campaigns__desired_ppl_type__in=spec["ppl_types"])
+                | Q(campaigns__desired_ppl_type__isnull=True)
+            )
         )
     if spec["hide_contacted"]:
         pitched = MatchOffer.objects.filter(
@@ -988,7 +1002,12 @@ def discover_feed(request):
         for row in companies.annotate(
             _last_published=Max("campaigns__published_at"),
             _budget_max=Max(
-                "campaigns__budget_max", filter=~Q(campaigns__status="DRAFT")
+                "campaigns__budget_max",
+                filter=Q(
+                    campaigns__mode="DIRECT",
+                    campaigns__published_at__isnull=False,
+                    campaigns__status__in=ACTIVE_CAMPAIGNS,
+                ),
             ),
         ).values("id", "_last_published", "_budget_max", "updated_at")
     ]
@@ -1103,19 +1122,18 @@ def pitch_company(request, business_id):
     if channel.status != "CONNECTED" or not profile or not profile.consented_at:
         raise ValidationError("연결된 채널의 매칭 참여 조건을 먼저 저장해 주세요.")
     client_key = str(data.get("client_key", "")).strip()
-    if len(client_key) > 64:
+    if not client_key or len(client_key) > 64:
         raise ValidationError("잘못된 요청입니다.")
-    if client_key:
-        existing_key = MatchOffer.objects.filter(
-            channel=channel, client_key=client_key
-        ).first()
-        if existing_key:
-            return JsonResponse(
-                {
-                    "offer": offer_data(existing_key, "creator", request.user),
-                    "campaign": campaign_data(existing_key.campaign, request.user),
-                }
-            )
+    existing_key = MatchOffer.objects.filter(
+        channel=channel, client_key=client_key
+    ).first()
+    if existing_key:
+        return JsonResponse(
+            {
+                "offer": offer_data(existing_key, "creator", request.user),
+                "campaign": campaign_data(existing_key.campaign, request.user),
+            }
+        )
     if MatchOffer.objects.filter(
         open_offer_q(),
         channel__user=request.user,
@@ -1132,26 +1150,28 @@ def pitch_company(request, business_id):
     ):
         raise ValidationError("오늘 역제안 가능한 횟수를 초과했습니다.")
     fee, ppl_type, idea, schedule, fields = clean_application_pitch(data)
+    if Campaign.objects.filter(business=business).count() >= MAX_CAMPAIGNS_PER_BUSINESS:
+        raise ValidationError("저장 가능한 매칭 요청 수를 초과했습니다. 포투런에 문의해 주세요.")
     channel_title = channel.metadata.get("title", "채널")
-    campaign = Campaign.objects.create(
-        business=business,
-        origin=Campaign.Origin.PITCH,
-        mode=Campaign.Mode.DIRECT,
-        status=Campaign.Status.RECEIVED,
-        title=f"역제안 · {channel_title}"[:120],
-        brand=business.name,
-        objective="크리에이터 역제안 접수",
-        audience="상관 없음",
-        budget_min=fee,
-        budget_max=fee,
-        schedule=schedule,
-        deliverables=idea,
-        rights="2차 활용: 협의 · 경쟁사 제한: 없음",
-        revisions=1,
-        public_note="크리에이터 역제안으로 생성된 요청입니다. 조건을 보완하고 채팅에서 협의해 주세요.",
-    )
     try:
         with transaction.atomic():
+            campaign = Campaign.objects.create(
+                business=business,
+                origin=Campaign.Origin.PITCH,
+                mode=Campaign.Mode.DIRECT,
+                status=Campaign.Status.RECEIVED,
+                title=f"역제안 · {channel_title}"[:120],
+                brand=business.name,
+                objective="크리에이터 역제안 접수",
+                audience="상관 없음",
+                budget_min=fee,
+                budget_max=fee,
+                schedule=schedule,
+                deliverables=idea,
+                rights="2차 활용: 협의 · 경쟁사 제한: 없음",
+                revisions=1,
+                public_note="크리에이터 역제안으로 생성된 요청입니다. 조건을 보완하고 채팅에서 협의해 주세요.",
+            )
             offer = MatchOffer.objects.create(
                 campaign=campaign,
                 channel=channel,
@@ -1167,18 +1187,14 @@ def pitch_company(request, business_id):
                 expires_at=timezone.now() + timedelta(days=APPLICATION_REVIEW_DAYS),
             )
     except IntegrityError:
-        if client_key:
-            # 경합으로 남은 빈 쉘은 정리하고 기존 역제안을 돌려준다.
-            if not campaign.offers.exists():
-                campaign.delete()
-            offer = MatchOffer.objects.get(channel=channel, client_key=client_key)
-            return JsonResponse(
-                {
-                    "offer": offer_data(offer, "creator", request.user),
-                    "campaign": campaign_data(offer.campaign, request.user),
-                }
-            )
-        raise
+        # 같은 키의 동시 전송이 먼저 확정됐다. 쉘과 오퍼는 함께 롤백됐으니 기존 역제안을 돌려준다.
+        offer = MatchOffer.objects.get(channel=channel, client_key=client_key)
+        return JsonResponse(
+            {
+                "offer": offer_data(offer, "creator", request.user),
+                "campaign": campaign_data(offer.campaign, request.user),
+            }
+        )
     notify(
         business.user,
         "business",
@@ -1326,9 +1342,7 @@ def apply_campaign(request, campaign_id):
     existing = MatchOffer.objects.select_for_update().filter(
         campaign=campaign, channel=channel
     ).first()
-    if existing and existing.status not in ["DECLINED", "WITHDRAWN", "EXPIRED"] and not (
-        existing.status in ["APPLIED", "INTERESTED"] and existing.expires_at <= timezone.now()
-    ):
+    if existing and is_open_offer(existing):
         raise ValidationError("이미 지원했거나 협의 중인 캠페인입니다.")
     expires_at = timezone.now() + timedelta(days=APPLICATION_REVIEW_DAYS)
     if existing:

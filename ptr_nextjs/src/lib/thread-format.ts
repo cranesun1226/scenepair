@@ -39,6 +39,19 @@ const PITCH_PENDING_STATUSES = ["APPLIED", "SENT", "COUNTER", "INTERESTED"];
 const HISTORY_STATUSES = ["DECLINED", "WITHDRAWN", "EXPIRED"];
 const DONE_CAMPAIGNS = ["CLOSED", "COMPLETED"];
 
+/** 서버 `matching/discovery.py`와 같은 접촉 중 판정. 화면 뱃지와 목록 제외가 공유한다. */
+export const CLOSED_OFFER_STATUSES = ["DECLINED", "WITHDRAWN", "EXPIRED"];
+export const EXPIRING_OFFER_STATUSES = ["APPLIED", "SENT", "COUNTER", "INTERESTED"];
+
+type OfferRefLike = { status: string; expires_at: string };
+
+/** 목록에서 접촉 중으로 취급할 제안. 기한이 지난 기한형 상태는 다시 제안할 수 있다. */
+export function isOpenOfferRef(ref: OfferRefLike | null | undefined, now = Date.now()): boolean {
+  if (!ref || CLOSED_OFFER_STATUSES.includes(ref.status)) return false;
+  if (EXPIRING_OFFER_STATUSES.includes(ref.status) && new Date(ref.expires_at).getTime() <= now) return false;
+  return true;
+}
+
 type PitchOfferLike = { status: string; source: string; expires_at: string; campaign: { status: string } };
 
 /** 수락 전 역제안인지 확인한다. 채팅 목록에서 활성 최하위 그룹으로 묶는다. */

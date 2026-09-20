@@ -1,10 +1,12 @@
 """양방향 탐색(통합 피드·필터·역제안) 경로를 검증한다."""
 
 import json
+import uuid
 from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
@@ -240,6 +242,37 @@ class DiscoverFeedTests(TestCase):
             self.creator.get("/api/matching/discover/?ppl_type=BOGUS").status_code, 400
         )
 
+    def test_keyword_matches_business_name_on_campaigns(self):
+        self.campaign.title = "여름 신상 알리기"
+        self.campaign.brand = "여름브랜드"
+        self.campaign.save()
+        payload = self.creator.get("/api/matching/discover/?keyword=역제안기업").json()
+        self.assertEqual(
+            sorted(entry["kind"] for entry in payload["items"]), ["campaign", "company"]
+        )
+        campaign = next(
+            entry["campaign"] for entry in payload["items"] if entry["kind"] == "campaign"
+        )
+        self.assertEqual(campaign["title"], "여름 신상 알리기")
+
+    def test_unspecified_desired_type_matches_any_ppl_filter(self):
+        self.assertIsNone(self.campaign.desired_ppl_type)
+        payload = self.creator.get("/api/matching/discover/?ppl_type=SHORTS").json()
+        self.assertEqual(
+            sorted(entry["kind"] for entry in payload["items"]), ["campaign", "company"]
+        )
+
+    def test_company_filters_ignore_unpublished_campaigns(self):
+        Campaign.objects.create(
+            business=self.quiet, status="NEEDS_INFO", mode="DIRECT",
+            published_at=None, title="미공개 캠페인",
+            **{**PITCH_CAMPAIGN, "budget_min": 100, "budget_max": 200},
+        )
+        budgeted = self.creator.get(
+            "/api/matching/discover/?budget_min=50&budget_max=300"
+        ).json()
+        self.assertEqual(budgeted["total"], 0)
+
     def test_requires_verified_creator(self):
         self.channel.status = "PAUSED"
         self.channel.save()
@@ -323,6 +356,29 @@ class CreatorDirectoryFilterTests(TestCase):
         self.assertEqual(total, 2)
         self.assertNotIn("가 채널", titles)
 
+    def test_my_proposal_badge_shared_per_channel(self):
+        CollaborationPrice.objects.create(
+            profile=self.channel.collaboration, ppl_type="SHORTS", amount=300000
+        )
+        MatchOffer.objects.create(
+            campaign=self.campaign,
+            channel=self.channel,
+            status="SENT",
+            source="BUSINESS_SOURCED",
+            proposed_fee_min=1000000,
+            proposed_fee_max=1000000,
+            ppl_type="PLANNED",
+            expires_at=timezone.now() + timedelta(days=14),
+        )
+        payload = self.brand.get(
+            f"/api/business/creators/?campaign_id={self.campaign.pk}"
+        ).json()
+        rows = [c for c in payload["creators"] if c["title"] == "가 채널"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({row["ppl_type"] for row in rows}, {"PLANNED", "SHORTS"})
+        for row in rows:
+            self.assertEqual(row["my_proposal"]["status"], "SENT")
+
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
 class PitchTests(TestCase):
@@ -346,7 +402,12 @@ class PitchTests(TestCase):
     def pitch(self, business=None, channel=None, **extra):
         business = business if business is not None else self.business
         business_id = business.pk if business is not None else 999999
-        body = {**PITCH_BODY, "channel_id": str((channel or self.channel).pk), **extra}
+        body = {
+            "client_key": f"pitch-{uuid.uuid4()}",
+            **PITCH_BODY,
+            "channel_id": str((channel or self.channel).pk),
+            **extra,
+        }
         return self.post(self.creator, f"/api/matching/companies/{business_id}/pitch/", body)
 
     def offer_action(self, client, offer_id, payload):
@@ -435,6 +496,39 @@ class PitchTests(TestCase):
         self.assertEqual(second.status_code, 200)
         self.assertEqual(first.json()["offer"]["id"], second.json()["offer"]["id"])
         self.assertEqual(Campaign.objects.count(), 1)
+
+    def test_pitch_requires_client_key(self):
+        body = {**PITCH_BODY, "channel_id": str(self.channel.pk)}
+        response = self.post(
+            self.creator, f"/api/matching/companies/{self.business.pk}/pitch/", body
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.pitch(client_key="").status_code, 400)
+        self.assertEqual(self.pitch(client_key="k" * 65).status_code, 400)
+        self.assertEqual(MatchOffer.objects.count(), 0)
+        self.assertEqual(Campaign.objects.count(), 0)
+
+    @patch("matching.views.MAX_CAMPAIGNS_PER_BUSINESS", 0)
+    def test_pitch_respects_business_campaign_cap(self):
+        self.assertEqual(self.pitch().status_code, 400)
+        self.assertEqual(Campaign.objects.count(), 0)
+        self.assertEqual(MatchOffer.objects.count(), 0)
+
+    def test_pitch_offer_failure_leaves_no_shell(self):
+        with patch.object(
+            MatchOffer.objects, "create", side_effect=IntegrityError("boom")
+        ):
+            self.assertEqual(self.pitch().status_code, 404)
+        self.assertEqual(Campaign.objects.count(), 0)
+
+    def test_pitch_shell_stays_out_of_company_budgets(self):
+        self.assertEqual(self.pitch().status_code, 201)
+        detail = self.creator.get(
+            f"/api/matching/companies/{self.business.pk}/"
+        ).json()["company"]
+        self.assertEqual(detail["open_campaigns"], [])
+        self.assertIsNone(detail["budget_min"])
+        self.assertIsNone(detail["budget_max"])
 
     @patch("matching.views.MAX_PITCHES_PER_DAY", 0)
     def test_pitch_daily_cap(self):
