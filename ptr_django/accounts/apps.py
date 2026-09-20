@@ -16,4 +16,3 @@ class AccountsConfig(AppConfig):
             dispatch_uid="accounts.sync_operator_roles",
             weak=False,
         )
-

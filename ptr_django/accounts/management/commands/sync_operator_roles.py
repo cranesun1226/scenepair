@@ -9,4 +9,3 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         sync_operator_roles(using="default")
         self.stdout.write(self.style.SUCCESS("운영 역할 권한을 동기화했습니다."))
-
