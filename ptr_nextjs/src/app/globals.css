@@ -7,7 +7,12 @@
 
 /* 직접 거래: 목록 탐색과 지원 입력을 분리하고 모바일에서는 상세만 연다. 목록은 행 구분선, 상세는 본문 면에 직접 둔다. */
 .creator-market { padding-block: 0 8px; min-width: 0; }
-.market-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 300px)); gap: 16px; margin: 0 0 20px; }
+.market-filters { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; margin: 0 0 20px; }
+.market-filters .filter-keyword { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 600; flex: 1 1 200px; min-width: 0; }
+.market-filters .filter-keyword input { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font: inherit; font-weight: 400; background: var(--surface); color: var(--ink); width: 100%; }
+.market-filters .select-field { flex: 0 1 160px; min-width: 0; }
+.market-filters .consent { margin: 0 0 13px; align-items: center; }
+.market-filters > .button { flex: 0 0 auto; }
 .market-layout { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 32px; align-items: start; }
 .market-list { display: flex; flex-direction: column; gap: 0; min-width: 0; max-height: calc(100dvh - 48px); overflow-y: auto; position: sticky; top: 24px; }
 .market-list > .small-muted { margin: 0 0 8px; }
@@ -34,7 +39,8 @@
   .market-layout { grid-template-columns: minmax(0, 1fr); }
   .matching-card.market-detail { padding-top: 0; }
   .market-list { max-height: none; overflow: visible; position: static; }
-  .market-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .market-filters .filter-keyword { flex: 1 1 100%; }
+  .market-filters .select-field { flex: 1 1 140px; }
   .market-detail { display: none; }
   .market-detail-open .market-list { display: none; }
   .market-detail-open .market-detail { display: block; }

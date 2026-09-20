@@ -26,7 +26,7 @@ const FEE_BANDS = [
   { value: "o150", label: "150만원 이상", min: "1500000", max: "" },
 ];
 
-export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread, onGoRequests }: { campaigns: Campaign[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onGoRequests: () => void }) {
+export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: { campaigns: Campaign[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void }) {
   const sectionRef = useRef<HTMLElement>(null);
   const [keyword, setKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
@@ -121,7 +121,6 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread, onG
   }
 
   return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="탐색">
-    <div className="page-header"><div><h2>탐색</h2></div></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
     <form className="market-filters" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
@@ -133,7 +132,6 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread, onG
       <Select id="discovery-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={DISCOVERY_ORDERINGS} />
       <button className="button quiet" type="submit" disabled={busy}>검색</button>
     </form>
-    {!proposable.length ? <div className="setup-notice notice-action"><span>제안할 수 있는 캠페인이 없습니다. 내 의뢰에서 의뢰를 먼저 만들어 주세요.</span><button className="button primary" type="button" disabled={busy} onClick={onGoRequests}>내 의뢰로 이동</button></div> : null}
     {loading ? <p role="status">크리에이터를 불러오고 있습니다…</p> : creators.length ? <div className="market-layout">
       <div className="market-list" role="group" aria-label="협업 가능 크리에이터 목록">
         <p className="small-muted">협업 가능 크리에이터 {number(total)}명</p>
