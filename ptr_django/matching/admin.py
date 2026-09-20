@@ -1,12 +1,27 @@
-"""운영자의 인증 검수·섭외·최종 조건 변경을 감사 이력과 함께 처리한다."""
+"""운영자의 인증·매칭·협업 전 과정을 객체 단위로 안전하게 관리한다."""
+
+from io import BytesIO
 
 from django import forms
 from django.contrib import admin, messages
-from django.core.exceptions import ValidationError
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import F, Max
+from django.db.models import Count, F, Max
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
+from django.urls import path, reverse
 from django.utils import timezone
+from django.utils.html import format_html
+from django.utils.http import content_disposition_header
 
+from config.admin_mixins import (
+    ConfirmActionMixin,
+    ProtectedAdmin,
+    ReadOnlyAdmin,
+    admin_change_link,
+    status_badge,
+)
 from config.analytics import capture_event, current_analytics_id
 
 from .models import (
@@ -15,6 +30,7 @@ from .models import (
     BusinessAccount,
     Campaign,
     CampaignMessage,
+    CampaignReadCursor,
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
@@ -26,6 +42,7 @@ from .models import (
     Report,
     ReviewComment,
     RoomFile,
+    RoomReadCursor,
     SchedulePlan,
     Settlement,
     Submission,
@@ -58,25 +75,47 @@ class BusinessReviewForm(forms.ModelForm):
 
 
 @admin.register(BusinessAccount)
-class BusinessAdmin(admin.ModelAdmin):
+class BusinessAdmin(ProtectedAdmin):
     form = BusinessReviewForm
-    list_display = ["name", "representative", "contact_email", "status", "waitlist_requested_at", "updated_at"]
-    list_filter = ["status"]
-    search_fields = ["name", "representative", "login_email", "contact_email", "contact_phone"]
-    fields = [
+    list_display = [
         "name",
-        "website",
         "representative",
-        "login_email",
-        "contact_phone",
         "contact_email",
+        "status_display",
+        "campaign_count",
         "waitlist_requested_at",
-        "status",
-        "review_note",
-        "reviewed_by",
-        "reviewed_at",
+        "updated_at",
+    ]
+    list_filter = ["status", "waitlist_requested_at", "updated_at"]
+    search_fields = ["name", "representative", "login_email", "contact_email", "contact_phone"]
+    date_hierarchy = "updated_at"
+    fieldsets = [
+        (
+            "회원·기업 정보",
+            {
+                "fields": [
+                    "user_link",
+                    "name",
+                    "website",
+                    "representative",
+                    "login_email",
+                    "contact_phone",
+                    "contact_email",
+                    "waitlist_requested_at",
+                ]
+            },
+        ),
+        (
+            "운영 검수",
+            {
+                "description": "상태를 바꿀 때는 기업에 전달할 검수 안내가 필요합니다.",
+                "fields": ["status", "review_note", "reviewed_by", "reviewed_at"],
+            },
+        ),
+        ("관련 업무", {"fields": ["campaign_count", "updated_at"]}),
     ]
     readonly_fields = [
+        "user_link",
         "name",
         "website",
         "representative",
@@ -86,10 +125,41 @@ class BusinessAdmin(admin.ModelAdmin):
         "waitlist_requested_at",
         "reviewed_by",
         "reviewed_at",
+        "campaign_count",
+        "updated_at",
     ]
 
     def has_add_permission(self, request):
         return False
+
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .select_related("user", "reviewed_by")
+            .annotate(_campaign_count=Count("campaigns", distinct=True))
+        )
+
+    @admin.display(description="회원")
+    def user_link(self, obj):
+        return admin_change_link(obj.user)
+
+    @admin.display(description="인증 상태", ordering="status")
+    def status_display(self, obj):
+        tones = {
+            BusinessAccount.Status.REVIEW_APPROVED: "success",
+            BusinessAccount.Status.WAITLIST: "primary",
+            BusinessAccount.Status.NEEDS_INFO: "warning",
+            BusinessAccount.Status.UNVERIFIED: "neutral",
+        }
+        return status_badge(obj.get_status_display(), tones.get(obj.status, "neutral"))
+
+    @admin.display(description="매칭 요청", ordering="_campaign_count")
+    def campaign_count(self, obj):
+        if not obj.pk:
+            return 0
+        url = reverse("admin:matching_campaign_changelist") + f"?business__id__exact={obj.pk}"
+        return format_html('<a href="{}">{}건 보기</a>', url, obj._campaign_count)
 
     def get_object(self, request, object_id, from_field=None):
         obj = super().get_object(request, object_id, from_field)
@@ -130,6 +200,11 @@ class CampaignAdminForm(forms.ModelForm):
         model = Campaign
         fields = "__all__"
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "operator" in self.fields:
+            self.fields["operator"].label = "담당 운영자"
+
     def clean(self):
         data = super().clean()
         status = data.get("status")
@@ -162,7 +237,7 @@ class CampaignAdminForm(forms.ModelForm):
 
 class CampaignMessageInline(admin.TabularInline):
     model = CampaignMessage
-    fields = ["side", "text", "created_at"]
+    fields = ["side_display", "text_display", "created_at_display"]
     readonly_fields = fields
     extra = 0
     can_delete = False
@@ -170,15 +245,112 @@ class CampaignMessageInline(admin.TabularInline):
     def has_add_permission(self, request, obj=None):
         return False
 
+    @admin.display(description="작성 주체")
+    def side_display(self, obj):
+        return obj.get_side_display()
+
+    @admin.display(description="메시지")
+    def text_display(self, obj):
+        return obj.text
+
+    @admin.display(description="작성 시각")
+    def created_at_display(self, obj):
+        return timezone.localtime(obj.created_at).strftime("%Y-%m-%d %H:%M")
+
+
+class CampaignAttentionFilter(admin.SimpleListFilter):
+    title = "운영 주의 항목"
+    parameter_name = "attention"
+
+    def lookups(self, request, model_admin):
+        return [
+            ("active", "진행 중 전체"),
+            ("overdue", "안내 시점 경과"),
+            ("unassigned", "담당자 미배정"),
+        ]
+
+    def queryset(self, request, queryset):
+        active = ["RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"]
+        if self.value() == "active":
+            return queryset.filter(status__in=active)
+        if self.value() == "overdue":
+            return queryset.filter(status__in=active, next_update_at__lt=timezone.now())
+        if self.value() == "unassigned":
+            return queryset.filter(status__in=active, operator__isnull=True)
+        return queryset
+
 
 @admin.register(Campaign)
-class CampaignAdmin(admin.ModelAdmin):
+class CampaignAdmin(ProtectedAdmin):
     form = CampaignAdminForm
-    list_display = ["title", "business", "status", "mode", "operator", "next_update_at", "latest_consultation"]
-    list_filter = ["status", "mode", "category"]
-    search_fields = ["title", "business__name", "brand"]
+    list_display = [
+        "title",
+        "business_link",
+        "status_display",
+        "mode",
+        "operator_link",
+        "next_update_display",
+        "latest_consultation",
+    ]
+    list_filter = [
+        CampaignAttentionFilter,
+        "status",
+        "mode",
+        "category",
+        ("business", admin.RelatedOnlyFieldListFilter),
+    ]
+    search_fields = ["title", "business__name", "brand", "business__contact_email"]
+    date_hierarchy = "created_at"
+    fieldsets = [
+        (
+            "운영 제어",
+            {
+                "description": "진행 상태·담당자·다음 안내 약속을 함께 관리합니다.",
+                "fields": [
+                    "status",
+                    "mode",
+                    "published_at",
+                    "public_note",
+                    "next_update_at",
+                    "operator",
+                    "reply_text",
+                ],
+            },
+        ),
+        (
+            "기업과 요청 개요",
+            {
+                "fields": [
+                    "business_link",
+                    "title",
+                    "brand",
+                    "product_url",
+                    "category",
+                    "objective",
+                    "audience",
+                ]
+            },
+        ),
+        (
+            "거래 조건",
+            {
+                "fields": [
+                    "budget_min_display",
+                    "budget_max_display",
+                    "format",
+                    "schedule",
+                    "deliverables",
+                    "rights",
+                    "revisions",
+                ]
+            },
+        ),
+        ("기록", {"classes": ["collapse"], "fields": ["created_at", "updated_at"]}),
+    ]
     readonly_fields = [
-        "business",
+        "business_link",
+        "budget_min_display",
+        "budget_max_display",
         "title",
         "brand",
         "product_url",
@@ -197,10 +369,66 @@ class CampaignAdmin(admin.ModelAdmin):
     ]
     inlines = [CampaignMessageInline]
 
+    def get_inlines(self, request, obj):
+        if not obj or not obj.consultation_messages.exists():
+            return []
+        return super().get_inlines(request, obj)
+
     def get_queryset(self, request):
-        return super().get_queryset(request).annotate(
-            latest_consultation_at=Max("consultation_messages__created_at")
-        ).order_by(F("latest_consultation_at").desc(nulls_last=True), "-updated_at")
+        return (
+            super()
+            .get_queryset(request)
+            .select_related("business", "operator")
+            .annotate(latest_consultation_at=Max("consultation_messages__created_at"))
+            .order_by(F("latest_consultation_at").desc(nulls_last=True), "-updated_at")
+        )
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "operator":
+            kwargs["queryset"] = get_user_model().objects.filter(is_staff=True, is_active=True)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    @admin.display(description="기업", ordering="business__name")
+    def business_link(self, obj):
+        return admin_change_link(obj.business)
+
+    @admin.display(description="최소 총예산(원)", ordering="budget_min")
+    def budget_min_display(self, obj):
+        return f"{obj.budget_min:,}" if obj.budget_min is not None else "—"
+
+    @admin.display(description="최대 총예산(원)", ordering="budget_max")
+    def budget_max_display(self, obj):
+        return f"{obj.budget_max:,}" if obj.budget_max is not None else "—"
+
+    @admin.display(description="상태", ordering="status")
+    def status_display(self, obj):
+        tones = {
+            Campaign.Status.COMPLETED: "success",
+            Campaign.Status.CLOSED: "neutral",
+            Campaign.Status.NEEDS_INFO: "warning",
+            Campaign.Status.RECEIVED: "primary",
+            Campaign.Status.SOURCING: "primary",
+            Campaign.Status.PROPOSED: "primary",
+            Campaign.Status.NEGOTIATING: "warning",
+            Campaign.Status.AGREED: "success",
+        }
+        return status_badge(obj.get_status_display(), tones.get(obj.status, "neutral"))
+
+    @admin.display(description="담당자", ordering="operator__username")
+    def operator_link(self, obj):
+        return admin_change_link(obj.operator) if obj.operator_id else status_badge("미배정", "warning")
+
+    @admin.display(description="다음 안내", ordering="next_update_at")
+    def next_update_display(self, obj):
+        if not obj.next_update_at:
+            return "—"
+        if obj.status in ACTIVE_CAMPAIGNS and obj.next_update_at < timezone.now():
+            return format_html(
+                '{} <span class="ops-date-note">{}</span>',
+                status_badge("경과", "danger"),
+                timezone.localtime(obj.next_update_at).strftime("%m/%d %H:%M"),
+            )
+        return timezone.localtime(obj.next_update_at).strftime("%m/%d %H:%M")
 
     @admin.display(description="최근 상담", ordering="latest_consultation_at")
     def latest_consultation(self, obj):
@@ -317,10 +545,68 @@ class BriefInline(admin.TabularInline):
 
 
 @admin.register(MatchOffer)
-class OfferAdmin(admin.ModelAdmin):
+class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
     form = OfferAdminForm
-    list_display = ["campaign", "channel", "status", "source", "progress", "expires_at"]
+    list_display = [
+        "campaign_link",
+        "channel_link",
+        "status_display",
+        "source",
+        "progress_display",
+        "expires_at",
+    ]
     list_filter = ["status", "source", "progress"]
+    search_fields = [
+        "campaign__title",
+        "campaign__business__name",
+        "channel__metadata__title",
+        "channel__youtube_id",
+    ]
+    autocomplete_fields = ["campaign", "channel"]
+    date_hierarchy = "created_at"
+    fieldsets = [
+        ("연결 객체", {"fields": ["campaign", "channel", "source", "status", "progress"]}),
+        (
+            "초기 제안",
+            {
+                "fields": [
+                    "proposed_fee",
+                    "creator_fee",
+                    "idea",
+                    "available_schedule",
+                    "operator_note",
+                    "business_note",
+                    "expires_at",
+                ]
+            },
+        ),
+        (
+            "공유 동의",
+            {
+                "classes": ["collapse"],
+                "fields": [
+                    "shared_fields",
+                    "share_consented_at",
+                    "creator_contact_consent",
+                    "business_contact_consent",
+                ],
+            },
+        ),
+        (
+            "최종 조건",
+            {
+                "description": "운영 중재 협업의 선택된 후보만 최종 조건을 갱신할 수 있습니다.",
+                "fields": [
+                    "final_terms",
+                    "terms_version",
+                    "business_approved_version",
+                    "creator_approved_version",
+                    "confirmed_at",
+                ],
+            },
+        ),
+        ("기록", {"classes": ["collapse"], "fields": ["created_at", "updated_at"]}),
+    ]
     readonly_fields = [
         "status",
         "business_note",
@@ -341,6 +627,40 @@ class OfferAdmin(admin.ModelAdmin):
     actions = ["send_offer", "withdraw_offer"]
     inlines = [MessageInline, BriefInline]
 
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .select_related("campaign__business", "channel")
+        )
+
+    @admin.display(description="매칭 요청", ordering="campaign__title")
+    def campaign_link(self, obj):
+        return admin_change_link(obj.campaign, obj.campaign.title)
+
+    @admin.display(description="채널", ordering="channel__youtube_id")
+    def channel_link(self, obj):
+        return admin_change_link(obj.channel)
+
+    @admin.display(description="제안 상태", ordering="status")
+    def status_display(self, obj):
+        tones = {
+            MatchOffer.Status.CONFIRMED: "success",
+            MatchOffer.Status.DECLINED: "neutral",
+            MatchOffer.Status.EXPIRED: "danger",
+            MatchOffer.Status.WITHDRAWN: "neutral",
+            MatchOffer.Status.COUNTER: "warning",
+            MatchOffer.Status.SELECTED: "primary",
+            MatchOffer.Status.SENT: "primary",
+            MatchOffer.Status.APPLIED: "primary",
+        }
+        return status_badge(obj.get_status_display(), tones.get(obj.status, "neutral"))
+
+    @admin.display(description="협업 단계", ordering="progress")
+    def progress_display(self, obj):
+        tone = "success" if obj.progress == MatchOffer.Progress.SETTLED else "primary"
+        return status_badge(obj.get_progress_display(), tone)
+
     def get_object(self, request, object_id, from_field=None):
         obj = super().get_object(request, object_id, from_field)
         if obj and request.method == "POST" and request.path.endswith("/change/"):
@@ -353,6 +673,17 @@ class OfferAdmin(admin.ModelAdmin):
 
     @admin.action(description="선택한 운영 초안을 유튜버에게 발송")
     def send_offer(self, request, queryset):
+        confirmation = self.confirm_action(
+            request,
+            queryset,
+            action_name="send_offer",
+            title="선택한 운영 초안을 유튜버에게 발송할까요?",
+            message="제안이 공개되고 대상 크리에이터에게 알림이 전달됩니다.",
+            confirm_label="제안 발송",
+            danger=False,
+        )
+        if confirmation:
+            return confirmation
         for offer in queryset:
             try:
                 publish_offer(offer.pk, request.user)
@@ -362,6 +693,16 @@ class OfferAdmin(admin.ModelAdmin):
 
     @admin.action(description="선택한 제안을 종료")
     def withdraw_offer(self, request, queryset):
+        confirmation = self.confirm_action(
+            request,
+            queryset,
+            action_name="withdraw_offer",
+            title="선택한 제안을 종료할까요?",
+            message="확정 전 제안을 종료하고 기업과 크리에이터에게 종료 알림을 보냅니다.",
+            confirm_label="제안 종료",
+        )
+        if confirmation:
+            return confirmation
         for candidate in queryset:
             with transaction.atomic():
                 campaign = Campaign.objects.select_for_update().get(pk=candidate.campaign_id)
@@ -449,10 +790,24 @@ class SchedulePlanAdminForm(forms.ModelForm):
 
 
 @admin.register(SchedulePlan)
-class SchedulePlanAdmin(admin.ModelAdmin):
+class SchedulePlanAdmin(ProtectedAdmin):
     form = SchedulePlanAdminForm
-    list_display = ["offer", "version", "business_approved_at", "creator_approved_at", "created_at"]
+    list_display = ["offer_link", "version", "confirmation_badge", "business_approved_at", "creator_approved_at", "created_at"]
+    search_fields = ["offer__campaign__title", "offer__channel__metadata__title"]
+    autocomplete_fields = ["offer"]
+    date_hierarchy = "created_at"
     readonly_fields = ["version", "proposed_by", "business_approved_at", "creator_approved_at", "created_at"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("offer__campaign", "offer__channel")
+
+    @admin.display(description="협업")
+    def offer_link(self, obj):
+        return admin_change_link(obj.offer)
+
+    @admin.display(description="확정")
+    def confirmation_badge(self, obj):
+        return status_badge("양측 확정", "success") if obj.confirmed else status_badge("확인 대기", "warning")
 
     def get_readonly_fields(self, request, obj=None):
         return [field.name for field in SchedulePlan._meta.fields] if obj else self.readonly_fields
@@ -479,7 +834,7 @@ class SchedulePlanAdmin(admin.ModelAdmin):
 
 
 @admin.register(CollaborationProfile)
-class CollaborationAdmin(admin.ModelAdmin):
+class CollaborationAdmin(ReadOnlyAdmin):
     list_display = [
         "channel",
         "available",
@@ -492,14 +847,16 @@ class CollaborationAdmin(admin.ModelAdmin):
     list_filter = ["available"]
     search_fields = ["categories", "channel__metadata__title"]
     readonly_fields = [field.name for field in CollaborationProfile._meta.fields]
-
-    def has_add_permission(self, request):
-        return False
+    list_select_related = ["channel"]
 
 
 @admin.register(Message)
-class MessageAdmin(admin.ModelAdmin):
-    list_display = ["offer", "side", "kind", "created_at"]
+class MessageAdmin(ProtectedAdmin):
+    list_display = ["offer_link", "side", "kind", "message_preview", "created_at"]
+    list_filter = ["side", "kind", "created_at"]
+    search_fields = ["text", "offer__campaign__title", "offer__channel__metadata__title"]
+    autocomplete_fields = ["offer"]
+    date_hierarchy = "created_at"
     fields = ["offer", "kind", "text", "side", "author", "created_at"]
     readonly_fields = ["side", "author", "created_at", "kind"]
 
@@ -516,6 +873,17 @@ class MessageAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return False
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("offer__campaign", "offer__channel")
+
+    @admin.display(description="협업")
+    def offer_link(self, obj):
+        return admin_change_link(obj.offer)
+
+    @admin.display(description="내용")
+    def message_preview(self, obj):
+        return obj.text[:80] + ("…" if len(obj.text) > 80 else "")
+
     def save_model(self, request, obj, form, change):
         from .rooms import notify_room
 
@@ -526,26 +894,34 @@ class MessageAdmin(admin.ModelAdmin):
         )
 
 
-class ReadOnlyAdmin(admin.ModelAdmin):
-    def has_add_permission(self, request):
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        return False
-
-
 @admin.register(Block)
 class BlockAdmin(ReadOnlyAdmin):
-    list_display = ["user", "blocked_user", "created_at"]
+    list_display = ["user_link", "blocked_user_link", "created_at"]
+    search_fields = ["user__username", "blocked_user__username"]
+    date_hierarchy = "created_at"
+    list_select_related = ["user", "blocked_user"]
+
+    @admin.display(description="차단한 회원")
+    def user_link(self, obj):
+        return admin_change_link(obj.user)
+
+    @admin.display(description="차단된 회원")
+    def blocked_user_link(self, obj):
+        return admin_change_link(obj.blocked_user)
 
 
 @admin.register(Report)
-class ReportAdmin(admin.ModelAdmin):
-    list_display = ["reason", "status", "reporter", "reported_user", "campaign", "created_at"]
+class ReportAdmin(ProtectedAdmin):
+    list_display = ["reason", "status_display", "reporter_link", "reported_user_link", "campaign_link", "created_at"]
     list_filter = ["reason", "status"]
+    search_fields = [
+        "detail",
+        "reporter__username",
+        "reported_user__username",
+        "campaign__title",
+        "campaign__business__name",
+    ]
+    date_hierarchy = "created_at"
     readonly_fields = [
         "reporter",
         "reported_user",
@@ -561,14 +937,55 @@ class ReportAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
-    def has_delete_permission(self, request, obj=None):
-        return False
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .select_related("reporter", "reported_user", "campaign", "offer")
+        )
 
+    @admin.display(description="처리 상태", ordering="status")
+    def status_display(self, obj):
+        tones = {
+            Report.Status.PENDING: "danger",
+            Report.Status.REVIEWED: "primary",
+            Report.Status.ACTIONED: "success",
+            Report.Status.DISMISSED: "neutral",
+        }
+        return status_badge(obj.get_status_display(), tones.get(obj.status, "neutral"))
+
+    @admin.display(description="신고자")
+    def reporter_link(self, obj):
+        return admin_change_link(obj.reporter)
+
+    @admin.display(description="신고 대상")
+    def reported_user_link(self, obj):
+        return admin_change_link(obj.reported_user)
+
+    @admin.display(description="캠페인")
+    def campaign_link(self, obj):
+        return admin_change_link(obj.campaign) if obj.campaign_id else "—"
+
+    @transaction.atomic
     def review_reports(self, request, queryset, status):
-        for report in queryset.select_related("campaign"):
+        count = 0
+        for report in queryset.select_for_update():
+            if report.status == status:
+                continue
             report.status = status
             report.save(update_fields=["status"])
             log(request.user, "직접 거래 신고 처리: " + status, campaign=report.campaign)
+            count += 1
+        return count
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if "status" in form.changed_data:
+            log(
+                request.user,
+                "직접 거래 신고 처리: " + obj.get_status_display(),
+                campaign=obj.campaign,
+            )
 
     @admin.action(description="선택한 신고를 검토 완료로 표시")
     def mark_reviewed(self, request, queryset):
@@ -594,74 +1011,691 @@ class ReviewCommentInline(admin.TabularInline):
         return False
 
 
+def adopt_saved_instance(target, saved):
+    """도메인 서비스가 만든 객체를 Admin 저장 흐름의 현재 객체로 이어준다."""
+
+    for field in target._meta.concrete_fields:
+        setattr(target, field.attname, getattr(saved, field.attname))
+    target._state.adding = False
+    target._state.db = saved._state.db
+
+
+class BriefAdminForm(forms.ModelForm):
+    class Meta:
+        model = Brief
+        fields = ["offer", "key_points", "required", "forbidden", "notes"]
+
+    def clean(self):
+        data = super().clean()
+        offer = data.get("offer")
+        if offer and (
+            offer.status != MatchOffer.Status.CONFIRMED
+            or offer.campaign.status in [Campaign.Status.CLOSED, Campaign.Status.COMPLETED]
+        ):
+            raise forms.ValidationError("조건이 확정되어 진행 중인 협업에만 가이드를 전달할 수 있습니다.")
+        if not any(str(data.get(key, "")).strip() for key in ["key_points", "required", "forbidden", "notes"]):
+            raise forms.ValidationError("전달할 가이드 내용을 하나 이상 입력해 주세요.")
+        return data
+
+
 @admin.register(Brief)
-class BriefAdmin(ReadOnlyAdmin):
-    list_display = ["offer", "version", "created_by_side", "acknowledged_at", "created_at"]
+class BriefAdmin(ProtectedAdmin):
+    form = BriefAdminForm
+    list_display = ["offer_link", "version", "created_by_side", "acknowledgement_badge", "created_at"]
+    list_filter = ["created_by_side", ("acknowledged_at", admin.EmptyFieldListFilter), "created_at"]
+    search_fields = ["offer__campaign__title", "offer__channel__metadata__title", "key_points", "required"]
+    autocomplete_fields = ["offer"]
+    date_hierarchy = "created_at"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("offer__campaign", "offer__channel", "created_by", "acknowledged_by")
+
+    def get_readonly_fields(self, request, obj=None):
+        return [field.name for field in Brief._meta.fields] if obj else ["version", "created_by", "created_by_side", "acknowledged_by", "acknowledged_at", "created_at"]
+
+    def has_change_permission(self, request, obj=None):
+        return False if obj else super().has_change_permission(request, obj)
+
+    @admin.display(description="협업")
+    def offer_link(self, obj):
+        return admin_change_link(obj.offer)
+
+    @admin.display(description="확인")
+    def acknowledgement_badge(self, obj):
+        return status_badge("확인 완료", "success") if obj.acknowledged_at else status_badge("크리에이터 확인 대기", "warning")
+
+    @transaction.atomic
+    def save_model(self, request, obj, form, change):
+        if change:
+            raise ValidationError("전달된 제작 가이드는 변경하지 않고 새 버전을 등록해 주세요.")
+        from .rooms import share_brief
+
+        MatchOffer.objects.select_for_update().get(pk=obj.offer_id)
+        saved = share_brief(
+            obj.offer,
+            request.user,
+            "operator",
+            {key: form.cleaned_data.get(key, "") for key in ["key_points", "required", "forbidden", "notes"]},
+        )
+        adopt_saved_instance(obj, saved)
+        log(request.user, f"제작 가이드 v{saved.version} 전달", campaign=saved.offer.campaign)
+
+
+class SubmissionOperationForm(forms.ModelForm):
+    decision = forms.ChoiceField(
+        label="운영 검수 결정",
+        choices=[("", "선택해 주세요"), ("approve", "승인"), ("changes", "수정 요청")],
+        required=False,
+    )
+    operator_note = forms.CharField(
+        label="운영 검수 의견",
+        required=False,
+        max_length=3000,
+        widget=forms.Textarea(attrs={"rows": 5}),
+        help_text="수정 요청에는 구체적인 의견이 필요합니다. 저장 시 양측 협업방에 기록됩니다.",
+    )
+
+    class Meta:
+        model = Submission
+        fields = []
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk and self.instance.status != Submission.Status.SUBMITTED:
+            self.fields["decision"].disabled = True
+            self.fields["operator_note"].disabled = True
+            self.fields["operator_note"].initial = self.instance.review_note
+
+    def clean(self):
+        data = super().clean()
+        if self.instance.status == Submission.Status.SUBMITTED:
+            if not data.get("decision"):
+                raise forms.ValidationError("승인 또는 수정 요청을 선택해 주세요.")
+            if data.get("decision") == "changes" and not str(data.get("operator_note", "")).strip():
+                raise forms.ValidationError("수정 요청에는 검수 의견이 필요합니다.")
+        return data
 
 
 @admin.register(Submission)
-class SubmissionAdmin(ReadOnlyAdmin):
-    list_display = ["offer", "kind", "version", "status", "created_at"]
-    list_filter = ["kind", "status"]
+class SubmissionAdmin(ProtectedAdmin):
+    form = SubmissionOperationForm
+    list_display = ["offer_link", "kind", "version", "status_display", "reviewed_by_link", "created_at"]
+    list_filter = ["kind", "status", "created_at"]
+    search_fields = ["offer__campaign__title", "offer__channel__metadata__title", "url", "note", "review_note"]
+    date_hierarchy = "created_at"
+    fields = [
+        "offer_link",
+        "kind",
+        "version",
+        "url",
+        "note",
+        "submitted_by_link",
+        "status_display",
+        "decision",
+        "operator_note",
+        "reviewed_by_link",
+        "reviewed_at",
+        "created_at",
+    ]
+    readonly_fields = [
+        "offer_link",
+        "kind",
+        "version",
+        "url",
+        "note",
+        "submitted_by_link",
+        "status_display",
+        "reviewed_by_link",
+        "reviewed_at",
+        "created_at",
+    ]
     inlines = [ReviewCommentInline]
+
+    def has_add_permission(self, request):
+        return False
+
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .select_related("offer__campaign", "offer__channel", "submitted_by", "reviewed_by")
+        )
+
+    @admin.display(description="협업")
+    def offer_link(self, obj):
+        return admin_change_link(obj.offer)
+
+    @admin.display(description="제출자")
+    def submitted_by_link(self, obj):
+        return admin_change_link(obj.submitted_by)
+
+    @admin.display(description="검수자")
+    def reviewed_by_link(self, obj):
+        return admin_change_link(obj.reviewed_by)
+
+    @admin.display(description="검수 상태", ordering="status")
+    def status_display(self, obj):
+        tones = {
+            Submission.Status.SUBMITTED: "warning",
+            Submission.Status.APPROVED: "success",
+            Submission.Status.CHANGES_REQUESTED: "danger",
+        }
+        return status_badge(obj.get_status_display(), tones.get(obj.status, "neutral"))
+
+    @transaction.atomic
+    def save_model(self, request, obj, form, change):
+        if obj.status != Submission.Status.SUBMITTED:
+            return
+        from .rooms import review_submission
+
+        MatchOffer.objects.select_for_update().get(pk=obj.offer_id)
+        saved = review_submission(
+            obj.offer,
+            request.user,
+            "operator",
+            {
+                "submission_id": obj.pk,
+                "decision": form.cleaned_data["decision"],
+                "note": form.cleaned_data.get("operator_note", ""),
+            },
+        )
+        adopt_saved_instance(obj, saved)
+        log(request.user, f"제출물 운영 검수: {saved.status}", campaign=saved.offer.campaign)
+
+
+class PublicationReviewForm(forms.ModelForm):
+    check_paid_promotion = forms.BooleanField(label="유료 광고 포함 표기", required=False)
+    check_description_tag = forms.BooleanField(label="설명란 광고·브랜드 태그", required=False)
+    check_pinned_comment = forms.BooleanField(label="고정 댓글 확인", required=False)
+    check_link_works = forms.BooleanField(label="링크 정상 동작", required=False)
+
+    class Meta:
+        model = Publication
+        fields = []
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        checks = self.instance.checks or {}
+        mapping = {
+            "check_paid_promotion": "paid_promotion",
+            "check_description_tag": "description_tag",
+            "check_pinned_comment": "pinned_comment",
+            "check_link_works": "link_works",
+        }
+        for field, key in mapping.items():
+            self.fields[field].initial = checks.get(key, False)
+            self.fields[field].disabled = bool(self.instance.confirmed_at)
+
+    def clean(self):
+        data = super().clean()
+        if not self.instance.confirmed_at and not any(
+            data.get(field)
+            for field in [
+                "check_paid_promotion",
+                "check_description_tag",
+                "check_pinned_comment",
+                "check_link_works",
+            ]
+        ):
+            raise forms.ValidationError("실제로 확인한 공개 항목을 하나 이상 선택해 주세요.")
+        return data
 
 
 @admin.register(Publication)
-class PublicationAdmin(ReadOnlyAdmin):
-    list_display = ["offer", "url", "published_at", "confirmed_at", "metrics_at"]
+class PublicationAdmin(ProtectedAdmin):
+    form = PublicationReviewForm
+    list_display = ["offer_link", "url", "confirmation_badge", "published_at", "metrics_at"]
+    list_filter = [("confirmed_at", admin.EmptyFieldListFilter), "published_at", "metrics_at"]
+    search_fields = ["offer__campaign__title", "offer__channel__metadata__title", "url", "video_id"]
+    date_hierarchy = "created_at"
+    fields = [
+        "offer_link",
+        "url",
+        "video_id",
+        "published_at",
+        "reported_by_link",
+        "check_paid_promotion",
+        "check_description_tag",
+        "check_pinned_comment",
+        "check_link_works",
+        "confirmation_badge",
+        "confirmed_by_link",
+        "confirmed_at",
+        "metrics_pretty",
+        "metrics_at",
+        "created_at",
+    ]
+    readonly_fields = [
+        "offer_link",
+        "url",
+        "video_id",
+        "published_at",
+        "reported_by_link",
+        "confirmation_badge",
+        "confirmed_by_link",
+        "confirmed_at",
+        "metrics_pretty",
+        "metrics_at",
+        "created_at",
+    ]
+
+    def has_add_permission(self, request):
+        return False
+
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .select_related("offer__campaign", "offer__channel", "reported_by", "confirmed_by")
+        )
+
+    @admin.display(description="협업")
+    def offer_link(self, obj):
+        return admin_change_link(obj.offer)
+
+    @admin.display(description="등록자")
+    def reported_by_link(self, obj):
+        return admin_change_link(obj.reported_by)
+
+    @admin.display(description="확인자")
+    def confirmed_by_link(self, obj):
+        return admin_change_link(obj.confirmed_by)
+
+    @admin.display(description="공개 확인", ordering="confirmed_at")
+    def confirmation_badge(self, obj):
+        return status_badge("확인 완료", "success") if obj.confirmed_at else status_badge("운영 확인 가능", "warning")
+
+    @admin.display(description="성과 지표")
+    def metrics_pretty(self, obj):
+        import json
+
+        return format_html("<pre class='ops-json'>{}</pre>", json.dumps(obj.metrics, ensure_ascii=False, indent=2))
+
+    @transaction.atomic
+    def save_model(self, request, obj, form, change):
+        if obj.confirmed_at:
+            return
+        from .rooms import verify_live
+
+        MatchOffer.objects.select_for_update().get(pk=obj.offer_id)
+        checks = {
+            "paid_promotion": form.cleaned_data.get("check_paid_promotion") is True,
+            "description_tag": form.cleaned_data.get("check_description_tag") is True,
+            "pinned_comment": form.cleaned_data.get("check_pinned_comment") is True,
+            "link_works": form.cleaned_data.get("check_link_works") is True,
+        }
+        saved = verify_live(obj.offer, request.user, "operator", {"checks": checks})
+        adopt_saved_instance(obj, saved)
+        log(request.user, "공개 콘텐츠 운영 확인", campaign=saved.offer.campaign)
+
+
+class SettlementOperationForm(forms.ModelForm):
+    operation = forms.ChoiceField(label="운영 처리", required=True)
+    operator_amount = forms.IntegerField(
+        label="지급액(원)", required=False, min_value=1, max_value=100_000_000_000
+    )
+    operator_note = forms.CharField(
+        label="지급 메모", required=False, max_length=1000, widget=forms.Textarea(attrs={"rows": 4})
+    )
+
+    class Meta:
+        model = Settlement
+        fields = ["offer"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "offer" in self.fields:
+            self.fields["offer"].queryset = MatchOffer.objects.filter(
+                status=MatchOffer.Status.CONFIRMED,
+                progress=MatchOffer.Progress.LIVE,
+                publication__confirmed_at__isnull=False,
+            ).select_related("campaign", "channel")
+        if self.instance.pk:
+            self.fields["operator_amount"].initial = self.instance.amount
+            self.fields["operator_note"].initial = self.instance.note
+            if self.instance.status == Settlement.Status.PENDING:
+                self.fields["operation"].choices = [("report", "지급 완료 보고")]
+            elif self.instance.status == Settlement.Status.PAID:
+                self.fields["operation"].choices = [("confirm", "수령 확인을 운영 처리")]
+            else:
+                self.fields["operation"].choices = [("none", "이미 완료됨")]
+                self.fields["operation"].initial = "none"
+                self.fields["operation"].disabled = True
+                self.fields["operator_amount"].disabled = True
+                self.fields["operator_note"].disabled = True
+        else:
+            self.fields["operation"].choices = [("report", "지급 완료 보고")]
+
+    def clean(self):
+        data = super().clean()
+        operation = data.get("operation")
+        if self.instance.pk and self.instance.status == Settlement.Status.PAID and operation != "confirm":
+            raise forms.ValidationError("지급 보고가 끝난 정산은 수령 확인만 처리할 수 있습니다.")
+        if operation == "report":
+            offer = self.instance.offer if self.instance.pk else data.get("offer")
+            publication = getattr(offer, "publication", None) if offer else None
+            if not offer or offer.progress != MatchOffer.Progress.LIVE or not publication or not publication.confirmed_at:
+                raise forms.ValidationError("공개 확인이 완료된 협업만 지급 완료를 보고할 수 있습니다.")
+        return data
 
 
 @admin.register(Settlement)
-class SettlementAdmin(ReadOnlyAdmin):
-    list_display = ["offer", "status", "amount", "reported_at", "confirmed_at"]
+class SettlementAdmin(ProtectedAdmin):
+    form = SettlementOperationForm
+    list_display = ["offer_link", "status_display", "amount_display", "reported_at", "confirmed_at"]
+    list_filter = ["status", "reported_at", "confirmed_at"]
+    search_fields = ["offer__campaign__title", "offer__channel__metadata__title", "note"]
+    date_hierarchy = "created_at"
+    autocomplete_fields = ["offer"]
+    readonly_fields = [
+        "offer_link",
+        "status_display",
+        "reported_by_link",
+        "reported_at",
+        "confirmed_by_link",
+        "confirmed_at",
+        "created_at",
+    ]
+
+    def get_fieldsets(self, request, obj=None):
+        if obj:
+            return [
+                ("협업·현재 상태", {"fields": ["offer_link", "status_display", "reported_by_link", "reported_at", "confirmed_by_link", "confirmed_at"]}),
+                ("운영 처리", {"fields": ["operation", "operator_amount", "operator_note"]}),
+                ("기록", {"classes": ["collapse"], "fields": ["created_at"]}),
+            ]
+        return [("지급 완료 보고", {"fields": ["offer", "operation", "operator_amount", "operator_note"]})]
+
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .select_related("offer__campaign", "offer__channel", "reported_by", "confirmed_by")
+        )
+
+    @admin.display(description="협업")
+    def offer_link(self, obj):
+        return admin_change_link(obj.offer)
+
+    @admin.display(description="정산 상태", ordering="status")
+    def status_display(self, obj):
+        tones = {
+            Settlement.Status.PENDING: "warning",
+            Settlement.Status.PAID: "primary",
+            Settlement.Status.CONFIRMED: "success",
+        }
+        return status_badge(obj.get_status_display(), tones.get(obj.status, "neutral"))
+
+    @admin.display(description="지급액", ordering="amount")
+    def amount_display(self, obj):
+        return f"{obj.amount:,}원" if obj.amount else "—"
+
+    @admin.display(description="지급 보고자")
+    def reported_by_link(self, obj):
+        return admin_change_link(obj.reported_by)
+
+    @admin.display(description="수령 확인자")
+    def confirmed_by_link(self, obj):
+        return admin_change_link(obj.confirmed_by)
+
+    @transaction.atomic
+    def save_model(self, request, obj, form, change):
+        from .rooms import confirm_settlement, report_settlement
+
+        offer = obj.offer
+        MatchOffer.objects.select_for_update().get(pk=offer.pk)
+        operation = form.cleaned_data["operation"]
+        if operation == "report":
+            saved = report_settlement(
+                offer,
+                request.user,
+                "operator",
+                {
+                    "amount": form.cleaned_data.get("operator_amount"),
+                    "note": form.cleaned_data.get("operator_note", ""),
+                },
+            )
+            action = "정산 지급 완료 운영 보고"
+        elif operation == "confirm":
+            saved = confirm_settlement(offer, request.user, "operator", {})
+            action = "정산 수령 운영 확인"
+        else:
+            return
+        adopt_saved_instance(obj, saved)
+        log(request.user, action, campaign=saved.offer.campaign)
+
+
+@admin.register(CampaignMessage)
+class CampaignMessageAdmin(ReadOnlyAdmin):
+    list_display = ["campaign_link", "side", "message_preview", "author_link", "created_at"]
+    list_filter = ["side", "created_at"]
+    search_fields = ["text", "campaign__title", "campaign__business__name", "author__username"]
+    date_hierarchy = "created_at"
+    list_select_related = ["campaign", "author"]
+
+    @admin.display(description="매칭 요청")
+    def campaign_link(self, obj):
+        return admin_change_link(obj.campaign)
+
+    @admin.display(description="작성자")
+    def author_link(self, obj):
+        return admin_change_link(obj.author)
+
+    @admin.display(description="내용")
+    def message_preview(self, obj):
+        return obj.text[:100] + ("…" if len(obj.text) > 100 else "")
+
+
+@admin.register(CampaignReadCursor)
+class CampaignReadCursorAdmin(ReadOnlyAdmin):
+    list_display = ["campaign_link", "user_link", "last_read_id", "updated_at"]
+    search_fields = ["campaign__title", "campaign__business__name", "user__username"]
+    list_select_related = ["campaign", "user"]
+
+    @admin.display(description="매칭 요청")
+    def campaign_link(self, obj):
+        return admin_change_link(obj.campaign)
+
+    @admin.display(description="회원")
+    def user_link(self, obj):
+        return admin_change_link(obj.user)
+
+
+@admin.register(RoomReadCursor)
+class RoomReadCursorAdmin(ReadOnlyAdmin):
+    list_display = ["offer_link", "user_link", "last_read_id", "updated_at"]
+    search_fields = ["offer__campaign__title", "offer__channel__metadata__title", "user__username"]
+    list_select_related = ["offer", "user"]
+
+    @admin.display(description="협업")
+    def offer_link(self, obj):
+        return admin_change_link(obj.offer)
+
+    @admin.display(description="회원")
+    def user_link(self, obj):
+        return admin_change_link(obj.user)
+
+
+@admin.register(ReviewComment)
+class ReviewCommentAdmin(ProtectedAdmin):
+    list_display = ["submission_link", "kind", "side", "resolved", "comment_preview", "created_at"]
+    list_filter = ["kind", "side", "resolved", "created_at"]
+    search_fields = ["text", "submission__offer__campaign__title", "author__username"]
+    date_hierarchy = "created_at"
+    fields = ["submission_link", "author_link", "side", "seconds", "kind", "text", "resolved", "created_at"]
+    readonly_fields = ["submission_link", "author_link", "side", "seconds", "kind", "text", "created_at"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("submission__offer__campaign", "author")
+
+    @admin.display(description="제출물")
+    def submission_link(self, obj):
+        return admin_change_link(obj.submission)
+
+    @admin.display(description="작성자")
+    def author_link(self, obj):
+        return admin_change_link(obj.author)
+
+    @admin.display(description="의견")
+    def comment_preview(self, obj):
+        return obj.text[:90] + ("…" if len(obj.text) > 90 else "")
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if "resolved" in form.changed_data:
+            from .rooms import notify_room
+
+            notify_room(obj.submission.offer, text="포투런이 검수 의견의 반영 상태를 조정했습니다.")
+            log(request.user, "검수 의견 반영 상태 조정", campaign=obj.submission.offer.campaign)
 
 
 @admin.register(RoomFile)
 class RoomFileAdmin(ReadOnlyAdmin):
-    list_display = ["offer", "filename", "content_type", "size", "created_at"]
+    list_display = ["offer_link", "filename", "content_type", "size_display", "download_link", "created_at"]
+    search_fields = ["filename", "offer__campaign__title", "offer__channel__metadata__title"]
+    list_filter = ["content_type", "created_at"]
+    date_hierarchy = "created_at"
+    fields = ["id", "offer_link", "uploader_link", "message_link", "filename", "content_type", "size_display", "download_link", "created_at"]
+    readonly_fields = fields
+
+    def get_urls(self):
+        return [
+            path(
+                "<uuid:object_id>/download/",
+                self.admin_site.admin_view(self.download_view),
+                name="matching_roomfile_download",
+            )
+        ] + super().get_urls()
 
     def get_queryset(self, request):
-        return super().get_queryset(request).defer("content")
+        return super().get_queryset(request).select_related("offer", "uploader", "message").defer("content")
+
+    @admin.display(description="협업")
+    def offer_link(self, obj):
+        return admin_change_link(obj.offer)
+
+    @admin.display(description="업로더")
+    def uploader_link(self, obj):
+        return admin_change_link(obj.uploader)
+
+    @admin.display(description="메시지")
+    def message_link(self, obj):
+        return admin_change_link(obj.message)
+
+    @admin.display(description="크기", ordering="size")
+    def size_display(self, obj):
+        return f"{obj.size / 1024:.1f} KB" if obj.size < 1024 * 1024 else f"{obj.size / 1024 / 1024:.1f} MB"
+
+    @admin.display(description="파일")
+    def download_link(self, obj):
+        if not obj.pk:
+            return "—"
+        url = reverse("admin:matching_roomfile_download", args=[obj.pk])
+        return format_html('<a class="button" href="{}">안전하게 내려받기</a>', url)
+
+    def download_view(self, request, object_id):
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        item = get_object_or_404(RoomFile.objects.only("content", "content_type", "filename"), pk=object_id)
+        response = FileResponse(BytesIO(bytes(item.content)), content_type=item.content_type)
+        response.headers["Content-Disposition"] = content_disposition_header(True, item.filename)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
 @admin.register(QuickPhrase)
 class QuickPhraseAdmin(ReadOnlyAdmin):
-    list_display = ["user", "surface", "text", "created_at"]
+    list_display = ["user_link", "surface", "text", "created_at"]
+    list_filter = ["surface", "created_at"]
+    search_fields = ["user__username", "text"]
+    date_hierarchy = "created_at"
+    list_select_related = ["user"]
+
+    @admin.display(description="회원")
+    def user_link(self, obj):
+        return admin_change_link(obj.user)
 
 
 @admin.register(OperationLog)
 class LogAdmin(ReadOnlyAdmin):
-    list_display = ["action", "actor", "campaign", "business", "created_at"]
+    list_display = ["action", "actor_link", "campaign_link", "business_link", "created_at"]
+    list_filter = ["created_at"]
+    search_fields = ["action", "actor__username", "campaign__title", "business__name"]
+    date_hierarchy = "created_at"
+    list_select_related = ["actor", "campaign", "business"]
+
+    @admin.display(description="운영자")
+    def actor_link(self, obj):
+        return admin_change_link(obj.actor)
+
+    @admin.display(description="캠페인")
+    def campaign_link(self, obj):
+        return admin_change_link(obj.campaign)
+
+    @admin.display(description="기업")
+    def business_link(self, obj):
+        return admin_change_link(obj.business)
 
 
 @admin.register(Notification)
-class NotificationAdmin(ReadOnlyAdmin):
-    list_display = [
-        "surface",
-        "text",
-        "email_status",
-        "created_at",
-    ]
+class NotificationAdmin(ProtectedAdmin):
+    list_display = ["surface", "user_link", "text_preview", "email_status_display", "read_at", "created_at"]
+    list_filter = ["surface", "email_status", ("read_at", admin.EmptyFieldListFilter), "created_at"]
+    search_fields = ["text", "user__username", "target"]
+    date_hierarchy = "created_at"
+    readonly_fields = [field.name for field in Notification._meta.fields]
+    actions = ["retry_failed_email"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("user")
+
+    @admin.display(description="회원")
+    def user_link(self, obj):
+        return admin_change_link(obj.user)
+
+    @admin.display(description="알림")
+    def text_preview(self, obj):
+        return obj.text[:90] + ("…" if len(obj.text) > 90 else "")
+
+    @admin.display(description="이메일", ordering="email_status")
+    def email_status_display(self, obj):
+        tones = {"SENT": "success", "PENDING": "primary", "FAILED": "danger", "SKIPPED": "neutral"}
+        labels = {"SENT": "발송 완료", "PENDING": "발송 대기", "FAILED": "발송 실패", "SKIPPED": "미발송"}
+        return status_badge(
+            labels.get(obj.email_status, obj.email_status),
+            tones.get(obj.email_status, "warning"),
+        )
+
+    @admin.action(description="선택한 실패 이메일 알림을 다시 대기열에 등록")
+    def retry_failed_email(self, request, queryset):
+        count = queryset.filter(email_status="FAILED").update(
+            email_status="PENDING", email_attempts=0, next_email_at=timezone.now()
+        )
+        if count:
+            log(request.user, f"실패 이메일 알림 {count}건 재시도")
+        self.message_user(request, f"{count}건을 이메일 재시도 대기열에 등록했습니다.")
 
 
 @admin.register(ContactPreference)
 class ContactPreferenceAdmin(ReadOnlyAdmin):
-    list_display = ["user", "email_verified", "email_enabled", "phone_source"]
-    fields = [
-        "user",
-        "email",
-        "email_verified",
-        "email_enabled",
-        "phone",
-        "phone_source",
-    ]
+    list_display = ["user_link", "email_verified", "email_enabled", "phone_source"]
+    search_fields = ["user__username", "email", "phone"]
+    fields = ["user_link", "email", "email_verified", "email_enabled", "phone", "phone_source"]
+    readonly_fields = fields
+    list_select_related = ["user"]
+
+    @admin.display(description="회원")
+    def user_link(self, obj):
+        return admin_change_link(obj.user)
 
     def get_object(self, request, object_id, from_field=None):
         obj = super().get_object(request, object_id, from_field)
         if obj and self.has_view_permission(request, obj):
-            log(request.user, "서비스 연락처 열람")
+            log(request.user, f"서비스 연락처 열람: 회원 #{obj.user_id}")
         return obj
-
-
-admin.site.site_header = "포투런 운영 관리"
-admin.site.site_title = "포투런 운영"

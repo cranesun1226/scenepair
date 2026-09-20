@@ -71,15 +71,15 @@ if (
     raise ImproperlyConfigured("메인·인플루언서·광고주 진입점을 서로 다르게 설정하세요.")
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "config.apps.OperationsAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "accounts",
-    "creators",
-    "matching",
+    "accounts.apps.AccountsConfig",
+    "creators.apps.CreatorsConfig",
+    "matching.apps.MatchingConfig",
 ]
 
 MIDDLEWARE = [
@@ -98,7 +98,7 @@ ROOT_URLCONF = "config.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [BASE_DIR / "templates"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -127,6 +127,7 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STATICFILES_DIRS = [BASE_DIR / "static"]
 if DEBUG:
     # runserver가 아닌 개발 서버(uvicorn)에서도 collectstatic 없이 /static/을 서빙한다.
     WHITENOISE_USE_FINDERS = True
