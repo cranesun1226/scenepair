@@ -5,12 +5,11 @@ import { channelTitle, number, timestamp, type Channel } from "@/lib/creator-api
 import { matchingApi, type DirectoryCompany, type DiscoverItem, type MarketCampaign, type Offer } from "@/lib/matching-api";
 import { PPL_TYPES, feeRangeLabel } from "@/lib/matching-options";
 import { SHARED_DATA_OPTIONS, companyReputationLabel, validateApplicationInput, validatePitchInput } from "@/lib/safety";
+import { isOpenOfferRef } from "@/lib/thread-format";
 import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
 import { Badge, Chips, Select } from "./ui";
 
-const CLOSED = ["DECLINED", "WITHDRAWN", "EXPIRED"];
-const EXPIRING = ["APPLIED", "SENT", "COUNTER", "INTERESTED"];
 const PAGE_SIZE = 20;
 
 const ORDERINGS = [
@@ -22,11 +21,6 @@ function itemKey(item: DiscoverItem) {
   return item.kind === "campaign" ? `campaign:${item.campaign.id}` : `company:${item.company.id}`;
 }
 
-function isOpen(ref: { status: string; expires_at: string } | null) {
-  return !!ref && !CLOSED.includes(ref.status)
-    && !(EXPIRING.includes(ref.status) && new Date(ref.expires_at).getTime() <= Date.now());
-}
-
 function companyBudget(company: DirectoryCompany) {
   return feeRangeLabel(company.budget_min, company.budget_max) || "협의";
 }
@@ -34,6 +28,7 @@ function companyBudget(company: DirectoryCompany) {
 export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnectChannel }: { channels: Channel[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onConnectChannel: () => void }) {
   const sectionRef = useRef<HTMLElement>(null);
   const detailOpened = useRef(false);
+  const pitchAttempt = useRef<{ payload: string; key: string } | null>(null);
   const [keyword, setKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
   const [budgetRange, setBudgetRange] = useState<FeeRange>({ min: "", max: "" });
@@ -126,8 +121,8 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   const current = items.find(item => itemKey(item) === selected) || null;
   const campaign: MarketCampaign | null = current?.kind === "campaign" ? current.campaign : null;
   const company: DirectoryCompany | null = current?.kind === "company" ? current.company : null;
-  const applied = isOpen(campaign?.my_application || null);
-  const pitched = isOpen(company?.my_pitch || null);
+  const applied = isOpenOfferRef(campaign?.my_application || null);
+  const pitched = isOpenOfferRef(company?.my_pitch || null);
 
   async function submitApply(event: React.FormEvent) {
     event.preventDefault();
@@ -162,15 +157,18 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
     if (invalid) { setError(invalid); return; }
     setBusy(true); setError(""); setSuccess("");
     try {
-      const result = await matchingApi<{ offer: Offer }>(`matching/companies/${company.id}/pitch/`, csrf, {
+      const payload = {
         channel_id: channelId,
         creator_fee: amount,
         ppl_type: pplType,
         idea: idea.trim(),
         available_schedule: schedule.trim(),
         shared_fields: shared,
-        client_key: crypto.randomUUID(),
-      });
+      };
+      const fingerprint = JSON.stringify({ companyId: company.id, ...payload });
+      if (pitchAttempt.current?.payload !== fingerprint) pitchAttempt.current = { payload: fingerprint, key: crypto.randomUUID() };
+      const result = await matchingApi<{ offer: Offer }>(`matching/companies/${company.id}/pitch/`, csrf, { ...payload, client_key: pitchAttempt.current.key });
+      pitchAttempt.current = null;
       setFee(""); setPplType(""); setIdea(""); setSchedule(""); setShared([]);
       setSuccess("기업에 역제안을 보냈습니다. 수락 전에도 채팅에서 조건을 협의할 수 있습니다.");
       setSuccessOffer(result.offer.id);
@@ -213,7 +211,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
           <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => setOffset(previous => previous + PAGE_SIZE)}>다음</button>
         </nav>
       </div>
-      {campaign ? <article className="matching-card market-detail">
+      {campaign ? <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" disabled={busy} onClick={() => setMobileDetail(false)}>← 목록으로</button>
         <div className="card-heading"><div><p className="eyebrow">{campaign.company_name} · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</p><h3>{campaign.title || campaign.brand}</h3></div><Badge tone="info">캠페인</Badge></div>
         <dl className="detail-list">{[["캠페인 목표", campaign.objective], ["희망 PPL 유형", campaign.desired_ppl_type_label || "미정"], ["목표 시청자", campaign.audience], ["기업 총예산", feeRangeLabel(campaign.budget_min, campaign.budget_max) || "협의"], ["희망 일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
@@ -230,7 +228,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
           <p className="action-consent">지원하면 {campaign.company_name}에 채널 이름·주소와 지원 내용이 공유됩니다.</p>
           <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>{busy ? "지원 중…" : "지원하기"}</button></div>
         </form>}
-      </article> : company ? <article className="matching-card market-detail">
+      </article> : company ? <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" disabled={busy} onClick={() => setMobileDetail(false)}>← 목록으로</button>
         <div className="card-heading"><div><p className="eyebrow">{company.verification} · {companyReputationLabel(company.reputation)}</p><h3>{company.name}</h3></div><Badge tone="success">기업</Badge></div>
         <dl className="detail-list">{[["예산 범위", companyBudget(company)]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>

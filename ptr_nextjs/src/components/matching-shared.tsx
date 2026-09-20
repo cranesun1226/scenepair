@@ -85,7 +85,7 @@ export function OfferCard({ offer, side, csrf, reload, setError, showRoom = true
   function closeResponse() { setResponding(false); setEditing(false); setFormError(""); }
   const sharedFields = [...(summary ? ["summary"] : []), ...(audience ? ["audience"] : [])];
 
-  return <article className="matching-card offer-card">
+  return <article className="matching-card offer-card ph-no-capture">
     <div className="card-heading"><div><p className="eyebrow">{offer.campaign.title}</p><h3>{side === "business" ? offer.channel_title : offer.campaign.brand}{offer.room?.unread ? <span className="unread-badge" aria-label={`읽지 않은 메시지 ${offer.room.unread}개`}>{offer.room.unread > 9 ? "9+" : offer.room.unread}</span> : null}</h3></div><Badge tone={expired && EXPIRING_STATUSES.includes(offer.status) ? "warn" : OFFER_TONES[offer.status] || "neutral"}>{expired && EXPIRING_STATUSES.includes(offer.status) ? "응답 기한 만료" : offer.status_label}</Badge></div>
     {offer.room && offer.status !== "INTERESTED" && (offer.room.open || offer.room.last_text) ? <p className="room-summary-line">{offer.room.progress_label}{offer.room.last_text ? ` · ${offer.room.last_text}` : ""}</p> : null}
     {side === "creator" ? <p className="small-muted">{offer.company_name} · {offer.company_verification}{pitched ? " · 크리에이터 역제안" : ""}</p> : <p className="small-muted">{applied ? pitched ? "크리에이터가 보낸 역제안입니다." : "크리에이터가 직접 지원한 후보입니다." : offer.status === "SENT" && offer.source === "BUSINESS_SOURCED" ? "크리에이터의 응답을 기다리는 직접 제안입니다." : "크리에이터가 참여 의향과 기업 공유를 승인한 후보입니다."}</p>}

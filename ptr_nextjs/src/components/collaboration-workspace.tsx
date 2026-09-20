@@ -176,7 +176,7 @@ export function ConsultationRoom({ campaign, csrf, onChanged, onError }: { campa
     finally { setBusy(false); }
   }
 
-  return <div className="consultation-room">
+  return <div className="consultation-room ph-no-capture">
     <div className="workspace-room-heading"><span>포투런 상담방</span><h2>{campaign.title || campaign.brand}</h2><p>광고 의뢰의 조건과 진행 안내를 이곳에서 확인하세요.</p></div>
     <div className="workspace-conversation" ref={scrollRef}>
       {room?.has_more ? <button className="button quiet" onClick={() => void load(room.messages[0]?.id)}>이전 메시지 더 보기</button> : null}
@@ -326,7 +326,7 @@ export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, o
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [contextOpen]);
-  return <section className={`collaboration-workspace${mobileDetail ? " mobile-detail" : ""}${ordered.length ? "" : " workspace-no-conversations"}`} aria-label="채팅">
+  return <section className={`collaboration-workspace ph-no-capture${mobileDetail ? " mobile-detail" : ""}${ordered.length ? "" : " workspace-no-conversations"}`} aria-label="채팅">
     <aside className="workspace-list" aria-label="채팅 목록">
       <div className="workspace-room-list">{ordered.length ? <>
         <RoomSection title="응답 필요" items={mine} side={side} currentId={currentId} onOpen={open} />

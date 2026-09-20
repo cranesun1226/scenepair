@@ -26,14 +26,14 @@ export const SHARED_DATA_OPTIONS = [
 export const APPLICATION_LIMITS = { idea: 5000, schedule: 300 };
 
 export function validateFeeRange(feeMin: number, feeMax: number | null, label: string) {
-  if (!Number.isInteger(feeMin) || feeMin < 0) return `${label} 최소 금액을 입력해 주세요.`;
-  if (feeMax !== null && (!Number.isInteger(feeMax) || feeMax < feeMin)) return `${label} 최대 금액은 최소 금액 이상으로 입력해 주세요.`;
+  if (!Number.isSafeInteger(feeMin) || feeMin < 0) return `${label} 최소 금액을 입력해 주세요.`;
+  if (feeMax !== null && (!Number.isSafeInteger(feeMax) || feeMax < feeMin)) return `${label} 최대 금액은 최소 금액 이상으로 입력해 주세요.`;
   if (feeMin === 0 && (feeMax === null || feeMax === 0)) return `${label}을 입력해 주세요.`;
   return "";
 }
 
 export function validateExactFee(fee: number, label: string) {
-  if (!Number.isInteger(fee) || fee <= 0) return `${label} 확정가를 1원 이상으로 입력해 주세요.`;
+  if (!Number.isSafeInteger(fee) || fee <= 0) return `${label} 확정가를 1원 이상으로 입력해 주세요.`;
   return "";
 }
 

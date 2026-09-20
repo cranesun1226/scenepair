@@ -58,7 +58,7 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: {
   const needsPrices = available && Object.keys(prices).length === 0;
   const profileForm = <form className="matching-form" onSubmit={save}>
     <div className="switch-field">
-      <button type="button" role="switch" aria-checked={available} aria-label="이 채널로 브랜드 매칭에 참여" className={available ? "switch active" : "switch"} disabled={channelStatus !== "CONNECTED"} onClick={() => setAvailable(previous => !previous)}>
+      <button type="button" role="switch" aria-checked={available} aria-label="이 채널로 브랜드 매칭에 참여" className={available ? "switch active" : "switch"} disabled={busy || channelStatus !== "CONNECTED"} onClick={() => setAvailable(previous => !previous)}>
         <span className="switch-knob" aria-hidden="true" />
       </button>
       <span className="switch-text">이 채널로 브랜드 매칭에 참여합니다.

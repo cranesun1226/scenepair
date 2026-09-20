@@ -77,3 +77,12 @@ test("상담 신청 기업 정보와 담당자 연락처를 전송 전에 검증
   assert.equal(validateWaitlistInput({ ...valid, phone: "1234" }), "담당자 전화번호를 확인해 주세요.");
   assert.equal(validateWaitlistInput({ ...valid, email: "not-an-email" }), "담당자 이메일을 확인해 주세요.");
 });
+
+
+test("보수는 브라우저가 원 단위로 정확하게 표현할 수 있는 정수만 허용한다", () => {
+  for (const fee of [Number.MAX_SAFE_INTEGER + 1, 1.5, Infinity, NaN]) {
+    assert.notEqual(validateApplicationInput({ fee, pplType: "PLANNED", idea: "아이디어", schedule: "협의", sharedFields: [] }), "");
+    assert.notEqual(validateProposalInput({ feeMin: fee, feeMax: null, note: "제안" }), "");
+    assert.notEqual(validateProposalInput({ feeMin: 1, feeMax: fee, note: "제안" }), "");
+  }
+});

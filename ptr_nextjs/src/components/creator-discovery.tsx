@@ -44,7 +44,8 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
   const [creators, setCreators] = useState<BusinessCreator[]>([]);
   const [total, setTotal] = useState(0);
   const [selected, setSelected] = useState("");
-  const [detail, setDetail] = useState<BusinessCreatorDetail | null>(null);
+  const [detailResult, setDetailResult] = useState<{ campaignId: string; creator: BusinessCreatorDetail } | null>(null);
+  const [detailError, setDetailError] = useState("");
   const [detailRetry, setDetailRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -55,7 +56,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
   const [proposeType, setProposeType] = useState("");
   const [note, setNote] = useState("");
 
-  const proposable = useMemo(() => campaigns.filter(campaign => campaign.mode === "DIRECT" && ACTIVE_CAMPAIGNS.includes(campaign.status)), [campaigns]);
+  const proposable = useMemo(() => campaigns.filter(campaign => campaign.origin !== "PITCH" && campaign.mode === "DIRECT" && ACTIVE_CAMPAIGNS.includes(campaign.status)), [campaigns]);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset), ordering });
@@ -85,22 +86,24 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
   }, [reload, retry]);
 
   const current = creators.find(row => rowKey(row) === selected) || null;
+  const detail = detailResult?.campaignId === campaignId && detailResult.creator.channel_id === current?.channel_id ? detailResult.creator : null;
 
   useEffect(() => {
-    if (!current) { setDetail(null); return; }
+    setDetailResult(null); setDetailError("");
+    if (!current) return;
     const controller = new AbortController();
     const params = new URLSearchParams();
     if (campaignId) params.set("campaign_id", campaignId);
     void matchingApi<{ creator: BusinessCreatorDetail }>(`business/creators/${current.channel_id}/?${params}`, undefined, undefined, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setDetail(data.creator); })
-      .catch(e => { if (!controller.signal.aborted) setError((e as Error).message); });
+      .then(data => { if (!controller.signal.aborted) setDetailResult({ campaignId, creator: data.creator }); })
+      .catch(e => { if (!controller.signal.aborted) setDetailError((e as Error).message); });
     return () => controller.abort();
   }, [current?.channel_id, campaignId, detailRetry]);
 
   useEffect(() => {
     setRange({ min: "", max: "" }); setNote("");
     const desired = campaigns.find(campaign => campaign.id === campaignId)?.desired_ppl_type;
-    setProposeType(desired || current?.ppl_type || "");
+    setProposeType(desired && desired === current?.ppl_type ? desired : current?.ppl_type || "");
   }, [selected, campaignId]);
 
   useEffect(() => {
@@ -121,11 +124,12 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
     }
   }, [campaigns, campaignId, proposable]);
 
-  const proposed = isOpenProposal(detail?.my_proposal || current?.my_proposal || null);
+  const proposal = detail?.my_proposal ?? current?.my_proposal ?? null;
+  const proposed = isOpenProposal(proposal);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!current || busy) return;
+    if (!current || !detail || busy) return;
     const feeMin = range.min === "" ? NaN : Number(range.min);
     const feeMax = range.max === "" ? null : Number(range.max);
     const invalid = validateProposalInput({ feeMin, feeMax, note });
@@ -177,18 +181,22 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
           <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => setOffset(previous => previous + PAGE_SIZE)}>다음</button>
         </nav>
       </div>
-      {current && detail ? <article className="matching-card market-detail">
+      {current && !detail ? <article className="matching-card market-detail ph-no-capture">
+        <button type="button" className="button quiet market-back" onClick={() => setMobileDetail(false)}>← 크리에이터 목록</button>
+        {detailError ? <><p role="alert" className="notice">{detailError}</p><button className="button quiet" onClick={() => setDetailRetry(previous => previous + 1)}>상세 다시 불러오기</button></> : <p role="status">크리에이터 상세를 불러오고 있습니다…</p>}
+      </article> : null}
+      {current && detail ? <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" disabled={busy} onClick={() => setMobileDetail(false)}>← 크리에이터 목록</button>
         <div className="card-heading"><div className="channel-identity">{detail.thumbnail ? <img className="channel-thumbnail" src={detail.thumbnail} alt="" width={52} height={52} /> : null}<div><p className="eyebrow">{creatorReputationLabel(detail.reputation)}</p><h3>{detail.title}</h3></div></div><Badge tone="info">{current.ppl_type_label}</Badge></div>
         <p>{detail.country ? countryLabel(detail.country) : "국가 미설정"} · 구독자 {detail.subscriber_count == null ? "비공개 또는 미제공" : `${number(detail.subscriber_count)}명`} · 공개 영상 {number(detail.video_count)}개 · 누적 조회수 {number(detail.view_count)}회</p>
         <dl className="detail-list">{detail.prices.map(price => <div key={price.ppl_type}><dt>{price.ppl_type_label}</dt><dd className="preserve-text">확정가 {feeWonLabel(price.price)}{price.cpv != null ? ` · 예상 CPV ${cpvLabel(price.cpv)}` : ""}</dd></div>)}</dl>
         <p className="small-muted">예상 CPV는 확정가 ÷ 최근 영상 평균 조회수이며{detail.avg_views != null ? ` (평균 ${number(detail.avg_views)}회)` : ""} 향후 광고 성과를 보장하지 않습니다.</p>
         {detail.youtube_id ? <a href={`https://www.youtube.com/channel/${encodeURIComponent(detail.youtube_id)}`} target="_blank" rel="noreferrer">YouTube 채널 보기 ↗</a> : null}
-        {proposed ? <div role="status" className="setup-notice notice-action"><span>제안 상태: {detail.my_proposal!.status_label} · 채팅에서 크리에이터와 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${detail.my_proposal!.offer_id}`)}>채팅에서 이어하기</button></div> : !proposable.length ? <p className="setup-notice">제안하려면 먼저 내 의뢰에서 캠페인을 만들어 주세요.</p> : <form className="matching-form" onSubmit={submit}>
+        {proposed ? <div role="status" className="setup-notice notice-action"><span>제안 상태: {proposal!.status_label} · 채팅에서 크리에이터와 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${proposal!.offer_id}`)}>채팅에서 이어하기</button></div> : !proposable.length ? <p className="setup-notice">제안하려면 먼저 내 의뢰에서 캠페인을 만들어 주세요.</p> : <form className="matching-form" onSubmit={submit}>
           <h4>{detail.my_proposal ? "다시 제안하기" : "이 크리에이터에게 제안하기"}</h4>
           <Select id="discovery-propose-campaign" label="제안 캠페인" value={campaignId} disabled={busy} onChange={setCampaignId} options={proposable.map(campaign => ({ value: campaign.id, label: campaign.title || campaign.brand }))} placeholder="캠페인 선택" />
           <Select id="discovery-propose-type" label="관심 PPL 유형" value={proposeType} disabled={busy} onChange={setProposeType} options={detail.prices.map(price => ({ value: price.ppl_type, label: `${price.ppl_type_label} · ${feeWonLabel(price.price)}` }))} />
-          <FeeRangePicker label="제안 보수 범위" value={range} onChange={setRange} disabled={busy} />
+          <FeeRangePicker key={`${selected}:${campaignId}`} label="제안 보수 범위" value={range} onChange={setRange} disabled={busy} />
           <label>제안 메시지<textarea required maxLength={5000} value={note} onChange={e => setNote(e.target.value)} placeholder="캠페인 소개·협업 조건·일정 안내" /></label>
           <p className="action-consent">제안하면 {detail.title}에게 캠페인 조건과 제안 메시지가 전달됩니다.</p>
           <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>{busy ? "제안 중…" : "제안하기"}</button></div>
