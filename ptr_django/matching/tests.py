@@ -17,6 +17,7 @@ from .admin import OfferAdminForm
 from .models import (
     BusinessAccount,
     Campaign,
+    CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
@@ -125,7 +126,7 @@ class MatchingTests(TestCase):
             f"/api/matching/offers/{self.offer.pk}/action/",
             {
                 "action": action,
-                "creator_fee_min": 1000000, "creator_fee_max": 1000000,
+                "creator_fee": 1000000, "ppl_type": "PLANNED",
                 "idea": "검증 아이디어",
                 "available_schedule": "검증 일정",
                 "share_consent": True,
@@ -395,25 +396,43 @@ class MatchingTests(TestCase):
         self.campaign.refresh_from_db()
         self.assertEqual(self.campaign.title, CAMPAIGN["title"])
 
-    def test_collaboration_requires_fee_range(self):
+    def test_collaboration_requires_ppl_prices(self):
         path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
+        get_path = f"/api/matching/channels/{self.channel.pk}/profile/"
         self.assertEqual(self.post(self.creator, path, {"available": True}).status_code, 400)
-        payload = {
-            "available": True,
-            "minimum_fee": 1000000,
-            "maximum_fee": 500000,
-        }
-        self.assertEqual(self.post(self.creator, path, payload).status_code, 400)
-        payload["maximum_fee"] = 3000000
+        # 구 범위 키만으로는 저장되지 않는다.
+        legacy = {"available": True, "minimum_fee": 1000000, "maximum_fee": 3000000}
+        self.assertEqual(self.post(self.creator, path, legacy).status_code, 400)
+        for bad in [
+            {},
+            {"PLANNED": 0},
+            {"PLANNED": -100},
+            {"PLANNED": True},
+            {"PLANNED": 100.5},
+            {"BOGUS": 1000000},
+        ]:
+            self.assertEqual(
+                self.post(self.creator, path, {"available": True, "prices": bad}).status_code,
+                400,
+            )
+        payload = {"available": True, "prices": {"PLANNED": 1000000, "SHORTS": 500000}}
         self.assertEqual(self.post(self.creator, path, payload).status_code, 200)
         profile = CollaborationProfile.objects.get(channel=self.channel)
-        self.assertEqual((profile.minimum_fee, profile.maximum_fee), (1000000, 3000000))
-        self.assertIsNotNone(profile.consented_at)
         self.assertEqual(
-            self.post(
-                self.creator, path, {"available": True, "minimum_fee": 1000000}
-            ).status_code,
-            200,
+            {item.ppl_type: item.amount for item in profile.prices.all()},
+            {"PLANNED": 1000000, "SHORTS": 500000},
+        )
+        self.assertIsNotNone(profile.consented_at)
+        data = self.creator.get(get_path).json()["profile"]
+        self.assertEqual(
+            data, {"available": True, "prices": {"PLANNED": 1000000, "SHORTS": 500000}}
+        )
+        # 참여를 끄면 노출만 중단되고 확정가는 남는다.
+        self.assertEqual(
+            self.post(self.creator, path, {"available": False}).status_code, 200
+        )
+        self.assertEqual(
+            CollaborationPrice.objects.filter(profile=profile).count(), 2
         )
 
     def test_offer_hidden_before_real_interest_and_share_consent(self):

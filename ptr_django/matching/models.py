@@ -6,6 +6,8 @@ from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
 
+from .constants import PPL_TYPES
+
 
 class BusinessAccount(models.Model):
     class Status(models.TextChoices):
@@ -78,6 +80,7 @@ class CollaborationProfile(models.Model):
         related_name="collaboration",
     )
     available = models.BooleanField("매칭 참여", default=False)
+    # 구 범위 계약 잔재. 유형별 단일가(CollaborationPrice)로 이전 중이며 후속 마이그레이션에서 제거한다.
     minimum_fee = models.PositiveBigIntegerField("최소 희망 보수(원)", default=0)
     maximum_fee = models.PositiveBigIntegerField("최대 희망 보수(원)", null=True, blank=True)
     consented_at = models.DateTimeField("조건 공유 동의 시각", null=True, blank=True)
@@ -89,6 +92,36 @@ class CollaborationProfile(models.Model):
     class Meta:
         verbose_name = "유튜버 협업 조건"
         verbose_name_plural = "유튜버 협업 조건"
+
+
+class CollaborationPrice(models.Model):
+    """채널의 PPL 유형별 단일 확정가. 기업 탐색의 1행이 된다."""
+
+    profile = models.ForeignKey(
+        CollaborationProfile,
+        verbose_name="협업 조건",
+        on_delete=models.CASCADE,
+        related_name="prices",
+    )
+    ppl_type = models.CharField(
+        "PPL 유형",
+        max_length=16,
+        choices=[(code, spec["label"]) for code, spec in PPL_TYPES.items()],
+    )
+    amount = models.PositiveBigIntegerField("확정가(원)")
+    updated_at = models.DateTimeField("수정 시각", auto_now=True)
+
+    def __str__(self):
+        return f"{self.profile} · {self.get_ppl_type_display()} {self.amount:,}원"
+
+    class Meta:
+        verbose_name = "유튜버 유형별 확정가"
+        verbose_name_plural = "유튜버 유형별 확정가"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["profile", "ppl_type"], name="one_price_per_ppl_type"
+            )
+        ]
 
 
 class Campaign(models.Model):
@@ -272,11 +305,22 @@ class MatchOffer(models.Model):
     proposed_fee_max = models.PositiveBigIntegerField(
         "제안 보수 최대(원)", default=0, null=True, blank=True
     )
+    # 구 범위 계약 잔재. 단일 확정가(creator_fee)로 이전 중이며 후속 마이그레이션에서 제거한다.
     creator_fee_min = models.PositiveBigIntegerField(
         "유튜버 희망 보수 최소(원)", null=True, blank=True
     )
     creator_fee_max = models.PositiveBigIntegerField(
         "유튜버 희망 보수 최대(원)", null=True, blank=True
+    )
+    creator_fee = models.PositiveBigIntegerField(
+        "유튜버 희망 보수(원)", null=True, blank=True
+    )
+    ppl_type = models.CharField(
+        "PPL 유형",
+        max_length=16,
+        choices=[(code, spec["label"]) for code, spec in PPL_TYPES.items()],
+        null=True,
+        blank=True,
     )
     idea = models.TextField("콘텐츠 아이디어·응답", blank=True)
     available_schedule = models.CharField("유튜버 가능 일정", max_length=300, blank=True)

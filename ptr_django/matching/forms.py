@@ -1,11 +1,13 @@
 """사용자 입력의 범위와 캠페인 조건을 검증한다."""
 
 from django import forms
+from django.core.exceptions import ValidationError
 
 from .constants import (
     CAMPAIGN_DELIVERABLES_MAX_LENGTH,
     CAMPAIGN_OBJECTIVES,
     CAMPAIGN_RIGHTS_MAX_LENGTH,
+    PPL_TYPES,
     valid_schedule,
 )
 from .models import BusinessAccount, Campaign, CollaborationProfile
@@ -95,22 +97,30 @@ class CampaignForm(forms.ModelForm):
 class CollaborationForm(forms.ModelForm):
     class Meta:
         model = CollaborationProfile
-        fields = [
-            "available",
-            "minimum_fee",
-            "maximum_fee",
-        ]
+        fields = ["available"]
 
-    def clean(self):
-        data = super().clean()
-        if not data.get("available"):
-            return data
-        minimum_fee = data.get("minimum_fee")
-        maximum_fee = data.get("maximum_fee")
-        if minimum_fee is None or (
-            maximum_fee is not None and maximum_fee < minimum_fee
-        ):
-            raise forms.ValidationError(
-                "희망 보수 범위를 입력해 주세요. 최대 보수는 최소 보수 이상이어야 합니다."
+
+def clean_ppl_prices(raw):
+    """유형별 단일 확정가를 검증한다. 제공하는 유형만 담되 최소 1개는 필수다."""
+    if not isinstance(raw, dict) or not raw:
+        raise ValidationError("제공하는 PPL 유형의 확정가를 1개 이상 입력해 주세요.")
+    prices = {}
+    for code, value in raw.items():
+        if code not in PPL_TYPES:
+            raise ValidationError("PPL 유형을 확인해 주세요.")
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+            raise ValidationError(
+                f"{PPL_TYPES[code]['label']} 확정가를 입력해 주세요."
             )
-        return data
+        try:
+            amount = int(value)
+        except (TypeError, ValueError):
+            raise ValidationError(
+                f"{PPL_TYPES[code]['label']} 확정가를 입력해 주세요."
+            ) from None
+        if amount <= 0:
+            raise ValidationError(
+                f"{PPL_TYPES[code]['label']} 확정가는 1원 이상으로 입력해 주세요."
+            )
+        prices[code] = amount
+    return prices

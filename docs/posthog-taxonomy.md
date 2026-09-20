@@ -36,8 +36,8 @@
 | `campaign_published` | `matching/views.py` `publish_campaign` (공개) | `surface`, `budget_min`, `budget_max`, `campaign_id` | 제목·브랜드·URL 제외 |
 | `campaign_unpublished` | `publish_campaign` (비공개 전환) | `surface`, `campaign_id` | |
 | `campaign_closed` | `matching/views.py` `close_campaign` | `surface`, `campaign_id` | |
-| `offer_created` | `propose_creator`·`apply_campaign`·`pitch_company` | `surface`, `role`(행위자), `source`, `campaign_id`, `offer_id` | 제안·지원·역제안 모두 이 하나로. `source`는 `OPERATOR_SOURCED`·`CREATOR_APPLIED`·`BUSINESS_SOURCED`·`CREATOR_PITCHED` 중 하나 |
-| `offer_responded` | `offer_action_view` 관심·역제안 | `surface`, `role`, `source`, `response`, `campaign_id`, `offer_id` | `CREATOR_PITCHED` 오퍼의 숏리스트·거절·철회도 기존 `offer_selected`·`offer_declined`·`offer_withdrawn`으로 찍힘. 역제안 전용 이벤트를 신설하지 않음 |
+| `offer_created` | `propose_creator`·`apply_campaign`·`pitch_company` | `surface`, `role`(행위자), `source`, `ppl_type?`, `campaign_id`, `offer_id` | 제안·지원·역제안 모두 이 하나로. `source`는 `OPERATOR_SOURCED`·`CREATOR_APPLIED`·`BUSINESS_SOURCED`·`CREATOR_PITCHED` 중 하나. `ppl_type`은 `BRANDED`·`PLANNED`·`SIMPLE`·`SHORTS` 중 하나이며 없으면 생략 |
+| `offer_responded` | `offer_action_view` 관심·역제안 | `surface`, `role`, `source`, `response`, `ppl_type?`, `campaign_id`, `offer_id` | `CREATOR_PITCHED` 오퍼의 숏리스트·거절·철회도 기존 `offer_selected`·`offer_declined`·`offer_withdrawn`으로 찍힘. 역제안 전용 이벤트를 신설하지 않음 |
 | `offer_selected` | `offer_action_view` 협의 요청·숏리스트 | `surface`, `role`, `source`, `action`, `campaign_id`, `offer_id` | |
 | `offer_declined` | `offer_action_view` 거절 처리 | `surface`, `role`, `source`, `campaign_id`, `offer_id` | 양쪽 거절 모두 |
 | `offer_withdrawn` | `offer_action_view` 철회·공유 철회 | `surface`, `role`, `source`, `campaign_id`, `offer_id` | |

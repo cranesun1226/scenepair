@@ -60,6 +60,31 @@ def business_reputation(business):
     }
 
 
+def average_recent_views(videos):
+    """수집 영상의 공개 누적 조회수 평균. 유효값이 없으면 None이다.
+
+    쇼츠·롱폼을 나누지 않은 채널 단위 추정치라 CPV 분모로만 쓰고 성과를 보장하지 않는다.
+    """
+    counts = []
+    for video in videos:
+        try:
+            count = int((video.metadata or {}).get("view_count"))
+        except (TypeError, ValueError):
+            continue
+        if count >= 0:
+            counts.append(count)
+    if not counts:
+        return None
+    return sum(counts) // len(counts)
+
+
+def cpv(amount, avg_views):
+    """확정가 ÷ 평균 조회수(원/회, 소수 첫째 자리). 분모가 없으면 None이다."""
+    if not amount or not avg_views:
+        return None
+    return round(amount / avg_views, 1)
+
+
 def ensure_sourceable(offer):
     if offer.campaign.mode == "DIRECT":
         raise ValidationError("직접 거래 캠페인은 크리에이터 지원을 사용합니다.")

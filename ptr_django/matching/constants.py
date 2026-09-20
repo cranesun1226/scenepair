@@ -11,6 +11,28 @@ CAMPAIGN_OBJECTIVES = [
     "기타",
 ]
 
+# 크리에이터가 유형별로 단일 확정가를 등록하는 PPL 분류. 프런트 `matching-options.ts`와 동일하게 유지한다.
+PPL_TYPES = {
+    "BRANDED": {
+        "label": "브랜디드 PPL",
+        "description": "광고주·제품을 중심으로 콘텐츠 자체를 기획합니다. 영상 상당 부분 또는 전체가 브랜드 이야기입니다.",
+    },
+    "PLANNED": {
+        "label": "기획 PPL",
+        "description": "기존 크리에이터 콘텐츠에 광고 구간을 기획해서 삽입합니다. 보통 1~3분, USP/소구점 전달·사용 장면을 담습니다.",
+    },
+    "SIMPLE": {
+        "label": "단순 PPL",
+        "description": "기존 콘텐츠 속 짧은 제품 노출/사용/언급입니다. 대략 30초 안팎~1분입니다.",
+    },
+    "SHORTS": {
+        "label": "쇼츠 PPL",
+        "description": "숏폼 자체를 광고 상품화합니다. 15~60초 내외 혹은 Shorts 한 편입니다.",
+    },
+}
+
+PPL_TYPE_ORDER = ["BRANDED", "PLANNED", "SIMPLE", "SHORTS"]
+
 CAMPAIGN_DELIVERABLES_MAX_LENGTH = 5000
 CAMPAIGN_RIGHTS_MAX_LENGTH = 1000
 MAX_DRAFT_CAMPAIGNS = 10

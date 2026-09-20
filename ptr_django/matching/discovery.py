@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
 
+from .constants import PPL_TYPES
 from .models import BusinessAccount, MatchOffer
 from .services import ACTIVE_CAMPAIGNS, business_reputation
 
@@ -140,6 +141,25 @@ def fee_overlap_q(min_field, max_field, fee_min, fee_max, open_max=True):
             overlap |= Q(**{f"{max_field}__isnull": True})
         query &= overlap
     return query
+
+
+def price_contains_q(field, fee_min, fee_max):
+    """단일 확정가가 탐색 창 안에 들어오는 조건."""
+    query = Q()
+    if fee_min is not None:
+        query &= Q(**{f"{field}__gte": fee_min})
+    if fee_max is not None:
+        query &= Q(**{f"{field}__lte": fee_max})
+    return query
+
+
+def parse_ppl_types(params):
+    """`?ppl_type=BRANDED&ppl_type=SHORTS` 다중 선택을 검증한다. 비어 있으면 전체다."""
+    codes = [code for code in params.getlist("ppl_type") if code]
+    unknown = [code for code in codes if code not in PPL_TYPES]
+    if unknown:
+        raise ValidationError("PPL 유형을 확인해 주세요.")
+    return codes
 
 
 def company_queryset(user):

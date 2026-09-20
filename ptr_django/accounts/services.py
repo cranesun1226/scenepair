@@ -12,6 +12,7 @@ from django.utils import timezone
 from creators.services import remove_channel, scrub_channel_for_withdrawal
 from matching.models import (
     BusinessAccount,
+    CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
@@ -63,6 +64,7 @@ def anonymize_for_withdrawal(user):
         minimum_fee=0,
         maximum_fee=None,
     )
+    CollaborationPrice.objects.filter(profile__channel__user=user).delete()
     for business in BusinessAccount.objects.filter(user=user):
         business.name = "탈퇴한 기업"
         business.website = ""

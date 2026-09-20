@@ -102,7 +102,7 @@ class DirectSafetyTests(TestCase):
             f"/api/matching/offers/{self.offer.pk}/action/",
             {
                 "action": "interested",
-                "creator_fee_min": 1000000, "creator_fee_max": 1000000,
+                "creator_fee": 1000000, "ppl_type": "PLANNED",
                 "idea": "검증 아이디어",
                 "available_schedule": "검증 일정",
                 "shared_fields": ["summary"],
@@ -336,7 +336,7 @@ DIRECT_CAMPAIGN = {
 }
 
 DIRECT_PITCH = {
-    "creator_fee_min": 1200000, "creator_fee_max": 1200000,
+    "creator_fee": 1200000, "ppl_type": "PLANNED",
     "idea": "지원 아이디어",
     "available_schedule": "지원 일정",
     "shared_fields": ["summary"],
@@ -564,7 +564,8 @@ class DirectMarketTests(TestCase):
         CollaborationProfile.objects.filter(channel=self.channel).update(available=False)
         self.assertEqual(self.apply().status_code, 400)
         CollaborationProfile.objects.filter(channel=self.channel).update(available=True)
-        self.assertEqual(self.apply(creator_fee_min=0, creator_fee_max=0).status_code, 400)
+        self.assertEqual(self.apply(creator_fee=0).status_code, 400)
+        self.assertEqual(self.apply(ppl_type="BOGUS").status_code, 400)
         self.assertEqual(self.apply(shared_fields=["unknown"]).status_code, 400)
         self.business.status = "UNVERIFIED"
         self.business.save()
@@ -1169,7 +1170,7 @@ class DirectSeparationTests(TestCase):
             status="SELECTED",
             source="CREATOR_APPLIED",
             proposed_fee_min=0, proposed_fee_max=0,
-            creator_fee_min=1000000, creator_fee_max=1000000,
+            creator_fee=1000000, ppl_type="PLANNED",
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )
@@ -1259,7 +1260,7 @@ class DirectSeparationTests(TestCase):
             channel=second,
             status="APPLIED",
             source="CREATOR_APPLIED",
-            creator_fee_min=1000000, creator_fee_max=1000000,
+            creator_fee=1000000, ppl_type="PLANNED",
             share_consented_at=timezone.now(),
             expires_at=timezone.now() - timedelta(minutes=1),
         )

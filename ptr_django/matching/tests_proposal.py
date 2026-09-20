@@ -9,12 +9,13 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from creators.models import Channel, CreatorProfile
+from creators.models import Channel, CreatorProfile, Video
 
 from .models import (
     Block,
     BusinessAccount,
     Campaign,
+    CollaborationPrice,
     CollaborationProfile,
     MatchOffer,
     Notification,
@@ -54,12 +55,13 @@ class BusinessDirectoryTests(TestCase):
             metadata={"title": "탐색 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        self.profile = CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            minimum_fee=500000,
-            maximum_fee=1500000,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=self.profile, ppl_type="PLANNED", amount=500000
         )
         self.campaign = Campaign.objects.create(
             business=self.business,
@@ -75,20 +77,21 @@ class BusinessDirectoryTests(TestCase):
             "porturun_influencer_session"
         ].value
 
-    def make_channel(self, youtube_id, **profile):
+    def make_channel(self, youtube_id, prices=None, **profile):
         channel = Channel.objects.create(
             user=self.creator_user,
             youtube_id=youtube_id,
             metadata={"title": f"탐색 채널 {youtube_id}"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        defaults = {
-            "available": True,
-            "minimum_fee": 300000,
-            "maximum_fee": 800000,
-            "consented_at": timezone.now(),
-        }
-        CollaborationProfile.objects.create(channel=channel, **{**defaults, **profile})
+        defaults = {"available": True, "consented_at": timezone.now()}
+        created = CollaborationProfile.objects.create(
+            channel=channel, **{**defaults, **profile}
+        )
+        for code, amount in (prices or {"SIMPLE": 300000}).items():
+            CollaborationPrice.objects.create(
+                profile=created, ppl_type=code, amount=amount
+            )
         return channel
 
     def test_directory_lists_available_creator(self):
@@ -97,12 +100,55 @@ class BusinessDirectoryTests(TestCase):
         item = payload["creators"][0]
         self.assertEqual(item["title"], "탐색 채널")
         self.assertEqual(item["youtube_id"], "synthetic-directory-channel")
-        self.assertEqual((item["minimum_fee"], item["maximum_fee"]), (500000, 1500000))
+        self.assertEqual(item["ppl_type"], "PLANNED")
+        self.assertEqual(item["ppl_type_label"], "기획 PPL")
+        self.assertEqual(item["price"], 500000)
+        self.assertIsNone(item["avg_views"])
+        self.assertIsNone(item["cpv"])
         self.assertEqual(
             item["reputation"], {"completed_collabs": 0, "active_collabs": 0}
         )
         self.assertIsNone(item["my_proposal"])
         self.assertNotIn("manager@directory.example.com", json.dumps(payload))
+
+    def test_directory_expands_ppl_type_rows_with_cpv(self):
+        CollaborationPrice.objects.create(
+            profile=self.profile, ppl_type="SHORTS", amount=1500000
+        )
+        Video.objects.create(
+            channel=self.channel,
+            youtube_id="synthetic-video-high",
+            metadata={"view_count": "100000"},
+            fetched_at=timezone.now(),
+        )
+        Video.objects.create(
+            channel=self.channel,
+            youtube_id="synthetic-video-low",
+            metadata={"view_count": "50000"},
+            fetched_at=timezone.now(),
+        )
+        payload = self.brand.get("/api/business/creators/").json()
+        self.assertEqual(payload["total"], 2)
+        rows = {item["ppl_type"]: item for item in payload["creators"]}
+        self.assertEqual(set(rows), {"PLANNED", "SHORTS"})
+        self.assertEqual(rows["PLANNED"]["price"], 500000)
+        self.assertEqual(rows["PLANNED"]["avg_views"], 75000)
+        self.assertEqual(rows["PLANNED"]["cpv"], round(500000 / 75000, 1))
+        self.assertEqual(rows["SHORTS"]["cpv"], round(1500000 / 75000, 1))
+        shorts = self.brand.get("/api/business/creators/?ppl_type=SHORTS").json()
+        self.assertEqual(shorts["total"], 1)
+        self.assertEqual(shorts["creators"][0]["ppl_type"], "SHORTS")
+        self.assertEqual(
+            self.brand.get("/api/business/creators/?ppl_type=BOGUS").status_code, 400
+        )
+
+    def test_directory_hides_channels_without_prices(self):
+        CollaborationPrice.objects.all().delete()
+        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
+        self.assertEqual(
+            self.brand.get(f"/api/business/creators/{self.channel.pk}/").status_code,
+            404,
+        )
 
     def test_directory_filters_and_pagination(self):
         self.make_channel("second-directory-channel")
@@ -150,6 +196,17 @@ class BusinessDirectoryTests(TestCase):
             "creator"
         ]
         self.assertEqual(detail["title"], "탐색 채널")
+        self.assertEqual(
+            detail["prices"],
+            [
+                {
+                    "ppl_type": "PLANNED",
+                    "ppl_type_label": "기획 PPL",
+                    "price": 500000,
+                    "cpv": None,
+                }
+            ],
+        )
         self.assertIsNone(detail["my_proposal"])
         self.assertEqual(
             self.brand.get(f"/api/business/creators/{uuid.uuid4()}/").status_code, 404
@@ -212,8 +269,6 @@ class BusinessProposalTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            minimum_fee=500000,
-            maximum_fee=1500000,
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -255,7 +310,7 @@ class BusinessProposalTests(TestCase):
             offer.pk,
             {
                 "action": "interested",
-                "creator_fee_min": 1000000, "creator_fee_max": 1000000,
+                "creator_fee": 1000000, "ppl_type": "PLANNED",
                 "idea": "수락 아이디어",
                 "available_schedule": "수락 일정",
                 "shared_fields": ["summary"],
@@ -282,6 +337,14 @@ class BusinessProposalTests(TestCase):
         self.assertEqual(outbox[0]["channel_youtube_id"], "synthetic-proposal-channel")
         self.assertEqual(outbox[0]["reports"], {})
         self.assertIsNone(outbox[0]["creator_reputation"])
+
+    def test_propose_stores_ppl_type_reference(self):
+        response = self.propose(ppl_type="SHORTS")
+        self.assertEqual(response.status_code, 201)
+        offer = response.json()["offer"]
+        self.assertEqual(offer["ppl_type"], "SHORTS")
+        self.assertEqual(offer["ppl_type_label"], "쇼츠 PPL")
+        self.assertEqual(self.propose(ppl_type="BOGUS").status_code, 400)
 
     def test_propose_guards(self):
         self.assertEqual(self.propose(proposed_fee_min=0, proposed_fee_max=0).status_code, 400)

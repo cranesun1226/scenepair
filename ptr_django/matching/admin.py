@@ -31,6 +31,7 @@ from .models import (
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
+    CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
@@ -569,7 +570,7 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
         "progress_display",
         "expires_at",
     ]
-    list_filter = ["status", "source", "progress"]
+    list_filter = ["status", "source", "progress", "ppl_type"]
     search_fields = [
         "campaign__title",
         "campaign__business__name",
@@ -586,8 +587,8 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
                 "fields": [
                     "proposed_fee_min",
                     "proposed_fee_max",
-                    "creator_fee_min",
-                    "creator_fee_max",
+                    "creator_fee",
+                    "ppl_type",
                     "idea",
                     "available_schedule",
                     "operator_note",
@@ -626,8 +627,8 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
     readonly_fields = [
         "status",
         "business_note",
-        "creator_fee_min",
-        "creator_fee_max",
+        "creator_fee",
+        "ppl_type",
         "idea",
         "available_schedule",
         "shared_fields",
@@ -850,18 +851,47 @@ class SchedulePlanAdmin(ProtectedAdmin):
         log(request.user, "협업 일정안 제안", campaign=obj.offer.campaign)
 
 
+class CollaborationPriceInline(admin.TabularInline):
+    model = CollaborationPrice
+    fields = ["ppl_type", "amount", "updated_at"]
+    readonly_fields = fields
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(CollaborationProfile)
 class CollaborationAdmin(ReadOnlyAdmin):
     list_display = [
         "channel",
         "available",
-        "minimum_fee",
-        "maximum_fee",
+        "price_summary",
     ]
     list_filter = ["available"]
     search_fields = ["channel__metadata__title"]
     readonly_fields = [field.name for field in CollaborationProfile._meta.fields]
     list_select_related = ["channel"]
+    inlines = [CollaborationPriceInline]
+
+    @admin.display(description="유형별 확정가")
+    def price_summary(self, obj):
+        prices = list(obj.prices.all())
+        if not prices:
+            return "미등록"
+        return ", ".join(
+            f"{item.get_ppl_type_display()} {item.amount:,}원" for item in prices
+        )
+
+
+@admin.register(CollaborationPrice)
+class CollaborationPriceAdmin(ReadOnlyAdmin):
+    list_display = ["profile", "ppl_type", "amount", "updated_at"]
+    list_filter = ["ppl_type"]
+    search_fields = ["profile__channel__metadata__title"]
+    readonly_fields = [field.name for field in CollaborationPrice._meta.fields]
+    list_select_related = ["profile__channel"]
 
 
 @admin.register(Message)

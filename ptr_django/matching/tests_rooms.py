@@ -111,7 +111,7 @@ class RoomTests(TestCase):
             channel=self.channel,
             status="CONFIRMED",
             proposed_fee_min=1000000, proposed_fee_max=1000000,
-            creator_fee_min=1000000, creator_fee_max=1000000,
+            creator_fee=1000000, ppl_type="PLANNED",
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )

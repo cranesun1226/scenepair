@@ -36,7 +36,7 @@ from accounts import kakao
 from config.analytics import capture_event, current_analytics_id
 from config.surfaces import host_matches_surface
 from creators import google
-from creators.models import Channel, CreatorProfile
+from creators.models import Channel, CreatorProfile, Video
 from creators.views import (
     VerificationRequired,
     body,
@@ -54,6 +54,8 @@ from .constants import (
     MAX_DRAFT_CAMPAIGNS,
     MAX_PITCHES_PER_DAY,
     MAX_REPORTS_PER_DAY,
+    PPL_TYPE_ORDER,
+    PPL_TYPES,
 )
 from .discovery import (
     CREATOR_ORDERINGS,
@@ -67,15 +69,18 @@ from .discovery import (
     parse_discover_params,
     parse_optional_int,
     parse_page,
-    rank_python,
+    parse_ppl_types,
+    price_contains_q,
+    subscriber_count,
 )
-from .forms import BusinessForm, CampaignForm, CollaborationForm
+from .forms import BusinessForm, CampaignForm, CollaborationForm, clean_ppl_prices
 from .models import (
     Block,
     BusinessAccount,
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
+    CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
@@ -89,10 +94,12 @@ from .services import (
     ACTIVE_CAMPAIGNS,
     SHARED_FIELDS,
     VISIBLE_OFFERS,
+    average_recent_views,
     blocked_between,
     business_reputation,
     close_dormant_pitch_shell,
     confirm_if_approved,
+    cpv,
     creator_reputation,
     email_ready,
     log,
@@ -547,43 +554,103 @@ def publish_campaign(request, campaign_id):
     return JsonResponse({"campaign": campaign_data(campaign, request.user)})
 
 
-def creator_item(channel, proposal=None):
-    profile = channel.collaboration
+def creator_base(channel):
     return {
         "channel_id": str(channel.pk),
         "title": channel.metadata.get("title", "채널"),
         "youtube_id": channel.youtube_id,
         **channel_stats(channel),
-        "minimum_fee": profile.minimum_fee,
-        "maximum_fee": profile.maximum_fee,
         "reputation": creator_reputation(channel),
-        "my_proposal": (
-            {
-                "offer_id": str(proposal.pk),
-                "status": proposal.status,
-                "status_label": proposal.get_status_display(),
-                "source": proposal.source,
-                "expires_at": proposal.expires_at,
-            }
-            if proposal
-            else None
-        ),
+    }
+
+
+def proposal_item(proposal):
+    if not proposal:
+        return None
+    return {
+        "offer_id": str(proposal.pk),
+        "status": proposal.status,
+        "status_label": proposal.get_status_display(),
+        "source": proposal.source,
+        "expires_at": proposal.expires_at,
+    }
+
+
+def creator_row(price, proposal=None, avg_views=None):
+    """기업 탐색의 1행. 채널이 아니라 채널×PPL 유형이 중복 행으로 뜬다."""
+    return {
+        **creator_base(price.profile.channel),
+        "ppl_type": price.ppl_type,
+        "ppl_type_label": PPL_TYPES[price.ppl_type]["label"],
+        "price": price.amount,
+        "avg_views": avg_views,
+        "cpv": cpv(price.amount, avg_views),
+        "my_proposal": proposal_item(proposal),
     }
 
 
 def creator_queryset(user):
-    """차단 관계와 본인 채널을 제외한 협업 가능 채널."""
+    """차단 관계와 본인 채널을 제외한 협업 가능 채널. 유형별 확정가 보유분만 둔다."""
     return (
         Channel.objects.select_related("collaboration")
         .filter(
             status="CONNECTED",
             collaboration__available=True,
             collaboration__consented_at__isnull=False,
+            collaboration__prices__isnull=False,
         )
         .exclude(user=user)
         .exclude(user_id__in=blocked_user_ids(user))
+        .distinct()
         .order_by("-collaboration__updated_at")
     )
+
+
+def price_queryset(user):
+    """기업 탐색의 후보 확정가 행. 채널 자격은 디렉터리와 같은 기준이다."""
+    return (
+        CollaborationPrice.objects.select_related("profile__channel")
+        .filter(
+            profile__channel__status="CONNECTED",
+            profile__available=True,
+            profile__consented_at__isnull=False,
+        )
+        .exclude(profile__channel__user=user)
+        .exclude(profile__channel__user_id__in=blocked_user_ids(user))
+    )
+
+
+def avg_views_map(channels):
+    """페이지 채널들의 최근 영상 평균 조회수. 영상 조회는 1쿼리로 묶는다."""
+    grouped = {}
+    for video in Video.objects.filter(channel__in=list(channels)).only(
+        "channel_id", "metadata"
+    ):
+        grouped.setdefault(video.channel_id, []).append(video)
+    return {
+        channel.pk: average_recent_views(grouped.get(channel.pk, []))
+        for channel in channels
+    }
+
+
+def rank_price_rows(rows, min_subscribers, ordering):
+    """구독자 기준은 JSON 메타데이터라 파이썬 단계에서 걸러 정렬한다."""
+    ranked = list(rows)
+    if min_subscribers is not None:
+        ranked = [
+            row
+            for row in ranked
+            if (count := subscriber_count(row.profile.channel.metadata)) is not None
+            and count >= min_subscribers
+        ]
+    if ordering == "subscribers_desc":
+        ranked.sort(
+            key=lambda row: (
+                subscriber_count(row.profile.channel.metadata) is None,
+                -(subscriber_count(row.profile.channel.metadata) or 0),
+            )
+        )
+    return ranked
 
 
 def directory_campaign(user, campaign_id):
@@ -611,19 +678,18 @@ def own_proposals(campaign, channels):
 @require_GET
 def creator_directory(request):
     require_verified_business(request.user)
-    query = creator_queryset(request.user)
+    query = price_queryset(request.user)
     keyword = str(request.GET.get("keyword", "")).strip()
     if keyword:
-        query = query.filter(metadata__title__icontains=keyword[:120])
+        query = query.filter(profile__channel__metadata__title__icontains=keyword[:120])
     fee_min = parse_optional_int(request.GET.get("fee_min"), "최소 예산")
     fee_max = parse_optional_int(request.GET.get("fee_max"), "최대 예산")
     if fee_min is not None and fee_max is not None and fee_max < fee_min:
         raise ValidationError("최대 예산은 최소 예산 이상으로 입력해 주세요.")
-    query = query.filter(
-        fee_overlap_q(
-            "collaboration__minimum_fee", "collaboration__maximum_fee", fee_min, fee_max
-        )
-    )
+    query = query.filter(price_contains_q("amount", fee_min, fee_max))
+    ppl_types = parse_ppl_types(request.GET)
+    if ppl_types:
+        query = query.filter(ppl_type__in=ppl_types)
     campaign = directory_campaign(request.user, request.GET.get("campaign_id"))
     if str(request.GET.get("hide_contacted", "")).lower() in ["1", "true"]:
         contacted = MatchOffer.objects.filter(
@@ -631,7 +697,7 @@ def creator_directory(request):
         )
         if campaign is not None:
             contacted = contacted.filter(campaign=campaign)
-        query = query.exclude(pk__in=contacted.values("channel_id"))
+        query = query.exclude(profile__channel__pk__in=contacted.values("channel_id"))
     ordering = str(request.GET.get("ordering", "") or "updated").strip()
     if ordering not in CREATOR_ORDERINGS:
         raise ValidationError("정렬 조건을 확인해 주세요.")
@@ -639,22 +705,30 @@ def creator_directory(request):
         request.GET.get("min_subscribers"), "최소 구독자 수"
     )
     limit, offset = parse_page(request.GET)
+    query = query.order_by("-profile__updated_at", "ppl_type")
     if ordering == "fee_asc":
-        query = query.order_by("collaboration__minimum_fee", "-collaboration__updated_at")
+        query = query.order_by("amount", "-profile__updated_at")
     elif ordering == "fee_desc":
-        query = query.order_by("-collaboration__minimum_fee", "-collaboration__updated_at")
+        query = query.order_by("-amount", "-profile__updated_at")
     needs_python = min_subscribers is not None or ordering == "subscribers_desc"
     if needs_python:
-        ranked = rank_python(query, min_subscribers, ordering)
+        ranked = rank_price_rows(query, min_subscribers, ordering)
         total = len(ranked)
         page = ranked[offset : offset + limit]
     else:
         total = query.count()
         page = list(query[offset : offset + limit])
-    mine = own_proposals(campaign, page)
+    channels = {row.profile.channel.pk: row.profile.channel for row in page}
+    mine = own_proposals(campaign, list(channels.values()))
+    avgs = avg_views_map(channels.values())
     return JsonResponse(
         {
-            "creators": [creator_item(channel, mine.get(channel.pk)) for channel in page],
+            "creators": [
+                creator_row(
+                    row, mine.get(row.profile.channel.pk), avgs.get(row.profile.channel.pk)
+                )
+                for row in page
+            ],
             "total": total,
             "limit": limit,
             "offset": offset,
@@ -672,7 +746,29 @@ def creator_directory_detail(request, channel_id):
         raise Channel.DoesNotExist from None
     campaign = directory_campaign(request.user, request.GET.get("campaign_id"))
     mine = own_proposals(campaign, [channel])
-    return JsonResponse({"creator": creator_item(channel, mine.get(channel.pk))})
+    prices = sorted(
+        channel.collaboration.prices.all(),
+        key=lambda item: PPL_TYPE_ORDER.index(item.ppl_type),
+    )
+    avg = avg_views_map([channel]).get(channel.pk)
+    return JsonResponse(
+        {
+            "creator": {
+                **creator_base(channel),
+                "avg_views": avg,
+                "prices": [
+                    {
+                        "ppl_type": item.ppl_type,
+                        "ppl_type_label": PPL_TYPES[item.ppl_type]["label"],
+                        "price": item.amount,
+                        "cpv": cpv(item.amount, avg),
+                    }
+                    for item in prices
+                ],
+                "my_proposal": proposal_item(mine.get(channel.pk)),
+            }
+        }
+    )
 
 
 @surface_api("business")
@@ -701,6 +797,7 @@ def propose_creator(request):
     if channel.status != "CONNECTED" or not profile or not profile.consented_at:
         raise ValidationError("협업에 참여 중인 채널에만 제안할 수 있습니다.")
     fee_min, fee_max = clean_fee_range(data, "proposed_fee", "제안 보수")
+    ppl_type = clean_optional_ppl_type(data)
     note = str(data.get("business_note", "")).strip()
     if not note or len(note) > 5000:
         raise ValidationError("제안 메시지를 1~5000자로 입력해 주세요.")
@@ -726,8 +823,9 @@ def propose_creator(request):
         existing.status = "SENT"
         existing.source = "BUSINESS_SOURCED"
         existing.proposed_fee_min, existing.proposed_fee_max = fee_min, fee_max
+        existing.ppl_type = ppl_type
         existing.business_note = note
-        existing.creator_fee_min = existing.creator_fee_max = None
+        existing.creator_fee = None
         existing.idea = ""
         existing.available_schedule = ""
         existing.operator_note = ""
@@ -749,6 +847,7 @@ def propose_creator(request):
                     source="BUSINESS_SOURCED",
                     proposed_fee_min=fee_min,
                     proposed_fee_max=fee_max,
+                    ppl_type=ppl_type,
                     business_note=note,
                     expires_at=expires_at,
                 )
@@ -761,11 +860,7 @@ def propose_creator(request):
         target=f"offer:{offer.pk}",
     )
     log(request.user, "기업 직접 제안 발송", campaign=campaign)
-    capture_event(
-        request,
-        "offer_created",
-        {"source": offer.source, "campaign_id": campaign.pk, "offer_id": offer.pk},
-    )
+    capture_event(request, "offer_created", created_offer_props(offer, campaign))
     return JsonResponse({"offer": offer_data(offer, "business", request.user)}, status=201)
 
 
@@ -1030,7 +1125,7 @@ def pitch_company(request, business_id):
         >= MAX_PITCHES_PER_DAY
     ):
         raise ValidationError("오늘 역제안 가능한 횟수를 초과했습니다.")
-    fee_min, fee_max, idea, schedule, fields = clean_application_pitch(data)
+    fee, ppl_type, idea, schedule, fields = clean_application_pitch(data)
     channel_title = channel.metadata.get("title", "채널")
     campaign = Campaign.objects.create(
         business=business,
@@ -1041,8 +1136,8 @@ def pitch_company(request, business_id):
         brand=business.name,
         objective="크리에이터 역제안 접수",
         audience="상관 없음",
-        budget_min=fee_min,
-        budget_max=fee_max if fee_max is not None else fee_min,
+        budget_min=fee,
+        budget_max=fee,
         schedule=schedule,
         deliverables=idea,
         rights="2차 활용: 협의 · 경쟁사 제한: 없음",
@@ -1056,8 +1151,8 @@ def pitch_company(request, business_id):
                 channel=channel,
                 status="APPLIED",
                 source="CREATOR_PITCHED",
-                creator_fee_min=fee_min,
-                creator_fee_max=fee_max,
+                creator_fee=fee,
+                ppl_type=ppl_type,
                 idea=idea,
                 available_schedule=schedule,
                 shared_fields=fields,
@@ -1085,11 +1180,7 @@ def pitch_company(request, business_id):
         target=f"offer:{offer.pk}",
     )
     log(request.user, "크리에이터 역제안 접수", campaign=campaign)
-    capture_event(
-        request,
-        "offer_created",
-        {"source": offer.source, "campaign_id": campaign.pk, "offer_id": offer.pk},
-    )
+    capture_event(request, "offer_created", created_offer_props(offer, campaign))
     return JsonResponse(
         {
             "offer": offer_data(offer, "creator", request.user),
@@ -1100,7 +1191,7 @@ def pitch_company(request, business_id):
 
 
 def clean_fee_range(data, prefix, label):
-    """제안·지원 보수를 범위(최소 필수·최대 선택)로 검증한다."""
+    """기업 제안 보수를 범위(최소 필수·최대 선택)로 검증한다."""
     try:
         fee_min = int(data.get(f"{prefix}_min"))
     except (TypeError, ValueError):
@@ -1124,9 +1215,54 @@ def clean_fee_range(data, prefix, label):
     return fee_min, fee_max
 
 
+def clean_exact_fee(data, label):
+    """크리에이터 희망 보수를 단일 확정가(양의 정수)로 검증한다."""
+    raw = data.get("creator_fee")
+    if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
+        raise ValidationError(f"{label} 확정가를 입력해 주세요.") from None
+    try:
+        fee = int(raw)
+    except (TypeError, ValueError):
+        raise ValidationError(f"{label} 확정가를 입력해 주세요.") from None
+    if fee <= 0:
+        raise ValidationError(f"{label} 확정가는 1원 이상으로 입력해 주세요.") from None
+    return fee
+
+
+def clean_ppl_type(data):
+    """지원·응답의 PPL 유형을 검증한다."""
+    code = str(data.get("ppl_type", "")).strip()
+    if code not in PPL_TYPES:
+        raise ValidationError("PPL 유형을 선택해 주세요.") from None
+    return code
+
+
+def clean_optional_ppl_type(data):
+    """기업 제안의 진입 유형 참조를 검증한다. 비어 있으면 None이다."""
+    code = str(data.get("ppl_type", "") or "").strip()
+    if not code:
+        return None
+    if code not in PPL_TYPES:
+        raise ValidationError("PPL 유형을 확인해 주세요.") from None
+    return code
+
+
+def created_offer_props(offer, campaign):
+    """`offer_created` 속성. 유형 참조가 있을 때만 `ppl_type`을 싣는다."""
+    props = {
+        "source": offer.source,
+        "campaign_id": campaign.pk,
+        "offer_id": offer.pk,
+    }
+    if offer.ppl_type:
+        props["ppl_type"] = offer.ppl_type
+    return props
+
+
 def clean_application_pitch(data):
-    """지원·지원 수정의 보수·아이디어·일정·공유 항목을 검증한다."""
-    fee_min, fee_max = clean_fee_range(data, "creator_fee", "희망 보수")
+    """지원·지원 수정의 보수·유형·아이디어·일정·공유 항목을 검증한다."""
+    fee = clean_exact_fee(data, "희망 보수")
+    ppl_type = clean_ppl_type(data)
     idea = str(data.get("idea", "")).strip()
     schedule = str(data.get("available_schedule", "")).strip()
     fields = data.get("shared_fields", [])
@@ -1138,8 +1274,10 @@ def clean_application_pitch(data):
         or not isinstance(fields, list)
         or not set(fields).issubset(SHARED_FIELDS)
     ):
-        raise ValidationError("희망 보수·아이디어·일정과 올바른 공유 항목을 입력해 주세요.")
-    return fee_min, fee_max, idea, schedule, fields
+        raise ValidationError(
+            "희망 보수·유형·아이디어·일정과 올바른 공유 항목을 입력해 주세요."
+        )
+    return fee, ppl_type, idea, schedule, fields
 
 
 @surface_api("creator")
@@ -1178,7 +1316,7 @@ def apply_campaign(request, campaign_id):
         >= MAX_APPLICATIONS_PER_DAY
     ):
         raise ValidationError("오늘 지원 가능한 횟수를 초과했습니다.")
-    fee_min, fee_max, idea, schedule, fields = clean_application_pitch(data)
+    fee, ppl_type, idea, schedule, fields = clean_application_pitch(data)
     existing = MatchOffer.objects.select_for_update().filter(
         campaign=campaign, channel=channel
     ).first()
@@ -1191,7 +1329,8 @@ def apply_campaign(request, campaign_id):
         existing.status = "APPLIED"
         existing.source = "CREATOR_APPLIED"
         existing.proposed_fee_min, existing.proposed_fee_max = 0, 0
-        existing.creator_fee_min, existing.creator_fee_max = fee_min, fee_max
+        existing.creator_fee = fee
+        existing.ppl_type = ppl_type
         existing.idea, existing.available_schedule = idea, schedule
         existing.shared_fields = fields
         existing.share_consented_at = timezone.now()
@@ -1209,8 +1348,8 @@ def apply_campaign(request, campaign_id):
                     channel=channel,
                     status="APPLIED",
                     source="CREATOR_APPLIED",
-                    creator_fee_min=fee_min,
-                    creator_fee_max=fee_max,
+                    creator_fee=fee,
+                    ppl_type=ppl_type,
                     idea=idea,
                     available_schedule=schedule,
                     shared_fields=fields,
@@ -1226,11 +1365,7 @@ def apply_campaign(request, campaign_id):
         target=f"offer:{offer.pk}",
     )
     log(request.user, "크리에이터 캠페인 지원", campaign=campaign)
-    capture_event(
-        request,
-        "offer_created",
-        {"source": offer.source, "campaign_id": campaign.pk, "offer_id": offer.pk},
-    )
+    capture_event(request, "offer_created", created_offer_props(offer, campaign))
     return JsonResponse({"offer": offer_data(offer, "creator", request.user)}, status=201)
 
 
@@ -1241,7 +1376,14 @@ def collaboration(request, channel_id):
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     profile, _ = CollaborationProfile.objects.get_or_create(channel=channel)
     return JsonResponse(
-        {"profile": {key: getattr(profile, key) for key in CollaborationForm.Meta.fields}}
+        {
+            "profile": {
+                "available": profile.available,
+                "prices": {
+                    item.ppl_type: item.amount for item in profile.prices.all()
+                },
+            }
+        }
     )
 
 
@@ -1257,13 +1399,23 @@ def save_collaboration(request, channel_id):
     if profile.available:
         if channel.status != "CONNECTED":
             raise ValidationError("연결된 채널에서만 매칭에 참여할 수 있습니다.")
+        prices = clean_ppl_prices(data.get("prices"))
         profile.consented_at = timezone.now()
+        profile.save()
+        profile.prices.all().delete()
+        CollaborationPrice.objects.bulk_create(
+            [
+                CollaborationPrice(profile=profile, ppl_type=code, amount=amount)
+                for code, amount in prices.items()
+            ]
+        )
     else:
+        # 확정가는 남기고 노출만 끈다. 다시 켜면 기존 가격 그대로 복귀한다.
         profile.consented_at = None
+        profile.save()
         MatchOffer.objects.filter(channel=channel).update(
             shared_fields=[], share_consented_at=None, creator_contact_consent=False
         )
-    profile.save()
     return JsonResponse({"ok": True})
 
 
@@ -1370,8 +1522,9 @@ def offer_data(offer, side, user=None):
         "source_label": offer.get_source_display(),
         "proposed_fee_min": offer.proposed_fee_min,
         "proposed_fee_max": offer.proposed_fee_max,
-        "creator_fee_min": offer.creator_fee_min,
-        "creator_fee_max": offer.creator_fee_max,
+        "creator_fee": offer.creator_fee,
+        "ppl_type": offer.ppl_type,
+        "ppl_type_label": PPL_TYPES[offer.ppl_type]["label"] if offer.ppl_type else None,
         "idea": offer.idea,
         "available_schedule": offer.available_schedule,
         "operator_note": offer.operator_note,
@@ -1520,7 +1673,8 @@ def offer_action_view(side):
                 profile = CollaborationProfile.objects.get(channel=offer.channel, available=True)
                 if offer.channel.status != "CONNECTED" or not profile.consented_at:
                     raise ValidationError("매칭 참여와 채널 연결을 확인해 주세요.")
-                fee_min, fee_max = clean_fee_range(data, "creator_fee", "희망 보수")
+                fee = clean_exact_fee(data, "희망 보수")
+                ppl_type = clean_ppl_type(data)
                 idea, schedule = (
                     str(data.get("idea", "")).strip(),
                     str(data.get("available_schedule", "")).strip(),
@@ -1535,9 +1689,10 @@ def offer_action_view(side):
                     or not set(fields).issubset(SHARED_FIELDS)
                 ):
                     raise ValidationError(
-                        "희망 보수·아이디어·일정과 올바른 공유 항목을 입력해 주세요."
+                        "희망 보수·유형·아이디어·일정과 올바른 공유 항목을 입력해 주세요."
                     )
-                offer.creator_fee_min, offer.creator_fee_max = fee_min, fee_max
+                offer.creator_fee = fee
+                offer.ppl_type = ppl_type
                 offer.idea, offer.available_schedule = idea, schedule
                 offer.status = "INTERESTED" if action == "interested" else "COUNTER"
                 offer.shared_fields = fields if action == "interested" else []
@@ -1634,8 +1789,9 @@ def offer_action_view(side):
         elif side == "creator" and action == "update_application":
             if offer.status != "APPLIED":
                 raise ValidationError("검토 대기 중인 지원만 수정할 수 있습니다.")
-            fee_min, fee_max, idea, schedule, fields = clean_application_pitch(data)
-            offer.creator_fee_min, offer.creator_fee_max = fee_min, fee_max
+            fee, ppl_type, idea, schedule, fields = clean_application_pitch(data)
+            offer.creator_fee = fee
+            offer.ppl_type = ppl_type
             offer.idea, offer.available_schedule = idea, schedule
             offer.shared_fields = fields
             notify(
@@ -1762,6 +1918,8 @@ def offer_action_view(side):
         }
         if analytics_event in ("offer_terms_proposed", "offer_terms_approved"):
             analytics_props = {**analytics_props, "terms_version": offer.terms_version}
+        if analytics_event == "offer_responded" and offer.ppl_type:
+            analytics_props = {**analytics_props, "ppl_type": offer.ppl_type}
         if analytics_event is not None:
             capture_event(
                 request, analytics_event, {**offer_props, **analytics_props}
