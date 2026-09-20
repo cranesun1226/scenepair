@@ -34,6 +34,7 @@ from .services import (
 KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
 CAMPAIGN = {
     "title": "검증용 캠페인",
+    "desired_ppl_type": "PLANNED",
     "brand": "검증용 브랜드",
     "objective": "브랜드·제품 인지도",
     "audience": "상관 없음",
@@ -366,6 +367,30 @@ class MatchingTests(TestCase):
         self.assertEqual(updated.json()["campaign"]["title"], "수정한 초안")
         self.assertEqual(
             self.post(self.brand, path, {**CAMPAIGN, "submit": True}).status_code, 201
+        )
+
+    def test_campaign_desired_type_required_on_submit_only(self):
+        path = "/api/business/campaigns/save/"
+        bare = {k: v for k, v in CAMPAIGN.items() if k != "desired_ppl_type"}
+        draft = self.post(self.brand, path, {**bare, "title": "유형 없는 초안"})
+        self.assertEqual(draft.status_code, 201)
+        self.assertIsNone(draft.json()["campaign"]["desired_ppl_type"])
+        self.assertIsNone(draft.json()["campaign"]["desired_ppl_type_label"])
+        self.assertEqual(
+            self.post(self.brand, path, {**bare, "submit": True}).status_code, 400
+        )
+        self.assertEqual(
+            self.post(
+                self.brand, path, {**bare, "desired_ppl_type": "BOGUS", "submit": True}
+            ).status_code,
+            400,
+        )
+        submitted = self.post(self.brand, path, {**CAMPAIGN, "submit": True})
+        self.assertEqual(submitted.status_code, 201)
+        campaign = submitted.json()["campaign"]
+        self.assertEqual(
+            (campaign["desired_ppl_type"], campaign["desired_ppl_type_label"]),
+            ("PLANNED", "기획 PPL"),
         )
 
     def test_campaign_total_quota_blocks_new_rows_but_allows_draft_edits(self):

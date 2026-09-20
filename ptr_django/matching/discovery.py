@@ -55,6 +55,7 @@ def parse_discover_params(params):
     budget_max = parse_optional_int(params.get("budget_max"), "최대 예산")
     if budget_min is not None and budget_max is not None and budget_max < budget_min:
         raise ValidationError("최대 예산은 최소 예산 이상으로 입력해 주세요.")
+    ppl_types = parse_ppl_types(params)
     hide_contacted = str(params.get("hide_contacted", "")).lower() in ("1", "true")
     ordering = str(params.get("ordering", "") or "recent").strip()
     if ordering not in DISCOVER_ORDERINGS:
@@ -64,6 +65,7 @@ def parse_discover_params(params):
         "keyword": keyword,
         "budget_min": budget_min,
         "budget_max": budget_max,
+        "ppl_types": ppl_types,
         "hide_contacted": hide_contacted,
         "ordering": ordering,
         "limit": limit,

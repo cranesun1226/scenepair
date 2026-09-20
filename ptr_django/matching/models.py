@@ -152,6 +152,13 @@ class Campaign(models.Model):
         related_name="campaigns",
     )
     title = models.CharField("요청 제목", max_length=120, blank=True)
+    desired_ppl_type = models.CharField(
+        "희망 PPL 유형",
+        max_length=16,
+        choices=[(code, spec["label"]) for code, spec in PPL_TYPES.items()],
+        null=True,
+        blank=True,
+    )
     brand = models.CharField("브랜드·제품", max_length=120)
     product_url = models.URLField("제품 URL", blank=True)
     objective = models.CharField("캠페인 목표", max_length=300)

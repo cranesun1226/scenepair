@@ -299,6 +299,7 @@ class CampaignAdmin(ProtectedAdmin):
         "status",
         "mode",
         "origin",
+        "desired_ppl_type",
         ("business", admin.RelatedOnlyFieldListFilter),
     ]
     search_fields = ["title", "business__name", "brand", "business__contact_email"]
@@ -326,6 +327,7 @@ class CampaignAdmin(ProtectedAdmin):
                 "fields": [
                     "business_link",
                     "title",
+                    "desired_ppl_type",
                     "brand",
                     "product_url",
                     "objective",
@@ -354,6 +356,7 @@ class CampaignAdmin(ProtectedAdmin):
         "budget_max_display",
         "origin",
         "title",
+        "desired_ppl_type",
         "brand",
         "product_url",
         "objective",

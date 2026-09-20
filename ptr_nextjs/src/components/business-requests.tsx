@@ -103,7 +103,7 @@ export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, on
       {current ? <article className="matching-card market-detail">
         <button type="button" className="button quiet market-back" onClick={() => setMobileDetail(false)}>← 의뢰 목록</button>
         <div className="card-heading"><div><p className="eyebrow">{current.origin === "PITCH" ? "역제안 접수" : current.mode === "DIRECT" ? "직접 거래" : "포투런 상담"}</p><h3>{current.title || current.brand || "작성 중인 의뢰"}</h3></div><Badge tone={CAMPAIGN_TONES[current.status] || "neutral"}>{current.status_label}</Badge></div>
-        <dl className="detail-list">{[["브랜드", current.brand], ["희망 일정", current.schedule || "협의 중"], ["공개 상태", current.origin === "PITCH" ? "역제안 전용(비공개)" : current.mode === "DIRECT" ? (current.published_at ? "크리에이터 공개 중" : "비공개") : "운영 중재"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <dl className="detail-list">{[["브랜드", current.brand], ["희망 PPL 유형", current.desired_ppl_type_label || "미정"], ["희망 일정", current.schedule || "협의 중"], ["공개 상태", current.origin === "PITCH" ? "역제안 전용(비공개)" : current.mode === "DIRECT" ? (current.published_at ? "크리에이터 공개 중" : "비공개") : "운영 중재"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {current.public_note ? <p>{current.public_note}</p> : null}
         <div className="form-actions">
           {current.status === "DRAFT" ? <button className="button primary" onClick={() => onEdit(current)}>의뢰서 이어쓰기</button> : null}

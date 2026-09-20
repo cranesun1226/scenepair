@@ -47,6 +47,7 @@ class CampaignForm(forms.ModelForm):
         model = Campaign
         fields = [
             "title",
+            "desired_ppl_type",
             "brand",
             "product_url",
             "objective",
@@ -84,6 +85,8 @@ class CampaignForm(forms.ModelForm):
                 )
             if data.get("objective") not in CAMPAIGN_OBJECTIVES:
                 raise forms.ValidationError("캠페인 목표를 목록에서 선택해 주세요.")
+            if data.get("desired_ppl_type") not in PPL_TYPES:
+                raise forms.ValidationError("희망 PPL 유형을 선택해 주세요.")
             if not valid_schedule(data.get("schedule")):
                 raise forms.ValidationError("희망 일정을 선택하거나 협의로 지정해 주세요.")
         elif budget_min is not None and budget_max is not None and budget_max < budget_min:

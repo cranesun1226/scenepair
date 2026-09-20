@@ -7,7 +7,7 @@ import { PPL_TYPES, feeRangeLabel } from "@/lib/matching-options";
 import { SHARED_DATA_OPTIONS, companyReputationLabel, validateApplicationInput, validatePitchInput } from "@/lib/safety";
 import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
-import { Badge, Select } from "./ui";
+import { Badge, Chips, Select } from "./ui";
 
 const CLOSED = ["DECLINED", "WITHDRAWN", "EXPIRED"];
 const EXPIRING = ["APPLIED", "SENT", "COUNTER", "INTERESTED"];
@@ -36,6 +36,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   const [keyword, setKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
   const [budgetRange, setBudgetRange] = useState<FeeRange>({ min: "", max: "" });
+  const [pplFilter, setPplFilter] = useState<string[]>([]);
   const [ordering, setOrdering] = useState("recent");
   const [hideContacted, setHideContacted] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -61,13 +62,14 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
     if (appliedKeyword.trim()) params.set("keyword", appliedKeyword.trim());
     if (budgetRange.min !== "") params.set("budget_min", budgetRange.min);
     if (budgetRange.max !== "") params.set("budget_max", budgetRange.max);
+    for (const code of pplFilter) params.append("ppl_type", code);
     if (hideContacted) params.set("hide_contacted", "1");
     const data = await matchingApi<{ items: DiscoverItem[]; total: number }>(`matching/discover/?${params}`, undefined, undefined, signal);
     if (signal?.aborted) return;
     setItems(data.items);
     setTotal(data.total);
     setSelected(previous => data.items.some(item => itemKey(item) === previous) ? previous : data.items[0] ? itemKey(data.items[0]) : "");
-  }, [appliedKeyword, budgetRange, ordering, hideContacted, offset]);
+  }, [appliedKeyword, budgetRange, pplFilter, ordering, hideContacted, offset]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -79,7 +81,10 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   }, [reload, retry]);
 
   useEffect(() => {
-    setFee(""); setPplType(""); setIdea(""); setSchedule(""); setShared([]);
+    const picked = items.find(item => itemKey(item) === selected);
+    setFee("");
+    setPplType(picked?.kind === "campaign" ? picked.campaign.desired_ppl_type || "" : "");
+    setIdea(""); setSchedule(""); setShared([]);
   }, [selected]);
 
   useEffect(() => {
@@ -171,6 +176,10 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
     <form className="market-filters" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
       <div className="market-keyword-search"><label className="filter-keyword">검색<input value={keyword} disabled={busy} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="제목·브랜드·기업명" /></label><button className="button quiet" type="submit" disabled={busy}>검색</button></div>
+      <div className="chip-field">
+        <Chips label="희망 PPL 유형" options={PPL_TYPES} values={pplFilter} disabled={busy} onChange={value => { setPplFilter(value); resetPage(); }} />
+        {pplFilter.length ? <button type="button" className="inline-action" disabled={busy} onClick={() => { setPplFilter([]); resetPage(); }}>전체</button> : null}
+      </div>
       <FeeRangePicker label="예산 범위" value={budgetRange} disabled={busy} resetLabel="전체" onChange={value => { setBudgetRange(value); resetPage(); }} />
       <Select id="discover-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={ORDERINGS} />
       <label className="consent"><input type="checkbox" className="check" checked={hideContacted} disabled={busy} onChange={e => { setHideContacted(e.target.checked); resetPage(); }} /><span>진행 중 제외</span></label>
@@ -198,7 +207,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
       {campaign ? <article className="matching-card market-detail">
         <button type="button" className="button quiet market-back" disabled={busy} onClick={() => setMobileDetail(false)}>← 목록으로</button>
         <div className="card-heading"><div><p className="eyebrow">{campaign.company_name} · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</p><h3>{campaign.title || campaign.brand}</h3></div><Badge tone="info">캠페인</Badge></div>
-        <dl className="detail-list">{[["캠페인 목표", campaign.objective], ["목표 시청자", campaign.audience], ["기업 총예산", feeRangeLabel(campaign.budget_min, campaign.budget_max) || "협의"], ["희망 일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
+        <dl className="detail-list">{[["캠페인 목표", campaign.objective], ["희망 PPL 유형", campaign.desired_ppl_type_label || "미정"], ["목표 시청자", campaign.audience], ["기업 총예산", feeRangeLabel(campaign.budget_min, campaign.budget_max) || "협의"], ["희망 일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {campaign.product_url ? <a href={campaign.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
         <p className="small-muted">공개 {campaign.published_at ? timestamp(campaign.published_at) : ""}</p>
         {applied ? <div role="status" className="setup-notice notice-action"><span>지원 상태: {campaign.my_application!.status_label} · 채팅에서 기업과 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${campaign.my_application!.offer_id}`)}>채팅에서 이어하기</button></div> : !channelId ? <p className="setup-notice">지원하려면 <button type="button" className="inline-action" onClick={onConnectChannel}>채널 탭에서 YouTube 채널을 연결</button>하고 조건을 저장해 주세요.</p> : <form className="matching-form" onSubmit={submitApply}>

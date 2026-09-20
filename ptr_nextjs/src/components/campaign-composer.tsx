@@ -7,6 +7,7 @@ import {
   AUDIENCE_GENDERS,
   CAMPAIGN_OBJECTIVES,
   COMPETITOR_LIMIT,
+  PPL_TYPES,
   REVISIONS,
   SECONDARY_USE,
   composeAudience,
@@ -19,7 +20,7 @@ import {
 import { Modal, Segmented, Select } from "./ui";
 
 type DraftState = {
-  brand: string; productUrl: string; objective: string;
+  brand: string; productUrl: string; objective: string; desiredPplType: string;
   audienceAges: string[]; audienceGender: string;
   scheduleType: string; scheduleDate: string; scheduleFrom: string; scheduleUntil: string;
   scheduleFallback: string;
@@ -29,7 +30,7 @@ type DraftState = {
 };
 
 const emptyDraft: DraftState = {
-  brand: "", productUrl: "", objective: "",
+  brand: "", productUrl: "", objective: "", desiredPplType: "",
   audienceAges: [], audienceGender: "무관",
   scheduleType: "", scheduleDate: "", scheduleFrom: "", scheduleUntil: "",
   scheduleFallback: "",
@@ -46,6 +47,7 @@ function toDraft(campaign: Campaign): DraftState {
   return {
     brand: campaign.brand, productUrl: campaign.product_url,
     objective: CAMPAIGN_OBJECTIVES.includes(campaign.objective) ? campaign.objective : "",
+    desiredPplType: PPL_TYPES.some(type => type.value === campaign.desired_ppl_type) ? campaign.desired_ppl_type! : "",
     audienceAges: audience.ages, audienceGender: audience.gender,
     scheduleType: schedule.type, scheduleDate: schedule.date, scheduleFrom: schedule.from, scheduleUntil: schedule.until,
     scheduleFallback: schedule.legacy || "",
@@ -64,6 +66,7 @@ function draftPayload(draft: DraftState) {
     brand: draft.brand,
     product_url: draft.productUrl,
     objective: draft.objective,
+    desired_ppl_type: draft.desiredPplType,
     audience: composeAudience({ ages: draft.audienceAges, gender: draft.audienceGender }),
     budget_min: Number(draft.budgetMin) || 0,
     budget_max: Number(draft.budgetMax) || 0,
@@ -85,7 +88,7 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveO
 
   function advanceStep() {
     const invalid = step === 0 ? !draft.brand.trim()
-      : step === 1 ? !draft.objective || (draft.scheduleType === "DATE" && !draft.scheduleDate) || (draft.scheduleType === "RANGE" && (!draft.scheduleFrom || !draft.scheduleUntil))
+      : step === 1 ? !draft.objective || !draft.desiredPplType || (draft.scheduleType === "DATE" && !draft.scheduleDate) || (draft.scheduleType === "RANGE" && (!draft.scheduleFrom || !draft.scheduleUntil))
       : step === 2 ? !draft.budgetMin || !draft.budgetMax || Number(draft.budgetMax) < Number(draft.budgetMin)
       : false;
     if (invalid) { setSubmitError("현재 단계의 필수 항목을 확인해 주세요."); return; }
@@ -115,6 +118,7 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveO
       <fieldset className="form-section" hidden={step !== 1} disabled={step !== 1}><legend>목표·시청자·일정</legend>
         <div className="form-grid">
           <Select id="campaign-objective" label="캠페인 목표" value={draft.objective} onChange={objective => setDraft(p => ({ ...p, objective }))} options={CAMPAIGN_OBJECTIVES.map(value => ({ value, label: value }))} placeholder="목표 선택" />
+          <Select id="campaign-ppl-type" label="희망 PPL 유형" value={draft.desiredPplType} onChange={desiredPplType => setDraft(p => ({ ...p, desiredPplType }))} options={PPL_TYPES} placeholder="유형 선택" />
           <div className="chip-field"><span className="chip-label">목표 시청자 연령대</span><div className="chip-group">{AUDIENCE_AGES.map(age => <button key={age} type="button" className={draft.audienceAges.includes(age) ? "chip active" : "chip"} aria-pressed={draft.audienceAges.includes(age)} onClick={() => setDraft(p => ({ ...p, audienceAges: p.audienceAges.includes(age) ? p.audienceAges.filter(a => a !== age) : [...p.audienceAges, age] }))}>{age}</button>)}</div></div>
           <Segmented label="목표 시청자 성별" options={AUDIENCE_GENDERS.map(value => ({ value, label: value }))} value={draft.audienceGender} onChange={gender => setDraft(p => ({ ...p, audienceGender: gender }))} />
           <div className="chip-field">

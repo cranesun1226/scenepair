@@ -98,7 +98,8 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
 
   useEffect(() => {
     setRange({ min: "", max: "" }); setNote("");
-    setProposeType(current?.ppl_type || "");
+    const desired = campaigns.find(campaign => campaign.id === campaignId)?.desired_ppl_type;
+    setProposeType(desired || current?.ppl_type || "");
   }, [selected, campaignId]);
 
   useEffect(() => {

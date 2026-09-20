@@ -325,6 +325,7 @@ class DirectSafetyTests(TestCase):
 
 DIRECT_CAMPAIGN = {
     "brand": "지원형 브랜드",
+    "desired_ppl_type": "PLANNED",
     "objective": "브랜드·제품 인지도",
     "audience": "상관 없음",
     "budget_min": 1000000,
@@ -533,6 +534,13 @@ class DirectMarketTests(TestCase):
             ).status_code,
             400,
         )
+
+    def test_apply_allows_type_mismatch_with_desired(self):
+        # 희망 유형은 참고 표시라 오퍼 유형과 달라도 지원된다.
+        self.assertEqual(self.campaign.desired_ppl_type, "PLANNED")
+        response = self.apply(ppl_type="SHORTS")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["offer"]["ppl_type"], "SHORTS")
 
     def test_apply_and_business_inbox(self):
         response = self.apply()

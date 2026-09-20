@@ -295,6 +295,7 @@ def consultation_summary(campaign, user):
 def campaign_data(campaign, user=None):
     fields = [
         "title",
+        "desired_ppl_type",
         "brand",
         "product_url",
         "objective",
@@ -315,6 +316,11 @@ def campaign_data(campaign, user=None):
     return {
         "id": str(campaign.pk),
         **{key: getattr(campaign, key) for key in fields},
+        "desired_ppl_type_label": (
+            PPL_TYPES[campaign.desired_ppl_type]["label"]
+            if campaign.desired_ppl_type
+            else None
+        ),
         "status_label": campaign.get_status_display(),
         "mode_label": campaign.get_mode_display(),
         "origin": campaign.origin,
@@ -540,15 +546,14 @@ def publish_campaign(request, campaign_id):
     campaign.save(update_fields=["published_at"])
     campaign.refresh_from_db()
     if publish is True:
-        capture_event(
-            request,
-            "campaign_published",
-            {
-                "campaign_id": campaign.pk,
-                "budget_min": campaign.budget_min,
-                "budget_max": campaign.budget_max,
-            },
-        )
+        props = {
+            "campaign_id": campaign.pk,
+            "budget_min": campaign.budget_min,
+            "budget_max": campaign.budget_max,
+        }
+        if campaign.desired_ppl_type:
+            props["desired_ppl_type"] = campaign.desired_ppl_type
+        capture_event(request, "campaign_published", props)
     else:
         capture_event(request, "campaign_unpublished", {"campaign_id": campaign.pk})
     return JsonResponse({"campaign": campaign_data(campaign, request.user)})
@@ -922,6 +927,8 @@ def filtered_market_queryset(user, spec):
             "budget_min", "budget_max", spec["budget_min"], spec["budget_max"], open_max=False
         )
     )
+    if spec["ppl_types"]:
+        query = query.filter(desired_ppl_type__in=spec["ppl_types"])
     if spec["hide_contacted"]:
         applied = MatchOffer.objects.filter(
             open_offer_q(), channel__user=user
@@ -944,6 +951,11 @@ def filtered_company_queryset(user, spec):
         query = query.filter(budget_match)
     if spec["keyword"]:
         query = query.filter(name__icontains=spec["keyword"])
+    if spec["ppl_types"]:
+        query = query.filter(
+            Q(campaigns__status__in=live)
+            & Q(campaigns__desired_ppl_type__in=spec["ppl_types"])
+        )
     if spec["hide_contacted"]:
         pitched = MatchOffer.objects.filter(
             open_offer_q(),

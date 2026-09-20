@@ -211,6 +211,35 @@ class DiscoverFeedTests(TestCase):
         company = next(entry["company"] for entry in payload["items"] if entry["kind"] == "company")
         self.assertEqual(company["name"], "역제안기업")
 
+    def test_discover_filters_by_desired_type(self):
+        self.campaign.desired_ppl_type = "PLANNED"
+        self.campaign.save()
+        Campaign.objects.create(
+            business=self.quiet, status="RECEIVED", mode="DIRECT",
+            published_at=timezone.now(), title="조용한 쇼츠 캠페인",
+            **{**PITCH_CAMPAIGN, "desired_ppl_type": "SHORTS"},
+        )
+        shorts = self.creator.get("/api/matching/discover/?ppl_type=SHORTS").json()
+        self.assertEqual(
+            sorted(entry["kind"] for entry in shorts["items"]), ["campaign", "company"]
+        )
+        campaign = next(
+            entry["campaign"] for entry in shorts["items"] if entry["kind"] == "campaign"
+        )
+        self.assertEqual(campaign["title"], "조용한 쇼츠 캠페인")
+        self.assertEqual(campaign["desired_ppl_type_label"], "쇼츠 PPL")
+        company = next(
+            entry["company"] for entry in shorts["items"] if entry["kind"] == "company"
+        )
+        self.assertEqual(company["name"], "조용한기업")
+        planned = self.creator.get("/api/matching/discover/?ppl_type=PLANNED").json()
+        self.assertEqual(
+            sorted(entry["kind"] for entry in planned["items"]), ["campaign", "company"]
+        )
+        self.assertEqual(
+            self.creator.get("/api/matching/discover/?ppl_type=BOGUS").status_code, 400
+        )
+
     def test_requires_verified_creator(self):
         self.channel.status = "PAUSED"
         self.channel.save()
