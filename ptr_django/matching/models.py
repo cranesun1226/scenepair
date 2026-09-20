@@ -112,6 +112,10 @@ class Campaign(models.Model):
         DIRECT = "DIRECT", "직접 거래"
         OPERATOR = "OPERATOR", "운영 중재"
 
+    class Origin(models.TextChoices):
+        BUSINESS = "BUSINESS", "기업 작성"
+        PITCH = "PITCH", "역제안 생성"
+
     id = models.UUIDField("요청 ID", primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(
         BusinessAccount,
@@ -134,6 +138,7 @@ class Campaign(models.Model):
     revisions = models.PositiveSmallIntegerField("검수·수정 횟수", default=1)
     status = models.CharField("진행 상태", max_length=24, choices=Status, default=Status.DRAFT)
     mode = models.CharField("운영 방식", max_length=16, choices=Mode, default=Mode.DIRECT)
+    origin = models.CharField("생성 경로", max_length=16, choices=Origin, default=Origin.BUSINESS)
     published_at = models.DateTimeField("크리에이터 공개 시각", null=True, blank=True)
     public_note = models.TextField("기업에 전달할 진행 안내", blank=True)
     next_update_at = models.DateTimeField("다음 안내 시점", null=True, blank=True)
@@ -254,6 +259,7 @@ class MatchOffer(models.Model):
         OPERATOR_SOURCED = "OPERATOR_SOURCED", "운영 섭외"
         CREATOR_APPLIED = "CREATOR_APPLIED", "크리에이터 지원"
         BUSINESS_SOURCED = "BUSINESS_SOURCED", "기업 직접 제안"
+        CREATOR_PITCHED = "CREATOR_PITCHED", "크리에이터 역제안"
 
     id = models.UUIDField("제안 ID", primary_key=True, default=uuid.uuid4, editable=False)
     campaign = models.ForeignKey(
@@ -288,6 +294,7 @@ class MatchOffer(models.Model):
         "협업 진행 단계", max_length=16, choices=Progress, default=Progress.NONE
     )
     expires_at = models.DateTimeField("제안 응답 기한")
+    client_key = models.CharField("보낸 쪽 중복 방지 키", max_length=64, blank=True)
     created_at = models.DateTimeField("생성 시각", auto_now_add=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
 
@@ -300,7 +307,12 @@ class MatchOffer(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["campaign", "channel"], name="one_matching_offer_per_channel"
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["channel", "client_key"],
+                condition=Q(client_key__gt=""),
+                name="one_matching_offer_per_channel_client_key",
+            ),
         ]
 
 

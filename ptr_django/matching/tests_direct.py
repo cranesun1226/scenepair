@@ -154,6 +154,7 @@ class DirectSafetyTests(TestCase):
             "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
             "revisions": 1,
             "status": "SOURCING",
+            "origin": "BUSINESS",
             "public_note": "",
             "reply_text": "",
         }
