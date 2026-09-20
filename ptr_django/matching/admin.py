@@ -109,12 +109,10 @@ class BusinessAdmin(admin.ModelAdmin):
                 target="profile",
             )
             if obj.status == "REVIEW_APPROVED":
-                # 운영자 행위라 브라우저 동의를 물을 수 없어 계정 기록으로만 남긴다.
                 capture_event(
                     request,
                     "business_verified",
                     distinct_id=current_analytics_id(obj.user),
-                    require_consent=False,
                     surface="advertiser",
                     role="business",
                 )

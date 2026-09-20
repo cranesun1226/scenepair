@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import posthog from "posthog-js";
 
-import { POSTHOG_READY_EVENT, posthogClientOptions } from "./lib/posthog";
+import { posthogClientOptions } from "./lib/posthog";
 import { sentryBaseOptions } from "./lib/sentry";
 
 Sentry.init({
@@ -15,7 +15,7 @@ Sentry.init({
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
 
-// 키가 없으면 PostHog를 초기화하지 않는다. 동의 전에는 수집이 꺼져 있다.
+// 키가 있으면 PostHog 수집을 항상 활성화한다.
 const posthogOptions = posthogClientOptions({
   key: process.env.NEXT_PUBLIC_POSTHOG_KEY,
   uiHost: process.env.NEXT_PUBLIC_POSTHOG_UI_HOST,
@@ -25,6 +25,6 @@ const posthogOptions = posthogClientOptions({
 if (posthogOptions && process.env.NEXT_PUBLIC_POSTHOG_KEY) {
   posthog.init(process.env.NEXT_PUBLIC_POSTHOG_KEY, {
     ...posthogOptions,
-    loaded: () => window.dispatchEvent(new Event(POSTHOG_READY_EVENT)),
+    loaded: (client) => client.opt_in_capturing(),
   });
 }

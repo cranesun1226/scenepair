@@ -32,7 +32,7 @@
 | `auth_withdrawn` | `accounts/views.py` `withdraw` | `surface`, `role` | 세션 파기 전 캡처 |
 | `creator_youtube_connected` | `creators/views.py` `confirm_connection` | `surface`, `channel_count` | 채널 ID는 싣지 않음 |
 | `advertiser_waitlist_submitted` | `matching/views.py` `submit_waitlist` | `surface` | 재신청이면 다시 찍힘 |
-| `business_verified` | `matching/admin.py` 기업 승인 저장 | `surface=advertiser`, `role=business` | 운영자 행위라 동의 게이트 예외, 귀속은 기업 유저 |
+| `business_verified` | `matching/admin.py` 기업 승인 저장 | `surface=advertiser`, `role=business` | 귀속은 기업 유저 |
 | `campaign_published` | `matching/views.py` `publish_campaign` (공개) | `surface`, `category`, `format`, `budget_min`, `budget_max`, `campaign_id` | 제목·브랜드·URL 제외 |
 | `campaign_unpublished` | `publish_campaign` (비공개 전환) | `surface`, `campaign_id` | |
 | `campaign_closed` | `matching/views.py` `close_campaign` | `surface`, `campaign_id` | |
@@ -53,7 +53,6 @@
 
 | 이벤트 | 발화점 | 속성 | 비고 |
 |---|---|---|---|
-| `consent_updated` | 동의 배너 허용 클릭 | `choice=granted`, `surface` | 거부 선택은 수집 자체가 꺼져 기록 불가 |
 | `$pageview` | 자동 | 표준 + 공통 | `history_change` 모드 |
 | `$autocapture` | 자동 | 표준 + 공통(쿼리 제거) | 민감 요소는 `ph-no-capture` |
 

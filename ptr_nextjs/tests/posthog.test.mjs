@@ -4,15 +4,11 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  POSTHOG_READY_EVENT,
   POSTHOG_PROXY_PATH,
-  consentCookieHeader,
   identifyTransition,
-  parseConsentChoice,
   posthogClientOptions,
   sanitizePostHogEvent,
   sanitizePostHogNetworkRequest,
-  shouldShowConsentBanner,
   stripPostHogQuery,
 } from "../src/lib/posthog.ts";
 
@@ -75,15 +71,13 @@ test("클라이언트와 리라이트가 같은 프록시 경로를 쓴다", () 
   assert.ok(config.includes("posthogPath}/:path*"), "수집 리라이트가 없다");
 });
 
-test("동의 UI가 비동기 초기화 완료 이벤트를 공유한다", () => {
-  assert.equal(POSTHOG_READY_EVENT, "porturun:posthog-loaded");
+test("PostHog 초기화가 수집을 항상 활성화한다", () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const instrumentation = readFileSync(join(root, "src/instrumentation-client.ts"), "utf8");
-  assert.ok(instrumentation.includes("POSTHOG_READY_EVENT"));
-  assert.ok(instrumentation.includes("loaded: () => window.dispatchEvent"));
+  assert.ok(instrumentation.includes("loaded: (client) => client.opt_in_capturing()"));
 });
 
-test("클라이언트 옵션은 키가 없으면 null, 있으면 동의·예외·프록시를 고정한다", () => {
+test("클라이언트 옵션은 키가 없으면 null, 있으면 수집·예외·프록시를 고정한다", () => {
   assert.equal(posthogClientOptions({ key: undefined, uiHost: undefined }), null);
   assert.equal(posthogClientOptions({ key: "", uiHost: undefined }), null);
   const options = posthogClientOptions({
@@ -94,7 +88,7 @@ test("클라이언트 옵션은 키가 없으면 null, 있으면 동의·예외�
   });
   assert.equal(options.api_host, "/phx-relay");
   assert.equal(options.ui_host, "https://us.posthog.com");
-  assert.equal(options.opt_out_capturing_by_default, true);
+  assert.equal(options.opt_out_capturing_by_default, false);
   assert.equal(options.capture_exceptions, false);
   assert.equal(options.person_profiles, "identified_only");
   assert.equal(options.secure_cookie, true);
@@ -102,26 +96,12 @@ test("클라이언트 옵션은 키가 없으면 null, 있으면 동의·예외�
   assert.equal(typeof options.before_send, "function");
 });
 
-test("동의 쿠키를 읽고 쓴다", () => {
-  assert.equal(parseConsentChoice("a=1; porturun_analytics_consent=granted"), "granted");
-  assert.equal(parseConsentChoice("porturun_analytics_consent=denied; a=1"), "denied");
-  assert.equal(parseConsentChoice("a=1"), null);
-  assert.equal(parseConsentChoice("porturun_analytics_consent=yes"), null);
-  assert.equal(
-    consentCookieHeader("granted", true),
-    "porturun_analytics_consent=granted; Max-Age=31536000; Path=/; SameSite=Lax; Secure",
-  );
-  assert.equal(
-    consentCookieHeader("denied", false),
-    "porturun_analytics_consent=denied; Max-Age=31536000; Path=/; SameSite=Lax",
-  );
-});
-
-test("동의 배너는 PostHog 기본 opt-out이 아니라 명시적 선택을 따른다", () => {
-  assert.equal(shouldShowConsentBanner(false, null), true);
-  assert.equal(shouldShowConsentBanner(true, "granted"), true);
-  assert.equal(shouldShowConsentBanner(false, "granted"), false);
-  assert.equal(shouldShowConsentBanner(false, "denied"), false);
+test("분석 수집 선택 UI를 렌더링하지 않는다", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const layout = readFileSync(join(root, "src/app/layout.tsx"), "utf8");
+  const privacy = readFileSync(join(root, "src/app/privacy/page.tsx"), "utf8");
+  assert.doesNotMatch(layout, /ConsentBanner|consent-banner/);
+  assert.doesNotMatch(privacy, /ConsentSettings|수집 허용|수집 중지/);
 });
 
 test("식별·리셋 전이를 상태 조합대로 정한다", () => {
