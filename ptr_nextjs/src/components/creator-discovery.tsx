@@ -16,26 +16,24 @@ const PAGE_SIZE = 20;
 const DISCOVERY_ORDERINGS = [
   { value: "updated", label: "최신 조건 순" },
   { value: "fee_asc", label: "보수 낮은 순" },
-  { value: "fee_desc", label: "보수 높은 순" },
   { value: "subscribers_desc", label: "구독자 많은 순" },
 ];
 
-const AVAILABILITIES = ["상시 가능", "제안별 협의", "기간 지정"];
+const FEE_BANDS = [
+  { value: "", label: "전체", min: "", max: "" },
+  { value: "u50", label: "50만원 이하", min: "", max: "500000" },
+  { value: "m50_150", label: "50~150만원", min: "500000", max: "1500000" },
+  { value: "o150", label: "150만원 이상", min: "1500000", max: "" },
+];
 
-export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread, onNew, highlightCampaignId = "" }: { campaigns: Campaign[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onNew: () => void; highlightCampaignId?: string }) {
+export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread, onGoRequests }: { campaigns: Campaign[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onGoRequests: () => void }) {
   const sectionRef = useRef<HTMLElement>(null);
   const [keyword, setKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
   const [category, setCategory] = useState("");
   const [format, setFormat] = useState("");
-  const [feeMin, setFeeMin] = useState("");
-  const [feeMax, setFeeMax] = useState("");
-  const [appliedFee, setAppliedFee] = useState<[string, string]>(["", ""]);
-  const [minSubs, setMinSubs] = useState("");
-  const [appliedSubs, setAppliedSubs] = useState("");
-  const [availability, setAvailability] = useState("");
+  const [feeBand, setFeeBand] = useState("");
   const [ordering, setOrdering] = useState("updated");
-  const [hideContacted, setHideContacted] = useState(false);
   const [campaignId, setCampaignId] = useState("");
   const [offset, setOffset] = useState(0);
   const [mobileDetail, setMobileDetail] = useState(false);
@@ -54,22 +52,20 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread, onN
   const proposable = useMemo(() => campaigns.filter(campaign => campaign.mode === "DIRECT" && ACTIVE_CAMPAIGNS.includes(campaign.status)), [campaigns]);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
+    const band = FEE_BANDS.find(option => option.value === feeBand);
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset), ordering });
     if (appliedKeyword.trim()) params.set("keyword", appliedKeyword.trim());
     if (category) params.set("category", category);
     if (format) params.set("format", format);
-    if (appliedFee[0]) params.set("fee_min", appliedFee[0]);
-    if (appliedFee[1]) params.set("fee_max", appliedFee[1]);
-    if (appliedSubs) params.set("min_subscribers", appliedSubs);
-    if (availability) params.set("availability", availability);
-    if (hideContacted) params.set("hide_contacted", "1");
+    if (band?.min) params.set("fee_min", band.min);
+    if (band?.max) params.set("fee_max", band.max);
     if (campaignId) params.set("campaign_id", campaignId);
     const data = await matchingApi<{ creators: BusinessCreator[]; total: number }>(`business/creators/?${params}`, undefined, undefined, signal);
     if (signal?.aborted) return;
     setCreators(data.creators);
     setTotal(data.total);
     setSelected(previous => data.creators.some(creator => creator.channel_id === previous) ? previous : data.creators[0]?.channel_id || "");
-  }, [appliedKeyword, category, format, appliedFee, appliedSubs, availability, ordering, hideContacted, campaignId, offset]);
+  }, [appliedKeyword, category, format, feeBand, ordering, campaignId, offset]);
 
   function resetPage() {
     setOffset(0); setMobileDetail(false);
@@ -97,16 +93,6 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread, onN
       setCampaignId(proposable[0]?.id || "");
     }
   }, [campaigns, campaignId, proposable]);
-
-  // 의뢰 작성 후 복귀하면 방금 만든 캠페인을 제안 대상으로 자동 선택한다. 한 번만 적용한다.
-  const consumedHighlight = useRef("");
-  useEffect(() => {
-    if (!highlightCampaignId || highlightCampaignId === consumedHighlight.current) return;
-    if (proposable.some(campaign => campaign.id === highlightCampaignId)) {
-      consumedHighlight.current = highlightCampaignId;
-      setCampaignId(highlightCampaignId);
-    }
-  }, [highlightCampaignId, proposable]);
 
   const current = creators.find(creator => creator.channel_id === selected) || null;
   const proposed = current?.my_proposal && !CLOSED_PROPOSALS.includes(current.my_proposal.status)
@@ -138,20 +124,16 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread, onN
     <div className="page-header"><div><h2>탐색</h2></div></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
-    <form className="market-filters" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); setAppliedFee([feeMin, feeMax]); setAppliedSubs(minSubs); resetPage(); }}>
+    <form className="market-filters" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
       <Select id="discovery-campaign" label="제안 캠페인" value={campaignId} disabled={busy} onChange={value => { setCampaignId(value); resetPage(); }} options={proposable.map(campaign => ({ value: campaign.id, label: campaign.title || campaign.brand }))} placeholder="캠페인 선택" />
-      <label className="filter-keyword">채널 검색<input value={keyword} disabled={busy} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="채널명" /></label>
+      <label className="filter-keyword">검색<input value={keyword} disabled={busy} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="채널명" /></label>
       <Select id="discovery-category" label="업종" value={category} disabled={busy} onChange={value => { setCategory(value); resetPage(); }} options={[{ value: "", label: "전체" }, ...CATEGORIES.map(value => ({ value, label: value }))]} />
-      <Select id="discovery-format" label="콘텐츠 형식" value={format} disabled={busy} onChange={value => { setFormat(value); resetPage(); }} options={[{ value: "", label: "전체" }, ...CONTENT_FORMATS.map(option => ({ value: option.value, label: option.label }))]} />
-      <label className="filter-budget">최소 예산<input type="number" min="0" value={feeMin} disabled={busy} onChange={e => setFeeMin(e.target.value)} placeholder="원" /></label>
-      <label className="filter-budget">최대 예산<input type="number" min="0" value={feeMax} disabled={busy} onChange={e => setFeeMax(e.target.value)} placeholder="원" /></label>
-      <label className="filter-budget">최소 구독자<input type="number" min="0" value={minSubs} disabled={busy} onChange={e => setMinSubs(e.target.value)} placeholder="명" /></label>
-      <Select id="discovery-availability" label="가능 일정" value={availability} disabled={busy} onChange={value => { setAvailability(value); resetPage(); }} options={[{ value: "", label: "전체" }, ...AVAILABILITIES.map(value => ({ value, label: value }))]} />
+      <Select id="discovery-format" label="형식" value={format} disabled={busy} onChange={value => { setFormat(value); resetPage(); }} options={[{ value: "", label: "전체" }, ...CONTENT_FORMATS.map(option => ({ value: option.value, label: option.label }))]} />
+      <Select id="discovery-fee" label="보수" value={feeBand} disabled={busy} onChange={value => { setFeeBand(value); resetPage(); }} options={FEE_BANDS} />
       <Select id="discovery-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={DISCOVERY_ORDERINGS} />
-      <label className="consent"><input type="checkbox" className="check" checked={hideContacted} disabled={busy} onChange={e => { setHideContacted(e.target.checked); resetPage(); }} /><span>제안 중인 크리에이터 제외</span></label>
       <button className="button quiet" type="submit" disabled={busy}>검색</button>
     </form>
-    {!proposable.length ? <div className="setup-notice notice-action"><span>제안할 수 있는 직접 거래 캠페인이 없습니다. 의뢰를 작성하면 바로 이어서 제안할 수 있습니다.</span><button className="button primary" type="button" disabled={busy} onClick={onNew}>새 의뢰 만들기</button></div> : null}
+    {!proposable.length ? <div className="setup-notice notice-action"><span>제안할 수 있는 캠페인이 없습니다. 내 의뢰에서 의뢰를 먼저 만들어 주세요.</span><button className="button primary" type="button" disabled={busy} onClick={onGoRequests}>내 의뢰로 이동</button></div> : null}
     {loading ? <p role="status">크리에이터를 불러오고 있습니다…</p> : creators.length ? <div className="market-layout">
       <div className="market-list" role="group" aria-label="협업 가능 크리에이터 목록">
         <p className="small-muted">협업 가능 크리에이터 {number(total)}명</p>

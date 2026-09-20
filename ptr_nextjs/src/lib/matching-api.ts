@@ -27,6 +27,7 @@ export type BusinessCreator = { channel_id: string; title: string; youtube_id: s
 export type DirectoryOpenCampaign = { id: string; title: string; category: string; format: string; budget_min: number; budget_max: number };
 export type DirectoryPitch = { offer_id: string; channel_id: string; status: string; status_label: string; expires_at: string };
 export type DirectoryCompany = { id: number; name: string; website: string; verification: string; reputation: CompanyReputation; categories: string[]; formats: string[]; budget_min: number | null; budget_max: number | null; open_campaigns: DirectoryOpenCampaign[]; my_pitch: DirectoryPitch | null };
+export type DiscoverItem = { kind: "campaign"; campaign: MarketCampaign } | { kind: "company"; company: DirectoryCompany };
 export type Consultation = { messages: RoomMessage[]; has_more: boolean; last_id: number; last_read: number; open: boolean };
 export type MatchingNotification = { id: number; text: string; target: string; read_at: string | null; created_at: string };
 export type SafetyReport = { id: number; reason: string; reason_label: string; status: string; status_label: string; offer_id: string | null; campaign_id: string | null; created_at: string };
