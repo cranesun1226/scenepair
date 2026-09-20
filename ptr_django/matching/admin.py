@@ -969,7 +969,7 @@ class ReportAdmin(ProtectedAdmin):
     @transaction.atomic
     def review_reports(self, request, queryset, status):
         count = 0
-        for report in queryset.select_for_update().select_related("campaign"):
+        for report in queryset.select_for_update():
             if report.status == status:
                 continue
             report.status = status
