@@ -1369,6 +1369,11 @@ def collaboration(request, channel_id):
         {
             "profile": {
                 "available": profile.available,
+                "eligible": (
+                    channel.status == "CONNECTED"
+                    and profile.available
+                    and profile.consented_at is not None
+                ),
                 "prices": {
                     item.ppl_type: item.amount for item in profile.prices.all()
                 },

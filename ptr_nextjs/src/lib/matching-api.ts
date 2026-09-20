@@ -34,7 +34,7 @@ export type Consultation = { messages: RoomMessage[]; has_more: boolean; last_id
 export type MatchingNotification = { id: number; text: string; target: string; read_at: string | null; created_at: string };
 export type SafetyReport = { id: number; reason: string; reason_label: string; status: string; status_label: string; offer_id: string | null; campaign_id: string | null; created_at: string };
 export type SafetyBlock = { id: number; display: string; created_at: string };
-export type Collaboration = { available: boolean; prices: Record<string, number> };
+export type Collaboration = { available: boolean; eligible: boolean; prices: Record<string, number> };
 
 export async function matchingApi<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   const form = data instanceof FormData;

@@ -450,12 +450,34 @@ class MatchingTests(TestCase):
         self.assertIsNotNone(profile.consented_at)
         data = self.creator.get(get_path).json()["profile"]
         self.assertEqual(
-            data, {"available": True, "prices": {"PLANNED": 1000000, "SHORTS": 500000}}
+            data,
+            {
+                "available": True,
+                "eligible": True,
+                "prices": {"PLANNED": 1000000, "SHORTS": 500000},
+            },
         )
+        Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="secondary-matching-channel",
+            metadata={"title": "보조 검증 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        self.channel.status = "PAUSED"
+        self.channel.save(update_fields=["status"])
+        self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
+        self.channel.status = "CONNECTED"
+        self.channel.save(update_fields=["status"])
+        profile.consented_at = None
+        profile.save(update_fields=["consented_at"])
+        self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
+        profile.consented_at = timezone.now()
+        profile.save(update_fields=["consented_at"])
         # 참여를 끄면 노출만 중단되고 확정가는 남는다.
         self.assertEqual(
             self.post(self.creator, path, {"available": False}).status_code, 200
         )
+        self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
         self.assertEqual(
             CollaborationPrice.objects.filter(profile=profile).count(), 2
         )

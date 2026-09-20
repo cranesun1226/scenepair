@@ -203,7 +203,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
         <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="button quiet" href="/">채팅으로 돌아가기</a>
       </section> : <>
         {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setSub("profile"); setTab("channel"); }} onMarket={() => setTab("market")} />) : null}
-        {tab === "market" ? <DiscoverFeed channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setSub("manage"); setTab("channel"); }} /> : null}
+        {tab === "market" ? <DiscoverFeed channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setSub("manage"); setTab("channel"); }} onConfigureChannel={channelId => { setSelected(channelId); setSub("profile"); setTab("channel"); }} /> : null}
 
         {tab === "channel" ? <>
           <div className="channel-navigation">
