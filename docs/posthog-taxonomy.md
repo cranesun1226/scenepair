@@ -33,11 +33,11 @@
 | `creator_youtube_connected` | `creators/views.py` `confirm_connection` | `surface`, `channel_count` | 채널 ID는 싣지 않음 |
 | `advertiser_waitlist_submitted` | `matching/views.py` `submit_waitlist` | `surface` | 재신청이면 다시 찍힘 |
 | `business_verified` | `matching/admin.py` 기업 승인 저장 | `surface=advertiser`, `role=business` | 귀속은 기업 유저 |
-| `campaign_published` | `matching/views.py` `publish_campaign` (공개) | `surface`, `category`, `format`, `budget_min`, `budget_max`, `campaign_id` | 제목·브랜드·URL 제외 |
+| `campaign_published` | `matching/views.py` `publish_campaign` (공개) | `surface`, `budget_min`, `budget_max`, `desired_ppl_type?`, `campaign_id` | 제목·브랜드·URL 제외. `desired_ppl_type`은 `BRANDED`·`PLANNED`·`SIMPLE`·`SHORTS` 중 하나이며 없으면 생략 |
 | `campaign_unpublished` | `publish_campaign` (비공개 전환) | `surface`, `campaign_id` | |
 | `campaign_closed` | `matching/views.py` `close_campaign` | `surface`, `campaign_id` | |
-| `offer_created` | `propose_creator`·`apply_campaign` | `surface`, `role`(행위자), `source`, `campaign_id`, `offer_id` | 제안·지원 모두 이 하나로 |
-| `offer_responded` | `offer_action_view` 관심·역제안 | `surface`, `role`, `source`, `response`, `campaign_id`, `offer_id` | |
+| `offer_created` | `propose_creator`·`apply_campaign`·`pitch_company` | `surface`, `role`(행위자), `source`, `ppl_type?`, `campaign_id`, `offer_id` | 제안·지원·역제안 모두 이 하나로. `source`는 `OPERATOR_SOURCED`·`CREATOR_APPLIED`·`BUSINESS_SOURCED`·`CREATOR_PITCHED` 중 하나. `ppl_type`은 `BRANDED`·`PLANNED`·`SIMPLE`·`SHORTS` 중 하나이며 없으면 생략 |
+| `offer_responded` | `offer_action_view` 관심·역제안 | `surface`, `role`, `source`, `response`, `ppl_type?`, `campaign_id`, `offer_id` | `CREATOR_PITCHED` 오퍼의 숏리스트·거절·철회도 기존 `offer_selected`·`offer_declined`·`offer_withdrawn`으로 찍힘. 역제안 전용 이벤트를 신설하지 않음 |
 | `offer_selected` | `offer_action_view` 협의 요청·숏리스트 | `surface`, `role`, `source`, `action`, `campaign_id`, `offer_id` | |
 | `offer_declined` | `offer_action_view` 거절 처리 | `surface`, `role`, `source`, `campaign_id`, `offer_id` | 양쪽 거절 모두 |
 | `offer_withdrawn` | `offer_action_view` 철회·공유 철회 | `surface`, `role`, `source`, `campaign_id`, `offer_id` | |
@@ -48,6 +48,12 @@
 | `settlement_reported` | `room_progress_view` 정산 보고 | `surface`, `role`, `amount`, `offer_id` | 보고는 기업만 가능 |
 | `settlement_confirmed` | `room_progress_view` 정산 확정 | `surface`, `role`, `amount`, `offer_id` | 확정은 크리에이터만 가능 |
 | `safety_report_created` | `reports_view` 신고 접수 | `surface`, `role`, `reason`, `offer_id?`, `campaign_id?` | 사유 라벨만, 본문 제외 |
+
+역제안은 크리에이터가 기업 디렉터리에서 `pitch_company`로 보내며, 기업 명의
+쉘 캠페인(`origin=PITCH`, 비공개 유지)과 `CREATOR_PITCHED` 오퍼 1건으로
+기록된다. 이후 숏리스트·채팅·조건 확정은 기존 직접 거래 이벤트를 그대로
+사용하고, 쉘 캠페인은 `campaign_published`를 찍지 않는다. 기업·크리에이터
+디렉터리 조회는 별도 이벤트 없이 `$pageview`·`$autocapture`로 본다.
 
 ## 클라이언트 이벤트 (posthog-js)
 
@@ -70,3 +76,5 @@
 - 폼 입력값(리플레이 마스킹 + 오토캡처 미수집)
 - 네트워크 요청·응답 본문
 - 이메일·이름·연락처·메시지 본문·문서 파일명
+
+탐색의 제안·지원 상세(`.market-detail`)와 협업 채팅 전체(`.collaboration-workspace`), 제안 카드·상담방은 `ph-no-capture`로 자동 수집과 세션 리플레이를 차단한다. 자유 입력 아이디어·메시지·조건과 채팅 목록의 미리보기가 DOM 텍스트로 수집되지 않게 유지한다. 공개 목록과 검색 컨트롤의 측정은 유지한다.

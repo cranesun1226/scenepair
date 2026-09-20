@@ -1,0 +1,33 @@
+"use client";
+
+import { PPL_TYPES, feeWonLabel } from "@/lib/matching-options";
+
+export function ExactFeeInput({ id, label, value, onChange, disabled, hint }: { id?: string; label: string; value: string; onChange: (value: string) => void; disabled?: boolean; hint?: string }) {
+  const preview = feeWonLabel(value === "" ? null : Number(value));
+  return <label className="exact-fee">{label}
+    <input id={id} type="number" min="1" step="1" inputMode="numeric" placeholder="확정가 (원)" aria-label={label} disabled={disabled} value={value} onChange={e => onChange(e.target.value)} />
+    {preview ? <small>확정가 {preview}</small> : hint ? <small>{hint}</small> : null}
+  </label>;
+}
+
+export function PplPriceRows({ value, onChange, disabled }: { value: Record<string, string>; onChange: (value: Record<string, string>) => void; disabled?: boolean }) {
+  function toggle(code: string, enabled: boolean) {
+    if (enabled) onChange({ ...value, [code]: value[code] || "" });
+    else {
+      const next = { ...value };
+      delete next[code];
+      onChange(next);
+    }
+  }
+  return <fieldset className="ppl-price-rows">
+    <legend>유형별 확정가 (제공하는 유형만 선택, 최소 1개)</legend>
+    {PPL_TYPES.map(type => {
+      const enabled = type.value in value;
+      return <div className="ppl-price-row" key={type.value}>
+        <label className="consent"><input type="checkbox" className="check" checked={enabled} disabled={disabled} onChange={e => toggle(type.value, e.target.checked)} /><span>{type.label}</span></label>
+        <p className="small-muted">{type.description}</p>
+        {enabled ? <ExactFeeInput label={`${type.label} 확정가`} value={value[type.value]} disabled={disabled} onChange={amount => onChange({ ...value, [type.value]: amount })} /> : null}
+      </div>;
+    })}
+  </fieldset>;
+}

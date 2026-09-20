@@ -25,8 +25,40 @@ export const SHARED_DATA_OPTIONS = [
 
 export const APPLICATION_LIMITS = { idea: 5000, schedule: 300 };
 
-export function validateApplicationInput({ fee, idea, schedule, sharedFields }: { fee: number; idea: string; schedule: string; sharedFields: string[] }) {
-  if (!Number.isInteger(fee) || fee <= 0) return "희망 보수를 확인해 주세요.";
+export function validateFeeRange(feeMin: number, feeMax: number | null, label: string) {
+  if (!Number.isSafeInteger(feeMin) || feeMin < 0) return `${label} 최소 금액을 입력해 주세요.`;
+  if (feeMax !== null && (!Number.isSafeInteger(feeMax) || feeMax < feeMin)) return `${label} 최대 금액은 최소 금액 이상으로 입력해 주세요.`;
+  if (feeMin === 0 && (feeMax === null || feeMax === 0)) return `${label}을 입력해 주세요.`;
+  return "";
+}
+
+export function validateExactFee(fee: number, label: string) {
+  if (!Number.isSafeInteger(fee) || fee <= 0) return `${label} 확정가를 1원 이상으로 입력해 주세요.`;
+  return "";
+}
+
+export function validatePplType(pplType: string) {
+  if (!["BRANDED", "PLANNED", "SIMPLE", "SHORTS"].includes(pplType)) return "PPL 유형을 선택해 주세요.";
+  return "";
+}
+
+export function validatePplPrices(prices: Record<string, number>) {
+  const entries = Object.entries(prices);
+  if (!entries.length) return "제공하는 PPL 유형의 확정가를 1개 이상 입력해 주세요.";
+  for (const [code, amount] of entries) {
+    const typeError = validatePplType(code);
+    if (typeError) return typeError;
+    const feeError = validateExactFee(amount, "희망 보수");
+    if (feeError) return feeError;
+  }
+  return "";
+}
+
+export function validateApplicationInput({ fee, pplType, idea, schedule, sharedFields }: { fee: number; pplType: string; idea: string; schedule: string; sharedFields: string[] }) {
+  const feeError = validateExactFee(fee, "희망 보수");
+  if (feeError) return feeError;
+  const typeError = validatePplType(pplType);
+  if (typeError) return typeError;
   if (!idea.trim() || idea.trim().length > APPLICATION_LIMITS.idea) return "콘텐츠 아이디어를 1~5000자로 입력해 주세요.";
   if (!schedule.trim() || schedule.trim().length > APPLICATION_LIMITS.schedule) return "가능 일정을 1~300자로 입력해 주세요.";
   const allowed = new Set(SHARED_DATA_OPTIONS.map(option => option.value));
@@ -34,10 +66,16 @@ export function validateApplicationInput({ fee, idea, schedule, sharedFields }: 
   return "";
 }
 
+export function validatePitchInput({ channelId, fee, pplType, idea, schedule, sharedFields }: { channelId: string; fee: number; pplType: string; idea: string; schedule: string; sharedFields: string[] }) {
+  if (!channelId) return "역제안할 채널을 선택해 주세요.";
+  return validateApplicationInput({ fee, pplType, idea, schedule, sharedFields });
+}
+
 export const PROPOSAL_LIMITS = { note: 5000 };
 
-export function validateProposalInput({ fee, note }: { fee: number; note: string }) {
-  if (!Number.isInteger(fee) || fee <= 0) return "제안 보수를 확인해 주세요.";
+export function validateProposalInput({ feeMin, feeMax, note }: { feeMin: number; feeMax: number | null; note: string }) {
+  const feeError = validateFeeRange(feeMin, feeMax, "제안 보수");
+  if (feeError) return feeError;
   if (!note.trim() || note.trim().length > PROPOSAL_LIMITS.note) return "제안 메시지를 1~5000자로 입력해 주세요.";
   return "";
 }

@@ -10,6 +10,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.contrib.messages.storage.cookie import CookieStorage
 from django.core.exceptions import PermissionDenied
+from django.forms import modelform_factory
 from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -22,6 +23,7 @@ from creators.models import Channel, MetricSnapshot, OAuthGrant, SyncJob, Video
 from matching.admin import (
     BriefAdmin,
     CampaignAdmin,
+    CampaignAdminForm,
     NotificationAdmin,
     OfferAdmin,
     PublicationAdmin,
@@ -32,6 +34,7 @@ from matching.models import (
     Brief,
     BusinessAccount,
     Campaign,
+    CollaborationPrice,
     CollaborationProfile,
     MatchOffer,
     Message,
@@ -74,12 +77,10 @@ class AdminFixtureMixin:
             business=self.business,
             title="운영 테스트 캠페인",
             brand="테스트 브랜드",
-            category="생활",
             objective="인지도",
             audience="전체",
             budget_min=1_000_000,
             budget_max=2_000_000,
-            format="롱폼",
             schedule="협의",
             deliverables="영상 1편",
             rights="3개월",
@@ -90,7 +91,7 @@ class AdminFixtureMixin:
             campaign=self.campaign,
             channel=self.channel,
             status=MatchOffer.Status.CONFIRMED,
-            proposed_fee=1_200_000,
+            proposed_fee_min=1_200_000, proposed_fee_max=1_200_000,
             final_terms="운영 테스트 조건",
             terms_version=1,
             business_approved_version=1,
@@ -107,6 +108,29 @@ class AdminFixtureMixin:
 
 
 class AdminCoverageTests(AdminFixtureMixin, TestCase):
+    def test_type_prices_are_viewable_but_immutable_for_operator_roles(self):
+        sync_operator_roles(using="default")
+        handler = admin.site._registry[CollaborationPrice]
+        for group in [OPERATIONS_MANAGER, OPERATIONS_VIEWER]:
+            user = get_user_model().objects.create_user(username=f"price-{group}", is_staff=True)
+            user.groups.add(Group.objects.get(name=group))
+            request = self.request()
+            request.user = user
+            self.assertTrue(handler.has_view_permission(request))
+            self.assertFalse(handler.has_add_permission(request))
+            self.assertFalse(handler.has_change_permission(request))
+            self.assertFalse(handler.has_delete_permission(request))
+
+    def test_pitch_campaign_admin_rejects_publication_and_operator_mode(self):
+        self.campaign.origin, self.campaign.mode, self.campaign.status = "PITCH", "DIRECT", "RECEIVED"
+        self.campaign.published_at = None
+        self.campaign.save()
+        form_class = modelform_factory(Campaign, form=CampaignAdminForm, fields=["status", "mode", "published_at"])
+        for changes in [{"published_at": timezone.now()}, {"mode": "OPERATOR"}]:
+            form = form_class({"status": "RECEIVED", "mode": "DIRECT", **changes}, instance=self.campaign)
+            self.assertFalse(form.is_valid())
+            self.assertIn("역제안 전용 요청", str(form.errors))
+
     def test_every_service_model_is_registered(self):
         service_models = [
             model
@@ -277,12 +301,10 @@ class OperatorRoleTests(TestCase):
             business=business,
             title="조회 전용 테스트 캠페인",
             brand="테스트",
-            category="테스트",
             objective="테스트",
             audience="테스트",
             budget_min=1,
             budget_max=1,
-            format="영상",
             schedule="협의",
             deliverables="영상",
             rights="없음",

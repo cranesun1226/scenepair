@@ -34,7 +34,7 @@ def schedule_data(plan, side):
 
 def current_schedule_plans(offer):
     plans = offer.schedule_plans.all()
-    if offer.source == "CREATOR_APPLIED" and offer.share_consented_at:
+    if offer.source in ("CREATOR_APPLIED", "CREATOR_PITCHED") and offer.share_consented_at:
         plans = plans.filter(created_at__gte=offer.share_consented_at)
     return plans
 
@@ -60,6 +60,14 @@ def campaign_next_action(campaign):
     if campaign.mode == Campaign.Mode.DIRECT:
         if campaign.status == Campaign.Status.AGREED:
             return action("협업 진행 확인", "none")
+        if campaign.origin == Campaign.Origin.PITCH:
+            if campaign.offers.filter(status=MatchOffer.Status.APPLIED).exists():
+                return action("역제안 검토", "business", key="shortlist")
+            if campaign.offers.exclude(
+                status__in=["DECLINED", "WITHDRAWN", "EXPIRED"]
+            ).exists():
+                return action("역제안 협의 진행", "none")
+            return action("역제안 종료 기록 확인", "none")
         if campaign.offers.filter(status=MatchOffer.Status.APPLIED).exists():
             return action("지원 검토", "business", key="shortlist")
         if campaign.offers.filter(
@@ -83,6 +91,8 @@ def offer_next_action(offer, side, effective=None, pending=None):
     if offer.status in (MatchOffer.Status.APPLIED, MatchOffer.Status.SENT, MatchOffer.Status.COUNTER, MatchOffer.Status.INTERESTED) and offer.expires_at <= timezone.now():
         return action("진행 기록 확인", "none")
     if offer.status == MatchOffer.Status.APPLIED:
+        if offer.source == "CREATOR_PITCHED":
+            return action("역제안 검토", "business", offer.expires_at, "shortlist")
         return action("지원 검토", "business", offer.expires_at, "shortlist")
     if offer.status in (MatchOffer.Status.SENT, MatchOffer.Status.COUNTER):
         return action("제안 응답", "creator", offer.expires_at, "respond")

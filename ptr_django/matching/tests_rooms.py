@@ -51,12 +51,10 @@ KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
 CAMPAIGN = {
     "title": "검증용 캠페인",
     "brand": "검증용 브랜드",
-    "category": "생활·리빙",
     "objective": "브랜드·제품 인지도",
     "audience": "상관 없음",
     "budget_min": 1000000,
     "budget_max": 2000000,
-    "format": "롱폼 영상 PPL",
     "schedule": "협의",
     "deliverables": "영상 1건",
     "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -112,8 +110,8 @@ class RoomTests(TestCase):
             campaign=self.campaign,
             channel=self.channel,
             status="CONFIRMED",
-            proposed_fee=1000000,
-            creator_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
+            creator_fee=1000000, ppl_type="PLANNED",
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )
@@ -815,7 +813,7 @@ class RoomEventTests(TransactionTestCase):
             campaign=self.campaign,
             channel=self.channel,
             status="CONFIRMED",
-            proposed_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )

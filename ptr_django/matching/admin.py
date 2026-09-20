@@ -31,6 +31,7 @@ from .models import (
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
+    CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
@@ -220,6 +221,8 @@ class CampaignAdminForm(forms.ModelForm):
         ]:
             raise forms.ValidationError("확정 또는 종료된 요청을 다시 접수할 수 없습니다.")
         mode = data.get("mode") or original.mode
+        if original.origin == "PITCH" and (mode != "DIRECT" or data.get("published_at")):
+            raise forms.ValidationError("역제안 전용 요청은 비공개 직접 거래로 유지해야 합니다.")
         if (
             status in ACTIVE_CAMPAIGNS
             and mode == "OPERATOR"
@@ -288,6 +291,7 @@ class CampaignAdmin(ProtectedAdmin):
         "business_link",
         "status_display",
         "mode",
+        "origin",
         "operator_link",
         "next_update_display",
         "latest_consultation",
@@ -296,7 +300,8 @@ class CampaignAdmin(ProtectedAdmin):
         CampaignAttentionFilter,
         "status",
         "mode",
-        "category",
+        "origin",
+        "desired_ppl_type",
         ("business", admin.RelatedOnlyFieldListFilter),
     ]
     search_fields = ["title", "business__name", "brand", "business__contact_email"]
@@ -309,6 +314,7 @@ class CampaignAdmin(ProtectedAdmin):
                 "fields": [
                     "status",
                     "mode",
+                    "origin",
                     "published_at",
                     "public_note",
                     "next_update_at",
@@ -323,9 +329,9 @@ class CampaignAdmin(ProtectedAdmin):
                 "fields": [
                     "business_link",
                     "title",
+                    "desired_ppl_type",
                     "brand",
                     "product_url",
-                    "category",
                     "objective",
                     "audience",
                 ]
@@ -337,7 +343,6 @@ class CampaignAdmin(ProtectedAdmin):
                 "fields": [
                     "budget_min_display",
                     "budget_max_display",
-                    "format",
                     "schedule",
                     "deliverables",
                     "rights",
@@ -351,15 +356,15 @@ class CampaignAdmin(ProtectedAdmin):
         "business_link",
         "budget_min_display",
         "budget_max_display",
+        "origin",
         "title",
+        "desired_ppl_type",
         "brand",
         "product_url",
-        "category",
         "objective",
         "audience",
         "budget_min",
         "budget_max",
-        "format",
         "schedule",
         "deliverables",
         "rights",
@@ -488,7 +493,13 @@ class OfferAdminForm(forms.ModelForm):
                 )
             if original.status == "CONFIRMED" and any(
                 key in self.changed_data
-                for key in ["proposed_fee", "operator_note", "expires_at", "final_terms"]
+                for key in [
+                    "proposed_fee_min",
+                    "proposed_fee_max",
+                    "operator_note",
+                    "expires_at",
+                    "final_terms",
+                ]
             ):
                 raise forms.ValidationError(
                     "확정 조건은 수정할 수 없습니다. 별도 협의 기록을 남겨주세요."
@@ -497,7 +508,10 @@ class OfferAdminForm(forms.ModelForm):
                 raise forms.ValidationError(
                     "기업이 협의를 요청한 후보의 최종 조건만 작성할 수 있습니다."
                 )
-            if original.status != "DRAFT" and "proposed_fee" in self.changed_data:
+            if original.status != "DRAFT" and any(
+                key in self.changed_data
+                for key in ["proposed_fee_min", "proposed_fee_max"]
+            ):
                 raise forms.ValidationError(
                     "발송한 제안 금액은 수정하지 않고 최종 조건에 변경 합의를 기록합니다."
                 )
@@ -510,7 +524,13 @@ class OfferAdminForm(forms.ModelForm):
                 candidate = MatchOffer(
                     **{
                         key: data[key]
-                        for key in ["campaign", "channel", "expires_at", "proposed_fee"]
+                        for key in [
+                            "campaign",
+                            "channel",
+                            "expires_at",
+                            "proposed_fee_min",
+                            "proposed_fee_max",
+                        ]
                         if key in data
                     }
                 )
@@ -555,7 +575,7 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
         "progress_display",
         "expires_at",
     ]
-    list_filter = ["status", "source", "progress"]
+    list_filter = ["status", "source", "progress", "ppl_type"]
     search_fields = [
         "campaign__title",
         "campaign__business__name",
@@ -570,8 +590,10 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
             "초기 제안",
             {
                 "fields": [
-                    "proposed_fee",
+                    "proposed_fee_min",
+                    "proposed_fee_max",
                     "creator_fee",
+                    "ppl_type",
                     "idea",
                     "available_schedule",
                     "operator_note",
@@ -611,6 +633,7 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
         "status",
         "business_note",
         "creator_fee",
+        "ppl_type",
         "idea",
         "available_schedule",
         "shared_fields",
@@ -833,21 +856,50 @@ class SchedulePlanAdmin(ProtectedAdmin):
         log(request.user, "협업 일정안 제안", campaign=obj.offer.campaign)
 
 
+class CollaborationPriceInline(admin.TabularInline):
+    model = CollaborationPrice
+    fields = ["ppl_type", "amount", "updated_at"]
+    readonly_fields = fields
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(CollaborationProfile)
 class CollaborationAdmin(ReadOnlyAdmin):
     list_display = [
         "channel",
         "available",
-        "categories",
-        "minimum_fee",
-        "maximum_fee",
-        "formats",
-        "availability",
+        "price_summary",
     ]
     list_filter = ["available"]
-    search_fields = ["categories", "channel__metadata__title"]
+    search_fields = ["channel__metadata__title"]
     readonly_fields = [field.name for field in CollaborationProfile._meta.fields]
     list_select_related = ["channel"]
+    inlines = [CollaborationPriceInline]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("prices")
+
+    @admin.display(description="유형별 확정가")
+    def price_summary(self, obj):
+        prices = list(obj.prices.all())
+        if not prices:
+            return "미등록"
+        return ", ".join(
+            f"{item.get_ppl_type_display()} {item.amount:,}원" for item in prices
+        )
+
+
+@admin.register(CollaborationPrice)
+class CollaborationPriceAdmin(ReadOnlyAdmin):
+    list_display = ["profile", "ppl_type", "amount", "updated_at"]
+    list_filter = ["ppl_type"]
+    search_fields = ["profile__channel__metadata__title"]
+    readonly_fields = [field.name for field in CollaborationPrice._meta.fields]
+    list_select_related = ["profile__channel"]
 
 
 @admin.register(Message)

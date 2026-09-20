@@ -6,6 +6,8 @@ from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
 
+from .constants import PPL_TYPES
+
 
 class BusinessAccount(models.Model):
     class Status(models.TextChoices):
@@ -78,13 +80,15 @@ class CollaborationProfile(models.Model):
         related_name="collaboration",
     )
     available = models.BooleanField("매칭 참여", default=False)
-    categories = models.CharField("협업 가능 업종", max_length=300, blank=True)
-    excluded_categories = models.CharField("제외 업종", max_length=300, blank=True)
+    # 이전 배포 슬롯의 읽기·쓰기와 롤백을 위해 보존한다. 공개 API에서는 사용하지 않는다.
+    categories = models.CharField("이전 협업 가능 업종", max_length=300, blank=True, editable=False)
+    excluded_categories = models.CharField("이전 제외 업종", max_length=300, blank=True, editable=False)
+    formats = models.CharField("이전 콘텐츠 형식", max_length=120, blank=True, editable=False)
+    availability = models.CharField("이전 가능 일정", max_length=300, blank=True, editable=False)
+    notes = models.TextField("이전 협업 조건", blank=True, editable=False)
+    # 구 범위 계약 잔재. 유형별 단일가(CollaborationPrice)로 이전 중이며 후속 마이그레이션에서 제거한다.
     minimum_fee = models.PositiveBigIntegerField("최소 희망 보수(원)", default=0)
     maximum_fee = models.PositiveBigIntegerField("최대 희망 보수(원)", null=True, blank=True)
-    formats = models.CharField("가능한 콘텐츠 형식", max_length=120, blank=True)
-    availability = models.CharField("가능 일정", max_length=300, blank=True)
-    notes = models.TextField("협업 조건", blank=True)
     consented_at = models.DateTimeField("조건 공유 동의 시각", null=True, blank=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
 
@@ -94,6 +98,36 @@ class CollaborationProfile(models.Model):
     class Meta:
         verbose_name = "유튜버 협업 조건"
         verbose_name_plural = "유튜버 협업 조건"
+
+
+class CollaborationPrice(models.Model):
+    """채널의 PPL 유형별 단일 확정가. 기업 탐색의 1행이 된다."""
+
+    profile = models.ForeignKey(
+        CollaborationProfile,
+        verbose_name="협업 조건",
+        on_delete=models.CASCADE,
+        related_name="prices",
+    )
+    ppl_type = models.CharField(
+        "PPL 유형",
+        max_length=16,
+        choices=[(code, spec["label"]) for code, spec in PPL_TYPES.items()],
+    )
+    amount = models.PositiveBigIntegerField("확정가(원)")
+    updated_at = models.DateTimeField("수정 시각", auto_now=True)
+
+    def __str__(self):
+        return f"{self.profile} · {self.get_ppl_type_display()} {self.amount:,}원"
+
+    class Meta:
+        verbose_name = "유튜버 유형별 확정가"
+        verbose_name_plural = "유튜버 유형별 확정가"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["profile", "ppl_type"], name="one_price_per_ppl_type"
+            )
+        ]
 
 
 class Campaign(models.Model):
@@ -112,6 +146,10 @@ class Campaign(models.Model):
         DIRECT = "DIRECT", "직접 거래"
         OPERATOR = "OPERATOR", "운영 중재"
 
+    class Origin(models.TextChoices):
+        BUSINESS = "BUSINESS", "기업 작성"
+        PITCH = "PITCH", "역제안 생성"
+
     id = models.UUIDField("요청 ID", primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(
         BusinessAccount,
@@ -120,20 +158,28 @@ class Campaign(models.Model):
         related_name="campaigns",
     )
     title = models.CharField("요청 제목", max_length=120, blank=True)
+    desired_ppl_type = models.CharField(
+        "희망 PPL 유형",
+        max_length=16,
+        choices=[(code, spec["label"]) for code, spec in PPL_TYPES.items()],
+        null=True,
+        blank=True,
+    )
     brand = models.CharField("브랜드·제품", max_length=120)
     product_url = models.URLField("제품 URL", blank=True)
-    category = models.CharField("업종", max_length=80)
+    category = models.CharField("이전 업종", max_length=80, blank=True, editable=False)
+    format = models.CharField("이전 콘텐츠 형식", max_length=80, blank=True, editable=False)
     objective = models.CharField("캠페인 목표", max_length=300)
     audience = models.CharField("목표 시청자", max_length=300)
     budget_min = models.PositiveBigIntegerField("최소 총예산(원)")
     budget_max = models.PositiveBigIntegerField("최대 총예산(원)")
-    format = models.CharField("콘텐츠 형식", max_length=80)
     schedule = models.CharField("희망 일정", max_length=300)
     deliverables = models.TextField("산출물·필수 메시지")
     rights = models.TextField("콘텐츠 활용 범위")
     revisions = models.PositiveSmallIntegerField("검수·수정 횟수", default=1)
     status = models.CharField("진행 상태", max_length=24, choices=Status, default=Status.DRAFT)
     mode = models.CharField("운영 방식", max_length=16, choices=Mode, default=Mode.DIRECT)
+    origin = models.CharField("생성 경로", max_length=16, choices=Origin, default=Origin.BUSINESS, db_default="BUSINESS")
     published_at = models.DateTimeField("크리에이터 공개 시각", null=True, blank=True)
     public_note = models.TextField("기업에 전달할 진행 안내", blank=True)
     next_update_at = models.DateTimeField("다음 안내 시점", null=True, blank=True)
@@ -157,6 +203,10 @@ class Campaign(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=Q(budget_max__gte=models.F("budget_min")), name="matching_budget_order"
+            ),
+            models.CheckConstraint(
+                condition=~Q(origin="PITCH") | Q(mode="DIRECT", published_at__isnull=True),
+                name="matching_pitch_stays_private",
             )
         ]
 
@@ -254,6 +304,7 @@ class MatchOffer(models.Model):
         OPERATOR_SOURCED = "OPERATOR_SOURCED", "운영 섭외"
         CREATOR_APPLIED = "CREATOR_APPLIED", "크리에이터 지원"
         BUSINESS_SOURCED = "BUSINESS_SOURCED", "기업 직접 제안"
+        CREATOR_PITCHED = "CREATOR_PITCHED", "크리에이터 역제안"
 
     id = models.UUIDField("제안 ID", primary_key=True, default=uuid.uuid4, editable=False)
     campaign = models.ForeignKey(
@@ -269,8 +320,28 @@ class MatchOffer(models.Model):
     source = models.CharField(
         "제안 출처", max_length=16, choices=Source, default=Source.OPERATOR_SOURCED
     )
-    proposed_fee = models.PositiveBigIntegerField("제안 보수(원)", default=0)
-    creator_fee = models.PositiveBigIntegerField("유튜버 희망 보수(원)", null=True, blank=True)
+    proposed_fee = models.PositiveBigIntegerField("이전 제안 보수(원)", default=0, editable=False)
+    proposed_fee_min = models.PositiveBigIntegerField("제안 보수 최소(원)", default=0, db_default=0)
+    proposed_fee_max = models.PositiveBigIntegerField(
+        "제안 보수 최대(원)", default=0, null=True, blank=True
+    )
+    # 구 범위 계약 잔재. 단일 확정가(creator_fee)로 이전 중이며 후속 마이그레이션에서 제거한다.
+    creator_fee_min = models.PositiveBigIntegerField(
+        "유튜버 희망 보수 최소(원)", null=True, blank=True
+    )
+    creator_fee_max = models.PositiveBigIntegerField(
+        "유튜버 희망 보수 최대(원)", null=True, blank=True
+    )
+    creator_fee = models.PositiveBigIntegerField(
+        "유튜버 희망 보수(원)", null=True, blank=True
+    )
+    ppl_type = models.CharField(
+        "PPL 유형",
+        max_length=16,
+        choices=[(code, spec["label"]) for code, spec in PPL_TYPES.items()],
+        null=True,
+        blank=True,
+    )
     idea = models.TextField("콘텐츠 아이디어·응답", blank=True)
     available_schedule = models.CharField("유튜버 가능 일정", max_length=300, blank=True)
     operator_note = models.TextField("유튜버에게 전달할 제안 안내", blank=True)
@@ -288,8 +359,19 @@ class MatchOffer(models.Model):
         "협업 진행 단계", max_length=16, choices=Progress, default=Progress.NONE
     )
     expires_at = models.DateTimeField("제안 응답 기한")
+    client_key = models.CharField("보낸 쪽 중복 방지 키", max_length=64, blank=True, db_default="")
     created_at = models.DateTimeField("생성 시각", auto_now_add=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
+
+    def save(self, *args, **kwargs):
+        # 신 코드에서 구 컬럼까지 저장할 때 stale 객체 값으로 범위를 되돌리지 않는다.
+        # 구 슬롯의 쓰기는 DB 트리거가 역방향으로 동기화한다.
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or {"proposed_fee_min", "proposed_fee_max"}.intersection(update_fields):
+            self.proposed_fee = self.proposed_fee_max if self.proposed_fee_max is not None else self.proposed_fee_min
+            if update_fields is not None:
+                kwargs["update_fields"] = {*update_fields, "proposed_fee"}
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.campaign.title} · {self.channel.metadata.get('title', '채널')}"
@@ -300,7 +382,12 @@ class MatchOffer(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["campaign", "channel"], name="one_matching_offer_per_channel"
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["channel", "client_key"],
+                condition=Q(client_key__gt=""),
+                name="one_matching_offer_per_channel_client_key",
+            ),
         ]
 
 

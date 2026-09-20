@@ -226,6 +226,7 @@ class ChannelAdmin(ConfirmActionMixin, ProtectedAdmin):
         "user_link",
         "status_display",
         "subscriber_count",
+        "avg_views_display",
         "last_synced_at",
         "next_sync_at",
         "failed_jobs",
@@ -250,6 +251,7 @@ class ChannelAdmin(ConfirmActionMixin, ProtectedAdmin):
                 "fields": [
                     "subscriber_count",
                     "video_count",
+                    "avg_views_display",
                     "snapshot_count",
                     "last_synced_at",
                     "last_requested_at",
@@ -271,6 +273,7 @@ class ChannelAdmin(ConfirmActionMixin, ProtectedAdmin):
         "grant_link",
         "subscriber_count",
         "video_count",
+        "avg_views_display",
         "snapshot_count",
         "last_synced_at",
         "last_requested_at",
@@ -326,6 +329,12 @@ class ChannelAdmin(ConfirmActionMixin, ProtectedAdmin):
             return f"{int(value):,}" if value is not None else "—"
         except (TypeError, ValueError):
             return value or "—"
+
+    @admin.display(description="평균 조회수", ordering="avg_views")
+    def avg_views_display(self, obj):
+        if obj.avg_views is None:
+            return "미집계"
+        return f"{obj.avg_views:,}"
 
     @admin.display(description="수집 영상", ordering="_video_count")
     def video_count(self, obj):

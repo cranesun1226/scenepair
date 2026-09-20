@@ -6,8 +6,15 @@
 }
 
 /* 직접 거래: 목록 탐색과 지원 입력을 분리하고 모바일에서는 상세만 연다. 목록은 행 구분선, 상세는 본문 면에 직접 둔다. */
+.page-header-actions { display: flex; justify-content: flex-end; margin-bottom: 16px; }
 .creator-market { padding-block: 0 8px; min-width: 0; }
-.market-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 300px)); gap: 16px; margin: 0 0 20px; }
+.market-filters { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-start; margin: 0 0 20px; }
+.market-keyword-search { display: flex; align-items: end; gap: 8px; flex: 1 1 300px; max-width: 460px; min-width: 0; }
+.market-filters .filter-keyword { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 600; flex: 1 1 200px; min-width: 0; }
+.market-filters .filter-keyword input { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font: inherit; font-weight: 400; background: var(--surface); color: var(--ink); width: 100%; }
+.market-keyword-search > .button { flex: 0 0 auto; }
+.market-filters .select-field { flex: 0 1 160px; min-width: 0; }
+.market-filters .consent { margin: 0 0 13px; align-items: center; }
 .market-layout { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 32px; align-items: start; }
 .market-list { display: flex; flex-direction: column; gap: 0; min-width: 0; max-height: calc(100dvh - 48px); overflow-y: auto; position: sticky; top: 24px; }
 .market-list > .small-muted { margin: 0 0 8px; }
@@ -30,11 +37,19 @@
 .report-form { margin-top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; }
 .schedule-form { margin-top: 16px; }
 .schedule-form input[type="datetime-local"] { max-width: 100%; font-size: 13px; }
+@media (min-width: 1200px) {
+  .market-filters > .select-field { margin-left: auto; }
+}
+@media (max-width: 1080px) {
+  .market-layout { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 24px; }
+}
 @media (max-width: 700px) {
   .market-layout { grid-template-columns: minmax(0, 1fr); }
   .matching-card.market-detail { padding-top: 0; }
   .market-list { max-height: none; overflow: visible; position: static; }
-  .market-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .market-filters .market-keyword-search { flex: 1 1 100%; max-width: none; }
+  .market-filters .market-keyword-search .filter-keyword { flex: 1 1 auto; }
+  .market-filters .select-field { flex: 1 1 140px; }
   .market-detail { display: none; }
   .market-detail-open .market-list { display: none; }
   .market-detail-open .market-detail { display: block; }
@@ -574,6 +589,16 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .range-inputs { display: flex; align-items: center; gap: 10px; }
 .range-inputs > * { flex: 1; min-width: 0; }
 .range-inputs > .range-sep { flex: 0 0 auto; color: var(--muted); font-weight: 400; }
+.range-inputs input { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--surface); color: var(--ink); font: inherit; }
+.range-inputs input:disabled { background: var(--neutral-soft); color: var(--muted); }
+.range-inputs input:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.exact-fee { display: flex; flex-direction: column; gap: 8px; font-size: 14px; font-weight: 600; min-width: 0; }
+.exact-fee small { font-weight: 500; color: var(--muted); }
+.ppl-price-rows { display: flex; flex-direction: column; gap: 20px; min-width: 0; margin: 0; padding: 6px 24px 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.ppl-price-rows legend { padding: 0 8px; font-size: 15px; font-weight: 700; letter-spacing: -.02em; }
+.ppl-price-row { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ppl-price-row .consent { margin: 0; }
+.ppl-price-row > .small-muted { margin: 0; }
 .matching-form input[type="date"] { width: 100%; min-height: 44px; border: 1px solid #d4dcd6; border-radius: 10px; padding: 12px 14px; color: var(--ink); background: white; font: inherit; }
 /* 채널 관리 목록. 행 상자 없이 구분선만 둔다. */
 .channel-manage-list { display: flex; flex-direction: column; gap: 0; margin-block: 22px; border-top: 1px solid var(--line); }
@@ -688,15 +713,12 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .composer-files button { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 14px; padding: 0 2px; }
 .phrase-menu { position: relative; }
 .phrase-menu > summary { list-style: none; }
-.phrase-list { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; min-width: 240px; max-width: 320px; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+.phrase-list { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; min-width: min(240px, calc(100vw - 48px)); max-width: min(320px, calc(100vw - 32px)); max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
 .phrase-item { display: flex; align-items: center; gap: 4px; }
 .phrase-text { flex: 1; border: 0; background: none; text-align: left; font-size: 12px; padding: 6px 8px; border-radius: 8px; cursor: pointer; word-break: break-all; }
 .phrase-text:hover { background: var(--neutral-soft); }
 .phrase-delete { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 13px; padding: 2px 4px; }
 .phrase-list .button { width: 100%; }
-@media (max-width: 640px) {
-  .phrase-list { left: auto; right: 0; }
-}
 @media (max-width: 640px) {
   .stepper { overflow-x: auto; }
   .stepper li { flex: 0 0 auto; }
@@ -706,7 +728,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 }
 
 /* 채팅 중심 협업 공간. 바깥 상자 없이 목록·대화 2열을 본문 면에 직접 둔다. 현황은 오버레이로 연다. */
-.collaboration-workspace { position: relative; display: grid; flex: 1; grid-template-columns: minmax(280px, 320px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 560px; border: 0; border-radius: 0; background: transparent; }
+.collaboration-workspace { position: relative; display: grid; flex: 1; grid-template-columns: minmax(280px, 320px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 560px; border: 0; border-radius: 0; background: transparent; overflow-x: clip; }
 .workspace-list, .workspace-main, .workspace-context { min-width: 0; min-height: 0; }
 .workspace-list { display: flex; flex-direction: column; border-right: 1px solid var(--line); background: transparent; }
 .workspace-context-top h2 { margin: 0; font-size: 19px; letter-spacing: -.03em; }
@@ -807,11 +829,14 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 @media (max-width: 700px) {
   .loading-block--tall { min-height: 522px; }
   .collaboration-workspace { display: block; min-height: 522px; }
+  .workspace-offer-intro { overflow-y: visible; }
   .workspace-list { min-height: 520px; border: 0; }
   .workspace-main { display: none; }
   .workspace-context { display: none; width: min(360px, 100%); }
   .collaboration-workspace.mobile-detail .workspace-list { display: none; }
   .collaboration-workspace.mobile-detail .workspace-main { display: flex; height: clamp(480px, 70dvh, 700px); overflow-y: auto; }
+  .collaboration-workspace.workspace-no-conversations .workspace-list { display: none; }
+  .collaboration-workspace.workspace-no-conversations .workspace-main { display: flex; min-height: 520px; }
   .collaboration-workspace.mobile-detail .workspace-context.open { display: block; }
   .workspace-mobile-back { display: block; padding: 10px 14px 0; }
   .workspace-offer-room .stepper li { flex: 1 1 0; min-width: 0; font-size: 10px; }

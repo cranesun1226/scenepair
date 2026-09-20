@@ -17,6 +17,7 @@ from .admin import OfferAdminForm
 from .models import (
     BusinessAccount,
     Campaign,
+    CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
@@ -33,13 +34,12 @@ from .services import (
 KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
 CAMPAIGN = {
     "title": "검증용 캠페인",
+    "desired_ppl_type": "PLANNED",
     "brand": "검증용 브랜드",
-    "category": "생활·리빙",
     "objective": "브랜드·제품 인지도",
     "audience": "상관 없음",
     "budget_min": 1000000,
     "budget_max": 2000000,
-    "format": "롱폼 영상 PPL",
     "schedule": "협의",
     "deliverables": "영상 1건",
     "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -84,9 +84,8 @@ class MatchingTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            categories="생활",
-            formats="롱폼",
-            availability="검증 일정",
+            minimum_fee=500000,
+            maximum_fee=1500000,
             consented_at=timezone.now(),
         )
         ContactPreference.objects.create(
@@ -108,7 +107,7 @@ class MatchingTests(TestCase):
         self.offer = MatchOffer.objects.create(
             campaign=self.campaign,
             channel=self.channel,
-            proposed_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=3),
         )
         self.brand = Client(HTTP_HOST="localhost:3200")
@@ -128,7 +127,7 @@ class MatchingTests(TestCase):
             f"/api/matching/offers/{self.offer.pk}/action/",
             {
                 "action": action,
-                "creator_fee": 1000000,
+                "creator_fee": 1000000, "ppl_type": "PLANNED",
                 "idea": "검증 아이디어",
                 "available_schedule": "검증 일정",
                 "share_consent": True,
@@ -160,7 +159,7 @@ class MatchingTests(TestCase):
         self.channel.status = "PAUSED"
         self.channel.save()
         gated = [
-            self.creator.get("/api/matching/campaigns/"),
+            self.creator.get("/api/matching/discover/"),
             self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/"),
             self.creator.get("/api/matching/offers/"),
             self.creator.get(f"/api/matching/channels/{self.channel.pk}/profile/"),
@@ -183,7 +182,7 @@ class MatchingTests(TestCase):
         self.assertEqual(me["verified_channel_count"], 0)
         self.channel.status = "CONNECTED"
         self.channel.save()
-        self.assertEqual(self.creator.get("/api/matching/campaigns/").status_code, 200)
+        self.assertEqual(self.creator.get("/api/matching/discover/").status_code, 200)
         me = self.creator.get("/api/auth/me/").json()
         self.assertTrue(me["verified"])
         self.assertEqual(me["verified_channel_count"], 1)
@@ -370,6 +369,30 @@ class MatchingTests(TestCase):
             self.post(self.brand, path, {**CAMPAIGN, "submit": True}).status_code, 201
         )
 
+    def test_campaign_desired_type_required_on_submit_only(self):
+        path = "/api/business/campaigns/save/"
+        bare = {k: v for k, v in CAMPAIGN.items() if k != "desired_ppl_type"}
+        draft = self.post(self.brand, path, {**bare, "title": "유형 없는 초안"})
+        self.assertEqual(draft.status_code, 201)
+        self.assertIsNone(draft.json()["campaign"]["desired_ppl_type"])
+        self.assertIsNone(draft.json()["campaign"]["desired_ppl_type_label"])
+        self.assertEqual(
+            self.post(self.brand, path, {**bare, "submit": True}).status_code, 400
+        )
+        self.assertEqual(
+            self.post(
+                self.brand, path, {**bare, "desired_ppl_type": "BOGUS", "submit": True}
+            ).status_code,
+            400,
+        )
+        submitted = self.post(self.brand, path, {**CAMPAIGN, "submit": True})
+        self.assertEqual(submitted.status_code, 201)
+        campaign = submitted.json()["campaign"]
+        self.assertEqual(
+            (campaign["desired_ppl_type"], campaign["desired_ppl_type_label"]),
+            ("PLANNED", "기획 PPL"),
+        )
+
     def test_campaign_total_quota_blocks_new_rows_but_allows_draft_edits(self):
         closed = [Campaign(business=self.business, status="CLOSED", **CAMPAIGN) for _ in range(198)]
         draft = Campaign(business=self.business, status="DRAFT", **CAMPAIGN)
@@ -398,30 +421,65 @@ class MatchingTests(TestCase):
         self.campaign.refresh_from_db()
         self.assertEqual(self.campaign.title, CAMPAIGN["title"])
 
-    def test_collaboration_requires_selected_conditions_and_fee_range(self):
+    def test_collaboration_requires_ppl_prices(self):
         path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
+        get_path = f"/api/matching/channels/{self.channel.pk}/profile/"
         self.assertEqual(self.post(self.creator, path, {"available": True}).status_code, 400)
-        payload = {
-            "available": True,
-            "categories": "테크·가전·IT",
-            "excluded_categories": "금융·재테크",
-            "formats": "롱폼 영상 PPL, Shorts",
-            "minimum_fee": 1000000,
-            "maximum_fee": 500000,
-            "availability": "제안별 협의",
-        }
-        self.assertEqual(self.post(self.creator, path, payload).status_code, 400)
-        payload["maximum_fee"] = 3000000
+        # 구 범위 키만으로는 저장되지 않는다.
+        legacy = {"available": True, "minimum_fee": 1000000, "maximum_fee": 3000000}
+        self.assertEqual(self.post(self.creator, path, legacy).status_code, 400)
+        for bad in [
+            {},
+            {"PLANNED": 0},
+            {"PLANNED": -100},
+            {"PLANNED": True},
+            {"PLANNED": 100.5},
+            {"BOGUS": 1000000},
+        ]:
+            self.assertEqual(
+                self.post(self.creator, path, {"available": True, "prices": bad}).status_code,
+                400,
+            )
+        payload = {"available": True, "prices": {"PLANNED": 1000000, "SHORTS": 500000}}
         self.assertEqual(self.post(self.creator, path, payload).status_code, 200)
         profile = CollaborationProfile.objects.get(channel=self.channel)
-        self.assertEqual(profile.formats, "롱폼 영상 PPL, Shorts")
-        self.assertEqual(profile.categories, "테크·가전·IT")
-        self.assertIsNotNone(profile.consented_at)
         self.assertEqual(
-            self.post(
-                self.creator, path, {**payload, "categories": "목록에 없는 업종"}
-            ).status_code,
-            400,
+            {item.ppl_type: item.amount for item in profile.prices.all()},
+            {"PLANNED": 1000000, "SHORTS": 500000},
+        )
+        self.assertIsNotNone(profile.consented_at)
+        data = self.creator.get(get_path).json()["profile"]
+        self.assertEqual(
+            data,
+            {
+                "available": True,
+                "eligible": True,
+                "prices": {"PLANNED": 1000000, "SHORTS": 500000},
+            },
+        )
+        Channel.objects.create(
+            user=self.creator_user,
+            youtube_id="secondary-matching-channel",
+            metadata={"title": "보조 검증 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        self.channel.status = "PAUSED"
+        self.channel.save(update_fields=["status"])
+        self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
+        self.channel.status = "CONNECTED"
+        self.channel.save(update_fields=["status"])
+        profile.consented_at = None
+        profile.save(update_fields=["consented_at"])
+        self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
+        profile.consented_at = timezone.now()
+        profile.save(update_fields=["consented_at"])
+        # 참여를 끄면 노출만 중단되고 확정가는 남는다.
+        self.assertEqual(
+            self.post(self.creator, path, {"available": False}).status_code, 200
+        )
+        self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
+        self.assertEqual(
+            CollaborationPrice.objects.filter(profile=profile).count(), 2
         )
 
     def test_offer_hidden_before_real_interest_and_share_consent(self):
@@ -608,7 +666,8 @@ class MatchingTests(TestCase):
             fields=[
                 "campaign",
                 "channel",
-                "proposed_fee",
+                "proposed_fee_min",
+                "proposed_fee_max",
                 "expires_at",
                 "operator_note",
                 "final_terms",
@@ -618,7 +677,7 @@ class MatchingTests(TestCase):
             {
                 "campaign": self.campaign.pk,
                 "channel": self.channel.pk,
-                "proposed_fee": 1000000,
+                "proposed_fee_min": 1000000, "proposed_fee_max": 1000000,
                 "expires_at": (timezone.now() + timedelta(days=1)).isoformat(),
             }
         )

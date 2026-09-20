@@ -10,7 +10,9 @@ port="${CHECK_HTTPS_PORT:-443}"
 suffix=''
 [[ "$port" = 443 ]] || suffix=":$port"
 
-curl_args=(-fsS --max-time 15 --retry 5 --retry-connrefused --retry-delay 1 --user-agent Porturun-Healthcheck/1.0)
+# Caddy 재생성 직후에는 TCP 연결 후 TLS 핸드셰이크가 잠시 실패할 수도 있다.
+# 읽기 전용 검사에 한해 오류 종류와 무관하게 제한된 횟수·시간 안에서 재시도한다.
+curl_args=(-fsS --max-time 15 --retry 5 --retry-all-errors --retry-max-time 60 --retry-connrefused --retry-delay 1 --user-agent Porturun-Healthcheck/1.0)
 [[ "${CHECK_INSECURE_TLS:-0}" = 1 ]] && curl_args+=(-k)
 
 check_host() {

@@ -128,6 +128,9 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const scrimRef = useRef<HTMLButtonElement>(null);
+  const firstNavButtonRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
@@ -140,9 +143,28 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
 
   useEffect(() => {
     if (!sidebarOpen) return;
-    function onKeyDown(event: KeyboardEvent) { if (event.key === "Escape") setSidebarOpen(false); }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") { setSidebarOpen(false); return; }
+      if (event.key !== "Tab") return;
+      const sidebarItems = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') || []);
+      const items = [...sidebarItems, ...(scrimRef.current ? [scrimRef.current] : [])]
+        .filter(item => item.getClientRects().length > 0 && getComputedStyle(item).visibility !== "hidden");
+      const first = items[0];
+      const last = items.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (sidebarOpen) firstNavButtonRef.current?.focus();
   }, [sidebarOpen]);
 
   useEffect(() => {
@@ -184,7 +206,7 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
   }
 
   return <div className="console">
-    <aside className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
+    <aside ref={sidebarRef} className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
       <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
         <Image src={symbol} alt="" className="console-brand-symbol" priority sizes="30px" />
         <span className="console-brand-text">Porturun</span>
@@ -192,10 +214,10 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
       {navigation ? <nav className="console-nav" aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
         {sections.map(section => <div className="console-nav-section" key={section.id}>
           <h2 className="visually-hidden">{section.label}</h2>
-          {section.items.map(item => {
+          {section.items.map((item, itemIndex) => {
             const active = navigation.value === item.key;
             const badge = item.key === "workspace" && chrome.unread > 0 ? chrome.unread : 0;
-            return <button key={item.key} type="button" className="console-nav-item" aria-current={active ? "page" : undefined} onClick={() => select(item.key)}>
+            return <button key={item.key} ref={section.id === "collab" && itemIndex === 0 ? firstNavButtonRef : undefined} type="button" className="console-nav-item" aria-current={active ? "page" : undefined} onClick={() => select(item.key)}>
               <NavIcon tabKey={item.key} />
               <span>{item.label}</span>
               {badge > 0 ? <span className="console-nav-badge" aria-hidden="true">{badge > 9 ? "9+" : badge}</span> : null}
@@ -206,7 +228,7 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
       </nav> : null}
       <AccountMenu chrome={chrome} navigation={navigation} menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} accountRef={accountRef} accountButtonRef={accountButtonRef} firstMenuItemRef={firstMenuItemRef} onSelect={select} />
     </aside>
-    {sidebarOpen ? <button type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={() => setSidebarOpen(false)} /> : null}
+    {sidebarOpen ? <button ref={scrimRef} type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={() => setSidebarOpen(false)} /> : null}
     <main id="main" className="console-main">
       <h1 className="visually-hidden">Porturun {ROLE_LABEL[chrome.role]} 콘솔</h1>
       <div className="console-topbar">
@@ -241,7 +263,6 @@ export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEm
 }) {
   const [leaving, setLeaving] = useState(false);
   return <div className="settings-groups">
-    <div className="page-header"><div><h2>설정</h2></div></div>
     <BlockList side={side} csrf={csrf} />
     <section className="report-section settings"><h2>알림</h2>
       {contact.email_verified && contact.email ? <div className="switch-field">

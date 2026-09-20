@@ -1,19 +1,17 @@
 """사용자 입력의 범위와 캠페인 조건을 검증한다."""
 
 from django import forms
+from django.core.exceptions import ValidationError
 
 from .constants import (
     CAMPAIGN_DELIVERABLES_MAX_LENGTH,
     CAMPAIGN_OBJECTIVES,
     CAMPAIGN_RIGHTS_MAX_LENGTH,
-    CATEGORIES,
-    CONTENT_FORMATS,
-    join_list,
-    split_list,
-    valid_availability,
+    PPL_TYPES,
     valid_schedule,
 )
 from .models import BusinessAccount, Campaign, CollaborationProfile
+from .validation import MAX_EXACT_AMOUNT, clean_amount
 
 
 class BusinessForm(forms.ModelForm):
@@ -50,14 +48,13 @@ class CampaignForm(forms.ModelForm):
         model = Campaign
         fields = [
             "title",
+            "desired_ppl_type",
             "brand",
             "product_url",
-            "category",
             "objective",
             "audience",
             "budget_min",
             "budget_max",
-            "format",
             "schedule",
             "deliverables",
             "rights",
@@ -72,29 +69,28 @@ class CampaignForm(forms.ModelForm):
                 field.required = False
 
     def clean_title(self):
-        """제목은 비워 두면 브랜드와 콘텐츠 형식으로 자동 생성한다."""
+        """제목은 비워 두면 브랜드로 자동 생성한다."""
         title = str(self.cleaned_data.get("title") or "").strip()
         if title:
             return title
         brand = str(self.data.get("brand") or "").strip()
-        format_ = split_list(self.data.get("format") or "")[0:1]
-        generated = " · ".join(part for part in [brand, *format_] if part)
-        return (generated or "매칭 요청")[:120]
+        return (brand or "매칭 요청")[:120]
 
     def clean(self):
         data = super().clean()
         budget_min, budget_max = data.get("budget_min"), data.get("budget_max")
+        for name in ["budget_min", "budget_max"]:
+            if data.get(name) is not None and data[name] > MAX_EXACT_AMOUNT:
+                self.add_error(name, "정확하게 처리할 수 있는 예산 범위를 초과했습니다.")
         if self.require_complete:
             if not budget_min or not budget_max or budget_max < budget_min:
                 raise forms.ValidationError(
                     "총예산은 양수이며 최대 예산이 최소 예산 이상이어야 합니다."
                 )
-            if data.get("category") not in CATEGORIES:
-                raise forms.ValidationError("업종을 목록에서 선택해 주세요.")
             if data.get("objective") not in CAMPAIGN_OBJECTIVES:
                 raise forms.ValidationError("캠페인 목표를 목록에서 선택해 주세요.")
-            if data.get("format") not in CONTENT_FORMATS:
-                raise forms.ValidationError("콘텐츠 형식을 목록에서 선택해 주세요.")
+            if data.get("desired_ppl_type") not in PPL_TYPES:
+                raise forms.ValidationError("희망 PPL 유형을 선택해 주세요.")
             if not valid_schedule(data.get("schedule")):
                 raise forms.ValidationError("희망 일정을 선택하거나 협의로 지정해 주세요.")
         elif budget_min is not None and budget_max is not None and budget_max < budget_min:
@@ -108,38 +104,16 @@ class CampaignForm(forms.ModelForm):
 class CollaborationForm(forms.ModelForm):
     class Meta:
         model = CollaborationProfile
-        fields = [
-            "available",
-            "categories",
-            "excluded_categories",
-            "minimum_fee",
-            "maximum_fee",
-            "formats",
-            "availability",
-            "notes",
-        ]
+        fields = ["available"]
 
-    def _clean_list(self, data, key, allowed):
-        items = split_list(data.get(key))
-        if any(item not in allowed for item in items):
-            raise forms.ValidationError("목록에 없는 값입니다. 선택지에서 골라 주세요.")
-        data[key] = join_list(items)
 
-    def clean(self):
-        data = super().clean()
-        for key in ["categories", "excluded_categories"]:
-            self._clean_list(data, key, CATEGORIES)
-        self._clean_list(data, "formats", CONTENT_FORMATS)
-        if not data.get("available"):
-            return data
-        if not data.get("formats"):
-            raise forms.ValidationError("가능한 콘텐츠 형식을 선택해 주세요.")
-        minimum_fee = data.get("minimum_fee")
-        maximum_fee = data.get("maximum_fee")
-        if minimum_fee is None or not maximum_fee or maximum_fee < minimum_fee:
-            raise forms.ValidationError(
-                "희망 보수 범위를 입력해 주세요. 최대 보수는 최소 보수 이상이어야 합니다."
-            )
-        if not valid_availability(data.get("availability")):
-            raise forms.ValidationError("가능 일정을 선택하거나 협의로 지정해 주세요.")
-        return data
+def clean_ppl_prices(raw):
+    """유형별 단일 확정가를 검증한다. 제공하는 유형만 담되 최소 1개는 필수다."""
+    if not isinstance(raw, dict) or not raw:
+        raise ValidationError("제공하는 PPL 유형의 확정가를 1개 이상 입력해 주세요.")
+    prices = {}
+    for code, value in raw.items():
+        if code not in PPL_TYPES:
+            raise ValidationError("PPL 유형을 확인해 주세요.")
+        prices[code] = clean_amount(value, f"{PPL_TYPES[code]['label']} 확정가")
+    return prices

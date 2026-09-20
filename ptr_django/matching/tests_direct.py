@@ -61,8 +61,6 @@ class DirectSafetyTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -71,12 +69,10 @@ class DirectSafetyTests(TestCase):
             title="검증용 캠페인",
             mode="OPERATOR",
             brand="검증용 브랜드",
-            category="생활·리빙",
             objective="브랜드·제품 인지도",
             audience="상관 없음",
             budget_min=1000000,
             budget_max=2000000,
-            format="롱폼 영상 PPL",
             schedule="협의",
             deliverables="영상 1건",
             rights="2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -84,7 +80,7 @@ class DirectSafetyTests(TestCase):
         self.offer = MatchOffer.objects.create(
             campaign=self.campaign,
             channel=self.channel,
-            proposed_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=3),
         )
         self.brand = Client(HTTP_HOST="localhost:3200")
@@ -106,7 +102,7 @@ class DirectSafetyTests(TestCase):
             f"/api/matching/offers/{self.offer.pk}/action/",
             {
                 "action": "interested",
-                "creator_fee": 1000000,
+                "creator_fee": 1000000, "ppl_type": "PLANNED",
                 "idea": "검증 아이디어",
                 "available_schedule": "검증 일정",
                 "shared_fields": ["summary"],
@@ -119,12 +115,10 @@ class DirectSafetyTests(TestCase):
             "/api/business/campaigns/save/",
             {
                 "brand": "신규 브랜드",
-                "category": "생활·리빙",
                 "objective": "브랜드·제품 인지도",
                 "audience": "상관 없음",
                 "budget_min": 1000000,
                 "budget_max": 2000000,
-                "format": "롱폼 영상 PPL",
                 "schedule": "협의",
                 "deliverables": "영상 1건",
                 "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -143,17 +137,16 @@ class DirectSafetyTests(TestCase):
             "business": self.business.pk,
             "title": "검증용 캠페인",
             "brand": "검증용 브랜드",
-            "category": "생활·리빙",
             "objective": "브랜드·제품 인지도",
             "audience": "상관 없음",
             "budget_min": 1000000,
             "budget_max": 2000000,
-            "format": "롱폼 영상 PPL",
             "schedule": "협의",
             "deliverables": "영상 1건",
             "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
             "revisions": 1,
             "status": "SOURCING",
+            "origin": "BUSINESS",
             "public_note": "",
             "reply_text": "",
         }
@@ -227,12 +220,10 @@ class DirectSafetyTests(TestCase):
             status="SOURCING",
             brand="두 번째 브랜드",
             mode="OPERATOR",
-            category="생활·리빙",
             objective="브랜드·제품 인지도",
             audience="상관 없음",
             budget_min=1000000,
             budget_max=2000000,
-            format="Shorts",
             schedule="협의",
             deliverables="영상 1건",
             rights="2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -240,7 +231,7 @@ class DirectSafetyTests(TestCase):
         other_offer = MatchOffer.objects.create(
             campaign=other_campaign,
             channel=self.channel,
-            proposed_fee=500000,
+            proposed_fee_min=500000, proposed_fee_max=500000,
             expires_at=timezone.now() + timedelta(days=3),
         )
         publish_offer(other_offer.pk, self.brand_user)
@@ -334,12 +325,11 @@ class DirectSafetyTests(TestCase):
 
 DIRECT_CAMPAIGN = {
     "brand": "지원형 브랜드",
-    "category": "생활·리빙",
+    "desired_ppl_type": "PLANNED",
     "objective": "브랜드·제품 인지도",
     "audience": "상관 없음",
     "budget_min": 1000000,
     "budget_max": 2000000,
-    "format": "롱폼 영상 PPL",
     "schedule": "협의",
     "deliverables": "영상 1건",
     "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -347,7 +337,7 @@ DIRECT_CAMPAIGN = {
 }
 
 DIRECT_PITCH = {
-    "creator_fee": 1200000,
+    "creator_fee": 1200000, "ppl_type": "PLANNED",
     "idea": "지원 아이디어",
     "available_schedule": "지원 일정",
     "shared_fields": ["summary"],
@@ -378,8 +368,6 @@ class DirectMarketTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -420,8 +408,6 @@ class DirectMarketTests(TestCase):
         CollaborationProfile.objects.create(
             channel=channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         return channel
@@ -472,44 +458,47 @@ class DirectMarketTests(TestCase):
         self.campaign.save()
         self.assertEqual(self.post(self.brand, path, {"publish": False}).status_code, 400)
 
-    def test_market_list_masks_filters_and_paginates(self):
+    def test_discover_feed_masks_filters_and_paginates(self):
         hidden = Campaign.objects.create(
             business=self.business,
             status="RECEIVED",
             mode="DIRECT",
             published_at=None,
             title="비공개 캠페인",
-            **{**DIRECT_CAMPAIGN, "format": "Shorts"},
+            **{**DIRECT_CAMPAIGN, "budget_min": 5000000, "budget_max": 6000000},
         )
-        payload = self.creator.get("/api/matching/campaigns/").json()
-        self.assertEqual(payload["total"], 1)
-        item = payload["campaigns"][0]
+        payload = self.creator.get("/api/matching/discover/").json()
+        self.assertEqual(payload["total"], 2)
+        kinds = sorted(item["kind"] for item in payload["items"])
+        self.assertEqual(kinds, ["campaign", "company"])
+        item = next(entry["campaign"] for entry in payload["items"] if entry["kind"] == "campaign")
         self.assertEqual(item["company_name"], "지원형기업")
         self.assertEqual(item["company_verification"], "승인 완료")
         self.assertNotIn("manager@market.example.com", json.dumps(item))
         self.assertIsNone(item["my_application"])
+        company = next(entry["company"] for entry in payload["items"] if entry["kind"] == "company")
+        self.assertEqual(company["name"], "지원형기업")
+        self.assertNotIn("manager@market.example.com", json.dumps(company))
         self.assertEqual(
-            self.creator.get("/api/matching/campaigns/?category=게임").json()["total"], 0
+            self.creator.get("/api/matching/discover/?keyword=없는키워드").json()["total"], 0
         )
-        self.assertEqual(
-            self.creator.get("/api/matching/campaigns/?format=Shorts").json()["total"], 0
-        )
+        pricey = self.creator.get("/api/matching/discover/?budget_min=5000000").json()
+        # 미공개 캠페인의 예산으로는 기업도 매칭되지 않는다. 공개해야 양쪽에 뜬다.
+        self.assertEqual(pricey["items"], [])
         hidden.published_at = timezone.now()
         hidden.save()
+        published = self.creator.get("/api/matching/discover/?budget_min=5000000").json()
+        self.assertEqual(published["total"], 2)
         self.assertEqual(
-            self.creator.get("/api/matching/campaigns/?format=Shorts").json()["total"], 1
+            self.creator.get("/api/matching/discover/?budget_min=x").status_code, 400
         )
-        self.assertEqual(
-            self.creator.get("/api/matching/campaigns/?limit=1&offset=1").json()["campaigns"][0][
-                "format"
-            ],
-            "롱폼 영상 PPL",
-        )
-        self.assertEqual(self.creator.get("/api/matching/campaigns/?limit=x").status_code, 400)
+        page = self.creator.get("/api/matching/discover/?limit=1&offset=1").json()
+        self.assertEqual((page["total"], len(page["items"])), (3, 1))
+        self.assertEqual(self.creator.get("/api/matching/discover/?limit=x").status_code, 400)
         detail = self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/").json()["campaign"]
         self.assertEqual(detail["brand"], "지원형 브랜드")
         Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
-        self.assertEqual(self.creator.get("/api/matching/campaigns/").json()["total"], 0)
+        self.assertEqual(self.creator.get("/api/matching/discover/").json()["total"], 0)
         self.assertEqual(
             self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/").status_code, 404
         )
@@ -529,8 +518,15 @@ class DirectMarketTests(TestCase):
             published_at=timezone.now(),
             **DIRECT_CAMPAIGN,
         )
-        ids = [item["id"] for item in self.creator.get("/api/matching/campaigns/").json()["campaigns"]]
-        self.assertNotIn(str(own.pk), ids)
+        payload = self.creator.get("/api/matching/discover/").json()
+        campaign_ids = [
+            entry["campaign"]["id"] for entry in payload["items"] if entry["kind"] == "campaign"
+        ]
+        company_ids = [
+            entry["company"]["id"] for entry in payload["items"] if entry["kind"] == "company"
+        ]
+        self.assertNotIn(str(own.pk), campaign_ids)
+        self.assertNotIn(business.pk, company_ids)
         self.assertEqual(
             self.post(
                 self.creator,
@@ -539,6 +535,13 @@ class DirectMarketTests(TestCase):
             ).status_code,
             400,
         )
+
+    def test_apply_allows_type_mismatch_with_desired(self):
+        # 희망 유형은 참고 표시라 오퍼 유형과 달라도 지원된다.
+        self.assertEqual(self.campaign.desired_ppl_type, "PLANNED")
+        response = self.apply(ppl_type="SHORTS")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["offer"]["ppl_type"], "SHORTS")
 
     def test_apply_and_business_inbox(self):
         response = self.apply()
@@ -556,7 +559,8 @@ class DirectMarketTests(TestCase):
         ).json()["offers"]
         self.assertEqual(len(filtered), 1)
         self.assertEqual(self.brand.get("/api/business/offers/?campaign_id=nope").status_code, 400)
-        mine = self.creator.get("/api/matching/campaigns/").json()["campaigns"][0]["my_application"]
+        feed = self.creator.get("/api/matching/discover/").json()["items"]
+        mine = next(entry["campaign"] for entry in feed if entry["kind"] == "campaign")["my_application"]
         self.assertEqual(mine["status"], "APPLIED")
 
     def test_apply_guards(self):
@@ -570,6 +574,7 @@ class DirectMarketTests(TestCase):
         self.assertEqual(self.apply().status_code, 400)
         CollaborationProfile.objects.filter(channel=self.channel).update(available=True)
         self.assertEqual(self.apply(creator_fee=0).status_code, 400)
+        self.assertEqual(self.apply(ppl_type="BOGUS").status_code, 400)
         self.assertEqual(self.apply(shared_fields=["unknown"]).status_code, 400)
         self.business.status = "UNVERIFIED"
         self.business.save()
@@ -620,6 +625,17 @@ class DirectMarketTests(TestCase):
         self.assertFalse(offer.business_contact_consent)
         self.assertFalse(offer.creator_contact_consent)
 
+    def test_expired_counter_can_reapply(self):
+        self.assertEqual(self.apply().status_code, 201)
+        offer = MatchOffer.objects.get()
+        offer.status = "COUNTER"
+        offer.expires_at = timezone.now() - timedelta(seconds=1)
+        offer.save()
+        response = self.apply()
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["offer"]["status"], "APPLIED")
+        self.assertEqual(MatchOffer.objects.count(), 1)
+
     def test_direct_counter_does_not_hide_shortlisted_candidate(self):
         self.assertEqual(self.apply().status_code, 201)
         offer = MatchOffer.objects.get()
@@ -634,7 +650,7 @@ class DirectMarketTests(TestCase):
 
     def test_operator_cannot_send_a_direct_offer(self):
         offer = MatchOffer.objects.create(
-            campaign=self.campaign, channel=self.channel, proposed_fee=1000000,
+            campaign=self.campaign, channel=self.channel, proposed_fee_min=1000000, proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=3),
         )
         from django.core.exceptions import ValidationError
@@ -706,7 +722,8 @@ class DirectMarketTests(TestCase):
         self.campaign.refresh_from_db()
         self.assertEqual(self.campaign.status, "AGREED")
         self.assertIsNone(self.campaign.published_at)
-        self.assertEqual(self.creator.get("/api/matching/campaigns/").json()["total"], 0)
+        feed = self.creator.get("/api/matching/discover/").json()["items"]
+        self.assertNotIn("campaign", [entry["kind"] for entry in feed])
         closing = Campaign.objects.create(
             business=self.business,
             status="RECEIVED",
@@ -733,7 +750,8 @@ class DirectMarketTests(TestCase):
         self.assertEqual(offer.status, "EXPIRED")
 
     def test_direct_next_actions(self):
-        item = self.creator.get("/api/matching/campaigns/").json()["campaigns"][0]
+        feed = self.creator.get("/api/matching/discover/").json()["items"]
+        item = next(entry["campaign"] for entry in feed if entry["kind"] == "campaign")
         self.assertEqual(item["next_action"]["label"], "지원 도착 대기")
         self.assertEqual(item["next_action"]["actor"], "none")
         self.assertEqual(self.apply().status_code, 201)
@@ -778,8 +796,6 @@ class DirectNegotiationTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -897,8 +913,6 @@ class DirectNegotiationTests(TestCase):
         CollaborationProfile.objects.create(
             channel=second,
             available=True,
-            formats="Shorts",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.assertEqual(
@@ -1109,8 +1123,6 @@ class DirectSeparationTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -1156,12 +1168,12 @@ class DirectSeparationTests(TestCase):
         offer_form = modelform_factory(
             MatchOffer,
             form=OfferAdminForm,
-            fields=["campaign", "channel", "proposed_fee", "expires_at", "operator_note", "final_terms"],
+            fields=["campaign", "channel", "proposed_fee_min", "proposed_fee_max", "expires_at", "operator_note", "final_terms"],
         )
         payload = {
             "campaign": self.campaign.pk,
             "channel": self.channel.pk,
-            "proposed_fee": 1000000,
+            "proposed_fee_min": 1000000, "proposed_fee_max": 1000000,
             "expires_at": (timezone.now() + timedelta(days=1)).isoformat(),
         }
         direct_new = offer_form(payload)
@@ -1177,8 +1189,8 @@ class DirectSeparationTests(TestCase):
             channel=self.channel,
             status="SELECTED",
             source="CREATOR_APPLIED",
-            proposed_fee=0,
-            creator_fee=1000000,
+            proposed_fee_min=0, proposed_fee_max=0,
+            creator_fee=1000000, ppl_type="PLANNED",
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )
@@ -1201,12 +1213,10 @@ class DirectSeparationTests(TestCase):
             "business": self.business.pk,
             "title": "분리 캠페인",
             "brand": "분리 브랜드",
-            "category": "생활·리빙",
             "objective": "브랜드·제품 인지도",
             "audience": "상관 없음",
             "budget_min": 1000000,
             "budget_max": 2000000,
-            "format": "롱폼 영상 PPL",
             "schedule": "협의",
             "deliverables": "영상 1건",
             "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
@@ -1270,7 +1280,7 @@ class DirectSeparationTests(TestCase):
             channel=second,
             status="APPLIED",
             source="CREATOR_APPLIED",
-            creator_fee=1000000,
+            creator_fee=1000000, ppl_type="PLANNED",
             share_consented_at=timezone.now(),
             expires_at=timezone.now() - timedelta(minutes=1),
         )
@@ -1305,8 +1315,6 @@ class DirectTrustTests(TestCase):
         CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
-            formats="롱폼 영상 PPL",
-            availability="제안별 협의",
             consented_at=timezone.now(),
         )
         self.campaign = Campaign.objects.create(
@@ -1332,7 +1340,8 @@ class DirectTrustTests(TestCase):
         Campaign.objects.create(
             business=self.business, status="COMPLETED", mode="DIRECT", **DIRECT_CAMPAIGN
         )
-        item = self.creator.get("/api/matching/campaigns/").json()["campaigns"][0]
+        feed = self.creator.get("/api/matching/discover/").json()["items"]
+        item = next(entry["campaign"] for entry in feed if entry["kind"] == "campaign")
         self.assertEqual(
             item["company_reputation"], {"completed_campaigns": 1, "active_campaigns": 1}
         )
@@ -1350,7 +1359,7 @@ class DirectTrustTests(TestCase):
             channel=self.channel,
             status="CONFIRMED",
             progress="NONE",
-            proposed_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )
@@ -1362,7 +1371,7 @@ class DirectTrustTests(TestCase):
             channel=self.channel,
             status="CONFIRMED",
             progress="SETTLED",
-            proposed_fee=1000000,
+            proposed_fee_min=1000000, proposed_fee_max=1000000,
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REPORT_DETAIL_LIMIT, REPORT_REASONS, companyReputationLabel, creatorReputationLabel, normalizeWaitlistPhone, reportReasonLabel, validateApplicationInput, validateProposalInput, validateReportInput, validateScheduleInput, validateTermsInput, validateWaitlistInput } from "../src/lib/safety.ts";
+import { REPORT_DETAIL_LIMIT, REPORT_REASONS, companyReputationLabel, creatorReputationLabel, normalizeWaitlistPhone, reportReasonLabel, validateApplicationInput, validatePitchInput, validateProposalInput, validateReportInput, validateScheduleInput, validateTermsInput, validateWaitlistInput } from "../src/lib/safety.ts";
 
 test("신고 사유 다섯 가지와 내용 길이 제한을 제공한다", () => {
   assert.deepEqual(REPORT_REASONS.map(reason => reason.value), ["SPAM", "OFF_PLATFORM", "ABUSE", "INAPPROPRIATE", "OTHER"]);
@@ -15,20 +15,29 @@ test("사유 미선택과 초과 내용을 전송 전에 막는다", () => {
   assert.equal(validateReportInput({ reason: "SPAM", detail: "도배가 계속됩니다" }), "");
 });
 
-test("지원 보수·아이디어·일정·공유 항목을 전송 전에 검증한다", () => {
-  const valid = { fee: 1000000, idea: "아이디어", schedule: "10월", sharedFields: ["summary"] };
+test("지원 보수·유형·아이디어·일정·공유 항목을 전송 전에 검증한다", () => {
+  const valid = { fee: 100000, pplType: "PLANNED", idea: "아이디어", schedule: "10월", sharedFields: ["summary"] };
   assert.equal(validateApplicationInput(valid), "");
-  assert.equal(validateApplicationInput({ ...valid, fee: 0 }), "희망 보수를 확인해 주세요.");
+  assert.equal(validateApplicationInput({ ...valid, fee: 0 }), "희망 보수 확정가를 1원 이상으로 입력해 주세요.");
+  assert.equal(validateApplicationInput({ ...valid, pplType: "BOGUS" }), "PPL 유형을 선택해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, idea: "" }), "콘텐츠 아이디어를 1~5000자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, schedule: " ".repeat(301) }), "가능 일정을 1~300자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, sharedFields: ["unknown"] }), "공유 항목을 확인해 주세요.");
 });
 
+test("역제안 채널을 지원 검증보다 먼저 확인한다", () => {
+  const valid = { channelId: "channel-1", fee: 100000, pplType: "SHORTS", idea: "아이디어", schedule: "10월", sharedFields: [] };
+  assert.equal(validatePitchInput(valid), "");
+  assert.equal(validatePitchInput({ ...valid, channelId: "" }), "역제안할 채널을 선택해 주세요.");
+  assert.equal(validatePitchInput({ ...valid, pplType: "" }), "PPL 유형을 선택해 주세요.");
+});
+
 test("직접 제안 보수·메시지를 전송 전에 검증한다", () => {
-  assert.equal(validateProposalInput({ fee: 1000000, note: "함께 협업하고 싶습니다" }), "");
-  assert.equal(validateProposalInput({ fee: 0, note: "함께 협업하고 싶습니다" }), "제안 보수를 확인해 주세요.");
-  assert.equal(validateProposalInput({ fee: 1000000, note: "  " }), "제안 메시지를 1~5000자로 입력해 주세요.");
-  assert.equal(validateProposalInput({ fee: 1000000, note: "가".repeat(5001) }), "제안 메시지를 1~5000자로 입력해 주세요.");
+  assert.equal(validateProposalInput({ feeMin: 100000, feeMax: 1000000, note: "함께 협업하고 싶습니다" }), "");
+  assert.equal(validateProposalInput({ feeMin: "", feeMax: 1000000, note: "함께 협업하고 싶습니다" }), "제안 보수 최소 금액을 입력해 주세요.");
+  assert.equal(validateProposalInput({ feeMin: 1000000, feeMax: 100000, note: "함께 협업하고 싶습니다" }), "제안 보수 최대 금액은 최소 금액 이상으로 입력해 주세요.");
+  assert.equal(validateProposalInput({ feeMin: 100000, feeMax: 1000000, note: "  " }), "제안 메시지를 1~5000자로 입력해 주세요.");
+  assert.equal(validateProposalInput({ feeMin: 100000, feeMax: 1000000, note: "가".repeat(5001) }), "제안 메시지를 1~5000자로 입력해 주세요.");
 });
 
 test("최종 조건 길이를 전송 전에 검증한다", () => {
@@ -67,4 +76,13 @@ test("상담 신청 기업 정보와 담당자 연락처를 전송 전에 검증
   assert.equal(validateWaitlistInput({ ...valid, representative: "  " }), "담당자 이름을 1~80자로 입력해 주세요.");
   assert.equal(validateWaitlistInput({ ...valid, phone: "1234" }), "담당자 전화번호를 확인해 주세요.");
   assert.equal(validateWaitlistInput({ ...valid, email: "not-an-email" }), "담당자 이메일을 확인해 주세요.");
+});
+
+
+test("보수는 브라우저가 원 단위로 정확하게 표현할 수 있는 정수만 허용한다", () => {
+  for (const fee of [Number.MAX_SAFE_INTEGER + 1, 1.5, Infinity, NaN]) {
+    assert.notEqual(validateApplicationInput({ fee, pplType: "PLANNED", idea: "아이디어", schedule: "협의", sharedFields: [] }), "");
+    assert.notEqual(validateProposalInput({ feeMin: fee, feeMax: null, note: "제안" }), "");
+    assert.notEqual(validateProposalInput({ feeMin: 1, feeMax: fee, note: "제안" }), "");
+  }
 });

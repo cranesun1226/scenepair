@@ -11,6 +11,24 @@ from . import google
 from .models import Channel, OAuthAttempt, OAuthGrant, PendingConnection, SyncJob
 
 
+def average_recent_views(videos):
+    """수집 영상의 공개 누적 조회수 평균. 유효값이 없으면 None이다.
+
+    쇼츠·롱폼을 나누지 않은 채널 단위 추정치라 CPV 분모로만 쓰고 성과를 보장하지 않는다.
+    """
+    counts = []
+    for video in videos:
+        try:
+            count = int((video.metadata or {}).get("view_count"))
+        except (TypeError, ValueError):
+            continue
+        if count >= 0:
+            counts.append(count)
+    if not counts:
+        return None
+    return sum(counts) // len(counts)
+
+
 def channel_metadata(item):
     snippet = item.get("snippet", {})
     stats = item.get("statistics", {})
@@ -143,6 +161,8 @@ def remove_channel(channel_id, user, keep_placeholder=False):
             channel.youtube_id = None
             channel.metadata = {}
             channel.metadata_at = None
+            channel.avg_views = None
+            channel.avg_views_at = None
             channel.last_synced_at = None
             channel.status = "PAUSED"
             channel.data_generation += 1
@@ -170,6 +190,8 @@ def scrub_channel_for_withdrawal(channel_id, user):
     channel.youtube_id = None
     channel.metadata = {}
     channel.metadata_at = None
+    channel.avg_views = None
+    channel.avg_views_at = None
     channel.last_synced_at = None
     channel.status = "WITHDRAWN"
     channel.data_generation += 1

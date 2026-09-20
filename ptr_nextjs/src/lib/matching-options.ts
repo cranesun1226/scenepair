@@ -1,28 +1,29 @@
-/** 광고주 요청과 크리에이터 협업 조건이 공유하는 선택형 분류. 서버 `matching/constants.py`와 동일하게 유지한다. */
+/** 광고주 요청이 공유하는 선택형 분류. 서버 `matching/constants.py`와 동일하게 유지한다. */
 
-export const CATEGORIES = [
-  "뷰티·패션",
-  "테크·가전·IT",
-  "식품·음료",
-  "건강·운동",
-  "생활·리빙",
-  "게임",
-  "여행·아웃도어",
-  "육아·키즈",
-  "교육·자기계발",
-  "금융·재테크",
-  "반려동물",
-  "자동차",
-  "엔터테인먼트·미디어",
-  "기타",
+export const PPL_TYPES = [
+  { value: "BRANDED", label: "브랜디드 PPL", description: "광고주·제품을 중심으로 콘텐츠 자체를 기획합니다. 영상 상당 부분 또는 전체가 브랜드 이야기입니다." },
+  { value: "PLANNED", label: "기획 PPL", description: "기존 크리에이터 콘텐츠에 광고 구간을 기획해서 삽입합니다. 보통 1~3분, USP/소구점 전달·사용 장면을 담습니다." },
+  { value: "SIMPLE", label: "단순 PPL", description: "기존 콘텐츠 속 짧은 제품 노출/사용/언급입니다. 대략 30초 안팎~1분입니다." },
+  { value: "SHORTS", label: "쇼츠 PPL", description: "숏폼 자체를 광고 상품화합니다. 15~60초 내외 혹은 Shorts 한 편입니다." },
 ];
 
-export const CONTENT_FORMATS = [
-  { value: "롱폼 영상 PPL", label: "롱폼 영상 PPL", hint: "기존 콘텐츠 흐름 속 제품 노출·언급" },
-  { value: "브랜디드 전용 영상", label: "브랜디드 전용 영상", hint: "제품이 주제인 단독 영상 (리뷰·언박싱·튜토리얼)" },
-  { value: "Shorts", label: "Shorts", hint: "60초 이하 숏폼" },
-  { value: "상관 없음", label: "상관 없음" },
-];
+export function pplTypeLabel(value: string | null | undefined): string | null {
+  return PPL_TYPES.find(item => item.value === value)?.label || null;
+}
+
+/** 단일 확정가를 표시용 한 줄로 바꾼다. 비어 있으면 null. */
+export function feeWonLabel(value: number | string | null | undefined): string | null {
+  if (value === "" || value == null || Number.isNaN(Number(value))) return null;
+  const amount = Number(value);
+  if (amount <= 0) return null;
+  return `${amount.toLocaleString("ko-KR")}원`;
+}
+
+/** CPV(원/회)를 표시용 한 줄로 바꾼다. 비어 있으면 null. */
+export function cpvLabel(value: number | string | null | undefined): string | null {
+  if (value === "" || value == null || Number.isNaN(Number(value))) return null;
+  return `${Number(value).toLocaleString("ko-KR")}원/회`;
+}
 
 export const CAMPAIGN_OBJECTIVES = [
   "브랜드·제품 인지도",
@@ -38,11 +39,29 @@ export const AUDIENCE_GENDERS = ["무관", "여성 중심", "남성 중심"];
 export const SECONDARY_USE = ["없음", "게시 후 30일", "게시 후 90일", "협의"];
 export const COMPETITOR_LIMIT = ["없음", "게시 후 30일", "게시 후 90일", "협의"];
 
-export const AVAILABILITY = [
-  { value: "ALWAYS", label: "상시 가능" },
-  { value: "RANGE", label: "기간 지정" },
-  { value: "FLEXIBLE", label: "제안별 협의" },
+export const FEE_BOUNDARIES = [
+  { value: "0", label: "0" },
+  { value: "1000000", label: "100만" },
+  { value: "3000000", label: "300만" },
+  { value: "5000000", label: "500만" },
+  { value: "10000000", label: "1,000만" },
+  { value: "30000000", label: "3,000만" },
+  { value: "50000000", label: "5,000만" },
+  { value: "100000000", label: "1억" },
+  { value: "inf", label: "∞" },
 ];
+
+/** 금액 범위(최소·최대)를 목록 표시용 한 줄로 바꾼다. 비어 있으면 null. */
+export function feeRangeLabel(min: number | string | null | undefined, max: number | string | null | undefined): string | null {
+  const lo = min === "" || min == null || Number.isNaN(Number(min)) ? null : Number(min);
+  const hi = max === "" || max == null || Number.isNaN(Number(max)) ? null : Number(max);
+  if (lo == null) return null;
+  if (hi == null) return lo === 0 ? null : `${lo.toLocaleString("ko-KR")}원~`;
+  if (hi <= 0) return null;
+  if (lo === 0) return `${hi.toLocaleString("ko-KR")}원 이하`;
+  if (lo === hi) return `${lo.toLocaleString("ko-KR")}원`;
+  return `${lo.toLocaleString("ko-KR")}~${hi.toLocaleString("ko-KR")}원`;
+}
 
 export const SCHEDULE_TYPES = [
   { value: "DATE", label: "게시 희망일" },
@@ -65,23 +84,6 @@ export function splitList(value: string): string[] {
 
 const DATE_RANGE = /^(\d{4}-\d{2}-\d{2}) ~ (\d{4}-\d{2}-\d{2})$/;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-
-/** 협업 가능 일정 문자열을 화면 상태로 되돌린다. */
-export function parseAvailability(value: string) {
-  const trimmed = (value || "").trim();
-  if (trimmed === "상시 가능") return { type: "ALWAYS", from: "", until: "" };
-  const range = DATE_RANGE.exec(trimmed);
-  if (range) return { type: "RANGE", from: range[1], until: range[2] };
-  if (trimmed === "제안별 협의") return { type: "FLEXIBLE", from: "", until: "" };
-  return { type: "", from: "", until: "", legacy: trimmed };
-}
-
-export function composeAvailability(state: { type: string; from: string; until: string }) {
-  if (state.type === "ALWAYS") return "상시 가능";
-  if (state.type === "FLEXIBLE") return "제안별 협의";
-  if (state.type === "RANGE" && state.from && state.until) return `${state.from} ~ ${state.until}`;
-  return "";
-}
 
 /** 캠페인 희망 일정 문자열을 화면 상태로 되돌린다. */
 export function parseSchedule(value: string) {
