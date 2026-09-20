@@ -103,8 +103,8 @@ export function CreatorMarket({ channels, csrf, onChanged, onOpenThread, onConne
     finally { setBusy(false); }
   }
 
-  return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="지원">
-    <div className="page-header"><div><h2>지원</h2></div></div>
+  return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="탐색">
+    <div className="page-header"><div><h2>탐색</h2></div></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
     <div className="market-filters">
