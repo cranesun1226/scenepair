@@ -25,6 +25,7 @@ type DraftState = {
   brand: string; productUrl: string; category: string; objective: string;
   audienceAges: string[]; audienceGender: string;
   scheduleType: string; scheduleDate: string; scheduleFrom: string; scheduleUntil: string;
+  scheduleFallback: string;
   budgetMin: string; budgetMax: string; format: string; revisions: number;
   deliverables: string; rightsUse: string; rightsCompetitor: string;
   legacy: string[];
@@ -34,6 +35,7 @@ const emptyDraft: DraftState = {
   brand: "", productUrl: "", category: "", objective: "",
   audienceAges: [], audienceGender: "무관",
   scheduleType: "", scheduleDate: "", scheduleFrom: "", scheduleUntil: "",
+  scheduleFallback: "",
   budgetMin: "", budgetMax: "", format: "", revisions: 1,
   deliverables: "", rightsUse: "없음", rightsCompetitor: "없음",
   legacy: [],
@@ -53,6 +55,7 @@ function toDraft(campaign: Campaign): DraftState {
     objective: CAMPAIGN_OBJECTIVES.includes(campaign.objective) ? campaign.objective : "",
     audienceAges: audience.ages, audienceGender: audience.gender,
     scheduleType: schedule.type, scheduleDate: schedule.date, scheduleFrom: schedule.from, scheduleUntil: schedule.until,
+    scheduleFallback: schedule.legacy || "",
     budgetMin: campaign.budget_min ? String(campaign.budget_min) : "",
     budgetMax: campaign.budget_max ? String(campaign.budget_max) : "",
     format: FORMAT_VALUES.includes(format) ? format : "",
@@ -74,7 +77,7 @@ function draftPayload(draft: DraftState) {
     budget_min: Number(draft.budgetMin) || 0,
     budget_max: Number(draft.budgetMax) || 0,
     format: draft.format,
-    schedule: composeSchedule({ type: draft.scheduleType, date: draft.scheduleDate, from: draft.scheduleFrom, until: draft.scheduleUntil }),
+    schedule: composeSchedule({ type: draft.scheduleType, date: draft.scheduleDate, from: draft.scheduleFrom, until: draft.scheduleUntil }) || draft.scheduleFallback,
     deliverables: draft.deliverables,
     rights: composeRights({ use: draft.rightsUse, competitor: draft.rightsCompetitor }),
     revisions: draft.revisions,
@@ -84,7 +87,7 @@ function draftPayload(draft: DraftState) {
 export type CampaignDraftPayload = ReturnType<typeof draftPayload>;
 
 /** 어느 탭에서든 열리는 의뢰 작성·수정 모달. 저장은 부모가 처리하고 결과 메시지를 반환한다. */
-export function CampaignComposerModal({ campaign, busy, onSubmit, onClose }: { campaign?: Campaign; busy: boolean; onSubmit: (payload: CampaignDraftPayload, submit: boolean) => Promise<string>; onClose: () => void }) {
+export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveOnly = false }: { campaign?: Campaign; busy: boolean; onSubmit: (payload: CampaignDraftPayload, submit: boolean) => Promise<string>; onClose: () => void; saveOnly?: boolean }) {
   const [draft, setDraft] = useState<DraftState>(() => campaign ? toDraft(campaign) : emptyDraft);
   const [step, setStep] = useState(0);
   const [submitError, setSubmitError] = useState("");
@@ -143,7 +146,7 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose }: { c
         <Select id="campaign-rights-use" label="2차 활용" value={draft.rightsUse} onChange={use => setDraft(p => ({ ...p, rightsUse: use }))} options={SECONDARY_USE.map(value => ({ value, label: value }))} />
         <Select id="campaign-rights-competitor" label="경쟁사 제한" value={draft.rightsCompetitor} onChange={competitor => setDraft(p => ({ ...p, rightsCompetitor: competitor }))} options={COMPETITOR_LIMIT.map(value => ({ value, label: value }))} />
       </div></fieldset>
-      <div className="form-actions">{step > 0 ? <button className="button quiet" type="button" onClick={() => { setSubmitError(""); setStep(step - 1); }}>이전</button> : null}<button className="button quiet" type="submit" name="action" value="draft" formNoValidate disabled={busy}>초안 저장</button>{step < 3 ? <button className="button primary" type="button" onClick={advanceStep}>다음</button> : <button className="button primary" type="submit" name="action" value="submit" disabled={busy}>매칭 요청 접수</button>}<button className="button quiet" type="button" disabled={busy} onClick={onClose}>닫기</button></div>
+      <div className="form-actions">{step > 0 ? <button className="button quiet" type="button" onClick={() => { setSubmitError(""); setStep(step - 1); }}>이전</button> : null}<button className={saveOnly && step === 3 ? "button primary" : "button quiet"} type="submit" name="action" value="draft" formNoValidate disabled={busy}>{saveOnly ? "저장하기" : "초안 저장"}</button>{step < 3 ? <button className="button primary" type="button" onClick={advanceStep}>다음</button> : saveOnly ? null : <button className="button primary" type="submit" name="action" value="submit" disabled={busy}>매칭 요청 접수</button>}<button className="button quiet" type="button" disabled={busy} onClick={onClose}>닫기</button></div>
     </form>
   </Modal>;
 }

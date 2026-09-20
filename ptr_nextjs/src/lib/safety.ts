@@ -34,6 +34,13 @@ export function validateApplicationInput({ fee, idea, schedule, sharedFields }: 
   return "";
 }
 
+export function validatePitchInput({ channelId, category, format, fee, idea, schedule, sharedFields }: { channelId: string; category: string; format: string; fee: number; idea: string; schedule: string; sharedFields: string[] }) {
+  if (!channelId) return "역제안할 채널을 선택해 주세요.";
+  if (!category) return "업종을 선택해 주세요.";
+  if (!format) return "콘텐츠 형식을 선택해 주세요.";
+  return validateApplicationInput({ fee, idea, schedule, sharedFields });
+}
+
 export const PROPOSAL_LIMITS = { note: 5000 };
 
 export function validateProposalInput({ fee, note }: { fee: number; note: string }) {

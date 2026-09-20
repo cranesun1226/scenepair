@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REPORT_DETAIL_LIMIT, REPORT_REASONS, companyReputationLabel, creatorReputationLabel, normalizeWaitlistPhone, reportReasonLabel, validateApplicationInput, validateProposalInput, validateReportInput, validateScheduleInput, validateTermsInput, validateWaitlistInput } from "../src/lib/safety.ts";
+import { REPORT_DETAIL_LIMIT, REPORT_REASONS, companyReputationLabel, creatorReputationLabel, normalizeWaitlistPhone, reportReasonLabel, validateApplicationInput, validatePitchInput, validateProposalInput, validateReportInput, validateScheduleInput, validateTermsInput, validateWaitlistInput } from "../src/lib/safety.ts";
 
 test("신고 사유 다섯 가지와 내용 길이 제한을 제공한다", () => {
   assert.deepEqual(REPORT_REASONS.map(reason => reason.value), ["SPAM", "OFF_PLATFORM", "ABUSE", "INAPPROPRIATE", "OTHER"]);
@@ -22,6 +22,15 @@ test("지원 보수·아이디어·일정·공유 항목을 전송 전에 검증
   assert.equal(validateApplicationInput({ ...valid, idea: "" }), "콘텐츠 아이디어를 1~5000자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, schedule: " ".repeat(301) }), "가능 일정을 1~300자로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, sharedFields: ["unknown"] }), "공유 항목을 확인해 주세요.");
+});
+
+test("역제안 채널·업종·형식을 지원 검증보다 먼저 확인한다", () => {
+  const valid = { channelId: "channel-1", category: "생활·리빙", format: "Shorts", fee: 1000000, idea: "아이디어", schedule: "10월", sharedFields: [] };
+  assert.equal(validatePitchInput(valid), "");
+  assert.equal(validatePitchInput({ ...valid, channelId: "" }), "역제안할 채널을 선택해 주세요.");
+  assert.equal(validatePitchInput({ ...valid, category: "" }), "업종을 선택해 주세요.");
+  assert.equal(validatePitchInput({ ...valid, format: "" }), "콘텐츠 형식을 선택해 주세요.");
+  assert.equal(validatePitchInput({ ...valid, fee: 0 }), "희망 보수를 확인해 주세요.");
 });
 
 test("직접 제안 보수·메시지를 전송 전에 검증한다", () => {
