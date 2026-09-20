@@ -21,4 +21,4 @@
 
 - 배포는 병합된 `main`의 전체 SHA로 한다. 운영 접속 별칭은 `porturun-production`, 체크아웃은 `/opt/porturun`이다. 배포 전 작업 트리·디스크·Docker·환경 파일·백업 위치를 확인하고 비밀값은 출력하지 않는다.
 - `scripts/production deploy`는 온라인 DB 백업·마이그레이션·대기 슬롯 기동·HTTPS 확인·Caddy 경로 전환 순서로 진행된다. 첫 기존 구성 전환 때만 Caddy 컨테이너를 한 번 교체한다. 실패하면 중단 단계·백업·활성 슬롯·서비스 상태를 확인한다.
-- 배포 후 원격 HEAD를 확인하고 `scripts/production verify`로 이미지 태그·백업 완료·활성 슬롯·컨테이너 상태와 공개 HTTPS·주요 API를 확인한다. 앱 문제가 생기면 이전 슬롯과 DB 호환성을 확인한 후 `scripts/production rollback`을 사용한다. 이어 로컬 `main`을 최신화하고 병합된 일일 브랜치를 삭제한다.
+- 배포 후 원격 HEAD를 확인하고 `scripts/production verify`로 이미지 태그·백업 완료·활성 슬롯·컨테이너 상태와 공개 HTTPS·주요 API를 확인한다. 앱 문제가 생기면 이전 슬롯과 DB 호환성을 확인한 후 `scripts/production rollback`을 사용한다. 이어 로컬 `main`을 최신화한다.
