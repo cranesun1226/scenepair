@@ -16,6 +16,7 @@ from .models import (
     Notification,
     OperationLog,
 )
+from .validation import clean_fee_range
 
 VISIBLE_OFFERS = {"APPLIED", "INTERESTED", "SELECTED", "CONFIRMED"}
 ACTIVE_CAMPAIGNS = {"RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"}
@@ -78,9 +79,8 @@ def ensure_sourceable(offer):
         or not offer.channel.collaboration.available
     ):
         raise ValidationError("채널 연결과 매칭 참여 동의를 확인해 주세요.")
-    if offer.expires_at <= timezone.now() or (
-        (offer.proposed_fee_min or 0) <= 0 and (offer.proposed_fee_max or 0) <= 0
-    ):
+    clean_fee_range({"proposed_fee_min": offer.proposed_fee_min, "proposed_fee_max": offer.proposed_fee_max}, "proposed_fee", "제안 보수")
+    if offer.expires_at <= timezone.now():
         raise ValidationError("미래의 응답 기한과 양수의 제안 보수가 필요합니다.")
 
 
@@ -335,10 +335,16 @@ def housekeeping():
         status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"], expires_at__lt=now
     ):
         with transaction.atomic():
-            Campaign.objects.select_for_update().get(pk=offer.campaign_id)
-            changed = MatchOffer.objects.filter(
-                pk=offer.pk, status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"]
-            ).update(status="EXPIRED")
+            campaign = Campaign.objects.select_for_update().get(pk=offer.campaign_id)
+            # 후보를 순회하는 동안 재지원·재제안으로 기한이 갱신됐을 수 있다.
+            offer = MatchOffer.objects.filter(
+                pk=offer.pk, status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"],
+                expires_at__lt=now,
+            ).first()
+            if offer is None:
+                continue
+            offer.campaign = campaign
+            changed = MatchOffer.objects.filter(pk=offer.pk).update(status="EXPIRED")
             if changed:
                 pitched = offer.source == "CREATOR_PITCHED"
                 if offer.status == "APPLIED":

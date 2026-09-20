@@ -221,6 +221,8 @@ class CampaignAdminForm(forms.ModelForm):
         ]:
             raise forms.ValidationError("확정 또는 종료된 요청을 다시 접수할 수 없습니다.")
         mode = data.get("mode") or original.mode
+        if original.origin == "PITCH" and (mode != "DIRECT" or data.get("published_at")):
+            raise forms.ValidationError("역제안 전용 요청은 비공개 직접 거래로 유지해야 합니다.")
         if (
             status in ACTIVE_CAMPAIGNS
             and mode == "OPERATOR"
@@ -877,6 +879,9 @@ class CollaborationAdmin(ReadOnlyAdmin):
     readonly_fields = [field.name for field in CollaborationProfile._meta.fields]
     list_select_related = ["channel"]
     inlines = [CollaborationPriceInline]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("prices")
 
     @admin.display(description="유형별 확정가")
     def price_summary(self, obj):

@@ -335,6 +335,36 @@ class BusinessProposalTests(TestCase):
             },
         )
 
+    def test_rejects_pitch_shell_as_outbound_campaign(self):
+        self.campaign.origin = "PITCH"
+        self.campaign.published_at = None
+        self.campaign.save()
+        self.assertEqual(self.propose().status_code, 400)
+        self.assertFalse(self.campaign.offers.exists())
+
+    def test_proposal_rejects_lossy_and_out_of_range_fees(self):
+        for value in [True, 1.9, 2**53, 2**64, float("inf")]:
+            for field in ["proposed_fee_min", "proposed_fee_max"]:
+                with self.subTest(value=value, field=field):
+                    self.assertEqual(self.propose(**{field: value}).status_code, 400)
+        self.assertFalse(self.campaign.offers.exists())
+
+    def test_reusing_saved_offer_instance_does_not_erase_fee_range(self):
+        offer = MatchOffer.objects.create(
+            campaign=self.campaign, channel=self.channel, proposed_fee_min=1000000,
+            proposed_fee_max=2000000, expires_at=timezone.now() + timedelta(days=1),
+        )
+        offer.idea = "후속 안내"
+        offer.save()
+        offer.refresh_from_db()
+        self.assertEqual((offer.proposed_fee_min, offer.proposed_fee_max, offer.proposed_fee), (1000000, 2000000, 2000000))
+        offer.proposed_fee_max = 3000000
+        offer.save(update_fields=["proposed_fee_max"])
+        offer.idea = "범위 수정 후 안내"
+        offer.save()
+        offer.refresh_from_db()
+        self.assertEqual((offer.proposed_fee_min, offer.proposed_fee_max, offer.proposed_fee), (1000000, 3000000, 3000000))
+
     def test_propose_and_inboxes(self):
         response = self.propose()
         self.assertEqual(response.status_code, 201)
@@ -513,6 +543,22 @@ class BusinessProposalTests(TestCase):
         self.campaign.refresh_from_db()
         self.assertEqual(offer.status, "CONFIRMED")
         self.assertEqual(self.campaign.status, "AGREED")
+
+    def test_housekeeping_does_not_expire_an_offer_renewed_after_scan(self):
+        offer_id = self.propose().json()["offer"]["id"]
+        MatchOffer.objects.filter(pk=offer_id).update(expires_at=timezone.now() - timedelta(days=1))
+        future = timezone.now() + timedelta(days=14)
+
+        def renew_before_lock(**kwargs):
+            MatchOffer.objects.filter(pk=offer_id).update(expires_at=future)
+            return Campaign.objects.get(**kwargs)
+
+        with patch("matching.services.Campaign.objects.select_for_update") as locked:
+            locked.return_value.get.side_effect = renew_before_lock
+            from .services import housekeeping
+            housekeeping()
+        offer = MatchOffer.objects.get(pk=offer_id)
+        self.assertEqual((offer.status, offer.expires_at), ("SENT", future))
 
     def test_expiry_messages_for_direct_proposal(self):
         from matching.services import housekeeping

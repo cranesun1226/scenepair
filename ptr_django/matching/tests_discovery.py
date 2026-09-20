@@ -109,6 +109,18 @@ class DiscoverFeedTests(TestCase):
     def kinds(self, payload):
         return [(entry["kind"], entry[entry["kind"]].get("title") or entry[entry["kind"]].get("name")) for entry in payload["items"]]
 
+    def test_company_filters_require_same_campaign_for_type_and_budget(self):
+        self.campaign.desired_ppl_type = "SHORTS"
+        self.campaign.save()
+        Campaign.objects.create(
+            business=self.business, mode="DIRECT", status="RECEIVED", published_at=timezone.now(),
+            **{**PITCH_CAMPAIGN, "desired_ppl_type": "BRANDED", "budget_min": 5000000, "budget_max": 6000000},
+        )
+        payload = self.creator.get("/api/matching/discover/?ppl_type=BRANDED&budget_max=2000000").json()
+        self.assertEqual(payload["total"], 0)
+        payload = self.creator.get("/api/matching/discover/?ppl_type=SHORTS&budget_max=2000000").json()
+        self.assertEqual(payload["total"], 2)
+
     def test_mixes_campaigns_and_companies(self):
         payload = self.creator.get("/api/matching/discover/").json()
         self.assertEqual(payload["total"], 3)
@@ -413,6 +425,25 @@ class PitchTests(TestCase):
     def offer_action(self, client, offer_id, payload):
         prefix = "business" if client == self.brand else "matching"
         return self.post(client, f"/api/{prefix}/offers/{offer_id}/action/", payload)
+
+    def test_idempotency_key_cannot_silently_target_another_business(self):
+        self.assertEqual(self.pitch(client_key="same-target-key").status_code, 201)
+        user = get_user_model().objects.create_user(username="other-pitch-target")
+        other = make_business(user, "다른 기업")
+        response = self.pitch(business=other, client_key="same-target-key")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(other.campaigns.exists())
+
+    def test_invalid_exact_prices_are_rejected_without_writes(self):
+        for amount in [True, 1.9, 2**53, 2**64, float("inf")]:
+            with self.subTest(amount=amount):
+                self.assertEqual(self.pitch(creator_fee=amount).status_code, 400)
+                response = self.post(self.creator, f"/api/matching/channels/{self.channel.pk}/profile/save/", {
+                    "available": True, "prices": {"PLANNED": amount},
+                })
+                self.assertEqual(response.status_code, 400)
+        self.assertFalse(self.business.campaigns.exists())
+        self.assertEqual(self.channel.collaboration.prices.get(ppl_type="PLANNED").amount, 500000)
 
     def test_pitch_creates_shell_and_offer_visible_both_sides(self):
         response = self.pitch()

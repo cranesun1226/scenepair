@@ -106,6 +106,7 @@ from .services import (
     log,
     notify,
 )
+from .validation import clean_amount, clean_fee_range
 from .workspace import (
     campaign_next_action,
     current_schedule_plans,
@@ -701,20 +702,20 @@ def creator_directory(request):
         request.GET.get("min_subscribers"), "최소 구독자 수"
     )
     limit, offset = parse_page(request.GET)
-    query = query.order_by("-profile__updated_at", "ppl_type")
+    query = query.order_by("-profile__updated_at", "ppl_type", "pk")
     if ordering == "fee_asc":
-        query = query.order_by("amount", "-profile__updated_at")
+        query = query.order_by("amount", "-profile__updated_at", "pk")
     elif ordering == "fee_desc":
-        query = query.order_by("-amount", "-profile__updated_at")
+        query = query.order_by("-amount", "-profile__updated_at", "pk")
     elif ordering == "cpv_asc":
         query = query.order_by(
             cpv_order("amount", "profile__channel__avg_views").asc(nulls_last=True),
-            "-profile__updated_at",
+            "-profile__updated_at", "pk",
         )
     elif ordering == "cpv_desc":
         query = query.order_by(
             cpv_order("amount", "profile__channel__avg_views").desc(nulls_last=True),
-            "-profile__updated_at",
+            "-profile__updated_at", "pk",
         )
     needs_python = min_subscribers is not None or ordering == "subscribers_desc"
     if needs_python:
@@ -786,6 +787,8 @@ def propose_creator(request):
     except (ValueError, AttributeError, TypeError):
         raise ValidationError("제안할 캠페인과 크리에이터를 선택해 주세요.") from None
     campaign = Campaign.objects.select_for_update().get(pk=campaign_id, business=business)
+    if campaign.origin == "PITCH":
+        raise ValidationError("역제안 전용 요청으로 다른 크리에이터에게 제안할 수 없습니다.")
     if campaign.mode != "DIRECT":
         raise ValidationError("직접 거래 캠페인에서만 크리에이터에게 제안할 수 있습니다.")
     if campaign.status not in ACTIVE_CAMPAIGNS:
@@ -947,23 +950,22 @@ def open_company_campaign_q():
 def filtered_company_queryset(user, spec):
     """통합 피드의 기업 후보. 조건마다 해당 캠페인을 보유했는지 따진다."""
     query = company_queryset(user)
-    if spec["budget_min"] is not None or spec["budget_max"] is not None:
-        budget_match = open_company_campaign_q()
-        if spec["budget_max"] is not None:
-            budget_match &= Q(campaigns__budget_min__lte=spec["budget_max"])
-        if spec["budget_min"] is not None:
-            budget_match &= Q(campaigns__budget_max__gte=spec["budget_min"])
-        query = query.filter(budget_match)
+    campaign_match = open_company_campaign_q()
+    has_campaign_filter = bool(spec["ppl_types"]) or spec["budget_min"] is not None or spec["budget_max"] is not None
+    if spec["budget_max"] is not None:
+        campaign_match &= Q(campaigns__budget_min__lte=spec["budget_max"])
+    if spec["budget_min"] is not None:
+        campaign_match &= Q(campaigns__budget_max__gte=spec["budget_min"])
+    if spec["ppl_types"]:
+        campaign_match &= (
+            Q(campaigns__desired_ppl_type__in=spec["ppl_types"])
+            | Q(campaigns__desired_ppl_type__isnull=True)
+        )
+    if has_campaign_filter:
+        # 같은 공개 캠페인이 예산과 유형 조건을 모두 만족해야 한다.
+        query = query.filter(campaign_match)
     if spec["keyword"]:
         query = query.filter(name__icontains=spec["keyword"])
-    if spec["ppl_types"]:
-        query = query.filter(
-            open_company_campaign_q()
-            & (
-                Q(campaigns__desired_ppl_type__in=spec["ppl_types"])
-                | Q(campaigns__desired_ppl_type__isnull=True)
-            )
-        )
     if spec["hide_contacted"]:
         pitched = MatchOffer.objects.filter(
             open_offer_q(),
@@ -981,8 +983,8 @@ def discover_sort_key(kind, row, ordering):
     recent = -moment.timestamp() if moment else 0
     budget = row["budget_max"] if kind == "campaign" else row["_budget_max"]
     if ordering == "budget_desc":
-        return (-(budget if budget is not None else -1), recent)
-    return (recent, -(budget if budget is not None else -1))
+        return (-(budget if budget is not None else -1), recent, kind, str(row["id"]))
+    return (recent, -(budget if budget is not None else -1), kind, str(row["id"]))
 
 
 @surface_api("creator")
@@ -1000,7 +1002,7 @@ def discover_feed(request):
     comp_rows = [
         {"kind": "company", "id": row["id"], **row}
         for row in companies.annotate(
-            _last_published=Max("campaigns__published_at"),
+            _last_published=Max("campaigns__published_at", filter=open_company_campaign_q()),
             _budget_max=Max(
                 "campaigns__budget_max",
                 filter=Q(
@@ -1128,6 +1130,8 @@ def pitch_company(request, business_id):
         channel=channel, client_key=client_key
     ).first()
     if existing_key:
+        if existing_key.campaign.business_id != business.pk or existing_key.source != "CREATOR_PITCHED":
+            raise ValidationError("다른 역제안에서 이미 사용한 중복 방지 키입니다.")
         return JsonResponse(
             {
                 "offer": offer_data(existing_key, "creator", request.user),
@@ -1212,43 +1216,8 @@ def pitch_company(request, business_id):
     )
 
 
-def clean_fee_range(data, prefix, label):
-    """기업 제안 보수를 범위(최소 필수·최대 선택)로 검증한다."""
-    try:
-        fee_min = int(data.get(f"{prefix}_min"))
-    except (TypeError, ValueError):
-        raise ValidationError(f"{label} 최소 금액을 입력해 주세요.") from None
-    if fee_min < 0:
-        raise ValidationError(f"{label} 최소 금액을 입력해 주세요.") from None
-    raw_max = data.get(f"{prefix}_max")
-    if raw_max in (None, ""):
-        fee_max = None
-    else:
-        try:
-            fee_max = int(raw_max)
-        except (TypeError, ValueError):
-            raise ValidationError(f"{label} 최대 금액을 입력해 주세요.") from None
-        if fee_max < fee_min:
-            raise ValidationError(
-                f"{label} 최대 금액은 최소 금액 이상으로 입력해 주세요."
-            ) from None
-    if fee_min == 0 and fee_max in (None, 0):
-        raise ValidationError(f"{label}을 입력해 주세요.") from None
-    return fee_min, fee_max
-
-
 def clean_exact_fee(data, label):
-    """크리에이터 희망 보수를 단일 확정가(양의 정수)로 검증한다."""
-    raw = data.get("creator_fee")
-    if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
-        raise ValidationError(f"{label} 확정가를 입력해 주세요.") from None
-    try:
-        fee = int(raw)
-    except (TypeError, ValueError):
-        raise ValidationError(f"{label} 확정가를 입력해 주세요.") from None
-    if fee <= 0:
-        raise ValidationError(f"{label} 확정가는 1원 이상으로 입력해 주세요.") from None
-    return fee
+    return clean_amount(data.get("creator_fee"), f"{label} 확정가")
 
 
 def clean_ppl_type(data):

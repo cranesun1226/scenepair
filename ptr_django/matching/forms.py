@@ -11,6 +11,7 @@ from .constants import (
     valid_schedule,
 )
 from .models import BusinessAccount, Campaign, CollaborationProfile
+from .validation import MAX_EXACT_AMOUNT, clean_amount
 
 
 class BusinessForm(forms.ModelForm):
@@ -78,6 +79,9 @@ class CampaignForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         budget_min, budget_max = data.get("budget_min"), data.get("budget_max")
+        for name in ["budget_min", "budget_max"]:
+            if data.get(name) is not None and data[name] > MAX_EXACT_AMOUNT:
+                self.add_error(name, "정확하게 처리할 수 있는 예산 범위를 초과했습니다.")
         if self.require_complete:
             if not budget_min or not budget_max or budget_max < budget_min:
                 raise forms.ValidationError(
@@ -111,19 +115,5 @@ def clean_ppl_prices(raw):
     for code, value in raw.items():
         if code not in PPL_TYPES:
             raise ValidationError("PPL 유형을 확인해 주세요.")
-        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
-            raise ValidationError(
-                f"{PPL_TYPES[code]['label']} 확정가를 입력해 주세요."
-            )
-        try:
-            amount = int(value)
-        except (TypeError, ValueError):
-            raise ValidationError(
-                f"{PPL_TYPES[code]['label']} 확정가를 입력해 주세요."
-            ) from None
-        if amount <= 0:
-            raise ValidationError(
-                f"{PPL_TYPES[code]['label']} 확정가는 1원 이상으로 입력해 주세요."
-            )
-        prices[code] = amount
+        prices[code] = clean_amount(value, f"{PPL_TYPES[code]['label']} 확정가")
     return prices
