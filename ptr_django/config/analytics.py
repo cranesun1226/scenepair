@@ -1,14 +1,13 @@
 """PostHog 서버 수집 래퍼.
 
 - 키가 없으면 조용히 비활성화된다.
-- 동의 쿠키(porturun_analytics_consent=granted)가 없으면 캡처하지 않는다.
+- 시스템 경로를 제외한 요청과 제품 이벤트를 항상 캡처한다.
 - 식별 ID는 순차 PK 대신 HMAC 불투명 ID를 쓴다.
 """
 
 import hashlib
 import hmac
 
-CONSENT_COOKIE = "porturun_analytics_consent"
 ANALYTICS_ID_PREFIX = "u-"
 
 _client = None
@@ -32,10 +31,6 @@ def current_analytics_id(user):
     from django.conf import settings
 
     return analytics_id_for_user(user, settings.POSTHOG_ID_SALT)
-
-
-def consent_granted(request):
-    return request.COOKIES.get(CONSENT_COOKIE) == "granted"
 
 
 def surface_for_request(request):
@@ -108,18 +103,11 @@ def capture_event(
     event,
     properties=None,
     distinct_id=None,
-    require_consent=True,
     surface=None,
     role=None,
 ):
-    """서버 이벤트를 찍는다. 동의·설정이 안 되면 조용히 건너뛴다.
-
-    require_consent=False는 운영자 행위 등 브라우저 동의를 물을 수 없는
-    계정 라이프사이클 이벤트에만 쓴다.
-    """
+    """서버 이벤트를 찍는다. 클라이언트 설정이 없으면 조용히 건너뛴다."""
     if _client is None:
-        return False
-    if require_consent and not consent_granted(request):
         return False
     resolved = distinct_id
     if resolved is None:
@@ -164,7 +152,7 @@ def posthog_request_filter(request):
     path = request.path
     if path.startswith(("/api/health/", "/admin/", "/static/")):
         return False
-    return consent_granted(request)
+    return True
 
 
 def posthog_tag_map(tags):

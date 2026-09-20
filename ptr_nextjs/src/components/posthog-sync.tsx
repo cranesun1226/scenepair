@@ -3,7 +3,7 @@
 import posthog from "posthog-js";
 import { useEffect } from "react";
 
-import { identifyTransition, readConsentChoice } from "@/lib/posthog";
+import { identifyTransition } from "@/lib/posthog";
 
 const IDENTIFIED_MARK = "porturun_posthog_identified";
 
@@ -38,9 +38,9 @@ export function PostHogSync({ analyticsId, surface, role }: {
       posthog.identify(id, role ? { role } : {}, { initial_surface: surface });
       markIdentified(true);
     } else if (transition === "reset") {
-      // reset()은 동의 상태도 지우므로 저장된 선택을 다시 적용한다.
+      // reset() 뒤에도 수집은 항상 활성 상태로 유지한다.
       posthog.reset();
-      if (readConsentChoice() === "granted") posthog.opt_in_capturing();
+      posthog.opt_in_capturing();
       markIdentified(false);
     }
     posthog.register({

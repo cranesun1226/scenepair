@@ -1,4 +1,4 @@
-"""PostHog 식별·동의·서버 수집을 검증한다."""
+"""PostHog 식별·상시 서버 수집을 검증한다."""
 
 import json
 import uuid
@@ -17,7 +17,6 @@ from config.analytics import (
     analytics_id_for,
     analytics_id_for_user,
     capture_event,
-    consent_granted,
     current_analytics_id,
     feature_enabled,
     identify_current,
@@ -36,12 +35,10 @@ class FakeClient:
         self.captures.append((event, kwargs))
 
 
-def request_with(host, user=None, consent=None):
+def request_with(host, user=None):
     factory = RequestFactory()
     request = factory.get("/api/x/", HTTP_HOST=host)
     request.user = user if user is not None else AnonymousUser()
-    if consent is not None:
-        request.COOKIES[analytics.CONSENT_COOKIE] = consent
     return request
 
 
@@ -71,16 +68,7 @@ class AnalyticsIdTests(TestCase):
             )
 
 
-class ConsentSurfaceTests(TestCase):
-    def test_consent_cookie_gates_capture(self):
-        self.assertTrue(
-            consent_granted(request_with("localhost:3100", consent="granted"))
-        )
-        self.assertFalse(
-            consent_granted(request_with("localhost:3100", consent="denied"))
-        )
-        self.assertFalse(consent_granted(request_with("localhost:3100")))
-
+class SurfaceTests(TestCase):
     def test_surface_and_role_follow_host(self):
         self.assertEqual(
             surface_for_request(request_with("localhost:3100")), "influencer"
@@ -97,21 +85,21 @@ class ConsentSurfaceTests(TestCase):
 class CaptureTests(TestCase):
     def test_unconfigured_client_captures_nothing(self):
         analytics.reset_client()
-        request = request_with("localhost:3100", consent="granted")
+        request = request_with("localhost:3100")
         self.assertFalse(capture_event(request, "offer_created"))
 
-    def test_consent_denied_captures_nothing(self):
+    def test_configured_client_captures_without_consent_cookie(self):
         fake = FakeClient()
         with patch.object(analytics, "_client", fake):
             request = request_with("localhost:3100")
-            self.assertFalse(capture_event(request, "offer_created"))
-            self.assertEqual(fake.captures, [])
+            self.assertTrue(capture_event(request, "offer_created"))
+            self.assertEqual([event for event, _ in fake.captures], ["offer_created"])
 
     def test_capture_merges_surface_role_and_jsonable_props(self):
         fake = FakeClient()
         user = get_user_model().objects.create_user(username="analytics-capture-test")
         with patch.object(analytics, "_client", fake):
-            request = request_with("localhost:3200", user=user, consent="granted")
+            request = request_with("localhost:3200", user=user)
             offer_id = uuid.uuid4()
             self.assertTrue(
                 capture_event(
@@ -140,20 +128,9 @@ class CaptureTests(TestCase):
     def test_explicit_distinct_id_wins(self):
         fake = FakeClient()
         with patch.object(analytics, "_client", fake):
-            request = request_with("localhost:3100", consent="granted")
+            request = request_with("localhost:3100")
             capture_event(request, "business_verified", distinct_id="u-explicit")
         self.assertEqual(fake.captures[0][1]["distinct_id"], "u-explicit")
-
-    def test_lifecycle_capture_bypasses_consent_only_when_asked(self):
-        fake = FakeClient()
-        with patch.object(analytics, "_client", fake):
-            request = request_with("localhost:3100")
-            self.assertTrue(
-                capture_event(
-                    request, "business_verified", require_consent=False
-                )
-            )
-            self.assertEqual(len(fake.captures), 1)
 
 
 class IdentifyTests(TestCase):
@@ -183,15 +160,12 @@ class FeatureFlagTests(TestCase):
 
 
 class MiddlewareHookTests(TestCase):
-    def test_request_filter_skips_system_paths_and_missing_consent(self):
+    def test_request_filter_skips_only_system_paths(self):
         factory = RequestFactory()
         for path in ["/api/health/", "/admin/", "/static/app.js"]:
             request = factory.get(path, HTTP_HOST="localhost:3100")
             self.assertFalse(posthog_request_filter(request), path)
-        self.assertFalse(posthog_request_filter(request_with("localhost:3100")))
-        self.assertTrue(
-            posthog_request_filter(request_with("localhost:3100", consent="granted"))
-        )
+        self.assertTrue(posthog_request_filter(request_with("localhost:3100")))
 
     def test_tag_map_removes_email_and_query(self):
         tags = posthog_tag_map(
@@ -240,11 +214,6 @@ class SessionAnalyticsIdTests(TestCase):
         ].value
         payload = client.get("/api/business/auth/me/").json()
         self.assertEqual(payload["analytics_id"], current_analytics_id(user))
-
-
-def consented(client):
-    client.cookies[analytics.CONSENT_COOKIE] = "granted"
-    return client
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
@@ -302,7 +271,7 @@ class HookFiringTests(TestCase):
     def test_publish_campaign_fires_with_budget_props(self):
         fake = FakeClient()
         with patch.object(analytics, "_client", fake):
-            response = consented(self.brand).post(
+            response = self.brand.post(
                 f"/api/business/campaigns/{self.campaign.pk}/publish/",
                 json.dumps({"publish": True}),
                 content_type="application/json",
@@ -316,10 +285,10 @@ class HookFiringTests(TestCase):
         self.assertEqual(props["surface"], "advertiser")
         self.assertEqual(props["role"], "business")
 
-    def test_decline_fires_and_denied_consent_stays_silent(self):
+    def test_decline_fires_without_consent_cookie(self):
         fake = FakeClient()
         with patch.object(analytics, "_client", fake):
-            response = consented(self.creator).post(
+            response = self.creator.post(
                 f"/api/matching/offers/{self.offer.pk}/action/",
                 json.dumps({"action": "decline"}),
                 content_type="application/json",
@@ -330,16 +299,6 @@ class HookFiringTests(TestCase):
         props = fake.captures[names.index("offer_declined")][1]["properties"]
         self.assertEqual(props["role"], "creator")
         self.assertEqual(props["offer_id"], str(self.offer.pk))
-
-        silent = FakeClient()
-        with patch.object(analytics, "_client", silent):
-            self.creator.cookies[analytics.CONSENT_COOKIE] = "denied"
-            self.creator.post(
-                f"/api/matching/offers/{self.offer.pk}/action/",
-                json.dumps({"action": "decline"}),
-                content_type="application/json",
-            )
-        self.assertEqual(silent.captures, [])
 
 
 @override_settings(
@@ -392,10 +351,10 @@ class AuthHookTests(TestCase):
     def test_signup_then_login_fire_distinct_events(self):
         fake = FakeClient()
         with patch.object(analytics, "_client", fake):
-            browser = consented(Client(HTTP_HOST="localhost:3100"))
+            browser = Client(HTTP_HOST="localhost:3100")
             first = self.callback(browser, self.begin(browser))
             self.assertEqual(first.status_code, 302)
-            second_browser = consented(Client(HTTP_HOST="localhost:3100"))
+            second_browser = Client(HTTP_HOST="localhost:3100")
             second = self.callback(second_browser, self.begin(second_browser))
             self.assertEqual(second.status_code, 302)
         names = [event for event, _ in fake.captures]

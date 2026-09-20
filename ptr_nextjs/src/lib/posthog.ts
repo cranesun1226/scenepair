@@ -3,24 +3,11 @@ import type { CapturedNetworkRequest, CaptureResult, PostHogConfig } from "posth
 /** 수집 프록시 경로. 광고 차단 목록의 일반명(analytics 등)을 피했다. */
 export const POSTHOG_PROXY_PATH = "/phx-relay";
 
-/** PostHog 비동기 초기화가 끝났음을 동의 UI에 알리는 브라우저 이벤트. */
-export const POSTHOG_READY_EVENT = "porturun:posthog-loaded";
-
-/** Django 서버 수집 게이트와 공유하는 동의 미러 쿠키. */
-export const POSTHOG_CONSENT_COOKIE = "porturun_analytics_consent";
-
 export const POSTHOG_REDACTED = "[REDACTED]";
 
 const QUERY_RE = /\?[^#\s]*/;
 // `#section` 같은 앵커는 살리고 `#access_token=...` 같은 토큰 프래그먼트만 지운다.
 const FRAGMENT_TOKEN_RE = /#[^#\s]*=[^#\s]*/;
-
-export type ConsentChoice = "granted" | "denied";
-
-/** PostHog의 기본 opt-out 상태와 무관하게 명시적인 동의 선택만으로 배너 노출을 결정한다. */
-export function shouldShowConsentBanner(reopen: boolean, choice: ConsentChoice | null): boolean {
-  return reopen || choice === null;
-}
 
 export function stripPostHogQuery(value: string): string {
   return value.replace(QUERY_RE, `?${POSTHOG_REDACTED}`).replace(FRAGMENT_TOKEN_RE, `#${POSTHOG_REDACTED}`);
@@ -81,7 +68,7 @@ export function posthogClientOptions(env: PostHogClientEnv): Partial<PostHogConf
     capture_pageview: "history_change",
     person_profiles: "identified_only",
     capture_exceptions: false,
-    opt_out_capturing_by_default: true,
+    opt_out_capturing_by_default: false,
     secure_cookie: env.secure ?? false,
     cross_subdomain_cookie: true,
     tracing_headers: env.hostname ? [env.hostname] : [],
@@ -91,35 +78,6 @@ export function posthogClientOptions(env: PostHogClientEnv): Partial<PostHogConf
       maskCapturedNetworkRequestFn: sanitizePostHogNetworkRequest,
     },
   };
-}
-
-export function parseConsentChoice(cookieHeader: string): ConsentChoice | null {
-  for (const part of cookieHeader.split(";")) {
-    const separator = part.indexOf("=");
-    if (separator <= 0) continue;
-    const name = part.slice(0, separator).trim();
-    const value = part.slice(separator + 1).trim();
-    if (name === POSTHOG_CONSENT_COOKIE && (value === "granted" || value === "denied")) {
-      return value;
-    }
-  }
-  return null;
-}
-
-export function consentCookieHeader(choice: ConsentChoice, secure: boolean): string {
-  const securePart = secure ? "; Secure" : "";
-  return `${POSTHOG_CONSENT_COOKIE}=${choice}; Max-Age=31536000; Path=/; SameSite=Lax${securePart}`;
-}
-
-export function readConsentChoice(): ConsentChoice | null {
-  if (typeof document === "undefined") return null;
-  return parseConsentChoice(document.cookie);
-}
-
-export function writeConsentChoice(choice: ConsentChoice): void {
-  if (typeof document === "undefined") return;
-  const secure = typeof window !== "undefined" && window.location.protocol === "https:";
-  document.cookie = consentCookieHeader(choice, secure);
 }
 
 export type IdentifyTransition = "identify" | "reset" | "none";
