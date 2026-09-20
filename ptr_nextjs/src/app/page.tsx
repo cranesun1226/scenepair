@@ -17,8 +17,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function Home({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   const surface = await currentSurface();
   if (surface === "unknown") notFound();
-  if (surface === "influencer") return <CreatorApp initialSession={(await getCreatorSession()) || undefined} notice={(await searchParams).notice} mainSiteUrl={SURFACE_URLS.main} />;
-  if (surface === "advertiser") return <BusinessApp initialSession={(await getBusinessSession()) || undefined} notice={(await searchParams).notice} mainSiteUrl={SURFACE_URLS.main} />;
+  if (surface === "influencer") return <CreatorApp initialSession={(await getCreatorSession()) || undefined} notice={(await searchParams).notice} />;
+  if (surface === "advertiser") return <BusinessApp initialSession={(await getBusinessSession()) || undefined} notice={(await searchParams).notice} />;
   return <><PostHogSync analyticsId={null} surface="main" role={null} /><main id="main" className="entry-page">
     <link rel="preconnect" href={SURFACE_URLS.influencer} />
     <link rel="preconnect" href={SURFACE_URLS.advertiser} />

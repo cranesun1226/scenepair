@@ -8,19 +8,22 @@ import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { AdvertiserWaitlistGate, type WaitlistProfile } from "./advertiser-gate";
 import { RoleEntry } from "./role-entry";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
-import { BusinessOverview } from "./overview";
 import { CreatorDiscovery } from "./creator-discovery";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { BusinessRequests } from "./business-requests";
 import { CampaignComposerModal, type CampaignDraftPayload } from "./campaign-composer";
-import { Badge, ConfirmDialog, LoadingBlock, LegalNotice } from "./ui";
+import { Badge, ConfirmDialog, LoadingBlock, LegalNotice, Tabs, TabPanel } from "./ui";
 
 import { notifyThreadChange, useUrlTab } from "./use-url-tab";
 import { PostHogSync } from "./posthog-sync";
 
-export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: string; mainSiteUrl: string; initialSession?: BusinessSession }) {
+export function BusinessApp({ notice, initialSession }: { notice?: string; initialSession?: BusinessSession }) {
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
-  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB);
+  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business);
+  const [companySub, setCompanySub] = useUrlTab("companyTab", ["info", "requests"], "info");
+  /** 레거시 ?tab=requests는 기업 탭의 "내 의뢰" 서브뷰로 정규화한다. */
+  const displayTab = tab === "requests" ? "company" : tab;
+  const companyView = tab === "requests" ? "requests" : companySub;
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [notifications, setNotifications] = useState<MatchingNotification[]>([]);
@@ -100,7 +103,7 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     setBusy(true); setError(""); setSuccess("");
     try {
       const saved = await matchingApi<{ campaign: Campaign }>(`business/campaigns/${target?.campaignId ? `${target.campaignId}/` : ""}save/`, session.csrf_token, { ...payload, submit });
-      // 섭외 탭에서 시작한 의뢰는 접수 후 섭외로 복귀해 바로 제안으로 잇는다.
+      // 탐색 탭에서 시작한 의뢰는 접수 후 탐색으로 복귀해 바로 제안으로 잇는다.
       const backToCreators = target?.returnTo === "creators" && submit;
       const url = new URL(window.location.href);
       if (backToCreators) { url.searchParams.delete("thread"); setLastCampaignId(saved.campaign.id); }
@@ -108,7 +111,7 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
       window.history.replaceState(null, "", url); notifyThreadChange();
       await reload(); setComposer(null);
       if (backToCreators) { setTab("creators"); setSuccess("캠페인을 공개했습니다. 제안할 크리에이터를 선택해 주세요."); }
-      else { setTab("requests"); setSuccess(submit ? (saved.campaign.mode === "DIRECT" ? "캠페인을 공개했습니다. 지원이 도착하면 검토해 주세요." : "매칭 요청을 접수했습니다. 포투런 상담방에서 진행 안내를 확인하세요.") : "요청 초안을 저장했습니다."); }
+      else { setTab("company"); setCompanySub("requests"); setSuccess(submit ? (saved.campaign.mode === "DIRECT" ? "캠페인을 공개했습니다. 지원이 도착하면 검토해 주세요." : "매칭 요청을 접수했습니다. 포투런 상담방에서 진행 안내를 확인하세요.") : "요청 초안을 저장했습니다."); }
       return "";
     } catch (e) { return (e as Error).message; }
     finally { setBusy(false); }
@@ -152,7 +155,7 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
     setLastRequestId(id);
     const url = new URL(window.location.href); url.searchParams.set("request", id);
     window.history.pushState(null, "", url);
-    setTab("requests");
+    setTab("company"); setCompanySub("requests");
   }
 
   function openNotification(target: string) {
@@ -163,6 +166,7 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
       window.history.pushState(null, "", url);
       notifyThreadChange();
     }
+    if (target === "profile") setCompanySub("info");
     setTab(target === "profile" ? "company" : target === "settings" ? "settings" : "workspace");
   }
 
@@ -180,30 +184,36 @@ export function BusinessApp({ notice, mainSiteUrl, initialSession }: { notice?: 
   const infoForm = (after: string) => <form className="matching-form profile-form" onSubmit={saveBusiness}><div className="form-grid"><label>기업명<input required maxLength={120} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label><label>담당자 이름<input required maxLength={80} value={representative} disabled={busy} onChange={e => setRepresentative(e.target.value)} /></label><label className="full-width">기업 사이트 URL<input type="url" required value={website} disabled={busy} onChange={e => setWebsite(e.target.value)} placeholder="https://company.co.kr" /></label><label>담당자 전화번호<input required inputMode="tel" maxLength={16} value={contactPhone} disabled={busy} onChange={e => setContactPhone(e.target.value)} placeholder="010-1234-5678" /></label><label>담당자 이메일<input type="email" required maxLength={254} value={contactEmail} disabled={busy} onChange={e => setContactEmail(e.target.value)} /></label></div><button className="button primary" disabled={busy} type="submit">{after}</button></form>;
 
 
-  if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" homeUrl={mainSiteUrl} /></>;
-  return <AppShell homeUrl={mainSiteUrl} wide={!!session.user && tab === "workspace"} alert={error} status={success} chrome={session.user && !gated ? {
+  if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
+  return <AppShell wide={!!session.user && displayTab === "workspace"} alert={error} status={success} chrome={session.user && !gated ? {
     role: "business", userName: session.user.name, identityName: business?.name || undefined, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
     onBellOpenChange: setBellOpen,
     onReadNotification: async id => { await act(`notifications/${id}/read/`, {}, ""); },
     onOpenNotification: item => openNotification(item.target),
     onLogout: () => { void logout(); },
-    navigation: { value: tab, onChange: key => { setTab(key); setError(""); setSuccess(""); } },
+    navigation: { value: displayTab, onChange: key => { setTab(key); setError(""); setSuccess(""); } },
   } : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
-    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.oauth_configured} business /> : loading ? <LoadingBlock tall label="대시보드를 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onLogout={() => { void logout(); }} /> : <>
-      {tab === "overview" ? <BusinessOverview campaigns={campaigns} offers={offers} unread={notifications.filter(item => !item.read_at).length} onWorkspace={() => setTab("workspace")} onOpenThread={openThread} onOpenCampaign={openCampaignRequest} onCompose={() => openCompose()} onDiscover={() => setTab("creators")} onRequests={() => setTab("requests")} onOpenAlerts={() => setBellOpen(true)} /> : null}
-      {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onProfile={() => setTab("company")} onDiscover={() => setTab("creators")} />) : null}
-      {tab === "requests" ? <BusinessRequests campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onOpenThread={openThread} highlightRequestId={lastRequestId} /> : null}
-      {tab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} onNew={() => openCompose(undefined, "creators")} highlightCampaignId={lastCampaignId} /> : null}
-      {tab === "company" && business ? <div className="settings-groups">
+    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.oauth_configured} business /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onLogout={() => { void logout(); }} /> : <>
+      {displayTab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setCompanySub("info"); setTab("company"); }} onDiscover={() => setTab("creators")} />) : null}
+      {displayTab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} onNew={() => openCompose(undefined, "creators")} highlightCampaignId={lastCampaignId} /> : null}
+      {displayTab === "company" && business ? <>
         <div className="page-header"><div><h2>기업</h2></div><div className="page-header-actions"><Badge tone="success">{business.status_label}</Badge></div></div>
-        <section className="report-section settings">
-          <p className="section-description">승인은 거래 이행이나 지급 능력을 보증하지 않습니다.</p>
-          {infoForm("기업 저장")}
-          <LegalNotice />
-        </section>
-      </div> : null}
-      {tab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
+        <div className="channel-navigation">
+          <Tabs variant="pill" label="기업 메뉴" value={companyView} onChange={setCompanySub} items={[{ key: "info", label: "기업 정보" }, { key: "requests", label: "내 의뢰" }]} />
+        </div>
+        <TabPanel label="기업 메뉴" value={companyView}>
+          {companyView === "info" ? <div className="settings-groups">
+            <section className="report-section settings">
+              <p className="section-description">승인은 거래 이행이나 지급 능력을 보증하지 않습니다.</p>
+              {infoForm("기업 저장")}
+              <LegalNotice />
+            </section>
+          </div> : null}
+          {companyView === "requests" ? <BusinessRequests campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onOpenThread={openThread} highlightRequestId={lastRequestId} /> : null}
+        </TabPanel>
+      </> : null}
+      {displayTab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
       <ConfirmDialog open={!!closing} danger busy={busy} title="이 요청을 종료할까요?" description="진행 중인 섭외 제안도 함께 종료됩니다. 종료 후에는 다시 열 수 없습니다." confirmLabel="요청 종료" onCancel={() => setClosing(undefined)} onConfirm={() => { const target = closing; setClosing(undefined); if (target) void act(`campaigns/${target.id}/close/`, {}, "요청을 종료했습니다."); }} />
       {composer ? <CampaignComposerModal campaign={composer.campaignId ? campaigns.find(campaign => campaign.id === composer.campaignId) : undefined} busy={busy} onSubmit={submitComposer} onClose={() => setComposer(null)} /> : null}
     </>}

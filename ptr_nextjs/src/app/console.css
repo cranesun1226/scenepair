@@ -61,30 +61,10 @@
 }
 
 .console-brand-text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
   font-size: 15px;
   font-weight: 750;
   letter-spacing: -0.02em;
   white-space: nowrap;
-}
-
-.console-role-chip {
-  display: inline-flex;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #e2efe5;
-  color: #1a5230;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-
-.console-role-chip[data-role="business"] {
-  background: #e6e9ee;
-  color: #3a4653;
 }
 
 .console-nav {
@@ -99,15 +79,6 @@
   margin-top: 12px;
   padding-top: 14px;
   border-top: 1px solid var(--console-line);
-}
-
-.console-nav-heading {
-  margin: 0 0 6px;
-  padding: 0 12px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--console-muted);
 }
 
 .console-nav-item {

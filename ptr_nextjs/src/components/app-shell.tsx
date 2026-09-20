@@ -5,15 +5,15 @@ import Image from "next/image";
 import logo from "../../public/brand/logo-color.webp";
 import symbol from "../../public/brand/symbol-color.png";
 import type { MatchingNotification } from "@/lib/matching-api";
-import { CONSOLE_NAV, consoleTabKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
+import { CONSOLE_NAV, consoleAllowedKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
 import { consumeNoticeParam } from "@/lib/url-notice";
 import { NotificationBell } from "./matching-shared";
 import { BlockList } from "./safety-report";
 import { ConfirmDialog, LegalNotice } from "./ui";
 
 export const APP_TAB_KEYS: Record<ConsoleRole, string[]> = {
-  creator: consoleTabKeys("creator"),
-  business: consoleTabKeys("business"),
+  creator: consoleAllowedKeys("creator"),
+  business: consoleAllowedKeys("business"),
 };
 
 const ROLE_LABEL: Record<ConsoleRole, string> = { creator: "인플루언서", business: "광고주" };
@@ -27,8 +27,6 @@ function initials(name: string) {
 function NavIcon({ tabKey }: { tabKey: string }) {
   const common = { width: 19, height: 19, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
   switch (tabKey) {
-    case "overview":
-      return <svg {...common}><rect x="2.5" y="2.5" width="6.2" height="6.2" rx="1.6" /><rect x="11.3" y="2.5" width="6.2" height="6.2" rx="1.6" /><rect x="2.5" y="11.3" width="6.2" height="6.2" rx="1.6" /><rect x="11.3" y="11.3" width="6.2" height="6.2" rx="1.6" /></svg>;
     case "workspace":
       return <svg {...common}><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h9A2.5 2.5 0 0 1 17 5.5v5a2.5 2.5 0 0 1-2.5 2.5H8l-3.4 2.8a.6.6 0 0 1-1-1L4.6 13H3.6A2.6 2.6 0 0 1 3 10.5Z" /></svg>;
     case "requests":
@@ -113,16 +111,15 @@ export function useConsumeNotice(notice?: string) {
 }
 
 /** 세션 조회가 실패해도 로그인 화면을 먼저 그리지 않는다. */
-export function SessionLoading({ error, label, homeUrl }: { error?: string; label: string; homeUrl: string }) {
+export function SessionLoading({ error, label }: { error?: string; label: string }) {
   return <main id="main" className="session-loading">
-    {error ? <div role="alert"><p>{error}</p><div className="session-loading-actions"><button type="button" className="button quiet" onClick={() => window.location.reload()}>다시 시도</button><a className="button quiet" href={homeUrl}>홈으로</a></div></div>
+    {error ? <div role="alert"><p>{error}</p><div className="session-loading-actions"><button type="button" className="button quiet" onClick={() => window.location.reload()}>다시 시도</button><a className="button quiet" href="/">홈으로</a></div></div>
       : <p role="status">{label}</p>}
   </main>;
 }
 
 /** 사이드바 우선 콘솔 셸: 고정 사이드바 + 스크롤 메인 컬럼. */
-export function AppShell({ homeUrl, wide = false, alert, status, chrome, children }: {
-  homeUrl: string;
+export function AppShell({ wide = false, alert, status, chrome, children }: {
   wide?: boolean;
   alert?: string;
   status?: string;
@@ -169,7 +166,7 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
   if (!chrome) {
     return <main id="main" className="console-entry">
       <div className="console-entry-brand">
-        <a className="console-entry-home" href={homeUrl} aria-label="포투런 홈으로 이동">
+        <a className="console-entry-home" href="/" aria-label="포투런 홈으로 이동">
           <Image src={logo} alt="" className="console-entry-logo" priority sizes="132px" />
         </a>
       </div>
@@ -188,13 +185,13 @@ export function AppShell({ homeUrl, wide = false, alert, status, chrome, childre
 
   return <div className="console">
     <aside className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
-      <a className="console-brand" href={homeUrl} aria-label="포투런 홈으로 이동">
+      <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
         <Image src={symbol} alt="" className="console-brand-symbol" priority sizes="30px" />
-        <span className="console-brand-text">Porturun<span className="console-role-chip" data-role={chrome.role}>{ROLE_LABEL[chrome.role]}</span></span>
+        <span className="console-brand-text">Porturun</span>
       </a>
       {navigation ? <nav className="console-nav" aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
-        {sections.map((section, index) => <div className="console-nav-section" key={section.id}>
-          <h2 className={index === 0 ? "visually-hidden" : "console-nav-heading"}>{section.label}</h2>
+        {sections.map(section => <div className="console-nav-section" key={section.id}>
+          <h2 className="visually-hidden">{section.label}</h2>
           {section.items.map(item => {
             const active = navigation.value === item.key;
             const badge = item.key === "workspace" && chrome.unread > 0 ? chrome.unread : 0;

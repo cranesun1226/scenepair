@@ -12,7 +12,6 @@ import { CreatorVerificationGate } from "./creator-gate";
 import { RoleEntry } from "./role-entry";
 import { OAuthForm } from "./youtube-connect";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
-import { CreatorOverview } from "./overview";
 import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
 
@@ -22,12 +21,12 @@ import { PostHogSync } from "./posthog-sync";
 type Session = CreatorSession;
 type SyncStatus = { status: string; error_code: string };
 
-export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSession }: { notice?: string; connecting?: boolean; mainSiteUrl: string; initialSession?: Session }) {
+export function CreatorApp({ notice, connecting = false, initialSession }: { notice?: string; connecting?: boolean; initialSession?: Session }) {
   const [session, setSession] = useState<Session | undefined>(initialSession);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
   const [period, setPeriod] = useState(28);
-  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.creator, CONSOLE_DEFAULT_TAB);
+  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.creator, CONSOLE_DEFAULT_TAB.creator);
   const [sub, setSub] = useUrlTab("channelTab", ["profile", "overview", "audience", "videos", "manage"], "overview");
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [videos, setVideos] = useState<Video[]>([]);
@@ -187,9 +186,9 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
   const summary = reports.summary?.rows[0];
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
-  if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" homeUrl={mainSiteUrl} /></>;
+  if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" /></>;
   const gated = needsCreatorVerification(session);
-  return <AppShell homeUrl={mainSiteUrl} wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user && !gated ? {
+  return <AppShell wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user && !gated ? {
     role: "creator", userName: session.user.name, identityName: identity ? channelTitle(identity) : undefined, avatarUrl: identity?.metadata.thumbnail || undefined, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
     onBellOpenChange: setBellOpen, onReadNotification: readNotification,
     onOpenNotification: item => openNotification(item.target),
@@ -197,13 +196,12 @@ export function CreatorApp({ notice, connecting = false, mainSiteUrl, initialSes
     navigation: connecting ? undefined : { value: tab, onChange: key => { setTab(key); setError(""); } },
   } : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="influencer" role={session.user ? "creator" : null} />
-    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="대시보드를 불러오고 있습니다…" /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
+    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
       {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
       {connecting ? <section className="connect-panel channel-confirm"><h2>채널 연결 확인</h2><p>선택한 채널의 분석 데이터를 수집합니다. 다른 채널은 연결 후 추가할 수 있습니다.</p>
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
         <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="button quiet" href="/">채팅으로 돌아가기</a>
       </section> : <>
-        {tab === "overview" ? <CreatorOverview offers={offers} channels={channels} unread={notifications.filter(item => !item.read_at).length} onWorkspace={() => setTab("workspace")} onOpenThread={openThread} onMarket={() => setTab("market")} onChannelManage={() => { setSub("manage"); setTab("channel"); }} onOpenAlerts={() => setBellOpen(true)} /> : null}
         {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setSub("profile"); setTab("channel"); }} onMarket={() => setTab("market")} />) : null}
         {tab === "market" ? <CreatorMarket channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setSub("manage"); setTab("channel"); }} /> : null}
 
