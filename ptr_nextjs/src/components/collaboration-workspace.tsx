@@ -386,7 +386,7 @@ export function ChatPanelList({ side, offers, currentId, onOpenThread }: { side:
   function more(section: string) {
     setLimits(previous => ({ ...previous, [section]: (previous[section] || SECTION_PAGE_SIZE) + SECTION_PAGE_SIZE }));
   }
-  // 알림 딥링크 등으로 제한 밖 방이 선택되면 해당 섹션을 펼쳐 선택을 보이게 한다.
+  // 딥링크 등으로 제한 밖 방이 선택되면 해당 섹션을 펼쳐 선택을 보이게 한다.
   useEffect(() => {
     if (!currentId) return;
     for (const [section, rows] of Object.entries(sections)) {

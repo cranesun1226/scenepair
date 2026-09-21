@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import Image from "next/image";
-import logo from "../../public/brand/logo-color.webp";
+import { Brand } from "@/components/brand";
 import { BusinessApp } from "@/components/business-app";
 import { CreatorApp } from "@/components/creator-app";
 import { PostHogSync } from "@/components/posthog-sync";
@@ -23,7 +22,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
     <link rel="preconnect" href={SURFACE_URLS.influencer} />
     <link rel="preconnect" href={SURFACE_URLS.advertiser} />
     <section className="entry-message">
-      <Image src={logo} alt="포투런" className="entry-logo" sizes="160px" priority />
+      <Brand variant="combined" className="entry-logo" priority />
       <h1>크리에이터와 브랜드의 협업</h1>
       <p>파트너 탐색부터 조건 협의, 진행 관리까지.</p>
       <div className="entry-options">

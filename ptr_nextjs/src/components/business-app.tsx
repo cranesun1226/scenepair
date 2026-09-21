@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { isLoginRequired, message } from "@/lib/creator-api";
-import { matchingApi, type BusinessSession, type Campaign, type MatchingNotification, type NotificationPage, type Offer } from "@/lib/matching-api";
+import { matchingApi, type BusinessSession, type Campaign, type Offer } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { AdvertiserWaitlistGate, type WaitlistProfile } from "./advertiser-gate";
@@ -28,11 +28,6 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   const companyView = tab === "requests" ? "requests" : companySub;
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
-  const [notifications, setNotifications] = useState<MatchingNotification[]>([]);
-  const [notificationsHasMore, setNotificationsHasMore] = useState(false);
-  const [notificationsLoadingMore, setNotificationsLoadingMore] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [bellOpen, setBellOpen] = useState(false);
   const [error, setError] = useState(notice ? message(notice) : "");
   const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
@@ -60,15 +55,14 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   }
 
   async function loadWorkspace(signal?: AbortSignal) {
-      const [requests, proposals, alerts] = await Promise.all([
+      const [requests, proposals] = await Promise.all([
         matchingApi<{ campaigns: Campaign[] }>("business/campaigns/", undefined, undefined, signal),
         matchingApi<{ offers: Offer[] }>("business/offers/", undefined, undefined, signal),
-        matchingApi<NotificationPage>("business/notifications/", undefined, undefined, signal),
       ]);
-      if (!signal?.aborted) { setCampaigns(requests.campaigns); setOffers(proposals.offers); setNotifications(alerts.notifications); setNotificationsHasMore(alerts.has_more); setUnreadCount(alerts.unread_count); }
+      if (!signal?.aborted) { setCampaigns(requests.campaigns); setOffers(proposals.offers); }
   }
 
-  useWorkspaceRefresh(workspaceReady && !!session?.business?.verified && !busy && !bellOpen, loadWorkspace);
+  useWorkspaceRefresh(workspaceReady && !!session?.business?.verified && !busy, loadWorkspace);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,19 +86,6 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
       setError((e as Error).message); return false;
     }
     finally { setBusy(false); }
-  }
-
-  async function loadMoreNotifications() {
-    const last = notifications[notifications.length - 1];
-    if (!last || notificationsLoadingMore) return;
-    setNotificationsLoadingMore(true); setError("");
-    try {
-      const page = await matchingApi<NotificationPage>(`business/notifications/?before=${last.id}`);
-      setNotifications(previous => [...previous, ...page.notifications.filter(item => !previous.some(known => known.id === item.id))]);
-      setNotificationsHasMore(page.has_more);
-      setUnreadCount(page.unread_count);
-    } catch (e) { setError((e as Error).message); }
-    finally { setNotificationsLoadingMore(false); }
   }
 
   async function logout() {
@@ -170,31 +151,6 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
     setError(""); setSuccess("");
   }
 
-  function openCampaignRequest(id: string) {
-    setError(""); setSuccess("");
-    setLastRequestId(id);
-    const url = new URL(window.location.href);
-    url.searchParams.set("request", id); url.searchParams.set("tab", "company"); url.searchParams.set("companyTab", "requests");
-    pruneSelectionsForTab(url, "business", "company");
-    pushUrlOnce(url);
-    setTab("company"); setCompanySub("requests");
-  }
-
-  function openNotification(target: string) {
-    setBellOpen(false); setError(""); setSuccess("");
-    if (target.startsWith("campaign:")) { openCampaignRequest(target.slice("campaign:".length)); return; }
-    const url = new URL(window.location.href);
-    const nextTab = target === "profile" ? "company" : target === "settings" ? "settings" : "workspace";
-    if (target.startsWith("offer:")) url.searchParams.set("thread", target);
-    if (target === "profile") url.searchParams.set("companyTab", "info");
-    url.searchParams.set("tab", nextTab);
-    pruneSelectionsForTab(url, "business", nextTab);
-    pushUrlOnce(url);
-    if (target.startsWith("offer:")) notifyThreadChange();
-    if (target === "profile") setCompanySub("info");
-    setTab(nextTab);
-  }
-
   const threadId = useThreadId();
 
   function openThread(id: string) {
@@ -218,10 +174,7 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
 
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
   return <AppShell wide={!!session.user && displayTab === "workspace"} alert={error} status={success} chrome={session.user && !gated ? {
-    role: "business", userName: session.user.name, identityName: business?.name || undefined, notifications, unread: unreadCount, notificationsHasMore, notificationsLoadingMore, onLoadMoreNotifications: () => void loadMoreNotifications(), busy, bellOpen,
-    onBellOpenChange: setBellOpen,
-    onReadNotification: async id => { await act(`notifications/${id}/read/`, {}, ""); },
-    onOpenNotification: item => openNotification(item.target),
+    role: "business", userName: session.user.name, identityName: business?.name || undefined, busy,
     onLogout: () => { void logout(); },
     navigation: { value: displayTab, onChange: key => { setTab(key); setError(""); setSuccess(""); } },
   } : undefined} panel={workspaceReady ? <ChatPanelList side="business" offers={offers} currentId={threadId} onOpenThread={openThread} /> : undefined}>

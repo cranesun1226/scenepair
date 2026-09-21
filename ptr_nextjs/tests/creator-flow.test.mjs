@@ -41,11 +41,11 @@ test("크리에이터 선택자는 하드코딩 색 대신 토큰을 쓴다", ()
 });
 
 test("크리에이터 화면은 공용 머리말·빈 상태를 재사용한다", () => {
-  for (const file of ["src/components/creator-app.tsx", "src/components/creator-reports.tsx", "src/components/creator-matching.tsx", "src/components/creator-discovery.tsx", "src/components/matching-shared.tsx", "src/components/discover-feed.tsx"]) {
+  for (const file of ["src/components/creator-app.tsx", "src/components/creator-reports.tsx", "src/components/creator-matching.tsx", "src/components/creator-discovery.tsx", "src/components/discover-feed.tsx"]) {
     const source = read(file);
     assert.match(source, /EmptyState/, `${file}에 EmptyState가 없다`);
   }
-  for (const file of ["src/components/creator-app.tsx", "src/components/creator-reports.tsx", "src/components/creator-matching.tsx", "src/components/matching-shared.tsx"]) {
+  for (const file of ["src/components/creator-app.tsx", "src/components/creator-reports.tsx", "src/components/creator-matching.tsx"]) {
     const source = read(file);
     assert.match(source, /SectionHeader/, `${file}에 SectionHeader가 없다`);
   }

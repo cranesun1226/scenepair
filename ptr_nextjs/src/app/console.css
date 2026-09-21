@@ -28,7 +28,7 @@
   }
 }
 
-/* 사이드바: 좁은 화면에서는 오프캔버스로 숨겼다가 메뉴 버튼으로 연다. 넓은 화면에서는 고정형으로 전체 높이를 차지한다. 알림·계정 팝오버가 잘리지 않게 바깥은 visible로 두고 채팅 목록 영역만 스크롤한다. 데스크톱에서도 쌓임 맥락을 유지해 팝오버가 메인 콘텐츠 위로 올라오게 한다. */
+/* 사이드바: 좁은 화면에서는 오프캔버스로 숨겼다가 메뉴 버튼으로 연다. 넓은 화면에서는 고정형으로 전체 높이를 차지한다. 계정 팝오버가 잘리지 않게 바깥은 visible로 두고 채팅 목록 영역만 스크롤한다. 데스크톱에서도 쌓임 맥락을 유지해 팝오버가 메인 콘텐츠 위로 올라오게 한다. */
 .console-sidebar {
   --console-muted: var(--muted);
   position: fixed;
@@ -86,55 +86,6 @@
   padding-bottom: 8px;
 }
 
-.console-brand-row .bell-button {
-  width: 40px;
-  height: 40px;
-  border-color: var(--console-line);
-  border-radius: var(--radius-md);
-  color: var(--console-body);
-}
-
-.console-brand-row .bell-button:hover {
-  border-color: var(--line-strong);
-  background: var(--neutral-soft);
-}
-
-/* 패널이 좁아 알림 목록은 오른쪽(메인 쪽)으로 펼친다. 미니내비(우측 끝)는 기존 right 정렬을 둔다. */
-.console-brand-row .bell-panel,
-.console-rail .bell-panel {
-  left: 0;
-  right: auto;
-}
-
-/* 레일 알림은 하단에 붙으므로 위로 펼친다. 화면을 넘기면 안에서 스크롤한다. */
-.console-rail .bell-panel {
-  top: auto;
-  bottom: calc(100% + 8px);
-  max-height: min(420px, calc(100dvh - 170px));
-}
-
-/* 드로어 구간(모바일 기본값)의 브랜드행 알림은 화면에 고정해 잘리지 않게 펼친다. */
-.console-brand-row .bell-panel {
-  position: fixed;
-  left: 12px;
-  right: 12px;
-  top: 72px;
-  width: auto;
-  max-height: calc(100dvh - 160px);
-}
-
-@media (min-width: 921px) {
-  /* 데스크톱 고정 패널에서는 벨 아래에 오른쪽으로 펼친다. */
-  .console-brand-row .bell-panel {
-    position: absolute;
-    left: 0;
-    right: auto;
-    top: calc(100% + 8px);
-    width: min(380px, calc(100vw - 48px));
-    max-height: 420px;
-  }
-}
-
 .console-brand {
   flex: 1;
   min-width: 0;
@@ -145,124 +96,6 @@
   padding: 2px 4px;
   text-decoration: none;
   color: var(--console-ink);
-}
-
-.console-collapse {
-  display: none;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--console-body);
-  cursor: pointer;
-}
-
-.console-collapse:hover {
-  border-color: var(--line-strong);
-  background: var(--neutral-soft);
-}
-
-@media (min-width: 921px) {
-  .console-collapse {
-    display: inline-flex;
-  }
-}
-
-/* 데스크톱 접힘 레일. 접힘 상태에서만 보이고 모바일에서는 항상 숨긴다. */
-.console-rail {
-  display: none;
-}
-
-@media (min-width: 921px) {
-  .console.collapsed {
-    grid-template-columns: 64px minmax(0, 1fr);
-  }
-
-  .console.collapsed .console-sidebar {
-    display: none;
-  }
-
-  .console.collapsed .console-rail {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    position: sticky;
-    top: 0;
-    z-index: 30;
-    height: 100dvh;
-    padding: 18px 8px calc(14px + env(safe-area-inset-bottom));
-    background: var(--console-sidebar-bg);
-    border-right: 1px solid var(--console-line);
-  }
-}
-
-.console-rail-button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--console-body);
-  cursor: pointer;
-}
-
-.console-rail-button:hover {
-  background: var(--neutral-soft);
-}
-
-.console-rail-button[aria-current="page"] {
-  background: var(--console-accent-soft);
-  color: var(--console-accent-strong);
-}
-
-.console-rail-badge {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  display: inline-grid;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--brand);
-  color: var(--ink);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.console-rail-spacer {
-  flex: 1;
-}
-
-.console-rail .bell-button {
-  width: 44px;
-  height: 44px;
-  border-color: var(--console-line);
-  border-radius: var(--radius-md);
-  color: var(--console-body);
-}
-
-.console-rail-avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--console-line);
-  border-radius: 50%;
-  background: var(--surface);
-  cursor: pointer;
-  overflow: hidden;
 }
 
 .console-panel-scroll {
@@ -336,20 +169,6 @@
 
 .console-nav-item[aria-current="page"] svg {
   color: var(--console-accent-strong);
-}
-
-.console-nav-badge {
-  margin-left: auto;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 7px;
-  display: inline-grid;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--brand);
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 600;
 }
 
 .console-account {
@@ -489,7 +308,7 @@
   flex-direction: column;
 }
 
-/* 모바일 최소 내비: 메뉴·제목·알림만 두고 목적지 탭은 두지 않는다. 데스크톱에서는 숨긴다. */
+/* 모바일 최소 내비: 메뉴·제목만 두고 목적지 탭은 두지 않는다. 데스크톱에서는 숨긴다. */
 .console-mininav {
   position: sticky;
   top: 0;
@@ -536,27 +355,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.console-mininav-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-}
-
-.console-mininav .bell-button {
-  width: 40px;
-  height: 40px;
-  border-color: var(--console-line);
-  border-radius: var(--radius-md);
-  color: var(--console-body);
-}
-
-.console-mininav .bell-button:hover {
-  border-color: var(--line-strong);
-  background: var(--neutral-soft);
 }
 
 .console-content {

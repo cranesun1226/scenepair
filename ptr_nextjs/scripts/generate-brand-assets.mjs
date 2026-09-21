@@ -8,19 +8,13 @@ import path from 'node:path';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = path.join(root, 'public/brand');
 const app = path.join(root, 'src/app');
-const ink = [25, 35, 29];
 await mkdir(out, { recursive: true });
-const lockup = await sharp(path.join(root, 'assets/brand/lockup-source.png')).trim().png().toBuffer();
+const wordmark = await sharp(path.join(root, 'assets/brand/wordmark-source.png')).trim().png().toBuffer();
 const symbol = await sharp(path.join(root, 'assets/brand/symbol-ink-source.png')).trim().png().toBuffer();
 const colorSymbol = await sharp(path.join(root, 'assets/brand/symbol-source.png')).trim().png().toBuffer();
-const logoColor = await sharp(lockup).resize({ width: 960 }).png().toBuffer();
-const logoColorWebp = await sharp(lockup).resize({ width: 640 }).webp({ lossless: true }).toBuffer();
 const symbolColor = await sharp(colorSymbol).resize({ width: 512 }).png().toBuffer();
-await writeFile(path.join(out, 'logo-color.png'), logoColor);
-await writeFile(path.join(out, 'logo-color.webp'), logoColorWebp);
-// Explicitly named transparent exports make the alpha-backed variants easy to find.
-await writeFile(path.join(out, 'logo-transparent.png'), logoColor);
-await writeFile(path.join(out, 'logo-transparent.webp'), logoColorWebp);
+await sharp(wordmark).resize({ width: 960 }).png().toFile(path.join(out, 'wordmark.png'));
+await sharp(wordmark).resize({ width: 640 }).webp({ lossless: true }).toFile(path.join(out, 'wordmark.webp'));
 await sharp(symbol).resize({ width: 512 }).png().toFile(path.join(out, 'symbol-ink.png'));
 // Standard one-color/reversed derivatives keep the exact source alpha silhouette.
 async function tint(input, rgb, width) {
@@ -28,10 +22,7 @@ async function tint(input, rgb, width) {
   for (let i = 0; i < data.length; i += 4) { data[i] = rgb[0]; data[i + 1] = rgb[1]; data[i + 2] = rgb[2]; }
   return sharp(data, { raw: info }).png().toBuffer();
 }
-const mono = await tint(lockup, ink, 960);
-await writeFile(path.join(out, 'logo-ink.png'), mono);
-await sharp(mono).resize({ width: 640 }).webp({ lossless: true }).toFile(path.join(out, 'logo-ink.webp'));
-await writeFile(path.join(out, 'logo-reverse.png'), await tint(lockup, [255, 255, 255], 960));
+await writeFile(path.join(out, 'wordmark-reverse.png'), await tint(wordmark, [255, 255, 255], 960));
 await writeFile(path.join(out, 'symbol-lime.png'), await tint(symbol, [212, 248, 132], 512));
 await writeFile(path.join(out, 'symbol-color.png'), symbolColor);
 await writeFile(path.join(out, 'symbol-transparent.png'), symbolColor);
@@ -93,7 +84,7 @@ frames.forEach((frame, index) => {
 await writeFile(path.join(app, 'favicon.ico'), Buffer.concat([header, ...frames]));
 
 // A quiet, brand-only card; never contains a submitted URL or a receipt token.
-const shareLogo = await sharp(lockup).resize({ width: 820 }).toBuffer();
+const shareWordmark = await sharp(wordmark).resize({ width: 820 }).toBuffer();
 await sharp({ create: { width: 1200, height: 630, channels: 3, background: '#ffffff' } })
-  .composite([{ input: shareLogo, gravity: 'centre' }]).png().toFile(path.join(out, 'social-card.png'));
+  .composite([{ input: shareWordmark, gravity: 'centre' }]).png().toFile(path.join(out, 'social-card.png'));
 console.log('Brand assets generated from approved PNG masters.');
