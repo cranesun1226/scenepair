@@ -2,8 +2,19 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "success" | "warn" | "danger" | "info"; children: ReactNode }) {
-  return <span className={`status-badge tone-${tone}`}>{children}</span>;
+export function Badge({ tone = "neutral", className = "", children }: { tone?: "neutral" | "success" | "warn" | "danger" | "info"; className?: string; children: ReactNode }) {
+  return <span className={`status-badge tone-${tone} ${className}`.trim()}>{children}</span>;
+}
+
+/** 섹션 머리말: 제목·설명·동작을 한 묶음으로 둔다. */
+export function SectionHeader({ title, description, actions, level = 2 }: { title: string; description?: string; actions?: ReactNode; level?: 2 | 3 }) {
+  const Heading = level === 3 ? "h3" : "h2";
+  return <div className="section-header"><div><Heading>{title}</Heading>{description ? <p>{description}</p> : null}</div>{actions}</div>;
+}
+
+/** 빈 상태: `.empty-state` 마크업을 한 곳에서 만든다. */
+export function EmptyState({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+  return <div className="empty-state"><h2>{title}</h2>{description ? <p>{description}</p> : null}{actions ? <div className="empty-actions">{actions}</div> : null}</div>;
 }
 
 /** 데이터 도착 전 최종 영역의 높이를 미리 확보해 레이아웃 이동을 막는다. */
@@ -166,16 +177,17 @@ export function Chips({ label, options, values, onChange, exclusive, noneLabel, 
 }
 
 export function ConfirmDialog({ open, title, description, confirmLabel = "확인", danger, busy, onConfirm, onCancel }: { open: boolean; title: string; description?: string; confirmLabel?: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
-  const confirm = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (open) confirm.current?.focus(); }, [open]);
+  const card = useRef<HTMLDivElement>(null);
+  // 대화상자 자체에 포커스를 둔다. 확인 버튼에 두면 터치로 열 때도 포커스 링이 남고 Enter 오작동 위험이 있다.
+  useEffect(() => { if (open) card.current?.focus({ preventScroll: true }); }, [open]);
   if (!open) return null;
   return <div className="modal-overlay" onKeyDown={event => { if (event.key === "Escape") onCancel(); }} onClick={onCancel}>
-    <div className="modal-card" role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
+    <div ref={card} tabIndex={-1} className="modal-card" role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
       <h3>{title}</h3>
       {description ? <p>{description}</p> : null}
       <div className="modal-actions">
         <button className="button quiet" onClick={onCancel}>취소</button>
-        <button ref={confirm} className={danger ? "button danger" : "button primary"} disabled={busy} onClick={onConfirm}>{confirmLabel}</button>
+        <button className={danger ? "button danger" : "button primary"} disabled={busy} onClick={onConfirm}>{confirmLabel}</button>
       </div>
     </div>
   </div>;

@@ -47,7 +47,7 @@ export function FeeRangePicker({ label, value, onChange, disabled, resetLabel }:
 
   return <div className="chip-field">
     <Chips label={label} options={FEE_BOUNDARIES} values={current} onChange={toggle} disabled={disabled} />
-    <p className="small-muted">경계 숫자 2개를 고르면 최소·최대로 들어갑니다.{summary ? ` 현재: ${summary}` : ""}{resetLabel ? <> <button type="button" className="inline-action" disabled={disabled || (!current.length && value.min === "" && value.max === "")} onClick={() => { setPicks(null); onChange({ min: "", max: "" }); }}>{resetLabel}</button></> : null}</p>
+    <p className="small-muted">경계 숫자 2개를 고르면 최소·최대로 들어갑니다.{summary ? <span role="status"> 현재: {summary}</span> : ""}{resetLabel ? <> <button type="button" className="inline-action" disabled={disabled || (!current.length && value.min === "" && value.max === "")} onClick={() => { setPicks(null); onChange({ min: "", max: "" }); }}>{resetLabel}</button></> : null}</p>
     <label className="consent"><input type="checkbox" className="check" checked={manual} disabled={disabled} onChange={e => setManual(e.target.checked)} /><span>직접 입력</span></label>
     {manual ? <div className="range-inputs">
       <input type="number" min="0" inputMode="numeric" placeholder="최소 (원)" aria-label={`${label} 최소`} disabled={disabled} value={value.min} onChange={e => { setPicks(null); onChange({ ...value, min: e.target.value }); }} />

@@ -31,6 +31,8 @@
 | `auth_logged_out` | `matching/views.py` `business_logout`, `creators/views.py` `signout` | `surface`, `role` | 세션 파기 전 캡처 |
 | `auth_withdrawn` | `accounts/views.py` `withdraw` | `surface`, `role` | 세션 파기 전 캡처 |
 | `creator_youtube_connected` | `creators/views.py` `confirm_connection` | `surface`, `channel_count` | 채널 ID는 싣지 않음 |
+| `creator_matching_onboarded` | `matching/views.py` `save_collaboration` (비노출→노출 전환) | `surface`, `role=creator`, `ppl_types` | 유형 코드 목록만. 금액·채널 ID 제외. 조건 수정 저장에서는 찍지 않음 |
+| `creator_matching_paused` | `matching/views.py` `clear_collaboration` (노출 중단) | `surface`, `role=creator` | 조건 전체 삭제 + 기업 노출 중단, 직접 거래의 미확정 지원·관심 철회 |
 | `advertiser_waitlist_submitted` | `matching/views.py` `submit_waitlist` | `surface` | 재신청이면 다시 찍힘 |
 | `business_verified` | `matching/admin.py` 기업 승인 저장 | `surface=advertiser`, `role=business` | 귀속은 기업 유저 |
 | `campaign_published` | `matching/views.py` `publish_campaign` (공개) | `surface`, `budget_min`, `budget_max`, `desired_ppl_type?`, `campaign_id` | 제목·브랜드·URL 제외. `desired_ppl_type`은 `BRANDED`·`PLANNED`·`SIMPLE`·`SHORTS` 중 하나이며 없으면 생략 |

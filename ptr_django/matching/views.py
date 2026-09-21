@@ -76,7 +76,7 @@ from .discovery import (
     price_contains_q,
     subscriber_count,
 )
-from .forms import BusinessForm, CampaignForm, CollaborationForm, clean_ppl_prices
+from .forms import BusinessForm, CampaignForm, clean_ppl_prices
 from .models import (
     Block,
     BusinessAccount,
@@ -99,6 +99,7 @@ from .services import (
     VISIBLE_OFFERS,
     blocked_between,
     business_reputation,
+    channel_participating,
     close_dormant_pitch_shell,
     confirm_if_approved,
     cpv,
@@ -423,18 +424,36 @@ def campaign_consultation(request, campaign_id):
     require_verified_business(request.user)
     campaign = Campaign.objects.get(pk=campaign_id, business__user=request.user)
     before = request.GET.get("before")
+    after = request.GET.get("after")
     try:
         before_id = int(before) if before else 0
+        after_id = int(after) if after else 0
     except ValueError:
         raise ValidationError("메시지 위치를 확인해 주세요.") from None
     query = campaign.consultation_messages
     if before_id:
-        query = query.filter(id__lt=before_id)
-    messages = list(query.order_by("-id")[:100])[::-1]
+        messages = list(
+            query.filter(id__lt=before_id).order_by("-id")[: rooms.ROOM_PAGE_SIZE]
+        )[::-1]
+        has_more = bool(
+            messages
+            and campaign.consultation_messages.filter(id__lt=messages[0].pk).exists()
+        )
+    elif after_id:
+        messages = list(
+            query.filter(id__gt=after_id).order_by("id")[: rooms.ROOM_CATCHUP_PAGE_SIZE]
+        )
+        has_more = False
+    else:
+        messages = list(query.order_by("-id")[: rooms.ROOM_PAGE_SIZE])[::-1]
+        has_more = bool(
+            messages
+            and campaign.consultation_messages.filter(id__lt=messages[0].pk).exists()
+        )
     cursor = CampaignReadCursor.objects.filter(campaign=campaign, user=request.user).first()
     return JsonResponse({
         "messages": [consultation_message_data(item, request.user) for item in messages],
-        "has_more": bool(messages and campaign.consultation_messages.filter(id__lt=messages[0].pk).exists()),
+        "has_more": has_more,
         "last_id": campaign.consultation_messages.order_by("-id").values_list("id", flat=True).first() or 0,
         "last_read": cursor.last_read_id if cursor else 0,
         "open": campaign.status not in (Campaign.Status.DRAFT, Campaign.Status.CLOSED, Campaign.Status.COMPLETED),
@@ -604,7 +623,6 @@ def creator_queryset(user):
         Channel.objects.select_related("collaboration")
         .filter(
             status="CONNECTED",
-            collaboration__available=True,
             collaboration__consented_at__isnull=False,
             collaboration__prices__isnull=False,
         )
@@ -621,7 +639,6 @@ def price_queryset(user):
         CollaborationPrice.objects.select_related("profile__channel")
         .filter(
             profile__channel__status="CONNECTED",
-            profile__available=True,
             profile__consented_at__isnull=False,
         )
         .exclude(profile__channel__user=user)
@@ -799,8 +816,7 @@ def propose_creator(request):
         raise ValidationError("본인 채널에는 제안할 수 없습니다.")
     if blocked_between(request.user.pk, channel.user_id):
         raise ValidationError("차단 관계인 크리에이터에게는 제안할 수 없습니다.")
-    profile = CollaborationProfile.objects.filter(channel=channel, available=True).first()
-    if channel.status != "CONNECTED" or not profile or not profile.consented_at:
+    if channel.status != "CONNECTED" or not channel_participating(channel):
         raise ValidationError("협업에 참여 중인 채널에만 제안할 수 있습니다.")
     fee_min, fee_max = clean_fee_range(data, "proposed_fee", "제안 보수")
     ppl_type = clean_optional_ppl_type(data)
@@ -870,7 +886,9 @@ def market_item(campaign, mine, reputations):
     application = mine.get(campaign.pk)
     return {
         **campaign_data(campaign),
+        "company_id": campaign.business_id,
         "company_name": campaign.business.name,
+        "company_website": campaign.business.website,
         "company_verification": campaign.business.get_status_display(),
         "company_reputation": reputations.get(campaign.business_id),
         "my_application": (
@@ -1121,8 +1139,7 @@ def pitch_company(request, business_id):
     except (ValueError, AttributeError, TypeError):
         raise ValidationError("역제안할 채널을 선택해 주세요.") from None
     channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
-    profile = CollaborationProfile.objects.filter(channel=channel, available=True).first()
-    if channel.status != "CONNECTED" or not profile or not profile.consented_at:
+    if channel.status != "CONNECTED" or not channel_participating(channel):
         raise ValidationError("연결된 채널의 매칭 참여 조건을 먼저 저장해 주세요.")
     client_key = str(data.get("client_key", "")).strip()
     if not client_key or len(client_key) > 64:
@@ -1297,8 +1314,7 @@ def apply_campaign(request, campaign_id):
     except (ValueError, AttributeError, TypeError):
         raise ValidationError("지원할 채널을 선택해 주세요.") from None
     channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
-    profile = CollaborationProfile.objects.filter(channel=channel, available=True).first()
-    if channel.status != "CONNECTED" or not profile or not profile.consented_at:
+    if channel.status != "CONNECTED" or not channel_participating(channel):
         raise ValidationError("연결된 채널의 매칭 참여 조건을 먼저 저장해 주세요.")
     day_ago = timezone.now() - timedelta(days=1)
     if (
@@ -1365,18 +1381,15 @@ def collaboration(request, channel_id):
     require_verified_creator(request.user)
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     profile, _ = CollaborationProfile.objects.get_or_create(channel=channel)
+    prices = {item.ppl_type: item.amount for item in profile.prices.all()}
+    exposed = bool(prices) and profile.consented_at is not None
     return JsonResponse(
         {
             "profile": {
-                "available": profile.available,
-                "eligible": (
-                    channel.status == "CONNECTED"
-                    and profile.available
-                    and profile.consented_at is not None
-                ),
-                "prices": {
-                    item.ppl_type: item.amount for item in profile.prices.all()
-                },
+                # 구 클라이언트 호환용 파생값. 확정가 유무가 곧 참여 의사다.
+                "available": exposed,
+                "eligible": channel.status == "CONNECTED" and exposed,
+                "prices": prices,
             }
         }
     )
@@ -1390,27 +1403,145 @@ def save_collaboration(request, channel_id):
     channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
     profile, _ = CollaborationProfile.objects.get_or_create(channel=channel)
     data = body(request)
-    profile = form_instance(CollaborationForm(data, instance=profile))
-    if profile.available:
-        if channel.status != "CONNECTED":
-            raise ValidationError("연결된 채널에서만 매칭에 참여할 수 있습니다.")
-        prices = clean_ppl_prices(data.get("prices"))
-        profile.consented_at = timezone.now()
-        profile.save()
-        profile.prices.all().delete()
-        CollaborationPrice.objects.bulk_create(
-            [
-                CollaborationPrice(profile=profile, ppl_type=code, amount=amount)
-                for code, amount in prices.items()
-            ]
+    if channel.status != "CONNECTED":
+        raise ValidationError("연결된 채널에서만 매칭에 참여할 수 있습니다.")
+    prices = clean_ppl_prices(data.get("prices"))
+    was_exposed = profile.consented_at is not None and profile.prices.exists()
+    profile.available = True
+    profile.consented_at = timezone.now()
+    if profile.onboarded_at is None:
+        profile.onboarded_at = timezone.now()
+    profile.save()
+    profile.prices.all().delete()
+    CollaborationPrice.objects.bulk_create(
+        [
+            CollaborationPrice(profile=profile, ppl_type=code, amount=amount)
+            for code, amount in prices.items()
+        ]
+    )
+    if not was_exposed:
+        capture_event(request, "creator_matching_onboarded", {"ppl_types": sorted(prices)})
+    return JsonResponse({"ok": True})
+
+
+@surface_api("creator")
+@require_POST
+@transaction.atomic
+def clear_collaboration(request, channel_id):
+    """노출 중단과 미확정 기업 공유 회수. 가격 삭제는 복원되지 않는다."""
+    require_verified_creator(request.user)
+    channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
+    profile, _ = CollaborationProfile.objects.select_for_update().get_or_create(
+        channel=channel
+    )
+    # Offer actions lock their own row. Serialize on the offer rows before checking
+    # status; leave campaign audit writes until after commit to avoid lock inversion.
+    channel_offers = list(
+        MatchOffer.objects.select_for_update(of=("self",))
+        .select_related("campaign__business")
+        .filter(channel=channel)
+        .order_by("pk")
+    )
+    if any(
+        offer.status == "SELECTED" and offer.campaign.mode == Campaign.Mode.DIRECT
+        for offer in channel_offers
+    ):
+        raise ValidationError(
+            "협의 중인 직접 거래가 있어 노출을 중단할 수 없습니다."
+            " 먼저 해당 제안을 철회한 뒤 중단해 주세요."
         )
-    else:
-        # 확정가는 남기고 노출만 끈다. 다시 켜면 기존 가격 그대로 복귀한다.
-        profile.consented_at = None
-        profile.save()
-        MatchOffer.objects.filter(channel=channel).update(
-            shared_fields=[], share_consented_at=None, creator_contact_consent=False
+    offers_to_handoff = [
+        offer
+        for offer in channel_offers
+        if offer.status in VISIBLE_OFFERS
+        and offer.status != "CONFIRMED"
+        and offer.share_consented_at is not None
+    ]
+    was_exposed = profile.consented_at is not None and profile.prices.exists()
+    handoff_campaign_ids = set()
+    pitch_campaign_ids = set()
+    profile.available = False
+    profile.consented_at = None
+    profile.save()
+    profile.prices.all().delete()
+    direct_withdrawn_at = timezone.now()
+    for offer in offers_to_handoff:
+        direct = offer.campaign.mode == Campaign.Mode.DIRECT
+        if direct and offer.status in ("APPLIED", "INTERESTED"):
+            offer.status = "WITHDRAWN"
+            offer.business_contact_consent = False
+            offer.business_approved_version = 0
+            offer.creator_approved_version = 0
+            offer.updated_at = direct_withdrawn_at
+            offer.save(
+                update_fields=[
+                    "status",
+                    "business_contact_consent",
+                    "business_approved_version",
+                    "creator_approved_version",
+                    "updated_at",
+                ]
+            )
+            if offer.source == "CREATOR_PITCHED":
+                pitch_campaign_ids.add(offer.campaign_id)
+        if direct:
+            message = (
+                "크리에이터가 역제안과 정보 공유를 철회했습니다."
+                if offer.source == "CREATOR_PITCHED"
+                else "크리에이터가 정보 공유와 지원을 철회했습니다. 다른 후보와 협의할 수 있습니다."
+            )
+        else:
+            message = "유튜버가 후보 정보 공유를 철회했습니다. 포투런이 진행 여부를 확인합니다."
+        notify(
+            offer.campaign.business.user,
+            "business",
+            message,
+            target=f"campaign:{offer.campaign_id}",
         )
+        handoff_campaign_ids.add(offer.campaign_id)
+    # 확정된 협업은 공유 철회 대상이 아니다.
+    MatchOffer.objects.filter(channel=channel).exclude(status="CONFIRMED").update(
+        shared_fields=[],
+        share_consented_at=None,
+        creator_contact_consent=False,
+        business_contact_consent=False,
+    )
+    if was_exposed:
+        capture_event(request, "creator_matching_paused")
+    if handoff_campaign_ids:
+        def record_handoffs():
+            for campaign_id in sorted(handoff_campaign_ids):
+                business_id = Campaign.objects.filter(pk=campaign_id).values_list(
+                    "business_id", flat=True
+                ).first()
+                if business_id is None:
+                    continue
+                # Business endpoints lock BusinessAccount before Campaign.
+                # Keep that order while re-fetching so an admin edit cannot be
+                # overwritten and an OperationLog FK check cannot deadlock.
+                with transaction.atomic():
+                    business = BusinessAccount.objects.select_for_update().filter(
+                        pk=business_id
+                    ).first()
+                    if business is None:
+                        continue
+                    campaign = (
+                        Campaign.objects.select_for_update(of=("self",))
+                        .filter(pk=campaign_id, business=business)
+                        .first()
+                    )
+                    if campaign is None:
+                        continue
+                    log(
+                        request.user,
+                        "크리에이터 매칭 중단으로 후보 정보 공유 회수",
+                        campaign=campaign,
+                        business=business,
+                    )
+                    if campaign.pk in pitch_campaign_ids:
+                        close_dormant_pitch_shell(campaign)
+
+        transaction.on_commit(record_handoffs, robust=True)
     return JsonResponse({"ok": True})
 
 
@@ -1456,10 +1587,9 @@ def room_summary(offer, user):
 
 def offer_data(offer, side, user=None):
     effective_schedule, pending_schedule = schedule_state(offer, side)
-    profile = CollaborationProfile.objects.filter(channel=offer.channel, available=True).first()
     sharing = (
         offer.share_consented_at
-        and profile
+        and channel_participating(offer.channel)
         and offer.channel.status == "CONNECTED"
         and offer.campaign.business.verified
     )
@@ -1665,8 +1795,7 @@ def offer_action_view(side):
                 analytics_event = "offer_declined"
             else:
                 analytics_event, analytics_props = "offer_responded", {"response": action}
-                profile = CollaborationProfile.objects.get(channel=offer.channel, available=True)
-                if offer.channel.status != "CONNECTED" or not profile.consented_at:
+                if offer.channel.status != "CONNECTED" or not channel_participating(offer.channel):
                     raise ValidationError("매칭 참여와 채널 연결을 확인해 주세요.")
                 fee = clean_exact_fee(data, "희망 보수")
                 ppl_type = clean_ppl_type(data)
@@ -1718,9 +1847,7 @@ def offer_action_view(side):
                     "한 번에 한 후보와 협의를 진행합니다. 변경은 포투런에 요청해 주세요."
                 )
             if (
-                not CollaborationProfile.objects.filter(
-                    channel=offer.channel, available=True
-                ).exists()
+                not channel_participating(offer.channel)
                 or offer.channel.status != "CONNECTED"
             ):
                 raise ValidationError("유튜버의 참여 조건을 다시 확인해야 합니다.")
@@ -1739,6 +1866,11 @@ def offer_action_view(side):
         elif side == "business" and action in ["shortlist", "decline"]:
             if offer.status != "APPLIED":
                 raise ValidationError("검토 대기 중인 지원에만 사용할 수 있습니다.")
+            if action == "shortlist" and (
+                offer.channel.status != "CONNECTED"
+                or not channel_participating(offer.channel)
+            ):
+                raise ValidationError("유튜버의 참여 조건을 다시 확인해야 합니다.")
             pitched = offer.source == "CREATOR_PITCHED"
             if action == "decline":
                 offer.status = "DECLINED"
@@ -1784,11 +1916,18 @@ def offer_action_view(side):
         elif side == "creator" and action == "update_application":
             if offer.status != "APPLIED":
                 raise ValidationError("검토 대기 중인 지원만 수정할 수 있습니다.")
+            if (
+                offer.channel.status != "CONNECTED"
+                or not channel_participating(offer.channel)
+            ):
+                raise ValidationError("연결된 채널의 매칭 참여 조건을 먼저 저장해 주세요.")
             fee, ppl_type, idea, schedule, fields = clean_application_pitch(data)
             offer.creator_fee = fee
             offer.ppl_type = ppl_type
             offer.idea, offer.available_schedule = idea, schedule
             offer.shared_fields = fields
+            # 수정은 공유 재확인이다. 중단 후 재개한 지원도 다시 기업에 보인다.
+            offer.share_consented_at = timezone.now()
             notify(
                 campaign.business.user,
                 "business",
@@ -1818,6 +1957,15 @@ def offer_action_view(side):
                 raise ValidationError("협의 중인 후보의 최종 조건만 제안할 수 있습니다.")
             if campaign.mode != "DIRECT":
                 raise ValidationError("최종 조건은 포투런이 등록합니다.")
+            if (
+                offer.channel.status != "CONNECTED"
+                or not channel_participating(offer.channel)
+            ):
+                raise ValidationError(
+                    "유튜버의 참여 조건을 다시 확인해야 합니다."
+                    if side == "business"
+                    else "채널 연결과 매칭 참여를 확인해 주세요."
+                )
             terms = str(data.get("final_terms", "")).strip()
             if not terms or len(terms) > 5000:
                 raise ValidationError("최종 조건을 1~5000자로 입력해 주세요.")
@@ -1842,13 +1990,15 @@ def offer_action_view(side):
                 or int(data.get("terms_version", -1)) != offer.terms_version
             ):
                 raise ValidationError("최종 조건이 변경되었습니다. 최신 내용을 확인해 주세요.")
-            if side == "creator" and (
+            if (
                 offer.channel.status != "CONNECTED"
-                or not CollaborationProfile.objects.filter(
-                    channel=offer.channel, available=True
-                ).exists()
+                or not channel_participating(offer.channel)
             ):
-                raise ValidationError("채널 연결과 매칭 참여를 확인해 주세요.")
+                raise ValidationError(
+                    "유튜버의 참여 조건을 다시 확인해야 합니다."
+                    if side == "business"
+                    else "채널 연결과 매칭 참여를 확인해 주세요."
+                )
             if side == "business":
                 offer.business_approved_version = offer.terms_version
             else:
@@ -1872,6 +2022,16 @@ def offer_action_view(side):
         elif action == "contact":
             if offer.status not in ["SELECTED", "CONFIRMED"]:
                 raise ValidationError("협의 중인 후보와만 연락처 공유를 승인할 수 있습니다.")
+            # 철회는 언제나 허용하고, 승인만 참여 조건을 요구한다.
+            if data.get("consent") is True and (
+                offer.channel.status != "CONNECTED"
+                or not channel_participating(offer.channel)
+            ):
+                raise ValidationError(
+                    "유튜버의 참여 조건을 다시 확인해야 합니다."
+                    if side == "business"
+                    else "채널 연결과 매칭 참여를 확인해 주세요."
+                )
             if data.get("consent") is True:
                 preference = (
                     ContactPreference.objects.filter(user=request.user, email_verified=True)
@@ -2438,18 +2598,51 @@ def room_events_view(side):
     return view
 
 
+NOTIFICATION_PAGE_SIZE = 30
+
+
 def notifications_view(side):
     @surface_api(side)
     @require_GET
     def view(request):
         require_console_access(request.user, side)
+        before = request.GET.get("before")
+        after = request.GET.get("after")
+        try:
+            before_id = int(before) if before else 0
+            after_id = int(after) if after else 0
+        except (TypeError, ValueError):
+            raise ValidationError("알림 위치를 확인해 주세요.") from None
+        query = Notification.objects.filter(user=request.user, surface=side).order_by("-id")
+        unread_count = query.filter(read_at__isnull=True).count()
+        if before_id:
+            page = list(
+                query.filter(id__lt=before_id).values(
+                    "id", "text", "target", "read_at", "created_at"
+                )[: NOTIFICATION_PAGE_SIZE + 1]
+            )
+            has_more = len(page) > NOTIFICATION_PAGE_SIZE
+        elif after_id:
+            page = list(
+                query.filter(id__gt=after_id)
+                .order_by("id")
+                .values("id", "text", "target", "read_at", "created_at")[
+                    : NOTIFICATION_PAGE_SIZE + 1
+                ]
+            )
+            has_more = False
+        else:
+            page = list(
+                query.values("id", "text", "target", "read_at", "created_at")[
+                    : NOTIFICATION_PAGE_SIZE + 1
+                ]
+            )
+            has_more = len(page) > NOTIFICATION_PAGE_SIZE
         return JsonResponse(
             {
-                "notifications": list(
-                    Notification.objects.filter(user=request.user, surface=side)
-                    .order_by("-created_at")
-                    .values("id", "text", "target", "read_at", "created_at")[:100]
-                )
+                "notifications": page[:NOTIFICATION_PAGE_SIZE],
+                "has_more": has_more,
+                "unread_count": unread_count,
             }
         )
 

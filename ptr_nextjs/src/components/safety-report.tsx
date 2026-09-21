@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { matchingApi, type SafetyBlock } from "@/lib/matching-api";
 import { REPORT_REASONS, validateReportInput } from "@/lib/safety";
-import { Select } from "./ui";
+import { EmptyState, SectionHeader, Select } from "./ui";
 
 export function ReportButton({ offerId, side, csrf }: { offerId: string; side: "business" | "creator"; csrf: string }) {
   const [open, setOpen] = useState(false);
@@ -83,9 +83,8 @@ export function BlockList({ side, csrf }: { side: "business" | "creator"; csrf: 
     finally { setBusy(false); }
   }
 
-  return <section className="report-section settings"><h2>차단</h2>
+  return <section className="report-section settings"><SectionHeader title="차단" description="차단하면 상대방의 캠페인이 목록에 보이지 않고 서로 새로 지원할 수 없습니다. 이미 오간 지원·대화 기록은 보관됩니다." />
     {error ? <div role="alert" className="notice">{error}</div> : null}
-    {blocks.length ? <div className="card-list">{blocks.map(block => <div className="document-row" key={block.id}><span>{block.display}</span><button className="button quiet" disabled={busy} onClick={() => void unblock(block.id)}>차단 해제</button></div>)}</div> : <p className="small-muted">차단한 상대방이 없습니다.</p>}
-    <p className="small-muted">차단하면 상대방의 캠페인이 목록에 보이지 않고 서로 새로 지원할 수 없습니다. 이미 오간 지원·대화 기록은 보관됩니다.</p>
+    {blocks.length ? <div className="card-list">{blocks.map(block => <div className="document-row" key={block.id}><span>{block.display}</span><button className="button quiet" disabled={busy} onClick={() => void unblock(block.id)}>차단 해제</button></div>)}</div> : <EmptyState title="차단한 상대방이 없습니다" description="차단한 상대방이 이곳에 표시됩니다." />}
   </section>;
 }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type QuickPhrase, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
 import { BlockButton, ReportButton } from "./safety-report";
-import { Badge } from "./ui";
+import { Badge, EmptyState, LoadingBlock } from "./ui";
 
 const STEPS: { key: string; label: string }[] = [
   { key: "NONE", label: "조건 협의" },
@@ -168,7 +168,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
     setBusy(true); setError("");
     try {
       const result = await matchingApi<{ room: Room }>(`${prefix}/offers/${offer.id}/room/progress/`, csrf, { action, ...data });
-      // 응답은 최근 100개만 담으므로 불러온 과거 메시지는 앞에 이어 붙인다.
+      // 응답은 최근 50개만 담으므로 불러온 과거 메시지는 앞에 이어 붙인다.
       setRoom(previous => {
         if (!previous) return result.room;
         const known = new Set(result.room.messages.map(item => item.id));
@@ -243,7 +243,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
     } catch (e) { setError((e as Error).message); }
   }
 
-  if (!room) return <p role="status" className="small-muted">채팅방을 불러오고 있습니다…</p>;
+  if (!room) return <LoadingBlock label="채팅방을 불러오고 있습니다…" />;
 
   const stepIndex = Math.max(0, STEPS.findIndex(step => step.key === room.progress));
   const dockActions = room.actions.filter(action => ACTION_LABELS[action]);
@@ -262,7 +262,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
     <div className="room-messages ph-no-capture" ref={scrollRef}>
       {room.has_more ? <button type="button" className="room-older" disabled={busy} onClick={() => void loadOlder()}>이전 메시지 더 보기</button> : null}
       {room.messages.map(message => <RoomEntry key={message.id} message={message} unreadMarker={firstUnread === message.id} peerUnread={message.mine && message.id > room.peer_last_read} fileHref={fileHref} />)}
-      {!room.messages.length ? <p className="room-empty">아직 대화가 없습니다. 첫 메시지를 보내 보세요.</p> : null}
+      {!room.messages.length ? <EmptyState title="아직 대화가 없습니다" description="첫 메시지를 보내 보세요." /> : null}
     </div>
     <RoomState room={room} side={side} busy={busy} onAct={act} />
     {dockActions.length ? <div className="room-actions">

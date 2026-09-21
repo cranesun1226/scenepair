@@ -1,16 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createSkipFirstRun } from "@/lib/skip-first-run";
 import { number } from "@/lib/creator-api";
 import type { Campaign, Offer } from "@/lib/matching-api";
 import { feeRangeLabel } from "@/lib/matching-options";
 import { creatorFeeSummary } from "./matching-shared";
 import { offerStage } from "@/lib/thread-format";
 import { ConsultationRoom } from "./collaboration-workspace";
-import { Badge, CAMPAIGN_TONES } from "./ui";
+import { Badge, CAMPAIGN_TONES, EmptyState, SectionHeader } from "./ui";
 
 const PUBLISH_HIDDEN = ["DRAFT", "NEEDS_INFO", "AGREED", "CLOSED", "COMPLETED"];
 const CLOSE_HIDDEN = ["AGREED", "CLOSED", "COMPLETED"];
+/** 종료 그룹으로 접어 두는 의뢰 상태. 목록 하단에 모아 둔다. */
+const DONE_CAMPAIGN_STATUSES = ["AGREED", "CLOSED", "COMPLETED"];
+const APPLICANT_PAGE_SIZE = 20;
 
 function counts(offers: Offer[], campaignId: string) {
   const related = offers.filter(offer => offer.campaign.id === campaignId);
@@ -22,12 +26,15 @@ function counts(offers: Offer[], campaignId: string) {
 }
 
 function ApplicantList({ campaignId, offers, onOpenThread }: { campaignId: string; offers: Offer[]; onOpenThread: (id: string) => void }) {
+  const [visible, setVisible] = useState(APPLICANT_PAGE_SIZE);
+  useEffect(() => setVisible(APPLICANT_PAGE_SIZE), [campaignId]);
   const related = offers
     .filter(offer => offer.campaign.id === campaignId)
     .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
   if (!related.length) return <p className="small-muted">아직 지원·제안 내역이 없습니다.</p>;
+  const shown = related.slice(0, visible);
   return <div className="request-applicants"><h4>지원·제안 {related.length}건</h4>
-    <ul className="action-list">{related.map(offer => {
+    <ul className="action-list">{shown.map(offer => {
       const stage = offerStage(offer.status);
       const fee = creatorFeeSummary(offer) || feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max);
       return <li key={offer.id}><button type="button" className="action-item" onClick={() => onOpenThread(`offer:${offer.id}`)}>
@@ -35,6 +42,7 @@ function ApplicantList({ campaignId, offers, onOpenThread }: { campaignId: strin
         <span className="action-item-go">채팅 열기 →</span>
       </button></li>;
     })}</ul>
+    {shown.length < related.length ? <div className="form-actions"><button type="button" className="button quiet" onClick={() => setVisible(previous => previous + APPLICANT_PAGE_SIZE)}>더 보기 ({shown.length}/{related.length})</button></div> : null}
   </div>;
 }
 
@@ -52,6 +60,7 @@ export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, on
   highlightRequestId?: string;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
+  const [shouldToggleScroll] = useState(createSkipFirstRun);
   const [selected, setSelected] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("request") || "");
   const [mobileDetail, setMobileDetail] = useState(false);
   const [error, setError] = useState("");
@@ -80,27 +89,44 @@ export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, on
   }, [selected]);
 
   useEffect(() => {
+    // 마운트 때는 탭 전환의 최상단 스크롤을 유지하고 목록·상세 전환 때만 스크롤한다.
+    if (!shouldToggleScroll()) return;
     if (window.matchMedia("(max-width: 700px)").matches) sectionRef.current?.scrollIntoView({ block: "start" });
-  }, [mobileDetail]);
+  }, [mobileDetail, shouldToggleScroll]);
 
   const current = campaigns.find(campaign => campaign.id === selected) || null;
+  const active = campaigns.filter(campaign => !DONE_CAMPAIGN_STATUSES.includes(campaign.status));
+  const done = campaigns.filter(campaign => DONE_CAMPAIGN_STATUSES.includes(campaign.status));
+  const [doneOpen, setDoneOpen] = useState(false);
+  const doneSelected = done.some(campaign => campaign.id === selected);
+  // 종료된 의뢰가 선택되면(딥링크 등) 종료 그룹을 펼쳐 선택을 보이게 한다.
+  useEffect(() => { if (doneSelected) setDoneOpen(true); }, [doneSelected]);
+
+  function renderRow(campaign: Campaign) {
+    const count = counts(offers, campaign.id);
+    const consultationUnread = campaign.consultation?.unread || 0;
+    return <button key={campaign.id} type="button" aria-pressed={campaign.id === selected} className={campaign.id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(campaign.id); setMobileDetail(true); setError(""); }}>
+      <span className="market-row-main">
+        <strong>{campaign.title || campaign.brand || "작성 중인 의뢰"}</strong>
+        <small>{campaign.status_label} · {campaign.mode === "DIRECT" ? "직접 거래" : "포투런 상담"}{campaign.origin === "PITCH" ? " · 역제안" : ""}</small>
+      </span>
+      <span className="market-row-meta">
+        <span>지원 {count.applied} · 제안 {count.proposed} · 협의 {count.talking}</span>
+        {consultationUnread > 0 ? <em>새 상담 {consultationUnread}</em> : null}
+      </span>
+    </button>;
+  }
 
   return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="내 의뢰">
-    <div className="page-header-actions"><button className="button primary" onClick={onNew}>+ 새 의뢰</button></div>
+    <SectionHeader title="내 의뢰" description={campaigns.length ? "의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다." : undefined} actions={<button className="button primary" onClick={onNew}>+ 새 의뢰</button>} />
     {error ? <div role="alert" className="notice">{error}</div> : null}
-    {!campaigns.length ? <div className="empty-report"><p>아직 작성한 의뢰가 없습니다.</p><p>의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다.</p><button className="button primary" onClick={onNew}>새 의뢰 작성</button></div> : <div className="market-layout">
+    {!campaigns.length ? <EmptyState title="아직 작성한 의뢰가 없습니다" description="의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다." actions={<button className="button primary" onClick={onNew}>새 의뢰 작성</button>} /> : <div className="market-layout">
       <div className="market-list" role="group" aria-label="내 의뢰 목록">
-        <p className="small-muted">내 의뢰 {number(campaigns.length)}건</p>
-        {campaigns.map(campaign => {
-          const count = counts(offers, campaign.id);
-          return <button key={campaign.id} type="button" aria-pressed={campaign.id === selected} className={campaign.id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(campaign.id); setMobileDetail(true); setError(""); }}>
-            <strong>{campaign.title || campaign.brand || "작성 중인 의뢰"}</strong>
-            <small>{campaign.status_label} · {campaign.mode === "DIRECT" ? "직접 거래" : "포투런 상담"}{campaign.origin === "PITCH" ? " · 역제안" : ""}</small>
-            <span>지원 {count.applied} · 제안 {count.proposed} · 협의 {count.talking}{campaign.consultation && campaign.consultation.unread > 0 ? ` · 새 상담 ${campaign.consultation.unread}` : ""}</span>
-          </button>;
-        })}
+        <p className="small-muted">진행 중 {number(active.length)}건{done.length ? ` · 종료 ${number(done.length)}건` : ""}</p>
+        {active.map(renderRow)}
+        {done.length ? <details open={doneOpen} onToggle={e => setDoneOpen((e.target as HTMLDetailsElement).open)}><summary className="small-muted">종료된 의뢰 {done.length}건</summary>{done.map(renderRow)}</details> : null}
       </div>
-      {current ? <article className="matching-card market-detail">
+      {current ? <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" onClick={() => setMobileDetail(false)}>← 의뢰 목록</button>
         <div className="card-heading"><div><p className="eyebrow">{current.origin === "PITCH" ? "역제안 접수" : current.mode === "DIRECT" ? "직접 거래" : "포투런 상담"}</p><h3>{current.title || current.brand || "작성 중인 의뢰"}</h3></div><Badge tone={CAMPAIGN_TONES[current.status] || "neutral"}>{current.status_label}</Badge></div>
         <dl className="detail-list">{[["브랜드", current.brand], ["희망 PPL 유형", current.desired_ppl_type_label || "미정"], ["희망 일정", current.schedule || "협의 중"], ["공개 상태", current.origin === "PITCH" ? "역제안 전용(비공개)" : current.mode === "DIRECT" ? (current.published_at ? "크리에이터 공개 중" : "비공개") : "운영 중재"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>

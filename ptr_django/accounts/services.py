@@ -61,6 +61,8 @@ def anonymize_for_withdrawal(user):
     QuickPhrase.objects.filter(user=user).delete()
     CollaborationProfile.objects.filter(channel__user=user).update(
         available=False,
+        consented_at=None,
+        onboarded_at=None,
         minimum_fee=0,
         maximum_fee=None,
         categories="",

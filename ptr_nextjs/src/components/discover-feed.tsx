@@ -4,12 +4,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { channelTitle, number, timestamp, type Channel } from "@/lib/creator-api";
 import { matchingApi, type Collaboration, type DirectoryCompany, type DiscoverItem, type MarketCampaign, type Offer } from "@/lib/matching-api";
 import { collaborationGate, type CollaborationCheck } from "@/lib/collaboration-eligibility";
+import { isKeyboardActivation } from "@/lib/focus-origin";
+import { createSkipFirstRun } from "@/lib/skip-first-run";
+import { DISCOVER_PARAM_KEYS, currentMarketParams, readMarketParams, serializeMarketParams, writeMarketParams, type MarketUrlState } from "@/lib/market-params";
 import { PPL_TYPES, feeRangeLabel } from "@/lib/matching-options";
 import { SHARED_DATA_OPTIONS, companyReputationLabel, validateApplicationInput, validatePitchInput } from "@/lib/safety";
 import { isOpenOfferRef } from "@/lib/thread-format";
 import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
-import { Badge, Chips, Select } from "./ui";
+import { useDetailUrl } from "./use-url-tab";
+import { Badge, Chips, EmptyState, Select } from "./ui";
 
 const PAGE_SIZE = 20;
 
@@ -24,6 +28,19 @@ function itemKey(item: DiscoverItem) {
 
 function companyBudget(company: DirectoryCompany) {
   return feeRangeLabel(company.budget_min, company.budget_max) || "협의";
+}
+
+/** 현재 페이지에 없는 드릴다운 대상을 별도 조회 캐시에서 복원한다. */
+function extraItem(selected: string, campaigns: Record<string, MarketCampaign>, companies: Record<number, DirectoryCompany>): DiscoverItem | null {
+  if (selected.startsWith("campaign:")) {
+    const campaign = campaigns[selected.slice("campaign:".length)];
+    return campaign ? { kind: "campaign", campaign } : null;
+  }
+  if (selected.startsWith("company:")) {
+    const company = companies[Number(selected.slice("company:".length))];
+    return company ? { kind: "company", company } : null;
+  }
+  return null;
 }
 
 function ParticipationGuidance({ gate, channelId, onConnectChannel, onConfigureChannel, onRetry }: {
@@ -42,20 +59,27 @@ function ParticipationGuidance({ gate, channelId, onConnectChannel, onConfigureC
 
 export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnectChannel, onConfigureChannel }: { channels: Channel[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onConnectChannel: () => void; onConfigureChannel: (channelId: string) => void }) {
   const sectionRef = useRef<HTMLElement>(null);
-  const detailOpened = useRef(false);
+  const countRef = useRef<HTMLParagraphElement>(null);
+  const pageTurnRef = useRef(false);
+  const toggleFocusTarget = useRef<string | null>(null);
+  const [shouldToggleScroll] = useState(createSkipFirstRun);
   const pitchAttempt = useRef<{ payload: string; key: string } | null>(null);
-  const [keyword, setKeyword] = useState("");
-  const [appliedKeyword, setAppliedKeyword] = useState("");
-  const [budgetRange, setBudgetRange] = useState<FeeRange>({ min: "", max: "" });
-  const [pplFilter, setPplFilter] = useState<string[]>([]);
-  const [ordering, setOrdering] = useState("recent");
-  const [hideContacted, setHideContacted] = useState(false);
-  const [offset, setOffset] = useState(0);
-  const [mobileDetail, setMobileDetail] = useState(false);
+  const [initialParams] = useState(() => typeof window === "undefined" ? null : readMarketParams(new URLSearchParams(window.location.search), ORDERINGS.map(option => option.value), "recent", PPL_TYPES.map(item => item.value)));
+  const [keyword, setKeyword] = useState(initialParams?.keyword || "");
+  const [appliedKeyword, setAppliedKeyword] = useState(initialParams?.keyword || "");
+  const [budgetRange, setBudgetRange] = useState<FeeRange>({ min: initialParams?.min || "", max: initialParams?.max || "" });
+  const [pplFilter, setPplFilter] = useState<string[]>(initialParams?.ppl || []);
+  const [ordering, setOrdering] = useState(initialParams?.ordering || "recent");
+  const [hideContacted, setHideContacted] = useState(initialParams?.hideContacted || false);
+  const [offset, setOffset] = useState(((initialParams?.page || 1) - 1) * PAGE_SIZE);
+  const { selected, setSelected, detailOpen, setDetailOpen, closeDetailView } = useDetailUrl("opportunity");
   const [retry, setRetry] = useState(0);
   const [items, setItems] = useState<DiscoverItem[]>([]);
   const [total, setTotal] = useState(0);
-  const [selected, setSelected] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("opportunity") || "");
+  const [extraCampaigns, setExtraCampaigns] = useState<Record<string, MarketCampaign>>({});
+  const [extraCompanies, setExtraCompanies] = useState<Record<number, DirectoryCompany>>({});
+  const [drilling, setDrilling] = useState(false);
+  const [panelLoading, setPanelLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -81,12 +105,12 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
     if (signal?.aborted) return;
     setItems(data.items);
     setTotal(data.total);
-    setSelected(previous => data.items.some(item => itemKey(item) === previous) ? previous : data.items[0] ? itemKey(data.items[0]) : "");
   }, [appliedKeyword, budgetRange, pplFilter, ordering, hideContacted, offset]);
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setError(""); setItems([]); setSuccess("");
+    // 갱신 중에는 기존 목록을 유지한다. 첫 로딩 때만 목록이 빈다.
+    setLoading(true); setError(""); setSuccess("");
     void reload(controller.signal)
       .catch(e => { if (!controller.signal.aborted) setError((e as Error).message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -94,32 +118,19 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   }, [reload, retry]);
 
   useEffect(() => {
-    const picked = items.find(item => itemKey(item) === selected);
-    setFee("");
-    setPplType(picked?.kind === "campaign" ? picked.campaign.desired_ppl_type || "" : "");
+    setFee(""); setPplType("");
     setIdea(""); setSchedule(""); setShared([]);
   }, [selected]);
 
   useEffect(() => {
-    if (!window.matchMedia("(max-width: 700px)").matches) return;
+    const target = toggleFocusTarget.current;
+    toggleFocusTarget.current = null;
+    // 마운트 때는 최상단 스크롤을 유지하고 목록·상세 전환 때만 스크롤한다.
+    if (!shouldToggleScroll()) return;
     sectionRef.current?.scrollIntoView({ block: "start" });
-    // 목록·상세 전환 때 사라지는 버튼에 갇힌 포커스를 보이는 대상으로 옮긴다.
-    if (!detailOpened.current) {
-      detailOpened.current = true;
-      return;
-    }
-    const target = mobileDetail ? ".market-detail .market-back" : ".market-item.selected";
-    sectionRef.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
-  }, [mobileDetail]);
-
-  useEffect(() => {
-    if (!selected) return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("opportunity") !== selected) {
-      url.searchParams.set("opportunity", selected);
-      window.history.replaceState(null, "", url);
-    }
-  }, [selected]);
+    // 사라지는 버튼에 갇힌 키보드 포커스만 보이는 대상으로 옮긴다.
+    if (target) sectionRef.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+  }, [detailOpen, selected, shouldToggleScroll]);
 
   const connectedChannels = channels.filter(channel => channel.status === "CONNECTED");
   const connectedChannelIds = connectedChannels.map(channel => channel.id);
@@ -157,32 +168,158 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   }, [eligibleChannelKey, connectedChannelKey, channelId]);
 
   function resetPage() {
-    setOffset(0); setMobileDetail(false);
+    toggleFocusTarget.current = null; setOffset(0); setDetailOpen(false);
+    setExtraCampaigns({}); setExtraCompanies({});
   }
 
-  function pick(item: DiscoverItem) {
-    setSelected(itemKey(item)); setMobileDetail(true); setError(""); setSuccess(""); setSuccessOffer("");
+  /** 페이지 이동은 목록 상단에서 시작한다. 건수 포커스는 로딩 완료 후 잡는다. */
+  function goPage(next: number) {
+    pageTurnRef.current = true;
+    setOffset(Math.max(0, next));
+    sectionRef.current?.scrollIntoView({ block: "start" });
   }
 
-  const current = items.find(item => itemKey(item) === selected) || null;
+  // 필터·페이지를 URL과 동기화한다. 필터 변경은 replace, 페이지 단독 이동은 push.
+  const filterSyncRef = useRef<{ filters: string; offset: number } | null>(null);
+  useEffect(() => {
+    const state: MarketUrlState = { keyword: appliedKeyword, ppl: pplFilter, min: budgetRange.min, max: budgetRange.max, ordering, hideContacted, page: Math.floor(offset / PAGE_SIZE) + 1, campaign: "" };
+    const filters = serializeMarketParams(state, "recent", false, DISCOVER_PARAM_KEYS);
+    const prev = filterSyncRef.current;
+    filterSyncRef.current = { filters, offset };
+    const url = new URL(window.location.href);
+    if (currentMarketParams(url.searchParams, DISCOVER_PARAM_KEYS) === serializeMarketParams(state, "recent", true, DISCOVER_PARAM_KEYS)) return;
+    writeMarketParams(url, state, "recent", DISCOVER_PARAM_KEYS);
+    if (prev !== null && prev.filters === filters && prev.offset !== offset) window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
+  }, [appliedKeyword, pplFilter, budgetRange, ordering, hideContacted, offset]);
+
+  useEffect(() => {
+    const sync = () => {
+      const params = readMarketParams(new URLSearchParams(window.location.search), ORDERINGS.map(option => option.value), "recent", PPL_TYPES.map(item => item.value));
+      setKeyword(params.keyword); setAppliedKeyword(params.keyword);
+      // 같은 값의 새 배열·객체는 리렌더·재조회를 일으키므로 건너뛴다.
+      setPplFilter(previous => JSON.stringify(previous) === JSON.stringify(params.ppl) ? previous : params.ppl);
+      setBudgetRange(previous => previous.min === params.min && previous.max === params.max ? previous : { min: params.min, max: params.max });
+      setOrdering(params.ordering);
+      setHideContacted(params.hideContacted);
+      setOffset((params.page - 1) * PAGE_SIZE);
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+
+  useEffect(() => {
+    if (loading || detailOpen || !pageTurnRef.current) return;
+    pageTurnRef.current = false;
+    countRef.current?.focus({ preventScroll: true });
+  }, [loading, detailOpen]);
+
+  function pick(item: DiscoverItem, detail: number) {
+    toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-detail .market-back" : null;
+    setSelected(itemKey(item)); setDetailOpen(true); setError(""); setSuccess(""); setSuccessOffer("");
+  }
+
+  function closeDetail(detail: number) {
+    toggleFocusTarget.current = isKeyboardActivation(detail) ? `.market-item[data-market-key="${CSS.escape(selected)}"]` : null;
+    closeDetailView();
+  }
+
+  /** 상세 안에서 기업·캠페인으로 이동한다. 목록에 없으면 상세 API로 직접 조회한다. */
+  async function openCampaign(campaignId: string, detail: number) {
+    if (drilling) return;
+    const found = items.find(item => item.kind === "campaign" && item.campaign.id === campaignId);
+    if (found || extraCampaigns[campaignId]) {
+      toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-detail .market-back" : null;
+      setSelected(`campaign:${campaignId}`); setDetailOpen(true); setError(""); setSuccess(""); setSuccessOffer("");
+      return;
+    }
+    toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-detail .market-back" : null;
+    setDrilling(true); setError("");
+    try {
+      const data = await matchingApi<{ campaign: MarketCampaign }>(`matching/campaigns/${campaignId}/`);
+      setExtraCampaigns(previous => ({ ...previous, [data.campaign.id]: data.campaign }));
+      setSelected(`campaign:${data.campaign.id}`); setDetailOpen(true); setSuccess(""); setSuccessOffer("");
+    } catch (e) { setError((e as Error).message); }
+    finally { setDrilling(false); }
+  }
+
+  async function openCompany(companyId: number, detail: number) {
+    if (drilling) return;
+    const found = items.some(item => item.kind === "company" && item.company.id === companyId) || extraCompanies[companyId];
+    if (found) {
+      toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-detail .market-back" : null;
+      setSelected(`company:${companyId}`); setDetailOpen(true); setError(""); setSuccess(""); setSuccessOffer("");
+      return;
+    }
+    toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-detail .market-back" : null;
+    setDrilling(true); setError("");
+    try {
+      const data = await matchingApi<{ company: DirectoryCompany }>(`matching/companies/${companyId}/`);
+      setExtraCompanies(previous => ({ ...previous, [data.company.id]: data.company }));
+      setSelected(`company:${data.company.id}`); setDetailOpen(true); setSuccess(""); setSuccessOffer("");
+    } catch (e) { setError((e as Error).message); }
+    finally { setDrilling(false); }
+  }
+
+  const current = items.find(item => itemKey(item) === selected) || extraItem(selected, extraCampaigns, extraCompanies);
   const campaign: MarketCampaign | null = current?.kind === "campaign" ? current.campaign : null;
   const company: DirectoryCompany | null = current?.kind === "company" ? current.company : null;
   const applied = isOpenOfferRef(campaign?.my_application || null);
   const pitched = isOpenOfferRef(company?.my_pitch || null);
+
+  /** 공유 URL로 열린 상세가 현재 목록에 없으면 직접 조회한다. */
+  useEffect(() => {
+    if (!detailOpen || !selected || loading || drilling) return;
+    if (items.some(item => itemKey(item) === selected)) return;
+    if (extraItem(selected, extraCampaigns, extraCompanies)) return;
+    let cancelled = false;
+    setDrilling(true);
+    const key = selected;
+    const request = key.startsWith("campaign:")
+      ? matchingApi<{ campaign: MarketCampaign }>(`matching/campaigns/${key.slice("campaign:".length)}/`).then(data => {
+        if (!cancelled) setExtraCampaigns(previous => ({ ...previous, [data.campaign.id]: data.campaign }));
+      })
+      : key.startsWith("company:")
+        ? matchingApi<{ company: DirectoryCompany }>(`matching/companies/${key.slice("company:".length)}/`).then(data => {
+          if (!cancelled) setExtraCompanies(previous => ({ ...previous, [data.company.id]: data.company }));
+        })
+        : Promise.reject(new Error("주소를 확인해 주세요."));
+    void request
+      .catch(e => { if (!cancelled) { setError((e as Error).message); setDetailOpen(false); } })
+      .finally(() => { if (!cancelled) setDrilling(false); });
+    return () => { cancelled = true; };
+  }, [detailOpen, selected, loading, drilling, items, extraCampaigns, extraCompanies]);
+
+  /** 캠페인 상세의 기업 패널에 쓰는 공개 캠페인 목록. 목록에 없으면 직접 조회한다. */
+  const panelFromList = campaign ? items.find((item): item is Extract<DiscoverItem, { kind: "company" }> => item.kind === "company" && item.company.id === campaign.company_id) : undefined;
+  const panelCompany = panelFromList?.company ?? (campaign ? extraCompanies[campaign.company_id] ?? null : null);
+  const panelCampaignId = campaign?.id;
+  const panelCompanyId = campaign?.company_id;
+  useEffect(() => {
+    if (!panelCampaignId || panelCompanyId == null || panelCompany || panelLoading) return;
+    let cancelled = false;
+    setPanelLoading(true);
+    void matchingApi<{ company: DirectoryCompany }>(`matching/companies/${panelCompanyId}/`)
+      .then(data => { if (!cancelled) setExtraCompanies(previous => ({ ...previous, [data.company.id]: data.company })); })
+      .catch(() => { /* 기본 기업 정보는 캠페인 응답으로 표시한다 */ })
+      .finally(() => { if (!cancelled) setPanelLoading(false); });
+    return () => { cancelled = true; };
+  }, [panelCampaignId, panelCompanyId, panelCompany, panelLoading]);
 
   async function submitApply(event: React.FormEvent) {
     event.preventDefault();
     if (!campaign || busy) return;
     if (!eligibleChannelIds.includes(activeChannelId)) { setError("채널의 매칭 참여 조건을 확인해 주세요."); return; }
     const amount = fee === "" ? NaN : Number(fee);
-    const invalid = validateApplicationInput({ fee: amount, pplType, idea, schedule, sharedFields: shared });
+    const effectivePplType = pplType || campaign?.desired_ppl_type || "";
+    const invalid = validateApplicationInput({ fee: amount, pplType: effectivePplType, idea, schedule, sharedFields: shared });
     if (invalid || !activeChannelId) { setError(invalid || "지원할 채널을 선택해 주세요."); return; }
     setBusy(true); setError(""); setSuccess("");
     try {
       const result = await matchingApi<{ offer: Offer }>(`matching/campaigns/${campaign.id}/apply/`, csrf, {
         channel_id: activeChannelId,
         creator_fee: amount,
-        ppl_type: pplType,
+        ppl_type: effectivePplType,
         idea: idea.trim(),
         available_schedule: schedule.trim(),
         shared_fields: shared,
@@ -190,6 +327,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
       setFee(""); setPplType(""); setIdea(""); setSchedule(""); setShared([]);
       setSuccess("캠페인에 지원했습니다. 기업이 검토하면 채팅에서 이어서 협의합니다.");
       setSuccessOffer(result.offer.id);
+      setExtraCampaigns({}); setExtraCompanies({});
       await reload();
       await onChanged();
     } catch (e) { setError((e as Error).message); }
@@ -220,13 +358,16 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
       setFee(""); setPplType(""); setIdea(""); setSchedule(""); setShared([]);
       setSuccess("기업에 역제안을 보냈습니다. 수락 전에도 채팅에서 조건을 협의할 수 있습니다.");
       setSuccessOffer(result.offer.id);
+      setExtraCampaigns({}); setExtraCompanies({});
       await reload();
       await onChanged();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
 
-  return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="탐색">
+  const listRowBusy = busy || drilling;
+
+  return <section ref={sectionRef} className={`creator-market${detailOpen ? " market-detail-open" : ""}`} aria-label="탐색">
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
     <form className="market-filters" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
@@ -239,29 +380,22 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
       <Select id="discover-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={ORDERINGS} />
       <label className="consent"><input type="checkbox" className="check" checked={hideContacted} disabled={busy} onChange={e => { setHideContacted(e.target.checked); resetPage(); }} /><span>진행 중 제외</span></label>
     </form>
-    {loading ? <p role="status">협업 기회를 불러오고 있습니다…</p> : items.length ? <div className="market-layout">
-      <div className="market-list" role="group" aria-label="협업 기회 목록">
-        <p className="small-muted">협업 기회 {number(total)}건</p>
-        {items.map(item => item.kind === "campaign" ? <button key={itemKey(item)} type="button" disabled={busy} aria-pressed={itemKey(item) === selected} className={itemKey(item) === selected ? "market-item selected" : "market-item"} onClick={() => pick(item)}>
-          <strong><Badge tone="info">캠페인</Badge> {item.campaign.title || item.campaign.brand}</strong>
-          <small>{item.campaign.company_name} · {companyReputationLabel(item.campaign.company_reputation)}</small>
-          <span>예산 {feeRangeLabel(item.campaign.budget_min, item.campaign.budget_max)}</span>
-          {item.campaign.my_application ? <em>지원 상태: {item.campaign.my_application.status_label}</em> : null}
-        </button> : <button key={itemKey(item)} type="button" disabled={busy} aria-pressed={itemKey(item) === selected} className={itemKey(item) === selected ? "market-item selected" : "market-item"} onClick={() => pick(item)}>
-          <strong><Badge tone="success">기업</Badge> {item.company.name}</strong>
-          <small>{item.company.verification} · {companyReputationLabel(item.company.reputation)}</small>
-          <span>예산 {companyBudget(item.company)} · 공개 {item.company.open_campaigns.length}건</span>
-          {item.company.my_pitch ? <em>역제안 상태: {item.company.my_pitch.status_label}</em> : null}
-        </button>)}
-        <nav className="market-pagination" aria-label="탐색 페이지">
-          <button className="button quiet" disabled={busy || offset === 0} onClick={() => setOffset(previous => Math.max(0, previous - PAGE_SIZE))}>이전</button>
-          <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>
-          <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => setOffset(previous => previous + PAGE_SIZE)}>다음</button>
-        </nav>
-      </div>
-      {campaign ? <article className="matching-card market-detail ph-no-capture">
-        <button type="button" className="button quiet market-back" disabled={busy} onClick={() => setMobileDetail(false)}>← 목록으로</button>
+    {!items.length && loading ? <p role="status">협업 기회를 불러오고 있습니다…</p> : detailOpen ? <>
+      {!current ? <article className="matching-card market-detail ph-no-capture">
+        <button type="button" className="button quiet market-back" onClick={event => closeDetail(event.detail)}>← 목록으로</button>
+        <p role="status">상세를 불러오고 있습니다…</p>
+      </article> : campaign ? <article className="matching-card market-detail ph-no-capture">
+        <button type="button" className="button quiet market-back" disabled={listRowBusy} onClick={event => closeDetail(event.detail)}>← 목록으로</button>
         <div className="card-heading"><div><p className="eyebrow">{campaign.company_name} · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</p><h3>{campaign.title || campaign.brand}</h3></div><Badge tone="info">캠페인</Badge></div>
+        <section className="company-panel" aria-label="기업 정보">
+          <h4>기업 정보</h4>
+          <p><strong>{campaign.company_name}</strong> · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</p>
+          {campaign.company_website ? <a href={campaign.company_website} target="_blank" rel="noreferrer">기업 사이트 보기 ↗</a> : null}
+          {panelCompany ? panelCompany.open_campaigns.length ? <ul className="action-list">{panelCompany.open_campaigns.map(entry => <li key={entry.id}><div className="action-item"><span className="action-item-copy"><strong>{entry.title}</strong><small>예산 {feeRangeLabel(entry.budget_min, entry.budget_max)}</small></span>{entry.id === campaign.id ? <span className="small-muted">현재 캠페인</span> : <button type="button" className="button quiet" disabled={listRowBusy} onClick={event => void openCampaign(entry.id, event.detail)}>보기</button>}</div></li>)}</ul>
+            : <p className="small-muted">현재 공개 캠페인이 없습니다.</p>
+            : panelLoading ? <p role="status" className="small-muted">기업의 다른 캠페인을 불러오고 있습니다…</p> : null}
+          <div className="company-panel-actions"><button type="button" className="button quiet" disabled={listRowBusy} onClick={event => void openCompany(campaign.company_id, event.detail)}>기업 상세 보기</button></div>
+        </section>
         <dl className="detail-list">{[["캠페인 목표", campaign.objective], ["희망 PPL 유형", campaign.desired_ppl_type_label || "미정"], ["목표 시청자", campaign.audience], ["기업 총예산", feeRangeLabel(campaign.budget_min, campaign.budget_max) || "협의"], ["희망 일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {campaign.product_url ? <a href={campaign.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
         <p className="small-muted">공개 {campaign.published_at ? timestamp(campaign.published_at) : ""}</p>
@@ -270,7 +404,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
           <form className="matching-form" onSubmit={submitApply}>
             <h4>{campaign.my_application ? "다시 지원하기" : "이 캠페인에 지원하기"}</h4>
             <Select id="discover-apply-channel" label="지원 채널" value={activeChannelId} disabled={busy} onChange={setChannelId} options={eligibleChannels.map(channel => ({ value: channel.id, label: channelTitle(channel) }))} />
-            <Select id="discover-apply-ppl-type" label="PPL 유형" value={pplType} disabled={busy} onChange={setPplType} options={PPL_TYPES} />
+            <Select id="discover-apply-ppl-type" label="PPL 유형" value={pplType || campaign?.desired_ppl_type || ""} disabled={busy} onChange={setPplType} options={PPL_TYPES} />
             <ExactFeeInput label="희망 보수 확정가" value={fee} onChange={setFee} disabled={busy} />
             <label>콘텐츠 아이디어·조건<textarea required maxLength={5000} value={idea} onChange={e => setIdea(e.target.value)} placeholder="콘셉트·구성·소구 포인트" /></label>
             <label>가능 일정<input required maxLength={300} value={schedule} onChange={e => setSchedule(e.target.value)} placeholder="예: 10월 중순 공개 가능" /></label>
@@ -280,12 +414,12 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
           </form>
         </>}
       </article> : company ? <article className="matching-card market-detail ph-no-capture">
-        <button type="button" className="button quiet market-back" disabled={busy} onClick={() => setMobileDetail(false)}>← 목록으로</button>
+        <button type="button" className="button quiet market-back" disabled={listRowBusy} onClick={event => closeDetail(event.detail)}>← 목록으로</button>
         <div className="card-heading"><div><p className="eyebrow">{company.verification} · {companyReputationLabel(company.reputation)}</p><h3>{company.name}</h3></div><Badge tone="success">기업</Badge></div>
         <dl className="detail-list">{[["예산 범위", companyBudget(company)]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {company.website ? <a href={company.website} target="_blank" rel="noreferrer">기업 사이트 보기 ↗</a> : null}
         {company.open_campaigns.length ? <div className="request-applicants"><h4>공개 캠페인 {company.open_campaigns.length}건</h4>
-          <ul className="action-list">{company.open_campaigns.map(entry => <li key={entry.id}><div className="action-item"><span className="action-item-copy"><strong>{entry.title}</strong><small>예산 {feeRangeLabel(entry.budget_min, entry.budget_max)}</small></span></div></li>)}</ul>
+          <ul className="action-list">{company.open_campaigns.map(entry => <li key={entry.id}><div className="action-item"><span className="action-item-copy"><strong>{entry.title}</strong><small>예산 {feeRangeLabel(entry.budget_min, entry.budget_max)}</small></span><button type="button" className="button quiet" disabled={listRowBusy} onClick={event => void openCampaign(entry.id, event.detail)}>캠페인 보기</button></div></li>)}</ul>
         </div> : <p className="small-muted">현재 공개 캠페인이 없습니다. 역제안으로 먼저 협업을 제안할 수 있습니다.</p>}
         {pitched ? <div role="status" className="setup-notice notice-action"><span>역제안 상태: {company.my_pitch!.status_label} · 채팅에서 기업과 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${company.my_pitch!.offer_id}`)}>채팅에서 이어하기</button></div> : gate !== "eligible" ? <ParticipationGuidance gate={gate} channelId={channelId || connectedChannels[0]?.id} onConnectChannel={onConnectChannel} onConfigureChannel={onConfigureChannel} onRetry={() => setProfileRetry(value => value + 1)} /> : <>
           {failedProfileCount ? <p role="status" className="setup-notice">일부 채널의 참여 상태를 확인하지 못했습니다. 확인에 성공한 채널만 선택할 수 있습니다. <button type="button" className="inline-action" onClick={() => setProfileRetry(value => value + 1)}>다시 확인</button></p> : null}
@@ -302,6 +436,34 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
           </form>
         </>}
       </article> : null}
-    </div> : error ? <button className="button quiet" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button> : <div className="empty-report"><p>조건에 맞는 협업 기회가 없습니다.</p>{offset > 0 ? <button className="button quiet" onClick={() => setOffset(0)}>첫 페이지로</button> : <p>새 캠페인과 기업이 등록되면 이곳에 표시됩니다.</p>}</div>}
+    </> : items.length ? <div className={`market-list${loading ? " is-updating" : ""}`} role="group" aria-label="협업 기회 목록" aria-busy={loading || undefined}>
+      {loading ? <p role="status" className="small-muted">목록을 갱신하고 있습니다…</p> : null}
+      <p className="small-muted" ref={countRef} tabIndex={-1}>협업 기회 {number(total)}건</p>
+      {items.map(item => item.kind === "campaign" ? <button key={itemKey(item)} type="button" disabled={listRowBusy} data-market-key={itemKey(item)} className="market-item" onClick={event => pick(item, event.detail)}>
+        <span className="market-row-main">
+          <strong><Badge tone="info">캠페인</Badge> {item.campaign.title || item.campaign.brand}</strong>
+          <small>{item.campaign.company_name} · {item.campaign.company_verification} · {companyReputationLabel(item.campaign.company_reputation)}</small>
+        </span>
+        <span className="market-row-meta">
+          <span>예산 {feeRangeLabel(item.campaign.budget_min, item.campaign.budget_max)}</span>
+          <span>{item.campaign.desired_ppl_type_label || "유형 미정"}</span>
+          {item.campaign.my_application ? <em>지원 상태: {item.campaign.my_application.status_label}</em> : null}
+        </span>
+      </button> : <button key={itemKey(item)} type="button" disabled={listRowBusy} data-market-key={itemKey(item)} className="market-item" onClick={event => pick(item, event.detail)}>
+        <span className="market-row-main">
+          <strong><Badge tone="success">기업</Badge> {item.company.name}</strong>
+          <small>{item.company.verification} · {companyReputationLabel(item.company.reputation)}</small>
+        </span>
+        <span className="market-row-meta">
+          <span>예산 {companyBudget(item.company)} · 공개 {item.company.open_campaigns.length}건</span>
+          {item.company.my_pitch ? <em>역제안 상태: {item.company.my_pitch.status_label}</em> : null}
+        </span>
+      </button>)}
+      <nav className="market-pagination" aria-label="탐색 페이지">
+        <button className="button quiet" disabled={busy || offset === 0} onClick={() => goPage(offset - PAGE_SIZE)}>이전</button>
+        <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>
+        <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => goPage(offset + PAGE_SIZE)}>다음</button>
+      </nav>
+    </div> : error ? <div className="failure-state" role="alert"><h2>목록을 불러오지 못했습니다</h2><p>잠시 후 다시 시도해 주세요.</p><div className="empty-actions"><button className="button primary" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button></div></div> : <EmptyState title="조건에 맞는 협업 기회가 없습니다" description={offset > 0 ? undefined : "새 캠페인과 기업이 등록되면 이곳에 표시됩니다."} actions={offset > 0 ? <button className="button quiet" onClick={() => goPage(0)}>첫 페이지로</button> : undefined} />}
   </section>;
 }

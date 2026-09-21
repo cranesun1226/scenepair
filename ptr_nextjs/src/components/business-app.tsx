@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { isLoginRequired, message } from "@/lib/creator-api";
-import { matchingApi, type BusinessSession, type Campaign, type MatchingNotification, type Offer } from "@/lib/matching-api";
+import { matchingApi, type BusinessSession, type Campaign, type MatchingNotification, type NotificationPage, type Offer } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { AdvertiserWaitlistGate, type WaitlistProfile } from "./advertiser-gate";
@@ -12,14 +12,15 @@ import { CreatorDiscovery } from "./creator-discovery";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { BusinessRequests } from "./business-requests";
 import { CampaignComposerModal, type CampaignDraftPayload } from "./campaign-composer";
-import { Badge, ConfirmDialog, LoadingBlock, LegalNotice, Tabs, TabPanel } from "./ui";
+import { Badge, ConfirmDialog, LoadingBlock, LegalNotice, SectionHeader, Tabs, TabPanel } from "./ui";
 
-import { notifyThreadChange, useUrlTab } from "./use-url-tab";
+import { notifyThreadChange, pushUrlOnce, useUrlTab } from "./use-url-tab";
 import { PostHogSync } from "./posthog-sync";
+import { pruneSelectionsForTab } from "@/lib/console-nav";
 
 export function BusinessApp({ notice, initialSession }: { notice?: string; initialSession?: BusinessSession }) {
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
-  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business);
+  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business, { pruneSelections: "business" });
   const [companySub, setCompanySub] = useUrlTab("companyTab", ["info", "requests"], "info");
   /** 레거시 ?tab=requests는 기업 탭의 "내 의뢰" 서브뷰로 정규화한다. */
   const displayTab = tab === "requests" ? "company" : tab;
@@ -27,6 +28,9 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [notifications, setNotifications] = useState<MatchingNotification[]>([]);
+  const [notificationsHasMore, setNotificationsHasMore] = useState(false);
+  const [notificationsLoadingMore, setNotificationsLoadingMore] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [bellOpen, setBellOpen] = useState(false);
   const [error, setError] = useState(notice ? message(notice) : "");
   const [success, setSuccess] = useState("");
@@ -53,9 +57,9 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
       const [requests, proposals, alerts] = await Promise.all([
         matchingApi<{ campaigns: Campaign[] }>("business/campaigns/", undefined, undefined, signal),
         matchingApi<{ offers: Offer[] }>("business/offers/", undefined, undefined, signal),
-        matchingApi<{ notifications: MatchingNotification[] }>("business/notifications/", undefined, undefined, signal),
+        matchingApi<NotificationPage>("business/notifications/", undefined, undefined, signal),
       ]);
-      if (!signal?.aborted) { setCampaigns(requests.campaigns); setOffers(proposals.offers); setNotifications(alerts.notifications); }
+      if (!signal?.aborted) { setCampaigns(requests.campaigns); setOffers(proposals.offers); setNotifications(alerts.notifications); setNotificationsHasMore(alerts.has_more); setUnreadCount(alerts.unread_count); }
     }
   }
 
@@ -83,6 +87,19 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
     finally { setBusy(false); }
   }
 
+  async function loadMoreNotifications() {
+    const last = notifications[notifications.length - 1];
+    if (!last || notificationsLoadingMore) return;
+    setNotificationsLoadingMore(true); setError("");
+    try {
+      const page = await matchingApi<NotificationPage>(`business/notifications/?before=${last.id}`);
+      setNotifications(previous => [...previous, ...page.notifications.filter(item => !previous.some(known => known.id === item.id))]);
+      setNotificationsHasMore(page.has_more);
+      setUnreadCount(page.unread_count);
+    } catch (e) { setError((e as Error).message); }
+    finally { setNotificationsLoadingMore(false); }
+  }
+
   async function logout() {
     if (await act("auth/logout/", {}, "")) window.location.assign("/");
   }
@@ -103,7 +120,7 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
     try {
       const saved = await matchingApi<{ campaign: Campaign }>(`business/campaigns/${target?.campaignId ? `${target.campaignId}/` : ""}save/`, session.csrf_token, { ...payload, submit });
       const url = new URL(window.location.href);
-      url.searchParams.delete("thread"); url.searchParams.set("request", saved.campaign.id); setLastRequestId(saved.campaign.id);
+      url.searchParams.delete("thread"); url.searchParams.set("request", saved.campaign.id); url.searchParams.set("companyTab", "requests"); setLastRequestId(saved.campaign.id);
       window.history.replaceState(null, "", url); notifyThreadChange();
       await reload(); setComposer(null);
       if (saved.campaign.origin === "PITCH") { setTab("company"); setCompanySub("requests"); setSuccess("역제안 조건을 저장했습니다."); }
@@ -149,27 +166,34 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   function openCampaignRequest(id: string) {
     setError(""); setSuccess("");
     setLastRequestId(id);
-    const url = new URL(window.location.href); url.searchParams.set("request", id);
-    window.history.pushState(null, "", url);
+    const url = new URL(window.location.href);
+    url.searchParams.set("request", id); url.searchParams.set("tab", "company"); url.searchParams.set("companyTab", "requests");
+    pruneSelectionsForTab(url, "business", "company");
+    pushUrlOnce(url);
     setTab("company"); setCompanySub("requests");
   }
 
   function openNotification(target: string) {
     setBellOpen(false); setError(""); setSuccess("");
     if (target.startsWith("campaign:")) { openCampaignRequest(target.slice("campaign:".length)); return; }
-    if (target.startsWith("offer:")) {
-      const url = new URL(window.location.href); url.searchParams.set("thread", target);
-      window.history.pushState(null, "", url);
-      notifyThreadChange();
-    }
+    const url = new URL(window.location.href);
+    const nextTab = target === "profile" ? "company" : target === "settings" ? "settings" : "workspace";
+    if (target.startsWith("offer:")) url.searchParams.set("thread", target);
+    if (target === "profile") url.searchParams.set("companyTab", "info");
+    url.searchParams.set("tab", nextTab);
+    pruneSelectionsForTab(url, "business", nextTab);
+    pushUrlOnce(url);
+    if (target.startsWith("offer:")) notifyThreadChange();
     if (target === "profile") setCompanySub("info");
-    setTab(target === "profile" ? "company" : target === "settings" ? "settings" : "workspace");
+    setTab(nextTab);
   }
 
   function openThread(id: string) {
     setError(""); setSuccess("");
-    const url = new URL(window.location.href); url.searchParams.set("thread", id);
-    window.history.pushState(null, "", url);
+    const url = new URL(window.location.href);
+    url.searchParams.set("thread", id); url.searchParams.set("tab", "workspace");
+    pruneSelectionsForTab(url, "business", "workspace");
+    pushUrlOnce(url);
     notifyThreadChange();
     setTab("workspace");
   }
@@ -177,12 +201,12 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   const business = session?.business;
   const gated = session ? needsBusinessVerification(session) : false;
 
-  const infoForm = (after: string) => <form className="matching-form profile-form" onSubmit={saveBusiness}><div className="form-grid"><label>기업명<input required maxLength={120} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label><label>담당자 이름<input required maxLength={80} value={representative} disabled={busy} onChange={e => setRepresentative(e.target.value)} /></label><label className="full-width">기업 사이트 URL<input type="url" required value={website} disabled={busy} onChange={e => setWebsite(e.target.value)} placeholder="https://company.co.kr" /></label><label>담당자 전화번호<input required inputMode="tel" maxLength={16} value={contactPhone} disabled={busy} onChange={e => setContactPhone(e.target.value)} placeholder="010-1234-5678" /></label><label>담당자 이메일<input type="email" required maxLength={254} value={contactEmail} disabled={busy} onChange={e => setContactEmail(e.target.value)} /></label></div><button className="button primary" disabled={busy} type="submit">{after}</button></form>;
+  const infoForm = (after: string) => <form className="matching-form profile-form" onSubmit={saveBusiness}><div className="form-grid"><label>기업명<input required maxLength={120} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label><label>담당자 이름<input required maxLength={80} value={representative} disabled={busy} onChange={e => setRepresentative(e.target.value)} /></label><label className="full-width">기업 사이트 URL<input type="url" required value={website} disabled={busy} onChange={e => setWebsite(e.target.value)} placeholder="https://company.co.kr" /></label><label>담당자 전화번호<input required inputMode="tel" maxLength={16} value={contactPhone} disabled={busy} onChange={e => setContactPhone(e.target.value)} placeholder="010-1234-5678" /></label><label>담당자 이메일<input type="email" required maxLength={254} value={contactEmail} disabled={busy} onChange={e => setContactEmail(e.target.value)} /></label></div><div className="form-actions"><button className="button primary" disabled={busy} type="submit">{after}</button></div></form>;
 
 
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
   return <AppShell wide={!!session.user && displayTab === "workspace"} alert={error} status={success} chrome={session.user && !gated ? {
-    role: "business", userName: session.user.name, identityName: business?.name || undefined, notifications, unread: notifications.filter(item => !item.read_at).length, busy, bellOpen,
+    role: "business", userName: session.user.name, identityName: business?.name || undefined, notifications, unread: unreadCount, notificationsHasMore, notificationsLoadingMore, onLoadMoreNotifications: () => void loadMoreNotifications(), busy, bellOpen,
     onBellOpenChange: setBellOpen,
     onReadNotification: async id => { await act(`notifications/${id}/read/`, {}, ""); },
     onOpenNotification: item => openNotification(item.target),
@@ -191,7 +215,7 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   } : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
     {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.oauth_configured} business /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onLogout={() => { void logout(); }} /> : <>
-      {displayTab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setCompanySub("info"); setTab("company"); }} onDiscover={() => setTab("creators")} />) : null}
+      {displayTab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setTab("company"); setCompanySub("info"); }} onDiscover={() => setTab("creators")} />) : null}
       {displayTab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "company" && business ? <>
         <div className="channel-navigation">
@@ -201,7 +225,7 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
         <TabPanel label="기업 메뉴" value={companyView}>
           {companyView === "info" ? <div className="settings-groups">
             <section className="report-section settings">
-              <p className="section-description">승인은 거래 이행이나 지급 능력을 보증하지 않습니다.</p>
+              <SectionHeader title="기업 정보" description="승인은 거래 이행이나 지급 능력을 보증하지 않습니다." />
               {infoForm("기업 저장")}
               <LegalNotice />
             </section>

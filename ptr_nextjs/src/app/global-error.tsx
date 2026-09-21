@@ -22,9 +22,11 @@ export default function GlobalError({
         <main id="main" className="pivot-page error-page">
           <h1>화면을 불러오지 못했습니다.</h1>
           <p>잠시 후 다시 시도해 주세요.</p>
-          <button className="text-action" type="button" onClick={() => reset()}>
-            다시 시도
-          </button>
+          <div className="empty-actions">
+            <button className="button primary" type="button" onClick={() => reset()}>
+              다시 시도
+            </button>
+          </div>
         </main>
       </body>
     </html>

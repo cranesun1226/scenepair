@@ -148,6 +148,15 @@ class DiscoverFeedTests(TestCase):
         for secret in ["역제안 담당자", "manager@pitch.example.com", "contact@pitch.example.com", "01012345678"]:
             self.assertNotIn(secret, raw)
 
+    def test_campaign_carries_company_panel_fields(self):
+        payload = self.creator.get("/api/matching/discover/").json()
+        campaign = next(entry["campaign"] for entry in payload["items"] if entry["kind"] == "campaign")
+        self.assertEqual(campaign["company_id"], self.business.pk)
+        self.assertEqual(campaign["company_website"], "https://pitch.example.com")
+        detail = self.creator.get(f"/api/matching/campaigns/{campaign['id']}/").json()["campaign"]
+        self.assertEqual(detail["company_id"], self.business.pk)
+        self.assertEqual(detail["company_website"], "https://pitch.example.com")
+
     def test_company_without_campaigns_stays_visible(self):
         payload = self.creator.get("/api/matching/discover/").json()
         company = next(
@@ -510,9 +519,16 @@ class PitchTests(TestCase):
         self.assertEqual(self.pitch().status_code, 403)
         self.channel.status = "CONNECTED"
         self.channel.save()
-        CollaborationProfile.objects.filter(channel=self.channel).update(available=False)
+        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
         self.assertEqual(self.pitch().status_code, 400)
-        CollaborationProfile.objects.filter(channel=self.channel).update(available=True)
+        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=timezone.now())
+        CollaborationPrice.objects.filter(profile__channel=self.channel).delete()
+        self.assertEqual(self.pitch().status_code, 400)
+        CollaborationPrice.objects.create(
+            profile=CollaborationProfile.objects.get(channel=self.channel),
+            ppl_type="PLANNED",
+            amount=500000,
+        )
         self.business.status = "WAITLIST"
         self.business.save()
         self.assertEqual(self.pitch().status_code, 404)

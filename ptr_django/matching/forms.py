@@ -10,7 +10,7 @@ from .constants import (
     PPL_TYPES,
     valid_schedule,
 )
-from .models import BusinessAccount, Campaign, CollaborationProfile
+from .models import BusinessAccount, Campaign
 from .validation import MAX_EXACT_AMOUNT, clean_amount
 
 
@@ -99,12 +99,6 @@ class CampaignForm(forms.ModelForm):
         if revisions is not None and revisions > 20:
             raise forms.ValidationError("수정 횟수는 20회 이하로 입력해 주세요.")
         return data
-
-
-class CollaborationForm(forms.ModelForm):
-    class Meta:
-        model = CollaborationProfile
-        fields = ["available"]
 
 
 def clean_ppl_prices(raw):

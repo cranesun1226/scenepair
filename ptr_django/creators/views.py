@@ -11,6 +11,7 @@ from functools import wraps
 from django.conf import settings
 from django.contrib.auth import logout
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.http import HttpResponseRedirect, JsonResponse
 from django.middleware.csrf import get_token
 from django.urls import path
@@ -127,6 +128,25 @@ def me(request):
         if authenticated
         else 0
     )
+    matching_onboarded = (
+        Channel.objects.filter(
+            user=user,
+            status="CONNECTED",
+            collaboration__consented_at__isnull=False,
+            collaboration__prices__isnull=False,
+        ).exists()
+        if authenticated
+        else False
+    )
+    matching_setup = (
+        Channel.objects.filter(
+            user=user,
+            status="CONNECTED",
+            collaboration__onboarded_at__isnull=False,
+        ).exists()
+        if authenticated
+        else False
+    )
     return JsonResponse(
         {
             "user": {"name": user.first_name or "유튜버"} if authenticated else None,
@@ -135,6 +155,8 @@ def me(request):
             ),
             "verified": verified_count > 0,
             "verified_channel_count": verified_count,
+            "matching_onboarded": matching_onboarded,
+            "matching_setup": matching_setup,
             "contact": contact,
             "csrf_token": get_token(request),
             "oauth_configured": google.configured(),
@@ -368,21 +390,37 @@ def dashboard(request, channel_id):
     )
 
 
+VIDEO_PAGE_SIZE = 50
+
+
 @influencer_api()
 @require_GET
 def videos(request, channel_id):
     require_verified_creator(request.user)
     channel = Channel.objects.get(pk=channel_id, user=request.user)
+    before = (request.GET.get("before") or "").strip()
+    recent = channel.videos.filter(fetched_at__gt=timezone.now() - timedelta(days=30))
+    if before:
+        anchor = recent.filter(youtube_id=before).first()
+        if anchor is None:
+            raise ValueError
+        published = anchor.metadata.get("published_at") or ""
+        recent = recent.filter(
+            Q(metadata__published_at__lt=published)
+            | Q(metadata__published_at=published, youtube_id__lt=before)
+        )
+    rows = list(
+        recent.order_by("-metadata__published_at", "-youtube_id")[: VIDEO_PAGE_SIZE + 1]
+    )
     return JsonResponse(
         {
             "source": "YOUTUBE_DATA",
             "scope": "PUBLIC_LIFETIME",
             "videos": [
                 {"youtube_id": v.youtube_id, **v.metadata, "collected_at": v.fetched_at}
-                for v in channel.videos.filter(
-                    fetched_at__gt=timezone.now() - timedelta(days=30)
-                ).order_by("-metadata__published_at")
+                for v in rows[:VIDEO_PAGE_SIZE]
             ],
+            "has_more": len(rows) > VIDEO_PAGE_SIZE,
         }
     )
 

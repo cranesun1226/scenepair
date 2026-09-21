@@ -32,6 +32,7 @@ from .models import (
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
+    CollaborationPrice,
     CollaborationProfile,
     MatchOffer,
     Message,
@@ -97,10 +98,13 @@ class RoomTests(TestCase):
             status="CONNECTED",
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         # 상담방·운영 화면을 검증하므로 운영 중재 모드로 고정한다.
         self.campaign = Campaign.objects.create(
@@ -600,14 +604,19 @@ class RoomTests(TestCase):
             for i in range(120)
         )
         first_page = self.room(self.brand).json()["room"]
-        self.assertEqual(len(first_page["messages"]), 100)
+        self.assertEqual(len(first_page["messages"]), 50)
         self.assertTrue(first_page["has_more"])
-        older = self.room(
+        second_page = self.room(
             self.brand, before=first_page["messages"][0]["id"]
         ).json()["room"]
-        self.assertEqual(len(older["messages"]), 20)
-        self.assertFalse(older["has_more"])
-        self.assertLess(older["messages"][-1]["id"], first_page["messages"][0]["id"])
+        self.assertEqual(len(second_page["messages"]), 50)
+        self.assertTrue(second_page["has_more"])
+        self.assertLess(second_page["messages"][-1]["id"], first_page["messages"][0]["id"])
+        third_page = self.room(
+            self.brand, before=second_page["messages"][0]["id"]
+        ).json()["room"]
+        self.assertEqual(len(third_page["messages"]), 20)
+        self.assertFalse(third_page["has_more"])
 
     def test_youtube_video_id_parsing(self):
         valid = "abcDEF12345"

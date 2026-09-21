@@ -11,7 +11,7 @@ export default function NotFound() {
     <main id="main" className="pivot-page error-page">
       <h1>페이지를 찾을 수 없습니다.</h1>
       <p>주소를 확인해 주세요.</p>
-      <Link href="/" className="text-action">처음으로</Link>
+      <div className="empty-actions"><Link href="/" className="button primary">처음으로</Link></div>
     </main>
   );
 }

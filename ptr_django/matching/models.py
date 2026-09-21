@@ -79,6 +79,8 @@ class CollaborationProfile(models.Model):
         on_delete=models.CASCADE,
         related_name="collaboration",
     )
+    # 노출 판정은 확정가+동의(channel_participating)가 맡는다. 이 컬럼은 구 경로·어드민
+    # 호환용으로 저장 시 True, 중단 시 False로 동기화만 유지하며 후속 정리에서 제거한다.
     available = models.BooleanField("매칭 참여", default=False)
     # 이전 배포 슬롯의 읽기·쓰기와 롤백을 위해 보존한다. 공개 API에서는 사용하지 않는다.
     categories = models.CharField("이전 협업 가능 업종", max_length=300, blank=True, editable=False)
@@ -90,6 +92,9 @@ class CollaborationProfile(models.Model):
     minimum_fee = models.PositiveBigIntegerField("최소 희망 보수(원)", default=0)
     maximum_fee = models.PositiveBigIntegerField("최대 희망 보수(원)", null=True, blank=True)
     consented_at = models.DateTimeField("조건 공유 동의 시각", null=True, blank=True)
+    # 최초 조건 등록 시각. 노출 중단에서는 유지되어 첫 진입 게이트와 일시중단 복귀를
+    # 구분하고, 탈퇴 시에만 파기한다.
+    onboarded_at = models.DateTimeField("매칭 조건 최초 등록 시각", null=True, blank=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
 
     def __str__(self):

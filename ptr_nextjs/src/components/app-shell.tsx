@@ -6,6 +6,7 @@ import logo from "../../public/brand/logo-color.webp";
 import symbol from "../../public/brand/symbol-color.png";
 import type { MatchingNotification } from "@/lib/matching-api";
 import { CONSOLE_NAV, consoleAllowedKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
+import { isKeyboardActivation } from "@/lib/focus-origin";
 import { consumeNoticeParam } from "@/lib/url-notice";
 import { NotificationBell } from "./matching-shared";
 import { BlockList } from "./safety-report";
@@ -53,8 +54,11 @@ type AppChrome = {
   /** 정체성 아바타 사진 URL. 없으면 이니셜 폴백을 쓴다. */
   avatarUrl?: string;
   notifications: MatchingNotification[];
-  /** 읽지 않은 알림 수. 채팅 메뉴 배지로도 쓴다. */
+  /** 읽지 않은 알림 수. 서버 집계이며 채팅 메뉴 배지로도 쓴다. */
   unread: number;
+  notificationsHasMore: boolean;
+  notificationsLoadingMore: boolean;
+  onLoadMoreNotifications: () => void;
   busy: boolean;
   bellOpen: boolean;
   onBellOpenChange: (open: boolean) => void;
@@ -65,24 +69,25 @@ type AppChrome = {
 };
 
 /** 사이드바 하단 정체성 행: 채널명·기업명을 앞에, 로그인 이름을 뒤에 둔다. */
-function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, accountRef, accountButtonRef, firstMenuItemRef, onSelect }: {
+function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTriggerDetail, accountRef, accountButtonRef, firstMenuItemRef, onSelect }: {
   chrome: AppChrome;
   navigation: AppChrome["navigation"];
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
+  onMenuTriggerDetail: (detail: number) => void;
   accountRef: RefObject<HTMLDivElement | null>;
   accountButtonRef: RefObject<HTMLButtonElement | null>;
   firstMenuItemRef: RefObject<HTMLButtonElement | null>;
-  onSelect: (key: string) => void;
+  onSelect: (key: string, detail: number) => void;
 }) {
   const identity = chrome.identityName?.trim() || chrome.userName;
   const detail = identity === chrome.userName ? ROLE_LABEL[chrome.role] : chrome.userName;
   return <div className="console-account" ref={accountRef}>
     {menuOpen ? <div className="console-menu" role="menu" aria-label="계정 메뉴">
-      {navigation ? <button ref={firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" onClick={() => { onMenuOpenChange(false); accountButtonRef.current?.focus(); onSelect("settings"); }}>설정</button> : null}
+      {navigation ? <button ref={firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" onClick={event => { onMenuOpenChange(false); if (isKeyboardActivation(event.detail)) accountButtonRef.current?.focus(); onSelect("settings", event.detail); }}>설정</button> : null}
       <button ref={navigation ? undefined : firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" disabled={chrome.busy} onClick={chrome.onLogout}>로그아웃</button>
     </div> : null}
-    <button ref={accountButtonRef} type="button" className="console-account-trigger" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => onMenuOpenChange(!menuOpen)}>
+    <button ref={accountButtonRef} type="button" className="console-account-trigger" aria-haspopup="menu" aria-expanded={menuOpen} onClick={event => { onMenuTriggerDetail(event.detail); onMenuOpenChange(!menuOpen); }}>
       {chrome.avatarUrl ? <img className="console-avatar-photo" src={chrome.avatarUrl} alt="" width={34} height={34} /> : <span className="console-avatar" aria-hidden="true">{initials(identity)}</span>}
       <span className="console-user-name">{identity}<small>{detail}</small></span>
       <svg className="console-account-chevron" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 5-5 5 5" /></svg>
@@ -132,7 +137,9 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
   const scrimRef = useRef<HTMLButtonElement>(null);
   const firstNavButtonRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
+  const sidebarViaKeyboard = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuViaKeyboard = useRef(false);
   const accountRef = useRef<HTMLDivElement>(null);
   const accountButtonRef = useRef<HTMLButtonElement>(null);
   const firstMenuItemRef = useRef<HTMLButtonElement>(null);
@@ -144,7 +151,7 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
   useEffect(() => {
     if (!sidebarOpen) return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") { setSidebarOpen(false); return; }
+      if (event.key === "Escape") { sidebarViaKeyboard.current = true; setSidebarOpen(false); return; }
       if (event.key !== "Tab") return;
       const sidebarItems = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') || []);
       const items = [...sidebarItems, ...(scrimRef.current ? [scrimRef.current] : [])]
@@ -163,17 +170,27 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [sidebarOpen]);
 
+  // 드로어·메뉴의 자동 포커스는 키보드 조작 때만 수행한다. 터치·마우스로 열 때
+  // 프로그램 포커스를 옮기면 :focus-visible 링(초록 테두리)이 잔상으로 남는다.
   useEffect(() => {
-    if (sidebarOpen) firstNavButtonRef.current?.focus();
+    if (sidebarOpen && sidebarViaKeyboard.current) firstNavButtonRef.current?.focus();
   }, [sidebarOpen]);
 
   useEffect(() => {
-    if (wasOpen.current && !sidebarOpen) menuButtonRef.current?.focus();
+    if (wasOpen.current && !sidebarOpen) {
+      if (sidebarViaKeyboard.current) menuButtonRef.current?.focus();
+      else if (sidebarRef.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      sidebarViaKeyboard.current = false;
+    }
     wasOpen.current = sidebarOpen;
   }, [sidebarOpen]);
 
   useEffect(() => {
-    if (menuOpen) firstMenuItemRef.current?.focus();
+    if (menuOpen) {
+      if (menuViaKeyboard.current) firstMenuItemRef.current?.focus();
+    } else {
+      menuViaKeyboard.current = false;
+    }
   }, [menuOpen]);
 
   useEffect(() => {
@@ -200,7 +217,9 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
     </main>;
   }
 
-  function select(key: string) {
+  function select(key: string, detail = 1) {
+    // 닫힘 원점이 키보드일 때만 햄버거로 포커스를 되돌린다.
+    sidebarViaKeyboard.current = isKeyboardActivation(detail);
     setSidebarOpen(false);
     navigation?.onChange(key);
   }
@@ -217,7 +236,7 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
           {section.items.map((item, itemIndex) => {
             const active = navigation.value === item.key;
             const badge = item.key === "workspace" && chrome.unread > 0 ? chrome.unread : 0;
-            return <button key={item.key} ref={section.id === "collab" && itemIndex === 0 ? firstNavButtonRef : undefined} type="button" className="console-nav-item" aria-current={active ? "page" : undefined} onClick={() => select(item.key)}>
+            return <button key={item.key} ref={section.id === "collab" && itemIndex === 0 ? firstNavButtonRef : undefined} type="button" className="console-nav-item" aria-current={active ? "page" : undefined} onClick={event => select(item.key, event.detail)}>
               <NavIcon tabKey={item.key} />
               <span>{item.label}</span>
               {badge > 0 ? <span className="console-nav-badge" aria-hidden="true">{badge > 9 ? "9+" : badge}</span> : null}
@@ -226,18 +245,18 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
           })}
         </div>)}
       </nav> : null}
-      <AccountMenu chrome={chrome} navigation={navigation} menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} accountRef={accountRef} accountButtonRef={accountButtonRef} firstMenuItemRef={firstMenuItemRef} onSelect={select} />
+      <AccountMenu chrome={chrome} navigation={navigation} menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} onMenuTriggerDetail={detail => { menuViaKeyboard.current = isKeyboardActivation(detail); }} accountRef={accountRef} accountButtonRef={accountButtonRef} firstMenuItemRef={firstMenuItemRef} onSelect={select} />
     </aside>
-    {sidebarOpen ? <button ref={scrimRef} type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={() => setSidebarOpen(false)} /> : null}
+    {sidebarOpen ? <button ref={scrimRef} type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(false); }} /> : null}
     <main id="main" className="console-main">
       <h1 className="visually-hidden">Porturun {ROLE_LABEL[chrome.role]} 콘솔</h1>
       <div className="console-topbar">
-        <button type="button" ref={menuButtonRef} className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}>
+        <button type="button" ref={menuButtonRef} className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(true); }}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" /></svg>
         </button>
         {meta ? <span className="console-topbar-title">{meta.label}<small>{meta.caption}</small></span> : null}
         <div className="console-topbar-actions">
-          <NotificationBell items={chrome.notifications} busy={chrome.busy} open={chrome.bellOpen} onOpenChange={chrome.onBellOpenChange} onRead={chrome.onReadNotification} onOpen={chrome.onOpenNotification} />
+          <NotificationBell items={chrome.notifications} unread={chrome.unread} busy={chrome.busy} open={chrome.bellOpen} hasMore={chrome.notificationsHasMore} loadingMore={chrome.notificationsLoadingMore} onLoadMore={chrome.onLoadMoreNotifications} onOpenChange={chrome.onBellOpenChange} onRead={chrome.onReadNotification} onOpen={chrome.onOpenNotification} />
         </div>
       </div>
       <div className={`console-content${wide ? " console-content--wide" : ""}`}>
@@ -272,11 +291,13 @@ export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEm
     </section>
     <section className="report-section settings"><h2>계정</h2>
       <p>{userName}님 · 카카오 계정으로 로그인 중입니다.</p>
-      <button className="button quiet" disabled={busy} onClick={onLogout}>로그아웃</button>
-      <button className="button quiet" disabled={busy} onClick={onLogoutEverywhere}>모든 기기에서 로그아웃</button>
+      <div className="form-actions">
+        <button className="button quiet" disabled={busy} onClick={onLogout}>로그아웃</button>
+        <button className="button quiet" disabled={busy} onClick={onLogoutEverywhere}>모든 기기에서 로그아웃</button>
+      </div>
       <p className="small-muted">로그아웃해도 카카오 로그인은 유지됩니다. 공용 기기에서는 카카오 계정에서도 로그아웃해 주세요.</p>
       <p className="small-muted">탈퇴하면 로그인·알림·연결 정보가 바로 삭제되고, 다시 가입하면 새 계정으로 시작합니다. 진행 중인 정산이 있으면 먼저 마무리해 주세요.</p>
-      <button className="button quiet" disabled={busy} onClick={() => setLeaving(true)}>탈퇴하기</button>
+      <div className="form-actions"><button className="button quiet" disabled={busy} onClick={() => setLeaving(true)}>탈퇴하기</button></div>
       <ConfirmDialog open={leaving} danger busy={busy} title="탈퇴할까요?" description="탈퇴는 즉시 확정됩니다. 연락처·알림·연결 정보는 바로 삭제되고, 캠페인·거래 기록은 5년간 보관됩니다." confirmLabel="탈퇴하기" onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); onWithdraw(); }} />
       <LegalNotice />
     </section>

@@ -8,7 +8,7 @@ import { feeRangeLabel } from "@/lib/matching-options";
 import { EXPIRING_OFFER_STATUSES, dDay, isPitchPending, offerStage, timeAgo, type StageTone } from "@/lib/thread-format";
 import { CollabRoom } from "./collab-room";
 import { OfferCard, creatorFeeSummary } from "./matching-shared";
-import { Badge, Modal, Tabs } from "./ui";
+import { Badge, EmptyState, Modal, SectionHeader, Tabs } from "./ui";
 import { THREAD_EVENT, useIsomorphicLayoutEffect } from "./use-url-tab";
 
 type Side = "business" | "creator";
@@ -195,9 +195,12 @@ function RoomRow({ item, side, selected, onOpen }: { item: RoomItem; side: Side;
   return <button className={`workspace-room-item${selected ? " selected" : ""}`} onClick={() => onOpen(item)}><span className="workspace-room-icon">{item.title.charAt(0)}</span><span className="workspace-room-copy"><span className="workspace-room-top"><strong>{item.title}</strong><span className="workspace-room-meta">{item.dDayLabel ? <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>{item.dDayLabel}</span> : null}<time dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span></span><small><Badge tone={item.stageTone}>{item.stage}</Badge>{item.offer?.source === "CREATOR_PITCHED" ? <Badge tone="info">역제안</Badge> : null}{item.subtitle}</small><span>{item.lastText}</span>{isMine(item, side) ? <em>내 행동: {item.action.label}</em> : null}</span>{item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>{item.unread > 9 ? "9+" : item.unread}</b> : null}</button>;
 }
 
-function RoomSection({ title, items, side, currentId, onOpen }: { title: string; items: RoomItem[]; side: Side; currentId: string; onOpen: (item: RoomItem) => void }) {
+function RoomSection({ title, items, side, currentId, limit, onOpen, onMore }: { title: string; items: RoomItem[]; side: Side; currentId: string; limit: number; onOpen: (item: RoomItem) => void; onMore: () => void }) {
   if (!items.length) return null;
-  return <div className="workspace-section"><h3 className="workspace-section-title">{title}<span className="workspace-section-count">{items.length}</span></h3>{items.map(item => <RoomRow key={item.id} item={item} side={side} selected={currentId === item.id} onOpen={onOpen} />)}</div>;
+  const visible = items.slice(0, limit);
+  return <div className="workspace-section"><h3 className="workspace-section-title">{title}<span className="workspace-section-count">{items.length}</span></h3>{visible.map(item => <RoomRow key={item.id} item={item} side={side} selected={currentId === item.id} onOpen={onOpen} />)}
+    {visible.length < items.length ? <button type="button" className="button quiet" onClick={onMore}>더 보기 ({visible.length}/{items.length})</button> : null}
+  </div>;
 }
 
 function OfferRoomHeader({ offer, side, onDetail, contextOpen, onToggleContext }: { offer: Offer; side: Side; onDetail: () => void; contextOpen: boolean; onToggleContext: () => void }) {
@@ -266,11 +269,13 @@ function OfferContextPanel({ item, side, csrf, onChanged, setError, onClose }: {
   const offer = item.offer;
   if (!offer) return null;
   return <>
-    <div className="workspace-context-top"><h2>현황</h2><Badge tone={isHistory(item) ? "neutral" : "info"}>{offer.status_label}</Badge><button type="button" className="button quiet workspace-context-close" onClick={onClose} aria-label="현황 닫기">닫기 ×</button></div>
+    <SectionHeader title="현황" actions={<><Badge tone={isHistory(item) ? "neutral" : "info"}>{offer.status_label}</Badge><button type="button" className="button quiet workspace-context-close" onClick={onClose} aria-label="현황 닫기">닫기 ×</button></>} />
     <Tabs variant="pill" label="현황 정보" value={tab} onChange={setTab} items={[{ key: "summary", label: "요약" }, { key: "schedule", label: "일정" }, { key: "terms", label: "조건" }]} />
     {tab === "summary" ? <ContextSummary offer={offer} side={side} /> : tab === "schedule" ? <SchedulePanel key={item.id} offer={offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /> : <ContextTerms key={item.id} offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} />}
   </>;
 }
+
+const SECTION_PAGE_SIZE = 30;
 
 export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, onProfile, onDiscover, onMarket }: { side: Side; offers: Offer[]; csrf: string; onChanged: () => Promise<void>; onNew?: () => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void }) {
   const [selected, setSelected] = useState("");
@@ -278,7 +283,10 @@ export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, o
   const [detail, setDetail] = useState<Offer | null>(null);
   const [mobileDetail, setMobileDetail] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
+  const [limits, setLimits] = useState<Record<string, number>>({ mine: SECTION_PAGE_SIZE, progressing: SECTION_PAGE_SIZE, pitches: SECTION_PAGE_SIZE, history: SECTION_PAGE_SIZE });
   const reloadRef = useRef(onChanged);
+  /** 현재 방 항목이 push로 열린 것인지. 닫기 버튼의 back/replace 판정에 쓴다. */
+  const pushedRef = useRef(false);
   useEffect(() => { reloadRef.current = onChanged; }, [onChanged]);
   useEffect(() => {
     const timer = setInterval(() => { if (document.visibilityState === "visible") void reloadRef.current().catch(() => {}); }, 15000);
@@ -302,21 +310,31 @@ export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, o
   useEffect(() => {
     const handle = () => {
       const fromUrl = new URLSearchParams(window.location.search).get("thread") || "";
-      if (items.some(item => item.id === fromUrl)) { setSelected(fromUrl); setMobileDetail(true); }
-      else setMobileDetail(false);
+      const matched = items.some(item => item.id === fromUrl);
+      pushedRef.current = matched;
+      // URL에 스레드가 없으면(목록으로 복귀) 첫 방을 선택해 마운트와 같은 화면을 만든다.
+      if (matched) { setSelected(fromUrl); setMobileDetail(true); }
+      else { setSelected(ordered[0]?.id || ""); setMobileDetail(false); }
     };
     window.addEventListener("popstate", handle);
     window.addEventListener(THREAD_EVENT, handle);
     return () => { window.removeEventListener("popstate", handle); window.removeEventListener(THREAD_EVENT, handle); };
-  }, [items]);
+  }, [items, ordered]);
   function open(item: RoomItem) {
     setSelected(item.id); setMobileDetail(true); setError("");
-    const url = new URL(window.location.href); url.searchParams.set("thread", item.id);
-    window.history.pushState(null, "", url);
+    // 방 갈아타기는 히스토리를 늘리지 않는다. 목록→방 첫 진입만 push한다.
+    const url = new URL(window.location.href);
+    const hadThread = url.searchParams.has("thread");
+    url.searchParams.set("thread", item.id);
+    if (hadThread) window.history.replaceState(null, "", url);
+    else { window.history.pushState(null, "", url); pushedRef.current = true; }
   }
   function back() {
-    setMobileDetail(false);
     setContextOpen(false);
+    // push로 연 방은 뒤로가기로 닫아 브라우저 버튼과 같은 결과를 낸다.
+    // 직접 URL 진입이면 목록 URL을 replace로 만든다.
+    if (pushedRef.current) { pushedRef.current = false; window.history.back(); return; }
+    setMobileDetail(false);
     const url = new URL(window.location.href); url.searchParams.delete("thread");
     window.history.replaceState(null, "", url);
   }
@@ -326,21 +344,36 @@ export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, o
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [contextOpen]);
+  function more(section: string) {
+    setLimits(previous => ({ ...previous, [section]: (previous[section] || SECTION_PAGE_SIZE) + SECTION_PAGE_SIZE }));
+  }
+  // 알림 딥링크 등으로 제한 밖 방이 선택되면 해당 섹션을 펼쳐 선택을 보이게 한다.
+  useEffect(() => {
+    if (!currentId) return;
+    const sections: Record<string, RoomItem[]> = { mine, progressing, pitches, history };
+    for (const [section, rows] of Object.entries(sections)) {
+      const index = rows.findIndex(item => item.id === currentId);
+      if (index >= 0 && index >= (limits[section] || SECTION_PAGE_SIZE)) {
+        setLimits(previous => ({ ...previous, [section]: index + 1 }));
+      }
+    }
+  }, [currentId, mine, progressing, pitches, history, limits]);
+  const visibleHistory = history.slice(0, limits.history);
   return <section className={`collaboration-workspace ph-no-capture${mobileDetail ? " mobile-detail" : ""}${ordered.length ? "" : " workspace-no-conversations"}`} aria-label="채팅">
     <aside className="workspace-list" aria-label="채팅 목록">
       <div className="workspace-room-list">{ordered.length ? <>
-        <RoomSection title="응답 필요" items={mine} side={side} currentId={currentId} onOpen={open} />
-        <RoomSection title="진행 중" items={progressing} side={side} currentId={currentId} onOpen={open} />
-        <RoomSection title="역제안" items={pitches} side={side} currentId={currentId} onOpen={open} />
-        <div className="workspace-section"><details className="workspace-history" open={!mine.length && !progressing.length}><summary className="workspace-section-title">완료·종료{history.length ? <span className="workspace-section-count">{history.length}</span> : null}</summary>{history.length ? history.map(item => <RoomRow key={item.id} item={item} side={side} selected={currentId === item.id} onOpen={open} />) : <p className="workspace-list-empty">완료·종료된 협업이 없습니다.</p>}</details></div>
+        <RoomSection title="응답 필요" items={mine} side={side} currentId={currentId} limit={limits.mine} onOpen={open} onMore={() => more("mine")} />
+        <RoomSection title="진행 중" items={progressing} side={side} currentId={currentId} limit={limits.progressing} onOpen={open} onMore={() => more("progressing")} />
+        <RoomSection title="역제안" items={pitches} side={side} currentId={currentId} limit={limits.pitches} onOpen={open} onMore={() => more("pitches")} />
+        <div className="workspace-section"><details className="workspace-history" open={!mine.length && !progressing.length}><summary className="workspace-section-title">완료·종료{history.length ? <span className="workspace-section-count">{history.length}</span> : null}</summary>{history.length ? <>{visibleHistory.map(item => <RoomRow key={item.id} item={item} side={side} selected={currentId === item.id} onOpen={open} />)}{visibleHistory.length < history.length ? <button type="button" className="button quiet" onClick={() => more("history")}>더 보기 ({visibleHistory.length}/{history.length})</button> : null}</> : <p className="workspace-list-empty">완료·종료된 협업이 없습니다.</p>}</details></div>
       </> : <p className="workspace-list-empty">아직 협업이 없습니다.</p>}</div>
     </aside>
     <div className="workspace-main">{current ? <><div className="workspace-mobile-back"><button className="button quiet" onClick={back}>← 채팅 목록</button></div>
       {error ? <div role="alert" className="notice">{error}</div> : null}
       <NextActionCard action={current.action} side={side} />
       {current.offer?.schedule_pending ? <details className="workspace-main-schedule"><summary>일정안 v{current.offer.schedule_pending.version} 확인</summary><SchedulePanel key={current.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details> : null}
-      {current.offer ? ["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-offer-room"><OfferRoomHeader offer={current.offer} side={side} onDetail={() => setDetail(current.offer || null)} contextOpen={contextOpen} onToggleContext={() => setContextOpen(previous => !previous)} /><CollabRoom key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div> : <div className="workspace-offer-intro"><div className="workspace-intro-head"><div><h2>{current.title}</h2><p>{introCopy(current.offer, side)}</p></div><button type="button" className="button quiet" aria-expanded={contextOpen} onClick={() => setContextOpen(previous => !previous)}>현황 보기</button></div><OfferCard key={current.id} offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /><div className="workspace-intro-room"><h3>{introRoomActive ? "문의 메시지" : "대화 기록"}</h3><CollabRoom key={`intro-${current.offer.id}`} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div></div> : null}
-    </> : <div className="workspace-empty-detail"><h2>아직 시작된 대화가 없어요</h2><p>{side === "business" ? "조건에 맞는 크리에이터를 찾아 제안하면 여기서 대화가 시작됩니다." : "공개 캠페인을 둘러보고 지원하면 여기서 대화가 시작됩니다."}</p>{side === "business" ? <div className="empty-actions">{onDiscover ? <button className="button primary" onClick={onDiscover}>크리에이터 탐색하기</button> : null}{onNew ? <button className={onDiscover ? "button quiet" : "button primary"} onClick={onNew}>새 의뢰 작성</button> : null}</div> : <div className="empty-actions">{onMarket ? <button className="button primary" onClick={onMarket}>캠페인 탐색하기</button> : null}<button className={onMarket ? "button quiet" : "button primary"} onClick={onProfile}>협업 조건 등록하기</button></div>}</div>}</div>
+      {current.offer ? ["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-offer-room"><OfferRoomHeader offer={current.offer} side={side} onDetail={() => setDetail(current.offer || null)} contextOpen={contextOpen} onToggleContext={() => setContextOpen(previous => !previous)} /><CollabRoom key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div> : <div className="workspace-offer-intro"><div className="workspace-intro-head"><SectionHeader title={current.title} description={introCopy(current.offer, side)} actions={<button type="button" className="button quiet" aria-expanded={contextOpen} onClick={() => setContextOpen(previous => !previous)}>현황 보기</button>} /></div><OfferCard key={current.id} offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /><div className="workspace-intro-room"><h3>{introRoomActive ? "문의 메시지" : "대화 기록"}</h3><CollabRoom key={`intro-${current.offer.id}`} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div></div> : null}
+    </> : <div className="workspace-empty-detail"><EmptyState title="아직 시작된 대화가 없어요" description={side === "business" ? "조건에 맞는 크리에이터를 찾아 제안하면 여기서 대화가 시작됩니다." : "공개 캠페인을 둘러보고 지원하면 여기서 대화가 시작됩니다."} actions={side === "business" ? <>{onDiscover ? <button className="button primary" onClick={onDiscover}>크리에이터 탐색하기</button> : null}{onNew ? <button className={onDiscover ? "button quiet" : "button primary"} onClick={onNew}>새 의뢰 작성</button> : null}</> : <>{onMarket ? <button className="button primary" onClick={onMarket}>캠페인 탐색하기</button> : null}<button className={onMarket ? "button quiet" : "button primary"} onClick={onProfile}>협업 조건 등록하기</button></>} /></div>}</div>
     {current?.offer ? <aside className={`workspace-context${contextOpen ? " open" : ""}`} aria-label="현황" aria-hidden={!contextOpen} inert={!contextOpen}><OfferContextPanel item={current} side={side} csrf={csrf} onChanged={onChanged} setError={setError} onClose={() => setContextOpen(false)} /></aside> : null}
     {detail ? <Modal title={side === "business" ? "제안 요약" : "캠페인 공고"} onClose={() => setDetail(null)}><OfferDetailBody offer={detail} side={side} /></Modal> : null}
   </section>;

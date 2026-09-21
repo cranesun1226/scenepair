@@ -11,6 +11,7 @@ from django.forms import modelform_factory
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
+from config import analytics
 from creators.models import Channel, CreatorProfile, MetricSnapshot
 
 from .admin import OfferAdminForm
@@ -22,6 +23,7 @@ from .models import (
     ContactPreference,
     MatchOffer,
     Notification,
+    OperationLog,
 )
 from .services import (
     dispatch_emails,
@@ -54,6 +56,14 @@ WAITLIST_PROFILE = {
 }
 
 
+class FakeClient:
+    def __init__(self):
+        self.captures = []
+
+    def capture(self, event, **kwargs):
+        self.captures.append((event, kwargs))
+
+
 @override_settings(
     GOOGLE_CLIENT_ID="synthetic-client",
     GOOGLE_CLIENT_SECRET="synthetic-secret",
@@ -81,12 +91,15 @@ class MatchingTests(TestCase):
             metadata={"title": "검증 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
             minimum_fee=500000,
             maximum_fee=1500000,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         ContactPreference.objects.create(
             user=self.brand_user,
@@ -166,6 +179,11 @@ class MatchingTests(TestCase):
             self.post(
                 self.creator,
                 f"/api/matching/channels/{self.channel.pk}/profile/save/",
+                {},
+            ),
+            self.post(
+                self.creator,
+                f"/api/matching/channels/{self.channel.pk}/profile/clear/",
                 {},
             ),
             self.creator.get("/api/matching/notifications/"),
@@ -424,9 +442,11 @@ class MatchingTests(TestCase):
     def test_collaboration_requires_ppl_prices(self):
         path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
         get_path = f"/api/matching/channels/{self.channel.pk}/profile/"
+        # 가격은 필수다. 구 available 키가 있든 없든 검증은 동일하다.
         self.assertEqual(self.post(self.creator, path, {"available": True}).status_code, 400)
+        self.assertEqual(self.post(self.creator, path, {}).status_code, 400)
         # 구 범위 키만으로는 저장되지 않는다.
-        legacy = {"available": True, "minimum_fee": 1000000, "maximum_fee": 3000000}
+        legacy = {"minimum_fee": 1000000, "maximum_fee": 3000000}
         self.assertEqual(self.post(self.creator, path, legacy).status_code, 400)
         for bad in [
             {},
@@ -437,10 +457,10 @@ class MatchingTests(TestCase):
             {"BOGUS": 1000000},
         ]:
             self.assertEqual(
-                self.post(self.creator, path, {"available": True, "prices": bad}).status_code,
+                self.post(self.creator, path, {"prices": bad}).status_code,
                 400,
             )
-        payload = {"available": True, "prices": {"PLANNED": 1000000, "SHORTS": 500000}}
+        payload = {"prices": {"PLANNED": 1000000, "SHORTS": 500000}}
         self.assertEqual(self.post(self.creator, path, payload).status_code, 200)
         profile = CollaborationProfile.objects.get(channel=self.channel)
         self.assertEqual(
@@ -473,14 +493,269 @@ class MatchingTests(TestCase):
         self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
         profile.consented_at = timezone.now()
         profile.save(update_fields=["consented_at"])
-        # 참여를 끄면 노출만 중단되고 확정가는 남는다.
-        self.assertEqual(
-            self.post(self.creator, path, {"available": False}).status_code, 200
-        )
+        CollaborationPrice.objects.filter(profile=profile).delete()
         self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
+        self.assertFalse(self.creator.get(get_path).json()["profile"]["available"])
+
+    def test_collaboration_clear_stops_exposure_and_revokes_sharing(self):
+        save_path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
+        clear_path = f"/api/matching/channels/{self.channel.pk}/profile/clear/"
+        get_path = f"/api/matching/channels/{self.channel.pk}/profile/"
+        self.assertTrue(self.creator.get("/api/auth/me/").json()["matching_onboarded"])
+        self.assertFalse(self.creator.get("/api/auth/me/").json()["matching_setup"])
         self.assertEqual(
-            CollaborationPrice.objects.filter(profile=profile).count(), 2
+            self.post(self.creator, save_path, {"prices": {"PLANNED": 500000}}).status_code,
+            200,
         )
+        self.assertTrue(self.creator.get("/api/auth/me/").json()["matching_setup"])
+        publish_offer(self.offer.pk, self.brand_user)
+        self.assertEqual(self.respond().status_code, 200)
+        self.offer.refresh_from_db()
+        self.assertIsNotNone(self.offer.share_consented_at)
+        MatchOffer.objects.filter(pk=self.offer.pk).update(
+            business_contact_consent=True, creator_contact_consent=True
+        )
+        room_path = f"/api/business/offers/{self.offer.pk}/room/"
+        self.assertEqual(len(self.brand.get("/api/business/offers/").json()["offers"]), 1)
+        self.assertEqual(self.brand.get(room_path).status_code, 200)
+        self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+        profile = CollaborationProfile.objects.get(channel=self.channel)
+        self.assertIsNone(profile.consented_at)
+        self.assertFalse(profile.available)
+        self.assertEqual(profile.prices.count(), 0)
+        self.assertEqual(
+            self.creator.get(get_path).json()["profile"],
+            {"available": False, "eligible": False, "prices": {}},
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.shared_fields, [])
+        self.assertIsNone(self.offer.share_consented_at)
+        self.assertFalse(self.offer.creator_contact_consent)
+        self.assertFalse(self.offer.business_contact_consent)
+        me = self.creator.get("/api/auth/me/").json()
+        self.assertFalse(me["matching_onboarded"])
+        self.assertTrue(me["matching_setup"])
+        # 기업 측 목록·협업방에서 사라지고, 크리에이터 측에서는 그대로 보인다.
+        self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
+        self.assertEqual(self.brand.get(room_path).status_code, 404)
+        self.assertEqual(len(self.creator.get("/api/matching/offers/").json()["offers"]), 1)
+        # 이미 중단된 상태에서도 멱등하게 성공한다.
+        self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+        # 다시 저장하면 노출이 복원된다.
+        self.assertEqual(
+            self.post(self.creator, save_path, {"prices": {"PLANNED": 700000}}).status_code,
+            200,
+        )
+        self.assertTrue(self.creator.get(get_path).json()["profile"]["eligible"])
+        self.assertTrue(self.creator.get("/api/auth/me/").json()["matching_onboarded"])
+        # 공유는 자동 복원되지 않고, 응답 수정으로 다시 공유한다.
+        self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
+        self.assertEqual(self.respond().status_code, 200)
+        self.assertEqual(len(self.brand.get("/api/business/offers/").json()["offers"]), 1)
+
+    def test_collaboration_clear_notifies_and_logs_hidden_offers(self):
+        self.campaign.status = "NEGOTIATING"
+        self.campaign.save(update_fields=["status", "updated_at"])
+        self.offer.status = "SELECTED"
+        self.offer.share_consented_at = timezone.now()
+        self.offer.shared_fields = ["summary"]
+        self.offer.save()
+
+        direct_campaigns = []
+        direct_offers = []
+        for status, title in (("APPLIED", "직접 거래 지원"), ("INTERESTED", "직접 거래 관심")):
+            campaign = Campaign.objects.create(
+                business=self.business,
+                mode="DIRECT",
+                status="PROPOSED",
+                **{**CAMPAIGN, "title": title},
+            )
+            offer = MatchOffer.objects.create(
+                campaign=campaign,
+                channel=self.channel,
+                status=status,
+                source="CREATOR_APPLIED",
+                creator_contact_consent=True,
+                business_contact_consent=True,
+                shared_fields=["summary"],
+                share_consented_at=timezone.now(),
+                expires_at=timezone.now() + timedelta(days=3),
+            )
+            direct_campaigns.append(campaign)
+            direct_offers.append(offer)
+
+        pitch_campaign = Campaign.objects.create(
+            business=self.business,
+            mode="DIRECT",
+            origin="PITCH",
+            status="RECEIVED",
+            **{**CAMPAIGN, "title": "철회되는 역제안"},
+        )
+        pitch_offer = MatchOffer.objects.create(
+            campaign=pitch_campaign,
+            channel=self.channel,
+            status="APPLIED",
+            source="CREATOR_PITCHED",
+            shared_fields=["summary"],
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+
+        confirmed_campaign = Campaign.objects.create(
+            business=self.business,
+            mode="DIRECT",
+            status="AGREED",
+            **{**CAMPAIGN, "title": "확정된 직접 거래"},
+        )
+        confirmed = MatchOffer.objects.create(
+            campaign=confirmed_campaign,
+            channel=self.channel,
+            status="CONFIRMED",
+            source="CREATOR_APPLIED",
+            creator_contact_consent=True,
+            business_contact_consent=True,
+            shared_fields=["summary"],
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+
+        clear_path = f"/api/matching/channels/{self.channel.pk}/profile/clear/"
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.status, "SELECTED")
+        self.assertIsNone(self.offer.share_consented_at)
+        operator_notice = Notification.objects.get(
+            user=self.brand_user, target=f"campaign:{self.campaign.pk}"
+        )
+        self.assertIn("포투런이 진행 여부를 확인합니다", operator_notice.text)
+        self.assertIn(
+            f"?tab=requests&request={self.campaign.pk}", notification_url(operator_notice)
+        )
+
+        for offer, campaign in zip(direct_offers, direct_campaigns, strict=True):
+            offer.refresh_from_db()
+            self.assertEqual(offer.status, "WITHDRAWN")
+            self.assertIsNone(offer.share_consented_at)
+            self.assertFalse(offer.creator_contact_consent)
+            self.assertFalse(offer.business_contact_consent)
+            self.assertTrue(
+                Notification.objects.filter(
+                    user=self.brand_user, target=f"campaign:{campaign.pk}"
+                ).exists()
+            )
+            self.assertTrue(
+                OperationLog.objects.filter(
+                    actor=self.creator_user, campaign=campaign
+                ).exists()
+            )
+
+        pitch_offer.refresh_from_db()
+        pitch_campaign.refresh_from_db()
+        self.assertEqual(pitch_offer.status, "WITHDRAWN")
+        self.assertEqual(pitch_campaign.status, "CLOSED")
+        self.assertEqual(
+            pitch_campaign.public_note, "역제안이 종료되어 요청을 정리했습니다."
+        )
+        self.assertTrue(
+            OperationLog.objects.filter(
+                actor=self.creator_user, campaign=pitch_campaign
+            ).exists()
+        )
+
+        confirmed.refresh_from_db()
+        self.assertEqual(confirmed.status, "CONFIRMED")
+        self.assertIsNotNone(confirmed.share_consented_at)
+        self.assertTrue(confirmed.business_contact_consent)
+        self.assertFalse(
+            Notification.objects.filter(
+                user=self.brand_user, target=f"campaign:{confirmed_campaign.pk}"
+            ).exists()
+        )
+
+    def test_collaboration_clear_preserves_confirmed_deals(self):
+        self.prepare_selected()
+        approve = {"action": "approve_terms", "terms_version": 1}
+        self.assertEqual(
+            self.post(
+                self.creator, f"/api/matching/offers/{self.offer.pk}/action/", approve
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.post(
+                self.brand, f"/api/business/offers/{self.offer.pk}/action/", approve
+            ).status_code,
+            200,
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.status, "CONFIRMED")
+        clear_path = f"/api/matching/channels/{self.channel.pk}/profile/clear/"
+        self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+        self.offer.refresh_from_db()
+        self.assertIsNotNone(self.offer.share_consented_at)
+        inbox = self.brand.get("/api/business/offers/").json()["offers"]
+        self.assertEqual([offer["id"] for offer in inbox], [str(self.offer.pk)])
+        self.assertIsNone(inbox[0]["contacts"])
+        self.assertEqual(
+            self.brand.get(f"/api/business/offers/{self.offer.pk}/room/").status_code, 200
+        )
+
+    def test_collaboration_clear_blocked_by_direct_negotiation(self):
+        campaign = Campaign.objects.create(
+            business=self.business, status="NEGOTIATING", mode="DIRECT", **CAMPAIGN
+        )
+        offer = MatchOffer.objects.create(
+            campaign=campaign,
+            channel=self.channel,
+            status="SELECTED",
+            source="CREATOR_APPLIED",
+            proposed_fee_min=0,
+            proposed_fee_max=0,
+            creator_fee=1000000,
+            ppl_type="PLANNED",
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+        clear_path = f"/api/matching/channels/{self.channel.pk}/profile/clear/"
+        response = self.post(self.creator, clear_path, {})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("직접 거래", response.json()["detail"])
+        # 차단되면 아무 것도 바뀌지 않는다.
+        profile = CollaborationProfile.objects.get(channel=self.channel)
+        self.assertIsNotNone(profile.consented_at)
+        self.assertEqual(profile.prices.count(), 1)
+        offer.refresh_from_db()
+        self.assertIsNotNone(offer.share_consented_at)
+        self.assertFalse(Notification.objects.filter(user=self.brand_user).exists())
+        self.assertFalse(OperationLog.objects.exists())
+
+    def test_matching_onboarding_events_fire_on_exposure_transitions(self):
+        save_path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
+        clear_path = f"/api/matching/channels/{self.channel.pk}/profile/clear/"
+        fake = FakeClient()
+        with patch.object(analytics, "_client", fake):
+            # 픽스처는 이미 노출 중이라 단순 재저장에서는 찍지 않는다.
+            self.assertEqual(
+                self.post(self.creator, save_path, {"prices": {"PLANNED": 1000000}}).status_code,
+                200,
+            )
+            self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+            self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+            self.assertEqual(
+                self.post(self.creator, save_path, {"prices": {"SHORTS": 300000}}).status_code,
+                200,
+            )
+        names = [event for event, _ in fake.captures]
+        self.assertEqual(names, ["creator_matching_paused", "creator_matching_onboarded"])
+        paused = fake.captures[0][1]["properties"]
+        self.assertEqual(paused["surface"], "influencer")
+        self.assertEqual(paused["role"], "creator")
+        onboarded = fake.captures[1][1]["properties"]
+        self.assertEqual(onboarded["surface"], "influencer")
+        self.assertEqual(onboarded["role"], "creator")
+        self.assertEqual(onboarded["ppl_types"], ["SHORTS"])
 
     def test_offer_hidden_before_real_interest_and_share_consent(self):
         publish_offer(self.offer.pk, self.brand_user)
@@ -647,6 +922,55 @@ class MatchingTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(f"?tab=workspace&thread=offer:{self.offer.pk}", mail.outbox[0].body)
         self.assertNotIn("검증 안내", mail.outbox[0].body)
+
+    def test_notifications_page_with_cursor_and_unread_count(self):
+        for index in range(35):
+            Notification.objects.create(
+                user=self.creator_user, surface="creator", text=f"검증 안내 {index}"
+            )
+        first = self.creator.get("/api/matching/notifications/").json()
+        self.assertEqual(len(first["notifications"]), 30)
+        self.assertTrue(first["has_more"])
+        self.assertEqual(first["unread_count"], 35)
+        first_ids = [item["id"] for item in first["notifications"]]
+        self.assertEqual(first_ids, sorted(first_ids, reverse=True))
+        second = self.creator.get(
+            f"/api/matching/notifications/?before={first_ids[-1]}"
+        ).json()
+        self.assertEqual(len(second["notifications"]), 5)
+        self.assertFalse(second["has_more"])
+        self.assertEqual(second["unread_count"], 35)
+        second_ids = [item["id"] for item in second["notifications"]]
+        self.assertTrue(all(item < first_ids[-1] for item in second_ids))
+        self.assertEqual(len(set(first_ids) & set(second_ids)), 0)
+        Notification.objects.filter(user=self.creator_user).update(read_at=timezone.now())
+        third = self.creator.get("/api/matching/notifications/").json()
+        self.assertEqual(third["unread_count"], 0)
+
+    def test_notifications_invalid_cursor_is_rejected(self):
+        response = self.creator.get("/api/matching/notifications/?before=abc")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "VALIDATION_ERROR")
+        response = self.creator.get("/api/matching/notifications/?after=abc")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "VALIDATION_ERROR")
+
+    def test_notifications_after_catchup(self):
+        for index in range(3):
+            Notification.objects.create(
+                user=self.creator_user, surface="creator", text=f"알림 {index}"
+            )
+        first = self.creator.get("/api/matching/notifications/").json()
+        ids = [item["id"] for item in first["notifications"]]
+        catchup = self.creator.get(f"/api/matching/notifications/?after={ids[-1]}").json()
+        self.assertEqual(
+            [item["id"] for item in catchup["notifications"]], sorted(ids[0:2])
+        )
+        self.assertFalse(catchup["has_more"])
+        self.assertEqual(catchup["unread_count"], 3)
+        empty = self.creator.get(f"/api/matching/notifications/?after={ids[0]}").json()
+        self.assertEqual(empty["notifications"], [])
+        self.assertFalse(empty["has_more"])
 
     def test_expired_offer_cannot_be_accepted(self):
         publish_offer(self.offer.pk, self.brand_user)

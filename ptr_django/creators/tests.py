@@ -98,6 +98,48 @@ class CreatorTests(TestCase):
         self.finish(self.begin()["state"][0])
         self.assertEqual(get_user_model().objects.count(), 1)
 
+    def test_videos_list_is_capped(self):
+        channel = self.connect()
+        self.client.force_login(self.user)
+        Video.objects.bulk_create(
+            Video(channel=channel, youtube_id=f"video-{i}", fetched_at=timezone.now())
+            for i in range(60)
+        )
+        payload = self.client.get(f"/api/channels/{channel.pk}/videos/").json()
+        self.assertEqual(len(payload["videos"]), 50)
+        self.assertTrue(payload["has_more"])
+
+    def test_videos_before_cursor_continues_in_publish_order(self):
+        channel = self.connect()
+        self.client.force_login(self.user)
+        Video.objects.bulk_create(
+            Video(
+                channel=channel,
+                youtube_id=f"video-{i:03d}",
+                fetched_at=timezone.now(),
+                metadata={
+                    "title": f"영상 {i}",
+                    "published_at": f"2026-01-{(i % 28) + 1:02d}T00:00:00Z",
+                },
+            )
+            for i in range(55)
+        )
+        path = f"/api/channels/{channel.pk}/videos/"
+        first = self.client.get(path).json()
+        self.assertEqual(len(first["videos"]), 50)
+        self.assertTrue(first["has_more"])
+        published = [video["published_at"] for video in first["videos"]]
+        self.assertEqual(published, sorted(published, reverse=True))
+        anchor = first["videos"][-1]["youtube_id"]
+        second = self.client.get(path + f"?before={anchor}").json()
+        self.assertEqual(len(second["videos"]), 5)
+        self.assertFalse(second["has_more"])
+        seen = [video["youtube_id"] for video in first["videos"]]
+        rest = [video["youtube_id"] for video in second["videos"]]
+        self.assertEqual(len(set(seen) & set(rest)), 0)
+        self.assertEqual(len(set(seen) | set(rest)), 55)
+        self.assertEqual(self.client.get(path + "?before=unknown-video").status_code, 400)
+
     def test_google_cannot_create_account(self):
         self.assertEqual(
             self.client.post("/api/auth/google/start/", {"consent": "yes"}).status_code, 404
