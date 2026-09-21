@@ -32,6 +32,7 @@ export type DirectoryCompany = { id: number; name: string; website: string; veri
 export type DiscoverItem = { kind: "campaign"; campaign: MarketCampaign } | { kind: "company"; company: DirectoryCompany };
 export type Consultation = { messages: RoomMessage[]; has_more: boolean; last_id: number; last_read: number; open: boolean };
 export type MatchingNotification = { id: number; text: string; target: string; read_at: string | null; created_at: string };
+export type NotificationPage = { notifications: MatchingNotification[]; has_more: boolean; unread_count: number };
 export type SafetyReport = { id: number; reason: string; reason_label: string; status: string; status_label: string; offer_id: string | null; campaign_id: string | null; created_at: string };
 export type SafetyBlock = { id: number; display: string; created_at: string };
 export type Collaboration = { available: boolean; eligible: boolean; prices: Record<string, number> };

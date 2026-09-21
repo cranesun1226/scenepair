@@ -20,9 +20,8 @@ export function creatorFeeSummary(offer: Offer): string | null {
 const OFFER_TONES: Record<string, "neutral" | "success" | "warn" | "info"> = { APPLIED: "info", SENT: "warn", COUNTER: "warn", INTERESTED: "info", SELECTED: "info", CONFIRMED: "success", DECLINED: "neutral", WITHDRAWN: "neutral", EXPIRED: "neutral" };
 const EXPIRING_STATUSES = EXPIRING_OFFER_STATUSES;
 
-export function NotificationBell({ items, busy, open, onOpenChange, onRead, onOpen }: { items: MatchingNotification[]; busy: boolean; open: boolean; onOpenChange: (open: boolean) => void; onRead: (id: number) => Promise<void>; onOpen: (item: MatchingNotification) => void }) {
+export function NotificationBell({ items, unread, busy, open, hasMore, loadingMore, onLoadMore, onOpenChange, onRead, onOpen }: { items: MatchingNotification[]; unread: number; busy: boolean; open: boolean; hasMore: boolean; loadingMore: boolean; onLoadMore: () => void; onOpenChange: (open: boolean) => void; onRead: (id: number) => Promise<void>; onOpen: (item: MatchingNotification) => void }) {
   const wrap = useRef<HTMLDivElement>(null);
-  const unread = items.filter(item => !item.read_at).length;
   useEffect(() => {
     if (!open) return;
     function onPointerDown(event: PointerEvent) { if (!wrap.current?.contains(event.target as Node)) onOpenChange(false); }
@@ -36,12 +35,14 @@ export function NotificationBell({ items, busy, open, onOpenChange, onRead, onOp
       <svg width="19" height="21" viewBox="0 0 19 21" fill="none" aria-hidden="true"><path d="M9.5 1.8a6 6 0 0 0-6 6v3.2L1.8 14.4a1 1 0 0 0 .8 1.6h13.8a1 1 0 0 0 .8-1.6L15.5 11V7.8a6 6 0 0 0-6-6Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /><path d="M7.4 18.2a2.2 2.2 0 0 0 4.2 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
       {unread ? <span className="bell-count">{unread > 9 ? "9+" : unread}</span> : null}
     </button>
-    {open ? <div className="bell-panel"><NotificationList items={items} busy={busy} onRead={onRead} onOpen={item => { onOpenChange(false); onOpen(item); }} /></div> : null}
+    {open ? <div className="bell-panel"><NotificationList items={items} busy={busy} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={onLoadMore} onRead={onRead} onOpen={item => { onOpenChange(false); onOpen(item); }} /></div> : null}
   </div>;
 }
 
-export function NotificationList({ items, onRead, onOpen, busy }: { items: MatchingNotification[]; onRead: (id: number) => Promise<void>; onOpen?: (item: MatchingNotification) => void; busy: boolean }) {
-  return <section className="matching-section"><h2>알림</h2>{items.length ? <div className="card-list">{items.map(item => <article className="matching-card" key={item.id}><div className="card-heading"><p>{item.text}</p>{!item.read_at ? <button className="button quiet" disabled={busy} onClick={() => void onRead(item.id)}>확인</button> : <span className="status-badge">읽음</span>}</div><p className="small-muted">{timestamp(item.created_at)}</p>{item.target && onOpen ? <button className="notification-open" disabled={busy} onClick={() => { void onRead(item.id); onOpen(item); }}>관련 화면으로 이동 →</button> : null}</article>)}</div> : <p className="empty-report">새로운 안내가 도착하면 이곳에서 확인할 수 있습니다.</p>}</section>;
+export function NotificationList({ items, onRead, onOpen, busy, hasMore = false, loadingMore = false, onLoadMore }: { items: MatchingNotification[]; onRead: (id: number) => Promise<void>; onOpen?: (item: MatchingNotification) => void; busy: boolean; hasMore?: boolean; loadingMore?: boolean; onLoadMore?: () => void }) {
+  return <section className="matching-section"><h2>알림</h2>{items.length ? <div className="card-list">{items.map(item => <article className="matching-card" key={item.id}><div className="card-heading"><p>{item.text}</p>{!item.read_at ? <button className="button quiet" disabled={busy} onClick={() => void onRead(item.id)}>확인</button> : <span className="status-badge">읽음</span>}</div><p className="small-muted">{timestamp(item.created_at)}</p>{item.target && onOpen ? <button className="notification-open" disabled={busy} onClick={() => { void onRead(item.id); onOpen(item); }}>관련 화면으로 이동 →</button> : null}</article>)}
+    {hasMore && onLoadMore ? <button className="button quiet" disabled={busy || loadingMore} onClick={onLoadMore}>{loadingMore ? "이전 알림을 불러오고 있습니다…" : "이전 알림 더 보기"}</button> : null}
+  </div> : <p className="empty-report">새로운 안내가 도착하면 이곳에서 확인할 수 있습니다.</p>}</section>;
 }
 
 function SharedStatistics({ offer }: { offer: Offer }) {

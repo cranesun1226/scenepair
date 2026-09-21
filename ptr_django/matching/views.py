@@ -2440,18 +2440,33 @@ def room_events_view(side):
     return view
 
 
+NOTIFICATION_PAGE_SIZE = 30
+
+
 def notifications_view(side):
     @surface_api(side)
     @require_GET
     def view(request):
         require_console_access(request.user, side)
+        before = request.GET.get("before")
+        try:
+            before_id = int(before) if before else 0
+        except (TypeError, ValueError):
+            raise ValidationError("알림 위치를 확인해 주세요.") from None
+        query = Notification.objects.filter(user=request.user, surface=side).order_by("-id")
+        unread_count = query.filter(read_at__isnull=True).count()
+        if before_id:
+            query = query.filter(id__lt=before_id)
+        page = list(
+            query.values("id", "text", "target", "read_at", "created_at")[
+                : NOTIFICATION_PAGE_SIZE + 1
+            ]
+        )
         return JsonResponse(
             {
-                "notifications": list(
-                    Notification.objects.filter(user=request.user, surface=side)
-                    .order_by("-created_at")
-                    .values("id", "text", "target", "read_at", "created_at")[:100]
-                )
+                "notifications": page[:NOTIFICATION_PAGE_SIZE],
+                "has_more": len(page) > NOTIFICATION_PAGE_SIZE,
+                "unread_count": unread_count,
             }
         )
 

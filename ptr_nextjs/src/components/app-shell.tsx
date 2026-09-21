@@ -54,8 +54,11 @@ type AppChrome = {
   /** 정체성 아바타 사진 URL. 없으면 이니셜 폴백을 쓴다. */
   avatarUrl?: string;
   notifications: MatchingNotification[];
-  /** 읽지 않은 알림 수. 채팅 메뉴 배지로도 쓴다. */
+  /** 읽지 않은 알림 수. 서버 집계이며 채팅 메뉴 배지로도 쓴다. */
   unread: number;
+  notificationsHasMore: boolean;
+  notificationsLoadingMore: boolean;
+  onLoadMoreNotifications: () => void;
   busy: boolean;
   bellOpen: boolean;
   onBellOpenChange: (open: boolean) => void;
@@ -253,7 +256,7 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
         </button>
         {meta ? <span className="console-topbar-title">{meta.label}<small>{meta.caption}</small></span> : null}
         <div className="console-topbar-actions">
-          <NotificationBell items={chrome.notifications} busy={chrome.busy} open={chrome.bellOpen} onOpenChange={chrome.onBellOpenChange} onRead={chrome.onReadNotification} onOpen={chrome.onOpenNotification} />
+          <NotificationBell items={chrome.notifications} unread={chrome.unread} busy={chrome.busy} open={chrome.bellOpen} hasMore={chrome.notificationsHasMore} loadingMore={chrome.notificationsLoadingMore} onLoadMore={chrome.onLoadMoreNotifications} onOpenChange={chrome.onBellOpenChange} onRead={chrome.onReadNotification} onOpen={chrome.onOpenNotification} />
         </div>
       </div>
       <div className={`console-content${wide ? " console-content--wide" : ""}`}>

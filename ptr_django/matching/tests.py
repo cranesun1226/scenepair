@@ -648,6 +648,35 @@ class MatchingTests(TestCase):
         self.assertIn(f"?tab=workspace&thread=offer:{self.offer.pk}", mail.outbox[0].body)
         self.assertNotIn("검증 안내", mail.outbox[0].body)
 
+    def test_notifications_page_with_cursor_and_unread_count(self):
+        for index in range(35):
+            Notification.objects.create(
+                user=self.creator_user, surface="creator", text=f"검증 안내 {index}"
+            )
+        first = self.creator.get("/api/matching/notifications/").json()
+        self.assertEqual(len(first["notifications"]), 30)
+        self.assertTrue(first["has_more"])
+        self.assertEqual(first["unread_count"], 35)
+        first_ids = [item["id"] for item in first["notifications"]]
+        self.assertEqual(first_ids, sorted(first_ids, reverse=True))
+        second = self.creator.get(
+            f"/api/matching/notifications/?before={first_ids[-1]}"
+        ).json()
+        self.assertEqual(len(second["notifications"]), 5)
+        self.assertFalse(second["has_more"])
+        self.assertEqual(second["unread_count"], 35)
+        second_ids = [item["id"] for item in second["notifications"]]
+        self.assertTrue(all(item < first_ids[-1] for item in second_ids))
+        self.assertEqual(len(set(first_ids) & set(second_ids)), 0)
+        Notification.objects.filter(user=self.creator_user).update(read_at=timezone.now())
+        third = self.creator.get("/api/matching/notifications/").json()
+        self.assertEqual(third["unread_count"], 0)
+
+    def test_notifications_invalid_cursor_is_rejected(self):
+        response = self.creator.get("/api/matching/notifications/?before=abc")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "VALIDATION_ERROR")
+
     def test_expired_offer_cannot_be_accepted(self):
         publish_offer(self.offer.pk, self.brand_user)
         self.offer.refresh_from_db()
