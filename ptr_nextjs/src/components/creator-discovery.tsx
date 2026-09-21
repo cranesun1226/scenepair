@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { number } from "@/lib/creator-api";
+import { isKeyboardActivation } from "@/lib/focus-origin";
+import { createSkipFirstRun } from "@/lib/skip-first-run";
 import { countryLabel } from "@/lib/creator-labels";
 import { matchingApi, type BusinessCreator, type BusinessCreatorDetail, type Campaign, type Offer } from "@/lib/matching-api";
 import { PPL_TYPES, cpvLabel, feeWonLabel } from "@/lib/matching-options";
@@ -31,7 +33,8 @@ function isOpenProposal(ref: BusinessCreator["my_proposal"]) {
 
 export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: { campaigns: Campaign[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void }) {
   const sectionRef = useRef<HTMLElement>(null);
-  const detailOpened = useRef(false);
+  const toggleFocusTarget = useRef<string | null>(null);
+  const [shouldToggleScroll] = useState(createSkipFirstRun);
   const [keyword, setKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
   const [feeFilter, setFeeFilter] = useState<FeeRange>({ min: "", max: "" });
@@ -73,7 +76,17 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
   }, [appliedKeyword, feeFilter, pplFilter, ordering, campaignId, offset]);
 
   function resetPage() {
-    setOffset(0); setMobileDetail(false);
+    toggleFocusTarget.current = null; setOffset(0); setMobileDetail(false);
+  }
+
+  function pick(row: BusinessCreator, detail: number) {
+    toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-detail .market-back" : null;
+    setSelected(rowKey(row)); setMobileDetail(true); setError(""); setSuccess(""); setSuccessOffer("");
+  }
+
+  function closeDetail(detail: number) {
+    toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-item.selected" : null;
+    setMobileDetail(false);
   }
 
   useEffect(() => {
@@ -108,15 +121,14 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
 
   useEffect(() => {
     if (!window.matchMedia("(max-width: 700px)").matches) return;
+    const target = toggleFocusTarget.current;
+    toggleFocusTarget.current = null;
+    // 마운트 때는 탭 전환의 최상단 스크롤을 유지하고 목록·상세 전환 때만 스크롤한다.
+    if (!shouldToggleScroll()) return;
     sectionRef.current?.scrollIntoView({ block: "start" });
-    // 목록·상세 전환 때 사라지는 버튼에 갇힌 포커스를 보이는 대상으로 옮긴다.
-    if (!detailOpened.current) {
-      detailOpened.current = true;
-      return;
-    }
-    const target = mobileDetail ? ".market-detail .market-back" : ".market-item.selected";
-    sectionRef.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
-  }, [mobileDetail]);
+    // 사라지는 버튼에 갇힌 키보드 포커스만 보이는 대상으로 옮긴다.
+    if (target) sectionRef.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+  }, [mobileDetail, shouldToggleScroll]);
 
   useEffect(() => {
     if (!proposable.some(campaign => campaign.id === campaignId)) {
@@ -169,7 +181,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
     {loading ? <p role="status">크리에이터를 불러오고 있습니다…</p> : creators.length ? <div className="market-layout">
       <div className="market-list" role="group" aria-label="협업 가능 크리에이터 목록">
         <p className="small-muted">유형별 협업 조건 {number(total)}건</p>
-        {creators.map(row => <button key={rowKey(row)} type="button" disabled={busy} aria-pressed={rowKey(row) === selected} className={rowKey(row) === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(rowKey(row)); setMobileDetail(true); setError(""); setSuccess(""); setSuccessOffer(""); }}>
+        {creators.map(row => <button key={rowKey(row)} type="button" disabled={busy} aria-pressed={rowKey(row) === selected} className={rowKey(row) === selected ? "market-item selected" : "market-item"} onClick={event => pick(row, event.detail)}>
           <strong><Badge tone="info">{row.ppl_type_label}</Badge> {row.title}</strong>
           <small>{row.subscriber_count == null ? "구독자 비공개" : `구독자 ${number(row.subscriber_count)}명`} · {creatorReputationLabel(row.reputation)}</small>
           <span>확정가 {feeWonLabel(row.price)}{row.cpv != null ? ` · 예상 CPV ${cpvLabel(row.cpv)}` : ""}</span>
@@ -182,11 +194,11 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
         </nav>
       </div>
       {current && !detail ? <article className="matching-card market-detail ph-no-capture">
-        <button type="button" className="button quiet market-back" onClick={() => setMobileDetail(false)}>← 크리에이터 목록</button>
+        <button type="button" className="button quiet market-back" onClick={event => closeDetail(event.detail)}>← 크리에이터 목록</button>
         {detailError ? <><p role="alert" className="notice">{detailError}</p><button className="button quiet" onClick={() => setDetailRetry(previous => previous + 1)}>상세 다시 불러오기</button></> : <p role="status">크리에이터 상세를 불러오고 있습니다…</p>}
       </article> : null}
       {current && detail ? <article className="matching-card market-detail ph-no-capture">
-        <button type="button" className="button quiet market-back" disabled={busy} onClick={() => setMobileDetail(false)}>← 크리에이터 목록</button>
+        <button type="button" className="button quiet market-back" disabled={busy} onClick={event => closeDetail(event.detail)}>← 크리에이터 목록</button>
         <div className="card-heading"><div className="channel-identity">{detail.thumbnail ? <img className="channel-thumbnail" src={detail.thumbnail} alt="" width={52} height={52} /> : null}<div><p className="eyebrow">{creatorReputationLabel(detail.reputation)}</p><h3>{detail.title}</h3></div></div><Badge tone="info">{current.ppl_type_label}</Badge></div>
         <p>{detail.country ? countryLabel(detail.country) : "국가 미설정"} · 구독자 {detail.subscriber_count == null ? "비공개 또는 미제공" : `${number(detail.subscriber_count)}명`} · 공개 영상 {number(detail.video_count)}개 · 누적 조회수 {number(detail.view_count)}회</p>
         <dl className="detail-list">{detail.prices.map(price => <div key={price.ppl_type}><dt>{price.ppl_type_label}</dt><dd className="preserve-text">확정가 {feeWonLabel(price.price)}{price.cpv != null ? ` · 예상 CPV ${cpvLabel(price.cpv)}` : ""}</dd></div>)}</dl>

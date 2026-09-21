@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { channelTitle, number, timestamp, type Channel } from "@/lib/creator-api";
 import { matchingApi, type Collaboration, type DirectoryCompany, type DiscoverItem, type MarketCampaign, type Offer } from "@/lib/matching-api";
 import { collaborationGate, type CollaborationCheck } from "@/lib/collaboration-eligibility";
+import { isKeyboardActivation } from "@/lib/focus-origin";
+import { createSkipFirstRun } from "@/lib/skip-first-run";
 import { PPL_TYPES, feeRangeLabel } from "@/lib/matching-options";
 import { SHARED_DATA_OPTIONS, companyReputationLabel, validateApplicationInput, validatePitchInput } from "@/lib/safety";
 import { isOpenOfferRef } from "@/lib/thread-format";
@@ -42,7 +44,8 @@ function ParticipationGuidance({ gate, channelId, onConnectChannel, onConfigureC
 
 export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnectChannel, onConfigureChannel }: { channels: Channel[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onConnectChannel: () => void; onConfigureChannel: (channelId: string) => void }) {
   const sectionRef = useRef<HTMLElement>(null);
-  const detailOpened = useRef(false);
+  const toggleFocusTarget = useRef<string | null>(null);
+  const [shouldToggleScroll] = useState(createSkipFirstRun);
   const pitchAttempt = useRef<{ payload: string; key: string } | null>(null);
   const [keyword, setKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
@@ -102,15 +105,14 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
 
   useEffect(() => {
     if (!window.matchMedia("(max-width: 700px)").matches) return;
+    const target = toggleFocusTarget.current;
+    toggleFocusTarget.current = null;
+    // 마운트 때는 탭 전환의 최상단 스크롤을 유지하고 목록·상세 전환 때만 스크롤한다.
+    if (!shouldToggleScroll()) return;
     sectionRef.current?.scrollIntoView({ block: "start" });
-    // 목록·상세 전환 때 사라지는 버튼에 갇힌 포커스를 보이는 대상으로 옮긴다.
-    if (!detailOpened.current) {
-      detailOpened.current = true;
-      return;
-    }
-    const target = mobileDetail ? ".market-detail .market-back" : ".market-item.selected";
-    sectionRef.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
-  }, [mobileDetail]);
+    // 사라지는 버튼에 갇힌 키보드 포커스만 보이는 대상으로 옮긴다.
+    if (target) sectionRef.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+  }, [mobileDetail, shouldToggleScroll]);
 
   useEffect(() => {
     if (!selected) return;
@@ -157,11 +159,17 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   }, [eligibleChannelKey, connectedChannelKey, channelId]);
 
   function resetPage() {
-    setOffset(0); setMobileDetail(false);
+    toggleFocusTarget.current = null; setOffset(0); setMobileDetail(false);
   }
 
-  function pick(item: DiscoverItem) {
+  function pick(item: DiscoverItem, detail: number) {
+    toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-detail .market-back" : null;
     setSelected(itemKey(item)); setMobileDetail(true); setError(""); setSuccess(""); setSuccessOffer("");
+  }
+
+  function closeDetail(detail: number) {
+    toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-item.selected" : null;
+    setMobileDetail(false);
   }
 
   const current = items.find(item => itemKey(item) === selected) || null;
@@ -242,12 +250,12 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
     {loading ? <p role="status">협업 기회를 불러오고 있습니다…</p> : items.length ? <div className="market-layout">
       <div className="market-list" role="group" aria-label="협업 기회 목록">
         <p className="small-muted">협업 기회 {number(total)}건</p>
-        {items.map(item => item.kind === "campaign" ? <button key={itemKey(item)} type="button" disabled={busy} aria-pressed={itemKey(item) === selected} className={itemKey(item) === selected ? "market-item selected" : "market-item"} onClick={() => pick(item)}>
+        {items.map(item => item.kind === "campaign" ? <button key={itemKey(item)} type="button" disabled={busy} aria-pressed={itemKey(item) === selected} className={itemKey(item) === selected ? "market-item selected" : "market-item"} onClick={event => pick(item, event.detail)}>
           <strong><Badge tone="info">캠페인</Badge> {item.campaign.title || item.campaign.brand}</strong>
           <small>{item.campaign.company_name} · {companyReputationLabel(item.campaign.company_reputation)}</small>
           <span>예산 {feeRangeLabel(item.campaign.budget_min, item.campaign.budget_max)}</span>
           {item.campaign.my_application ? <em>지원 상태: {item.campaign.my_application.status_label}</em> : null}
-        </button> : <button key={itemKey(item)} type="button" disabled={busy} aria-pressed={itemKey(item) === selected} className={itemKey(item) === selected ? "market-item selected" : "market-item"} onClick={() => pick(item)}>
+        </button> : <button key={itemKey(item)} type="button" disabled={busy} aria-pressed={itemKey(item) === selected} className={itemKey(item) === selected ? "market-item selected" : "market-item"} onClick={event => pick(item, event.detail)}>
           <strong><Badge tone="success">기업</Badge> {item.company.name}</strong>
           <small>{item.company.verification} · {companyReputationLabel(item.company.reputation)}</small>
           <span>예산 {companyBudget(item.company)} · 공개 {item.company.open_campaigns.length}건</span>
@@ -260,7 +268,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
         </nav>
       </div>
       {campaign ? <article className="matching-card market-detail ph-no-capture">
-        <button type="button" className="button quiet market-back" disabled={busy} onClick={() => setMobileDetail(false)}>← 목록으로</button>
+        <button type="button" className="button quiet market-back" disabled={busy} onClick={event => closeDetail(event.detail)}>← 목록으로</button>
         <div className="card-heading"><div><p className="eyebrow">{campaign.company_name} · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</p><h3>{campaign.title || campaign.brand}</h3></div><Badge tone="info">캠페인</Badge></div>
         <dl className="detail-list">{[["캠페인 목표", campaign.objective], ["희망 PPL 유형", campaign.desired_ppl_type_label || "미정"], ["목표 시청자", campaign.audience], ["기업 총예산", feeRangeLabel(campaign.budget_min, campaign.budget_max) || "협의"], ["희망 일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {campaign.product_url ? <a href={campaign.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
@@ -280,7 +288,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
           </form>
         </>}
       </article> : company ? <article className="matching-card market-detail ph-no-capture">
-        <button type="button" className="button quiet market-back" disabled={busy} onClick={() => setMobileDetail(false)}>← 목록으로</button>
+        <button type="button" className="button quiet market-back" disabled={busy} onClick={event => closeDetail(event.detail)}>← 목록으로</button>
         <div className="card-heading"><div><p className="eyebrow">{company.verification} · {companyReputationLabel(company.reputation)}</p><h3>{company.name}</h3></div><Badge tone="success">기업</Badge></div>
         <dl className="detail-list">{[["예산 범위", companyBudget(company)]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {company.website ? <a href={company.website} target="_blank" rel="noreferrer">기업 사이트 보기 ↗</a> : null}
