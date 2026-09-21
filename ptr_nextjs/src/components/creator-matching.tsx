@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { matchingApi, type Collaboration } from "@/lib/matching-api";
 import { validatePplPrices } from "@/lib/safety";
 import { PplPriceRows } from "./fee-exact";
-import { EmptyState, SectionHeader } from "./ui";
+import { ConfirmDialog, EmptyState, SectionHeader } from "./ui";
 
 export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: { channelId?: string; csrf: string; channelStatus?: string; onChanged: () => Promise<void> }) {
-  const [available, setAvailable] = useState(false);
   const [prices, setPrices] = useState<Record<string, string>>({});
+  const [eligible, setEligible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -19,14 +20,14 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: {
       ? await matchingApi(`matching/channels/${channelId}/profile/`, undefined, undefined, signal)
       : null;
     if (conditions && !signal?.aborted) {
-      setAvailable(conditions.profile.available);
+      setEligible(conditions.profile.eligible);
       setPrices(Object.fromEntries(Object.entries(conditions.profile.prices || {}).map(([code, amount]) => [code, String(amount)])));
     }
     await onChanged();
   }
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setAvailable(false); setPrices({}); setError(""); setSuccess("");
+    setLoading(true); setEligible(false); setPrices({}); setError(""); setSuccess("");
     void reload(controller.signal)
       .catch(e => { if (!controller.signal.aborted) setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -38,17 +39,12 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: {
     setBusy(true); setError(""); setSuccess("");
     try {
       const payload: Record<string, number> = {};
-      if (available) {
-        for (const [code, raw] of Object.entries(prices)) payload[code] = Number(raw);
-        const message = validatePplPrices(payload);
-        if (message) throw new Error(message);
-      }
-      await matchingApi(`matching/channels/${channelId}/profile/save/`, csrf, {
-        available,
-        prices: payload,
-      });
+      for (const [code, raw] of Object.entries(prices)) payload[code] = Number(raw);
+      const message = validatePplPrices(payload);
+      if (message) throw new Error(message);
+      await matchingApi(`matching/channels/${channelId}/profile/save/`, csrf, { prices: payload });
       await reload();
-      setSuccess("조건을 저장했습니다.");
+      setSuccess("조건을 저장했습니다. 기업 탐색에 노출됩니다.");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -56,23 +52,34 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: {
     }
   }
 
-  const needsPrices = available && Object.keys(prices).length === 0;
+  async function clear() {
+    setConfirmingClear(false);
+    setBusy(true); setError(""); setSuccess("");
+    try {
+      await matchingApi(`matching/channels/${channelId}/profile/clear/`, csrf, {});
+      await reload();
+      setSuccess("노출을 중단했습니다. 조건을 다시 저장하면 기업 탐색에 노출됩니다.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const connected = channelStatus === "CONNECTED";
   const profileForm = <form className="matching-form" onSubmit={save}>
-    <div className="switch-field">
-      <button type="button" role="switch" aria-checked={available} aria-label="이 채널로 브랜드 매칭에 참여" className={available ? "switch active" : "switch"} disabled={busy || channelStatus !== "CONNECTED"} onClick={() => setAvailable(previous => !previous)}>
-        <span className="switch-knob" aria-hidden="true" />
-      </button>
-      <span className="switch-text">이 채널로 브랜드 매칭에 참여합니다.
-        {channelStatus !== "CONNECTED" ? <small>채널이 연결된 상태에서만 참여할 수 있습니다.</small> : null}
-      </span>
+    {!connected ? <p role="status" className="setup-notice">채널이 연결된 상태에서만 조건을 저장할 수 있습니다.</p>
+      : eligible ? <p role="status" className="success-notice">기업 탐색에 노출 중입니다. 확정가를 바꾸면 바로 반영됩니다.</p>
+        : <p role="status" className="setup-notice">확정가를 1개 이상 저장하면 기업 탐색에 노출됩니다.</p>}
+    <PplPriceRows value={prices} onChange={setPrices} disabled={busy || !connected} />
+    <p className="action-consent">저장하면 조건에 맞는 캠페인 제안을 받거나 원하는 캠페인에 직접 지원할 수 있습니다. 기업에는 개별 제안·지원에서 공유를 승인한 정보만 전달됩니다.</p>
+    <div className="form-actions">
+      <button className="button primary" type="submit" disabled={busy || !connected}>{busy ? "저장 중…" : "조건 저장"}</button>
+      {eligible ? <button className="button danger" type="button" disabled={busy} onClick={() => setConfirmingClear(true)}>노출 중단</button> : null}
     </div>
-    {available ? <>
-      {needsPrices ? <p role="status" className="setup-notice">보수 입력 방식이 바뀌었습니다. 유형별 확정가를 다시 입력해야 기업 탐색에 노출됩니다.</p> : null}
-      <PplPriceRows value={prices} onChange={setPrices} disabled={busy} />
-      <p className="action-consent">저장하면 조건에 맞는 캠페인 제안을 받거나 원하는 캠페인에 직접 지원할 수 있습니다. 기업에는 개별 제안·지원에서 공유를 승인한 정보만 전달됩니다.</p>
-    </> : null}
-    <button className="button primary" type="submit" disabled={busy}>{busy ? "저장 중…" : "조건 저장"}</button>
   </form>;
 
-  return <section className="creator-matching">{error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <p role="status">조건을 불러오고 있습니다…</p> : channelId ? <><SectionHeader title="매칭 조건" description="채널 분석과 별도로 조건을 등록해 주세요. 조건에 맞는 제안이 오거나 탐색 탭에서 캠페인을 골라 직접 지원할 수 있습니다." />{profileForm}</> : <EmptyState title="아직 채널이 선택되지 않았습니다" description="위에서 채널을 선택해 주세요." />}</section>;
+  return <section className="creator-matching">{error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <p role="status">조건을 불러오고 있습니다…</p> : channelId ? <><SectionHeader title="매칭 조건" description="채널 분석과 별도로 조건을 등록해 주세요. 확정가를 저장하면 기업 탐색에 노출되고, 조건에 맞는 제안을 받거나 탐색 탭에서 캠페인을 골라 직접 지원할 수 있습니다." />{profileForm}</> : <EmptyState title="아직 채널이 선택되지 않았습니다" description="위에서 채널을 선택해 주세요." />}
+    <ConfirmDialog open={confirmingClear} danger busy={busy} title="기업 노출을 중단할까요?" description="확정가가 모두 삭제되고 기업 탐색에서 내려갑니다. 진행 중인 제안의 공유도 함께 회수되며, 삭제한 가격은 복원되지 않습니다." confirmLabel="노출 중단" onCancel={() => setConfirmingClear(false)} onConfirm={() => void clear()} />
+  </section>;
 }

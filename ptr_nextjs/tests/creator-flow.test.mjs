@@ -50,8 +50,13 @@ test("크리에이터 화면은 공용 머리말·빈 상태를 재사용한다"
     assert.match(source, /SectionHeader/, `${file}에 SectionHeader가 없다`);
   }
   assert.match(read("src/components/creator-reports.tsx"), /className="report-section"/);
-  assert.match(read("src/components/creator-matching.tsx"), /role="switch"/);
-  assert.match(read("src/components/creator-matching.tsx"), /matching\/channels\/.*\/profile\/save\//);
+  const matching = read("src/components/creator-matching.tsx");
+  assert.match(matching, /matching\/channels\/.*\/profile\/save\//);
+  assert.match(matching, /matching\/channels\/.*\/profile\/clear\//);
+  assert.match(matching, /PplPriceRows/);
+  assert.match(matching, /노출 중단/);
+  assert.doesNotMatch(matching, /이 채널로 브랜드 매칭에 참여/);
+  assert.doesNotMatch(matching, /role="switch"/);
 });
 
 test("탐색·매칭 계약(포커스·캡처 제외·API)을 유지한다", () => {

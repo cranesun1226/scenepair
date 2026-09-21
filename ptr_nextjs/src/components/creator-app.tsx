@@ -6,8 +6,10 @@ import { matchingApi, type MatchingNotification, type NotificationPage, type Off
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { DiscoverFeed } from "./discover-feed";
 import { CreatorMatching } from "./creator-matching";
+import { CreatorOnboardingModal } from "./creator-onboarding";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
+import { needsMatchingOnboarding, onboardingChannelId } from "@/lib/creator-onboarding";
 import { CreatorVerificationGate } from "./creator-gate";
 import { RoleEntry } from "./role-entry";
 import { OAuthForm } from "./youtube-connect";
@@ -235,9 +237,14 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
   const summary = reports.summary?.rows[0];
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
+  async function refreshSession() {
+    setSession(await api<Session>("auth/me/"));
+  }
+
   if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" /></>;
   const gated = needsCreatorVerification(session);
-  return <AppShell wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user && !gated ? {
+  const showOnboarding = needsMatchingOnboarding(session, { ready, connecting });
+  const shell = <AppShell wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user && !gated ? {
     role: "creator", userName: session.user.name, identityName: identity ? channelTitle(identity) : undefined, avatarUrl: identity?.metadata.thumbnail || undefined, notifications, unread: unreadCount, notificationsHasMore, notificationsLoadingMore, onLoadMoreNotifications: () => void loadMoreNotifications(), busy, bellOpen,
     onBellOpenChange: setBellOpen, onReadNotification: readNotification,
     onOpenNotification: item => openNotification(item.target),
@@ -314,4 +321,9 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
     <ConfirmDialog open={confirming?.type === "disconnect"} danger busy={busy} title="채널 연결을 해제할까요?" description="이 채널의 저장 데이터를 삭제하고 연결을 해제합니다. 같은 Google 계정의 다른 채널도 재연결이 필요할 수 있습니다." confirmLabel="연결 해제" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/disconnect/`, {}, true); }} />
     <ConfirmDialog open={confirming?.type === "delete"} danger busy={busy} title="저장 데이터를 삭제할까요?" description="저장된 YouTube 데이터를 삭제하고 자동 수집을 중단합니다. YouTube 원본에는 영향을 주지 않습니다." confirmLabel="삭제·수집 중단" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/data/delete/`, {}, true); }} />
   </AppShell>;
+  // 온보딩이 끝나도 셸 위치가 바뀌지 않아 콘솔 상태가 유지된다.
+  return <>
+    <div inert={showOnboarding}>{shell}</div>
+    {showOnboarding ? <CreatorOnboardingModal channels={channels} channelId={onboardingChannelId(channels, selected)} csrf={session.csrf_token} busy={busy} onChannelChange={setSelected} onSaved={refreshSession} /> : null}
+  </>;
 }

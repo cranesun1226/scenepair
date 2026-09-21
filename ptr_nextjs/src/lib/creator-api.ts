@@ -11,7 +11,7 @@ export type Channel = {
 export type Video = { youtube_id: string; title: string; published_at: string; duration: string; view_count: string | null; like_count: string | null; comment_count: string | null; collected_at: string };
 export type Dashboard = { channel: Channel; period: number; reports: Record<string, Report> };
 export type CreatorContact = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
-export type CreatorSession = { user: { name: string } | null; analytics_id?: string | null; verified: boolean; verified_channel_count: number; contact: CreatorContact; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
+export type CreatorSession = { user: { name: string } | null; analytics_id?: string | null; verified: boolean; verified_channel_count: number; matching_onboarded: boolean; contact: CreatorContact; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
 
 /** 로그인했지만 연결된 채널이 없어 인증 퍼널을 보여야 하는 세션인지 확인한다. */
 export function needsCreatorVerification(session: CreatorSession) {
