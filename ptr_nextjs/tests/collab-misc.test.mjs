@@ -113,3 +113,20 @@ test("진입·연결·분석 동기화는 시각 요소 없이 계약을 유지�
   assert.match(tab, /THREAD_EVENT/);
   assert.doesNotMatch(tab, /className|return </);
 });
+
+test("에러 화면은 텍스트와 버튼을 가운데로 둔다", () => {
+  assert.match(globalsCss, /\.error-page \{[^}]*text-align: center;/);
+  for (const file of ["src/app/error.tsx", "src/app/global-error.tsx", "src/app/not-found.tsx"]) {
+    assert.match(read(file), /className="empty-actions"/, `${file}에 가운데 버튼 행이 없다`);
+  }
+});
+
+test("대화 없는 협업 공간은 빈 목록을 숨기고 한 열로 둔다", () => {
+  assert.match(globalsCss, /\.collaboration-workspace\.workspace-no-conversations \.workspace-list \{ display: none; \}/);
+  assert.match(globalsCss, /@media \(min-width: 701px\) \{[\s\S]*?\.collaboration-workspace\.workspace-no-conversations \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  assert.doesNotMatch(globalsCss, /\.workspace-no-conversations \.workspace-list \{ display: flex; \}/);
+});
+
+test("의뢰가 없을 때 머리말 설명을 빈 상태와 중복하지 않는다", () => {
+  assert.match(read("src/components/business-requests.tsx"), /description=\{campaigns\.length \? "의뢰를 접수하면/);
+});

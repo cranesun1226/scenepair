@@ -118,7 +118,7 @@ export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, on
   }
 
   return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="내 의뢰">
-    <SectionHeader title="내 의뢰" description="의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다." actions={<button className="button primary" onClick={onNew}>+ 새 의뢰</button>} />
+    <SectionHeader title="내 의뢰" description={campaigns.length ? "의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다." : undefined} actions={<button className="button primary" onClick={onNew}>+ 새 의뢰</button>} />
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {!campaigns.length ? <EmptyState title="아직 작성한 의뢰가 없습니다" description="의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다." actions={<button className="button primary" onClick={onNew}>새 의뢰 작성</button>} /> : <div className="market-layout">
       <div className="market-list" role="group" aria-label="내 의뢰 목록">
