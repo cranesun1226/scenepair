@@ -628,10 +628,10 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
   .verification-grid { grid-template-columns: 1fr; }
 }
 /* 카카오 가입 버튼 */
-.kakao-button { background: var(--kakao); color: #191919; display: inline-flex; justify-content: center; align-items: center; gap: 9px; border-color: var(--kakao); }
+.kakao-button { background: var(--kakao); color: var(--on-kakao); display: inline-flex; justify-content: center; align-items: center; gap: 9px; border-color: var(--kakao); }
 .kakao-button:hover:not(:disabled) { background: var(--kakao-deep); }
 /* YouTube 연결 버튼 */
-.youtube-button { background: var(--youtube); color: #fff; display: inline-flex; justify-content: center; align-items: center; gap: 9px; border-color: var(--youtube); }
+.youtube-button { background: var(--youtube); color: var(--on-youtube); display: inline-flex; justify-content: center; align-items: center; gap: 9px; border-color: var(--youtube); }
 .youtube-button:hover:not(:disabled) { background: var(--youtube-deep); filter: none; }
 /* 정보 툴팁 */
 .info-tip { position: relative; display: inline-flex; vertical-align: middle; }

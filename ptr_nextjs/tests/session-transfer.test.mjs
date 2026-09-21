@@ -17,6 +17,7 @@ const creator = {
   oauth_configured: true,
   kakao_configured: true,
   matching_onboarded: true,
+  matching_setup: true,
 };
 
 test("역할별 세션 조회 경로를 선택한다", () => {
@@ -49,6 +50,7 @@ test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
   assert.equal(asCreatorSession({ ...creator, contact: null }), null);
   assert.equal(asCreatorSession({ ...creator, kakao_configured: "yes" }), null);
   assert.equal(asCreatorSession({ ...creator, matching_onboarded: undefined }), null);
+  assert.equal(asCreatorSession({ ...creator, matching_setup: undefined }), null);
   assert.deepEqual(
     asCreatorSession({ ...creator, analytics_id: "opaque-id" }),
     { ...creator, analytics_id: "opaque-id" },

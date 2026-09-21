@@ -13,6 +13,7 @@ const session = overrides => ({
   verified: true,
   verified_channel_count: 1,
   matching_onboarded: false,
+  matching_setup: false,
   contact: { email: "", email_enabled: false, email_verified: false, email_available: false },
   csrf_token: "token",
   oauth_configured: true,
@@ -25,6 +26,7 @@ const channel = (id, status) => ({ id, status, metadata: {} });
 test("온보딩 모달은 인증된 미등록자에게만 콘솔 준비 후 표시된다", () => {
   assert.equal(needsMatchingOnboarding(session({}), { ready: true, connecting: false }), true);
   assert.equal(needsMatchingOnboarding(session({ matching_onboarded: true }), { ready: true, connecting: false }), false);
+  assert.equal(needsMatchingOnboarding(session({ matching_setup: true }), { ready: true, connecting: false }), false);
   assert.equal(needsMatchingOnboarding(session({ user: null }), { ready: true, connecting: false }), false);
   assert.equal(needsMatchingOnboarding(session({ verified: false }), { ready: true, connecting: false }), false);
   assert.equal(needsMatchingOnboarding(session({}), { ready: false, connecting: false }), false);

@@ -8,7 +8,8 @@ export function needsMatchingOnboarding(
   if (!session?.user || !options.ready || options.connecting) return false;
   // creator-api needsCreatorVerification과 같은 조건. 미인증이면 인증 게이트가 우선이다.
   if (!session.verified) return false;
-  return !session.matching_onboarded;
+  // 노출 중단은 게이트 대상이 아니다. 조건을 한 번이라도 등록했으면 콘솔을 연다.
+  return !session.matching_onboarded && !session.matching_setup;
 }
 
 /** 온보딩 대상 채널. 선택 중이던 연결 채널은 유지하고 아니면 첫 연결 채널이다. */

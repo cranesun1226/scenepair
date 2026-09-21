@@ -53,6 +53,7 @@ export function asCreatorSession(value: unknown): CreatorSession | null {
   if (!isRecord(value.contact)) return null;
   if (typeof value.oauth_configured !== "boolean" || typeof value.kakao_configured !== "boolean") return null;
   if (typeof value.matching_onboarded !== "boolean") return null;
+  if (typeof value.matching_setup !== "boolean") return null;
   if (!isAnalyticsId(value.analytics_id)) return null;
   return value as unknown as CreatorSession;
 }

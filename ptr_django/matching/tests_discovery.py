@@ -522,6 +522,13 @@ class PitchTests(TestCase):
         CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
         self.assertEqual(self.pitch().status_code, 400)
         CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=timezone.now())
+        CollaborationPrice.objects.filter(profile__channel=self.channel).delete()
+        self.assertEqual(self.pitch().status_code, 400)
+        CollaborationPrice.objects.create(
+            profile=CollaborationProfile.objects.get(channel=self.channel),
+            ppl_type="PLANNED",
+            amount=500000,
+        )
         self.business.status = "WAITLIST"
         self.business.save()
         self.assertEqual(self.pitch().status_code, 404)

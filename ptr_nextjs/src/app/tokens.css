@@ -42,8 +42,10 @@
   /* 색: 소셜·플랫폼 브랜드 (외부 가이드 색상) */
   --kakao: #fee500;
   --kakao-deep: #f4dc00;
+  --on-kakao: #191919;
   --youtube: #d40000;
   --youtube-deep: #bd0000;
+  --on-youtube: #fff;
 
   /* 오버레이 */
   --overlay: rgb(17 28 46 / .45);

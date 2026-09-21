@@ -584,6 +584,13 @@ class DirectMarketTests(TestCase):
         CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
         self.assertEqual(self.apply().status_code, 400)
         CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=timezone.now())
+        CollaborationPrice.objects.filter(profile__channel=self.channel).delete()
+        self.assertEqual(self.apply().status_code, 400)
+        CollaborationPrice.objects.create(
+            profile=CollaborationProfile.objects.get(channel=self.channel),
+            ppl_type="PLANNED",
+            amount=500000,
+        )
         self.assertEqual(self.apply(creator_fee=0).status_code, 400)
         self.assertEqual(self.apply(ppl_type="BOGUS").status_code, 400)
         self.assertEqual(self.apply(shared_fields=["unknown"]).status_code, 400)
@@ -706,6 +713,47 @@ class DirectMarketTests(TestCase):
         self.assertEqual(
             self.offer_action(self.creator, offer.pk, {"action": "withdraw"}).status_code, 400
         )
+
+    def test_shortlist_and_update_require_participation(self):
+        self.assertEqual(self.apply().status_code, 201)
+        offer = MatchOffer.objects.get()
+        CollaborationPrice.objects.filter(profile__channel=self.channel).delete()
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "shortlist"}).status_code, 400
+        )
+        # 거절은 언제나 가능하다.
+        self.assertEqual(
+            self.offer_action(self.brand, offer.pk, {"action": "decline"}).status_code, 200
+        )
+        second = self.make_channel("paused-channel")
+        self.assertEqual(self.apply(channel=second).status_code, 201)
+        second_offer = MatchOffer.objects.get(channel=second)
+        CollaborationPrice.objects.filter(profile__channel=second).delete()
+        self.assertEqual(
+            self.offer_action(
+                self.creator,
+                second_offer.pk,
+                {"action": "update_application", **DIRECT_PITCH, "idea": "중단 중 수정"},
+            ).status_code,
+            400,
+        )
+        # 공유가 끊긴 지원은 조건 복귀 후 수정으로 다시 공유된다.
+        MatchOffer.objects.filter(pk=second_offer.pk).update(share_consented_at=None)
+        CollaborationPrice.objects.create(
+            profile=second.collaboration, ppl_type="PLANNED", amount=500000
+        )
+        self.assertEqual(
+            self.offer_action(
+                self.creator,
+                second_offer.pk,
+                {"action": "update_application", **DIRECT_PITCH, "idea": "복귀 후 수정"},
+            ).status_code,
+            200,
+        )
+        second_offer.refresh_from_db()
+        self.assertIsNotNone(second_offer.share_consented_at)
+        inbox = self.brand.get("/api/business/offers/").json()["offers"]
+        self.assertIn(str(second_offer.pk), [entry["id"] for entry in inbox])
 
     def test_close_and_confirm_unpublish(self):
         self.assertEqual(self.apply().status_code, 201)
@@ -946,6 +994,50 @@ class DirectNegotiationTests(TestCase):
                 self.creator, applied.pk, {"action": "propose_terms", "final_terms": "시기상조"}
             ).status_code,
             400,
+        )
+
+    def test_negotiation_actions_require_participation(self):
+        offer = self.prepare_selected()
+        self.assertEqual(
+            self.offer_action(
+                self.brand, offer.pk, {"action": "propose_terms", "final_terms": "협의 조건"}
+            ).status_code,
+            200,
+        )
+        CollaborationPrice.objects.filter(profile__channel=self.channel).delete()
+        self.assertEqual(
+            self.offer_action(
+                self.brand, offer.pk, {"action": "propose_terms", "final_terms": "기업 재제안"}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.offer_action(
+                self.creator, offer.pk, {"action": "propose_terms", "final_terms": "유튜버 재제안"}
+            ).status_code,
+            400,
+        )
+        approve = {"action": "approve_terms", "terms_version": 1}
+        self.assertEqual(self.offer_action(self.brand, offer.pk, approve).status_code, 400)
+        self.assertEqual(self.offer_action(self.creator, offer.pk, approve).status_code, 400)
+        self.assertEqual(
+            self.offer_action(
+                self.brand, offer.pk, {"action": "contact", "consent": True}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.offer_action(
+                self.creator, offer.pk, {"action": "contact", "consent": True}
+            ).status_code,
+            400,
+        )
+        # 연락처 철회는 언제나 가능하다.
+        self.assertEqual(
+            self.offer_action(
+                self.brand, offer.pk, {"action": "contact", "consent": False}
+            ).status_code,
+            200,
         )
 
     def test_propose_schedule_flow(self):
@@ -1199,6 +1291,28 @@ class DirectSeparationTests(TestCase):
         second = self.brand.get(path + f"?before={first['messages'][0]['id']}").json()
         self.assertEqual(len(second["messages"]), 10)
         self.assertFalse(second["has_more"])
+        self.assertEqual(self.brand.get(path + "?before=nope").status_code, 400)
+        self.assertEqual(self.brand.get(path + "?after=nope").status_code, 400)
+
+    def test_consultation_after_catchup(self):
+        campaign = Campaign.objects.create(
+            business=self.business, status="RECEIVED", mode="OPERATOR", **DIRECT_CAMPAIGN
+        )
+        CampaignMessage.objects.bulk_create(
+            CampaignMessage(campaign=campaign, author=self.brand_user, side="business", text=f"c{i}")
+            for i in range(5)
+        )
+        path = f"/api/business/campaigns/{campaign.pk}/consultation/"
+        first = self.brand.get(path).json()
+        self.assertEqual(len(first["messages"]), 5)
+        self.assertFalse(first["has_more"])
+        middle_id = first["messages"][2]["id"]
+        catchup = self.brand.get(path + f"?after={middle_id}").json()
+        self.assertEqual([item["id"] for item in catchup["messages"]], [middle_id + 1, middle_id + 2])
+        self.assertFalse(catchup["has_more"])
+        empty = self.brand.get(path + f"?after={first['messages'][-1]['id']}").json()
+        self.assertEqual(empty["messages"], [])
+        self.assertFalse(empty["has_more"])
 
     def test_admin_blocks_direct_operator_actions(self):
         offer_form = modelform_factory(

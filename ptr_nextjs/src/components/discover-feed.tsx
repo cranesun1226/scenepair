@@ -220,7 +220,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   }
 
   function closeDetail(detail: number) {
-    toggleFocusTarget.current = isKeyboardActivation(detail) ? `.market-item[data-market-key="${selected}"]` : null;
+    toggleFocusTarget.current = isKeyboardActivation(detail) ? `.market-item[data-market-key="${CSS.escape(selected)}"]` : null;
     closeDetailView();
   }
 

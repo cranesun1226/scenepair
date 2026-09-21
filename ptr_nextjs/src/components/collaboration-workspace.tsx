@@ -285,6 +285,8 @@ export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, o
   const [contextOpen, setContextOpen] = useState(false);
   const [limits, setLimits] = useState<Record<string, number>>({ mine: SECTION_PAGE_SIZE, progressing: SECTION_PAGE_SIZE, pitches: SECTION_PAGE_SIZE, history: SECTION_PAGE_SIZE });
   const reloadRef = useRef(onChanged);
+  /** 현재 방 항목이 push로 열린 것인지. 닫기 버튼의 back/replace 판정에 쓴다. */
+  const pushedRef = useRef(false);
   useEffect(() => { reloadRef.current = onChanged; }, [onChanged]);
   useEffect(() => {
     const timer = setInterval(() => { if (document.visibilityState === "visible") void reloadRef.current().catch(() => {}); }, 15000);
@@ -308,8 +310,10 @@ export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, o
   useEffect(() => {
     const handle = () => {
       const fromUrl = new URLSearchParams(window.location.search).get("thread") || "";
+      const matched = items.some(item => item.id === fromUrl);
+      pushedRef.current = matched;
       // URL에 스레드가 없으면(목록으로 복귀) 첫 방을 선택해 마운트와 같은 화면을 만든다.
-      if (items.some(item => item.id === fromUrl)) { setSelected(fromUrl); setMobileDetail(true); }
+      if (matched) { setSelected(fromUrl); setMobileDetail(true); }
       else { setSelected(ordered[0]?.id || ""); setMobileDetail(false); }
     };
     window.addEventListener("popstate", handle);
@@ -323,11 +327,14 @@ export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, o
     const hadThread = url.searchParams.has("thread");
     url.searchParams.set("thread", item.id);
     if (hadThread) window.history.replaceState(null, "", url);
-    else window.history.pushState(null, "", url);
+    else { window.history.pushState(null, "", url); pushedRef.current = true; }
   }
   function back() {
-    setMobileDetail(false);
     setContextOpen(false);
+    // push로 연 방은 뒤로가기로 닫아 브라우저 버튼과 같은 결과를 낸다.
+    // 직접 URL 진입이면 목록 URL을 replace로 만든다.
+    if (pushedRef.current) { pushedRef.current = false; window.history.back(); return; }
+    setMobileDetail(false);
     const url = new URL(window.location.href); url.searchParams.delete("thread");
     window.history.replaceState(null, "", url);
   }

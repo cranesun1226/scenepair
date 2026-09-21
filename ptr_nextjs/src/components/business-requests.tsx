@@ -12,7 +12,7 @@ import { Badge, CAMPAIGN_TONES, EmptyState, SectionHeader } from "./ui";
 
 const PUBLISH_HIDDEN = ["DRAFT", "NEEDS_INFO", "AGREED", "CLOSED", "COMPLETED"];
 const CLOSE_HIDDEN = ["AGREED", "CLOSED", "COMPLETED"];
-/** 종료分组으로 접어 두는 의뢰 상태. 목록 하단에 모아 둔다. */
+/** 종료 그룹으로 접어 두는 의뢰 상태. 목록 하단에 모아 둔다. */
 const DONE_CAMPAIGN_STATUSES = ["AGREED", "CLOSED", "COMPLETED"];
 const APPLICANT_PAGE_SIZE = 20;
 
@@ -99,7 +99,7 @@ export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, on
   const done = campaigns.filter(campaign => DONE_CAMPAIGN_STATUSES.includes(campaign.status));
   const [doneOpen, setDoneOpen] = useState(false);
   const doneSelected = done.some(campaign => campaign.id === selected);
-  // 종료된 의뢰가 선택되면(딥링크 등)分组을 펼쳐 선택을 보이게 한다.
+  // 종료된 의뢰가 선택되면(딥링크 등) 종료 그룹을 펼쳐 선택을 보이게 한다.
   useEffect(() => { if (doneSelected) setDoneOpen(true); }, [doneSelected]);
 
   function renderRow(campaign: Campaign) {
@@ -126,7 +126,7 @@ export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, on
         {active.map(renderRow)}
         {done.length ? <details open={doneOpen} onToggle={e => setDoneOpen((e.target as HTMLDetailsElement).open)}><summary className="small-muted">종료된 의뢰 {done.length}건</summary>{done.map(renderRow)}</details> : null}
       </div>
-      {current ? <article className="matching-card market-detail">
+      {current ? <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" onClick={() => setMobileDetail(false)}>← 의뢰 목록</button>
         <div className="card-heading"><div><p className="eyebrow">{current.origin === "PITCH" ? "역제안 접수" : current.mode === "DIRECT" ? "직접 거래" : "포투런 상담"}</p><h3>{current.title || current.brand || "작성 중인 의뢰"}</h3></div><Badge tone={CAMPAIGN_TONES[current.status] || "neutral"}>{current.status_label}</Badge></div>
         <dl className="detail-list">{[["브랜드", current.brand], ["희망 PPL 유형", current.desired_ppl_type_label || "미정"], ["희망 일정", current.schedule || "협의 중"], ["공개 상태", current.origin === "PITCH" ? "역제안 전용(비공개)" : current.mode === "DIRECT" ? (current.published_at ? "크리에이터 공개 중" : "비공개") : "운영 중재"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>

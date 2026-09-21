@@ -501,10 +501,22 @@ class MatchingTests(TestCase):
         clear_path = f"/api/matching/channels/{self.channel.pk}/profile/clear/"
         get_path = f"/api/matching/channels/{self.channel.pk}/profile/"
         self.assertTrue(self.creator.get("/api/auth/me/").json()["matching_onboarded"])
+        self.assertFalse(self.creator.get("/api/auth/me/").json()["matching_setup"])
+        self.assertEqual(
+            self.post(self.creator, save_path, {"prices": {"PLANNED": 500000}}).status_code,
+            200,
+        )
+        self.assertTrue(self.creator.get("/api/auth/me/").json()["matching_setup"])
         publish_offer(self.offer.pk, self.brand_user)
         self.assertEqual(self.respond().status_code, 200)
         self.offer.refresh_from_db()
         self.assertIsNotNone(self.offer.share_consented_at)
+        MatchOffer.objects.filter(pk=self.offer.pk).update(
+            business_contact_consent=True, creator_contact_consent=True
+        )
+        room_path = f"/api/business/offers/{self.offer.pk}/room/"
+        self.assertEqual(len(self.brand.get("/api/business/offers/").json()["offers"]), 1)
+        self.assertEqual(self.brand.get(room_path).status_code, 200)
         self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
         profile = CollaborationProfile.objects.get(channel=self.channel)
         self.assertIsNone(profile.consented_at)
@@ -518,7 +530,14 @@ class MatchingTests(TestCase):
         self.assertEqual(self.offer.shared_fields, [])
         self.assertIsNone(self.offer.share_consented_at)
         self.assertFalse(self.offer.creator_contact_consent)
-        self.assertFalse(self.creator.get("/api/auth/me/").json()["matching_onboarded"])
+        self.assertFalse(self.offer.business_contact_consent)
+        me = self.creator.get("/api/auth/me/").json()
+        self.assertFalse(me["matching_onboarded"])
+        self.assertTrue(me["matching_setup"])
+        # 기업 측 목록·협업방에서 사라지고, 크리에이터 측에서는 그대로 보인다.
+        self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
+        self.assertEqual(self.brand.get(room_path).status_code, 404)
+        self.assertEqual(len(self.creator.get("/api/matching/offers/").json()["offers"]), 1)
         # 이미 중단된 상태에서도 멱등하게 성공한다.
         self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
         # 다시 저장하면 노출이 복원된다.
@@ -528,6 +547,65 @@ class MatchingTests(TestCase):
         )
         self.assertTrue(self.creator.get(get_path).json()["profile"]["eligible"])
         self.assertTrue(self.creator.get("/api/auth/me/").json()["matching_onboarded"])
+        # 공유는 자동 복원되지 않고, 응답 수정으로 다시 공유한다.
+        self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
+        self.assertEqual(self.respond().status_code, 200)
+        self.assertEqual(len(self.brand.get("/api/business/offers/").json()["offers"]), 1)
+
+    def test_collaboration_clear_preserves_confirmed_deals(self):
+        self.prepare_selected()
+        approve = {"action": "approve_terms", "terms_version": 1}
+        self.assertEqual(
+            self.post(
+                self.creator, f"/api/matching/offers/{self.offer.pk}/action/", approve
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.post(
+                self.brand, f"/api/business/offers/{self.offer.pk}/action/", approve
+            ).status_code,
+            200,
+        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.status, "CONFIRMED")
+        clear_path = f"/api/matching/channels/{self.channel.pk}/profile/clear/"
+        self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+        self.offer.refresh_from_db()
+        self.assertIsNotNone(self.offer.share_consented_at)
+        inbox = self.brand.get("/api/business/offers/").json()["offers"]
+        self.assertEqual([offer["id"] for offer in inbox], [str(self.offer.pk)])
+        self.assertIsNone(inbox[0]["contacts"])
+        self.assertEqual(
+            self.brand.get(f"/api/business/offers/{self.offer.pk}/room/").status_code, 200
+        )
+
+    def test_collaboration_clear_blocked_by_direct_negotiation(self):
+        campaign = Campaign.objects.create(
+            business=self.business, status="NEGOTIATING", mode="DIRECT", **CAMPAIGN
+        )
+        offer = MatchOffer.objects.create(
+            campaign=campaign,
+            channel=self.channel,
+            status="SELECTED",
+            source="CREATOR_APPLIED",
+            proposed_fee_min=0,
+            proposed_fee_max=0,
+            creator_fee=1000000,
+            ppl_type="PLANNED",
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+        clear_path = f"/api/matching/channels/{self.channel.pk}/profile/clear/"
+        response = self.post(self.creator, clear_path, {})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("직접 거래", response.json()["detail"])
+        # 차단되면 아무 것도 바뀌지 않는다.
+        profile = CollaborationProfile.objects.get(channel=self.channel)
+        self.assertIsNotNone(profile.consented_at)
+        self.assertEqual(profile.prices.count(), 1)
+        offer.refresh_from_db()
+        self.assertIsNotNone(offer.share_consented_at)
 
     def test_matching_onboarding_events_fire_on_exposure_transitions(self):
         save_path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
@@ -749,6 +827,26 @@ class MatchingTests(TestCase):
         response = self.creator.get("/api/matching/notifications/?before=abc")
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], "VALIDATION_ERROR")
+        response = self.creator.get("/api/matching/notifications/?after=abc")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "VALIDATION_ERROR")
+
+    def test_notifications_after_catchup(self):
+        for index in range(3):
+            Notification.objects.create(
+                user=self.creator_user, surface="creator", text=f"알림 {index}"
+            )
+        first = self.creator.get("/api/matching/notifications/").json()
+        ids = [item["id"] for item in first["notifications"]]
+        catchup = self.creator.get(f"/api/matching/notifications/?after={ids[-1]}").json()
+        self.assertEqual(
+            [item["id"] for item in catchup["notifications"]], sorted(ids[0:2])
+        )
+        self.assertFalse(catchup["has_more"])
+        self.assertEqual(catchup["unread_count"], 3)
+        empty = self.creator.get(f"/api/matching/notifications/?after={ids[0]}").json()
+        self.assertEqual(empty["notifications"], [])
+        self.assertFalse(empty["has_more"])
 
     def test_expired_offer_cannot_be_accepted(self):
         publish_offer(self.offer.pk, self.brand_user)

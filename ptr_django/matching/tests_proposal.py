@@ -201,6 +201,13 @@ class BusinessDirectoryTests(TestCase):
         CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
         CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=timezone.now())
+        CollaborationPrice.objects.filter(profile__channel=self.channel).delete()
+        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
+        CollaborationPrice.objects.create(
+            profile=CollaborationProfile.objects.get(channel=self.channel),
+            ppl_type="PLANNED",
+            amount=500000,
+        )
         self.channel.status = "PAUSED"
         self.channel.save()
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
@@ -440,6 +447,13 @@ class BusinessProposalTests(TestCase):
         CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
         self.assertEqual(self.propose().status_code, 400)
         CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=timezone.now())
+        CollaborationPrice.objects.filter(profile__channel=self.channel).delete()
+        self.assertEqual(self.propose().status_code, 400)
+        CollaborationPrice.objects.create(
+            profile=CollaborationProfile.objects.get(channel=self.channel),
+            ppl_type="PLANNED",
+            amount=500000,
+        )
         self.channel.status = "PAUSED"
         self.channel.save()
         self.assertEqual(self.propose().status_code, 400)

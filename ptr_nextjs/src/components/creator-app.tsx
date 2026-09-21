@@ -37,6 +37,8 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
   const [sub, setSub] = useUrlTab("channelTab", ["profile", "overview", "audience", "videos", "manage"], "overview");
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [videos, setVideos] = useState<Video[]>([]);
+  const [videosHasMore, setVideosHasMore] = useState(false);
+  const [videosLoadingMore, setVideosLoadingMore] = useState(false);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [notifications, setNotifications] = useState<MatchingNotification[]>([]);
   const [notificationsHasMore, setNotificationsHasMore] = useState(false);
@@ -75,6 +77,18 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
       setUnreadCount(page.unread_count);
     } catch (e) { setError((e as Error).message); }
     finally { setNotificationsLoadingMore(false); }
+  }
+
+  async function loadMoreVideos() {
+    const last = videos[videos.length - 1];
+    if (!last || !videosHasMore || videosLoadingMore) return;
+    setVideosLoadingMore(true); setError("");
+    try {
+      const page = await api<{ videos: Video[]; has_more: boolean }>(`channels/${selected}/videos/?before=${encodeURIComponent(last.youtube_id)}`);
+      setVideos(previous => [...previous, ...page.videos.filter(item => !previous.some(known => known.youtube_id === item.youtube_id))]);
+      setVideosHasMore(page.has_more);
+    } catch (e) { setError((e as Error).message); }
+    finally { setVideosLoadingMore(false); }
   }
 
   useEffect(() => {
@@ -132,11 +146,11 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
       try {
         const [data, latest, status] = await Promise.all([
           api<Dashboard>(`channels/${selected}/dashboard/?period=${period}`, undefined, undefined, controller.signal),
-          api<{ videos: Video[] }>(`channels/${selected}/videos/`, undefined, undefined, controller.signal),
+          api<{ videos: Video[]; has_more: boolean }>(`channels/${selected}/videos/`, undefined, undefined, controller.signal),
           api<SyncStatus>(`channels/${selected}/sync/status/`, undefined, undefined, controller.signal),
         ]);
         if (controller.signal.aborted) return;
-        setDashboard(data); setVideos(latest.videos); setSync(status); setLoading(false);
+        setDashboard(data); setVideos(latest.videos); setVideosHasMore(latest.has_more); setSync(status); setLoading(false);
         setChannels(previous => previous.map(c => c.id === data.channel.id ? data.channel : c));
         if (["PENDING", "RUNNING"].includes(status.status)) timer = setTimeout(load, 5000);
       } catch (err) { if (!controller.signal.aborted) { setError(message((err as Error).message)); setLoading(false); } }
@@ -309,8 +323,8 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
               { key: "video", title: "영상", format: id => videos.find(v => v.youtube_id === id)?.title || String(id) },
               { key: "engagedViews", title: "기간 내 유효 조회수", format: v => number(v) }, { key: "views", title: "기간 내 조회수", format: v => number(v) },
             ]} />
-          </> : sub === "audience" ? <AudienceReports reports={reports} /> : <section className="report-section"><SectionHeader title="영상" actions={<InfoTip label="영상 통계 기준">최근 공개 영상 최대 50개 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</InfoTip>} />
-            {videos.length ? <div className="table-scroll" tabIndex={0} aria-label="최근 공개 영상 표"><table><thead><tr><th>영상</th><th>게시일</th><th>길이</th><th>누적 조회수</th><th>좋아요</th><th>댓글</th></tr></thead><tbody>{videos.map(v => <tr key={v.youtube_id}><td><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}`} target="_blank" rel="noreferrer">{v.title}</a><small className="video-date">수집 {timestamp(v.collected_at)}</small></td><td>{v.published_at?.slice(0, 10)}</td><td>{v.duration?.replace("PT", "").replace("H", "시간 ").replace("M", "분 ").replace("S", "초")}</td><td>{number(v.view_count)}</td><td>{number(v.like_count)}</td><td>{number(v.comment_count)}</td></tr>)}</tbody></table></div> : <EmptyState title="확인된 공개 영상이 없습니다" description="채널에 공개 영상이 등록되면 이곳에 표시됩니다." />}
+          </> : sub === "audience" ? <AudienceReports reports={reports} /> : <section className="report-section"><SectionHeader title="영상" actions={<InfoTip label="영상 통계 기준">최근 공개 영상부터 50개씩 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</InfoTip>} />
+            {videos.length ? <><div className="table-scroll" tabIndex={0} aria-label="최근 공개 영상 표"><table><thead><tr><th>영상</th><th>게시일</th><th>길이</th><th>누적 조회수</th><th>좋아요</th><th>댓글</th></tr></thead><tbody>{videos.map(v => <tr key={v.youtube_id}><td><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}`} target="_blank" rel="noreferrer">{v.title}</a><small className="video-date">수집 {timestamp(v.collected_at)}</small></td><td>{v.published_at?.slice(0, 10)}</td><td>{v.duration?.replace("PT", "").replace("H", "시간 ").replace("M", "분 ").replace("S", "초")}</td><td>{number(v.view_count)}</td><td>{number(v.like_count)}</td><td>{number(v.comment_count)}</td></tr>)}</tbody></table></div>{videosHasMore ? <div className="form-actions"><button type="button" className="button quiet" disabled={videosLoadingMore} onClick={() => void loadMoreVideos()}>{videosLoadingMore ? "불러오는 중…" : "더 보기"}</button></div> : null}</> : <EmptyState title="확인된 공개 영상이 없습니다" description="채널에 공개 영상이 등록되면 이곳에 표시됩니다." />}
           </section>}</div>}
         </> : null}
           </TabPanel>
