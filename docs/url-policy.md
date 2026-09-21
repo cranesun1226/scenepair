@@ -19,6 +19,7 @@
 | `creator` | 선택 | 기업 `creators` | `<channelUuid>:<pplType>` |
 | `q`·`ppl`·`min`·`max`·`sort`·`hide`·`page` | 선호 | 크리에이터 `market` | 검색어·PPL 다중·금액·정렬·진행중제외·1-based 페이지 |
 | `q`·`ppl`·`min`·`max`·`sort`·`page`·`campaign` | 선호 | 기업 `creators` | 검색어·PPL 다중·보수·정렬·1-based 페이지·제안 캠페인 |
+| `channel`·`period` | 선호 | 크리에이터 `channel` | 선택 채널·분석 기간(28·90·365, 기본 28) |
 | `notice` | 일회성 | 전체 | 소비 후 즉시 삭제 |
 
 소유권은 `CONSOLE_NAV`·`TAB_SELECTION_PARAMS`(`ptr_nextjs/src/lib/console-nav.ts`)가
