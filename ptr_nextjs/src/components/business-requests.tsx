@@ -104,17 +104,23 @@ export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, on
 
   function renderRow(campaign: Campaign) {
     const count = counts(offers, campaign.id);
+    const consultationUnread = campaign.consultation?.unread || 0;
     return <button key={campaign.id} type="button" aria-pressed={campaign.id === selected} className={campaign.id === selected ? "market-item selected" : "market-item"} onClick={() => { setSelected(campaign.id); setMobileDetail(true); setError(""); }}>
-      <strong>{campaign.title || campaign.brand || "작성 중인 의뢰"}</strong>
-      <small>{campaign.status_label} · {campaign.mode === "DIRECT" ? "직접 거래" : "포투런 상담"}{campaign.origin === "PITCH" ? " · 역제안" : ""}</small>
-      <span>지원 {count.applied} · 제안 {count.proposed} · 협의 {count.talking}{campaign.consultation && campaign.consultation.unread > 0 ? ` · 새 상담 ${campaign.consultation.unread}` : ""}</span>
+      <span className="market-row-main">
+        <strong>{campaign.title || campaign.brand || "작성 중인 의뢰"}</strong>
+        <small>{campaign.status_label} · {campaign.mode === "DIRECT" ? "직접 거래" : "포투런 상담"}{campaign.origin === "PITCH" ? " · 역제안" : ""}</small>
+      </span>
+      <span className="market-row-meta">
+        <span>지원 {count.applied} · 제안 {count.proposed} · 협의 {count.talking}</span>
+        {consultationUnread > 0 ? <em>새 상담 {consultationUnread}</em> : null}
+      </span>
     </button>;
   }
 
   return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="내 의뢰">
     <div className="page-header-actions"><button className="button primary" onClick={onNew}>+ 새 의뢰</button></div>
     {error ? <div role="alert" className="notice">{error}</div> : null}
-    {!campaigns.length ? <div className="empty-report"><p>아직 작성한 의뢰가 없습니다.</p><p>의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다.</p><button className="button primary" onClick={onNew}>새 의뢰 작성</button></div> : <div className="market-layout">
+    {!campaigns.length ? <div className="empty-state"><h2>아직 작성한 의뢰가 없습니다</h2><p>의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다.</p><div className="empty-actions"><button className="button primary" onClick={onNew}>새 의뢰 작성</button></div></div> : <div className="market-layout">
       <div className="market-list" role="group" aria-label="내 의뢰 목록">
         <p className="small-muted">내 의뢰 {number(campaigns.length)}건</p>
         {active.map(renderRow)}

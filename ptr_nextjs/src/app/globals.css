@@ -1,9 +1,4 @@
-:root {
-  --ink: #19231d;
-  --muted: #68716b;
-  --line: #e5e9e6;
-  --surface: #ffffff;
-}
+@import "./tokens.css";
 
 /* 직접 거래: 목록 우선 풀와이드 행. 행을 열면 목록 대신 상세를 너비 전체로 보여준다. */
 .page-header-actions { display: flex; justify-content: flex-end; margin-bottom: 16px; }
@@ -20,6 +15,19 @@
 .market-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: center; width: 100%; padding: 16px 20px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--ink); text-align: left; font: inherit; line-height: 1.6; cursor: pointer; overflow-wrap: anywhere; }
 .market-item:first-of-type { border-top: 1px solid var(--line); }
 .market-item:hover { background: #f6f8f6; }
+.market-item[aria-pressed="true"], .market-item.selected { background: var(--brand-soft); }
+/* 내 의뢰: 목록·상세 2열. 좁은 화면에서는 목록 또는 상세 하나만 보여준다. */
+.market-layout { display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); gap: 32px; align-items: start; }
+.market-layout > .market-list { position: sticky; top: 76px; max-height: calc(100dvh - 160px); overflow-y: auto; }
+.market-layout .market-back { display: none; }
+@media (max-width: 900px) {
+  .market-layout { display: block; }
+  .market-layout > .market-list { position: static; max-height: none; overflow: visible; }
+  .market-layout > .market-detail { display: none; }
+  .market-detail-open .market-layout > .market-list { display: none; }
+  .market-detail-open .market-layout > .market-detail { display: block; }
+  .market-layout .market-back { display: inline-flex; }
+}
 .market-item:focus-visible { outline: 2px solid #34684b; outline-offset: -2px; }
 .market-item--with-thumb { grid-template-columns: auto minmax(0, 1fr) auto; }
 .market-row-thumb { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
@@ -195,20 +203,10 @@ a {
   }
 }
 
-/* 서비스 진입과 채널 분석 화면의 공통 요소 */
-:root {
-  --green: #256b3f; --green-soft: #ecf4ee; --danger: #a03d35;
-  --warn: #8a5a12; --warn-soft: #faf2e2;
-  --danger-soft: #f9ebe9;
-  --info: #31598c; --info-soft: #edf2f9;
-  --neutral-soft: #f2f4f1;
-  --brand: #d4f884; --brand-deep: #9fc53f; --brand-soft: #f3fbdf;
-  --surface-tint: #f7f8f4;
-  --shadow-pop: 0 12px 34px rgb(25 35 29 / .13);
-}
+/* 서비스 진입과 채널 분석 화면의 공통 요소. 색·반경·그림자는 tokens.css를 쓴다. */
 button, input, select { font: inherit; }
 button, a, select, input { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid #599e70; outline-offset: 4px; }
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
 /* tabindex="-1"은 프로그램 포커스 전용이므로 링을 그리지 않는다(다이얼로그 패널 등). */
 [tabindex="-1"]:focus { outline: none; }
 button:disabled { opacity: .48; cursor: not-allowed; }
@@ -222,7 +220,8 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 .entry-message h1 { font-size: clamp(36px, 5vw, 62px); line-height: 1.2; letter-spacing: -.05em; margin: 0; word-break: keep-all; }
 .entry-message > p { color: var(--muted); font-size: 18px; line-height: 1.8; margin: 24px 0 36px; word-break: keep-all; }
 .entry-options { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 48px; }
-.entry-option { min-height: 144px; padding: 30px; border: 0; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 18px; text-decoration: none; transition: transform .2s ease, box-shadow .2s ease; }
+.entry-option { min-height: 144px; padding: 30px; border: 0; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; text-decoration: none; transition: transform .2s ease, box-shadow .2s ease; }
+.entry-option small { color: var(--muted); font-size: 14px; line-height: 1.7; word-break: keep-all; }
 .entry-option--influencer { background: #f3f8ed; }
 .entry-option--advertiser { background: #eff5f7; }
 @media (hover: hover) {
@@ -323,9 +322,11 @@ td a { text-decoration-color: #bdcabc; text-underline-offset: 4px; }
 @media (max-width: 1150px) {
   .report-grid { grid-template-columns: 1fr; gap: 0; }
 }
-.empty-report, .empty-state { background: var(--surface-tint); padding: 34px 26px; color: var(--muted); border-radius: 12px; line-height: 1.8; font-size: 14px; }
-.empty-state { margin-block: 40px 70px; padding-block: 60px; text-align: center; }
-.empty-state h2 { color: var(--ink); margin-top: 0; }
+.empty-report, .empty-state, .failure-state { background: var(--surface-tint); padding: 34px 26px; color: var(--muted); border-radius: 12px; line-height: 1.8; font-size: 14px; }
+.empty-state, .failure-state { margin-block: 40px 70px; padding-block: 60px; text-align: center; }
+.empty-state h2, .failure-state h2 { color: var(--ink); margin: 0; font-size: var(--text-xl); letter-spacing: -.025em; }
+.empty-state p, .failure-state p { margin: 10px 0 0; }
+.empty-state .empty-actions, .failure-state .empty-actions { margin-top: 22px; }
 .daily-details { margin-top: 20px; font-size: 13px; }
 .daily-details summary { cursor: pointer; padding: 12px 0; }
 .channel-confirm { max-width: 640px; margin: 40px auto; }
@@ -401,7 +402,7 @@ td a { text-decoration-color: #bdcabc; text-underline-offset: 4px; }
 .matching-form .select-label { margin: 0; font-size: inherit; font-weight: inherit; }
 .matching-form input:not([type="checkbox"]), .matching-form textarea { width: 100%; min-width: 0; min-height: 44px; border: 1px solid #d4dcd6; border-radius: 10px; padding: 12px 14px; color: var(--ink); background: white; font: inherit; }
 .matching-form textarea { min-height: 110px; resize: vertical; line-height: 1.7; }
-textarea:focus-visible { outline: 3px solid #599e70; outline-offset: 4px; }
+textarea:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
 .matching-form input[type="file"] { font-size: 12px; padding: 10px; }
 .matching-form > .button { align-self: start; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 28px; }

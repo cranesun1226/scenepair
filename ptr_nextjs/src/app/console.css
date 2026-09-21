@@ -1,20 +1,20 @@
 /* 사이드바 우선 콘솔 셸. 참조(image.png) 기반의 B2B 개발자 콘솔 스타일. */
 
 .console {
-  --console-bg: #ffffff;
-  --console-sidebar-bg: #f5f8f3;
-  --console-line: #e2e8e1;
-  --console-ink: #19231d;
-  --console-body: #33402f;
-  --console-muted: #68716b;
-  --console-accent: #256b3f;
-  --console-accent-strong: #1a5230;
-  --console-accent-soft: #e7f2e9;
-  --console-danger: #a03d35;
-  --console-success: #1c6a3c;
-  --console-success-soft: #e9f4ec;
-  --console-warn: #8a5a12;
-  --console-warn-soft: #faf2e2;
+  --console-bg: var(--surface);
+  --console-sidebar-bg: var(--sidebar-bg);
+  --console-line: var(--line);
+  --console-ink: var(--ink);
+  --console-body: var(--body);
+  --console-muted: var(--muted);
+  --console-accent: var(--green);
+  --console-accent-strong: var(--green-deep);
+  --console-accent-soft: var(--green-soft);
+  --console-danger: var(--danger);
+  --console-success: var(--success);
+  --console-success-soft: var(--success-soft);
+  --console-warn: var(--warn);
+  --console-warn-soft: var(--warn-soft);
   min-height: 100dvh;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);

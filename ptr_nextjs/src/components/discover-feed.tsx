@@ -464,6 +464,6 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
         <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>
         <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => goPage(offset + PAGE_SIZE)}>다음</button>
       </nav>
-    </div> : error ? <button className="button quiet" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button> : <div className="empty-report"><p>조건에 맞는 협업 기회가 없습니다.</p>{offset > 0 ? <button className="button quiet" onClick={() => goPage(0)}>첫 페이지로</button> : <p>새 캠페인과 기업이 등록되면 이곳에 표시됩니다.</p>}</div>}
+    </div> : error ? <div className="failure-state" role="alert"><h2>목록을 불러오지 못했습니다</h2><p>잠시 후 다시 시도해 주세요.</p><div className="empty-actions"><button className="button primary" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button></div></div> : <div className="empty-state"><h2>조건에 맞는 협업 기회가 없습니다</h2>{offset > 0 ? <div className="empty-actions"><button className="button quiet" onClick={() => goPage(0)}>첫 페이지로</button></div> : <p>새 캠페인과 기업이 등록되면 이곳에 표시됩니다.</p>}</div>}
   </section>;
 }

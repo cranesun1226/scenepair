@@ -1,0 +1,68 @@
+/* Porturun 공용 디자인 토큰. 색·테두리·반경·서체·간격·그림자의 단일 기준이다.
+   globals.css와 console.css는 이 값을 참조하고, 화면별 CSS는 새 리터럴을 두지 않는다. */
+
+:root {
+  /* 색: 잉크·본문·보조·선·면 */
+  --ink: #19231d;
+  --body: #33402f;
+  --muted: #68716b;
+  --line: #e5e9e6;
+  --line-strong: #d4dcd6;
+  --surface: #ffffff;
+  --surface-tint: #f7f8f4;
+  --neutral-soft: #f2f4f1;
+  --sidebar-bg: #f5f8f3;
+
+  /* 색: 상태 */
+  --green: #256b3f;
+  --green-deep: #1a5230;
+  --green-soft: #ecf4ee;
+  --success: #1c6a3c;
+  --success-soft: #e9f4ec;
+  --danger: #a03d35;
+  --danger-soft: #f9ebe9;
+  --warn: #8a5a12;
+  --warn-soft: #faf2e2;
+  --info: #31598c;
+  --info-soft: #edf2f9;
+
+  /* 색: 브랜드 */
+  --brand: #d4f884;
+  --brand-deep: #9fc53f;
+  --brand-soft: #f3fbdf;
+
+  /* 포커스 링 */
+  --focus: #599e70;
+
+  /* 반경 */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  /* 서체 크기 */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 22px;
+  --text-2xl: 32px;
+
+  /* 간격 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  /* 그림자 */
+  --shadow-pop: 0 12px 34px rgb(25 35 29 / .13);
+  --shadow-card: 0 1px 3px rgb(25 35 29 / .04);
+
+  /* 터치 대상 최소 높이 */
+  --control-height: 44px;
+}
