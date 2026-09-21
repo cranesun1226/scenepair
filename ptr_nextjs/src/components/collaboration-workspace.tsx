@@ -195,9 +195,12 @@ function RoomRow({ item, side, selected, onOpen }: { item: RoomItem; side: Side;
   return <button className={`workspace-room-item${selected ? " selected" : ""}`} onClick={() => onOpen(item)}><span className="workspace-room-icon">{item.title.charAt(0)}</span><span className="workspace-room-copy"><span className="workspace-room-top"><strong>{item.title}</strong><span className="workspace-room-meta">{item.dDayLabel ? <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>{item.dDayLabel}</span> : null}<time dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span></span><small><Badge tone={item.stageTone}>{item.stage}</Badge>{item.offer?.source === "CREATOR_PITCHED" ? <Badge tone="info">역제안</Badge> : null}{item.subtitle}</small><span>{item.lastText}</span>{isMine(item, side) ? <em>내 행동: {item.action.label}</em> : null}</span>{item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>{item.unread > 9 ? "9+" : item.unread}</b> : null}</button>;
 }
 
-function RoomSection({ title, items, side, currentId, onOpen }: { title: string; items: RoomItem[]; side: Side; currentId: string; onOpen: (item: RoomItem) => void }) {
+function RoomSection({ title, items, side, currentId, limit, onOpen, onMore }: { title: string; items: RoomItem[]; side: Side; currentId: string; limit: number; onOpen: (item: RoomItem) => void; onMore: () => void }) {
   if (!items.length) return null;
-  return <div className="workspace-section"><h3 className="workspace-section-title">{title}<span className="workspace-section-count">{items.length}</span></h3>{items.map(item => <RoomRow key={item.id} item={item} side={side} selected={currentId === item.id} onOpen={onOpen} />)}</div>;
+  const visible = items.slice(0, limit);
+  return <div className="workspace-section"><h3 className="workspace-section-title">{title}<span className="workspace-section-count">{items.length}</span></h3>{visible.map(item => <RoomRow key={item.id} item={item} side={side} selected={currentId === item.id} onOpen={onOpen} />)}
+    {visible.length < items.length ? <button type="button" className="button quiet" onClick={onMore}>더 보기 ({visible.length}/{items.length})</button> : null}
+  </div>;
 }
 
 function OfferRoomHeader({ offer, side, onDetail, contextOpen, onToggleContext }: { offer: Offer; side: Side; onDetail: () => void; contextOpen: boolean; onToggleContext: () => void }) {
@@ -272,12 +275,15 @@ function OfferContextPanel({ item, side, csrf, onChanged, setError, onClose }: {
   </>;
 }
 
+const SECTION_PAGE_SIZE = 30;
+
 export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, onProfile, onDiscover, onMarket }: { side: Side; offers: Offer[]; csrf: string; onChanged: () => Promise<void>; onNew?: () => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void }) {
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
   const [detail, setDetail] = useState<Offer | null>(null);
   const [mobileDetail, setMobileDetail] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
+  const [limits, setLimits] = useState<Record<string, number>>({ mine: SECTION_PAGE_SIZE, progressing: SECTION_PAGE_SIZE, pitches: SECTION_PAGE_SIZE, history: SECTION_PAGE_SIZE });
   const reloadRef = useRef(onChanged);
   useEffect(() => { reloadRef.current = onChanged; }, [onChanged]);
   useEffect(() => {
@@ -331,13 +337,28 @@ export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, o
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [contextOpen]);
+  function more(section: string) {
+    setLimits(previous => ({ ...previous, [section]: (previous[section] || SECTION_PAGE_SIZE) + SECTION_PAGE_SIZE }));
+  }
+  // 알림 딥링크 등으로 제한 밖 방이 선택되면 해당 섹션을 펼쳐 선택을 보이게 한다.
+  useEffect(() => {
+    if (!currentId) return;
+    const sections: Record<string, RoomItem[]> = { mine, progressing, pitches, history };
+    for (const [section, rows] of Object.entries(sections)) {
+      const index = rows.findIndex(item => item.id === currentId);
+      if (index >= 0 && index >= (limits[section] || SECTION_PAGE_SIZE)) {
+        setLimits(previous => ({ ...previous, [section]: index + 1 }));
+      }
+    }
+  }, [currentId, mine, progressing, pitches, history, limits]);
+  const visibleHistory = history.slice(0, limits.history);
   return <section className={`collaboration-workspace ph-no-capture${mobileDetail ? " mobile-detail" : ""}${ordered.length ? "" : " workspace-no-conversations"}`} aria-label="채팅">
     <aside className="workspace-list" aria-label="채팅 목록">
       <div className="workspace-room-list">{ordered.length ? <>
-        <RoomSection title="응답 필요" items={mine} side={side} currentId={currentId} onOpen={open} />
-        <RoomSection title="진행 중" items={progressing} side={side} currentId={currentId} onOpen={open} />
-        <RoomSection title="역제안" items={pitches} side={side} currentId={currentId} onOpen={open} />
-        <div className="workspace-section"><details className="workspace-history" open={!mine.length && !progressing.length}><summary className="workspace-section-title">완료·종료{history.length ? <span className="workspace-section-count">{history.length}</span> : null}</summary>{history.length ? history.map(item => <RoomRow key={item.id} item={item} side={side} selected={currentId === item.id} onOpen={open} />) : <p className="workspace-list-empty">완료·종료된 협업이 없습니다.</p>}</details></div>
+        <RoomSection title="응답 필요" items={mine} side={side} currentId={currentId} limit={limits.mine} onOpen={open} onMore={() => more("mine")} />
+        <RoomSection title="진행 중" items={progressing} side={side} currentId={currentId} limit={limits.progressing} onOpen={open} onMore={() => more("progressing")} />
+        <RoomSection title="역제안" items={pitches} side={side} currentId={currentId} limit={limits.pitches} onOpen={open} onMore={() => more("pitches")} />
+        <div className="workspace-section"><details className="workspace-history" open={!mine.length && !progressing.length}><summary className="workspace-section-title">완료·종료{history.length ? <span className="workspace-section-count">{history.length}</span> : null}</summary>{history.length ? <>{visibleHistory.map(item => <RoomRow key={item.id} item={item} side={side} selected={currentId === item.id} onOpen={open} />)}{visibleHistory.length < history.length ? <button type="button" className="button quiet" onClick={() => more("history")}>더 보기 ({visibleHistory.length}/{history.length})</button> : null}</> : <p className="workspace-list-empty">완료·종료된 협업이 없습니다.</p>}</details></div>
       </> : <p className="workspace-list-empty">아직 협업이 없습니다.</p>}</div>
     </aside>
     <div className="workspace-main">{current ? <><div className="workspace-mobile-back"><button className="button quiet" onClick={back}>← 채팅 목록</button></div>
