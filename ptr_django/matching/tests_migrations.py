@@ -11,6 +11,59 @@ from django.utils import timezone
 
 @skipUnless(connection.vendor == "postgresql", "운영 PostgreSQL 호환성 검증")
 class RollingMigrationTests(TransactionTestCase):
+    def test_existing_collaboration_prices_mark_creator_as_previously_onboarded(self):
+        executor = MigrationExecutor(connection)
+        latest = executor.loader.graph.leaf_nodes()
+        before_onboarding = [
+            ('matching', '0021_protect_pitch_privacy'),
+            ('creators', '0007_backfill_avg_views'),
+        ]
+        configured_at = timezone.now() - timedelta(days=30)
+        try:
+            executor.migrate(before_onboarding)
+            old = executor.loader.project_state(before_onboarding).apps
+            User = old.get_model('auth', 'User')
+            Channel = old.get_model('creators', 'Channel')
+            Profile = old.get_model('matching', 'CollaborationProfile')
+            Price = old.get_model('matching', 'CollaborationPrice')
+
+            user = User.objects.create(username='legacy-paused-matching')
+            channel = Channel.objects.create(
+                user_id=user.pk,
+                youtube_id='legacy-paused-matching',
+                next_sync_at=timezone.now(),
+            )
+            paused_profile = Profile.objects.create(
+                channel_id=channel.pk,
+                consented_at=None,
+            )
+            Price.objects.create(
+                profile_id=paused_profile.pk,
+                ppl_type='SHORTS',
+                amount=250000,
+            )
+            Price.objects.filter(profile_id=paused_profile.pk).update(
+                updated_at=configured_at
+            )
+            untouched = Profile.objects.create(channel_id=Channel.objects.create(
+                user_id=User.objects.create(username='new-matching-user').pk,
+                youtube_id='new-matching-user',
+                next_sync_at=timezone.now(),
+            ).pk)
+
+            executor = MigrationExecutor(connection)
+            executor.migrate(latest)
+            new = executor.loader.project_state(latest).apps
+            NewProfile = new.get_model('matching', 'CollaborationProfile')
+
+            self.assertEqual(
+                NewProfile.objects.get(pk=paused_profile.pk).onboarded_at,
+                configured_at,
+            )
+            self.assertIsNone(NewProfile.objects.get(pk=untouched.pk).onboarded_at)
+        finally:
+            MigrationExecutor(connection).migrate(latest)
+
     def test_main_data_and_old_slot_remain_usable_after_upgrade(self):
         executor = MigrationExecutor(connection)
         latest = executor.loader.graph.leaf_nodes()

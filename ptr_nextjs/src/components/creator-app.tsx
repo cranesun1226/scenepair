@@ -10,6 +10,7 @@ import { CreatorOnboardingModal } from "./creator-onboarding";
 import { CollaborationWorkspace } from "./collaboration-workspace";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { needsMatchingOnboarding, onboardingChannelId } from "@/lib/creator-onboarding";
+import { parseCreatorPeriod, readCreatorChannel } from "@/lib/creator-preferences";
 import { CreatorVerificationGate } from "./creator-gate";
 import { RoleEntry } from "./role-entry";
 import { OAuthForm } from "./youtube-connect";
@@ -30,8 +31,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
   const [selected, setSelected] = useState("");
   const [period, setPeriod] = useState(() => {
     if (typeof window === "undefined") return 28;
-    const value = Number(new URLSearchParams(window.location.search).get("period"));
-    return [28, 90, 365].includes(value) ? value : 28;
+    return parseCreatorPeriod(new URLSearchParams(window.location.search).get("period"));
   });
   const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.creator, CONSOLE_DEFAULT_TAB.creator, { pruneSelections: "creator" });
   const [sub, setSub] = useUrlTab("channelTab", ["profile", "overview", "audience", "videos", "manage"], "overview");
@@ -102,8 +102,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
             api<{ channels: Channel[] }>("channels/", undefined, undefined, controller.signal).then(list => {
               if (!controller.signal.aborted) {
                 setChannels(list.channels);
-                const fromUrl = new URLSearchParams(window.location.search).get("channel") || "";
-                setSelected(list.channels.some(channel => channel.id === fromUrl) ? fromUrl : list.channels[0]?.id || "");
+                setSelected(readCreatorChannel(new URLSearchParams(window.location.search), list.channels));
               }
             }),
             // 미인증 세션의 협업 API는 403이므로 인증 퍼널에서는 조회하지 않는다.
@@ -121,6 +120,17 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
     void initialize();
     return () => controller.abort();
   }, [connecting, initialSession]);
+
+  // 브라우저 뒤로·앞으로 이동으로 복원된 선호를 UI에도 반영한다.
+  useEffect(() => {
+    function syncPreferencesFromUrl() {
+      const search = new URLSearchParams(window.location.search);
+      setPeriod(parseCreatorPeriod(search.get("period")));
+      if (channels.length) setSelected(readCreatorChannel(search, channels));
+    }
+    window.addEventListener("popstate", syncPreferencesFromUrl);
+    return () => window.removeEventListener("popstate", syncPreferencesFromUrl);
+  }, [channels]);
 
   // 선택 채널·분석 기간을 URL에 둔다. 선호라 탭을 옮겨도 유지한다.
   // 채널 목록이 오기 전에는 쓰지 않는다. 빈 선택으로 URL을 지워버린다.

@@ -18,3 +18,8 @@ export function onboardingChannelId(channels: readonly Channel[], selected: stri
   if (connected.some(channel => channel.id === selected)) return selected;
   return connected[0]?.id || "";
 }
+
+/** 저장된 조건이 현재 선택한 채널에서 읽힌 경우에만 온보딩 저장을 허용한다. */
+export function onboardingProfileReady(channelId: string, loadedChannelId: string): boolean {
+  return Boolean(channelId && channelId === loadedChannelId);
+}

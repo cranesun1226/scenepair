@@ -55,7 +55,9 @@ test("채널 탭은 선택 채널과 분석 기간을 URL에 둔다", () => {
   const source = readFileSync(join(root, "src/components/creator-app.tsx"), "utf8");
   assert.match(source, /get\("channel"\)/);
   assert.match(source, /get\("period"\)/);
-  assert.match(source, /\[28, 90, 365\]/);
+  assert.match(source, /parseCreatorPeriod/);
+  const preferences = readFileSync(join(root, "src/lib/creator-preferences.ts"), "utf8");
+  assert.match(preferences, /CREATOR_PERIODS = \[28, 90, 365\]/);
 });
 
 test("뒤로가기 복원과 notice 소비를 공용 훅으로 연결한다", () => {
