@@ -826,18 +826,26 @@ def settlement_data(settlement):
     }
 
 
+ROOM_PAGE_SIZE = 50
+ROOM_CATCHUP_PAGE_SIZE = 200
+
+
 def room_state(offer, user, side, after=0, before=0):
     """대화방 화면에 필요한 진행 객체·메시지·읽음 정보를 한 번에 돌려준다."""
     if before:
-        messages = list(offer.messages.filter(id__lt=before).order_by("-id")[:50])[::-1]
+        messages = list(
+            offer.messages.filter(id__lt=before).order_by("-id")[:ROOM_PAGE_SIZE]
+        )[::-1]
         has_more = (
             offer.messages.filter(id__lt=messages[0].id).exists() if messages else False
         )
     elif after:
-        messages = list(offer.messages.filter(id__gt=after).order_by("id")[:200])
+        messages = list(
+            offer.messages.filter(id__gt=after).order_by("id")[:ROOM_CATCHUP_PAGE_SIZE]
+        )
         has_more = False
     else:
-        messages = list(offer.messages.order_by("-id")[:100])[::-1]
+        messages = list(offer.messages.order_by("-id")[:ROOM_PAGE_SIZE])[::-1]
         has_more = (
             offer.messages.filter(id__lt=messages[0].id).exists() if messages else False
         )

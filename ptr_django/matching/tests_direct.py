@@ -19,6 +19,7 @@ from .models import (
     Block,
     BusinessAccount,
     Campaign,
+    CampaignMessage,
     CollaborationProfile,
     MatchOffer,
     OperationLog,
@@ -1163,6 +1164,22 @@ class DirectSeparationTests(TestCase):
             {"text": "운영 모드 상담"},
         )
         self.assertEqual(response.status_code, 201)
+
+    def test_consultation_before_pagination(self):
+        campaign = Campaign.objects.create(
+            business=self.business, status="RECEIVED", mode="OPERATOR", **DIRECT_CAMPAIGN
+        )
+        CampaignMessage.objects.bulk_create(
+            CampaignMessage(campaign=campaign, author=self.brand_user, side="business", text=f"c{i}")
+            for i in range(60)
+        )
+        path = f"/api/business/campaigns/{campaign.pk}/consultation/"
+        first = self.brand.get(path).json()
+        self.assertEqual(len(first["messages"]), 50)
+        self.assertTrue(first["has_more"])
+        second = self.brand.get(path + f"?before={first['messages'][0]['id']}").json()
+        self.assertEqual(len(second["messages"]), 10)
+        self.assertFalse(second["has_more"])
 
     def test_admin_blocks_direct_operator_actions(self):
         offer_form = modelform_factory(

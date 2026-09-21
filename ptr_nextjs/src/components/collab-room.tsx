@@ -168,7 +168,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
     setBusy(true); setError("");
     try {
       const result = await matchingApi<{ room: Room }>(`${prefix}/offers/${offer.id}/room/progress/`, csrf, { action, ...data });
-      // 응답은 최근 100개만 담으므로 불러온 과거 메시지는 앞에 이어 붙인다.
+      // 응답은 최근 50개만 담으므로 불러온 과거 메시지는 앞에 이어 붙인다.
       setRoom(previous => {
         if (!previous) return result.room;
         const known = new Set(result.room.messages.map(item => item.id));

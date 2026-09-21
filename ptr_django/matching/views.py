@@ -430,7 +430,7 @@ def campaign_consultation(request, campaign_id):
     query = campaign.consultation_messages
     if before_id:
         query = query.filter(id__lt=before_id)
-    messages = list(query.order_by("-id")[:100])[::-1]
+    messages = list(query.order_by("-id")[: rooms.ROOM_PAGE_SIZE])[::-1]
     cursor = CampaignReadCursor.objects.filter(campaign=campaign, user=request.user).first()
     return JsonResponse({
         "messages": [consultation_message_data(item, request.user) for item in messages],

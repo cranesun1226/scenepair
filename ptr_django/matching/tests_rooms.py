@@ -600,14 +600,19 @@ class RoomTests(TestCase):
             for i in range(120)
         )
         first_page = self.room(self.brand).json()["room"]
-        self.assertEqual(len(first_page["messages"]), 100)
+        self.assertEqual(len(first_page["messages"]), 50)
         self.assertTrue(first_page["has_more"])
-        older = self.room(
+        second_page = self.room(
             self.brand, before=first_page["messages"][0]["id"]
         ).json()["room"]
-        self.assertEqual(len(older["messages"]), 20)
-        self.assertFalse(older["has_more"])
-        self.assertLess(older["messages"][-1]["id"], first_page["messages"][0]["id"])
+        self.assertEqual(len(second_page["messages"]), 50)
+        self.assertTrue(second_page["has_more"])
+        self.assertLess(second_page["messages"][-1]["id"], first_page["messages"][0]["id"])
+        third_page = self.room(
+            self.brand, before=second_page["messages"][0]["id"]
+        ).json()["room"]
+        self.assertEqual(len(third_page["messages"]), 20)
+        self.assertFalse(third_page["has_more"])
 
     def test_youtube_video_id_parsing(self):
         valid = "abcDEF12345"
