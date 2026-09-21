@@ -13,7 +13,7 @@ import { isOpenOfferRef } from "@/lib/thread-format";
 import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
 import { useDetailUrl } from "./use-url-tab";
-import { Badge, Chips, EmptyState, Select } from "./ui";
+import { Badge, Chips, EmptyState, SectionHeader, Select } from "./ui";
 
 const PAGE_SIZE = 20;
 
@@ -370,15 +370,22 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   return <section ref={sectionRef} className={`creator-market${detailOpen ? " market-detail-open" : ""}`} aria-label="탐색">
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅에서 이어하기</button> : null}</div> : null}
-    <form className="market-filters" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
+    {!detailOpen ? <SectionHeader title="캠페인·기업 탐색" /> : null}
+    <form className="market-filters" hidden={detailOpen} role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
       <div className="market-keyword-search"><label className="filter-keyword">검색<input value={keyword} disabled={busy} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="제목·브랜드·기업명" /></label><button className="button quiet" type="submit" disabled={busy}>검색</button></div>
+      <details className="market-filter-options">
+        <summary className="button quiet">필터{(pplFilter.length + Number(budgetRange.min !== "" || budgetRange.max !== "") + Number(hideContacted)) > 0 ? ` · ${pplFilter.length + Number(budgetRange.min !== "" || budgetRange.max !== "") + Number(hideContacted)}개 적용` : ""}</summary>
+        <div className="market-filter-body">
       <div className="chip-field">
         <Chips label="희망 PPL 유형" options={PPL_TYPES} values={pplFilter} disabled={busy} onChange={value => { setPplFilter(value); resetPage(); }} />
         {pplFilter.length ? <button type="button" className="inline-action" disabled={busy} onClick={() => { setPplFilter([]); resetPage(); }}>전체</button> : null}
       </div>
       <FeeRangePicker label="예산 범위" value={budgetRange} disabled={busy} resetLabel="전체" onChange={value => { setBudgetRange(value); resetPage(); }} />
-      <Select id="discover-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={ORDERINGS} />
       <label className="consent"><input type="checkbox" className="check" checked={hideContacted} disabled={busy} onChange={e => { setHideContacted(e.target.checked); resetPage(); }} /><span>진행 중 제외</span></label>
+        </div>
+      </details>
+      <Select id="discover-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={ORDERINGS} />
+
     </form>
     {!items.length && loading ? <p role="status">협업 기회를 불러오고 있습니다…</p> : detailOpen ? <>
       {!current ? <article className="matching-card market-detail ph-no-capture">

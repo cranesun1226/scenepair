@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { channelTitle, type Channel } from "@/lib/creator-api";
 import { onboardingProfileReady } from "@/lib/creator-onboarding";
 import { matchingApi, type Collaboration } from "@/lib/matching-api";
 import { validatePplPrices } from "@/lib/safety";
 import { PplPriceRows } from "./fee-exact";
+import { useDialog } from "./use-dialog";
 import { Select } from "./ui";
 
 /** YouTube 연결 직후 1회성 조건 온보딩. 닫을 수 없고 확정가 저장해야 콘솔이 열린다. */
@@ -17,7 +18,7 @@ export function CreatorOnboardingModal({ channels, channelId, csrf, busy, onChan
   onChannelChange: (channelId: string) => void;
   onSaved: () => Promise<void>;
 }) {
-  const card = useRef<HTMLDivElement>(null);
+  const dialog = useDialog(true);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [profileChannelId, setProfileChannelId] = useState("");
   const [profileRetry, setProfileRetry] = useState(0);
@@ -46,25 +47,6 @@ export function CreatorOnboardingModal({ channels, channelId, csrf, busy, onChan
     return () => controller.abort();
   }, [channelId, profileRetry]);
 
-  // 뒤 콘솔 스크롤을 잠그고 포커스를 다이얼로그 안에 가둔다. Esc·오버레이로 닫지 않는다.
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    card.current?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled]), textarea, [tabindex]:not([tabindex='-1'])")?.focus({ preventScroll: true });
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Tab" || !card.current) return;
-      const items = Array.from(card.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), textarea, [tabindex]:not([tabindex='-1'])"))
-        .filter(item => item.getClientRects().length > 0 && getComputedStyle(item).visibility !== "hidden");
-      const first = items[0];
-      const last = items.at(-1);
-      if (!first || !last) return;
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); document.body.style.overflow = previous; };
-  }, []);
-
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (!onboardingProfileReady(channelId, profileChannelId) || loading) return;
@@ -82,8 +64,8 @@ export function CreatorOnboardingModal({ channels, channelId, csrf, busy, onChan
 
   const options = channels.filter(channel => channel.status === "CONNECTED").map(channel => ({ value: channel.id, label: channelTitle(channel) }));
   const profileReady = onboardingProfileReady(channelId, profileChannelId);
-  return <div className="dialog-overlay dialog-overlay--centered">
-    <div ref={card} className="dialog-card ph-no-capture" role="dialog" aria-modal="true" aria-label="매칭 조건 등록">
+  return <dialog ref={dialog} className="dialog-overlay dialog-overlay--centered" role="dialog" aria-modal="true" aria-label="매칭 조건 등록" onCancel={event => event.preventDefault()}>
+    <div className="dialog-card ph-no-capture" tabIndex={-1}>
       <div className="dialog-head"><h2>매칭 조건을 등록해 주세요</h2></div>
       <div className="dialog-body">
         <p>콘솔을 열기 전 마지막 단계입니다. 제공하는 PPL 유형의 확정가를 1개 이상 저장하면 기업 탐색에 노출되고 캠페인을 둘러볼 수 있습니다.</p>
@@ -99,5 +81,5 @@ export function CreatorOnboardingModal({ channels, channelId, csrf, busy, onChan
           </form>}
       </div>
     </div>
-  </div>;
+  </dialog>;
 }

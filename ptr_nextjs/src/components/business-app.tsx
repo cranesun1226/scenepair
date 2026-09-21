@@ -6,6 +6,7 @@ import { matchingApi, type BusinessSession, type Campaign, type MatchingNotifica
 import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { AdvertiserWaitlistGate, type WaitlistProfile } from "./advertiser-gate";
+import { useWorkspaceRefresh } from "./use-workspace-refresh";
 import { RoleEntry } from "./role-entry";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
 import { CreatorDiscovery } from "./creator-discovery";
@@ -54,14 +55,20 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
     if (!knownSession) setSession(me);
     // 미승인 세션의 콘솔 API는 403이므로 대기 퍼널에서는 조회하지 않는다.
     if (me.user && me.business && me.business.verified) {
+      await loadWorkspace(signal);
+    }
+  }
+
+  async function loadWorkspace(signal?: AbortSignal) {
       const [requests, proposals, alerts] = await Promise.all([
         matchingApi<{ campaigns: Campaign[] }>("business/campaigns/", undefined, undefined, signal),
         matchingApi<{ offers: Offer[] }>("business/offers/", undefined, undefined, signal),
         matchingApi<NotificationPage>("business/notifications/", undefined, undefined, signal),
       ]);
       if (!signal?.aborted) { setCampaigns(requests.campaigns); setOffers(proposals.offers); setNotifications(alerts.notifications); setNotificationsHasMore(alerts.has_more); setUnreadCount(alerts.unread_count); }
-    }
   }
+
+  useWorkspaceRefresh(workspaceReady && !!session?.business?.verified && !busy && !bellOpen, loadWorkspace);
 
   useEffect(() => {
     const controller = new AbortController();

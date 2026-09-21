@@ -27,9 +27,9 @@ export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onLogou
     if (ok) setEditing(false);
   }
 
-  if (!editing) return <section className="role-entry role-entry--business" aria-labelledby="advertiser-gate-done-title">
+  if (!editing) return <section className="role-entry role-entry--business ph-no-capture" aria-labelledby="advertiser-gate-done-title">
     <div className="role-entry-message">
-      <h1 id="advertiser-gate-done-title"><span>상담 신청이</span><span><span className="role-entry-highlight">접수되었습니다.</span></span></h1>
+      <h1 id="advertiser-gate-done-title">상담 신청을 접수했습니다</h1>
       <p className="role-entry-description">운영진이 담당자 연락처로 연락드린 뒤 콘솔을 열어드립니다.</p>
     </div>
     <div className="role-entry-login"><div className="role-entry-panel">
@@ -40,9 +40,9 @@ export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onLogou
     </div></div>
   </section>;
 
-  return <section className="role-entry role-entry--business" aria-labelledby="advertiser-gate-title">
+  return <section className="role-entry role-entry--business ph-no-capture" aria-labelledby="advertiser-gate-title">
     <div className="role-entry-message">
-      <h1 id="advertiser-gate-title"><span>광고주 콘솔은</span><span><span className="role-entry-highlight">승인된 기업만</span></span><span>사용할 수 있습니다.</span></h1>
+      <h1 id="advertiser-gate-title">기업 정보를 알려주세요</h1>
       <p className="role-entry-description">기업 정보와 담당자 연락처를 남겨주시면 운영진이 확인 후 연락드립니다.</p>
     </div>
     <div className="role-entry-login"><div className="role-entry-panel">

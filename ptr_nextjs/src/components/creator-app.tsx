@@ -12,6 +12,7 @@ import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { needsMatchingOnboarding, onboardingChannelId } from "@/lib/creator-onboarding";
 import { parseCreatorPeriod, readCreatorChannel } from "@/lib/creator-preferences";
 import { CreatorVerificationGate } from "./creator-gate";
+import { useWorkspaceRefresh } from "./use-workspace-refresh";
 import { RoleEntry } from "./role-entry";
 import { OAuthForm } from "./youtube-connect";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
@@ -65,6 +66,8 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
     ]);
     if (!signal?.aborted) { setOffers(proposals.offers); setNotifications(alerts.notifications); setNotificationsHasMore(alerts.has_more); setUnreadCount(alerts.unread_count); }
   }
+
+  useWorkspaceRefresh(workspaceReady && !!session?.verified && !busy && !bellOpen, loadWorkspace);
 
   async function loadMoreNotifications() {
     const last = notifications[notifications.length - 1];

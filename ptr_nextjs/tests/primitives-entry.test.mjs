@@ -11,12 +11,12 @@ const globalsCss = read("src/app/globals.css");
 const tokensCss = read("src/app/tokens.css");
 
 test("공용 토큰이 진입·게이트·소셜 버튼 색을 제공한다", () => {
-  for (const token of ["--role-creator-soft", "--role-business-soft", "--brand-mark", "--kakao", "--kakao-deep", "--youtube", "--youtube-deep", "--overlay"]) {
+  for (const token of ["--surface", "--action", "--brand", "--kakao", "--kakao-deep", "--youtube", "--youtube-deep", "--overlay"]) {
     assert.ok(tokensCss.includes(token), `${token} 토큰이 없다`);
   }
-  assert.match(globalsCss, /\.entry-option--influencer \{ background: var\(--role-creator-soft\); \}/);
-  assert.match(globalsCss, /\.entry-option--advertiser \{ background: var\(--role-business-soft\); \}/);
-  assert.match(globalsCss, /\.role-entry-panel \{[^}]*background: var\(--role-creator-soft\);/);
+  assert.match(globalsCss, /\.entry-option--influencer \{ background: var\(--surface\); \}/);
+  assert.match(globalsCss, /\.entry-option--advertiser \{ background: var\(--surface\); \}/);
+  assert.match(globalsCss, /\.role-entry-panel \{[^}]*background: var\(--surface\);/);
   assert.match(globalsCss, /\.kakao-button \{[^}]*background: var\(--kakao\);/);
   assert.match(globalsCss, /\.youtube-button \{[^}]*background: var\(--youtube\);/);
   assert.match(globalsCss, /\.dialog-overlay \{[^}]*background: var\(--overlay\);/);

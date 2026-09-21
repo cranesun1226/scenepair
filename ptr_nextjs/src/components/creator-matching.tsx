@@ -79,7 +79,7 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: {
     </div>
   </form>;
 
-  return <section className="creator-matching">{error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <p role="status">조건을 불러오고 있습니다…</p> : channelId ? <><SectionHeader title="매칭 조건" description="채널 분석과 별도로 조건을 등록해 주세요. 확정가를 저장하면 기업 탐색에 노출되고, 조건에 맞는 제안을 받거나 탐색에서 캠페인을 골라 직접 지원할 수 있습니다." />{profileForm}</> : <EmptyState title="아직 채널이 선택되지 않았습니다" description="위에서 채널을 선택해 주세요." />}
+  return <section className="creator-matching">{error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <p role="status">조건을 불러오고 있습니다…</p> : channelId ? <><SectionHeader title="매칭 조건" description="제공하는 PPL 유형과 확정가를 등록하면 기업이 채널을 찾고 제안할 수 있습니다." />{profileForm}</> : <EmptyState title="아직 채널이 선택되지 않았습니다" description="위에서 채널을 선택해 주세요." />}
     <ConfirmDialog open={confirmingClear} danger busy={busy} title="기업 노출을 중단할까요?" description="확정가가 모두 삭제되고 기업 탐색에서 내려갑니다. 직접 거래의 미확정 지원·관심 표시는 철회되고, 운영 협업은 포투런이 진행 여부를 확인합니다. 삭제한 가격은 복원되지 않습니다." confirmLabel="노출 중단" onCancel={() => setConfirmingClear(false)} onConfirm={() => void clear()} />
   </section>;
 }

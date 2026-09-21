@@ -1,4 +1,4 @@
-/* 사이드바 우선 콘솔 셸. 참조(image.png) 기반의 B2B 개발자 콘솔 스타일. */
+/* 흰색 면, 회색 선택 상태, 검정 동작을 사용하는 공통 콘솔 셸. */
 
 .console {
   --console-bg: var(--surface);
@@ -7,9 +7,9 @@
   --console-ink: var(--ink);
   --console-body: var(--body);
   --console-muted: var(--muted);
-  --console-accent: var(--green);
-  --console-accent-strong: var(--green-deep);
-  --console-accent-soft: var(--green-soft);
+  --console-accent: var(--action);
+  --console-accent-strong: var(--action-hover);
+  --console-accent-soft: var(--selection);
   --console-danger: var(--danger);
   --console-success: var(--success);
   --console-success-soft: var(--success-soft);
@@ -90,7 +90,7 @@
   width: 40px;
   height: 40px;
   border-color: var(--console-line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   color: var(--console-body);
 }
 
@@ -142,7 +142,7 @@
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  padding: 2px 10px;
+  padding: 2px 4px;
   text-decoration: none;
   color: var(--console-ink);
 }
@@ -154,8 +154,8 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--console-line);
-  border-radius: 10px;
+  border: 0;
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--console-body);
   cursor: pointer;
@@ -209,7 +209,7 @@
   width: 44px;
   height: 44px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--console-body);
   cursor: pointer;
@@ -234,10 +234,10 @@
   display: inline-grid;
   place-items: center;
   border-radius: 999px;
-  background: var(--console-danger);
-  color: var(--surface);
+  background: var(--brand);
+  color: var(--ink);
   font-size: 10px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .console-rail-spacer {
@@ -248,7 +248,7 @@
   width: 44px;
   height: 44px;
   border-color: var(--console-line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   color: var(--console-body);
 }
 
@@ -275,18 +275,13 @@
   border-top: 1px solid var(--console-line);
 }
 
-.console-brand-symbol {
-  flex-shrink: 0;
-  width: 30px;
-  height: 30px;
+.console-brand-logo {
+  display: block;
+  width: 112px;
+  max-width: 100%;
+  height: auto;
 }
 
-.console-brand-text {
-  font-size: 15px;
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-}
 
 .console-nav {
   display: flex;
@@ -314,7 +309,7 @@
   min-height: 40px;
   padding: 9px 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--console-body);
   font: inherit;
@@ -351,10 +346,10 @@
   display: inline-grid;
   place-items: center;
   border-radius: 999px;
-  background: var(--console-danger);
-  color: var(--surface);
+  background: var(--brand);
+  color: var(--ink);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .console-account {
@@ -368,8 +363,8 @@
   gap: 10px;
   width: 100%;
   padding: 10px;
-  border: 1px solid var(--console-line);
-  border-radius: 12px;
+  border: 0;
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--console-ink);
   font: inherit;
@@ -397,7 +392,7 @@
   gap: 2px;
   padding: 6px;
   border: 1px solid var(--console-line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   box-shadow: var(--shadow-pop);
 }
@@ -448,7 +443,7 @@
   background: var(--neutral-soft);
   color: var(--console-body);
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .console-avatar-photo {
@@ -462,7 +457,7 @@
 .console-user-name {
   min-width: 0;
   font-size: 13.5px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--console-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -504,9 +499,7 @@
   gap: 12px;
   min-height: 60px;
   padding: 8px 14px;
-  background: var(--surface-veil);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--surface);
   border-bottom: 1px solid var(--console-line);
 }
 
@@ -522,8 +515,8 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--console-line);
-  border-radius: 10px;
+  border: 0;
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--console-ink);
   cursor: pointer;
@@ -538,7 +531,7 @@
 .console-mininav-title {
   min-width: 0;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--console-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -557,7 +550,7 @@
   width: 40px;
   height: 40px;
   border-color: var(--console-line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   color: var(--console-body);
 }
 
@@ -569,23 +562,23 @@
 .console-content {
   flex: 1;
   width: 100%;
-  max-width: 1360px;
+  max-width: 1120px;
   margin: 0 auto;
   padding: 20px 16px 64px;
 }
 
 .console-content--wide {
-  max-width: 1600px;
+  max-width: 1200px;
   padding: 14px 12px 40px;
 }
 
 @media (min-width: 921px) {
   .console-content {
-    padding: 24px 32px 64px;
+    padding: 40px 40px 64px;
   }
 
   .console-content--wide {
-    padding: 20px 24px 48px;
+    padding: 24px 32px 48px;
   }
 }
 
@@ -633,7 +626,7 @@
   place-items: center;
   padding: 24px;
   text-align: center;
-  color: var(--console-muted);
+  color: var(--muted);
 }
 
 .session-loading p { margin: 0 0 20px; }
@@ -697,7 +690,7 @@
 .hero-card-hint {
   margin: 0 0 4px;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--console-accent);
 }
 
@@ -769,7 +762,7 @@
   background: var(--console-accent-soft);
   color: var(--console-accent);
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .hero-step.done .hero-step-num {
@@ -808,7 +801,7 @@
 .hero-done-note {
   margin: 14px 0 0;
   padding: 14px 18px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--console-success-soft);
   color: var(--console-success);
   font-size: 13.5px;
@@ -972,7 +965,7 @@ button.stat-card:hover strong {
 .action-item-go {
   flex-shrink: 0;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--console-accent);
   white-space: nowrap;
 }

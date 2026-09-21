@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
+import { useDialog } from "./use-dialog";
 
 export function Badge({ tone = "neutral", className = "", children }: { tone?: "neutral" | "success" | "warn" | "danger" | "info"; className?: string; children: ReactNode }) {
   return <span className={`status-badge tone-${tone} ${className}`.trim()}>{children}</span>;
@@ -35,20 +37,14 @@ export function LegalNotice() {
 }
 
 /** Esc로 닫히는 공용 모달. 폼 유실을 막기 위해 오버레이 클릭으로는 닫지 않는다. */
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
-    document.addEventListener("keydown", onKey);
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = previous; };
-  }, [onClose]);
-  return <div className="dialog-overlay">
-    <div className="dialog-card" role="dialog" aria-modal="true" aria-label={title}>
+export function Modal({ title, onClose, children, variant = "center" }: { title: string; onClose: () => void; children: ReactNode; variant?: "center" | "sheet" }) {
+  const dialog = useDialog(true);
+  return <dialog ref={dialog} className={`dialog-overlay${variant === "sheet" ? " dialog-overlay--sheet" : ""}`} role="dialog" aria-modal="true" aria-label={title} onCancel={event => { event.preventDefault(); onClose(); }}>
+    <div className="dialog-card" tabIndex={-1}>
       <div className="dialog-head"><h2>{title}</h2><button type="button" className="button quiet dialog-close" onClick={onClose} aria-label="닫기">×</button></div>
-      <div className="dialog-body">{children}</div>
+      <div className="dialog-body ph-no-capture">{children}</div>
     </div>
-  </div>;
+  </dialog>;
 }
 
 export function Tabs({ label, items, value, onChange, className = "", variant = "underline" }: { label: string; items: { key: string; label: ReactNode }[]; value: string; onChange: (key: string) => void; className?: string; variant?: "underline" | "pill" }) {
@@ -68,7 +64,13 @@ export function Segmented<T extends string | number>({ label, options, value, on
   return <div className="segmented" role="radiogroup" aria-label={label}>
     <span className="segmented-label">{label}</span>
     <div className="segmented-options">
-      {options.map(option => <button key={String(option.value)} type="button" role="radio" aria-checked={value === option.value} className={value === option.value ? "segmented-option active" : "segmented-option"} disabled={disabled} onClick={() => onChange(option.value)}>{option.label}</button>)}
+      {options.map((option, index) => <button key={String(option.value)} type="button" role="radio" aria-checked={value === option.value} className={value === option.value ? "segmented-option active" : "segmented-option"} disabled={disabled} tabIndex={value === option.value ? 0 : -1} onClick={() => onChange(option.value)} onKeyDown={event => {
+        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1 : (index + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1) + options.length) % options.length;
+        onChange(options[next].value);
+        event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus();
+      }}>{option.label}</button>)}
     </div>
   </div>;
 }
@@ -79,11 +81,13 @@ export function Select({ id, label, inlineLabel, value, options, onChange, disab
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const root = useRef<HTMLDivElement>(null);
-  const listId = `${id || "select"}-list`;
+  const generatedId = useId();
+  const controlId = id || generatedId;
+  const listId = `${controlId}-list`;
   const current = options.find(option => option.value === value);
-  const valueId = id ? `${id}-value` : undefined;
-  const prefixId = id ? `${id}-prefix` : undefined;
-  const labelId = label && id ? `${id}-label` : undefined;
+  const valueId = `${controlId}-value`;
+  const prefixId = inlineLabel ? `${controlId}-prefix` : undefined;
+  const labelId = label ? `${controlId}-label` : undefined;
   const labelledBy = labelId ? `${labelId}${valueId ? ` ${valueId}` : ""}` : prefixId && valueId ? `${prefixId} ${valueId}` : undefined;
 
   useEffect(() => {
@@ -95,9 +99,15 @@ export function Select({ id, label, inlineLabel, value, options, onChange, disab
     return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onEscape); };
   }, [open]);
 
+  useEffect(() => {
+    if (open && active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [open, active, listId]);
+
   function choose(option: SelectOption) { onChange(option.value); setOpen(false); }
 
   function onKeyDown(event: React.KeyboardEvent) {
+    if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); return; }
+    if (!options.length) return;
     if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
       const direction = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -111,18 +121,18 @@ export function Select({ id, label, inlineLabel, value, options, onChange, disab
   }
 
   const control = <div className={`select${open ? " open" : ""}`} ref={root}>
-    <button type="button" id={id} className="select-trigger" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-labelledby={labelledBy} onClick={() => setOpen(previous => !previous)} onKeyDown={onKeyDown}>
+    <button type="button" id={controlId} className="select-trigger" role="combobox" aria-controls={open ? listId : undefined} aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-labelledby={labelledBy} onClick={() => { setActive(options.findIndex(option => option.value === value)); setOpen(previous => !previous); }} onKeyDown={onKeyDown}>
       {inlineLabel ? <span id={prefixId} className="select-prefix">{inlineLabel}</span> : null}
       <span id={valueId} className={current ? "select-value" : "select-value placeholder"}>{current ? current.label : placeholder}</span>
       <svg className="select-caret" width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
     </button>
     {open ? <ul className="select-list" role="listbox" aria-labelledby={labelledBy} id={listId} tabIndex={-1}>
-      {options.map((option, index) => <li key={option.value} role="option" aria-selected={option.value === value} className={`select-option${index === active ? " active" : ""}${option.value === value ? " selected" : ""}`} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}>
+      {options.map((option, index) => <li key={option.value} id={`${listId}-${index}`} role="option" aria-selected={option.value === value} className={`select-option${index === active ? " active" : ""}${option.value === value ? " selected" : ""}`} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}>
         <span>{option.label}</span>{option.hint ? <small>{option.hint}</small> : null}
       </li>)}
     </ul> : null}
   </div>;
-  return label ? <div className="select-field"><span className="select-label" id={`${id}-label`}>{label}</span>{control}</div> : control;
+  return label ? <div className="select-field"><span className="select-label" id={labelId}>{label}</span>{control}</div> : control;
 }
 
 export function InfoTip({ label = "안내", children }: { label?: string; children: ReactNode }) {
@@ -148,7 +158,7 @@ export function InfoTip({ label = "안내", children }: { label?: string; childr
     else if (rect.right > window.innerWidth - margin) node.style.translate = `${Math.floor(window.innerWidth - margin - rect.right)}px 0`;
   }, [open]);
   return <span className="info-tip" ref={root}>
-    <button type="button" className="info-button" aria-label={label} aria-expanded={open} onClick={() => setOpen(previous => !previous)}>
+    <button type="button" className="info-button" aria-label={label} aria-expanded={open} onKeyDown={event => { if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); } }} onClick={() => setOpen(previous => !previous)}>
       <svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7.5 6.6v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /><circle cx="7.5" cy="4.4" r="1" fill="currentColor" /></svg>
     </button>
     {open ? <span ref={bubble} className="info-bubble" role="tooltip">{children}</span> : null}
@@ -177,18 +187,16 @@ export function Chips({ label, options, values, onChange, exclusive, noneLabel, 
 }
 
 export function ConfirmDialog({ open, title, description, confirmLabel = "확인", danger, busy, onConfirm, onCancel }: { open: boolean; title: string; description?: string; confirmLabel?: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
-  const card = useRef<HTMLDivElement>(null);
-  // 대화상자 자체에 포커스를 둔다. 확인 버튼에 두면 터치로 열 때도 포커스 링이 남고 Enter 오작동 위험이 있다.
-  useEffect(() => { if (open) card.current?.focus({ preventScroll: true }); }, [open]);
+  const dialog = useDialog(open);
   if (!open) return null;
-  return <div className="modal-overlay" onKeyDown={event => { if (event.key === "Escape") onCancel(); }} onClick={onCancel}>
-    <div ref={card} tabIndex={-1} className="modal-card" role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
+  return <dialog ref={dialog} className="modal-overlay" role="dialog" aria-modal="true" aria-label={title} onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
+    <div tabIndex={-1} autoFocus className="modal-card">
       <h3>{title}</h3>
       {description ? <p>{description}</p> : null}
       <div className="modal-actions">
-        <button className="button quiet" onClick={onCancel}>취소</button>
-        <button className={danger ? "button danger" : "button primary"} disabled={busy} onClick={onConfirm}>{confirmLabel}</button>
+        <button type="button" className="button quiet" disabled={busy} onClick={onCancel}>취소</button>
+        <button type="button" className={danger ? "button danger" : "button primary"} disabled={busy} onClick={onConfirm}>{confirmLabel}</button>
       </div>
     </div>
-  </div>;
+  </dialog>;
 }

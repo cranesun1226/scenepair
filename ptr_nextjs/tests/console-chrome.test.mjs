@@ -44,7 +44,7 @@ test("콘솔 셸은 상단바 없이 패널+메인 2영역으로 둔다", () => 
   assert.ok(shell.includes("porturun:panel-collapsed"), "접힘 유지 키가 없다");
   assert.match(shell, /panel\?: ReactNode/);
   assert.match(globalsCss, /\.chat-search input \{/);
-  assert.match(globalsCss, /\.collaboration-workspace\.chat-main \{ display: flex;/);
+  assert.match(globalsCss, /\.collaboration-workspace \{[^}]*display: flex;/);
   assert.match(globalsCss, /\.workspace-fold-toggle \{/);
   assert.match(globalsCss, /\.fold-chevron \{/);
   assert.match(globalsCss, /\.chat-pin \{/);
@@ -98,7 +98,7 @@ test("패널 상태와 무관하게 셸 레이아웃이 깨지지 않는다", ()
 test("채팅 메인 오류와 목록 복귀 버튼이 배치 구간에 맞는다", () => {
   const workspace = read("src/components/collaboration-workspace.tsx");
   assert.match(workspace, /workspace-main">\{error \? <div role="alert" className="notice">/);
-  assert.match(globalsCss, /@media \(min-width: 901px\) \{[\s\S]*?\.creator-market \.market-back \{ display: none; \}/);
+  assert.match(globalsCss, /@media \(min-width: 901px\) \{[\s\S]*?\.market-layout \.market-back \{ display: none; \}/);
   assert.match(globalsCss, /\.phrase-menu > summary \{ list-style: none; padding-right: 26px; \}/);
 });
 

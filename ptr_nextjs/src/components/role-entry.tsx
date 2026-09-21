@@ -7,8 +7,8 @@ export function RoleEntry({ business = false, csrf, configured }: { business?: b
   const headingId = business ? "role-entry-business-title" : "role-entry-creator-title";
   return <section className={`role-entry ${business ? "role-entry--business" : "role-entry--creator"}`} aria-labelledby={headingId}>
     <div className="role-entry-message">
-      <h1 id={headingId}><span>{business ? "예산과 타겟에 맞는" : "채널과 몸값에 맞는"}</span><span><span className="role-entry-highlight">{business ? "인플루언서를" : "광고주를"}</span></span><span>연결해드립니다.</span></h1>
-      <p className="role-entry-description">{business ? "일일이 연락하지 말고, 원하는 조건만 알려주세요." : "광고 제안부터 조건 협의까지, 포투런에서."}</p>
+      <h1 id={headingId}>{business ? "브랜드에 맞는 협업을 시작하세요" : "채널에 맞는 협업을 시작하세요"}</h1>
+      <p className="role-entry-description">{business ? "크리에이터 탐색부터 조건 협의까지 한곳에서." : "광고 제안과 진행 중인 협업을 한곳에서."}</p>
     </div>
     <div className="role-entry-login"><div className="role-entry-panel">
       <h2 className="role-entry-panel-title">이렇게 진행됩니다</h2>

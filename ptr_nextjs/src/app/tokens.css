@@ -3,42 +3,31 @@
 
 :root {
   /* 색: 잉크·본문·보조·선·면 */
-  --ink: #19231d;
-  --body: #33402f;
-  --muted: #68716b;
-  --line: #e5e9e6;
-  --line-strong: #d4dcd6;
+  --ink: #171717;
+  --body: #333333;
+  --muted: #6b6b6b;
+  --line: #ededed;
+  --line-strong: #d6d6d6;
   --surface: #ffffff;
-  --surface-tint: #f7f8f4;
-  --neutral-soft: #f2f4f1;
-  --sidebar-bg: #f5f8f3;
+  --surface-tint: #ffffff;
+  --neutral-soft: #f7f7f7;
+  --sidebar-bg: #ffffff;
 
-  /* 색: 상태 */
-  --green: #256b3f;
-  --green-deep: #1a5230;
-  --green-soft: #ecf4ee;
+  /* 주 동작과 선택: 무채색. 상태 색은 안내가 필요할 때만 쓴다. */
+  --action: #171717;
+  --action-hover: #333333;
+  --selection: #f0f0f0;
   --success: #1c6a3c;
   --success-soft: #e9f4ec;
   --danger: #a03d35;
   --danger-soft: #f9ebe9;
   --warn: #8a5a12;
   --warn-soft: #faf2e2;
-  --info: #31598c;
-  --info-soft: #edf2f9;
+  --info: #4c4c4c;
+  --info-soft: #f7f7f7;
 
   /* 색: 브랜드 */
   --brand: #d4f884;
-  --brand-deep: #9fc53f;
-  --brand-soft: #f3fbdf;
-  /* 색: 브랜드 틴트 테두리 (내 말풍선·일정안·상담 안내 상자) */
-  --brand-line: #dceeb4;
-  /* 진입 헤드라인 밑줄 표시 */
-  --brand-mark: #c7f36b;
-
-  /* 색: 역할 틴트 (진입 선택지·게이트 패널 배경) */
-  --role-creator-soft: #f3f8ed;
-  --role-business-soft: #eff5f7;
-
   /* 색: 소셜·플랫폼 브랜드 (외부 가이드 색상) */
   --kakao: #fee500;
   --kakao-deep: #f4dc00;
@@ -48,19 +37,19 @@
   --on-youtube: #fff;
 
   /* 오버레이 */
-  --overlay: rgb(17 28 46 / .45);
+  --overlay: rgb(0 0 0 / .32);
 
   /* 면: 최소 내비 반투명 (뒤 배경을 살짝 비추는 고정 바) */
   --surface-veil: rgb(255 255 255 / .92);
 
   /* 포커스 링 */
-  --focus: #599e70;
+  --focus: #171717;
 
   /* 반경 */
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
   --radius-pill: 999px;
 
   /* 서체 크기 */
@@ -82,8 +71,8 @@
   --space-12: 48px;
 
   /* 그림자 */
-  --shadow-pop: 0 12px 34px rgb(25 35 29 / .13);
-  --shadow-card: 0 1px 3px rgb(25 35 29 / .04);
+  --shadow-pop: 0 8px 32px rgb(0 0 0 / .1);
+  --shadow-card: none;
 
   /* 터치 대상 최소 높이 */
   --control-height: 44px;

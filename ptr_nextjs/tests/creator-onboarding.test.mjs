@@ -61,7 +61,8 @@ test("온보딩 모달은 닫을 수 없고 조건 저장만 둔다", () => {
   assert.match(source, /onboardingProfileReady\(channelId, profileChannelId\)/);
   assert.match(source, /다시 불러오기/);
   assert.match(source, /if \(!onboardingProfileReady\(channelId, profileChannelId\) \|\| loading\) return/);
-  assert.match(source, /document\.body\.style\.overflow = "hidden"/);
+  assert.match(source, /useDialog\(true\)/);
+  assert.match(source, /onCancel=\{event => event.preventDefault\(\)\}/);
   assert.match(read("src/app/globals.css"), /\.dialog-overlay--centered \{[^}]*align-items: center;/);
   assert.doesNotMatch(source, /dialog-close/);
   assert.doesNotMatch(source, /onClose/);

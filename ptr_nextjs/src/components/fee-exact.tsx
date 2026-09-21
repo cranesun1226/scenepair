@@ -22,7 +22,8 @@ export function PplPriceRows({ value, onChange, disabled }: { value: Record<stri
     }
   }
   return <fieldset className="ppl-price-rows">
-    <legend>유형별 확정가 (제공하는 유형만 선택, 최소 1개)</legend>
+    <legend>유형별 확정가</legend>
+    <p className="small-muted">제공하는 유형을 1개 이상 선택해 주세요.</p>
     {PPL_TYPES.map(type => {
       const enabled = type.value in value;
       return <div className="ppl-price-row" key={type.value}>

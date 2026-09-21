@@ -30,9 +30,9 @@ export function DailyChart({ report }: { report?: Report }) {
   return <section className="report-section"><SectionHeader title="일별 유효 조회수" actions={<InfoTip label="유효 조회수 안내">유효 조회수와 조회수는 YouTube의 집계 기준이 다른 지표입니다.</InfoTip>} /><ReportNote report={report} />
     {rows.length ? <>
       <svg className="trend-chart" viewBox="0 0 770 220" role="img" aria-label={`${rows[0].day}부터 ${rows.at(-1)?.day}까지 일별 유효 조회수. 상세 값은 아래 표에서 확인하세요.`}>
-        <line x1="42" y1="170" x2="732" y2="170" stroke="#dfe6e1" />
-        <line x1="42" y1="95" x2="732" y2="95" stroke="#eef1ef" />
-        <polyline points={points} fill="none" stroke="#267344" strokeWidth="3" strokeLinejoin="round" />
+        <line x1="42" y1="170" x2="732" y2="170" stroke="var(--line-strong)" />
+        <line x1="42" y1="95" x2="732" y2="95" stroke="var(--line)" />
+        <polyline points={points} fill="none" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" />
         <text x="42" y="16">최대 {number(max)}회</text><text x="42" y="203">{rows[0].day}</text><text x="732" y="203" textAnchor="end">{rows.at(-1)?.day}</text>
       </svg>
       <details className="daily-details"><summary>일별 상세 데이터 보기</summary><div className="table-scroll" tabIndex={0}><table><thead><tr><th>날짜</th><th>유효 조회수</th><th>조회수</th><th>시청시간(분)</th></tr></thead><tbody>{rows.map(r => <tr key={r.day}><td>{r.day}</td><td>{number(r.engagedViews)}</td><td>{number(r.views)}</td><td>{number(r.estimatedMinutesWatched, 1)}</td></tr>)}</tbody></table></div></details>
