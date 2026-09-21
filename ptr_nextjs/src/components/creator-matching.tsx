@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { matchingApi, type Collaboration } from "@/lib/matching-api";
 import { validatePplPrices } from "@/lib/safety";
 import { PplPriceRows } from "./fee-exact";
+import { EmptyState, SectionHeader } from "./ui";
 
 export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: { channelId?: string; csrf: string; channelStatus?: string; onChanged: () => Promise<void> }) {
   const [available, setAvailable] = useState(false);
@@ -73,5 +74,5 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged }: {
     <button className="button primary" type="submit" disabled={busy}>{busy ? "저장 중…" : "조건 저장"}</button>
   </form>;
 
-  return <section className="creator-matching">{error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <p role="status">조건을 불러오고 있습니다…</p> : channelId ? <><p className="section-description">채널 분석과 별도로 조건을 등록해 주세요. 조건에 맞는 제안이 오거나 탐색 탭에서 캠페인을 골라 직접 지원할 수 있습니다.</p>{profileForm}</> : <p className="empty-report">위에서 채널을 선택해 주세요.</p>}</section>;
+  return <section className="creator-matching">{error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <p role="status">조건을 불러오고 있습니다…</p> : channelId ? <><SectionHeader title="매칭 조건" description="채널 분석과 별도로 조건을 등록해 주세요. 조건에 맞는 제안이 오거나 탐색 탭에서 캠페인을 골라 직접 지원할 수 있습니다." />{profileForm}</> : <EmptyState title="아직 채널이 선택되지 않았습니다" description="위에서 채널을 선택해 주세요." />}</section>;
 }

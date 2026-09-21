@@ -12,7 +12,7 @@ import { CreatorVerificationGate } from "./creator-gate";
 import { RoleEntry } from "./role-entry";
 import { OAuthForm } from "./youtube-connect";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
-import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel } from "./ui";
+import { ConfirmDialog, EmptyState, InfoTip, LoadingBlock, SectionHeader, Segmented, Select, Tabs, TabPanel } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
 
 import { notifyThreadChange, pushUrlOnce, useUrlTab } from "./use-url-tab";
@@ -260,9 +260,9 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
           <Tabs variant="pill" label="채널 메뉴" value={sub} onChange={setSub} items={[{ key: "profile", label: "조건" }, { key: "overview", label: "성과" }, { key: "audience", label: "시청자" }, { key: "videos", label: "영상" }, { key: "manage", label: "연결" }]} />
           </div>
           <TabPanel label="채널 메뉴" value={sub}>
-        {sub === "profile" ? channel ? <CreatorMatching channelId={selected} csrf={session.csrf_token} channelStatus={channel.status} onChanged={loadWorkspace} /> : <section className="empty-state"><h2>채널 연결</h2><p>YouTube 채널을 연결하면 조건을 등록할 수 있습니다.</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" /></section> : null}
+        {sub === "profile" ? channel ? <CreatorMatching channelId={selected} csrf={session.csrf_token} channelStatus={channel.status} onChanged={loadWorkspace} /> : <EmptyState title="채널 연결" description="YouTube 채널을 연결하면 조건을 등록할 수 있습니다." actions={<OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" />} /> : null}
           {sub === "manage" ? <>
-          <section className="report-section settings"><p>연결된 채널의 읽기 전용 데이터만 수집합니다. 권한 부여와 철회는 Google 동의 화면에서 진행됩니다. 연결 해제·데이터 삭제는 Porturun에 저장된 데이터에만 적용되며 YouTube 영상·채널에는 영향을 주지 않습니다.</p>
+          <section className="report-section settings"><SectionHeader title="연결된 채널" description="연결된 채널의 읽기 전용 데이터만 수집합니다. 권한 부여와 철회는 Google 동의 화면에서 진행됩니다. 연결 해제·데이터 삭제는 Porturun에 저장된 데이터에만 적용되며 YouTube 영상·채널에는 영향을 주지 않습니다." />
             <div className="channel-manage-list">
               {channels.map(c => <div className="channel-manage-row" key={c.id}>
                 <div className="channel-identity">{c.metadata.thumbnail ? <img className="channel-thumbnail" src={c.metadata.thumbnail} alt="" width={40} height={40} /> : null}<div><h3>{channelTitle(c)}</h3><p>{channelStatusLabel(c)} · 마지막 수집 {timestamp(c.last_synced_at)}</p></div></div>
@@ -277,7 +277,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
             <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="add" label="YouTube 채널 추가" />
           </section>
           </> : null}
-        {!["profile", "manage"].includes(sub) ? !channel ? <section className="empty-state"><h2>채널 연결</h2><p>YouTube 채널을 연결하면 성과와 시청자를 확인할 수 있습니다.</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" /></section> : <>
+        {!["profile", "manage"].includes(sub) ? !channel ? <EmptyState title="채널 연결" description="YouTube 채널을 연결하면 성과와 시청자를 확인할 수 있습니다." actions={<OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" />} /> : <>
           <section className="channel-summary"><div><div className="channel-identity">{channel.metadata.thumbnail ? <img className="channel-thumbnail" src={channel.metadata.thumbnail} alt="" width={52} height={52} /> : null}<h2>{channelTitle(channel)} <InfoTip label="채널 통계 기준">YouTube 공개 통계입니다. 구독자 수는 앞 세 자리까지만 표시됩니다. · 업데이트 {timestamp(channel.metadata_at)} (한국 시간)</InfoTip></h2></div><p>{channel.metadata.country ? countryLabel(channel.metadata.country) : "국가 미설정"} · 구독자 {channel.metadata.subscriber_count == null ? "비공개 또는 미제공" : `${number(channel.metadata.subscriber_count)}명`} · 공개 영상 {number(channel.metadata.video_count)}개 · 누적 조회수 {number(channel.metadata.view_count)}회</p>{channel.metadata.description ? <details className="channel-description"><summary>채널 소개</summary><p>{channel.metadata.description}</p></details> : null}</div>
             {channel.youtube_id ? <a className="button quiet" href={`https://www.youtube.com/channel/${encodeURIComponent(channel.youtube_id)}`} target="_blank" rel="noreferrer">YouTube에서 보기 ↗</a> : null}
           </section>
@@ -302,8 +302,8 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
               { key: "video", title: "영상", format: id => videos.find(v => v.youtube_id === id)?.title || String(id) },
               { key: "engagedViews", title: "기간 내 유효 조회수", format: v => number(v) }, { key: "views", title: "기간 내 조회수", format: v => number(v) },
             ]} />
-          </> : sub === "audience" ? <AudienceReports reports={reports} /> : <section className="report-section"><h2>영상 <InfoTip label="영상 통계 기준">최근 공개 영상 최대 50개 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</InfoTip></h2>
-            {videos.length ? <div className="table-scroll" tabIndex={0} aria-label="최근 공개 영상 표"><table><thead><tr><th>영상</th><th>게시일</th><th>길이</th><th>누적 조회수</th><th>좋아요</th><th>댓글</th></tr></thead><tbody>{videos.map(v => <tr key={v.youtube_id}><td><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}`} target="_blank" rel="noreferrer">{v.title}</a><small className="video-date">수집 {timestamp(v.collected_at)}</small></td><td>{v.published_at?.slice(0, 10)}</td><td>{v.duration?.replace("PT", "").replace("H", "시간 ").replace("M", "분 ").replace("S", "초")}</td><td>{number(v.view_count)}</td><td>{number(v.like_count)}</td><td>{number(v.comment_count)}</td></tr>)}</tbody></table></div> : <p className="empty-report">확인된 공개 영상이 없습니다.</p>}
+          </> : sub === "audience" ? <AudienceReports reports={reports} /> : <section className="report-section"><SectionHeader title="영상" actions={<InfoTip label="영상 통계 기준">최근 공개 영상 최대 50개 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</InfoTip>} />
+            {videos.length ? <div className="table-scroll" tabIndex={0} aria-label="최근 공개 영상 표"><table><thead><tr><th>영상</th><th>게시일</th><th>길이</th><th>누적 조회수</th><th>좋아요</th><th>댓글</th></tr></thead><tbody>{videos.map(v => <tr key={v.youtube_id}><td><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}`} target="_blank" rel="noreferrer">{v.title}</a><small className="video-date">수집 {timestamp(v.collected_at)}</small></td><td>{v.published_at?.slice(0, 10)}</td><td>{v.duration?.replace("PT", "").replace("H", "시간 ").replace("M", "분 ").replace("S", "초")}</td><td>{number(v.view_count)}</td><td>{number(v.like_count)}</td><td>{number(v.comment_count)}</td></tr>)}</tbody></table></div> : <EmptyState title="확인된 공개 영상이 없습니다" description="채널에 공개 영상이 등록되면 이곳에 표시됩니다." />}
           </section>}</div>}
         </> : null}
           </TabPanel>

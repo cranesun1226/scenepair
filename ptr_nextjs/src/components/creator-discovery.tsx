@@ -12,7 +12,7 @@ import { creatorReputationLabel, validateProposalInput } from "@/lib/safety";
 import { isOpenOfferRef } from "@/lib/thread-format";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
 import { useDetailUrl } from "./use-url-tab";
-import { Badge, Chips, Select } from "./ui";
+import { Badge, Chips, EmptyState, Select } from "./ui";
 
 const ACTIVE_CAMPAIGNS = ["RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"];
 const PAGE_SIZE = 20;
@@ -273,6 +273,6 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
         <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>
         <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => goPage(offset + PAGE_SIZE)}>다음</button>
       </nav>
-    </div> : error ? <div className="failure-state" role="alert"><h2>목록을 불러오지 못했습니다</h2><p>잠시 후 다시 시도해 주세요.</p><div className="empty-actions"><button className="button primary" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button></div></div> : <div className="empty-state"><h2>조건에 맞는 크리에이터가 없습니다</h2>{offset > 0 ? <div className="empty-actions"><button className="button quiet" onClick={() => goPage(0)}>첫 페이지로</button></div> : <p>새 크리에이터가 협업에 참여하면 이곳에 표시됩니다.</p>}</div>}
+    </div> : error ? <div className="failure-state" role="alert"><h2>목록을 불러오지 못했습니다</h2><p>잠시 후 다시 시도해 주세요.</p><div className="empty-actions"><button className="button primary" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button></div></div> : <EmptyState title="조건에 맞는 크리에이터가 없습니다" description={offset > 0 ? undefined : "새 크리에이터가 협업에 참여하면 이곳에 표시됩니다."} actions={offset > 0 ? <button className="button quiet" onClick={() => goPage(0)}>첫 페이지로</button> : undefined} />}
   </section>;
 }

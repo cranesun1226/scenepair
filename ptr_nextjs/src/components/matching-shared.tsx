@@ -9,7 +9,7 @@ import { creatorReputationLabel, validateTermsInput } from "@/lib/safety";
 import { EXPIRING_OFFER_STATUSES } from "@/lib/thread-format";
 import { CollabRoom } from "./collab-room";
 import { ExactFeeInput } from "./fee-exact";
-import { Badge, Modal, Select } from "./ui";
+import { Badge, EmptyState, Modal, SectionHeader, Select } from "./ui";
 
 export function creatorFeeSummary(offer: Offer): string | null {
   const fee = feeWonLabel(offer.creator_fee);
@@ -40,9 +40,9 @@ export function NotificationBell({ items, unread, busy, open, hasMore, loadingMo
 }
 
 export function NotificationList({ items, onRead, onOpen, busy, hasMore = false, loadingMore = false, onLoadMore }: { items: MatchingNotification[]; onRead: (id: number) => Promise<void>; onOpen?: (item: MatchingNotification) => void; busy: boolean; hasMore?: boolean; loadingMore?: boolean; onLoadMore?: () => void }) {
-  return <section className="matching-section"><h2>알림</h2>{items.length ? <div className="card-list">{items.map(item => <article className="matching-card" key={item.id}><div className="card-heading"><p>{item.text}</p>{!item.read_at ? <button className="button quiet" disabled={busy} onClick={() => void onRead(item.id)}>확인</button> : <span className="status-badge">읽음</span>}</div><p className="small-muted">{timestamp(item.created_at)}</p>{item.target && onOpen ? <button className="notification-open" disabled={busy} onClick={() => { void onRead(item.id); onOpen(item); }}>관련 화면으로 이동 →</button> : null}</article>)}
+  return <section className="matching-section"><SectionHeader title="알림" />{items.length ? <div className="card-list">{items.map(item => <article className="matching-card" key={item.id}><div className="card-heading"><p>{item.text}</p>{!item.read_at ? <button className="button quiet" disabled={busy} onClick={() => void onRead(item.id)}>확인</button> : <span className="status-badge">읽음</span>}</div><p className="small-muted">{timestamp(item.created_at)}</p>{item.target && onOpen ? <button className="notification-open" disabled={busy} onClick={() => { void onRead(item.id); onOpen(item); }}>관련 화면으로 이동 →</button> : null}</article>)}
     {hasMore && onLoadMore ? <button className="button quiet" disabled={busy || loadingMore} onClick={onLoadMore}>{loadingMore ? "이전 알림을 불러오고 있습니다…" : "이전 알림 더 보기"}</button> : null}
-  </div> : <p className="empty-report">새로운 안내가 도착하면 이곳에서 확인할 수 있습니다.</p>}</section>;
+  </div> : <EmptyState title="새로운 알림이 없습니다" description="새로운 안내가 도착하면 이곳에서 확인할 수 있습니다." />}</section>;
 }
 
 function SharedStatistics({ offer }: { offer: Offer }) {
