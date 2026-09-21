@@ -9,7 +9,7 @@ import { AdvertiserWaitlistGate, type WaitlistProfile } from "./advertiser-gate"
 import { RoleEntry } from "./role-entry";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
 import { CreatorDiscovery } from "./creator-discovery";
-import { CollaborationWorkspace } from "./collaboration-workspace";
+import { ChatMain, ChatPanelList, useThreadId } from "./collaboration-workspace";
 import { BusinessRequests } from "./business-requests";
 import { CampaignComposerModal, type CampaignDraftPayload } from "./campaign-composer";
 import { Badge, ConfirmDialog, LoadingBlock, LegalNotice, SectionHeader, Tabs, TabPanel } from "./ui";
@@ -188,12 +188,17 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
     setTab(nextTab);
   }
 
+  const threadId = useThreadId();
+
   function openThread(id: string) {
     setError(""); setSuccess("");
     const url = new URL(window.location.href);
+    // 채팅 탭 안의 방 갈아타기는 히스토리를 늘리지 않는다. 첫 진입만 push한다.
+    const roomSwitch = url.searchParams.get("tab") === "workspace" && url.searchParams.has("thread");
     url.searchParams.set("thread", id); url.searchParams.set("tab", "workspace");
     pruneSelectionsForTab(url, "business", "workspace");
-    pushUrlOnce(url);
+    if (roomSwitch) window.history.replaceState(null, "", url);
+    else pushUrlOnce(url);
     notifyThreadChange();
     setTab("workspace");
   }
@@ -212,10 +217,10 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
     onOpenNotification: item => openNotification(item.target),
     onLogout: () => { void logout(); },
     navigation: { value: displayTab, onChange: key => { setTab(key); setError(""); setSuccess(""); } },
-  } : undefined}>
+  } : undefined} panel={workspaceReady ? <ChatPanelList side="business" offers={offers} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
     {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.oauth_configured} business /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onLogout={() => { void logout(); }} /> : <>
-      {displayTab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setTab("company"); setCompanySub("info"); }} onDiscover={() => setTab("creators")} />) : null}
+      {displayTab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setTab("company"); setCompanySub("info"); }} onDiscover={() => setTab("creators")} />) : null}
       {displayTab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "company" && business ? <>
         <div className="channel-navigation">

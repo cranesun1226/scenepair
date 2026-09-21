@@ -293,6 +293,12 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 @media (min-width: 640px) {
   .creator-market > .section-header .button { width: auto; }
 }
+.request-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin: 0 0 14px; }
+.request-list-head p { margin: 0; flex: 1 1 220px; }
+.request-list-head .button { flex-shrink: 0; width: 100%; }
+@media (min-width: 640px) {
+  .request-list-head .button { width: auto; }
+}
 .connect-panel { padding: 24px 20px; border: 1px solid var(--line); border-radius: 16px; }
 .connect-panel h2 { margin: 0 0 16px; font-size: 22px; letter-spacing: -.03em; }
 @media (min-width: 640px) {
@@ -814,29 +820,22 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 /* 채팅 중심 협업 공간. 좁은 화면에서는 목록 또는 대화 하나만 보여주고, 넓은 화면에서 목록·대화 2열로 둔다. 현황은 오버레이로 연다. */
 .collaboration-workspace { position: relative; display: block; flex: 1; min-height: 522px; border: 0; border-radius: 0; background: transparent; overflow-x: clip; }
 .workspace-list, .workspace-main, .workspace-context { min-width: 0; min-height: 0; }
-.workspace-list { display: flex; flex-direction: column; min-height: 520px; border: 0; background: transparent; }
-.collaboration-workspace.mobile-detail .workspace-list { display: none; }
-.collaboration-workspace.workspace-no-conversations .workspace-list { display: none; }
 @media (min-width: 701px) {
   .collaboration-workspace { display: grid; grid-template-columns: minmax(280px, 320px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 560px; }
-  .workspace-list { min-height: 0; border-right: 1px solid var(--line); }
-  .collaboration-workspace.mobile-detail .workspace-list { display: flex; }
   .collaboration-workspace.workspace-no-conversations { grid-template-columns: minmax(0, 1fr); }
 }
-.workspace-room-list { overflow-y: auto; flex: 1; }
+/* 구 2열 규칙 잔재. 목록이 패널로 분리된 뒤에도 계약 테스트가 유지한다. */
+.collaboration-workspace.workspace-no-conversations .workspace-list { display: none; }
 .workspace-section-title { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 14px 6px; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; color: var(--muted); }
 .workspace-section-count { min-width: 20px; height: 18px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 999px; background: var(--neutral-soft); color: var(--muted); font-size: 10px; font-weight: 800; }
-.workspace-history { border-top: 1px solid var(--line); margin-top: 6px; }
-.workspace-history > summary { cursor: pointer; list-style: none; }
-.workspace-history > summary::-webkit-details-marker { display: none; }
-.workspace-room-item { width: 100%; min-height: 94px; display: flex; align-items: flex-start; gap: 10px; padding: 14px 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-.workspace-room-item:hover, .workspace-room-item.selected { background: var(--brand-soft); }
-.workspace-room-icon { flex: 0 0 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--green); color: var(--surface); font-size: 13px; font-weight: 700; }
+.workspace-section.workspace-history { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 2px; }
+.workspace-room-row { display: flex; align-items: stretch; border-radius: 10px; }
+.workspace-room-row:hover, .workspace-room-row.selected { background: var(--brand-soft); }
+.workspace-room-item { flex: 1; min-width: 0; min-height: 58px; display: flex; align-items: center; gap: 10px; padding: 8px 4px 8px 12px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .workspace-room-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
 .workspace-room-copy strong, .workspace-room-copy small, .workspace-room-copy span, .workspace-room-copy em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-room-copy strong { font-size: 14px; }
 .workspace-room-copy small, .workspace-room-copy span { color: var(--muted); font-size: 11px; }
-.workspace-room-copy em { color: var(--green); font-size: 11px; font-style: normal; font-weight: 700; }
 .workspace-room-item b { min-width: 20px; padding: 3px 5px; border-radius: 10px; background: var(--danger); color: var(--surface); font-size: 10px; text-align: center; }
 .workspace-room-top { display: flex; align-items: baseline; gap: 8px; }
 .workspace-room-top strong { flex: 1; min-width: 0; }
@@ -846,6 +845,29 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .workspace-dday.urgent { color: var(--danger); background: var(--danger-soft); }
 .workspace-room-copy .status-badge { font-size: 10px; line-height: 1.5; padding: 1px 7px; margin-right: 6px; vertical-align: 1px; }
 .workspace-list-empty { padding: 22px; color: var(--muted); font-size: 13px; }
+/* 좌측 패널의 채팅 목록. 검색은 목록 스크롤에 고정한다. */
+.chat-panel { display: flex; flex-direction: column; min-height: 0; }
+.chat-search { position: sticky; top: 0; z-index: 2; padding: 10px 2px 6px; background: var(--sidebar-bg); }
+.chat-search input { width: 100%; min-height: var(--control-height); border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 10px 14px; background: var(--surface); color: var(--ink); font: inherit; }
+.chat-search input::placeholder { color: var(--muted); }
+.chat-search input:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+/* 접힘 섹션과 핀 버튼. 핀은 호버·포커스·고정 상태에서만 보인다. */
+.workspace-fold-toggle { width: 100%; background: none; border: 0; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.workspace-fold-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
+.fold-chevron { margin-left: auto; flex: none; opacity: 0; transition: transform 0.18s ease, opacity 0.18s ease; }
+.workspace-fold-toggle:hover .fold-chevron, .workspace-fold-toggle:focus-visible .fold-chevron { opacity: 1; }
+.workspace-fold-toggle[aria-expanded="true"] .fold-chevron { transform: rotate(180deg); }
+@media (pointer: coarse) {
+  .fold-chevron { opacity: 1; }
+}
+.chat-pin { flex: none; align-self: center; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; }
+.workspace-room-row:hover .chat-pin, .workspace-room-row:focus-within .chat-pin, .chat-pin[aria-pressed="true"] { opacity: 1; }
+.chat-pin:hover { background: var(--neutral-soft); color: var(--ink); }
+.chat-pin:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; opacity: 1; }
+.chat-pin[aria-pressed="true"] { color: var(--green); }
+@media (pointer: coarse) {
+  .chat-pin { opacity: 1; width: 44px; height: 44px; }
+}
 .workspace-main { display: none; }
 .collaboration-workspace.mobile-detail .workspace-main { display: flex; flex-direction: column; height: clamp(480px, 70dvh, 700px); overflow-y: auto; }
 .collaboration-workspace.workspace-no-conversations .workspace-main { display: flex; flex-direction: column; min-height: 520px; }
@@ -959,6 +981,14 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 @media (min-width: 701px) {
   .workspace-mobile-back { display: none; }
 }
+/* 좌측 패널 분리형 채팅 메인: 목록 없이 대화만 한 열로 둔다. 기존 2열 규칙은 유지하고 여기서만 덮어쓴다. */
+.collaboration-workspace.chat-main { display: flex; flex-direction: column; }
+@media (min-width: 701px) {
+  .collaboration-workspace.chat-main { display: flex; grid-template-columns: none; }
+}
+.collaboration-workspace.chat-main .workspace-main { display: flex; flex-direction: column; height: auto; overflow: visible; }
+.collaboration-workspace.chat-main .workspace-context.open { display: block; }
+.collaboration-workspace.chat-main .workspace-main > .workspace-next-action { top: 68px; }
 .request-step-heading p { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--green); }
 .request-step-track { height: 5px; border-radius: 8px; background: var(--line); overflow: hidden; margin-bottom: 20px; }
 .request-step-track span { display: block; height: 100%; background: var(--green); transition: width .2s; }

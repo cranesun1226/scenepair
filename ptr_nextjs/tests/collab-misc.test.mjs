@@ -128,5 +128,5 @@ test("대화 없는 협업 공간은 빈 목록을 숨기고 한 열로 둔다",
 });
 
 test("의뢰가 없을 때 머리말 설명을 빈 상태와 중복하지 않는다", () => {
-  assert.match(read("src/components/business-requests.tsx"), /description=\{campaigns\.length \? "의뢰를 접수하면/);
+  assert.match(read("src/components/business-requests.tsx"), /\{campaigns\.length \? <p className="small-muted">의뢰를 접수하면/);
 });

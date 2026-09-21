@@ -42,6 +42,23 @@ const DONE_CAMPAIGNS = ["CLOSED", "COMPLETED"];
 /** 서버 `matching/discovery.py`와 같은 접촉 중 판정. 화면 뱃지와 목록 제외가 공유한다. */
 export const CLOSED_OFFER_STATUSES = ["DECLINED", "WITHDRAWN", "EXPIRED"];
 export const EXPIRING_OFFER_STATUSES = ["APPLIED", "SENT", "COUNTER", "INTERESTED"];
+/** 조건 확정 이후의 진행 중 상태. 좌측 패널 "진행 중" 섹션이 쓴다. */
+export const PROGRESSING_OFFER_STATUSES = ["SELECTED", "CONFIRMED"];
+
+/** 좌측 패널의 채팅 섹션 키. 내 차례·진행 중·검토 대기·종료 순으로 둔다. */
+export type ChatSectionKey = "mine" | "progressing" | "pending" | "history";
+
+type ChatSectionOfferLike = { status: string; expires_at: string; campaign: { status: string } };
+
+/** 제안을 패널 섹션에 배정한다. 모르는 활성 상태는 검토 대기로 둔다. */
+export function chatSectionKey(offer: ChatSectionOfferLike, actor: string, side: string, now = Date.now()): ChatSectionKey {
+  const expiredOffer = EXPIRING_OFFER_STATUSES.includes(offer.status) &&
+    new Date(offer.expires_at || 0).getTime() <= now;
+  if (DONE_CAMPAIGNS.includes(offer.campaign.status) || CLOSED_OFFER_STATUSES.includes(offer.status) || expiredOffer) return "history";
+  if (actor === side) return "mine";
+  if (PROGRESSING_OFFER_STATUSES.includes(offer.status)) return "progressing";
+  return "pending";
+}
 
 type OfferRefLike = { status: string; expires_at: string };
 
