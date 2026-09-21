@@ -67,6 +67,10 @@
 @media (min-width: 640px) {
   .creator-market .market-back { width: auto; }
 }
+/* 목록·상세가 나란히 보이는 구간에서는 복귀 버튼이 할 일이 없으므로 숨긴다. */
+@media (min-width: 901px) {
+  .creator-market .market-back { display: none; }
+}
 .report-wrap { min-width: 0; }
 .report-form { margin-top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .schedule-form { margin-top: 16px; }
@@ -810,14 +814,14 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .composer-files li { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .composer-files button { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 14px; padding: 0 2px; }
 .phrase-menu { position: relative; }
-.phrase-menu > summary { list-style: none; }
+.phrase-menu > summary { list-style: none; padding-right: 26px; }
 .phrase-list { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; min-width: min(240px, calc(100vw - 48px)); max-width: min(320px, calc(100vw - 32px)); max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); }
 .phrase-item { display: flex; align-items: center; gap: 4px; }
 .phrase-text { flex: 1; border: 0; background: none; text-align: left; font-size: 12px; padding: 6px 8px; border-radius: 8px; cursor: pointer; word-break: break-all; }
 .phrase-text:hover { background: var(--neutral-soft); }
 .phrase-delete { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 13px; padding: 2px 4px; }
 .phrase-list .button { width: 100%; }
-/* 채팅 중심 협업 공간. 좁은 화면에서는 목록 또는 대화 하나만 보여주고, 넓은 화면에서 목록·대화 2열로 둔다. 현황은 오버레이로 연다. */
+/* 채팅 메인. 목록은 좌측 패널(ChatPanelList)이 맡고 여기는 대화만 한 열로 둔다. 아래 2열·mobile-detail 규칙은 구 레이아웃 잔재로 계약 테스트가 유지한다. 현황은 오버레이로 연다. */
 .collaboration-workspace { position: relative; display: block; flex: 1; min-height: 522px; border: 0; border-radius: 0; background: transparent; overflow-x: clip; }
 .workspace-list, .workspace-main, .workspace-context { min-width: 0; min-height: 0; }
 @media (min-width: 701px) {
@@ -978,8 +982,14 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .workspace-empty-detail .empty-state { margin: 0; width: 100%; }
 .empty-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .workspace-mobile-back { display: block; padding: 10px 14px 0; }
-@media (min-width: 701px) {
+/* 목록 복귀는 사이드바가 드로어인 구간(모바일·태블릿)에만 둔다. 데스크톱 고정 패널과 같은 921px 경계를 쓴다. */
+@media (min-width: 921px) {
   .workspace-mobile-back { display: none; }
+}
+/* 방 미선택 빈 상태의 "채팅 목록" 버튼. 드로어 구간에서만 보인다. */
+.workspace-list-open { display: inline-flex; }
+@media (min-width: 921px) {
+  .workspace-list-open { display: none; }
 }
 /* 좌측 패널 분리형 채팅 메인: 목록 없이 대화만 한 열로 둔다. 기존 2열 규칙은 유지하고 여기서만 덮어쓴다. */
 .collaboration-workspace.chat-main { display: flex; flex-direction: column; }

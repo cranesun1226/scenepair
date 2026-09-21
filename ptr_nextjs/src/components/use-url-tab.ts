@@ -13,6 +13,13 @@ export function notifyThreadChange() {
   window.dispatchEvent(new Event(THREAD_EVENT));
 }
 
+/** 모바일 드로어를 여는 내부 이벤트. 채팅 메인의 목록 복귀가 쓴다. */
+export const MENU_OPEN_EVENT = "porturun:open-menu";
+
+export function notifyMenuOpen() {
+  window.dispatchEvent(new Event(MENU_OPEN_EVENT));
+}
+
 /** 조합된 URL을 단일 push로 반영한다. 이미 같은 주소면 히스토리를 늘리지 않는다. */
 export function pushUrlOnce(url: URL) {
   if (url.href !== window.location.href) window.history.pushState(null, "", url);

@@ -28,7 +28,7 @@
   }
 }
 
-/* 사이드바: 좁은 화면에서는 오프캔버스로 숨겼다가 메뉴 버튼으로 연다. 넓은 화면에서는 고정형으로 전체 높이를 차지한다. 알림·계정 팝오버가 잘리지 않게 바깥은 visible로 두고 채팅 목록 영역만 스크롤한다. */
+/* 사이드바: 좁은 화면에서는 오프캔버스로 숨겼다가 메뉴 버튼으로 연다. 넓은 화면에서는 고정형으로 전체 높이를 차지한다. 알림·계정 팝오버가 잘리지 않게 바깥은 visible로 두고 채팅 목록 영역만 스크롤한다. 데스크톱에서도 쌓임 맥락을 유지해 팝오버가 메인 콘텐츠 위로 올라오게 한다. */
 .console-sidebar {
   --console-muted: var(--muted);
   position: fixed;
@@ -59,7 +59,8 @@
   .console-sidebar {
     position: sticky;
     top: 0;
-    z-index: auto;
+    /* 모달(50·100)보다는 아래, 메인 콘텐츠보다는 위. */
+    z-index: 30;
     width: auto;
     height: 100dvh;
     transform: none;
@@ -103,6 +104,35 @@
 .console-rail .bell-panel {
   left: 0;
   right: auto;
+}
+
+/* 레일 알림은 하단에 붙으므로 위로 펼친다. 화면을 넘기면 안에서 스크롤한다. */
+.console-rail .bell-panel {
+  top: auto;
+  bottom: calc(100% + 8px);
+  max-height: min(420px, calc(100dvh - 170px));
+}
+
+/* 드로어 구간(모바일 기본값)의 브랜드행 알림은 화면에 고정해 잘리지 않게 펼친다. */
+.console-brand-row .bell-panel {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  top: 72px;
+  width: auto;
+  max-height: calc(100dvh - 160px);
+}
+
+@media (min-width: 921px) {
+  /* 데스크톱 고정 패널에서는 벨 아래에 오른쪽으로 펼친다. */
+  .console-brand-row .bell-panel {
+    position: absolute;
+    left: 0;
+    right: auto;
+    top: calc(100% + 8px);
+    width: min(380px, calc(100vw - 48px));
+    max-height: 420px;
+  }
 }
 
 .console-brand {
@@ -163,6 +193,7 @@
     gap: 4px;
     position: sticky;
     top: 0;
+    z-index: 30;
     height: 100dvh;
     padding: 18px 8px calc(14px + env(safe-area-inset-bottom));
     background: var(--console-sidebar-bg);
@@ -262,6 +293,11 @@
   flex-direction: column;
   gap: 4px;
   padding-bottom: 8px;
+}
+
+/* 채팅 패널이 없을 때(로딩·연결 중)는 내비가 남아 계정 행을 하단에 둔다. */
+.console-nav--fill {
+  flex: 1;
 }
 
 .console-nav-section + .console-nav-section {
@@ -507,13 +543,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.console-mininav-title small {
-  display: none;
-  margin-left: 8px;
-  font-weight: 500;
-  color: var(--console-muted);
 }
 
 .console-mininav-actions {

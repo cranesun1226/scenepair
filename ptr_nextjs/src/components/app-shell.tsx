@@ -9,7 +9,7 @@ import { CONSOLE_NAV, consoleAllowedKeys, consoleTabMeta, type ConsoleRole } fro
 import { isKeyboardActivation } from "@/lib/focus-origin";
 import { consumeNoticeParam } from "@/lib/url-notice";
 import { NotificationBell } from "./matching-shared";
-import { THREAD_EVENT } from "./use-url-tab";
+import { MENU_OPEN_EVENT, THREAD_EVENT } from "./use-url-tab";
 import { BlockList } from "./safety-report";
 import { ConfirmDialog, LegalNotice } from "./ui";
 
@@ -175,10 +175,24 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children 
     }
   }
 
+  const searchFocusPending = useRef(false);
+
   function expandAndSearch() {
-    if (collapsed) toggleCollapsed();
-    requestAnimationFrame(() => { document.querySelector<HTMLInputElement>(".chat-search input")?.focus(); });
+    // 레일은 접힘 상태에서만 보이므로 보통 펼침이 먼저다. 렌더 전 rAF 포커스는
+    // display:none 서브트리에서 실패하므로 펼침 확정 뒤 이펙트에서 포커스한다.
+    if (!collapsed) {
+      document.querySelector<HTMLInputElement>(".chat-search input")?.focus();
+      return;
+    }
+    searchFocusPending.current = true;
+    toggleCollapsed();
   }
+
+  useEffect(() => {
+    if (!searchFocusPending.current || collapsed) return;
+    searchFocusPending.current = false;
+    document.querySelector<HTMLInputElement>(".chat-search input")?.focus();
+  }, [collapsed]);
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -235,10 +249,13 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children 
   }, [menuOpen]);
 
   // 패널·알림에서 방을 고르면 모바일 드로어를 닫는다. 데스크톱 고정 패널에는 영향이 없다.
+  // 채팅 메인의 목록 복귀는 반대로 드로어를 열어 방 목록을 보여준다.
   useEffect(() => {
     function close() { setSidebarOpen(false); }
+    function open() { setSidebarOpen(true); }
     window.addEventListener(THREAD_EVENT, close);
-    return () => window.removeEventListener(THREAD_EVENT, close);
+    window.addEventListener(MENU_OPEN_EVENT, open);
+    return () => { window.removeEventListener(THREAD_EVENT, close); window.removeEventListener(MENU_OPEN_EVENT, open); };
   }, []);
 
   if (!chrome) {
@@ -277,7 +294,7 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children 
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M9 4v12" /><path d="m13.5 10-2 2 2 2" /></svg>
         </button>
       </div>
-      {navigation ? <nav className="console-nav" aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
+      {navigation ? <nav className={`console-nav${panel ? "" : " console-nav--fill"}`} aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
         {sections.map(section => <div className="console-nav-section" key={section.id}>
           <h2 className="visually-hidden">{section.label}</h2>
           {section.items.map((item, itemIndex) => {
@@ -323,7 +340,7 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children 
         <button type="button" ref={menuButtonRef} className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(true); }}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" /></svg>
         </button>
-        {meta ? <span className="console-mininav-title">{meta.label}<small>{meta.caption}</small></span> : null}
+        {meta ? <span className="console-mininav-title">{meta.label}</span> : null}
         <div className="console-mininav-actions">
           {bell}
         </div>
