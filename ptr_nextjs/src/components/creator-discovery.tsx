@@ -10,6 +10,7 @@ import { PPL_TYPES, cpvLabel, feeWonLabel } from "@/lib/matching-options";
 import { creatorReputationLabel, validateProposalInput } from "@/lib/safety";
 import { isOpenOfferRef } from "@/lib/thread-format";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
+import { useDetailUrl } from "./use-url-tab";
 import { Badge, Chips, Select } from "./ui";
 
 const ACTIVE_CAMPAIGNS = ["RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"];
@@ -42,11 +43,10 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
   const [ordering, setOrdering] = useState("updated");
   const [campaignId, setCampaignId] = useState("");
   const [offset, setOffset] = useState(0);
-  const [detailOpen, setDetailOpen] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("creator") !== null);
+  const { selected, setSelected, detailOpen, setDetailOpen, closeDetailView } = useDetailUrl("creator");
   const [retry, setRetry] = useState(0);
   const [creators, setCreators] = useState<BusinessCreator[]>([]);
   const [total, setTotal] = useState(0);
-  const [selected, setSelected] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("creator") || "");
   const [detailResult, setDetailResult] = useState<{ campaignId: string; creator: BusinessCreatorDetail } | null>(null);
   const [detailError, setDetailError] = useState("");
   const [detailRetry, setDetailRetry] = useState(0);
@@ -85,7 +85,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
 
   function closeDetail(detail: number) {
     toggleFocusTarget.current = isKeyboardActivation(detail) ? `.market-item[data-market-key="${selected}"]` : null;
-    setDetailOpen(false);
+    closeDetailView();
   }
 
   useEffect(() => {
@@ -131,15 +131,6 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
     // 사라지는 버튼에 갇힌 키보드 포커스만 보이는 대상으로 옮긴다.
     if (target) sectionRef.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }, [detailOpen, selected, shouldToggleScroll]);
-
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    const next = detailOpen && selected ? selected : null;
-    if ((url.searchParams.get("creator") || null) === next) return;
-    if (next) url.searchParams.set("creator", next);
-    else url.searchParams.delete("creator");
-    window.history.replaceState(null, "", url);
-  }, [selected, detailOpen]);
 
   useEffect(() => {
     if (!proposable.some(campaign => campaign.id === campaignId)) {

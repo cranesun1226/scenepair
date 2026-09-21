@@ -11,6 +11,7 @@ import { SHARED_DATA_OPTIONS, companyReputationLabel, validateApplicationInput, 
 import { isOpenOfferRef } from "@/lib/thread-format";
 import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
+import { useDetailUrl } from "./use-url-tab";
 import { Badge, Chips, Select } from "./ui";
 
 const PAGE_SIZE = 20;
@@ -67,11 +68,10 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   const [ordering, setOrdering] = useState("recent");
   const [hideContacted, setHideContacted] = useState(false);
   const [offset, setOffset] = useState(0);
-  const [detailOpen, setDetailOpen] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("opportunity") !== null);
+  const { selected, setSelected, detailOpen, setDetailOpen, closeDetailView } = useDetailUrl("opportunity");
   const [retry, setRetry] = useState(0);
   const [items, setItems] = useState<DiscoverItem[]>([]);
   const [total, setTotal] = useState(0);
-  const [selected, setSelected] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("opportunity") || "");
   const [extraCampaigns, setExtraCampaigns] = useState<Record<string, MarketCampaign>>({});
   const [extraCompanies, setExtraCompanies] = useState<Record<number, DirectoryCompany>>({});
   const [drilling, setDrilling] = useState(false);
@@ -127,15 +127,6 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
     if (target) sectionRef.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }, [detailOpen, selected, shouldToggleScroll]);
 
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    const next = detailOpen && selected ? selected : null;
-    if ((url.searchParams.get("opportunity") || null) === next) return;
-    if (next) url.searchParams.set("opportunity", next);
-    else url.searchParams.delete("opportunity");
-    window.history.replaceState(null, "", url);
-  }, [selected, detailOpen]);
-
   const connectedChannels = channels.filter(channel => channel.status === "CONNECTED");
   const connectedChannelIds = connectedChannels.map(channel => channel.id);
   const connectedChannelKey = JSON.stringify(connectedChannelIds);
@@ -183,7 +174,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
 
   function closeDetail(detail: number) {
     toggleFocusTarget.current = isKeyboardActivation(detail) ? `.market-item[data-market-key="${selected}"]` : null;
-    setDetailOpen(false);
+    closeDetailView();
   }
 
   /** 상세 안에서 기업·캠페인으로 이동한다. 목록에 없으면 상세 API로 직접 조회한다. */
