@@ -711,12 +711,6 @@ button.stat-card:hover strong {
   text-underline-offset: 3px;
 }
 
-/* 콘솔 맥락의 기존 화면 보정: 상단 고정 바와 겹치지 않게 sticky 기준을 내린다. */
-.console .market-list {
-  top: 84px;
-  max-height: calc(100dvh - 108px);
-}
-
 @media (min-width: 921px) {
   .console-content--wide .collaboration-workspace {
     min-height: max(560px, calc(100dvh - 240px));

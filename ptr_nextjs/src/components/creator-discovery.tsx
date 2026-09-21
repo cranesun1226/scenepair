@@ -42,11 +42,11 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
   const [ordering, setOrdering] = useState("updated");
   const [campaignId, setCampaignId] = useState("");
   const [offset, setOffset] = useState(0);
-  const [mobileDetail, setMobileDetail] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("creator") !== null);
   const [retry, setRetry] = useState(0);
   const [creators, setCreators] = useState<BusinessCreator[]>([]);
   const [total, setTotal] = useState(0);
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("creator") || "");
   const [detailResult, setDetailResult] = useState<{ campaignId: string; creator: BusinessCreatorDetail } | null>(null);
   const [detailError, setDetailError] = useState("");
   const [detailRetry, setDetailRetry] = useState(0);
@@ -72,21 +72,20 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
     if (signal?.aborted) return;
     setCreators(data.creators);
     setTotal(data.total);
-    setSelected(previous => data.creators.some(row => rowKey(row) === previous) ? previous : data.creators[0] ? rowKey(data.creators[0]) : "");
   }, [appliedKeyword, feeFilter, pplFilter, ordering, campaignId, offset]);
 
   function resetPage() {
-    toggleFocusTarget.current = null; setOffset(0); setMobileDetail(false);
+    toggleFocusTarget.current = null; setOffset(0); setDetailOpen(false);
   }
 
   function pick(row: BusinessCreator, detail: number) {
     toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-detail .market-back" : null;
-    setSelected(rowKey(row)); setMobileDetail(true); setError(""); setSuccess(""); setSuccessOffer("");
+    setSelected(rowKey(row)); setDetailOpen(true); setError(""); setSuccess(""); setSuccessOffer("");
   }
 
   function closeDetail(detail: number) {
-    toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-item.selected" : null;
-    setMobileDetail(false);
+    toggleFocusTarget.current = isKeyboardActivation(detail) ? `.market-item[data-market-key="${selected}"]` : null;
+    setDetailOpen(false);
   }
 
   useEffect(() => {
@@ -99,28 +98,31 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
   }, [reload, retry]);
 
   const current = creators.find(row => rowKey(row) === selected) || null;
-  const detail = detailResult?.campaignId === campaignId && detailResult.creator.channel_id === current?.channel_id ? detailResult.creator : null;
+  /** 공유 URL로 열린 행이 현재 목록에 없어도 채널 ID로 상세를 직접 조회한다. */
+  const detailChannelId = current?.channel_id || selected.split(":")[0] || "";
+  const selectedPpl = current?.ppl_type || selected.split(":")[1] || "";
+  const detail = detailResult?.campaignId === campaignId && detailResult.creator.channel_id === detailChannelId ? detailResult.creator : null;
 
   useEffect(() => {
     setDetailResult(null); setDetailError("");
-    if (!current) return;
+    if (!detailOpen || !detailChannelId) return;
     const controller = new AbortController();
     const params = new URLSearchParams();
     if (campaignId) params.set("campaign_id", campaignId);
-    void matchingApi<{ creator: BusinessCreatorDetail }>(`business/creators/${current.channel_id}/?${params}`, undefined, undefined, controller.signal)
+    void matchingApi<{ creator: BusinessCreatorDetail }>(`business/creators/${detailChannelId}/?${params}`, undefined, undefined, controller.signal)
       .then(data => { if (!controller.signal.aborted) setDetailResult({ campaignId, creator: data.creator }); })
       .catch(e => { if (!controller.signal.aborted) setDetailError((e as Error).message); });
     return () => controller.abort();
-  }, [current?.channel_id, campaignId, detailRetry]);
+  }, [detailOpen, detailChannelId, campaignId, detailRetry]);
 
   useEffect(() => {
     setRange({ min: "", max: "" }); setNote("");
     const desired = campaigns.find(campaign => campaign.id === campaignId)?.desired_ppl_type;
-    setProposeType(desired && desired === current?.ppl_type ? desired : current?.ppl_type || "");
+    const rowType = current?.ppl_type || selected.split(":")[1] || "";
+    setProposeType(desired && desired === rowType ? desired : rowType);
   }, [selected, campaignId]);
 
   useEffect(() => {
-    if (!window.matchMedia("(max-width: 700px)").matches) return;
     const target = toggleFocusTarget.current;
     toggleFocusTarget.current = null;
     // 마운트 때는 탭 전환의 최상단 스크롤을 유지하고 목록·상세 전환 때만 스크롤한다.
@@ -128,7 +130,16 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
     sectionRef.current?.scrollIntoView({ block: "start" });
     // 사라지는 버튼에 갇힌 키보드 포커스만 보이는 대상으로 옮긴다.
     if (target) sectionRef.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
-  }, [mobileDetail, shouldToggleScroll]);
+  }, [detailOpen, selected, shouldToggleScroll]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const next = detailOpen && selected ? selected : null;
+    if ((url.searchParams.get("creator") || null) === next) return;
+    if (next) url.searchParams.set("creator", next);
+    else url.searchParams.delete("creator");
+    window.history.replaceState(null, "", url);
+  }, [selected, detailOpen]);
 
   useEffect(() => {
     if (!proposable.some(campaign => campaign.id === campaignId)) {
@@ -138,10 +149,15 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
 
   const proposal = detail?.my_proposal ?? current?.my_proposal ?? null;
   const proposed = isOpenProposal(proposal);
+  const detailBadge = current?.ppl_type_label
+    ?? detail?.prices.find(price => price.ppl_type === selectedPpl)?.ppl_type_label
+    ?? detail?.prices[0]?.ppl_type_label
+    ?? "";
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!current || !detail || busy) return;
+    const channel = current?.channel_id || detail?.channel_id;
+    if (!channel || !detail || busy) return;
     const feeMin = range.min === "" ? NaN : Number(range.min);
     const feeMax = range.max === "" ? null : Number(range.max);
     const invalid = validateProposalInput({ feeMin, feeMax, note });
@@ -150,10 +166,10 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
     try {
       const result = await matchingApi<{ offer: Offer }>("business/offers/propose/", csrf, {
         campaign_id: campaignId,
-        channel_id: current.channel_id,
+        channel_id: channel,
         proposed_fee_min: feeMin,
         proposed_fee_max: feeMax,
-        ppl_type: proposeType || current.ppl_type,
+        ppl_type: proposeType || selectedPpl,
         business_note: note.trim(),
       });
       setRange({ min: "", max: "" }); setNote("");
@@ -166,7 +182,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
     finally { setBusy(false); }
   }
 
-  return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="탐색">
+  return <section ref={sectionRef} className={`creator-market${detailOpen ? " market-detail-open" : ""}`} aria-label="탐색">
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
     <form className="market-filters" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
@@ -178,29 +194,14 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
       <FeeRangePicker label="희망 보수" value={feeFilter} disabled={busy} resetLabel="전체" onChange={value => { setFeeFilter(value); resetPage(); }} />
       <Select id="discovery-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={DISCOVERY_ORDERINGS} />
     </form>
-    {loading ? <p role="status">크리에이터를 불러오고 있습니다…</p> : creators.length ? <div className="market-layout">
-      <div className="market-list" role="group" aria-label="협업 가능 크리에이터 목록">
-        <p className="small-muted">유형별 협업 조건 {number(total)}건</p>
-        {creators.map(row => <button key={rowKey(row)} type="button" disabled={busy} aria-pressed={rowKey(row) === selected} className={rowKey(row) === selected ? "market-item selected" : "market-item"} onClick={event => pick(row, event.detail)}>
-          <strong><Badge tone="info">{row.ppl_type_label}</Badge> {row.title}</strong>
-          <small>{row.subscriber_count == null ? "구독자 비공개" : `구독자 ${number(row.subscriber_count)}명`} · {creatorReputationLabel(row.reputation)}</small>
-          <span>확정가 {feeWonLabel(row.price)}{row.cpv != null ? ` · 예상 CPV ${cpvLabel(row.cpv)}` : ""}</span>
-          {row.my_proposal ? <em>제안 상태: {row.my_proposal.status_label}</em> : null}
-        </button>)}
-        <nav className="market-pagination" aria-label="크리에이터 페이지">
-          <button className="button quiet" disabled={busy || offset === 0} onClick={() => setOffset(previous => Math.max(0, previous - PAGE_SIZE))}>이전</button>
-          <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>
-          <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => setOffset(previous => previous + PAGE_SIZE)}>다음</button>
-        </nav>
-      </div>
-      {current && !detail ? <article className="matching-card market-detail ph-no-capture">
+    {loading ? <p role="status">크리에이터를 불러오고 있습니다…</p> : detailOpen ? <>
+      {!detail ? <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" onClick={event => closeDetail(event.detail)}>← 크리에이터 목록</button>
         {detailError ? <><p role="alert" className="notice">{detailError}</p><button className="button quiet" onClick={() => setDetailRetry(previous => previous + 1)}>상세 다시 불러오기</button></> : <p role="status">크리에이터 상세를 불러오고 있습니다…</p>}
-      </article> : null}
-      {current && detail ? <article className="matching-card market-detail ph-no-capture">
+      </article> : <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" disabled={busy} onClick={event => closeDetail(event.detail)}>← 크리에이터 목록</button>
-        <div className="card-heading"><div className="channel-identity">{detail.thumbnail ? <img className="channel-thumbnail" src={detail.thumbnail} alt="" width={52} height={52} /> : null}<div><p className="eyebrow">{creatorReputationLabel(detail.reputation)}</p><h3>{detail.title}</h3></div></div><Badge tone="info">{current.ppl_type_label}</Badge></div>
-        <p>{detail.country ? countryLabel(detail.country) : "국가 미설정"} · 구독자 {detail.subscriber_count == null ? "비공개 또는 미제공" : `${number(detail.subscriber_count)}명`} · 공개 영상 {number(detail.video_count)}개 · 누적 조회수 {number(detail.view_count)}회</p>
+        <div className="card-heading"><div className="channel-identity">{detail.thumbnail ? <img className="channel-thumbnail" src={detail.thumbnail} alt="" width={52} height={52} /> : null}<div><p className="eyebrow">{creatorReputationLabel(detail.reputation)}</p><h3>{detail.title}</h3></div></div><Badge tone="info">{detailBadge}</Badge></div>
+        <p>{detail.country ? countryLabel(detail.country) : "국가 미설정"} · 구독자 {detail.subscriber_count == null ? "비공개 또는 미제공" : `${number(detail.subscriber_count)}명`} · 공개 영상 {number(detail.video_count)}개 · 누적 조회수 {number(detail.view_count)}회{detail.avg_views != null ? ` · 최근 영상 평균 조회수 ${number(detail.avg_views)}회` : ""}</p>
         <dl className="detail-list">{detail.prices.map(price => <div key={price.ppl_type}><dt>{price.ppl_type_label}</dt><dd className="preserve-text">확정가 {feeWonLabel(price.price)}{price.cpv != null ? ` · 예상 CPV ${cpvLabel(price.cpv)}` : ""}</dd></div>)}</dl>
         <p className="small-muted">예상 CPV는 확정가 ÷ 최근 영상 평균 조회수이며{detail.avg_views != null ? ` (평균 ${number(detail.avg_views)}회)` : ""} 향후 광고 성과를 보장하지 않습니다.</p>
         {detail.youtube_id ? <a href={`https://www.youtube.com/channel/${encodeURIComponent(detail.youtube_id)}`} target="_blank" rel="noreferrer">YouTube 채널 보기 ↗</a> : null}
@@ -213,7 +214,26 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
           <p className="action-consent">제안하면 {detail.title}에게 캠페인 조건과 제안 메시지가 전달됩니다.</p>
           <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>{busy ? "제안 중…" : "제안하기"}</button></div>
         </form>}
-      </article> : null}
+      </article>}
+    </> : creators.length ? <div className="market-list" role="group" aria-label="협업 가능 크리에이터 목록">
+      <p className="small-muted">유형별 협업 조건 {number(total)}건</p>
+      {creators.map(row => <button key={rowKey(row)} type="button" disabled={busy} data-market-key={rowKey(row)} className="market-item market-item--with-thumb" onClick={event => pick(row, event.detail)}>
+        {row.thumbnail ? <img className="channel-thumbnail market-row-thumb" src={row.thumbnail} alt="" width={40} height={40} /> : <span className="market-row-thumb" aria-hidden="true" />}
+        <span className="market-row-main">
+          <strong><Badge tone="info">{row.ppl_type_label}</Badge> {row.title}</strong>
+          <small>{row.subscriber_count == null ? "구독자 비공개" : `구독자 ${number(row.subscriber_count)}명`} · {creatorReputationLabel(row.reputation)}</small>
+        </span>
+        <span className="market-row-meta">
+          <span>확정가 {feeWonLabel(row.price)}</span>
+          <span>{row.cpv != null ? `예상 CPV ${cpvLabel(row.cpv)}` : "예상 CPV 미집계"}</span>
+          {row.my_proposal ? <em>제안 상태: {row.my_proposal.status_label}</em> : null}
+        </span>
+      </button>)}
+      <nav className="market-pagination" aria-label="크리에이터 페이지">
+        <button className="button quiet" disabled={busy || offset === 0} onClick={() => setOffset(previous => Math.max(0, previous - PAGE_SIZE))}>이전</button>
+        <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>
+        <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => setOffset(previous => previous + PAGE_SIZE)}>다음</button>
+      </nav>
     </div> : error ? <button className="button quiet" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button> : <div className="empty-report"><p>조건에 맞는 크리에이터가 없습니다.</p>{offset > 0 ? <button className="button quiet" onClick={() => setOffset(0)}>첫 페이지로</button> : <p>새 크리에이터가 협업에 참여하면 이곳에 표시됩니다.</p>}</div>}
   </section>;
 }
