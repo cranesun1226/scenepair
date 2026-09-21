@@ -166,16 +166,17 @@ export function Chips({ label, options, values, onChange, exclusive, noneLabel, 
 }
 
 export function ConfirmDialog({ open, title, description, confirmLabel = "확인", danger, busy, onConfirm, onCancel }: { open: boolean; title: string; description?: string; confirmLabel?: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
-  const confirm = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (open) confirm.current?.focus(); }, [open]);
+  const card = useRef<HTMLDivElement>(null);
+  // 대화상자 자체에 포커스를 둔다. 확인 버튼에 두면 터치로 열 때도 포커스 링이 남고 Enter 오작동 위험이 있다.
+  useEffect(() => { if (open) card.current?.focus({ preventScroll: true }); }, [open]);
   if (!open) return null;
   return <div className="modal-overlay" onKeyDown={event => { if (event.key === "Escape") onCancel(); }} onClick={onCancel}>
-    <div className="modal-card" role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
+    <div ref={card} tabIndex={-1} className="modal-card" role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
       <h3>{title}</h3>
       {description ? <p>{description}</p> : null}
       <div className="modal-actions">
         <button className="button quiet" onClick={onCancel}>취소</button>
-        <button ref={confirm} className={danger ? "button danger" : "button primary"} disabled={busy} onClick={onConfirm}>{confirmLabel}</button>
+        <button className={danger ? "button danger" : "button primary"} disabled={busy} onClick={onConfirm}>{confirmLabel}</button>
       </div>
     </div>
   </div>;

@@ -208,6 +208,8 @@ a {
 button, input, select { font: inherit; }
 button, a, select, input { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid #599e70; outline-offset: 4px; }
+/* tabindex="-1"은 프로그램 포커스 전용이므로 링을 그리지 않는다(다이얼로그 패널 등). */
+[tabindex="-1"]:focus { outline: none; }
 button:disabled { opacity: .48; cursor: not-allowed; }
 .site-footer { justify-content: space-between; gap: 24px; }
 .site-footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
