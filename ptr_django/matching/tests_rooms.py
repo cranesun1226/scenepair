@@ -32,6 +32,7 @@ from .models import (
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
+    CollaborationPrice,
     CollaborationProfile,
     MatchOffer,
     Message,
@@ -97,10 +98,13 @@ class RoomTests(TestCase):
             status="CONNECTED",
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         # 상담방·운영 화면을 검증하므로 운영 중재 모드로 고정한다.
         self.campaign = Campaign.objects.create(

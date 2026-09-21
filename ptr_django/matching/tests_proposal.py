@@ -198,9 +198,9 @@ class BusinessDirectoryTests(TestCase):
             self.brand.get(f"/api/business/creators/{self.channel.pk}/").status_code, 404
         )
         Block.objects.all().delete()
-        CollaborationProfile.objects.filter(channel=self.channel).update(available=False)
+        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
-        CollaborationProfile.objects.filter(channel=self.channel).update(available=True)
+        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=timezone.now())
         self.channel.status = "PAUSED"
         self.channel.save()
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
@@ -284,10 +284,13 @@ class BusinessProposalTests(TestCase):
             metadata={"title": "역제안 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         self.campaign = Campaign.objects.create(
             business=self.business,
@@ -434,9 +437,9 @@ class BusinessProposalTests(TestCase):
         Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
         self.assertEqual(self.propose().status_code, 400)
         Block.objects.all().delete()
-        CollaborationProfile.objects.filter(channel=self.channel).update(available=False)
+        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
         self.assertEqual(self.propose().status_code, 400)
-        CollaborationProfile.objects.filter(channel=self.channel).update(available=True)
+        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=timezone.now())
         self.channel.status = "PAUSED"
         self.channel.save()
         self.assertEqual(self.propose().status_code, 400)

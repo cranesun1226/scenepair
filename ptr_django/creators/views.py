@@ -127,6 +127,16 @@ def me(request):
         if authenticated
         else 0
     )
+    matching_onboarded = (
+        Channel.objects.filter(
+            user=user,
+            status="CONNECTED",
+            collaboration__consented_at__isnull=False,
+            collaboration__prices__isnull=False,
+        ).exists()
+        if authenticated
+        else False
+    )
     return JsonResponse(
         {
             "user": {"name": user.first_name or "유튜버"} if authenticated else None,
@@ -135,6 +145,7 @@ def me(request):
             ),
             "verified": verified_count > 0,
             "verified_channel_count": verified_count,
+            "matching_onboarded": matching_onboarded,
             "contact": contact,
             "csrf_token": get_token(request),
             "oauth_configured": google.configured(),

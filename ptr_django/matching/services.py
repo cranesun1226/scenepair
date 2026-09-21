@@ -11,6 +11,7 @@ from django.utils import timezone
 from .models import (
     Block,
     Campaign,
+    CollaborationProfile,
     ContactPreference,
     MatchOffer,
     Notification,
@@ -68,6 +69,13 @@ def cpv(amount, avg_views):
     return round(amount / avg_views, 1)
 
 
+def channel_participating(channel):
+    """기업 노출·지원 자격. 확정가 1개 이상이 곧 참여 의사다."""
+    return CollaborationProfile.objects.filter(
+        channel=channel, consented_at__isnull=False, prices__isnull=False
+    ).exists()
+
+
 def ensure_sourceable(offer):
     if offer.campaign.mode == "DIRECT":
         raise ValidationError("직접 거래 캠페인은 크리에이터 지원을 사용합니다.")
@@ -75,8 +83,7 @@ def ensure_sourceable(offer):
         raise ValidationError("인증된 기업의 진행 중인 요청만 섭외할 수 있습니다.")
     if (
         offer.channel.status != "CONNECTED"
-        or not hasattr(offer.channel, "collaboration")
-        or not offer.channel.collaboration.available
+        or not channel_participating(offer.channel)
     ):
         raise ValidationError("채널 연결과 매칭 참여 동의를 확인해 주세요.")
     clean_fee_range({"proposed_fee_min": offer.proposed_fee_min, "proposed_fee_max": offer.proposed_fee_max}, "proposed_fee", "제안 보수")

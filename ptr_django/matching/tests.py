@@ -11,6 +11,7 @@ from django.forms import modelform_factory
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
+from config import analytics
 from creators.models import Channel, CreatorProfile, MetricSnapshot
 
 from .admin import OfferAdminForm
@@ -54,6 +55,14 @@ WAITLIST_PROFILE = {
 }
 
 
+class FakeClient:
+    def __init__(self):
+        self.captures = []
+
+    def capture(self, event, **kwargs):
+        self.captures.append((event, kwargs))
+
+
 @override_settings(
     GOOGLE_CLIENT_ID="synthetic-client",
     GOOGLE_CLIENT_SECRET="synthetic-secret",
@@ -81,12 +90,15 @@ class MatchingTests(TestCase):
             metadata={"title": "검증 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
             minimum_fee=500000,
             maximum_fee=1500000,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         ContactPreference.objects.create(
             user=self.brand_user,
@@ -166,6 +178,11 @@ class MatchingTests(TestCase):
             self.post(
                 self.creator,
                 f"/api/matching/channels/{self.channel.pk}/profile/save/",
+                {},
+            ),
+            self.post(
+                self.creator,
+                f"/api/matching/channels/{self.channel.pk}/profile/clear/",
                 {},
             ),
             self.creator.get("/api/matching/notifications/"),
@@ -424,9 +441,11 @@ class MatchingTests(TestCase):
     def test_collaboration_requires_ppl_prices(self):
         path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
         get_path = f"/api/matching/channels/{self.channel.pk}/profile/"
+        # 가격은 필수다. 구 available 키가 있든 없든 검증은 동일하다.
         self.assertEqual(self.post(self.creator, path, {"available": True}).status_code, 400)
+        self.assertEqual(self.post(self.creator, path, {}).status_code, 400)
         # 구 범위 키만으로는 저장되지 않는다.
-        legacy = {"available": True, "minimum_fee": 1000000, "maximum_fee": 3000000}
+        legacy = {"minimum_fee": 1000000, "maximum_fee": 3000000}
         self.assertEqual(self.post(self.creator, path, legacy).status_code, 400)
         for bad in [
             {},
@@ -437,10 +456,10 @@ class MatchingTests(TestCase):
             {"BOGUS": 1000000},
         ]:
             self.assertEqual(
-                self.post(self.creator, path, {"available": True, "prices": bad}).status_code,
+                self.post(self.creator, path, {"prices": bad}).status_code,
                 400,
             )
-        payload = {"available": True, "prices": {"PLANNED": 1000000, "SHORTS": 500000}}
+        payload = {"prices": {"PLANNED": 1000000, "SHORTS": 500000}}
         self.assertEqual(self.post(self.creator, path, payload).status_code, 200)
         profile = CollaborationProfile.objects.get(channel=self.channel)
         self.assertEqual(
@@ -473,14 +492,68 @@ class MatchingTests(TestCase):
         self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
         profile.consented_at = timezone.now()
         profile.save(update_fields=["consented_at"])
-        # 참여를 끄면 노출만 중단되고 확정가는 남는다.
-        self.assertEqual(
-            self.post(self.creator, path, {"available": False}).status_code, 200
-        )
+        CollaborationPrice.objects.filter(profile=profile).delete()
         self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
+        self.assertFalse(self.creator.get(get_path).json()["profile"]["available"])
+
+    def test_collaboration_clear_stops_exposure_and_revokes_sharing(self):
+        save_path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
+        clear_path = f"/api/matching/channels/{self.channel.pk}/profile/clear/"
+        get_path = f"/api/matching/channels/{self.channel.pk}/profile/"
+        self.assertTrue(self.creator.get("/api/auth/me/").json()["matching_onboarded"])
+        publish_offer(self.offer.pk, self.brand_user)
+        self.assertEqual(self.respond().status_code, 200)
+        self.offer.refresh_from_db()
+        self.assertIsNotNone(self.offer.share_consented_at)
+        self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+        profile = CollaborationProfile.objects.get(channel=self.channel)
+        self.assertIsNone(profile.consented_at)
+        self.assertFalse(profile.available)
+        self.assertEqual(profile.prices.count(), 0)
         self.assertEqual(
-            CollaborationPrice.objects.filter(profile=profile).count(), 2
+            self.creator.get(get_path).json()["profile"],
+            {"available": False, "eligible": False, "prices": {}},
         )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.shared_fields, [])
+        self.assertIsNone(self.offer.share_consented_at)
+        self.assertFalse(self.offer.creator_contact_consent)
+        self.assertFalse(self.creator.get("/api/auth/me/").json()["matching_onboarded"])
+        # 이미 중단된 상태에서도 멱등하게 성공한다.
+        self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+        # 다시 저장하면 노출이 복원된다.
+        self.assertEqual(
+            self.post(self.creator, save_path, {"prices": {"PLANNED": 700000}}).status_code,
+            200,
+        )
+        self.assertTrue(self.creator.get(get_path).json()["profile"]["eligible"])
+        self.assertTrue(self.creator.get("/api/auth/me/").json()["matching_onboarded"])
+
+    def test_matching_onboarding_events_fire_on_exposure_transitions(self):
+        save_path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
+        clear_path = f"/api/matching/channels/{self.channel.pk}/profile/clear/"
+        fake = FakeClient()
+        with patch.object(analytics, "_client", fake):
+            # 픽스처는 이미 노출 중이라 단순 재저장에서는 찍지 않는다.
+            self.assertEqual(
+                self.post(self.creator, save_path, {"prices": {"PLANNED": 1000000}}).status_code,
+                200,
+            )
+            self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+            self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+            self.assertEqual(
+                self.post(self.creator, save_path, {"prices": {"SHORTS": 300000}}).status_code,
+                200,
+            )
+        names = [event for event, _ in fake.captures]
+        self.assertEqual(names, ["creator_matching_paused", "creator_matching_onboarded"])
+        paused = fake.captures[0][1]["properties"]
+        self.assertEqual(paused["surface"], "influencer")
+        self.assertEqual(paused["role"], "creator")
+        onboarded = fake.captures[1][1]["properties"]
+        self.assertEqual(onboarded["surface"], "influencer")
+        self.assertEqual(onboarded["role"], "creator")
+        self.assertEqual(onboarded["ppl_types"], ["SHORTS"])
 
     def test_offer_hidden_before_real_interest_and_share_consent(self):
         publish_offer(self.offer.pk, self.brand_user)

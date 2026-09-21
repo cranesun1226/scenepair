@@ -519,9 +519,9 @@ class PitchTests(TestCase):
         self.assertEqual(self.pitch().status_code, 403)
         self.channel.status = "CONNECTED"
         self.channel.save()
-        CollaborationProfile.objects.filter(channel=self.channel).update(available=False)
+        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
         self.assertEqual(self.pitch().status_code, 400)
-        CollaborationProfile.objects.filter(channel=self.channel).update(available=True)
+        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=timezone.now())
         self.business.status = "WAITLIST"
         self.business.save()
         self.assertEqual(self.pitch().status_code, 404)

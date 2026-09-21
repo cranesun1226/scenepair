@@ -72,7 +72,12 @@ class AdminFixtureMixin:
             status=Channel.Status.CONNECTED,
             next_sync_at=timezone.now(),
         )
-        CollaborationProfile.objects.create(channel=self.channel, available=True)
+        profile = CollaborationProfile.objects.create(
+            channel=self.channel, available=True, consented_at=timezone.now()
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
+        )
         self.campaign = Campaign.objects.create(
             business=self.business,
             title="운영 테스트 캠페인",

@@ -20,6 +20,7 @@ from .models import (
     BusinessAccount,
     Campaign,
     CampaignMessage,
+    CollaborationPrice,
     CollaborationProfile,
     MatchOffer,
     OperationLog,
@@ -59,10 +60,13 @@ class DirectSafetyTests(TestCase):
             metadata={"title": "무관한 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         self.campaign = Campaign.objects.create(
             business=self.business,
@@ -366,10 +370,13 @@ class DirectMarketTests(TestCase):
             metadata={"title": "지원 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         self.campaign = Campaign.objects.create(
             business=self.business,
@@ -406,10 +413,13 @@ class DirectMarketTests(TestCase):
             metadata={"title": f"지원 채널 {youtube_id}"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=channel,
             available=True,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         return channel
 
@@ -571,9 +581,9 @@ class DirectMarketTests(TestCase):
         self.assertEqual(self.apply().status_code, 403)
         self.channel.status = "CONNECTED"
         self.channel.save()
-        CollaborationProfile.objects.filter(channel=self.channel).update(available=False)
+        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
         self.assertEqual(self.apply().status_code, 400)
-        CollaborationProfile.objects.filter(channel=self.channel).update(available=True)
+        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=timezone.now())
         self.assertEqual(self.apply(creator_fee=0).status_code, 400)
         self.assertEqual(self.apply(ppl_type="BOGUS").status_code, 400)
         self.assertEqual(self.apply(shared_fields=["unknown"]).status_code, 400)
@@ -794,10 +804,13 @@ class DirectNegotiationTests(TestCase):
             metadata={"title": "협의 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         self.campaign = Campaign.objects.create(
             business=self.business,
@@ -911,10 +924,13 @@ class DirectNegotiationTests(TestCase):
             metadata={"title": "두 번째 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=second,
             available=True,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         self.assertEqual(
             self.post(
@@ -1121,10 +1137,13 @@ class DirectSeparationTests(TestCase):
             metadata={"title": "분리 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         self.campaign = Campaign.objects.create(
             business=self.business,
@@ -1329,10 +1348,13 @@ class DirectTrustTests(TestCase):
             metadata={"title": "신뢰 채널"},
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        CollaborationProfile.objects.create(
+        profile = CollaborationProfile.objects.create(
             channel=self.channel,
             available=True,
             consented_at=timezone.now(),
+        )
+        CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
         )
         self.campaign = Campaign.objects.create(
             business=self.business,

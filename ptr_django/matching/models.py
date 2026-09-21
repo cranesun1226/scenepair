@@ -79,6 +79,8 @@ class CollaborationProfile(models.Model):
         on_delete=models.CASCADE,
         related_name="collaboration",
     )
+    # 노출 판정은 확정가+동의(channel_participating)가 맡는다. 이 컬럼은 구 경로·어드민
+    # 호환용으로 저장 시 True, 중단 시 False로 동기화만 유지하며 후속 정리에서 제거한다.
     available = models.BooleanField("매칭 참여", default=False)
     # 이전 배포 슬롯의 읽기·쓰기와 롤백을 위해 보존한다. 공개 API에서는 사용하지 않는다.
     categories = models.CharField("이전 협업 가능 업종", max_length=300, blank=True, editable=False)
