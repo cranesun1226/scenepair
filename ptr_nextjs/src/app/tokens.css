@@ -30,6 +30,26 @@
   --brand: #d4f884;
   --brand-deep: #9fc53f;
   --brand-soft: #f3fbdf;
+  /* 색: 브랜드 틴트 테두리 (내 말풍선·일정안·상담 안내 상자) */
+  --brand-line: #dceeb4;
+  /* 진입 헤드라인 밑줄 표시 */
+  --brand-mark: #c7f36b;
+
+  /* 색: 역할 틴트 (진입 선택지·게이트 패널 배경) */
+  --role-creator-soft: #f3f8ed;
+  --role-business-soft: #eff5f7;
+
+  /* 색: 소셜·플랫폼 브랜드 (외부 가이드 색상) */
+  --kakao: #fee500;
+  --kakao-deep: #f4dc00;
+  --youtube: #d40000;
+  --youtube-deep: #bd0000;
+
+  /* 오버레이 */
+  --overlay: rgb(17 28 46 / .45);
+
+  /* 면: 상단 바 반투명 (뒤 배경을 살짝 비추는 고정 바) */
+  --surface-veil: rgb(255 255 255 / .92);
 
   /* 포커스 링 */
   --focus: #599e70;

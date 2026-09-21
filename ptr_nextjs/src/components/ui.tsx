@@ -2,8 +2,19 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "success" | "warn" | "danger" | "info"; children: ReactNode }) {
-  return <span className={`status-badge tone-${tone}`}>{children}</span>;
+export function Badge({ tone = "neutral", className = "", children }: { tone?: "neutral" | "success" | "warn" | "danger" | "info"; className?: string; children: ReactNode }) {
+  return <span className={`status-badge tone-${tone} ${className}`.trim()}>{children}</span>;
+}
+
+/** 섹션 머리말: 제목·설명·동작을 한 묶음으로 둔다. */
+export function SectionHeader({ title, description, actions, level = 2 }: { title: string; description?: string; actions?: ReactNode; level?: 2 | 3 }) {
+  const Heading = level === 3 ? "h3" : "h2";
+  return <div className="section-header"><div><Heading>{title}</Heading>{description ? <p>{description}</p> : null}</div>{actions}</div>;
+}
+
+/** 빈 상태: `.empty-state` 마크업을 한 곳에서 만든다. */
+export function EmptyState({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+  return <div className="empty-state"><h2>{title}</h2>{description ? <p>{description}</p> : null}{actions ? <div className="empty-actions">{actions}</div> : null}</div>;
 }
 
 /** 데이터 도착 전 최종 영역의 높이를 미리 확보해 레이아웃 이동을 막는다. */
