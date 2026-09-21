@@ -109,7 +109,8 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setError(""); setItems([]); setSuccess("");
+    // 갱신 중에는 기존 목록을 유지한다. 첫 로딩 때만 목록이 빈다.
+    setLoading(true); setError(""); setSuccess("");
     void reload(controller.signal)
       .catch(e => { if (!controller.signal.aborted) setError((e as Error).message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -379,7 +380,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
       <Select id="discover-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={ORDERINGS} />
       <label className="consent"><input type="checkbox" className="check" checked={hideContacted} disabled={busy} onChange={e => { setHideContacted(e.target.checked); resetPage(); }} /><span>진행 중 제외</span></label>
     </form>
-    {loading ? <p role="status">협업 기회를 불러오고 있습니다…</p> : detailOpen ? <>
+    {!items.length && loading ? <p role="status">협업 기회를 불러오고 있습니다…</p> : detailOpen ? <>
       {!current ? <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" onClick={event => closeDetail(event.detail)}>← 목록으로</button>
         <p role="status">상세를 불러오고 있습니다…</p>
@@ -435,7 +436,8 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
           </form>
         </>}
       </article> : null}
-    </> : items.length ? <div className="market-list" role="group" aria-label="협업 기회 목록">
+    </> : items.length ? <div className={`market-list${loading ? " is-updating" : ""}`} role="group" aria-label="협업 기회 목록" aria-busy={loading || undefined}>
+      {loading ? <p role="status" className="small-muted">목록을 갱신하고 있습니다…</p> : null}
       <p className="small-muted" ref={countRef} tabIndex={-1}>협업 기회 {number(total)}건</p>
       {items.map(item => item.kind === "campaign" ? <button key={itemKey(item)} type="button" disabled={listRowBusy} data-market-key={itemKey(item)} className="market-item" onClick={event => pick(item, event.detail)}>
         <span className="market-row-main">

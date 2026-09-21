@@ -16,6 +16,16 @@ test("양쪽 탐색의 페이지 이동은 목록 상단으로 스크롤하고 �
   }
 });
 
+test("목록 갱신 중에는 기존 목록을 흐리게 유지하고 busy를 알린다", () => {
+  for (const [file, empty] of [["src/components/discover-feed.tsx", "!items.length && loading"], ["src/components/creator-discovery.tsx", "!creators.length && loading"]]) {
+    const source = readFileSync(join(root, file), "utf8");
+    assert.match(source, new RegExp(empty.replace(/[!&.]/g, "\\$&")));
+    assert.match(source, /is-updating/);
+    assert.match(source, /aria-busy=\{loading \|\| undefined\}/);
+    assert.match(source, /목록을 갱신하고 있습니다/);
+  }
+});
+
 test("알림 종은 커서로 이전 알림을 더 불러오고 서버 집계 배지를 쓴다", () => {
   const shared = readFileSync(join(root, "src/components/matching-shared.tsx"), "utf8");
   assert.match(shared, /이전 알림 더 보기/);

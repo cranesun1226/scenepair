@@ -136,7 +136,8 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setError(""); setCreators([]); setSuccess("");
+    // 갱신 중에는 기존 목록을 유지한다. 첫 로딩 때만 목록이 빈다.
+    setLoading(true); setError(""); setSuccess("");
     void reload(controller.signal)
       .catch(e => { if (!controller.signal.aborted) setError((e as Error).message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -231,7 +232,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
       <FeeRangePicker label="희망 보수" value={feeFilter} disabled={busy} resetLabel="전체" onChange={value => { setFeeFilter(value); resetPage(); }} />
       <Select id="discovery-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={DISCOVERY_ORDERINGS} />
     </form>
-    {loading ? <p role="status">크리에이터를 불러오고 있습니다…</p> : detailOpen ? <>
+    {!creators.length && loading ? <p role="status">크리에이터를 불러오고 있습니다…</p> : detailOpen ? <>
       {!detail ? <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" onClick={event => closeDetail(event.detail)}>← 크리에이터 목록</button>
         {detailError ? <><p role="alert" className="notice">{detailError}</p><button className="button quiet" onClick={() => setDetailRetry(previous => previous + 1)}>상세 다시 불러오기</button></> : <p role="status">크리에이터 상세를 불러오고 있습니다…</p>}
@@ -252,7 +253,8 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
           <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>{busy ? "제안 중…" : "제안하기"}</button></div>
         </form>}
       </article>}
-    </> : creators.length ? <div className="market-list" role="group" aria-label="협업 가능 크리에이터 목록">
+    </> : creators.length ? <div className={`market-list${loading ? " is-updating" : ""}`} role="group" aria-label="협업 가능 크리에이터 목록" aria-busy={loading || undefined}>
+      {loading ? <p role="status" className="small-muted">목록을 갱신하고 있습니다…</p> : null}
       <p className="small-muted" ref={countRef} tabIndex={-1}>유형별 협업 조건 {number(total)}건</p>
       {creators.map(row => <button key={rowKey(row)} type="button" disabled={busy} data-market-key={rowKey(row)} className="market-item market-item--with-thumb" onClick={event => pick(row, event.detail)}>
         {row.thumbnail ? <img className="channel-thumbnail market-row-thumb" src={row.thumbnail} alt="" width={40} height={40} /> : <span className="market-row-thumb" aria-hidden="true" />}
