@@ -23,6 +23,7 @@ from .models import (
     ContactPreference,
     MatchOffer,
     Notification,
+    OperationLog,
 )
 from .services import (
     dispatch_emails,
@@ -552,6 +553,127 @@ class MatchingTests(TestCase):
         self.assertEqual(self.respond().status_code, 200)
         self.assertEqual(len(self.brand.get("/api/business/offers/").json()["offers"]), 1)
 
+    def test_collaboration_clear_notifies_and_logs_hidden_offers(self):
+        self.campaign.status = "NEGOTIATING"
+        self.campaign.save(update_fields=["status", "updated_at"])
+        self.offer.status = "SELECTED"
+        self.offer.share_consented_at = timezone.now()
+        self.offer.shared_fields = ["summary"]
+        self.offer.save()
+
+        direct_campaigns = []
+        direct_offers = []
+        for status, title in (("APPLIED", "직접 거래 지원"), ("INTERESTED", "직접 거래 관심")):
+            campaign = Campaign.objects.create(
+                business=self.business,
+                mode="DIRECT",
+                status="PROPOSED",
+                **{**CAMPAIGN, "title": title},
+            )
+            offer = MatchOffer.objects.create(
+                campaign=campaign,
+                channel=self.channel,
+                status=status,
+                source="CREATOR_APPLIED",
+                creator_contact_consent=True,
+                business_contact_consent=True,
+                shared_fields=["summary"],
+                share_consented_at=timezone.now(),
+                expires_at=timezone.now() + timedelta(days=3),
+            )
+            direct_campaigns.append(campaign)
+            direct_offers.append(offer)
+
+        pitch_campaign = Campaign.objects.create(
+            business=self.business,
+            mode="DIRECT",
+            origin="PITCH",
+            status="RECEIVED",
+            **{**CAMPAIGN, "title": "철회되는 역제안"},
+        )
+        pitch_offer = MatchOffer.objects.create(
+            campaign=pitch_campaign,
+            channel=self.channel,
+            status="APPLIED",
+            source="CREATOR_PITCHED",
+            shared_fields=["summary"],
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+
+        confirmed_campaign = Campaign.objects.create(
+            business=self.business,
+            mode="DIRECT",
+            status="AGREED",
+            **{**CAMPAIGN, "title": "확정된 직접 거래"},
+        )
+        confirmed = MatchOffer.objects.create(
+            campaign=confirmed_campaign,
+            channel=self.channel,
+            status="CONFIRMED",
+            source="CREATOR_APPLIED",
+            creator_contact_consent=True,
+            business_contact_consent=True,
+            shared_fields=["summary"],
+            share_consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+
+        clear_path = f"/api/matching/channels/{self.channel.pk}/profile/clear/"
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(self.creator, clear_path, {}).status_code, 200)
+
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.status, "SELECTED")
+        self.assertIsNone(self.offer.share_consented_at)
+        operator_notice = Notification.objects.get(
+            user=self.brand_user, target=f"campaign:{self.campaign.pk}"
+        )
+        self.assertIn("포투런이 진행 여부를 확인합니다", operator_notice.text)
+        self.assertIn(
+            f"?tab=requests&request={self.campaign.pk}", notification_url(operator_notice)
+        )
+
+        for offer, campaign in zip(direct_offers, direct_campaigns, strict=True):
+            offer.refresh_from_db()
+            self.assertEqual(offer.status, "WITHDRAWN")
+            self.assertIsNone(offer.share_consented_at)
+            self.assertFalse(offer.creator_contact_consent)
+            self.assertFalse(offer.business_contact_consent)
+            self.assertTrue(
+                Notification.objects.filter(
+                    user=self.brand_user, target=f"campaign:{campaign.pk}"
+                ).exists()
+            )
+            self.assertTrue(
+                OperationLog.objects.filter(
+                    actor=self.creator_user, campaign=campaign
+                ).exists()
+            )
+
+        pitch_offer.refresh_from_db()
+        pitch_campaign.refresh_from_db()
+        self.assertEqual(pitch_offer.status, "WITHDRAWN")
+        self.assertEqual(pitch_campaign.status, "CLOSED")
+        self.assertEqual(
+            pitch_campaign.public_note, "역제안이 종료되어 요청을 정리했습니다."
+        )
+        self.assertTrue(
+            OperationLog.objects.filter(
+                actor=self.creator_user, campaign=pitch_campaign
+            ).exists()
+        )
+
+        confirmed.refresh_from_db()
+        self.assertEqual(confirmed.status, "CONFIRMED")
+        self.assertIsNotNone(confirmed.share_consented_at)
+        self.assertTrue(confirmed.business_contact_consent)
+        self.assertFalse(
+            Notification.objects.filter(
+                user=self.brand_user, target=f"campaign:{confirmed_campaign.pk}"
+            ).exists()
+        )
+
     def test_collaboration_clear_preserves_confirmed_deals(self):
         self.prepare_selected()
         approve = {"action": "approve_terms", "terms_version": 1}
@@ -606,6 +728,8 @@ class MatchingTests(TestCase):
         self.assertEqual(profile.prices.count(), 1)
         offer.refresh_from_db()
         self.assertIsNotNone(offer.share_consented_at)
+        self.assertFalse(Notification.objects.filter(user=self.brand_user).exists())
+        self.assertFalse(OperationLog.objects.exists())
 
     def test_matching_onboarding_events_fire_on_exposure_transitions(self):
         save_path = f"/api/matching/channels/{self.channel.pk}/profile/save/"

@@ -1428,23 +1428,78 @@ def save_collaboration(request, channel_id):
 @require_POST
 @transaction.atomic
 def clear_collaboration(request, channel_id):
-    """노출 중단. 확정가 전체 삭제 + 기업 공유 회수. 삭제한 가격은 복원되지 않는다."""
+    """노출 중단과 미확정 기업 공유 회수. 가격 삭제는 복원되지 않는다."""
     require_verified_creator(request.user)
     channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
-    profile, _ = CollaborationProfile.objects.get_or_create(channel=channel)
-    if MatchOffer.objects.filter(
-        channel=channel, status="SELECTED", campaign__mode="DIRECT"
-    ).exists():
+    profile, _ = CollaborationProfile.objects.select_for_update().get_or_create(
+        channel=channel
+    )
+    # Offer actions lock their own row. Serialize on the offer rows before checking
+    # status; leave campaign audit writes until after commit to avoid lock inversion.
+    channel_offers = list(
+        MatchOffer.objects.select_for_update(of=("self",))
+        .select_related("campaign__business")
+        .filter(channel=channel)
+        .order_by("pk")
+    )
+    if any(
+        offer.status == "SELECTED" and offer.campaign.mode == Campaign.Mode.DIRECT
+        for offer in channel_offers
+    ):
         raise ValidationError(
             "협의 중인 직접 거래가 있어 노출을 중단할 수 없습니다."
             " 먼저 해당 제안을 철회한 뒤 중단해 주세요."
         )
+    offers_to_handoff = [
+        offer
+        for offer in channel_offers
+        if offer.status in VISIBLE_OFFERS
+        and offer.status != "CONFIRMED"
+        and offer.share_consented_at is not None
+    ]
     was_exposed = profile.consented_at is not None and profile.prices.exists()
+    handoff_campaign_ids = set()
+    pitch_campaign_ids = set()
     profile.available = False
     profile.consented_at = None
     profile.save()
     profile.prices.all().delete()
-    # 확정된 협업은 공유 철회 대상이 아니다. revoke_share도 CONFIRMED는 포투런 협의로 돌린다.
+    direct_withdrawn_at = timezone.now()
+    for offer in offers_to_handoff:
+        direct = offer.campaign.mode == Campaign.Mode.DIRECT
+        if direct and offer.status in ("APPLIED", "INTERESTED"):
+            offer.status = "WITHDRAWN"
+            offer.business_contact_consent = False
+            offer.business_approved_version = 0
+            offer.creator_approved_version = 0
+            offer.updated_at = direct_withdrawn_at
+            offer.save(
+                update_fields=[
+                    "status",
+                    "business_contact_consent",
+                    "business_approved_version",
+                    "creator_approved_version",
+                    "updated_at",
+                ]
+            )
+            if offer.source == "CREATOR_PITCHED":
+                pitch_campaign_ids.add(offer.campaign_id)
+        if direct:
+            message = (
+                "크리에이터가 역제안과 정보 공유를 철회했습니다."
+                if offer.source == "CREATOR_PITCHED"
+                else "크리에이터가 정보 공유와 지원을 철회했습니다. 다른 후보와 협의할 수 있습니다."
+            )
+        else:
+            message = "유튜버가 후보 정보 공유를 철회했습니다. 포투런이 진행 여부를 확인합니다."
+        notify(
+            offer.campaign.business.user,
+            "business",
+            message,
+            target=f"campaign:{offer.campaign_id}",
+        )
+        handoff_campaign_ids.add(offer.campaign_id)
+    # 확정된 협업은 공유 철회 대상이 아니다.
     MatchOffer.objects.filter(channel=channel).exclude(status="CONFIRMED").update(
         shared_fields=[],
         share_consented_at=None,
@@ -1453,6 +1508,40 @@ def clear_collaboration(request, channel_id):
     )
     if was_exposed:
         capture_event(request, "creator_matching_paused")
+    if handoff_campaign_ids:
+        def record_handoffs():
+            for campaign_id in sorted(handoff_campaign_ids):
+                business_id = Campaign.objects.filter(pk=campaign_id).values_list(
+                    "business_id", flat=True
+                ).first()
+                if business_id is None:
+                    continue
+                # Business endpoints lock BusinessAccount before Campaign.
+                # Keep that order while re-fetching so an admin edit cannot be
+                # overwritten and an OperationLog FK check cannot deadlock.
+                with transaction.atomic():
+                    business = BusinessAccount.objects.select_for_update().filter(
+                        pk=business_id
+                    ).first()
+                    if business is None:
+                        continue
+                    campaign = (
+                        Campaign.objects.select_for_update(of=("self",))
+                        .filter(pk=campaign_id, business=business)
+                        .first()
+                    )
+                    if campaign is None:
+                        continue
+                    log(
+                        request.user,
+                        "크리에이터 매칭 중단으로 후보 정보 공유 회수",
+                        campaign=campaign,
+                        business=business,
+                    )
+                    if campaign.pk in pitch_campaign_ids:
+                        close_dormant_pitch_shell(campaign)
+
+        transaction.on_commit(record_handoffs, robust=True)
     return JsonResponse({"ok": True})
 
 
