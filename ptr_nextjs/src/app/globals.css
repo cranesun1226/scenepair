@@ -232,7 +232,13 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 .entry-page, .document-page { width: calc(100% - 32px); margin-inline: auto; flex: 1; }
 .entry-page { display: grid; align-content: center; padding-block: 48px 64px; }
 .entry-message { width: min(760px, 100%); margin-inline: auto; text-align: center; }
-.entry-logo { display: block; width: 160px; height: auto; margin: 0 auto 32px; }
+.brand { display: inline-flex; align-items: center; gap: 12px; vertical-align: middle; max-width: 100%; }
+.brand-symbol { display: block; width: 40px; height: auto; flex: 0 0 auto; }
+.brand-wordmark { display: block; width: 144px; height: auto; min-width: 0; }
+.brand--combined .brand-symbol { transform: translateY(-1px); }
+.brand--wordmark .brand-wordmark { width: 100%; }
+.brand--symbol .brand-symbol { width: 100%; }
+.entry-logo { display: flex; width: fit-content; margin: 0 auto 32px; padding: 12px; }
 .entry-message h1 { font-size: clamp(26px, 6vw, 32px); line-height: 1.2; letter-spacing: -.05em; margin: 0; word-break: keep-all; }
 .entry-message > p { color: var(--muted); font-size: var(--text-lg); line-height: 1.8; margin: 24px 0 32px; word-break: keep-all; }
 .entry-options { display: grid; grid-template-columns: 1fr; gap: 16px; margin-top: 32px; }

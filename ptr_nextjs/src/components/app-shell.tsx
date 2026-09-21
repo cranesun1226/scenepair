@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import Image from "next/image";
-import logo from "../../public/brand/logo-color.webp";
+import { Brand } from "@/components/brand";
 import { CONSOLE_NAV, consoleAllowedKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
 import { isKeyboardActivation } from "@/lib/focus-origin";
 import { consumeNoticeParam } from "@/lib/url-notice";
@@ -263,7 +262,7 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children 
     return <main id="main" className="console-entry">
       <div className="console-entry-brand">
         <a className="console-entry-home" href="/" aria-label="포투런 홈으로 이동">
-          <Image src={logo} alt="" className="console-entry-logo" priority sizes="132px" />
+          <Brand variant="wordmark" className="console-entry-logo" decorative priority />
         </a>
       </div>
       <div className="console-entry-body">
@@ -285,7 +284,7 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children 
     <aside ref={sidebarRef} className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
       <div className="console-brand-row">
         <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
-          <Image src={logo} alt="" className="console-brand-logo" priority sizes="112px" />
+          <Brand variant="wordmark" className="console-brand-logo" decorative priority />
         </a>
       </div>
       {navigation ? <nav className={`console-nav${panel ? "" : " console-nav--fill"}`} aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
