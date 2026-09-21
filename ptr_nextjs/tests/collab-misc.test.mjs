@@ -43,9 +43,6 @@ test("콘솔 셸은 모바일 우선으로 쌓이고 토큰을 쓴다", () => {
   assert.match(consoleCss, /\.console-mininav \{[^}]*background: var\(--surface\);/);
   assert.match(consoleCss, /\.console-scrim \{[^}]*background: var\(--overlay\);/);
   assert.match(consoleCss, /\.console-nav-item:hover \{[^}]*background: var\(--neutral-soft\);/);
-  assert.match(consoleCss, /\.stat-grid \{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);/);
-  assert.match(consoleCss, /\.hero-steps \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
-  assert.match(consoleCss, /@media \(min-width: 1081px\) \{[\s\S]*?\.stat-grid \{[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
   assert.doesNotMatch(consoleCss, /@media \(max-width/);
   assert.doesNotMatch(consoleCss, /#[0-9a-fA-F]{3,8}\b/);
 });

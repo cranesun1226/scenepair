@@ -116,7 +116,7 @@ export function Select({ id, label, inlineLabel, value, options, onChange, disab
       if (!open) setOpen(true);
     } else if (["Enter", " "].includes(event.key)) {
       event.preventDefault();
-      if (open && active >= 0) choose(options[active]); else setOpen(previous => !previous);
+      if (open && options[active]) choose(options[active]); else setOpen(previous => !previous);
     } else if (event.key === "Tab") setOpen(false);
   }
 

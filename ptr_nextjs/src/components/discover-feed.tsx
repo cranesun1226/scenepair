@@ -394,18 +394,18 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
       </article> : campaign ? <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" disabled={listRowBusy} onClick={event => closeDetail(event.detail)}>← 목록으로</button>
         <div className="card-heading"><div><p className="eyebrow">{campaign.company_name} · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</p><h3>{campaign.title || campaign.brand}</h3></div><Badge tone="info">캠페인</Badge></div>
-        <section className="company-panel" aria-label="기업 정보">
-          <h4>기업 정보</h4>
+        <dl className="detail-list">{[["캠페인 목표", campaign.objective], ["희망 PPL 유형", campaign.desired_ppl_type_label || "미정"], ["목표 시청자", campaign.audience], ["기업 총예산", feeRangeLabel(campaign.budget_min, campaign.budget_max) || "협의"], ["희망 일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
+        {campaign.product_url ? <a href={campaign.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
+        <p className="small-muted">공개 {campaign.published_at ? timestamp(campaign.published_at) : ""}</p>
+        <details className="company-panel">
+          <summary>기업 정보 · 다른 캠페인</summary>
           <p><strong>{campaign.company_name}</strong> · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</p>
           {campaign.company_website ? <a href={campaign.company_website} target="_blank" rel="noreferrer">기업 사이트 보기 ↗</a> : null}
           {panelCompany ? panelCompany.open_campaigns.length ? <ul className="action-list">{panelCompany.open_campaigns.map(entry => <li key={entry.id}><div className="action-item"><span className="action-item-copy"><strong>{entry.title}</strong><small>예산 {feeRangeLabel(entry.budget_min, entry.budget_max)}</small></span>{entry.id === campaign.id ? <span className="small-muted">현재 캠페인</span> : <button type="button" className="button quiet" disabled={listRowBusy} onClick={event => void openCampaign(entry.id, event.detail)}>보기</button>}</div></li>)}</ul>
             : <p className="small-muted">현재 공개 캠페인이 없습니다.</p>
             : panelLoading ? <p role="status" className="small-muted">기업의 다른 캠페인을 불러오고 있습니다…</p> : null}
           <div className="company-panel-actions"><button type="button" className="button quiet" disabled={listRowBusy} onClick={event => void openCompany(campaign.company_id, event.detail)}>기업 상세 보기</button></div>
-        </section>
-        <dl className="detail-list">{[["캠페인 목표", campaign.objective], ["희망 PPL 유형", campaign.desired_ppl_type_label || "미정"], ["목표 시청자", campaign.audience], ["기업 총예산", feeRangeLabel(campaign.budget_min, campaign.budget_max) || "협의"], ["희망 일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
-        {campaign.product_url ? <a href={campaign.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
-        <p className="small-muted">공개 {campaign.published_at ? timestamp(campaign.published_at) : ""}</p>
+        </details>
         {applied ? <div role="status" className="setup-notice notice-action"><span>지원 상태: {campaign.my_application!.status_label} · 채팅에서 기업과 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${campaign.my_application!.offer_id}`)}>채팅에서 이어하기</button></div> : gate !== "eligible" ? <ParticipationGuidance gate={gate} channelId={channelId || connectedChannels[0]?.id} onConnectChannel={onConnectChannel} onConfigureChannel={onConfigureChannel} onRetry={() => setProfileRetry(value => value + 1)} /> : <>
           {failedProfileCount ? <p role="status" className="setup-notice">일부 채널의 참여 상태를 확인하지 못했습니다. 확인에 성공한 채널만 선택할 수 있습니다. <button type="button" className="inline-action" onClick={() => setProfileRetry(value => value + 1)}>다시 확인</button></p> : null}
           <form className="matching-form" onSubmit={submitApply}>

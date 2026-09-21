@@ -55,7 +55,7 @@
 .market-detail { min-width: 0; overflow-wrap: anywhere; }
 .matching-card.market-detail { border: 0; border-radius: 0; padding: 0; box-shadow: none; }
 .company-panel { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
-.company-panel h4 { margin: 0 0 8px; font-size: 14px; }
+.company-panel > summary { min-height: 44px; padding-block: 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
 .company-panel .action-list { margin-top: 12px; }
 .company-panel-actions { margin-top: 12px; }
 .request-applicants { margin-top: 22px; }

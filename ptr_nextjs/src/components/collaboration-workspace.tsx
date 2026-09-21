@@ -9,7 +9,7 @@ import { EXPIRING_OFFER_STATUSES, chatSectionKey, dDay, isPitchPending, offerSta
 import { readPinnedThreads, togglePinnedThread, writePinnedThreads } from "@/lib/chat-pins";
 import { CollabRoom, type CollabRoomActions } from "./collab-room";
 import { OfferCard, creatorFeeSummary } from "./matching-shared";
-import { Badge, EmptyState, Modal, SectionHeader, Tabs } from "./ui";
+import { Badge, EmptyState, Modal, SectionHeader, TabPanel, Tabs } from "./ui";
 import { THREAD_EVENT, notifyMenuOpen, notifyThreadChange } from "./use-url-tab";
 
 type Side = "business" | "creator";
@@ -288,7 +288,9 @@ function OfferContextPanel({ item, side, csrf, onChanged, setError, initialTab, 
     <p className="small-muted">{offer.campaign.title} · {offer.status_label}</p>
     <button type="button" className="button quiet" onClick={onDetail}>{side === "business" ? "제안 요약" : "공고 보기"}</button>
     <Tabs variant="pill" label="현황 정보" value={tab} onChange={setTab} items={[{ key: "summary", label: "요약" }, { key: "schedule", label: "일정" }, { key: "terms", label: "조건" }]} />
-    {tab === "summary" ? <ContextSummary offer={offer} side={side} /> : tab === "schedule" ? <SchedulePanel key={item.id} offer={offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /> : <ContextTerms key={item.id} offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} />}
+    <TabPanel label="현황 정보" value={tab}>
+      {tab === "summary" ? <ContextSummary offer={offer} side={side} /> : tab === "schedule" ? <SchedulePanel key={item.id} offer={offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /> : <ContextTerms key={item.id} offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} />}
+    </TabPanel>
   </>;
 }
 

@@ -86,7 +86,14 @@ function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTri
   const identity = chrome.identityName?.trim() || chrome.userName;
   const detail = identity === chrome.userName ? ROLE_LABEL[chrome.role] : chrome.userName;
   return <div className="console-account" ref={accountRef}>
-    {menuOpen ? <div className="console-menu" role="menu" aria-label="계정 메뉴">
+    {menuOpen ? <div className="console-menu" role="menu" aria-label="계정 메뉴" onKeyDown={event => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      items[next]?.focus();
+    }}>
       {navigation ? <button ref={firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" onClick={event => { onMenuOpenChange(false); if (isKeyboardActivation(event.detail)) accountButtonRef.current?.focus(); onSelect("settings", event.detail); }}>설정</button> : null}
       <button ref={navigation ? undefined : firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" disabled={chrome.busy} onClick={chrome.onLogout}>로그아웃</button>
     </div> : null}
@@ -289,7 +296,7 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children 
     };
     wideScreen.addEventListener("change", onResize);
     return () => wideScreen.removeEventListener("change", onResize);
-  }, [chrome]);
+  }, [chrome, sidebarOpen]);
 
   if (!chrome) {
     return <main id="main" className="console-entry">
