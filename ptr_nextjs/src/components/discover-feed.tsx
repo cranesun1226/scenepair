@@ -6,6 +6,7 @@ import { matchingApi, type Collaboration, type DirectoryCompany, type DiscoverIt
 import { collaborationGate, type CollaborationCheck } from "@/lib/collaboration-eligibility";
 import { isKeyboardActivation } from "@/lib/focus-origin";
 import { createSkipFirstRun } from "@/lib/skip-first-run";
+import { DISCOVER_PARAM_KEYS, currentMarketParams, readMarketParams, serializeMarketParams, writeMarketParams, type MarketUrlState } from "@/lib/market-params";
 import { PPL_TYPES, feeRangeLabel } from "@/lib/matching-options";
 import { SHARED_DATA_OPTIONS, companyReputationLabel, validateApplicationInput, validatePitchInput } from "@/lib/safety";
 import { isOpenOfferRef } from "@/lib/thread-format";
@@ -63,13 +64,14 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   const toggleFocusTarget = useRef<string | null>(null);
   const [shouldToggleScroll] = useState(createSkipFirstRun);
   const pitchAttempt = useRef<{ payload: string; key: string } | null>(null);
-  const [keyword, setKeyword] = useState("");
-  const [appliedKeyword, setAppliedKeyword] = useState("");
-  const [budgetRange, setBudgetRange] = useState<FeeRange>({ min: "", max: "" });
-  const [pplFilter, setPplFilter] = useState<string[]>([]);
-  const [ordering, setOrdering] = useState("recent");
-  const [hideContacted, setHideContacted] = useState(false);
-  const [offset, setOffset] = useState(0);
+  const [initialParams] = useState(() => typeof window === "undefined" ? null : readMarketParams(new URLSearchParams(window.location.search), ORDERINGS.map(option => option.value), "recent", PPL_TYPES.map(item => item.value)));
+  const [keyword, setKeyword] = useState(initialParams?.keyword || "");
+  const [appliedKeyword, setAppliedKeyword] = useState(initialParams?.keyword || "");
+  const [budgetRange, setBudgetRange] = useState<FeeRange>({ min: initialParams?.min || "", max: initialParams?.max || "" });
+  const [pplFilter, setPplFilter] = useState<string[]>(initialParams?.ppl || []);
+  const [ordering, setOrdering] = useState(initialParams?.ordering || "recent");
+  const [hideContacted, setHideContacted] = useState(initialParams?.hideContacted || false);
+  const [offset, setOffset] = useState(((initialParams?.page || 1) - 1) * PAGE_SIZE);
   const { selected, setSelected, detailOpen, setDetailOpen, closeDetailView } = useDetailUrl("opportunity");
   const [retry, setRetry] = useState(0);
   const [items, setItems] = useState<DiscoverItem[]>([]);
@@ -175,6 +177,35 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
     setOffset(Math.max(0, next));
     sectionRef.current?.scrollIntoView({ block: "start" });
   }
+
+  // 필터·페이지를 URL과 동기화한다. 필터 변경은 replace, 페이지 단독 이동은 push.
+  const filterSyncRef = useRef<{ filters: string; offset: number } | null>(null);
+  useEffect(() => {
+    const state: MarketUrlState = { keyword: appliedKeyword, ppl: pplFilter, min: budgetRange.min, max: budgetRange.max, ordering, hideContacted, page: Math.floor(offset / PAGE_SIZE) + 1, campaign: "" };
+    const filters = serializeMarketParams(state, "recent", false, DISCOVER_PARAM_KEYS);
+    const prev = filterSyncRef.current;
+    filterSyncRef.current = { filters, offset };
+    const url = new URL(window.location.href);
+    if (currentMarketParams(url.searchParams, DISCOVER_PARAM_KEYS) === serializeMarketParams(state, "recent", true, DISCOVER_PARAM_KEYS)) return;
+    writeMarketParams(url, state, "recent", DISCOVER_PARAM_KEYS);
+    if (prev !== null && prev.filters === filters && prev.offset !== offset) window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
+  }, [appliedKeyword, pplFilter, budgetRange, ordering, hideContacted, offset]);
+
+  useEffect(() => {
+    const sync = () => {
+      const params = readMarketParams(new URLSearchParams(window.location.search), ORDERINGS.map(option => option.value), "recent", PPL_TYPES.map(item => item.value));
+      setKeyword(params.keyword); setAppliedKeyword(params.keyword);
+      // 같은 값의 새 배열·객체는 리렌더·재조회를 일으키므로 건너뛴다.
+      setPplFilter(previous => JSON.stringify(previous) === JSON.stringify(params.ppl) ? previous : params.ppl);
+      setBudgetRange(previous => previous.min === params.min && previous.max === params.max ? previous : { min: params.min, max: params.max });
+      setOrdering(params.ordering);
+      setHideContacted(params.hideContacted);
+      setOffset((params.page - 1) * PAGE_SIZE);
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
 
   useEffect(() => {
     if (loading || detailOpen || !pageTurnRef.current) return;

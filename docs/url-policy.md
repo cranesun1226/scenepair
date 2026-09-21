@@ -17,6 +17,7 @@
 | `request` | 선택 | 기업 `company` | `<uuid>` |
 | `opportunity` | 선택 | 크리에이터 `market` | `campaign:<uuid>` \| `company:<id>` |
 | `creator` | 선택 | 기업 `creators` | `<channelUuid>:<pplType>` |
+| `q`·`ppl`·`min`·`max`·`sort`·`hide`·`page` | 선호 | 크리에이터 `market` | 검색어·PPL 다중·금액·정렬·진행중제외·1-based 페이지 |
 | `notice` | 일회성 | 전체 | 소비 후 즉시 삭제 |
 
 소유권은 `CONSOLE_NAV`·`TAB_SELECTION_PARAMS`(`ptr_nextjs/src/lib/console-nav.ts`)가
@@ -25,6 +26,8 @@
 ## 히스토리 규칙
 
 - 탭·서브탭 전환: `pushState`. 뒤로가기는 이전 탭으로 돌아간다.
+- 탐색 필터 변경: `replaceState`. 페이지 단독 이동: `pushState`로 뒤로가기에
+  남긴다. 필터·페이지는 선호라 탭을 옮겨도 유지하고 복귀 시 복원한다.
 - 목록→상세 진입(탐색 상세, 채팅방 첫 선택): `pushState`.
   상세→상세 이동(기업↔캠페인 드릴, 채팅방 갈아타기): `replaceState`.
 - 닫기·목록 복귀 버튼: 진입 때 push했으면 `history.back()`, 직접 URL 진입이면
