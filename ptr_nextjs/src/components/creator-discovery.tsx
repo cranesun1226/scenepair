@@ -34,6 +34,8 @@ function isOpenProposal(ref: BusinessCreator["my_proposal"]) {
 
 export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: { campaigns: Campaign[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void }) {
   const sectionRef = useRef<HTMLElement>(null);
+  const countRef = useRef<HTMLParagraphElement>(null);
+  const pageTurnRef = useRef(false);
   const toggleFocusTarget = useRef<string | null>(null);
   const [shouldToggleScroll] = useState(createSkipFirstRun);
   const [keyword, setKeyword] = useState("");
@@ -77,6 +79,19 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
   function resetPage() {
     toggleFocusTarget.current = null; setOffset(0); setDetailOpen(false);
   }
+
+  /** 페이지 이동은 목록 상단에서 시작한다. 건수 포커스는 로딩 완료 후 잡는다. */
+  function goPage(next: number) {
+    pageTurnRef.current = true;
+    setOffset(Math.max(0, next));
+    sectionRef.current?.scrollIntoView({ block: "start" });
+  }
+
+  useEffect(() => {
+    if (loading || detailOpen || !pageTurnRef.current) return;
+    pageTurnRef.current = false;
+    countRef.current?.focus({ preventScroll: true });
+  }, [loading, detailOpen]);
 
   function pick(row: BusinessCreator, detail: number) {
     toggleFocusTarget.current = isKeyboardActivation(detail) ? ".market-detail .market-back" : null;
@@ -207,7 +222,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
         </form>}
       </article>}
     </> : creators.length ? <div className="market-list" role="group" aria-label="협업 가능 크리에이터 목록">
-      <p className="small-muted">유형별 협업 조건 {number(total)}건</p>
+      <p className="small-muted" ref={countRef} tabIndex={-1}>유형별 협업 조건 {number(total)}건</p>
       {creators.map(row => <button key={rowKey(row)} type="button" disabled={busy} data-market-key={rowKey(row)} className="market-item market-item--with-thumb" onClick={event => pick(row, event.detail)}>
         {row.thumbnail ? <img className="channel-thumbnail market-row-thumb" src={row.thumbnail} alt="" width={40} height={40} /> : <span className="market-row-thumb" aria-hidden="true" />}
         <span className="market-row-main">
@@ -221,10 +236,10 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
         </span>
       </button>)}
       <nav className="market-pagination" aria-label="크리에이터 페이지">
-        <button className="button quiet" disabled={busy || offset === 0} onClick={() => setOffset(previous => Math.max(0, previous - PAGE_SIZE))}>이전</button>
+        <button className="button quiet" disabled={busy || offset === 0} onClick={() => goPage(offset - PAGE_SIZE)}>이전</button>
         <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>
-        <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => setOffset(previous => previous + PAGE_SIZE)}>다음</button>
+        <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => goPage(offset + PAGE_SIZE)}>다음</button>
       </nav>
-    </div> : error ? <button className="button quiet" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button> : <div className="empty-report"><p>조건에 맞는 크리에이터가 없습니다.</p>{offset > 0 ? <button className="button quiet" onClick={() => setOffset(0)}>첫 페이지로</button> : <p>새 크리에이터가 협업에 참여하면 이곳에 표시됩니다.</p>}</div>}
+    </div> : error ? <button className="button quiet" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button> : <div className="empty-report"><p>조건에 맞는 크리에이터가 없습니다.</p>{offset > 0 ? <button className="button quiet" onClick={() => goPage(0)}>첫 페이지로</button> : <p>새 크리에이터가 협업에 참여하면 이곳에 표시됩니다.</p>}</div>}
   </section>;
 }
