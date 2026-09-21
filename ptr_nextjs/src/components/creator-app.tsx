@@ -7,11 +7,12 @@ import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-
 import { DiscoverFeed } from "./discover-feed";
 import { CreatorMatching } from "./creator-matching";
 import { CreatorOnboardingModal } from "./creator-onboarding";
-import { CollaborationWorkspace } from "./collaboration-workspace";
+import { ChatMain, ChatPanelList, useThreadId } from "./collaboration-workspace";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { needsMatchingOnboarding, onboardingChannelId } from "@/lib/creator-onboarding";
 import { parseCreatorPeriod, readCreatorChannel } from "@/lib/creator-preferences";
 import { CreatorVerificationGate } from "./creator-gate";
+import { useWorkspaceRefresh } from "./use-workspace-refresh";
 import { RoleEntry } from "./role-entry";
 import { OAuthForm } from "./youtube-connect";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
@@ -65,6 +66,8 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
     ]);
     if (!signal?.aborted) { setOffers(proposals.offers); setNotifications(alerts.notifications); setNotificationsHasMore(alerts.has_more); setUnreadCount(alerts.unread_count); }
   }
+
+  useWorkspaceRefresh(workspaceReady && !!session?.verified && !busy && !bellOpen, loadWorkspace);
 
   async function loadMoreNotifications() {
     const last = notifications[notifications.length - 1];
@@ -211,12 +214,17 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
     setTab(nextTab);
   }
 
+  const threadId = useThreadId();
+
   function openThread(id: string) {
     setError("");
     const url = new URL(window.location.href);
+    // 채팅 탭 안의 방 갈아타기는 히스토리를 늘리지 않는다. 첫 진입만 push한다.
+    const roomSwitch = url.searchParams.get("tab") === "workspace" && url.searchParams.has("thread");
     url.searchParams.set("thread", id); url.searchParams.set("tab", "workspace");
     pruneSelectionsForTab(url, "creator", "workspace");
-    pushUrlOnce(url);
+    if (roomSwitch) window.history.replaceState(null, "", url);
+    else pushUrlOnce(url);
     notifyThreadChange();
     setTab("workspace");
   }
@@ -274,7 +282,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
     onOpenNotification: item => openNotification(item.target),
     onLogout: () => void act("auth/logout/", {}, true),
     navigation: connecting ? undefined : { value: tab, onChange: key => { setTab(key); setError(""); } },
-  } : undefined}>
+  } : undefined} panel={!connecting && workspaceReady ? <ChatPanelList side="creator" offers={offers} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="influencer" role={session.user ? "creator" : null} />
     {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
       {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
@@ -282,7 +290,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
         <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="button quiet" href="/">채팅으로 돌아가기</a>
       </section> : <>
-        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setTab("channel"); setSub("profile"); }} onMarket={() => setTab("market")} />) : null}
+        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setTab("channel"); setSub("profile"); }} onMarket={() => setTab("market")} />) : null}
         {tab === "market" ? <DiscoverFeed channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); setSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); setSub("profile"); }} /> : null}
 
         {tab === "channel" ? <>
@@ -333,7 +341,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
               { key: "video", title: "영상", format: id => videos.find(v => v.youtube_id === id)?.title || String(id) },
               { key: "engagedViews", title: "기간 내 유효 조회수", format: v => number(v) }, { key: "views", title: "기간 내 조회수", format: v => number(v) },
             ]} />
-          </> : sub === "audience" ? <AudienceReports reports={reports} /> : <section className="report-section"><SectionHeader title="영상" actions={<InfoTip label="영상 통계 기준">최근 공개 영상부터 50개씩 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</InfoTip>} />
+          </> : sub === "audience" ? <AudienceReports reports={reports} /> : <section className="report-section"><SectionHeader title="영상 목록" actions={<InfoTip label="영상 통계 기준">최근 공개 영상부터 50개씩 · YouTube 공개 누적 통계 · 선택한 분석 기간과 별개입니다.</InfoTip>} />
             {videos.length ? <><div className="table-scroll" tabIndex={0} aria-label="최근 공개 영상 표"><table><thead><tr><th>영상</th><th>게시일</th><th>길이</th><th>누적 조회수</th><th>좋아요</th><th>댓글</th></tr></thead><tbody>{videos.map(v => <tr key={v.youtube_id}><td><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.youtube_id)}`} target="_blank" rel="noreferrer">{v.title}</a><small className="video-date">수집 {timestamp(v.collected_at)}</small></td><td>{v.published_at?.slice(0, 10)}</td><td>{v.duration?.replace("PT", "").replace("H", "시간 ").replace("M", "분 ").replace("S", "초")}</td><td>{number(v.view_count)}</td><td>{number(v.like_count)}</td><td>{number(v.comment_count)}</td></tr>)}</tbody></table></div>{videosHasMore ? <div className="form-actions"><button type="button" className="button quiet" disabled={videosLoadingMore} onClick={() => void loadMoreVideos()}>{videosLoadingMore ? "불러오는 중…" : "더 보기"}</button></div> : null}</> : <EmptyState title="확인된 공개 영상이 없습니다" description="채널에 공개 영상이 등록되면 이곳에 표시됩니다." />}
           </section>}</div>}
         </> : null}

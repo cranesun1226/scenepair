@@ -4,7 +4,7 @@
 
 ## 배포 전
 
-PR의 전체 diff를 검토하고 GitHub Actions가 아닌 로컬 Docker 환경에서 다음 검사를 모두 통과시킨다.
+GitHub Actions가 아닌 로컬 Docker 환경에서 다음 검사를 모두 통과시킨다.
 
 ```bash
 just check

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dDay, isOpenOfferRef, isPitchPending, offerStage, timeAgo } from "../src/lib/thread-format.ts";
+import { chatSectionKey, dDay, isOpenOfferRef, isPitchPending, offerStage, timeAgo } from "../src/lib/thread-format.ts";
 
 const NOW = new Date("2026-09-18T12:00:00+09:00").getTime();
 
@@ -54,6 +54,24 @@ test("수락 전 역제안만 채팅 최하위 그룹으로 묶는다", () => {
   assert.equal(isPitchPending({ ...live, expires_at: new Date(NOW - 1000).toISOString() }, NOW), false);
   assert.equal(isPitchPending({ ...live, campaign: { status: "CLOSED" } }, NOW), false);
   assert.equal(isPitchPending(null, NOW), false);
+});
+
+test("패널 섹션은 내 차례·진행 중·검토 대기·종료로 배정한다", () => {
+  const live = new Date(NOW + 86_400_000).toISOString();
+  const past = new Date(NOW - 1000).toISOString();
+  const offer = (status, expires_at = live, campaign = "RECEIVED") => ({ status, expires_at, campaign: { status: campaign } });
+  assert.equal(chatSectionKey(offer("CONFIRMED"), "creator", "creator", NOW), "mine");
+  assert.equal(chatSectionKey(offer("APPLIED"), "creator", "creator", NOW), "mine");
+  assert.equal(chatSectionKey(offer("CONFIRMED"), "business", "creator", NOW), "progressing");
+  assert.equal(chatSectionKey(offer("SELECTED"), "operator", "business", NOW), "progressing");
+  assert.equal(chatSectionKey(offer("APPLIED"), "business", "creator", NOW), "pending");
+  assert.equal(chatSectionKey(offer("SENT"), "creator", "business", NOW), "pending");
+  assert.equal(chatSectionKey(offer("DRAFT"), "operator", "creator", NOW), "pending");
+  assert.equal(chatSectionKey(offer("DECLINED"), "creator", "creator", NOW), "history");
+  assert.equal(chatSectionKey(offer("WITHDRAWN"), "business", "business", NOW), "history");
+  assert.equal(chatSectionKey(offer("APPLIED", past), "creator", "creator", NOW), "history");
+  assert.equal(chatSectionKey(offer("CONFIRMED", live, "CLOSED"), "creator", "creator", NOW), "history");
+  assert.equal(chatSectionKey(offer("CONFIRMED", live, "COMPLETED"), "business", "business", NOW), "history");
 });
 
 test("접촉 중 판정은 서버와 같은 기한형 4상태를 쓴다", () => {

@@ -13,6 +13,13 @@ export function notifyThreadChange() {
   window.dispatchEvent(new Event(THREAD_EVENT));
 }
 
+/** 모바일 드로어를 여는 내부 이벤트. 채팅 메인의 목록 복귀가 쓴다. */
+export const MENU_OPEN_EVENT = "porturun:open-menu";
+
+export function notifyMenuOpen() {
+  window.dispatchEvent(new Event(MENU_OPEN_EVENT));
+}
+
 /** 조합된 URL을 단일 push로 반영한다. 이미 같은 주소면 히스토리를 늘리지 않는다. */
 export function pushUrlOnce(url: URL) {
   if (url.href !== window.location.href) window.history.pushState(null, "", url);
@@ -41,7 +48,11 @@ export function useUrlTab(parameter: string, allowed: readonly string[], fallbac
     url.searchParams.set(parameter, next);
     // 탭이 실제로 바뀔 때만 다른 탭의 선택을 정리한다. 같은 탭 클릭은 손대지 않는다.
     if (changed && options?.pruneSelections) pruneSelectionsForTab(url, options.pruneSelections, next);
-    if (changed) window.history.pushState(null, "", url);
+    if (changed) {
+      window.history.pushState(null, "", url);
+      // 선택 정리가 스레드를 지웠을 수 있으므로 패널·메인 구독자에게도 알린다.
+      notifyThreadChange();
+    }
     window.scrollTo({ top: 0, behavior: "instant" });
     setValue(next);
   }

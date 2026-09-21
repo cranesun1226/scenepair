@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Image from "next/image";
 import logo from "../../public/brand/logo-color.webp";
-import symbol from "../../public/brand/symbol-color.png";
 import type { MatchingNotification } from "@/lib/matching-api";
 import { CONSOLE_NAV, consoleAllowedKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
 import { isKeyboardActivation } from "@/lib/focus-origin";
 import { consumeNoticeParam } from "@/lib/url-notice";
 import { NotificationBell } from "./matching-shared";
+import { MENU_OPEN_EVENT, THREAD_EVENT } from "./use-url-tab";
 import { BlockList } from "./safety-report";
 import { ConfirmDialog, LegalNotice } from "./ui";
 
@@ -18,6 +18,9 @@ export const APP_TAB_KEYS: Record<ConsoleRole, string[]> = {
 };
 
 const ROLE_LABEL: Record<ConsoleRole, string> = { creator: "인플루언서", business: "광고주" };
+
+/** 데스크톱 패널 접힘 유지 키. 기기별 localStorage에만 둔다. */
+const PANEL_COLLAPSED_KEY = "porturun:panel-collapsed";
 
 function initials(name: string) {
   const clean = name.trim();
@@ -83,7 +86,14 @@ function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTri
   const identity = chrome.identityName?.trim() || chrome.userName;
   const detail = identity === chrome.userName ? ROLE_LABEL[chrome.role] : chrome.userName;
   return <div className="console-account" ref={accountRef}>
-    {menuOpen ? <div className="console-menu" role="menu" aria-label="계정 메뉴">
+    {menuOpen ? <div className="console-menu" role="menu" aria-label="계정 메뉴" onKeyDown={event => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      items[next]?.focus();
+    }}>
       {navigation ? <button ref={firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" onClick={event => { onMenuOpenChange(false); if (isKeyboardActivation(event.detail)) accountButtonRef.current?.focus(); onSelect("settings", event.detail); }}>설정</button> : null}
       <button ref={navigation ? undefined : firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" disabled={chrome.busy} onClick={chrome.onLogout}>로그아웃</button>
     </div> : null}
@@ -123,15 +133,18 @@ export function SessionLoading({ error, label }: { error?: string; label: string
   </main>;
 }
 
-/** 사이드바 우선 콘솔 셸: 고정 사이드바 + 스크롤 메인 컬럼. */
-export function AppShell({ wide = false, alert, status, chrome, children }: {
+/** 좌측 패널 + 메인 2영역 셸. 상단바 없이 패널에 기능·채팅·계정을 둔다. */
+export function AppShell({ wide = false, alert, status, chrome, panel, children }: {
   wide?: boolean;
   alert?: string;
   status?: string;
   chrome?: AppChrome;
+  /** 좌측 패널의 채팅 목록 슬롯. 앱이 ChatPanelList를 내려준다. */
+  panel?: ReactNode;
   children: ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [bellPlacement, setBellPlacement] = useState<"panel" | "rail" | "mobile">("panel");
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const scrimRef = useRef<HTMLButtonElement>(null);
@@ -145,15 +158,77 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
   const firstMenuItemRef = useRef<HTMLButtonElement>(null);
   const navigation = chrome?.navigation;
   const role = chrome?.role;
-  const sections = role ? CONSOLE_NAV[role] : [];
+  /** 설정은 아바타 메뉴로만 진입한다. tab 키·URL은 그대로 둔다. */
+  const sections = role ? CONSOLE_NAV[role].filter(section => section.id !== "settings") : [];
   const meta = role && navigation ? consoleTabMeta(role, navigation.value) : undefined;
+  const [collapsed, setCollapsed] = useState(false);
+  // 저장된 접힘은 마운트 후 반영한다. SSR과 첫 렌더를 펼침으로 일치시킨다.
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(PANEL_COLLAPSED_KEY) === "1") setCollapsed(true);
+    } catch {
+      // 저장 차단 환경은 펼침으로 둔다.
+    }
+  }, []);
+
+  function toggleCollapsed() {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      if (next) window.localStorage.setItem(PANEL_COLLAPSED_KEY, "1");
+      else window.localStorage.removeItem(PANEL_COLLAPSED_KEY);
+    } catch {
+      // 저장 차단 환경은 메모리 상태로만 유지한다.
+    }
+  }
+
+  const searchFocusPending = useRef(false);
+
+  function expandAndSearch() {
+    searchFocusPending.current = true;
+    if (window.matchMedia("(max-width: 920px)").matches) {
+      sidebarViaKeyboard.current = false;
+      setSidebarOpen(true);
+    }
+    if (collapsed) toggleCollapsed();
+    if (!collapsed && (!window.matchMedia("(max-width: 920px)").matches || sidebarOpen)) {
+      searchFocusPending.current = false;
+      sidebarRef.current?.querySelector<HTMLInputElement>(".chat-search input")?.focus();
+    }
+  }
+
+  useEffect(() => {
+    if (!searchFocusPending.current || collapsed) return;
+    if (window.matchMedia("(max-width: 920px)").matches && !sidebarOpen) return;
+    searchFocusPending.current = false;
+    sidebarRef.current?.querySelector<HTMLInputElement>(".chat-search input")?.focus();
+  }, [collapsed, sidebarOpen]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!panel || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "k") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, [contenteditable="true"], dialog[open]')) return;
+      event.preventDefault();
+      expandAndSearch();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  });
+
+  useEffect(() => {
+    if (!sidebarOpen || window.matchMedia("(min-width: 921px)").matches) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
+  }, [sidebarOpen]);
 
   useEffect(() => {
     if (!sidebarOpen) return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") { sidebarViaKeyboard.current = true; setSidebarOpen(false); return; }
+      if (event.key === "Escape") { if (chrome?.bellOpen || menuOpen) return; sidebarViaKeyboard.current = true; setSidebarOpen(false); return; }
       if (event.key !== "Tab") return;
-      const sidebarItems = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') || []);
+      const sidebarItems = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled])') || []);
       const items = [...sidebarItems, ...(scrimRef.current ? [scrimRef.current] : [])]
         .filter(item => item.getClientRects().length > 0 && getComputedStyle(item).visibility !== "hidden");
       const first = items[0];
@@ -168,10 +243,10 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [sidebarOpen]);
+  }, [sidebarOpen, chrome?.bellOpen, menuOpen]);
 
   // 드로어·메뉴의 자동 포커스는 키보드 조작 때만 수행한다. 터치·마우스로 열 때
-  // 프로그램 포커스를 옮기면 :focus-visible 링(초록 테두리)이 잔상으로 남는다.
+  // 프로그램 포커스를 옮기면 :focus-visible 링(검정 테두리)이 잔상으로 남는다.
   useEffect(() => {
     if (sidebarOpen && sidebarViaKeyboard.current) firstNavButtonRef.current?.focus();
   }, [sidebarOpen]);
@@ -202,6 +277,27 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
     return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onKeyDown); };
   }, [menuOpen]);
 
+  // 패널·알림에서 방을 고르면 모바일 드로어를 닫는다. 데스크톱 고정 패널에는 영향이 없다.
+  // 채팅 메인의 목록 복귀는 반대로 드로어를 열어 방 목록을 보여준다.
+  useEffect(() => {
+    function close() { setSidebarOpen(false); }
+    function open() { setSidebarOpen(true); }
+    window.addEventListener(THREAD_EVENT, close);
+    window.addEventListener(MENU_OPEN_EVENT, open);
+    return () => { window.removeEventListener(THREAD_EVENT, close); window.removeEventListener(MENU_OPEN_EVENT, open); };
+  }, []);
+
+  useEffect(() => {
+    const wideScreen = window.matchMedia("(min-width: 921px)");
+    const onResize = () => {
+      if (wideScreen.matches) setSidebarOpen(false);
+      else if (!sidebarOpen && sidebarRef.current?.contains(document.activeElement)) menuButtonRef.current?.focus();
+      chrome?.onBellOpenChange(false);
+    };
+    wideScreen.addEventListener("change", onResize);
+    return () => wideScreen.removeEventListener("change", onResize);
+  }, [chrome, sidebarOpen]);
+
   if (!chrome) {
     return <main id="main" className="console-entry">
       <div className="console-entry-brand">
@@ -224,13 +320,20 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
     navigation?.onChange(key);
   }
 
-  return <div className="console">
+  const bell = (placement: typeof bellPlacement) => <NotificationBell items={chrome.notifications} unread={chrome.unread} busy={chrome.busy} open={chrome.bellOpen && bellPlacement === placement} hasMore={chrome.notificationsHasMore} loadingMore={chrome.notificationsLoadingMore} onLoadMore={chrome.onLoadMoreNotifications} onOpenChange={open => { if (open) setBellPlacement(placement); chrome.onBellOpenChange(open); }} onRead={chrome.onReadNotification} onOpen={chrome.onOpenNotification} />;
+  const railIdentity = chrome.identityName?.trim() || chrome.userName;
+  return <div className={`console${collapsed ? " collapsed" : ""}`}>
     <aside ref={sidebarRef} className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
-      <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
-        <Image src={symbol} alt="" className="console-brand-symbol" priority sizes="30px" />
-        <span className="console-brand-text">Porturun</span>
-      </a>
-      {navigation ? <nav className="console-nav" aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
+      <div className="console-brand-row">
+        <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
+          <Image src={logo} alt="" className="console-brand-logo" priority sizes="112px" />
+        </a>
+        {bell("panel")}
+        <button type="button" className="console-collapse" aria-label="패널 접기" aria-pressed={collapsed} title="패널 접기" onClick={toggleCollapsed}>
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M9 4v12" /><path d="m13.5 10-2 2 2 2" /></svg>
+        </button>
+      </div>
+      {navigation ? <nav className={`console-nav${panel ? "" : " console-nav--fill"}`} aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
         {sections.map(section => <div className="console-nav-section" key={section.id}>
           <h2 className="visually-hidden">{section.label}</h2>
           {section.items.map((item, itemIndex) => {
@@ -245,18 +348,40 @@ export function AppShell({ wide = false, alert, status, chrome, children }: {
           })}
         </div>)}
       </nav> : null}
+      {panel ? <div className="console-panel-scroll">{panel}</div> : null}
       <AccountMenu chrome={chrome} navigation={navigation} menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} onMenuTriggerDetail={detail => { menuViaKeyboard.current = isKeyboardActivation(detail); }} accountRef={accountRef} accountButtonRef={accountButtonRef} firstMenuItemRef={firstMenuItemRef} onSelect={select} />
     </aside>
+    {navigation && role ? <nav className="console-rail" aria-label={`${ROLE_LABEL[role]} 빠른 메뉴`}>
+      <button type="button" className="console-rail-button" aria-label="패널 펼치기" title="패널 펼치기" onClick={toggleCollapsed}>
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M9 4v12" /><path d="m11.5 10 2 2-2 2" /></svg>
+      </button>
+      <button type="button" className="console-rail-button" aria-label="채팅 검색" title="채팅 검색" onClick={expandAndSearch}>
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.2" /><path d="m13.2 13.2 3.3 3.3" /></svg>
+      </button>
+      {sections.flatMap(section => section.items).map(item => {
+        const active = navigation.value === item.key;
+        const badge = item.key === "workspace" && chrome.unread > 0 ? chrome.unread : 0;
+        return <button key={item.key} type="button" className="console-rail-button" aria-label={item.label} title={item.label} aria-current={active ? "page" : undefined} onClick={event => select(item.key, event.detail)}>
+          <NavIcon tabKey={item.key} />
+          {badge > 0 ? <span className="console-rail-badge" aria-hidden="true">{badge > 9 ? "9+" : badge}</span> : null}
+        </button>;
+      })}
+      <span className="console-rail-spacer" aria-hidden="true" />
+      {bell("rail")}
+      <button type="button" className="console-rail-avatar" aria-label="패널 펼치기" title={railIdentity} onClick={toggleCollapsed}>
+        {chrome.avatarUrl ? <img className="console-avatar-photo" src={chrome.avatarUrl} alt="" width={34} height={34} /> : <span className="console-avatar" aria-hidden="true">{initials(railIdentity)}</span>}
+      </button>
+    </nav> : null}
     {sidebarOpen ? <button ref={scrimRef} type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(false); }} /> : null}
-    <main id="main" className="console-main">
+    <main id="main" className="console-main" inert={sidebarOpen}>
       <h1 className="visually-hidden">Porturun {ROLE_LABEL[chrome.role]} 콘솔</h1>
-      <div className="console-topbar">
+      <div className="console-mininav">
         <button type="button" ref={menuButtonRef} className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(true); }}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" /></svg>
         </button>
-        {meta ? <span className="console-topbar-title">{meta.label}<small>{meta.caption}</small></span> : null}
-        <div className="console-topbar-actions">
-          <NotificationBell items={chrome.notifications} unread={chrome.unread} busy={chrome.busy} open={chrome.bellOpen} hasMore={chrome.notificationsHasMore} loadingMore={chrome.notificationsLoadingMore} onLoadMore={chrome.onLoadMoreNotifications} onOpenChange={chrome.onBellOpenChange} onRead={chrome.onReadNotification} onOpen={chrome.onOpenNotification} />
+        {meta ? <span className="console-mininav-title">{meta.label}</span> : null}
+        <div className="console-mininav-actions">
+          {bell("mobile")}
         </div>
       </div>
       <div className={`console-content${wide ? " console-content--wide" : ""}`}>

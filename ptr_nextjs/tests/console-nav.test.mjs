@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CONSOLE_DEFAULT_TAB, CONSOLE_HIDDEN_TABS, CONSOLE_NAV, TAB_SELECTION_PARAMS, consoleAllowedKeys, consoleTabKeys, consoleTabMeta, isConsoleTab, pruneSelectionsForTab } from "../src/lib/console-nav.ts";
 
-test("양 역할의 기본 탭은 탐색이다", () => {
-  assert.deepEqual(CONSOLE_DEFAULT_TAB, { creator: "market", business: "creators" });
+test("양 역할의 기본 탭은 채팅이다", () => {
+  assert.deepEqual(CONSOLE_DEFAULT_TAB, { creator: "workspace", business: "workspace" });
   assert.ok(consoleTabKeys("creator").includes(CONSOLE_DEFAULT_TAB.creator));
   assert.ok(consoleTabKeys("business").includes(CONSOLE_DEFAULT_TAB.business));
 });
 
 test("기존 서비스 탭이 사이드바에 빠짐없이 담긴다", () => {
-  assert.deepEqual(consoleTabKeys("creator"), ["market", "workspace", "channel", "settings"]);
-  assert.deepEqual(consoleTabKeys("business"), ["creators", "workspace", "company", "settings"]);
+  assert.deepEqual(consoleTabKeys("creator"), ["workspace", "market", "channel", "settings"]);
+  assert.deepEqual(consoleTabKeys("business"), ["workspace", "creators", "company", "settings"]);
 });
 
 test("섹션 안에서 탭 키가 중복되지 않는다", () => {

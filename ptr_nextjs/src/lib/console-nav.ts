@@ -15,15 +15,15 @@ export type ConsoleNavSection = {
   items: ConsoleNavItem[];
 };
 
-/** 역할별 랜딩 탭. 사이드바 첫 항목(탐색)과 일치시킨다. */
-export const CONSOLE_DEFAULT_TAB: Record<ConsoleRole, string> = { creator: "market", business: "creators" };
+/** 역할별 랜딩 탭. 패널 첫 항목(채팅)과 일치시킨다. */
+export const CONSOLE_DEFAULT_TAB: Record<ConsoleRole, string> = { creator: "workspace", business: "workspace" };
 
 export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
   creator: [
     {
       id: "collab", label: "협업", items: [
-        { key: "market", label: "탐색", caption: "협업할 캠페인을 탐색하고 지원" },
         { key: "workspace", label: "채팅", caption: "제안·협의 채팅방" },
+        { key: "market", label: "탐색", caption: "협업할 캠페인을 탐색하고 지원" },
         { key: "channel", label: "채널", caption: "조건·성과·시청자·연결 관리" },
       ],
     },
@@ -36,8 +36,8 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
   business: [
     {
       id: "collab", label: "협업", items: [
-        { key: "creators", label: "탐색", caption: "협업할 크리에이터를 탐색하고 제안" },
         { key: "workspace", label: "채팅", caption: "크리에이터와 협의 채팅방" },
+        { key: "creators", label: "탐색", caption: "협업할 크리에이터를 탐색하고 제안" },
         { key: "company", label: "기업", caption: "기업 정보·인증·의뢰 관리" },
       ],
     },
@@ -73,7 +73,7 @@ export function isConsoleTab(role: ConsoleRole, key: string): boolean {
   return consoleTabKeys(role).includes(key);
 }
 
-/** 상단 바와 문서 제목에 쓰는 탭 메타데이터를 찾는다. */
+/** 모바일 최소 내비 제목에 쓰는 탭 메타데이터를 찾는다. */
 export function consoleTabMeta(role: ConsoleRole, key: string): ConsoleNavItem | undefined {
   return CONSOLE_NAV[role].flatMap(section => section.items).find(item => item.key === key);
 }

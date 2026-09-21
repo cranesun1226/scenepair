@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from "react";
 import { timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type QuickPhrase, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
 import { BlockButton, ReportButton } from "./safety-report";
-import { Badge, EmptyState, LoadingBlock } from "./ui";
+import { Badge, EmptyState, LoadingBlock, Modal } from "./ui";
 
 const STEPS: { key: string; label: string }[] = [
   { key: "NONE", label: "조건 협의" },
@@ -69,7 +69,9 @@ function messageFiles(message: RoomMessage): RoomFile[] {
   return Array.isArray(files) ? (files as RoomFile[]) : [];
 }
 
-export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; side: "business" | "creator"; csrf: string; onChanged?: () => Promise<void> }) {
+export type CollabRoomActions = { openAction: (key: string) => boolean };
+
+export function CollabRoom({ offer, side, csrf, onChanged, actionRef }: { offer: Offer; side: "business" | "creator"; csrf: string; onChanged?: () => Promise<void>; actionRef?: Ref<CollabRoomActions> }) {
   const [room, setRoom] = useState<Room>();
   const [text, setText] = useState("");
   const [files, setFiles] = useState<RoomFile[]>([]);
@@ -243,21 +245,32 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
     } catch (e) { setError((e as Error).message); }
   }
 
+  useImperativeHandle(actionRef, () => ({
+    openAction(key) {
+      if (!room || busy) return false;
+      const action = key === "submit_work" ? room.actions.find(item => ["submit_plan", "submit_draft"].includes(item)) : key;
+      if (!action || !room.actions.includes(action)) return false;
+      if (!["share_brief", "submit_plan", "submit_draft", "report_live", "verify_live", "report_settlement", "review", "acknowledge_brief", "confirm_settlement"].includes(action)) return false;
+      setForm(action);
+      return true;
+    },
+  }), [room, busy]);
+
   if (!room) return <LoadingBlock label="채팅방을 불러오고 있습니다…" />;
 
   const stepIndex = Math.max(0, STEPS.findIndex(step => step.key === room.progress));
-  const dockActions = room.actions.filter(action => ACTION_LABELS[action]);
+  const dockActions = room.actions.filter(action => ACTION_LABELS[action] && !(actionRef && offer.next_action.actor === side && action === offer.next_action.key));
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
 
   return <section className="collab-room" aria-label="채팅방">
-    <div className="room-progress">
+    <details className="room-progress"><summary>진행 단계 · 대화 관리</summary>
       <ol className="stepper" aria-label="진행 단계">
         {STEPS.map((step, index) => <li key={step.key} className={index < stepIndex ? "done" : index === stepIndex ? "current" : ""}>{step.label}</li>)}
       </ol>
       {!live ? <span className="room-live-note" role="status">실시간 연결을 다시 시도하고 있습니다</span> : null}
       <ReportButton offerId={offer.id} side={side} csrf={csrf} />
       <BlockButton offerId={offer.id} side={side} csrf={csrf} />
-    </div>
+    </details>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     <div className="room-messages ph-no-capture" ref={scrollRef}>
       {room.has_more ? <button type="button" className="room-older" disabled={busy} onClick={() => void loadOlder()}>이전 메시지 더 보기</button> : null}
@@ -270,11 +283,18 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
         ? <button key={action} className="button quiet" disabled={busy} onClick={() => void act(action)}>{ACTION_LABELS[action]}</button>
         : <button key={action} className={form === action ? "button primary" : "button quiet"} disabled={busy} onClick={() => setForm(form === action ? "" : action)}>{ACTION_LABELS[action]}</button>)}
     </div> : null}
+    {form ? <Modal title={ACTION_LABELS[form] || "제작물 검수"} onClose={() => { if (!busy) setForm(""); }}>
+      {error ? <div role="alert" className="notice">{error}</div> : null}
     {form === "share_brief" ? <BriefForm busy={busy} onSubmit={data => void act("share_brief", data)} /> : null}
     {form === "submit_plan" || form === "submit_draft" ? <SubmitForm kind={form === "submit_plan" ? "PLAN" : "DRAFT"} busy={busy} onSubmit={data => void act("submit_work", { kind: form === "submit_plan" ? "PLAN" : "DRAFT", ...data })} /> : null}
     {form === "report_live" ? <LiveForm busy={busy} onSubmit={data => void act("report_live", data)} /> : null}
     {form === "verify_live" ? <VerifyForm busy={busy} onSubmit={data => void act("verify_live", data)} /> : null}
     {form === "report_settlement" ? <SettleForm busy={busy} onSubmit={data => void act("report_settlement", data)} /> : null}
+      {["review", "acknowledge_brief", "confirm_settlement"].includes(form) ? <>
+        <RoomState room={room} side={side} busy={busy} onAct={act} expanded />
+        {form !== "review" ? <button type="button" className="button primary" disabled={busy} onClick={() => void act(form)}>{ACTION_LABELS[form]}</button> : null}
+      </> : null}
+    </Modal> : null}
     {room.open ? <form className="room-composer" onSubmit={send}>
       <div className="composer-tools">
         <button type="button" className="button quiet" disabled={busy || files.length >= 5} onClick={() => fileInputRef.current?.click()}>파일 첨부</button>
@@ -297,7 +317,7 @@ export function CollabRoom({ offer, side, csrf, onChanged }: { offer: Offer; sid
         </ul> : null}
         <textarea aria-label="메시지 입력" maxLength={5000} rows={2} placeholder="메시지를 입력하세요" value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
       </div>
-      <button className="button primary" type="submit" disabled={busy || (!text.trim() && !files.length)}>보내기</button>
+      <button className="button primary" type="submit" disabled={busy || (!text.trim() && !files.length)} aria-label="보내기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg></button>
     </form> : <p className="small-muted">종료된 협업입니다. 대화 내용은 기록으로 보관됩니다.</p>}
   </section>;
 }
@@ -322,12 +342,12 @@ function CardMessage({ message }: { message: RoomMessage }) {
   </div>;
 }
 
-function RoomState({ room, side, busy, onAct }: { room: Room; side: "business" | "creator"; busy: boolean; onAct: (action: string, data?: Record<string, unknown>) => void }) {
+function RoomState({ room, side, busy, onAct, expanded = false }: { room: Room; side: "business" | "creator"; busy: boolean; onAct: (action: string, data?: Record<string, unknown>) => void; expanded?: boolean }) {
   const { brief, submissions, publication, settlement } = room;
   if (!brief && !submissions.length && !publication && !settlement) return null;
   const canResolve = side === "creator" && room.actions.includes("resolve_comment");
   const canReview = side === "business" && room.actions.includes("review");
-  return <details className="room-state">
+  return <details className="room-state" open={expanded || undefined}>
     <summary>진행 현황 · {room.progress_label}</summary>
     {brief ? <section className="state-block">
       <h4>제작 가이드 v{brief.version} {brief.acknowledged_at ? <Badge tone="success">확인됨</Badge> : <Badge tone="warn">확인 대기</Badge>}</h4>

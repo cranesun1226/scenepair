@@ -12,7 +12,7 @@ import { creatorReputationLabel, validateProposalInput } from "@/lib/safety";
 import { isOpenOfferRef } from "@/lib/thread-format";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
 import { useDetailUrl } from "./use-url-tab";
-import { Badge, Chips, EmptyState, Select } from "./ui";
+import { Badge, Chips, EmptyState, SectionHeader, Select } from "./ui";
 
 const ACTIVE_CAMPAIGNS = ["RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"];
 const PAGE_SIZE = 20;
@@ -222,14 +222,20 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
 
   return <section ref={sectionRef} className={`creator-market${detailOpen ? " market-detail-open" : ""}`} aria-label="탐색">
     {error ? <div role="alert" className="notice">{error}</div> : null}
-    {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅방 열기 →</button> : null}</div> : null}
-    <form className="market-filters" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
+    {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅에서 이어하기</button> : null}</div> : null}
+    {!detailOpen ? <SectionHeader title="크리에이터 탐색" /> : null}
+    <form className="market-filters" hidden={detailOpen} role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
       <div className="market-keyword-search"><label className="filter-keyword">검색<input value={keyword} disabled={busy} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="채널명" /></label><button className="button quiet" type="submit" disabled={busy}>검색</button></div>
+      <details className="market-filter-options">
+        <summary className="button quiet">필터{(pplFilter.length + Number(feeFilter.min !== "" || feeFilter.max !== "")) > 0 ? ` · ${pplFilter.length + Number(feeFilter.min !== "" || feeFilter.max !== "")}개 적용` : ""}</summary>
+        <div className="market-filter-body">
       <div className="chip-field">
         <Chips label="PPL 유형" options={PPL_TYPES} values={pplFilter} disabled={busy} onChange={value => { setPplFilter(value); resetPage(); }} />
         {pplFilter.length ? <button type="button" className="inline-action" disabled={busy} onClick={() => { setPplFilter([]); resetPage(); }}>전체</button> : null}
       </div>
       <FeeRangePicker label="희망 보수" value={feeFilter} disabled={busy} resetLabel="전체" onChange={value => { setFeeFilter(value); resetPage(); }} />
+        </div>
+      </details>
       <Select id="discovery-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={DISCOVERY_ORDERINGS} />
     </form>
     {!creators.length && loading ? <p role="status">크리에이터를 불러오고 있습니다…</p> : detailOpen ? <>

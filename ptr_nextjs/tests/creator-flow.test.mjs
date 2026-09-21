@@ -25,14 +25,14 @@ test("크리에이터 대시보드는 모바일 우선으로 쌓인다", () => {
 test("크리에이터 탐색·매칭 카드는 좁은 화면에서 한 열로 둔다", () => {
   assert.match(globalsCss, /\.market-keyword-search \{[^}]*flex: 1 1 100%;/);
   assert.match(globalsCss, /\.creator-market \.market-back \{ display: inline-flex; width: 100%;/);
-  assert.match(globalsCss, /\.matching-card \{[^}]*padding: 24px 20px;/);
+  assert.match(globalsCss, /\.matching-card \{[^}]*padding: 24px 0;/);
   assert.match(globalsCss, /\.card-heading \{[^}]*flex-wrap: wrap;/);
-  assert.match(globalsCss, /@media \(min-width: 641px\) \{[\s\S]*?\.matching-card \{ padding: 30px;/);
+  assert.match(globalsCss, /@media \(min-width: 641px\) \{[\s\S]*?\.matching-card \{ padding: 28px 0;/);
   assert.match(globalsCss, /\.channel-confirm > \.button \{ width: 100%;/);
 });
 
 test("크리에이터 선택자는 하드코딩 색 대신 토큰을 쓴다", () => {
-  assert.match(globalsCss, /\.metric \{[^}]*border: 1px solid var\(--line\);/);
+  assert.match(globalsCss, /\.metric \{[^}]*border-top: 1px solid var\(--line\);/);
   assert.match(globalsCss, /\.report-note strong \{ color: var\(--warn\);/);
   assert.match(globalsCss, /td a \{ text-decoration-color: var\(--line-strong\);/);
   assert.match(globalsCss, /\.market-filters \.filter-keyword input \{[^}]*border: 1px solid var\(--line-strong\);/);
