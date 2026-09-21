@@ -1,0 +1,72 @@
+# 콘솔 URL 정책
+
+단일 `/` 위에서 탭·상세·선택 상태를 쿼리 파라미터로 관리한다. 이 문서는
+파라미터 소유권과 히스토리(push/replace) 규칙을 고정한다.
+
+## 파라미터 분류
+
+- 선택(selection): 특정 엔티티를 가리킨다. 탭을 벗어나면 삭제한다.
+- 선호(preference): 보기 방식이다. 탭을 옮겨도 유지하고 복귀 시 복원한다.
+
+| 파라미터 | 분류 | 소유 탭 | 값 형식 |
+|---|---|---|---|
+| `tab` | 내비게이션 | 전체 | 역할별 탭 키 |
+| `companyTab` | 선호 | 기업 `company` | `info` \| `requests` |
+| `channelTab` | 선호 | 크리에이터 `channel` | `profile` \| `overview` \| `audience` \| `videos` \| `manage` |
+| `thread` | 선택 | 양쪽 `workspace` | `offer:<uuid>` |
+| `request` | 선택 | 기업 `company` | `<uuid>` |
+| `opportunity` | 선택 | 크리에이터 `market` | `campaign:<uuid>` \| `company:<id>` |
+| `creator` | 선택 | 기업 `creators` | `<channelUuid>:<pplType>` |
+| `notice` | 일회성 | 전체 | 소비 후 즉시 삭제 |
+
+소유권은 `CONSOLE_NAV`·`TAB_SELECTION_PARAMS`(`ptr_nextjs/src/lib/console-nav.ts`)가
+유일한 기준이다. 새 선택 파라미터를 추가하면 소유 탭도 함께 등록한다.
+
+## 히스토리 규칙
+
+- 탭·서브탭 전환: `pushState`. 뒤로가기는 이전 탭으로 돌아간다.
+- 목록→상세 진입(탐색 상세, 채팅방 첫 선택): `pushState`.
+  상세→상세 이동(기업↔캠페인 드릴, 채팅방 갈아타기): `replaceState`.
+- 닫기·목록 복귀 버튼: 진입 때 push했으면 `history.back()`, 직접 URL 진입이면
+  `replaceState`로 목록 URL을 만든다. 버튼과 브라우저 뒤로가기가 같은 결과를 낸다.
+- 선택 파라미터 정리·정규화(첫 의뢰 자동 선택 등): `replaceState`로만 수행한다.
+  히스토리 항목을 늘리지 않는다.
+- 알림·작성 완료 같은 프로그래밍 이동: URL을 한 번에 조합해 **단일 push**로
+  이동한다. 선택 설정과 탭 이동을 나누어 push하지 않는다.
+
+## 탭 전환 시 정리
+
+사용자가 사이드바·상단 내비로 탭을 옮기면 이동 대상 탭이 소유하지 않은
+선택 파라미터를 삭제한다. 같은 탭 안의 이동, 알림 이동, 초기 로드에는
+적용하지 않는다. 정리 결과는 `?tab` 설정과 같은 `pushState` 한 번에 담는다.
+
+- 예: `?tab=workspace&thread=offer:…`에서 탐색 클릭 →
+  `?tab=market` (`thread` 삭제).
+- 뒤로가기로 돌아오면 이전 히스토리 항목의 URL 그대로 복원된다.
+  앞으로 이동(새 클릭)은 깨끗한 목록에서 시작한다.
+
+## 상세 복원
+
+`opportunity`·`creator`·`thread`·`request`는 현재 목록에 없어도 상세 API로
+직접 조회해 복원한다. 공유·새로고침으로 열린 상세는 목록 페이지와 무관하게
+표시한다. 존재하지 않거나 권한 없는 값이면 목록으로 돌리고 안내를 표시한다.
+
+## 목록 페이징 계약
+
+- 오프셋 목록(탐색): `limit`(기본 20, 최대 50)·`offset`, 응답은
+  `{items, total, limit, offset}`. 정렬 키는 `id` 타이브레이커를 포함해
+  결정적으로 둔다(`discover_sort_key`).
+- 커서 목록(채팅 메시지, 상담 메시지, 알림): `before`(배타적 상한)·`after`(배타적
+  하한), 응답은 `{messages|notifications, has_more}`. 빈 결과는 빈 배열 +
+  `has_more: false`로 응답한다.
+- 무효 커서는 400으로 응답한다(상담·알림). 채팅방의 조용한 0 취급은 기존
+  클라이언트와의 하위호환을 위해 유지하는 레거시이며 신규 목록에는 적용하지
+  않는다.
+- 잘라내기 상수(`[:100]` 등)로 응답을 끝내지 않는다. 더 볼 수 있으면
+  `has_more: true`와 이어지는 커서를 제공한다.
+
+## 관측
+
+URL 쿼리는 Sentry·PostHog 전송 전에 제거된다. 선택 파라미터에 식별자 외의
+정보(검색어·메모·금액)를 싣지 않는다. 공유용 파라미터를 늘릴 때는 제거 규칙
+예외가 필요한지 [PostHog 설계](posthog.md)·[Sentry](sentry.md)와 함께 검토한다.
