@@ -17,10 +17,10 @@ function pixels(block, property) {
   return Number(match[1]);
 }
 
-test("탐색 스크롤 여백이 고정 상단 바를 피한다", () => {
+test("탐색 스크롤 여백이 모바일 최소 내비를 피한다", () => {
   const margin = pixels(ruleBlock(globalsCss, ".creator-market"), "scroll-margin-top");
-  const topbar = pixels(ruleBlock(consoleCss, ".console-topbar"), "min-height");
-  assert.ok(margin >= topbar + 8, `scroll-margin-top(${margin}px)이 상단 바(${topbar}px)를 덮는다`);
+  const mininav = pixels(ruleBlock(consoleCss, ".console-mininav"), "min-height");
+  assert.ok(margin >= mininav + 8, `scroll-margin-top(${margin}px)이 최소 내비(${mininav}px)를 덮는다`);
 });
 
 test("프로그램 포커스 전용 요소에는 링을 그리지 않는다", () => {
