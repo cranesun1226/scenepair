@@ -870,7 +870,9 @@ def market_item(campaign, mine, reputations):
     application = mine.get(campaign.pk)
     return {
         **campaign_data(campaign),
+        "company_id": campaign.business_id,
         "company_name": campaign.business.name,
+        "company_website": campaign.business.website,
         "company_verification": campaign.business.get_status_display(),
         "company_reputation": reputations.get(campaign.business_id),
         "my_application": (
