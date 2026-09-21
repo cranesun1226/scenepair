@@ -34,6 +34,14 @@ test("채팅 목록은 섹션별로 끊어 보여주고 제한 밖 선택은 펼
   assert.match(source, /index \+ 1/);
 });
 
+test("내 의뢰는 종료건을 접어 두고 지원자는 끊어 보여준다", () => {
+  const source = readFileSync(join(root, "src/components/business-requests.tsx"), "utf8");
+  assert.match(source, /DONE_CAMPAIGN_STATUSES/);
+  assert.match(source, /종료된 의뢰 \{done\.length\}건/);
+  assert.match(source, /APPLICANT_PAGE_SIZE = 20/);
+  assert.match(source, /related\.slice\(0, visible\)/);
+});
+
 test("알림 종은 커서로 이전 알림을 더 불러오고 서버 집계 배지를 쓴다", () => {
   const shared = readFileSync(join(root, "src/components/matching-shared.tsx"), "utf8");
   assert.match(shared, /이전 알림 더 보기/);
