@@ -368,6 +368,9 @@ def dashboard(request, channel_id):
     )
 
 
+VIDEO_PAGE_SIZE = 50
+
+
 @influencer_api()
 @require_GET
 def videos(request, channel_id):
@@ -381,7 +384,7 @@ def videos(request, channel_id):
                 {"youtube_id": v.youtube_id, **v.metadata, "collected_at": v.fetched_at}
                 for v in channel.videos.filter(
                     fetched_at__gt=timezone.now() - timedelta(days=30)
-                ).order_by("-metadata__published_at")
+                ).order_by("-metadata__published_at")[:VIDEO_PAGE_SIZE]
             ],
         }
     )

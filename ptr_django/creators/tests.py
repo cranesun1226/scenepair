@@ -98,6 +98,16 @@ class CreatorTests(TestCase):
         self.finish(self.begin()["state"][0])
         self.assertEqual(get_user_model().objects.count(), 1)
 
+    def test_videos_list_is_capped(self):
+        channel = self.connect()
+        self.client.force_login(self.user)
+        Video.objects.bulk_create(
+            Video(channel=channel, youtube_id=f"video-{i}", fetched_at=timezone.now())
+            for i in range(60)
+        )
+        payload = self.client.get(f"/api/channels/{channel.pk}/videos/").json()
+        self.assertEqual(len(payload["videos"]), 50)
+
     def test_google_cannot_create_account(self):
         self.assertEqual(
             self.client.post("/api/auth/google/start/", {"consent": "yes"}).status_code, 404
