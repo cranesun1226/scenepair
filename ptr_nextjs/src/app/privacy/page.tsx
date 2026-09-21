@@ -17,6 +17,6 @@ export default function Privacy() {
     <h2>이용 분석</h2><p>서비스 개선을 위해 익명 이용 분석(PostHog)을 수집합니다. 페이지 조회·클릭·세션 재생이 대상이며, 입력값·연락처·메시지·첨부 파일명은 수집하지 않습니다. URL의 쿼리 문자열도 수집 전에 제거합니다.</p>
     <h2>연결 해제와 삭제</h2><p>이메일 알림은 설정에서 중단할 수 있고, 연락처는 카카오 계정에서 관리됩니다. 설정의 탈퇴하기는 즉시 확정되며, 연락처·알림·YouTube 수집 데이터와 토큰은 바로 삭제하고 기업 식별 정보는 익명화합니다. 다시 가입하면 새 계정으로 시작합니다. 정산 전 확정 협업이 있으면 정산을 마친 뒤 탈퇴할 수 있습니다. 카카오 계정의 연결된 서비스에서 포투런을 제거하면 접근을 중지하고 연락처·YouTube 데이터·수집 작업을 정리하며, 다시 로그인하면 같은 계정으로 이어집니다.</p><p>캠페인·제안·협의·정산·신고 기록은 분쟁·정산 확인을 위해 5년간 보관한 뒤 파기하고, 탈퇴 식별 기록은 1년, 운영 이력은 3년간 보관합니다. 채널 탭의 연결에서 채널 연결을 해제하거나 저장 데이터를 삭제할 수 있습니다. 로컬 데이터와 수집 작업은 즉시 삭제·중단하고, 마지막 채널의 Google 승인 철회는 서버에서 처리하며 실패 시 재시도합니다. 같은 Google 계정의 다른 채널은 재연결이 필요할 수 있습니다. YouTube 원본 영상이나 채널은 삭제하지 않습니다.</p>
     <p>Google에서도 <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">앱 접근 권한을 철회</a>할 수 있습니다. <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google 개인정보처리방침</a>과 <a href="https://www.kakao.com/policy/privacy" target="_blank" rel="noreferrer">카카오 개인정보처리방침</a>도 확인해 주세요.</p>
-    <p className="small-muted">현재 초기 서비스의 개인정보 처리 안내입니다. 공개 출시 전 운영자 정보와 개인정보 문의 창구를 포함한 정식 개인정보처리방침을 확정합니다.</p><a href="/">돌아가기</a>
+    <p className="small-muted">현재 초기 서비스의 개인정보 처리 안내입니다. 공개 출시 전 운영자 정보와 개인정보 문의 창구를 포함한 정식 개인정보처리방침을 확정합니다.</p><a className="button quiet" href="/">돌아가기</a>
   </main>;
 }
