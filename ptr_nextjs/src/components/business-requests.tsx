@@ -8,7 +8,7 @@ import { feeRangeLabel } from "@/lib/matching-options";
 import { creatorFeeSummary } from "./matching-shared";
 import { offerStage } from "@/lib/thread-format";
 import { ConsultationRoom } from "./collaboration-workspace";
-import { Badge, CAMPAIGN_TONES } from "./ui";
+import { Badge, CAMPAIGN_TONES, EmptyState, SectionHeader } from "./ui";
 
 const PUBLISH_HIDDEN = ["DRAFT", "NEEDS_INFO", "AGREED", "CLOSED", "COMPLETED"];
 const CLOSE_HIDDEN = ["AGREED", "CLOSED", "COMPLETED"];
@@ -42,7 +42,7 @@ function ApplicantList({ campaignId, offers, onOpenThread }: { campaignId: strin
         <span className="action-item-go">채팅 열기 →</span>
       </button></li>;
     })}</ul>
-    {shown.length < related.length ? <button type="button" className="button quiet" onClick={() => setVisible(previous => previous + APPLICANT_PAGE_SIZE)}>더 보기 ({shown.length}/{related.length})</button> : null}
+    {shown.length < related.length ? <div className="form-actions"><button type="button" className="button quiet" onClick={() => setVisible(previous => previous + APPLICANT_PAGE_SIZE)}>더 보기 ({shown.length}/{related.length})</button></div> : null}
   </div>;
 }
 
@@ -118,11 +118,11 @@ export function BusinessRequests({ campaigns, offers, csrf, onChanged, onNew, on
   }
 
   return <section ref={sectionRef} className={`creator-market${mobileDetail ? " market-detail-open" : ""}`} aria-label="내 의뢰">
-    <div className="page-header-actions"><button className="button primary" onClick={onNew}>+ 새 의뢰</button></div>
+    <SectionHeader title="내 의뢰" description="의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다." actions={<button className="button primary" onClick={onNew}>+ 새 의뢰</button>} />
     {error ? <div role="alert" className="notice">{error}</div> : null}
-    {!campaigns.length ? <div className="empty-state"><h2>아직 작성한 의뢰가 없습니다</h2><p>의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다.</p><div className="empty-actions"><button className="button primary" onClick={onNew}>새 의뢰 작성</button></div></div> : <div className="market-layout">
+    {!campaigns.length ? <EmptyState title="아직 작성한 의뢰가 없습니다" description="의뢰를 접수하면 크리에이터에게 공개되거나 포투런 상담이 시작됩니다." actions={<button className="button primary" onClick={onNew}>새 의뢰 작성</button>} /> : <div className="market-layout">
       <div className="market-list" role="group" aria-label="내 의뢰 목록">
-        <p className="small-muted">내 의뢰 {number(campaigns.length)}건</p>
+        <p className="small-muted">진행 중 {number(active.length)}건{done.length ? ` · 종료 ${number(done.length)}건` : ""}</p>
         {active.map(renderRow)}
         {done.length ? <details open={doneOpen} onToggle={e => setDoneOpen((e.target as HTMLDetailsElement).open)}><summary className="small-muted">종료된 의뢰 {done.length}건</summary>{done.map(renderRow)}</details> : null}
       </div>

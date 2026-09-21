@@ -4,9 +4,11 @@ import { PPL_TYPES, feeWonLabel } from "@/lib/matching-options";
 
 export function ExactFeeInput({ id, label, value, onChange, disabled, hint }: { id?: string; label: string; value: string; onChange: (value: string) => void; disabled?: boolean; hint?: string }) {
   const preview = feeWonLabel(value === "" ? null : Number(value));
+  const note = preview ? `확정가 ${preview}` : hint;
+  const noteId = id && note ? `${id}-note` : undefined;
   return <label className="exact-fee">{label}
-    <input id={id} type="number" min="1" step="1" inputMode="numeric" placeholder="확정가 (원)" aria-label={label} disabled={disabled} value={value} onChange={e => onChange(e.target.value)} />
-    {preview ? <small>확정가 {preview}</small> : hint ? <small>{hint}</small> : null}
+    <input id={id} type="number" min="1" step="1" inputMode="numeric" placeholder="확정가 (원)" aria-label={label} aria-describedby={noteId} disabled={disabled} value={value} onChange={e => onChange(e.target.value)} />
+    {note ? <small id={noteId}>{note}</small> : null}
   </label>;
 }
 

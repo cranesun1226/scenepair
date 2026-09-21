@@ -109,7 +109,7 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveO
     <p className="section-description">목표와 조건을 단계별로 알려주세요. {mode === "DIRECT" ? "접수하면 크리에이터에게 바로 공개됩니다." : "접수 후 포투런 상담방이 열립니다."}</p>
     {submitError ? <div role="alert" className="notice">{submitError}</div> : null}
     <form className="matching-form campaign-form" onSubmit={save}>
-      <div className="request-step-heading"><p>새 의뢰 · {step + 1}/4</p><div className="request-step-track"><span style={{ width: `${(step + 1) * 25}%` }} /></div></div>
+      <div className="request-step-heading"><p>{campaign ? "의뢰 수정" : "새 의뢰"} · {step + 1}/4</p><div className="request-step-track" role="progressbar" aria-label="의뢰 작성 단계" aria-valuemin={1} aria-valuemax={4} aria-valuenow={step + 1} aria-valuetext={`${step + 1}/4단계`}><span style={{ width: `${(step + 1) * 25}%` }} /></div></div>
       {draft.legacy.length ? <p className="small-muted">이전 입력값은 새 선택지로 다시 선택해 주세요: {draft.legacy.join(" · ")}</p> : null}
       <fieldset className="form-section" hidden={step !== 0} disabled={step !== 0}><legend>기본 정보</legend><div className="form-grid">
         <label>브랜드·제품<input required maxLength={120} value={draft.brand} onChange={e => setDraft(p => ({ ...p, brand: e.target.value }))} placeholder="예: 슬립웰 베개" /></label>
