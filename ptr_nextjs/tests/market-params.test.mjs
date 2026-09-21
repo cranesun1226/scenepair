@@ -83,6 +83,13 @@ test("크리에이터 탐색은 필터·페이지를 URL과 동기화한다", ()
   assert.match(source, /prev\.filters === filters && prev\.offset !== offset/);
 });
 
+test("기업 탐색은 필터·제안 캠페인·페이지를 URL과 동기화한다", () => {
+  const source = readFileSync(join(root, "src/components/creator-discovery.tsx"), "utf8");
+  assert.match(source, /readMarketParams\(new URLSearchParams\(window\.location\.search\)/);
+  assert.match(source, /writeMarketParams\(url, state, "updated", DISCOVERY_PARAM_KEYS\)/);
+  assert.match(source, /campaign: campaignId/);
+});
+
 test("페이지 제외 직렬화로 필터 단독 변경을 판별한다", () => {
   const base = { keyword: "", ppl: [], min: "", max: "", ordering: "recent", hideContacted: false, page: 1, campaign: "" };
   assert.equal(serializeMarketParams({ ...base, page: 3 }, "recent", false), serializeMarketParams(base, "recent", false));

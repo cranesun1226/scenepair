@@ -5,6 +5,7 @@ import { number } from "@/lib/creator-api";
 import { isKeyboardActivation } from "@/lib/focus-origin";
 import { createSkipFirstRun } from "@/lib/skip-first-run";
 import { countryLabel } from "@/lib/creator-labels";
+import { DISCOVERY_PARAM_KEYS, currentMarketParams, readMarketParams, serializeMarketParams, writeMarketParams, type MarketUrlState } from "@/lib/market-params";
 import { matchingApi, type BusinessCreator, type BusinessCreatorDetail, type Campaign, type Offer } from "@/lib/matching-api";
 import { PPL_TYPES, cpvLabel, feeWonLabel } from "@/lib/matching-options";
 import { creatorReputationLabel, validateProposalInput } from "@/lib/safety";
@@ -38,13 +39,14 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
   const pageTurnRef = useRef(false);
   const toggleFocusTarget = useRef<string | null>(null);
   const [shouldToggleScroll] = useState(createSkipFirstRun);
-  const [keyword, setKeyword] = useState("");
-  const [appliedKeyword, setAppliedKeyword] = useState("");
-  const [feeFilter, setFeeFilter] = useState<FeeRange>({ min: "", max: "" });
-  const [pplFilter, setPplFilter] = useState<string[]>([]);
-  const [ordering, setOrdering] = useState("updated");
-  const [campaignId, setCampaignId] = useState("");
-  const [offset, setOffset] = useState(0);
+  const [initialParams] = useState(() => typeof window === "undefined" ? null : readMarketParams(new URLSearchParams(window.location.search), DISCOVERY_ORDERINGS.map(option => option.value), "updated", PPL_TYPES.map(item => item.value)));
+  const [keyword, setKeyword] = useState(initialParams?.keyword || "");
+  const [appliedKeyword, setAppliedKeyword] = useState(initialParams?.keyword || "");
+  const [feeFilter, setFeeFilter] = useState<FeeRange>({ min: initialParams?.min || "", max: initialParams?.max || "" });
+  const [pplFilter, setPplFilter] = useState<string[]>(initialParams?.ppl || []);
+  const [ordering, setOrdering] = useState(initialParams?.ordering || "updated");
+  const [campaignId, setCampaignId] = useState(initialParams?.campaign || "");
+  const [offset, setOffset] = useState(((initialParams?.page || 1) - 1) * PAGE_SIZE);
   const { selected, setSelected, detailOpen, setDetailOpen, closeDetailView } = useDetailUrl("creator");
   const [retry, setRetry] = useState(0);
   const [creators, setCreators] = useState<BusinessCreator[]>([]);
@@ -86,6 +88,35 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
     setOffset(Math.max(0, next));
     sectionRef.current?.scrollIntoView({ block: "start" });
   }
+
+  // 필터·페이지를 URL과 동기화한다. 필터 변경은 replace, 페이지 단독 이동은 push.
+  const filterSyncRef = useRef<{ filters: string; offset: number } | null>(null);
+  useEffect(() => {
+    const state: MarketUrlState = { keyword: appliedKeyword, ppl: pplFilter, min: feeFilter.min, max: feeFilter.max, ordering, hideContacted: false, page: Math.floor(offset / PAGE_SIZE) + 1, campaign: campaignId };
+    const filters = serializeMarketParams(state, "updated", false, DISCOVERY_PARAM_KEYS);
+    const prev = filterSyncRef.current;
+    filterSyncRef.current = { filters, offset };
+    const url = new URL(window.location.href);
+    if (currentMarketParams(url.searchParams, DISCOVERY_PARAM_KEYS) === serializeMarketParams(state, "updated", true, DISCOVERY_PARAM_KEYS)) return;
+    writeMarketParams(url, state, "updated", DISCOVERY_PARAM_KEYS);
+    if (prev !== null && prev.filters === filters && prev.offset !== offset) window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
+  }, [appliedKeyword, pplFilter, feeFilter, ordering, campaignId, offset]);
+
+  useEffect(() => {
+    const sync = () => {
+      const params = readMarketParams(new URLSearchParams(window.location.search), DISCOVERY_ORDERINGS.map(option => option.value), "updated", PPL_TYPES.map(item => item.value));
+      setKeyword(params.keyword); setAppliedKeyword(params.keyword);
+      // 같은 값의 새 배열·객체는 리렌더·재조회를 일으키므로 건너뛴다.
+      setPplFilter(previous => JSON.stringify(previous) === JSON.stringify(params.ppl) ? previous : params.ppl);
+      setFeeFilter(previous => previous.min === params.min && previous.max === params.max ? previous : { min: params.min, max: params.max });
+      setOrdering(params.ordering);
+      setCampaignId(params.campaign);
+      setOffset((params.page - 1) * PAGE_SIZE);
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
 
   useEffect(() => {
     if (loading || detailOpen || !pageTurnRef.current) return;
