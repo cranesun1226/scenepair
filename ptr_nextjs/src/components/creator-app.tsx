@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, channelTitle, identityChannel, isLoginRequired, message, needsCreatorVerification, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
-import { matchingApi, type MatchingNotification, type NotificationPage, type Offer } from "@/lib/matching-api";
+import { matchingApi, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { DiscoverFeed } from "./discover-feed";
 import { CreatorMatching } from "./creator-matching";
@@ -41,11 +41,6 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
   const [videosHasMore, setVideosHasMore] = useState(false);
   const [videosLoadingMore, setVideosLoadingMore] = useState(false);
   const [offers, setOffers] = useState<Offer[]>([]);
-  const [notifications, setNotifications] = useState<MatchingNotification[]>([]);
-  const [notificationsHasMore, setNotificationsHasMore] = useState(false);
-  const [notificationsLoadingMore, setNotificationsLoadingMore] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [bellOpen, setBellOpen] = useState(false);
   const [sync, setSync] = useState<SyncStatus>({ status: "IDLE", error_code: "" });
   const [pending, setPending] = useState<{ youtube_id: string; title: string }[]>([]);
   const [checked, setChecked] = useState<string[]>([]);
@@ -60,27 +55,11 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
   useConsumeNotice(notice);
 
   async function loadWorkspace(signal?: AbortSignal) {
-    const [proposals, alerts] = await Promise.all([
-      matchingApi<{ offers: Offer[] }>("matching/offers/", undefined, undefined, signal),
-      matchingApi<NotificationPage>("matching/notifications/", undefined, undefined, signal),
-    ]);
-    if (!signal?.aborted) { setOffers(proposals.offers); setNotifications(alerts.notifications); setNotificationsHasMore(alerts.has_more); setUnreadCount(alerts.unread_count); }
+    const proposals = await matchingApi<{ offers: Offer[] }>("matching/offers/", undefined, undefined, signal);
+    if (!signal?.aborted) { setOffers(proposals.offers); }
   }
 
-  useWorkspaceRefresh(workspaceReady && !!session?.verified && !busy && !bellOpen, loadWorkspace);
-
-  async function loadMoreNotifications() {
-    const last = notifications[notifications.length - 1];
-    if (!last || notificationsLoadingMore) return;
-    setNotificationsLoadingMore(true); setError("");
-    try {
-      const page = await matchingApi<NotificationPage>(`matching/notifications/?before=${last.id}`);
-      setNotifications(previous => [...previous, ...page.notifications.filter(item => !previous.some(known => known.id === item.id))]);
-      setNotificationsHasMore(page.has_more);
-      setUnreadCount(page.unread_count);
-    } catch (e) { setError((e as Error).message); }
-    finally { setNotificationsLoadingMore(false); }
-  }
+  useWorkspaceRefresh(workspaceReady && !!session?.verified && !busy, loadWorkspace);
 
   async function loadMoreVideos() {
     const last = videos[videos.length - 1];
@@ -195,25 +174,6 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
     finally { setBusy(false); }
   }
 
-  async function readNotification(id: number) {
-    try { await matchingApi(`matching/notifications/${id}/read/`, session?.csrf_token, {}); await loadWorkspace(); }
-    catch (err) { setError((err as Error).message); }
-  }
-
-  function openNotification(target: string) {
-    setBellOpen(false); setError("");
-    const url = new URL(window.location.href);
-    const nextTab = target === "profile" ? "channel" : target === "settings" ? "settings" : "workspace";
-    if (target.startsWith("offer:")) url.searchParams.set("thread", target);
-    if (target === "profile") url.searchParams.set("channelTab", "profile");
-    url.searchParams.set("tab", nextTab);
-    pruneSelectionsForTab(url, "creator", nextTab);
-    pushUrlOnce(url);
-    if (target.startsWith("offer:")) notifyThreadChange();
-    if (target === "profile") setSub("profile");
-    setTab(nextTab);
-  }
-
   const threadId = useThreadId();
 
   function openThread(id: string) {
@@ -277,9 +237,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
   const gated = needsCreatorVerification(session);
   const showOnboarding = needsMatchingOnboarding(session, { ready, connecting });
   const shell = <AppShell wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user && !gated ? {
-    role: "creator", userName: session.user.name, identityName: identity ? channelTitle(identity) : undefined, avatarUrl: identity?.metadata.thumbnail || undefined, notifications, unread: unreadCount, notificationsHasMore, notificationsLoadingMore, onLoadMoreNotifications: () => void loadMoreNotifications(), busy, bellOpen,
-    onBellOpenChange: setBellOpen, onReadNotification: readNotification,
-    onOpenNotification: item => openNotification(item.target),
+    role: "creator", userName: session.user.name, identityName: identity ? channelTitle(identity) : undefined, avatarUrl: identity?.metadata.thumbnail || undefined, busy,
     onLogout: () => void act("auth/logout/", {}, true),
     navigation: connecting ? undefined : { value: tab, onChange: key => { setTab(key); setError(""); } },
   } : undefined} panel={!connecting && workspaceReady ? <ChatPanelList side="creator" offers={offers} currentId={threadId} onOpenThread={openThread} /> : undefined}>

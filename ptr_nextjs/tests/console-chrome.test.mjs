@@ -40,8 +40,17 @@ test("콘솔 셸은 상단바 없이 패널+메인 2영역으로 둔다", () => 
   assert.ok(shell.includes("console-panel-scroll"), "패널 스크롤 영역이 없다");
   assert.doesNotMatch(shell, /console-cta/);
   assert.doesNotMatch(consoleCss, /console-cta/);
-  assert.ok(shell.includes("console-rail"), "데스크톱 접힘 레일이 없다");
-  assert.ok(shell.includes("porturun:panel-collapsed"), "접힘 유지 키가 없다");
+  assert.doesNotMatch(shell, /console-rail/);
+  assert.doesNotMatch(shell, /console-collapse/);
+  assert.doesNotMatch(shell, /porturun:panel-collapsed/);
+  assert.doesNotMatch(shell, /NotificationBell/);
+  assert.doesNotMatch(consoleCss, /console-rail/);
+  assert.doesNotMatch(consoleCss, /console-collapse/);
+  assert.doesNotMatch(consoleCss, /\.console\.collapsed/);
+  assert.doesNotMatch(consoleCss, /bell-button/);
+  assert.doesNotMatch(consoleCss, /bell-panel/);
+  assert.doesNotMatch(globalsCss, /\.bell-/);
+  assert.doesNotMatch(globalsCss, /notification-open/);
   assert.match(shell, /panel\?: ReactNode/);
   assert.match(globalsCss, /\.chat-search input \{/);
   assert.match(globalsCss, /\.collaboration-workspace \{[^}]*display: flex;/);
@@ -86,7 +95,7 @@ test("패널 상태와 무관하게 셸 레이아웃이 깨지지 않는다", ()
   assert.match(shell, /console-nav\$\{panel \? "" : " console-nav--fill"\}/);
   assert.match(consoleCss, /\.console-nav--fill \{\s+flex: 1;\s+\}/);
   assert.doesNotMatch(shell, /requestAnimationFrame\(/);
-  assert.ok(shell.includes("searchFocusPending"), "레일 검색 포커스 대기가 없다");
+  assert.ok(shell.includes("searchFocusPending"), "채팅 검색 포커스 대기가 없다");
   assert.doesNotMatch(shell, /mininav-title">\{meta\.label\}<small>/);
   assert.doesNotMatch(consoleCss, /\.console-mininav-title small \{/);
   const workspace = read("src/components/collaboration-workspace.tsx");
@@ -104,10 +113,7 @@ test("채팅 메인 오류와 목록 복귀 버튼이 배치 구간에 맞는다
 
 test("사이드바 팝오버가 메인 콘텐츠 위로 올라온다", () => {
   assert.match(consoleCss, /@media \(min-width: 921px\) \{[\s\S]*?\.console-sidebar \{[\s\S]*?z-index: 30;/);
-  assert.match(consoleCss, /\.console\.collapsed \.console-rail \{[\s\S]*?z-index: 30;/);
-  assert.match(consoleCss, /\.console-rail \.bell-panel \{[\s\S]*?bottom: calc\(100% \+ 8px\);/);
-  assert.match(consoleCss, /\.console-brand-row \.bell-panel \{[\s\S]*?position: fixed;/);
-  assert.match(consoleCss, /@media \(min-width: 921px\) \{[\s\S]*?\.console-brand-row \.bell-panel \{[\s\S]*?position: absolute;/);
+  assert.match(consoleCss, /\.console-menu \{[\s\S]*?z-index: 60;/);
 });
 
 test("목록·상세 전환 화면이 공용 스크롤 여백을 공유한다", () => {

@@ -42,13 +42,17 @@ test("내 의뢰는 종료건을 접어 두고 지원자는 끊어 보여준다"
   assert.match(source, /related\.slice\(0, visible\)/);
 });
 
-test("알림 종은 커서로 이전 알림을 더 불러오고 서버 집계 배지를 쓴다", () => {
+test("콘솔은 알림 종 없이 채팅으로 안내를 확인한다", () => {
   const shared = readFileSync(join(root, "src/components/matching-shared.tsx"), "utf8");
-  assert.match(shared, /이전 알림 더 보기/);
-  assert.match(shared, /hasMore && onLoadMore/);
+  assert.doesNotMatch(shared, /NotificationBell/);
+  assert.doesNotMatch(shared, /NotificationList/);
+  const shell = readFileSync(join(root, "src/components/app-shell.tsx"), "utf8");
+  assert.doesNotMatch(shell, /NotificationBell/);
+  assert.doesNotMatch(shell, /bellOpen/);
   for (const file of ["src/components/creator-app.tsx", "src/components/business-app.tsx"]) {
     const source = readFileSync(join(root, file), "utf8");
-    assert.match(source, /notifications\/\?before=/);
-    assert.match(source, /unread: unreadCount/);
+    assert.doesNotMatch(source, /\/notifications\//);
+    assert.doesNotMatch(source, /unreadCount/);
+    assert.doesNotMatch(source, /bellOpen/);
   }
 });

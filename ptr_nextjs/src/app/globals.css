@@ -540,9 +540,6 @@ textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .detail-list dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .response-form, .response-summary, .final-terms, .contact-sharing { border-top: 1px solid var(--line); margin-top: 26px; padding-top: 26px; }
 .response-form h4, .response-summary h4, .final-terms h4 { margin: 0 0 16px; font-size: 16px; }
-.notification-open { background: none; border: 0; padding: 8px 0 0; color: var(--action); font-size: 13px; font-weight: 600; cursor: pointer; text-align: left; min-height: 32px; }
-.notification-open:hover { text-decoration: underline; }
-.notification-open:disabled { color: var(--muted); cursor: default; text-decoration: none; }
 .consent-fields { border: 1px solid var(--line); padding: 16px 20px; border-radius: var(--radius-md); }
 .consent-fields legend { font-size: 12px; color: var(--muted); }
 
@@ -602,20 +599,7 @@ details > summary::after { content: ""; position: absolute; right: 8px; top: 50%
 details[open] > summary::after { transform: translateY(-30%) rotate(-135deg); }
 input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
 input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
-/* 알림 벨 */
 .select-prefix { display: inline-flex; align-items: center; font-size: 11px; font-weight: 650; color: var(--muted); background: var(--neutral-soft); padding: 2px 7px; border-radius: 5px; flex-shrink: 0; }
-.bell-wrap { position: relative; }
-.bell-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: var(--radius-md); background: var(--surface); color: var(--ink); cursor: pointer; }
-.bell-button:hover { border-color: var(--line-strong); }
-.bell-button:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
-.bell-count { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--brand); color: var(--ink); font-size: 11px; font-weight: 600; line-height: 18px; }
-.bell-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 40; width: min(380px, calc(100vw - 48px)); max-height: 420px; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); padding: 20px; }
-.bell-panel .matching-section { margin: 0; }
-.bell-panel .matching-section h2 { font-size: 16px; margin: 0 0 12px; }
-.bell-panel .matching-card { padding: 16px 0; }
-.bell-panel .card-list { gap: 0; }
-.bell-panel .card-heading { margin-bottom: 6px; }
-.bell-panel .card-heading p { font-size: 13px; }
 /* 캠페인 폼 섹션 */
 .form-section { border: 0; border-top: 1px solid var(--line); padding: 20px 0; margin: 0; min-width: 0; background: var(--surface); }
 @media (min-width: 640px) {
@@ -989,7 +973,6 @@ button, input, textarea, select { max-width: 100%; }
 .room-composer textarea:focus-visible { outline-offset: -2px; }
 .room-composer > button[type="submit"] { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border-radius: 50%; }
 input[type="checkbox"].check:checked:disabled { background: var(--action); }
-.notification-open { min-height: 44px; }
 @media (max-width: 640px) {
   input:not([type="checkbox"]):not([type="radio"]), textarea, select, .matching-form input:not([type="checkbox"]), .matching-form textarea, .room-form input, .room-form textarea, .room-composer textarea { font-size: 16px; }
   .workspace-room-header { gap: 10px; }
