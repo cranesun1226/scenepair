@@ -14,12 +14,13 @@ import { BusinessRequests } from "./business-requests";
 import { CampaignComposerModal, type CampaignDraftPayload } from "./campaign-composer";
 import { Badge, ConfirmDialog, LoadingBlock, LegalNotice, Tabs, TabPanel } from "./ui";
 
-import { notifyThreadChange, useUrlTab } from "./use-url-tab";
+import { notifyThreadChange, pushUrlOnce, useUrlTab } from "./use-url-tab";
 import { PostHogSync } from "./posthog-sync";
+import { pruneSelectionsForTab } from "@/lib/console-nav";
 
 export function BusinessApp({ notice, initialSession }: { notice?: string; initialSession?: BusinessSession }) {
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
-  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business);
+  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business, { pruneSelections: "business" });
   const [companySub, setCompanySub] = useUrlTab("companyTab", ["info", "requests"], "info");
   /** 레거시 ?tab=requests는 기업 탭의 "내 의뢰" 서브뷰로 정규화한다. */
   const displayTab = tab === "requests" ? "company" : tab;
@@ -103,7 +104,7 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
     try {
       const saved = await matchingApi<{ campaign: Campaign }>(`business/campaigns/${target?.campaignId ? `${target.campaignId}/` : ""}save/`, session.csrf_token, { ...payload, submit });
       const url = new URL(window.location.href);
-      url.searchParams.delete("thread"); url.searchParams.set("request", saved.campaign.id); setLastRequestId(saved.campaign.id);
+      url.searchParams.delete("thread"); url.searchParams.set("request", saved.campaign.id); url.searchParams.set("companyTab", "requests"); setLastRequestId(saved.campaign.id);
       window.history.replaceState(null, "", url); notifyThreadChange();
       await reload(); setComposer(null);
       if (saved.campaign.origin === "PITCH") { setTab("company"); setCompanySub("requests"); setSuccess("역제안 조건을 저장했습니다."); }
@@ -149,27 +150,34 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   function openCampaignRequest(id: string) {
     setError(""); setSuccess("");
     setLastRequestId(id);
-    const url = new URL(window.location.href); url.searchParams.set("request", id);
-    window.history.pushState(null, "", url);
+    const url = new URL(window.location.href);
+    url.searchParams.set("request", id); url.searchParams.set("tab", "company"); url.searchParams.set("companyTab", "requests");
+    pruneSelectionsForTab(url, "business", "company");
+    pushUrlOnce(url);
     setTab("company"); setCompanySub("requests");
   }
 
   function openNotification(target: string) {
     setBellOpen(false); setError(""); setSuccess("");
     if (target.startsWith("campaign:")) { openCampaignRequest(target.slice("campaign:".length)); return; }
-    if (target.startsWith("offer:")) {
-      const url = new URL(window.location.href); url.searchParams.set("thread", target);
-      window.history.pushState(null, "", url);
-      notifyThreadChange();
-    }
+    const url = new URL(window.location.href);
+    const nextTab = target === "profile" ? "company" : target === "settings" ? "settings" : "workspace";
+    if (target.startsWith("offer:")) url.searchParams.set("thread", target);
+    if (target === "profile") url.searchParams.set("companyTab", "info");
+    url.searchParams.set("tab", nextTab);
+    pruneSelectionsForTab(url, "business", nextTab);
+    pushUrlOnce(url);
+    if (target.startsWith("offer:")) notifyThreadChange();
     if (target === "profile") setCompanySub("info");
-    setTab(target === "profile" ? "company" : target === "settings" ? "settings" : "workspace");
+    setTab(nextTab);
   }
 
   function openThread(id: string) {
     setError(""); setSuccess("");
-    const url = new URL(window.location.href); url.searchParams.set("thread", id);
-    window.history.pushState(null, "", url);
+    const url = new URL(window.location.href);
+    url.searchParams.set("thread", id); url.searchParams.set("tab", "workspace");
+    pruneSelectionsForTab(url, "business", "workspace");
+    pushUrlOnce(url);
     notifyThreadChange();
     setTab("workspace");
   }
@@ -191,7 +199,7 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   } : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
     {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.oauth_configured} business /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onLogout={() => { void logout(); }} /> : <>
-      {displayTab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setCompanySub("info"); setTab("company"); }} onDiscover={() => setTab("creators")} />) : null}
+      {displayTab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setTab("company"); setCompanySub("info"); }} onDiscover={() => setTab("creators")} />) : null}
       {displayTab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "company" && business ? <>
         <div className="channel-navigation">

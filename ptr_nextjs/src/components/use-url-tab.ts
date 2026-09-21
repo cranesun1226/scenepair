@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useState } from "react";
+import { pruneSelectionsForTab, type ConsoleRole } from "@/lib/console-nav";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -11,6 +12,11 @@ export function notifyThreadChange() {
   window.dispatchEvent(new Event(THREAD_EVENT));
 }
 
+/** 조합된 URL을 단일 push로 반영한다. 이미 같은 주소면 히스토리를 늘리지 않는다. */
+export function pushUrlOnce(url: URL) {
+  if (url.href !== window.location.href) window.history.pushState(null, "", url);
+}
+
 function readParameter(parameter: string, allowed: readonly string[], fallback: string) {
   const next = new URL(window.location.href).searchParams.get(parameter) || fallback;
   return allowed.includes(next) ? next : fallback;
@@ -18,7 +24,7 @@ function readParameter(parameter: string, allowed: readonly string[], fallback: 
 
 // 채팅 등 다른 URL 상태를 보존하면서 탭을 새로고침·뒤로가기와 동기화한다.
 // 첫 렌더는 서버와 같은 fallback으로 맞추고 페인트 전에 URL 값으로 확정해 탭 깜빡임을 막는다.
-export function useUrlTab(parameter: string, allowed: readonly string[], fallback: string) {
+export function useUrlTab(parameter: string, allowed: readonly string[], fallback: string, options?: { pruneSelections?: ConsoleRole }) {
   const [value, setValue] = useState(fallback);
   const choices = allowed.join(",");
   useIsomorphicLayoutEffect(() => {
@@ -30,10 +36,11 @@ export function useUrlTab(parameter: string, allowed: readonly string[], fallbac
   function select(next: string) {
     if (!allowed.includes(next)) return;
     const url = new URL(window.location.href);
-    if (url.searchParams.get(parameter) !== next) {
-      url.searchParams.set(parameter, next);
-      window.history.pushState(null, "", url);
-    }
+    const changed = url.searchParams.get(parameter) !== next;
+    url.searchParams.set(parameter, next);
+    // 탭이 실제로 바뀔 때만 다른 탭의 선택을 정리한다. 같은 탭 클릭은 손대지 않는다.
+    if (changed && options?.pruneSelections) pruneSelectionsForTab(url, options.pruneSelections, next);
+    if (changed) window.history.pushState(null, "", url);
     window.scrollTo({ top: 0, behavior: "instant" });
     setValue(next);
   }

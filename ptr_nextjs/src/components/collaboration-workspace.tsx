@@ -302,17 +302,22 @@ export function CollaborationWorkspace({ side, offers, csrf, onChanged, onNew, o
   useEffect(() => {
     const handle = () => {
       const fromUrl = new URLSearchParams(window.location.search).get("thread") || "";
+      // URL에 스레드가 없으면(목록으로 복귀) 첫 방을 선택해 마운트와 같은 화면을 만든다.
       if (items.some(item => item.id === fromUrl)) { setSelected(fromUrl); setMobileDetail(true); }
-      else setMobileDetail(false);
+      else { setSelected(ordered[0]?.id || ""); setMobileDetail(false); }
     };
     window.addEventListener("popstate", handle);
     window.addEventListener(THREAD_EVENT, handle);
     return () => { window.removeEventListener("popstate", handle); window.removeEventListener(THREAD_EVENT, handle); };
-  }, [items]);
+  }, [items, ordered]);
   function open(item: RoomItem) {
     setSelected(item.id); setMobileDetail(true); setError("");
-    const url = new URL(window.location.href); url.searchParams.set("thread", item.id);
-    window.history.pushState(null, "", url);
+    // 방 갈아타기는 히스토리를 늘리지 않는다. 목록→방 첫 진입만 push한다.
+    const url = new URL(window.location.href);
+    const hadThread = url.searchParams.has("thread");
+    url.searchParams.set("thread", item.id);
+    if (hadThread) window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
   }
   function back() {
     setMobileDetail(false);

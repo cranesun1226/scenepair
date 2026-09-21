@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CONSOLE_DEFAULT_TAB, CONSOLE_HIDDEN_TABS, CONSOLE_NAV, consoleAllowedKeys, consoleTabKeys, consoleTabMeta, isConsoleTab } from "../src/lib/console-nav.ts";
+import { CONSOLE_DEFAULT_TAB, CONSOLE_HIDDEN_TABS, CONSOLE_NAV, TAB_SELECTION_PARAMS, consoleAllowedKeys, consoleTabKeys, consoleTabMeta, isConsoleTab, pruneSelectionsForTab } from "../src/lib/console-nav.ts";
 
 test("양 역할의 기본 탭은 탐색이다", () => {
   assert.deepEqual(CONSOLE_DEFAULT_TAB, { creator: "market", business: "creators" });
@@ -53,4 +53,31 @@ test("사이드바 라벨은 모두 두 글자로 통일된다", () => {
       assert.equal([...(consoleTabMeta(role, key)?.label ?? "")].length, 2);
     }
   }
+});
+
+test("모든 탭의 선택 소유권이 등록되어 있다", () => {
+  for (const role of ["creator", "business"]) {
+    for (const key of consoleAllowedKeys(role)) {
+      assert.ok(Array.isArray(TAB_SELECTION_PARAMS[role][key]), `${role}/${key} 소유권 누락`);
+    }
+  }
+});
+
+test("탭 전환 정리는 대상 탭 소유 선택만 남긴다", () => {
+  const url = new URL("https://console.test/?tab=workspace&thread=offer:1&request=2&opportunity=campaign:3&creator=4:BRANDED&channelTab=videos");
+  assert.equal(pruneSelectionsForTab(url, "creator", "market"), true);
+  assert.equal(url.search, "?tab=workspace&opportunity=campaign%3A3&channelTab=videos");
+  assert.equal(pruneSelectionsForTab(url, "creator", "market"), false);
+});
+
+test("채팅 탭은 스레드를 유지하고 의뢰 선택은 지운다", () => {
+  const url = new URL("https://console.test/?tab=company&thread=offer:1&request=2");
+  assert.equal(pruneSelectionsForTab(url, "business", "workspace"), true);
+  assert.equal(url.search, "?tab=company&thread=offer%3A1");
+});
+
+test("레거시 의뢰 탭도 의뢰 선택을 소유한다", () => {
+  const url = new URL("https://console.test/?request=2&creator=4:BRANDED");
+  assert.equal(pruneSelectionsForTab(url, "business", "requests"), true);
+  assert.equal(url.search, "?request=2");
 });

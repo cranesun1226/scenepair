@@ -15,8 +15,9 @@ import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReloa
 import { ConfirmDialog, InfoTip, LoadingBlock, Segmented, Select, Tabs, TabPanel } from "./ui";
 import { countryLabel } from "@/lib/creator-labels";
 
-import { notifyThreadChange, useUrlTab } from "./use-url-tab";
+import { notifyThreadChange, pushUrlOnce, useUrlTab } from "./use-url-tab";
 import { PostHogSync } from "./posthog-sync";
+import { pruneSelectionsForTab } from "@/lib/console-nav";
 
 type Session = CreatorSession;
 type SyncStatus = { status: string; error_code: string };
@@ -26,7 +27,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
   const [period, setPeriod] = useState(28);
-  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.creator, CONSOLE_DEFAULT_TAB.creator);
+  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.creator, CONSOLE_DEFAULT_TAB.creator, { pruneSelections: "creator" });
   const [sub, setSub] = useUrlTab("channelTab", ["profile", "overview", "audience", "videos", "manage"], "overview");
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [videos, setVideos] = useState<Video[]>([]);
@@ -133,15 +134,24 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
 
   function openNotification(target: string) {
     setBellOpen(false); setError("");
-    if (target.startsWith("offer:")) { const url = new URL(window.location.href); url.searchParams.set("thread", target); window.history.pushState(null, "", url); notifyThreadChange(); }
+    const url = new URL(window.location.href);
+    const nextTab = target === "profile" ? "channel" : target === "settings" ? "settings" : "workspace";
+    if (target.startsWith("offer:")) url.searchParams.set("thread", target);
+    if (target === "profile") url.searchParams.set("channelTab", "profile");
+    url.searchParams.set("tab", nextTab);
+    pruneSelectionsForTab(url, "creator", nextTab);
+    pushUrlOnce(url);
+    if (target.startsWith("offer:")) notifyThreadChange();
     if (target === "profile") setSub("profile");
-    setTab(target === "profile" ? "channel" : target === "settings" ? "settings" : "workspace");
+    setTab(nextTab);
   }
 
   function openThread(id: string) {
     setError("");
-    const url = new URL(window.location.href); url.searchParams.set("thread", id);
-    window.history.pushState(null, "", url);
+    const url = new URL(window.location.href);
+    url.searchParams.set("thread", id); url.searchParams.set("tab", "workspace");
+    pruneSelectionsForTab(url, "creator", "workspace");
+    pushUrlOnce(url);
     notifyThreadChange();
     setTab("workspace");
   }
@@ -202,8 +212,8 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
         <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="button quiet" href="/">채팅으로 돌아가기</a>
       </section> : <>
-        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setSub("profile"); setTab("channel"); }} onMarket={() => setTab("market")} />) : null}
-        {tab === "market" ? <DiscoverFeed channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setSub("manage"); setTab("channel"); }} onConfigureChannel={channelId => { setSelected(channelId); setSub("profile"); setTab("channel"); }} /> : null}
+        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <CollaborationWorkspace side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setTab("channel"); setSub("profile"); }} onMarket={() => setTab("market")} />) : null}
+        {tab === "market" ? <DiscoverFeed channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); setSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); setSub("profile"); }} /> : null}
 
         {tab === "channel" ? <>
           <div className="channel-navigation">
