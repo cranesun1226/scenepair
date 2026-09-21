@@ -30,7 +30,7 @@ test("채팅 목록은 섹션별로 끊어 보여주고 제한 밖 선택은 펼
   const source = readFileSync(join(root, "src/components/collaboration-workspace.tsx"), "utf8");
   assert.match(source, /SECTION_PAGE_SIZE = 30/);
   assert.match(source, /items\.slice\(0, limit\)/);
-  assert.match(source, /더 보기 \(\{\w+\}\/\{\w+\}\)/);
+  assert.match(source, /더 보기 \(\{\w+\.\w+\}\/\{\w+\.\w+\}\)/);
   assert.match(source, /index \+ 1/);
 });
 
