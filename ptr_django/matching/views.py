@@ -214,6 +214,11 @@ def business_me(request):
             "business": business_data(business) if business else None,
             "csrf_token": get_token(request),
             "oauth_configured": kakao.configured(),
+            "password_auth": True,
+            "email_verified": bool(preference and preference.email_verified),
+            "needs_password_setup": bool(
+                business and not request.user.has_usable_password()
+            ),
             "contact": {
                 "email": preference.email if preference else "",
                 "email_enabled": bool(preference and preference.email_enabled),
