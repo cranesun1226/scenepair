@@ -87,7 +87,6 @@ from .models import (
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
-    Notification,
     OperationLog,
     QuickPhrase,
     Report,
@@ -104,9 +103,7 @@ from .services import (
     confirm_if_approved,
     cpv,
     creator_reputation,
-    email_ready,
     log,
-    notify,
 )
 from .validation import clean_amount, clean_fee_range
 from .workspace import (
@@ -204,7 +201,6 @@ def business_me(request):
         if request.user.is_authenticated
         else None
     )
-    preference = ContactPreference.objects.filter(user=request.user).first() if business else None
     return JsonResponse(
         {
             "user": {"name": request.user.first_name or "기업 담당자"} if business else None,
@@ -214,12 +210,6 @@ def business_me(request):
             "business": business_data(business) if business else None,
             "csrf_token": get_token(request),
             "oauth_configured": kakao.configured(),
-            "contact": {
-                "email": preference.email if preference else "",
-                "email_enabled": bool(preference and preference.email_enabled),
-                "email_verified": bool(preference and preference.email_verified),
-                "email_available": email_ready(),
-            },
         }
     )
 
@@ -529,12 +519,6 @@ def close_campaign(request, campaign_id):
     for offer in campaign.offers.exclude(status__in=["DECLINED", "EXPIRED", "WITHDRAWN"]):
         offer.status = "WITHDRAWN"
         offer.save()
-        notify(
-            offer.channel.user,
-            "creator",
-            "기업이 역제안 요청을 종료했습니다." if pitched else "기업이 캠페인 요청을 종료했습니다.",
-            target=f"offer:{offer.pk}",
-        )
     log(request.user, "기업 요청 종료", campaign=campaign)
     capture_event(request, "campaign_closed", {"campaign_id": campaign.pk})
     return JsonResponse({"ok": True})
@@ -871,12 +855,6 @@ def propose_creator(request):
                 )
         except IntegrityError:
             raise ValidationError("이미 지원·협의 중인 크리에이터입니다.") from None
-    notify(
-        channel.user,
-        "creator",
-        "기업이 직접 보낸 캠페인 제안이 도착했습니다. 조건을 확인하고 응답해 주세요.",
-        target=f"offer:{offer.pk}",
-    )
     log(request.user, "기업 직접 제안 발송", campaign=campaign)
     capture_event(request, "offer_created", created_offer_props(offer, campaign))
     return JsonResponse({"offer": offer_data(offer, "business", request.user)}, status=201)
@@ -1217,12 +1195,6 @@ def pitch_company(request, business_id):
                 "campaign": campaign_data(offer.campaign, request.user),
             }
         )
-    notify(
-        business.user,
-        "business",
-        "새 역제안이 도착했습니다. 지원 내용과 채팅을 확인해 주세요.",
-        target=f"offer:{offer.pk}",
-    )
     log(request.user, "크리에이터 역제안 접수", campaign=campaign)
     capture_event(request, "offer_created", created_offer_props(offer, campaign))
     return JsonResponse(
@@ -1364,12 +1336,6 @@ def apply_campaign(request, campaign_id):
                 )
         except IntegrityError:
             raise ValidationError("이미 지원했거나 협의 중인 캠페인입니다.") from None
-    notify(
-        campaign.business.user,
-        "business",
-        "새 캠페인 지원이 도착했습니다. 지원 내용을 검토해 주세요.",
-        target=f"offer:{offer.pk}",
-    )
     log(request.user, "크리에이터 캠페인 지원", campaign=campaign)
     capture_event(request, "offer_created", created_offer_props(offer, campaign))
     return JsonResponse({"offer": offer_data(offer, "creator", request.user)}, status=201)
@@ -1484,20 +1450,6 @@ def clear_collaboration(request, channel_id):
             )
             if offer.source == "CREATOR_PITCHED":
                 pitch_campaign_ids.add(offer.campaign_id)
-        if direct:
-            message = (
-                "크리에이터가 역제안과 정보 공유를 철회했습니다."
-                if offer.source == "CREATOR_PITCHED"
-                else "크리에이터가 정보 공유와 지원을 철회했습니다. 다른 후보와 협의할 수 있습니다."
-            )
-        else:
-            message = "유튜버가 후보 정보 공유를 철회했습니다. 포투런이 진행 여부를 확인합니다."
-        notify(
-            offer.campaign.business.user,
-            "business",
-            message,
-            target=f"campaign:{offer.campaign_id}",
-        )
         handoff_campaign_ids.add(offer.campaign_id)
     # 확정된 협업은 공유 철회 대상이 아니다.
     MatchOffer.objects.filter(channel=channel).exclude(status="CONFIRMED").update(
@@ -1744,17 +1696,6 @@ def offer_action_view(side):
                 # 검토 전 지원의 공유 철회는 지원 철회와 같다.
                 offer.status = "WITHDRAWN"
             offer.save()
-            pitched = offer.source == "CREATOR_PITCHED"
-            notify(
-                campaign.business.user,
-                "business",
-                "크리에이터가 역제안과 정보 공유를 철회했습니다."
-                if pitched
-                else "크리에이터가 정보 공유와 지원을 철회했습니다. 다른 후보와 협의할 수 있습니다."
-                if campaign.mode == "DIRECT"
-                else "유튜버가 후보 정보 공유를 철회했습니다. 포투런이 진행 여부를 확인합니다.",
-                target=f"campaign:{campaign.pk}" if campaign.mode == "DIRECT" else f"offer:{offer.pk}",
-            )
             capture_event(
                 request,
                 "offer_withdrawn",
@@ -1824,19 +1765,6 @@ def offer_action_view(side):
                 if action == "interested":
                     campaign.status = "PROPOSED"
                     campaign.save()
-                    notify(
-                        campaign.business.user,
-                        "business",
-                        "참여 의향을 확인한 유튜버 후보가 도착했습니다.",
-                        target=f"offer:{offer.pk}",
-                    )
-                else:
-                    notify(
-                        campaign.business.user,
-                        "business",
-                        "유튜버가 조건 조율을 요청했습니다. 제안 내용을 확인해 주세요.",
-                        target=f"offer:{offer.pk}",
-                    )
             log(request.user, "유튜버 제안 응답: " + action, campaign=campaign)
         elif side == "business" and action == "select":
             if (
@@ -1854,14 +1782,6 @@ def offer_action_view(side):
             offer.status, campaign.status = "SELECTED", "NEGOTIATING"
             analytics_event, analytics_props = "offer_selected", {"action": "select"}
             campaign.save()
-            notify(
-                offer.channel.user,
-                "creator",
-                "기업이 협의를 요청했습니다. 최종 조건을 직접 협의해 주세요."
-                if campaign.mode == "DIRECT"
-                else "기업이 협의를 요청했습니다. 포투런이 최종 조건을 조율합니다.",
-                target=f"offer:{offer.pk}",
-            )
             log(request.user, "기업 후보 협의 요청", campaign=campaign)
         elif side == "business" and action in ["shortlist", "decline"]:
             if offer.status != "APPLIED":
@@ -1871,18 +1791,9 @@ def offer_action_view(side):
                 or not channel_participating(offer.channel)
             ):
                 raise ValidationError("유튜버의 참여 조건을 다시 확인해야 합니다.")
-            pitched = offer.source == "CREATOR_PITCHED"
             if action == "decline":
                 offer.status = "DECLINED"
                 analytics_event = "offer_declined"
-                notify(
-                    offer.channel.user,
-                    "creator",
-                    "역제안 검토가 종료되었습니다. 다른 기업에 역제안해 보세요."
-                    if pitched
-                    else "캠페인 지원 검토가 종료되었습니다. 다른 캠페인 지원을 기다립니다.",
-                    target=f"offer:{offer.pk}",
-                )
                 log(request.user, "기업 캠페인 지원 거절", campaign=campaign)
             else:
                 offer.status = "INTERESTED"
@@ -1890,28 +1801,12 @@ def offer_action_view(side):
                 if campaign.status in ["RECEIVED", "SOURCING"]:
                     campaign.status = "PROPOSED"
                     campaign.save()
-                notify(
-                    offer.channel.user,
-                    "creator",
-                    "기업이 역제안을 확인했습니다. 채팅에서 조건을 협의해 주세요."
-                    if pitched
-                    else "기업이 지원을 확인하고 협업방을 열었습니다. 조건을 협의해 주세요.",
-                    target=f"offer:{offer.pk}",
-                )
                 log(request.user, "기업 캠페인 지원 숏리스트", campaign=campaign)
         elif side == "creator" and action == "withdraw":
             if offer.status != "APPLIED":
                 raise ValidationError("검토 대기 중인 지원만 철회할 수 있습니다.")
             offer.status = "WITHDRAWN"
             analytics_event = "offer_withdrawn"
-            notify(
-                campaign.business.user,
-                "business",
-                "크리에이터가 역제안을 철회했습니다."
-                if offer.source == "CREATOR_PITCHED"
-                else "크리에이터가 캠페인 지원을 철회했습니다.",
-                target=f"offer:{offer.pk}",
-            )
             log(request.user, "크리에이터 캠페인 지원 철회", campaign=campaign)
         elif side == "creator" and action == "update_application":
             if offer.status != "APPLIED":
@@ -1928,14 +1823,6 @@ def offer_action_view(side):
             offer.shared_fields = fields
             # 수정은 공유 재확인이다. 중단 후 재개한 지원도 다시 기업에 보인다.
             offer.share_consented_at = timezone.now()
-            notify(
-                campaign.business.user,
-                "business",
-                "크리에이터가 역제안 내용을 수정했습니다."
-                if offer.source == "CREATOR_PITCHED"
-                else "크리에이터가 캠페인 지원 내용을 수정했습니다.",
-                target=f"offer:{offer.pk}",
-            )
             log(request.user, "크리에이터 캠페인 지원 수정", campaign=campaign)
         elif side == "business" and action == "withdraw":
             if offer.source != "BUSINESS_SOURCED" or offer.status not in [
@@ -1945,12 +1832,6 @@ def offer_action_view(side):
                 raise ValidationError("응답 대기 중인 직접 제안만 철회할 수 있습니다.")
             offer.status = "WITHDRAWN"
             analytics_event = "offer_withdrawn"
-            notify(
-                offer.channel.user,
-                "creator",
-                "기업이 직접 제안을 철회했습니다.",
-                target=f"offer:{offer.pk}",
-            )
             log(request.user, "기업 직접 제안 철회", campaign=campaign)
         elif action == "propose_terms":
             if offer.status != "SELECTED":
@@ -2003,20 +1884,6 @@ def offer_action_view(side):
                 offer.business_approved_version = offer.terms_version
             else:
                 offer.creator_approved_version = offer.terms_version
-            mutual = (
-                offer.business_approved_version
-                == offer.creator_approved_version
-                == offer.terms_version
-            )
-            if not mutual:
-                peer_user = offer.channel.user if side == "business" else campaign.business.user
-                peer_surface = "creator" if side == "business" else "business"
-                peer_text = (
-                    "기업이 최종 조건을 승인했습니다. 내용을 확인한 뒤 승인해 주세요."
-                    if side == "business"
-                    else "유튜버가 최종 조건을 승인했습니다. 내용을 확인한 뒤 승인해 주세요."
-                )
-                notify(peer_user, peer_surface, peer_text, target=f"offer:{offer.pk}")
             log(request.user, f"{side} 최종 조건 승인 v{offer.terms_version}", campaign=campaign)
             analytics_event = "offer_terms_approved"
         elif action == "contact":
@@ -2043,20 +1910,10 @@ def offer_action_view(side):
                     raise ValidationError(
                         "확인된 이메일이 없어 연락처를 공유할 수 없습니다. 카카오 계정의 이메일 제공에 동의하거나 운영진에게 문의해 주세요."
                     )
-            was_mutual = offer.business_contact_consent and offer.creator_contact_consent
             if side == "business":
                 offer.business_contact_consent = data.get("consent") is True
             else:
                 offer.creator_contact_consent = data.get("consent") is True
-            if offer.business_contact_consent and offer.creator_contact_consent and not was_mutual:
-                peer_user = offer.channel.user if side == "business" else campaign.business.user
-                peer_surface = "creator" if side == "business" else "business"
-                notify(
-                    peer_user,
-                    peer_surface,
-                    "양쪽이 승인해 확인된 이메일이 공유됩니다.",
-                    target=f"offer:{offer.pk}",
-                )
         else:
             raise ValidationError("사용할 수 없는 제안 작업입니다.")
         offer.save()
@@ -2594,69 +2451,5 @@ def room_events_view(side):
         response["Cache-Control"] = "private, no-store"
         response["X-Accel-Buffering"] = "no"
         return response
-
-    return view
-
-
-NOTIFICATION_PAGE_SIZE = 30
-
-
-def notifications_view(side):
-    @surface_api(side)
-    @require_GET
-    def view(request):
-        require_console_access(request.user, side)
-        before = request.GET.get("before")
-        after = request.GET.get("after")
-        try:
-            before_id = int(before) if before else 0
-            after_id = int(after) if after else 0
-        except (TypeError, ValueError):
-            raise ValidationError("알림 위치를 확인해 주세요.") from None
-        query = Notification.objects.filter(user=request.user, surface=side).order_by("-id")
-        unread_count = query.filter(read_at__isnull=True).count()
-        if before_id:
-            page = list(
-                query.filter(id__lt=before_id).values(
-                    "id", "text", "target", "read_at", "created_at"
-                )[: NOTIFICATION_PAGE_SIZE + 1]
-            )
-            has_more = len(page) > NOTIFICATION_PAGE_SIZE
-        elif after_id:
-            page = list(
-                query.filter(id__gt=after_id)
-                .order_by("id")
-                .values("id", "text", "target", "read_at", "created_at")[
-                    : NOTIFICATION_PAGE_SIZE + 1
-                ]
-            )
-            has_more = False
-        else:
-            page = list(
-                query.values("id", "text", "target", "read_at", "created_at")[
-                    : NOTIFICATION_PAGE_SIZE + 1
-                ]
-            )
-            has_more = len(page) > NOTIFICATION_PAGE_SIZE
-        return JsonResponse(
-            {
-                "notifications": page[:NOTIFICATION_PAGE_SIZE],
-                "has_more": has_more,
-                "unread_count": unread_count,
-            }
-        )
-
-    return view
-
-
-def read_notification_view(side):
-    @surface_api(side)
-    @require_POST
-    def view(request, notification_id):
-        require_console_access(request.user, side)
-        notification = Notification.objects.get(pk=notification_id, user=request.user, surface=side)
-        notification.read_at = timezone.now()
-        notification.save(update_fields=["read_at"])
-        return JsonResponse({"ok": True})
 
     return view

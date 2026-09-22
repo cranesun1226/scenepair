@@ -23,7 +23,6 @@ from matching.models import (
     Campaign,
     ContactPreference,
     MatchOffer,
-    Notification,
     OperationLog,
     QuickPhrase,
 )
@@ -75,11 +74,6 @@ class AccountTests(TestCase):
                 {"state": state, "code": "synthetic-code"},
             )
 
-    def post(self, client, data):
-        return client.post(
-            "/api/account/email-notifications/", json.dumps(data), content_type="application/json"
-        )
-
     def member(self):
         browser = Client(HTTP_HOST="localhost:3100")
         self.finish(browser, self.begin(browser))
@@ -98,7 +92,6 @@ class AccountTests(TestCase):
         self.assertEqual(OAuthGrant.objects.count(), 0)
         self.assertEqual(PendingConnection.objects.count(), 0)
         self.assertEqual(browser.session["_auth_user_id"], str(user.pk))
-        self.assertFalse(ContactPreference.objects.get(user=user).email_enabled)
 
     def test_signup_records_only_verified_kakao_service_terms(self):
         browser, user = self.member()
@@ -416,35 +409,15 @@ class AccountTests(TestCase):
             Client(HTTP_HOST="localhost:3000").post("/api/auth/kakao/start/").status_code, 404
         )
 
-    def test_verified_provider_contacts_are_optional_and_notifications_start_off(self):
+    def test_verified_provider_contacts_are_optional(self):
         browser = Client(HTTP_HOST="localhost:3100")
         identity = {**IDENTITY, "email": "synthetic@example.com", "phone": "+821012345678"}
         self.finish(browser, self.begin(browser), identity=identity)
-        contact = browser.get("/api/auth/me/").json()["contact"]
-        self.assertTrue(contact["email_verified"])
-        self.assertFalse(contact["email_enabled"])
-        self.assertNotIn("subject_hash", json.dumps(contact))
-        self.assertEqual(ContactPreference.objects.get().phone_source, "kakao")
-
-    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="smtp.test.invalid")
-    def test_email_notifications_need_verified_kakao_email(self):
-        browser, user = self.member()
-        Channel.objects.create(
-            user=user,
-            youtube_id="synthetic-email-channel",
-            metadata={"title": "알림 채널"},
-            next_sync_at=timezone.now() + timedelta(days=100),
-        )
-        self.assertEqual(self.post(browser, {"enabled": True}).status_code, 400)
-        ContactPreference.objects.filter(user=user).update(
-            email="synthetic@example.com", email_verified=True
-        )
-        self.assertEqual(self.post(browser, {"enabled": True}).status_code, 200)
-        self.assertTrue(ContactPreference.objects.get(user=user).email_enabled)
-        self.assertEqual(self.post(browser, {"enabled": False}).status_code, 200)
-        self.assertFalse(ContactPreference.objects.get(user=user).email_enabled)
-        ContactPreference.objects.filter(user=user).update(email_verified=False)
-        self.assertEqual(self.post(browser, {"enabled": True}).status_code, 400)
+        preference = ContactPreference.objects.get()
+        self.assertEqual(preference.email, "synthetic@example.com")
+        self.assertTrue(preference.email_verified)
+        self.assertEqual(preference.phone_source, "kakao")
+        self.assertNotIn("contact", browser.get("/api/auth/me/").json())
 
     def test_unlink_requires_admin_app_and_valid_subject_and_is_idempotent(self):
         browser, user = self.member()
@@ -462,7 +435,7 @@ class AccountTests(TestCase):
             user=user, grant=grant, youtube_id="synthetic", next_sync_at=timezone.now()
         )
         ContactPreference.objects.filter(user=user).update(
-            email="synthetic@example.com", phone="+821012345678", email_enabled=True
+            email="synthetic@example.com", phone="+821012345678"
         )
         webhook = Client(enforce_csrf_checks=True, HTTP_HOST="localhost:3000")
         self.assertEqual(
@@ -710,7 +683,6 @@ class WithdrawalTests(TestCase):
         ContactPreference.objects.filter(user=user).update(
             email="synthetic@example.com",
             email_verified=True,
-            email_enabled=True,
             phone="+821012345678",
             phone_source="kakao",
         )
@@ -731,7 +703,6 @@ class WithdrawalTests(TestCase):
         offer = MatchOffer.objects.create(
             campaign=campaign, channel=traded, expires_at=timezone.now() + timedelta(days=7)
         )
-        Notification.objects.create(user=user, surface="creator", text="검증 알림")
         QuickPhrase.objects.create(user=user, surface="creator", text="검증 문구")
 
         self.assertEqual(self.leave(browser).status_code, 200)
@@ -749,7 +720,7 @@ class WithdrawalTests(TestCase):
 
         contact = ContactPreference.objects.get(user=user)
         self.assertEqual((contact.email, contact.phone, contact.phone_source), ("", "", ""))
-        self.assertFalse(contact.email_verified or contact.email_enabled)
+        self.assertFalse(contact.email_verified)
         business.refresh_from_db()
         self.assertEqual(business.name, "탈퇴한 기업")
         self.assertEqual(business.representative, "")
@@ -766,7 +737,6 @@ class WithdrawalTests(TestCase):
         self.assertIsNone(traded.youtube_id)
         self.assertEqual(traded.metadata, {})
         self.assertIsNone(traded.grant_id)
-        self.assertEqual(Notification.objects.count(), 0)
         self.assertEqual(QuickPhrase.objects.count(), 0)
         self.assertTrue(OperationLog.objects.filter(action="회원 탈퇴").exists())
 

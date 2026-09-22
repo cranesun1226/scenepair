@@ -1,4 +1,4 @@
-"""협업 대화방의 권한·읽음·진행 전이와 알림 경계를 검증한다."""
+"""협업 대화방의 권한·읽음·진행 전이를 검증한다."""
 
 import asyncio
 import base64
@@ -36,7 +36,6 @@ from .models import (
     CollaborationProfile,
     MatchOffer,
     Message,
-    Notification,
     OperationLog,
     Publication,
     QuickPhrase,
@@ -67,7 +66,6 @@ CAMPAIGN = {
     GOOGLE_CLIENT_ID="synthetic-client",
     GOOGLE_CLIENT_SECRET="synthetic-secret",
     YOUTUBE_TOKEN_ENCRYPTION_KEY=KEY,
-    MATCHING_EMAIL_ENABLED=False,
 )
 class RoomTests(TestCase):
     def setUp(self):
@@ -245,7 +243,6 @@ class RoomTests(TestCase):
         reply = self.campaign.consultation_messages.get()
         self.assertEqual(reply.side, "operator")
         self.assertEqual(reply.author, operator)
-        self.assertTrue(Notification.objects.filter(user=self.brand_user, target=f"campaign:{self.campaign.pk}").exists())
         schedule = SchedulePlan(offer=self.offer, plan_due_at=timezone.now() + timedelta(days=2))
         SchedulePlanAdmin(SchedulePlan, admin.site).save_model(request, schedule, None, False)
         self.assertEqual(schedule.version, 1)
@@ -269,11 +266,6 @@ class RoomTests(TestCase):
         )
         self.assertEqual(RoomReadCursor.objects.get(user=self.creator_user).last_read_id, last)
         self.assertEqual(self.room(self.creator, business=False).json()["room"]["unread"], 0)
-        self.assertTrue(
-            Notification.objects.filter(
-                user=self.creator_user, text__contains="새 메시지"
-            ).exists()
-        )
 
     def test_pre_chat_inquiry_allows_first_exchange_only(self):
         self.offer.status = "APPLIED"
@@ -476,10 +468,6 @@ class RoomTests(TestCase):
         kinds = [m.kind for m in self.offer.messages.all()]
         self.assertIn("CARD", kinds)
         self.assertIn("SYSTEM", kinds)
-        self.assertTrue(
-            Notification.objects.filter(user=self.brand_user).exists()
-            and Notification.objects.filter(user=self.creator_user).exists()
-        )
 
     def test_progress_requires_confirmed_offer(self):
         self.offer.status = "SELECTED"

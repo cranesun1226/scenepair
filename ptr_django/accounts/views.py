@@ -1,4 +1,4 @@
-"""카카오로 계정을 생성하고 역할별 세션과 이메일 알림을 관리한다."""
+"""카카오로 계정을 생성하고 역할별 세션을 관리한다."""
 
 import hashlib
 import json
@@ -272,42 +272,6 @@ def body(request):
     if not isinstance(data, dict):
         raise ValueError
     return data
-
-
-@account_api()
-@require_POST
-@transaction.atomic
-def email_notifications(request):
-    """카카오가 제공한 검증 이메일로 진행 안내를 받을지 선택한다."""
-    from matching.models import ContactPreference
-    from matching.services import email_ready
-
-    side = surface(request)
-    if side == "creator":
-        from creators.models import Channel
-
-        if not Channel.objects.filter(user=request.user, status="CONNECTED").exists():
-            return JsonResponse({"error": "VERIFICATION_REQUIRED"}, status=403)
-    else:
-        from matching.models import BusinessAccount
-
-        business = BusinessAccount.objects.filter(user=request.user).first()
-        if not business or not business.verified:
-            return JsonResponse({"error": "VERIFICATION_REQUIRED"}, status=403)
-    preference, _ = ContactPreference.objects.select_for_update().get_or_create(
-        user=request.user
-    )
-    enabled = body(request).get("enabled") is True
-    if enabled:
-        if not (preference.email and preference.email_verified):
-            raise ValidationError(
-                "카카오 계정에 확인된 이메일이 없어 이메일 알림을 켤 수 없습니다."
-            )
-        if not email_ready():
-            raise ValidationError("이메일 발송을 준비 중입니다. 잠시 후 다시 시도해 주세요.")
-    preference.email_enabled = enabled
-    preference.save(update_fields=["email_enabled"])
-    return JsonResponse({"email_enabled": preference.email_enabled})
 
 
 def webhook_api(view):

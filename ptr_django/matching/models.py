@@ -59,7 +59,6 @@ class ContactPreference(models.Model):
         settings.AUTH_USER_MODEL, verbose_name="회원", on_delete=models.CASCADE
     )
     email = models.EmailField("서비스 이메일", blank=True)
-    email_enabled = models.BooleanField("이메일 수신 허용", default=False)
     email_verified = models.BooleanField("이메일 확인", default=False)
     phone = models.CharField("연락 전화번호", max_length=16, blank=True)
     phone_source = models.CharField("전화번호 출처", max_length=16, blank=True)
@@ -796,31 +795,6 @@ class Settlement(models.Model):
     class Meta:
         verbose_name = "정산 확인"
         verbose_name_plural = "정산 확인"
-
-
-class Notification(models.Model):
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, verbose_name="회원", on_delete=models.CASCADE
-    )
-    surface = models.CharField(
-        "알림 화면",
-        max_length=16,
-        choices=[("business", "기업"), ("creator", "유튜버")],
-    )
-    text = models.CharField("알림 내용", max_length=300)
-    target = models.CharField("이동할 화면", max_length=64, blank=True)
-    read_at = models.DateTimeField("읽은 시각", null=True, blank=True)
-    created_at = models.DateTimeField("생성 시각", auto_now_add=True)
-    email_status = models.CharField("이메일 상태", max_length=16, default="PENDING")
-    email_attempts = models.PositiveSmallIntegerField("이메일 시도 횟수", default=0)
-    next_email_at = models.DateTimeField("다음 이메일 시도 시각", null=True, blank=True)
-
-    def __str__(self):
-        return f"{self.user} · {self.text[:50]}"
-
-    class Meta:
-        verbose_name = "매칭 알림"
-        verbose_name_plural = "매칭 알림"
 
 
 class OperationLog(models.Model):

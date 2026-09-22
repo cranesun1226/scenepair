@@ -45,7 +45,6 @@ class OperationsAdminSite(AdminSite):
             BusinessAccount,
             Campaign,
             MatchOffer,
-            Notification,
             OperationLog,
             Report,
             Settlement,
@@ -128,14 +127,6 @@ class OperationsAdminSite(AdminSite):
             self._list_url(Channel, attention="reconnect"),
             "수집 중지·권한 만료로 다시 연결해야 하는 채널",
             "warning",
-        )
-        add(
-            "matching.view_notification",
-            "알림 발송 실패",
-            Notification.objects.filter(email_status="FAILED").count(),
-            self._list_url(Notification, email_status__exact="FAILED"),
-            "재시도 한도에 도달한 이메일 알림",
-            "danger",
         )
         add(
             "matching.view_settlement",

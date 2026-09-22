@@ -33,6 +33,4 @@ urlpatterns = [
     path("reports/", views.reports_view("creator")),
     path("blocks/", views.blocks_view("creator")),
     path("blocks/<int:block_id>/delete/", views.block_delete_view("creator")),
-    path("notifications/", views.notifications_view("creator")),
-    path("notifications/<int:notification_id>/read/", views.read_notification_view("creator")),
 ]

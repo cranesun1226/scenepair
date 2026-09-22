@@ -36,7 +36,6 @@ from .models import (
     ContactPreference,
     MatchOffer,
     Message,
-    Notification,
     OperationLog,
     Publication,
     QuickPhrase,
@@ -48,7 +47,7 @@ from .models import (
     Settlement,
     Submission,
 )
-from .services import ACTIVE_CAMPAIGNS, ensure_sourceable, log, notify, publish_offer
+from .services import ACTIVE_CAMPAIGNS, ensure_sourceable, log, publish_offer
 
 
 class BusinessReviewForm(forms.ModelForm):
@@ -173,12 +172,6 @@ class BusinessAdmin(ProtectedAdmin):
         if "status" in form.changed_data:
             obj.reviewed_by, obj.reviewed_at = request.user, timezone.now()
             log(request.user, "기업 검수: " + obj.status, business=obj)
-            notify(
-                obj.user,
-                "business",
-                "기업 승인 심사 결과가 도착했습니다. 기업 정보에서 확인해 주세요.",
-                target="profile",
-            )
             if obj.status == "REVIEW_APPROVED":
                 capture_event(
                     request,
@@ -455,27 +448,11 @@ class CampaignAdmin(ProtectedAdmin):
         reply = form.cleaned_data.get("reply_text", "").strip()
         if reply and obj.status not in [Campaign.Status.DRAFT, Campaign.Status.CLOSED, Campaign.Status.COMPLETED]:
             CampaignMessage.objects.create(campaign=obj, author=request.user, side="operator", text=reply)
-            notify(obj.business.user, "business", "포투런이 의뢰 상담에 답장을 남겼습니다.", target=f"campaign:{obj.pk}")
         log(request.user, "운영 진행 안내: " + obj.status, campaign=obj)
-        if {"status", "public_note", "next_update_at"}.intersection(form.changed_data):
-            notify(
-                obj.business.user,
-                "business",
-                "매칭 요청의 진행 안내가 업데이트되었습니다.",
-                target=f"campaign:{obj.pk}",
-            )
         if obj.status == "CLOSED":
             for offer in obj.offers.exclude(status__in=["WITHDRAWN", "DECLINED", "EXPIRED"]):
                 offer.status = "WITHDRAWN"
                 offer.save()
-                notify(
-                    offer.channel.user,
-                    "creator",
-                    "캠페인이 종료되었습니다. 협의 기록을 확인해 주세요."
-                    if obj.mode == "DIRECT"
-                    else "포투런이 캠페인 종료를 안내했습니다. 협의 기록을 확인해 주세요.",
-                    target=f"offer:{offer.pk}",
-                )
 
 
 class OfferAdminForm(forms.ModelForm):
@@ -701,7 +678,7 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
             queryset,
             action_name="send_offer",
             title="선택한 운영 초안을 유튜버에게 발송할까요?",
-            message="제안이 공개되고 대상 크리에이터에게 알림이 전달됩니다.",
+            message="제안이 공개되어 대상 크리에이터의 제안함에 표시됩니다.",
             confirm_label="제안 발송",
             danger=False,
         )
@@ -721,7 +698,7 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
             queryset,
             action_name="withdraw_offer",
             title="선택한 제안을 종료할까요?",
-            message="확정 전 제안을 종료하고 기업과 크리에이터에게 종료 알림을 보냅니다.",
+            message="확정 전 제안을 종료합니다.",
             confirm_label="제안 종료",
         )
         if confirmation:
@@ -741,36 +718,12 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
                 offer.status = "WITHDRAWN"
                 offer.save()
                 log(request.user, "운영 제안 종료", campaign=campaign)
-                notify(
-                    offer.channel.user,
-                    "creator",
-                    "포투런이 매칭 제안을 종료했습니다.",
-                    target=f"offer:{offer.pk}",
-                )
-                notify(
-                    campaign.business.user,
-                    "business",
-                    "포투런이 후보 제안을 종료했습니다. 요청 진행 안내를 확인해 주세요.",
-                    target=f"campaign:{campaign.pk}",
-                )
 
     @transaction.atomic
     def save_model(self, request, obj, form, change):
         if "final_terms" in form.changed_data:
             obj.terms_version += 1
             obj.business_approved_version = obj.creator_approved_version = 0
-            notify(
-                obj.channel.user,
-                "creator",
-                "최종 거래 조건이 등록·변경되었습니다. 내용을 확인한 뒤 승인해 주세요.",
-                target=f"offer:{obj.pk}",
-            )
-            notify(
-                obj.campaign.business.user,
-                "business",
-                "최종 거래 조건이 등록·변경되었습니다. 내용을 확인한 뒤 승인해 주세요.",
-                target=f"offer:{obj.pk}",
-            )
         super().save_model(request, obj, form, change)
         if change and "progress" in form.changed_data:
             from .rooms import record
@@ -937,13 +890,8 @@ class MessageAdmin(ProtectedAdmin):
         return obj.text[:80] + ("…" if len(obj.text) > 80 else "")
 
     def save_model(self, request, obj, form, change):
-        from .rooms import notify_room
-
         obj.author, obj.side, obj.kind = request.user, "operator", Message.Kind.TEXT
         super().save_model(request, obj, form, change)
-        notify_room(
-            obj.offer, exclude=request.user, text="포투런이 협업 대화에 새 안내를 남겼습니다."
-        )
 
 
 @admin.register(Block)
@@ -1598,9 +1546,6 @@ class ReviewCommentAdmin(ProtectedAdmin):
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
         if "resolved" in form.changed_data:
-            from .rooms import notify_room
-
-            notify_room(obj.submission.offer, text="포투런이 검수 의견의 반영 상태를 조정했습니다.")
             log(request.user, "검수 의견 반영 상태 조정", campaign=obj.submission.offer.campaign)
 
 
@@ -1692,53 +1637,11 @@ class LogAdmin(ReadOnlyAdmin):
         return admin_change_link(obj.business)
 
 
-@admin.register(Notification)
-class NotificationAdmin(ProtectedAdmin):
-    list_display = ["surface", "user_link", "text_preview", "email_status_display", "read_at", "created_at"]
-    list_filter = ["surface", "email_status", ("read_at", admin.EmptyFieldListFilter), "created_at"]
-    search_fields = ["text", "user__username", "target"]
-    date_hierarchy = "created_at"
-    readonly_fields = [field.name for field in Notification._meta.fields]
-    actions = ["retry_failed_email"]
-
-    def has_add_permission(self, request):
-        return False
-
-    def get_queryset(self, request):
-        return super().get_queryset(request).select_related("user")
-
-    @admin.display(description="회원")
-    def user_link(self, obj):
-        return admin_change_link(obj.user)
-
-    @admin.display(description="알림")
-    def text_preview(self, obj):
-        return obj.text[:90] + ("…" if len(obj.text) > 90 else "")
-
-    @admin.display(description="이메일", ordering="email_status")
-    def email_status_display(self, obj):
-        tones = {"SENT": "success", "PENDING": "primary", "FAILED": "danger", "SKIPPED": "neutral"}
-        labels = {"SENT": "발송 완료", "PENDING": "발송 대기", "FAILED": "발송 실패", "SKIPPED": "미발송"}
-        return status_badge(
-            labels.get(obj.email_status, obj.email_status),
-            tones.get(obj.email_status, "warning"),
-        )
-
-    @admin.action(description="선택한 실패 이메일 알림을 다시 대기열에 등록")
-    def retry_failed_email(self, request, queryset):
-        count = queryset.filter(email_status="FAILED").update(
-            email_status="PENDING", email_attempts=0, next_email_at=timezone.now()
-        )
-        if count:
-            log(request.user, f"실패 이메일 알림 {count}건 재시도")
-        self.message_user(request, f"{count}건을 이메일 재시도 대기열에 등록했습니다.")
-
-
 @admin.register(ContactPreference)
 class ContactPreferenceAdmin(ReadOnlyAdmin):
-    list_display = ["user_link", "email_verified", "email_enabled", "phone_source"]
+    list_display = ["user_link", "email_verified", "phone_source"]
     search_fields = ["user__username", "email", "phone"]
-    fields = ["user_link", "email", "email_verified", "email_enabled", "phone", "phone_source"]
+    fields = ["user_link", "email", "email_verified", "phone", "phone_source"]
     readonly_fields = fields
     list_select_related = ["user"]
 

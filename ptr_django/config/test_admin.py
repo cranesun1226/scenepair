@@ -24,7 +24,6 @@ from matching.admin import (
     BriefAdmin,
     CampaignAdmin,
     CampaignAdminForm,
-    NotificationAdmin,
     OfferAdmin,
     PublicationAdmin,
     SettlementAdmin,
@@ -38,7 +37,6 @@ from matching.models import (
     CollaborationProfile,
     MatchOffer,
     Message,
-    Notification,
     OperationLog,
     Publication,
     RoomFile,
@@ -346,12 +344,6 @@ class OperationsDashboardTests(AdminFixtureMixin, TestCase):
         self.campaign.operator = None
         self.campaign.next_update_at = timezone.now() - timedelta(hours=1)
         self.campaign.save(update_fields=["status", "operator", "next_update_at"])
-        Notification.objects.create(
-            user=self.business_user,
-            surface="business",
-            text="실패 알림",
-            email_status="FAILED",
-        )
         client = Client()
         client.force_login(self.operator)
         response = client.get(reverse("admin:index"))
@@ -364,7 +356,7 @@ class OperationsDashboardTests(AdminFixtureMixin, TestCase):
         self.assertEqual(counts["기업 상담 대기"], 1)
         self.assertEqual(counts["안내 시점 경과"], 1)
         self.assertEqual(counts["담당자 미배정"], 1)
-        self.assertEqual(counts["알림 발송 실패"], 1)
+        self.assertNotIn("알림 발송 실패", counts)
 
         dashboard_links = [
             item["url"]
@@ -588,22 +580,6 @@ class CollaborationOperationsTests(AdminFixtureMixin, TestCase):
         self.assertEqual(settlement.status, Settlement.Status.CONFIRMED)
         self.assertEqual(self.offer.progress, MatchOffer.Progress.SETTLED)
         self.assertEqual(self.campaign.status, Campaign.Status.COMPLETED)
-
-    def test_failed_notification_can_be_requeued(self):
-        item = Notification.objects.create(
-            user=self.business_user,
-            surface="business",
-            text="재시도 알림",
-            email_status="FAILED",
-            email_attempts=5,
-        )
-        NotificationAdmin(Notification, AdminSite()).retry_failed_email(
-            self.request(), Notification.objects.filter(pk=item.pk)
-        )
-        item.refresh_from_db()
-        self.assertEqual(item.email_status, "PENDING")
-        self.assertEqual(item.email_attempts, 0)
-        self.assertIsNotNone(item.next_email_at)
 
     def test_staff_can_download_room_file_without_inline_binary_exposure(self):
         item = RoomFile.objects.create(

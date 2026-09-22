@@ -6,7 +6,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase
 from django.utils import timezone
 
 from creators.models import Channel, CreatorProfile
@@ -18,7 +18,6 @@ from .models import (
     CollaborationPrice,
     CollaborationProfile,
     MatchOffer,
-    Notification,
 )
 
 DIRECT_CAMPAIGN = {
@@ -34,7 +33,6 @@ DIRECT_CAMPAIGN = {
 }
 
 
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class BusinessDirectoryTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="directory-business-test")
@@ -270,7 +268,6 @@ class BusinessDirectoryTests(TestCase):
         self.assertIsNone(payload["creators"][0]["my_proposal"])
 
 
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class BusinessProposalTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="proposal-business-test")
@@ -386,9 +383,6 @@ class BusinessProposalTests(TestCase):
         mine = self.creator.get("/api/matching/offers/").json()["offers"]
         self.assertEqual(len(mine), 1)
         self.assertEqual(mine[0]["business_note"], "역제안 메시지")
-        alerts = Notification.objects.filter(user=self.creator_user)
-        self.assertEqual(alerts.count(), 1)
-        self.assertIn("직접 보낸", alerts.first().text)
         outbox = self.brand.get("/api/business/offers/").json()["offers"]
         self.assertEqual(len(outbox), 1)
         self.assertEqual(outbox[0]["channel_title"], "역제안 채널")
@@ -498,11 +492,6 @@ class BusinessProposalTests(TestCase):
         )
         offer.refresh_from_db()
         self.assertEqual(offer.status, "WITHDRAWN")
-        self.assertTrue(
-            Notification.objects.filter(
-                user=self.creator_user, target=f"offer:{offer.pk}"
-            ).exists()
-        )
         self.assertEqual(
             self.offer_action(self.brand, offer.pk, {"action": "withdraw"}).status_code,
             404,
@@ -577,7 +566,7 @@ class BusinessProposalTests(TestCase):
         offer = MatchOffer.objects.get(pk=offer_id)
         self.assertEqual((offer.status, offer.expires_at), ("SENT", future))
 
-    def test_expiry_messages_for_direct_proposal(self):
+    def test_expiry_marks_direct_proposal_expired(self):
         from matching.services import housekeeping
 
         self.assertEqual(self.propose().status_code, 201)
@@ -585,18 +574,10 @@ class BusinessProposalTests(TestCase):
         offer.expires_at = timezone.now() - timedelta(minutes=1)
         offer.save()
         housekeeping()
-        creator_text = Notification.objects.filter(user=self.creator_user).order_by("-id").first().text
-        self.assertIn("직접 제안", creator_text)
-        self.assertNotIn("포투런", creator_text)
-        self.assertTrue(
-            Notification.objects.filter(user=self.brand_user).exclude(
-                text__contains="지원"
-            ).exists()
-        )
         offer.refresh_from_db()
         self.assertEqual(offer.status, "EXPIRED")
 
-    def test_expiry_message_for_accepted_direct_proposal(self):
+    def test_expiry_marks_accepted_direct_proposal_expired(self):
         from matching.services import housekeeping
 
         self.assertEqual(self.propose().status_code, 201)
@@ -606,11 +587,8 @@ class BusinessProposalTests(TestCase):
         offer.expires_at = timezone.now() - timedelta(minutes=1)
         offer.save()
         housekeeping()
-        business_text = (
-            Notification.objects.filter(user=self.brand_user).order_by("-id").first().text
-        )
-        self.assertIn("다시 제안", business_text)
-        self.assertNotIn("포투런", business_text)
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, "EXPIRED")
 
     def test_campaign_next_action_for_sent_proposal(self):
         self.assertEqual(self.propose().status_code, 201)

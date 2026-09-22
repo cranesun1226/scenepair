@@ -106,23 +106,6 @@ def bounce(code=None, destination="/"):
 def me(request):
     user = request.user
     authenticated = user.is_authenticated and CreatorProfile.objects.filter(user=user).exists()
-    contact = {
-        "email": "",
-        "email_enabled": False,
-        "email_verified": False,
-        "email_available": False,
-    }
-    if authenticated:
-        from matching.models import ContactPreference
-        from matching.services import email_ready
-
-        preference = ContactPreference.objects.filter(user=user).first()
-        contact = {
-            "email": preference.email if preference else "",
-            "email_enabled": bool(preference and preference.email_enabled),
-            "email_verified": bool(preference and preference.email_verified),
-            "email_available": email_ready(),
-        }
     verified_count = (
         Channel.objects.filter(user=user, status="CONNECTED").count()
         if authenticated
@@ -157,7 +140,6 @@ def me(request):
             "verified_channel_count": verified_count,
             "matching_onboarded": matching_onboarded,
             "matching_setup": matching_setup,
-            "contact": contact,
             "csrf_token": get_token(request),
             "oauth_configured": google.configured(),
             "kakao_configured": kakao.configured(),

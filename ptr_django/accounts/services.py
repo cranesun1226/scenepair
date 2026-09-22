@@ -16,7 +16,6 @@ from matching.models import (
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
-    Notification,
     QuickPhrase,
 )
 from matching.services import log
@@ -49,15 +48,13 @@ def unlink_cleanup(user):
         phone="",
         phone_source="",
         email_verified=False,
-        email_enabled=False,
     )
     BusinessAccount.objects.filter(user=user).update(login_email="")
 
 
 def anonymize_for_withdrawal(user):
-    """탈퇴 추가 정리. 알림·문서·기업 식별 정보를 지우고 거래 골격만 남긴다."""
+    """탈퇴 추가 정리. 문서·기업 식별 정보를 지우고 거래 골격만 남긴다."""
     KakaoAttempt.objects.filter(user=user).delete()
-    Notification.objects.filter(user=user).delete()
     QuickPhrase.objects.filter(user=user).delete()
     CollaborationProfile.objects.filter(channel__user=user).update(
         available=False,

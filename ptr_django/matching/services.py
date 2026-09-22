@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
@@ -12,9 +11,7 @@ from .models import (
     Block,
     Campaign,
     CollaborationProfile,
-    ContactPreference,
     MatchOffer,
-    Notification,
     OperationLog,
 )
 from .validation import clean_fee_range
@@ -22,12 +19,6 @@ from .validation import clean_fee_range
 VISIBLE_OFFERS = {"APPLIED", "INTERESTED", "SELECTED", "CONFIRMED"}
 ACTIVE_CAMPAIGNS = {"RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"}
 SHARED_FIELDS = {"summary", "audience"}
-
-
-def notify(user, surface, text, target=""):
-    return Notification.objects.create(
-        user=user, surface=surface, text=text, target=target
-    )
 
 
 def log(actor, action, campaign=None, business=None):
@@ -105,12 +96,6 @@ def publish_offer(offer_id, actor):
     ensure_sourceable(offer)
     offer.status = "SENT"
     offer.save(update_fields=["status", "updated_at"])
-    notify(
-        offer.channel.user,
-        "creator",
-        "새 캠페인 제안이 도착했습니다. 조건을 확인하고 참여 의향을 알려주세요.",
-        target=f"offer:{offer.pk}",
-    )
     log(actor, "비공개 섭외 제안 발송", campaign=offer.campaign)
 
 
@@ -139,24 +124,6 @@ def confirm_if_approved(offer):
         ):
             other.status = "WITHDRAWN"
             other.save(update_fields=["status", "updated_at"])
-            notify(
-                other.channel.user,
-                "creator",
-                "캠페인의 다른 후보와 조건이 확정되어 이번 제안이 종료되었습니다.",
-                target=f"offer:{other.pk}",
-            )
-        notify(
-            campaign.business.user,
-            "business",
-            "유튜버와 최종 조건이 확정되었습니다. 거래 조건을 확인해 주세요.",
-            target=f"offer:{offer.pk}",
-        )
-        notify(
-            offer.channel.user,
-            "creator",
-            "기업과 최종 조건이 확정되었습니다. 거래 조건을 확인해 주세요.",
-            target=f"offer:{offer.pk}",
-        )
 
 
 def close_dormant_pitch_shell(campaign):
@@ -171,93 +138,6 @@ def close_dormant_pitch_shell(campaign):
     campaign.public_note = "역제안이 종료되어 요청을 정리했습니다."
     campaign.save()
     return True
-
-
-def email_ready():
-    return settings.MATCHING_EMAIL_ENABLED and bool(settings.EMAIL_HOST)
-
-
-def dispatch_notifications():
-    if email_ready():
-        dispatch_emails()
-
-
-def dispatch_emails():
-    from django.core.mail import send_mail
-
-    # 행 잠금으로 worker 중복 발송을 막고 실패는 원문 없이 재시도한다.
-    for _ in range(30):
-        with transaction.atomic():
-            notification = (
-                Notification.objects.select_for_update(skip_locked=True)
-                .filter(email_status="PENDING")
-                .filter(notification_due("next_email_at"))
-                .order_by("created_at")
-                .first()
-            )
-            if not notification:
-                return
-            preference = ContactPreference.objects.filter(user=notification.user).first()
-            if (
-                not preference
-                or not preference.email_enabled
-                or not preference.email_verified
-                or not preference.email
-            ):
-                notification.email_status = "SKIPPED"
-            else:
-                try:
-                    count = send_mail(
-                        "[포투런] 새로운 진행 안내가 있습니다",
-                        "새로운 인증·매칭 안내가 있습니다. 로그인 후 상세 내용을 확인해 주세요.\n"
-                        + notification_url(notification),
-                        settings.DEFAULT_FROM_EMAIL,
-                        [preference.email],
-                    )
-                    if count != 1:
-                        raise ValueError
-                    notification.email_status = "SENT"
-                except Exception:
-                    notification.email_attempts += 1
-                    notification.email_status = (
-                        "FAILED" if notification.email_attempts >= 5 else "PENDING"
-                    )
-                    notification.next_email_at = timezone.now() + timedelta(
-                        minutes=2**notification.email_attempts
-                    )
-            notification.save()
-
-
-def surface_url(surface):
-    return (
-        settings.ADVERTISER_SITE_URL
-        if surface == "business"
-        else settings.INFLUENCER_SITE_URL
-    )
-
-
-def notification_url(notification):
-    """알림 타깃에 맞는 콘솔 딥링크. 본문에는 화면 주소만 담고 내용은 담지 않는다."""
-    base = surface_url(notification.surface)
-    target = notification.target or ""
-    if target.startswith("offer:"):
-        return f"{base}/?tab=workspace&thread={target}"
-    if target.startswith("campaign:"):
-        campaign_id = target.split(":", 1)[1]
-        return f"{base}/?tab=requests&request={campaign_id}"
-    if target == "profile":
-        if notification.surface == "business":
-            return f"{base}/?tab=company"
-        return f"{base}/?tab=channel&channelTab=profile"
-    if target == "settings":
-        return f"{base}/?tab=settings"
-    return base + "/"
-
-
-def notification_due(field):
-    from django.db.models import Q
-
-    return Q(**{field + "__isnull": True}) | Q(**{field + "__lte": timezone.now()})
 
 
 def refresh_publications():
@@ -335,7 +215,6 @@ def housekeeping():
 
     now = timezone.now()
     KakaoAttempt.objects.filter(expires_at__lt=now).delete()
-    Notification.objects.filter(created_at__lt=now - timedelta(days=90)).delete()
     WithdrawalRecord.objects.filter(created_at__lt=now - timedelta(days=365)).delete()
     OperationLog.objects.filter(created_at__lt=now - timedelta(days=365 * 3)).delete()
     for offer in MatchOffer.objects.filter(
@@ -355,56 +234,8 @@ def housekeeping():
             if changed:
                 pitched = offer.source == "CREATOR_PITCHED"
                 if offer.status == "APPLIED":
-                    notify(
-                        offer.channel.user,
-                        "creator",
-                        "역제안의 검토 기한이 지났습니다. 다른 기업에 역제안해 보세요."
-                        if pitched
-                        else "캠페인 지원의 검토 기한이 지났습니다. 다른 캠페인에 지원해 보세요.",
-                        target=f"offer:{offer.pk}",
-                    )
-                    notify(
-                        offer.campaign.business.user,
-                        "business",
-                        "검토하지 않은 역제안이 만료되었습니다."
-                        if pitched
-                        else "검토하지 않은 캠페인 지원이 만료되었습니다.",
-                        target=f"offer:{offer.pk}",
-                    )
                     if pitched:
                         close_dormant_pitch_shell(offer.campaign)
                     continue
-                direct = (
-                    offer.source == "BUSINESS_SOURCED"
-                    and offer.campaign.mode == "DIRECT"
-                )
-                notify(
-                    offer.channel.user,
-                    "creator",
-                    "역제안 협의의 유효기간이 지났습니다."
-                    if pitched
-                    else "기업 직접 제안의 응답 기한이 지났습니다. 기업이 다시 제안하면 응답할 수 있습니다."
-                    if direct
-                    else "캠페인 제안의 응답 기한이 지났습니다. 필요한 경우 포투런에 재협의를 요청해 주세요.",
-                    target=f"offer:{offer.pk}",
-                )
-                if direct and offer.status in ["SENT", "COUNTER"]:
-                    notify(
-                        offer.campaign.business.user,
-                        "business",
-                        "크리에이터가 응답하지 않아 직접 제안이 만료되었습니다.",
-                        target=f"offer:{offer.pk}",
-                    )
-                if offer.status == "INTERESTED":
-                    notify(
-                        offer.campaign.business.user,
-                        "business",
-                        "역제안 협의의 유효기간이 지났습니다."
-                        if pitched
-                        else "직접 제안한 후보의 유효기간이 지났습니다. 필요하면 다시 제안해 주세요."
-                        if direct
-                        else "후보 제안의 유효기간이 지났습니다. 포투런이 진행 조건을 다시 확인합니다.",
-                        target=f"offer:{offer.pk}",
-                    )
                 if pitched:
                     close_dormant_pitch_shell(offer.campaign)

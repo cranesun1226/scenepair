@@ -9,7 +9,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection
 from django.forms import modelform_factory
-from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.test import Client, TestCase, TransactionTestCase
 from django.utils import timezone
 
 from creators.models import Channel, CreatorProfile
@@ -30,7 +30,6 @@ from .models import (
 from .services import blocked_between, publish_offer
 
 
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class DirectSafetyTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="direct-business-test")
@@ -349,7 +348,6 @@ DIRECT_PITCH = {
 }
 
 
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class DirectMarketTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="market-business-test")
@@ -831,7 +829,6 @@ class DirectMarketTests(TestCase):
         self.assertEqual(campaign["next_action"]["label"], "캠페인 공개")
 
 
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class DirectNegotiationTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="deal-business-test")
@@ -1208,7 +1205,6 @@ class DirectNegotiationTests(TestCase):
         self.assertEqual(offer["next_action"]["key"], "propose_terms")
 
 
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class DirectSeparationTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="split-business-test")
@@ -1381,8 +1377,6 @@ class DirectSeparationTests(TestCase):
         self.assertIn("상담 답장", " ".join(reply.non_field_errors()))
 
     def test_direct_flow_has_no_operator_copy(self):
-        from .models import Notification
-
         apply = self.post(
             self.creator,
             f"/api/matching/campaigns/{self.campaign.pk}/apply/",
@@ -1396,8 +1390,8 @@ class DirectSeparationTests(TestCase):
         self.assertEqual(
             self.offer_action(self.brand, offer.pk, {"action": "select"}).status_code, 200
         )
-        select_note = Notification.objects.filter(user=self.creator_user).order_by("-created_at").first()
-        self.assertIn("직접 협의", select_note.text)
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, "SELECTED")
         self.assertEqual(
             self.offer_action(
                 self.brand, offer.pk, {"action": "propose_terms", "final_terms": "직접 조건"}
@@ -1441,7 +1435,6 @@ class DirectSeparationTests(TestCase):
         self.assertEqual(response.json()["detail"], "지원 검토 기한이 지났습니다.")
 
 
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class DirectTrustTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="trust-business-test")

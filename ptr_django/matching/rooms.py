@@ -26,7 +26,6 @@ from .models import (
     Settlement,
     Submission,
 )
-from .services import notify
 from .workspace import SCHEDULE_FIELDS, current_schedule_plans
 
 CHAT_STATUSES = {"INTERESTED", "SELECTED", "CONFIRMED"}
@@ -68,22 +67,8 @@ def room_open(offer):
     ) and offer.campaign.status not in DONE_CAMPAIGNS
 
 
-def counterparts(offer):
-    return [
-        (offer.campaign.business.user, "business"),
-        (offer.channel.user, "creator"),
-    ]
-
-
-def notify_room(offer, exclude=None, text="협업 대화에 새 소식이 있습니다."):
-    for user, surface in counterparts(offer):
-        if exclude is not None and user.pk == exclude.pk:
-            continue
-        notify(user, surface, text, target=f"offer:{offer.pk}")
-
-
 def post_message(offer, author, side, text, client_key="", files=None):
-    """메시지를 저장하고 상대방에게 알린다. client_key로 재시도 중복을 막는다."""
+    """메시지를 저장한다. client_key로 재시도 중복을 막는다."""
     files = files or []
     if client_key:
         existing = Message.objects.filter(
@@ -144,7 +129,6 @@ def post_message(offer, author, side, text, client_key="", files=None):
         ).update(message=message)
         if attached != len(files):
             raise ValidationError("이미 사용한 첨부 자료가 있습니다.")
-    notify_room(offer, exclude=author, text="협업 대화에 새 메시지가 도착했습니다.")
     return message, True
 
 
@@ -229,7 +213,6 @@ def record(offer, text, payload=None):
         text=text,
         payload=payload or {},
     )
-    notify_room(offer, text=text)
     return message
 
 
@@ -243,7 +226,6 @@ def card(offer, author, side, card_type, text, payload=None):
         text=text,
         payload={"card": card_type, **(payload or {})},
     )
-    notify_room(offer, exclude=author, text=text)
     return message
 
 

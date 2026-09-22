@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase
 from django.utils import timezone
 
 from creators.models import Channel, CreatorProfile
@@ -82,7 +82,6 @@ def make_channel(
     return channel
 
 
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class DiscoverFeedTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="pitch-business-test")
@@ -300,7 +299,6 @@ class DiscoverFeedTests(TestCase):
         self.assertEqual(self.creator.get("/api/matching/discover/").status_code, 403)
 
 
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class CreatorDirectoryFilterTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="filter-business-test")
@@ -401,7 +399,6 @@ class CreatorDirectoryFilterTests(TestCase):
             self.assertEqual(row["my_proposal"]["status"], "SENT")
 
 
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class PitchTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="pitcher-business-test")

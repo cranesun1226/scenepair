@@ -6,7 +6,6 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.core import mail
 from django.forms import modelform_factory
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
@@ -22,14 +21,10 @@ from .models import (
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
-    Notification,
     OperationLog,
 )
 from .services import (
-    dispatch_emails,
-    dispatch_notifications,
     housekeeping,
-    notification_url,
     publish_offer,
 )
 
@@ -68,7 +63,6 @@ class FakeClient:
     GOOGLE_CLIENT_ID="synthetic-client",
     GOOGLE_CLIENT_SECRET="synthetic-secret",
     YOUTUBE_TOKEN_ENCRYPTION_KEY=KEY,
-    MATCHING_EMAIL_ENABLED=False,
 )
 class MatchingTests(TestCase):
     def setUp(self):
@@ -104,13 +98,11 @@ class MatchingTests(TestCase):
         ContactPreference.objects.create(
             user=self.brand_user,
             email="manager@brand.example.com",
-            email_enabled=True,
             email_verified=True,
         )
         ContactPreference.objects.create(
             user=self.creator_user,
             email="creator@example.com",
-            email_enabled=True,
             email_verified=True,
         )
         # 운영 섭외 흐름을 검증하므로 운영 중재 모드로 고정한다.
@@ -186,7 +178,6 @@ class MatchingTests(TestCase):
                 f"/api/matching/channels/{self.channel.pk}/profile/clear/",
                 {},
             ),
-            self.creator.get("/api/matching/notifications/"),
             self.creator.get(f"/api/matching/offers/{self.offer.pk}/room/"),
             self.creator.get(f"/api/matching/offers/{self.offer.pk}/room/events/"),
         ]
@@ -323,7 +314,6 @@ class MatchingTests(TestCase):
             self.post(self.brand, "/api/business/campaigns/save/", CAMPAIGN),
             self.brand.get("/api/business/creators/"),
             self.brand.get("/api/business/offers/"),
-            self.brand.get("/api/business/notifications/"),
             self.brand.get(f"/api/business/offers/{self.offer.pk}/room/"),
             self.post(self.brand, "/api/business/profile/", WAITLIST_PROFILE),
         ]
@@ -553,7 +543,7 @@ class MatchingTests(TestCase):
         self.assertEqual(self.respond().status_code, 200)
         self.assertEqual(len(self.brand.get("/api/business/offers/").json()["offers"]), 1)
 
-    def test_collaboration_clear_notifies_and_logs_hidden_offers(self):
+    def test_collaboration_clear_logs_hidden_offers(self):
         self.campaign.status = "NEGOTIATING"
         self.campaign.save(update_fields=["status", "updated_at"])
         self.offer.status = "SELECTED"
@@ -626,13 +616,6 @@ class MatchingTests(TestCase):
         self.offer.refresh_from_db()
         self.assertEqual(self.offer.status, "SELECTED")
         self.assertIsNone(self.offer.share_consented_at)
-        operator_notice = Notification.objects.get(
-            user=self.brand_user, target=f"campaign:{self.campaign.pk}"
-        )
-        self.assertIn("포투런이 진행 여부를 확인합니다", operator_notice.text)
-        self.assertIn(
-            f"?tab=requests&request={self.campaign.pk}", notification_url(operator_notice)
-        )
 
         for offer, campaign in zip(direct_offers, direct_campaigns, strict=True):
             offer.refresh_from_db()
@@ -640,11 +623,6 @@ class MatchingTests(TestCase):
             self.assertIsNone(offer.share_consented_at)
             self.assertFalse(offer.creator_contact_consent)
             self.assertFalse(offer.business_contact_consent)
-            self.assertTrue(
-                Notification.objects.filter(
-                    user=self.brand_user, target=f"campaign:{campaign.pk}"
-                ).exists()
-            )
             self.assertTrue(
                 OperationLog.objects.filter(
                     actor=self.creator_user, campaign=campaign
@@ -668,11 +646,6 @@ class MatchingTests(TestCase):
         self.assertEqual(confirmed.status, "CONFIRMED")
         self.assertIsNotNone(confirmed.share_consented_at)
         self.assertTrue(confirmed.business_contact_consent)
-        self.assertFalse(
-            Notification.objects.filter(
-                user=self.brand_user, target=f"campaign:{confirmed_campaign.pk}"
-            ).exists()
-        )
 
     def test_collaboration_clear_preserves_confirmed_deals(self):
         self.prepare_selected()
@@ -728,7 +701,6 @@ class MatchingTests(TestCase):
         self.assertEqual(profile.prices.count(), 1)
         offer.refresh_from_db()
         self.assertIsNotNone(offer.share_consented_at)
-        self.assertFalse(Notification.objects.filter(user=self.brand_user).exists())
         self.assertFalse(OperationLog.objects.exists())
 
     def test_matching_onboarding_events_fire_on_exposure_transitions(self):
@@ -840,18 +812,13 @@ class MatchingTests(TestCase):
             self.brand.get("/api/business/offers/").json()["offers"][0]["contacts"]
         )
 
-    def test_counter_notifies_business(self):
+    def test_counter_records_terms_request(self):
         publish_offer(self.offer.pk, self.brand_user)
         self.assertEqual(self.respond("counter").status_code, 200)
-        self.assertTrue(
-            Notification.objects.filter(
-                user=self.brand_user,
-                target=f"offer:{self.offer.pk}",
-                text__contains="조율",
-            ).exists()
-        )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.status, "COUNTER")
 
-    def test_first_approval_notifies_peer_before_confirm(self):
+    def test_first_approval_stays_selected_before_confirm(self):
         self.prepare_selected()
         path = f"/api/business/offers/{self.offer.pk}/action/"
         self.assertEqual(
@@ -860,117 +827,21 @@ class MatchingTests(TestCase):
         )
         self.offer.refresh_from_db()
         self.assertEqual(self.offer.status, "SELECTED")
-        self.assertTrue(
-            Notification.objects.filter(
-                user=self.creator_user,
-                target=f"offer:{self.offer.pk}",
-                text__contains="승인",
-            ).exists()
-        )
         self.assertEqual(self.respond("approve_terms", terms_version=1).status_code, 200)
         self.offer.refresh_from_db()
         self.assertEqual(self.offer.status, "CONFIRMED")
-        self.assertTrue(
-            Notification.objects.filter(
-                user=self.brand_user,
-                target=f"offer:{self.offer.pk}",
-                text__contains="확정",
-            ).exists()
-        )
 
-    def test_mutual_contact_consent_notifies_peer(self):
+    def test_mutual_contact_consent_records_sharing(self):
         self.prepare_selected()
         path = f"/api/business/offers/{self.offer.pk}/action/"
-        self.post(self.brand, path, {"action": "contact", "consent": True})
-        self.assertFalse(
-            Notification.objects.filter(
-                user=self.creator_user, text__contains="공유됩니다"
-            ).exists()
-        )
-        self.respond("contact", consent=True)
-        self.assertTrue(
-            Notification.objects.filter(
-                user=self.brand_user,
-                target=f"offer:{self.offer.pk}",
-                text__contains="공유됩니다",
-            ).exists()
-        )
-
-    def test_notification_url_points_to_console_deep_link(self):
-        offer_target = Notification(user=self.creator_user, surface="creator", target=f"offer:{self.offer.pk}")
-        self.assertIn(f"?tab=workspace&thread=offer:{self.offer.pk}", notification_url(offer_target))
-        campaign_target = Notification(user=self.brand_user, surface="business", target=f"campaign:{self.campaign.pk}")
-        self.assertIn(f"?tab=requests&request={self.campaign.pk}", notification_url(campaign_target))
-        business_profile = Notification(user=self.brand_user, surface="business", target="profile")
-        self.assertTrue(notification_url(business_profile).endswith("?tab=company"))
-        creator_profile = Notification(user=self.creator_user, surface="creator", target="profile")
-        self.assertTrue(notification_url(creator_profile).endswith("?tab=channel&channelTab=profile"))
-        settings_target = Notification(user=self.brand_user, surface="business", target="settings")
-        self.assertTrue(notification_url(settings_target).endswith("?tab=settings"))
-        bare = Notification(user=self.brand_user, surface="business", target="")
-        self.assertTrue(notification_url(bare).endswith("/"))
-
-    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="smtp.example.com")
-    def test_notification_email_contains_deep_link(self):
-        Notification.objects.create(
-            user=self.creator_user,
-            surface="creator",
-            text="검증 안내",
-            target=f"offer:{self.offer.pk}",
-        )
-        dispatch_emails()
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn(f"?tab=workspace&thread=offer:{self.offer.pk}", mail.outbox[0].body)
-        self.assertNotIn("검증 안내", mail.outbox[0].body)
-
-    def test_notifications_page_with_cursor_and_unread_count(self):
-        for index in range(35):
-            Notification.objects.create(
-                user=self.creator_user, surface="creator", text=f"검증 안내 {index}"
-            )
-        first = self.creator.get("/api/matching/notifications/").json()
-        self.assertEqual(len(first["notifications"]), 30)
-        self.assertTrue(first["has_more"])
-        self.assertEqual(first["unread_count"], 35)
-        first_ids = [item["id"] for item in first["notifications"]]
-        self.assertEqual(first_ids, sorted(first_ids, reverse=True))
-        second = self.creator.get(
-            f"/api/matching/notifications/?before={first_ids[-1]}"
-        ).json()
-        self.assertEqual(len(second["notifications"]), 5)
-        self.assertFalse(second["has_more"])
-        self.assertEqual(second["unread_count"], 35)
-        second_ids = [item["id"] for item in second["notifications"]]
-        self.assertTrue(all(item < first_ids[-1] for item in second_ids))
-        self.assertEqual(len(set(first_ids) & set(second_ids)), 0)
-        Notification.objects.filter(user=self.creator_user).update(read_at=timezone.now())
-        third = self.creator.get("/api/matching/notifications/").json()
-        self.assertEqual(third["unread_count"], 0)
-
-    def test_notifications_invalid_cursor_is_rejected(self):
-        response = self.creator.get("/api/matching/notifications/?before=abc")
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], "VALIDATION_ERROR")
-        response = self.creator.get("/api/matching/notifications/?after=abc")
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], "VALIDATION_ERROR")
-
-    def test_notifications_after_catchup(self):
-        for index in range(3):
-            Notification.objects.create(
-                user=self.creator_user, surface="creator", text=f"알림 {index}"
-            )
-        first = self.creator.get("/api/matching/notifications/").json()
-        ids = [item["id"] for item in first["notifications"]]
-        catchup = self.creator.get(f"/api/matching/notifications/?after={ids[-1]}").json()
         self.assertEqual(
-            [item["id"] for item in catchup["notifications"]], sorted(ids[0:2])
+            self.post(self.brand, path, {"action": "contact", "consent": True}).status_code,
+            200,
         )
-        self.assertFalse(catchup["has_more"])
-        self.assertEqual(catchup["unread_count"], 3)
-        empty = self.creator.get(f"/api/matching/notifications/?after={ids[0]}").json()
-        self.assertEqual(empty["notifications"], [])
-        self.assertFalse(empty["has_more"])
+        self.assertEqual(self.respond("contact", consent=True).status_code, 200)
+        self.offer.refresh_from_db()
+        self.assertTrue(self.offer.business_contact_consent)
+        self.assertTrue(self.offer.creator_contact_consent)
 
     def test_expired_offer_cannot_be_accepted(self):
         publish_offer(self.offer.pk, self.brand_user)
@@ -1006,32 +877,3 @@ class MatchingTests(TestCase):
             }
         )
         self.assertTrue(form.is_valid(), form.errors)
-
-    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="synthetic-smtp")
-    @patch("django.core.mail.send_mail", return_value=1)
-    def test_email_opt_out_and_generic_message(self, send):
-        Notification.objects.create(
-            user=self.brand_user, surface="business", text="민감한 합성 브랜드 정보"
-        )
-        dispatch_notifications()
-        self.assertEqual(send.call_count, 1)
-        self.assertNotIn("민감한 합성 브랜드 정보", send.call_args.args[1])
-        ContactPreference.objects.filter(user=self.brand_user).update(email_enabled=False)
-        notification = Notification.objects.create(
-            user=self.brand_user, surface="business", text="검증 알림"
-        )
-        dispatch_notifications()
-        notification.refresh_from_db()
-        self.assertEqual(notification.email_status, "SKIPPED")
-
-    @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="synthetic-smtp")
-    @patch("django.core.mail.send_mail", side_effect=ValueError("synthetic-secret-error"))
-    def test_email_failure_is_retried_without_exception_text(self, send):
-        notification = Notification.objects.create(
-            user=self.brand_user, surface="business", text="검증 알림"
-        )
-        dispatch_notifications()
-        notification.refresh_from_db()
-        self.assertEqual(notification.email_status, "PENDING")
-        self.assertEqual(notification.email_attempts, 1)
-        self.assertGreater(notification.next_email_at, timezone.now())

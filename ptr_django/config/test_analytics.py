@@ -216,7 +216,6 @@ class SessionAnalyticsIdTests(TestCase):
         self.assertEqual(payload["analytics_id"], current_analytics_id(user))
 
 
-@override_settings(MATCHING_EMAIL_ENABLED=False)
 class HookFiringTests(TestCase):
     def setUp(self):
         from creators.models import Channel, CreatorProfile
@@ -306,7 +305,6 @@ class HookFiringTests(TestCase):
     KAKAO_ADMIN_KEY="synthetic-admin",
     KAKAO_IDENTITY_HMAC_KEY="test-hmac-key-with-at-least-32-characters",
     KAKAO_SIGNUP_TERMS_TAGS=["test_terms", "test_privacy"],
-    MATCHING_EMAIL_ENABLED=False,
 )
 class AuthHookTests(TestCase):
     identity = {

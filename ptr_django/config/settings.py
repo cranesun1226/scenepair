@@ -157,16 +157,6 @@ CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_NAME = "porturun_influencer_csrf"
 CSRF_COOKIE_DOMAIN = None
 CSRF_FAILURE_VIEW = "accounts.views.csrf_failure"
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-EMAIL_HOST = env("EMAIL_HOST", default="")
-EMAIL_PORT = env.int("EMAIL_PORT", default=587)
-EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
-EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
-EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
-EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
-EMAIL_TIMEOUT = 15
-DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@porturun.com")
-MATCHING_EMAIL_ENABLED = env.bool("MATCHING_EMAIL_ENABLED", default=False)
 SENTRY_DSN = env("SENTRY_DSN", default="").strip()
 SENTRY_ENVIRONMENT = resolve_environment(env("SENTRY_ENVIRONMENT", default=""), DEBUG)
 SENTRY_RELEASE = env("SENTRY_RELEASE", default="").strip()
