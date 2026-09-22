@@ -33,7 +33,7 @@ export function TabPanel({ label, value, children, className }: { label: string;
 }
 
 export function LegalNotice() {
-  return <details className="legal-notice small-muted"><summary>법적 안내</summary><a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리 안내</a> · <a href="/terms" target="_blank" rel="noreferrer">이용 안내</a></details>;
+  return <p className="legal-notice small-muted"><a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리 안내</a> · <a href="/terms" target="_blank" rel="noreferrer">이용 안내</a></p>;
 }
 
 /** Esc로 닫히는 공용 모달. 폼 유실을 막기 위해 오버레이 클릭으로는 닫지 않는다. */

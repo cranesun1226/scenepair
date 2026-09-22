@@ -965,8 +965,6 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 /* 매칭 조건 머리말: 기존 설명 문단의 리듬을 유지한다. */
 .creator-matching > .section-header { margin-bottom: 24px; }
 .legal-notice { margin-block: 12px; }
-.legal-notice summary { cursor: pointer; width: fit-content; }
-.legal-notice[open] summary { margin-bottom: 8px; }
 
 /* 터치·확대에서도 제어가 잘리지 않도록 한다. */
 button, input, textarea, select { max-width: 100%; }

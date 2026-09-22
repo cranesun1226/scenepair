@@ -79,7 +79,7 @@
   .console-entry-body { align-content: start; padding-block: clamp(40px, 12svh, 112px) 40px; }
   .enrollment { grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 480px; }
   .enrollment-intro { padding-top: 0; }
-  .enrollment-eyebrow, .enrollment-intro h2, .enrollment-intro > .enrollment-description, .enrollment-footnote { display: none; }
+  .enrollment-eyebrow, .enrollment-intro h2, .enrollment-intro > .enrollment-description { display: none; }
   .enrollment-steps { display: flex; justify-content: space-between; margin: 0; gap: 8px; }
   .enrollment-steps li { gap: 6px; font-size: var(--text-xs); align-items: center; }
   .enrollment-steps li > span { width: 24px; height: 24px; font-size: var(--text-xs); }
