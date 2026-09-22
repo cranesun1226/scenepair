@@ -1,8 +1,9 @@
 /* 가입·인증은 같은 정보 계층과 진행 순서를 사용한다. 콘솔에는 적용하지 않는다. */
 .console-entry-brand { width: min(1000px, calc(100% - 48px)); padding-top: 20px; }
-.console-entry-body { width: min(1000px, calc(100% - 48px)); align-items: start; padding-block: 48px 64px; }
+/* 남는 높이 안에서 안내와 폼을 함께 중앙에 둔다. 긴 폼은 문서 높이를 늘려 스크롤한다. */
+.console-entry-body { width: min(1000px, calc(100% - 48px)); align-content: center; align-items: start; padding-block: 48px 64px; }
 .console-entry-body > .notice, .console-entry-body > .success-notice { width: 100%; }
-.enrollment { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: clamp(40px, 7vw, 96px); margin: 0 auto; width: 100%; align-items: start; }
+.enrollment { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: clamp(40px, 7vw, 96px); margin: 0 auto; width: 100%; align-items: center; }
 .enrollment-intro { padding-top: 16px; min-width: 0; }
 .enrollment-eyebrow { margin: 0 0 20px; color: var(--muted); font-size: var(--text-sm); }
 .enrollment-intro h2 { font-size: clamp(30px, 3.4vw, 40px); line-height: 1.35; font-weight: 700; letter-spacing: -.045em; margin: 0 0 24px; word-break: keep-all; }
@@ -20,7 +21,7 @@
 .enrollment-panel { min-width: 0; padding-top: 12px; }
 .enrollment-panel h1 { margin: 0 0 12px; font-size: 28px; letter-spacing: -.04em; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
 .enrollment-panel .notice, .enrollment-panel .success-notice { margin-block: 16px; }
-.enrollment--compact { display: block; max-width: 420px; margin: 24px auto; }
+.enrollment--compact { display: block; max-width: 420px; }
 .enrollment-form { gap: 20px; }
 .enrollment-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 18px; }
 .enrollment-fieldset legend { color: var(--ink); font-size: var(--text-md); font-weight: 650; padding: 0 0 16px; width: 100%; }
@@ -86,7 +87,6 @@
   .enrollment-panel { padding-top: 0; }
   .enrollment-panel h1 { font-size: 26px; }
   .enrollment-description { margin-bottom: 24px; }
-  .enrollment--compact { margin-top: 8px; }
   .enrollment-fieldset .form-grid { grid-template-columns: 1fr; }
   .enrollment-receipt { padding: 20px; }
   .enrollment-form input:not([type="checkbox"]), .enrollment-form select { font-size: 16px; }
