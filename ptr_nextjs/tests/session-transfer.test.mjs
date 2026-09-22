@@ -63,6 +63,9 @@ test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
     business: null,
     csrf_token: "token",
     oauth_configured: true,
+    password_auth: true,
+    email_verified: true,
+    needs_password_setup: false,
     contact: { email: "", email_enabled: false, email_verified: false, email_available: false },
   };
   assert.deepEqual(asBusinessSession(business), business);
@@ -72,6 +75,9 @@ test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
   );
   assert.equal(asBusinessSession({ ...business, business: "이름" }), null);
   assert.equal(asBusinessSession({ ...business, oauth_configured: 1 }), null);
+  assert.equal(asBusinessSession({ ...business, password_auth: undefined }), null);
+  assert.equal(asBusinessSession({ ...business, email_verified: "yes" }), null);
+  assert.equal(asBusinessSession({ ...business, needs_password_setup: undefined }), null);
   assert.equal(asBusinessSession({ ...business, analytics_id: 7 }), null);
 });
 

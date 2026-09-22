@@ -60,6 +60,18 @@ export const MESSAGES: Record<string, string> = {
   UNSUPPORTED_REPORT: "YouTube에서 이 분석 항목을 제공하지 않습니다. 다른 보고서를 확인해 주세요.",
   PARTIAL_DATA: "일부 보고서를 수집하지 못했습니다. 수집된 데이터와 각 보고서의 상태를 확인해 주세요.",
   LOGIN_DISABLED: "사용할 수 없는 계정입니다.",
+  EMAIL_LOGIN_REQUIRED: "광고주는 이메일로 로그인합니다. 아래에서 로그인하거나 가입해 주세요.",
+  EMAIL_VERIFIED: "이메일 인증이 완료됐습니다. 로그인해 주세요.",
+  INVALID_VERIFY_LINK: "인증 링크가 만료됐거나 올바르지 않습니다. 인증 메일을 다시 발송해 주세요.",
+  EMAIL_TAKEN: "이미 가입된 이메일입니다. 로그인하거나 비밀번호를 재설정해 주세요.",
+  EMAIL_NOT_FOUND: "가입되지 않은 이메일입니다.",
+  EMAIL_NOT_VERIFIED: "이메일 인증을 먼저 완료해 주세요.",
+  EMAIL_UNAVAILABLE: "이메일 발송을 준비 중입니다. 잠시 후 다시 시도해 주세요.",
+  INVALID_CREDENTIALS: "이메일 또는 비밀번호를 확인해 주세요.",
+  PASSWORD_SETUP_REQUIRED: "비밀번호 설정 메일을 보냈습니다. 메일의 링크로 비밀번호를 설정해 주세요.",
+  PASSWORD_SETUP_UNAVAILABLE: "비밀번호 설정 메일을 보내지 못했습니다. 운영진에게 문의해 주세요.",
+  INVALID_RESET_LINK: "재설정 링크가 만료됐거나 올바르지 않습니다. 다시 요청해 주세요.",
+  RATE_LIMITED: "요청이 많습니다. 잠시 후 다시 시도해 주세요.",
 };
 export function message(code: string) { return MESSAGES[code] || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."; }
 

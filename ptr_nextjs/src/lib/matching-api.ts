@@ -2,7 +2,7 @@ import { ApiError, message, redirectHomeIfLoginRequired, responseErrorCode, type
 
 export type Business = { name: string; website: string; representative: string; login_email: string; contact_phone: string; contact_email: string; waitlist_requested_at: string | null; status: string; status_label: string; verified: boolean; review_note: string };
 export type ContactInfo = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
-export type BusinessSession = { user: { name: string } | null; analytics_id?: string | null; business: Business | null; csrf_token: string; oauth_configured: boolean; contact: ContactInfo };
+export type BusinessSession = { user: { name: string } | null; analytics_id?: string | null; business: Business | null; csrf_token: string; oauth_configured: boolean; password_auth: boolean; email_verified: boolean; needs_password_setup: boolean; contact: ContactInfo };
 export type NextAction = { label: string; actor: "business" | "creator" | "operator" | "none"; due_at: string | null; key: string };
 export type ConsultationSummary = { unread: number; last_text: string; last_at: string | null };
 export type Campaign = { id: string; title: string; desired_ppl_type: string | null; desired_ppl_type_label: string | null; brand: string; product_url: string; objective: string; audience: string; budget_min: number; budget_max: number; schedule: string; deliverables: string; rights: string; revisions: number; status: string; status_label: string; mode: string; mode_label: string; origin: string; origin_label: string; published_at: string | null; public_note: string; next_update_at: string | null; created_at: string; next_action: NextAction; consultation: ConsultationSummary | null };
