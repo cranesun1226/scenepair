@@ -5,7 +5,7 @@ import { isLoginRequired, message } from "@/lib/creator-api";
 import { matchingApi, type BusinessSession, type Campaign, type Offer } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
-import { AdvertiserWaitlistGate, type WaitlistProfile } from "./advertiser-gate";
+import { AdvertiserWaitlistGate, AdvertiserWelcome, type WaitlistProfile } from "./advertiser-gate";
 import { useWorkspaceRefresh } from "./use-workspace-refresh";
 import { BusinessEntry } from "./business-entry";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
@@ -19,7 +19,7 @@ import { notifyThreadChange, pushUrlOnce, useUrlTab } from "./use-url-tab";
 import { PostHogSync } from "./posthog-sync";
 import { pruneSelectionsForTab } from "@/lib/console-nav";
 
-export function BusinessApp({ notice, initialSession }: { notice?: string; initialSession?: BusinessSession }) {
+export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: string; initialSession?: BusinessSession; mainHomeUrl: string }) {
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
   const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business, { pruneSelections: "business" });
   const [companySub, setCompanySub] = useUrlTab("companyTab", ["info", "requests"], "info");
@@ -28,8 +28,8 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   const companyView = tab === "requests" ? "requests" : companySub;
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
-  const [error, setError] = useState(notice ? message(notice) : "");
-  const [success, setSuccess] = useState("");
+  const [error, setError] = useState(notice && notice !== "EMAIL_VERIFIED" ? message(notice) : "");
+  const [success, setSuccess] = useState(notice === "EMAIL_VERIFIED" ? "이메일 확인을 완료했습니다. 로그인하면 신청한 단계로 이어집니다." : "");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [workspaceReady, setWorkspaceReady] = useState(false);
@@ -107,7 +107,7 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   }
 
   async function submitWaitlist(profile: WaitlistProfile) {
-    return await act("waitlist/", profile, "상담 신청이 접수되었습니다. 운영진이 담당자 연락처로 연락드립니다.");
+    return await act("waitlist/", profile, "신청 정보를 저장했습니다. 등록한 담당자 번호로 운영진이 연락드립니다.");
   }
 
   async function submitComposer(payload: CampaignDraftPayload, submit: boolean): Promise<string> {
@@ -177,18 +177,27 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
 
   const business = session?.business;
   const gated = session ? needsBusinessVerification(session) : false;
+  const welcoming = Boolean(session?.user && business?.verified && business.needs_onboarding);
+
+  async function start(compose: boolean) {
+    if (!session || busy) return;
+    const ok = await act("onboarding/complete/", {}, "");
+    if (!ok) return;
+    if (compose) { setTab("company"); setCompanySub("requests"); openCompose(); }
+    else setTab("creators");
+  }
 
   const infoForm = (after: string) => <form className="matching-form profile-form" onSubmit={saveBusiness}><div className="form-grid"><label>기업명<input required maxLength={120} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label><label>담당자 이름<input required maxLength={80} value={representative} disabled={busy} onChange={e => setRepresentative(e.target.value)} /></label><label className="full-width">기업 사이트 URL<input type="url" required value={website} disabled={busy} onChange={e => setWebsite(e.target.value)} placeholder="https://company.co.kr" /></label><label>담당자 전화번호<input required inputMode="tel" maxLength={16} value={contactPhone} disabled={busy} onChange={e => setContactPhone(e.target.value)} placeholder="010-1234-5678" /></label><label>담당자 이메일<input type="email" required maxLength={254} value={contactEmail} disabled={busy} onChange={e => setContactEmail(e.target.value)} /></label></div><div className="form-actions"><button className="button primary" disabled={busy} type="submit">{after}</button></div></form>;
 
 
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
-  return <AppShell wide={!!session.user && displayTab === "workspace"} alert={error} status={success} chrome={session.user && !gated ? {
+  return <AppShell mainHomeUrl={mainHomeUrl} wide={!!session.user && displayTab === "workspace"} alert={error} status={success} chrome={session.user && !gated && !welcoming ? {
     role: "business", userName: session.user.name, identityName: business?.name || undefined, busy,
     onLogout: () => { void logout(); },
     navigation: { value: displayTab, onChange: key => { setTab(key); setError(""); setSuccess(""); } },
   } : undefined} panel={workspaceReady ? <ChatPanelList side="business" offers={offers} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
-    {!session.user ? <BusinessEntry csrf={session.csrf_token} /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onLogout={() => { void logout(); }} /> : <>
+    {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onRefresh={reload} onLogout={() => { void logout(); }} /> : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
       {displayTab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setTab("company"); setCompanySub("info"); }} onDiscover={() => setTab("creators")} />) : null}
       {displayTab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "company" && business ? <>

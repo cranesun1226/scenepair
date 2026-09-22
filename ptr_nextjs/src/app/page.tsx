@@ -19,8 +19,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
   const surface = await currentSurface();
   if (surface === "unknown") notFound();
   const params = await searchParams;
-  if (surface === "influencer") return <CreatorApp initialSession={(await getCreatorSession()) || undefined} notice={params.notice} />;
-  if (surface === "advertiser") return <BusinessApp initialSession={(await getBusinessSession()) || undefined} notice={params.notice} />;
+  if (surface === "influencer") return <CreatorApp mainHomeUrl={SURFACE_URLS.main} initialSession={(await getCreatorSession()) || undefined} notice={params.notice} />;
+  if (surface === "advertiser") return <BusinessApp mainHomeUrl={SURFACE_URLS.main} initialSession={(await getBusinessSession()) || undefined} notice={params.notice} />;
   // 단일 역할 힌트만 자동 이동한다. 겸업·없음·손상은 선택 화면이 기본이다.
   if (!params.select) {
     const roles = parseStampRoles((await cookies()).get(STAMP_COOKIE)?.value);
@@ -32,11 +32,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
     <section className="entry-message">
       <Brand variant="combined" className="entry-logo" priority />
       <h1>크리에이터와 브랜드의 협업</h1>
-      <p>파트너 탐색부터 조건 협의, 진행 관리까지.</p>
+      <p>YouTube 크리에이터와 브랜드를 연결합니다.<br />파트너 탐색부터 조건 협의, 진행 관리까지.</p>
       <div className="entry-options">
-        <a className="entry-option entry-option--influencer" href={SURFACE_URLS.influencer}><strong>인플루언서</strong><small>채널을 연결하고 맞는 광고 제안을 받으세요</small></a>
-        <a className="entry-option entry-option--advertiser" href={SURFACE_URLS.advertiser}><strong>광고주</strong><small>예산과 조건으로 크리에이터를 찾으세요</small></a>
+        <a className="entry-option entry-option--influencer" href={SURFACE_URLS.influencer}><strong>인플루언서</strong><small>내 YouTube 채널에 맞는 협업을 시작하세요</small><span className="entry-option-action">광고 제안 받기 <span aria-hidden="true">→</span></span></a>
+        <a className="entry-option entry-option--advertiser" href={`${SURFACE_URLS.advertiser}/?auth=signup`}><strong>광고주</strong><small>예산과 조건에 맞는 협업 상대를 만나세요</small><span className="entry-option-action">크리에이터 찾기 <span aria-hidden="true">→</span></span></a>
       </div>
+      <p className="entry-returning">이미 가입하셨나요? <a href={SURFACE_URLS.influencer}>인플루언서 로그인</a><a href={`${SURFACE_URLS.advertiser}/?auth=login`}>광고주 로그인</a></p>
     </section>
   </main></>;
 }

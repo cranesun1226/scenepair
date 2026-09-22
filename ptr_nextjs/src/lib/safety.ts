@@ -148,3 +148,24 @@ export function validateScheduleInput(dates: Record<string, string>) {
   }
   return "";
 }
+
+
+export type BusinessApplication = { name: string; website: string; representative: string; contact_phone: string };
+export const EMPTY_APPLICATION: BusinessApplication = { name: "", website: "", representative: "", contact_phone: "" };
+export type ApplicationErrors = Partial<Record<keyof BusinessApplication, string>>;
+
+export function applicationErrors(value: BusinessApplication): ApplicationErrors {
+  const errors: ApplicationErrors = {};
+  if (!value.name.trim() || value.name.trim().length > 120) errors.name = "기업명을 1~120자로 입력해 주세요.";
+  if (!value.representative.trim() || value.representative.trim().length > 80) errors.representative = "담당자 이름을 1~80자로 입력해 주세요.";
+  if (!isHttpUrl(value.website) || value.website.length > 200) errors.website = "https://로 시작하는 기업 사이트 주소를 입력해 주세요.";
+  if (!normalizeWaitlistPhone(value.contact_phone)) errors.contact_phone = "연락 가능한 전화번호를 입력해 주세요. 예: 010-1234-5678";
+  return errors;
+}
+
+export function phoneLabel(phone: string): string {
+  const digits = normalizeWaitlistPhone(phone);
+  if (digits.length === 11) return `${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7)}`;
+  if (digits.startsWith("02")) return `${digits.slice(0, 2)}-${digits.slice(2, -4)}-${digits.slice(-4)}`;
+  return digits.length === 10 ? `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}` : phone;
+}

@@ -118,7 +118,8 @@ export function SessionLoading({ error, label }: { error?: string; label: string
 }
 
 /** 좌측 패널 + 메인 2영역 셸. 상단바 없이 패널에 기능·채팅·계정을 둔다. */
-export function AppShell({ wide = false, alert, status, chrome, panel, children }: {
+export function AppShell({ wide = false, alert, status, chrome, panel, children, mainHomeUrl }: {
+  mainHomeUrl: string;
   wide?: boolean;
   alert?: string;
   status?: string;
@@ -261,7 +262,7 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children 
   if (!chrome) {
     return <main id="main" className="console-entry">
       <div className="console-entry-brand">
-        <a className="console-entry-home" href="/" aria-label="포투런 홈으로 이동">
+        <a className="console-entry-home" href={`${mainHomeUrl}/?select=1`} aria-label="포투런 홈으로 이동">
           <Brand variant="wordmark" className="console-entry-logo" decorative priority />
         </a>
       </div>

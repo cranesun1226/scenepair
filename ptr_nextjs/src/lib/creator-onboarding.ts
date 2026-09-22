@@ -1,6 +1,6 @@
 import type { Channel, CreatorSession } from "./creator-api";
 
-/** 조건 온보딩 모달 표시 여부. 대상이면 뒤 콘솔은 보이지만 조작은 막는다. */
+/** 조건 온보딩 화면 표시 여부. 완료 전에는 콘솔 대신 가입 흐름을 표시한다. */
 export function needsMatchingOnboarding(
   session: CreatorSession | undefined,
   options: { ready: boolean; connecting: boolean },

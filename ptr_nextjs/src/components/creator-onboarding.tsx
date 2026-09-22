@@ -6,19 +6,20 @@ import { onboardingProfileReady } from "@/lib/creator-onboarding";
 import { matchingApi, type Collaboration } from "@/lib/matching-api";
 import { validatePplPrices } from "@/lib/safety";
 import { PplPriceRows } from "./fee-exact";
-import { useDialog } from "./use-dialog";
+import { EnrollmentLayout } from "./enrollment-layout";
+import { GateAccountActions } from "./gate-account";
 import { Select } from "./ui";
 
-/** YouTube 연결 직후 1회성 조건 온보딩. 닫을 수 없고 확정가 저장해야 콘솔이 열린다. */
-export function CreatorOnboardingModal({ channels, channelId, csrf, busy, onChannelChange, onSaved }: {
+/** 채널 연결 다음의 독립된 마지막 가입 단계. 저장 후 탐색으로 이어진다. */
+export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelChange, onSaved, onLogout }: {
   channels: Channel[];
   channelId: string;
   csrf: string;
   busy: boolean;
   onChannelChange: (channelId: string) => void;
   onSaved: () => Promise<void>;
+  onLogout: () => void;
 }) {
-  const dialog = useDialog(true);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [profileChannelId, setProfileChannelId] = useState("");
   const [profileRetry, setProfileRetry] = useState(0);
@@ -49,7 +50,7 @@ export function CreatorOnboardingModal({ channels, channelId, csrf, busy, onChan
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (!onboardingProfileReady(channelId, profileChannelId) || loading) return;
+    if (!onboardingProfileReady(channelId, profileChannelId) || loading || saving || busy) return;
     const payload: Record<string, number> = {};
     for (const [code, raw] of Object.entries(prices)) payload[code] = Number(raw);
     const invalid = validatePplPrices(payload);
@@ -64,22 +65,22 @@ export function CreatorOnboardingModal({ channels, channelId, csrf, busy, onChan
 
   const options = channels.filter(channel => channel.status === "CONNECTED").map(channel => ({ value: channel.id, label: channelTitle(channel) }));
   const profileReady = onboardingProfileReady(channelId, profileChannelId);
-  return <dialog ref={dialog} className="dialog-overlay dialog-overlay--centered" role="dialog" aria-modal="true" aria-label="매칭 조건 등록" onCancel={event => event.preventDefault()}>
-    <div className="dialog-card ph-no-capture" tabIndex={-1}>
-      <div className="dialog-head"><h2>매칭 조건을 등록해 주세요</h2></div>
-      <div className="dialog-body">
-        <p>콘솔을 열기 전 마지막 단계입니다. 제공하는 PPL 유형의 확정가를 1개 이상 저장하면 기업 탐색에 노출되고 캠페인을 둘러볼 수 있습니다.</p>
+  return <EnrollmentLayout role="creator" step={2}>
+    <div className="ph-no-capture">
+      <span className="enrollment-status enrollment-status--success">YouTube 채널 연결 완료</span>
+      <h1>협업 조건을 등록해 주세요</h1>
+      <p className="enrollment-description">시작 전 마지막 단계예요. 제공하는 광고 유형과 확정가를 1개 이상 등록해 주세요. 가격은 나중에 변경할 수 있어요.</p>
         {options.length > 1 ? <Select id="onboarding-channel" label="조건을 등록할 채널" value={channelId} disabled={saving} onChange={onChannelChange} options={options} /> : null}
         {error && profileReady ? <div role="alert" className="notice">{error}</div> : null}
         {!channelId ? <div className="failure-state" role="alert"><p>연결된 채널을 확인하지 못했습니다.</p><div className="empty-actions"><button type="button" className="button primary" onClick={() => window.location.reload()}>다시 불러오기</button></div></div>
           : loading || (!profileReady && !error) ? <p role="status">조건을 불러오고 있습니다…</p>
           : !profileReady ? <div className="failure-state" role="alert"><p>현재 채널의 조건을 불러오지 못했습니다. {error} 다시 시도해 주세요.</p><div className="empty-actions"><button type="button" className="button primary" onClick={() => setProfileRetry(value => value + 1)}>다시 불러오기</button></div></div>
-          : <form className="matching-form" onSubmit={save}>
+          : <form className="matching-form enrollment-form" onSubmit={save}>
             <PplPriceRows value={prices} onChange={setPrices} disabled={saving} />
             <p className="action-consent">저장하면 기업 탐색에 바로 노출되고, 조건에 맞는 캠페인 제안을 받거나 원하는 캠페인에 직접 지원할 수 있습니다. 기업에는 개별 제안·지원에서 공유를 승인한 정보만 전달됩니다.</p>
-            <button className="button primary" type="submit" disabled={saving || busy}>{saving ? "저장 중…" : "조건 저장하고 시작하기"}</button>
+            <button className="button primary enrollment-primary" type="submit" disabled={saving || busy}>{saving ? "저장 중…" : "조건 저장하고 캠페인 둘러보기"}</button>
           </form>}
-      </div>
+      <GateAccountActions csrf={csrf} busy={busy || saving} onLogout={onLogout} />
     </div>
-  </dialog>;
+  </EnrollmentLayout>;
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REPORT_DETAIL_LIMIT, REPORT_REASONS, companyReputationLabel, creatorReputationLabel, normalizeWaitlistPhone, reportReasonLabel, validateApplicationInput, validatePitchInput, validateProposalInput, validateReportInput, validateScheduleInput, validateTermsInput, validateWaitlistInput } from "../src/lib/safety.ts";
+import { applicationErrors, phoneLabel, REPORT_DETAIL_LIMIT, REPORT_REASONS, companyReputationLabel, creatorReputationLabel, normalizeWaitlistPhone, reportReasonLabel, validateApplicationInput, validatePitchInput, validateProposalInput, validateReportInput, validateScheduleInput, validateTermsInput, validateWaitlistInput } from "../src/lib/safety.ts";
 
 test("신고 사유 다섯 가지와 내용 길이 제한을 제공한다", () => {
   assert.deepEqual(REPORT_REASONS.map(reason => reason.value), ["SPAM", "OFF_PLATFORM", "ABUSE", "INAPPROPRIATE", "OTHER"]);
@@ -85,4 +85,16 @@ test("보수는 브라우저가 원 단위로 정확하게 표현할 수 있는 
     assert.notEqual(validateProposalInput({ feeMin: fee, feeMax: null, note: "제안" }), "");
     assert.notEqual(validateProposalInput({ feeMin: 1, feeMax: fee, note: "제안" }), "");
   }
+});
+
+
+test("기업 신청은 필수 전화번호와 유효한 사이트를 필드별로 검증한다", () => {
+  const valid = { name: "기업", representative: "담당자", website: "https://example.com", contact_phone: "010-1234-5678" };
+  assert.deepEqual(applicationErrors(valid), {});
+  assert.equal(Object.keys(applicationErrors({ ...valid, contact_phone: "" }))[0], "contact_phone");
+  assert.ok(applicationErrors({ ...valid, contact_phone: "abc", website: "javascript:alert(1)" }).website);
+  assert.ok(applicationErrors({ ...valid, name: " ", representative: " " }).name);
+  assert.equal(phoneLabel("01012345678"), "010-1234-5678");
+  assert.equal(phoneLabel("0212345678"), "02-1234-5678");
+  assert.equal(phoneLabel("0311234567"), "031-123-4567");
 });
