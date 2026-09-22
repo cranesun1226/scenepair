@@ -82,6 +82,15 @@ class AccountTests(TestCase):
         ].value
         return browser
 
+    def assert_login_stamp(self, response, console_target="/"):
+        """카카오 로그인 성공은 메인 스탬프를 경유해 콘솔로 복귀한다."""
+        self.assertTrue(response.url.startswith("http://localhost:3000/stamp?"))
+        params = parse_qs(urlsplit(response.url).query)
+        self.assertEqual(params["role"], ["creator"])
+        self.assertEqual(params["action"], ["set"])
+        self.assertEqual(params["next"], ["http://localhost:3100" + console_target])
+
+
     def post(self, client, data):
         return client.post(
             "/api/account/email-notifications/", json.dumps(data), content_type="application/json"
@@ -139,11 +148,11 @@ class AccountTests(TestCase):
         browser.post("/api/auth/logout/")
         with override_settings(KAKAO_SIGNUP_TERMS_TAGS=[]):
             response = self.finish(browser, self.begin(browser), identity={**IDENTITY, "signup_terms": []})
-            self.assertEqual(response.url, "http://localhost:3100/")
+            self.assert_login_stamp(response)
             self.assertEqual(browser.session["_auth_user_id"], str(user.pk))
             other = Client(HTTP_HOST="localhost:3100")
             response = self.finish(other, self.begin(other), identity={**IDENTITY, "subject_hash": "new-subject"})
-            self.assertEqual(response.url, "http://localhost:3100/")
+            self.assert_login_stamp(response)
             self.assertEqual(get_user_model().objects.count(), 2)
             self.assertEqual(KakaoIdentity.objects.get(subject_hash="new-subject").signup_terms, [])
 
@@ -267,7 +276,7 @@ class AccountTests(TestCase):
     def test_logged_in_back_button_after_callback_returns_home_clean(self):
         browser, user = self.member()
         state = self.begin(browser)
-        self.assertEqual(self.finish(browser, state).url, "http://localhost:3100/")
+        self.assert_login_stamp(self.finish(browser, state))
         replay = self.finish(browser, state)
         self.assertEqual(replay.url, "http://localhost:3100/")
         self.assertEqual(browser.session["_auth_user_id"], str(user.pk))
@@ -339,24 +348,24 @@ class AccountTests(TestCase):
         response = browser.post("/api/auth/kakao/start/", {"next": "/connect?tab=channel"})
         state = parse_qs(urlsplit(response.url).query)["state"][0]
         callback = self.finish(browser, state)
-        self.assertEqual(callback.url, "http://localhost:3100/connect?tab=channel")
+        self.assert_login_stamp(callback, "/connect?tab=channel")
 
     def test_login_ignores_unsafe_or_stale_next(self):
         for next_value, expected in [
-            ("https://evil.example.com/", "http://localhost:3100/"),
-            ("//evil.example.com/", "http://localhost:3100/"),
-            ("javascript:alert(1)", "http://localhost:3100/"),
-            ("/?notice=KAKAO_CANCELLED", "http://localhost:3100/"),
+            ("https://evil.example.com/", "/"),
+            ("//evil.example.com/", "/"),
+            ("javascript:alert(1)", "/"),
+            ("/?notice=KAKAO_CANCELLED", "/"),
             (
                 "/connect?notice=KAKAO_CANCELLED&tab=channel",
-                "http://localhost:3100/connect?tab=channel",
+                "/connect?tab=channel",
             ),
         ]:
             with self.subTest(next_value=next_value):
                 browser = Client(HTTP_HOST="localhost:3100")
                 response = browser.post("/api/auth/kakao/start/", {"next": next_value})
                 state = parse_qs(urlsplit(response.url).query)["state"][0]
-                self.assertEqual(self.finish(browser, state).url, expected)
+                self.assert_login_stamp(self.finish(browser, state), expected)
         browser = Client(HTTP_HOST="localhost:3100")
         response = browser.post("/api/auth/kakao/start/", {"next": "/connect"})
         state = parse_qs(urlsplit(response.url).query)["state"][0]
@@ -380,7 +389,7 @@ class AccountTests(TestCase):
             state,
             identity={**IDENTITY, "subject_hash": "orphan-recovery-subject"},
         )
-        self.assertEqual(response.url, "http://localhost:3100/")
+        self.assert_login_stamp(response)
         self.assertNotEqual(browser.session["_auth_user_id"], str(orphan.pk))
         self.assertTrue(
             CreatorProfile.objects.filter(user_id=browser.session["_auth_user_id"]).exists()
@@ -558,7 +567,7 @@ class AccountTests(TestCase):
         identity.refresh_from_db()
         self.assertIsNotNone(identity.unlinked_at)
         response = self.finish(browser, self.begin(browser), identity=provider_identity)
-        self.assertEqual(response.url, "http://localhost:3100/")
+        self.assert_login_stamp(response)
         identity.refresh_from_db()
         self.assertTrue(identity.linked)
         self.assertIsNone(identity.unlinked_at)
@@ -653,6 +662,15 @@ class WithdrawalTests(TestCase):
             "porturun_influencer_session"
         ].value
         return browser
+
+    def assert_login_stamp(self, response, console_target="/"):
+        """카카오 로그인 성공은 메인 스탬프를 경유해 콘솔로 복귀한다."""
+        self.assertTrue(response.url.startswith("http://localhost:3000/stamp?"))
+        params = parse_qs(urlsplit(response.url).query)
+        self.assertEqual(params["role"], ["creator"])
+        self.assertEqual(params["action"], ["set"])
+        self.assertEqual(params["next"], ["http://localhost:3100" + console_target])
+
 
     def member(self):
         browser = Client(HTTP_HOST="localhost:3100")
@@ -797,7 +815,7 @@ class WithdrawalTests(TestCase):
         self.assertEqual(self.leave(browser).status_code, 200)
         other = Client(HTTP_HOST="localhost:3100")
         response = self.finish(other, self.begin(other))
-        self.assertEqual(response.url, "http://localhost:3100/")
+        self.assert_login_stamp(response)
         self.assertEqual(get_user_model().objects.count(), 2)
         user.refresh_from_db()
         self.assertFalse(user.is_active)
@@ -852,6 +870,27 @@ class WithdrawalTests(TestCase):
         self.assertEqual(self.leave(business).status_code, 200)
         user.refresh_from_db()
         self.assertFalse(user.is_active)
+
+    def test_logout_and_withdraw_return_unstamp(self):
+        browser, user = self.member()
+        everywhere = browser.post(
+            "/api/account/logout-everywhere/",
+            json.dumps({}),
+            content_type="application/json",
+        )
+        params = parse_qs(urlsplit(everywhere.json()["unstamp_url"]).query)
+        self.assertEqual(params["role"], ["creator"])
+        self.assertEqual(params["action"], ["remove"])
+        self.assertEqual(params["next"], ["http://localhost:3100/"])
+        other = Client(HTTP_HOST="localhost:3100")
+        self.finish(
+            other, self.begin(other), identity={**IDENTITY, "subject_hash": "unstamp-subject"}
+        )
+        gone = self.leave(other)
+        self.assertEqual(gone.status_code, 200)
+        params = parse_qs(urlsplit(gone.json()["unstamp_url"]).query)
+        self.assertEqual(params["role"], ["creator"])
+        self.assertEqual(params["action"], ["remove"])
 
     def test_operator_action_withdraws_member(self):
         _, user = self.member()

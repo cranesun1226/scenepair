@@ -110,6 +110,9 @@ class BusinessAuthTests(TestCase):
             {"email": "second@brand.example.com", "password": PASSWORD},
         )
         self.assertEqual(response.status_code, 200)
+        stamp = parse_qs(urlsplit(response.json()["stamp_url"]).query)
+        self.assertEqual(stamp["role"], ["business"])
+        self.assertEqual(stamp["action"], ["set"])
         session = self.brand.get("/api/business/auth/me/").json()
         self.assertIsNotNone(session["user"])
         self.assertTrue(session["password_auth"])
@@ -253,6 +256,16 @@ class BusinessAuthTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(denied.status_code, 404)
+
+    def test_business_logout_returns_unstamp(self):
+        self.verified_user()
+        self.post("/api/business/auth/login/", {"email": EMAIL, "password": PASSWORD})
+        response = self.post("/api/business/auth/logout/", {})
+        self.assertEqual(response.status_code, 200)
+        params = parse_qs(urlsplit(response.json()["unstamp_url"]).query)
+        self.assertEqual(params["role"], ["business"])
+        self.assertEqual(params["action"], ["remove"])
+        self.assertEqual(params["next"], ["http://localhost:3200/"])
 
     def test_kakao_start_and_callback_are_blocked_for_business(self):
         start = self.brand.post("/api/business/auth/kakao/start/")
