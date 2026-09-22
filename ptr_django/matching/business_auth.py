@@ -137,7 +137,7 @@ def mark_verified(user, business):
 
 @surface_api("business", authenticated=False)
 @require_POST
-@sensitive_post_parameters("password")
+@sensitive_post_parameters()
 @transaction.atomic
 def business_signup(request):
     """광고주 가입. 이메일 인증 전에는 로그인할 수 없다."""
@@ -219,7 +219,7 @@ def business_verify_resend(request):
 
 @surface_api("business", authenticated=False)
 @require_POST
-@sensitive_post_parameters("password")
+@sensitive_post_parameters()
 def business_login(request):
     data = body(request)
     email = normalize_email(data.get("email"))
@@ -300,7 +300,7 @@ def business_password_reset(request):
 
 @surface_api("business", authenticated=False)
 @require_POST
-@sensitive_post_parameters("new_password")
+@sensitive_post_parameters()
 @transaction.atomic
 def business_password_reset_confirm(request):
     data = body(request)
@@ -323,7 +323,7 @@ def business_password_reset_confirm(request):
 
 @surface_api("business")
 @require_POST
-@sensitive_post_parameters("current_password", "new_password")
+@sensitive_post_parameters()
 def business_password_change(request):
     data = body(request)
     if not request.user.check_password(data.get("current_password") or ""):
