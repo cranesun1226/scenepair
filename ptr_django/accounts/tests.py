@@ -184,6 +184,14 @@ class AccountTests(TestCase):
         self.assertEqual(KakaoAttempt.objects.count(), 0)
         self.assertEqual(BusinessAccount.objects.count(), 0)
 
+    def test_creator_callback_rejects_user_with_business_account(self):
+        browser, user = self.member()
+        BusinessAccount.objects.create(user=user, login_email="manager@example.com")
+        browser.post("/api/auth/logout/")
+        response = self.finish(browser, self.begin(browser))
+        self.assertIn("ACCOUNT_SEPARATED", response.url)
+        self.assertNotIn("_auth_user_id", browser.session)
+
     def test_same_email_never_merges_different_kakao_identities(self):
         browser = Client(HTTP_HOST="localhost:3100")
         identity = {**IDENTITY, "email": "synthetic@example.com"}
