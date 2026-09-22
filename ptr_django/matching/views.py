@@ -90,6 +90,7 @@ from .models import (
     MatchOffer,
     Notification,
     OperationLog,
+    OperatorAlert,
     QuickPhrase,
     Report,
     Settlement,
@@ -109,6 +110,7 @@ from .services import (
     log,
     notify,
 )
+from .slack import queue_business_alert
 from .validation import clean_amount, clean_fee_range
 from .workspace import (
     campaign_next_action,
@@ -300,6 +302,15 @@ def submit_waitlist(request):
     log(request.user, "기업 확인 신청 접수" if resubmitting else "기업 확인 신청 정보 수정", business=business)
     if resubmitting:
         capture_event(request, "advertiser_waitlist_submitted")
+        queue_business_alert(
+            business,
+            (
+                OperatorAlert.Kind.BUSINESS_WAITLIST
+                if first_request
+                else OperatorAlert.Kind.BUSINESS_RESUBMITTED
+            ),
+            business.waitlist_requested_at,
+        )
     return JsonResponse(
         {"business": business_data(business)}, status=201 if first_request else 200
     )
@@ -315,6 +326,11 @@ def start_business(request):
         business.started_at = timezone.now()
         business.save(update_fields=["started_at", "updated_at"])
         capture_event(request, "advertiser_started")
+        queue_business_alert(
+            business,
+            OperatorAlert.Kind.BUSINESS_STARTED,
+            business.started_at,
+        )
     return JsonResponse({"business": business_data(business)})
 
 

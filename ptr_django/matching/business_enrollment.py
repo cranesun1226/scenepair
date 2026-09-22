@@ -7,8 +7,9 @@ from django.utils.crypto import constant_time_compare
 
 from config.analytics import capture_event, identify_current
 
-from .models import BusinessAccount, ContactPreference
+from .models import BusinessAccount, ContactPreference, OperatorAlert
 from .services import log
+from .slack import queue_business_alert
 
 PENDING_KEY = "business_enrollment"
 
@@ -56,4 +57,9 @@ def queue_application(request, business):
     capture_event(
         request, "advertiser_waitlist_submitted", distinct_id=identify_current(business.user),
         surface="advertiser", role="business",
+    )
+    queue_business_alert(
+        business,
+        OperatorAlert.Kind.BUSINESS_WAITLIST,
+        business.waitlist_requested_at,
     )

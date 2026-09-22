@@ -47,6 +47,7 @@ class OperationsAdminSite(AdminSite):
             MatchOffer,
             Notification,
             OperationLog,
+            OperatorAlert,
             Report,
             Settlement,
             Submission,
@@ -135,6 +136,14 @@ class OperationsAdminSite(AdminSite):
             Notification.objects.filter(email_status="FAILED").count(),
             self._list_url(Notification, email_status__exact="FAILED"),
             "재시도 한도에 도달한 이메일 알림",
+            "danger",
+        )
+        add(
+            "matching.view_operatoralert",
+            "Slack 운영 알림 실패",
+            OperatorAlert.objects.filter(status="FAILED").count(),
+            self._list_url(OperatorAlert, status__exact="FAILED"),
+            "가입·승인 상태 알림의 발송 오류",
             "danger",
         )
         add(

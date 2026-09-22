@@ -3,6 +3,7 @@
 import json
 from datetime import timedelta
 from io import StringIO
+from types import SimpleNamespace
 
 from django.apps import apps
 from django.contrib.admin.sites import AdminSite
@@ -31,6 +32,7 @@ from matching.models import (
     Message,
     Notification,
     OperationLog,
+    OperatorAlert,
     QuickPhrase,
     Report,
     RoomFile,
@@ -357,3 +359,22 @@ class RoleSplitTests(TestCase):
         form.save()
         other_business.refresh_from_db()
         self.assertEqual(other_business.login_email, "new@brand.example.com")
+
+    @override_settings(SLACK_NOTIFICATIONS_ENABLED=True)
+    def test_business_review_status_queues_operator_alert(self):
+        _, business = self.dual()
+        staff = self.make_user("review-operator")
+        request = RequestFactory().post("/admin/")
+        request.user = staff
+        request._messages = CookieStorage(request)
+        business.status = BusinessAccount.Status.NEEDS_INFO
+        BusinessAdmin(BusinessAccount, AdminSite()).save_model(
+            request,
+            business,
+            SimpleNamespace(changed_data=["status"]),
+            True,
+        )
+        alert = OperatorAlert.objects.get()
+        self.assertEqual(alert.kind, OperatorAlert.Kind.BUSINESS_NEEDS_INFO)
+        self.assertEqual(alert.business, business)
+        self.assertIsNotNone(business.reviewed_at)

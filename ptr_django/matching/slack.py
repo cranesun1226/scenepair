@@ -1,0 +1,250 @@
+"""Slack으로 보내는 운영 알림 아웃박스.
+
+사용자 요청은 DB 상태와 아웃박스만 같이 저장한다. 외부 Slack 호출은
+matching-worker가 처리하여 Slack 장애가 가입·승인 흐름을 막지 않게 한다.
+"""
+
+from datetime import timedelta
+
+import requests
+import sentry_sdk
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import OperatorAlert
+
+MAX_ATTEMPTS = 5
+SEND_BATCH_SIZE = 30
+RETRYABLE_ERRORS = {
+    "fatal_error",
+    "internal_error",
+    "ratelimited",
+    "rate_limited",
+    "request_timeout",
+    "service_unavailable",
+    "temporarily_unavailable",
+}
+
+
+class SlackDeliveryError(Exception):
+    def __init__(self, code, *, retryable=False, retry_after=None):
+        super().__init__(code)
+        self.code = str(code or "unknown_error")[:80]
+        self.retryable = retryable
+        self.retry_after = retry_after
+
+
+def slack_enabled():
+    return settings.SLACK_NOTIFICATIONS_ENABLED
+
+
+def slack_ready():
+    return bool(
+        slack_enabled()
+        and settings.SLACK_BOT_TOKEN
+        and settings.SLACK_SIGNUP_CHANNEL_ID
+    )
+
+
+def queue_business_alert(business, kind, occurred_at):
+    """상태 전이의 안정적인 시각으로 중복 발송을 막는다."""
+    if not slack_enabled():
+        return None
+    stamp = occurred_at.isoformat()
+    alert, _ = OperatorAlert.objects.get_or_create(
+        event_key=f"business:{business.pk}:{kind}:{stamp}",
+        defaults={
+            "thread_key": f"business:{business.pk}",
+            "kind": kind,
+            "business": business,
+            "occurred_at": occurred_at,
+        },
+    )
+    return alert
+
+
+def _message_content(alert):
+    messages = {
+        OperatorAlert.Kind.BUSINESS_WAITLIST: (
+            "🟠 광고주 심사 대기",
+            "이메일 확인이 완료된 신규 신청입니다. 담당자 전화 심사가 필요합니다.",
+        ),
+        OperatorAlert.Kind.BUSINESS_NEEDS_INFO: (
+            "🟡 광고주 보완 요청 기록",
+            "운영자가 보완 요청을 기록했습니다. 검수 내용은 운영자 센터에서 확인하세요.",
+        ),
+        OperatorAlert.Kind.BUSINESS_RESUBMITTED: (
+            "🔁 광고주 보완 재제출",
+            "보완 요청을 받은 신청자가 정보를 다시 제출했습니다. 재검토가 필요합니다.",
+        ),
+        OperatorAlert.Kind.BUSINESS_APPROVED: (
+            "🟢 광고주 승인 완료",
+            "기업 심사가 완료되어 서비스 이용이 열렸습니다.",
+        ),
+        OperatorAlert.Kind.BUSINESS_STARTED: (
+            "🚀 승인 광고주 첫 이용 시작",
+            "승인된 광고주가 크리에이터 탐색 또는 캠페인 작성을 시작했습니다.",
+        ),
+    }
+    return messages[alert.kind]
+
+
+def _admin_url(alert):
+    path = reverse("admin:matching_businessaccount_change", args=[alert.business_id])
+    return settings.PUBLIC_SITE_URL.rstrip("/") + path
+
+
+def _payload(alert, thread_ts):
+    title, body = _message_content(alert)
+    occurred = timezone.localtime(alert.occurred_at).strftime("%Y-%m-%d %H:%M KST")
+    return {
+        "channel": settings.SLACK_SIGNUP_CHANNEL_ID,
+        "client_msg_id": str(alert.pk),
+        "text": f"{title}. {body} 발생 시각 {occurred}.",
+        "blocks": [
+            {
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": f"*{title}*\n{body}"},
+            },
+            {
+                "type": "context",
+                "elements": [{"type": "mrkdwn", "text": f"발생 {occurred}"}],
+            },
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": f"<{_admin_url(alert)}|운영자 센터에서 확인>",
+                },
+            },
+        ],
+        "thread_ts": thread_ts or None,
+        "unfurl_links": False,
+        "unfurl_media": False,
+    }
+
+
+def _retry_after(response):
+    try:
+        return max(1, min(int(response.headers.get("Retry-After", "")), 3600))
+    except (TypeError, ValueError):
+        return None
+
+
+def _post_message(alert, thread_ts):
+    try:
+        response = requests.post(
+            "https://slack.com/api/chat.postMessage",
+            headers={
+                "Authorization": f"Bearer {settings.SLACK_BOT_TOKEN}",
+                "Content-Type": "application/json; charset=utf-8",
+            },
+            json=_payload(alert, thread_ts),
+            timeout=10,
+        )
+    except requests.RequestException as exc:
+        raise SlackDeliveryError("network_error", retryable=True) from exc
+
+    if response.status_code == 429:
+        raise SlackDeliveryError(
+            "ratelimited", retryable=True, retry_after=_retry_after(response)
+        )
+    if response.status_code >= 500:
+        raise SlackDeliveryError(f"http_{response.status_code}", retryable=True)
+    if response.status_code >= 400:
+        raise SlackDeliveryError(f"http_{response.status_code}")
+    try:
+        result = response.json()
+    except ValueError as exc:
+        raise SlackDeliveryError("invalid_response", retryable=True) from exc
+    if not result.get("ok"):
+        code = str(result.get("error") or "unknown_error")
+        raise SlackDeliveryError(code, retryable=code in RETRYABLE_ERRORS)
+    if not result.get("ts"):
+        raise SlackDeliveryError("missing_message_ts", retryable=True)
+    return result
+
+
+def _capture_terminal_failure(alert):
+    with sentry_sdk.new_scope() as scope:
+        scope.set_tag("operator_alert.kind", alert.kind)
+        scope.set_tag("operator_alert.error_code", alert.last_error_code)
+        scope.set_extra("operator_alert_id", str(alert.pk))
+        sentry_sdk.capture_message("Slack operator alert delivery failed", level="error")
+
+
+def dispatch_slack_alerts():
+    if not slack_ready():
+        return 0
+    processed = 0
+    for _ in range(SEND_BATCH_SIZE):
+        with transaction.atomic():
+            earlier_unsent = OperatorAlert.objects.filter(
+                thread_key=OuterRef("thread_key"),
+                status__in=[OperatorAlert.Status.PENDING, OperatorAlert.Status.FAILED],
+                created_at__lt=OuterRef("created_at"),
+            )
+            alert = (
+                OperatorAlert.objects.select_for_update(skip_locked=True)
+                .select_related("business")
+                .filter(status=OperatorAlert.Status.PENDING)
+                .filter(Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=timezone.now()))
+                .annotate(has_earlier_unsent=Exists(earlier_unsent))
+                .filter(has_earlier_unsent=False)
+                .order_by("created_at")
+                .first()
+            )
+            if not alert:
+                return processed
+            root = (
+                OperatorAlert.objects.filter(
+                    thread_key=alert.thread_key,
+                    status=OperatorAlert.Status.SENT,
+                )
+                .exclude(slack_ts="")
+                .order_by("created_at")
+                .first()
+            )
+            try:
+                result = _post_message(alert, root.slack_ts if root else "")
+            except SlackDeliveryError as exc:
+                alert.attempts += 1
+                alert.last_error_code = exc.code
+                if exc.retryable and alert.attempts < MAX_ATTEMPTS:
+                    delay = exc.retry_after or 60 * (2**alert.attempts)
+                    alert.next_attempt_at = timezone.now() + timedelta(seconds=delay)
+                else:
+                    alert.status = OperatorAlert.Status.FAILED
+                    alert.next_attempt_at = None
+                alert.save(
+                    update_fields=[
+                        "attempts",
+                        "last_error_code",
+                        "next_attempt_at",
+                        "status",
+                    ]
+                )
+                if alert.status == OperatorAlert.Status.FAILED:
+                    _capture_terminal_failure(alert)
+            else:
+                alert.status = OperatorAlert.Status.SENT
+                alert.channel_id = str(result.get("channel") or settings.SLACK_SIGNUP_CHANNEL_ID)
+                alert.slack_ts = str(result["ts"])
+                alert.sent_at = timezone.now()
+                alert.next_attempt_at = None
+                alert.last_error_code = ""
+                alert.save(
+                    update_fields=[
+                        "status",
+                        "channel_id",
+                        "slack_ts",
+                        "sent_at",
+                        "next_attempt_at",
+                        "last_error_code",
+                    ]
+                )
+            processed += 1
+    return processed

@@ -7,7 +7,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import Client, override_settings
 
 from matching.admin import BusinessReviewForm
-from matching.models import BusinessAccount, ContactPreference
+from matching.models import BusinessAccount, ContactPreference, OperatorAlert
 from matching.tests_business_auth import EMAIL, PASSWORD, BusinessAuthTests
 
 APPLICATION = {
@@ -50,6 +50,45 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
         business.refresh_from_db()
         self.assertEqual(business.waitlist_requested_at, requested_at)
+
+    @override_settings(
+        SLACK_NOTIFICATIONS_ENABLED=True,
+        SLACK_BOT_TOKEN="xoxb-test",
+        SLACK_SIGNUP_CHANNEL_ID="C123OPS",
+    )
+    def test_operational_slack_alerts_follow_waitlist_resubmission_and_start(self):
+        self.apply()
+        uid, token = self.link_params("/api/business/auth/verify-email/")
+        self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
+        business = BusinessAccount.objects.get()
+        self.assertEqual(
+            list(OperatorAlert.objects.values_list("kind", flat=True)),
+            [OperatorAlert.Kind.BUSINESS_WAITLIST],
+        )
+
+        self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
+        self.assertEqual(OperatorAlert.objects.count(), 1)
+        BusinessAccount.objects.filter(pk=business.pk).update(status="NEEDS_INFO")
+        self.post(
+            "/api/business/waitlist/",
+            {**APPLICATION, "contact_email": EMAIL},
+        )
+        business.refresh_from_db()
+        self.assertEqual(
+            list(OperatorAlert.objects.order_by("created_at").values_list("kind", flat=True)),
+            [
+                OperatorAlert.Kind.BUSINESS_WAITLIST,
+                OperatorAlert.Kind.BUSINESS_RESUBMITTED,
+            ],
+        )
+
+        business.status = BusinessAccount.Status.REVIEW_APPROVED
+        business.save(update_fields=["status", "updated_at"])
+        self.post("/api/business/onboarding/complete/", {})
+        self.assertEqual(
+            OperatorAlert.objects.order_by("created_at").last().kind,
+            OperatorAlert.Kind.BUSINESS_STARTED,
+        )
 
     def test_phone_and_complete_profile_required_without_partial_account(self):
         for phone in ["", "12", "abcdef"]:

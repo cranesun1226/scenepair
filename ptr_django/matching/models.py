@@ -853,6 +853,50 @@ class Notification(models.Model):
         verbose_name_plural = "매칭 알림"
 
 
+class OperatorAlert(models.Model):
+    """가입·승인 등 운영 상태 전이를 Slack으로 보내는 트랜잭션 아웃박스."""
+
+    class Kind(models.TextChoices):
+        BUSINESS_WAITLIST = "BUSINESS_WAITLIST", "광고주 심사 대기"
+        BUSINESS_NEEDS_INFO = "BUSINESS_NEEDS_INFO", "광고주 보완 요청"
+        BUSINESS_RESUBMITTED = "BUSINESS_RESUBMITTED", "광고주 보완 재제출"
+        BUSINESS_APPROVED = "BUSINESS_APPROVED", "광고주 승인 완료"
+        BUSINESS_STARTED = "BUSINESS_STARTED", "광고주 첫 이용 시작"
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "발송 대기"
+        SENT = "SENT", "발송 완료"
+        FAILED = "FAILED", "발송 실패"
+
+    id = models.UUIDField("알림 ID", primary_key=True, default=uuid.uuid4, editable=False)
+    event_key = models.CharField("중복 방지 키", max_length=180, unique=True)
+    thread_key = models.CharField("스레드 키", max_length=80, db_index=True)
+    kind = models.CharField("알림 종류", max_length=32, choices=Kind)
+    business = models.ForeignKey(
+        BusinessAccount,
+        verbose_name="기업",
+        on_delete=models.CASCADE,
+        related_name="operator_alerts",
+    )
+    occurred_at = models.DateTimeField("발생 시각")
+    status = models.CharField("발송 상태", max_length=16, choices=Status, default=Status.PENDING)
+    channel_id = models.CharField("Slack 채널 ID", max_length=32, blank=True)
+    slack_ts = models.CharField("Slack 메시지 ID", max_length=32, blank=True)
+    attempts = models.PositiveSmallIntegerField("발송 시도", default=0)
+    next_attempt_at = models.DateTimeField("다음 발송 시각", null=True, blank=True)
+    last_error_code = models.CharField("마지막 오류 코드", max_length=80, blank=True)
+    sent_at = models.DateTimeField("발송 시각", null=True, blank=True)
+    created_at = models.DateTimeField("생성 시각", auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.get_kind_display()} · {self.get_status_display()}"
+
+    class Meta:
+        verbose_name = "Slack 운영 알림"
+        verbose_name_plural = "Slack 운영 알림"
+        indexes = [models.Index(fields=["status", "next_attempt_at", "created_at"])]
+
+
 class OperationLog(models.Model):
     campaign = models.ForeignKey(
         Campaign,

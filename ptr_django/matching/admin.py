@@ -39,6 +39,7 @@ from .models import (
     Message,
     Notification,
     OperationLog,
+    OperatorAlert,
     Publication,
     QuickPhrase,
     Report,
@@ -57,6 +58,7 @@ from .services import (
     notify,
     publish_offer,
 )
+from .slack import queue_business_alert
 
 
 class BusinessReviewForm(forms.ModelForm):
@@ -240,8 +242,11 @@ class BusinessAdmin(ProtectedAdmin):
 
     @transaction.atomic
     def save_model(self, request, obj, form, change):
-        if "status" in form.changed_data:
+        status_changed = "status" in form.changed_data
+        if status_changed:
             obj.reviewed_by, obj.reviewed_at = request.user, timezone.now()
+        super().save_model(request, obj, form, change)
+        if status_changed:
             log(request.user, "기업 검수: " + obj.status, business=obj)
             notify(
                 obj.user,
@@ -257,7 +262,12 @@ class BusinessAdmin(ProtectedAdmin):
                     surface="advertiser",
                     role="business",
                 )
-        super().save_model(request, obj, form, change)
+            alert_kind = {
+                BusinessAccount.Status.NEEDS_INFO: OperatorAlert.Kind.BUSINESS_NEEDS_INFO,
+                BusinessAccount.Status.REVIEW_APPROVED: OperatorAlert.Kind.BUSINESS_APPROVED,
+            }.get(obj.status)
+            if alert_kind:
+                queue_business_alert(obj, alert_kind, obj.reviewed_at)
 
 
 class CampaignAdminForm(forms.ModelForm):
@@ -1802,6 +1812,55 @@ class NotificationAdmin(ProtectedAdmin):
         if count:
             log(request.user, f"실패 이메일 알림 {count}건 재시도")
         self.message_user(request, f"{count}건을 이메일 재시도 대기열에 등록했습니다.")
+
+
+@admin.register(OperatorAlert)
+class OperatorAlertAdmin(ProtectedAdmin):
+    list_display = [
+        "kind",
+        "business_link",
+        "status_display",
+        "attempts",
+        "last_error_code",
+        "sent_at",
+        "created_at",
+    ]
+    list_filter = ["kind", "status", "created_at"]
+    search_fields = ["event_key", "thread_key", "last_error_code", "business__name"]
+    date_hierarchy = "created_at"
+    readonly_fields = [field.name for field in OperatorAlert._meta.fields]
+    actions = ["retry_failed"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("business")
+
+    @admin.display(description="기업")
+    def business_link(self, obj):
+        return admin_change_link(obj.business)
+
+    @admin.display(description="발송", ordering="status")
+    def status_display(self, obj):
+        tones = {
+            OperatorAlert.Status.SENT: "success",
+            OperatorAlert.Status.PENDING: "primary",
+            OperatorAlert.Status.FAILED: "danger",
+        }
+        return status_badge(obj.get_status_display(), tones.get(obj.status, "neutral"))
+
+    @admin.action(description="선택한 실패 Slack 알림을 다시 대기열에 등록")
+    def retry_failed(self, request, queryset):
+        count = queryset.filter(status=OperatorAlert.Status.FAILED).update(
+            status=OperatorAlert.Status.PENDING,
+            attempts=0,
+            next_attempt_at=timezone.now(),
+            last_error_code="",
+        )
+        if count:
+            log(request.user, f"실패 Slack 운영 알림 {count}건 재시도")
+        self.message_user(request, f"{count}건을 Slack 재시도 대기열에 등록했습니다.")
 
 
 @admin.register(ContactPreference)
