@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { ApiError, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type QuickPhrase, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
-import { isNearBottom, parseTimecode, prepareMessage, reviewTarget, submissionAction, type PendingMessage } from "@/lib/room-workflow";
+import { briefById, isNearBottom, parseTimecode, prepareMessage, reviewTarget, submissionAction, type PendingMessage } from "@/lib/room-workflow";
 import { BlockButton, ReportButton } from "./safety-report";
 import { Badge, EmptyState, LoadingBlock } from "./ui";
 import { ChatDetailPanel } from "./chat-detail-panel";
@@ -283,7 +283,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
   const blocked = room.can_send === false || !room.open;
   const stepIndex = Math.max(0, STEPS.findIndex(step => step.key === room.progress));
-  const selectedBrief = target ? room.briefs?.find(item => item.id === target) : room.brief;
+  const selectedBrief = target ? briefById(room, target) : room.brief;
   const displayedRoom = form === "brief" || form === "acknowledge_brief" ? { ...room, brief: selectedBrief || null, submissions: [], publication: null, settlement: null }
     : form === "confirm_settlement" ? { ...room, brief: null, submissions: [], publication: null }
     : target && ["review", "submission"].includes(form) ? { ...room, brief: null, submissions: room.submissions.filter(item => item.id === target), publication: null, settlement: null } : room;
@@ -359,7 +359,7 @@ function CardMessage({ message, room, onOpen }: { message: RoomMessage; room: Ro
   const card = typeof message.payload.card === "string" ? message.payload.card : "";
   const url = typeof message.payload.url === "string" ? message.payload.url : "";
   const submission = room.submissions.find(item => item.id === message.payload.submission_id);
-  const brief = room.briefs?.find(item => item.id === message.payload.brief_id) || (room.brief?.id === message.payload.brief_id ? room.brief : null);
+  const brief = briefById(room, message.payload.brief_id);
   const required = submission?.comments.filter(item => item.kind === "REQUIRED").length || 0;
   return <div className={"room-card card-" + (card || "note")}>
     <span className="chat-card-kind">{card === "brief" ? "제작 가이드" : card === "submission" ? "제작물 제출" : card === "review" ? "검수 결과" : "협업 기록"}</span>

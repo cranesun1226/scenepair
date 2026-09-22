@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isNearBottom, latestSubmission, parseTimecode, prepareMessage, reviewTarget, submissionAction } from "../src/lib/room-workflow.ts";
+import { briefById, isNearBottom, latestSubmission, parseTimecode, prepareMessage, reviewTarget, submissionAction } from "../src/lib/room-workflow.ts";
+
+test("과거 가이드 카드와 구 버전 API의 현재 가이드는 정확한 버전을 연다", () => {
+  const current = { id: 2, version: 2 };
+  const old = { id: 1, version: 1 };
+  assert.equal(briefById({ brief: current, briefs: [current, old] }, 1), old);
+  assert.equal(briefById({ brief: current }, 2), current);
+  assert.equal(briefById({ brief: current }, 1), null);
+  assert.equal(briefById({ brief: null }, 1), null);
+});
 
 test("기획안 승인 후 다음 제출은 초안이며 최신 반려된 기획안은 다시 제출한다", () => {
   const plan = { id: 1, kind: "PLAN", version: 1, status: "APPROVED" };

@@ -1,5 +1,10 @@
 import type { Room, Submission } from "./matching-api";
 
+/** 구 버전 서버가 과거 목록을 주지 않아도 현재 가이드 카드는 열 수 있다. */
+export function briefById(room: Pick<Room, "brief" | "briefs">, id: unknown) {
+  return room.briefs?.find(item => item.id === id) || (room.brief?.id === id ? room.brief : null);
+}
+
 export function latestSubmission(submissions: Submission[], kind: string) {
   return submissions.filter(item => item.kind === kind).reduce<Submission | undefined>((latest, item) => !latest || item.version > latest.version ? item : latest, undefined);
 }
