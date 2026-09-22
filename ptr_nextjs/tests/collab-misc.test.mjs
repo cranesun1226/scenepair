@@ -69,8 +69,8 @@ test("협업 화면은 공용 머리말·빈 상태·로딩을 재사용한다",
 
 test("협업·안전 계약(API·역할·캡처 제외)을 유지한다", () => {
   const room = read("src/components/collab-room.tsx");
-  assert.match(room, /room\/progress\//);
-  assert.match(room, /room\/messages\//);
+  assert.match(room, /endpoint \+ "progress\//);
+  assert.match(room, /endpoint \+ "messages\//);
   assert.match(room, /ph-no-capture/);
   assert.match(room, /role="alert"/);
   assert.match(room, /role="separator"/);

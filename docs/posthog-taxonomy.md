@@ -50,6 +50,7 @@
 | `offer_terms_approved` | `offer_action_view` 최종 조건 승인 | `surface`, `role`, `source`, `terms_version`, `campaign_id`, `offer_id` | 편별 승인 |
 | `offer_confirmed` | 양측 승인 확정(`confirm_if_approved`) | `surface`, `source`, `campaign_id`, `offer_id` | 계약 성립 |
 | `room_message_sent` | `room_messages_view` 생성 시 | `surface`, `role`, `kind`(TEXT·SYSTEM·CARD), `offer_id` | 본문·길이 제외, 중복 제외 |
+| `room_workflow_completed` | `room_progress_view` 제작·검수·공개 작업 성공 | `surface`, `role`, `action`, `offer_id` | `share_brief`·`acknowledge_brief`·`submit_work`·`review`·`resolve_comment`·`report_live`·`verify_live`만. 본문·링크·제출물/코멘트 순차 ID 제외. 지급은 기존 전용 이벤트 유지 |
 | `settlement_reported` | `room_progress_view` 정산 보고 | `surface`, `role`, `amount`, `offer_id` | 보고는 광고주만 가능 |
 | `settlement_confirmed` | `room_progress_view` 정산 확정 | `surface`, `role`, `amount`, `offer_id` | 확정은 인플루언서만 가능 |
 | `safety_report_created` | `reports_view` 신고 접수 | `surface`, `role`, `reason`, `offer_id?`, `campaign_id?` | 사유 라벨만, 본문 제외 |
@@ -90,3 +91,5 @@
 탐색의 제안·지원 상세(`.market-detail`)와 좌측 채팅 패널(`.chat-panel`)·채팅 메인(`.collaboration-workspace.chat-main`), 제안 카드·상담방은 `ph-no-capture`로 자동 수집과 세션 리플레이를 차단한다. 자유 입력 아이디어·메시지·조건, 채팅 검색어와 채팅 목록의 미리보기가 DOM 텍스트로 수집되지 않게 유지한다. 공개 목록과 검색 컨트롤의 측정은 유지한다. 패널의 기능 목록 선택은 별도 이벤트 없이 `$autocapture`로 보고, 채팅방 선택은 미리보기와 함께 차단 범위에 두어 측정하지 않는다. 방 안의 활동은 `room_message_sent` 등 서버 이벤트로 본다.
 
 흰색 콘솔 개편: 다음 할 일의 확인 버튼은 기존 폼·조건·일정 화면을 여는 바로가기이며 별도 이벤트를 추가하지 않는다. 제출·승인은 기존 서버 이벤트로만 측정한다. 공용 모달의 `.dialog-body`에도 `ph-no-capture`를 적용해 네이티브 최상위 레이어로 열린 연락처·제작 가이드·제안·정산 정보가 자동 수집되지 않도록 한다.
+
+2026-09-23 채팅 메인 개편: 좌측 패널은 유지한다. 업무 카드와 우측 협업 도구도 `ph-no-capture`로 보호하고, 카드·할 일 열기는 별도 이벤트 없이 제출 성공을 서버에서 측정한다. 읽음은 업무 승인으로 취급하지 않는다. 방별 작성 초안은 현재 페이지 메모리에만 보관하고 로그아웃·페이지 종료 시 폐기한다. 전송 실패 재시도는 동일 client_key를 사용하며 `room_message_sent`를 중복 발화하지 않는다.

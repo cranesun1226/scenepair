@@ -568,6 +568,52 @@ class RoomTests(TestCase):
             self.message(self.brand, "가로채기", file_ids=[other_id]).status_code, 400
         )
 
+    @patch("matching.views.capture_event")
+    def test_attachment_retry_returns_same_message_and_captures_once(self, capture):
+        file_id = self.upload(self.brand, "초안.pdf", b"%PDF-1.4 retry").json()["file"]["id"]
+        first = self.message(self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry")
+        retry = self.message(self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(first.json()["message"]["id"], retry.json()["message"]["id"])
+        self.assertEqual(sum(call.args[1] == "room_message_sent" for call in capture.call_args_list), 1)
+
+    def test_read_cursor_never_moves_backwards_and_rejects_invalid_values(self):
+        first = self.message(self.brand, "첫 메시지").json()["message"]["id"]
+        last = self.message(self.brand, "두 번째 메시지").json()["message"]["id"]
+        path = f"/api/matching/offers/{self.offer.pk}/room/read/"
+        self.assertEqual(self.post(self.creator, path, {"last_read_id": last}).status_code, 200)
+        self.assertEqual(self.post(self.creator, path, {"last_read_id": first}).status_code, 200)
+        self.assertEqual(RoomReadCursor.objects.get(offer=self.offer, user=self.creator_user).last_read_id, last)
+        self.assertEqual(self.post(self.creator, path, {"last_read_id": "invalid"}).status_code, 400)
+
+    def test_room_explains_pre_chat_send_restriction(self):
+        self.offer.status = "SENT"
+        self.offer.source = "BUSINESS_SOURCED"
+        self.offer.save()
+        self.assertTrue(self.room(self.brand).json()["room"]["can_send"])
+        self.message(self.brand, "첫 문의")
+        blocked = self.room(self.brand).json()["room"]
+        self.assertFalse(blocked["can_send"])
+        self.assertIn("답장", blocked["send_block_reason"])
+        self.message(self.creator, "답장", business=False)
+        self.assertTrue(self.room(self.brand).json()["room"]["can_send"])
+
+    def test_historical_briefs_are_readable_and_stale_ack_is_rejected(self):
+        self.progress(self.brand, "share_brief", key_points="v1 가이드")
+        self.progress(self.brand, "share_brief", key_points="v2 가이드")
+        room = self.room(self.creator, business=False).json()["room"]
+        self.assertEqual([brief["version"] for brief in room["briefs"]], [2, 1])
+        self.assertEqual(self.progress(self.creator, "acknowledge_brief", business=False, version=1).status_code, 400)
+        self.assertEqual(self.progress(self.creator, "acknowledge_brief", business=False, version=2).status_code, 200)
+
+    @patch("matching.views.capture_event")
+    def test_workflow_event_excludes_brief_text_and_identifiers(self, capture):
+        response = self.progress(self.brand, "share_brief", key_points="민감한 제작 설명")
+        self.assertEqual(response.status_code, 200)
+        event = next(call for call in capture.call_args_list if call.args[1] == "room_workflow_completed")
+        self.assertEqual(event.args[2], {"action": "share_brief", "offer_id": self.offer.pk})
+
     def test_file_upload_rejects_bad_type_and_closed_room(self):
         self.assertEqual(self.upload(self.brand, "악성.exe", b"MZ fake").status_code, 400)
         self.assertEqual(

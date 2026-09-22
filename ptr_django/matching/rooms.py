@@ -68,6 +68,17 @@ def room_open(offer):
     ) and offer.campaign.status not in DONE_CAMPAIGNS
 
 
+def send_block_reason(offer, side):
+    """입력창 안내와 실제 발신 검증이 같은 규칙을 사용한다."""
+    if not room_open(offer):
+        return "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."
+    if offer.status in PRE_CHAT_STATUSES and offer.source != "CREATOR_PITCHED":
+        peer = "creator" if side == "business" else "business"
+        if offer.messages.filter(kind=Message.Kind.TEXT, side=side).exists() and not offer.messages.filter(kind=Message.Kind.TEXT, side=peer).exists():
+            return "상대방이 답장하면 대화를 이어갈 수 있습니다."
+    return ""
+
+
 def counterparts(offer):
     return [
         (offer.campaign.business.user, "business"),
@@ -103,18 +114,9 @@ def post_message(offer, author, side, text, client_key="", files=None):
         >= MAX_MESSAGES_PER_MINUTE
     ):
         raise ValidationError("메시지를 잠시 후 다시 보내 주세요.")
-    if offer.status in PRE_CHAT_STATUSES and offer.source != "CREATOR_PITCHED":
-        # 협의 전 문의는 첫 교환까지만 허용한다. 시스템 기록은 답장으로 세지 않는다.
-        # 인플루언서 역제안은 수락 전에도 자유롭게 채팅으로 협의한다.
-        peer = "creator" if side == "business" else "business"
-        peer_replied = Message.objects.filter(
-            offer=offer, kind=Message.Kind.TEXT, side=peer
-        ).exists()
-        mine_sent = Message.objects.filter(
-            offer=offer, kind=Message.Kind.TEXT, side=side
-        ).exists()
-        if mine_sent and not peer_replied:
-            raise ValidationError("상대방이 답장하면 대화를 이어갈 수 있습니다.")
+    blocked = send_block_reason(offer, side)
+    if blocked:
+        raise ValidationError(blocked)
     payload = (
         {"files": [file_data(item) for item in files]} if files else {}
     )
@@ -383,6 +385,8 @@ def acknowledge_brief(offer, user, side, data):
     brief = latest_brief(offer)
     if not brief:
         raise ValidationError("확인할 제작 가이드가 없습니다.")
+    if "version" in data and data["version"] != brief.version:
+        raise ValidationError("새 제작 가이드가 전달되었습니다. 최신 버전을 확인해 주세요.")
     if brief.acknowledged_at:
         raise ValidationError("이미 확인한 가이드입니다.")
     brief.acknowledged_by, brief.acknowledged_at = user, timezone.now()
@@ -731,10 +735,16 @@ def available_actions(offer, side):
 
 
 def mark_read(offer, user, last_read_id):
+    try:
+        requested = max(0, int(last_read_id))
+    except (TypeError, ValueError):
+        raise ValidationError("읽음 위치를 확인해 주세요.") from None
     last_id = offer.messages.order_by("-id").values_list("id", flat=True).first() or 0
-    cursor, _ = RoomReadCursor.objects.update_or_create(
-        offer=offer, user=user, defaults={"last_read_id": min(int(last_read_id), last_id)}
-    )
+    cursor, _ = RoomReadCursor.objects.get_or_create(offer=offer, user=user)
+    # 오래된 탭·느린 응답이 이미 읽은 위치를 되돌리지 않게 원자적으로 증가시킨다.
+    target = min(requested, last_id)
+    RoomReadCursor.objects.filter(pk=cursor.pk, last_read_id__lt=target).update(last_read_id=target)
+    cursor.refresh_from_db()
     return cursor
 
 
@@ -859,6 +869,8 @@ def room_state(offer, user, side, after=0, before=0):
         "peer_last_read": peer.last_read_id if peer else 0,
         "has_more": has_more,
         "open": room_open(offer),
+        "can_send": not bool(send_block_reason(offer, side)),
+        "send_block_reason": send_block_reason(offer, side),
         "progress": offer.progress,
         "progress_label": offer.get_progress_display(),
         "messages": [message_data(message, user) for message in messages],
@@ -866,6 +878,7 @@ def room_state(offer, user, side, after=0, before=0):
         "unread": unread_count(offer, user),
         "actions": available_actions(offer, side),
         "brief": brief_data(latest_brief(offer)),
+        "briefs": [brief_data(brief) for brief in offer.briefs.order_by("-version")],
         "submissions": [
             submission_data(submission)
             for submission in offer.submissions.prefetch_related("comments").order_by(

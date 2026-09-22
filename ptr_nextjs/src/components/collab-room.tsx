@@ -1,344 +1,355 @@
 "use client";
 
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type QuickPhrase, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
+import { isNearBottom, parseTimecode, prepareMessage, reviewTarget, submissionAction, type PendingMessage } from "@/lib/room-workflow";
 import { BlockButton, ReportButton } from "./safety-report";
-import { Badge, EmptyState, LoadingBlock, Modal } from "./ui";
+import { Badge, EmptyState, LoadingBlock } from "./ui";
+import { ChatDetailPanel } from "./chat-detail-panel";
 
-const STEPS: { key: string; label: string }[] = [
-  { key: "NONE", label: "조건 협의" },
-  { key: "BRIEF", label: "가이드" },
-  { key: "PRODUCTION", label: "제작" },
-  { key: "REVIEW", label: "검수" },
-  { key: "SCHEDULED", label: "공개 예정" },
-  { key: "LIVE", label: "공개" },
-  { key: "SETTLED", label: "완료" },
+const STEPS = [
+  { key: "NONE", label: "조건 협의" }, { key: "BRIEF", label: "가이드" },
+  { key: "PRODUCTION", label: "제작" }, { key: "REVIEW", label: "검수" },
+  { key: "SCHEDULED", label: "공개 예정" }, { key: "LIVE", label: "공개" }, { key: "SETTLED", label: "완료" },
 ];
-
 const ACTION_LABELS: Record<string, string> = {
-  share_brief: "제작 가이드 전달",
-  acknowledge_brief: "가이드 확인",
-  submit_plan: "기획안 제출",
-  submit_draft: "초안 제출",
-  report_live: "공개 링크 등록",
-  verify_live: "공개 확인",
-  report_settlement: "지급 완료 보고",
-  confirm_settlement: "수령 확인",
+  share_brief: "제작 가이드 전달", acknowledge_brief: "가이드 확인", submit_plan: "기획안 제출",
+  submit_draft: "초안 제출", report_live: "공개 링크 등록", verify_live: "공개 확인",
+  report_settlement: "외부 지급 완료 보고", confirm_settlement: "수령 확인", review: "제작물 검수",
+  overview: "제작물·진행 기록", manage: "대화 관리", brief: "제작 가이드", submission: "제작물·검수 의견",
 };
-
 const SIDE_LABELS: Record<string, string> = { operator: "포투런", business: "광고주", creator: "인플루언서" };
 const SUBMISSION_LABELS: Record<string, string> = { PLAN: "기획안", DRAFT: "초안" };
-const COMMENT_KINDS = [
-  { value: "REQUIRED", label: "필수 수정" },
-  { value: "SUGGESTION", label: "권고" },
-  { value: "QUESTION", label: "질문" },
-];
+const COMMENT_KINDS = [{ value: "REQUIRED", label: "필수 수정" }, { value: "SUGGESTION", label: "권고" }, { value: "QUESTION", label: "질문" }];
 const COMMENT_KIND_LABELS: Record<string, string> = { REQUIRED: "필수 수정", SUGGESTION: "권고", QUESTION: "질문" };
-const LIVE_CHECKS: { key: string; label: string }[] = [
-  { key: "paid_promotion", label: "유료 프로모션 표시" },
-  { key: "description_tag", label: "더보기란 광고 표기" },
-  { key: "pinned_comment", label: "고정댓글·링크" },
-  { key: "link_works", label: "링크 정상 동작" },
+const LIVE_CHECKS = [
+  { key: "paid_promotion", label: "유료 프로모션 표시" }, { key: "description_tag", label: "더보기란 광고 표기" },
+  { key: "pinned_comment", label: "고정댓글·링크" }, { key: "link_works", label: "링크 정상 동작" },
 ];
-
 function secondsLabel(seconds: number | null) {
-  if (seconds == null) return "";
-  const minutes = Math.floor(seconds / 60);
-  const rest = Math.floor(seconds % 60);
-  return `${minutes}:${String(rest).padStart(2, "0")}`;
+  return seconds == null ? "" : Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
 }
-
-function parseTimecode(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  if (/^\d+(\.\d+)?$/.test(trimmed)) return Math.round(Number(trimmed));
-  const parts = trimmed.split(":");
-  if (parts.length < 2 || parts.length > 3 || parts.some(part => !/^\d+(\.\d+)?$/.test(part))) return null;
-  const numbers = parts.map(Number);
-  const seconds = numbers.length === 3 ? numbers[0] * 3600 + numbers[1] * 60 + numbers[2] : numbers[0] * 60 + numbers[1];
-  return Math.round(seconds);
-}
-
 function fileSize(size: number) {
-  return size >= 1048576 ? `${(size / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.ceil(size / 1024))}KB`;
+  return size >= 1048576 ? (size / 1048576).toFixed(1) + "MB" : Math.max(1, Math.ceil(size / 1024)) + "KB";
 }
-
 function messageFiles(message: RoomMessage): RoomFile[] {
-  const files = message.payload.files;
-  return Array.isArray(files) ? (files as RoomFile[]) : [];
+  return Array.isArray(message.payload.files) ? message.payload.files as RoomFile[] : [];
 }
+export type RoomDraft = { text: string; files: RoomFile[]; pending: PendingMessage | null };
+export type CollabRoomActions = { openAction: (key: string) => boolean; closeDetails: () => void };
+type ContextPanel = { title: string; content: ReactNode };
 
-export type CollabRoomActions = { openAction: (key: string) => boolean };
-
-export function CollabRoom({ offer, side, csrf, onChanged, actionRef }: { offer: Offer; side: "business" | "creator"; csrf: string; onChanged?: () => Promise<void>; actionRef?: Ref<CollabRoomActions> }) {
+export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, contextPanel, onCloseContext, draft, onDraft }: {
+  offer: Offer; side: "business" | "creator"; csrf: string; onChanged?: () => Promise<void>; actionRef?: Ref<CollabRoomActions>;
+  intro?: ReactNode; contextPanel?: ContextPanel; onCloseContext?: () => void; draft?: RoomDraft; onDraft?: (draft: RoomDraft) => void;
+}) {
   const [room, setRoom] = useState<Room>();
-  const [text, setText] = useState("");
-  const [files, setFiles] = useState<RoomFile[]>([]);
+  const [text, setText] = useState(draft?.text || "");
+  const [files, setFiles] = useState<RoomFile[]>(draft?.files || []);
+  const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
   const [phrases, setPhrases] = useState<QuickPhrase[]>([]);
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const [sendError, setSendError] = useState(draft?.pending ? "전송 결과를 확인하지 못했습니다. 같은 메시지를 다시 보내 확인해 주세요." : "");
   const [form, setForm] = useState("");
+  const [target, setTarget] = useState<number | null>(null);
   const [live, setLive] = useState(true);
+  const [hasNew, setHasNew] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sendingRef = useRef(false);
+  const actingRef = useRef(false);
+  const readBusy = useRef(false);
   const lastReadRef = useRef(0);
   const markedRef = useRef(0);
+  const nearBottomRef = useRef(true);
+  const olderAnchor = useRef<{ height: number; top: number } | null>(null);
   const roomRef = useRef<Room | undefined>(undefined);
-  useEffect(() => { roomRef.current = room; }, [room]);
-
+  const changedRef = useRef(onChanged);
+  const draftRef = useRef(onDraft);
+  const onCloseContextRef = useRef(onCloseContext);
+  const activeRef = useRef(true);
+  const loadingRef = useRef(false);
+  const mutationVersion = useRef(0);
   const prefix = side === "business" ? "business" : "matching";
-  const fileHref = (id: string) => `/api/${prefix}/offers/${offer.id}/room/files/${id}/`;
+  const endpoint = prefix + "/offers/" + offer.id + "/room/";
+  useEffect(() => { roomRef.current = room; changedRef.current = onChanged; draftRef.current = onDraft; onCloseContextRef.current = onCloseContext; });
+  useEffect(() => { activeRef.current = true; return () => { activeRef.current = false; }; }, []);
+  useEffect(() => { draftRef.current?.({ text, files, pending }); }, [text, files, pending]);
+  useLayoutEffect(() => {
+    const input = textareaRef.current;
+    if (input) { input.style.height = "0px"; input.style.height = Math.min(132, Math.max(44, input.scrollHeight)) + "px"; }
+  }, [text]);
 
-  const mergeMessage = useCallback((message: RoomMessage) => {
-    setRoom(previous => {
-      if (!previous || previous.messages.some(item => item.id === message.id)) return previous;
-      return { ...previous, messages: [...previous.messages, message], last_id: Math.max(previous.last_id, message.id) };
-    });
-  }, []);
-
-  const load = useCallback(async (after = 0) => {
-    let cursor = after;
-    for (;;) {
-      const data = await matchingApi<{ room: Room }>(`${prefix}/offers/${offer.id}/room/${cursor ? `?after=${cursor}` : ""}`);
-      setRoom(previous => {
-        if (!cursor || !previous) return data.room;
-        const known = new Set(previous.messages.map(item => item.id));
-        // 증분 응답의 has_more는 항상 false라 기존 값을 유지한다.
-        return { ...data.room, has_more: previous.has_more, messages: [...previous.messages, ...data.room.messages.filter(item => !known.has(item.id))] };
-      });
-      if (!after) lastReadRef.current = data.room.last_read;
-      // 서버 증분 응답은 200개로 잘린다. last_id까지 못 받았으면 이어서 요청한다.
-      const lastFetched = data.room.messages[data.room.messages.length - 1];
-      if (!cursor || !lastFetched || lastFetched.id >= data.room.last_id) return;
-      cursor = lastFetched.id;
-    }
-  }, [offer.id, prefix]);
+  const load = useCallback(async () => {
+    if (loadingRef.current || actingRef.current || sendingRef.current) return;
+    const version = mutationVersion.current;
+    loadingRef.current = true;
+    try {
+      let cursor = roomRef.current?.messages.at(-1)?.id || 0;
+      for (;;) {
+        const data = await matchingApi<{ room: Room }>(endpoint + (cursor ? "?after=" + cursor : ""));
+        if (!activeRef.current || version !== mutationVersion.current) return;
+        if (!roomRef.current) { lastReadRef.current = data.room.last_read; markedRef.current = data.room.last_read; }
+        const previous = roomRef.current;
+        const messages = previous ? Array.from(new Map([...previous.messages, ...data.room.messages].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id) : data.room.messages;
+        const next = { ...data.room, messages, has_more: previous?.has_more ?? data.room.has_more };
+        roomRef.current = next;
+        setRoom(next);
+        const fetched = data.room.messages.at(-1)?.id || 0;
+        if (!cursor || !fetched || fetched >= data.room.last_id) return;
+        cursor = fetched;
+      }
+    } finally { loadingRef.current = false; }
+  }, [endpoint]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void load().catch(e => { if (!controller.signal.aborted) setError(e.message); });
-    void matchingApi<{ phrases: QuickPhrase[] }>(`${prefix}/phrases/`)
-      .then(result => setPhrases(result.phrases))
-      .catch(() => {});
-    return () => controller.abort();
+    void load().catch(e => { if (activeRef.current) setError(e.message); });
+    void matchingApi<{ phrases: QuickPhrase[] }>(prefix + "/phrases/").then(result => { if (activeRef.current) setPhrases(result.phrases); }).catch(() => {});
   }, [load, prefix]);
 
-  // 실시간 채널(SSE) + 끊김 시 폴링 대비책
+  // SSE가 상태 갱신 신호를 보내고, 증분 API가 순서·누락·중복을 정리한다.
   useEffect(() => {
     if (!room) return;
-    const current = () => roomRef.current?.last_id || 0;
-    const source = new EventSource(`/api/${prefix}/offers/${offer.id}/room/events/?after=${current()}`);
-    let poller: ReturnType<typeof setInterval> | undefined;
-    const startPolling = () => {
-      setLive(false);
-      poller ??= setInterval(() => void load(current()).catch(() => {}), 15_000);
+    const source = new EventSource("/api/" + endpoint + "events/?after=" + (roomRef.current?.messages.at(-1)?.id || 0));
+    const refresh = () => {
+      if (document.visibilityState === "visible") void load().catch(() => setLive(false));
     };
-    const stopPolling = () => {
-      setLive(true);
-      if (poller) { clearInterval(poller); poller = undefined; }
-    };
-    source.onopen = stopPolling;
-    source.onmessage = event => {
-      stopPolling();
-      const message: RoomMessage = JSON.parse(event.data);
-      mergeMessage(message);
-      void onChanged?.();
-      if (message.kind !== "TEXT") void load(current()).catch(() => {});
-    };
-    source.onerror = startPolling;
-    const onVisible = () => { if (document.visibilityState === "visible") void load(current()).catch(() => {}); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => { source.close(); if (poller) clearInterval(poller); document.removeEventListener("visibilitychange", onVisible); };
-  }, [room !== undefined, offer.id, prefix, load, mergeMessage]);
+    source.onopen = () => { setLive(true); refresh(); };
+    source.onmessage = () => { refresh(); void changedRef.current?.().catch(() => {}); };
+    source.onerror = () => setLive(false);
+    // 읽음·비메시지 변경도 갱신하고 SSE 연결 유실을 복구한다.
+    const timer = setInterval(refresh, 15000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { source.close(); clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, [room !== undefined, endpoint, load]);
 
-  // 읽음 커서 갱신
-  useEffect(() => {
-    if (!room || !room.last_id || room.last_id <= markedRef.current) return;
-    markedRef.current = room.last_id;
-    void matchingApi(`${prefix}/offers/${offer.id}/room/read/`, csrf, { last_read_id: room.last_id }).then(() => onChanged?.()).catch(() => {});
-  }, [room?.last_id, offer.id, prefix, csrf]);
+  const markVisibleRead = useCallback(() => {
+    const host = scrollRef.current;
+    if (!host || readBusy.current || document.visibilityState !== "visible" || document.querySelector("dialog[open]") || host.closest("[inert]")) return;
+    const bounds = host.getBoundingClientRect();
+    if (!bounds.height) return;
+    let last = markedRef.current;
+    host.querySelectorAll<HTMLElement>("[data-message-id]").forEach(node => {
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom <= bounds.bottom + 1 && rect.bottom > bounds.top) last = Math.max(last, Number(node.dataset.messageId));
+    });
+    if (last <= markedRef.current) return;
+    readBusy.current = true;
+    void matchingApi(endpoint + "read/", csrf, { last_read_id: last }).then(() => {
+      markedRef.current = Math.max(markedRef.current, last);
+      void changedRef.current?.().catch(() => {});
+    }).catch(() => {}).finally(() => { readBusy.current = false; });
+  }, [endpoint, csrf]);
 
-  // 새 메시지 도착 시 하단으로 스크롤
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = scrollRef.current;
-    if (node) node.scrollTop = node.scrollHeight;
-  }, [room?.messages.length]);
+    if (!node) return;
+    if (olderAnchor.current) {
+      node.scrollTop = olderAnchor.current.top + node.scrollHeight - olderAnchor.current.height;
+      olderAnchor.current = null;
+    } else if (nearBottomRef.current) {
+      node.scrollTop = node.scrollHeight;
+      setHasNew(false);
+    } else setHasNew(true);
+    markVisibleRead();
+  }, [room?.messages.length, markVisibleRead]);
+  useEffect(() => {
+    const mark = () => markVisibleRead();
+    const frame = requestAnimationFrame(mark);
+    document.addEventListener("visibilitychange", mark);
+    window.addEventListener("focus", mark);
+    const timer = setInterval(mark, 3000);
+    return () => { cancelAnimationFrame(frame); clearInterval(timer); document.removeEventListener("visibilitychange", mark); window.removeEventListener("focus", mark); };
+  }, [markVisibleRead, form, contextPanel]);
+
+  function openDetail(key: string, id: number | null = null) {
+    if (actingRef.current) return;
+    onCloseContextRef.current?.(); setTarget(id); setForm(key); setError("");
+  }
+  useImperativeHandle(actionRef, () => ({
+    closeDetails() { if (!actingRef.current) setForm(""); },
+    openAction(key) {
+      if (!room || actingRef.current) return false;
+      if (key === "overview" || key === "manage") { openDetail(key); return true; }
+      const action = key === "submit_work" ? submissionAction(room) : key;
+      if (!room.actions.includes(action) || !ACTION_LABELS[action]) return false;
+      openDetail(action, action === "review" ? reviewTarget(room)?.id ?? null : null);
+      return true;
+    },
+  }), [room]);
 
   async function act(action: string, data: Record<string, unknown> = {}) {
-    setBusy(true); setError("");
+    if (actingRef.current) return;
+    mutationVersion.current += 1;
+    actingRef.current = true; setBusy(true); setError("");
     try {
-      const result = await matchingApi<{ room: Room }>(`${prefix}/offers/${offer.id}/room/progress/`, csrf, { action, ...data });
-      // 응답은 최근 50개만 담으므로 불러온 과거 메시지는 앞에 이어 붙인다.
-      setRoom(previous => {
-        if (!previous) return result.room;
-        const known = new Set(result.room.messages.map(item => item.id));
-        const first = result.room.messages[0]?.id ?? Number.MAX_SAFE_INTEGER;
-        const older = previous.messages.filter(item => !known.has(item.id) && item.id < first);
-        return { ...result.room, has_more: older.length ? previous.has_more : result.room.has_more, messages: [...older, ...result.room.messages] };
-      });
-      setForm("");
-      await onChanged?.();
+      const result = await matchingApi<{ room: Room }>(endpoint + "progress/", csrf, { action, ...data });
+      const previous = roomRef.current;
+      const messages = Array.from(new Map([...(previous?.messages || []), ...result.room.messages].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id);
+      const next = { ...result.room, messages, has_more: previous?.has_more ?? result.room.has_more };
+      roomRef.current = next; setRoom(next);
+      // 반영 체크는 검수 화면에서 계속 작업할 수 있다.
+      if (action !== "resolve_comment") setForm("");
+      void changedRef.current?.().catch(() => {});
     } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    finally { actingRef.current = false; setBusy(false); }
   }
-
-  async function send(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const body = text.trim();
-    if ((!body && !files.length) || busy || sendingRef.current) return;
-    sendingRef.current = true;
-    setBusy(true); setError("");
+  async function send(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    if (sendingRef.current || uploading || (!pending && !text.trim() && !files.length)) return;
+    const message = prepareMessage(pending, text, files.map(item => item.id), () => crypto.randomUUID());
+    mutationVersion.current += 1;
+    sendingRef.current = true; setSending(true); setPending(message); setSendError("");
+    draftRef.current?.({ text, files, pending: message });
     try {
-      const result = await matchingApi<{ message: RoomMessage }>(`${prefix}/offers/${offer.id}/room/messages/`, csrf, { client_key: crypto.randomUUID(), text: body, file_ids: files.map(item => item.id) });
-      mergeMessage(result.message);
-      setText("");
-      setFiles([]);
-      await onChanged?.();
-    } catch (e) { setError((e as Error).message); }
-    finally { sendingRef.current = false; setBusy(false); }
+      const result = await matchingApi<{ message: RoomMessage }>(endpoint + "messages/", csrf, message);
+      const previous = roomRef.current;
+      if (previous) {
+        const messages = Array.from(new Map([...previous.messages, result.message].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id);
+        const next = { ...previous, messages, last_id: Math.max(previous.last_id, result.message.id) };
+        nearBottomRef.current = true; roomRef.current = next; setRoom(next);
+      }
+      setText(""); setFiles([]); setPending(null);
+      draftRef.current?.({ text: "", files: [], pending: null });
+      void load().catch(() => {});
+      void changedRef.current?.().catch(() => {});
+    } catch (e) { setSendError((e as Error).message); }
+    finally { sendingRef.current = false; setSending(false); void load().catch(() => {}); }
   }
-
   async function uploadFile(list: FileList | null) {
     const upload = list?.[0];
-    if (!upload) return;
+    if (!upload || files.length >= 5 || uploading || pending) return;
     if (fileInputRef.current) fileInputRef.current.value = "";
-    setBusy(true); setError("");
+    if (upload.size > 10 * 1024 * 1024) { setError("10MB 이하의 파일을 첨부해 주세요."); return; }
+    setUploading(true); setError("");
     try {
-      const data = new FormData();
-      data.append("file", upload);
-      const result = await matchingApi<{ file: RoomFile }>(`${prefix}/offers/${offer.id}/room/files/`, csrf, data);
+      const data = new FormData(); data.append("file", upload);
+      const result = await matchingApi<{ file: RoomFile }>(endpoint + "files/", csrf, data);
       setFiles(previous => [...previous, result.file]);
     } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    finally { setUploading(false); }
   }
-
   async function loadOlder() {
     const first = roomRef.current?.messages[0];
-    if (!first || busy) return;
     const node = scrollRef.current;
-    const height = node ? node.scrollHeight : 0;
-    setBusy(true);
+    if (!first || !node || busy) return;
+    setBusy(true); setError("");
     try {
-      const data = await matchingApi<{ room: Room }>(`${prefix}/offers/${offer.id}/room/?before=${first.id}`);
-      setRoom(previous => previous ? { ...previous, messages: [...data.room.messages, ...previous.messages], has_more: data.room.has_more } : previous);
-      // 위에 이어 붙였으므로 보던 위치를 유지한다.
-      requestAnimationFrame(() => { if (node) node.scrollTop = node.scrollHeight - height; });
+      const data = await matchingApi<{ room: Room }>(endpoint + "?before=" + first.id);
+      olderAnchor.current = { height: node.scrollHeight, top: node.scrollTop };
+      const previous = roomRef.current!;
+      const messages = Array.from(new Map([...data.room.messages, ...previous.messages].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id);
+      const next = { ...previous, messages, has_more: data.room.has_more };
+      roomRef.current = next; setRoom(next);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
-
   async function savePhrase() {
     const value = text.trim();
     if (!value || phrases.some(item => item.text === value)) return;
     try {
-      const result = await matchingApi<{ phrase: QuickPhrase }>(`${prefix}/phrases/`, csrf, { text: value });
+      const result = await matchingApi<{ phrase: QuickPhrase }>(prefix + "/phrases/", csrf, { text: value });
       setPhrases(previous => previous.some(item => item.id === result.phrase.id) ? previous : [...previous, result.phrase]);
     } catch (e) { setError((e as Error).message); }
   }
-
   async function dropPhrase(id: number) {
-    try {
-      await matchingApi(`${prefix}/phrases/${id}/delete/`, csrf, {});
-      setPhrases(previous => previous.filter(item => item.id !== id));
-    } catch (e) { setError((e as Error).message); }
+    try { await matchingApi(prefix + "/phrases/" + id + "/delete/", csrf, {}); setPhrases(previous => previous.filter(item => item.id !== id)); }
+    catch (e) { setError((e as Error).message); }
   }
-
-  useImperativeHandle(actionRef, () => ({
-    openAction(key) {
-      if (!room || busy) return false;
-      const action = key === "submit_work" ? room.actions.find(item => ["submit_plan", "submit_draft"].includes(item)) : key;
-      if (!action || !room.actions.includes(action)) return false;
-      if (!["share_brief", "submit_plan", "submit_draft", "report_live", "verify_live", "report_settlement", "review", "acknowledge_brief", "confirm_settlement"].includes(action)) return false;
-      setForm(action);
-      return true;
-    },
-  }), [room, busy]);
-
-  if (!room) return <LoadingBlock label="채팅방을 불러오고 있습니다…" />;
-
-  const stepIndex = Math.max(0, STEPS.findIndex(step => step.key === room.progress));
-  const dockActions = room.actions.filter(action => ACTION_LABELS[action] && !(actionRef && offer.next_action.actor === side && action === offer.next_action.key));
+  const fileHref = (id: string) => "/api/" + endpoint + "files/" + id + "/";
+  if (!room) return <div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void load().catch(e => setError(e.message)); }}>다시 불러오기</button></div> : <LoadingBlock label="채팅방을 불러오고 있습니다…" />}</div>;
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
-
-  return <section className="collab-room" aria-label="채팅방">
-    <details className="room-progress"><summary>진행 단계 · 대화 관리</summary>
-      <ol className="stepper" aria-label="진행 단계">
-        {STEPS.map((step, index) => <li key={step.key} className={index < stepIndex ? "done" : index === stepIndex ? "current" : ""}>{step.label}</li>)}
-      </ol>
-      {!live ? <span className="room-live-note" role="status">실시간 연결을 다시 시도하고 있습니다</span> : null}
-      <ReportButton offerId={offer.id} side={side} csrf={csrf} />
-      <BlockButton offerId={offer.id} side={side} csrf={csrf} />
-    </details>
-    {error ? <div role="alert" className="notice">{error}</div> : null}
-    <div className="room-messages ph-no-capture" ref={scrollRef}>
-      {room.has_more ? <button type="button" className="room-older" disabled={busy} onClick={() => void loadOlder()}>이전 메시지 더 보기</button> : null}
-      {room.messages.map(message => <RoomEntry key={message.id} message={message} unreadMarker={firstUnread === message.id} peerUnread={message.mine && message.id > room.peer_last_read} fileHref={fileHref} />)}
-      {!room.messages.length ? <EmptyState title="아직 대화가 없습니다" description="첫 메시지를 보내 보세요." /> : null}
-    </div>
-    <RoomState room={room} side={side} busy={busy} onAct={act} />
-    {dockActions.length ? <div className="room-actions">
-      {dockActions.map(action => ["acknowledge_brief", "confirm_settlement"].includes(action)
-        ? <button key={action} className="button quiet" disabled={busy} onClick={() => void act(action)}>{ACTION_LABELS[action]}</button>
-        : <button key={action} className={form === action ? "button primary" : "button quiet"} disabled={busy} onClick={() => setForm(form === action ? "" : action)}>{ACTION_LABELS[action]}</button>)}
-    </div> : null}
-    {form ? <Modal title={ACTION_LABELS[form] || "제작물 검수"} onClose={() => { if (!busy) setForm(""); }}>
-      {error ? <div role="alert" className="notice">{error}</div> : null}
-    {form === "share_brief" ? <BriefForm busy={busy} onSubmit={data => void act("share_brief", data)} /> : null}
-    {form === "submit_plan" || form === "submit_draft" ? <SubmitForm kind={form === "submit_plan" ? "PLAN" : "DRAFT"} busy={busy} onSubmit={data => void act("submit_work", { kind: form === "submit_plan" ? "PLAN" : "DRAFT", ...data })} /> : null}
-    {form === "report_live" ? <LiveForm busy={busy} onSubmit={data => void act("report_live", data)} /> : null}
-    {form === "verify_live" ? <VerifyForm busy={busy} onSubmit={data => void act("verify_live", data)} /> : null}
-    {form === "report_settlement" ? <SettleForm busy={busy} onSubmit={data => void act("report_settlement", data)} /> : null}
-      {["review", "acknowledge_brief", "confirm_settlement"].includes(form) ? <>
-        <RoomState room={room} side={side} busy={busy} onAct={act} expanded />
-        {form !== "review" ? <button type="button" className="button primary" disabled={busy} onClick={() => void act(form)}>{ACTION_LABELS[form]}</button> : null}
-      </> : null}
-    </Modal> : null}
-    {room.open ? <form className="room-composer" onSubmit={send}>
-      <div className="composer-tools">
-        <button type="button" className="button quiet" disabled={busy || files.length >= 5} onClick={() => fileInputRef.current?.click()}>파일 첨부</button>
-        <input ref={fileInputRef} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.txt,.hwp,.docx,.pptx,.xlsx,.zip" onChange={event => void uploadFile(event.target.files)} />
-        <details className="phrase-menu">
-          <summary className="button quiet">자주 쓰는 문구</summary>
-          <div className="phrase-list">
-            {phrases.map(item => <div key={item.id} className="phrase-item">
-              <button type="button" className="phrase-text" onClick={event => { setText(previous => previous ? previous + "\n" + item.text : item.text); event.currentTarget.closest("details")?.removeAttribute("open"); }}>{item.text}</button>
-              <button type="button" className="phrase-delete" aria-label="문구 삭제" onClick={() => void dropPhrase(item.id)}>×</button>
-            </div>)}
+  const blocked = room.can_send === false || !room.open;
+  const stepIndex = Math.max(0, STEPS.findIndex(step => step.key === room.progress));
+  const selectedBrief = target ? room.briefs?.find(item => item.id === target) : room.brief;
+  const displayedRoom = form === "brief" ? { ...room, brief: selectedBrief || null, submissions: [], publication: null, settlement: null }
+    : target && ["review", "submission"].includes(form) ? { ...room, brief: null, submissions: room.submissions.filter(item => item.id === target), publication: null, settlement: null } : room;
+  return <section className="collab-room chat-room" aria-label="채팅방">
+    <div className="chat-conversation">
+      {!live ? <p className="chat-connection" role="status">연결을 복구하고 있습니다. 대화는 자동으로 다시 불러옵니다.</p> : null}
+      {error && !form ? <div role="alert" className="notice chat-error">{error}</div> : null}
+      <div className="room-messages ph-no-capture" ref={scrollRef} aria-label="대화 내역" onScroll={() => {
+        if (scrollRef.current) nearBottomRef.current = isNearBottom(scrollRef.current);
+        if (nearBottomRef.current) setHasNew(false);
+        markVisibleRead();
+      }}>
+        {room.has_more ? <button type="button" className="room-older" disabled={busy} onClick={() => void loadOlder()}>이전 메시지 더 보기</button> : intro}
+        {room.messages.map((message, index) => <div className="chat-entry" data-message-id={message.id} key={message.id}>
+          {!index || message.created_at.slice(0, 10) !== room.messages[index - 1].created_at.slice(0, 10) ? <p className="chat-date">{new Date(message.created_at).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" })}</p> : null}
+          <RoomEntry message={message} room={room} onOpen={openDetail} unreadMarker={firstUnread === message.id} peerUnread={message.mine && message.id > room.peer_last_read} fileHref={fileHref} />
+        </div>)}
+        {!room.messages.length ? <EmptyState title="여기서 대화를 시작하세요" description="궁금한 점을 묻고, 협업 내용을 함께 조율해 보세요." /> : null}
+      </div>
+      {hasNew ? <button type="button" className="chat-new-message" onClick={() => { nearBottomRef.current = true; scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }); setHasNew(false); }}>새 메시지 ↓</button> : null}
+      <div className="chat-composer-dock">
+        {room.open || pending ? <form className="room-composer" onSubmit={send}>
+          {sendError ? <div className="chat-send-error" role="alert"><span>전송 확인 필요 · {sendError}</span><button type="button" className="button quiet" disabled={sending} onClick={() => void send()}>다시 보내기</button><button type="button" className="button quiet" disabled={sending} onClick={() => { setPending(null); setSendError(""); }}>수정하기</button></div> : null}
+          {blocked ? <p className="chat-send-hint" role="status">{room.send_block_reason || "현재 대화를 보낼 수 없습니다."}</p> : null}
+          {files.length ? <ul className="composer-files">{files.map(item => <li key={item.id}><span>{item.filename} <small>({fileSize(item.size)})</small></span><button type="button" disabled={!!pending || sending} aria-label={item.filename + " 첨부 취소"} onClick={() => setFiles(previous => previous.filter(file => file.id !== item.id))}>×</button></li>)}</ul> : null}
+          <div className="composer-tools">
+            <button type="button" className="button quiet chat-attach" disabled={blocked || uploading || !!pending || files.length >= 5} aria-label={uploading ? "파일 업로드 중" : "파일 첨부"} onClick={() => fileInputRef.current?.click()}>{uploading ? "…" : "+"}</button>
+            <input ref={fileInputRef} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.txt,.hwp,.docx,.pptx,.xlsx,.zip" onChange={event => void uploadFile(event.target.files)} />
+          </div>
+          <textarea ref={textareaRef} aria-label="메시지 입력" maxLength={3000} rows={1} disabled={blocked || !!pending} placeholder={blocked ? "상대방의 답장을 기다리고 있어요" : "메시지를 입력하세요"} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+          <button className="button primary" type="submit" disabled={sending || uploading || (!!pending && !!sendError) || (blocked && !pending) || (!text.trim() && !files.length)} aria-label={sending ? "메시지 전송 중" : "메시지 보내기"}>{sending ? "…" : "↑"}</button>
+        </form> : <p className="chat-closed" role="status">{room.send_block_reason || "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."}</p>}
+        <div className="chat-composer-footer">
+          <details className="phrase-menu"><summary>자주 쓰는 문구</summary><div className="phrase-list">
+            {phrases.map(item => <div className="phrase-item" key={item.id}><button type="button" className="phrase-text" disabled={blocked || !!pending} onClick={event => { setText(previous => (previous ? previous + "\n" : "") + item.text); event.currentTarget.closest("details")?.removeAttribute("open"); textareaRef.current?.focus(); }}>{item.text}</button><button className="phrase-delete" type="button" aria-label="문구 삭제" onClick={() => void dropPhrase(item.id)}>×</button></div>)}
             {!phrases.length ? <p className="small-muted">저장한 문구가 없습니다.</p> : null}
             <button type="button" className="button quiet" disabled={!text.trim() || phrases.length >= 10 || phrases.some(item => item.text === text.trim())} onClick={() => void savePhrase()}>현재 입력을 문구로 저장</button>
-          </div>
-        </details>
+          </div></details>
+          <button type="button" className="chat-text-button" onClick={() => openDetail("overview")}>제작물·진행 기록</button>
+        </div>
       </div>
-      <div className="composer-input">
-        {files.length ? <ul className="composer-files">
-          {files.map(item => <li key={item.id}>{item.filename} <small>({fileSize(item.size)})</small> <button type="button" aria-label="첨부 취소" onClick={() => setFiles(previous => previous.filter(file => file.id !== item.id))}>×</button></li>)}
-        </ul> : null}
-        <textarea aria-label="메시지 입력" maxLength={5000} rows={2} placeholder="메시지를 입력하세요" value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-      </div>
-      <button className="button primary" type="submit" disabled={busy || (!text.trim() && !files.length)} aria-label="보내기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg></button>
-    </form> : <p className="small-muted">종료된 협업입니다. 대화 내용은 기록으로 보관됩니다.</p>}
+    </div>
+    {form ? <ChatDetailPanel title={ACTION_LABELS[form] || "협업 도구"} onClose={() => { if (!busy) { setForm(""); setError(""); } }}>
+      {error ? <div role="alert" className="notice">{error}</div> : null}
+      {form === "share_brief" ? <BriefForm busy={busy} onSubmit={data => void act("share_brief", data)} /> : null}
+      {form === "submit_plan" || form === "submit_draft" ? <SubmitForm kind={form === "submit_plan" ? "PLAN" : "DRAFT"} busy={busy} onSubmit={data => void act("submit_work", { kind: form === "submit_plan" ? "PLAN" : "DRAFT", ...data })} /> : null}
+      {form === "report_live" ? <LiveForm busy={busy} onSubmit={data => void act("report_live", data)} /> : null}
+      {form === "verify_live" ? <><RoomState room={{ ...room, brief: null, submissions: [], settlement: null }} side={side} busy={busy} onAct={act} expanded /><VerifyForm busy={busy} onSubmit={data => void act("verify_live", data)} /></> : null}
+      {form === "report_settlement" ? <SettleForm busy={busy} onSubmit={data => void act("report_settlement", data)} /> : null}
+      {["overview", "review", "submission", "brief", "acknowledge_brief", "confirm_settlement"].includes(form) ? <>
+        <RoomState room={displayedRoom} side={side} busy={busy} onAct={act} expanded />
+        {["acknowledge_brief", "confirm_settlement"].includes(form) && room.actions.includes(form) ? <button className="button primary" disabled={busy} onClick={() => void act(form, form === "acknowledge_brief" ? { version: room.brief?.version } : {})}>{ACTION_LABELS[form]}</button> : null}
+        {form === "brief" && selectedBrief?.id === room.brief?.id && room.actions.includes("acknowledge_brief") ? <button className="button primary" disabled={busy} onClick={() => void act("acknowledge_brief", { version: selectedBrief?.version })}>이 가이드 확인</button> : null}
+        {form === "overview" ? <div className="chat-tool-actions">{room.actions.filter(action => ACTION_LABELS[action]).map(action => <button type="button" className="button quiet" key={action} disabled={busy} onClick={() => openDetail(action, action === "review" ? reviewTarget(room)?.id ?? null : null)}>{ACTION_LABELS[action]}</button>)}</div> : null}
+        {form === "overview" && !room.brief && !room.submissions.length && !room.publication && !room.settlement ? <EmptyState title="협업 기록이 쌓이는 공간이에요" description="최종 조건을 확정하면 가이드 전달과 제작을 시작할 수 있습니다." /> : null}
+      </> : null}
+      {form === "manage" ? <><ol className="stepper" aria-label="진행 단계">{STEPS.map((step, index) => <li key={step.key} className={index < stepIndex ? "done" : index === stepIndex ? "current" : ""}>{step.label}</li>)}</ol><ReportButton offerId={offer.id} side={side} csrf={csrf} /><BlockButton offerId={offer.id} side={side} csrf={csrf} /></> : null}
+    </ChatDetailPanel> : contextPanel ? <ChatDetailPanel title={contextPanel.title} onClose={() => onCloseContext?.()}>{contextPanel.content}</ChatDetailPanel> : null}
   </section>;
 }
 
-function RoomEntry({ message, unreadMarker, peerUnread, fileHref }: { message: RoomMessage; unreadMarker: boolean; peerUnread: boolean; fileHref: (id: string) => string }) {
+function RoomEntry({ message, room, onOpen, unreadMarker, peerUnread, fileHref }: { message: RoomMessage; room: Room; onOpen: (key: string, id?: number | null) => void; unreadMarker: boolean; peerUnread: boolean; fileHref: (id: string) => string }) {
   const files = messageFiles(message);
   const content = <>{unreadMarker ? <div className="room-unread-divider" role="separator"><span>여기부터 새 메시지</span></div> : null}
     {message.kind === "SYSTEM" ? <p className="room-system">{message.text}<small>{timestamp(message.created_at)}</small></p>
-    : message.kind === "CARD" ? <div className={`room-card-entry${message.mine ? " mine" : ""}`}><CardMessage message={message} /><small>{SIDE_LABELS[message.side]} · {timestamp(message.created_at)}{peerUnread ? <em className="room-peer-unread">읽음 전</em> : null}</small></div>
+    : message.kind === "CARD" ? <div className={`room-card-entry${message.mine ? " mine" : ""}`}><CardMessage message={message} room={room} onOpen={onOpen} /><small>{SIDE_LABELS[message.side]} · {timestamp(message.created_at)}{peerUnread ? <em className="room-peer-unread">읽음 전</em> : null}</small></div>
     : <div className={`room-bubble${message.mine ? " mine" : ""}`}>{!message.mine ? <small className="room-side">{SIDE_LABELS[message.side]}</small> : null}{message.text ? <p>{message.text}</p> : null}{files.length ? <div className="room-files">{files.map(item => <a key={item.id} className="room-file" href={fileHref(item.id)}>{item.filename} <small>({fileSize(item.size)})</small></a>)}</div> : null}<small className="room-time">{timestamp(message.created_at)}{peerUnread ? <em className="room-peer-unread">읽음 전</em> : null}</small></div>}
   </>;
   return content;
 }
 
-function CardMessage({ message }: { message: RoomMessage }) {
+function CardMessage({ message, room, onOpen }: { message: RoomMessage; room: Room; onOpen: (key: string, id?: number | null) => void }) {
   const card = typeof message.payload.card === "string" ? message.payload.card : "";
   const url = typeof message.payload.url === "string" ? message.payload.url : "";
-  return <div className={`room-card card-${card || "note"}`}>
+  const submission = room.submissions.find(item => item.id === message.payload.submission_id);
+  const brief = room.briefs?.find(item => item.id === message.payload.brief_id) || (room.brief?.id === message.payload.brief_id ? room.brief : null);
+  const required = submission?.comments.filter(item => item.kind === "REQUIRED").length || 0;
+  return <div className={"room-card card-" + (card || "note")}>
+    <span className="chat-card-kind">{card === "brief" ? "제작 가이드" : card === "submission" ? "제작물 제출" : card === "review" ? "검수 결과" : "협업 기록"}</span>
     <p>{message.text}</p>
+    {submission ? <><Badge tone={submission.status === "APPROVED" ? "success" : submission.status === "CHANGES_REQUESTED" ? "warn" : "info"}>{submission.status_label}</Badge>{card === "review" ? <small>필수 수정 {required} · 전체 의견 {submission.comments.length}</small> : null}<button type="button" className="button quiet" onClick={() => onOpen("submission", submission.id)}>{card === "review" ? "검수 의견 보기" : room.actions.includes("review") && submission.status === "SUBMITTED" ? "검수하기" : "제출물 보기"}</button></> : null}
+    {brief ? <button type="button" className="button quiet" onClick={() => onOpen("brief", brief.id)}>가이드 v{brief.version} 보기</button> : null}
     {url ? <a className="button quiet" href={url} target="_blank" rel="noreferrer">링크 열기 ↗</a> : null}
-    {card === "brief" ? <small>아래 진행 현황에서 가이드 내용을 확인할 수 있습니다.</small> : null}
+    {!submission && !brief ? <button type="button" className="button quiet" onClick={() => onOpen("overview")}>진행 기록 보기</button> : null}
   </div>;
 }
 
@@ -379,7 +390,7 @@ function RoomState({ room, side, busy, onAct, expanded = false }: { room: Room; 
 function SubmissionRow({ submission, canResolve, canReview, busy, onAct }: { submission: Submission; canResolve: boolean; canReview: boolean; busy: boolean; onAct: (action: string, data?: Record<string, unknown>) => void }) {
   const [note, setNote] = useState("");
   const [rows, setRows] = useState<{ seconds: string; kind: string; text: string }[]>([]);
-  const [reviewing, setReviewing] = useState(false);
+  const [reviewing, setReviewing] = useState(canReview && submission.status === "SUBMITTED");
   const pending = submission.status === "SUBMITTED";
 
   function review(decision: "approve" | "changes") {
@@ -389,7 +400,6 @@ function SubmissionRow({ submission, canResolve, canReview, busy, onAct }: { sub
     if (decision === "changes" && !note.trim() && !comments.length) return;
     if (rows.some(row => row.seconds.trim() && parseTimecode(row.seconds) == null)) return;
     onAct("review", { submission_id: submission.id, decision, note: note.trim(), comments });
-    setReviewing(false);
   }
 
   return <div className="submission">
@@ -400,6 +410,7 @@ function SubmissionRow({ submission, canResolve, canReview, busy, onAct }: { sub
     <p><a href={submission.url} target="_blank" rel="noreferrer">{submission.url}</a></p>
     {submission.note ? <p className="preserve-text">{submission.note}</p> : null}
     {submission.review_note ? <p className="preserve-text review-note">검수 의견: {submission.review_note}</p> : null}
+    {submission.comments.length ? <p className="small-muted">반영 표시는 작업 기록이며, 광고주의 검수 승인과 별개입니다.</p> : null}
     {submission.comments.length ? <ul className="comment-list">
       {submission.comments.map(comment => <CommentRow key={comment.id} comment={comment} canResolve={canResolve} busy={busy} onAct={onAct} />)}
     </ul> : null}
@@ -433,7 +444,7 @@ function CommentRow({ comment, canResolve, busy, onAct }: { comment: ReviewComme
       <em>{COMMENT_KIND_LABELS[comment.kind] || comment.kind}</em>
     </span>
     <span className="comment-text">{comment.text}</span>
-    {canResolve ? <label className="comment-resolve"><input type="checkbox" checked={comment.resolved} disabled={busy} onChange={e => onAct("resolve_comment", { comment_id: comment.id, resolved: e.target.checked })} /> 해결</label> : comment.resolved ? <span className="comment-done">해결됨</span> : null}
+    {canResolve ? <label className="comment-resolve"><input type="checkbox" checked={comment.resolved} disabled={busy} onChange={e => onAct("resolve_comment", { comment_id: comment.id, resolved: e.target.checked })} /> 반영했어요</label> : comment.resolved ? <span className="comment-done">반영 표시됨</span> : null}
   </li>;
 }
 

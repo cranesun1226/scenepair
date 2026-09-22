@@ -2222,6 +2222,12 @@ def room_messages_view(side):
         data = body(request)
         text = str(data.get("text", "")).strip()
         client_key = str(data.get("client_key", "")).strip()
+        # 이미 연결된 첨부도 같은 전송 재시도에서는 기존 메시지를 돌려준다.
+        # 새 전송에 대한 첨부 소유권·재사용 검증은 아래에서 그대로 적용한다.
+        if client_key and len(client_key) <= 64:
+            existing = offer.messages.filter(author=request.user, client_key=client_key).first()
+            if existing:
+                return JsonResponse({"message": rooms.message_data(existing, request.user)})
         files = rooms.attach_files(offer, request.user, data.get("file_ids") or [])
         if not text and not files:
             raise ValidationError("메시지나 첨부 파일을 입력해 주세요.")
@@ -2268,6 +2274,8 @@ def room_progress_view(side):
         data = body(request)
         progress_action = str(data.get("action", ""))
         rooms.apply_action(offer, request.user, side, progress_action, data)
+        if progress_action in {"share_brief", "acknowledge_brief", "submit_work", "review", "resolve_comment", "report_live", "verify_live"}:
+            capture_event(request, "room_workflow_completed", {"action": progress_action, "offer_id": offer.pk})
         if progress_action in ("report_settlement", "confirm_settlement"):
             amount = (
                 Settlement.objects.filter(offer=offer)

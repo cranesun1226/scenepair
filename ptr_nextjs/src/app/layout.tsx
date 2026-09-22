@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "pretendard/dist/web/static/pretendard.css";
 import "./globals.css";
+import "./chat.css";
 import "./console.css";
 import "./enrollment.css";
 
