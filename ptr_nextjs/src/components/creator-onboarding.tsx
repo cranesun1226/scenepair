@@ -67,7 +67,7 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
   const profileReady = onboardingProfileReady(channelId, profileChannelId);
   return <EnrollmentLayout role="creator" step={2}>
     <div className="ph-no-capture">
-      <span className="enrollment-status enrollment-status--success">YouTube 채널 연결 완료</span>
+      <span className="enrollment-status enrollment-status--success">채널 연결 완료</span>
       <h1>협업 조건을 등록해 주세요</h1>
       <p className="enrollment-description">시작 전 마지막 단계예요. 제공하는 광고 유형과 확정가를 1개 이상 등록해 주세요. 가격은 나중에 변경할 수 있어요.</p>
         {options.length > 1 ? <Select id="onboarding-channel" label="조건을 등록할 채널" value={channelId} disabled={saving} onChange={onChannelChange} options={options} /> : null}
