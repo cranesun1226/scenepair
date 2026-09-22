@@ -20,7 +20,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.models import KakaoIdentity
-from accounts.views import bounce
+from accounts.views import bounce, stamp_url
 from config.analytics import capture_event, identify_current
 from config.surfaces import host_matches_surface
 from creators.models import CreatorProfile
@@ -271,7 +271,7 @@ def business_login(request):
         distinct_id=identify_current(user),
         role="business",
     )
-    return JsonResponse({"ok": True})
+    return JsonResponse({"ok": True, "stamp_url": stamp_url("business", "set")})
 
 
 @surface_api("business", authenticated=False)
