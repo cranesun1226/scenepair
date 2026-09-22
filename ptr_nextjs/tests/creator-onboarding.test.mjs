@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = file => readFileSync(join(root, file), "utf8");
 
 const session = overrides => ({
-  user: { name: "유튜버" },
+  user: { name: "인플루언서" },
   verified: true,
   verified_channel_count: 1,
   matching_onboarded: false,
@@ -61,7 +61,7 @@ test("조건 등록은 별도 화면이며 실패 복구와 계정 이동을 제
   assert.doesNotMatch(source, /<dialog|useDialog/);
 });
 
-test("크리에이터는 온보딩 완료 후 탐색으로 이동한다", () => {
+test("인플루언서는 온보딩 완료 후 탐색으로 이동한다", () => {
   const source = read("src/components/creator-app.tsx");
   assert.match(source, /needsMatchingOnboarding\(session/);
   assert.match(source, /onboardingChannelId\(channels, selected\)/);

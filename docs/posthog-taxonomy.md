@@ -32,12 +32,12 @@
 | `auth_withdrawn` | `accounts/views.py` `withdraw` | `surface`, `role` | 세션 파기 전 캡처 |
 | `creator_youtube_connected` | `creators/views.py` `confirm_connection` | `surface`, `channel_count` | 채널 ID는 싣지 않음 |
 | `creator_matching_onboarded` | `matching/views.py` `save_collaboration` (비노출→노출 전환) | `surface`, `role=creator`, `ppl_types` | 유형 코드 목록만. 금액·채널 ID 제외. 조건 수정 저장에서는 찍지 않음 |
-| `creator_matching_paused` | `matching/views.py` `clear_collaboration` (노출 중단) | `surface`, `role=creator` | 조건 전체 삭제 + 기업 노출 중단, 직접 거래의 미확정 지원·관심 철회 |
+| `creator_matching_paused` | `matching/views.py` `clear_collaboration` (노출 중단) | `surface`, `role=creator` | 조건 전체 삭제 + 광고주 노출 중단, 직접 거래의 미확정 지원·관심 철회 |
 | `advertiser_waitlist_submitted` | `matching/views.py` `submit_waitlist` | `surface` | 재신청이면 다시 찍힘 |
-| `advertiser_application_submitted` | `business_signup` 통합 가입 정보 저장 | `surface=advertiser`, `role=business` | 이메일 확인 전 신청 저장. 연락처·기업명·URL 제외 |
+| `advertiser_application_submitted` | `business_signup` 통합 가입 정보 저장 | `surface=advertiser`, `role=business` | 이메일 확인 전 신청 저장. 연락처·광고주명·URL 제외 |
 | `advertiser_email_verified` | 이메일 링크·비밀번호 재설정으로 최초 소유 확인 | `surface=advertiser`, `role=business` | 최초 확인 1회. 완성된 신청은 이때 `advertiser_waitlist_submitted`도 발화 |
 | `advertiser_started` | 승인 후 첫 이용 시작 | `surface=advertiser`, `role=business` | 최초 시작 1회. 반복 요청은 중복 발화하지 않음 |
-| `business_verified` | `matching/admin.py` 기업 승인 저장 | `surface=advertiser`, `role=business` | 귀속은 기업 유저 |
+| `business_verified` | `matching/admin.py` 광고주 승인 저장 | `surface=advertiser`, `role=business` | 귀속은 광고주 유저 |
 | `campaign_published` | `matching/views.py` `publish_campaign` (공개) | `surface`, `budget_min`, `budget_max`, `desired_ppl_type?`, `campaign_id` | 제목·브랜드·URL 제외. `desired_ppl_type`은 `BRANDED`·`PLANNED`·`SIMPLE`·`SHORTS` 중 하나이며 없으면 생략 |
 | `campaign_unpublished` | `publish_campaign` (비공개 전환) | `surface`, `campaign_id` | |
 | `campaign_closed` | `matching/views.py` `close_campaign` | `surface`, `campaign_id` | |
@@ -50,19 +50,19 @@
 | `offer_terms_approved` | `offer_action_view` 최종 조건 승인 | `surface`, `role`, `source`, `terms_version`, `campaign_id`, `offer_id` | 편별 승인 |
 | `offer_confirmed` | 양측 승인 확정(`confirm_if_approved`) | `surface`, `source`, `campaign_id`, `offer_id` | 계약 성립 |
 | `room_message_sent` | `room_messages_view` 생성 시 | `surface`, `role`, `kind`(TEXT·SYSTEM·CARD), `offer_id` | 본문·길이 제외, 중복 제외 |
-| `settlement_reported` | `room_progress_view` 정산 보고 | `surface`, `role`, `amount`, `offer_id` | 보고는 기업만 가능 |
-| `settlement_confirmed` | `room_progress_view` 정산 확정 | `surface`, `role`, `amount`, `offer_id` | 확정은 크리에이터만 가능 |
+| `settlement_reported` | `room_progress_view` 정산 보고 | `surface`, `role`, `amount`, `offer_id` | 보고는 광고주만 가능 |
+| `settlement_confirmed` | `room_progress_view` 정산 확정 | `surface`, `role`, `amount`, `offer_id` | 확정은 인플루언서만 가능 |
 | `safety_report_created` | `reports_view` 신고 접수 | `surface`, `role`, `reason`, `offer_id?`, `campaign_id?` | 사유 라벨만, 본문 제외 |
 
-역제안은 크리에이터가 기업 디렉터리에서 `pitch_company`로 보내며, 기업 명의
+역제안은 인플루언서가 광고주 디렉터리에서 `pitch_company`로 보내며, 광고주 명의
 쉘 캠페인(`origin=PITCH`, 비공개 유지)과 `CREATOR_PITCHED` 오퍼 1건으로
 기록된다. 이후 숏리스트·채팅·조건 확정은 기존 직접 거래 이벤트를 그대로
-사용하고, 쉘 캠페인은 `campaign_published`를 찍지 않는다. 기업·크리에이터
+사용하고, 쉘 캠페인은 `campaign_published`를 찍지 않는다. 광고주·인플루언서
 디렉터리 조회는 별도 이벤트 없이 `$pageview`·`$autocapture`로 본다.
 
 광고주 가입 퍼널은 신청 저장 → 이메일 확인 → 전화 심사 대기 → 승인 → 첫 이용으로 측정한다.
-이메일 인증은 계정 소유 확인이고, 기업 심사·승인 안내는 필수 담당자 전화번호로 운영진이 직접 진행한다.
-기존 이메일만 가입한 계정은 로그인 후 기업 정보 제출을 이어간다. 대기 중 단순 정보 수정은
+이메일 인증은 계정 소유 확인이고, 광고주 심사·승인 안내는 필수 담당자 전화번호로 운영진이 직접 진행한다.
+기존 이메일만 가입한 계정은 로그인 후 광고주 정보 제출을 이어간다. 대기 중 단순 정보 수정은
 `advertiser_waitlist_submitted`를 다시 찍지 않고 보완 후 재신청에만 다시 발화한다.
 
 ## 클라이언트 이벤트 (posthog-js)

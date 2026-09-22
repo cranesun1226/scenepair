@@ -1,4 +1,4 @@
-"""유튜버 로그인, 채널 승인과 수집 작업을 보존한다."""
+"""인플루언서 로그인, 채널 승인과 수집 작업을 보존한다."""
 
 import uuid
 
@@ -18,8 +18,8 @@ class CreatorProfile(models.Model):
         return f"{self.user} · 유튜브 프로필"
 
     class Meta:
-        verbose_name = "크리에이터 동의"
-        verbose_name_plural = "크리에이터 동의"
+        verbose_name = "인플루언서 동의"
+        verbose_name_plural = "인플루언서 동의"
 
 
 class OAuthAttempt(models.Model):

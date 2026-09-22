@@ -11,7 +11,7 @@ CAMPAIGN_OBJECTIVES = [
     "기타",
 ]
 
-# 크리에이터가 유형별로 단일 확정가를 등록하는 PPL 분류. 프런트 `matching-options.ts`와 동일하게 유지한다.
+# 인플루언서가 유형별로 단일 확정가를 등록하는 PPL 분류. 프런트 `matching-options.ts`와 동일하게 유지한다.
 PPL_TYPES = {
     "BRANDED": {
         "label": "브랜디드 PPL",
@@ -19,7 +19,7 @@ PPL_TYPES = {
     },
     "PLANNED": {
         "label": "기획 PPL",
-        "description": "기존 크리에이터 콘텐츠에 광고 구간을 기획해서 삽입합니다. 보통 1~3분, USP/소구점 전달·사용 장면을 담습니다.",
+        "description": "기존 인플루언서 콘텐츠에 광고 구간을 기획해서 삽입합니다. 보통 1~3분, USP/소구점 전달·사용 장면을 담습니다.",
     },
     "SIMPLE": {
         "label": "단순 PPL",
@@ -46,7 +46,7 @@ MAX_PITCHES_PER_DAY = 10
 MAX_REPORTS_PER_DAY = 20
 MAX_MESSAGES_PER_MINUTE = 20
 
-# 크리에이터 지원의 기업 검토 기한.
+# 인플루언서 지원의 광고주 검토 기한.
 APPLICATION_REVIEW_DAYS = 14
 
 # 협업 가능 일정과 캠페인 희망 일정은 표시 문자열로 저장한다.

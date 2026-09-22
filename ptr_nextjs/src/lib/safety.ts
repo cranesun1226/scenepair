@@ -122,8 +122,8 @@ function isEmail(value: string) {
 }
 
 export function validateWaitlistInput({ name, website, representative, phone, email }: { name: string; website: string; representative: string; phone: string; email: string }) {
-  if (!name.trim() || name.trim().length > WAITLIST_LIMITS.name) return "기업명을 1~120자로 입력해 주세요.";
-  if (!isHttpUrl(website)) return "기업 사이트 URL을 https:// 형식으로 입력해 주세요.";
+  if (!name.trim() || name.trim().length > WAITLIST_LIMITS.name) return "광고주명을 1~120자로 입력해 주세요.";
+  if (!isHttpUrl(website)) return "광고주 사이트 URL을 https:// 형식으로 입력해 주세요.";
   if (!representative.trim() || representative.trim().length > WAITLIST_LIMITS.representative) return "담당자 이름을 1~80자로 입력해 주세요.";
   if (!normalizeWaitlistPhone(phone)) return "담당자 전화번호를 확인해 주세요.";
   const trimmedEmail = email.trim();
@@ -156,9 +156,9 @@ export type ApplicationErrors = Partial<Record<keyof BusinessApplication, string
 
 export function applicationErrors(value: BusinessApplication): ApplicationErrors {
   const errors: ApplicationErrors = {};
-  if (!value.name.trim() || value.name.trim().length > 120) errors.name = "기업명을 1~120자로 입력해 주세요.";
+  if (!value.name.trim() || value.name.trim().length > 120) errors.name = "광고주명을 1~120자로 입력해 주세요.";
   if (!value.representative.trim() || value.representative.trim().length > 80) errors.representative = "담당자 이름을 1~80자로 입력해 주세요.";
-  if (!isHttpUrl(value.website) || value.website.length > 200) errors.website = "https://로 시작하는 기업 사이트 주소를 입력해 주세요.";
+  if (!isHttpUrl(value.website) || value.website.length > 200) errors.website = "https://로 시작하는 광고주 사이트 주소를 입력해 주세요.";
   if (!normalizeWaitlistPhone(value.contact_phone)) errors.contact_phone = "연락 가능한 전화번호를 입력해 주세요. 예: 010-1234-5678";
   return errors;
 }

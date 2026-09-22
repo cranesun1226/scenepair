@@ -23,7 +23,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
   const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business, { pruneSelections: "business" });
   const [companySub, setCompanySub] = useUrlTab("companyTab", ["info", "requests"], "info");
-  /** 레거시 ?tab=requests는 기업 탭의 "내 의뢰" 서브뷰로 정규화한다. */
+  /** 레거시 ?tab=requests는 광고주 탭의 "내 의뢰" 서브뷰로 정규화한다. */
   const displayTab = tab === "requests" ? "company" : tab;
   const companyView = tab === "requests" ? "requests" : companySub;
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -104,7 +104,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
 
   async function saveBusiness(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await act("profile/", { name, website, representative, contact_phone: contactPhone, contact_email: contactEmail }, "기업 정보를 저장했습니다.");
+    await act("profile/", { name, website, representative, contact_phone: contactPhone, contact_email: contactEmail }, "광고주 정보를 저장했습니다.");
   }
 
   async function submitWaitlist(profile: WaitlistProfile) {
@@ -188,7 +188,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
     else setTab("creators");
   }
 
-  const infoForm = (after: string) => <form className="matching-form profile-form" onSubmit={saveBusiness}><div className="form-grid"><label>기업명<input required maxLength={120} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label><label>담당자 이름<input required maxLength={80} value={representative} disabled={busy} onChange={e => setRepresentative(e.target.value)} /></label><label className="full-width">기업 사이트 URL<input type="url" required value={website} disabled={busy} onChange={e => setWebsite(e.target.value)} placeholder="https://company.co.kr" /></label><label>담당자 전화번호<input required inputMode="tel" maxLength={16} value={contactPhone} disabled={busy} onChange={e => setContactPhone(e.target.value)} placeholder="010-1234-5678" /></label><label>담당자 이메일<input type="email" required maxLength={254} value={contactEmail} disabled={busy} onChange={e => setContactEmail(e.target.value)} /></label></div><div className="form-actions"><button className="button primary" disabled={busy} type="submit">{after}</button></div></form>;
+  const infoForm = (after: string) => <form className="matching-form profile-form" onSubmit={saveBusiness}><div className="form-grid"><label>광고주명<input required maxLength={120} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label><label>담당자 이름<input required maxLength={80} value={representative} disabled={busy} onChange={e => setRepresentative(e.target.value)} /></label><label className="full-width">광고주 사이트 URL<input type="url" required value={website} disabled={busy} onChange={e => setWebsite(e.target.value)} placeholder="https://company.co.kr" /></label><label>담당자 전화번호<input required inputMode="tel" maxLength={16} value={contactPhone} disabled={busy} onChange={e => setContactPhone(e.target.value)} placeholder="010-1234-5678" /></label><label>담당자 이메일<input type="email" required maxLength={254} value={contactEmail} disabled={busy} onChange={e => setContactEmail(e.target.value)} /></label></div><div className="form-actions"><button className="button primary" disabled={busy} type="submit">{after}</button></div></form>;
 
 
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
@@ -203,14 +203,14 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
       {displayTab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "company" && business ? <>
         <div className="channel-navigation">
-          <Tabs variant="pill" label="기업 메뉴" value={companyView} onChange={setCompanySub} items={[{ key: "info", label: "기업 정보" }, { key: "requests", label: "내 의뢰" }]} />
+          <Tabs variant="pill" label="광고주 메뉴" value={companyView} onChange={setCompanySub} items={[{ key: "info", label: "광고주 정보" }, { key: "requests", label: "내 의뢰" }]} />
           <Badge tone="success">{business.status_label}</Badge>
         </div>
-        <TabPanel label="기업 메뉴" value={companyView}>
+        <TabPanel label="광고주 메뉴" value={companyView}>
           {companyView === "info" ? <div className="settings-groups">
             <section className="report-section settings">
-              <SectionHeader title="기업 정보" description="승인은 거래 이행이나 지급 능력을 보증하지 않습니다." />
-              {infoForm("기업 저장")}
+              <SectionHeader title="광고주 정보" description="승인은 거래 이행이나 지급 능력을 보증하지 않습니다." />
+              {infoForm("광고주 저장")}
               <LegalNotice />
             </section>
           </div> : null}

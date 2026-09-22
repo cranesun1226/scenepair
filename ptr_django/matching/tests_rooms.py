@@ -76,7 +76,7 @@ class RoomTests(TestCase):
         self.other = get_user_model().objects.create_user(username="room-other-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="검증기업",
+            name="검증광고주",
             website="https://brand.example.com",
             representative="검증 담당자",
             status="REVIEW_APPROVED",
@@ -167,7 +167,7 @@ class RoomTests(TestCase):
         self.assertEqual(self.campaign.consultation_messages.count(), 1)
         self.assertTrue(
             OperationLog.objects.filter(
-                campaign=self.campaign, action="기업 상담 메시지 접수"
+                campaign=self.campaign, action="광고주 상담 메시지 접수"
             ).exists()
         )
         CampaignMessage.objects.create(campaign=self.campaign, author=self.other, side="operator", text="가능 일정을 확인하겠습니다.")
@@ -183,7 +183,7 @@ class RoomTests(TestCase):
         self.assertEqual(self.brand.get("/api/business/campaigns/").json()["campaigns"][0]["consultation"]["unread"], 0)
         BusinessAccount.objects.create(
             user=self.other,
-            name="무관한 기업",
+            name="무관한 광고주",
             website="https://outsider.example.com",
             representative="무관한 담당자",
             contact_phone="01012345678",
@@ -782,7 +782,7 @@ class RoomTests(TestCase):
         # 표면이 다르면 다른 목록이다.
         self.assertEqual(self.creator.get("/api/matching/phrases/").json()["phrases"], [])
         # 다른 사용자의 문구는 삭제되지 않는다.
-        self.post(self.creator, "/api/matching/phrases/", {"text": "유튜버 문구"})
+        self.post(self.creator, "/api/matching/phrases/", {"text": "인플루언서 문구"})
         mine = QuickPhrase.objects.get(user=self.creator_user)
         self.post(self.brand, f"{base}{mine.pk}/delete/", {})
         self.assertTrue(QuickPhrase.objects.filter(pk=mine.pk).exists())
@@ -802,7 +802,7 @@ class RoomEventTests(TransactionTestCase):
         self.creator_user = get_user_model().objects.create_user(username="sse-creator-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="검증기업",
+            name="검증광고주",
             website="https://brand.example.com",
             representative="검증 담당자",
             status="REVIEW_APPROVED",

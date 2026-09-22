@@ -128,19 +128,19 @@ class RoleSplitTests(TestCase):
         own_channel = self.channel(user, "own-channel")
         business_offer = self.offer(business, other_channel)
         own_offer = self.offer(business, own_channel)
-        Notification.objects.create(user=user, surface="business", text="기업 알림")
+        Notification.objects.create(user=user, surface="business", text="광고주 알림")
         creator_notice = Notification.objects.create(
-            user=user, surface="creator", text="유튜버 알림"
+            user=user, surface="creator", text="인플루언서 알림"
         )
-        QuickPhrase.objects.create(user=user, surface="business", text="기업 문구")
+        QuickPhrase.objects.create(user=user, surface="business", text="광고주 문구")
         creator_phrase = QuickPhrase.objects.create(
-            user=user, surface="creator", text="유튜버 문구"
+            user=user, surface="creator", text="인플루언서 문구"
         )
         business_message = Message.objects.create(
-            offer=business_offer, author=user, side="business", text="기업 메시지"
+            offer=business_offer, author=user, side="business", text="광고주 메시지"
         )
         creator_message = Message.objects.create(
-            offer=business_offer, author=user, side="creator", text="유튜버 메시지"
+            offer=business_offer, author=user, side="creator", text="인플루언서 메시지"
         )
         consultation = CampaignMessage.objects.create(
             campaign=business_offer.campaign, author=user, side="business", text="상담"
@@ -217,7 +217,7 @@ class RoleSplitTests(TestCase):
                 business=business, action="광고주 계정 분리"
             ).exists()
         )
-        # 크리에이터 자격은 그대로 남는다.
+        # 인플루언서 자격은 그대로 남는다.
         self.assertTrue(CreatorProfile.objects.filter(user=user).exists())
         identity = KakaoIdentity.objects.get(user=user)
         self.assertTrue(identity.linked)

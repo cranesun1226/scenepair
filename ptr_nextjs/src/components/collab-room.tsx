@@ -27,7 +27,7 @@ const ACTION_LABELS: Record<string, string> = {
   confirm_settlement: "수령 확인",
 };
 
-const SIDE_LABELS: Record<string, string> = { operator: "포투런", business: "기업", creator: "유튜버" };
+const SIDE_LABELS: Record<string, string> = { operator: "포투런", business: "광고주", creator: "인플루언서" };
 const SUBMISSION_LABELS: Record<string, string> = { PLAN: "기획안", DRAFT: "초안" };
 const COMMENT_KINDS = [
   { value: "REQUIRED", label: "필수 수정" },

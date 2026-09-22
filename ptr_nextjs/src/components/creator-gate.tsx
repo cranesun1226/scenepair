@@ -9,7 +9,7 @@ export function CreatorVerificationGate({ csrf, configured, reconnectOnly, busy,
     <span className="enrollment-status">{reconnectOnly ? "채널 재연결 필요" : "계정 로그인 완료"}</span>
     <h1>{reconnectOnly ? "YouTube 채널을 다시 연결해 주세요" : "내 YouTube 채널을 연결하세요"}</h1>
     <p className="enrollment-description">{reconnectOnly ? "채널 연결이 끊겼어요. 다시 연결하면 기존 협업을 이어갈 수 있습니다." : "본인이 관리하는 채널을 확인합니다. 연결 후 협업할 광고 유형과 가격을 등록하면 시작할 수 있어요."}</p>
-    <div className="enrollment-receipt"><strong>채널 데이터는 읽기 전용으로 연결해요</strong><p>영상 업로드·수정·삭제 권한은 요청하지 않습니다. 기업에는 제안·지원에서 공유를 승인한 분석 정보만 전달됩니다.</p></div>
+    <div className="enrollment-receipt"><strong>채널 데이터는 읽기 전용으로 연결해요</strong><p>영상 업로드·수정·삭제 권한은 요청하지 않습니다. 광고주에는 제안·지원에서 공유를 승인한 분석 정보만 전달됩니다.</p></div>
     <OAuthForm csrf={csrf} configured={configured} label={reconnectOnly ? "YouTube 채널 다시 연결" : "YouTube 채널 연결"} />
     {!configured ? <p className="setup-notice" role="status">채널 연결을 준비 중입니다. 잠시 후 다시 시도해 주세요.</p> : null}
     <GateAccountActions csrf={csrf} busy={busy} onLogout={onLogout} />

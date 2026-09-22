@@ -82,11 +82,11 @@ def _message_content(alert):
         ),
         OperatorAlert.Kind.BUSINESS_APPROVED: (
             "🟢 광고주 승인 완료",
-            "기업 심사가 완료되어 서비스 이용이 열렸습니다.",
+            "광고주 심사가 완료되어 서비스 이용이 열렸습니다.",
         ),
         OperatorAlert.Kind.BUSINESS_STARTED: (
             "🚀 승인 광고주 첫 이용 시작",
-            "승인된 광고주가 크리에이터 탐색 또는 캠페인 작성을 시작했습니다.",
+            "승인된 광고주가 인플루언서 탐색 또는 캠페인 작성을 시작했습니다.",
         ),
     }
     return messages[alert.kind]

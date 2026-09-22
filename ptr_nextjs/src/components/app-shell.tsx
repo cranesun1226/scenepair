@@ -46,7 +46,7 @@ function NavIcon({ tabKey }: { tabKey: string }) {
 type AppChrome = {
   role: ConsoleRole;
   userName: string;
-  /** 역할 정체성 이름(채널명·기업명). 없으면 userName으로 폴백한다. */
+  /** 역할 정체성 이름(채널명·광고주명). 없으면 userName으로 폴백한다. */
   identityName?: string;
   /** 정체성 아바타 사진 URL. 없으면 이니셜 폴백을 쓴다. */
   avatarUrl?: string;
@@ -55,7 +55,7 @@ type AppChrome = {
   navigation?: { value: string; onChange: (key: string) => void };
 };
 
-/** 사이드바 하단 정체성 행: 채널명·기업명을 앞에, 로그인 이름을 뒤에 둔다. */
+/** 사이드바 하단 정체성 행: 채널명·광고주명을 앞에, 로그인 이름을 뒤에 둔다. */
 function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTriggerDetail, accountRef, accountButtonRef, firstMenuItemRef, onSelect }: {
   chrome: AppChrome;
   navigation: AppChrome["navigation"];

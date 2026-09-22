@@ -35,7 +35,7 @@ def invalidate_sessions(user_id):
 
 def unlink_cleanup(user):
     """연결해제 정리. 세션·수집·연락처는 지우고 거래 골격은 남긴다.
-    카카오 연결은 인플루언서 전용이므로 기업 기록은 건드리지 않는다."""
+    카카오 연결은 인플루언서 전용이므로 광고주 기록은 건드리지 않는다."""
     from creators.models import Channel, PendingConnection
 
     invalidate_sessions(user.pk)
@@ -55,7 +55,7 @@ def unlink_cleanup(user):
 
 
 def anonymize_for_withdrawal(user):
-    """탈퇴 추가 정리. 알림·문서·기업 식별 정보를 지우고 거래 골격만 남긴다."""
+    """탈퇴 추가 정리. 알림·문서·광고주 식별 정보를 지우고 거래 골격만 남긴다."""
     KakaoAttempt.objects.filter(user=user).delete()
     Notification.objects.filter(user=user).delete()
     QuickPhrase.objects.filter(user=user).delete()
@@ -73,7 +73,7 @@ def anonymize_for_withdrawal(user):
     )
     CollaborationPrice.objects.filter(profile__channel__user=user).delete()
     for business in BusinessAccount.objects.filter(user=user):
-        business.name = "탈퇴한 기업"
+        business.name = "탈퇴한 광고주"
         business.website = ""
         business.representative = ""
         business.login_email = ""

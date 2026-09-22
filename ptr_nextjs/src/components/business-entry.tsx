@@ -11,7 +11,7 @@ import { useWorkspaceRefresh } from "./use-workspace-refresh";
 
 const MODES = ["signup", "login", "reset", "verify"];
 
-/** 계정·기업 신청을 한 번에 제출하고 인증 후 같은 신청으로 이어간다. */
+/** 계정·광고주 신청을 한 번에 제출하고 인증 후 같은 신청으로 이어간다. */
 export function BusinessEntry({ csrf, enrollment, notice }: { csrf: string; enrollment?: BusinessSession["pending_enrollment"]; notice?: string }) {
   const [mode, setMode] = useUrlTab("auth", MODES, notice === "EMAIL_VERIFIED" ? "login" : enrollment || notice === "INVALID_VERIFY_LINK" ? "verify" : "signup");
   const [pending, setPending] = useState(enrollment);
@@ -117,10 +117,10 @@ export function BusinessEntry({ csrf, enrollment, notice }: { csrf: string; enro
   const verify = mode === "verify";
   const titles: Record<string, string> = { signup: "광고주로 시작하기", login: "광고주 로그인", reset: "비밀번호 찾기", verify: editingEmail ? "이메일 주소 수정" : "메일함을 확인해 주세요" };
   const descriptions: Record<string, string> = {
-    signup: "기업 정보를 확인한 뒤 협업을 시작할 수 있어요.",
+    signup: "광고주 정보를 확인한 뒤 협업을 시작할 수 있어요.",
     login: "신청 중이던 단계부터 이어서 시작해요.",
     reset: "가입한 이메일로 재설정 링크를 보내드려요.",
-    verify: editingEmail ? "가입한 비밀번호를 입력하면 주소를 수정할 수 있어요." : "이메일을 확인하면 기업 심사가 시작됩니다. 제출한 기업 정보는 다시 입력하지 않아도 돼요.",
+    verify: editingEmail ? "가입한 비밀번호를 입력하면 주소를 수정할 수 있어요." : "이메일을 확인하면 광고주 심사가 시작됩니다. 제출한 광고주 정보는 다시 입력하지 않아도 돼요.",
   };
   return <div className="ph-no-capture"><EnrollmentLayout role="business" step={verify ? 1 : 0} compact={mode === "login" || mode === "reset"}>
     <h1 ref={headingRef} tabIndex={-1}>{titles[mode]}</h1><p className="enrollment-description">{descriptions[mode]}</p>
@@ -138,9 +138,9 @@ export function BusinessEntry({ csrf, enrollment, notice }: { csrf: string; enro
         {signup || mode === "login" || editingEmail ? <label htmlFor="business-password">비밀번호<div className="enrollment-password"><input id="business-password" aria-label="비밀번호" name="password" type={showPassword ? "text" : "password"} required autoComplete={signup ? "new-password" : "current-password"} minLength={signup ? 8 : undefined} maxLength={128} value={password} disabled={busy} onChange={e => setPassword(e.target.value)} aria-describedby={signup ? "business-password-hint" : undefined} /><button type="button" className="enrollment-link" aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 보기"} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? "숨기기" : "보기"}</button></div>{signup ? <small id="business-password-hint" className="field-hint">8자 이상, 흔한 조합을 피해 입력해 주세요.</small> : null}</label> : null}
         {mode === "login" ? <button type="button" className="enrollment-link enrollment-forgot" disabled={busy} onClick={() => switchMode("reset")}>비밀번호 찾기</button> : null}
       </fieldset>
-      {signup ? <><BusinessFields value={application} onChange={value => { setApplication(value); if (Object.keys(errors).length) setErrors(applicationErrors(value)); }} errors={errors} busy={busy} /><p className="field-hint">담당자 이메일은 가입 이메일을 사용합니다.</p><p className="action-consent">신청하면 계정 생성과 기업 확인을 위한 기업 정보·담당자 연락처 처리에 동의하는 것으로 처리됩니다.</p></> : null}
+      {signup ? <><BusinessFields value={application} onChange={value => { setApplication(value); if (Object.keys(errors).length) setErrors(applicationErrors(value)); }} errors={errors} busy={busy} /><p className="field-hint">담당자 이메일은 가입 이메일을 사용합니다.</p><p className="action-consent">신청하면 계정 생성과 광고주 확인을 위한 광고주 정보·담당자 연락처 처리에 동의하는 것으로 처리됩니다.</p></> : null}
       <EnrollmentLegal />
-      <button className="button primary enrollment-primary" disabled={busy || ((mode === "reset" || verify && !editingEmail) && cooldown > 0)} type="submit">{busy ? "처리 중…" : signup ? "가입 및 기업 확인 신청" : mode === "login" ? "로그인" : editingEmail ? "주소 수정하고 인증 메일 보내기" : cooldown ? `${cooldown}초 후 다시 발송` : verify ? "인증 메일 다시 보내기" : "재설정 메일 보내기"}</button>
+      <button className="button primary enrollment-primary" disabled={busy || ((mode === "reset" || verify && !editingEmail) && cooldown > 0)} type="submit">{busy ? "처리 중…" : signup ? "가입 및 광고주 확인 신청" : mode === "login" ? "로그인" : editingEmail ? "주소 수정하고 인증 메일 보내기" : cooldown ? `${cooldown}초 후 다시 발송` : verify ? "인증 메일 다시 보내기" : "재설정 메일 보내기"}</button>
       {editingEmail ? <button type="button" className="enrollment-link" disabled={busy} onClick={() => { setEditingEmail(false); setEmail(pending?.email || email); setPassword(""); }}>취소</button> : null}
     </form>}
     <div className="enrollment-switch">{signup ? <>이미 가입하셨나요? <button type="button" className="enrollment-link" disabled={busy} onClick={() => switchMode("login")}>로그인</button></> : mode === "login" ? <>처음이신가요? <button type="button" className="enrollment-link" disabled={busy} onClick={() => switchMode("signup")}>광고주로 시작하기</button></> : <button type="button" className="enrollment-link" disabled={busy} onClick={() => switchMode("login")}>로그인으로 돌아가기</button>}</div>

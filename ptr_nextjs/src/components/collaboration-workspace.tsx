@@ -15,7 +15,7 @@ import { THREAD_EVENT, notifyMenuOpen, notifyThreadChange } from "./use-url-tab"
 type Side = "business" | "creator";
 type RoomItem = { id: string; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; dDayLabel: string | null; dDayUrgent: boolean; lastText: string; lastAt: string | null; unread: number; action: NextAction; offer?: Offer };
 const EXPIRING_OFFER = EXPIRING_OFFER_STATUSES;
-const ACTORS: Record<string, string> = { business: "광고주", creator: "크리에이터", operator: "포투런", none: "완료" };
+const ACTORS: Record<string, string> = { business: "광고주", creator: "인플루언서", operator: "포투런", none: "완료" };
 const SCHEDULE_ROWS: { key: keyof SchedulePlan; label: string }[] = [
   { key: "brief_due_at", label: "가이드 전달" },
   { key: "plan_due_at", label: "기획안 제출" },
@@ -61,11 +61,11 @@ function isPitch(item: RoomItem) {
 function introCopy(offer: Offer, side: Side) {
   const pitched = offer.source === "CREATOR_PITCHED";
   if (offer.status === "APPLIED") {
-    if (side === "business") return pitched ? "크리에이터가 보낸 역제안입니다. 내용을 확인하고 협의할 후보를 선택하세요." : "지원 내용을 확인하고 협의할 후보를 선택하세요.";
-    return pitched ? "기업이 역제안을 검토하고 있습니다. 수락 전에도 아래 채팅에서 조건을 협의할 수 있습니다." : "기업이 지원을 검토하고 있습니다. 검토 전에는 지원을 수정하거나 철회할 수 있습니다.";
+    if (side === "business") return pitched ? "인플루언서가 보낸 역제안입니다. 내용을 확인하고 협의할 후보를 선택하세요." : "지원 내용을 확인하고 협의할 후보를 선택하세요.";
+    return pitched ? "광고주가 역제안을 검토하고 있습니다. 수락 전에도 아래 채팅에서 조건을 협의할 수 있습니다." : "광고주가 지원을 검토하고 있습니다. 검토 전에는 지원을 수정하거나 철회할 수 있습니다.";
   }
-  if (side === "business" && offer.status === "SENT" && offer.source === "BUSINESS_SOURCED") return "크리에이터의 응답을 기다리고 있습니다. 응답 전에는 제안을 철회할 수 있습니다.";
-  if (side === "creator" && offer.status === "SENT" && offer.source === "BUSINESS_SOURCED") return "기업이 직접 보낸 제안입니다. 조건을 확인하고 응답하세요.";
+  if (side === "business" && offer.status === "SENT" && offer.source === "BUSINESS_SOURCED") return "인플루언서의 응답을 기다리고 있습니다. 응답 전에는 제안을 철회할 수 있습니다.";
+  if (side === "creator" && offer.status === "SENT" && offer.source === "BUSINESS_SOURCED") return "광고주가 직접 보낸 제안입니다. 조건을 확인하고 응답하세요.";
   return "제안 내용과 진행 기록을 확인하세요.";
 }
 
@@ -247,7 +247,7 @@ function OfferDetailBody({ offer, side }: { offer: Offer; side: Side }) {
   }
   const campaign = offer.campaign;
   return <div className="offer-detail">
-    <dl className="detail-list">{[["브랜드·제품", campaign.brand], ["목표", campaign.objective], ["희망 PPL 유형", campaign.desired_ppl_type_label || "미정"], ["목표 시청자", campaign.audience], ["기업 총예산", `${number(campaign.budget_min)}~${number(campaign.budget_max)}원`], ["일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
+    <dl className="detail-list">{[["브랜드·제품", campaign.brand], ["목표", campaign.objective], ["희망 PPL 유형", campaign.desired_ppl_type_label || "미정"], ["목표 시청자", campaign.audience], ["광고주 총예산", `${number(campaign.budget_min)}~${number(campaign.budget_max)}원`], ["일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
     {campaign.product_url ? <a href={campaign.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
   </div>;
 }
@@ -273,7 +273,7 @@ function ContextTerms({ offer, side, csrf, reload, setError }: { offer: Offer; s
       {creatorFeeSummary(offer) ? <p>희망 보수 <strong>{creatorFeeSummary(offer)}</strong></p> : null}
       {offer.idea ? <p className="preserve-text">{offer.idea}</p> : null}
       {offer.available_schedule ? <p>가능 일정: {offer.available_schedule}</p> : null}
-      {side === "creator" && offer.source === "BUSINESS_SOURCED" && offer.business_note ? <p className="preserve-text">기업 제안 메시지: {offer.business_note}</p> : null}
+      {side === "creator" && offer.source === "BUSINESS_SOURCED" && offer.business_note ? <p className="preserve-text">광고주 제안 메시지: {offer.business_note}</p> : null}
       <p className="small-muted">전체 내용과 응답은 대화 화면에서 확인하세요.</p>
     </div>;
   }
@@ -473,7 +473,7 @@ export function ChatMain({ side, offers, csrf, onChanged, onNew, onProfile, onDi
       }} />
       {current.offer?.schedule_pending ? <details className="workspace-main-schedule"><summary>일정안 v{current.offer.schedule_pending.version} 확인</summary><SchedulePanel key={current.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details> : null}
       {current.offer ? ["INTERESTED", "SELECTED", "CONFIRMED"].includes(current.offer.status) ? <div className="workspace-offer-room"><CollabRoom actionRef={roomActions} key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div> : <div className="workspace-offer-intro"><div className="workspace-intro-head"><SectionHeader title={current.title} description={introCopy(current.offer, side)} actions={<button type="button" className="button quiet" aria-expanded={contextOpen} onClick={() => setContextOpen(previous => !previous)}>협업 정보</button>} /></div><OfferCard key={current.id} offer={current.offer} side={side} csrf={csrf} reload={onChanged} setError={setError} showRoom={false} /><div className="workspace-intro-room"><h3>{introRoomActive ? "문의 메시지" : "대화 기록"}</h3><CollabRoom actionRef={roomActions} key={`intro-${current.offer.id}`} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged} /></div></div> : null}
-    </> : <div className="workspace-empty-detail">{!items.length ? <EmptyState title="아직 시작된 대화가 없어요" description={side === "business" ? "조건에 맞는 크리에이터를 찾아 제안하면 여기서 대화가 시작됩니다." : "공개 캠페인을 둘러보고 지원하면 여기서 대화가 시작됩니다."} actions={side === "business" ? <>{onDiscover ? <button className="button primary" onClick={onDiscover}>크리에이터 탐색하기</button> : null}{onNew ? <button className={onDiscover ? "button quiet" : "button primary"} onClick={onNew}>새 의뢰 작성</button> : null}</> : <>{onMarket ? <button className="button primary" onClick={onMarket}>캠페인 탐색하기</button> : null}<button className={onMarket ? "button quiet" : "button primary"} onClick={onProfile}>협업 조건 등록하기</button></>} /> : <EmptyState title="대화를 선택해 주세요" description={`${summaryParts.join(" · ")}가 있습니다. 목록에서 대화를 고르면 여기서 이어집니다.`} actions={side === "business" ? <><button type="button" className="button primary workspace-list-open" onClick={notifyMenuOpen}>채팅 목록</button>{onDiscover ? <button className="button primary" onClick={onDiscover}>크리에이터 탐색하기</button> : null}</> : <><button type="button" className="button primary workspace-list-open" onClick={notifyMenuOpen}>채팅 목록</button>{onMarket ? <button className="button primary" onClick={onMarket}>캠페인 탐색하기</button> : null}</>} />}</div>}</div>
+    </> : <div className="workspace-empty-detail">{!items.length ? <EmptyState title="아직 시작된 대화가 없어요" description={side === "business" ? "조건에 맞는 인플루언서를 찾아 제안하면 여기서 대화가 시작됩니다." : "공개 캠페인을 둘러보고 지원하면 여기서 대화가 시작됩니다."} actions={side === "business" ? <>{onDiscover ? <button className="button primary" onClick={onDiscover}>인플루언서 탐색하기</button> : null}{onNew ? <button className={onDiscover ? "button quiet" : "button primary"} onClick={onNew}>새 의뢰 작성</button> : null}</> : <>{onMarket ? <button className="button primary" onClick={onMarket}>캠페인 탐색하기</button> : null}<button className={onMarket ? "button quiet" : "button primary"} onClick={onProfile}>협업 조건 등록하기</button></>} /> : <EmptyState title="대화를 선택해 주세요" description={`${summaryParts.join(" · ")}가 있습니다. 목록에서 대화를 고르면 여기서 이어집니다.`} actions={side === "business" ? <><button type="button" className="button primary workspace-list-open" onClick={notifyMenuOpen}>채팅 목록</button>{onDiscover ? <button className="button primary" onClick={onDiscover}>인플루언서 탐색하기</button> : null}</> : <><button type="button" className="button primary workspace-list-open" onClick={notifyMenuOpen}>채팅 목록</button>{onMarket ? <button className="button primary" onClick={onMarket}>캠페인 탐색하기</button> : null}</>} />}</div>}</div>
     {current?.offer && contextOpen ? <Modal title="협업 정보" variant="sheet" onClose={() => setContextOpen(false)}><OfferContextPanel item={current} side={side} csrf={csrf} onChanged={onChanged} setError={setError} initialTab={contextTab} onDetail={() => setDetail(current.offer || null)} /></Modal> : null}
     {detail ? <Modal title={side === "business" ? "제안 요약" : "캠페인 공고"} onClose={() => setDetail(null)}><OfferDetailBody offer={detail} side={side} /></Modal> : null}
   </section>;

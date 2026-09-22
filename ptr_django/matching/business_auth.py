@@ -148,7 +148,7 @@ def mark_verified(user, business):
 @sensitive_post_parameters()
 @transaction.atomic
 def business_signup(request):
-    """계정과 기업 신청을 함께 저장한다. 이메일만 보내던 기존 클라이언트도 허용한다."""
+    """계정과 광고주 신청을 함께 저장한다. 이메일만 보내던 기존 클라이언트도 허용한다."""
     if not email_ready():
         return error("EMAIL_UNAVAILABLE", 503)
     data = body(request)
@@ -162,7 +162,7 @@ def business_signup(request):
     business = BusinessAccount(login_email=email)
     if "application" in data:
         if not isinstance(data["application"], dict):
-            raise ValidationError("기업 정보를 확인해 주세요.")
+            raise ValidationError("광고주 정보를 확인해 주세요.")
         business = form_instance(BusinessForm(
             {**data["application"], "contact_email": email}, instance=business
         ))
@@ -201,7 +201,7 @@ def business_signup(request):
 
 @require_GET
 def business_verify_email(request):
-    """인증 메일 링크. 성공·실패 모두 비즈니스 홈으로 바운스한다."""
+    """인증 메일 링크. 성공·실패 모두 광고주 홈으로 바운스한다."""
     if not host_matches_surface(request.get_host(), settings.ADVERTISER_SITE_URL):
         return error("WRONG_SURFACE", 404)
     user = user_for_uid(request.GET.get("uid", ""))
@@ -285,7 +285,7 @@ def business_enrollment_email(request):
     record_attempt(previous_email, BusinessAuthAttempt.Kind.SEND, True)
     if email != previous_email:
         record_attempt(email, BusinessAuthAttempt.Kind.SEND, True)
-    send_link(email, "[포투런] 광고주 이메일 인증", "이메일을 확인하면 기업 심사가 시작됩니다.",
+    send_link(email, "[포투런] 광고주 이메일 인증", "이메일을 확인하면 광고주 심사가 시작됩니다.",
               "/api/business/auth/verify-email/", business.user, verify_tokens)
     remember_enrollment(request, business.user)
     return JsonResponse({"ok": True})

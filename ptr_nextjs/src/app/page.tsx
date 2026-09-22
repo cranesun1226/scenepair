@@ -12,7 +12,7 @@ import { publicPageMetadata, SITE_DESCRIPTION } from "@/lib/site";
 
 export async function generateMetadata(): Promise<Metadata> {
   if (await currentSurface() !== "main") return { robots: { index: false, follow: false } };
-  return publicPageMetadata("포투런 | 크리에이터와 브랜드의 광고 협업", SITE_DESCRIPTION, "/");
+  return publicPageMetadata("포투런 | 인플루언서와 광고주의 협업", SITE_DESCRIPTION, "/");
 }
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ notice?: string; select?: string }> }) {
@@ -31,11 +31,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
     <link rel="preconnect" href={SURFACE_URLS.advertiser} />
     <section className="entry-message">
       <Brand variant="combined" className="entry-logo" priority />
-      <h1>크리에이터와 브랜드의 협업</h1>
-      <p>YouTube 크리에이터와 브랜드를 연결합니다.<br />파트너 탐색부터 조건 협의, 진행 관리까지.</p>
+      <h1>인플루언서와 광고주의 협업</h1>
+      <p>YouTube 인플루언서와 광고주를 연결합니다.<br />파트너 탐색부터 조건 협의, 진행 관리까지.</p>
       <div className="entry-options">
         <a className="entry-option entry-option--influencer" href={SURFACE_URLS.influencer}><strong>인플루언서</strong><small>내 YouTube 채널에 맞는 협업을 시작하세요</small><span className="entry-option-action">광고 제안 받기 <span aria-hidden="true">→</span></span></a>
-        <a className="entry-option entry-option--advertiser" href={`${SURFACE_URLS.advertiser}/?auth=signup`}><strong>광고주</strong><small>예산과 조건에 맞는 협업 상대를 만나세요</small><span className="entry-option-action">크리에이터 찾기 <span aria-hidden="true">→</span></span></a>
+        <a className="entry-option entry-option--advertiser" href={`${SURFACE_URLS.advertiser}/?auth=signup`}><strong>광고주</strong><small>예산과 조건에 맞는 협업 상대를 만나세요</small><span className="entry-option-action">인플루언서 찾기 <span aria-hidden="true">→</span></span></a>
       </div>
       <p className="entry-returning">이미 가입하셨나요? <a href={SURFACE_URLS.influencer}>인플루언서 로그인</a><a href={`${SURFACE_URLS.advertiser}/?auth=login`}>광고주 로그인</a></p>
     </section>

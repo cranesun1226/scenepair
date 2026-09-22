@@ -44,7 +44,7 @@ def prepare_login_emails(apps):
 
 
 def split_one(apps, user_id, notes):
-    """겸업 User 1명의 기업 귀속 기록을 새 광고주 User로 옮긴다."""
+    """겸업 User 1명의 광고주 귀속 기록을 새 광고주 User로 옮긴다."""
     User = apps.get_model("auth", "User")
     BusinessAccount = apps.get_model("matching", "BusinessAccount")
     ContactPreference = apps.get_model("matching", "ContactPreference")
@@ -93,7 +93,7 @@ def split_one(apps, user_id, notes):
         (SchedulePlan, "proposed_by"),
         (Settlement, "confirmed_by"),
     ]:
-        # 본인 채널이 걸린 기록은 크리에이터 목소리로 보고 남긴다.
+        # 본인 채널이 걸린 기록은 인플루언서 목소리로 보고 남긴다.
         model.objects.filter(
             **{field: old, "offer__campaign__business": business}
         ).exclude(offer__channel__user=old).update(**{field: new})

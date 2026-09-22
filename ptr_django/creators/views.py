@@ -37,7 +37,7 @@ def error(code, status=400):
 
 
 class VerificationRequired(Exception):
-    """콘솔 접근에 필요한 인증(연결 채널·기업 승인)이 없을 때 발생한다."""
+    """콘솔 접근에 필요한 인증(연결 채널·광고주 승인)이 없을 때 발생한다."""
 
 
 def creator_verified(user):
@@ -150,7 +150,7 @@ def me(request):
     )
     return JsonResponse(
         {
-            "user": {"name": user.first_name or "유튜버"} if authenticated else None,
+            "user": {"name": user.first_name or "인플루언서"} if authenticated else None,
             "analytics_id": (
                 current_analytics_id(user) if authenticated else None
             ),

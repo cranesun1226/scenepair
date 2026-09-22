@@ -88,8 +88,8 @@ class DiscoverFeedTests(TestCase):
         self.brand_user = get_user_model().objects.create_user(username="pitch-business-test")
         self.creator_user = get_user_model().objects.create_user(username="pitch-creator-test")
         self.other_user = get_user_model().objects.create_user(username="pitch-other-test")
-        self.business = make_business(self.brand_user, "역제안기업")
-        self.quiet = make_business(self.other_user, "조용한기업")
+        self.business = make_business(self.brand_user, "역제안광고주")
+        self.quiet = make_business(self.other_user, "조용한광고주")
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
         self.channel = make_channel(self.creator_user, "synthetic-pitch-channel", "역제안 채널")
         self.campaign = Campaign.objects.create(
@@ -128,13 +128,13 @@ class DiscoverFeedTests(TestCase):
         self.assertEqual(kinds, ["campaign", "company", "company"])
         campaign = next(entry["campaign"] for entry in payload["items"] if entry["kind"] == "campaign")
         self.assertEqual(campaign["title"], "역제안 공개 캠페인")
-        self.assertEqual(campaign["company_name"], "역제안기업")
+        self.assertEqual(campaign["company_name"], "역제안광고주")
         self.assertIsNone(campaign["my_application"])
         company = next(
             entry["company"] for entry in payload["items"]
             if entry["kind"] == "company" and entry["company"]["id"] == self.business.pk
         )
-        self.assertEqual(company["name"], "역제안기업")
+        self.assertEqual(company["name"], "역제안광고주")
         self.assertEqual(company["website"], "https://pitch.example.com")
         self.assertNotIn("categories", company)
         self.assertNotIn("formats", company)
@@ -178,7 +178,7 @@ class DiscoverFeedTests(TestCase):
         self.assertEqual(payload["total"], 1)
         self.assertEqual(payload["items"][0]["company"]["id"], self.quiet.pk)
         Block.objects.all().delete()
-        mine = make_business(self.creator_user, "내 기업")
+        mine = make_business(self.creator_user, "내 광고주")
         payload = self.creator.get("/api/matching/discover/").json()
         company_ids = [entry["company"]["id"] for entry in payload["items"] if entry["kind"] == "company"]
         self.assertNotIn(mine.pk, company_ids)
@@ -226,13 +226,13 @@ class DiscoverFeedTests(TestCase):
         )
         payload = self.creator.get("/api/matching/discover/?hide_contacted=1").json()
         kinds = sorted(entry["kind"] for entry in payload["items"])
-        # 지원한 캠페인과 역제안한 기업·캠페인이 함께 빠진다.
+        # 지원한 캠페인과 역제안한 광고주·캠페인이 함께 빠진다.
         self.assertEqual(payload["total"], 2)
         self.assertEqual(kinds, ["campaign", "company"])
         campaign = next(entry["campaign"] for entry in payload["items"] if entry["kind"] == "campaign")
         self.assertEqual(campaign["title"], "조용한 캠페인 2")
         company = next(entry["company"] for entry in payload["items"] if entry["kind"] == "company")
-        self.assertEqual(company["name"], "역제안기업")
+        self.assertEqual(company["name"], "역제안광고주")
 
     def test_discover_filters_by_desired_type(self):
         self.campaign.desired_ppl_type = "PLANNED"
@@ -254,7 +254,7 @@ class DiscoverFeedTests(TestCase):
         company = next(
             entry["company"] for entry in shorts["items"] if entry["kind"] == "company"
         )
-        self.assertEqual(company["name"], "조용한기업")
+        self.assertEqual(company["name"], "조용한광고주")
         planned = self.creator.get("/api/matching/discover/?ppl_type=PLANNED").json()
         self.assertEqual(
             sorted(entry["kind"] for entry in planned["items"]), ["campaign", "company"]
@@ -267,7 +267,7 @@ class DiscoverFeedTests(TestCase):
         self.campaign.title = "여름 신상 알리기"
         self.campaign.brand = "여름브랜드"
         self.campaign.save()
-        payload = self.creator.get("/api/matching/discover/?keyword=역제안기업").json()
+        payload = self.creator.get("/api/matching/discover/?keyword=역제안광고주").json()
         self.assertEqual(
             sorted(entry["kind"] for entry in payload["items"]), ["campaign", "company"]
         )
@@ -305,7 +305,7 @@ class CreatorDirectoryFilterTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="filter-business-test")
         self.creator_user = get_user_model().objects.create_user(username="filter-creator-test")
-        self.business = make_business(self.brand_user, "필터기업")
+        self.business = make_business(self.brand_user, "필터광고주")
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
         self.channel = make_channel(self.creator_user, "synthetic-filter-a", "가 채널", "12000")
         make_channel(
@@ -406,7 +406,7 @@ class PitchTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="pitcher-business-test")
         self.creator_user = get_user_model().objects.create_user(username="pitcher-creator-test")
-        self.business = make_business(self.brand_user, "피치기업")
+        self.business = make_business(self.brand_user, "피치광고주")
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
         self.channel = make_channel(self.creator_user, "synthetic-pitcher-channel", "피치 채널")
         self.brand = Client(HTTP_HOST="localhost:3200")
@@ -454,7 +454,7 @@ class PitchTests(TestCase):
     def test_idempotency_key_cannot_silently_target_another_business(self):
         self.assertEqual(self.pitch(client_key="same-target-key").status_code, 201)
         user = get_user_model().objects.create_user(username="other-pitch-target")
-        other = make_business(user, "다른 기업")
+        other = make_business(user, "다른 광고주")
         response = self.pitch(business=other, client_key="same-target-key")
         self.assertEqual(response.status_code, 400)
         self.assertFalse(other.campaigns.exists())
@@ -537,7 +537,7 @@ class PitchTests(TestCase):
         Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
         self.assertEqual(self.pitch().status_code, 400)
         Block.objects.all().delete()
-        own = make_business(self.creator_user, "내 피치기업")
+        own = make_business(self.creator_user, "내 피치광고주")
         self.assertEqual(self.pitch(business=own).status_code, 400)
 
     def test_pitch_rejects_second_open_pitch_but_allows_after_decline(self):

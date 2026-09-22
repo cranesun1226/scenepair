@@ -37,7 +37,7 @@ class SurfaceSessionMiddleware(SessionMiddleware):
 
 
 class SurfaceCsrfMiddleware(MiddlewareMixin):
-    """기본 CSRF 검증 앞뒤에서 기업 쿠키 이름만 변환한다."""
+    """기본 CSRF 검증 앞뒤에서 광고주 쿠키 이름만 변환한다."""
 
     def process_request(self, request):
         if is_business(request):

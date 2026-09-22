@@ -77,7 +77,7 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
           : !profileReady ? <div className="failure-state" role="alert"><p>현재 채널의 조건을 불러오지 못했습니다. {error} 다시 시도해 주세요.</p><div className="empty-actions"><button type="button" className="button primary" onClick={() => setProfileRetry(value => value + 1)}>다시 불러오기</button></div></div>
           : <form className="matching-form enrollment-form" onSubmit={save}>
             <PplPriceRows value={prices} onChange={setPrices} disabled={saving} />
-            <p className="action-consent">저장하면 기업 탐색에 바로 노출되고, 조건에 맞는 캠페인 제안을 받거나 원하는 캠페인에 직접 지원할 수 있습니다. 기업에는 개별 제안·지원에서 공유를 승인한 정보만 전달됩니다.</p>
+            <p className="action-consent">저장하면 광고주 탐색에 바로 노출되고, 조건에 맞는 캠페인 제안을 받거나 원하는 캠페인에 직접 지원할 수 있습니다. 광고주에는 개별 제안·지원에서 공유를 승인한 정보만 전달됩니다.</p>
             <button className="button primary enrollment-primary" type="submit" disabled={saving || busy}>{saving ? "저장 중…" : "조건 저장하고 캠페인 둘러보기"}</button>
           </form>}
       <GateAccountActions csrf={csrf} busy={busy || saving} onLogout={onLogout} />

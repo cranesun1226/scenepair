@@ -105,7 +105,7 @@ def post_message(offer, author, side, text, client_key="", files=None):
         raise ValidationError("메시지를 잠시 후 다시 보내 주세요.")
     if offer.status in PRE_CHAT_STATUSES and offer.source != "CREATOR_PITCHED":
         # 협의 전 문의는 첫 교환까지만 허용한다. 시스템 기록은 답장으로 세지 않는다.
-        # 크리에이터 역제안은 수락 전에도 자유롭게 채팅으로 협의한다.
+        # 인플루언서 역제안은 수락 전에도 자유롭게 채팅으로 협의한다.
         peer = "creator" if side == "business" else "business"
         peer_replied = Message.objects.filter(
             offer=offer, kind=Message.Kind.TEXT, side=peer
@@ -277,7 +277,7 @@ def validate_schedule_plan(offer, dates, note):
 
 
 def propose_schedule_plan(offer, user, side, data):
-    """기업·크리에이터가 협업 일정안 새 버전을 제안한다."""
+    """광고주·인플루언서가 협업 일정안 새 버전을 제안한다."""
     note = str(data.get("note", "")).strip()
     if len(note) > 300:
         raise ValidationError("변경 사유는 300자 이하로 입력해 주세요.")
@@ -295,7 +295,7 @@ def propose_schedule_plan(offer, user, side, data):
             )
     except IntegrityError:
         raise ValidationError("일정안을 다시 제안해 주세요.") from None
-    who = "기업" if side == "business" else "유튜버"
+    who = "광고주" if side == "business" else "인플루언서"
     record(offer, f"{who}가 협업 일정안 v{plan.version}을 제안했습니다. 양측 확인 후 기한이 확정됩니다.")
     return plan
 
@@ -347,7 +347,7 @@ def latest_brief(offer):
 
 
 def share_brief(offer, user, side, data):
-    """기업·운영자가 제작 가이드 새 버전을 전달한다."""
+    """광고주·운영자가 제작 가이드 새 버전을 전달한다."""
     if offer.progress in [
         MatchOffer.Progress.SCHEDULED,
         MatchOffer.Progress.LIVE,
@@ -372,14 +372,14 @@ def share_brief(offer, user, side, data):
         user,
         side,
         "brief",
-        f"제작 가이드 v{version}이 전달되었습니다. 유튜버가 확인하면 제작이 시작됩니다.",
+        f"제작 가이드 v{version}이 전달되었습니다. 인플루언서가 확인하면 제작이 시작됩니다.",
         {"brief_id": brief.pk, "version": version},
     )
     return brief
 
 
 def acknowledge_brief(offer, user, side, data):
-    """유튜버가 최신 가이드 확인을 기록하고 제작 단계로 넘긴다."""
+    """인플루언서가 최신 가이드 확인을 기록하고 제작 단계로 넘긴다."""
     brief = latest_brief(offer)
     if not brief:
         raise ValidationError("확인할 제작 가이드가 없습니다.")
@@ -388,12 +388,12 @@ def acknowledge_brief(offer, user, side, data):
     brief.acknowledged_by, brief.acknowledged_at = user, timezone.now()
     brief.save(update_fields=["acknowledged_by", "acknowledged_at"])
     set_progress(offer, MatchOffer.Progress.PRODUCTION)
-    record(offer, f"유튜버가 제작 가이드 v{brief.version}을 확인했습니다. 제작이 시작됩니다.")
+    record(offer, f"인플루언서가 제작 가이드 v{brief.version}을 확인했습니다. 제작이 시작됩니다.")
     return brief
 
 
 def submit_work(offer, user, side, data):
-    """유튜버가 기획안이나 영상 초안을 제출한다."""
+    """인플루언서가 기획안이나 영상 초안을 제출한다."""
     kind = str(data.get("kind", "")).upper()
     if kind not in [Submission.Kind.PLAN, Submission.Kind.DRAFT]:
         raise ValidationError("제출 종류를 선택해 주세요.")
@@ -417,14 +417,14 @@ def submit_work(offer, user, side, data):
         user,
         "creator",
         "submission",
-        f"{label} v{version}이 제출되었습니다. 기업의 검수를 기다립니다.",
+        f"{label} v{version}이 제출되었습니다. 광고주의 검수를 기다립니다.",
         {"submission_id": submission.pk, "kind": kind, "version": version},
     )
     return submission
 
 
 def review_submission(offer, user, side, data):
-    """기업·운영자가 대기 중인 제출물을 승인하거나 수정을 요청한다."""
+    """광고주·운영자가 대기 중인 제출물을 승인하거나 수정을 요청한다."""
     try:
         submission = offer.submissions.get(
             pk=int(data.get("submission_id", 0)), status=Submission.Status.SUBMITTED
@@ -508,7 +508,7 @@ def review_submission(offer, user, side, data):
 
 
 def resolve_comment(offer, user, side, data):
-    """유튜버가 검수 의견의 반영 여부를 표시한다."""
+    """인플루언서가 검수 의견의 반영 여부를 표시한다."""
     try:
         comment = ReviewComment.objects.get(
             pk=int(data.get("comment_id", 0)), submission__offer=offer
@@ -521,7 +521,7 @@ def resolve_comment(offer, user, side, data):
 
 
 def report_live(offer, user, side, data):
-    """유튜버가 콘텐츠 공개 사실과 링크를 등록한다."""
+    """인플루언서가 콘텐츠 공개 사실과 링크를 등록한다."""
     if offer.progress != MatchOffer.Progress.SCHEDULED and not (
         offer.progress == MatchOffer.Progress.LIVE
         and hasattr(offer, "publication")
@@ -562,14 +562,14 @@ def report_live(offer, user, side, data):
         user,
         "creator",
         "live",
-        "콘텐츠가 공개되었습니다. 기업이 광고 표기와 링크를 확인합니다.",
+        "콘텐츠가 공개되었습니다. 광고주가 광고 표기와 링크를 확인합니다.",
         {"url": url},
     )
     return publication
 
 
 def verify_live(offer, user, side, data):
-    """기업·운영자가 공개 링크와 광고 표기를 확인해 기록한다."""
+    """광고주·운영자가 공개 링크와 광고 표기를 확인해 기록한다."""
     publication = getattr(offer, "publication", None)
     if not publication:
         raise ValidationError("등록된 공개 콘텐츠가 없습니다.")
@@ -590,14 +590,14 @@ def verify_live(offer, user, side, data):
         user,
         side,
         "live_confirmed",
-        "기업이 공개 콘텐츠와 광고 표기를 확인했습니다. 지급 완료 후 정산을 기록해 주세요.",
+        "광고주가 공개 콘텐츠와 광고 표기를 확인했습니다. 지급 완료 후 정산을 기록해 주세요.",
         {"checks": publication.checks},
     )
     return publication
 
 
 def report_settlement(offer, user, side, data):
-    """기업·운영자가 외부 지급 완료를 보고한다. 공개 확인이 끝난 협업만 가능하다."""
+    """광고주·운영자가 외부 지급 완료를 보고한다. 공개 확인이 끝난 협업만 가능하다."""
     publication = getattr(offer, "publication", None)
     if offer.progress != MatchOffer.Progress.LIVE or not (
         publication and publication.confirmed_at
@@ -634,14 +634,14 @@ def report_settlement(offer, user, side, data):
             if amount
             else "지급 완료가 보고되었습니다."
         )
-        + " 유튜버가 수령을 확인하면 협업이 완료됩니다.",
+        + " 인플루언서가 수령을 확인하면 협업이 완료됩니다.",
         {"amount": amount},
     )
     return settlement
 
 
 def confirm_settlement(offer, user, side, data):
-    """유튜버가 지급 수령을 확인하고 협업을 완료한다."""
+    """인플루언서가 지급 수령을 확인하고 협업을 완료한다."""
     settlement = getattr(offer, "settlement", None)
     if not settlement or settlement.status != Settlement.Status.PAID:
         raise ValidationError("확인할 지급 보고가 없습니다.")
@@ -654,7 +654,7 @@ def confirm_settlement(offer, user, side, data):
     campaign.public_note = "콘텐츠 공개와 지급 확인이 완료되어 협업이 종료되었습니다."
     campaign.next_update_at = None
     campaign.save(update_fields=["status", "public_note", "next_update_at"])
-    record(offer, "유튜버가 지급 수령을 확인했습니다. 이번 협업이 완료되었습니다.")
+    record(offer, "인플루언서가 지급 수령을 확인했습니다. 이번 협업이 완료되었습니다.")
     return settlement
 
 

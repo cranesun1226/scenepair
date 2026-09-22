@@ -224,7 +224,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
     closeDetailView();
   }
 
-  /** 상세 안에서 기업·캠페인으로 이동한다. 목록에 없으면 상세 API로 직접 조회한다. */
+  /** 상세 안에서 광고주·캠페인으로 이동한다. 목록에 없으면 상세 API로 직접 조회한다. */
   async function openCampaign(campaignId: string, detail: number) {
     if (drilling) return;
     const found = items.find(item => item.kind === "campaign" && item.campaign.id === campaignId);
@@ -290,7 +290,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
     return () => { cancelled = true; };
   }, [detailOpen, selected, loading, drilling, items, extraCampaigns, extraCompanies]);
 
-  /** 캠페인 상세의 기업 패널에 쓰는 공개 캠페인 목록. 목록에 없으면 직접 조회한다. */
+  /** 캠페인 상세의 광고주 패널에 쓰는 공개 캠페인 목록. 목록에 없으면 직접 조회한다. */
   const panelFromList = campaign ? items.find((item): item is Extract<DiscoverItem, { kind: "company" }> => item.kind === "company" && item.company.id === campaign.company_id) : undefined;
   const panelCompany = panelFromList?.company ?? (campaign ? extraCompanies[campaign.company_id] ?? null : null);
   const panelCampaignId = campaign?.id;
@@ -301,7 +301,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
     setPanelLoading(true);
     void matchingApi<{ company: DirectoryCompany }>(`matching/companies/${panelCompanyId}/`)
       .then(data => { if (!cancelled) setExtraCompanies(previous => ({ ...previous, [data.company.id]: data.company })); })
-      .catch(() => { /* 기본 기업 정보는 캠페인 응답으로 표시한다 */ })
+      .catch(() => { /* 기본 광고주 정보는 캠페인 응답으로 표시한다 */ })
       .finally(() => { if (!cancelled) setPanelLoading(false); });
     return () => { cancelled = true; };
   }, [panelCampaignId, panelCompanyId, panelCompany, panelLoading]);
@@ -325,7 +325,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
         shared_fields: shared,
       });
       setFee(""); setPplType(""); setIdea(""); setSchedule(""); setShared([]);
-      setSuccess("캠페인에 지원했습니다. 기업이 검토하면 채팅에서 이어서 협의합니다.");
+      setSuccess("캠페인에 지원했습니다. 광고주가 검토하면 채팅에서 이어서 협의합니다.");
       setSuccessOffer(result.offer.id);
       setExtraCampaigns({}); setExtraCompanies({});
       await reload();
@@ -356,7 +356,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
       const result = await matchingApi<{ offer: Offer }>(`matching/companies/${company.id}/pitch/`, csrf, { ...payload, client_key: pitchAttempt.current.key });
       pitchAttempt.current = null;
       setFee(""); setPplType(""); setIdea(""); setSchedule(""); setShared([]);
-      setSuccess("기업에 역제안을 보냈습니다. 수락 전에도 채팅에서 조건을 협의할 수 있습니다.");
+      setSuccess("광고주에 역제안을 보냈습니다. 수락 전에도 채팅에서 조건을 협의할 수 있습니다.");
       setSuccessOffer(result.offer.id);
       setExtraCampaigns({}); setExtraCompanies({});
       await reload();
@@ -370,9 +370,9 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
   return <section ref={sectionRef} className={`creator-market${detailOpen ? " market-detail-open" : ""}`} aria-label="탐색">
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅에서 이어하기</button> : null}</div> : null}
-    {!detailOpen ? <SectionHeader title="캠페인·기업 탐색" /> : null}
+    {!detailOpen ? <SectionHeader title="캠페인·광고주 탐색" /> : null}
     <form className="market-filters" hidden={detailOpen} role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
-      <div className="market-keyword-search"><label className="filter-keyword">검색<input value={keyword} disabled={busy} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="제목·브랜드·기업명" /></label><button className="button quiet" type="submit" disabled={busy}>검색</button></div>
+      <div className="market-keyword-search"><label className="filter-keyword">검색<input value={keyword} disabled={busy} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="제목·브랜드·광고주명" /></label><button className="button quiet" type="submit" disabled={busy}>검색</button></div>
       <details className="market-filter-options">
         <summary className="button quiet">필터{(pplFilter.length + Number(budgetRange.min !== "" || budgetRange.max !== "") + Number(hideContacted)) > 0 ? ` · ${pplFilter.length + Number(budgetRange.min !== "" || budgetRange.max !== "") + Number(hideContacted)}개 적용` : ""}</summary>
         <div className="market-filter-body">
@@ -394,19 +394,19 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
       </article> : campaign ? <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" disabled={listRowBusy} onClick={event => closeDetail(event.detail)}>← 목록으로</button>
         <div className="card-heading"><div><p className="eyebrow">{campaign.company_name} · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</p><h3>{campaign.title || campaign.brand}</h3></div><Badge tone="info">캠페인</Badge></div>
-        <dl className="detail-list">{[["캠페인 목표", campaign.objective], ["희망 PPL 유형", campaign.desired_ppl_type_label || "미정"], ["목표 시청자", campaign.audience], ["기업 총예산", feeRangeLabel(campaign.budget_min, campaign.budget_max) || "협의"], ["희망 일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
+        <dl className="detail-list">{[["캠페인 목표", campaign.objective], ["희망 PPL 유형", campaign.desired_ppl_type_label || "미정"], ["목표 시청자", campaign.audience], ["광고주 총예산", feeRangeLabel(campaign.budget_min, campaign.budget_max) || "협의"], ["희망 일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
         {campaign.product_url ? <a href={campaign.product_url} target="_blank" rel="noreferrer">제품 보기 ↗</a> : null}
         <p className="small-muted">공개 {campaign.published_at ? timestamp(campaign.published_at) : ""}</p>
         <details className="company-panel">
-          <summary>기업 정보 · 다른 캠페인</summary>
+          <summary>광고주 정보 · 다른 캠페인</summary>
           <p><strong>{campaign.company_name}</strong> · {campaign.company_verification} · {companyReputationLabel(campaign.company_reputation)}</p>
-          {campaign.company_website ? <a href={campaign.company_website} target="_blank" rel="noreferrer">기업 사이트 보기 ↗</a> : null}
+          {campaign.company_website ? <a href={campaign.company_website} target="_blank" rel="noreferrer">광고주 사이트 보기 ↗</a> : null}
           {panelCompany ? panelCompany.open_campaigns.length ? <ul className="action-list">{panelCompany.open_campaigns.map(entry => <li key={entry.id}><div className="action-item"><span className="action-item-copy"><strong>{entry.title}</strong><small>예산 {feeRangeLabel(entry.budget_min, entry.budget_max)}</small></span>{entry.id === campaign.id ? <span className="small-muted">현재 캠페인</span> : <button type="button" className="button quiet" disabled={listRowBusy} onClick={event => void openCampaign(entry.id, event.detail)}>보기</button>}</div></li>)}</ul>
             : <p className="small-muted">현재 공개 캠페인이 없습니다.</p>
-            : panelLoading ? <p role="status" className="small-muted">기업의 다른 캠페인을 불러오고 있습니다…</p> : null}
-          <div className="company-panel-actions"><button type="button" className="button quiet" disabled={listRowBusy} onClick={event => void openCompany(campaign.company_id, event.detail)}>기업 상세 보기</button></div>
+            : panelLoading ? <p role="status" className="small-muted">광고주의 다른 캠페인을 불러오고 있습니다…</p> : null}
+          <div className="company-panel-actions"><button type="button" className="button quiet" disabled={listRowBusy} onClick={event => void openCompany(campaign.company_id, event.detail)}>광고주 상세 보기</button></div>
         </details>
-        {applied ? <div role="status" className="setup-notice notice-action"><span>지원 상태: {campaign.my_application!.status_label} · 채팅에서 기업과 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${campaign.my_application!.offer_id}`)}>채팅에서 이어하기</button></div> : gate !== "eligible" ? <ParticipationGuidance gate={gate} channelId={channelId || connectedChannels[0]?.id} onConnectChannel={onConnectChannel} onConfigureChannel={onConfigureChannel} onRetry={() => setProfileRetry(value => value + 1)} /> : <>
+        {applied ? <div role="status" className="setup-notice notice-action"><span>지원 상태: {campaign.my_application!.status_label} · 채팅에서 광고주와 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${campaign.my_application!.offer_id}`)}>채팅에서 이어하기</button></div> : gate !== "eligible" ? <ParticipationGuidance gate={gate} channelId={channelId || connectedChannels[0]?.id} onConnectChannel={onConnectChannel} onConfigureChannel={onConfigureChannel} onRetry={() => setProfileRetry(value => value + 1)} /> : <>
           {failedProfileCount ? <p role="status" className="setup-notice">일부 채널의 참여 상태를 확인하지 못했습니다. 확인에 성공한 채널만 선택할 수 있습니다. <button type="button" className="inline-action" onClick={() => setProfileRetry(value => value + 1)}>다시 확인</button></p> : null}
           <form className="matching-form" onSubmit={submitApply}>
             <h4>{campaign.my_application ? "다시 지원하기" : "이 캠페인에 지원하기"}</h4>
@@ -422,16 +422,16 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
         </>}
       </article> : company ? <article className="matching-card market-detail ph-no-capture">
         <button type="button" className="button quiet market-back" disabled={listRowBusy} onClick={event => closeDetail(event.detail)}>← 목록으로</button>
-        <div className="card-heading"><div><p className="eyebrow">{company.verification} · {companyReputationLabel(company.reputation)}</p><h3>{company.name}</h3></div><Badge tone="success">기업</Badge></div>
+        <div className="card-heading"><div><p className="eyebrow">{company.verification} · {companyReputationLabel(company.reputation)}</p><h3>{company.name}</h3></div><Badge tone="success">광고주</Badge></div>
         <dl className="detail-list">{[["예산 범위", companyBudget(company)]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl>
-        {company.website ? <a href={company.website} target="_blank" rel="noreferrer">기업 사이트 보기 ↗</a> : null}
+        {company.website ? <a href={company.website} target="_blank" rel="noreferrer">광고주 사이트 보기 ↗</a> : null}
         {company.open_campaigns.length ? <div className="request-applicants"><h4>공개 캠페인 {company.open_campaigns.length}건</h4>
           <ul className="action-list">{company.open_campaigns.map(entry => <li key={entry.id}><div className="action-item"><span className="action-item-copy"><strong>{entry.title}</strong><small>예산 {feeRangeLabel(entry.budget_min, entry.budget_max)}</small></span><button type="button" className="button quiet" disabled={listRowBusy} onClick={event => void openCampaign(entry.id, event.detail)}>캠페인 보기</button></div></li>)}</ul>
         </div> : <p className="small-muted">현재 공개 캠페인이 없습니다. 역제안으로 먼저 협업을 제안할 수 있습니다.</p>}
-        {pitched ? <div role="status" className="setup-notice notice-action"><span>역제안 상태: {company.my_pitch!.status_label} · 채팅에서 기업과 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${company.my_pitch!.offer_id}`)}>채팅에서 이어하기</button></div> : gate !== "eligible" ? <ParticipationGuidance gate={gate} channelId={channelId || connectedChannels[0]?.id} onConnectChannel={onConnectChannel} onConfigureChannel={onConfigureChannel} onRetry={() => setProfileRetry(value => value + 1)} /> : <>
+        {pitched ? <div role="status" className="setup-notice notice-action"><span>역제안 상태: {company.my_pitch!.status_label} · 채팅에서 광고주와 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${company.my_pitch!.offer_id}`)}>채팅에서 이어하기</button></div> : gate !== "eligible" ? <ParticipationGuidance gate={gate} channelId={channelId || connectedChannels[0]?.id} onConnectChannel={onConnectChannel} onConfigureChannel={onConfigureChannel} onRetry={() => setProfileRetry(value => value + 1)} /> : <>
           {failedProfileCount ? <p role="status" className="setup-notice">일부 채널의 참여 상태를 확인하지 못했습니다. 확인에 성공한 채널만 선택할 수 있습니다. <button type="button" className="inline-action" onClick={() => setProfileRetry(value => value + 1)}>다시 확인</button></p> : null}
           <form className="matching-form" onSubmit={submitPitch}>
-            <h4>{company.my_pitch ? "다시 역제안하기" : "이 기업에 역제안하기"}</h4>
+            <h4>{company.my_pitch ? "다시 역제안하기" : "이 광고주에 역제안하기"}</h4>
             <Select id="discover-pitch-channel" label="역제안 채널" value={activeChannelId} disabled={busy} onChange={setChannelId} options={eligibleChannels.map(channel => ({ value: channel.id, label: channelTitle(channel) }))} />
             <Select id="discover-pitch-ppl-type" label="PPL 유형" value={pplType} disabled={busy} onChange={setPplType} options={PPL_TYPES} />
             <ExactFeeInput label="희망 보수 확정가" value={fee} onChange={setFee} disabled={busy} />
@@ -458,7 +458,7 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
         </span>
       </button> : <button key={itemKey(item)} type="button" disabled={listRowBusy} data-market-key={itemKey(item)} className="market-item" onClick={event => pick(item, event.detail)}>
         <span className="market-row-main">
-          <strong><Badge tone="success">기업</Badge> {item.company.name}</strong>
+          <strong><Badge tone="success">광고주</Badge> {item.company.name}</strong>
           <small>{item.company.verification} · {companyReputationLabel(item.company.reputation)}</small>
         </span>
         <span className="market-row-meta">
@@ -471,6 +471,6 @@ export function DiscoverFeed({ channels, csrf, onChanged, onOpenThread, onConnec
         <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>
         <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => goPage(offset + PAGE_SIZE)}>다음</button>
       </nav>
-    </div> : error ? <div className="failure-state" role="alert"><h2>목록을 불러오지 못했습니다</h2><p>잠시 후 다시 시도해 주세요.</p><div className="empty-actions"><button className="button primary" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button></div></div> : <EmptyState title="조건에 맞는 협업 기회가 없습니다" description={offset > 0 ? undefined : "새 캠페인과 기업이 등록되면 이곳에 표시됩니다."} actions={offset > 0 ? <button className="button quiet" onClick={() => goPage(0)}>첫 페이지로</button> : undefined} />}
+    </div> : error ? <div className="failure-state" role="alert"><h2>목록을 불러오지 못했습니다</h2><p>잠시 후 다시 시도해 주세요.</p><div className="empty-actions"><button className="button primary" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button></div></div> : <EmptyState title="조건에 맞는 협업 기회가 없습니다" description={offset > 0 ? undefined : "새 캠페인과 광고주가 등록되면 이곳에 표시됩니다."} actions={offset > 0 ? <button className="button quiet" onClick={() => goPage(0)}>첫 페이지로</button> : undefined} />}
   </section>;
 }

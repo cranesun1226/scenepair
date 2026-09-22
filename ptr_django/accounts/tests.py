@@ -736,7 +736,7 @@ class WithdrawalTests(TestCase):
         )
         business = BusinessAccount.objects.create(
             user=user,
-            name="검증 기업",
+            name="검증 광고주",
             website="https://example.com",
             representative="검증 담당자",
             login_email="synthetic@example.com",
@@ -771,7 +771,7 @@ class WithdrawalTests(TestCase):
         self.assertEqual((contact.email, contact.phone, contact.phone_source), ("", "", ""))
         self.assertFalse(contact.email_verified or contact.email_enabled)
         business.refresh_from_db()
-        self.assertEqual(business.name, "탈퇴한 기업")
+        self.assertEqual(business.name, "탈퇴한 광고주")
         self.assertEqual(business.representative, "")
         self.assertEqual(business.login_email, "")
         self.assertEqual(business.contact_phone, "")
@@ -792,7 +792,7 @@ class WithdrawalTests(TestCase):
 
     def test_withdraw_blocked_by_unsettled_offer_only(self):
         browser, user = self.member()
-        business = BusinessAccount.objects.create(user=user, name="검증 기업")
+        business = BusinessAccount.objects.create(user=user, name="검증 광고주")
         traded = self.channel(user, "traded-channel")
         offer = MatchOffer.objects.create(
             campaign=self.campaign(business),
@@ -909,7 +909,7 @@ class WithdrawalTests(TestCase):
 
     def test_operator_force_withdraw_bypasses_unsettled_offer(self):
         _, user = self.member()
-        business = BusinessAccount.objects.create(user=user, name="검증 기업")
+        business = BusinessAccount.objects.create(user=user, name="검증 광고주")
         traded = self.channel(user, "traded-channel")
         MatchOffer.objects.create(
             campaign=self.campaign(business),

@@ -70,7 +70,7 @@ class OperationsAdminSite(AdminSite):
 
         add(
             "matching.view_businessaccount",
-            "기업 상담 대기",
+            "광고주 상담 대기",
             BusinessAccount.objects.filter(status="WAITLIST").count(),
             self._list_url(BusinessAccount, status__exact="WAITLIST"),
             "신청 정보를 검토하고 승인 또는 보완 안내",
@@ -84,7 +84,7 @@ class OperationsAdminSite(AdminSite):
                 next_update_at__lt=now,
             ).count(),
             self._list_url(Campaign, attention="overdue"),
-            "기업에 약속한 다음 안내 시점이 지난 요청",
+            "광고주에 약속한 다음 안내 시점이 지난 요청",
             "danger",
         )
         add(
@@ -151,7 +151,7 @@ class OperationsAdminSite(AdminSite):
             "수령 확인 대기",
             Settlement.objects.filter(status="PAID").count(),
             self._list_url(Settlement, status__exact="PAID"),
-            "기업의 지급 보고 후 크리에이터 확인 대기",
+            "광고주의 지급 보고 후 인플루언서 확인 대기",
             "primary",
         )
         add(
@@ -257,7 +257,7 @@ class OperationsAdminSite(AdminSite):
                 )
             if request.user.has_perm("matching.view_businessaccount"):
                 append(
-                    "기업",
+                    "광고주",
                     BusinessAccount.objects.filter(
                         Q(name__icontains=query)
                         | Q(representative__icontains=query)

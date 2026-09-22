@@ -53,7 +53,7 @@ def queue_application(request, business):
     business.status = BusinessAccount.Status.WAITLIST
     business.waitlist_requested_at = timezone.now()
     business.save(update_fields=["status", "waitlist_requested_at", "updated_at"])
-    log(business.user, "기업 확인 신청 접수", business=business)
+    log(business.user, "광고주 확인 신청 접수", business=business)
     capture_event(
         request, "advertiser_waitlist_submitted", distinct_id=identify_current(business.user),
         surface="advertiser", role="business",

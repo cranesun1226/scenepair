@@ -20,6 +20,6 @@ test("연결된 채널이 없으면 첫 채널로 폴백한다", () => {
 
 test("로그인만 한 세션은 인증 퍼널 대상이다", () => {
   assert.equal(needsCreatorVerification({ user: null, verified: false }), false);
-  assert.equal(needsCreatorVerification({ user: { name: "유튜버" }, verified: false }), true);
-  assert.equal(needsCreatorVerification({ user: { name: "유튜버" }, verified: true }), false);
+  assert.equal(needsCreatorVerification({ user: { name: "인플루언서" }, verified: false }), true);
+  assert.equal(needsCreatorVerification({ user: { name: "인플루언서" }, verified: true }), false);
 });

@@ -11,7 +11,7 @@ from matching.models import BusinessAccount, ContactPreference, OperatorAlert
 from matching.tests_business_auth import EMAIL, PASSWORD, BusinessAuthTests
 
 APPLICATION = {
-    "name": "테스트 기업", "website": "https://example.com", "representative": "테스트 담당자",
+    "name": "테스트 광고주", "website": "https://example.com", "representative": "테스트 담당자",
     "contact_phone": "010-1234-5678",
 }
 
@@ -180,7 +180,7 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
         business = BusinessAccount.objects.get()
         BusinessAccount.objects.filter(pk=business.pk).update(
-            status="NEEDS_INFO", review_note="기업 사이트를 확인해 주세요."
+            status="NEEDS_INFO", review_note="광고주 사이트를 확인해 주세요."
         )
         self.assertEqual(self.post("/api/business/waitlist/", {
             **APPLICATION, "website": "https://updated.example.com", "contact_email": EMAIL,

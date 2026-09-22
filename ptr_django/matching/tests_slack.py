@@ -25,7 +25,7 @@ class SlackOperatorAlertTests(TestCase):
         user = get_user_model().objects.create_user(username="slack-business")
         self.business = BusinessAccount.objects.create(
             user=user,
-            name="Slack에 보이면 안 되는 기업",
+            name="Slack에 보이면 안 되는 광고주",
             website="https://private.example.com",
             representative="비공개 담당자",
             login_email="private@example.com",

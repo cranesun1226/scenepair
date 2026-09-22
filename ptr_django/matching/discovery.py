@@ -1,4 +1,4 @@
-"""양방향 탐색(기업·크리에이터·캠페인) 목록의 공통 필터·정렬·페이지네이션."""
+"""양방향 탐색(광고주·인플루언서·캠페인) 목록의 공통 필터·정렬·페이지네이션."""
 
 from django.core.exceptions import ValidationError
 from django.db.models import Case, F, FloatField, Q, When
@@ -56,7 +56,7 @@ def parse_optional_int(raw, label):
 
 
 def parse_discover_params(params):
-    """통합 탐색 피드의 검색 조건. 캠페인이든 기업이든 같은 조건으로 건다."""
+    """통합 탐색 피드의 검색 조건. 캠페인이든 광고주든 같은 조건으로 건다."""
     keyword = str(params.get("keyword", "")).strip()[:120]
     budget_min = parse_optional_int(params.get("budget_min"), "최소 예산")
     budget_max = parse_optional_int(params.get("budget_max"), "최대 예산")
@@ -184,7 +184,7 @@ def cpv_order(amount_field, avg_field):
 
 
 def company_queryset(user):
-    """승인된 전체 기업의 공개 디렉터리. 본인과 차단 관계만 제외한다."""
+    """승인된 전체 광고주의 공개 디렉터리. 본인과 차단 관계만 제외한다."""
     return (
         BusinessAccount.objects.filter(status=BusinessAccount.Status.REVIEW_APPROVED)
         .exclude(user=user)
@@ -202,7 +202,7 @@ def is_open_campaign(campaign):
 
 
 def company_item(business, campaigns, my_pitch=None):
-    """기업 디렉터리 1행. 담당자 연락처는 절대 싣지 않는다."""
+    """광고주 디렉터리 1행. 담당자 연락처는 절대 싣지 않는다."""
     live = [c for c in campaigns if is_open_campaign(c)]
     open_campaigns = [
         {
@@ -237,7 +237,7 @@ def company_item(business, campaigns, my_pitch=None):
 
 
 def own_pitches(user, businesses):
-    """기업별 최신 역제안 1건. 채널이 달라도 기업당 1스레드로 본다."""
+    """광고주별 최신 역제안 1건. 채널이 달라도 광고주당 1스레드로 본다."""
     pitches = {}
     for offer in (
         MatchOffer.objects.filter(

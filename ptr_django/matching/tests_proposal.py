@@ -1,4 +1,4 @@
-"""기업의 크리에이터 탐색·직접 제안 경로를 검증한다."""
+"""광고주의 인플루언서 탐색·직접 제안 경로를 검증한다."""
 
 import json
 import uuid
@@ -41,7 +41,7 @@ class BusinessDirectoryTests(TestCase):
         self.creator_user = get_user_model().objects.create_user(username="directory-creator-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="탐색기업",
+            name="탐색광고주",
             website="https://directory.example.com",
             representative="탐색 담당자",
             login_email="manager@directory.example.com",
@@ -277,7 +277,7 @@ class BusinessProposalTests(TestCase):
         self.creator_user = get_user_model().objects.create_user(username="proposal-creator-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="역제안기업",
+            name="역제안광고주",
             website="https://proposal.example.com",
             representative="역제안 담당자",
             login_email="manager@proposal.example.com",
@@ -427,7 +427,7 @@ class BusinessProposalTests(TestCase):
         self.campaign.save()
         other = BusinessAccount.objects.create(
             user=get_user_model().objects.create_user(username="proposal-other-test"),
-            name="다른기업",
+            name="다른광고주",
             website="https://other.example.com",
             representative="다른 담당자",
             status="REVIEW_APPROVED",

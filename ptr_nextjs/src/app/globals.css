@@ -460,7 +460,7 @@ td a { text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
 .channel-description summary { cursor: pointer; width: fit-content; }
 .daily-details summary { width: fit-content; }
 .channel-description p { white-space: pre-wrap; overflow-wrap: anywhere; }
-/* 기업 인증과 비공개 운영 매칭 */
+/* 광고주 인증과 비공개 운영 매칭 */
 .matching-section { margin-block: 36px 48px; }
 .matching-section h2, .creator-matching h2 { margin: 0; font-size: 22px; letter-spacing: -.03em; }
 @media (min-width: 641px) {
