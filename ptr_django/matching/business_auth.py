@@ -19,9 +19,11 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
+from accounts.models import KakaoIdentity
 from accounts.views import bounce
 from config.analytics import capture_event, identify_current
 from config.surfaces import host_matches_surface
+from creators.models import CreatorProfile
 from creators.views import body, error
 
 from .models import BusinessAccount, BusinessAuthAttempt, ContactPreference
@@ -230,6 +232,10 @@ def business_login(request):
     user = business.user
     if not user.is_active:
         return error("LOGIN_DISABLED", 403)
+    if CreatorProfile.objects.filter(user=user).exists() or KakaoIdentity.objects.filter(
+        user=user, linked=True
+    ).exists():
+        return error("ACCOUNT_SEPARATED", 403)
     if not user.has_usable_password():
         # 카카오에서 넘어온 계정의 최초 비밀번호 설정을 메일로 유도한다.
         if limited(email, BusinessAuthAttempt.Kind.SEND):

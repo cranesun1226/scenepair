@@ -50,10 +50,18 @@ class BusinessAccount(models.Model):
     class Meta:
         verbose_name = "기업 인증"
         verbose_name_plural = "기업 인증"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["login_email"],
+                condition=~Q(login_email=""),
+                name="one_business_per_login_email",
+            )
+        ]
 
 
 class ContactPreference(models.Model):
-    """카카오가 제공한 서비스 연락 수단이다. 회원이 직접 등록·수정하지 않는다."""
+    """서비스 연락 수단이다. 인플루언서는 카카오 확인값, 광고주는 로그인
+    이메일로 채운다. 회원이 직접 등록·수정하지 않는다."""
 
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, verbose_name="회원", on_delete=models.CASCADE

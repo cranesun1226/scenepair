@@ -34,7 +34,8 @@ def invalidate_sessions(user_id):
 
 
 def unlink_cleanup(user):
-    """연결해제 정리. 세션·수집·연락처는 지우고 거래 골격과 기업 기록은 남긴다."""
+    """연결해제 정리. 세션·수집·연락처는 지우고 거래 골격은 남긴다.
+    카카오 연결은 인플루언서 전용이므로 기업 기록은 건드리지 않는다."""
     from creators.models import Channel, PendingConnection
 
     invalidate_sessions(user.pk)
@@ -51,7 +52,6 @@ def unlink_cleanup(user):
         email_verified=False,
         email_enabled=False,
     )
-    BusinessAccount.objects.filter(user=user).update(login_email="")
 
 
 def anonymize_for_withdrawal(user):

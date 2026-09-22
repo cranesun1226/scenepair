@@ -217,6 +217,8 @@ def callback(request):
                 user = existing.user
                 if not user.is_active:
                     return bounce(side, "LOGIN_DISABLED")
+                if BusinessAccount.objects.filter(user=user).exists():
+                    return bounce(side, "ACCOUNT_SEPARATED")
                 if existing.unlinked_at and attempt.created_at <= existing.unlinked_at:
                     return bounce(side, "INVALID_OAUTH_STATE")
                 if not existing.linked:
@@ -304,6 +306,10 @@ def email_notifications(request):
     enabled = body(request).get("enabled") is True
     if enabled:
         if not (preference.email and preference.email_verified):
+            if side == "business":
+                raise ValidationError(
+                    "확인된 로그인 이메일이 없어 이메일 알림을 켤 수 없습니다."
+                )
             raise ValidationError(
                 "카카오 계정에 확인된 이메일이 없어 이메일 알림을 켤 수 없습니다."
             )
