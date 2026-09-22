@@ -76,6 +76,21 @@ def bounce(side, notice=""):
     return bounce_path(side, "/" + ("?notice=" + notice if notice else ""))
 
 
+def stamp_url(side, action, target="/"):
+    """메인 스탬프 경유 주소. 역할 쿠키를 찍고·지운 뒤 콘솔로 복귀한다."""
+    base = settings.ADVERTISER_SITE_URL if side == "business" else settings.INFLUENCER_SITE_URL
+    role = "business" if side == "business" else "creator"
+    params = urlencode({"role": role, "action": action, "next": base + target})
+    return settings.PUBLIC_SITE_URL + "/stamp?" + params
+
+
+def stamped(side, action, target="/"):
+    response = HttpResponseRedirect(stamp_url(side, action, target))
+    response["Cache-Control"] = "private, no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 def sanitize_next(value):
     """로그인 복귀 경로를 같은 진입점의 상대 경로로 제한하고 낡은 notice를 뺀다."""
     if not isinstance(value, str):
@@ -141,6 +156,8 @@ def account_api(auth=True):
 @sensitive_post_parameters()
 def start(request):
     side = surface(request)
+    if side == "business":
+        return bounce(side, "EMAIL_LOGIN_REQUIRED")
     if not kakao.configured():
         return bounce(side, "KAKAO_NOT_CONFIGURED")
     user = authenticated_surface_user(request, side)
@@ -165,6 +182,8 @@ def callback(request):
     from matching.models import BusinessAccount, ContactPreference
 
     side = surface(request)
+    if side == "business":
+        return bounce(side, "EMAIL_LOGIN_REQUIRED")
     browser = request.session.get("kakao_browser", "")
     with transaction.atomic():
         attempt = (
@@ -213,6 +232,8 @@ def callback(request):
                 user = existing.user
                 if not user.is_active:
                     return bounce(side, "LOGIN_DISABLED")
+                if BusinessAccount.objects.filter(user=user).exists():
+                    return bounce(side, "ACCOUNT_SEPARATED")
                 if existing.unlinked_at and attempt.created_at <= existing.unlinked_at:
                     return bounce(side, "INVALID_OAUTH_STATE")
                 if not existing.linked:
@@ -260,7 +281,7 @@ def callback(request):
             {"method": "kakao"},
             distinct_id=distinct_id,
         )
-        return bounce_path(side, target)
+        return stamped(side, "set", target)
     except IntegrityError:
         return bounce(side, "CONNECTION_CONFLICT")
     except kakao.ProviderError as exc:
@@ -300,6 +321,10 @@ def email_notifications(request):
     enabled = body(request).get("enabled") is True
     if enabled:
         if not (preference.email and preference.email_verified):
+            if side == "business":
+                raise ValidationError(
+                    "확인된 로그인 이메일이 없어 이메일 알림을 켤 수 없습니다."
+                )
             raise ValidationError(
                 "카카오 계정에 확인된 이메일이 없어 이메일 알림을 켤 수 없습니다."
             )
@@ -355,11 +380,11 @@ def unlink(request):
 @account_api()
 @require_POST
 def logout_everywhere(request):
-    """모든 기기·진입점의 세션을 파기하고 현재 세션도 종료한다."""
+    """해당 계정의 모든 세션을 파기하고 현재 세션도 종료한다."""
     capture_event(request, "auth_logged_out")
     invalidate_sessions(request.user.pk)
     logout(request)
-    return JsonResponse({"ok": True})
+    return JsonResponse({"ok": True, "unstamp_url": stamp_url(surface(request), "remove")})
 
 
 @account_api()
@@ -372,4 +397,4 @@ def withdraw(request):
     withdraw_user(request.user.pk, str(data.get("reason", "")))
     capture_event(request, "auth_withdrawn")
     logout(request)
-    return JsonResponse({"ok": True})
+    return JsonResponse({"ok": True, "unstamp_url": stamp_url(surface(request), "remove")})

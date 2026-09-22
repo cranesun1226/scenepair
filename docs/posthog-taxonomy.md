@@ -26,8 +26,8 @@
 
 | 이벤트 | 발화점 | 속성 | 비고 |
 |---|---|---|---|
-| `auth_signed_up` | `accounts/views.py` `callback` 신규 분기 | `surface`, `role`, `method=kakao` | |
-| `auth_logged_in` | `accounts/views.py` `callback` 기존 분기 | `surface`, `role`, `method=kakao` | |
+| `auth_signed_up` | `accounts/views.py` `callback` 신규 분기, `matching/business_auth.py` `business_signup` | `surface`, `role`, `method=kakao\|email` | `email`은 광고주 전용 |
+| `auth_logged_in` | `accounts/views.py` `callback` 기존 분기, `matching/business_auth.py` `business_login` | `surface`, `role`, `method=kakao\|email` | `email`은 광고주 전용 |
 | `auth_logged_out` | `matching/views.py` `business_logout`, `creators/views.py` `signout` | `surface`, `role` | 세션 파기 전 캡처 |
 | `auth_withdrawn` | `accounts/views.py` `withdraw` | `surface`, `role` | 세션 파기 전 캡처 |
 | `creator_youtube_connected` | `creators/views.py` `confirm_connection` | `surface`, `channel_count` | 채널 ID는 싣지 않음 |

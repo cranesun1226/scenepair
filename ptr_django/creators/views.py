@@ -21,6 +21,7 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts import kakao
+from accounts import views as accounts
 from config.analytics import capture_event, current_analytics_id
 from config.surfaces import host_matches_surface
 
@@ -272,7 +273,9 @@ def signout(request):
     PendingConnection.objects.filter(user=request.user).delete()
     capture_event(request, "auth_logged_out")
     logout(request)
-    return JsonResponse({"ok": True})
+    return JsonResponse(
+        {"ok": True, "unstamp_url": accounts.stamp_url("creator", "remove")}
+    )
 
 
 @influencer_api()

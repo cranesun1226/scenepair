@@ -28,6 +28,7 @@ from .models import (
     Block,
     Brief,
     BusinessAccount,
+    BusinessAuthAttempt,
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
@@ -48,13 +49,31 @@ from .models import (
     Settlement,
     Submission,
 )
-from .services import ACTIVE_CAMPAIGNS, ensure_sourceable, log, notify, publish_offer
+from .services import (
+    ACTIVE_CAMPAIGNS,
+    email_ready,
+    ensure_sourceable,
+    log,
+    notify,
+    publish_offer,
+)
 
 
 class BusinessReviewForm(forms.ModelForm):
     class Meta:
         model = BusinessAccount
-        fields = ["status", "review_note"]
+        fields = ["status", "review_note", "login_email"]
+
+    def clean_login_email(self):
+        email = (self.cleaned_data.get("login_email") or "").strip().lower()
+        if (
+            email
+            and BusinessAccount.objects.filter(login_email=email)
+            .exclude(pk=self.instance.pk)
+            .exists()
+        ):
+            raise forms.ValidationError("이미 다른 기업이 쓰는 로그인 이메일입니다.")
+        return email
 
     def clean(self):
         data = super().clean()
@@ -75,19 +94,36 @@ class BusinessReviewForm(forms.ModelForm):
         return data
 
 
+class LoginEmailFilter(admin.SimpleListFilter):
+    title = "로그인 이메일"
+    parameter_name = "login_email"
+
+    def lookups(self, request, model_admin):
+        return [("empty", "비어 있음"), ("set", "등록됨")]
+
+    def queryset(self, request, queryset):
+        if self.value() == "empty":
+            return queryset.filter(login_email="")
+        if self.value() == "set":
+            return queryset.exclude(login_email="")
+        return queryset
+
+
 @admin.register(BusinessAccount)
 class BusinessAdmin(ProtectedAdmin):
     form = BusinessReviewForm
     list_display = [
         "name",
         "representative",
+        "login_email",
         "contact_email",
         "status_display",
         "campaign_count",
         "waitlist_requested_at",
         "updated_at",
     ]
-    list_filter = ["status", "waitlist_requested_at", "updated_at"]
+    list_filter = ["status", LoginEmailFilter, "waitlist_requested_at", "updated_at"]
+    actions = ["send_password_setup"]
     search_fields = ["name", "representative", "login_email", "contact_email", "contact_phone"]
     date_hierarchy = "updated_at"
     fieldsets = [
@@ -120,7 +156,6 @@ class BusinessAdmin(ProtectedAdmin):
         "name",
         "website",
         "representative",
-        "login_email",
         "contact_phone",
         "contact_email",
         "waitlist_requested_at",
@@ -167,6 +202,35 @@ class BusinessAdmin(ProtectedAdmin):
         if obj and request.method == "POST" and request.path.endswith("/change/"):
             return BusinessAccount.objects.select_for_update().get(pk=obj.pk)
         return obj
+
+    @admin.action(description="선택한 기업에 비밀번호 설정 메일 발송")
+    def send_password_setup(self, request, queryset):
+        from .business_auth import reset_tokens, send_link
+
+        if not email_ready():
+            self.message_user(
+                request, "이메일 발송을 준비 중입니다.", level=messages.ERROR
+            )
+            return
+        sent, skipped = 0, 0
+        for business in queryset.select_related("user"):
+            if not business.login_email or not business.user.is_active:
+                skipped += 1
+                continue
+            send_link(
+                business.login_email,
+                "[포투런] 광고주 비밀번호 설정",
+                "아래 링크를 눌러 광고주 비밀번호를 설정해 주세요.",
+                "/reset-password",
+                business.user,
+                reset_tokens,
+            )
+            sent += 1
+        if sent:
+            log(request.user, f"광고주 비밀번호 설정 메일 {sent}건 발송")
+        self.message_user(
+            request, f"{sent}건 발송했습니다. 건너뜀 {skipped}건(이메일 없음·비활성)."
+        )
 
     @transaction.atomic
     def save_model(self, request, obj, form, change):
@@ -1751,3 +1815,16 @@ class ContactPreferenceAdmin(ReadOnlyAdmin):
         if obj and self.has_view_permission(request, obj):
             log(request.user, f"서비스 연락처 열람: 회원 #{obj.user_id}")
         return obj
+
+
+@admin.register(BusinessAuthAttempt)
+class BusinessAuthAttemptAdmin(ReadOnlyAdmin):
+    list_display = ["id", "masked_email", "kind", "success", "created_at"]
+    list_filter = ["kind", "success", "created_at"]
+    date_hierarchy = "created_at"
+    fields = ["id", "masked_email", "kind", "success", "created_at"]
+    readonly_fields = fields
+
+    @admin.display(description="이메일 해시")
+    def masked_email(self, obj):
+        return obj.email_hash[:12] + "…"

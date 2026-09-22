@@ -154,7 +154,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
   async function act(path: string, data?: unknown, reload = false) {
     if (!session) return;
     setBusy(true); setError("");
-    try { await api(path, session.csrf_token, data); if (reload) window.location.assign("/"); }
+    try { const result = await api<{ unstamp_url?: string }>(path, session.csrf_token, data); if (reload) window.location.assign(result.unstamp_url || "/"); }
     catch (err) {
       // 세션이 이미 끝난 상태(만료·타 기기 탈퇴 등)는 홈으로 돌려보낸다.
       if (isLoginRequired(err)) { window.location.assign("/"); return; }
@@ -201,7 +201,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
   async function withdraw() {
     if (!session) return;
     setBusy(true); setError("");
-    try { await matchingApi("account/withdraw/", session.csrf_token, { confirm: true }); window.location.assign("/"); }
+    try { const result = await matchingApi<{ unstamp_url: string }>("account/withdraw/", session.csrf_token, { confirm: true }); window.location.assign(result.unstamp_url); }
     catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
@@ -209,7 +209,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
   async function logoutEverywhere() {
     if (!session) return;
     setBusy(true); setError("");
-    try { await matchingApi("account/logout-everywhere/", session.csrf_token, {}); window.location.assign("/"); }
+    try { const result = await matchingApi<{ unstamp_url: string }>("account/logout-everywhere/", session.csrf_token, {}); window.location.assign(result.unstamp_url); }
     catch (err) {
       if (isLoginRequired(err)) { window.location.assign("/"); return; }
       setError((err as Error).message);

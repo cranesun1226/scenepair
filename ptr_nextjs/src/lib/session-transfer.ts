@@ -63,6 +63,7 @@ export function asBusinessSession(value: unknown): BusinessSession | null {
   if (typeof value.csrf_token !== "string" || !value.csrf_token) return null;
   if (value.business !== null && !isRecord(value.business)) return null;
   if (typeof value.oauth_configured !== "boolean") return null;
+  if (typeof value.password_auth !== "boolean" || typeof value.email_verified !== "boolean" || typeof value.needs_password_setup !== "boolean") return null;
   if (!isRecord(value.contact)) return null;
   if (!isAnalyticsId(value.analytics_id)) return null;
   return value as unknown as BusinessSession;

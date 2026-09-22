@@ -21,9 +21,22 @@
 | `q`·`ppl`·`min`·`max`·`sort`·`page`·`campaign` | 선호 | 기업 `creators` | 검색어·PPL 다중·보수·정렬·1-based 페이지·제안 캠페인 |
 | `channel`·`period` | 선호 | 크리에이터 `channel` | 선택 채널·분석 기간(28·90·365, 기본 28) |
 | `notice` | 일회성 | 전체 | 소비 후 즉시 삭제 |
+| `select` | 일회성 | 메인 | 존재하면 역할 자동 이동을 건너뛰고 선택 화면 표시 |
 
 소유권은 `CONSOLE_NAV`·`TAB_SELECTION_PARAMS`(`ptr_nextjs/src/lib/console-nav.ts`)가
 유일한 기준이다. 새 선택 파라미터를 추가하면 소유 탭도 함께 등록한다.
+`select`는 콘솔 탭이 아니라 메인 라우터가 소유한다.
+
+## 메인 스탬프
+
+`GET /stamp?role=creator|business&action=set|remove&next=<절대 URL>`은 메인
+진입점 전용이다. 다른 진입점에서는 404를 반환한다. `next`는 두 콘솔
+origin 중 하나로 시작할 때만 허용하고, 아니면 메인 `/`로 돌려보낸다.
+역할 힌트 쿠키(`porturun_roles`)는 `creator`·`business`·`creator+business` 중
+하나이며 만료·손상 시 자동 이동하지 않는다. 쿠키는 힌트이므로 최종 판정은
+각 콘솔 세션이 한다. 토큰·이메일·비밀번호를 주소에 싣지 않는다. 단
+비밀번호 재설정 링크(`/reset-password?uid&token`)는 예외이며 해당 페이지는
+저장·색인하지 않는다.
 
 ## 히스토리 규칙
 

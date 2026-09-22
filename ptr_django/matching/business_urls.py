@@ -2,12 +2,19 @@ from django.urls import path
 
 from accounts import views as accounts
 
-from . import views
+from . import business_auth, views
 
 urlpatterns = [
     path("auth/me/", views.business_me),
     path("auth/kakao/start/", accounts.start),
     path("auth/kakao/callback/", accounts.callback),
+    path("auth/signup/", business_auth.business_signup),
+    path("auth/verify-email/", business_auth.business_verify_email),
+    path("auth/verify-email/resend/", business_auth.business_verify_resend),
+    path("auth/login/", business_auth.business_login),
+    path("auth/password-reset/", business_auth.business_password_reset),
+    path("auth/password-reset/confirm/", business_auth.business_password_reset_confirm),
+    path("auth/password-change/", business_auth.business_password_change),
     path("auth/logout/", views.business_logout),
     path("profile/", views.save_business),
     path("waitlist/", views.submit_waitlist),

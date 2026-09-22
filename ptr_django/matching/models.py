@@ -50,10 +50,18 @@ class BusinessAccount(models.Model):
     class Meta:
         verbose_name = "기업 인증"
         verbose_name_plural = "기업 인증"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["login_email"],
+                condition=~Q(login_email=""),
+                name="one_business_per_login_email",
+            )
+        ]
 
 
 class ContactPreference(models.Model):
-    """카카오가 제공한 서비스 연락 수단이다. 회원이 직접 등록·수정하지 않는다."""
+    """서비스 연락 수단이다. 인플루언서는 카카오 확인값, 광고주는 로그인
+    이메일로 채운다. 회원이 직접 등록·수정하지 않는다."""
 
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, verbose_name="회원", on_delete=models.CASCADE
@@ -70,6 +78,27 @@ class ContactPreference(models.Model):
     class Meta:
         verbose_name = "서비스 연락처"
         verbose_name_plural = "서비스 연락처"
+
+
+class BusinessAuthAttempt(models.Model):
+    """광고주 이메일 인증의 시도 기록. 이메일 원문 대신 해시만 보존한다."""
+
+    class Kind(models.TextChoices):
+        LOGIN = "LOGIN", "로그인"
+        SEND = "SEND", "메일 발송"
+
+    email_hash = models.CharField("이메일 해시", max_length=64, db_index=True)
+    kind = models.CharField("시도 종류", max_length=16, choices=Kind)
+    success = models.BooleanField("성공", default=False)
+    created_at = models.DateTimeField("시도 시각", auto_now_add=True, db_index=True)
+
+    def __str__(self):
+        return f"광고주 인증 시도 #{self.pk} · {self.get_kind_display()}"
+
+    class Meta:
+        verbose_name = "광고주 인증 시도"
+        verbose_name_plural = "광고주 인증 시도"
+        indexes = [models.Index(fields=["email_hash", "kind", "created_at"])]
 
 
 class CollaborationProfile(models.Model):

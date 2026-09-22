@@ -33,6 +33,7 @@ from django.views.decorators.http import (
 )
 
 from accounts import kakao
+from accounts import views as accounts
 from config.analytics import capture_event, current_analytics_id
 from config.surfaces import host_matches_surface
 from creators import google
@@ -214,6 +215,11 @@ def business_me(request):
             "business": business_data(business) if business else None,
             "csrf_token": get_token(request),
             "oauth_configured": kakao.configured(),
+            "password_auth": True,
+            "email_verified": bool(preference and preference.email_verified),
+            "needs_password_setup": bool(
+                business and not request.user.has_usable_password()
+            ),
             "contact": {
                 "email": preference.email if preference else "",
                 "email_enabled": bool(preference and preference.email_enabled),
@@ -229,7 +235,9 @@ def business_me(request):
 def business_logout(request):
     capture_event(request, "auth_logged_out")
     logout(request)
-    return JsonResponse({"ok": True})
+    return JsonResponse(
+        {"ok": True, "unstamp_url": accounts.stamp_url("business", "remove")}
+    )
 
 
 @surface_api("business")
