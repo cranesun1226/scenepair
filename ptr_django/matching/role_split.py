@@ -6,6 +6,7 @@
 
 import uuid
 
+from django.contrib.auth.hashers import make_password
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -67,7 +68,8 @@ def split_one(apps, user_id, notes):
         is_active=True,
     )
     # 빈 문자열은 usable 판정이므로 최초 설정 유도를 위해 명시한다.
-    new.set_unusable_password()
+    # 히스토리 모델에는 메서드가 없어 해시 값을 직접 넣는다.
+    new.password = make_password(None)
     new.save(update_fields=["password"])
     business.user = new
     business.save(update_fields=["user"])

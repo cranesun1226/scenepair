@@ -12,6 +12,7 @@ from django.core import mail
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError, transaction
+from django.db.migrations.state import ProjectState
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
@@ -218,6 +219,22 @@ class RoleSplitTests(TestCase):
         self.assertTrue(CreatorProfile.objects.filter(user=user).exists())
         identity = KakaoIdentity.objects.get(user=user)
         self.assertTrue(identity.linked)
+
+    def test_split_runs_on_historical_models(self):
+        """마이그레이션의 히스토리 모델(메서드 없음)에서도 분할이 동작한다."""
+        user, business = self.dual()
+        historical = ProjectState.from_apps(apps).apps
+        prepare_login_emails(historical)
+        notes = split_dual_users(historical)
+        self.assertTrue(any("duals=1" in note for note in notes))
+        business.refresh_from_db()
+        self.assertNotEqual(business.user.pk, user.pk)
+        self.assertFalse(business.user.has_usable_password())
+        self.assertTrue(
+            ContactPreference.objects.filter(
+                user=business.user, email_verified=True
+            ).exists()
+        )
 
     def test_split_unlinks_business_only_kakao_and_skips_staff(self):
         solo = self.make_user("solo")
