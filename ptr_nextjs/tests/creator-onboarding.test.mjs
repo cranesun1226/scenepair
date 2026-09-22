@@ -14,7 +14,6 @@ const session = overrides => ({
   verified_channel_count: 1,
   matching_onboarded: false,
   matching_setup: false,
-  contact: { email: "", email_enabled: false, email_verified: false, email_available: false },
   csrf_token: "token",
   oauth_configured: true,
   kakao_configured: true,

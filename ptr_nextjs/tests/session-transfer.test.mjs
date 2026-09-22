@@ -12,7 +12,6 @@ import {
 
 const creator = {
   user: { name: "포투런 크리에이터" },
-  contact: { email: "", email_enabled: false, email_verified: false, email_available: false },
   csrf_token: "token",
   oauth_configured: true,
   kakao_configured: true,
@@ -47,7 +46,6 @@ test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
   assert.deepEqual(asCreatorSession(creator), creator);
   assert.deepEqual(asCreatorSession({ ...creator, user: null }), { ...creator, user: null });
   assert.equal(asCreatorSession({ ...creator, csrf_token: "" }), null);
-  assert.equal(asCreatorSession({ ...creator, contact: null }), null);
   assert.equal(asCreatorSession({ ...creator, kakao_configured: "yes" }), null);
   assert.equal(asCreatorSession({ ...creator, matching_onboarded: undefined }), null);
   assert.equal(asCreatorSession({ ...creator, matching_setup: undefined }), null);
@@ -63,7 +61,6 @@ test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
     business: null,
     csrf_token: "token",
     oauth_configured: true,
-    contact: { email: "", email_enabled: false, email_verified: false, email_available: false },
   };
   assert.deepEqual(asBusinessSession(business), business);
   assert.deepEqual(

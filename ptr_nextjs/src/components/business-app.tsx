@@ -118,15 +118,6 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
     finally { setBusy(false); }
   }
 
-  async function toggleEmail(enabled: boolean) {
-    if (!session) return;
-    setError("");
-    try {
-      const result = await matchingApi<{ email_enabled: boolean }>("account/email-notifications/", session.csrf_token, { enabled });
-      setSession(previous => previous && { ...previous, contact: { ...previous.contact, email_enabled: result.email_enabled } });
-    } catch (e) { setError((e as Error).message); }
-  }
-
   async function withdraw() {
     if (!session) return;
     setBusy(true); setError(""); setSuccess("");
@@ -198,7 +189,7 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
           {companyView === "requests" ? <BusinessRequests campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onOpenThread={openThread} highlightRequestId={lastRequestId} /> : null}
         </TabPanel>
       </> : null}
-      {displayTab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
+      {displayTab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} userName={session.user.name} busy={busy} onLogout={() => { void logout(); }} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
       <ConfirmDialog open={!!closing} danger busy={busy} title="이 요청을 종료할까요?" description="진행 중인 섭외 제안도 함께 종료됩니다. 종료 후에는 다시 열 수 없습니다." confirmLabel="요청 종료" onCancel={() => setClosing(undefined)} onConfirm={() => { const target = closing; setClosing(undefined); if (target) void act(`campaigns/${target.id}/close/`, {}, "요청을 종료했습니다."); }} />
       {composer ? (() => {
         const editing = composer.campaignId ? campaigns.find(campaign => campaign.id === composer.campaignId) : undefined;

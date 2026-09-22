@@ -189,15 +189,6 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
     setTab("workspace");
   }
 
-  async function toggleEmail(enabled: boolean) {
-    if (!session) return;
-    setError("");
-    try {
-      const result = await matchingApi<{ email_enabled: boolean }>("account/email-notifications/", session.csrf_token, { enabled });
-      setSession(previous => previous && { ...previous, contact: { ...previous.contact, email_enabled: result.email_enabled } });
-    } catch (err) { setError((err as Error).message); }
-  }
-
   async function withdraw() {
     if (!session) return;
     setBusy(true); setError("");
@@ -305,7 +296,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
         </> : null}
           </TabPanel>
         </> : null}
-        {tab === "settings" ? <SettingsGroups side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
+        {tab === "settings" ? <SettingsGroups side="creator" csrf={session.csrf_token} userName={session.user.name} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
       </>}
     </>}
     <ConfirmDialog open={confirming?.type === "disconnect"} danger busy={busy} title="채널 연결을 해제할까요?" description="이 채널의 저장 데이터를 삭제하고 연결을 해제합니다. 같은 Google 계정의 다른 채널도 재연결이 필요할 수 있습니다." confirmLabel="연결 해제" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/disconnect/`, {}, true); }} />

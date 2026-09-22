@@ -29,7 +29,7 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
     },
     {
       id: "settings", label: "설정", items: [
-        { key: "settings", label: "설정", caption: "알림·차단·계정" },
+        { key: "settings", label: "설정", caption: "차단·계정" },
       ],
     },
   ],
@@ -43,7 +43,7 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
     },
     {
       id: "settings", label: "설정", items: [
-        { key: "settings", label: "설정", caption: "알림·차단·계정" },
+        { key: "settings", label: "설정", caption: "차단·계정" },
       ],
     },
   ],

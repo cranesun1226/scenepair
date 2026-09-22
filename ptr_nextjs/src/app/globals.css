@@ -647,15 +647,6 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .chip:hover { border-color: var(--line-strong); }
 .chip.active { background: var(--selection); border-color: var(--line-strong); color: var(--ink); font-weight: 600; }
 .chip:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
-/* 스위치 */
-.switch-field { display: flex; align-items: flex-start; gap: 14px; font-size: 14px; }
-.switch { flex: 0 0 44px; position: relative; width: 44px; height: 26px; min-height: 26px; padding: 0; border: 0; border-radius: 13px; background: var(--line-strong); cursor: pointer; transition: background .15s; }
-.switch.active { background: var(--action); }
-.switch-knob { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); transition: left .15s; }
-.switch.active .switch-knob { left: 21px; }
-.switch:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
-.switch-text { line-height: 1.7; font-weight: 600; }
-.switch-text small { display: block; font-weight: 400; color: var(--muted); margin-top: 4px; }
 /* 범위·날짜 입력 */
 .range-inputs { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 @media (min-width: 641px) {

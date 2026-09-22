@@ -50,7 +50,6 @@ function isAnalyticsId(value: unknown): boolean {
 export function asCreatorSession(value: unknown): CreatorSession | null {
   if (!isRecord(value) || !isUser(value.user)) return null;
   if (typeof value.csrf_token !== "string" || !value.csrf_token) return null;
-  if (!isRecord(value.contact)) return null;
   if (typeof value.oauth_configured !== "boolean" || typeof value.kakao_configured !== "boolean") return null;
   if (typeof value.matching_onboarded !== "boolean") return null;
   if (typeof value.matching_setup !== "boolean") return null;
@@ -63,7 +62,6 @@ export function asBusinessSession(value: unknown): BusinessSession | null {
   if (typeof value.csrf_token !== "string" || !value.csrf_token) return null;
   if (value.business !== null && !isRecord(value.business)) return null;
   if (typeof value.oauth_configured !== "boolean") return null;
-  if (!isRecord(value.contact)) return null;
   if (!isAnalyticsId(value.analytics_id)) return null;
   return value as unknown as BusinessSession;
 }
