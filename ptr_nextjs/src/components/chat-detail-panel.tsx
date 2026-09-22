@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useDialog } from "./use-dialog";
 
 /** 넓은 화면에서는 대화와 나란히, 좁은 화면에서는 포커스를 제한하는 전체 시트. */
 export function ChatDetailPanel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const [wide, setWide] = useState(false);
   const panel = useDialog(!wide);
+  const trigger = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
+    if (!trigger.current) trigger.current = document.activeElement as HTMLElement | null;
     const query = window.matchMedia("(min-width: 1320px)");
     const update = () => setWide(query.matches);
     update(); query.addEventListener("change", update);
@@ -21,6 +23,10 @@ export function ChatDetailPanel({ title, onClose, children }: { title: string; o
     dialog?.focus({ preventScroll: true });
     return () => { dialog?.close(); if (origin?.isConnected) origin.focus({ preventScroll: true }); };
   }, [wide, panel]);
+  useEffect(() => () => {
+    // React가 dialog를 제거한 후에도 키보드 사용자가 원래 동작으로 돌아간다.
+    if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
+  }, []);
   // 같은 DOM을 유지해 화면 회전·크기 변경에도 작성 중인 폼이 사라지지 않는다.
   return <dialog className={`chat-detail-panel ph-no-capture${wide ? "" : " chat-detail-panel--modal"}`} aria-label={title} aria-modal={!wide} ref={panel} tabIndex={-1}
     onCancel={event => { event.preventDefault(); onClose(); }}

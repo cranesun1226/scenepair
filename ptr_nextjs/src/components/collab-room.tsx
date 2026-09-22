@@ -284,7 +284,8 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   const blocked = room.can_send === false || !room.open;
   const stepIndex = Math.max(0, STEPS.findIndex(step => step.key === room.progress));
   const selectedBrief = target ? room.briefs?.find(item => item.id === target) : room.brief;
-  const displayedRoom = form === "brief" ? { ...room, brief: selectedBrief || null, submissions: [], publication: null, settlement: null }
+  const displayedRoom = form === "brief" || form === "acknowledge_brief" ? { ...room, brief: selectedBrief || null, submissions: [], publication: null, settlement: null }
+    : form === "confirm_settlement" ? { ...room, brief: null, submissions: [], publication: null }
     : target && ["review", "submission"].includes(form) ? { ...room, brief: null, submissions: room.submissions.filter(item => item.id === target), publication: null, settlement: null } : room;
   return <section className="collab-room chat-room" aria-label="채팅방">
     <div className="chat-conversation">
