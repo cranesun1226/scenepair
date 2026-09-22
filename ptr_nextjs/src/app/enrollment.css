@@ -1,15 +1,15 @@
 /* 가입·인증은 같은 정보 계층과 진행 순서를 사용한다. 콘솔에는 적용하지 않는다. */
 .console-entry-brand { width: min(1000px, calc(100% - 48px)); padding-top: 20px; }
-/* 남는 높이 안에서 안내와 폼을 함께 중앙에 둔다. 긴 폼은 문서 높이를 늘려 스크롤한다. */
+/* 전체 묶음을 중앙에 두되 좌우 콘텐츠는 같은 시작선을 사용한다. 긴 폼은 자연스럽게 스크롤한다. */
 .console-entry-body { width: min(1000px, calc(100% - 48px)); align-content: center; align-items: start; padding-block: 48px 64px; }
 .console-entry-body > .notice, .console-entry-body > .success-notice { width: 100%; }
-.enrollment { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: clamp(40px, 7vw, 96px); margin: 0 auto; width: 100%; align-items: center; }
+.enrollment { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: clamp(40px, 7vw, 96px); margin: 0 auto; width: 100%; align-items: start; }
 .enrollment-intro { padding-top: 16px; min-width: 0; }
 .enrollment-eyebrow { margin: 0 0 20px; color: var(--muted); font-size: var(--text-sm); }
 .enrollment-intro h2 { font-size: clamp(30px, 3.4vw, 40px); line-height: 1.35; font-weight: 700; letter-spacing: -.045em; margin: 0 0 24px; word-break: keep-all; }
 .enrollment-description { color: var(--muted); font-size: var(--text-md); line-height: 1.8; margin: 0 0 28px; word-break: keep-all; }
 .enrollment-intro > .enrollment-description { font-size: var(--text-lg); }
-.enrollment-steps { list-style: none; padding: 0; margin: 40px 0; display: grid; gap: 24px; }
+.enrollment-steps { list-style: none; padding: 0; margin: 28px 0; display: grid; gap: 16px; }
 .enrollment-steps li { display: flex; gap: 12px; color: var(--muted); align-items: start; font-size: var(--text-md); }
 .enrollment-steps li > span { width: 30px; height: 30px; display: grid; place-items: center; flex-shrink: 0; border-radius: var(--radius-pill); background: var(--neutral-soft); font-size: var(--text-sm); }
 .enrollment-steps li > div { padding-top: 4px; }
@@ -75,7 +75,8 @@
 @media (max-width: 760px) {
   .console-entry-brand, .console-entry-body { width: calc(100% - 40px); }
   .console-entry-brand { padding-top: 16px; }
-  .console-entry-body { padding-block: 24px 40px; }
+  /* 작은 화면에서는 로고 아래 공백이 과해지지 않도록 시작 위치를 제한한다. */
+  .console-entry-body { align-content: start; padding-block: clamp(40px, 12svh, 112px) 40px; }
   .enrollment { grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 480px; }
   .enrollment-intro { padding-top: 0; }
   .enrollment-eyebrow, .enrollment-intro h2, .enrollment-intro > .enrollment-description, .enrollment-footnote { display: none; }
