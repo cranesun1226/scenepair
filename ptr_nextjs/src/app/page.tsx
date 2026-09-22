@@ -37,7 +37,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
         <a className="entry-option entry-option--influencer" href={SURFACE_URLS.influencer}><strong>인플루언서</strong><small>내 YouTube 채널에 맞는 협업을 시작하세요</small><span className="entry-option-action">광고 제안 받기 <span aria-hidden="true">→</span></span></a>
         <a className="entry-option entry-option--advertiser" href={`${SURFACE_URLS.advertiser}/?auth=signup`}><strong>광고주</strong><small>예산과 조건에 맞는 협업 상대를 만나세요</small><span className="entry-option-action">인플루언서 찾기 <span aria-hidden="true">→</span></span></a>
       </div>
-      <p className="entry-returning">이미 가입하셨나요? <a href={SURFACE_URLS.influencer}>인플루언서 로그인</a><a href={`${SURFACE_URLS.advertiser}/?auth=login`}>광고주 로그인</a></p>
+      <div className="entry-returning"><span>이미 가입하셨나요?</span><a href={SURFACE_URLS.influencer}>인플루언서 로그인</a><a href={`${SURFACE_URLS.advertiser}/?auth=login`}>광고주 로그인</a></div>
     </section>
   </main></>;
 }

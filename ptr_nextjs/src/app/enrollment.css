@@ -70,8 +70,8 @@
 .entry-option-action { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; font-size: var(--text-md); font-weight: 600; margin-top: 12px; }
 .entry-option-action > span { color: var(--muted); font-size: 20px; }
 .entry-option:hover .entry-option-action > span { color: var(--ink); }
-.entry-message > .entry-returning { font-size: var(--text-sm); margin-top: 24px; }
-.entry-returning a { display: inline-flex; align-items: center; min-height: 44px; margin-left: 16px; text-underline-offset: 4px; }
+.entry-message > .entry-returning { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 16px; font-size: var(--text-sm); margin-top: 24px; }
+.entry-returning > span, .entry-returning a { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 4px; }
 @media (max-width: 760px) {
   .console-entry-brand, .console-entry-body { width: calc(100% - 40px); }
   .console-entry-brand { padding-top: 16px; }
@@ -92,6 +92,4 @@
   .enrollment-receipt { padding: 20px; }
   .enrollment-form input:not([type="checkbox"]), .enrollment-form select { font-size: 16px; }
   .enrollment-legal a { padding-block: 12px; }
-  .entry-message > .entry-returning { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 16px; }
-  .entry-returning a { margin-left: 0; }
 }
