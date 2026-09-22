@@ -34,6 +34,9 @@
 | `creator_matching_onboarded` | `matching/views.py` `save_collaboration` (비노출→노출 전환) | `surface`, `role=creator`, `ppl_types` | 유형 코드 목록만. 금액·채널 ID 제외. 조건 수정 저장에서는 찍지 않음 |
 | `creator_matching_paused` | `matching/views.py` `clear_collaboration` (노출 중단) | `surface`, `role=creator` | 조건 전체 삭제 + 기업 노출 중단, 직접 거래의 미확정 지원·관심 철회 |
 | `advertiser_waitlist_submitted` | `matching/views.py` `submit_waitlist` | `surface` | 재신청이면 다시 찍힘 |
+| `advertiser_application_submitted` | `business_signup` 통합 가입 정보 저장 | `surface=advertiser`, `role=business` | 이메일 확인 전 신청 저장. 연락처·기업명·URL 제외 |
+| `advertiser_email_verified` | 이메일 링크·비밀번호 재설정으로 최초 소유 확인 | `surface=advertiser`, `role=business` | 최초 확인 1회. 완성된 신청은 이때 `advertiser_waitlist_submitted`도 발화 |
+| `advertiser_started` | 승인 후 첫 이용 시작 | `surface=advertiser`, `role=business` | 최초 시작 1회. 반복 요청은 중복 발화하지 않음 |
 | `business_verified` | `matching/admin.py` 기업 승인 저장 | `surface=advertiser`, `role=business` | 귀속은 기업 유저 |
 | `campaign_published` | `matching/views.py` `publish_campaign` (공개) | `surface`, `budget_min`, `budget_max`, `desired_ppl_type?`, `campaign_id` | 제목·브랜드·URL 제외. `desired_ppl_type`은 `BRANDED`·`PLANNED`·`SIMPLE`·`SHORTS` 중 하나이며 없으면 생략 |
 | `campaign_unpublished` | `publish_campaign` (비공개 전환) | `surface`, `campaign_id` | |
@@ -56,6 +59,11 @@
 기록된다. 이후 숏리스트·채팅·조건 확정은 기존 직접 거래 이벤트를 그대로
 사용하고, 쉘 캠페인은 `campaign_published`를 찍지 않는다. 기업·크리에이터
 디렉터리 조회는 별도 이벤트 없이 `$pageview`·`$autocapture`로 본다.
+
+광고주 가입 퍼널은 신청 저장 → 이메일 확인 → 전화 심사 대기 → 승인 → 첫 이용으로 측정한다.
+이메일 인증은 계정 소유 확인이고, 기업 심사·승인 안내는 필수 담당자 전화번호로 운영진이 직접 진행한다.
+기존 이메일만 가입한 계정은 로그인 후 기업 정보 제출을 이어간다. 대기 중 단순 정보 수정은
+`advertiser_waitlist_submitted`를 다시 찍지 않고 보완 후 재신청에만 다시 발화한다.
 
 ## 클라이언트 이벤트 (posthog-js)
 

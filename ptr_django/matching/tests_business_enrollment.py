@@ -1,0 +1,133 @@
+"""통합 가입의 보존·검증·세션 경계 및 첫 이용의 멱등성을 검증한다."""
+
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.test import Client, override_settings
+
+from matching.admin import BusinessReviewForm
+from matching.models import BusinessAccount, ContactPreference
+from matching.tests_business_auth import EMAIL, PASSWORD, BusinessAuthTests
+
+APPLICATION = {
+    "name": "테스트 기업", "website": "https://example.com", "representative": "테스트 담당자",
+    "contact_phone": "010-1234-5678",
+}
+
+
+@override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="smtp.example.com")
+class BusinessEnrollmentTests(BusinessAuthTests):
+    def apply(self, application=None):
+        return self.post("/api/business/auth/signup/", {
+            "email": EMAIL, "password": PASSWORD,
+            "application": APPLICATION if application is None else application,
+        })
+
+    def test_application_is_saved_before_email_and_queues_once_after_verification(self):
+        self.assertEqual(self.apply().status_code, 201)
+        business = BusinessAccount.objects.get()
+        self.assertEqual(business.status, "UNVERIFIED")
+        self.assertEqual(business.contact_phone, "01012345678")
+        self.assertEqual(business.contact_email, EMAIL)
+        me = self.brand.get("/api/business/auth/me/").json()
+        self.assertIsNone(me["user"])
+        self.assertEqual(me["pending_enrollment"]["email"], EMAIL)
+        self.assertEqual(self.post("/api/business/auth/enrollment/continue/", {}).status_code, 403)
+        self.assertEqual(self.brand.get("/api/business/creators/").status_code, 401)
+        uid, token = self.link_params("/api/business/auth/verify-email/")
+        response = self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
+        self.assertIn("/stamp?", response.url)
+        self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+        business.refresh_from_db()
+        self.assertEqual(business.status, "WAITLIST")
+        requested_at = business.waitlist_requested_at
+        self.assertIsNotNone(requested_at)
+        me = self.brand.get("/api/business/auth/me/").json()
+        self.assertIsNotNone(me["user"])
+        self.assertIsNone(me["pending_enrollment"])
+        self.assertEqual(self.brand.get("/api/business/creators/").status_code, 403)
+        self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
+        business.refresh_from_db()
+        self.assertEqual(business.waitlist_requested_at, requested_at)
+
+    def test_phone_and_complete_profile_required_without_partial_account(self):
+        for phone in ["", "12", "abcdef"]:
+            self.assertEqual(self.apply({**APPLICATION, "contact_phone": phone}).status_code, 400)
+        self.assertEqual(self.apply({}).status_code, 400)
+        self.assertEqual(self.apply("bad").status_code, 400)
+        self.assertEqual(get_user_model().objects.count(), 0)
+
+    def test_email_failure_rolls_back_application(self):
+        with patch("matching.business_auth.send_link", side_effect=RuntimeError("mail unavailable")):
+            self.assertEqual(self.apply().status_code, 503)
+        self.assertEqual(BusinessAccount.objects.count(), 0)
+
+    def test_other_browser_verification_does_not_log_in_and_original_can_continue(self):
+        self.apply()
+        uid, token = self.link_params("/api/business/auth/verify-email/")
+        other = Client(HTTP_HOST="localhost:3200")
+        other.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
+        self.assertIsNone(other.get("/api/business/auth/me/").json()["user"])
+        self.assertEqual(other.post("/api/business/auth/enrollment/continue/").status_code, 403)
+        self.assertEqual(self.post("/api/business/auth/enrollment/continue/", {}).status_code, 200)
+        self.assertIsNotNone(self.brand.get("/api/business/auth/me/").json()["user"])
+
+    def test_email_change_requires_session_and_password_and_invalidates_old_link(self):
+        self.apply()
+        uid, token = self.link_params("/api/business/auth/verify-email/")
+        path = "/api/business/auth/enrollment/email/"
+        other = Client(HTTP_HOST="localhost:3200")
+        self.assertEqual(other.post(path).status_code, 403)
+        self.assertEqual(self.post(path, {"email": "new@example.com", "password": "wrong"}).status_code, 401)
+        self.assertEqual(self.post(path, {"email": "new@example.com", "password": PASSWORD}).status_code, 200)
+        self.assertIn("INVALID_VERIFY_LINK", self.brand.get(
+            "/api/business/auth/verify-email/", {"uid": uid, "token": token}
+        ).url)
+        business = BusinessAccount.objects.get()
+        self.assertEqual(business.login_email, "new@example.com")
+        self.assertEqual(business.contact_phone, "01012345678")
+        self.assertFalse(ContactPreference.objects.get().email_verified)
+        uid, token = self.link_params("/api/business/auth/verify-email/")
+        self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
+        business.refresh_from_db()
+        self.assertEqual(business.status, "WAITLIST")
+
+    def test_unverified_application_cannot_be_approved_in_admin(self):
+        self.apply()
+        form = BusinessReviewForm(data={
+            "status": "REVIEW_APPROVED", "review_note": "전화 확인 완료", "login_email": EMAIL,
+        }, instance=BusinessAccount.objects.get())
+        self.assertFalse(form.is_valid())
+        self.assertIn("이메일 확인", str(form.errors))
+
+    def test_pending_browser_cannot_sign_in_after_password_reset(self):
+        self.apply()
+        self.post("/api/business/auth/password-reset/", {"email": EMAIL})
+        uid, token = self.link_params("/reset-password")
+        self.post("/api/business/auth/password-reset/confirm/", {
+            "uid": uid, "token": token, "new_password": "new-Q7wE2rT9yU4i",
+        })
+        self.assertIsNone(self.brand.get("/api/business/auth/me/").json()["pending_enrollment"])
+        self.assertEqual(self.post("/api/business/auth/enrollment/continue/", {}).status_code, 403)
+
+    def test_waitlist_edit_preserves_queue_and_start_requires_approval(self):
+        self.apply()
+        uid, token = self.link_params("/api/business/auth/verify-email/")
+        self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
+        business = BusinessAccount.objects.get()
+        requested_at = business.waitlist_requested_at
+        response = self.post("/api/business/waitlist/", {**APPLICATION, "contact_email": EMAIL})
+        self.assertEqual(response.status_code, 200)
+        business.refresh_from_db()
+        self.assertEqual(business.waitlist_requested_at, requested_at)
+        self.assertEqual(self.post("/api/business/onboarding/complete/", {}).status_code, 403)
+        business.status = "REVIEW_APPROVED"
+        business.save()
+        self.assertTrue(self.brand.get("/api/business/auth/me/").json()["business"]["needs_onboarding"])
+        self.assertEqual(self.post("/api/business/onboarding/complete/", {}).status_code, 200)
+        business.refresh_from_db()
+        started_at = business.started_at
+        self.post("/api/business/onboarding/complete/", {})
+        business.refresh_from_db()
+        self.assertEqual(business.started_at, started_at)
+        self.assertFalse(self.brand.get("/api/business/auth/me/").json()["business"]["needs_onboarding"])

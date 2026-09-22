@@ -34,7 +34,7 @@ class BusinessAuthTests(TestCase):
     def verified_user(self, email=EMAIL):
         self.assertEqual(self.signup(email).status_code, 201)
         uid, token = self.link_params("/api/business/auth/verify-email/")
-        response = self.brand.get(
+        response = Client(HTTP_HOST="localhost:3200").get(
             "/api/business/auth/verify-email/", {"uid": uid, "token": token}
         )
         self.assertIn("EMAIL_VERIFIED", response.url)

@@ -87,6 +87,10 @@ class BusinessReviewForm(forms.ModelForm):
                 and original.contact_email
             ):
                 raise forms.ValidationError("기업 정보와 담당자 연락처가 모두 있어야 승인할 수 있습니다.")
+            if data.get("status") in ["WAITLIST", "REVIEW_APPROVED"] and original.login_email:
+                from .business_enrollment import email_is_verified
+                if not email_is_verified(original):
+                    raise forms.ValidationError("가입 이메일 확인 후 전화 심사·승인을 진행해 주세요.")
             if not data.get("review_note"):
                 raise forms.ValidationError(
                     "기업에 전달할 검수 결과 또는 보완 내용을 입력해 주세요."
@@ -115,6 +119,7 @@ class BusinessAdmin(ProtectedAdmin):
     list_display = [
         "name",
         "representative",
+        "contact_phone",
         "login_email",
         "contact_email",
         "status_display",
@@ -145,11 +150,11 @@ class BusinessAdmin(ProtectedAdmin):
         (
             "운영 검수",
             {
-                "description": "상태를 바꿀 때는 기업에 전달할 검수 안내가 필요합니다.",
+                "description": "담당자 전화번호로 직접 연락해 심사·승인 결과를 안내한 뒤 상태와 기업에 전달할 검수 안내를 기록해 주세요. 이메일 인증 전 신청은 심사를 시작하지 않습니다.",
                 "fields": ["status", "review_note", "reviewed_by", "reviewed_at"],
             },
         ),
-        ("관련 업무", {"fields": ["campaign_count", "updated_at"]}),
+        ("관련 업무", {"fields": ["campaign_count", "started_at", "updated_at"]}),
     ]
     readonly_fields = [
         "user_link",
@@ -161,6 +166,7 @@ class BusinessAdmin(ProtectedAdmin):
         "waitlist_requested_at",
         "reviewed_by",
         "reviewed_at",
+        "started_at",
         "campaign_count",
         "updated_at",
     ]

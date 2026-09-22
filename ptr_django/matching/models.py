@@ -12,7 +12,7 @@ from .constants import PPL_TYPES
 class BusinessAccount(models.Model):
     class Status(models.TextChoices):
         UNVERIFIED = "UNVERIFIED", "인증 전"
-        WAITLIST = "WAITLIST", "상담 대기"
+        WAITLIST = "WAITLIST", "기업 확인 중"
         NEEDS_INFO = "NEEDS_INFO", "보완 필요"
         REVIEW_APPROVED = "REVIEW_APPROVED", "승인 완료"
 
@@ -37,6 +37,7 @@ class BusinessAccount(models.Model):
         related_name="business_reviews",
     )
     reviewed_at = models.DateTimeField("검수 시각", null=True, blank=True)
+    started_at = models.DateTimeField("첫 이용 시작", null=True, blank=True)
     consented_at = models.DateTimeField("약관 동의 시각", null=True, blank=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
 

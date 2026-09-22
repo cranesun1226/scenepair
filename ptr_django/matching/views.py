@@ -193,6 +193,7 @@ def business_data(business):
         "status_label": business.get_status_display(),
         "verified": business.verified,
         "review_note": business.review_note,
+        "needs_onboarding": business.verified and business.started_at is None,
     }
 
 
@@ -200,12 +201,15 @@ def business_data(business):
 @require_GET
 @ensure_csrf_cookie
 def business_me(request):
+    from .business_enrollment import email_is_verified, pending_business
+
     business = (
         BusinessAccount.objects.filter(user=request.user).first()
         if request.user.is_authenticated
         else None
     )
     preference = ContactPreference.objects.filter(user=request.user).first() if business else None
+    pending = pending_business(request) if not request.user.is_authenticated else None
     return JsonResponse(
         {
             "user": {"name": request.user.first_name or "기업 담당자"} if business else None,
@@ -213,6 +217,9 @@ def business_me(request):
                 current_analytics_id(request.user) if business else None
             ),
             "business": business_data(business) if business else None,
+            "pending_enrollment": {
+                "email": pending.login_email, "email_verified": email_is_verified(pending),
+            } if pending else None,
             "csrf_token": get_token(request),
             "oauth_configured": kakao.configured(),
             "password_auth": True,
@@ -274,23 +281,41 @@ def save_business(request):
 @sensitive_post_parameters()
 @transaction.atomic
 def submit_waitlist(request):
-    """상담 대기자 등록. 승인 전 기업이 정보를 제출하면 운영진이 연락한다."""
+    """기업 확인 신청. 대기 중 수정은 최초 접수 시각과 심사 순서를 유지한다."""
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
     if business.verified:
         raise ValidationError("이미 승인된 기업입니다. 기업 정보에서 변경해 주세요.")
     first_request = business.status == "UNVERIFIED"
+    resubmitting = business.status != "WAITLIST"
     business = form_instance(BusinessForm(body(request), instance=business))
     business.status = "WAITLIST"
     business.review_note = ""
     business.reviewed_at = None
     business.reviewed_by = None
-    business.waitlist_requested_at = timezone.now()
+    if resubmitting:
+        business.waitlist_requested_at = timezone.now()
+    if not business.consented_at:
+        business.consented_at = timezone.now()
     business.save()
-    log(request.user, "기업 상담 신청 접수", business=business)
-    capture_event(request, "advertiser_waitlist_submitted")
+    log(request.user, "기업 확인 신청 접수" if resubmitting else "기업 확인 신청 정보 수정", business=business)
+    if resubmitting:
+        capture_event(request, "advertiser_waitlist_submitted")
     return JsonResponse(
         {"business": business_data(business)}, status=201 if first_request else 200
     )
+
+
+@surface_api("business")
+@require_POST
+@transaction.atomic
+def start_business(request):
+    require_verified_business(request.user)
+    business = BusinessAccount.objects.select_for_update().get(user=request.user)
+    if business.started_at is None:
+        business.started_at = timezone.now()
+        business.save(update_fields=["started_at", "updated_at"])
+        capture_event(request, "advertiser_started")
+    return JsonResponse({"business": business_data(business)})
 
 
 def consultation_summary(campaign, user):
