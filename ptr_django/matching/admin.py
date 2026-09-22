@@ -28,6 +28,7 @@ from .models import (
     Block,
     Brief,
     BusinessAccount,
+    BusinessAuthAttempt,
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
@@ -1751,3 +1752,16 @@ class ContactPreferenceAdmin(ReadOnlyAdmin):
         if obj and self.has_view_permission(request, obj):
             log(request.user, f"서비스 연락처 열람: 회원 #{obj.user_id}")
         return obj
+
+
+@admin.register(BusinessAuthAttempt)
+class BusinessAuthAttemptAdmin(ReadOnlyAdmin):
+    list_display = ["id", "masked_email", "kind", "success", "created_at"]
+    list_filter = ["kind", "success", "created_at"]
+    date_hierarchy = "created_at"
+    fields = ["id", "masked_email", "kind", "success", "created_at"]
+    readonly_fields = fields
+
+    @admin.display(description="이메일 해시")
+    def masked_email(self, obj):
+        return obj.email_hash[:12] + "…"

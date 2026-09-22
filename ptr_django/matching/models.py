@@ -72,6 +72,27 @@ class ContactPreference(models.Model):
         verbose_name_plural = "서비스 연락처"
 
 
+class BusinessAuthAttempt(models.Model):
+    """광고주 이메일 인증의 시도 기록. 이메일 원문 대신 해시만 보존한다."""
+
+    class Kind(models.TextChoices):
+        LOGIN = "LOGIN", "로그인"
+        SEND = "SEND", "메일 발송"
+
+    email_hash = models.CharField("이메일 해시", max_length=64, db_index=True)
+    kind = models.CharField("시도 종류", max_length=16, choices=Kind)
+    success = models.BooleanField("성공", default=False)
+    created_at = models.DateTimeField("시도 시각", auto_now_add=True, db_index=True)
+
+    def __str__(self):
+        return f"광고주 인증 시도 #{self.pk} · {self.get_kind_display()}"
+
+    class Meta:
+        verbose_name = "광고주 인증 시도"
+        verbose_name_plural = "광고주 인증 시도"
+        indexes = [models.Index(fields=["email_hash", "kind", "created_at"])]
+
+
 class CollaborationProfile(models.Model):
     channel = models.OneToOneField(
         "creators.Channel",

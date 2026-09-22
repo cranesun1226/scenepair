@@ -141,6 +141,8 @@ def account_api(auth=True):
 @sensitive_post_parameters()
 def start(request):
     side = surface(request)
+    if side == "business":
+        return bounce(side, "EMAIL_LOGIN_REQUIRED")
     if not kakao.configured():
         return bounce(side, "KAKAO_NOT_CONFIGURED")
     user = authenticated_surface_user(request, side)
@@ -165,6 +167,8 @@ def callback(request):
     from matching.models import BusinessAccount, ContactPreference
 
     side = surface(request)
+    if side == "business":
+        return bounce(side, "EMAIL_LOGIN_REQUIRED")
     browser = request.session.get("kakao_browser", "")
     with transaction.atomic():
         attempt = (
