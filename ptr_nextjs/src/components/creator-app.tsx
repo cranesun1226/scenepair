@@ -7,6 +7,7 @@ import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-
 import { DiscoverFeed } from "./discover-feed";
 import { CreatorMatching } from "./creator-matching";
 import { CreatorOnboarding } from "./creator-onboarding";
+import { EnrollmentLayout } from "./enrollment-layout";
 import { ChatMain, ChatPanelList, useThreadId } from "./collaboration-workspace";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { needsMatchingOnboarding, onboardingChannelId } from "@/lib/creator-onboarding";
@@ -245,10 +246,10 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="influencer" role={session.user ? "creator" : null} />
     {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : showOnboarding ? <CreatorOnboarding channels={channels} channelId={onboardingChannelId(channels, selected)} csrf={session.csrf_token} busy={busy} onChannelChange={setSelected} onSaved={refreshSession} onLogout={() => void act("auth/logout/", {}, true)} /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
       {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
-      {connecting ? <section className="connect-panel channel-confirm"><h2>채널 연결 확인</h2><p>선택한 채널의 분석 데이터를 수집합니다. 다른 채널은 연결 후 추가할 수 있습니다.</p>
-        {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
-        <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="enrollment-link" href="/">연결 취소하고 돌아가기</a>
-      </section> : <>
+      {connecting ? <EnrollmentLayout role="creator" step={1}><div className="ph-no-capture"><h1>연결할 채널을 확인해 주세요</h1><p className="enrollment-description">선택한 채널의 데이터를 읽기 전용으로 연결합니다. 다른 채널은 나중에 추가할 수 있어요.</p>
+        {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" disabled={busy} checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong></span></label>)}
+        <button className="button primary enrollment-primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>{busy ? "연결 중…" : "선택한 채널 연결"}</button><div className="enrollment-secondary"><a className="enrollment-link" href="/">연결 취소하고 돌아가기</a></div>
+      </div></EnrollmentLayout> : <>
         {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setTab("channel"); setSub("profile"); }} onMarket={() => setTab("market")} />) : null}
         {tab === "market" ? <DiscoverFeed channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); setSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); setSub("profile"); }} /> : null}
 

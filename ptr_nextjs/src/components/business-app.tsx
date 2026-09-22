@@ -47,6 +47,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
   async function reload(signal?: AbortSignal, knownSession?: BusinessSession) {
     const me = knownSession || await matchingApi<BusinessSession>("business/auth/me/", undefined, undefined, signal);
     if (signal?.aborted) return;
+    if (me.business?.status !== session?.business?.status) { setError(""); setSuccess(""); }
     if (!knownSession) setSession(me);
     // 미승인 세션의 콘솔 API는 403이므로 대기 퍼널에서는 조회하지 않는다.
     if (me.user && me.business && me.business.verified) {

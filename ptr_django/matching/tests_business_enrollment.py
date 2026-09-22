@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.contrib.sessions.backends.db import SessionStore
 from django.test import Client, override_settings
 
 from matching.admin import BusinessReviewForm
@@ -109,6 +110,48 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         })
         self.assertIsNone(self.brand.get("/api/business/auth/me/").json()["pending_enrollment"])
         self.assertEqual(self.post("/api/business/auth/enrollment/continue/", {}).status_code, 403)
+
+    def test_expired_enrollment_cannot_continue_or_change_email(self):
+        self.apply()
+        session = SessionStore(self.brand.cookies["porturun_business_session"].value)
+        session["business_enrollment"] = {**session["business_enrollment"], "expires": 0}
+        session.save()
+        uid, token = self.link_params("/api/business/auth/verify-email/")
+        Client(HTTP_HOST="localhost:3200").get(
+            "/api/business/auth/verify-email/", {"uid": uid, "token": token}
+        )
+        self.assertIsNone(self.brand.get("/api/business/auth/me/").json()["pending_enrollment"])
+        self.assertEqual(self.post("/api/business/auth/enrollment/continue/", {}).status_code, 403)
+        self.assertEqual(self.post("/api/business/auth/enrollment/email/", {
+            "email": "new@example.com", "password": PASSWORD,
+        }).status_code, 403)
+
+    def test_enrollment_mutations_require_csrf(self):
+        self.apply()
+        browser = Client(HTTP_HOST="localhost:3200", enforce_csrf_checks=True)
+        browser.cookies = self.brand.cookies
+        for path in ["auth/enrollment/continue/", "auth/enrollment/email/", "onboarding/complete/"]:
+            response = browser.post(f"/api/business/{path}", HTTP_X_CSRFTOKEN="stale")
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()["error"], "CSRF_EXPIRED")
+
+    def test_needs_info_resubmission_keeps_account_and_clears_old_review(self):
+        self.apply()
+        uid, token = self.link_params("/api/business/auth/verify-email/")
+        self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
+        business = BusinessAccount.objects.get()
+        BusinessAccount.objects.filter(pk=business.pk).update(
+            status="NEEDS_INFO", review_note="기업 사이트를 확인해 주세요."
+        )
+        self.assertEqual(self.post("/api/business/waitlist/", {
+            **APPLICATION, "website": "https://updated.example.com", "contact_email": EMAIL,
+        }).status_code, 200)
+        business.refresh_from_db()
+        self.assertEqual(business.status, "WAITLIST")
+        self.assertEqual(business.review_note, "")
+        self.assertEqual(business.website, "https://updated.example.com")
+        self.assertEqual(business.contact_phone, "01012345678")
+        self.assertEqual(BusinessAccount.objects.count(), 1)
 
     def test_waitlist_edit_preserves_queue_and_start_requires_approval(self):
         self.apply()

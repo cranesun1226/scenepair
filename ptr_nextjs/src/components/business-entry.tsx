@@ -126,6 +126,7 @@ export function BusinessEntry({ csrf, enrollment, notice }: { csrf: string; enro
     <h1 ref={headingRef} tabIndex={-1}>{titles[mode]}</h1><p className="enrollment-description">{descriptions[mode]}</p>
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {info ? <div role="status" className="success-notice">{info}</div> : null}
+    {verify && !pending ? <p className="field-hint">이 브라우저에서 이어갈 신청을 찾지 못했어요. 가입 이메일로 인증 메일을 다시 받거나, 인증을 마쳤다면 로그인해 주세요.</p> : null}
     {verify && pending && !editingEmail ? <>
       <div className="enrollment-receipt"><span>인증 메일을 보낸 주소</span><strong>{pending.email}</strong></div>
       <button type="button" className="button primary enrollment-primary" disabled={busy} onClick={() => void checkEmail(undefined, true)}>이메일 확인 완료했어요</button>
