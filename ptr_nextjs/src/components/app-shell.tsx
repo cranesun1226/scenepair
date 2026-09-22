@@ -333,21 +333,22 @@ export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEm
   onWithdraw: () => void;
 }) {
   const [leaving, setLeaving] = useState(false);
+  const creator = side === "creator";
   return <div className="settings-groups">
     <BlockList side={side} csrf={csrf} />
     <section className="report-section settings"><h2>알림</h2>
       {contact.email_verified && contact.email ? <div className="switch-field">
         <button type="button" role="switch" aria-checked={contact.email_enabled} aria-label="이메일 알림" className={contact.email_enabled ? "switch active" : "switch"} onClick={() => onToggleEmail(!contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>
-        <span className="switch-text">진행 안내를 카카오 계정 이메일로도 받기<small>{contact.email}</small></span>
-      </div> : <p className="small-muted">카카오 계정에 확인된 이메일이 없어 이메일 알림을 사용할 수 없습니다. 진행 안내는 채팅에서 확인할 수 있습니다.</p>}
+        <span className="switch-text">진행 안내를 {creator ? "카카오 계정 이메일로도 받기" : "이메일로도 받기"}<small>{contact.email}</small></span>
+      </div> : <p className="small-muted">{creator ? "카카오 계정에 확인된 이메일이 없어" : "확인된 이메일이 없어"} 이메일 알림을 사용할 수 없습니다. 진행 안내는 채팅에서 확인할 수 있습니다.</p>}
     </section>
     <section className="report-section settings"><h2>계정</h2>
-      <p>{userName}님 · 카카오 계정으로 로그인 중입니다.</p>
+      <p>{userName}님 · {creator ? "카카오 계정으로" : "이메일 계정으로"} 로그인 중입니다.</p>
       <div className="form-actions">
         <button className="button quiet" disabled={busy} onClick={onLogout}>로그아웃</button>
         <button className="button quiet" disabled={busy} onClick={onLogoutEverywhere}>모든 기기에서 로그아웃</button>
       </div>
-      <p className="small-muted">로그아웃해도 카카오 로그인은 유지됩니다. 공용 기기에서는 카카오 계정에서도 로그아웃해 주세요.</p>
+      {creator ? <p className="small-muted">로그아웃해도 카카오 로그인은 유지됩니다. 공용 기기에서는 카카오 계정에서도 로그아웃해 주세요.</p> : null}
       <p className="small-muted">탈퇴하면 로그인·알림·연결 정보가 바로 삭제되고, 다시 가입하면 새 계정으로 시작합니다. 진행 중인 정산이 있으면 먼저 마무리해 주세요.</p>
       <div className="form-actions"><button className="button quiet" disabled={busy} onClick={() => setLeaving(true)}>탈퇴하기</button></div>
       <ConfirmDialog open={leaving} danger busy={busy} title="탈퇴할까요?" description="탈퇴는 즉시 확정됩니다. 연락처·알림·연결 정보는 바로 삭제되고, 캠페인·거래 기록은 5년간 보관됩니다." confirmLabel="탈퇴하기" onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); onWithdraw(); }} />

@@ -9,6 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = file => readFileSync(join(root, file), "utf8");
 
 const BUSINESS_CODES = [
+  "ACCOUNT_SEPARATED",
   "EMAIL_LOGIN_REQUIRED",
   "EMAIL_VERIFIED",
   "INVALID_VERIFY_LINK",

@@ -60,6 +60,7 @@ export const MESSAGES: Record<string, string> = {
   UNSUPPORTED_REPORT: "YouTube에서 이 분석 항목을 제공하지 않습니다. 다른 보고서를 확인해 주세요.",
   PARTIAL_DATA: "일부 보고서를 수집하지 못했습니다. 수집된 데이터와 각 보고서의 상태를 확인해 주세요.",
   LOGIN_DISABLED: "사용할 수 없는 계정입니다.",
+  ACCOUNT_SEPARATED: "인플루언서와 광고주 계정이 분리됐습니다. 각 콘솔에서 해당 계정으로 로그인해 주세요.",
   EMAIL_LOGIN_REQUIRED: "광고주는 이메일로 로그인합니다. 아래에서 로그인하거나 가입해 주세요.",
   EMAIL_VERIFIED: "이메일 인증이 완료됐습니다. 로그인해 주세요.",
   INVALID_VERIFY_LINK: "인증 링크가 만료됐거나 올바르지 않습니다. 인증 메일을 다시 발송해 주세요.",
