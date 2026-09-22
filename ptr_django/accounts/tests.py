@@ -56,24 +56,31 @@ TERMS_RESPONSE = {"id": 456, "service_terms": IDENTITY["signup_terms"]}
     YOUTUBE_TOKEN_ENCRYPTION_KEY=TEST_KEY,
 )
 class AccountTests(TestCase):
-    def begin(self, client, business=False):
-        path = "/api/business" if business else "/api"
-        response = client.post(path + "/auth/kakao/start/")
+    def begin(self, client):
+        response = client.post("/api/auth/kakao/start/")
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.url.startswith("https://kauth.kakao.com/oauth/authorize?"))
         params = parse_qs(urlsplit(response.url).query)
         self.assertNotIn("scope", params)
-        self.assertEqual(
-            params["redirect_uri"], [kakao.callback_uri("business" if business else "creator")]
-        )
+        self.assertEqual(params["redirect_uri"], [kakao.callback_uri("creator")])
         return params["state"][0]
 
-    def finish(self, client, state, business=False, identity=None):
+    def finish(self, client, state, identity=None):
         with patch("accounts.views.kakao.exchange_code", return_value=identity or IDENTITY):
             return client.get(
-                ("/api/business" if business else "/api") + "/auth/kakao/callback/",
+                "/api/auth/kakao/callback/",
                 {"state": state, "code": "synthetic-code"},
             )
+
+    def business_login(self, user):
+        """광고주 세션을 연다. 카카오는 광고주에 쓸 수 없으므로 직접 로그인한다."""
+        BusinessAccount.objects.get_or_create(user=user, defaults={"login_email": ""})
+        browser = Client(HTTP_HOST="localhost:3200")
+        browser.force_login(user)
+        browser.cookies["porturun_business_session"] = browser.cookies[
+            "porturun_influencer_session"
+        ].value
+        return browser
 
     def post(self, client, data):
         return client.post(
@@ -163,18 +170,19 @@ class AccountTests(TestCase):
         self.assertEqual(result["signup_terms"], [])
         self.assertEqual(provider.call_count, 2)
 
-    def test_same_kakao_uses_one_account_on_both_surfaces(self):
-        creator, user = self.member()
+    def test_business_kakao_login_is_blocked(self):
         business = Client(HTTP_HOST="localhost:3200")
-        response = self.finish(business, self.begin(business, True), True)
-        self.assertIn("porturun_business_session", response.cookies)
-        self.assertNotIn("porturun_influencer_session", response.cookies)
-        self.assertEqual(get_user_model().objects.count(), 1)
-        self.assertEqual(BusinessAccount.objects.get().user, user)
-        self.assertEqual(business.session.get("_auth_user_id"), None)
-        self.assertIsNotNone(business.get("/api/business/auth/me/").json()["user"])
-        self.finish(creator, self.begin(creator))
-        self.assertEqual(KakaoIdentity.objects.count(), 1)
+        start = business.post("/api/business/auth/kakao/start/")
+        self.assertEqual(start.status_code, 302)
+        self.assertIn("EMAIL_LOGIN_REQUIRED", start.url)
+        callback = business.get(
+            "/api/business/auth/kakao/callback/", {"state": "x", "code": "x"}
+        )
+        self.assertEqual(callback.status_code, 302)
+        self.assertIn("EMAIL_LOGIN_REQUIRED", callback.url)
+        self.assertEqual(get_user_model().objects.count(), 0)
+        self.assertEqual(KakaoAttempt.objects.count(), 0)
+        self.assertEqual(BusinessAccount.objects.count(), 0)
 
     def test_same_email_never_merges_different_kakao_identities(self):
         browser = Client(HTTP_HOST="localhost:3100")
@@ -190,12 +198,12 @@ class AccountTests(TestCase):
         browser = Client(HTTP_HOST="localhost:3100")
         state = self.begin(browser)
         with patch("accounts.views.kakao.exchange_code") as exchange:
-            for client, path in [
-                (Client(HTTP_HOST="localhost:3100"), "/api/auth/kakao/callback/"),
-                (Client(HTTP_HOST="localhost:3200"), "/api/business/auth/kakao/callback/"),
+            for client, path, notice in [
+                (Client(HTTP_HOST="localhost:3100"), "/api/auth/kakao/callback/", "INVALID_OAUTH_STATE"),
+                (Client(HTTP_HOST="localhost:3200"), "/api/business/auth/kakao/callback/", "EMAIL_LOGIN_REQUIRED"),
             ]:
                 self.assertIn(
-                    "INVALID_OAUTH_STATE", client.get(path, {"state": state, "code": "x"}).url
+                    notice, client.get(path, {"state": state, "code": "x"}).url
                 )
             exchange.assert_not_called()
         self.finish(browser, state)
@@ -257,7 +265,7 @@ class AccountTests(TestCase):
         self.assertEqual(browser.session["_auth_user_id"], str(user.pk))
         self.assertEqual(get_user_model().objects.count(), 1)
 
-    def test_login_without_kakao_email_preserves_business_login_email(self):
+    def test_blocked_business_callback_preserves_business_login_email(self):
         browser = Client(HTTP_HOST="localhost:3100")
         self.finish(
             browser,
@@ -269,38 +277,17 @@ class AccountTests(TestCase):
             user=user, login_email="manager@example.com"
         )
         business_browser = Client(HTTP_HOST="localhost:3200")
-        response = self.finish(
-            business_browser,
-            self.begin(business_browser, True),
-            True,
-            identity={**IDENTITY, "email": ""},
+        response = business_browser.get(
+            "/api/business/auth/kakao/callback/", {"state": "x", "code": "x"}
         )
-        self.assertEqual(response.url, "http://localhost:3200/")
+        self.assertIn("EMAIL_LOGIN_REQUIRED", response.url)
         business.refresh_from_db()
         self.assertEqual(business.login_email, "manager@example.com")
-        fresh = Client(HTTP_HOST="localhost:3200")
-        self.finish(
-            fresh,
-            self.begin(fresh, True),
-            True,
-            identity={
-                **IDENTITY,
-                "subject_hash": "fresh-subject",
-                "email": "fresh@example.com",
-            },
-        )
-        fresh_user = get_user_model().objects.get(
-            kakaoidentity__subject_hash="fresh-subject"
-        )
-        self.assertEqual(
-            BusinessAccount.objects.get(user=fresh_user).login_email,
-            "fresh@example.com",
-        )
+        self.assertEqual(get_user_model().objects.count(), 1)
 
     def test_logout_everywhere_clears_all_surfaces(self):
-        creator, _ = self.member()
-        business = Client(HTTP_HOST="localhost:3200")
-        self.finish(business, self.begin(business, True), True)
+        creator, user = self.member()
+        business = self.business_login(user)
         self.assertIsNotNone(business.get("/api/business/auth/me/").json()["user"])
         response = creator.post(
             "/api/account/logout-everywhere/",
@@ -325,8 +312,7 @@ class AccountTests(TestCase):
 
     def test_single_surface_logout_keeps_other_surface_session(self):
         creator, user = self.member()
-        business = Client(HTTP_HOST="localhost:3200")
-        self.finish(business, self.begin(business, True), True)
+        business = self.business_login(user)
 
         creator_logout = creator.post("/api/auth/logout/")
         self.assertEqual(creator_logout.status_code, 200)
@@ -639,18 +625,26 @@ class AccountTests(TestCase):
     YOUTUBE_TOKEN_ENCRYPTION_KEY=TEST_KEY,
 )
 class WithdrawalTests(TestCase):
-    def begin(self, client, business=False):
-        path = "/api/business" if business else "/api"
-        response = client.post(path + "/auth/kakao/start/")
+    def begin(self, client):
+        response = client.post("/api/auth/kakao/start/")
         params = parse_qs(urlsplit(response.url).query)
         return params["state"][0]
 
-    def finish(self, client, state, business=False, identity=None):
+    def finish(self, client, state, identity=None):
         with patch("accounts.views.kakao.exchange_code", return_value=identity or IDENTITY):
             return client.get(
-                ("/api/business" if business else "/api") + "/auth/kakao/callback/",
+                "/api/auth/kakao/callback/",
                 {"state": state, "code": "synthetic-code"},
             )
+
+    def business_login(self, user):
+        BusinessAccount.objects.get_or_create(user=user, defaults={"login_email": ""})
+        browser = Client(HTTP_HOST="localhost:3200")
+        browser.force_login(user)
+        browser.cookies["porturun_business_session"] = browser.cookies[
+            "porturun_influencer_session"
+        ].value
+        return browser
 
     def member(self):
         browser = Client(HTTP_HOST="localhost:3100")
@@ -846,8 +840,7 @@ class WithdrawalTests(TestCase):
 
     def test_withdraw_from_business_surface(self):
         browser, user = self.member()
-        business = Client(HTTP_HOST="localhost:3200")
-        self.finish(business, self.begin(business, True), True)
+        business = self.business_login(user)
         self.assertEqual(self.leave(business).status_code, 200)
         user.refresh_from_db()
         self.assertFalse(user.is_active)

@@ -267,6 +267,7 @@ class MatchingTests(TestCase):
             HTTP_ORIGIN="http://localhost:3200",
         )
         self.assertEqual(response.status_code, 302)
+        self.assertIn("EMAIL_LOGIN_REQUIRED", response.url)
 
     def test_waitlist_registers_and_normalizes_contact(self):
         self.business.status = "UNVERIFIED"
