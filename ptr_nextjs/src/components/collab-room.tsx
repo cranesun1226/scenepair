@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
-import { timestamp } from "@/lib/creator-api";
+import { ApiError, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type QuickPhrase, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
 import { isNearBottom, parseTimecode, prepareMessage, reviewTarget, submissionAction, type PendingMessage } from "@/lib/room-workflow";
 import { BlockButton, ReportButton } from "./safety-report";
@@ -75,18 +75,19 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   const activeRef = useRef(true);
   const loadingRef = useRef(false);
   const mutationVersion = useRef(0);
+  const currentDraft = useRef<RoomDraft>({ text, files, pending });
   const prefix = side === "business" ? "business" : "matching";
   const endpoint = prefix + "/offers/" + offer.id + "/room/";
   useEffect(() => { roomRef.current = room; changedRef.current = onChanged; draftRef.current = onDraft; onCloseContextRef.current = onCloseContext; });
   useEffect(() => { activeRef.current = true; return () => { activeRef.current = false; }; }, []);
-  useEffect(() => { draftRef.current?.({ text, files, pending }); }, [text, files, pending]);
+  useEffect(() => { currentDraft.current = { text, files, pending }; draftRef.current?.(currentDraft.current); }, [text, files, pending]);
   useLayoutEffect(() => {
     const input = textareaRef.current;
     if (input) { input.style.height = "0px"; input.style.height = Math.min(132, Math.max(44, input.scrollHeight)) + "px"; }
   }, [text]);
 
   const load = useCallback(async () => {
-    if (loadingRef.current || actingRef.current || sendingRef.current) return;
+    if (!activeRef.current || loadingRef.current || actingRef.current || sendingRef.current) return;
     const version = mutationVersion.current;
     loadingRef.current = true;
     try {
@@ -130,7 +131,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
 
   const markVisibleRead = useCallback(() => {
     const host = scrollRef.current;
-    if (!host || readBusy.current || document.visibilityState !== "visible" || document.querySelector("dialog[open]") || host.closest("[inert]")) return;
+    if (!host || readBusy.current || document.visibilityState !== "visible" || document.querySelector('dialog[open][aria-modal="true"]') || host.closest("[inert]")) return;
     const bounds = host.getBoundingClientRect();
     if (!bounds.height) return;
     let last = markedRef.current;
@@ -158,6 +159,16 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
     } else setHasNew(true);
     markVisibleRead();
   }, [room?.messages.length, markVisibleRead]);
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => {
+      if (nearBottomRef.current) node.scrollTop = node.scrollHeight;
+      markVisibleRead();
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [room !== undefined, markVisibleRead]);
   useEffect(() => {
     const mark = () => markVisibleRead();
     const frame = requestAnimationFrame(mark);
@@ -218,7 +229,11 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
       draftRef.current?.({ text: "", files: [], pending: null });
       void load().catch(() => {});
       void changedRef.current?.().catch(() => {});
-    } catch (e) { setSendError((e as Error).message); }
+    } catch (e) {
+      // 명시적인 입력 거절만 편집을 허용한다. 응답 유실은 같은 키로 결과를 확인한다.
+      if (e instanceof ApiError && ["VALIDATION_ERROR", "INVALID_REQUEST", "CSRF_EXPIRED"].includes(e.code)) setPending(null);
+      setSendError((e as Error).message);
+    }
     finally { sendingRef.current = false; setSending(false); void load().catch(() => {}); }
   }
   async function uploadFile(list: FileList | null) {
@@ -230,6 +245,8 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
     try {
       const data = new FormData(); data.append("file", upload);
       const result = await matchingApi<{ file: RoomFile }>(endpoint + "files/", csrf, data);
+      const nextDraft = { ...currentDraft.current, files: [...currentDraft.current.files, result.file] };
+      currentDraft.current = nextDraft; draftRef.current?.(nextDraft);
       setFiles(previous => [...previous, result.file]);
     } catch (e) { setError((e as Error).message); }
     finally { setUploading(false); }
@@ -288,7 +305,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
       {hasNew ? <button type="button" className="chat-new-message" onClick={() => { nearBottomRef.current = true; scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }); setHasNew(false); }}>새 메시지 ↓</button> : null}
       <div className="chat-composer-dock">
         {room.open || pending ? <form className="room-composer" onSubmit={send}>
-          {sendError ? <div className="chat-send-error" role="alert"><span>전송 확인 필요 · {sendError}</span><button type="button" className="button quiet" disabled={sending} onClick={() => void send()}>다시 보내기</button><button type="button" className="button quiet" disabled={sending} onClick={() => { setPending(null); setSendError(""); }}>수정하기</button></div> : null}
+          {sendError ? <div className="chat-send-error" role="alert"><span>{pending ? "전송 확인 필요" : "전송 실패"} · {sendError}</span><button type="button" className="button quiet" disabled={sending} onClick={() => void send()}>다시 보내기</button>{!pending ? <button type="button" className="button quiet" onClick={() => { setSendError(""); textareaRef.current?.focus(); }}>수정하기</button> : <small>본문과 첨부를 유지해 중복 전송 없이 결과를 확인합니다.</small>}</div> : null}
           {blocked ? <p className="chat-send-hint" role="status">{room.send_block_reason || "현재 대화를 보낼 수 없습니다."}</p> : null}
           {files.length ? <ul className="composer-files">{files.map(item => <li key={item.id}><span>{item.filename} <small>({fileSize(item.size)})</small></span><button type="button" disabled={!!pending || sending} aria-label={item.filename + " 첨부 취소"} onClick={() => setFiles(previous => previous.filter(file => file.id !== item.id))}>×</button></li>)}</ul> : null}
           <div className="composer-tools">
@@ -311,7 +328,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
     {form ? <ChatDetailPanel title={ACTION_LABELS[form] || "협업 도구"} onClose={() => { if (!busy) { setForm(""); setError(""); } }}>
       {error ? <div role="alert" className="notice">{error}</div> : null}
       {form === "share_brief" ? <BriefForm busy={busy} onSubmit={data => void act("share_brief", data)} /> : null}
-      {form === "submit_plan" || form === "submit_draft" ? <SubmitForm kind={form === "submit_plan" ? "PLAN" : "DRAFT"} busy={busy} onSubmit={data => void act("submit_work", { kind: form === "submit_plan" ? "PLAN" : "DRAFT", ...data })} /> : null}
+      {form === "submit_plan" || form === "submit_draft" ? <SubmitForm key={form} kind={form === "submit_plan" ? "PLAN" : "DRAFT"} busy={busy} onSubmit={data => void act("submit_work", { kind: form === "submit_plan" ? "PLAN" : "DRAFT", ...data })} /> : null}
       {form === "report_live" ? <LiveForm busy={busy} onSubmit={data => void act("report_live", data)} /> : null}
       {form === "verify_live" ? <><RoomState room={{ ...room, brief: null, submissions: [], settlement: null }} side={side} busy={busy} onAct={act} expanded /><VerifyForm busy={busy} onSubmit={data => void act("verify_live", data)} /></> : null}
       {form === "report_settlement" ? <SettleForm busy={busy} onSubmit={data => void act("report_settlement", data)} /> : null}

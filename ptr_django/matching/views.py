@@ -2217,8 +2217,6 @@ def room_messages_view(side):
     def view(request, offer_id):
         require_console_access(request.user, side)
         offer = get_offer(request, offer_id, side, lock=True)
-        if not rooms.room_open(offer):
-            raise ValidationError("대화를 남길 수 있는 협업이 아닙니다.")
         data = body(request)
         text = str(data.get("text", "")).strip()
         client_key = str(data.get("client_key", "")).strip()
@@ -2228,6 +2226,8 @@ def room_messages_view(side):
             existing = offer.messages.filter(author=request.user, client_key=client_key).first()
             if existing:
                 return JsonResponse({"message": rooms.message_data(existing, request.user)})
+        if not rooms.room_open(offer):
+            raise ValidationError("대화를 남길 수 있는 협업이 아닙니다.")
         files = rooms.attach_files(offer, request.user, data.get("file_ids") or [])
         if not text and not files:
             raise ValidationError("메시지나 첨부 파일을 입력해 주세요.")

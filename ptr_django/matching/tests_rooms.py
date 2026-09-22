@@ -577,6 +577,12 @@ class RoomTests(TestCase):
         self.assertEqual(retry.status_code, 200)
         self.assertEqual(first.json()["message"]["id"], retry.json()["message"]["id"])
         self.assertEqual(sum(call.args[1] == "room_message_sent" for call in capture.call_args_list), 1)
+        self.offer.campaign.status = "COMPLETED"
+        self.offer.campaign.save(update_fields=["status"])
+        closed_retry = self.message(self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry")
+        self.assertEqual(closed_retry.status_code, 200)
+        self.assertEqual(closed_retry.json()["message"]["id"], first.json()["message"]["id"])
+        self.assertEqual(self.message(self.brand, "종료 후 새 메시지", client_key="new-after-close").status_code, 400)
 
     def test_read_cursor_never_moves_backwards_and_rejects_invalid_values(self):
         first = self.message(self.brand, "첫 메시지").json()["message"]["id"]

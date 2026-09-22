@@ -864,13 +864,14 @@ def room_state(offer, user, side, after=0, before=0):
         offer.channel.user_id if side == "business" else offer.campaign.business.user_id
     )
     peer = RoomReadCursor.objects.filter(offer=offer, user_id=peer_id).first()
+    blocked = send_block_reason(offer, side)
     return {
         "last_read": cursor.last_read_id if cursor else 0,
         "peer_last_read": peer.last_read_id if peer else 0,
         "has_more": has_more,
         "open": room_open(offer),
-        "can_send": not bool(send_block_reason(offer, side)),
-        "send_block_reason": send_block_reason(offer, side),
+        "can_send": not bool(blocked),
+        "send_block_reason": blocked,
         "progress": offer.progress,
         "progress_label": offer.get_progress_display(),
         "messages": [message_data(message, user) for message in messages],
