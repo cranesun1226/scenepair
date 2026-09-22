@@ -89,7 +89,16 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   }
 
   async function logout() {
-    if (await act("auth/logout/", {}, "")) window.location.assign("/");
+    if (!session) return;
+    setBusy(true); setError(""); setSuccess("");
+    try {
+      const result = await matchingApi<{ unstamp_url: string }>("business/auth/logout/", session.csrf_token, {});
+      window.location.assign(result.unstamp_url);
+    } catch (e) {
+      // 세션이 이미 끝난 상태의 로그아웃은 성공으로 보고 홈으로 이동한다.
+      if (isLoginRequired(e)) { window.location.assign("/"); return; }
+      setError((e as Error).message);
+    } finally { setBusy(false); }
   }
 
   async function saveBusiness(event: FormEvent<HTMLFormElement>) {
@@ -130,7 +139,7 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   async function withdraw() {
     if (!session) return;
     setBusy(true); setError(""); setSuccess("");
-    try { await matchingApi("account/withdraw/", session.csrf_token, { confirm: true }); window.location.assign("/"); }
+    try { const result = await matchingApi<{ unstamp_url: string }>("account/withdraw/", session.csrf_token, { confirm: true }); window.location.assign(result.unstamp_url); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -138,7 +147,7 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
   async function logoutEverywhere() {
     if (!session) return;
     setBusy(true); setError(""); setSuccess("");
-    try { await matchingApi("account/logout-everywhere/", session.csrf_token, {}); window.location.assign("/"); }
+    try { const result = await matchingApi<{ unstamp_url: string }>("account/logout-everywhere/", session.csrf_token, {}); window.location.assign(result.unstamp_url); }
     catch (e) {
       if (isLoginRequired(e)) { window.location.assign("/"); return; }
       setError((e as Error).message);
@@ -179,7 +188,7 @@ export function BusinessApp({ notice, initialSession }: { notice?: string; initi
     navigation: { value: displayTab, onChange: key => { setTab(key); setError(""); setSuccess(""); } },
   } : undefined} panel={workspaceReady ? <ChatPanelList side="business" offers={offers} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
-    {!session.user ? <BusinessEntry csrf={session.csrf_token} onLoggedIn={() => { void reload(); }} /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onLogout={() => { void logout(); }} /> : <>
+    {!session.user ? <BusinessEntry csrf={session.csrf_token} /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onLogout={() => { void logout(); }} /> : <>
       {displayTab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setTab("company"); setCompanySub("info"); }} onDiscover={() => setTab("creators")} />) : null}
       {displayTab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "company" && business ? <>

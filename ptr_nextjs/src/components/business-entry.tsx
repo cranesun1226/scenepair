@@ -11,8 +11,8 @@ type Mode = "login" | "signup" | "reset";
 
 const MODE_LABEL: Record<Mode, string> = { login: "로그인", signup: "가입하기", reset: "비밀번호 찾기" };
 
-/** 광고주 이메일 인증 진입 화면. 로그인 성공 시 세션을 다시 읽는다. */
-export function BusinessEntry({ csrf, onLoggedIn }: { csrf: string; onLoggedIn: () => void }) {
+/** 광고주 이메일 인증 진입 화면. 로그인 성공 시 스탬프를 경유해 복귀한다. */
+export function BusinessEntry({ csrf }: { csrf: string }) {
   const [mode, setMode] = useState<Mode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -32,8 +32,8 @@ export function BusinessEntry({ csrf, onLoggedIn }: { csrf: string; onLoggedIn: 
     setBusy(true); setError(""); setInfo(""); setNeedsResend(false);
     try {
       if (mode === "login") {
-        await matchingApi("business/auth/login/", csrf, { email: email.trim(), password });
-        onLoggedIn();
+        const result = await matchingApi<{ stamp_url: string }>("business/auth/login/", csrf, { email: email.trim(), password });
+        window.location.assign(result.stamp_url);
       } else if (mode === "signup") {
         if (password !== confirm) { setError("비밀번호가 일치하지 않습니다."); return; }
         await matchingApi("business/auth/signup/", csrf, { email: email.trim(), password });
