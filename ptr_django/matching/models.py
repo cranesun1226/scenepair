@@ -133,6 +133,10 @@ class CollaborationProfile(models.Model):
     class Meta:
         verbose_name = "인플루언서 협업 조건"
         verbose_name_plural = "인플루언서 협업 조건"
+        # 디렉터리는 동의된 조건을 수정 시각 역순으로 읽는다.
+        indexes = [
+            models.Index(fields=["consented_at", "updated_at"], name="collab_consent_updated"),
+        ]
 
 
 class CollaborationPrice(models.Model):
@@ -158,6 +162,10 @@ class CollaborationPrice(models.Model):
     class Meta:
         verbose_name = "인플루언서 유형별 확정가"
         verbose_name_plural = "인플루언서 유형별 확정가"
+        # 디렉터리 필터·금액 정렬은 (ppl_type, amount)로 읽는다.
+        indexes = [
+            models.Index(fields=["ppl_type", "amount"], name="price_type_amount"),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["profile", "ppl_type"], name="one_price_per_ppl_type"
@@ -235,6 +243,12 @@ class Campaign(models.Model):
     class Meta:
         verbose_name = "매칭 요청"
         verbose_name_plural = "매칭 요청"
+        # 광고주 목록·완료 집계는 (business, status, created_at),
+        # 공개 시장·탐색 피드는 (mode, status, published_at) 순서로 읽는다.
+        indexes = [
+            models.Index(fields=["business", "status", "created_at"], name="campaign_biz_status"),
+            models.Index(fields=["mode", "status", "published_at"], name="campaign_mode_status"),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=Q(budget_max__gte=models.F("budget_min")), name="matching_budget_order"
@@ -414,6 +428,14 @@ class MatchOffer(models.Model):
     class Meta:
         verbose_name = "섭외·매칭 제안"
         verbose_name_plural = "섭외·매칭 제안"
+        # 만료 스윕은 (status, expires_at), 목록·집계는 캠페인·채널별
+        # (status, created_at), 역제안 조회는 (source, created_at)로 읽는다.
+        indexes = [
+            models.Index(fields=["status", "expires_at"], name="offer_status_expires"),
+            models.Index(fields=["campaign", "status", "created_at"], name="offer_campaign_status"),
+            models.Index(fields=["channel", "status", "created_at"], name="offer_channel_status"),
+            models.Index(fields=["source", "created_at"], name="offer_source_created"),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["campaign", "channel"], name="one_matching_offer_per_channel"
@@ -851,6 +873,16 @@ class Notification(models.Model):
     class Meta:
         verbose_name = "매칭 알림"
         verbose_name_plural = "매칭 알림"
+        # 알림함은 (user, surface, id), 이메일 큐는
+        # (email_status, next_email_at, created_at), 90일 정리는 created_at으로 읽는다.
+        indexes = [
+            models.Index(fields=["user", "surface", "id"], name="notif_user_surface"),
+            models.Index(
+                fields=["email_status", "next_email_at", "created_at"],
+                name="notif_email_queue",
+            ),
+            models.Index(fields=["created_at"], name="notif_created"),
+        ]
 
 
 class OperatorAlert(models.Model):
@@ -928,6 +960,10 @@ class OperationLog(models.Model):
     class Meta:
         verbose_name = "운영 이력"
         verbose_name_plural = "운영 이력"
+        # 직접 제안의 하루 횟수 제한은 (actor, action, created_at)으로 센다.
+        indexes = [
+            models.Index(fields=["actor", "action", "created_at"], name="oplog_actor_action"),
+        ]
 
 
 class Report(models.Model):
@@ -1029,6 +1065,10 @@ class Block(models.Model):
     class Meta:
         verbose_name = "직접 거래 차단"
         verbose_name_plural = "직접 거래 차단"
+        # 차단한 쪽은 UNIQUE가, 차단된 쪽 조회는 역방향 인덱스가 맡는다.
+        indexes = [
+            models.Index(fields=["blocked_user", "user"], name="block_reverse"),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["user", "blocked_user"], name="one_block_per_user"

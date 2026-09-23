@@ -123,6 +123,10 @@ class Channel(models.Model):
     class Meta:
         verbose_name = "유튜브 채널"
         verbose_name_plural = "유튜브 채널"
+        # 디렉터리·매칭 자격은 연결 상태로 먼저 거른다.
+        indexes = [
+            models.Index(fields=["status"], name="channel_status"),
+        ]
 
 
 class Video(models.Model):
