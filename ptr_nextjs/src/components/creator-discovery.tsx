@@ -263,7 +263,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
       {loading ? <p role="status" className="small-muted">목록을 갱신하고 있습니다…</p> : null}
       <p className="small-muted" ref={countRef} tabIndex={-1}>유형별 협업 조건 {number(total)}건</p>
       {creators.map(row => <button key={rowKey(row)} type="button" disabled={busy} data-market-key={rowKey(row)} className="market-item market-item--with-thumb" onClick={event => pick(row, event.detail)}>
-        {row.thumbnail ? <img className="channel-thumbnail market-row-thumb" src={row.thumbnail} alt="" width={40} height={40} /> : <span className="market-row-thumb" aria-hidden="true" />}
+        {row.thumbnail ? <img className="channel-thumbnail market-row-thumb" src={row.thumbnail} alt="" width={40} height={40} loading="lazy" decoding="async" /> : <span className="market-row-thumb" aria-hidden="true" />}
         <span className="market-row-main">
           <strong><Badge tone="info">{row.ppl_type_label}</Badge> {row.title}</strong>
           <small>{row.subscriber_count == null ? "구독자 비공개" : `구독자 ${number(row.subscriber_count)}명`} · {creatorReputationLabel(row.reputation)}</small>

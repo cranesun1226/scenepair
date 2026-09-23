@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
 import { BusinessApp } from "@/components/business-app";
 import { CreatorApp } from "@/components/creator-app";
+import { MainFooter } from "@/components/main-footer";
 import { PostHogSync } from "@/components/posthog-sync";
 import { getBusinessSession, getCreatorSession } from "@/lib/server-session";
 import { STAMP_COOKIE, parseStampRoles } from "@/lib/stamp";
@@ -39,5 +40,5 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
       </div>
       <div className="entry-returning"><span>이미 가입하셨나요?</span><a href={SURFACE_URLS.influencer}>인플루언서 로그인</a><a href={`${SURFACE_URLS.advertiser}/?auth=login`}>광고주 로그인</a></div>
     </section>
-  </main></>;
+  </main><MainFooter /></>;
 }

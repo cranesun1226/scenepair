@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { api, channelTitle, identityChannel, isLoginRequired, message, needsCreatorVerification, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
 import { matchingApi, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
-import { DiscoverFeed } from "./discover-feed";
-import { CreatorMatching } from "./creator-matching";
 import { CreatorOnboarding } from "./creator-onboarding";
+// 기본 탭이 아닌 무거운 패널은 별도 청크로 나눠 초기 JS를 줄인다.
+const DiscoverFeed = dynamic(() => import("./discover-feed").then(module => module.DiscoverFeed), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
+const CreatorMatching = dynamic(() => import("./creator-matching").then(module => module.CreatorMatching), { loading: () => <LoadingBlock label="협업 조건을 불러오고 있습니다…" /> });
 import { EnrollmentLayout } from "./enrollment-layout";
 import { ChatMain, ChatPanelList, useThreadId } from "./collaboration-workspace";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
@@ -264,7 +266,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
           <section className="report-section settings"><SectionHeader title="연결된 채널" description="연결된 채널의 읽기 전용 데이터만 수집합니다. 권한 부여와 철회는 Google 동의 화면에서 진행됩니다. 연결 해제·데이터 삭제는 Porturun에 저장된 데이터에만 적용되며 YouTube 영상·채널에는 영향을 주지 않습니다." />
             <div className="channel-manage-list">
               {channels.map(c => <div className="channel-manage-row" key={c.id}>
-                <div className="channel-identity">{c.metadata.thumbnail ? <img className="channel-thumbnail" src={c.metadata.thumbnail} alt="" width={40} height={40} /> : null}<div><h3>{channelTitle(c)}</h3><p>{channelStatusLabel(c)} · {c.last_synced_at ? `마지막 수집 ${timestamp(c.last_synced_at)}` : "아직 수집되지 않음"}</p></div></div>
+                <div className="channel-identity">{c.metadata.thumbnail ? <img className="channel-thumbnail" src={c.metadata.thumbnail} alt="" width={40} height={40} loading="lazy" decoding="async" /> : null}<div><h3>{channelTitle(c)}</h3><p>{channelStatusLabel(c)} · {c.last_synced_at ? `마지막 수집 ${timestamp(c.last_synced_at)}` : "아직 수집되지 않음"}</p></div></div>
                 <div className="channel-manage-actions">
                   {c.status !== "CONNECTED" ? <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={c.id} label="다시 연결" compact /> : null}
                   <button className="button quiet" disabled={busy} onClick={() => setConfirming({ type: "disconnect", id: c.id })}>연결 해제</button>

@@ -17,7 +17,7 @@ test("background refresh pauses while hidden and resumes immediately when visibl
   let calls = 0;
   const stop = startWorkspaceRefresh(async () => { calls++; });
   t.after(() => { stop(); delete globalThis.document; delete globalThis.window; });
-  t.mock.timers.tick(15000);
+  t.mock.timers.tick(30000);
   await Promise.resolve();
   assert.equal(calls, 1);
   doc.visibilityState = "hidden";
@@ -38,8 +38,8 @@ test("slow refreshes never overlap and cleanup aborts the in-flight request", as
     calls++; signal = current;
     return new Promise(resolve => { complete = resolve; });
   });
-  t.mock.timers.tick(15000);
-  t.mock.timers.tick(45000);
+  t.mock.timers.tick(30000);
+  t.mock.timers.tick(60000);
   doc.dispatchEvent(new Event("visibilitychange"));
   assert.equal(calls, 1);
   stop();
@@ -57,8 +57,8 @@ test("failed refreshes retry without dropping existing content or leaking reject
   let calls = 0;
   const stop = startWorkspaceRefresh(async () => { calls++; throw new Error("offline"); });
   t.after(() => { stop(); delete globalThis.document; delete globalThis.window; });
-  t.mock.timers.tick(15000);
+  t.mock.timers.tick(30000);
   await Promise.resolve();
-  t.mock.timers.tick(15000);
+  t.mock.timers.tick(30000);
   assert.equal(calls, 2);
 });

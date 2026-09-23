@@ -124,7 +124,8 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
     source.onmessage = () => { refresh(); void changedRef.current?.().catch(() => {}); };
     source.onerror = () => setLive(false);
     // 읽음·비메시지 변경도 갱신하고 SSE 연결 유실을 복구한다.
-    const timer = setInterval(refresh, 15000);
+    // SSE가 살아 있으면 폴링을 건너뛰어 중복 요청을 없앤다.
+    const timer = setInterval(() => { if (source.readyState !== EventSource.OPEN) refresh(); }, 15000);
     document.addEventListener("visibilitychange", refresh);
     return () => { source.close(); clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, [room !== undefined, endpoint, load]);

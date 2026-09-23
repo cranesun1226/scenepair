@@ -9,10 +9,13 @@ import { AdvertiserWaitlistGate, AdvertiserWelcome, type WaitlistProfile } from 
 import { useWorkspaceRefresh } from "./use-workspace-refresh";
 import { BusinessEntry } from "./business-entry";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
-import { CreatorDiscovery } from "./creator-discovery";
+import dynamic from "next/dynamic";
 import { ChatMain, ChatPanelList, useThreadId } from "./collaboration-workspace";
-import { BusinessRequests } from "./business-requests";
-import { CampaignComposerModal, type CampaignDraftPayload } from "./campaign-composer";
+// 기본 탭이 아닌 무거운 패널·모달은 별도 청크로 나눠 초기 JS를 줄인다.
+const CreatorDiscovery = dynamic(() => import("./creator-discovery").then(module => module.CreatorDiscovery), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
+const BusinessRequests = dynamic(() => import("./business-requests").then(module => module.BusinessRequests), { loading: () => <LoadingBlock label="내 의뢰를 불러오고 있습니다…" /> });
+const CampaignComposerModal = dynamic(() => import("./campaign-composer").then(module => module.CampaignComposerModal));
+import type { CampaignDraftPayload } from "./campaign-composer";
 import { Badge, ConfirmDialog, LoadingBlock, LegalNotice, SectionHeader, Tabs, TabPanel } from "./ui";
 
 import { notifyThreadChange, pushUrlOnce, useUrlTab } from "./use-url-tab";
@@ -45,13 +48,24 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
   useConsumeNotice(notice);
 
   async function reload(signal?: AbortSignal, knownSession?: BusinessSession) {
+    // 승인된 세션은 내 정보와 작업 목록을 병렬로 읽어 왕복을 줄인다.
+    // 미승인 세션의 콘솔 API는 403이므로 대기 퍼널에서는 미리 조회하지 않는다.
+    const speculative = (knownSession ?? session)?.business?.verified;
+    const workspaceTask = speculative ? loadWorkspace(signal).then(
+      () => ({ ok: true as const }),
+      (error: unknown) => ({ ok: false as const, error }),
+    ) : null;
     const me = knownSession || await matchingApi<BusinessSession>("business/auth/me/", undefined, undefined, signal);
     if (signal?.aborted) return;
     if (me.business?.status !== session?.business?.status) { setError(""); setSuccess(""); }
     if (!knownSession) setSession(me);
-    // 미승인 세션의 콘솔 API는 403이므로 대기 퍼널에서는 조회하지 않는다.
     if (me.user && me.business && me.business.verified) {
-      await loadWorkspace(signal);
+      if (workspaceTask) {
+        const settled = await workspaceTask;
+        if (!settled.ok) throw settled.error;
+      } else {
+        await loadWorkspace(signal);
+      }
     }
   }
 
