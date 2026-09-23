@@ -80,7 +80,7 @@ class SlackOperatorAlertTests(TestCase):
 
         first_payload = post.call_args_list[0].kwargs["json"]
         second_payload = post.call_args_list[1].kwargs["json"]
-        self.assertIsNone(first_payload["thread_ts"])
+        self.assertNotIn("thread_ts", first_payload)
         self.assertEqual(second_payload["thread_ts"], "100.001")
         self.assertEqual(first_payload["channel"], "C123OPS")
         serialized = json.dumps([first_payload, second_payload], ensure_ascii=False)
@@ -90,6 +90,7 @@ class SlackOperatorAlertTests(TestCase):
             self.business.representative,
             self.business.login_email,
             self.business.contact_phone,
+            self.business.contact_email,
         ]:
             self.assertNotIn(secret, serialized)
         self.assertNotIn("xoxb-test-secret", serialized)
@@ -144,6 +145,46 @@ class SlackOperatorAlertTests(TestCase):
     @override_settings(
         SLACK_NOTIFICATIONS_ENABLED=True,
         SLACK_BOT_TOKEN="xoxb-test-secret",
+        SLACK_SIGNUP_CHANNEL_ID="C123OPS",
+    )
+    @override_settings(
+        SLACK_NOTIFICATIONS_ENABLED=True,
+        SLACK_BOT_TOKEN="[REDACTED]",
+        SLACK_SIGNUP_CHANNEL_ID="C123OPS",
+    )
+    def test_unexpected_error_fails_one_alert_and_continues_with_others(self):
+        other_user = get_user_model().objects.create_user(username="slack-business-2")
+        other = BusinessAccount.objects.create(
+            user=other_user, login_email="other@example.com"
+        )
+        poisoned = queue_business_alert(
+            self.business,
+            OperatorAlert.Kind.BUSINESS_WAITLIST,
+            self.occurred_at,
+        )
+        healthy = queue_business_alert(
+            other,
+            OperatorAlert.Kind.BUSINESS_WAITLIST,
+            self.occurred_at,
+        )
+        with (
+            patch(
+                "matching.slack._post_message",
+                side_effect=[RuntimeError("boom"), {"ok": True, "ts": "100.009"}],
+            ),
+            patch("matching.slack.sentry_sdk.capture_message") as capture,
+        ):
+            self.assertEqual(dispatch_slack_alerts(), 2)
+        poisoned.refresh_from_db()
+        healthy.refresh_from_db()
+        self.assertEqual(poisoned.status, OperatorAlert.Status.FAILED)
+        self.assertEqual(poisoned.last_error_code, "unexpected_error")
+        self.assertEqual(healthy.status, OperatorAlert.Status.SENT)
+        capture.assert_called_once()
+
+    @override_settings(
+        SLACK_NOTIFICATIONS_ENABLED=True,
+        SLACK_BOT_TOKEN="[REDACTED]",
         SLACK_SIGNUP_CHANNEL_ID="C123OPS",
     )
     def test_failed_event_blocks_later_events_in_the_same_thread(self):

@@ -100,7 +100,7 @@ def _admin_url(alert):
 def _payload(alert, thread_ts):
     title, body = _message_content(alert)
     occurred = timezone.localtime(alert.occurred_at).strftime("%Y-%m-%d %H:%M KST")
-    return {
+    payload = {
         "channel": settings.SLACK_SIGNUP_CHANNEL_ID,
         "client_msg_id": str(alert.pk),
         "text": f"{title}. {body} 발생 시각 {occurred}.",
@@ -121,10 +121,13 @@ def _payload(alert, thread_ts):
                 },
             },
         ],
-        "thread_ts": thread_ts or None,
         "unfurl_links": False,
         "unfurl_media": False,
     }
+    # 스레드 루트는 키를 생략해 최상위 메시지로 보낸다.
+    if thread_ts:
+        payload["thread_ts"] = thread_ts
+    return payload
 
 
 def _retry_after(response):
@@ -229,6 +232,21 @@ def dispatch_slack_alerts():
                 )
                 if alert.status == OperatorAlert.Status.FAILED:
                     _capture_terminal_failure(alert)
+            except Exception:
+                # 손상된 1건이 워커 전체를 멈추지 않게 실패로 남기고 다음으로 간다.
+                alert.status = OperatorAlert.Status.FAILED
+                alert.attempts += 1
+                alert.last_error_code = "unexpected_error"
+                alert.next_attempt_at = None
+                alert.save(
+                    update_fields=[
+                        "status",
+                        "attempts",
+                        "last_error_code",
+                        "next_attempt_at",
+                    ]
+                )
+                _capture_terminal_failure(alert)
             else:
                 alert.status = OperatorAlert.Status.SENT
                 alert.channel_id = str(result.get("channel") or settings.SLACK_SIGNUP_CHANNEL_ID)
