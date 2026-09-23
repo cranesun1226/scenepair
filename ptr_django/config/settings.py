@@ -112,6 +112,54 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASES = {"default": env.db(default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
+# ASGI에서는 영속 연결(CONN_MAX_AGE)을 쓰지 않고 psycopg 풀로 연결을 재사용한다.
+# 풀·타임아웃 값은 환경 변수로만 조절하고 기본값은 단일 DB·소규모 워커 기준이다.
+if "postgresql" in DATABASES["default"].get("ENGINE", ""):
+    DATABASES["default"]["CONN_MAX_AGE"] = 0
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = env.bool("DB_CONN_HEALTH_CHECKS", default=False)
+    db_options = dict(DATABASES["default"].get("OPTIONS", {}))
+    db_options.setdefault("connect_timeout", env.int("DB_CONNECT_TIMEOUT", default=5))
+    statement_timeout = f"-c statement_timeout={env.int('DB_STATEMENT_TIMEOUT_MS', default=30000)}"
+    if db_options.get("options"):
+        db_options["options"] = f"{db_options['options']} {statement_timeout}"
+    else:
+        db_options["options"] = statement_timeout
+    if env.bool("DB_POOL", default=True):
+        db_options.setdefault(
+            "pool",
+            {
+                "min_size": env.int("DB_POOL_MIN_SIZE", default=2),
+                "max_size": env.int("DB_POOL_MAX_SIZE", default=10),
+                "timeout": env.int("DB_POOL_TIMEOUT", default=10),
+            },
+        )
+    DATABASES["default"]["OPTIONS"] = db_options
+
+# 집계 캐시·세션 저장소. REDIS_URL이 비어 있으면 프로세스 내 캐시와 DB 세션으로
+# 동작해 로컬·테스트 기본값을 유지한다.
+REDIS_URL = env("REDIS_URL", default="").strip()
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": REDIS_URL,
+            "OPTIONS": {
+                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+                "SOCKET_CONNECT_TIMEOUT": 2,
+                "SOCKET_TIMEOUT": 2,
+                # Redis 장애는 캐시 미스로 취급하고 DB로 폴백한다. 세션도 DB에
+                # 기록되므로 로그인 상태가 깨지지 않는다.
+                "IGNORE_EXCEPTIONS": True,
+            },
+            "KEY_PREFIX": "porturun",
+            "TIMEOUT": 300,
+        }
+    }
+    SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
+else:
+    CACHES = {
+        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

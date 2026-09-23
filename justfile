@@ -77,12 +77,12 @@ migrate:
     {{ compose }} exec django python manage.py migrate
 
 test-backend: env
-    {{ compose }} up --detach --build --wait --remove-orphans postgres
+    {{ compose }} up --detach --build --wait --remove-orphans postgres redis
     {{ compose }} --profile tools build django-check
     {{ compose }} --profile tools run --rm --no-deps django-check python manage.py test
 
 check-backend: env
-    {{ compose }} up --detach --build --wait --remove-orphans postgres
+    {{ compose }} up --detach --build --wait --remove-orphans postgres redis
     {{ compose }} --profile tools build django-check
     {{ compose }} --profile tools run --rm --no-deps django-check python manage.py check
     {{ compose }} --profile tools run --rm --no-deps django-check python manage.py makemigrations --check --dry-run

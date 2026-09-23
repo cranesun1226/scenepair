@@ -23,6 +23,7 @@ x-backend: &backend
     CSRF_TRUSTED_ORIGINS: ${PUBLIC_SITE_URL:-https://${SITE_HOST}},${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}},${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
     DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY가 필요합니다}
     DATABASE_URL: postgres://porturun:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD가 필요합니다}@postgres:5432/porturun
+    REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     SENTRY_RELEASE: ${RELEASE_TAG}
   stop_grace_period: 90s
   networks: [production]
@@ -48,6 +49,9 @@ services:
       target: runner
       args:
         NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://${SITE_HOST:?SITE_HOST가 필요합니다}}
+        PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://${SITE_HOST:?SITE_HOST가 필요합니다}}
+        INFLUENCER_SITE_URL: ${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}}
+        ADVERTISER_SITE_URL: ${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
         API_ORIGIN: http://${BACKEND_HOST:?BACKEND_HOST가 필요합니다}:8000
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
         NEXT_PUBLIC_SENTRY_ENVIRONMENT: ${NEXT_PUBLIC_SENTRY_ENVIRONMENT:-}

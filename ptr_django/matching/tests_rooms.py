@@ -10,7 +10,6 @@ from unittest.mock import patch
 from asgiref.sync import sync_to_async
 from django.contrib import admin
 from django.contrib.auth import get_user_model
-from django.contrib.sessions.models import Session
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import (
     AsyncClient,
@@ -22,6 +21,7 @@ from django.test import (
 )
 from django.utils import timezone
 
+from accounts.services import invalidate_sessions
 from creators import google
 from creators.models import Channel, CreatorProfile, OAuthGrant, Video
 
@@ -960,10 +960,9 @@ class RoomEventTests(TransactionTestCase):
         Message.objects.create(offer=self.offer, side="operator", text="첫 메시지")
         sync = Client(HTTP_HOST="testserver")
         sync.force_login(self.creator_user)
-        session_key = sync.cookies["porturun_influencer_session"].value
 
         def invalidate_and_post():
-            Session.objects.filter(session_key=session_key).delete()
+            invalidate_sessions(self.creator_user.pk)
             Message.objects.create(offer=self.offer, side="operator", text="로그아웃 후 비밀")
 
         async def scenario():

@@ -1,14 +1,17 @@
 """통합 가입의 보존·검증·세션 경계 및 첫 이용의 멱등성을 검증한다."""
 
+from importlib import import_module
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.contrib.sessions.backends.db import SessionStore
 from django.test import Client, override_settings
 
 from matching.admin import BusinessReviewForm
 from matching.models import BusinessAccount, ContactPreference, OperatorAlert
 from matching.tests_business_auth import EMAIL, PASSWORD, BusinessAuthTests
+
+SessionStore = import_module(settings.SESSION_ENGINE).SessionStore
 
 APPLICATION = {
     "name": "테스트 광고주", "website": "https://example.com", "representative": "테스트 담당자",
