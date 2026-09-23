@@ -113,9 +113,9 @@ class MemberAdmin(ConfirmActionMixin, BaseUserAdmin):
         elif obj.is_staff:
             labels.append(("운영자", "primary"))
         if hasattr(obj, "businessaccount"):
-            labels.append(("기업", "neutral"))
+            labels.append(("광고주", "neutral"))
         if hasattr(obj, "creatorprofile"):
-            labels.append(("크리에이터", "neutral"))
+            labels.append(("인플루언서", "neutral"))
         if not labels:
             labels.append(("일반 회원", "neutral"))
         return format_html(

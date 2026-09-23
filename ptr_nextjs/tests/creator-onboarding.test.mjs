@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = file => readFileSync(join(root, file), "utf8");
 
 const session = overrides => ({
-  user: { name: "유튜버" },
+  user: { name: "인플루언서" },
   verified: true,
   verified_channel_count: 1,
   matching_onboarded: false,
@@ -23,7 +23,7 @@ const session = overrides => ({
 
 const channel = (id, status) => ({ id, status, metadata: {} });
 
-test("온보딩 모달은 인증된 미등록자에게만 콘솔 준비 후 표시된다", () => {
+test("온보딩 화면은 인증된 미등록자에게만 콘솔 준비 후 표시된다", () => {
   assert.equal(needsMatchingOnboarding(session({}), { ready: true, connecting: false }), true);
   assert.equal(needsMatchingOnboarding(session({ matching_onboarded: true }), { ready: true, connecting: false }), false);
   assert.equal(needsMatchingOnboarding(session({ matching_setup: true }), { ready: true, connecting: false }), false);
@@ -50,33 +50,22 @@ test("조건을 불러온 채널과 선택 채널이 같을 때만 저장을 허
   assert.equal(onboardingProfileReady("", ""), false);
 });
 
-test("온보딩 모달은 닫을 수 없고 조건 저장만 둔다", () => {
+test("조건 등록은 별도 화면이며 실패 복구와 계정 이동을 제공한다", () => {
   const source = read("src/components/creator-onboarding.tsx");
-  assert.match(source, /dialog-overlay dialog-overlay--centered/);
-  assert.match(source, /role="dialog" aria-modal="true"/);
+  assert.match(source, /EnrollmentLayout role="creator" step=\{2\}/);
   assert.match(source, /ph-no-capture/);
   assert.match(source, /PplPriceRows/);
-  assert.match(source, /matching\/channels\/.*\/profile\/save\//);
-  assert.match(source, /setPrices\(\{\}\); setProfileChannelId\(""\)/);
   assert.match(source, /onboardingProfileReady\(channelId, profileChannelId\)/);
   assert.match(source, /다시 불러오기/);
-  assert.match(source, /if \(!onboardingProfileReady\(channelId, profileChannelId\) \|\| loading\) return/);
-  assert.match(source, /useDialog\(true\)/);
-  assert.match(source, /onCancel=\{event => event.preventDefault\(\)\}/);
-  assert.match(read("src/app/globals.css"), /\.dialog-overlay--centered \{[^}]*align-items: center;/);
-  assert.doesNotMatch(source, /dialog-close/);
-  assert.doesNotMatch(source, /onClose/);
-  assert.doesNotMatch(source, /Escape/);
-  assert.doesNotMatch(source, /GateAccountActions/);
-  assert.doesNotMatch(source, /로그아웃/);
-  assert.doesNotMatch(source, /탈퇴/);
+  assert.match(source, /GateAccountActions/);
+  assert.doesNotMatch(source, /<dialog|useDialog/);
 });
 
-test("크리에이터 콘솔은 온보딩 대상에게 뒤 화면을 잠그고 모달을 올린다", () => {
+test("인플루언서는 온보딩 완료 후 탐색으로 이동한다", () => {
   const source = read("src/components/creator-app.tsx");
   assert.match(source, /needsMatchingOnboarding\(session/);
   assert.match(source, /onboardingChannelId\(channels, selected\)/);
-  assert.match(source, /<CreatorOnboardingModal/);
-  assert.match(source, /inert=\{showOnboarding\}/);
-  assert.match(source, /auth\/me\//);
+  assert.match(source, /showOnboarding \? <CreatorOnboarding/);
+  assert.match(source, /!showOnboarding && !connecting/);
+  assert.match(source, /async function refreshSession\(\)[\s\S]*?setTab\("market"\)/);
 });

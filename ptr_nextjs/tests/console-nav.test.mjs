@@ -29,7 +29,7 @@ test("탭 메타데이터 조회와 소속 판별이 동작한다", () => {
   assert.equal(consoleTabMeta("business", "creators")?.label, "탐색");
   assert.equal(consoleTabMeta("business", "requests"), undefined);
   assert.equal(consoleTabMeta("creator", "channel")?.label, "채널");
-  assert.equal(consoleTabMeta("business", "company")?.label, "기업");
+  assert.equal(consoleTabMeta("business", "company")?.label, "광고");
   assert.equal(consoleTabMeta("creator", "company"), undefined);
   assert.equal(isConsoleTab("business", "settings"), true);
   assert.equal(isConsoleTab("creator", "unknown"), false);

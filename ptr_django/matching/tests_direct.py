@@ -38,7 +38,7 @@ class DirectSafetyTests(TestCase):
         self.other = get_user_model().objects.create_user(username="direct-other-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="검증기업",
+            name="검증광고주",
             website="https://brand.example.com",
             representative="검증 담당자",
             login_email="manager@brand.example.com",
@@ -267,7 +267,7 @@ class DirectSafetyTests(TestCase):
             self.creator, "/api/matching/blocks/", {"offer_id": str(self.offer.pk)}
         )
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["block"]["display"], "검증기업")
+        self.assertEqual(response.json()["block"]["display"], "검증광고주")
         self.assertTrue(blocked_between(self.creator_user.pk, self.brand_user.pk))
         self.assertTrue(blocked_between(self.brand_user.pk, self.creator_user.pk))
         self.assertFalse(blocked_between(self.creator_user.pk, self.creator_user.pk))
@@ -356,7 +356,7 @@ class DirectMarketTests(TestCase):
         self.creator_user = get_user_model().objects.create_user(username="market-creator-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="지원형기업",
+            name="지원형광고주",
             website="https://market.example.com",
             representative="지원 담당자",
             login_email="manager@market.example.com",
@@ -483,18 +483,18 @@ class DirectMarketTests(TestCase):
         kinds = sorted(item["kind"] for item in payload["items"])
         self.assertEqual(kinds, ["campaign", "company"])
         item = next(entry["campaign"] for entry in payload["items"] if entry["kind"] == "campaign")
-        self.assertEqual(item["company_name"], "지원형기업")
+        self.assertEqual(item["company_name"], "지원형광고주")
         self.assertEqual(item["company_verification"], "승인 완료")
         self.assertNotIn("manager@market.example.com", json.dumps(item))
         self.assertIsNone(item["my_application"])
         company = next(entry["company"] for entry in payload["items"] if entry["kind"] == "company")
-        self.assertEqual(company["name"], "지원형기업")
+        self.assertEqual(company["name"], "지원형광고주")
         self.assertNotIn("manager@market.example.com", json.dumps(company))
         self.assertEqual(
             self.creator.get("/api/matching/discover/?keyword=없는키워드").json()["total"], 0
         )
         pricey = self.creator.get("/api/matching/discover/?budget_min=5000000").json()
-        # 미공개 캠페인의 예산으로는 기업도 매칭되지 않는다. 공개해야 양쪽에 뜬다.
+        # 미공개 캠페인의 예산으로는 광고주도 매칭되지 않는다. 공개해야 양쪽에 뜬다.
         self.assertEqual(pricey["items"], [])
         hidden.published_at = timezone.now()
         hidden.save()
@@ -517,7 +517,7 @@ class DirectMarketTests(TestCase):
     def test_own_business_campaign_is_excluded(self):
         business = BusinessAccount.objects.create(
             user=self.creator_user,
-            name="겸직기업",
+            name="겸직광고주",
             website="https://dual.example.com",
             representative="겸직 담당자",
             status="REVIEW_APPROVED",
@@ -838,7 +838,7 @@ class DirectNegotiationTests(TestCase):
         self.creator_user = get_user_model().objects.create_user(username="deal-creator-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="협의기업",
+            name="협의광고주",
             website="https://deal.example.com",
             representative="협의 담당자",
             login_email="manager@deal.example.com",
@@ -908,11 +908,11 @@ class DirectNegotiationTests(TestCase):
     def test_propose_terms_both_sides_and_confirm(self):
         offer = self.prepare_selected()
         response = self.offer_action(
-            self.brand, offer.pk, {"action": "propose_terms", "final_terms": "기업 제안 조건"}
+            self.brand, offer.pk, {"action": "propose_terms", "final_terms": "광고주 제안 조건"}
         )
         self.assertEqual(response.status_code, 200)
         offer.refresh_from_db()
-        self.assertEqual((offer.final_terms, offer.terms_version), ("기업 제안 조건", 1))
+        self.assertEqual((offer.final_terms, offer.terms_version), ("광고주 제안 조건", 1))
         self.assertTrue(offer.messages.filter(payload__card="terms").exists())
         self.assertEqual(
             self.offer_action(
@@ -1007,13 +1007,13 @@ class DirectNegotiationTests(TestCase):
         CollaborationPrice.objects.filter(profile__channel=self.channel).delete()
         self.assertEqual(
             self.offer_action(
-                self.brand, offer.pk, {"action": "propose_terms", "final_terms": "기업 재제안"}
+                self.brand, offer.pk, {"action": "propose_terms", "final_terms": "광고주 재제안"}
             ).status_code,
             400,
         )
         self.assertEqual(
             self.offer_action(
-                self.creator, offer.pk, {"action": "propose_terms", "final_terms": "유튜버 재제안"}
+                self.creator, offer.pk, {"action": "propose_terms", "final_terms": "인플루언서 재제안"}
             ).status_code,
             400,
         )
@@ -1215,7 +1215,7 @@ class DirectSeparationTests(TestCase):
         self.creator_user = get_user_model().objects.create_user(username="split-creator-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="분리기업",
+            name="분리광고주",
             website="https://split.example.com",
             representative="분리 담당자",
             login_email="manager@split.example.com",
@@ -1448,7 +1448,7 @@ class DirectTrustTests(TestCase):
         self.creator_user = get_user_model().objects.create_user(username="trust-creator-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="신뢰기업",
+            name="신뢰광고주",
             website="https://trust.example.com",
             representative="신뢰 담당자",
             login_email="manager@trust.example.com",

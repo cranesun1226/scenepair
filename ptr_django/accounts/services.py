@@ -1,9 +1,12 @@
 """카카오 연결해제와 회원 탈퇴의 정리 로직을 한곳에서 관리한다."""
 
 import uuid
+from importlib import import_module
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
+from django.core.cache import caches
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
@@ -28,14 +31,23 @@ WITHDRAWN_PREFIX = "withdrawn:"
 
 def invalidate_sessions(user_id):
     # 전수 스캔이라 세션이 크게 늘면 유저별 세션 목록으로 교체한다.
+    # cached_db 세션은 DB 행과 캐시 항목을 함께 지워야 로그아웃이 즉시 반영된다.
+    store = import_module(settings.SESSION_ENGINE).SessionStore()
+    cache = caches[settings.SESSION_CACHE_ALIAS]
+    prefix = getattr(store, "cache_key_prefix", "")
+    cache_keys = []
     for session in Session.objects.all().iterator():
         if str(session.get_decoded().get("_auth_user_id", "")) == str(user_id):
+            if prefix:
+                cache_keys.append(prefix + session.session_key)
             session.delete()
+    if cache_keys:
+        cache.delete_many(cache_keys)
 
 
 def unlink_cleanup(user):
     """연결해제 정리. 세션·수집·연락처는 지우고 거래 골격은 남긴다.
-    카카오 연결은 인플루언서 전용이므로 기업 기록은 건드리지 않는다."""
+    카카오 연결은 인플루언서 전용이므로 광고주 기록은 건드리지 않는다."""
     from creators.models import Channel, PendingConnection
 
     invalidate_sessions(user.pk)
@@ -55,7 +67,7 @@ def unlink_cleanup(user):
 
 
 def anonymize_for_withdrawal(user):
-    """탈퇴 추가 정리. 알림·문서·기업 식별 정보를 지우고 거래 골격만 남긴다."""
+    """탈퇴 추가 정리. 알림·문서·광고주 식별 정보를 지우고 거래 골격만 남긴다."""
     KakaoAttempt.objects.filter(user=user).delete()
     Notification.objects.filter(user=user).delete()
     QuickPhrase.objects.filter(user=user).delete()
@@ -73,7 +85,7 @@ def anonymize_for_withdrawal(user):
     )
     CollaborationPrice.objects.filter(profile__channel__user=user).delete()
     for business in BusinessAccount.objects.filter(user=user):
-        business.name = "탈퇴한 기업"
+        business.name = "탈퇴한 광고주"
         business.website = ""
         business.representative = ""
         business.login_email = ""

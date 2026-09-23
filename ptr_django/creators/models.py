@@ -1,4 +1,4 @@
-"""유튜버 로그인, 채널 승인과 수집 작업을 보존한다."""
+"""인플루언서 로그인, 채널 승인과 수집 작업을 보존한다."""
 
 import uuid
 
@@ -18,8 +18,8 @@ class CreatorProfile(models.Model):
         return f"{self.user} · 유튜브 프로필"
 
     class Meta:
-        verbose_name = "크리에이터 동의"
-        verbose_name_plural = "크리에이터 동의"
+        verbose_name = "인플루언서 동의"
+        verbose_name_plural = "인플루언서 동의"
 
 
 class OAuthAttempt(models.Model):
@@ -123,6 +123,10 @@ class Channel(models.Model):
     class Meta:
         verbose_name = "유튜브 채널"
         verbose_name_plural = "유튜브 채널"
+        # 디렉터리·매칭 자격은 연결 상태로 먼저 거른다.
+        indexes = [
+            models.Index(fields=["status"], name="channel_status"),
+        ]
 
 
 class Video(models.Model):

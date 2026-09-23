@@ -9,7 +9,7 @@ const read = file => readFileSync(join(root, file), "utf8");
 
 const globalsCss = read("src/app/globals.css");
 
-test("크리에이터 대시보드는 모바일 우선으로 쌓인다", () => {
+test("인플루언서 대시보드는 모바일 우선으로 쌓인다", () => {
   assert.match(globalsCss, /\.channel-summary \{[^}]*flex-direction: column;/);
   assert.match(globalsCss, /\.dashboard-controls \{ display: flex; flex-direction: column;/);
   assert.match(globalsCss, /\.sync-line \{ display: flex; flex-direction: column;/);
@@ -22,7 +22,7 @@ test("크리에이터 대시보드는 모바일 우선으로 쌓인다", () => {
   assert.match(globalsCss, /@media \(min-width: 641px\) \{[\s\S]*?\.channel-manage-row \{ flex-direction: row;/);
 });
 
-test("크리에이터 탐색·매칭 카드는 좁은 화면에서 한 열로 둔다", () => {
+test("인플루언서 탐색·매칭 카드는 좁은 화면에서 한 열로 둔다", () => {
   assert.match(globalsCss, /\.market-keyword-search \{[^}]*flex: 1 1 100%;/);
   assert.match(globalsCss, /\.creator-market \.market-back \{ display: inline-flex; width: 100%;/);
   assert.match(globalsCss, /\.matching-card \{[^}]*padding: 24px 0;/);
@@ -31,7 +31,7 @@ test("크리에이터 탐색·매칭 카드는 좁은 화면에서 한 열로 �
   assert.match(globalsCss, /\.channel-confirm > \.button \{ width: 100%;/);
 });
 
-test("크리에이터 선택자는 하드코딩 색 대신 토큰을 쓴다", () => {
+test("인플루언서 선택자는 하드코딩 색 대신 토큰을 쓴다", () => {
   assert.match(globalsCss, /\.metric \{[^}]*border-top: 1px solid var\(--line\);/);
   assert.match(globalsCss, /\.report-note strong \{ color: var\(--warn\);/);
   assert.match(globalsCss, /td a \{ text-decoration-color: var\(--line-strong\);/);
@@ -40,7 +40,7 @@ test("크리에이터 선택자는 하드코딩 색 대신 토큰을 쓴다", ()
   assert.doesNotMatch(globalsCss, /\.report-note strong \{[^}]*#90621c/);
 });
 
-test("크리에이터 화면은 공용 머리말·빈 상태를 재사용한다", () => {
+test("인플루언서 화면은 공용 머리말·빈 상태를 재사용한다", () => {
   for (const file of ["src/components/creator-app.tsx", "src/components/creator-reports.tsx", "src/components/creator-matching.tsx", "src/components/creator-discovery.tsx", "src/components/discover-feed.tsx"]) {
     const source = read(file);
     assert.match(source, /EmptyState/, `${file}에 EmptyState가 없다`);

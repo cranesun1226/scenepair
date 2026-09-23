@@ -9,6 +9,7 @@ from matching.services import (
     housekeeping,
     refresh_publications,
 )
+from matching.slack import dispatch_slack_alerts
 
 
 class Command(BaseCommand):
@@ -21,6 +22,7 @@ class Command(BaseCommand):
         while True:
             housekeeping()
             dispatch_notifications()
+            dispatch_slack_alerts()
             refresh_publications()
             if options["once"]:
                 return

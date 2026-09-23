@@ -266,7 +266,7 @@ def callback(request):
             if identity["phone"] and not preference.phone:
                 preference.phone, preference.phone_source = identity["phone"], "kakao"
             preference.save()
-            # 카카오가 이메일을 주지 않은 로그인은 기존 기업 연락 이메일을 유지한다.
+            # 카카오가 이메일을 주지 않은 로그인은 기존 광고주 연락 이메일을 유지한다.
             if identity["email"]:
                 BusinessAccount.objects.filter(user=user).update(
                     login_email=preference.email

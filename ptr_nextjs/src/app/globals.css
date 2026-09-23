@@ -460,7 +460,7 @@ td a { text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
 .channel-description summary { cursor: pointer; width: fit-content; }
 .daily-details summary { width: fit-content; }
 .channel-description p { white-space: pre-wrap; overflow-wrap: anywhere; }
-/* 기업 인증과 비공개 운영 매칭 */
+/* 광고주 인증과 비공개 운영 매칭 */
 .matching-section { margin-block: 36px 48px; }
 .matching-section h2, .creator-matching h2 { margin: 0; font-size: 22px; letter-spacing: -.03em; }
 @media (min-width: 641px) {
@@ -965,8 +965,6 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 /* 매칭 조건 머리말: 기존 설명 문단의 리듬을 유지한다. */
 .creator-matching > .section-header { margin-bottom: 24px; }
 .legal-notice { margin-block: 12px; }
-.legal-notice summary { cursor: pointer; width: fit-content; }
-.legal-notice[open] summary { margin-bottom: 8px; }
 
 /* 터치·확대에서도 제어가 잘리지 않도록 한다. */
 button, input, textarea, select { max-width: 100%; }

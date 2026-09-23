@@ -4,6 +4,7 @@ x-django-environment: &django-environment
   DEBUG: "True"
   DJANGO_SECRET_KEY: porturun-local-development-only
   DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
   ALLOWED_HOSTS: localhost,127.0.0.1,django,next
   CSRF_TRUSTED_ORIGINS: http://localhost:3100,http://localhost:3200
   PUBLIC_SITE_URL: http://localhost:3000
@@ -33,6 +34,9 @@ x-django-environment: &django-environment
   EMAIL_USE_TLS: ${EMAIL_USE_TLS:-True}
   EMAIL_USE_SSL: ${EMAIL_USE_SSL:-False}
   DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-noreply@porturun.com}
+  SLACK_NOTIFICATIONS_ENABLED: ${SLACK_NOTIFICATIONS_ENABLED:-False}
+  SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+  SLACK_SIGNUP_CHANNEL_ID: ${SLACK_SIGNUP_CHANNEL_ID:-}
 
 x-django-container: &django-container
   build:
@@ -80,6 +84,8 @@ services:
   postgres:
     image: postgres:17
     init: true
+    # 쿼리별 통계를 pg_stat_statements로 모으고 500ms 이상은 슬로우 로그에 남긴다.
+    command: postgres -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all -c log_min_duration_statement=500
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-porturun}
       POSTGRES_USER: ${POSTGRES_USER:-porturun}
@@ -95,6 +101,20 @@ services:
       retries: 12
       start_period: 5s
     stop_grace_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    init: true
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    stop_grace_period: 10s
 
   django:
     <<: *django-service
@@ -168,5 +188,6 @@ services:
 
 volumes:
   pgdata:
+  redisdata:
   next_node_modules:
   next_cache:

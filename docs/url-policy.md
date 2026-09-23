@@ -11,15 +11,15 @@
 | 파라미터 | 분류 | 소유 탭 | 값 형식 |
 |---|---|---|---|
 | `tab` | 내비게이션 | 전체 | 역할별 탭 키 |
-| `companyTab` | 선호 | 기업 `company` | `info` \| `requests` |
-| `channelTab` | 선호 | 크리에이터 `channel` | `profile` \| `overview` \| `audience` \| `videos` \| `manage` |
+| `companyTab` | 선호 | 광고주 `company` | `info` \| `requests` |
+| `channelTab` | 선호 | 인플루언서 `channel` | `profile` \| `overview` \| `audience` \| `videos` \| `manage` |
 | `thread` | 선택 | 양쪽 `workspace` | `offer:<uuid>` |
-| `request` | 선택 | 기업 `company` | `<uuid>` |
-| `opportunity` | 선택 | 크리에이터 `market` | `campaign:<uuid>` \| `company:<id>` |
-| `creator` | 선택 | 기업 `creators` | `<channelUuid>:<pplType>` |
-| `q`·`ppl`·`min`·`max`·`sort`·`hide`·`page` | 선호 | 크리에이터 `market` | 검색어·PPL 다중·금액·정렬·진행중제외·1-based 페이지 |
-| `q`·`ppl`·`min`·`max`·`sort`·`page`·`campaign` | 선호 | 기업 `creators` | 검색어·PPL 다중·보수·정렬·1-based 페이지·제안 캠페인 |
-| `channel`·`period` | 선호 | 크리에이터 `channel` | 선택 채널·분석 기간(28·90·365, 기본 28) |
+| `request` | 선택 | 광고주 `company` | `<uuid>` |
+| `opportunity` | 선택 | 인플루언서 `market` | `campaign:<uuid>` \| `company:<id>` |
+| `creator` | 선택 | 광고주 `creators` | `<channelUuid>:<pplType>` |
+| `q`·`ppl`·`min`·`max`·`sort`·`hide`·`page` | 선호 | 인플루언서 `market` | 검색어·PPL 다중·금액·정렬·진행중제외·1-based 페이지 |
+| `q`·`ppl`·`min`·`max`·`sort`·`page`·`campaign` | 선호 | 광고주 `creators` | 검색어·PPL 다중·보수·정렬·1-based 페이지·제안 캠페인 |
+| `channel`·`period` | 선호 | 인플루언서 `channel` | 선택 채널·분석 기간(28·90·365, 기본 28) |
 | `notice` | 일회성 | 전체 | 소비 후 즉시 삭제 |
 | `select` | 일회성 | 메인 | 존재하면 역할 자동 이동을 건너뛰고 선택 화면 표시 |
 
@@ -44,7 +44,7 @@ origin 중 하나로 시작할 때만 허용하고, 아니면 메인 `/`로 돌�
 - 탐색 필터 변경: `replaceState`. 페이지 단독 이동: `pushState`로 뒤로가기에
   남긴다. 필터·페이지는 선호라 탭을 옮겨도 유지하고 복귀 시 복원한다.
 - 목록→상세 진입(탐색 상세, 채팅방 첫 선택): `pushState`.
-  상세→상세 이동(기업↔캠페인 드릴, 채팅방 갈아타기): `replaceState`.
+  상세→상세 이동(광고주↔캠페인 드릴, 채팅방 갈아타기): `replaceState`.
   좌측 패널의 채팅 선택도 같은 규칙을 따른다. 다른 탭에서
   선택하면 탭 이동·선택 설정을 한 번에 조합해 단일 `push`로
   이동하고, 채팅 탭 안에서 방을 갈아타면 `replaceState`로

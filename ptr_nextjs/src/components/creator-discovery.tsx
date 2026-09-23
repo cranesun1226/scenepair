@@ -211,7 +211,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
         business_note: note.trim(),
       });
       setRange({ min: "", max: "" }); setNote("");
-      setSuccess("크리에이터에게 직접 제안을 보냈습니다. 응답이 오면 채팅에서 이어서 협의합니다.");
+      setSuccess("인플루언서에게 직접 제안을 보냈습니다. 응답이 오면 채팅에서 이어서 협의합니다.");
       setSuccessOffer(result.offer.id);
       await reload();
       setDetailRetry(previous => previous + 1);
@@ -223,7 +223,7 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
   return <section ref={sectionRef} className={`creator-market${detailOpen ? " market-detail-open" : ""}`} aria-label="탐색">
     {error ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅에서 이어하기</button> : null}</div> : null}
-    {!detailOpen ? <SectionHeader title="크리에이터 탐색" /> : null}
+    {!detailOpen ? <SectionHeader title="인플루언서 탐색" /> : null}
     <form className="market-filters" hidden={detailOpen} role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
       <div className="market-keyword-search"><label className="filter-keyword">검색<input value={keyword} disabled={busy} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="채널명" /></label><button className="button quiet" type="submit" disabled={busy}>검색</button></div>
       <details className="market-filter-options">
@@ -238,19 +238,19 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
       </details>
       <Select id="discovery-ordering" label="정렬" value={ordering} disabled={busy} onChange={value => { setOrdering(value); resetPage(); }} options={DISCOVERY_ORDERINGS} />
     </form>
-    {!creators.length && loading ? <p role="status">크리에이터를 불러오고 있습니다…</p> : detailOpen ? <>
+    {!creators.length && loading ? <p role="status">인플루언서를 불러오고 있습니다…</p> : detailOpen ? <>
       {!detail ? <article className="matching-card market-detail ph-no-capture">
-        <button type="button" className="button quiet market-back" onClick={event => closeDetail(event.detail)}>← 크리에이터 목록</button>
-        {detailError ? <><p role="alert" className="notice">{detailError}</p><button className="button quiet" onClick={() => setDetailRetry(previous => previous + 1)}>상세 다시 불러오기</button></> : <p role="status">크리에이터 상세를 불러오고 있습니다…</p>}
+        <button type="button" className="button quiet market-back" onClick={event => closeDetail(event.detail)}>← 인플루언서 목록</button>
+        {detailError ? <><p role="alert" className="notice">{detailError}</p><button className="button quiet" onClick={() => setDetailRetry(previous => previous + 1)}>상세 다시 불러오기</button></> : <p role="status">인플루언서 상세를 불러오고 있습니다…</p>}
       </article> : <article className="matching-card market-detail ph-no-capture">
-        <button type="button" className="button quiet market-back" disabled={busy} onClick={event => closeDetail(event.detail)}>← 크리에이터 목록</button>
+        <button type="button" className="button quiet market-back" disabled={busy} onClick={event => closeDetail(event.detail)}>← 인플루언서 목록</button>
         <div className="card-heading"><div className="channel-identity">{detail.thumbnail ? <img className="channel-thumbnail" src={detail.thumbnail} alt="" width={52} height={52} /> : null}<div><p className="eyebrow">{creatorReputationLabel(detail.reputation)}</p><h3>{detail.title}</h3></div></div><Badge tone="info">{detailBadge}</Badge></div>
         <p>{detail.country ? countryLabel(detail.country) : "국가 미설정"} · 구독자 {detail.subscriber_count == null ? "비공개 또는 미제공" : `${number(detail.subscriber_count)}명`} · 공개 영상 {number(detail.video_count)}개 · 누적 조회수 {number(detail.view_count)}회{detail.avg_views != null ? ` · 최근 영상 평균 조회수 ${number(detail.avg_views)}회` : ""}</p>
         <dl className="detail-list">{detail.prices.map(price => <div key={price.ppl_type}><dt>{price.ppl_type_label}</dt><dd className="preserve-text">확정가 {feeWonLabel(price.price)}{price.cpv != null ? ` · 예상 CPV ${cpvLabel(price.cpv)}` : ""}</dd></div>)}</dl>
         <p className="small-muted">예상 CPV는 확정가 ÷ 최근 영상 평균 조회수이며{detail.avg_views != null ? ` (평균 ${number(detail.avg_views)}회)` : ""} 향후 광고 성과를 보장하지 않습니다.</p>
         {detail.youtube_id ? <a href={`https://www.youtube.com/channel/${encodeURIComponent(detail.youtube_id)}`} target="_blank" rel="noreferrer">YouTube 채널 보기 ↗</a> : null}
-        {proposed ? <div role="status" className="setup-notice notice-action"><span>제안 상태: {proposal!.status_label} · 채팅에서 크리에이터와 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${proposal!.offer_id}`)}>채팅에서 이어하기</button></div> : !proposable.length ? <p className="setup-notice">제안하려면 먼저 내 의뢰에서 캠페인을 만들어 주세요.</p> : <form className="matching-form" onSubmit={submit}>
-          <h4>{detail.my_proposal ? "다시 제안하기" : "이 크리에이터에게 제안하기"}</h4>
+        {proposed ? <div role="status" className="setup-notice notice-action"><span>제안 상태: {proposal!.status_label} · 채팅에서 인플루언서와 이어서 협의하세요.</span><button className="button primary" type="button" onClick={() => onOpenThread(`offer:${proposal!.offer_id}`)}>채팅에서 이어하기</button></div> : !proposable.length ? <p className="setup-notice">제안하려면 먼저 내 의뢰에서 캠페인을 만들어 주세요.</p> : <form className="matching-form" onSubmit={submit}>
+          <h4>{detail.my_proposal ? "다시 제안하기" : "이 인플루언서에게 제안하기"}</h4>
           <Select id="discovery-propose-campaign" label="제안 캠페인" value={campaignId} disabled={busy} onChange={setCampaignId} options={proposable.map(campaign => ({ value: campaign.id, label: campaign.title || campaign.brand }))} placeholder="캠페인 선택" />
           <Select id="discovery-propose-type" label="관심 PPL 유형" value={proposeType} disabled={busy} onChange={setProposeType} options={detail.prices.map(price => ({ value: price.ppl_type, label: `${price.ppl_type_label} · ${feeWonLabel(price.price)}` }))} />
           <FeeRangePicker key={`${selected}:${campaignId}`} label="제안 보수 범위" value={range} onChange={setRange} disabled={busy} />
@@ -259,11 +259,11 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
           <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>{busy ? "제안 중…" : "제안하기"}</button></div>
         </form>}
       </article>}
-    </> : creators.length ? <div className={`market-list${loading ? " is-updating" : ""}`} role="group" aria-label="협업 가능 크리에이터 목록" aria-busy={loading || undefined}>
+    </> : creators.length ? <div className={`market-list${loading ? " is-updating" : ""}`} role="group" aria-label="협업 가능 인플루언서 목록" aria-busy={loading || undefined}>
       {loading ? <p role="status" className="small-muted">목록을 갱신하고 있습니다…</p> : null}
       <p className="small-muted" ref={countRef} tabIndex={-1}>유형별 협업 조건 {number(total)}건</p>
       {creators.map(row => <button key={rowKey(row)} type="button" disabled={busy} data-market-key={rowKey(row)} className="market-item market-item--with-thumb" onClick={event => pick(row, event.detail)}>
-        {row.thumbnail ? <img className="channel-thumbnail market-row-thumb" src={row.thumbnail} alt="" width={40} height={40} /> : <span className="market-row-thumb" aria-hidden="true" />}
+        {row.thumbnail ? <img className="channel-thumbnail market-row-thumb" src={row.thumbnail} alt="" width={40} height={40} loading="lazy" decoding="async" /> : <span className="market-row-thumb" aria-hidden="true" />}
         <span className="market-row-main">
           <strong><Badge tone="info">{row.ppl_type_label}</Badge> {row.title}</strong>
           <small>{row.subscriber_count == null ? "구독자 비공개" : `구독자 ${number(row.subscriber_count)}명`} · {creatorReputationLabel(row.reputation)}</small>
@@ -274,11 +274,11 @@ export function CreatorDiscovery({ campaigns, csrf, onChanged, onOpenThread }: {
           {row.my_proposal ? <em>제안 상태: {row.my_proposal.status_label}</em> : null}
         </span>
       </button>)}
-      <nav className="market-pagination" aria-label="크리에이터 페이지">
+      <nav className="market-pagination" aria-label="인플루언서 페이지">
         <button className="button quiet" disabled={busy || offset === 0} onClick={() => goPage(offset - PAGE_SIZE)}>이전</button>
         <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>
         <button className="button quiet" disabled={busy || offset + PAGE_SIZE >= total} onClick={() => goPage(offset + PAGE_SIZE)}>다음</button>
       </nav>
-    </div> : error ? <div className="failure-state" role="alert"><h2>목록을 불러오지 못했습니다</h2><p>잠시 후 다시 시도해 주세요.</p><div className="empty-actions"><button className="button primary" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button></div></div> : <EmptyState title="조건에 맞는 크리에이터가 없습니다" description={offset > 0 ? undefined : "새 크리에이터가 협업에 참여하면 이곳에 표시됩니다."} actions={offset > 0 ? <button className="button quiet" onClick={() => goPage(0)}>첫 페이지로</button> : undefined} />}
+    </div> : error ? <div className="failure-state" role="alert"><h2>목록을 불러오지 못했습니다</h2><p>잠시 후 다시 시도해 주세요.</p><div className="empty-actions"><button className="button primary" onClick={() => setRetry(previous => previous + 1)}>다시 불러오기</button></div></div> : <EmptyState title="조건에 맞는 인플루언서가 없습니다" description={offset > 0 ? undefined : "새 인플루언서가 협업에 참여하면 이곳에 표시됩니다."} actions={offset > 0 ? <button className="button quiet" onClick={() => goPage(0)}>첫 페이지로</button> : undefined} />}
   </section>;
 }

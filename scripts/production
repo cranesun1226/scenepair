@@ -99,6 +99,7 @@ verify_release() {
     [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || { echo '릴리스 태그가 전체 SHA가 아닙니다.' >&2; return 1; }
     "${base[@]}" ps --status running --services | grep -qx caddy
     "${base[@]}" ps --status running --services | grep -qx postgres
+    "${base[@]}" ps --status running --services | grep -qx redis
     for service in django next gateway youtube-worker matching-worker; do
         name="$DEPLOY_PROJECT-$slot-$service-1"
         [[ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ]] || { echo "중지된 서비스: $name" >&2; return 1; }
@@ -190,7 +191,7 @@ rollback_on_error() {
 
 deploy() {
     check_prerequisites
-    "${base[@]}" up -d --wait postgres
+    "${base[@]}" up -d --wait postgres redis
     old_slot=$(active_slot)
     [[ "$old_slot" = legacy || "$old_slot" = blue || "$old_slot" = green ]] || { echo '활성 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
     old_upstream=gateway

@@ -74,7 +74,7 @@ class RollingMigrationTests(TransactionTestCase):
             user = old.get_model("auth", "User").objects.create(username="rolling-old")
             channel = old.get_model("creators", "Channel").objects.create(user_id=user.pk, youtube_id="rolling-test", next_sync_at=timezone.now())
             old.get_model("creators", "Video").objects.create(channel_id=channel.pk, youtube_id="rolling-video", metadata={"view_count": "123"}, fetched_at=timezone.now())
-            business = old.get_model("matching", "BusinessAccount").objects.create(user_id=user.pk, name="기업")
+            business = old.get_model("matching", "BusinessAccount").objects.create(user_id=user.pk, name="광고주")
             campaign = old.get_model("matching", "Campaign").objects.create(
                 business_id=business.pk, brand="브랜드", category="생활·리빙", format="Shorts",
                 budget_min=100000, budget_max=200000,

@@ -113,7 +113,7 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveO
   }
 
   return <Modal title={campaign ? "의뢰 수정" : "새 의뢰"} onClose={onClose}>
-    <p className="section-description">목표와 조건을 단계별로 알려주세요. {mode === "DIRECT" ? "접수하면 크리에이터에게 바로 공개됩니다." : "접수 후 포투런 상담방이 열립니다."}</p>
+    <p className="section-description">목표와 조건을 단계별로 알려주세요. {mode === "DIRECT" ? "접수하면 인플루언서에게 바로 공개됩니다." : "접수 후 포투런 상담방이 열립니다."}</p>
     {submitError ? <div role="alert" className="notice">{submitError}</div> : null}
     <form ref={formRef} className="matching-form campaign-form" onSubmit={save}>
       <div className="request-step-heading"><p>{campaign ? "의뢰 수정" : "새 의뢰"} · {step + 1}/4</p><div className="request-step-track" role="progressbar" aria-label="의뢰 작성 단계" aria-valuemin={1} aria-valuemax={4} aria-valuenow={step + 1} aria-valuetext={`${step + 1}/4단계`}><span style={{ width: `${(step + 1) * 25}%` }} /></div></div>

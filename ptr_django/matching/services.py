@@ -3,9 +3,10 @@
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from .models import (
@@ -44,22 +45,100 @@ def blocked_between(first_id, second_id):
     ).exists()
 
 
+# 읽기 전용 집계의 캐시 유효기간. 상태 전이는 시그널로 즉시 무효화한다.
+REPUTATION_TIMEOUT = 60
+
+
+def _creator_reputation_key(channel_id):
+    return f"reputation:creator:v1:{channel_id}"
+
+
+def _business_reputation_key(business_id):
+    return f"reputation:business:v1:{business_id}"
+
+
+def invalidate_creator_reputation(channel_id):
+    if channel_id:
+        cache.delete(_creator_reputation_key(channel_id))
+
+
+def invalidate_business_reputation(business_id):
+    if business_id:
+        cache.delete(_business_reputation_key(business_id))
+
+
+def creator_reputation_map(channels):
+    """채널 목록의 완료·진행 건수를 캐시 적중분 외에는 한 쿼리로 센다."""
+    ids = [channel.pk for channel in channels]
+    found = cache.get_many([_creator_reputation_key(pk) for pk in ids])
+    missing = [pk for pk in ids if _creator_reputation_key(pk) not in found]
+    if missing:
+        rows = (
+            MatchOffer.objects.filter(channel_id__in=missing)
+            .values("channel_id")
+            .annotate(
+                completed=Count("pk", filter=Q(progress="SETTLED")),
+                active=Count(
+                    "pk", filter=Q(status="CONFIRMED") & ~Q(progress="SETTLED")
+                ),
+            )
+        )
+        fresh = {
+            row["channel_id"]: {
+                "completed_collabs": row["completed"],
+                "active_collabs": row["active"],
+            }
+            for row in rows
+        }
+        for pk in missing:
+            fresh.setdefault(pk, {"completed_collabs": 0, "active_collabs": 0})
+        cache.set_many(
+            {_creator_reputation_key(pk): value for pk, value in fresh.items()},
+            timeout=REPUTATION_TIMEOUT,
+        )
+        found.update({_creator_reputation_key(pk): value for pk, value in fresh.items()})
+    return {pk: found[_creator_reputation_key(pk)] for pk in ids}
+
+
+def business_reputation_map(businesses):
+    """광고주 목록의 완료·진행 건수를 캐시 적중분 외에는 한 쿼리로 센다."""
+    ids = [business.pk for business in businesses]
+    found = cache.get_many([_business_reputation_key(pk) for pk in ids])
+    missing = [pk for pk in ids if _business_reputation_key(pk) not in found]
+    if missing:
+        rows = (
+            Campaign.objects.filter(business_id__in=missing)
+            .values("business_id")
+            .annotate(
+                completed=Count("pk", filter=Q(status="COMPLETED")),
+                active=Count("pk", filter=Q(status__in=ACTIVE_CAMPAIGNS)),
+            )
+        )
+        fresh = {
+            row["business_id"]: {
+                "completed_campaigns": row["completed"],
+                "active_campaigns": row["active"],
+            }
+            for row in rows
+        }
+        for pk in missing:
+            fresh.setdefault(pk, {"completed_campaigns": 0, "active_campaigns": 0})
+        cache.set_many(
+            {_business_reputation_key(pk): value for pk, value in fresh.items()},
+            timeout=REPUTATION_TIMEOUT,
+        )
+        found.update({_business_reputation_key(pk): value for pk, value in fresh.items()})
+    return {pk: found[_business_reputation_key(pk)] for pk in ids}
+
+
 def creator_reputation(channel):
-    """기업이 후보를 비교하는 읽기 전용 완료·진행 건수."""
-    base = MatchOffer.objects.filter(channel=channel)
-    return {
-        "completed_collabs": base.filter(progress="SETTLED").count(),
-        "active_collabs": base.filter(status="CONFIRMED").exclude(progress="SETTLED").count(),
-    }
+    """광고주가 후보를 비교하는 읽기 전용 완료·진행 건수."""
+    return creator_reputation_map([channel])[channel.pk]
 
 
 def business_reputation(business):
-    """크리에이터가 캠페인을 고르는 읽기 전용 완료·진행 건수."""
-    campaigns = Campaign.objects.filter(business=business)
-    return {
-        "completed_campaigns": campaigns.filter(status="COMPLETED").count(),
-        "active_campaigns": campaigns.filter(status__in=ACTIVE_CAMPAIGNS).count(),
-    }
+    """인플루언서가 캠페인을 고르는 읽기 전용 완료·진행 건수."""
+    return business_reputation_map([business])[business.pk]
 
 
 def cpv(amount, avg_views):
@@ -70,17 +149,29 @@ def cpv(amount, avg_views):
 
 
 def channel_participating(channel):
-    """기업 노출·지원 자격. 확정가 1개 이상이 곧 참여 의사다."""
+    """광고주 노출·지원 자격. 확정가 1개 이상이 곧 참여 의사다."""
     return CollaborationProfile.objects.filter(
         channel=channel, consented_at__isnull=False, prices__isnull=False
     ).exists()
 
 
+def participating_channel_ids(channels):
+    """채널 목록의 참여 자격을 한 쿼리로 판정한다. 목록 조회 전용이다."""
+    ids = [channel.pk for channel in channels]
+    if not ids:
+        return set()
+    return set(
+        CollaborationProfile.objects.filter(
+            channel_id__in=ids, consented_at__isnull=False, prices__isnull=False
+        ).values_list("channel_id", flat=True)
+    )
+
+
 def ensure_sourceable(offer):
     if offer.campaign.mode == "DIRECT":
-        raise ValidationError("직접 거래 캠페인은 크리에이터 지원을 사용합니다.")
+        raise ValidationError("직접 거래 캠페인은 인플루언서 지원을 사용합니다.")
     if not offer.campaign.business.verified or offer.campaign.status not in ACTIVE_CAMPAIGNS:
-        raise ValidationError("인증된 기업의 진행 중인 요청만 섭외할 수 있습니다.")
+        raise ValidationError("인증된 광고주의 진행 중인 요청만 섭외할 수 있습니다.")
     if (
         offer.channel.status != "CONNECTED"
         or not channel_participating(offer.channel)
@@ -148,13 +239,13 @@ def confirm_if_approved(offer):
         notify(
             campaign.business.user,
             "business",
-            "유튜버와 최종 조건이 확정되었습니다. 거래 조건을 확인해 주세요.",
+            "인플루언서와 최종 조건이 확정되었습니다. 거래 조건을 확인해 주세요.",
             target=f"offer:{offer.pk}",
         )
         notify(
             offer.channel.user,
             "creator",
-            "기업과 최종 조건이 확정되었습니다. 거래 조건을 확인해 주세요.",
+            "광고주와 최종 조건이 확정되었습니다. 거래 조건을 확인해 주세요.",
             target=f"offer:{offer.pk}",
         )
 
@@ -263,7 +354,7 @@ def notification_due(field):
 def refresh_publications():
     """공개 단계 협업 영상의 조회수·좋아요·댓글을 모은다.
 
-    채널 동기화가 모은 Video 행을 먼저 쓰고, 없으면 유튜버 승인 토큰으로
+    채널 동기화가 모은 Video 행을 먼저 쓰고, 없으면 인플루언서 승인 토큰으로
     YouTube Data API를 호출한다. 6시간마다 다시 집계한다.
     """
     from creators import google
@@ -358,7 +449,7 @@ def housekeeping():
                     notify(
                         offer.channel.user,
                         "creator",
-                        "역제안의 검토 기한이 지났습니다. 다른 기업에 역제안해 보세요."
+                        "역제안의 검토 기한이 지났습니다. 다른 광고주에 역제안해 보세요."
                         if pitched
                         else "캠페인 지원의 검토 기한이 지났습니다. 다른 캠페인에 지원해 보세요.",
                         target=f"offer:{offer.pk}",
@@ -383,7 +474,7 @@ def housekeeping():
                     "creator",
                     "역제안 협의의 유효기간이 지났습니다."
                     if pitched
-                    else "기업 직접 제안의 응답 기한이 지났습니다. 기업이 다시 제안하면 응답할 수 있습니다."
+                    else "광고주 직접 제안의 응답 기한이 지났습니다. 광고주가 다시 제안하면 응답할 수 있습니다."
                     if direct
                     else "캠페인 제안의 응답 기한이 지났습니다. 필요한 경우 포투런에 재협의를 요청해 주세요.",
                     target=f"offer:{offer.pk}",
@@ -392,7 +483,7 @@ def housekeeping():
                     notify(
                         offer.campaign.business.user,
                         "business",
-                        "크리에이터가 응답하지 않아 직접 제안이 만료되었습니다.",
+                        "인플루언서가 응답하지 않아 직접 제안이 만료되었습니다.",
                         target=f"offer:{offer.pk}",
                     )
                 if offer.status == "INTERESTED":

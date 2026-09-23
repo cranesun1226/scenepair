@@ -11,7 +11,7 @@ import {
 } from "../src/lib/session-transfer.ts";
 
 const creator = {
-  user: { name: "포투런 크리에이터" },
+  user: { name: "포투런 인플루언서" },
   contact: { email: "", email_enabled: false, email_verified: false, email_available: false },
   csrf_token: "token",
   oauth_configured: true,
@@ -59,7 +59,7 @@ test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
   assert.equal(asCreatorSession(null), null);
 
   const business = {
-    user: { name: "기업 담당자" },
+    user: { name: "광고주 담당자" },
     business: null,
     csrf_token: "token",
     oauth_configured: true,

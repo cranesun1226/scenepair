@@ -46,7 +46,7 @@ function NavIcon({ tabKey }: { tabKey: string }) {
 type AppChrome = {
   role: ConsoleRole;
   userName: string;
-  /** 역할 정체성 이름(채널명·기업명). 없으면 userName으로 폴백한다. */
+  /** 역할 정체성 이름(채널명·광고주명). 없으면 userName으로 폴백한다. */
   identityName?: string;
   /** 정체성 아바타 사진 URL. 없으면 이니셜 폴백을 쓴다. */
   avatarUrl?: string;
@@ -55,7 +55,7 @@ type AppChrome = {
   navigation?: { value: string; onChange: (key: string) => void };
 };
 
-/** 사이드바 하단 정체성 행: 채널명·기업명을 앞에, 로그인 이름을 뒤에 둔다. */
+/** 사이드바 하단 정체성 행: 채널명·광고주명을 앞에, 로그인 이름을 뒤에 둔다. */
 function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTriggerDetail, accountRef, accountButtonRef, firstMenuItemRef, onSelect }: {
   chrome: AppChrome;
   navigation: AppChrome["navigation"];
@@ -118,7 +118,8 @@ export function SessionLoading({ error, label }: { error?: string; label: string
 }
 
 /** 좌측 패널 + 메인 2영역 셸. 상단바 없이 패널에 기능·채팅·계정을 둔다. */
-export function AppShell({ wide = false, alert, status, chrome, panel, children }: {
+export function AppShell({ wide = false, alert, status, chrome, panel, children, mainHomeUrl }: {
+  mainHomeUrl: string;
   wide?: boolean;
   alert?: string;
   status?: string;
@@ -261,7 +262,7 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children 
   if (!chrome) {
     return <main id="main" className="console-entry">
       <div className="console-entry-brand">
-        <a className="console-entry-home" href="/" aria-label="포투런 홈으로 이동">
+        <a className="console-entry-home" href={`${mainHomeUrl}/?select=1`} aria-label="포투런 홈으로 이동">
           <Brand variant="wordmark" className="console-entry-logo" decorative priority />
         </a>
       </div>

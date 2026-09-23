@@ -36,9 +36,9 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
   business: [
     {
       id: "collab", label: "협업", items: [
-        { key: "workspace", label: "채팅", caption: "크리에이터와 협의 채팅방" },
-        { key: "creators", label: "탐색", caption: "협업할 크리에이터를 탐색하고 제안" },
-        { key: "company", label: "기업", caption: "기업 정보·인증·의뢰 관리" },
+        { key: "workspace", label: "채팅", caption: "인플루언서와 협의 채팅방" },
+        { key: "creators", label: "탐색", caption: "협업할 인플루언서를 탐색하고 제안" },
+        { key: "company", label: "광고", caption: "광고주 정보·인증·의뢰 관리" },
       ],
     },
     {
@@ -51,7 +51,7 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
 
 /**
  * 사이드바에는 노출하지 않지만 URL ?tab 값으로 허용하는 레거시 탭 키.
- * requests는 기업 탭의 "내 의뢰" 서브뷰로 정규화된다.
+ * requests는 광고주 탭의 "내 의뢰" 서브뷰로 정규화된다.
  */
 export const CONSOLE_HIDDEN_TABS: Record<ConsoleRole, string[]> = {
   creator: [],

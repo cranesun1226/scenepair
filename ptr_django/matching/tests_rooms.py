@@ -10,7 +10,6 @@ from unittest.mock import patch
 from asgiref.sync import sync_to_async
 from django.contrib import admin
 from django.contrib.auth import get_user_model
-from django.contrib.sessions.models import Session
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import (
     AsyncClient,
@@ -22,6 +21,7 @@ from django.test import (
 )
 from django.utils import timezone
 
+from accounts.services import invalidate_sessions
 from creators import google
 from creators.models import Channel, CreatorProfile, OAuthGrant, Video
 
@@ -76,7 +76,7 @@ class RoomTests(TestCase):
         self.other = get_user_model().objects.create_user(username="room-other-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="검증기업",
+            name="검증광고주",
             website="https://brand.example.com",
             representative="검증 담당자",
             status="REVIEW_APPROVED",
@@ -167,7 +167,7 @@ class RoomTests(TestCase):
         self.assertEqual(self.campaign.consultation_messages.count(), 1)
         self.assertTrue(
             OperationLog.objects.filter(
-                campaign=self.campaign, action="기업 상담 메시지 접수"
+                campaign=self.campaign, action="광고주 상담 메시지 접수"
             ).exists()
         )
         CampaignMessage.objects.create(campaign=self.campaign, author=self.other, side="operator", text="가능 일정을 확인하겠습니다.")
@@ -183,7 +183,7 @@ class RoomTests(TestCase):
         self.assertEqual(self.brand.get("/api/business/campaigns/").json()["campaigns"][0]["consultation"]["unread"], 0)
         BusinessAccount.objects.create(
             user=self.other,
-            name="무관한 기업",
+            name="무관한 광고주",
             website="https://outsider.example.com",
             representative="무관한 담당자",
             contact_phone="01012345678",
@@ -568,6 +568,58 @@ class RoomTests(TestCase):
             self.message(self.brand, "가로채기", file_ids=[other_id]).status_code, 400
         )
 
+    @patch("matching.views.capture_event")
+    def test_attachment_retry_returns_same_message_and_captures_once(self, capture):
+        file_id = self.upload(self.brand, "초안.pdf", b"%PDF-1.4 retry").json()["file"]["id"]
+        first = self.message(self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry")
+        retry = self.message(self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(first.json()["message"]["id"], retry.json()["message"]["id"])
+        self.assertEqual(sum(call.args[1] == "room_message_sent" for call in capture.call_args_list), 1)
+        self.offer.campaign.status = "COMPLETED"
+        self.offer.campaign.save(update_fields=["status"])
+        closed_retry = self.message(self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry")
+        self.assertEqual(closed_retry.status_code, 200)
+        self.assertEqual(closed_retry.json()["message"]["id"], first.json()["message"]["id"])
+        self.assertEqual(self.message(self.brand, "종료 후 새 메시지", client_key="new-after-close").status_code, 400)
+
+    def test_read_cursor_never_moves_backwards_and_rejects_invalid_values(self):
+        first = self.message(self.brand, "첫 메시지").json()["message"]["id"]
+        last = self.message(self.brand, "두 번째 메시지").json()["message"]["id"]
+        path = f"/api/matching/offers/{self.offer.pk}/room/read/"
+        self.assertEqual(self.post(self.creator, path, {"last_read_id": last}).status_code, 200)
+        self.assertEqual(self.post(self.creator, path, {"last_read_id": first}).status_code, 200)
+        self.assertEqual(RoomReadCursor.objects.get(offer=self.offer, user=self.creator_user).last_read_id, last)
+        self.assertEqual(self.post(self.creator, path, {"last_read_id": "invalid"}).status_code, 400)
+
+    def test_room_explains_pre_chat_send_restriction(self):
+        self.offer.status = "SENT"
+        self.offer.source = "BUSINESS_SOURCED"
+        self.offer.save()
+        self.assertTrue(self.room(self.brand).json()["room"]["can_send"])
+        self.message(self.brand, "첫 문의")
+        blocked = self.room(self.brand).json()["room"]
+        self.assertFalse(blocked["can_send"])
+        self.assertIn("답장", blocked["send_block_reason"])
+        self.message(self.creator, "답장", business=False)
+        self.assertTrue(self.room(self.brand).json()["room"]["can_send"])
+
+    def test_historical_briefs_are_readable_and_stale_ack_is_rejected(self):
+        self.progress(self.brand, "share_brief", key_points="v1 가이드")
+        self.progress(self.brand, "share_brief", key_points="v2 가이드")
+        room = self.room(self.creator, business=False).json()["room"]
+        self.assertEqual([brief["version"] for brief in room["briefs"]], [2, 1])
+        self.assertEqual(self.progress(self.creator, "acknowledge_brief", business=False, version=1).status_code, 400)
+        self.assertEqual(self.progress(self.creator, "acknowledge_brief", business=False, version=2).status_code, 200)
+
+    @patch("matching.views.capture_event")
+    def test_workflow_event_excludes_brief_text_and_identifiers(self, capture):
+        response = self.progress(self.brand, "share_brief", key_points="민감한 제작 설명")
+        self.assertEqual(response.status_code, 200)
+        event = next(call for call in capture.call_args_list if call.args[1] == "room_workflow_completed")
+        self.assertEqual(event.args[2], {"action": "share_brief", "offer_id": self.offer.pk})
+
     def test_file_upload_rejects_bad_type_and_closed_room(self):
         self.assertEqual(self.upload(self.brand, "악성.exe", b"MZ fake").status_code, 400)
         self.assertEqual(
@@ -782,7 +834,7 @@ class RoomTests(TestCase):
         # 표면이 다르면 다른 목록이다.
         self.assertEqual(self.creator.get("/api/matching/phrases/").json()["phrases"], [])
         # 다른 사용자의 문구는 삭제되지 않는다.
-        self.post(self.creator, "/api/matching/phrases/", {"text": "유튜버 문구"})
+        self.post(self.creator, "/api/matching/phrases/", {"text": "인플루언서 문구"})
         mine = QuickPhrase.objects.get(user=self.creator_user)
         self.post(self.brand, f"{base}{mine.pk}/delete/", {})
         self.assertTrue(QuickPhrase.objects.filter(pk=mine.pk).exists())
@@ -802,7 +854,7 @@ class RoomEventTests(TransactionTestCase):
         self.creator_user = get_user_model().objects.create_user(username="sse-creator-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="검증기업",
+            name="검증광고주",
             website="https://brand.example.com",
             representative="검증 담당자",
             status="REVIEW_APPROVED",
@@ -908,10 +960,9 @@ class RoomEventTests(TransactionTestCase):
         Message.objects.create(offer=self.offer, side="operator", text="첫 메시지")
         sync = Client(HTTP_HOST="testserver")
         sync.force_login(self.creator_user)
-        session_key = sync.cookies["porturun_influencer_session"].value
 
         def invalidate_and_post():
-            Session.objects.filter(session_key=session_key).delete()
+            invalidate_sessions(self.creator_user.pk)
             Message.objects.create(offer=self.offer, side="operator", text="로그아웃 후 비밀")
 
         async def scenario():

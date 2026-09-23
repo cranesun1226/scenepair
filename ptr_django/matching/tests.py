@@ -48,7 +48,7 @@ CAMPAIGN = {
     "revisions": 1,
 }
 WAITLIST_PROFILE = {
-    "name": "대기 기업",
+    "name": "대기 광고주",
     "website": "https://waitlist.example.com",
     "representative": "대기 담당자",
     "contact_phone": "010-1234-5678",
@@ -77,7 +77,7 @@ class MatchingTests(TestCase):
         self.other = get_user_model().objects.create_user(username="matching-other-test")
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
-            name="검증기업",
+            name="검증광고주",
             website="https://brand.example.com",
             representative="검증 담당자",
             login_email="manager@brand.example.com",
@@ -345,11 +345,11 @@ class MatchingTests(TestCase):
         response = self.post(
             self.brand,
             "/api/business/profile/",
-            {**WAITLIST_PROFILE, "name": "변경된 기업"},
+            {**WAITLIST_PROFILE, "name": "변경된 광고주"},
         )
         self.assertEqual(response.status_code, 200)
         self.business.refresh_from_db()
-        self.assertEqual(self.business.name, "변경된 기업")
+        self.assertEqual(self.business.name, "변경된 광고주")
         self.assertEqual(self.business.status, "REVIEW_APPROVED")
         self.assertEqual(self.business.contact_phone, "01012345678")
 
@@ -536,7 +536,7 @@ class MatchingTests(TestCase):
         me = self.creator.get("/api/auth/me/").json()
         self.assertFalse(me["matching_onboarded"])
         self.assertTrue(me["matching_setup"])
-        # 기업 측 목록·협업방에서 사라지고, 크리에이터 측에서는 그대로 보인다.
+        # 광고주 측 목록·협업방에서 사라지고, 인플루언서 측에서는 그대로 보인다.
         self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
         self.assertEqual(self.brand.get(room_path).status_code, 404)
         self.assertEqual(len(self.creator.get("/api/matching/offers/").json()["offers"]), 1)

@@ -76,14 +76,14 @@ test("범위 밖 키는 쓰기·비교에서 제외한다", () => {
   assert.equal(currentMarketParams(url.searchParams, DISCOVER_PARAM_KEYS), "");
 });
 
-test("크리에이터 탐색은 필터·페이지를 URL과 동기화한다", () => {
+test("인플루언서 탐색은 필터·페이지를 URL과 동기화한다", () => {
   const source = readFileSync(join(root, "src/components/discover-feed.tsx"), "utf8");
   assert.match(source, /readMarketParams\(new URLSearchParams\(window\.location\.search\)/);
   assert.match(source, /writeMarketParams\(url, state, "recent", DISCOVER_PARAM_KEYS\)/);
   assert.match(source, /prev\.filters === filters && prev\.offset !== offset/);
 });
 
-test("기업 탐색은 필터·제안 캠페인·페이지를 URL과 동기화한다", () => {
+test("광고주 탐색은 필터·제안 캠페인·페이지를 URL과 동기화한다", () => {
   const source = readFileSync(join(root, "src/components/creator-discovery.tsx"), "utf8");
   assert.match(source, /readMarketParams\(new URLSearchParams\(window\.location\.search\)/);
   assert.match(source, /writeMarketParams\(url, state, "updated", DISCOVERY_PARAM_KEYS\)/);

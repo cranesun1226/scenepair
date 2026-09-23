@@ -47,7 +47,7 @@ class Command(BaseCommand):
         if not options["backup_confirmed"]:
             raise CommandError("검증한 DB 백업이 필요합니다. --backup-confirmed를 지정해 주세요.")
         if protected:
-            raise CommandError("기업·제안 기록이 있는 계정은 자동 초기화하지 않습니다.")
+            raise CommandError("광고주·제안 기록이 있는 계정은 자동 초기화하지 않습니다.")
         with transaction.atomic():
             list(users.select_for_update())
             grants = OAuthGrant.objects.select_for_update().filter(user_id__in=ids)

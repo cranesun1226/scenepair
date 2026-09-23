@@ -39,6 +39,7 @@ from .models import (
     Message,
     Notification,
     OperationLog,
+    OperatorAlert,
     Publication,
     QuickPhrase,
     Report,
@@ -57,6 +58,7 @@ from .services import (
     notify,
     publish_offer,
 )
+from .slack import queue_business_alert
 
 
 class BusinessReviewForm(forms.ModelForm):
@@ -72,7 +74,7 @@ class BusinessReviewForm(forms.ModelForm):
             .exclude(pk=self.instance.pk)
             .exists()
         ):
-            raise forms.ValidationError("이미 다른 기업이 쓰는 로그인 이메일입니다.")
+            raise forms.ValidationError("이미 다른 광고주가 쓰는 로그인 이메일입니다.")
         return email
 
     def clean(self):
@@ -86,10 +88,16 @@ class BusinessReviewForm(forms.ModelForm):
                 and original.contact_phone
                 and original.contact_email
             ):
-                raise forms.ValidationError("기업 정보와 담당자 연락처가 모두 있어야 승인할 수 있습니다.")
+                raise forms.ValidationError("광고주 정보와 담당자 연락처가 모두 있어야 승인할 수 있습니다.")
+            if data.get("status") in ["WAITLIST", "REVIEW_APPROVED"] and original.login_email:
+                from .business_enrollment import email_is_verified
+                # 같은 저장에서 주소를 바꾸면 새 주소의 소유가 증명되지 않은 것이다.
+                login_changed = (data.get("login_email") or "") != (original.login_email or "")
+                if login_changed or not email_is_verified(original):
+                    raise forms.ValidationError("가입 이메일 확인 후 전화 심사·승인을 진행해 주세요.")
             if not data.get("review_note"):
                 raise forms.ValidationError(
-                    "기업에 전달할 검수 결과 또는 보완 내용을 입력해 주세요."
+                    "광고주에 전달할 검수 결과 또는 보완 내용을 입력해 주세요."
                 )
         return data
 
@@ -115,6 +123,7 @@ class BusinessAdmin(ProtectedAdmin):
     list_display = [
         "name",
         "representative",
+        "contact_phone",
         "login_email",
         "contact_email",
         "status_display",
@@ -128,7 +137,7 @@ class BusinessAdmin(ProtectedAdmin):
     date_hierarchy = "updated_at"
     fieldsets = [
         (
-            "회원·기업 정보",
+            "회원·광고주 정보",
             {
                 "fields": [
                     "user_link",
@@ -145,11 +154,11 @@ class BusinessAdmin(ProtectedAdmin):
         (
             "운영 검수",
             {
-                "description": "상태를 바꿀 때는 기업에 전달할 검수 안내가 필요합니다.",
+                "description": "담당자 전화번호로 직접 연락해 심사·승인 결과를 안내한 뒤 상태와 광고주에 전달할 검수 안내를 기록해 주세요. 이메일 인증 전 신청은 심사를 시작하지 않습니다.",
                 "fields": ["status", "review_note", "reviewed_by", "reviewed_at"],
             },
         ),
-        ("관련 업무", {"fields": ["campaign_count", "updated_at"]}),
+        ("관련 업무", {"fields": ["campaign_count", "started_at", "updated_at"]}),
     ]
     readonly_fields = [
         "user_link",
@@ -161,6 +170,7 @@ class BusinessAdmin(ProtectedAdmin):
         "waitlist_requested_at",
         "reviewed_by",
         "reviewed_at",
+        "started_at",
         "campaign_count",
         "updated_at",
     ]
@@ -203,7 +213,7 @@ class BusinessAdmin(ProtectedAdmin):
             return BusinessAccount.objects.select_for_update().get(pk=obj.pk)
         return obj
 
-    @admin.action(description="선택한 기업에 비밀번호 설정 메일 발송")
+    @admin.action(description="선택한 광고주에 비밀번호 설정 메일 발송")
     def send_password_setup(self, request, queryset):
         from .business_auth import reset_tokens, send_link
 
@@ -234,13 +244,22 @@ class BusinessAdmin(ProtectedAdmin):
 
     @transaction.atomic
     def save_model(self, request, obj, form, change):
-        if "status" in form.changed_data:
+        status_changed = "status" in form.changed_data
+        if status_changed:
             obj.reviewed_by, obj.reviewed_at = request.user, timezone.now()
-            log(request.user, "기업 검수: " + obj.status, business=obj)
+        super().save_model(request, obj, form, change)
+        if "login_email" in form.changed_data and obj.login_email:
+            # 새 주소의 확인을 다시 받아야 이전 주소의 확인 상태가 이어지지 않는다.
+            ContactPreference.objects.filter(user_id=obj.user_id).update(
+                email=obj.login_email, email_verified=False
+            )
+            log(request.user, "광고주 로그인 이메일 정정", business=obj)
+        if status_changed:
+            log(request.user, "광고주 검수: " + obj.status, business=obj)
             notify(
                 obj.user,
                 "business",
-                "기업 승인 심사 결과가 도착했습니다. 기업 정보에서 확인해 주세요.",
+                "광고주 승인 심사 결과가 도착했습니다. 광고주 정보에서 확인해 주세요.",
                 target="profile",
             )
             if obj.status == "REVIEW_APPROVED":
@@ -251,14 +270,19 @@ class BusinessAdmin(ProtectedAdmin):
                     surface="advertiser",
                     role="business",
                 )
-        super().save_model(request, obj, form, change)
+            alert_kind = {
+                BusinessAccount.Status.NEEDS_INFO: OperatorAlert.Kind.BUSINESS_NEEDS_INFO,
+                BusinessAccount.Status.REVIEW_APPROVED: OperatorAlert.Kind.BUSINESS_APPROVED,
+            }.get(obj.status)
+            if alert_kind:
+                queue_business_alert(obj, alert_kind, obj.reviewed_at)
 
 
 class CampaignAdminForm(forms.ModelForm):
     reply_text = forms.CharField(
         label="상담 답장", required=False, max_length=3000,
         widget=forms.Textarea(attrs={"rows": 3}),
-        help_text="저장하면 기업의 의뢰 상담방에 메시지로 전달됩니다.",
+        help_text="저장하면 광고주의 의뢰 상담방에 메시지로 전달됩니다.",
     )
 
     class Meta:
@@ -275,7 +299,7 @@ class CampaignAdminForm(forms.ModelForm):
         status = data.get("status")
         original = Campaign.objects.get(pk=self.instance.pk)
         if status == "AGREED" and original.status != "AGREED":
-            raise forms.ValidationError("조건 확정은 기업·유튜버 양쪽 승인으로만 처리합니다.")
+            raise forms.ValidationError("조건 확정은 광고주·인플루언서 양쪽 승인으로만 처리합니다.")
         if status == "COMPLETED" and original.status not in ["AGREED", "COMPLETED"]:
             raise forms.ValidationError("조건 확정 후 실제 완료를 확인해야 합니다.")
         if original.status in ["AGREED", "COMPLETED", "CLOSED"] and status not in [
@@ -296,7 +320,7 @@ class CampaignAdminForm(forms.ModelForm):
         if data.get("reply_text") and mode == "DIRECT":
             raise forms.ValidationError("직접 거래 캠페인은 상담 답장을 사용하지 않습니다.")
         if status not in ["DRAFT", "CLOSED"] and not original.business.verified:
-            raise forms.ValidationError("기업 승인이 필요합니다.")
+            raise forms.ValidationError("광고주 승인이 필요합니다.")
         if data.get("reply_text") and status in ["DRAFT", "CLOSED", "COMPLETED"]:
             raise forms.ValidationError("접수된 진행 중 의뢰에만 상담 답장을 보낼 수 있습니다.")
         return data
@@ -388,7 +412,7 @@ class CampaignAdmin(ProtectedAdmin):
             },
         ),
         (
-            "기업과 요청 개요",
+            "광고주와 요청 개요",
             {
                 "fields": [
                     "business_link",
@@ -457,7 +481,7 @@ class CampaignAdmin(ProtectedAdmin):
             kwargs["queryset"] = get_user_model().objects.filter(is_staff=True, is_active=True)
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
-    @admin.display(description="기업", ordering="business__name")
+    @admin.display(description="광고주", ordering="business__name")
     def business_link(self, obj):
         return admin_change_link(obj.business)
 
@@ -570,7 +594,7 @@ class OfferAdminForm(forms.ModelForm):
                 )
             if "final_terms" in self.changed_data and original.status != "SELECTED":
                 raise forms.ValidationError(
-                    "기업이 협의를 요청한 후보의 최종 조건만 작성할 수 있습니다."
+                    "광고주가 협의를 요청한 후보의 최종 조건만 작성할 수 있습니다."
                 )
             if original.status != "DRAFT" and any(
                 key in self.changed_data
@@ -582,7 +606,7 @@ class OfferAdminForm(forms.ModelForm):
         else:
             if data.get("campaign") and data["campaign"].mode == "DIRECT":
                 raise forms.ValidationError(
-                    "직접 거래 캠페인은 운영 섭외 대신 크리에이터 지원을 사용합니다."
+                    "직접 거래 캠페인은 운영 섭외 대신 인플루언서 지원을 사용합니다."
                 )
             try:
                 candidate = MatchOffer(
@@ -601,7 +625,7 @@ class OfferAdminForm(forms.ModelForm):
                 ensure_sourceable(candidate)
             except (ValidationError, AttributeError) as exc:
                 raise forms.ValidationError(
-                    getattr(exc, "messages", ["기업·채널과 제안 조건을 확인해 주세요."])
+                    getattr(exc, "messages", ["광고주·채널과 제안 조건을 확인해 주세요."])
                 ) from None
         return data
 
@@ -758,14 +782,14 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
     def get_readonly_fields(self, request, obj=None):
         return self.readonly_fields + (["campaign", "channel"] if obj else [])
 
-    @admin.action(description="선택한 운영 초안을 유튜버에게 발송")
+    @admin.action(description="선택한 운영 초안을 인플루언서에게 발송")
     def send_offer(self, request, queryset):
         confirmation = self.confirm_action(
             request,
             queryset,
             action_name="send_offer",
-            title="선택한 운영 초안을 유튜버에게 발송할까요?",
-            message="제안이 공개되고 대상 크리에이터에게 알림이 전달됩니다.",
+            title="선택한 운영 초안을 인플루언서에게 발송할까요?",
+            message="제안이 공개되고 대상 인플루언서에게 알림이 전달됩니다.",
             confirm_label="제안 발송",
             danger=False,
         )
@@ -785,7 +809,7 @@ class OfferAdmin(ConfirmActionMixin, ProtectedAdmin):
             queryset,
             action_name="withdraw_offer",
             title="선택한 제안을 종료할까요?",
-            message="확정 전 제안을 종료하고 기업과 크리에이터에게 종료 알림을 보냅니다.",
+            message="확정 전 제안을 종료하고 광고주와 인플루언서에게 종료 알림을 보냅니다.",
             confirm_label="제안 종료",
         )
         if confirmation:
@@ -983,7 +1007,7 @@ class MessageAdmin(ProtectedAdmin):
         form = super().get_form(request, obj, **kwargs)
         if not obj:
             form.base_fields.pop("kind", None)
-            form.base_fields["text"].help_text = "기업·유튜버 모두에게 보이는 운영 안내로 기록됩니다."
+            form.base_fields["text"].help_text = "광고주·인플루언서 모두에게 보이는 운영 안내로 기록됩니다."
         return form
 
     def has_delete_permission(self, request, obj=None):
@@ -1178,7 +1202,7 @@ class BriefAdmin(ProtectedAdmin):
 
     @admin.display(description="확인")
     def acknowledgement_badge(self, obj):
-        return status_badge("확인 완료", "success") if obj.acknowledged_at else status_badge("크리에이터 확인 대기", "warning")
+        return status_badge("확인 완료", "success") if obj.acknowledged_at else status_badge("인플루언서 확인 대기", "warning")
 
     @transaction.atomic
     def save_model(self, request, obj, form, change):
@@ -1751,7 +1775,7 @@ class LogAdmin(ReadOnlyAdmin):
     def campaign_link(self, obj):
         return admin_change_link(obj.campaign)
 
-    @admin.display(description="기업")
+    @admin.display(description="광고주")
     def business_link(self, obj):
         return admin_change_link(obj.business)
 
@@ -1796,6 +1820,55 @@ class NotificationAdmin(ProtectedAdmin):
         if count:
             log(request.user, f"실패 이메일 알림 {count}건 재시도")
         self.message_user(request, f"{count}건을 이메일 재시도 대기열에 등록했습니다.")
+
+
+@admin.register(OperatorAlert)
+class OperatorAlertAdmin(ProtectedAdmin):
+    list_display = [
+        "kind",
+        "business_link",
+        "status_display",
+        "attempts",
+        "last_error_code",
+        "sent_at",
+        "created_at",
+    ]
+    list_filter = ["kind", "status", "created_at"]
+    search_fields = ["event_key", "thread_key", "last_error_code", "business__name"]
+    date_hierarchy = "created_at"
+    readonly_fields = [field.name for field in OperatorAlert._meta.fields]
+    actions = ["retry_failed"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("business")
+
+    @admin.display(description="광고주")
+    def business_link(self, obj):
+        return admin_change_link(obj.business)
+
+    @admin.display(description="발송", ordering="status")
+    def status_display(self, obj):
+        tones = {
+            OperatorAlert.Status.SENT: "success",
+            OperatorAlert.Status.PENDING: "primary",
+            OperatorAlert.Status.FAILED: "danger",
+        }
+        return status_badge(obj.get_status_display(), tones.get(obj.status, "neutral"))
+
+    @admin.action(description="선택한 실패 Slack 알림을 다시 대기열에 등록")
+    def retry_failed(self, request, queryset):
+        count = queryset.filter(status=OperatorAlert.Status.FAILED).update(
+            status=OperatorAlert.Status.PENDING,
+            attempts=0,
+            next_attempt_at=timezone.now(),
+            last_error_code="",
+        )
+        if count:
+            log(request.user, f"실패 Slack 운영 알림 {count}건 재시도")
+        self.message_user(request, f"{count}건을 Slack 재시도 대기열에 등록했습니다.")
 
 
 @admin.register(ContactPreference)

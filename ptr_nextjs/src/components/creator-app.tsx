@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { api, channelTitle, identityChannel, isLoginRequired, message, needsCreatorVerification, number, timestamp, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
 import { matchingApi, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
-import { DiscoverFeed } from "./discover-feed";
-import { CreatorMatching } from "./creator-matching";
-import { CreatorOnboardingModal } from "./creator-onboarding";
+import { CreatorOnboarding } from "./creator-onboarding";
+// 기본 탭이 아닌 무거운 패널은 별도 청크로 나눠 초기 JS를 줄인다.
+const DiscoverFeed = dynamic(() => import("./discover-feed").then(module => module.DiscoverFeed), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
+const CreatorMatching = dynamic(() => import("./creator-matching").then(module => module.CreatorMatching), { loading: () => <LoadingBlock label="협업 조건을 불러오고 있습니다…" /> });
+import { EnrollmentLayout } from "./enrollment-layout";
 import { ChatMain, ChatPanelList, useThreadId } from "./collaboration-workspace";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { needsMatchingOnboarding, onboardingChannelId } from "@/lib/creator-onboarding";
@@ -26,7 +29,7 @@ import { pruneSelectionsForTab } from "@/lib/console-nav";
 type Session = CreatorSession;
 type SyncStatus = { status: string; error_code: string };
 
-export function CreatorApp({ notice, connecting = false, initialSession }: { notice?: string; connecting?: boolean; initialSession?: Session }) {
+export function CreatorApp({ notice, connecting = false, initialSession, mainHomeUrl }: { notice?: string; connecting?: boolean; initialSession?: Session; mainHomeUrl: string }) {
   const [session, setSession] = useState<Session | undefined>(initialSession);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
@@ -231,23 +234,24 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
   async function refreshSession() {
     setSession(await api<Session>("auth/me/"));
+    setTab("market");
   }
 
   if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" /></>;
   const gated = needsCreatorVerification(session);
   const showOnboarding = needsMatchingOnboarding(session, { ready, connecting });
-  const shell = <AppShell wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user && !gated ? {
+  return <AppShell mainHomeUrl={mainHomeUrl} wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user && !gated && !showOnboarding && !connecting ? {
     role: "creator", userName: session.user.name, identityName: identity ? channelTitle(identity) : undefined, avatarUrl: identity?.metadata.thumbnail || undefined, busy,
     onLogout: () => void act("auth/logout/", {}, true),
     navigation: connecting ? undefined : { value: tab, onChange: key => { setTab(key); setError(""); } },
   } : undefined} panel={!connecting && workspaceReady ? <ChatPanelList side="creator" offers={offers} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="influencer" role={session.user ? "creator" : null} />
-    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
+    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : showOnboarding ? <CreatorOnboarding channels={channels} channelId={onboardingChannelId(channels, selected)} csrf={session.csrf_token} busy={busy} onChannelChange={setSelected} onSaved={refreshSession} onLogout={() => void act("auth/logout/", {}, true)} /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
       {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
-      {connecting ? <section className="connect-panel channel-confirm"><h2>채널 연결 확인</h2><p>선택한 채널의 분석 데이터를 수집합니다. 다른 채널은 연결 후 추가할 수 있습니다.</p>
-        {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong><small>{c.youtube_id}</small></span></label>)}
-        <button className="button primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>선택한 채널 연결</button><a className="button quiet" href="/">채팅으로 돌아가기</a>
-      </section> : <>
+      {connecting ? <EnrollmentLayout role="creator" step={1}><div className="ph-no-capture"><h1>연결할 채널을 확인해 주세요</h1><p className="enrollment-description">선택한 채널의 데이터를 읽기 전용으로 연결합니다. 다른 채널은 나중에 추가할 수 있어요.</p>
+        {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" disabled={busy} checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong></span></label>)}
+        <button className="button primary enrollment-primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>{busy ? "연결 중…" : "선택한 채널 연결"}</button><div className="enrollment-secondary"><a className="enrollment-link" href="/">연결 취소하고 돌아가기</a></div>
+      </div></EnrollmentLayout> : <>
         {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setTab("channel"); setSub("profile"); }} onMarket={() => setTab("market")} />) : null}
         {tab === "market" ? <DiscoverFeed channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); setSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); setSub("profile"); }} /> : null}
 
@@ -262,7 +266,7 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
           <section className="report-section settings"><SectionHeader title="연결된 채널" description="연결된 채널의 읽기 전용 데이터만 수집합니다. 권한 부여와 철회는 Google 동의 화면에서 진행됩니다. 연결 해제·데이터 삭제는 Porturun에 저장된 데이터에만 적용되며 YouTube 영상·채널에는 영향을 주지 않습니다." />
             <div className="channel-manage-list">
               {channels.map(c => <div className="channel-manage-row" key={c.id}>
-                <div className="channel-identity">{c.metadata.thumbnail ? <img className="channel-thumbnail" src={c.metadata.thumbnail} alt="" width={40} height={40} /> : null}<div><h3>{channelTitle(c)}</h3><p>{channelStatusLabel(c)} · {c.last_synced_at ? `마지막 수집 ${timestamp(c.last_synced_at)}` : "아직 수집되지 않음"}</p></div></div>
+                <div className="channel-identity">{c.metadata.thumbnail ? <img className="channel-thumbnail" src={c.metadata.thumbnail} alt="" width={40} height={40} loading="lazy" decoding="async" /> : null}<div><h3>{channelTitle(c)}</h3><p>{channelStatusLabel(c)} · {c.last_synced_at ? `마지막 수집 ${timestamp(c.last_synced_at)}` : "아직 수집되지 않음"}</p></div></div>
                 <div className="channel-manage-actions">
                   {c.status !== "CONNECTED" ? <OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={c.id} label="다시 연결" compact /> : null}
                   <button className="button quiet" disabled={busy} onClick={() => setConfirming({ type: "disconnect", id: c.id })}>연결 해제</button>
@@ -311,9 +315,4 @@ export function CreatorApp({ notice, connecting = false, initialSession }: { not
     <ConfirmDialog open={confirming?.type === "disconnect"} danger busy={busy} title="채널 연결을 해제할까요?" description="이 채널의 저장 데이터를 삭제하고 연결을 해제합니다. 같은 Google 계정의 다른 채널도 재연결이 필요할 수 있습니다." confirmLabel="연결 해제" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/disconnect/`, {}, true); }} />
     <ConfirmDialog open={confirming?.type === "delete"} danger busy={busy} title="저장 데이터를 삭제할까요?" description="저장된 YouTube 데이터를 삭제하고 자동 수집을 중단합니다. YouTube 원본에는 영향을 주지 않습니다." confirmLabel="삭제·수집 중단" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/data/delete/`, {}, true); }} />
   </AppShell>;
-  // 온보딩이 끝나도 셸 위치가 바뀌지 않아 콘솔 상태가 유지된다.
-  return <>
-    <div inert={showOnboarding}>{shell}</div>
-    {showOnboarding ? <CreatorOnboardingModal channels={channels} channelId={onboardingChannelId(channels, selected)} csrf={session.csrf_token} busy={busy} onChannelChange={setSelected} onSaved={refreshSession} /> : null}
-  </>;
 }

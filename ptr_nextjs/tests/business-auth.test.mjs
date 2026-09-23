@@ -45,7 +45,7 @@ test("광고주 진입 화면은 이메일 인증을 제공하고 입력을 수�
   assert.match(source, /disabled=\{busy\}/);
   assert.match(source, /PASSWORD_SETUP_REQUIRED/);
   assert.match(source, /EMAIL_NOT_VERIFIED/);
-  assert.match(source, /role-entry--business/);
+  assert.match(source, /EnrollmentLayout role="business"/);
 });
 
 test("광고주 앱은 카카오 진입 대신 이메일 진입을 그린다", () => {

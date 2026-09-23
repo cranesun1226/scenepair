@@ -26,6 +26,7 @@ from matching.admin import (
     CampaignAdminForm,
     NotificationAdmin,
     OfferAdmin,
+    OperatorAlertAdmin,
     PublicationAdmin,
     SettlementAdmin,
     SubmissionAdmin,
@@ -40,6 +41,7 @@ from matching.models import (
     Message,
     Notification,
     OperationLog,
+    OperatorAlert,
     Publication,
     RoomFile,
     Settlement,
@@ -56,7 +58,7 @@ class AdminFixtureMixin:
         self.creator_user = get_user_model().objects.create_user(username="admin-test-creator")
         self.business = BusinessAccount.objects.create(
             user=self.business_user,
-            name="운영 테스트 기업",
+            name="운영 테스트 광고주",
             website="https://business.example.test",
             representative="담당자",
             login_email="business@example.test",
@@ -299,7 +301,7 @@ class OperatorRoleTests(TestCase):
         business_user = get_user_model().objects.create_user(username="viewer-test-business")
         business = BusinessAccount.objects.create(
             user=business_user,
-            name="조회 전용 테스트 기업",
+            name="조회 전용 테스트 광고주",
             status=BusinessAccount.Status.WAITLIST,
         )
         campaign = Campaign.objects.create(
@@ -352,19 +354,29 @@ class OperationsDashboardTests(AdminFixtureMixin, TestCase):
             text="실패 알림",
             email_status="FAILED",
         )
+        OperatorAlert.objects.create(
+            event_key="dashboard-slack-failure",
+            thread_key=f"business:{self.business.pk}",
+            kind=OperatorAlert.Kind.BUSINESS_WAITLIST,
+            business=self.business,
+            occurred_at=timezone.now(),
+            status=OperatorAlert.Status.FAILED,
+            last_error_code="missing_scope",
+        )
         client = Client()
         client.force_login(self.operator)
         response = client.get(reverse("admin:index"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "오늘의 운영 현황")
-        self.assertContains(response, "기업 상담 대기")
+        self.assertContains(response, "광고주 상담 대기")
         self.assertContains(response, "안내 시점 경과")
         self.assertContains(response, "유튜브 채널·수집")
         counts = {item["label"]: item["count"] for item in response.context["operations_queues"]}
-        self.assertEqual(counts["기업 상담 대기"], 1)
+        self.assertEqual(counts["광고주 상담 대기"], 1)
         self.assertEqual(counts["안내 시점 경과"], 1)
         self.assertEqual(counts["담당자 미배정"], 1)
         self.assertEqual(counts["알림 발송 실패"], 1)
+        self.assertEqual(counts["Slack 운영 알림 실패"], 1)
 
         dashboard_links = [
             item["url"]
@@ -387,7 +399,7 @@ class OperationsDashboardTests(AdminFixtureMixin, TestCase):
         response = client.get(reverse("admin:operations_search"), {"q": "운영 테스트"})
         self.assertEqual(response.status_code, 200)
         kinds = {item["kind"] for item in response.context["results"]}
-        self.assertTrue({"기업", "매칭 요청", "유튜브 채널"}.issubset(kinds))
+        self.assertTrue({"광고주", "매칭 요청", "유튜브 채널"}.issubset(kinds))
 
 
 class CreatorOperationsTests(AdminFixtureMixin, TestCase):
@@ -604,6 +616,26 @@ class CollaborationOperationsTests(AdminFixtureMixin, TestCase):
         self.assertEqual(item.email_status, "PENDING")
         self.assertEqual(item.email_attempts, 0)
         self.assertIsNotNone(item.next_email_at)
+
+    def test_failed_slack_alert_can_be_requeued(self):
+        item = OperatorAlert.objects.create(
+            event_key="retry-slack-alert",
+            thread_key=f"business:{self.business.pk}",
+            kind=OperatorAlert.Kind.BUSINESS_WAITLIST,
+            business=self.business,
+            occurred_at=timezone.now(),
+            status=OperatorAlert.Status.FAILED,
+            attempts=5,
+            last_error_code="missing_scope",
+        )
+        OperatorAlertAdmin(OperatorAlert, AdminSite()).retry_failed(
+            self.request(), OperatorAlert.objects.filter(pk=item.pk)
+        )
+        item.refresh_from_db()
+        self.assertEqual(item.status, OperatorAlert.Status.PENDING)
+        self.assertEqual(item.attempts, 0)
+        self.assertEqual(item.last_error_code, "")
+        self.assertIsNotNone(item.next_attempt_at)
 
     def test_staff_can_download_room_file_without_inline_binary_exposure(self):
         item = RoomFile.objects.create(

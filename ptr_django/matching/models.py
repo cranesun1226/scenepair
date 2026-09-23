@@ -1,4 +1,4 @@
-"""기업 인증과 운영 매칭의 요청·동의·협의 기록을 보존한다."""
+"""광고주 인증과 운영 매칭의 요청·동의·협의 기록을 보존한다."""
 
 import uuid
 
@@ -12,22 +12,22 @@ from .constants import PPL_TYPES
 class BusinessAccount(models.Model):
     class Status(models.TextChoices):
         UNVERIFIED = "UNVERIFIED", "인증 전"
-        WAITLIST = "WAITLIST", "상담 대기"
+        WAITLIST = "WAITLIST", "광고주 확인 중"
         NEEDS_INFO = "NEEDS_INFO", "보완 필요"
         REVIEW_APPROVED = "REVIEW_APPROVED", "승인 완료"
 
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, verbose_name="회원", on_delete=models.CASCADE
     )
-    name = models.CharField("기업명", max_length=120, blank=True)
-    website = models.URLField("기업 사이트", blank=True)
+    name = models.CharField("광고주명", max_length=120, blank=True)
+    website = models.URLField("광고주 사이트", blank=True)
     representative = models.CharField("담당자 이름", max_length=80, blank=True)
     login_email = models.EmailField("연락 이메일", blank=True)
     contact_phone = models.CharField("담당자 전화번호", max_length=16, blank=True)
     contact_email = models.EmailField("담당자 이메일", blank=True)
     waitlist_requested_at = models.DateTimeField("상담 신청 시각", null=True, blank=True)
     status = models.CharField("인증 상태", max_length=24, choices=Status, default=Status.UNVERIFIED)
-    review_note = models.TextField("기업에 전달할 검수 안내", blank=True)
+    review_note = models.TextField("광고주에 전달할 검수 안내", blank=True)
     reviewed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="검수 운영자",
@@ -37,6 +37,7 @@ class BusinessAccount(models.Model):
         related_name="business_reviews",
     )
     reviewed_at = models.DateTimeField("검수 시각", null=True, blank=True)
+    started_at = models.DateTimeField("첫 이용 시작", null=True, blank=True)
     consented_at = models.DateTimeField("약관 동의 시각", null=True, blank=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
 
@@ -45,11 +46,11 @@ class BusinessAccount(models.Model):
         return self.status == self.Status.REVIEW_APPROVED
 
     def __str__(self):
-        return self.name or "기업 정보 등록 전"
+        return self.name or "광고주 정보 등록 전"
 
     class Meta:
-        verbose_name = "기업 인증"
-        verbose_name_plural = "기업 인증"
+        verbose_name = "광고주 인증"
+        verbose_name_plural = "광고주 인증"
         constraints = [
             models.UniqueConstraint(
                 fields=["login_email"],
@@ -130,12 +131,16 @@ class CollaborationProfile(models.Model):
         return self.channel.metadata.get("title", "채널")
 
     class Meta:
-        verbose_name = "유튜버 협업 조건"
-        verbose_name_plural = "유튜버 협업 조건"
+        verbose_name = "인플루언서 협업 조건"
+        verbose_name_plural = "인플루언서 협업 조건"
+        # 디렉터리는 동의된 조건을 수정 시각 역순으로 읽는다.
+        indexes = [
+            models.Index(fields=["consented_at", "updated_at"], name="collab_consent_updated"),
+        ]
 
 
 class CollaborationPrice(models.Model):
-    """채널의 PPL 유형별 단일 확정가. 기업 탐색의 1행이 된다."""
+    """채널의 PPL 유형별 단일 확정가. 광고주 탐색의 1행이 된다."""
 
     profile = models.ForeignKey(
         CollaborationProfile,
@@ -155,8 +160,12 @@ class CollaborationPrice(models.Model):
         return f"{self.profile} · {self.get_ppl_type_display()} {self.amount:,}원"
 
     class Meta:
-        verbose_name = "유튜버 유형별 확정가"
-        verbose_name_plural = "유튜버 유형별 확정가"
+        verbose_name = "인플루언서 유형별 확정가"
+        verbose_name_plural = "인플루언서 유형별 확정가"
+        # 디렉터리 필터·금액 정렬은 (ppl_type, amount)로 읽는다.
+        indexes = [
+            models.Index(fields=["ppl_type", "amount"], name="price_type_amount"),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["profile", "ppl_type"], name="one_price_per_ppl_type"
@@ -181,13 +190,13 @@ class Campaign(models.Model):
         OPERATOR = "OPERATOR", "운영 중재"
 
     class Origin(models.TextChoices):
-        BUSINESS = "BUSINESS", "기업 작성"
+        BUSINESS = "BUSINESS", "광고주 작성"
         PITCH = "PITCH", "역제안 생성"
 
     id = models.UUIDField("요청 ID", primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(
         BusinessAccount,
-        verbose_name="기업",
+        verbose_name="광고주",
         on_delete=models.CASCADE,
         related_name="campaigns",
     )
@@ -214,8 +223,8 @@ class Campaign(models.Model):
     status = models.CharField("진행 상태", max_length=24, choices=Status, default=Status.DRAFT)
     mode = models.CharField("운영 방식", max_length=16, choices=Mode, default=Mode.DIRECT)
     origin = models.CharField("생성 경로", max_length=16, choices=Origin, default=Origin.BUSINESS, db_default="BUSINESS")
-    published_at = models.DateTimeField("크리에이터 공개 시각", null=True, blank=True)
-    public_note = models.TextField("기업에 전달할 진행 안내", blank=True)
+    published_at = models.DateTimeField("인플루언서 공개 시각", null=True, blank=True)
+    public_note = models.TextField("광고주에 전달할 진행 안내", blank=True)
     next_update_at = models.DateTimeField("다음 안내 시점", null=True, blank=True)
     operator = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -234,6 +243,12 @@ class Campaign(models.Model):
     class Meta:
         verbose_name = "매칭 요청"
         verbose_name_plural = "매칭 요청"
+        # 광고주 목록·완료 집계는 (business, status, created_at),
+        # 공개 시장·탐색 피드는 (mode, status, published_at) 순서로 읽는다.
+        indexes = [
+            models.Index(fields=["business", "status", "created_at"], name="campaign_biz_status"),
+            models.Index(fields=["mode", "status", "published_at"], name="campaign_mode_status"),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=Q(budget_max__gte=models.F("budget_min")), name="matching_budget_order"
@@ -246,7 +261,7 @@ class Campaign(models.Model):
 
 
 class CampaignMessage(models.Model):
-    """의뢰 접수 후 기업과 포투런이 나누는 상담 기록."""
+    """의뢰 접수 후 광고주와 포투런이 나누는 상담 기록."""
 
     campaign = models.ForeignKey(
         Campaign,
@@ -263,7 +278,7 @@ class CampaignMessage(models.Model):
     side = models.CharField(
         "작성 주체",
         max_length=16,
-        choices=[("business", "기업"), ("operator", "포투런")],
+        choices=[("business", "광고주"), ("operator", "포투런")],
     )
     text = models.TextField("상담 내용")
     client_key = models.CharField("중복 방지 키", max_length=64, blank=True)
@@ -287,7 +302,7 @@ class CampaignMessage(models.Model):
 
 
 class CampaignReadCursor(models.Model):
-    """기업 담당자의 상담방 읽음 위치."""
+    """광고주 담당자의 상담방 읽음 위치."""
 
     campaign = models.ForeignKey(
         Campaign,
@@ -320,7 +335,7 @@ class MatchOffer(models.Model):
         INTERESTED = "INTERESTED", "참여 의향 확인"
         COUNTER = "COUNTER", "조건 변경 요청"
         DECLINED = "DECLINED", "거절"
-        SELECTED = "SELECTED", "기업 협의 요청"
+        SELECTED = "SELECTED", "광고주 협의 요청"
         CONFIRMED = "CONFIRMED", "조건 확정"
         EXPIRED = "EXPIRED", "응답 기한 만료"
         WITHDRAWN = "WITHDRAWN", "제안 종료"
@@ -336,9 +351,9 @@ class MatchOffer(models.Model):
 
     class Source(models.TextChoices):
         OPERATOR_SOURCED = "OPERATOR_SOURCED", "운영 섭외"
-        CREATOR_APPLIED = "CREATOR_APPLIED", "크리에이터 지원"
-        BUSINESS_SOURCED = "BUSINESS_SOURCED", "기업 직접 제안"
-        CREATOR_PITCHED = "CREATOR_PITCHED", "크리에이터 역제안"
+        CREATOR_APPLIED = "CREATOR_APPLIED", "인플루언서 지원"
+        BUSINESS_SOURCED = "BUSINESS_SOURCED", "광고주 직접 제안"
+        CREATOR_PITCHED = "CREATOR_PITCHED", "인플루언서 역제안"
 
     id = models.UUIDField("제안 ID", primary_key=True, default=uuid.uuid4, editable=False)
     campaign = models.ForeignKey(
@@ -361,13 +376,13 @@ class MatchOffer(models.Model):
     )
     # 구 범위 계약 잔재. 단일 확정가(creator_fee)로 이전 중이며 후속 마이그레이션에서 제거한다.
     creator_fee_min = models.PositiveBigIntegerField(
-        "유튜버 희망 보수 최소(원)", null=True, blank=True
+        "인플루언서 희망 보수 최소(원)", null=True, blank=True
     )
     creator_fee_max = models.PositiveBigIntegerField(
-        "유튜버 희망 보수 최대(원)", null=True, blank=True
+        "인플루언서 희망 보수 최대(원)", null=True, blank=True
     )
     creator_fee = models.PositiveBigIntegerField(
-        "유튜버 희망 보수(원)", null=True, blank=True
+        "인플루언서 희망 보수(원)", null=True, blank=True
     )
     ppl_type = models.CharField(
         "PPL 유형",
@@ -377,17 +392,17 @@ class MatchOffer(models.Model):
         blank=True,
     )
     idea = models.TextField("콘텐츠 아이디어·응답", blank=True)
-    available_schedule = models.CharField("유튜버 가능 일정", max_length=300, blank=True)
-    operator_note = models.TextField("유튜버에게 전달할 제안 안내", blank=True)
-    business_note = models.TextField("기업이 전달할 제안 메시지", blank=True)
-    shared_fields = models.JSONField("기업 공유 승인 항목", default=list)
-    share_consented_at = models.DateTimeField("기업 공유 동의 시각", null=True, blank=True)
-    creator_contact_consent = models.BooleanField("크리에이터 연락처 공유 동의", default=False)
-    business_contact_consent = models.BooleanField("기업 연락처 공유 동의", default=False)
+    available_schedule = models.CharField("인플루언서 가능 일정", max_length=300, blank=True)
+    operator_note = models.TextField("인플루언서에게 전달할 제안 안내", blank=True)
+    business_note = models.TextField("광고주가 전달할 제안 메시지", blank=True)
+    shared_fields = models.JSONField("광고주 공유 승인 항목", default=list)
+    share_consented_at = models.DateTimeField("광고주 공유 동의 시각", null=True, blank=True)
+    creator_contact_consent = models.BooleanField("인플루언서 연락처 공유 동의", default=False)
+    business_contact_consent = models.BooleanField("광고주 연락처 공유 동의", default=False)
     final_terms = models.TextField("최종 거래 조건", blank=True)
     terms_version = models.PositiveIntegerField("거래 조건 버전", default=0)
-    business_approved_version = models.PositiveIntegerField("기업 승인 버전", default=0)
-    creator_approved_version = models.PositiveIntegerField("크리에이터 승인 버전", default=0)
+    business_approved_version = models.PositiveIntegerField("광고주 승인 버전", default=0)
+    creator_approved_version = models.PositiveIntegerField("인플루언서 승인 버전", default=0)
     confirmed_at = models.DateTimeField("조건 확정 시각", null=True, blank=True)
     progress = models.CharField(
         "협업 진행 단계", max_length=16, choices=Progress, default=Progress.NONE
@@ -413,6 +428,14 @@ class MatchOffer(models.Model):
     class Meta:
         verbose_name = "섭외·매칭 제안"
         verbose_name_plural = "섭외·매칭 제안"
+        # 만료 스윕은 (status, expires_at), 목록·집계는 캠페인·채널별
+        # (status, created_at), 역제안 조회는 (source, created_at)로 읽는다.
+        indexes = [
+            models.Index(fields=["status", "expires_at"], name="offer_status_expires"),
+            models.Index(fields=["campaign", "status", "created_at"], name="offer_campaign_status"),
+            models.Index(fields=["channel", "status", "created_at"], name="offer_channel_status"),
+            models.Index(fields=["source", "created_at"], name="offer_source_created"),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["campaign", "channel"], name="one_matching_offer_per_channel"
@@ -449,8 +472,8 @@ class SchedulePlan(models.Model):
         null=True,
         on_delete=models.SET_NULL,
     )
-    business_approved_at = models.DateTimeField("기업 확인 시각", null=True, blank=True)
-    creator_approved_at = models.DateTimeField("크리에이터 확인 시각", null=True, blank=True)
+    business_approved_at = models.DateTimeField("광고주 확인 시각", null=True, blank=True)
+    creator_approved_at = models.DateTimeField("인플루언서 확인 시각", null=True, blank=True)
     created_at = models.DateTimeField("제안 시각", auto_now_add=True)
 
     def __str__(self):
@@ -487,7 +510,7 @@ class Message(models.Model):
     side = models.CharField(
         "작성 주체",
         max_length=16,
-        choices=[("business", "기업"), ("creator", "유튜버"), ("operator", "포투런")],
+        choices=[("business", "광고주"), ("creator", "인플루언서"), ("operator", "포투런")],
     )
     kind = models.CharField("항목 종류", max_length=12, choices=Kind, default=Kind.TEXT)
     text = models.TextField("내용")
@@ -559,7 +582,7 @@ class QuickPhrase(models.Model):
     surface = models.CharField(
         "사용 화면",
         max_length=16,
-        choices=[("business", "기업"), ("creator", "유튜버")],
+        choices=[("business", "광고주"), ("creator", "인플루언서")],
     )
     text = models.CharField("문구", max_length=200)
     created_at = models.DateTimeField("생성 시각", auto_now_add=True)
@@ -606,7 +629,7 @@ class RoomReadCursor(models.Model):
 
 
 class Brief(models.Model):
-    """기업이 전달하고 유튜버가 확인하는 제작 가이드 버전."""
+    """광고주가 전달하고 인플루언서가 확인하는 제작 가이드 버전."""
 
     offer = models.ForeignKey(
         MatchOffer, verbose_name="협업", on_delete=models.CASCADE, related_name="briefs"
@@ -625,7 +648,7 @@ class Brief(models.Model):
     created_by_side = models.CharField(
         "작성 주체",
         max_length=16,
-        choices=[("business", "기업"), ("operator", "포투런")],
+        choices=[("business", "광고주"), ("operator", "포투런")],
     )
     acknowledged_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -650,7 +673,7 @@ class Brief(models.Model):
 
 
 class Submission(models.Model):
-    """기획안·가편집본 등 검수를 위해 유튜버가 제출한 산출물 버전."""
+    """기획안·가편집본 등 검수를 위해 인플루언서가 제출한 산출물 버전."""
 
     class Kind(models.TextChoices):
         PLAN = "PLAN", "기획안·콘티"
@@ -726,7 +749,7 @@ class ReviewComment(models.Model):
     side = models.CharField(
         "작성 주체",
         max_length=16,
-        choices=[("business", "기업"), ("creator", "유튜버"), ("operator", "포투런")],
+        choices=[("business", "광고주"), ("creator", "인플루언서"), ("operator", "포투런")],
     )
     seconds = models.PositiveIntegerField("영상 위치(초)", null=True, blank=True)
     kind = models.CharField("의견 종류", max_length=12, choices=Kind, default=Kind.REQUIRED)
@@ -834,7 +857,7 @@ class Notification(models.Model):
     surface = models.CharField(
         "알림 화면",
         max_length=16,
-        choices=[("business", "기업"), ("creator", "유튜버")],
+        choices=[("business", "광고주"), ("creator", "인플루언서")],
     )
     text = models.CharField("알림 내용", max_length=300)
     target = models.CharField("이동할 화면", max_length=64, blank=True)
@@ -850,6 +873,60 @@ class Notification(models.Model):
     class Meta:
         verbose_name = "매칭 알림"
         verbose_name_plural = "매칭 알림"
+        # 알림함은 (user, surface, id), 이메일 큐는
+        # (email_status, next_email_at, created_at), 90일 정리는 created_at으로 읽는다.
+        indexes = [
+            models.Index(fields=["user", "surface", "id"], name="notif_user_surface"),
+            models.Index(
+                fields=["email_status", "next_email_at", "created_at"],
+                name="notif_email_queue",
+            ),
+            models.Index(fields=["created_at"], name="notif_created"),
+        ]
+
+
+class OperatorAlert(models.Model):
+    """가입·승인 등 운영 상태 전이를 Slack으로 보내는 트랜잭션 아웃박스."""
+
+    class Kind(models.TextChoices):
+        BUSINESS_WAITLIST = "BUSINESS_WAITLIST", "광고주 심사 대기"
+        BUSINESS_NEEDS_INFO = "BUSINESS_NEEDS_INFO", "광고주 보완 요청"
+        BUSINESS_RESUBMITTED = "BUSINESS_RESUBMITTED", "광고주 보완 재제출"
+        BUSINESS_APPROVED = "BUSINESS_APPROVED", "광고주 승인 완료"
+        BUSINESS_STARTED = "BUSINESS_STARTED", "광고주 첫 이용 시작"
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "발송 대기"
+        SENT = "SENT", "발송 완료"
+        FAILED = "FAILED", "발송 실패"
+
+    id = models.UUIDField("알림 ID", primary_key=True, default=uuid.uuid4, editable=False)
+    event_key = models.CharField("중복 방지 키", max_length=180, unique=True)
+    thread_key = models.CharField("스레드 키", max_length=80, db_index=True)
+    kind = models.CharField("알림 종류", max_length=32, choices=Kind)
+    business = models.ForeignKey(
+        BusinessAccount,
+        verbose_name="광고주",
+        on_delete=models.CASCADE,
+        related_name="operator_alerts",
+    )
+    occurred_at = models.DateTimeField("발생 시각")
+    status = models.CharField("발송 상태", max_length=16, choices=Status, default=Status.PENDING)
+    channel_id = models.CharField("Slack 채널 ID", max_length=32, blank=True)
+    slack_ts = models.CharField("Slack 메시지 ID", max_length=32, blank=True)
+    attempts = models.PositiveSmallIntegerField("발송 시도", default=0)
+    next_attempt_at = models.DateTimeField("다음 발송 시각", null=True, blank=True)
+    last_error_code = models.CharField("마지막 오류 코드", max_length=80, blank=True)
+    sent_at = models.DateTimeField("발송 시각", null=True, blank=True)
+    created_at = models.DateTimeField("생성 시각", auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.get_kind_display()} · {self.get_status_display()}"
+
+    class Meta:
+        verbose_name = "Slack 운영 알림"
+        verbose_name_plural = "Slack 운영 알림"
+        indexes = [models.Index(fields=["status", "next_attempt_at", "created_at"])]
 
 
 class OperationLog(models.Model):
@@ -863,7 +940,7 @@ class OperationLog(models.Model):
     )
     business = models.ForeignKey(
         BusinessAccount,
-        verbose_name="기업",
+        verbose_name="광고주",
         null=True,
         blank=True,
         on_delete=models.CASCADE,
@@ -883,6 +960,10 @@ class OperationLog(models.Model):
     class Meta:
         verbose_name = "운영 이력"
         verbose_name_plural = "운영 이력"
+        # 직접 제안의 하루 횟수 제한은 (actor, action, created_at)으로 센다.
+        indexes = [
+            models.Index(fields=["actor", "action", "created_at"], name="oplog_actor_action"),
+        ]
 
 
 class Report(models.Model):
@@ -984,6 +1065,10 @@ class Block(models.Model):
     class Meta:
         verbose_name = "직접 거래 차단"
         verbose_name_plural = "직접 거래 차단"
+        # 차단한 쪽은 UNIQUE가, 차단된 쪽 조회는 역방향 인덱스가 맡는다.
+        indexes = [
+            models.Index(fields=["blocked_user", "user"], name="block_reverse"),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["user", "blocked_user"], name="one_block_per_user"

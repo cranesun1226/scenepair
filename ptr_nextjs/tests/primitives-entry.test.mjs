@@ -46,12 +46,13 @@ test("원시 컴포넌트는 기존 계약을 유지하며 머리말·빈 상태
 test("진입·게이트 섹션은 접근 가능한 이름을 가진다", () => {
   for (const file of ["src/components/role-entry.tsx", "src/components/creator-gate.tsx", "src/components/advertiser-gate.tsx"]) {
     const source = read(file);
-    assert.match(source, /aria-labelledby=/, `${file}에 labelledby가 없다`);
+    assert.match(source, /EnrollmentLayout/, `${file}에 공용 온보딩 레이아웃이 없다`);
   }
+  assert.match(read("src/components/enrollment-layout.tsx"), /aria-labelledby=/);
   const gate = read("src/components/advertiser-gate.tsx");
-  assert.match(gate, /validateWaitlistInput/);
+  assert.match(gate, /applicationErrors/);
   assert.match(gate, /role="alert"/);
-  assert.match(gate, /autoComplete="tel"/);
+  assert.match(read("src/components/business-fields.tsx"), /autoComplete: "tel"/);
   const account = read("src/components/gate-account.tsx");
   assert.match(account, /account\/withdraw\//);
   assert.match(account, /confirm: true/);
