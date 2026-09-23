@@ -23,6 +23,10 @@ DISCOVER_ORDERINGS = {"recent", "budget_desc"}
 
 OPEN_CAMPAIGN_LIMIT = 5
 
+# 파이썬 정렬 구간의 후보 상한. 전체 테이블 스캔을 막는다.
+DIRECTORY_SCAN_LIMIT = 2000
+DISCOVER_SCAN_LIMIT = 2000
+
 
 def parse_page(params):
     """limit/offset을 검증한다. 기존 탐색 API와 같은 범위를 사용한다."""
@@ -34,13 +38,15 @@ def parse_page(params):
     return limit, offset
 
 
-def blocked_user_ids(user):
-    """어느 한쪽이라도 차단한 상대의 회원 ID. 디렉터리 노출 제외에 쓴다."""
+def exclude_blocked(query, user, field="user_id"):
+    """양방향 차단을 지연 서브쿼리로 제외한다. 목록 쿼리에 합쳐지므로 별도 쿼리가 없다."""
     from .models import Block
 
-    return set(
-        Block.objects.filter(user=user).values_list("blocked_user_id", flat=True)
-    ) | set(Block.objects.filter(blocked_user=user).values_list("user_id", flat=True))
+    blocked_by_me = Block.objects.filter(user=user).values("blocked_user_id")
+    blocked_me = Block.objects.filter(blocked_user=user).values("user_id")
+    return query.exclude(**{f"{field}__in": blocked_by_me}).exclude(
+        **{f"{field}__in": blocked_me}
+    )
 
 
 def parse_optional_int(raw, label):
@@ -185,11 +191,10 @@ def cpv_order(amount_field, avg_field):
 
 def company_queryset(user):
     """승인된 전체 광고주의 공개 디렉터리. 본인과 차단 관계만 제외한다."""
-    return (
-        BusinessAccount.objects.filter(status=BusinessAccount.Status.REVIEW_APPROVED)
-        .exclude(user=user)
-        .exclude(user_id__in=blocked_user_ids(user))
-    )
+    query = BusinessAccount.objects.filter(
+        status=BusinessAccount.Status.REVIEW_APPROVED
+    ).exclude(user=user)
+    return exclude_blocked(query, user)
 
 
 def is_open_campaign(campaign):
@@ -201,7 +206,7 @@ def is_open_campaign(campaign):
     )
 
 
-def company_item(business, campaigns, my_pitch=None):
+def company_item(business, campaigns, my_pitch=None, reputation=None):
     """광고주 디렉터리 1행. 담당자 연락처는 절대 싣지 않는다."""
     live = [c for c in campaigns if is_open_campaign(c)]
     open_campaigns = [
@@ -218,7 +223,9 @@ def company_item(business, campaigns, my_pitch=None):
         "name": business.name,
         "website": business.website,
         "verification": business.get_status_display(),
-        "reputation": business_reputation(business),
+        "reputation": reputation
+        if reputation is not None
+        else business_reputation(business),
         "budget_min": min((c.budget_min for c in live), default=None),
         "budget_max": max((c.budget_max for c in live), default=None),
         "open_campaigns": open_campaigns,

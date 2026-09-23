@@ -32,6 +32,12 @@ def schedule_data(plan, side):
     }
 
 
+def _cached_list(obj, name):
+    """prefetch된 목록을 파이썬 리스트로 돌려준다. 없으면 None이다."""
+    cached = getattr(obj, "_prefetched_objects_cache", {}).get(name)
+    return list(cached) if cached is not None else None
+
+
 def current_schedule_plans(offer):
     plans = offer.schedule_plans.all()
     if offer.source in ("CREATOR_APPLIED", "CREATOR_PITCHED") and offer.share_consented_at:
@@ -40,7 +46,13 @@ def current_schedule_plans(offer):
 
 
 def schedule_state(offer, side):
-    plans = list(current_schedule_plans(offer).order_by("-version"))
+    cached = _cached_list(offer, "schedule_plans")
+    if cached is not None:
+        if offer.source in ("CREATOR_APPLIED", "CREATOR_PITCHED") and offer.share_consented_at:
+            cached = [plan for plan in cached if plan.created_at >= offer.share_consented_at]
+        plans = sorted(cached, key=lambda plan: plan.version, reverse=True)
+    else:
+        plans = list(current_schedule_plans(offer).order_by("-version"))
     effective = next((plan for plan in plans if plan.confirmed), None)
     pending = plans[0] if plans and not plans[0].confirmed else None
     return schedule_data(effective, side), schedule_data(pending, side)
@@ -48,6 +60,32 @@ def schedule_state(offer, side):
 
 def action(label, actor, due_at=None, key=""):
     return {"label": label, "actor": actor, "due_at": due_at, "key": key}
+
+
+def _campaign_next_action_for_flags(campaign, has_applied, has_open, has_sent):
+    if campaign.status == Campaign.Status.DRAFT:
+        return action("의뢰서 작성", "business", key="compose")
+    if campaign.status == Campaign.Status.NEEDS_INFO:
+        return action("의뢰 조건 보완", "business", key="compose")
+    if campaign.status in (Campaign.Status.CLOSED, Campaign.Status.COMPLETED):
+        return action("진행 기록 확인", "none")
+    if campaign.mode == Campaign.Mode.DIRECT:
+        if campaign.status == Campaign.Status.AGREED:
+            return action("협업 진행 확인", "none")
+        if campaign.origin == Campaign.Origin.PITCH:
+            if has_applied:
+                return action("역제안 검토", "business", key="shortlist")
+            if has_open:
+                return action("역제안 협의 진행", "none")
+            return action("역제안 종료 기록 확인", "none")
+        if has_applied:
+            return action("지원 검토", "business", key="shortlist")
+        if has_sent:
+            return action("제안 응답 대기", "none")
+        if campaign.published_at:
+            return action("지원 도착 대기", "none")
+        return action("캠페인 공개", "business", key="publish")
+    return action("포투런 진행 안내 대기", "operator", campaign.next_update_at)
 
 
 def campaign_next_action(campaign):
@@ -80,7 +118,63 @@ def campaign_next_action(campaign):
     return action("포투런 진행 안내 대기", "operator", campaign.next_update_at)
 
 
+def campaign_next_action_map(campaigns):
+    """캠페인 목록의 다음 행동을 세 쿼리로 미리 계산한다. 목록 조회 전용이다."""
+    campaigns = list(campaigns)
+    direct = [
+        campaign
+        for campaign in campaigns
+        if campaign.mode == Campaign.Mode.DIRECT
+        and campaign.status
+        not in (
+            Campaign.Status.DRAFT,
+            Campaign.Status.NEEDS_INFO,
+            Campaign.Status.CLOSED,
+            Campaign.Status.COMPLETED,
+            Campaign.Status.AGREED,
+        )
+    ]
+    ids = [campaign.pk for campaign in direct]
+    applied, opened, sent = set(), set(), set()
+    if ids:
+        applied = set(
+            MatchOffer.objects.filter(campaign_id__in=ids, status="APPLIED").values_list(
+                "campaign_id", flat=True
+            )
+        )
+        opened = set(
+            MatchOffer.objects.filter(campaign_id__in=ids)
+            .exclude(status__in=["DECLINED", "WITHDRAWN", "EXPIRED"])
+            .values_list("campaign_id", flat=True)
+        )
+        sent = set(
+            MatchOffer.objects.filter(
+                campaign_id__in=ids, status="SENT", source="BUSINESS_SOURCED"
+            ).values_list("campaign_id", flat=True)
+        )
+    return {
+        campaign.pk: _campaign_next_action_for_flags(
+            campaign,
+            campaign.pk in applied,
+            campaign.pk in opened,
+            campaign.pk in sent,
+        )
+        for campaign in campaigns
+    }
+
+
+def _latest_brief(offer):
+    cached = _cached_list(offer, "briefs")
+    if cached is not None:
+        return max(cached, key=lambda brief: brief.version, default=None)
+    return offer.briefs.order_by("-version").first()
+
+
 def _latest_submission(offer, kind):
+    cached = _cached_list(offer, "submissions")
+    if cached is not None:
+        rows = [item for item in cached if item.kind == kind]
+        return max(rows, key=lambda item: item.version, default=None)
     return offer.submissions.filter(kind=kind).order_by("-version").first()
 
 
@@ -117,7 +211,7 @@ def offer_next_action(offer, side, effective=None, pending=None):
         if not pending["creator_approved"]:
             return action("새 일정안 확인", "creator", key="approve_schedule")
     due = effective or {}
-    brief = offer.briefs.order_by("-version").first()
+    brief = _latest_brief(offer)
     if not brief:
         return action("제작 가이드 전달", "business", due.get("brief_due_at"), "share_brief")
     if not brief.acknowledged_at:

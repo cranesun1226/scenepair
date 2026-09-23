@@ -14,7 +14,7 @@ from django.conf import settings
 from django.contrib.auth import get_user, logout
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import IntegrityError, close_old_connections, transaction
-from django.db.models import Max, Q
+from django.db.models import Max, Prefetch, Q
 from django.http import (
     HttpResponse,
     HttpResponseNotAllowed,
@@ -37,7 +37,7 @@ from accounts import views as accounts
 from config.analytics import capture_event, current_analytics_id
 from config.surfaces import host_matches_surface
 from creators import google
-from creators.models import Channel, CreatorProfile
+from creators.models import Channel, CreatorProfile, MetricSnapshot
 from creators.views import (
     VerificationRequired,
     body,
@@ -61,11 +61,13 @@ from .constants import (
 )
 from .discovery import (
     CREATOR_ORDERINGS,
-    blocked_user_ids,
+    DIRECTORY_SCAN_LIMIT,
+    DISCOVER_SCAN_LIMIT,
     channel_stats,
     company_item,
     company_queryset,
     cpv_order,
+    exclude_blocked,
     fee_overlap_q,
     is_open_offer,
     open_offer_q,
@@ -88,6 +90,7 @@ from .models import (
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
+    Message,
     Notification,
     OperationLog,
     OperatorAlert,
@@ -101,19 +104,23 @@ from .services import (
     VISIBLE_OFFERS,
     blocked_between,
     business_reputation,
+    business_reputation_map,
     channel_participating,
     close_dormant_pitch_shell,
     confirm_if_approved,
     cpv,
     creator_reputation,
+    creator_reputation_map,
     email_ready,
     log,
     notify,
+    participating_channel_ids,
 )
 from .slack import queue_business_alert
 from .validation import clean_amount, clean_fee_range
 from .workspace import (
     campaign_next_action,
+    campaign_next_action_map,
     current_schedule_plans,
     offer_next_action,
     schedule_state,
@@ -345,7 +352,50 @@ def consultation_summary(campaign, user):
     }
 
 
-def campaign_data(campaign, user=None):
+def consultation_map(campaigns, user):
+    """캠페인 목록의 상담 요약을 네 쿼리로 미리 계산한다. 목록 조회 전용이다."""
+    campaigns = list(campaigns)
+    result = {
+        campaign.pk: {"unread": 0, "last_text": "", "last_at": None}
+        for campaign in campaigns
+    }
+    ids = [campaign.pk for campaign in campaigns]
+    if not ids:
+        return result
+    cursor_map = {
+        row.campaign_id: row.last_read_id
+        for row in CampaignReadCursor.objects.filter(campaign_id__in=ids, user=user)
+    }
+    last_id_rows = list(
+        CampaignMessage.objects.filter(campaign_id__in=ids)
+        .values("campaign_id")
+        .annotate(last_id=Max("id"))
+    )
+    last_ids = [row["last_id"] for row in last_id_rows]
+    last_messages = (
+        {message.pk: message for message in CampaignMessage.objects.filter(pk__in=last_ids)}
+        if last_ids
+        else {}
+    )
+    for row in last_id_rows:
+        message = last_messages.get(row["last_id"])
+        if message:
+            result[row["campaign_id"]]["last_text"] = message.text[:80]
+            result[row["campaign_id"]]["last_at"] = message.created_at
+    floor = min([cursor_map.get(pk, 0) for pk in ids], default=0)
+    operator_rows = CampaignMessage.objects.filter(
+        campaign_id__in=ids, side="operator", id__gt=floor
+    ).values_list("campaign_id", "id")
+    for campaign_id, message_id in operator_rows:
+        if message_id > cursor_map.get(campaign_id, 0):
+            result[campaign_id]["unread"] += 1
+    return result
+
+
+def campaign_data(campaign, user=None, ctx=None):
+    ctx = ctx or {}
+    consultations = ctx.get("consultation", {})
+    next_actions = ctx.get("next_action", {})
     fields = [
         "title",
         "desired_ppl_type",
@@ -378,8 +428,20 @@ def campaign_data(campaign, user=None):
         "mode_label": campaign.get_mode_display(),
         "origin": campaign.origin,
         "origin_label": campaign.get_origin_display(),
-        "next_action": campaign_next_action(campaign),
-        "consultation": consultation_summary(campaign, user) if user else None,
+        "next_action": (
+            next_actions[campaign.pk]
+            if campaign.pk in next_actions
+            else campaign_next_action(campaign)
+        ),
+        "consultation": (
+            None
+            if user is None
+            else (
+                consultations[campaign.pk]
+                if campaign.pk in consultations
+                else consultation_summary(campaign, user)
+            )
+        ),
     }
 
 
@@ -387,16 +449,14 @@ def campaign_data(campaign, user=None):
 @require_GET
 def campaigns(request):
     require_verified_business(request.user)
-    return JsonResponse(
-        {
-            "campaigns": [
-                campaign_data(c, request.user)
-                for c in Campaign.objects.filter(business__user=request.user).order_by(
-                    "-created_at"
-                )
-            ]
-        }
+    rows = list(
+        Campaign.objects.filter(business__user=request.user).order_by("-created_at")
     )
+    ctx = {
+        "consultation": consultation_map(rows, request.user),
+        "next_action": campaign_next_action_map(rows),
+    }
+    return JsonResponse({"campaigns": [campaign_data(c, request.user, ctx) for c in rows]})
 
 
 @surface_api("business")
@@ -630,13 +690,15 @@ def publish_campaign(request, campaign_id):
     return JsonResponse({"campaign": campaign_data(campaign, request.user)})
 
 
-def creator_base(channel):
+def creator_base(channel, reputation=None):
     return {
         "channel_id": str(channel.pk),
         "title": channel.metadata.get("title", "채널"),
         "youtube_id": channel.youtube_id,
         **channel_stats(channel),
-        "reputation": creator_reputation(channel),
+        "reputation": reputation
+        if reputation is not None
+        else creator_reputation(channel),
     }
 
 
@@ -652,11 +714,11 @@ def proposal_item(proposal):
     }
 
 
-def creator_row(price, proposal=None):
+def creator_row(price, proposal=None, reputation=None):
     """광고주 탐색의 1행. 채널이 아니라 채널×PPL 유형이 중복 행으로 뜬다."""
     avg_views = price.profile.channel.avg_views
     return {
-        **creator_base(price.profile.channel),
+        **creator_base(price.profile.channel, reputation),
         "ppl_type": price.ppl_type,
         "ppl_type_label": PPL_TYPES[price.ppl_type]["label"],
         "price": price.amount,
@@ -668,7 +730,7 @@ def creator_row(price, proposal=None):
 
 def creator_queryset(user):
     """차단 관계와 본인 채널을 제외한 협업 가능 채널. 유형별 확정가 보유분만 둔다."""
-    return (
+    query = (
         Channel.objects.select_related("collaboration")
         .filter(
             status="CONNECTED",
@@ -676,23 +738,23 @@ def creator_queryset(user):
             collaboration__prices__isnull=False,
         )
         .exclude(user=user)
-        .exclude(user_id__in=blocked_user_ids(user))
         .distinct()
         .order_by("-collaboration__updated_at")
     )
+    return exclude_blocked(query, user)
 
 
 def price_queryset(user):
     """광고주 탐색의 후보 확정가 행. 채널 자격은 디렉터리와 같은 기준이다."""
-    return (
+    query = (
         CollaborationPrice.objects.select_related("profile__channel")
         .filter(
             profile__channel__status="CONNECTED",
             profile__consented_at__isnull=False,
         )
         .exclude(profile__channel__user=user)
-        .exclude(profile__channel__user_id__in=blocked_user_ids(user))
     )
+    return exclude_blocked(query, user, "profile__channel__user_id")
 
 
 def rank_price_rows(rows, min_subscribers, ordering):
@@ -786,7 +848,11 @@ def creator_directory(request):
         )
     needs_python = min_subscribers is not None or ordering == "subscribers_desc"
     if needs_python:
-        ranked = rank_price_rows(query, min_subscribers, ordering)
+        # 구독자 기준은 JSON 메타데이터라 파이썬에서 거른다. 전체 스캔을 막도록
+        # 후보를 상한까지만 읽는다. 상한을 넘으면 total도 상한 기준으로 센다.
+        ranked = rank_price_rows(
+            query[:DIRECTORY_SCAN_LIMIT], min_subscribers, ordering
+        )
         total = len(ranked)
         page = ranked[offset : offset + limit]
     else:
@@ -794,10 +860,16 @@ def creator_directory(request):
         page = list(query[offset : offset + limit])
     channels = {row.profile.channel.pk: row.profile.channel for row in page}
     mine = own_proposals(campaign, list(channels.values()))
+    reputations = creator_reputation_map(list(channels.values()))
     return JsonResponse(
         {
             "creators": [
-                creator_row(row, mine.get(row.profile.channel.pk)) for row in page
+                creator_row(
+                    row,
+                    mine.get(row.profile.channel.pk),
+                    reputations.get(row.profile.channel.pk),
+                )
+                for row in page
             ],
             "total": total,
             "limit": limit,
@@ -931,10 +1003,10 @@ def propose_creator(request):
     return JsonResponse({"offer": offer_data(offer, "business", request.user)}, status=201)
 
 
-def market_item(campaign, mine, reputations):
+def market_item(campaign, mine, reputations, ctx=None):
     application = mine.get(campaign.pk)
     return {
-        **campaign_data(campaign),
+        **campaign_data(campaign, None, ctx),
         "company_id": campaign.business_id,
         "company_name": campaign.business.name,
         "company_website": campaign.business.website,
@@ -956,7 +1028,7 @@ def market_item(campaign, mine, reputations):
 
 def market_queryset(user):
     """차단 관계와 본인 광고주를 제외한 공개 직접 거래 캠페인."""
-    return (
+    query = (
         Campaign.objects.select_related("business")
         .filter(
             mode="DIRECT",
@@ -965,9 +1037,9 @@ def market_queryset(user):
             business__status="REVIEW_APPROVED",
         )
         .exclude(business__user=user)
-        .exclude(business__user_id__in=blocked_user_ids(user))
         .order_by("-published_at")
     )
+    return exclude_blocked(query, user, "business__user_id")
 
 
 def own_applications(user, campaigns):
@@ -1063,9 +1135,13 @@ def discover_feed(request):
     spec = parse_discover_params(request.GET)
     campaigns = filtered_market_queryset(request.user, spec)
     companies = filtered_company_queryset(request.user, spec)
+    # 두 종류를 섞어 정렬하므로 후보를 상한까지만 읽는다. 상한을 넘으면
+    # total도 상한 기준으로 센다. 키셋 페이지네이션 전환 시 함께 정리한다.
     camp_rows = [
         {"kind": "campaign", "id": row["id"], **row}
-        for row in campaigns.values("id", "published_at", "budget_max")
+        for row in campaigns.values("id", "published_at", "budget_max")[
+            :DISCOVER_SCAN_LIMIT
+        ]
     ]
     comp_rows = [
         {"kind": "company", "id": row["id"], **row}
@@ -1079,7 +1155,9 @@ def discover_feed(request):
                     campaigns__status__in=ACTIVE_CAMPAIGNS,
                 ),
             ),
-        ).values("id", "_last_published", "_budget_max", "updated_at")
+        ).values("id", "_last_published", "_budget_max", "updated_at")[
+            :DISCOVER_SCAN_LIMIT
+        ]
     ]
     ranked = sorted(
         camp_rows + comp_rows,
@@ -1101,24 +1179,37 @@ def discover_feed(request):
     page_campaigns = [camp_map[row["id"]] for row in page if row["kind"] == "campaign"]
     page_businesses = [bus_map[row["id"]] for row in page if row["kind"] == "company"]
     mine = own_applications(request.user, page_campaigns)
-    reputations = {}
-    for campaign in page_campaigns:
-        if campaign.business_id not in reputations:
-            reputations[campaign.business_id] = business_reputation(campaign.business)
+    reputation_businesses = list(
+        {
+            business.pk: business
+            for business in [campaign.business for campaign in page_campaigns]
+            + page_businesses
+        }.values()
+    )
+    reputations = business_reputation_map(reputation_businesses)
+    campaign_ctx = {"next_action": campaign_next_action_map(page_campaigns)}
     campaigns_map = company_campaigns_map(page_businesses)
     pitches = own_pitches(request.user, page_businesses)
     items = []
     for row in page:
         if row["kind"] == "campaign":
             campaign = camp_map[row["id"]]
-            items.append({"kind": "campaign", "campaign": market_item(campaign, mine, reputations)})
+            items.append(
+                {
+                    "kind": "campaign",
+                    "campaign": market_item(campaign, mine, reputations, campaign_ctx),
+                }
+            )
         else:
             business = bus_map[row["id"]]
             items.append(
                 {
                     "kind": "company",
                     "company": company_item(
-                        business, campaigns_map.get(business.pk, []), pitches.get(business.pk)
+                        business,
+                        campaigns_map.get(business.pk, []),
+                        pitches.get(business.pk),
+                        reputations.get(business.pk),
                     ),
                 }
             )
@@ -1634,11 +1725,33 @@ def room_summary(offer, user):
     }
 
 
-def offer_data(offer, side, user=None):
+def _verified_contact_email(user, contacts):
+    """확인된 서비스 이메일. 목록 조회는 미리 가져온 값, 단건은 직접 조회한다."""
+    if contacts is not None:
+        preference = contacts.get(user.pk)
+    else:
+        preference = ContactPreference.objects.filter(user=user).first()
+    if preference and preference.email_verified:
+        return preference.email
+    return ""
+
+
+def offer_data(offer, side, user=None, ctx=None):
+    ctx = ctx or {}
+    participating = ctx.get("participating")
+    reputations = ctx.get("reputations", {})
+    snapshots_map = ctx.get("snapshots")
+    contacts_map = ctx.get("contacts")
     effective_schedule, pending_schedule = schedule_state(offer, side)
-    sharing = (
+    if participating is not None:
+        participating_now = offer.channel_id in participating
+    elif offer.share_consented_at:
+        participating_now = channel_participating(offer.channel)
+    else:
+        participating_now = False
+    sharing = bool(
         offer.share_consented_at
-        and channel_participating(offer.channel)
+        and participating_now
         and offer.channel.status == "CONNECTED"
         and offer.campaign.business.verified
     )
@@ -1651,9 +1764,18 @@ def offer_data(offer, side, user=None):
     metadata = offer.channel.metadata if known else {}
     reports = {}
     if side == "business" and sharing:
-        for snapshot in offer.channel.snapshots.filter(
-            period=28, collected_at__gt=timezone.now() - timedelta(days=30)
-        ):
+        if snapshots_map is not None:
+            snapshots = snapshots_map.get(offer.channel_id, [])
+        else:
+            snapshots = offer.channel.snapshots.filter(
+                period=28, collected_at__gt=timezone.now() - timedelta(days=30)
+            )
+        for snapshot in snapshots:
+            if snapshots_map is not None and (
+                snapshot.period != 28
+                or snapshot.collected_at <= timezone.now() - timedelta(days=30)
+            ):
+                continue
             if (snapshot.report == "summary" and "summary" in offer.shared_fields) or (
                 snapshot.report in ["demographics", "countries"]
                 and "audience" in offer.shared_fields
@@ -1669,23 +1791,22 @@ def offer_data(offer, side, user=None):
         and sharing
         and offer.status in ["SELECTED", "CONFIRMED"]
     ):
-        preference = ContactPreference.objects.filter(user=offer.channel.user).first()
-        business_preference = ContactPreference.objects.filter(
-            user=offer.campaign.business.user
-        ).first()
         contacts = {
             "business": offer.campaign.business.contact_email
-            or (
-                business_preference.email
-                if business_preference and business_preference.email_verified
-                else ""
-            ),
-            "creator": preference.email if preference and preference.email_verified else "",
+            or _verified_contact_email(offer.campaign.business.user, contacts_map),
+            "creator": _verified_contact_email(offer.channel.user, contacts_map),
         }
+    if sharing and side == "business":
+        if offer.channel_id in reputations:
+            creator_reputation_value = reputations[offer.channel_id]
+        else:
+            creator_reputation_value = creator_reputation(offer.channel)
+    else:
+        creator_reputation_value = None
     return {
         "id": str(offer.pk),
         "updated_at": offer.updated_at,
-        "campaign": campaign_data(offer.campaign),
+        "campaign": campaign_data(offer.campaign, None, ctx),
         "company_name": offer.campaign.business.name,
         "company_verification": offer.campaign.business.get_status_display(),
         "channel_title": metadata.get("title", "공유 승인 대기"),
@@ -1714,14 +1835,44 @@ def offer_data(offer, side, user=None):
         if side == "business"
         else offer.creator_contact_consent,
         "contacts": contacts,
-        "creator_reputation": creator_reputation(offer.channel)
-        if sharing and side == "business"
-        else None,
+        "creator_reputation": creator_reputation_value,
         "room": room_summary(offer, user) if user else None,
         "schedule_effective": effective_schedule,
         "schedule_pending": pending_schedule,
         "next_action": offer_next_action(offer, side, effective_schedule, pending_schedule),
     }
+
+
+OFFERS_PAGE_MAX = 200
+
+
+def parse_offer_page(params):
+    """제안 목록의 선택적 limit/offset. 파라미터가 없으면 전체를 둔다."""
+    if params.get("limit") is None and params.get("offset") is None:
+        return None, 0
+    try:
+        limit = min(max(int(params.get("limit", 50)), 1), OFFERS_PAGE_MAX)
+        offset = max(int(params.get("offset", 0)), 0)
+    except (TypeError, ValueError):
+        raise ValidationError("목록 위치를 확인해 주세요.") from None
+    return limit, offset
+
+
+def attach_room_previews(offers):
+    """목록 카드의 마지막 메시지만 한 쿼리로 채운다. 미리보기가 없는 본문은 읽지 않는다."""
+    lasts = []
+    for offer in offers:
+        messages = offer.messages.all()
+        if messages:
+            lasts.append(messages[len(messages) - 1])
+    if not lasts:
+        return
+    full = Message.objects.in_bulk([message.pk for message in lasts])
+    for message in lasts:
+        row = full.get(message.pk)
+        if row is not None:
+            message.text = row.text
+            message.payload = row.payload
 
 
 def offers_view(side):
@@ -1730,8 +1881,23 @@ def offers_view(side):
     def view(request):
         require_console_access(request.user, side)
         query = (
-            MatchOffer.objects.select_related("campaign__business", "channel__user")
-            .prefetch_related("messages", "read_cursors")
+            MatchOffer.objects.select_related(
+                "campaign__business__user", "channel__user"
+            )
+            .prefetch_related(
+                Prefetch(
+                    "messages",
+                    queryset=Message.objects.order_by("id").only(
+                        "id", "offer", "author", "created_at"
+                    ),
+                ),
+                "read_cursors",
+                "schedule_plans",
+                "briefs",
+                "submissions",
+                "publication",
+                "settlement",
+            )
             .order_by("-created_at")
         )
         if side == "business":
@@ -1751,7 +1917,46 @@ def offers_view(side):
             except (ValueError, AttributeError, TypeError):
                 raise ValidationError("요청을 확인해 주세요.") from None
             query = query.filter(campaign_id=campaign_id)
-        return JsonResponse({"offers": [offer_data(o, side, request.user) for o in query]})
+        limit, offset = parse_offer_page(request.GET)
+        if limit is None:
+            offers = list(query)
+            has_more = False
+        else:
+            offers = list(query[offset : offset + limit + 1])
+            has_more = len(offers) > limit
+            offers = offers[:limit]
+        attach_room_previews(offers)
+        channels = list({offer.channel_id: offer.channel for offer in offers}.values())
+        user_ids = {offer.channel.user_id for offer in offers} | {
+            offer.campaign.business.user_id for offer in offers
+        }
+        ctx = {
+            "participating": participating_channel_ids(channels),
+            "reputations": (
+                creator_reputation_map(channels) if side == "business" else {}
+            ),
+            "next_action": campaign_next_action_map(
+                [offer.campaign for offer in offers]
+            ),
+            "snapshots": {},
+            "contacts": {
+                preference.user_id: preference
+                for preference in ContactPreference.objects.filter(user_id__in=user_ids)
+            }
+            if user_ids
+            else {},
+        }
+        if side == "business":
+            for snapshot in MetricSnapshot.objects.filter(
+                channel_id__in=[channel.pk for channel in channels], period=28
+            ):
+                ctx["snapshots"].setdefault(snapshot.channel_id, []).append(snapshot)
+        payload = {"offers": [offer_data(o, side, request.user, ctx) for o in offers]}
+        if limit is not None:
+            payload.update(
+                {"has_more": has_more, "limit": limit, "offset": offset}
+            )
+        return JsonResponse(payload)
 
     return view
 
