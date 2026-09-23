@@ -4,10 +4,11 @@ from importlib import import_module
 from unittest.mock import patch
 
 from django.conf import settings
+from django.contrib.admin.sites import AdminSite
 from django.contrib.auth import get_user_model
-from django.test import Client, override_settings
+from django.test import Client, RequestFactory, override_settings
 
-from matching.admin import BusinessReviewForm
+from matching.admin import BusinessAdmin, BusinessReviewForm
 from matching.models import BusinessAccount, ContactPreference, OperatorAlert
 from matching.tests_business_auth import EMAIL, PASSWORD, BusinessAuthTests
 
@@ -142,6 +143,68 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         }, instance=BusinessAccount.objects.get())
         self.assertFalse(form.is_valid())
         self.assertIn("이메일 확인", str(form.errors))
+
+    def test_admin_cannot_approve_while_changing_login_email(self):
+        self.apply()
+        uid, token = self.link_params("/api/business/auth/verify-email/")
+        self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
+        business = BusinessAccount.objects.get()
+        approved = BusinessReviewForm(data={
+            "status": "REVIEW_APPROVED", "review_note": "전화 확인 완료", "login_email": EMAIL,
+        }, instance=business)
+        self.assertTrue(approved.is_valid())
+        changed = BusinessReviewForm(data={
+            "status": "REVIEW_APPROVED", "review_note": "전화 확인 완료",
+            "login_email": "fixed@example.com",
+        }, instance=business)
+        self.assertFalse(changed.is_valid())
+        self.assertIn("이메일 확인", str(changed.errors))
+
+    def test_admin_email_correction_resets_verification_and_stale_links(self):
+        self.apply()
+        uid, token = self.link_params("/api/business/auth/verify-email/")
+        self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
+        business = BusinessAccount.objects.get()
+        staff = get_user_model().objects.create_user(username="ops", is_staff=True)
+        request = RequestFactory().post("/admin/")
+        request.user = staff
+        form = BusinessReviewForm(data={
+            "status": "WAITLIST", "review_note": "주소 정정", "login_email": "fixed@example.com",
+        }, instance=business)
+        self.assertTrue(form.is_valid())
+        BusinessAdmin(BusinessAccount, AdminSite()).save_model(
+            request, form.save(commit=False), form, True
+        )
+        business.refresh_from_db()
+        self.assertEqual(business.login_email, "fixed@example.com")
+        preference = ContactPreference.objects.get(user=business.user)
+        self.assertEqual(preference.email, "fixed@example.com")
+        self.assertFalse(preference.email_verified)
+        # 이전 주소로 발송한 링크는 새 주소의 소유 증명으로 재사용되지 않는다.
+        bounced = self.brand.get(
+            "/api/business/auth/verify-email/", {"uid": uid, "token": token}
+        )
+        self.assertIn("INVALID_VERIFY_LINK", bounced.url)
+        self.assertEqual(
+            self.post(
+                "/api/business/auth/login/",
+                {"email": "fixed@example.com", "password": PASSWORD},
+            ).status_code,
+            403,
+        )
+        # 새 주소로 다시 확인하면 로그인과 심사가 이어진다.
+        self.post("/api/business/auth/verify-email/resend/", {"email": "fixed@example.com"})
+        uid, token = self.link_params("/api/business/auth/verify-email/")
+        self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
+        business.refresh_from_db()
+        self.assertTrue(ContactPreference.objects.get(user=business.user).email_verified)
+        self.assertEqual(
+            self.post(
+                "/api/business/auth/login/",
+                {"email": "fixed@example.com", "password": PASSWORD},
+            ).status_code,
+            200,
+        )
 
     def test_pending_browser_cannot_sign_in_after_password_reset(self):
         self.apply()

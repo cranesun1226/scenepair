@@ -91,7 +91,9 @@ class BusinessReviewForm(forms.ModelForm):
                 raise forms.ValidationError("광고주 정보와 담당자 연락처가 모두 있어야 승인할 수 있습니다.")
             if data.get("status") in ["WAITLIST", "REVIEW_APPROVED"] and original.login_email:
                 from .business_enrollment import email_is_verified
-                if not email_is_verified(original):
+                # 같은 저장에서 주소를 바꾸면 새 주소의 소유가 증명되지 않은 것이다.
+                login_changed = (data.get("login_email") or "") != (original.login_email or "")
+                if login_changed or not email_is_verified(original):
                     raise forms.ValidationError("가입 이메일 확인 후 전화 심사·승인을 진행해 주세요.")
             if not data.get("review_note"):
                 raise forms.ValidationError(
@@ -246,6 +248,12 @@ class BusinessAdmin(ProtectedAdmin):
         if status_changed:
             obj.reviewed_by, obj.reviewed_at = request.user, timezone.now()
         super().save_model(request, obj, form, change)
+        if "login_email" in form.changed_data and obj.login_email:
+            # 새 주소의 확인을 다시 받아야 이전 주소의 확인 상태가 이어지지 않는다.
+            ContactPreference.objects.filter(user_id=obj.user_id).update(
+                email=obj.login_email, email_verified=False
+            )
+            log(request.user, "광고주 로그인 이메일 정정", business=obj)
         if status_changed:
             log(request.user, "광고주 검수: " + obj.status, business=obj)
             notify(

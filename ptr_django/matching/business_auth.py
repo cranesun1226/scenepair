@@ -44,12 +44,28 @@ SEND_LIMIT = 5
 SEND_WINDOW = timedelta(hours=1)
 
 
-class EmailVerifyTokenGenerator(PasswordResetTokenGenerator):
+class BusinessTokenGenerator(PasswordResetTokenGenerator):
+    """로그인 이메일 변경 시 기존 링크를 무효화한다. 토큰은 현재 주소에만 유효하다."""
+
+    def _make_hash_value(self, user, timestamp):
+        base = super()._make_hash_value(user, timestamp)
+        login_email = ""
+        if user is not None and user.pk is not None:
+            login_email = (
+                BusinessAccount.objects.filter(user_id=user.pk)
+                .values_list("login_email", flat=True)
+                .first()
+                or ""
+            )
+        return f"{base}{login_email.strip().lower()}"
+
+
+class EmailVerifyTokenGenerator(BusinessTokenGenerator):
     key_salt = "porturun.business.email.verify.v1"
 
 
 verify_tokens = EmailVerifyTokenGenerator()
-reset_tokens = PasswordResetTokenGenerator()
+reset_tokens = BusinessTokenGenerator()
 
 
 def digest(value):
@@ -132,11 +148,13 @@ def business_for(user):
 
 
 def mark_verified(user, business):
+    """소유가 증명된 로그인 이메일로 연락처를 동기화한다.
+
+    링크는 현재 로그인 이메일로 발송되므로 검증 성공 시 해당 주소가
+    소유 확인된 것이다. 관리자 정정 등으로 어긋난 이전 값은 덮어쓴다.
+    """
     preference, _ = ContactPreference.objects.get_or_create(user=user)
-    if business.login_email and (
-        not preference.email
-        or preference.email.lower() == business.login_email.lower()
-    ):
+    if business.login_email:
         preference.email = business.login_email
         preference.email_verified = True
         preference.save(update_fields=["email", "email_verified"])
