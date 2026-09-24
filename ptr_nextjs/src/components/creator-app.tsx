@@ -26,10 +26,22 @@ import { ConfirmDialog, EmptyState, InfoTip, LoadingBlock, Modal, SectionHeader,
 import { notifyThreadChange, pushUrlOnce, useUrlTab } from "./use-url-tab";
 import { PostHogSync } from "./posthog-sync";
 import { pruneSelectionsForTab } from "@/lib/console-nav";
-import { channelEvent } from "@/lib/channel-analytics";
+import { channelEvent, type ChannelEventProperties } from "@/lib/channel-analytics";
 
 type Session = CreatorSession;
 type SyncStatus = { status: string; error_code: string; next_manual_sync_at?: string | null; next_auto_sync_at?: string | null };
+type ChannelSection = ChannelEventProperties["channel_section_viewed"]["section"];
+
+function analyticsChannelSection(next: string): ChannelSection | null {
+  switch (next) {
+    case "overview": return "performance";
+    case "profile": return "collaboration";
+    case "audience":
+    case "manage":
+    case "videos": return next;
+    default: return null;
+  }
+}
 
 export function CreatorApp({ notice, connecting = false, initialSession, mainHomeUrl }: { notice?: string; connecting?: boolean; initialSession?: Session; mainHomeUrl: string }) {
   const [session, setSession] = useState<Session | undefined>(initialSession);
@@ -247,8 +259,8 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
 
   function openSection(next: string, entry: "sidebar" | "internal" = "internal") {
     if (["videos", "manage"].includes(next)) detailReturn.current = ["videos", "manage"].includes(sub) ? "overview" : sub;
-    const section = next === "overview" ? "performance" : next === "profile" ? "collaboration" : next;
-    channelEvent("channel_section_viewed", { section, entry });
+    const section = analyticsChannelSection(next);
+    if (section) channelEvent("channel_section_viewed", { section, entry });
     setSub(next);
   }
 

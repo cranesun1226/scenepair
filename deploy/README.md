@@ -25,6 +25,23 @@ scripts/production deploy
 
 배포 스크립트는 백업 파일을 검증하고 `COMPLETE` 표식을 만든다. 이미지와 작업 트리가 검증을 통과하지 못하거나 새 슬롯이 건강하지 않으면 기존 경로를 유지한다. 경로 전환 후 실패하면 이전 경로와 worker를 자동 복원한다.
 
+## 스테이징 외부 연동 확인
+
+운영 계정·채널·메일함 대신 격리된 스테이징 DB와 전용 Kakao·Google 계정, 메일함, YouTube 채널을 사용한다. 배포 전 아래 사전 검사를 실행한다.
+
+```bash
+STAGING_PUBLIC_URL=https://example-staging.test \
+STAGING_CREATOR_URL=https://creator.example-staging.test \
+STAGING_ADVERTISER_URL=https://advertiser.example-staging.test \
+scripts/check-staging-integrations
+```
+
+사전 검사는 HTTPS 진입점, 비로그인 세션과 OAuth 설정을 확인한다. 실제 callback URI가 각각 `/api/auth/kakao/callback/`, `/api/auth/google/callback/`인지 제공자 콘솔에서도 확인한다. 이메일 검증에는 스테이징의 `MATCHING_EMAIL_ENABLED`, `EMAIL_HOST`, `DEFAULT_FROM_EMAIL` 설정과 전용 수신함을 사용한다.
+
+실제 사용자 흐름에서는 Kakao 가입·재로그인·취소, 광고주 이메일 확인·비밀번호 재설정, YouTube 연결·동기화·권한 철회·재연결을 확인한다. 인증 전 제한, 사용한 재설정 링크의 재사용 불가, 원문 토큰·개인정보가 Admin·로그에 노출되지 않는 상태를 확인한다. 결과에는 실행 일시, 배포 SHA, 단계별 성공 여부와 작업 ID만 기록한다.
+
+로컬 자동 검증은 `just check`, `docker compose exec -T django python manage.py test accounts.tests_provider_integration`, `scripts/test-e2e`를 사용한다. E2E는 실행 전후에 QA 시드를 초기화한다.
+
 ## 배포 후
 
 `scripts/production verify`로 Caddy, PostgreSQL, 활성 슬롯의 컨테이너·이미지 태그·완료된 DB 백업·세 공개 HTTPS 진입점·`/api/health/`를 확인한다. `/data/active-slot`과 `/data/previous-slot`은 Caddy 데이터 볼륨에 있다. 원격 Git HEAD도 배포한 `main`의 전체 SHA인지 확인한다. 배포 명령은 서비스 전환 과정에서 같은 검증을 실행한다. GitHub Actions workflow는 사용하지 않으므로 주기적 공개 상태 확인이 필요하면 별도 모니터링 서비스를 운영자가 선택해 연결한다.

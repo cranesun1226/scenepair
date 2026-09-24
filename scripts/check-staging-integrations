@@ -47,7 +47,7 @@ def main():
     if creator_session.get("oauth_configured") is not True:
         fail("YouTube OAuth is not configured")
     print("Staging surfaces and OAuth configuration: OK")
-    print("Complete the real-provider and email checks in docs/staging-integrations.md.")
+    print("Complete the manual provider checks in deploy/README.md: 스테이징 외부 연동 확인.")
 
 
 if __name__ == "__main__":
