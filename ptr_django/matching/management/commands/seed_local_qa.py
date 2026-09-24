@@ -74,7 +74,9 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS("로컬 QA 계정 6개와 시나리오를 준비했습니다."))
         for role, username in USERS.items():
             self.stdout.write(f"{role}: {username}")
-        self.stdout.write("비밀번호는 출력하지 않습니다. docs/local-qa.md를 참고하세요.")
+        self.stdout.write(
+            "비밀번호는 출력하지 않습니다. 저장소 루트의 .qa-password에서 확인하세요."
+        )
 
     def _users(self, password):
         sync_operator_roles()

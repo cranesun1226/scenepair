@@ -3,8 +3,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-// Packaging only: preserve the approved artwork; trim transparent clear space,
-// resize, and export the formats consumed by browsers and the shared UI.
+// Run with `pnpm generate:brand` from ptr_nextjs. This packages the approved
+// PNG masters into browser assets; edit source masters, not generated outputs.
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = path.join(root, 'public/brand');
 const app = path.join(root, 'src/app');
