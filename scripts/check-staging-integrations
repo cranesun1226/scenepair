@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Read-only preflight for the three staging surfaces; no credentials are printed."""
+
+import json
+import os
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+
+def fail(message):
+    raise SystemExit(f"staging integration preflight: {message}")
+
+
+def origin(name):
+    value = os.environ.get(name, "").rstrip("/")
+    parsed = urlsplit(value)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.path or parsed.query:
+        fail(f"{name} must be an HTTPS origin")
+    if parsed.hostname in {"localhost", "127.0.0.1"} or parsed.hostname.endswith(".localhost"):
+        fail(f"{name} must point to staging")
+    return value
+
+
+def get_json(url):
+    with urlopen(Request(url, headers={"Accept": "application/json"}), timeout=15) as response:
+        if response.status != 200:
+            fail(f"{urlsplit(url).path} returned HTTP {response.status}")
+        return json.load(response)
+
+
+def main():
+    public = origin("STAGING_PUBLIC_URL")
+    creator = origin("STAGING_CREATOR_URL")
+    advertiser = origin("STAGING_ADVERTISER_URL")
+    if len({urlsplit(value).netloc for value in (public, creator, advertiser)}) != 3:
+        fail("the public, creator and advertiser origins must differ")
+
+    with urlopen(Request(public, method="HEAD"), timeout=15) as response:
+        if response.status != 200:
+            fail("public site is unavailable")
+    creator_session = get_json(creator + "/api/auth/me/")
+    advertiser_session = get_json(advertiser + "/api/business/auth/me/")
+    if creator_session.get("user") or advertiser_session.get("user"):
+        fail("anonymous session check unexpectedly returned a signed-in user")
+    if creator_session.get("kakao_configured") is not True:
+        fail("Kakao OAuth is not configured")
+    if creator_session.get("oauth_configured") is not True:
+        fail("YouTube OAuth is not configured")
+    print("Staging surfaces and OAuth configuration: OK")
+    print("Complete the real-provider and email checks in docs/staging-integrations.md.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        fail(type(error).__name__)
