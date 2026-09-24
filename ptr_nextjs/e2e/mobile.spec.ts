@@ -31,22 +31,20 @@ test("mobile chat list, detail, composer, and drawer navigation", async ({ page 
   await expect(page.getByRole("search", { name: "검색 조건" })).toBeVisible();
 });
 
-test("mobile creator discovery detail and list transition", async ({ page }) => {
+test("mobile creator discovery stays on the advertiser list", async ({ page }) => {
   await creatorLogin(page);
   await openMenu(page);
   await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "탐색" }).click();
   const market = page.locator(".creator-market");
-  await market.getByRole("group", { name: "협업 기회 목록" }).locator(".market-item")
-    .filter({ hasText: "QA 공개 모집 · 지원 시작" }).click();
-  await expect(market.locator(".market-detail h3")).toHaveText("QA 공개 모집 · 지원 시작");
-  await expect(market.getByRole("search", { name: "검색 조건" })).toBeHidden();
-  await expect(market).toContainText("지원 상태: 지원 접수");
-  await expectNoHorizontalOverflow(page);
-  await market.getByRole("button", { name: "← 목록으로" }).click();
+  const row = market.getByRole("group", { name: "광고주 목록" }).locator(".directory-card")
+    .filter({ hasText: "QA 공개 모집 · 지원 시작" });
+  await expect(row).toContainText("지원 상태: 지원 접수");
   await expect(market.getByRole("search", { name: "검색 조건" })).toBeVisible();
+  await expect(market.locator(".market-detail")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
 });
 
-test("mobile advertiser campaign form and discovery detail", async ({ page }) => {
+test("mobile advertiser campaign form and channel list", async ({ page }) => {
   await businessLogin(page);
   await openMenu(page);
   await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "광고" }).click();
@@ -67,12 +65,11 @@ test("mobile advertiser campaign form and discovery detail", async ({ page }) =>
   await search.getByPlaceholder("채널명").fill("QA 라이프 채널");
   await search.getByRole("button", { name: "검색" }).click();
   const market = page.locator(".creator-market");
-  await market.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".market-item").first().click();
-  await expect(market.locator(".market-detail h3")).toHaveText("QA 라이프 채널");
-  await expect(search).toBeHidden();
-  await expectNoHorizontalOverflow(page);
-  await market.getByRole("button", { name: "← 인플루언서 목록" }).click();
+  const row = market.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".directory-card").first();
+  await expect(row.getByRole("link", { name: /QA 라이프 채널/ })).toBeVisible();
   await expect(search).toBeVisible();
+  await expect(market.locator(".market-detail")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
 });
 
 test("console switches from drawer to fixed sidebar at 921px", async ({ page }, testInfo) => {

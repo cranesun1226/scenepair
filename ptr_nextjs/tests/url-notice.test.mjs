@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { consumeNoticeParam, detailHistoryAction } from "../src/lib/url-notice.ts";
+import { consumeNoticeParam } from "../src/lib/url-notice.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -23,24 +23,13 @@ test("콘솔 화면은 저장하지 않는 캐시 지시자를 둔다", () => {
   assert.match(source, /Cache-Control.*private, no-store/);
 });
 
-test("목록→상세 진입만 push하고 상세→상세·닫기는 replace다", () => {
-  assert.equal(detailHistoryAction(null, "campaign:1", false), "push");
-  assert.equal(detailHistoryAction("campaign:1", "company:2", true), "replace");
-  assert.equal(detailHistoryAction("campaign:1", null, true), "replace");
-  assert.equal(detailHistoryAction("campaign:1", "campaign:1", true), "none");
-  assert.equal(detailHistoryAction(null, null, false), "none");
-  // 첫 반영 방향을 모르면 히스토리를 늘리지 않는다.
-  assert.equal(detailHistoryAction(null, "campaign:1", null), "replace");
-});
-
-test("양쪽 탐색 상세는 공용 상세 URL 훅을 쓴다", () => {
-  for (const file of ["src/components/discover-feed.tsx", "src/components/creator-discovery.tsx"]) {
+test("이전 탐색 상세 URL은 목록의 강조 행으로 바꾸고 선택 파라미터를 지운다", () => {
+  for (const file of ["src/components/company-list.tsx", "src/components/creator-channel-list.tsx"]) {
     const source = readFileSync(join(root, file), "utf8");
-    assert.match(source, /useDetailUrl\("/);
+    assert.match(source, /directory-card--highlight/);
+    assert.match(source, /history\.replaceState\(null, "", url\)/);
+    assert.doesNotMatch(source, /useDetailUrl\(/);
   }
-  const hook = readFileSync(join(root, "src/components/use-url-tab.ts"), "utf8");
-  assert.match(hook, /detailHistoryAction/);
-  assert.match(hook, /history\.back\(\)/);
 });
 
 test("양쪽 콘솔의 메인 탭은 전환 시 선택을 정리한다", () => {

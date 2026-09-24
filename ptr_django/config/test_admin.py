@@ -22,6 +22,7 @@ from creators.admin import ChannelAdmin, OAuthGrantAdmin, SyncJobAdmin
 from creators.models import Channel, MetricSnapshot, OAuthGrant, SyncJob, Video
 from matching.admin import (
     BriefAdmin,
+    BusinessAdmin,
     CampaignAdmin,
     CampaignAdminForm,
     NotificationAdmin,
@@ -115,6 +116,25 @@ class AdminFixtureMixin:
 
 
 class AdminCoverageTests(AdminFixtureMixin, TestCase):
+    def test_site_change_needs_explicit_operator_confirmation(self):
+        self.business.pending_website = "https://updated.example.test"
+        self.business.save(update_fields=["pending_website"])
+        handler = BusinessAdmin(BusinessAccount, AdminSite())
+        queryset = BusinessAccount.objects.filter(pk=self.business.pk)
+        preview = handler.approve_website_change(self.request(), queryset)
+        self.assertEqual(preview.template_name, "admin/confirm_action.html")
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.website, "https://business.example.test")
+
+        handler.approve_website_change(
+            self.request({"confirm_action": "approve_website_change"}), queryset
+        )
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.website, "https://updated.example.test")
+        self.assertEqual(self.business.pending_website, "")
+        self.assertTrue(OperationLog.objects.filter(action="광고주 사이트 변경 승인", business=self.business).exists())
+        self.assertTrue(Notification.objects.filter(user=self.business_user, target="profile").exists())
+
     def test_type_prices_are_viewable_but_immutable_for_operator_roles(self):
         sync_operator_roles(using="default")
         handler = admin.site._registry[CollaborationPrice]

@@ -100,7 +100,7 @@ test("진입·연결·분석 동기화는 시각 요소 없이 계약을 유지�
   assert.match(sync, /opt_in_capturing/);
   const tab = read("src/components/use-url-tab.ts");
   assert.match(tab, /export function useUrlTab/);
-  assert.match(tab, /export function useDetailUrl/);
+  assert.doesNotMatch(tab, /export function useDetailUrl/);
   assert.match(tab, /THREAD_EVENT/);
   assert.doesNotMatch(tab, /className|return </);
 });

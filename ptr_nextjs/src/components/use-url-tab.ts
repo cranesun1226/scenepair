@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { pruneSelectionsForTab, type ConsoleRole } from "@/lib/console-nav";
-import { detailHistoryAction } from "@/lib/url-notice";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -57,43 +56,4 @@ export function useUrlTab(parameter: string, allowed: readonly string[], fallbac
     setValue(next);
   }
   return [value, select] as const;
-}
-
-// 목록·상세 전환 상태를 URL 파라미터와 양방향 동기화한다.
-// 목록→상세 진입만 push하고, 상세→상세·닫기·필터 변경은 replace한다.
-// 뒤로가기로 열린 상세를 닫을 때는 history.back()으로 목록 항목에 복귀한다.
-export function useDetailUrl(parameter: string) {
-  const [selected, setSelected] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get(parameter) || "");
-  const [detailOpen, setDetailOpen] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get(parameter) !== null);
-  const pushedRef = useRef(false);
-  const prevOpenRef = useRef<boolean | null>(null);
-
-  useEffect(() => {
-    const sync = () => {
-      const fromUrl = new URLSearchParams(window.location.search).get(parameter) || "";
-      pushedRef.current = fromUrl !== "";
-      if (fromUrl) { setSelected(fromUrl); setDetailOpen(true); }
-      else setDetailOpen(false);
-    };
-    window.addEventListener("popstate", sync);
-    return () => window.removeEventListener("popstate", sync);
-  }, [parameter]);
-
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    const next = detailOpen && selected ? selected : null;
-    const action = detailHistoryAction(url.searchParams.get(parameter), next, prevOpenRef.current);
-    prevOpenRef.current = detailOpen;
-    if (action === "none") return;
-    if (next) url.searchParams.set(parameter, next);
-    else url.searchParams.delete(parameter);
-    if (action === "push") { window.history.pushState(null, "", url); pushedRef.current = true; }
-    else { window.history.replaceState(null, "", url); if (!next) pushedRef.current = false; }
-  }, [parameter, selected, detailOpen]);
-
-  function closeDetailView() {
-    if (pushedRef.current) window.history.back();
-    else setDetailOpen(false);
-  }
-  return { selected, setSelected, detailOpen, setDetailOpen, closeDetailView } as const;
 }

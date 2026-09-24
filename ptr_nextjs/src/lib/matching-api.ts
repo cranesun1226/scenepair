@@ -1,6 +1,6 @@
 import { ApiError, message, redirectHomeIfLoginRequired, responseErrorCode, type Report } from "./creator-api";
 
-export type Business = { name: string; website: string; representative: string; login_email: string; contact_phone: string; contact_email: string; waitlist_requested_at: string | null; status: string; status_label: string; verified: boolean; review_note: string; needs_onboarding?: boolean };
+export type Business = { name: string; website: string; pending_website: string; representative: string; login_email: string; contact_phone: string; contact_email: string; waitlist_requested_at: string | null; status: string; status_label: string; verified: boolean; review_note: string; needs_onboarding?: boolean };
 export type ContactInfo = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
 export type BusinessSession = { user: { name: string } | null; analytics_id?: string | null; business: Business | null; pending_enrollment?: { email: string; email_verified: boolean } | null; csrf_token: string; oauth_configured: boolean; password_auth: boolean; email_verified: boolean; needs_password_setup: boolean; contact: ContactInfo };
 export type NextAction = { label: string; actor: "business" | "creator" | "operator" | "none"; due_at: string | null; key: string };
@@ -26,9 +26,11 @@ export type CreatorProposal = { offer_id: string; status: string; status_label: 
 export type BusinessCreator = { channel_id: string; title: string; youtube_id: string; thumbnail: string; country: string; subscriber_count: number | string | null; video_count: number | string | null; view_count: number | string | null; ppl_type: string; ppl_type_label: string; price: number; avg_views: number | null; cpv: number | null; reputation: CreatorReputation; my_proposal: CreatorProposal | null };
 export type CreatorPrice = { ppl_type: string; ppl_type_label: string; price: number; cpv: number | null };
 export type BusinessCreatorDetail = { channel_id: string; title: string; youtube_id: string; thumbnail: string; country: string; subscriber_count: number | string | null; video_count: number | string | null; view_count: number | string | null; avg_views: number | null; prices: CreatorPrice[]; reputation: CreatorReputation; my_proposal: CreatorProposal | null };
+export type CreatorChannel = BusinessCreatorDetail & { avg_views_at: string | null };
 export type DirectoryOpenCampaign = { id: string; title: string; budget_min: number; budget_max: number };
 export type DirectoryPitch = { offer_id: string; channel_id: string; status: string; status_label: string; expires_at: string };
 export type DirectoryCompany = { id: number; name: string; website: string; verification: string; reputation: CompanyReputation; budget_min: number | null; budget_max: number | null; open_campaigns: DirectoryOpenCampaign[]; my_pitch: DirectoryPitch | null };
+export type CompanyListItem = Omit<DirectoryCompany, "open_campaigns"> & { open_campaign_count: number; matching_campaign_count: number; open_campaigns: MarketCampaign[] };
 export type DiscoverItem = { kind: "campaign"; campaign: MarketCampaign } | { kind: "company"; company: DirectoryCompany };
 export type Consultation = { messages: RoomMessage[]; has_more: boolean; last_id: number; last_read: number; open: boolean };
 export type MatchingNotification = { id: number; text: string; target: string; read_at: string | null; created_at: string };

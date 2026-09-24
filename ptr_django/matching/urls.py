@@ -7,6 +7,8 @@ urlpatterns = [
     path("channels/<uuid:channel_id>/profile/save/", views.save_collaboration),
     path("channels/<uuid:channel_id>/profile/clear/", views.clear_collaboration),
     path("discover/", views.discover_feed),
+    path("companies/", views.company_list),
+    path("companies/<int:business_id>/campaigns/", views.company_campaign_list),
     path("campaigns/<uuid:campaign_id>/", views.market_campaign_detail),
     path("campaigns/<uuid:campaign_id>/apply/", views.apply_campaign),
     path("companies/<int:business_id>/", views.company_directory_detail),

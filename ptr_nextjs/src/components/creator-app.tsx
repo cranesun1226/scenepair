@@ -7,7 +7,7 @@ import { matchingApi, type Offer } from "@/lib/matching-api";
 import { AudienceReports, DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { CreatorOnboarding } from "./creator-onboarding";
 // 기본 탭이 아닌 무거운 패널은 별도 청크로 나눠 초기 JS를 줄인다.
-const DiscoverFeed = dynamic(() => import("./discover-feed").then(module => module.DiscoverFeed), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
+const CompanyList = dynamic(() => import("./company-list").then(module => module.CompanyList), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
 const CreatorMatching = dynamic(() => import("./creator-matching").then(module => module.CreatorMatching), { loading: () => <LoadingBlock label="협업 조건을 불러오고 있습니다…" /> });
 import { EnrollmentLayout } from "./enrollment-layout";
 import { ChatMain, ChatPanelList, useThreadId } from "./collaboration-workspace";
@@ -253,7 +253,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
         <button className="button primary enrollment-primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>{busy ? "연결 중…" : "선택한 채널 연결"}</button><div className="enrollment-secondary"><a className="enrollment-link" href="/">연결 취소하고 돌아가기</a></div>
       </div></EnrollmentLayout> : <>
         {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setTab("channel"); setSub("profile"); }} onMarket={() => setTab("market")} />) : null}
-        {tab === "market" ? <DiscoverFeed channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); setSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); setSub("profile"); }} /> : null}
+        {tab === "market" ? <CompanyList channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); setSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); setSub("profile"); }} /> : null}
 
         {tab === "channel" ? <>
           <div className="channel-navigation">

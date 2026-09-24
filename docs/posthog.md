@@ -102,6 +102,8 @@ PostHog 키가 설정되면 로그인 여부와 관계없이 브라우저 수집
 |---|---|---|
 | `$pageview` | 페이지 변경 자동 수집 | `history_change` |
 | `$autocapture` | 허용된 UI 상호작용 자동 수집 | 민감 영역은 `ph-no-capture` |
+| `directory_external_opened` | 탐색 목록에서 YouTube 채널 또는 광고주 사이트 링크 클릭 | `target_type=creator\|business`. 주소·회사명·채널명·DB 키 제외 |
+| `directory_action_started` | 탐색 목록에서 제안·지원·역제안 폼 열기 | `action=propose\|apply\|pitch`. 폼 내용·DB 키 제외 |
 | `role` | identify 시 설정 | 마지막 활성 역할 |
 | `initial_surface` | 최초 identify 때 한 번 설정 | 최초 식별 표면 |
 
