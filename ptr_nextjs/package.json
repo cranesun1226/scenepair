@@ -12,6 +12,7 @@
     "start": "next start --hostname 0.0.0.0 --port 3000",
     "typecheck": "next typegen && tsc --noEmit",
     "test:unit": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:e2e": "playwright test",
     "generate:brand": "node scripts/generate-brand-assets.mjs"
   },
   "dependencies": {
@@ -23,6 +24,7 @@
     "react-dom": "19.2.4"
   },
   "devDependencies": {
+    "@playwright/test": "1.56.1",
     "@types/node": "^26",
     "@types/react": "^19",
     "@types/react-dom": "^19",
