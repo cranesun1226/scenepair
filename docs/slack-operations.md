@@ -3,6 +3,8 @@
 Porturun Ops 앱은 광고주 가입·승인 상태 전이를 비공개 Slack 운영 채널에
 거의 실시간으로 전달한다. Slack은 상태를 확인하는 알림판이며 승인·보완
 입력은 권한·감사 기록이 적용되는 Django 운영자 센터에서만 수행한다.
+광고주 상태 흐름은 [가입·승인 퍼널](onboarding-funnel.md), Admin 재시도 위치는
+[운영자 센터 가이드](admin-operations.md)를 따른다.
 
 ## 앱과 채널
 
@@ -45,7 +47,7 @@ Bot Token은 운영 서버의 `/etc/porturun/production.env`에만 저장하고 
 ```dotenv
 SLACK_NOTIFICATIONS_ENABLED=True
 SLACK_BOT_TOKEN=<Bot User OAuth Token>
-SLACK_SIGNUP_CHANNEL_ID=<#가입-승인 channel ID>
+SLACK_SIGNUP_CHANNEL_ID=<private channel ID>
 ```
 
 `SLACK_NOTIFICATIONS_ENABLED=False`이면 아웃박스를 만들지 않아 나중에 낡은

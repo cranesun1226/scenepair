@@ -1,107 +1,112 @@
-# PostHog 설계
+# PostHog 분석·세션 리플레이
 
-제품 분석·세션 리플레이·피처플래그를 PostHog Cloud 하나로 운영한다.
-이벤트 명세는 [posthog-taxonomy.md](posthog-taxonomy.md)가 단일 기준이다.
+제품 분석, 세션 리플레이, 피처 플래그 기반 평가에 PostHog Cloud를 사용한다. 이 문서는 수집 구조와 이벤트 정의의 단일 기준이다. 이벤트 이름·속성·발화점을 바꾸면 이 문서를 먼저 갱신하고 코드와 회귀 검사를 함께 맞춘다.
 
-## 구성 요소
+## 수집 구조
 
-- 프론트: `posthog-js` (브라우저 수집·리플레이·플래그 평가)
-- 백엔드: `posthog` Python SDK 7.x (서버 이벤트·식별 컨텍스트)
-- 수집 경로: Next.js rewrites 리버스 프록시(`/phx-relay/*` → PostHog Cloud).
-  광고 차단 회피와 자사 도메인 단일화를 위해서다. 경로는 의도적으로
-  `analytics` 같은 일반명을 피했다.
-- `@posthog/next` 패키지는 프리릴리스라 쓰지 않는다. 표준 `posthog-js` +
-  Django 컨텍스트 미들웨어 조합이 운영 기준이다.
+- 브라우저는 `posthog-js`, Django는 `posthog` Python SDK 7.x를 사용한다.
+- 브라우저 수집은 Next.js의 `/phx-relay/*` 리버스 프록시를 거친다. `POSTHOG_HOST`는 프런트 빌드 시 리라이트 대상과 Django 수집 주소에 사용한다.
+- 로그인한 사용자는 순차 DB 키 대신 `u-`와 HMAC 결과 앞 32자를 합친 `analytics_id`로 식별한다. HMAC 입력은 `user:{pk}`이고 솔트는 `POSTHOG_ID_SALT`, 미설정 시 `DJANGO_SECRET_KEY`다. 솔트를 바꾸면 기존 사용자와 새 ID가 다른 person으로 기록된다.
+- 서버 이벤트와 브라우저 식별에 같은 `analytics_id`를 쓴다. 프런트는 같은 도메인의 `/api` 요청에 distinct ID와 세션 ID 헤더를 붙여 Django 이벤트와 세션을 연결한다.
+- 익명 브라우저 ID는 서브도메인 쿠키를 공유한다. 로컬의 서로 다른 포트는 쿠키를 공유하지 않으며, 로그인 식별 시점에 익명 활동을 합친다.
+- 활성 역할은 person의 `role` 속성에 반영한다. 이벤트에는 `surface`와 `role`을 포함한다. 로그아웃 후에는 `posthog.reset()`으로 익명 상태로 돌아가며, 세션 저장소 표식으로 새로고침 뒤의 로그아웃도 처리한다.
+- 탈퇴 시 브라우저 식별을 초기화하고 서버 캡처를 중단한다. PostHog person 삭제 API는 연동되어 있지 않다.
 
-## 식별 모델
+## 수집과 개인정보 기본값
 
-- 익명: `posthog-js` 기본값(`$device_id`, 서브도메인 공유 쿠키).
-  `cross_subdomain_cookie` 기본값(true)으로 main·인플루언서·광고주
-  서브도메인이 같은 익명 ID를 쓴다. 로컬(localhost 포트)에서는 공유가
-  안 되며, 로그인 식별 시점에 병합되므로 분석에 지장은 없다.
-- 로그인 식별: 백엔드가 내려주는 불투명 `analytics_id`로
-  `posthog.identify()`를 호출한다. `analytics_id`는
-  `HMAC(POSTHOG_ID_SALT, "user:{pk}")` 앞 32자리이며, 순차 PK를
-  클라이언트와 PostHog에 노출하지 않기 위한 것이다. 솔트 교체 시
-  동일 유저가 새 person으로 잡히므로 교체는 person 병합 계획과 함께 한다.
-- 서버 이벤트는 같은 `analytics_id`를 `distinct_id`로 찍는다.
-  브라우저는 `tracing_headers`로 `X-POSTHOG-DISTINCT-ID`·
-  `X-POSTHOG-SESSION-ID`를 같은-origin `/api` 호출에 붙이고,
-  Django 컨텍스트 미들웨어가 읽어 세션을 이어 붙인다.
-- 역할: 한 사람이 인플루언서·광고주 양쪽을 쓸 수 있다. person의
-  `role`은 마지막 활성 역할로 덮어쓰고, 이벤트에는 항상 `surface`·
-  `role`을 싣는다(슈퍼 속성 + 서버 기본 속성).
-- 로그아웃: 클라이언트가 `posthog.reset()`으로 식별을 끊는다.
-  식별 여부는 `sessionStorage` 표식으로 넘나들며, 새로고침 뒤에도
-  "식별됐었는데 지금 익명" 전이를 감지한다.
-- 탈퇴: 클라이언트 리셋 + 서버 이벤트 중단이 자동이다. PostHog person
-  삭제 API 연동(개인 API 키 필요)은 후속 과제로 남긴다.
+PostHog 키가 설정되면 로그인 여부와 관계없이 브라우저 수집·리플레이와 Django 서버 이벤트를 활성화한다. 별도의 수집 동의 쿠키나 설정 화면은 구현되어 있지 않다.
 
-## 수집 활성화
+- 예외 수집은 끈다. 오류 추적은 Sentry가 담당한다.
+- person profile은 식별된 사용자에 대해서만 만든다.
+- 이벤트의 현재 URL, referrer, 요소 링크에서 쿼리를 `[REDACTED]`로 바꾼다. 토큰 형태의 URL fragment도 정리하고 일반 앵커는 유지한다. UTM은 쿼리 제거 전에 별도 속성으로 파싱된 값만 남는다.
+- 리플레이는 입력값을 마스킹하고 요청·응답 본문을 기록하지 않는다. 네트워크 URL은 쿼리를 제거하고 상태 정보만 남긴다.
+- 가입·인증, 연락처, 제안 상세, 정산, 채팅 등 민감한 화면과 폼은 `ph-no-capture`로 자동 수집과 리플레이를 차단한다. 새 민감 UI도 적용 여부를 확인한다.
+- Django 미들웨어는 `/api/health/`, `/admin/`, `/static/` 요청을 제외한다. 기본 태그에서 이메일을 제거하고 현재 URL 쿼리를 정리한다.
+- 이벤트 속성에 이메일, 이름, 연락처, 메시지·메모 등 자유 입력을 넣지 않는다. ID는 UUID처럼 외부에서 예측할 수 없는 값만 사용하고, 금액은 숫자 집계에 필요한 경우에만 보낸다.
+- 서버 SDK는 GeoIP 처리를 끄지 않는다. 원격 주소 기반 지역 분석을 유지한다.
 
-- PostHog 키가 설정된 환경에서는 가입·로그인 여부와 관계없이 브라우저
-  수집·리플레이를 항상 활성화한다.
-- `opt_out_capturing_by_default: false`를 명시하고 초기화 완료 시
-  `opt_in_capturing()`을 호출해 과거에 저장된 opt-out 상태도 해제한다.
-- 별도 동의 배너·수집 설정·동의 쿠키를 사용하지 않는다.
-- Django 서버 이벤트도 동의 쿠키 없이 항상 캡처한다. 미들웨어는
-  헬스체크·관리자·정적 파일 경로만 제외한다.
+## 설정
 
-## 프라이버시 기본값
+| 환경 변수 | 용도 |
+|---|---|
+| `NEXT_PUBLIC_POSTHOG_KEY` | 브라우저 프로젝트 키. 공개 가능한 값 |
+| `NEXT_PUBLIC_POSTHOG_UI_HOST` | PostHog UI 주소. 기본 `https://us.posthog.com` |
+| `POSTHOG_HOST` | 서버 수집 및 프런트 프록시 목적지. 기본 `https://us.i.posthog.com` |
+| `POSTHOG_PROJECT_API_KEY` | Django 서버 SDK 키 |
+| `POSTHOG_ID_SALT` | 불투명 분석 ID용 HMAC 솔트. 미설정 시 Django secret 사용 |
 
-- 별도 PII 토글은 없고 아래를 명시 설정한다.
-  - `capture_exceptions: false`: 에러는 Sentry 전담. PostHog 에러
-    추적과는 중복 수집하지 않는다.
-  - `person_profiles: 'identified_only'`: 익명 person 대량 생성을 막는다.
-  - `before_send`: 모든 이벤트의 `$current_url`·`$referrer`·요소 `href`
-    쿼리를 `?[REDACTED]`로 치환한다. OAuth `code`가 URL에 남지 않는다.
-    토큰 형태 프래그먼트(`#access_token=...`)도 치환하고 일반 앵커는 유지한다.
-    UTM은 캡처 시점에 별도 속성(`$utm_*`)으로 파싱되므로 유지된다.
-  - 리플레이: 입력 마스킹 유지(기본값, 명시), 네트워크 요청 본문·
-    응답 본문은 콜백에서 버리고 URL(쿼리 제거)과 상태만 남긴다.
-    본문 캡처는 프로젝트 설정에서도 켜지 않는다.
-  - `ph-no-capture` 클래스: 협업룸 메시지 목록, 연락처·정산 표시 등
-    민감 서브트리에 지정한다. 해당 요소는 리플레이와 오토캡처에서 제외된다.
-- Django 미들웨어 태그에서 `email`을 제거하고, `$current_url` 쿼리를
-  제거한다. `$ip`는 지역 분석용으로 유지한다.
-- 이벤트 속성에는 자유 텍스트(이름·제목·메시지·메모)를 싣지 않는다.
-  ID·상태·분류·금액(숫자)까지만 허용한다. 택소노미 문서에 EVENT별로 명시한다.
+키가 비어 있으면 해당 SDK는 초기화되지 않는다. 환경 변수는 루트·운영 예시 파일, Compose, Next.js 빌드 인자에 함께 연결되어 있다.
 
-## 플래그·실험
+## 피처 플래그
 
-- v1은 인프라까지만: 프록시 경유 `decide` 호출, Django
-  `evaluate_flags` 헬퍼. 코드에서 소비하는 플래그는 아직 없다.
-- SSR 플래그 부트스트랩(깜빡임 제거)은 후속 과제다.
-- 실험은 PostHog UI에서 플래그 기반으로 만들면 되며, 별도 코드 없이 동작한다.
+브라우저 SDK는 프록시를 통해 플래그 평가를 지원하고, Django에는 `feature_enabled()` 헬퍼가 있다. 현재 제품 코드에는 플래그를 사용하는 기능이 없다. 서버 평가가 실패하거나 SDK가 비활성화된 경우 헬퍼는 호출자가 지정한 기본값을 반환한다.
 
-## 환경 변수
+## 이벤트 택소노미
 
-- `NEXT_PUBLIC_POSTHOG_KEY`: 프로젝트 토큰(공개 가능).
-- `NEXT_PUBLIC_POSTHOG_UI_HOST`: 기본 `https://us.posthog.com`.
-  EU 리전이면 `https://eu.posthog.com`.
-- `POSTHOG_HOST`: 수집 호스트. 기본 `https://us.i.posthog.com`.
-  Django 직접 수집과 Next.js 프록시 목적지가 함께 쓴다.
-- `POSTHOG_PROJECT_API_KEY`: Django용 토큰(서버 전용).
-- `POSTHOG_ID_SALT`: `analytics_id` HMAC 솔트. 비어 있으면
-  `DJANGO_SECRET_KEY`로 대체된다.
-- `SENTRY_*`와 달리 DSN 개념이 없고, 키가 비어 있으면 SDK를
-  초기화하지 않는다(프론트·백엔드 동일).
+이벤트는 `{객체}_{동작}`의 `snake_case`를 사용한다. `$pageview`, `$autocapture`, `$identify` 등 PostHog 자동 이벤트 이름은 그대로 둔다.
 
-## 운영 검증
+### 공통 속성
 
-1. 스테이징/운영 진입 → Live events에 `$pageview` 유입 확인.
-2. 카카오 로그인 → person이 `analytics_id`로 식별되고,
-   `auth_logged_in` 서버 이벤트가 같은 person에 붙는지 확인.
-3. 리플레이 1건을 재생해 입력 마스킹·URL 쿼리 제거·차단 구간 확인.
-4. 동의 쿠키가 없는 새 브라우저에서도 클라이언트·서버 이벤트가 유입되는지 확인.
-5. 쿼터: Cloud 무료 100만 events/월. 초과 조짐이면 샘플율·리플레이
-   비율을 프로젝트 설정에서 낮춘다(코드 변경 불필요).
+| 속성 | 설명 |
+|---|---|
+| `surface` | `main`, `influencer`, `advertiser`. 서버가 알려지지 않은 호스트를 받으면 `unknown` |
+| `role` | `creator` 또는 `business`. 현재 역할을 판정할 수 없으면 생략될 수 있음 |
+| `app_version` | 브라우저 이벤트의 배포 SHA |
 
-## 후속 과제 (v1 범위 밖)
+브라우저는 공통 속성을 super property로 등록하고, Django 캡처 래퍼는 서버 요청의 surface와 role을 기본 속성으로 추가한다.
 
-- `@posthog/next` 안정화 후 전환 검토
-- SSR 플래그 부트스트랩, `posthog-node` 도입 여부
-- 그룹 분석(광고주 조직 단위)
-- 탈퇴 시 person 삭제 API 연동
-- 워커(youtube/matching) 서버 이벤트
-- 서베이·웹 실험·툴바
+### Django 서버 이벤트
+
+| 이벤트 | 발화점 | 추가 속성 |
+|---|---|---|
+| `auth_signed_up` | 카카오 또는 광고주 이메일 가입 | `method=kakao\|email` |
+| `auth_logged_in` | 카카오 또는 광고주 이메일 로그인 | `method=kakao\|email` |
+| `auth_logged_out` | 로그아웃 | 없음 |
+| `auth_withdrawn` | 회원 탈퇴 | 없음 |
+| `creator_youtube_connected` | YouTube 연결 확인 | `channel_count` |
+| `creator_matching_onboarded` | 인플루언서가 처음 협업 조건을 공개 | `ppl_types` |
+| `creator_matching_paused` | 공개 중인 협업 조건을 중단 | 없음 |
+| `advertiser_application_submitted` | 광고주 가입 정보 제출 | 가입 표면·역할만. 광고주명·연락처 제외 |
+| `advertiser_email_verified` | 광고주 이메일을 처음 확인 | 가입 표면·역할만 |
+| `advertiser_waitlist_submitted` | 완성된 신청의 심사 대기 진입 또는 보완 후 재제출 | 가입 표면·역할만 |
+| `advertiser_started` | 승인 후 첫 탐색 또는 캠페인 작성 시작 | 최초 1회 |
+| `business_verified` | Django Admin에서 광고주 승인 | 광고주 사용자에게 귀속 |
+| `campaign_published` | 캠페인 공개 | `budget_min`, `budget_max`, `desired_ppl_type?`, `campaign_id` |
+| `campaign_unpublished` | 캠페인 비공개 전환 | `campaign_id` |
+| `campaign_closed` | 캠페인 종료 | `campaign_id` |
+| `offer_created` | 광고주 직접 제안, 인플루언서 지원 또는 역제안 생성 | `source`, `ppl_type?`, `campaign_id`, `offer_id` |
+| `offer_responded` | 인플루언서가 참여 의향 또는 조건 조정을 선택 | `source`, `response`, `ppl_type?`, `campaign_id`, `offer_id` |
+| `offer_selected` | 광고주가 협의 요청 또는 지원 후보를 추림 | `source`, `action`, `campaign_id`, `offer_id` |
+| `offer_declined` | 제안·지원·역제안 거절 | `source`, `campaign_id`, `offer_id` |
+| `offer_withdrawn` | 지원·직접 제안·역제안 또는 정보 공유 철회 | `source`, `campaign_id`, `offer_id` |
+| `offer_terms_proposed` | 직접 거래 최종 조건 제안 | `source`, `terms_version`, `campaign_id`, `offer_id` |
+| `offer_terms_approved` | 최종 조건 승인 | `source`, `terms_version`, `campaign_id`, `offer_id` |
+| `offer_confirmed` | 양측의 같은 버전 최종 조건 승인으로 협업 확정 | `source`, `campaign_id`, `offer_id` |
+| `room_message_sent` | 채팅 메시지 저장 성공 | `kind`, `offer_id`. 같은 키로 재시도한 중복은 제외 |
+| `room_workflow_completed` | 브리프·제작·검수·공개 작업 성공 | 허용된 `action`, `offer_id` |
+| `settlement_reported` | 광고주가 외부 지급 완료 보고 | `amount`, `offer_id` |
+| `settlement_confirmed` | 인플루언서가 수령 확인 | `amount`, `offer_id` |
+| `safety_report_created` | 신고 접수 | `reason`, `offer_id?`, `campaign_id?` |
+
+`advertiser_waitlist_submitted`는 이메일 확인 후 완성된 신청이 처음 심사 대기로 들어갈 때와 보완 후 다시 제출할 때 발화한다. `WAITLIST` 상태에서 단순 정보 수정은 새 신청 이벤트가 아니다. `advertiser_email_verified`는 최초 확인에 한 번만 발화한다.
+
+`offer_created`는 역제안도 포함한다. 역제안은 비공개 쉘 캠페인과 `CREATOR_PITCHED` 오퍼로 저장되며, 공개 캠페인 이벤트를 발화하지 않는다. 후속 응답은 기존 제안 이벤트를 사용하고 역제안 전용 이벤트를 만들지 않는다.
+
+`room_workflow_completed.action`은 `share_brief`, `acknowledge_brief`, `submit_work`, `review`, `resolve_comment`, `report_live`, `verify_live`로 제한한다. 제출물·검수 의견·게시 URL은 속성에 포함하지 않는다. 신고 사유는 자유 입력이 아닌 분류 코드만 보낸다.
+
+코드 속성값은 고정 분류를 사용한다. `source`는 `OPERATOR_SOURCED`, `CREATOR_APPLIED`, `BUSINESS_SOURCED`, `CREATOR_PITCHED`; `ppl_type`은 `BRANDED`, `PLANNED`, `SIMPLE`, `SHORTS`; `response`는 `interested` 또는 `counter`; `offer_selected.action`은 `select` 또는 `shortlist`; 메시지 `kind`는 `TEXT`, `SYSTEM`, `CARD`다. 신고 `reason`은 `SPAM`, `OFF_PLATFORM`, `ABUSE`, `INAPPROPRIATE`, `OTHER`다. `campaign_id`와 `offer_id`는 UUID다.
+
+### 브라우저 이벤트와 person 속성
+
+| 이름 | 발화 방식 | 참고 |
+|---|---|---|
+| `$pageview` | 페이지 변경 자동 수집 | `history_change` |
+| `$autocapture` | 허용된 UI 상호작용 자동 수집 | 민감 영역은 `ph-no-capture` |
+| `role` | identify 시 설정 | 마지막 활성 역할 |
+| `initial_surface` | 최초 identify 때 한 번 설정 | 최초 식별 표면 |
+
+캠페인·오퍼 ID는 UUID이고 PPL 유형, 업무 상태, 신고 분류는 코드값으로 보낸다. 이벤트 본문, 메시지 길이, URL, 연락처, 파일명, 순차 DB 키는 보내지 않는다. 채팅 작성·전송 실패 재시도는 같은 client key를 사용하며, 메시지 저장이 성공한 첫 요청만 이벤트를 기록한다.
+
+## 운영 확인
+
+스테이징에서 페이지 이벤트, 로그인 식별과 서버 이벤트 연결, 입력 마스킹, URL 쿼리 제거, 민감 영역 차단을 확인한다. 이벤트 속성이나 호출 위치를 바꿀 때는 이 택소노미와 서버·프런트 회귀 검사를 함께 갱신한다. 사용량과 보존 설정은 현재 PostHog 프로젝트의 구독·관리 화면에서 확인한다.
