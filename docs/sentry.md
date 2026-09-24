@@ -31,24 +31,23 @@ Sentry 조직에 프로젝트 2개를 만든다.
 
 ## 검증 방법
 
-배포 후 DSN을 넣고 다음 순서로 확인한다.
+운영 설정을 바꾸기 전에 스테이징에서 두 프로젝트가 이벤트와 트랜잭션을
+받는지 확인한다.
 
-1. Django: 운영 컨테이너에서 `python manage.py shell`을 열어
-   `import sentry_sdk; sentry_sdk.capture_message("sentry-smoke")`를 실행하고
-   Sentry Issues에 뜨는지 확인한 뒤 해당 이슈를 삭제한다.
-2. Next.js: 개발 서버에서 일부러 에러를 던지는 임시 페이지를 띄우거나,
-   에러 바운더리(`src/app/error.tsx`)가 있는 경로에서 예외를 유발해
-   Issues와 Traces에 쌓이는지 확인한다. 검증용 페이지는 커밋하지 않는다.
-3. 릴리스 태그(배포 SHA)와 환경(`production`)이 이벤트에 붙는지 확인한다.
+1. Django 스테이징 컨테이너의 `python manage.py shell`에서
+   `import sentry_sdk; sentry_sdk.capture_message("sentry-smoke")`를 보내고
+   해당 프로젝트의 Issues에서 확인한 뒤 테스트 이벤트를 정리한다.
+2. Next.js 스테이징에서 에러 바운더리가 처리하는 통제된 예외를 발생시켜
+   Issues와 Traces에서 확인한다. 임시 테스트 코드는 저장소에 커밋하지 않는다.
+3. 두 이벤트의 배포 SHA·환경을 확인하고, 테스트 URL의 쿼리·토큰 및 민감
+   헤더가 `[REDACTED]` 처리되는지 확인한다.
 
 ## 알림과 쿼터 권장값
 
 - Issue Alert를 만들어 새 이슈·급증 이슈를 Slack(또는 메일)으로 받는다.
   담당자 지정과 해결 흐름은 Sentry 안에서 관리한다.
-- 무료 플랜 기준 에러 5,000건/월. 스팸성 에러(404, 봇 스캔 등)는
-  `beforeSend`에서 버리도록 규칙을 추가하는 것을 검토한다.
-- 트레이싱 쿼터는 샘플율로 조절한다. 초기값(운영 0.2/0.1)에서 시작해
-  사용량을 보고 내린다.
+- 현재 Sentry 프로젝트의 쿼터와 알림 기준을 확인하고, 사용량에 맞춰
+  트레이싱 샘플율을 조절한다. 기본 운영값은 Django 0.2, Next.js 0.1이다.
 
 ## 개인정보 처리
 
