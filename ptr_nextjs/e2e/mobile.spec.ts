@@ -1,5 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
-import { businessLogin, creatorLogin } from "./qa";
+import { businessLogin, creatorLogin, creatorUrl } from "./qa";
+
+test("mobile creator channel shows performance first without horizontal overflow", async ({ page }) => {
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=channel&channelTab=overview`);
+  await expect(page.getByRole("tab", { name: "성과" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".metric-grid .metric")).toHaveCount(4);
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole("tab", { name: "시청자" }).click();
+  await expect(page.getByRole("heading", { name: "시청자 연령·성별" })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
 
 async function openMenu(page: Page) {
   await page.getByRole("button", { name: "메뉴 열기" }).click();

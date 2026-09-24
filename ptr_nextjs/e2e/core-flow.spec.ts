@@ -123,10 +123,15 @@ test("creator discovers an advertiser and inspects collaboration stages", async 
   await expect(page.locator(".directory-card--highlight")).toContainText("QA 승인 광고주");
   await expect.poll(() => new URL(page.url()).searchParams.has("opportunity")).toBe(false);
   await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "채널" }).click();
-  for (const tab of ["성과", "시청자", "영상"]) {
+  for (const tab of ["성과", "시청자", "협업 설정"]) {
     await page.getByRole("tab", { name: tab }).click();
     await expect(page.locator(".channel-summary")).toContainText("QA 라이프 채널");
   }
+  await page.getByRole("tab", { name: "성과" }).click();
+  await page.getByRole("button", { name: "공개 영상 목록" }).click();
+  await expect(page.getByRole("heading", { name: "공개 영상 목록" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "← 성과로 돌아가기" })).toBeVisible();
+  await page.getByRole("button", { name: "← 성과로 돌아가기" }).click();
   await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "채팅" }).click();
   for (const title of [
     "QA 광고주 직접 제안 · 인플루언서 응답",
@@ -137,6 +142,25 @@ test("creator discovers an advertiser and inspects collaboration stages", async 
     await openChat(page, title);
     await expect(page.locator(".chat-main")).toContainText(title);
   }
+});
+
+test("creator channel legacy links and period context survive detail navigation", async ({ page }) => {
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=channel&channelTab=videos&period=90`);
+  await expect(page.getByRole("heading", { name: "공개 영상 목록" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "분석 기간" })).toHaveCount(0);
+  await page.getByRole("button", { name: "← 성과로 돌아가기" }).click();
+  await expect(page.getByRole("radio", { name: "90일" })).toHaveAttribute("aria-checked", "true");
+
+  await page.goto(`${creatorUrl}/?tab=channel&channelTab=manage`);
+  await expect(page.getByRole("dialog", { name: "채널 관리" })).toBeVisible();
+  await page.getByRole("dialog", { name: "채널 관리" }).getByRole("button", { name: "닫기" }).click();
+  await expect(page.getByRole("tab", { name: "성과" })).toHaveAttribute("aria-selected", "true");
+
+  await page.getByRole("tab", { name: "협업 설정" }).click();
+  await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "탐색" }).click();
+  await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "채널" }).click();
+  await expect(page.getByRole("tab", { name: "성과" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("creator sees campaign previews and sends a pitch from the company card", async ({ page }) => {
