@@ -196,13 +196,26 @@ test("chat composer handles a maximum-length multiline message without footer co
 
   const layout = await page.evaluate(() => {
     const textarea = document.querySelector<HTMLTextAreaElement>('.chat-composer-dock textarea[aria-label="메시지 입력"]')!;
-    const dockRect = document.querySelector(".chat-composer-dock")!.getBoundingClientRect();
+    const dock = document.querySelector(".chat-composer-dock")!;
+    const dockRect = dock.getBoundingClientRect();
+    const composer = document.querySelector(".chat-room .room-composer")!;
     const textareaRect = textarea.getBoundingClientRect();
     const sendRect = document.querySelector<HTMLButtonElement>('.chat-composer-dock button[aria-label="메시지 보내기"]')!.getBoundingClientRect();
-    return { textareaHeight: textareaRect.height, textareaScrollHeight: textarea.scrollHeight, inputAndSendSeparated: textareaRect.right < sendRect.left, sendVisible: sendRect.width > 0 && sendRect.left >= dockRect.left && sendRect.right <= dockRect.right };
+    return {
+      textareaHeight: textareaRect.height,
+      textareaScrollHeight: textarea.scrollHeight,
+      textareaOutline: getComputedStyle(textarea).outlineStyle,
+      composerBorderColor: getComputedStyle(composer).borderTopColor,
+      dockBorderTopWidth: getComputedStyle(dock).borderTopWidth,
+      inputAndSendSeparated: textareaRect.right < sendRect.left,
+      sendVisible: sendRect.width > 0 && sendRect.left >= dockRect.left && sendRect.right <= dockRect.right,
+    };
   });
   expect(layout.textareaHeight).toBeLessThanOrEqual(136);
   expect(layout.textareaScrollHeight).toBeGreaterThan(layout.textareaHeight);
+  expect(layout.textareaOutline).toBe("none");
+  expect(layout.composerBorderColor).not.toBe("rgb(23, 23, 23)");
+  expect(layout.dockBorderTopWidth).toBe("0px");
   expect(layout.inputAndSendSeparated).toBe(true);
   expect(layout.sendVisible).toBe(true);
 
