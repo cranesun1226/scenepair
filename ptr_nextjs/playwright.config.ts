@@ -10,9 +10,13 @@ export default defineConfig({
   use: {
     channel: "chrome",
     headless: true,
-    viewport: { width: 1440, height: 900 },
     screenshot: "off",
     trace: "off",
     video: "off",
   },
+  projects: [
+    { name: "desktop", testIgnore: /mobile\.spec\.ts/, use: { viewport: { width: 1440, height: 900 } } },
+    { name: "mobile-390", testMatch: /mobile\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    { name: "mobile-768", testMatch: /mobile\.spec\.ts/, use: { viewport: { width: 768, height: 1024 }, isMobile: true, hasTouch: true } },
+  ],
 });
