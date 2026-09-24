@@ -41,7 +41,7 @@ test("인플루언서 선택자는 하드코딩 색 대신 토큰을 쓴다", ()
 });
 
 test("인플루언서 화면은 공용 머리말·빈 상태를 재사용한다", () => {
-  for (const file of ["src/components/creator-app.tsx", "src/components/creator-reports.tsx", "src/components/creator-matching.tsx", "src/components/creator-discovery.tsx", "src/components/discover-feed.tsx"]) {
+  for (const file of ["src/components/creator-app.tsx", "src/components/creator-matching.tsx", "src/components/creator-channel-list.tsx", "src/components/company-list.tsx"]) {
     const source = read(file);
     assert.match(source, /EmptyState/, `${file}에 EmptyState가 없다`);
   }
@@ -54,22 +54,25 @@ test("인플루언서 화면은 공용 머리말·빈 상태를 재사용한다"
   assert.match(matching, /matching\/channels\/.*\/profile\/save\//);
   assert.match(matching, /matching\/channels\/.*\/profile\/clear\//);
   assert.match(matching, /PplPriceRows/);
-  assert.match(matching, /노출 중단/);
+  assert.match(matching, /탐색에서 숨기기/);
+  assert.match(matching, /조건 삭제·미확정 공유 철회/);
   assert.doesNotMatch(matching, /이 채널로 브랜드 매칭에 참여/);
   assert.doesNotMatch(matching, /role="switch"/);
 });
 
-test("탐색·매칭 계약(포커스·캡처 제외·API)을 유지한다", () => {
-  for (const file of ["src/components/discover-feed.tsx", "src/components/creator-discovery.tsx"]) {
+test("탐색은 목록에서 외부 링크와 내부 폼을 분리한다", () => {
+  for (const file of ["src/components/company-list.tsx", "src/components/creator-channel-list.tsx"]) {
     const source = read(file);
     assert.match(source, /data-market-key/, `${file}에 market key가 없다`);
-    assert.match(source, /\.market-detail \.market-back/, `${file}에 상세 포커스 대상이 없다`);
-    assert.match(source, /ph-no-capture/, `${file}에 ph-no-capture가 없다`);
+    assert.match(source, /target="_blank" rel="noopener noreferrer"/, `${file}에 외부 링크 보호가 없다`);
+    assert.match(source, /<Modal title=/, `${file}에 제안 폼 모달이 없다`);
+    assert.doesNotMatch(source, /market-detail/, `${file}에 탐색 상세 화면이 남아 있다`);
     assert.match(source, /role="alert"/, `${file}에 role=alert이 없다`);
   }
-  assert.match(read("src/components/discover-feed.tsx"), /matching\/discover\//);
-  assert.match(read("src/components/discover-feed.tsx"), /matching\/campaigns\/.*\/apply\//);
-  assert.match(read("src/components/creator-discovery.tsx"), /business\/creators\//);
+  assert.match(read("src/components/ui.tsx"), /dialog-body ph-no-capture/);
+  assert.match(read("src/components/company-list.tsx"), /matching\/companies\/\?\$\{params\}/);
+  assert.match(read("src/components/company-list.tsx"), /matching\/campaigns\/\$\{action\.campaign\.id\}\/apply\//);
+  assert.match(read("src/components/creator-channel-list.tsx"), /business\/creator-channels\/\?\$\{params\}/);
   assert.match(read("src/components/matching-shared.tsx"), /<Modal title=/);
   assert.match(read("src/components/matching-shared.tsx"), /ph-no-capture/);
   assert.match(read("src/components/creator-app.tsx"), /PostHogSync/);

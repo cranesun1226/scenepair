@@ -148,6 +148,65 @@ class DiscoverFeedTests(TestCase):
         for secret in ["역제안 담당자", "manager@pitch.example.com", "contact@pitch.example.com", "01012345678"]:
             self.assertNotIn(secret, raw)
 
+    def test_company_list_groups_campaigns_and_preserves_quiet_advertisers(self):
+        second = Campaign.objects.create(
+            business=self.business, status="RECEIVED", mode="DIRECT",
+            published_at=timezone.now() + timedelta(minutes=1),
+            title="두 번째 공개 캠페인", **PITCH_CAMPAIGN,
+        )
+        third = Campaign.objects.create(
+            business=self.business, status="RECEIVED", mode="DIRECT",
+            published_at=timezone.now() + timedelta(minutes=2),
+            title="세 번째 공개 캠페인", **PITCH_CAMPAIGN,
+        )
+        payload = self.creator.get("/api/matching/companies/").json()
+        self.assertEqual(payload["total"], 2)
+        company = next(c for c in payload["companies"] if c["id"] == self.business.pk)
+        quiet = next(c for c in payload["companies"] if c["id"] == self.quiet.pk)
+        self.assertEqual(company["open_campaign_count"], 3)
+        self.assertEqual([c["id"] for c in company["open_campaigns"]], [str(third.pk), str(second.pk)])
+        expanded = self.creator.get(
+            f"/api/matching/companies/{self.business.pk}/campaigns/?limit=2&offset=2"
+        ).json()
+        self.assertEqual(expanded["total"], 3)
+        self.assertEqual([c["id"] for c in expanded["campaigns"]], [str(self.campaign.pk)])
+        self.assertEqual(quiet["open_campaign_count"], 0)
+        self.assertEqual(quiet["open_campaigns"], [])
+        self.assertNotIn("contact_email", json.dumps(payload))
+
+    def test_company_list_filters_on_one_campaign_and_expands_all_public_campaigns(self):
+        self.campaign.desired_ppl_type = "SHORTS"
+        self.campaign.save()
+        Campaign.objects.create(
+            business=self.business, status="RECEIVED", mode="DIRECT",
+            published_at=timezone.now(),
+            title="고예산 브랜드 캠페인",
+            **{**PITCH_CAMPAIGN, "desired_ppl_type": "BRANDED", "budget_min": 5000000, "budget_max": 6000000},
+        )
+        self.assertEqual(
+            self.creator.get("/api/matching/companies/?ppl_type=BRANDED&budget_max=2000000").json()["total"], 0
+        )
+        match = self.creator.get("/api/matching/companies/?keyword=역제안 공개&budget_max=2000000").json()
+        self.assertEqual(match["total"], 1)
+        self.assertEqual(match["companies"][0]["open_campaign_count"], 2)
+        self.assertEqual(match["companies"][0]["open_campaigns"][0]["id"], str(self.campaign.pk))
+        expanded = self.creator.get(f"/api/matching/companies/{self.business.pk}/campaigns/?limit=1&offset=1").json()
+        self.assertEqual(expanded["total"], 2)
+        self.assertEqual(len(expanded["campaigns"]), 1)
+        self.assertIn("rights", expanded["campaigns"][0])
+        self.assertEqual(
+            self.creator.get(f"/api/matching/companies/{self.business.pk}/campaigns/?offset=bad").status_code, 400
+        )
+
+    def test_company_list_and_expansion_exclude_blocked_business(self):
+        Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
+        payload = self.creator.get("/api/matching/companies/").json()
+        self.assertEqual(payload["total"], 1)
+        self.assertEqual(payload["companies"][0]["id"], self.quiet.pk)
+        self.assertEqual(
+            self.creator.get(f"/api/matching/companies/{self.business.pk}/campaigns/").status_code, 404
+        )
+
     def test_campaign_carries_company_panel_fields(self):
         payload = self.creator.get("/api/matching/discover/").json()
         campaign = next(entry["campaign"] for entry in payload["items"] if entry["kind"] == "campaign")
@@ -399,6 +458,42 @@ class CreatorDirectoryFilterTests(TestCase):
         self.assertEqual({row["ppl_type"] for row in rows}, {"PLANNED", "SHORTS"})
         for row in rows:
             self.assertEqual(row["my_proposal"]["status"], "SENT")
+
+    def test_channel_list_groups_prices_before_pagination_and_keeps_campaign_status(self):
+        CollaborationPrice.objects.create(
+            profile=self.channel.collaboration, ppl_type="SHORTS", amount=300000
+        )
+        offer = MatchOffer.objects.create(
+            campaign=self.campaign, channel=self.channel, status="SENT",
+            source="BUSINESS_SOURCED", proposed_fee_min=1000000,
+            proposed_fee_max=1000000, expires_at=timezone.now() + timedelta(days=14),
+        )
+        payload = self.brand.get(
+            f"/api/business/creator-channels/?campaign_id={self.campaign.pk}&ordering=fee_asc&limit=1&offset=1"
+        ).json()
+        self.assertEqual(payload["total"], 3)
+        self.assertEqual(len(payload["creators"]), 1)
+        first = payload["creators"][0]
+        self.assertEqual(first["channel_id"], str(self.channel.pk))
+        self.assertEqual({p["ppl_type"] for p in first["prices"]}, {"PLANNED", "SHORTS"})
+        self.assertEqual(first["my_proposal"]["offer_id"], str(offer.pk))
+        self.assertIn("avg_views_at", first)
+
+    def test_channel_list_filters_same_price_and_respects_access(self):
+        CollaborationPrice.objects.create(
+            profile=self.channel.collaboration, ppl_type="SHORTS", amount=300000
+        )
+        self.assertEqual(
+            self.brand.get("/api/business/creator-channels/?ppl_type=SHORTS&fee_min=400000").json()["total"], 0
+        )
+        found = self.brand.get("/api/business/creator-channels/?ppl_type=SHORTS&fee_max=400000").json()
+        self.assertEqual(found["total"], 1)
+        self.assertEqual(found["creators"][0]["channel_id"], str(self.channel.pk))
+        self.assertEqual(
+            self.brand.get("/api/business/creator-channels/?ordering=subscribers_desc").status_code, 400
+        )
+        Block.objects.create(user=self.brand_user, blocked_user=self.creator_user)
+        self.assertEqual(self.brand.get("/api/business/creator-channels/").json()["total"], 0)
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)

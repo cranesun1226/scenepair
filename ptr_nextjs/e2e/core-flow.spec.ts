@@ -1,22 +1,29 @@
 import { expect, test } from "@playwright/test";
-import { businessLogin, creatorLogin, openChat } from "./qa";
+import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "./qa";
 
-test("advertiser discovers a channel and opens its proposal form", async ({ page }) => {
+test("advertiser compares one channel row and follows the YouTube link", async ({ page }) => {
   await businessLogin(page);
   await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "탐색" }).click();
   const search = page.getByRole("search", { name: "검색 조건" });
   await search.getByPlaceholder("채널명").fill("QA 라이프 채널");
   await search.getByRole("button", { name: "검색" }).click();
-  await expect(page.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".market-item")).toHaveCount(4);
-  await page.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".market-item").first().click();
-  await expect(page.locator(".market-detail h3")).toHaveText("QA 라이프 채널");
-  await expect(page.locator(".market-detail")).toContainText("확정가");
-  await expect(page.locator(".market-detail")).toContainText("제안 상태:");
+  const row = page.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".directory-card");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("브랜디드 PPL");
+  await expect(row).toContainText("예상 CPV");
+  await expect(row.getByRole("link", { name: /QA 라이프 채널/ })).toHaveAttribute("href", /youtube\.com\/channel\//);
+  await expect(row.getByRole("link", { name: /QA 라이프 채널/ })).toHaveAttribute("target", "_blank");
+  await expect(row).toContainText("제안 상태:");
+  await expect(page.locator(".market-detail")).toHaveCount(0);
+  const channelId = await row.getAttribute("data-market-key");
+  await page.goto(`${businessUrl}/?tab=creators&creator=${channelId}:PLANNED`);
+  await expect(page.locator(".directory-card--highlight")).toContainText("QA 라이프 채널");
+  await expect.poll(() => new URL(page.url()).searchParams.has("creator")).toBe(false);
 });
 
 test("advertiser creates a campaign and sends a direct proposal", async ({ page }) => {
   await businessLogin(page);
-  await page.goto("http://localhost:3200/?tab=requests");
+  await page.goto(`${businessUrl}/?tab=requests`);
   await page.getByRole("button", { name: "+ 새 의뢰" }).click();
   const form = page.getByRole("dialog", { name: "새 의뢰" });
   await form.getByRole("textbox", { name: "브랜드·제품" }).fill("QA E2E 브랜드");
@@ -35,18 +42,25 @@ test("advertiser creates a campaign and sends a direct proposal", async ({ page 
   await expect(page.locator(".console-main")).toContainText("캠페인을 공개했습니다");
   const campaignId = new URL(page.url()).searchParams.get("request");
   expect(campaignId).toBeTruthy();
-  await page.goto(`http://localhost:3200/?tab=creators&campaign=${campaignId}`);
+  await page.goto(`${businessUrl}/?tab=creators&campaign=${campaignId}`);
   const search = page.getByRole("search", { name: "검색 조건" });
   await search.getByPlaceholder("채널명").fill("QA 라이프 채널");
   await search.getByRole("button", { name: "검색" }).click();
-  await page.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".market-item").first().click();
-  await expect(page.getByRole("heading", { name: "이 인플루언서에게 제안하기" })).toBeVisible();
-  await expect(page.locator("#discovery-propose-campaign")).toContainText("QA E2E 브랜드");
-  await page.getByRole("checkbox", { name: "직접 입력" }).check();
-  await page.getByRole("spinbutton", { name: "제안 보수 범위 최소" }).fill("800000");
-  await page.getByRole("textbox", { name: "제안 메시지" }).fill("E2E 직접 제안 확인");
-  await page.getByRole("button", { name: "제안하기", exact: true }).click();
+  await page.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".directory-card").first().getByRole("button", { name: "제안하기" }).click();
+  const proposal = page.getByRole("dialog", { name: "QA 라이프 채널에게 제안하기" });
+  await expect(proposal.locator("#discovery-propose-campaign")).toContainText("QA E2E 브랜드");
+  await proposal.getByRole("checkbox", { name: "직접 입력" }).check();
+  await proposal.getByRole("spinbutton", { name: "제안 보수 범위 최소" }).fill("800000");
+  await proposal.getByRole("textbox", { name: "제안 메시지" }).fill("E2E 직접 제안 확인");
+  await proposal.getByRole("button", { name: "제안하기", exact: true }).click();
   await expect(page.locator(".creator-market")).toContainText("인플루언서에게 직접 제안을 보냈습니다");
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=market`);
+  const company = page.getByRole("group", { name: "광고주 목록" }).locator(".directory-card")
+    .filter({ hasText: "QA 승인 광고주" });
+  await expect(company.locator(".directory-campaigns li")).toHaveCount(2);
+  await company.getByRole("button", { name: /전체 .*건 보기/ }).click();
+  await expect(company.locator(".directory-campaigns li")).toHaveCount(3);
 });
 
 test("advertiser reviews campaigns, negotiation, production and settlement", async ({ page }) => {
@@ -70,15 +84,54 @@ test("advertiser reviews campaigns, negotiation, production and settlement", asy
   }
 });
 
-test("creator discovers an open campaign and inspects collaboration stages", async ({ page }) => {
+test("chat start card replaces the empty conversation prompt", async ({ page }) => {
+  await businessLogin(page);
+  await page.route(/\/api\/business\/offers\/[^/]+\/room\/$/, async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.room.messages = [];
+    payload.room.last_id = 0;
+    payload.room.has_more = false;
+    await route.fulfill({ response, json: payload });
+  });
+  await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "채팅" }).click();
+  await openChat(page, "QA 인플루언서 지원 · 광고주 검토");
+
+  await expect(page.locator(".chat-offer-summary")).toBeVisible();
+  await expect(page.getByText("여기서 대화를 시작하세요")).toHaveCount(0);
+});
+
+test("chat next action doesn't repeat its button label", async ({ page }) => {
   await creatorLogin(page);
-  await page.goto("http://localhost:3100/?tab=market");
+  await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "채팅" }).click();
+  await openChat(page, "QA 광고주 직접 제안 · 인플루언서 응답");
+
+  const nextAction = page.locator(".workspace-next-action");
+  await expect(nextAction.getByText("다음 할 일", { exact: true })).toBeVisible();
+  await expect(nextAction.locator("strong")).toHaveCount(0);
+  await expect(nextAction.getByRole("button", { name: "제안 응답" })).toBeVisible();
+});
+
+test("creator discovers an advertiser and inspects collaboration stages", async ({ page }) => {
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=market`);
   await expect(page.locator(".creator-market")).toContainText("QA 공개 모집 · 지원 시작");
+  const company = page.getByRole("group", { name: "광고주 목록" }).locator(".directory-card").first();
+  await expect(company.getByRole("link")).toHaveAttribute("target", "_blank");
+  const companyId = await company.getAttribute("data-market-key");
+  await page.goto(`${creatorUrl}/?tab=market&opportunity=company:${companyId}`);
+  await expect(page.locator(".directory-card--highlight")).toContainText("QA 승인 광고주");
+  await expect.poll(() => new URL(page.url()).searchParams.has("opportunity")).toBe(false);
   await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "채널" }).click();
-  for (const tab of ["성과", "시청자", "영상"]) {
+  for (const tab of ["성과", "시청자", "협업 설정"]) {
     await page.getByRole("tab", { name: tab }).click();
     await expect(page.locator(".channel-summary")).toContainText("QA 라이프 채널");
   }
+  await page.getByRole("tab", { name: "성과" }).click();
+  await page.getByRole("button", { name: "공개 영상 목록" }).click();
+  await expect(page.getByRole("heading", { name: "공개 영상 목록" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "← 성과로 돌아가기" })).toBeVisible();
+  await page.getByRole("button", { name: "← 성과로 돌아가기" }).click();
   await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "채팅" }).click();
   for (const title of [
     "QA 광고주 직접 제안 · 인플루언서 응답",
@@ -89,6 +142,58 @@ test("creator discovers an open campaign and inspects collaboration stages", asy
     await openChat(page, title);
     await expect(page.locator(".chat-main")).toContainText(title);
   }
+});
+
+test("creator channel legacy links and period context survive detail navigation", async ({ page }) => {
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=channel&channelTab=videos&period=90`);
+  await expect(page.getByRole("heading", { name: "공개 영상 목록" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "분석 기간" })).toHaveCount(0);
+  await page.getByRole("button", { name: "← 성과로 돌아가기" }).click();
+  await expect(page.getByRole("radio", { name: "90일" })).toHaveAttribute("aria-checked", "true");
+
+  await page.goto(`${creatorUrl}/?tab=channel&channelTab=manage`);
+  await expect(page.getByRole("dialog", { name: "채널 관리" })).toBeVisible();
+  await page.getByRole("dialog", { name: "채널 관리" }).getByRole("button", { name: "닫기" }).click();
+  await expect(page.getByRole("tab", { name: "성과" })).toHaveAttribute("aria-selected", "true");
+
+  await page.getByRole("tab", { name: "협업 설정" }).click();
+  await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "탐색" }).click();
+  await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "채널" }).click();
+  await expect(page.getByRole("tab", { name: "성과" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("creator sees campaign previews and sends a pitch from the company card", async ({ page }) => {
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=market`);
+  const company = page.getByRole("group", { name: "광고주 목록" }).locator(".directory-card")
+    .filter({ hasText: "QA 승인 광고주" });
+  await expect(company.getByRole("link", { name: /QA 승인 광고주/ })).toHaveAttribute("href", /example\.test/);
+  await expect(company.locator(".directory-campaigns li")).toHaveCount(2);
+  await company.getByRole("button", { name: "이 광고주에 역제안" }).click();
+  const pitch = page.getByRole("dialog", { name: "QA 승인 광고주에 역제안하기" });
+  await pitch.locator("#discover-action-ppl").click();
+  await pitch.getByRole("option", { name: "기획 PPL" }).click();
+  await pitch.getByRole("spinbutton", { name: "희망 보수 확정가" }).fill("800000");
+  await pitch.getByRole("textbox", { name: "콘텐츠 아이디어·조건" }).fill("QA 역제안 검증");
+  await pitch.getByRole("textbox", { name: "가능 일정" }).fill("다음 달 협의");
+  await pitch.getByRole("button", { name: "역제안하기", exact: true }).click();
+  await expect(page.locator(".creator-market")).toContainText("광고주에 역제안을 보냈습니다");
+});
+
+test("advertiser website changes wait for review before the directory link changes", async ({ page }) => {
+  await businessLogin(page);
+  await page.goto(`${businessUrl}/?tab=company&companyTab=info`);
+  await page.getByRole("textbox", { name: "광고주 사이트 URL" }).fill("https://example.test/updated");
+  await page.getByRole("button", { name: "광고주 저장" }).click();
+  await expect(page.locator(".console-main")).toContainText("새 사이트 주소는 운영진 확인 후 탐색 목록에 반영됩니다");
+  await expect(page.locator(".console-main")).toContainText("현재 공개 주소: https://example.test/qa");
+  await expect(page.locator(".console-main")).toContainText("변경 검토 중: https://example.test/updated");
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=market`);
+  const company = page.getByRole("group", { name: "광고주 목록" }).locator(".directory-card")
+    .filter({ hasText: "QA 승인 광고주" });
+  await expect(company.getByRole("link", { name: /QA 승인 광고주/ })).toHaveAttribute("href", "https://example.test/qa");
 });
 
 test("pending advertiser and empty creator see their gates", async ({ browser }) => {
@@ -125,22 +230,69 @@ test("advertiser and creator exchange a negotiation message", async ({ browser }
   await creator.close();
 });
 
+test("chat composer handles a maximum-length multiline message without footer controls", async ({ page }) => {
+  await businessLogin(page);
+  await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "채팅" }).click();
+  await openChat(page, "QA 조건 협의 · 양측 승인");
+
+  const dock = page.locator(".chat-composer-dock");
+  await expect(dock.locator(".chat-composer-footer")).toHaveCount(0);
+  await expect(dock.getByText("자주 쓰는 문구")).toHaveCount(0);
+  await expect(dock.getByText("제작물·진행 기록", { exact: true })).toHaveCount(0);
+
+  const messageInput = page.getByRole("textbox", { name: "메시지 입력" });
+  const longMessage = Array.from({ length: 100 }, (_, index) => `문단 ${index + 1}: 일정과 조건을 상세히 기록하고 줄바꿈과 긴 입력을 확인합니다.`).join("\n").slice(0, 3000);
+  await messageInput.fill(longMessage);
+  await expect(messageInput).toHaveValue(longMessage);
+  await expect(messageInput).toHaveAttribute("maxlength", "3000");
+
+  const layout = await page.evaluate(() => {
+    const textarea = document.querySelector<HTMLTextAreaElement>('.chat-composer-dock textarea[aria-label="메시지 입력"]')!;
+    const dock = document.querySelector(".chat-composer-dock")!;
+    const dockRect = dock.getBoundingClientRect();
+    const composer = document.querySelector(".chat-room .room-composer")!;
+    const textareaRect = textarea.getBoundingClientRect();
+    const sendRect = document.querySelector<HTMLButtonElement>('.chat-composer-dock button[aria-label="메시지 보내기"]')!.getBoundingClientRect();
+    return {
+      textareaHeight: textareaRect.height,
+      textareaScrollHeight: textarea.scrollHeight,
+      textareaOutline: getComputedStyle(textarea).outlineStyle,
+      composerBorderColor: getComputedStyle(composer).borderTopColor,
+      dockBorderTopWidth: getComputedStyle(dock).borderTopWidth,
+      inputAndSendSeparated: textareaRect.right < sendRect.left,
+      sendVisible: sendRect.width > 0 && sendRect.left >= dockRect.left && sendRect.right <= dockRect.right,
+    };
+  });
+  expect(layout.textareaHeight).toBeLessThanOrEqual(244);
+  expect(layout.textareaScrollHeight).toBeGreaterThan(layout.textareaHeight);
+  expect(layout.textareaOutline).toBe("none");
+  expect(layout.composerBorderColor).not.toBe("rgb(23, 23, 23)");
+  expect(layout.dockBorderTopWidth).toBe("0px");
+  expect(layout.inputAndSendSeparated).toBe(true);
+  expect(layout.sendVisible).toBe(true);
+  await expect(dock.getByText("3,000 / 3,000자")).toBeVisible();
+
+  await page.getByRole("button", { name: "메시지 보내기" }).click();
+  const sentMessage = page.locator(".room-bubble.mine p").last();
+  await expect.poll(() => sentMessage.evaluate(element => element.textContent)).toBe(longMessage);
+});
+
 test("creator applies to a public campaign and advertiser sees the application", async ({ browser }) => {
   const creator = await browser.newPage();
   await creatorLogin(creator);
-  await creator.goto("http://localhost:3100/?tab=market");
-  await creator.getByRole("group", { name: "협업 기회 목록" }).locator(".market-item")
-    .filter({ hasText: "QA 공개 모집 · 지원 시작" }).click();
-  await expect(creator.getByRole("heading", { name: "이 캠페인에 지원하기" })).toBeVisible();
-  await creator.getByRole("spinbutton", { name: "희망 보수 확정가" }).fill("800000");
-  await creator.getByRole("textbox", { name: "콘텐츠 아이디어·조건" }).fill("E2E 제품 사용기");
-  await creator.getByRole("textbox", { name: "가능 일정" }).fill("다음 달 협의");
-  await creator.getByRole("button", { name: "지원하기", exact: true }).click();
+  await creator.goto(`${creatorUrl}/?tab=market`);
+  await creator.getByRole("group", { name: "광고주 목록" }).locator(".directory-card")
+    .filter({ hasText: "QA 공개 모집 · 지원 시작" }).getByRole("button", { name: "지원하기" }).click();
+  const application = creator.getByRole("dialog", { name: /QA 공개 모집 · 지원 시작 지원하기/ });
+  await application.getByRole("spinbutton", { name: "희망 보수 확정가" }).fill("800000");
+  await application.getByRole("textbox", { name: "콘텐츠 아이디어·조건" }).fill("E2E 제품 사용기");
+  await application.getByRole("textbox", { name: "가능 일정" }).fill("다음 달 협의");
+  await application.getByRole("button", { name: "지원하기", exact: true }).click();
   await expect(creator.locator(".creator-market")).toContainText("캠페인에 지원했습니다");
 
   const advertiser = await browser.newPage();
   await businessLogin(advertiser);
-  await advertiser.goto("http://localhost:3200/?tab=requests");
+  await advertiser.goto(`${businessUrl}/?tab=requests`);
   await advertiser.locator(".creator-market").getByRole("button", { name: /QA 공개 모집 · 지원 시작/ }).click();
   await expect(advertiser.locator(".request-applicants")).toContainText("QA 라이프 채널");
   await creator.close();

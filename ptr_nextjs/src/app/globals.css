@@ -1,6 +1,6 @@
 @import "./tokens.css";
 
-/* 직접 거래: 목록 우선 풀와이드 행. 행을 열면 목록 대신 상세를 너비 전체로 보여준다. */
+/* 직접 거래와 탐색 목록. */
 .page-header-actions { display: flex; justify-content: flex-end; margin-bottom: 16px; }
 .creator-market { padding-block: 0 8px; min-width: 0; scroll-margin-top: 76px; }
 .market-filters { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; margin: 0 0 24px; }
@@ -63,6 +63,48 @@
 .market-detail .consultation-room { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
 .market-detail .matching-form { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
 .market-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 12px; font-size: 13px; }
+.directory-list { gap: 12px; }
+.directory-card { position: relative; min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); overflow-wrap: anywhere; }
+.directory-card:has(h3 a):hover { border-color: var(--line-strong); }
+.directory-card--highlight { border-color: var(--action); background: var(--selection); }
+.directory-card-head, .directory-campaign-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.directory-card-head h3 { margin: 0 0 3px; font-size: 17px; line-height: 1.4; }
+.directory-card-head h3 a { color: var(--ink); text-decoration: none; }
+.directory-card-head h3 a:hover { color: var(--action); text-decoration: underline; }
+.directory-card-head h3 a:focus-visible { outline: 2px solid var(--action); outline-offset: 3px; }
+.directory-card-head h3 a::after { content: ""; position: absolute; inset: 0; z-index: 0; }
+.directory-card-head h3 a:focus-visible::after { outline: 2px solid var(--action); outline-offset: -2px; }
+.directory-card-head .small-muted, .directory-card-stats { margin: 0; }
+.directory-card-context { color: var(--muted); font-size: 12px; white-space: nowrap; text-align: right; }
+.directory-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.directory-identity > div { min-width: 0; }
+.directory-identity .market-row-thumb { flex: 0 0 48px; width: 48px; height: 48px; }
+.directory-card-stats { margin-top: 14px; color: var(--muted); font-size: 13px; }
+.directory-prices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 8px; padding: 0; margin: 16px 0 0; list-style: none; }
+.directory-prices li { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.directory-prices strong, .directory-prices span { font-size: 13px; }
+.directory-prices small { color: var(--muted); font-size: 12px; }
+.directory-card-actions { position: relative; z-index: 1; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; margin-top: 16px; }
+.directory-card-actions .small-muted { margin: 0 auto 0 0; }
+.directory-campaigns { position: relative; z-index: 1; margin-top: 18px; }
+.directory-campaigns h4 { margin: 0 0 8px; font-size: 14px; }
+.directory-campaigns ul { padding: 0; margin: 0; list-style: none; border-top: 1px solid var(--line); }
+.directory-campaigns li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.directory-campaign-head > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.directory-campaign-head strong { font-size: 13px; }
+.directory-campaign-head small, .directory-status { font-size: 12px; color: var(--muted); }
+.directory-campaign-details { margin-top: 8px; font-size: 13px; }
+.directory-campaign-details summary { min-height: 44px; display: inline-flex; align-items: center; color: var(--action); cursor: pointer; }
+.directory-campaign-details .detail-list { margin-top: 8px; }
+.directory-status { display: block; margin-top: 4px; }
+.directory-more { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+@media (max-width: 600px) {
+  .directory-card { padding: 16px; }
+  .directory-card-head { flex-direction: column; gap: 4px; }
+  .directory-card-context { text-align: left; }
+  .directory-campaign-head { flex-wrap: wrap; }
+  .directory-campaign-head .button { margin-left: auto; }
+}
 .creator-market .market-back { display: inline-flex; width: 100%; margin-bottom: 16px; }
 @media (min-width: 640px) {
   .creator-market .market-back { width: auto; }
@@ -807,14 +849,6 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .composer-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .composer-files li { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .composer-files button { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 14px; padding: 0 2px; }
-.phrase-menu { position: relative; }
-.phrase-menu > summary { list-style: none; padding-right: 26px; }
-.phrase-list { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; min-width: min(240px, calc(100vw - 48px)); max-width: min(320px, calc(100vw - 32px)); max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); }
-.phrase-item { display: flex; align-items: center; gap: 4px; }
-.phrase-text { flex: 1; border: 0; background: none; text-align: left; font-size: 12px; padding: 6px 8px; border-radius: 8px; cursor: pointer; word-break: break-all; }
-.phrase-text:hover { background: var(--neutral-soft); }
-.phrase-delete { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 13px; padding: 2px 4px; }
-.phrase-list .button { width: 100%; }
 /* 목록은 좌측 패널, 대화는 760px 한 열로 정렬한다. */
 .collaboration-workspace { position: relative; display: flex; flex-direction: column; width: min(760px, 100%); margin-inline: auto; min-height: calc(100dvh - 120px); }
 .workspace-main, .workspace-context { min-width: 0; min-height: 0; }
@@ -964,6 +998,43 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 }
 /* 매칭 조건 머리말: 기존 설명 문단의 리듬을 유지한다. */
 .creator-matching > .section-header { margin-bottom: 24px; }
+.channel-summary { padding-bottom: 16px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.channel-summary h2 { margin: 0; }
+.channel-summary p { margin: 4px 0; line-height: 1.5; }
+.channel-header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; font-size: 13px; }
+.channel-header-actions a { color: var(--muted); white-space: nowrap; }
+.channel-header-actions .button { width: auto; }
+.dashboard-controls { border: 0; padding-bottom: 4px; }
+.dashboard-controls { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.sync-line { padding-block: 8px 12px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.sync-line .button { width: auto; align-self: flex-start; }
+.metric { padding-block: 15px; }
+.metric strong { font-size: clamp(18px, 2.5vw, 32px); }
+.metric-comparison { display: block; margin-top: 6px; color: var(--muted); font-size: 11px; }
+.comparison-period { margin-bottom: 4px; }
+.trend-chart { max-height: 250px; }
+.audience-bar { display: flex; align-items: center; gap: 10px; min-width: 140px; }
+.audience-bar > span { display: block; height: 5px; max-width: 90px; background: var(--ink); border-radius: 8px; flex: 0 0 auto; }
+.audience-composition { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px; }
+.audience-composition h3 { font-size: 14px; margin: 0 0 12px; }
+.audience-composition-row { display: grid; grid-template-columns: minmax(64px, auto) minmax(50px, 1fr) 55px; align-items: center; gap: 8px; margin: 10px 0; font-size: 12px; }
+.audience-composition-row strong { text-align: right; }
+.audience-composition-track { height: 6px; border-radius: 6px; background: var(--neutral-soft); overflow: hidden; }
+.audience-composition-track span { height: 100%; display: block; background: var(--ink); }
+.audience-details, .performance-details, .collaboration-danger { border-top: 1px solid var(--line); padding-block: 16px; margin-block: 24px; }
+.audience-details summary, .performance-details summary, .collaboration-danger summary { cursor: pointer; font-weight: 600; }
+.collaboration-visibility { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 18px 0; border-block: 1px solid var(--line); }
+.collaboration-visibility p { max-width: 560px; margin: 6px 0 0; }
+.collaboration-preview { padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius-md); font-size: 14px; }
+.collaboration-preview h3 { margin: 8px 0; }
+.collaboration-preview ul { padding-left: 20px; line-height: 1.8; }
+.ppl-more { border-top: 1px solid var(--line); padding-block: 12px; }
+.ppl-more summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.video-list-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.video-list-controls label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.video-list-controls input, .video-list-controls select { min-height: 44px; min-width: 180px; border: 1px solid var(--line); border-radius: var(--radius-md); padding: 8px 12px; background: var(--surface); color: var(--ink); }
+.inline-button { border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; cursor: pointer; padding: 0; }
+@media (max-width: 639px) { .channel-navigation { gap: 8px; } .channel-summary { gap: 8px; } .channel-header-actions .button { min-height: 36px; } .sync-line { gap: 4px; } .tabs--pill { width: 100%; } .tabs--pill button { flex: 1; padding-inline: 8px; } }
 .legal-notice { margin-block: 12px; }
 
 /* 터치·확대에서도 제어가 잘리지 않도록 한다. */
@@ -986,7 +1057,7 @@ input[type="checkbox"].check:checked:disabled { background: var(--action); }
   .modal-card { padding: 24px 20px; max-height: calc(100dvh - 24px); overflow-y: auto; }
 }
 @media (pointer: coarse) {
-  .tabs button, .tabs--pill button, .segmented-option, .chip, .select-option, .room-actions .button, .composer-tools .button, .phrase-text, .phrase-delete, .composer-files button { min-height: 44px; }
+  .tabs button, .tabs--pill button, .segmented-option, .chip, .select-option, .room-actions .button, .composer-tools .button, .composer-files button { min-height: 44px; }
   .info-button { width: 44px; height: 44px; }
 }
 

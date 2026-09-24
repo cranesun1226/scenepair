@@ -65,7 +65,8 @@ PostHog 키가 설정되면 로그인 여부와 관계없이 브라우저 수집
 | `auth_withdrawn` | 회원 탈퇴 | 없음 |
 | `creator_youtube_connected` | YouTube 연결 확인 | `channel_count` |
 | `creator_matching_onboarded` | 인플루언서가 처음 협업 조건을 공개 | `ppl_types` |
-| `creator_matching_paused` | 공개 중인 협업 조건을 중단 | 없음 |
+| `creator_matching_paused` | 확정가 삭제와 미확정 공유 철회를 완료. 가역적인 탐색 숨김에는 사용하지 않음 | 없음 |
+| `channel_visibility_changed` | 인플루언서가 광고주 탐색 공개 상태를 실제로 변경한 뒤 서버에서 기록 | `state` (`visible`/`hidden`) |
 | `advertiser_application_submitted` | 광고주 가입 정보 제출 | 가입 표면·역할만. 광고주명·연락처 제외 |
 | `advertiser_email_verified` | 광고주 이메일을 처음 확인 | 가입 표면·역할만 |
 | `advertiser_waitlist_submitted` | 완성된 신청의 심사 대기 진입 또는 보완 후 재제출 | 가입 표면·역할만 |
@@ -102,6 +103,12 @@ PostHog 키가 설정되면 로그인 여부와 관계없이 브라우저 수집
 |---|---|---|
 | `$pageview` | 페이지 변경 자동 수집 | `history_change` |
 | `$autocapture` | 허용된 UI 상호작용 자동 수집 | 민감 영역은 `ph-no-capture` |
+| `directory_external_opened` | 탐색 목록에서 YouTube 채널 또는 광고주 사이트 링크 클릭 | `target_type=creator\|business`. 주소·회사명·채널명·DB 키 제외 |
+| `directory_action_started` | 탐색 목록에서 제안·지원·역제안 폼 열기 | `action=propose\|apply\|pitch`. 폼 내용·DB 키 제외 |
+| `channel_section_viewed` | 채널 메뉴 선택 또는 사이드바 채널 진입 | `section=performance\|audience\|collaboration\|manage\|videos`, `entry=sidebar\|internal` |
+| `channel_period_changed` | 분석 기간 선택 | `period=28\|90\|365` |
+| `channel_video_opened` | 상위 영상 또는 공개 목록의 YouTube 링크 클릭 | `source=top\|recent`. 영상 ID·제목·주소 제외 |
+| `channel_preview_opened` | 저장된 광고주 미리보기 응답 성공 | `scope=directory`. 공개값 제외 |
 | `role` | identify 시 설정 | 마지막 활성 역할 |
 | `initial_surface` | 최초 identify 때 한 번 설정 | 최초 식별 표면 |
 

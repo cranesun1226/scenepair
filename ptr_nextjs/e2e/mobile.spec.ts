@@ -1,5 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
-import { businessLogin, creatorLogin } from "./qa";
+import { businessLogin, creatorLogin, creatorUrl } from "./qa";
+
+test("mobile creator channel shows performance first without horizontal overflow", async ({ page }) => {
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=channel&channelTab=overview`);
+  await expect(page.getByRole("tab", { name: "성과" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".metric-grid .metric")).toHaveCount(4);
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole("tab", { name: "시청자" }).click();
+  await expect(page.getByRole("heading", { name: "시청자 연령·성별" })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
 
 async function openMenu(page: Page) {
   await page.getByRole("button", { name: "메뉴 열기" }).click();
@@ -31,22 +42,45 @@ test("mobile chat list, detail, composer, and drawer navigation", async ({ page 
   await expect(page.getByRole("search", { name: "검색 조건" })).toBeVisible();
 });
 
-test("mobile creator discovery detail and list transition", async ({ page }) => {
+test("mobile chat composer sends a maximum-length multiline message", async ({ page }) => {
+  await businessLogin(page);
+  await openMenu(page);
+  const search = page.getByRole("searchbox", { name: "채팅 검색" });
+  await search.fill("QA 조건 협의 · 양측 승인");
+  await page.locator(".workspace-room-item").filter({ hasText: "QA 조건 협의 · 양측 승인" }).click();
+
+  const dock = page.locator(".chat-composer-dock");
+  await expect(dock.locator(".chat-composer-footer")).toHaveCount(0);
+  const messageInput = page.getByRole("textbox", { name: "메시지 입력" });
+  const longMessage = Array.from({ length: 100 }, (_, index) => `문단 ${index + 1}: 모바일에서도 줄바꿈과 긴 협업 대화를 안정적으로 입력합니다.`).join("\n").slice(0, 3000);
+  await messageInput.fill(longMessage);
+  await expect(messageInput).toHaveValue(longMessage);
+  const dimensions = await messageInput.evaluate(element => ({ height: element.getBoundingClientRect().height, scrollHeight: element.scrollHeight }));
+  expect(dimensions.height).toBeLessThanOrEqual(244);
+  expect(dimensions.scrollHeight).toBeGreaterThan(dimensions.height);
+  await expect(dock.getByText("3,000 / 3,000자")).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  await page.getByRole("button", { name: "메시지 보내기" }).click();
+  const sentMessage = page.locator(".room-bubble.mine p").last();
+  await expect.poll(() => sentMessage.evaluate(element => element.textContent)).toBe(longMessage);
+  await expectNoHorizontalOverflow(page);
+});
+
+test("mobile creator discovery stays on the advertiser list", async ({ page }) => {
   await creatorLogin(page);
   await openMenu(page);
   await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "탐색" }).click();
   const market = page.locator(".creator-market");
-  await market.getByRole("group", { name: "협업 기회 목록" }).locator(".market-item")
-    .filter({ hasText: "QA 공개 모집 · 지원 시작" }).click();
-  await expect(market.locator(".market-detail h3")).toHaveText("QA 공개 모집 · 지원 시작");
-  await expect(market.getByRole("search", { name: "검색 조건" })).toBeHidden();
-  await expect(market).toContainText("지원 상태: 지원 접수");
-  await expectNoHorizontalOverflow(page);
-  await market.getByRole("button", { name: "← 목록으로" }).click();
+  const row = market.getByRole("group", { name: "광고주 목록" }).locator(".directory-card")
+    .filter({ hasText: "QA 공개 모집 · 지원 시작" });
+  await expect(row).toContainText("지원 상태: 지원 접수");
   await expect(market.getByRole("search", { name: "검색 조건" })).toBeVisible();
+  await expect(market.locator(".market-detail")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
 });
 
-test("mobile advertiser campaign form and discovery detail", async ({ page }) => {
+test("mobile advertiser campaign form and channel list", async ({ page }) => {
   await businessLogin(page);
   await openMenu(page);
   await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "광고" }).click();
@@ -67,12 +101,11 @@ test("mobile advertiser campaign form and discovery detail", async ({ page }) =>
   await search.getByPlaceholder("채널명").fill("QA 라이프 채널");
   await search.getByRole("button", { name: "검색" }).click();
   const market = page.locator(".creator-market");
-  await market.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".market-item").first().click();
-  await expect(market.locator(".market-detail h3")).toHaveText("QA 라이프 채널");
-  await expect(search).toBeHidden();
-  await expectNoHorizontalOverflow(page);
-  await market.getByRole("button", { name: "← 인플루언서 목록" }).click();
+  const row = market.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".directory-card").first();
+  await expect(row.getByRole("link", { name: /QA 라이프 채널/ })).toBeVisible();
   await expect(search).toBeVisible();
+  await expect(market.locator(".market-detail")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
 });
 
 test("console switches from drawer to fixed sidebar at 921px", async ({ page }, testInfo) => {

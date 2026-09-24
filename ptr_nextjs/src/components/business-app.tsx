@@ -12,7 +12,7 @@ import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReloa
 import dynamic from "next/dynamic";
 import { ChatMain, ChatPanelList, useThreadId } from "./collaboration-workspace";
 // 기본 탭이 아닌 무거운 패널·모달은 별도 청크로 나눠 초기 JS를 줄인다.
-const CreatorDiscovery = dynamic(() => import("./creator-discovery").then(module => module.CreatorDiscovery), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
+const CreatorChannelList = dynamic(() => import("./creator-channel-list").then(module => module.CreatorChannelList), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
 const BusinessRequests = dynamic(() => import("./business-requests").then(module => module.BusinessRequests), { loading: () => <LoadingBlock label="내 의뢰를 불러오고 있습니다…" /> });
 const CampaignComposerModal = dynamic(() => import("./campaign-composer").then(module => module.CampaignComposerModal));
 import type { CampaignDraftPayload } from "./campaign-composer";
@@ -87,7 +87,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
 
   useEffect(() => {
     if (!session?.business) return;
-    setName(session.business.name); setWebsite(session.business.website); setRepresentative(session.business.representative);
+    setName(session.business.name); setWebsite(session.business.pending_website || session.business.website); setRepresentative(session.business.representative);
     setContactPhone(session.business.contact_phone); setContactEmail(session.business.contact_email);
   }, [session]);
 
@@ -118,7 +118,8 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
 
   async function saveBusiness(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await act("profile/", { name, website, representative, contact_phone: contactPhone, contact_email: contactEmail }, "광고주 정보를 저장했습니다.");
+    const websiteChanged = !!session?.business?.verified && website.trim() !== session.business.website;
+    await act("profile/", { name, website, representative, contact_phone: contactPhone, contact_email: contactEmail }, websiteChanged ? "광고주 정보를 저장했습니다. 새 사이트 주소는 운영진 확인 후 탐색 목록에 반영됩니다." : "광고주 정보를 저장했습니다.");
   }
 
   async function submitWaitlist(profile: WaitlistProfile) {
@@ -202,7 +203,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
     else setTab("creators");
   }
 
-  const infoForm = (after: string) => <form className="matching-form profile-form" onSubmit={saveBusiness}><div className="form-grid"><label>광고주명<input required maxLength={120} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label><label>담당자 이름<input required maxLength={80} value={representative} disabled={busy} onChange={e => setRepresentative(e.target.value)} /></label><label className="full-width">광고주 사이트 URL<input type="url" required value={website} disabled={busy} onChange={e => setWebsite(e.target.value)} placeholder="https://company.co.kr" /></label><label>담당자 전화번호<input required inputMode="tel" maxLength={16} value={contactPhone} disabled={busy} onChange={e => setContactPhone(e.target.value)} placeholder="010-1234-5678" /></label><label>담당자 이메일<input type="email" required maxLength={254} value={contactEmail} disabled={busy} onChange={e => setContactEmail(e.target.value)} /></label></div><div className="form-actions"><button className="button primary" disabled={busy} type="submit">{after}</button></div></form>;
+  const infoForm = (after: string) => <form className="matching-form profile-form" onSubmit={saveBusiness}><div className="form-grid"><label>광고주명<input required maxLength={120} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label><label>담당자 이름<input required maxLength={80} value={representative} disabled={busy} onChange={e => setRepresentative(e.target.value)} /></label><label className="full-width">광고주 사이트 URL<input type="url" required value={website} disabled={busy} onChange={e => setWebsite(e.target.value)} placeholder="https://company.co.kr" /></label>{business?.pending_website ? <p className="small-muted full-width">현재 공개 주소: {business.website}<br />변경 검토 중: {business.pending_website}</p> : null}{business?.verified && !business.pending_website ? <p className="small-muted full-width">사이트 주소를 변경하면 운영진 확인 후 탐색 목록에 반영됩니다.</p> : null}<label>담당자 전화번호<input required inputMode="tel" maxLength={16} value={contactPhone} disabled={busy} onChange={e => setContactPhone(e.target.value)} placeholder="010-1234-5678" /></label><label>담당자 이메일<input type="email" required maxLength={254} value={contactEmail} disabled={busy} onChange={e => setContactEmail(e.target.value)} /></label></div><div className="form-actions"><button className="button primary" disabled={busy} type="submit">{after}</button></div></form>;
 
 
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
@@ -214,7 +215,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
     {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onRefresh={reload} onLogout={() => { void logout(); }} /> : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
       {displayTab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="business" offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setTab("company"); setCompanySub("info"); }} onDiscover={() => setTab("creators")} />) : null}
-      {displayTab === "creators" ? <CreatorDiscovery campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
+      {displayTab === "creators" ? <CreatorChannelList campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "company" && business ? <>
         <div className="channel-navigation">
           <Tabs variant="pill" label="광고주 메뉴" value={companyView} onChange={setCompanySub} items={[{ key: "info", label: "광고주 정보" }, { key: "requests", label: "내 의뢰" }]} />

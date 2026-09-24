@@ -42,4 +42,6 @@ OAuth 토큰, 외부 이메일, 실제 정산·YouTube API는 만들거나 호�
 
 `scripts/test-e2e`(또는 `just test-e2e`)는 실행 전후 QA 시드를 재설정한다. 테스트가 실패하거나 중단돼도 종료 시 복원하므로 E2E가 만든 공개 캠페인·제안·메시지가 탐색 피드에 남지 않는다. 종료 복원이 실패하면 오류를 출력하며 `just qa-seed`를 다시 실행해야 한다.
 
-Chrome에서 1440×900 데스크톱 흐름과 390×844·768×1024 터치 뷰포트의 채팅 목록·상세, 탐색 상세, 폼 입력, 모바일 메뉴 드로어를 검증한다. 920/921px에서는 드로어와 고정 사이드바의 전환을 확인한다. 현재 모바일 콘솔에는 하단 탭 바 대신 상단 메뉴 버튼과 드로어 하단 계정 메뉴가 있다. 실행 전 `just up`, 호스트의 Node.js·pnpm·Chrome 설치와 `cd ptr_nextjs && pnpm install`이 필요하다. 실제 제공자 점검은 [스테이징 연동 검증](staging-integrations.md)을 따른다.
+분리된 포트에서 E2E를 직접 실행할 때는 `QA_CREATOR_URL`, `QA_BUSINESS_URL`, `QA_DJANGO_URL`로 테스트 진입 주소를 지정할 수 있다. 기본값은 각각 `http://localhost:3100`, `http://localhost:3200`, `http://localhost:8100`이다.
+
+Chrome에서 1440×900 데스크톱 흐름과 390×844·768×1024 터치 뷰포트의 채팅 목록·상세, 탐색 목록·외부 링크·제안 모달, 폼 입력, 모바일 메뉴 드로어를 검증한다. 920/921px에서는 드로어와 고정 사이드바의 전환을 확인한다. 현재 모바일 콘솔에는 하단 탭 바 대신 상단 메뉴 버튼과 드로어 하단 계정 메뉴가 있다. 실행 전 `just up`, 호스트의 Node.js·pnpm·Chrome 설치와 `cd ptr_nextjs && pnpm install`이 필요하다. 실제 제공자 점검은 [스테이징 연동 검증](staging-integrations.md)을 따른다.

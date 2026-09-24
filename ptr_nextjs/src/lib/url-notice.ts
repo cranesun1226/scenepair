@@ -4,10 +4,3 @@ export function consumeNoticeParam(url: URL): boolean {
   url.searchParams.delete("notice");
   return true;
 }
-
-/** 상세 URL 반영 방식. 목록→상세 진입만 push하고 나머지는 replace다. */
-export function detailHistoryAction(current: string | null, next: string | null, wasOpen: boolean | null): "push" | "replace" | "none" {
-  if (current === next) return "none";
-  if (next && wasOpen === false) return "push";
-  return "replace";
-}

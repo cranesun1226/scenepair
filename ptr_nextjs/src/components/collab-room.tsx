@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { ApiError, timestamp } from "@/lib/creator-api";
-import { matchingApi, type Offer, type QuickPhrase, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
+import { matchingApi, type Offer, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
 import { briefById, isNearBottom, parseTimecode, prepareMessage, reviewTarget, submissionAction, type PendingMessage } from "@/lib/room-workflow";
 import { BlockButton, ReportButton } from "./safety-report";
 import { Badge, EmptyState, LoadingBlock } from "./ui";
@@ -27,6 +27,8 @@ const LIVE_CHECKS = [
   { key: "paid_promotion", label: "유료 프로모션 표시" }, { key: "description_tag", label: "더보기란 광고 표기" },
   { key: "pinned_comment", label: "고정댓글·링크" }, { key: "link_works", label: "링크 정상 동작" },
 ];
+const MESSAGE_LIMIT = 3000;
+const MESSAGE_COUNT_THRESHOLD = MESSAGE_LIMIT - 300;
 function secondsLabel(seconds: number | null) {
   return seconds == null ? "" : Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
 }
@@ -48,7 +50,6 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   const [text, setText] = useState(draft?.text || "");
   const [files, setFiles] = useState<RoomFile[]>(draft?.files || []);
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
-  const [phrases, setPhrases] = useState<QuickPhrase[]>([]);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -76,15 +77,28 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   const loadingRef = useRef(false);
   const mutationVersion = useRef(0);
   const currentDraft = useRef<RoomDraft>({ text, files, pending });
+  const resizeComposer = useCallback(() => {
+    const input = textareaRef.current;
+    if (!input) return;
+    const maxHeight = Number.parseFloat(window.getComputedStyle(input).maxHeight);
+    input.style.height = "0px";
+    const contentHeight = Math.max(44, input.scrollHeight);
+    input.style.height = Math.min(Number.isFinite(maxHeight) ? maxHeight : contentHeight, contentHeight) + "px";
+  }, []);
   const prefix = side === "business" ? "business" : "matching";
   const endpoint = prefix + "/offers/" + offer.id + "/room/";
   useEffect(() => { roomRef.current = room; changedRef.current = onChanged; draftRef.current = onDraft; onCloseContextRef.current = onCloseContext; });
   useEffect(() => { activeRef.current = true; return () => { activeRef.current = false; }; }, []);
   useEffect(() => { currentDraft.current = { text, files, pending }; draftRef.current?.(currentDraft.current); }, [text, files, pending]);
-  useLayoutEffect(() => {
-    const input = textareaRef.current;
-    if (input) { input.style.height = "0px"; input.style.height = Math.min(132, Math.max(44, input.scrollHeight)) + "px"; }
-  }, [text]);
+  useLayoutEffect(() => { resizeComposer(); }, [resizeComposer, text]);
+  useEffect(() => {
+    window.addEventListener("resize", resizeComposer);
+    window.visualViewport?.addEventListener("resize", resizeComposer);
+    return () => {
+      window.removeEventListener("resize", resizeComposer);
+      window.visualViewport?.removeEventListener("resize", resizeComposer);
+    };
+  }, [resizeComposer]);
 
   const load = useCallback(async () => {
     if (!activeRef.current || loadingRef.current || actingRef.current || sendingRef.current) return;
@@ -110,8 +124,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
 
   useEffect(() => {
     void load().catch(e => { if (activeRef.current) setError(e.message); });
-    void matchingApi<{ phrases: QuickPhrase[] }>(prefix + "/phrases/").then(result => { if (activeRef.current) setPhrases(result.phrases); }).catch(() => {});
-  }, [load, prefix]);
+  }, [load]);
 
   // SSE가 상태 갱신 신호를 보내고, 증분 API가 순서·누락·중복을 정리한다.
   useEffect(() => {
@@ -267,22 +280,11 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
-  async function savePhrase() {
-    const value = text.trim();
-    if (!value || phrases.some(item => item.text === value)) return;
-    try {
-      const result = await matchingApi<{ phrase: QuickPhrase }>(prefix + "/phrases/", csrf, { text: value });
-      setPhrases(previous => previous.some(item => item.id === result.phrase.id) ? previous : [...previous, result.phrase]);
-    } catch (e) { setError((e as Error).message); }
-  }
-  async function dropPhrase(id: number) {
-    try { await matchingApi(prefix + "/phrases/" + id + "/delete/", csrf, {}); setPhrases(previous => previous.filter(item => item.id !== id)); }
-    catch (e) { setError((e as Error).message); }
-  }
   const fileHref = (id: string) => "/api/" + endpoint + "files/" + id + "/";
   if (!room) return <div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void load().catch(e => setError(e.message)); }}>다시 불러오기</button></div> : <LoadingBlock label="채팅방을 불러오고 있습니다…" />}</div>;
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
   const blocked = room.can_send === false || !room.open;
+  const showIntro = !room.has_more && Boolean(intro);
   const stepIndex = Math.max(0, STEPS.findIndex(step => step.key === room.progress));
   const selectedBrief = target ? briefById(room, target) : room.brief;
   const displayedRoom = form === "brief" || form === "acknowledge_brief" ? { ...room, brief: selectedBrief || null, submissions: [], publication: null, settlement: null }
@@ -302,7 +304,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
           {!index || message.created_at.slice(0, 10) !== room.messages[index - 1].created_at.slice(0, 10) ? <p className="chat-date">{new Date(message.created_at).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" })}</p> : null}
           <RoomEntry message={message} room={room} onOpen={openDetail} unreadMarker={firstUnread === message.id} peerUnread={message.mine && message.id > room.peer_last_read} fileHref={fileHref} />
         </div>)}
-        {!room.messages.length ? <EmptyState title="여기서 대화를 시작하세요" description="궁금한 점을 묻고, 협업 내용을 함께 조율해 보세요." /> : null}
+        {!room.messages.length && !showIntro ? <EmptyState title="여기서 대화를 시작하세요" description="궁금한 점을 묻고, 협업 내용을 함께 조율해 보세요." /> : null}
       </div>
       {hasNew ? <button type="button" className="chat-new-message" onClick={() => { nearBottomRef.current = true; scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }); setHasNew(false); }}>새 메시지 ↓</button> : null}
       <div className="chat-composer-dock">
@@ -314,17 +316,10 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
             <button type="button" className="button quiet chat-attach" disabled={blocked || uploading || !!pending || files.length >= 5} aria-label={uploading ? "파일 업로드 중" : "파일 첨부"} onClick={() => fileInputRef.current?.click()}>{uploading ? "…" : "+"}</button>
             <input ref={fileInputRef} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.txt,.hwp,.docx,.pptx,.xlsx,.zip" onChange={event => void uploadFile(event.target.files)} />
           </div>
-          <textarea ref={textareaRef} aria-label="메시지 입력" maxLength={3000} rows={1} disabled={blocked || !!pending} placeholder={blocked ? "상대방의 답장을 기다리고 있어요" : "메시지를 입력하세요"} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+          <textarea ref={textareaRef} aria-label="메시지 입력" maxLength={MESSAGE_LIMIT} rows={1} disabled={blocked || !!pending} placeholder={blocked ? "상대방의 답장을 기다리고 있어요" : "메시지를 입력하세요"} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
           <button className="button primary" type="submit" disabled={sending || uploading || (!!pending && !!sendError) || (blocked && !pending) || (!text.trim() && !files.length)} aria-label={sending ? "메시지 전송 중" : "메시지 보내기"}>{sending ? "…" : "↑"}</button>
+          {text.length >= MESSAGE_COUNT_THRESHOLD ? <span className="chat-composer-count" aria-live="off">{text.length.toLocaleString("ko-KR")} / {MESSAGE_LIMIT.toLocaleString("ko-KR")}자</span> : null}
         </form> : <p className="chat-closed" role="status">{room.send_block_reason || "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."}</p>}
-        <div className="chat-composer-footer">
-          <details className="phrase-menu"><summary>자주 쓰는 문구</summary><div className="phrase-list">
-            {phrases.map(item => <div className="phrase-item" key={item.id}><button type="button" className="phrase-text" disabled={blocked || !!pending} onClick={event => { setText(previous => (previous ? previous + "\n" : "") + item.text); event.currentTarget.closest("details")?.removeAttribute("open"); textareaRef.current?.focus(); }}>{item.text}</button><button className="phrase-delete" type="button" aria-label="문구 삭제" onClick={() => void dropPhrase(item.id)}>×</button></div>)}
-            {!phrases.length ? <p className="small-muted">저장한 문구가 없습니다.</p> : null}
-            <button type="button" className="button quiet" disabled={!text.trim() || phrases.length >= 10 || phrases.some(item => item.text === text.trim())} onClick={() => void savePhrase()}>현재 입력을 문구로 저장</button>
-          </div></details>
-          <button type="button" className="chat-text-button" onClick={() => openDetail("overview")}>제작물·진행 기록</button>
-        </div>
       </div>
     </div>
     {form ? <ChatDetailPanel title={ACTION_LABELS[form] || "협업 도구"} onClose={() => { if (!busy) { setForm(""); setError(""); } }}>

@@ -1,6 +1,7 @@
 """각 진입점에서 본인의 광고주·협업·제안만 읽고 변경한다."""
 
 import asyncio
+import hashlib
 import json
 import time
 import uuid
@@ -12,9 +13,10 @@ from types import SimpleNamespace
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import get_user, logout
+from django.core import signing
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import IntegrityError, close_old_connections, transaction
-from django.db.models import Max, Prefetch, Q
+from django.db.models import Case, Exists, F, FloatField, Max, OuterRef, Prefetch, Q, Subquery, When
 from django.http import (
     HttpResponse,
     HttpResponseNotAllowed,
@@ -105,6 +107,7 @@ from .services import (
     blocked_between,
     business_reputation,
     business_reputation_map,
+    channel_discoverable,
     channel_participating,
     close_dormant_pitch_shell,
     confirm_if_approved,
@@ -193,6 +196,7 @@ def business_data(business):
     return {
         "name": business.name,
         "website": business.website,
+        "pending_website": business.pending_website,
         "representative": business.representative,
         "login_email": business.login_email,
         "contact_phone": business.contact_phone,
@@ -261,21 +265,29 @@ def business_logout(request):
 @sensitive_post_parameters()
 @transaction.atomic
 def save_business(request):
-    """승인된 광고주의 정보 변경. 승인 상태는 유지하고 변경 이력만 남긴다."""
+    """승인된 광고주의 정보 변경. 새 공개 사이트는 운영 검수 전까지 보류한다."""
     require_verified_business(request.user)
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
     previous = (
         business.name,
         business.website,
+        business.pending_website,
         business.representative,
         business.contact_phone,
         business.contact_email,
     )
+    approved_website = business.website
     business = form_instance(BusinessForm(body(request), instance=business))
+    if business.website != approved_website:
+        business.pending_website = business.website
+        business.website = approved_website
+    else:
+        business.pending_website = ""
     business.save()
     current = (
         business.name,
         business.website,
+        business.pending_website,
         business.representative,
         business.contact_phone,
         business.contact_email,
@@ -728,6 +740,29 @@ def creator_row(price, proposal=None, reputation=None):
     }
 
 
+def creator_channel_item(channel, proposal=None, reputation=None):
+    """목록 한 행은 채널 하나이며, 공개된 유형별 가격을 모두 포함한다."""
+    prices = sorted(
+        channel.collaboration.prices.all(),
+        key=lambda item: PPL_TYPE_ORDER.index(item.ppl_type),
+    )
+    return {
+        **creator_base(channel, reputation),
+        "avg_views": channel.avg_views,
+        "avg_views_at": channel.avg_views_at,
+        "prices": [
+            {
+                "ppl_type": price.ppl_type,
+                "ppl_type_label": PPL_TYPES[price.ppl_type]["label"],
+                "price": price.amount,
+                "cpv": cpv(price.amount, channel.avg_views),
+            }
+            for price in prices
+        ],
+        "my_proposal": proposal_item(proposal),
+    }
+
+
 def creator_queryset(user):
     """차단 관계와 본인 채널을 제외한 협업 가능 채널. 유형별 확정가 보유분만 둔다."""
     query = (
@@ -735,6 +770,7 @@ def creator_queryset(user):
         .filter(
             status="CONNECTED",
             collaboration__consented_at__isnull=False,
+            collaboration__discovery_paused_at__isnull=True,
             collaboration__prices__isnull=False,
         )
         .exclude(user=user)
@@ -751,6 +787,7 @@ def price_queryset(user):
         .filter(
             profile__channel__status="CONNECTED",
             profile__consented_at__isnull=False,
+            profile__discovery_paused_at__isnull=True,
         )
         .exclude(profile__channel__user=user)
     )
@@ -880,6 +917,79 @@ def creator_directory(request):
 
 @surface_api("business")
 @require_GET
+def creator_channel_directory(request):
+    """가격 행의 중복 없이 채널 단위로 정렬·페이지네이션한다."""
+    require_verified_business(request.user)
+    keyword = str(request.GET.get("keyword", "")).strip()[:120]
+    fee_min = parse_optional_int(request.GET.get("fee_min"), "최소 예산")
+    fee_max = parse_optional_int(request.GET.get("fee_max"), "최대 예산")
+    if fee_min is not None and fee_max is not None and fee_max < fee_min:
+        raise ValidationError("최대 예산은 최소 예산 이상으로 입력해 주세요.")
+    ppl_types = parse_ppl_types(request.GET)
+    campaign = directory_campaign(request.user, request.GET.get("campaign_id"))
+    ordering = str(request.GET.get("ordering", "") or "updated").strip()
+    if ordering not in {"updated", "fee_asc", "fee_desc", "cpv_asc", "cpv_desc"}:
+        raise ValidationError("정렬 조건을 확인해 주세요.")
+    limit, offset = parse_page(request.GET)
+
+    matching_prices = price_queryset(request.user).filter(
+        price_contains_q("amount", fee_min, fee_max)
+    )
+    if ppl_types:
+        matching_prices = matching_prices.filter(ppl_type__in=ppl_types)
+    cheapest_price = matching_prices.filter(
+        profile__channel_id=OuterRef("pk")
+    ).order_by("amount", "pk").values("amount")[:1]
+    query = creator_queryset(request.user).filter(
+        pk__in=matching_prices.values("profile__channel_id")
+    )
+    if keyword:
+        query = query.filter(metadata__title__icontains=keyword)
+    if str(request.GET.get("hide_contacted", "")).lower() in {"1", "true"}:
+        contacted = MatchOffer.objects.filter(
+            open_offer_q(), campaign__business__user=request.user
+        )
+        if campaign is not None:
+            contacted = contacted.filter(campaign=campaign)
+        query = query.exclude(pk__in=contacted.values("channel_id"))
+    query = query.annotate(
+        _sort_fee=Subquery(cheapest_price),
+        _sort_cpv=Case(
+            When(avg_views__gt=0, then=F("_sort_fee") * 1.0 / F("avg_views")),
+            default=None,
+            output_field=FloatField(),
+        ),
+    )
+    if ordering == "fee_asc":
+        query = query.order_by("_sort_fee", "pk")
+    elif ordering == "fee_desc":
+        query = query.order_by("-_sort_fee", "pk")
+    elif ordering == "cpv_asc":
+        query = query.order_by(F("_sort_cpv").asc(nulls_last=True), "pk")
+    elif ordering == "cpv_desc":
+        query = query.order_by(F("_sort_cpv").desc(nulls_last=True), "pk")
+    else:
+        query = query.order_by("-collaboration__updated_at", "pk")
+    total = query.count()
+    page = list(
+        query.select_related("collaboration")
+        .prefetch_related("collaboration__prices")[offset : offset + limit]
+    )
+    mine = own_proposals(campaign, page)
+    reputations = creator_reputation_map(page)
+    return JsonResponse({
+        "creators": [
+            creator_channel_item(channel, mine.get(channel.pk), reputations.get(channel.pk))
+            for channel in page
+        ],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    })
+
+
+@surface_api("business")
+@require_GET
 def creator_directory_detail(request, channel_id):
     require_verified_business(request.user)
     try:
@@ -937,7 +1047,7 @@ def propose_creator(request):
         raise ValidationError("본인 채널에는 제안할 수 없습니다.")
     if blocked_between(request.user.pk, channel.user_id):
         raise ValidationError("차단 관계인 인플루언서에게는 제안할 수 없습니다.")
-    if channel.status != "CONNECTED" or not channel_participating(channel):
+    if not channel_discoverable(channel):
         raise ValidationError("협업에 참여 중인 채널에만 제안할 수 있습니다.")
     fee_min, fee_max = clean_fee_range(data, "proposed_fee", "제안 보수")
     ppl_type = clean_optional_ppl_type(data)
@@ -1216,6 +1326,131 @@ def discover_feed(request):
     return JsonResponse(
         {"items": items, "total": total, "limit": spec["limit"], "offset": spec["offset"]}
     )
+
+
+@surface_api("creator")
+@require_GET
+def company_list(request):
+    """광고주 한 곳을 한 행으로 반환한다. 캠페인은 목록 안에서 펼친다."""
+    require_verified_creator(request.user)
+    spec = parse_discover_params(request.GET)
+    matching_campaigns = market_queryset(request.user).filter(
+        business_id=OuterRef("pk")
+    )
+    if spec["budget_max"] is not None:
+        matching_campaigns = matching_campaigns.filter(
+            budget_min__lte=spec["budget_max"]
+        )
+    if spec["budget_min"] is not None:
+        matching_campaigns = matching_campaigns.filter(
+            budget_max__gte=spec["budget_min"]
+        )
+    if spec["ppl_types"]:
+        matching_campaigns = matching_campaigns.filter(
+            Q(desired_ppl_type__in=spec["ppl_types"])
+            | Q(desired_ppl_type__isnull=True)
+        )
+    query = company_queryset(request.user)
+    if spec["ppl_types"] or spec["budget_min"] is not None or spec["budget_max"] is not None:
+        query = query.filter(Exists(matching_campaigns))
+    if spec["keyword"]:
+        keyword = spec["keyword"]
+        query = query.filter(
+            Q(name__icontains=keyword)
+            | Exists(
+                matching_campaigns.filter(
+                    Q(title__icontains=keyword) | Q(brand__icontains=keyword)
+                )
+            )
+        )
+    if spec["hide_contacted"]:
+        contacted = MatchOffer.objects.filter(
+            open_offer_q(), channel__user=request.user
+        ).values("campaign__business_id")
+        query = query.exclude(pk__in=contacted)
+    total = query.count()
+    query = query.annotate(
+        _last_published=Max("campaigns__published_at", filter=open_company_campaign_q()),
+        _budget_max=Max("campaigns__budget_max", filter=open_company_campaign_q()),
+    )
+    if spec["ordering"] == "budget_desc":
+        query = query.order_by(
+            F("_budget_max").desc(nulls_last=True),
+            F("_last_published").desc(nulls_last=True), "pk",
+        )
+    else:
+        query = query.order_by(
+            F("_last_published").desc(nulls_last=True), "-updated_at", "pk"
+        )
+    page = list(query[spec["offset"] : spec["offset"] + spec["limit"]])
+    live = list(
+        market_queryset(request.user)
+        .filter(business__in=page)
+        .order_by("-published_at", "pk")
+    )
+    matching_ids = set(
+        filtered_market_queryset(request.user, spec)
+        .filter(business__in=page)
+        .values_list("pk", flat=True)
+    )
+    campaigns_by_company = {}
+    previews_by_company = {}
+    for campaign in live:
+        campaigns_by_company.setdefault(campaign.business_id, []).append(campaign)
+        preview = previews_by_company.setdefault(campaign.business_id, [])
+        if campaign.pk in matching_ids and len(preview) < 2:
+            preview.append(campaign)
+    preview_campaigns = [
+        campaign for rows in previews_by_company.values() for campaign in rows
+    ]
+    mine = own_applications(request.user, preview_campaigns)
+    reputations = business_reputation_map(page)
+    pitches = own_pitches(request.user, page)
+    campaign_ctx = {"next_action": campaign_next_action_map(preview_campaigns)}
+    companies = []
+    for business in page:
+        all_live = campaigns_by_company.get(business.pk, [])
+        item = company_item(
+            business, all_live, pitches.get(business.pk), reputations.get(business.pk)
+        )
+        item["open_campaign_count"] = len(all_live)
+        item["matching_campaign_count"] = sum(
+            campaign.pk in matching_ids for campaign in all_live
+        )
+        item["open_campaigns"] = [
+            market_item(campaign, mine, reputations, campaign_ctx)
+            for campaign in previews_by_company.get(business.pk, [])
+        ]
+        companies.append(item)
+    return JsonResponse({
+        "companies": companies,
+        "total": total,
+        "limit": spec["limit"],
+        "offset": spec["offset"],
+    })
+
+
+@surface_api("creator")
+@require_GET
+def company_campaign_list(request, business_id):
+    """같은 목록 안에서 펼칠 공개 캠페인을 누락 없이 페이지로 제공한다."""
+    require_verified_creator(request.user)
+    business = company_queryset(request.user).get(pk=business_id)
+    limit, offset = parse_page(request.GET)
+    query = market_queryset(request.user).filter(business=business).order_by(
+        "-published_at", "pk"
+    )
+    total = query.count()
+    page = list(query[offset : offset + limit])
+    mine = own_applications(request.user, page)
+    reputations = {business.pk: business_reputation(business)}
+    ctx = {"next_action": campaign_next_action_map(page)}
+    return JsonResponse({
+        "campaigns": [market_item(campaign, mine, reputations, ctx) for campaign in page],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    })
 
 
 @surface_api("creator")
@@ -1522,17 +1757,92 @@ def collaboration(request, channel_id):
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     profile, _ = CollaborationProfile.objects.get_or_create(channel=channel)
     prices = {item.ppl_type: item.amount for item in profile.prices.all()}
-    exposed = bool(prices) and profile.consented_at is not None
+    registered = bool(prices) and profile.consented_at is not None
+    exposed = channel.status == "CONNECTED" and registered and profile.discovery_paused_at is None
     return JsonResponse(
         {
             "profile": {
                 # 구 클라이언트 호환용 파생값. 확정가 유무가 곧 참여 의사다.
                 "available": exposed,
                 "eligible": channel.status == "CONNECTED" and exposed,
+                "registered": registered,
+                "discovery_paused_at": profile.discovery_paused_at,
                 "prices": prices,
             }
         }
     )
+
+
+@surface_api("creator")
+@require_GET
+def collaboration_preview(request, channel_id):
+    """광고주 디렉터리와 같은 직렬화 규칙으로 소유자에게 저장된 공개값을 보여준다."""
+    require_verified_creator(request.user)
+    channel = Channel.objects.get(pk=channel_id, user=request.user)
+    profile = CollaborationProfile.objects.filter(channel=channel).first()
+    if profile:
+        channel.collaboration = profile
+        creator = creator_channel_item(channel)
+    else:
+        creator = {
+            **creator_base(channel),
+            "avg_views": channel.avg_views,
+            "avg_views_at": channel.avg_views_at,
+            "prices": [],
+            "my_proposal": None,
+        }
+    return JsonResponse({"creator": creator, "visible": channel_discoverable(channel)})
+
+
+def clear_impact_fingerprint(channel, profile, offers):
+    """확인창과 실제 삭제 사이의 조건·공유 대상 변화를 감지한다."""
+    prices = sorted((price.ppl_type, price.amount) for price in profile.prices.all()) if profile else []
+    snapshot = {
+        "channel_status": channel.status,
+        "consented_at": profile.consented_at.isoformat() if profile and profile.consented_at else None,
+        "discovery_paused_at": profile.discovery_paused_at.isoformat() if profile and profile.discovery_paused_at else None,
+        "prices": prices,
+        "offers": sorted((
+            str(offer.pk), offer.status, offer.campaign.mode, offer.source,
+            offer.share_consented_at.isoformat() if offer.share_consented_at else None,
+        ) for offer in offers),
+    }
+    return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+
+
+@surface_api("creator")
+@require_GET
+def collaboration_clear_impact(request, channel_id):
+    require_verified_creator(request.user)
+    channel = Channel.objects.get(pk=channel_id, user=request.user)
+    profile = CollaborationProfile.objects.filter(channel=channel).first()
+    offers = list(MatchOffer.objects.select_related("campaign").filter(channel=channel))
+    blocked = any(offer.status == "SELECTED" and offer.campaign.mode == Campaign.Mode.DIRECT for offer in offers)
+    shared = [offer for offer in offers if offer.status in VISIBLE_OFFERS and offer.status != "CONFIRMED" and offer.share_consented_at]
+    withdrawn = sum(offer.campaign.mode == Campaign.Mode.DIRECT and offer.status in ("APPLIED", "INTERESTED") for offer in shared)
+    token = signing.dumps({"channel": str(channel.pk), "fingerprint": clear_impact_fingerprint(channel, profile, offers)}, salt="matching.clear-impact.v1")
+    return JsonResponse({"blocked": blocked, "shared_offer_count": len(shared), "withdrawn_application_count": withdrawn, "confirmation_token": token})
+
+
+@surface_api("creator")
+@require_POST
+@transaction.atomic
+def set_collaboration_visibility(request, channel_id):
+    require_verified_creator(request.user)
+    channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
+    data = body(request)
+    if type(data.get("visible")) is not bool:
+        raise ValidationError("공개 상태를 선택해 주세요.")
+    profile, _ = CollaborationProfile.objects.select_for_update().get_or_create(channel=channel)
+    visible = data["visible"]
+    if visible and (channel.status != "CONNECTED" or not channel_participating(channel)):
+        raise ValidationError("연결된 채널에 확정가를 등록한 뒤 공개할 수 있습니다.")
+    changed = (profile.discovery_paused_at is None) != visible
+    if changed:
+        profile.discovery_paused_at = None if visible else timezone.now()
+        profile.save(update_fields=["discovery_paused_at", "updated_at"])
+        capture_event(request, "channel_visibility_changed", {"state": "visible" if visible else "hidden"})
+    return JsonResponse({"visible": channel_discoverable(channel), "discovery_paused_at": profile.discovery_paused_at})
 
 
 @surface_api("creator")
@@ -1582,6 +1892,15 @@ def clear_collaboration(request, channel_id):
         .filter(channel=channel)
         .order_by("pk")
     )
+    # 구 클라이언트는 기존 계약을 유지한다. 새 확인창은 서명된 영향 버전을 필수로 보낸다.
+    token = body(request).get("confirmation_token")
+    if token is not None:
+        try:
+            confirmation = signing.loads(token, salt="matching.clear-impact.v1", max_age=600)
+        except (signing.BadSignature, TypeError, ValueError):
+            raise ValidationError("삭제 영향을 다시 확인해 주세요.") from None
+        if confirmation != {"channel": str(channel.pk), "fingerprint": clear_impact_fingerprint(channel, profile, channel_offers)}:
+            raise ValidationError("삭제 영향이 달라졌습니다. 다시 확인해 주세요.")
     if any(
         offer.status == "SELECTED" and offer.campaign.mode == Campaign.Mode.DIRECT
         for offer in channel_offers
@@ -1602,6 +1921,7 @@ def clear_collaboration(request, channel_id):
     pitch_campaign_ids = set()
     profile.available = False
     profile.consented_at = None
+    profile.discovery_paused_at = None
     profile.save()
     profile.prices.all().delete()
     direct_withdrawn_at = timezone.now()

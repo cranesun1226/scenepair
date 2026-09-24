@@ -12,7 +12,7 @@
 .chat-main .chat-manage-button { min-width: 38px; padding: 0; font-size: 20px; }
 .chat-main .workspace-room-header .button { padding: 8px 10px; white-space: nowrap; min-height: 40px; }
 .chat-main .workspace-next-action { margin: 0; padding: 10px 16px; gap: 12px; border: 0; border-bottom: 1px solid var(--line); background: var(--neutral-soft); flex-wrap: nowrap; flex-shrink: 0; min-height: 60px; }
-.chat-main .workspace-next-caption { display: none; }
+.chat-main .workspace-next-caption { display: block; font-size: 11px; }
 .chat-main .workspace-next-action strong { font-size: 13px; }
 .chat-main .workspace-next-action small { font-size: 11px; }
 .chat-main .workspace-next-action .button { max-width: 42%; white-space: normal; word-break: keep-all; padding: 8px 12px; font-size: 12px; min-height: 40px; }
@@ -39,9 +39,12 @@
 .chat-offer-summary dl > div { display: flex; gap: 12px; justify-content: space-between; margin-block: 6px; }
 .chat-offer-summary dt { color: var(--muted); flex-shrink: 0; }
 .chat-offer-summary dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
-.chat-composer-dock { flex-shrink: 0; padding: 10px 14px max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
-.chat-main .chat-room .room-composer { position: static; display: flex; flex-wrap: wrap; align-items: flex-end; width: 100%; max-width: 840px; margin: 0 auto; padding: 6px; gap: 4px; border-radius: 22px; }
-.chat-room .room-composer > textarea { flex: 1 1 0; min-width: 0; min-height: 44px; max-height: 132px; resize: none; padding: 10px 6px; font-size: 16px; line-height: 24px; }
+.chat-composer-dock { flex-shrink: 0; padding: 10px 14px max(8px, env(safe-area-inset-bottom)); background: var(--surface); }
+.chat-main .chat-room .room-composer { position: static; display: flex; flex-wrap: wrap; align-items: flex-end; width: 100%; max-width: 840px; margin: 0 auto; padding: 6px; gap: 4px; border-radius: 22px; border-color: var(--line); }
+.chat-room .room-composer > textarea { flex: 1 1 0; min-width: 0; min-height: 44px; max-height: min(35dvh, 240px); resize: none; padding: 10px 6px; font-size: 16px; line-height: 24px; }
+.chat-room .room-composer:focus-within { border-color: var(--line-strong); }
+.chat-room .room-composer > textarea:focus-visible { outline: none; }
+.chat-room .chat-composer-count { flex: 1 0 100%; margin: -2px 8px 2px; color: var(--muted); font-size: 11px; line-height: 1.3; text-align: right; }
 .chat-room .composer-tools { flex: 0 0 auto; margin: 0; }
 .chat-room .chat-attach { width: 36px; min-height: 44px; padding: 0; font-size: 26px; border: 0; }
 .chat-room .room-composer > button[type="submit"] { width: 40px; height: 40px; min-height: 40px; flex-basis: 40px; padding: 0; margin-bottom: 2px; font-size: 24px; line-height: 1; }
@@ -49,11 +52,6 @@
 .chat-room .composer-files li { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .chat-room .composer-files li > span { overflow-wrap: anywhere; min-width: 0; flex: 1; }
 .chat-room .composer-files button { min-width: 36px; min-height: 36px; flex-shrink: 0; }
-.chat-composer-footer { max-width: 824px; margin: 6px auto 0; display: flex; gap: 12px; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; }
-.chat-text-button { border: 0; padding: 3px 0; background: none; color: var(--muted); font: inherit; cursor: pointer; min-height: 32px; }
-.chat-composer-footer .phrase-menu { position: relative; min-width: 0; }
-.chat-composer-footer .phrase-menu > summary { padding: 3px 18px 3px 0; min-height: 32px; display: flex; align-items: center; cursor: pointer; }
-.chat-composer-footer .phrase-list { top: auto; bottom: 100%; left: 0; right: auto; width: min(320px, calc(100vw - 40px)); max-height: 250px; overflow-y: auto; z-index: 10; background: var(--surface); }
 .chat-send-error { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex-basis: 100%; padding: 8px; color: var(--danger); font-size: 12px; }
 .chat-send-error > span { flex-basis: 100%; overflow-wrap: anywhere; }
 .chat-send-hint { flex-basis: 100%; margin: 0; padding: 8px 10px; font-size: 12px; color: var(--muted); }
@@ -106,5 +104,5 @@
   .chat-main .workspace-room-header .button { font-size: 12px; }
 }
 @media (pointer: coarse) {
-  .chat-composer-footer summary, .chat-text-button, .chat-room .button, .chat-tool-body .button, .chat-tool-body .comment-resolve { min-height: 44px; }
+  .chat-room .button, .chat-tool-body .button, .chat-tool-body .comment-resolve { min-height: 44px; }
 }

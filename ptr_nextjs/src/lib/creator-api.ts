@@ -3,6 +3,7 @@ export type Report = {
   status: string; error_code?: string; rows: Row[]; source: string; scope: string;
   requested_start: string; requested_end: string; query_end: string;
   actual_start: string | null; actual_end: string | null; collected_at: string; last_attempt_at?: string;
+  comparison?: { start: string; end: string; row: Row };
 };
 export type Channel = {
   id: string; youtube_id: string | null; status: string; metadata_at: string | null; last_synced_at: string | null;

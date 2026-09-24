@@ -62,7 +62,7 @@ function isPitch(item: RoomItem) {
 function NextActionCard({ action, side, onOpen }: { action: NextAction; side: Side; onOpen: () => void }) {
   const mine = action.actor === side;
   return <div className={`workspace-next-action${mine ? " mine" : ""}`}>
-    <div><span className="workspace-next-caption">{mine ? "다음 할 일" : "다음 진행"}</span><strong>{action.label}</strong><small>{action.actor === "none" ? "협업 기록" : ACTORS[action.actor] + " 담당"}{action.due_at ? " · " + dateLabel(action.due_at) : ""}</small></div>
+    <div><span className="workspace-next-caption">{mine ? "다음 할 일" : "다음 진행"}</span>{mine ? null : <strong>{action.label}</strong>}<small>{action.actor === "none" ? "협업 기록" : ACTORS[action.actor] + " 담당"}{action.due_at ? " · " + dateLabel(action.due_at) : ""}</small></div>
     {mine ? <button type="button" className="button primary" onClick={onOpen}>{action.label}</button> : null}
   </div>;
 }

@@ -379,16 +379,30 @@ def dashboard(request, channel_id):
     require_verified_creator(request.user)
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     period = period_from(request)
+    reports = {
+        s.report: {**s.payload, "collected_at": s.collected_at}
+        for s in channel.snapshots.filter(
+            period=period, collected_at__gt=timezone.now() - timedelta(days=30)
+        )
+    }
+    previous = reports.pop("previous_summary", None)
+    summary = reports.get("summary")
+    if (
+        summary and previous and summary.get("status") == previous.get("status") == "AVAILABLE"
+        and summary.get("rows") and previous.get("rows")
+        and summary.get("actual_start") == summary.get("requested_start")
+        and summary.get("actual_end") == previous.get("comparison_for_end")
+    ):
+        summary["comparison"] = {
+            "start": previous["requested_start"],
+            "end": previous["requested_end"],
+            "row": previous["rows"][0],
+        }
     return JsonResponse(
         {
             "channel": serialize_channel(channel),
             "period": period,
-            "reports": {
-                s.report: {**s.payload, "collected_at": s.collected_at}
-                for s in channel.snapshots.filter(
-                    period=period, collected_at__gt=timezone.now() - timedelta(days=30)
-                )
-            },
+            "reports": reports,
         }
     )
 
@@ -445,11 +459,14 @@ def sync_status(request, channel_id):
     require_verified_creator(request.user)
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     job = channel.jobs.order_by("-created_at").first()
+    next_manual_sync_at = channel.last_requested_at + timedelta(minutes=10) if channel.last_requested_at else None
     return JsonResponse(
         {
             "status": job.status if job else "IDLE",
             "error_code": job.error_code if job else "",
             "finished_at": job.finished_at if job else None,
+            "next_manual_sync_at": next_manual_sync_at,
+            "next_auto_sync_at": channel.next_sync_at,
         }
     )
 
