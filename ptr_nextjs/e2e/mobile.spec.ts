@@ -45,8 +45,9 @@ test("mobile chat composer sends a maximum-length multiline message", async ({ p
   await messageInput.fill(longMessage);
   await expect(messageInput).toHaveValue(longMessage);
   const dimensions = await messageInput.evaluate(element => ({ height: element.getBoundingClientRect().height, scrollHeight: element.scrollHeight }));
-  expect(dimensions.height).toBeLessThanOrEqual(136);
+  expect(dimensions.height).toBeLessThanOrEqual(244);
   expect(dimensions.scrollHeight).toBeGreaterThan(dimensions.height);
+  await expect(dock.getByText("3,000 / 3,000자")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await page.getByRole("button", { name: "메시지 보내기" }).click();

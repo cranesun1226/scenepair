@@ -27,6 +27,8 @@ const LIVE_CHECKS = [
   { key: "paid_promotion", label: "유료 프로모션 표시" }, { key: "description_tag", label: "더보기란 광고 표기" },
   { key: "pinned_comment", label: "고정댓글·링크" }, { key: "link_works", label: "링크 정상 동작" },
 ];
+const MESSAGE_LIMIT = 3000;
+const MESSAGE_COUNT_THRESHOLD = MESSAGE_LIMIT - 300;
 function secondsLabel(seconds: number | null) {
   return seconds == null ? "" : Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
 }
@@ -75,15 +77,28 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   const loadingRef = useRef(false);
   const mutationVersion = useRef(0);
   const currentDraft = useRef<RoomDraft>({ text, files, pending });
+  const resizeComposer = useCallback(() => {
+    const input = textareaRef.current;
+    if (!input) return;
+    const maxHeight = Number.parseFloat(window.getComputedStyle(input).maxHeight);
+    input.style.height = "0px";
+    const contentHeight = Math.max(44, input.scrollHeight);
+    input.style.height = Math.min(Number.isFinite(maxHeight) ? maxHeight : contentHeight, contentHeight) + "px";
+  }, []);
   const prefix = side === "business" ? "business" : "matching";
   const endpoint = prefix + "/offers/" + offer.id + "/room/";
   useEffect(() => { roomRef.current = room; changedRef.current = onChanged; draftRef.current = onDraft; onCloseContextRef.current = onCloseContext; });
   useEffect(() => { activeRef.current = true; return () => { activeRef.current = false; }; }, []);
   useEffect(() => { currentDraft.current = { text, files, pending }; draftRef.current?.(currentDraft.current); }, [text, files, pending]);
-  useLayoutEffect(() => {
-    const input = textareaRef.current;
-    if (input) { input.style.height = "0px"; input.style.height = Math.min(132, Math.max(44, input.scrollHeight)) + "px"; }
-  }, [text]);
+  useLayoutEffect(() => { resizeComposer(); }, [resizeComposer, text]);
+  useEffect(() => {
+    window.addEventListener("resize", resizeComposer);
+    window.visualViewport?.addEventListener("resize", resizeComposer);
+    return () => {
+      window.removeEventListener("resize", resizeComposer);
+      window.visualViewport?.removeEventListener("resize", resizeComposer);
+    };
+  }, [resizeComposer]);
 
   const load = useCallback(async () => {
     if (!activeRef.current || loadingRef.current || actingRef.current || sendingRef.current) return;
@@ -269,6 +284,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   if (!room) return <div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void load().catch(e => setError(e.message)); }}>다시 불러오기</button></div> : <LoadingBlock label="채팅방을 불러오고 있습니다…" />}</div>;
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
   const blocked = room.can_send === false || !room.open;
+  const showIntro = !room.has_more && Boolean(intro);
   const stepIndex = Math.max(0, STEPS.findIndex(step => step.key === room.progress));
   const selectedBrief = target ? briefById(room, target) : room.brief;
   const displayedRoom = form === "brief" || form === "acknowledge_brief" ? { ...room, brief: selectedBrief || null, submissions: [], publication: null, settlement: null }
@@ -288,7 +304,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
           {!index || message.created_at.slice(0, 10) !== room.messages[index - 1].created_at.slice(0, 10) ? <p className="chat-date">{new Date(message.created_at).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" })}</p> : null}
           <RoomEntry message={message} room={room} onOpen={openDetail} unreadMarker={firstUnread === message.id} peerUnread={message.mine && message.id > room.peer_last_read} fileHref={fileHref} />
         </div>)}
-        {!room.messages.length ? <EmptyState title="여기서 대화를 시작하세요" description="궁금한 점을 묻고, 협업 내용을 함께 조율해 보세요." /> : null}
+        {!room.messages.length && !showIntro ? <EmptyState title="여기서 대화를 시작하세요" description="궁금한 점을 묻고, 협업 내용을 함께 조율해 보세요." /> : null}
       </div>
       {hasNew ? <button type="button" className="chat-new-message" onClick={() => { nearBottomRef.current = true; scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }); setHasNew(false); }}>새 메시지 ↓</button> : null}
       <div className="chat-composer-dock">
@@ -300,8 +316,9 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
             <button type="button" className="button quiet chat-attach" disabled={blocked || uploading || !!pending || files.length >= 5} aria-label={uploading ? "파일 업로드 중" : "파일 첨부"} onClick={() => fileInputRef.current?.click()}>{uploading ? "…" : "+"}</button>
             <input ref={fileInputRef} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.txt,.hwp,.docx,.pptx,.xlsx,.zip" onChange={event => void uploadFile(event.target.files)} />
           </div>
-          <textarea ref={textareaRef} aria-label="메시지 입력" maxLength={3000} rows={1} disabled={blocked || !!pending} placeholder={blocked ? "상대방의 답장을 기다리고 있어요" : "메시지를 입력하세요"} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+          <textarea ref={textareaRef} aria-label="메시지 입력" maxLength={MESSAGE_LIMIT} rows={1} disabled={blocked || !!pending} placeholder={blocked ? "상대방의 답장을 기다리고 있어요" : "메시지를 입력하세요"} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
           <button className="button primary" type="submit" disabled={sending || uploading || (!!pending && !!sendError) || (blocked && !pending) || (!text.trim() && !files.length)} aria-label={sending ? "메시지 전송 중" : "메시지 보내기"}>{sending ? "…" : "↑"}</button>
+          {text.length >= MESSAGE_COUNT_THRESHOLD ? <span className="chat-composer-count" aria-live="off">{text.length.toLocaleString("ko-KR")} / {MESSAGE_LIMIT.toLocaleString("ko-KR")}자</span> : null}
         </form> : <p className="chat-closed" role="status">{room.send_block_reason || "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."}</p>}
       </div>
     </div>

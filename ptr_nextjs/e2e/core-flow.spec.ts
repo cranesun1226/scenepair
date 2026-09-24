@@ -84,6 +84,34 @@ test("advertiser reviews campaigns, negotiation, production and settlement", asy
   }
 });
 
+test("chat start card replaces the empty conversation prompt", async ({ page }) => {
+  await businessLogin(page);
+  await page.route(/\/api\/business\/offers\/[^/]+\/room\/$/, async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.room.messages = [];
+    payload.room.last_id = 0;
+    payload.room.has_more = false;
+    await route.fulfill({ response, json: payload });
+  });
+  await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "채팅" }).click();
+  await openChat(page, "QA 인플루언서 지원 · 광고주 검토");
+
+  await expect(page.locator(".chat-offer-summary")).toBeVisible();
+  await expect(page.getByText("여기서 대화를 시작하세요")).toHaveCount(0);
+});
+
+test("chat next action doesn't repeat its button label", async ({ page }) => {
+  await creatorLogin(page);
+  await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "채팅" }).click();
+  await openChat(page, "QA 광고주 직접 제안 · 인플루언서 응답");
+
+  const nextAction = page.locator(".workspace-next-action");
+  await expect(nextAction.getByText("다음 할 일", { exact: true })).toBeVisible();
+  await expect(nextAction.locator("strong")).toHaveCount(0);
+  await expect(nextAction.getByRole("button", { name: "제안 응답" })).toBeVisible();
+});
+
 test("creator discovers an advertiser and inspects collaboration stages", async ({ page }) => {
   await creatorLogin(page);
   await page.goto(`${creatorUrl}/?tab=market`);
@@ -211,13 +239,14 @@ test("chat composer handles a maximum-length multiline message without footer co
       sendVisible: sendRect.width > 0 && sendRect.left >= dockRect.left && sendRect.right <= dockRect.right,
     };
   });
-  expect(layout.textareaHeight).toBeLessThanOrEqual(136);
+  expect(layout.textareaHeight).toBeLessThanOrEqual(244);
   expect(layout.textareaScrollHeight).toBeGreaterThan(layout.textareaHeight);
   expect(layout.textareaOutline).toBe("none");
   expect(layout.composerBorderColor).not.toBe("rgb(23, 23, 23)");
   expect(layout.dockBorderTopWidth).toBe("0px");
   expect(layout.inputAndSendSeparated).toBe(true);
   expect(layout.sendVisible).toBe(true);
+  await expect(dock.getByText("3,000 / 3,000자")).toBeVisible();
 
   await page.getByRole("button", { name: "메시지 보내기" }).click();
   const sentMessage = page.locator(".room-bubble.mine p").last();
