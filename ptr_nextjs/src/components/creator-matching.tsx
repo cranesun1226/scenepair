@@ -8,7 +8,7 @@ import { PplPriceRows } from "./fee-exact";
 import { ConfirmDialog, EmptyState, SectionHeader } from "./ui";
 import { channelEvent } from "@/lib/channel-analytics";
 
-type Impact = { blocked: boolean; shared_offer_count: number; withdrawn_application_count: number };
+type Impact = { blocked: boolean; shared_offer_count: number; withdrawn_application_count: number; confirmation_token: string };
 type Preview = { creator: CreatorChannel; visible: boolean };
 
 export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onDirtyChange }: { channelId?: string; csrf: string; channelStatus?: string; onChanged: () => Promise<void>; onDirtyChange?: (dirty: boolean) => void }) {
@@ -100,7 +100,7 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
     setConfirmingClear(false);
     setBusy(true); setError(""); setSuccess("");
     try {
-      await matchingApi(`matching/channels/${channelId}/profile/clear/`, csrf, {});
+      await matchingApi(`matching/channels/${channelId}/profile/clear/`, csrf, { confirmation_token: impact?.confirmation_token });
       await reload();
       setPreview(undefined);
       setSuccess("조건을 삭제하고 미확정 정보 공유를 철회했습니다.");

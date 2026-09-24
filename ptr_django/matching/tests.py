@@ -581,6 +581,18 @@ class MatchingTests(TestCase):
         self.offer.refresh_from_db()
         self.assertEqual(self.offer.status, "DRAFT")
 
+    def test_clear_impact_token_requires_fresh_confirmation(self):
+        base = f"/api/matching/channels/{self.channel.pk}/profile/"
+        impact = self.creator.get(base + "clear-impact/").json()
+        self.assertFalse(impact["blocked"])
+        self.assertEqual(self.post(self.creator, base + "clear/", {"confirmation_token": impact["confirmation_token"] + "x"}).status_code, 400)
+        CollaborationPrice.objects.filter(profile__channel=self.channel).update(amount=700000)
+        self.assertEqual(self.post(self.creator, base + "clear/", {"confirmation_token": impact["confirmation_token"]}).status_code, 400)
+        self.assertTrue(CollaborationPrice.objects.filter(profile__channel=self.channel).exists())
+        refreshed = self.creator.get(base + "clear-impact/").json()
+        self.assertEqual(self.post(self.creator, base + "clear/", {"confirmation_token": refreshed["confirmation_token"]}).status_code, 200)
+        self.assertFalse(CollaborationPrice.objects.filter(profile__channel=self.channel).exists())
+
     def test_visibility_and_preview_require_channel_owner_and_csrf(self):
         base = f"/api/matching/channels/{self.channel.pk}/profile/"
         CreatorProfile.objects.create(user=self.other, consented_at=timezone.now())

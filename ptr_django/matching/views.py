@@ -1,6 +1,7 @@
 """각 진입점에서 본인의 광고주·협업·제안만 읽고 변경한다."""
 
 import asyncio
+import hashlib
 import json
 import time
 import uuid
@@ -12,6 +13,7 @@ from types import SimpleNamespace
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import get_user, logout
+from django.core import signing
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import IntegrityError, close_old_connections, transaction
 from django.db.models import Case, Exists, F, FloatField, Max, OuterRef, Prefetch, Q, Subquery, When
@@ -1792,16 +1794,34 @@ def collaboration_preview(request, channel_id):
     return JsonResponse({"creator": creator, "visible": channel_discoverable(channel)})
 
 
+def clear_impact_fingerprint(channel, profile, offers):
+    """확인창과 실제 삭제 사이의 조건·공유 대상 변화를 감지한다."""
+    prices = sorted((price.ppl_type, price.amount) for price in profile.prices.all()) if profile else []
+    snapshot = {
+        "channel_status": channel.status,
+        "consented_at": profile.consented_at.isoformat() if profile and profile.consented_at else None,
+        "discovery_paused_at": profile.discovery_paused_at.isoformat() if profile and profile.discovery_paused_at else None,
+        "prices": prices,
+        "offers": sorted((
+            str(offer.pk), offer.status, offer.campaign.mode, offer.source,
+            offer.share_consented_at.isoformat() if offer.share_consented_at else None,
+        ) for offer in offers),
+    }
+    return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+
+
 @surface_api("creator")
 @require_GET
 def collaboration_clear_impact(request, channel_id):
     require_verified_creator(request.user)
     channel = Channel.objects.get(pk=channel_id, user=request.user)
-    offers = MatchOffer.objects.select_related("campaign").filter(channel=channel)
-    blocked = offers.filter(status="SELECTED", campaign__mode=Campaign.Mode.DIRECT).exists()
-    shared = offers.filter(status__in=VISIBLE_OFFERS, share_consented_at__isnull=False).exclude(status="CONFIRMED")
-    withdrawn = shared.filter(campaign__mode=Campaign.Mode.DIRECT, status__in=("APPLIED", "INTERESTED")).count()
-    return JsonResponse({"blocked": blocked, "shared_offer_count": shared.count(), "withdrawn_application_count": withdrawn})
+    profile = CollaborationProfile.objects.filter(channel=channel).first()
+    offers = list(MatchOffer.objects.select_related("campaign").filter(channel=channel))
+    blocked = any(offer.status == "SELECTED" and offer.campaign.mode == Campaign.Mode.DIRECT for offer in offers)
+    shared = [offer for offer in offers if offer.status in VISIBLE_OFFERS and offer.status != "CONFIRMED" and offer.share_consented_at]
+    withdrawn = sum(offer.campaign.mode == Campaign.Mode.DIRECT and offer.status in ("APPLIED", "INTERESTED") for offer in shared)
+    token = signing.dumps({"channel": str(channel.pk), "fingerprint": clear_impact_fingerprint(channel, profile, offers)}, salt="matching.clear-impact.v1")
+    return JsonResponse({"blocked": blocked, "shared_offer_count": len(shared), "withdrawn_application_count": withdrawn, "confirmation_token": token})
 
 
 @surface_api("creator")
@@ -1872,6 +1892,15 @@ def clear_collaboration(request, channel_id):
         .filter(channel=channel)
         .order_by("pk")
     )
+    # 구 클라이언트는 기존 계약을 유지한다. 새 확인창은 서명된 영향 버전을 필수로 보낸다.
+    token = body(request).get("confirmation_token")
+    if token is not None:
+        try:
+            confirmation = signing.loads(token, salt="matching.clear-impact.v1", max_age=600)
+        except (signing.BadSignature, TypeError, ValueError):
+            raise ValidationError("삭제 영향을 다시 확인해 주세요.") from None
+        if confirmation != {"channel": str(channel.pk), "fingerprint": clear_impact_fingerprint(channel, profile, channel_offers)}:
+            raise ValidationError("삭제 영향이 달라졌습니다. 다시 확인해 주세요.")
     if any(
         offer.status == "SELECTED" and offer.campaign.mode == Campaign.Mode.DIRECT
         for offer in channel_offers
