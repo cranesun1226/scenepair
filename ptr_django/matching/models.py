@@ -21,6 +21,7 @@ class BusinessAccount(models.Model):
     )
     name = models.CharField("광고주명", max_length=120, blank=True)
     website = models.URLField("광고주 사이트", blank=True)
+    pending_website = models.URLField("검수 대기 사이트", blank=True)
     representative = models.CharField("담당자 이름", max_length=80, blank=True)
     login_email = models.EmailField("연락 이메일", blank=True)
     contact_phone = models.CharField("담당자 전화번호", max_length=16, blank=True)

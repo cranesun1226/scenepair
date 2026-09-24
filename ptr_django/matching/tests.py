@@ -352,6 +352,22 @@ class MatchingTests(TestCase):
         self.assertEqual(self.business.name, "변경된 광고주")
         self.assertEqual(self.business.status, "REVIEW_APPROVED")
         self.assertEqual(self.business.contact_phone, "01012345678")
+        self.assertEqual(self.business.website, "https://brand.example.com")
+        self.assertEqual(self.business.pending_website, "https://waitlist.example.com")
+        self.assertEqual(response.json()["business"]["pending_website"], "https://waitlist.example.com")
+
+    def test_approved_business_can_cancel_pending_site_without_losing_access(self):
+        self.business.pending_website = "https://pending.example.com"
+        self.business.save(update_fields=["pending_website"])
+        response = self.post(
+            self.brand, "/api/business/profile/",
+            {**WAITLIST_PROFILE, "website": "https://brand.example.com"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.pending_website, "")
+        self.assertEqual(self.business.status, "REVIEW_APPROVED")
+        self.assertEqual(response.json()["business"]["website"], "https://brand.example.com")
 
     def test_campaign_text_limits_apply_to_drafts_and_submissions(self):
         path = "/api/business/campaigns/save/"
