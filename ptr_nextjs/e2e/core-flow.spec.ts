@@ -178,6 +178,39 @@ test("advertiser and creator exchange a negotiation message", async ({ browser }
   await creator.close();
 });
 
+test("chat composer handles a maximum-length multiline message without footer controls", async ({ page }) => {
+  await businessLogin(page);
+  await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "채팅" }).click();
+  await openChat(page, "QA 조건 협의 · 양측 승인");
+
+  const dock = page.locator(".chat-composer-dock");
+  await expect(dock.locator(".chat-composer-footer")).toHaveCount(0);
+  await expect(dock.getByText("자주 쓰는 문구")).toHaveCount(0);
+  await expect(dock.getByText("제작물·진행 기록", { exact: true })).toHaveCount(0);
+
+  const messageInput = page.getByRole("textbox", { name: "메시지 입력" });
+  const longMessage = Array.from({ length: 100 }, (_, index) => `문단 ${index + 1}: 일정과 조건을 상세히 기록하고 줄바꿈과 긴 입력을 확인합니다.`).join("\n").slice(0, 3000);
+  await messageInput.fill(longMessage);
+  await expect(messageInput).toHaveValue(longMessage);
+  await expect(messageInput).toHaveAttribute("maxlength", "3000");
+
+  const layout = await page.evaluate(() => {
+    const textarea = document.querySelector<HTMLTextAreaElement>('.chat-composer-dock textarea[aria-label="메시지 입력"]')!;
+    const dockRect = document.querySelector(".chat-composer-dock")!.getBoundingClientRect();
+    const textareaRect = textarea.getBoundingClientRect();
+    const sendRect = document.querySelector<HTMLButtonElement>('.chat-composer-dock button[aria-label="메시지 보내기"]')!.getBoundingClientRect();
+    return { textareaHeight: textareaRect.height, textareaScrollHeight: textarea.scrollHeight, inputAndSendSeparated: textareaRect.right < sendRect.left, sendVisible: sendRect.width > 0 && sendRect.left >= dockRect.left && sendRect.right <= dockRect.right };
+  });
+  expect(layout.textareaHeight).toBeLessThanOrEqual(136);
+  expect(layout.textareaScrollHeight).toBeGreaterThan(layout.textareaHeight);
+  expect(layout.inputAndSendSeparated).toBe(true);
+  expect(layout.sendVisible).toBe(true);
+
+  await page.getByRole("button", { name: "메시지 보내기" }).click();
+  const sentMessage = page.locator(".room-bubble.mine p").last();
+  await expect.poll(() => sentMessage.evaluate(element => element.textContent)).toBe(longMessage);
+});
+
 test("creator applies to a public campaign and advertiser sees the application", async ({ browser }) => {
   const creator = await browser.newPage();
   await creatorLogin(creator);

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { ApiError, timestamp } from "@/lib/creator-api";
-import { matchingApi, type Offer, type QuickPhrase, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
+import { matchingApi, type Offer, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
 import { briefById, isNearBottom, parseTimecode, prepareMessage, reviewTarget, submissionAction, type PendingMessage } from "@/lib/room-workflow";
 import { BlockButton, ReportButton } from "./safety-report";
 import { Badge, EmptyState, LoadingBlock } from "./ui";
@@ -48,7 +48,6 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   const [text, setText] = useState(draft?.text || "");
   const [files, setFiles] = useState<RoomFile[]>(draft?.files || []);
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
-  const [phrases, setPhrases] = useState<QuickPhrase[]>([]);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -110,8 +109,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
 
   useEffect(() => {
     void load().catch(e => { if (activeRef.current) setError(e.message); });
-    void matchingApi<{ phrases: QuickPhrase[] }>(prefix + "/phrases/").then(result => { if (activeRef.current) setPhrases(result.phrases); }).catch(() => {});
-  }, [load, prefix]);
+  }, [load]);
 
   // SSE가 상태 갱신 신호를 보내고, 증분 API가 순서·누락·중복을 정리한다.
   useEffect(() => {
@@ -267,18 +265,6 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
-  async function savePhrase() {
-    const value = text.trim();
-    if (!value || phrases.some(item => item.text === value)) return;
-    try {
-      const result = await matchingApi<{ phrase: QuickPhrase }>(prefix + "/phrases/", csrf, { text: value });
-      setPhrases(previous => previous.some(item => item.id === result.phrase.id) ? previous : [...previous, result.phrase]);
-    } catch (e) { setError((e as Error).message); }
-  }
-  async function dropPhrase(id: number) {
-    try { await matchingApi(prefix + "/phrases/" + id + "/delete/", csrf, {}); setPhrases(previous => previous.filter(item => item.id !== id)); }
-    catch (e) { setError((e as Error).message); }
-  }
   const fileHref = (id: string) => "/api/" + endpoint + "files/" + id + "/";
   if (!room) return <div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void load().catch(e => setError(e.message)); }}>다시 불러오기</button></div> : <LoadingBlock label="채팅방을 불러오고 있습니다…" />}</div>;
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
@@ -317,14 +303,6 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
           <textarea ref={textareaRef} aria-label="메시지 입력" maxLength={3000} rows={1} disabled={blocked || !!pending} placeholder={blocked ? "상대방의 답장을 기다리고 있어요" : "메시지를 입력하세요"} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
           <button className="button primary" type="submit" disabled={sending || uploading || (!!pending && !!sendError) || (blocked && !pending) || (!text.trim() && !files.length)} aria-label={sending ? "메시지 전송 중" : "메시지 보내기"}>{sending ? "…" : "↑"}</button>
         </form> : <p className="chat-closed" role="status">{room.send_block_reason || "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."}</p>}
-        <div className="chat-composer-footer">
-          <details className="phrase-menu"><summary>자주 쓰는 문구</summary><div className="phrase-list">
-            {phrases.map(item => <div className="phrase-item" key={item.id}><button type="button" className="phrase-text" disabled={blocked || !!pending} onClick={event => { setText(previous => (previous ? previous + "\n" : "") + item.text); event.currentTarget.closest("details")?.removeAttribute("open"); textareaRef.current?.focus(); }}>{item.text}</button><button className="phrase-delete" type="button" aria-label="문구 삭제" onClick={() => void dropPhrase(item.id)}>×</button></div>)}
-            {!phrases.length ? <p className="small-muted">저장한 문구가 없습니다.</p> : null}
-            <button type="button" className="button quiet" disabled={!text.trim() || phrases.length >= 10 || phrases.some(item => item.text === text.trim())} onClick={() => void savePhrase()}>현재 입력을 문구로 저장</button>
-          </div></details>
-          <button type="button" className="chat-text-button" onClick={() => openDetail("overview")}>제작물·진행 기록</button>
-        </div>
       </div>
     </div>
     {form ? <ChatDetailPanel title={ACTION_LABELS[form] || "협업 도구"} onClose={() => { if (!busy) { setForm(""); setError(""); } }}>

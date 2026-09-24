@@ -849,14 +849,6 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .composer-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .composer-files li { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .composer-files button { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 14px; padding: 0 2px; }
-.phrase-menu { position: relative; }
-.phrase-menu > summary { list-style: none; padding-right: 26px; }
-.phrase-list { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; min-width: min(240px, calc(100vw - 48px)); max-width: min(320px, calc(100vw - 32px)); max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); }
-.phrase-item { display: flex; align-items: center; gap: 4px; }
-.phrase-text { flex: 1; border: 0; background: none; text-align: left; font-size: 12px; padding: 6px 8px; border-radius: 8px; cursor: pointer; word-break: break-all; }
-.phrase-text:hover { background: var(--neutral-soft); }
-.phrase-delete { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 13px; padding: 2px 4px; }
-.phrase-list .button { width: 100%; }
 /* 목록은 좌측 패널, 대화는 760px 한 열로 정렬한다. */
 .collaboration-workspace { position: relative; display: flex; flex-direction: column; width: min(760px, 100%); margin-inline: auto; min-height: calc(100dvh - 120px); }
 .workspace-main, .workspace-context { min-width: 0; min-height: 0; }
@@ -1028,7 +1020,7 @@ input[type="checkbox"].check:checked:disabled { background: var(--action); }
   .modal-card { padding: 24px 20px; max-height: calc(100dvh - 24px); overflow-y: auto; }
 }
 @media (pointer: coarse) {
-  .tabs button, .tabs--pill button, .segmented-option, .chip, .select-option, .room-actions .button, .composer-tools .button, .phrase-text, .phrase-delete, .composer-files button { min-height: 44px; }
+  .tabs button, .tabs--pill button, .segmented-option, .chip, .select-option, .room-actions .button, .composer-tools .button, .composer-files button { min-height: 44px; }
   .info-button { width: 44px; height: 44px; }
 }
 

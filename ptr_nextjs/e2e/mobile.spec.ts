@@ -31,6 +31,30 @@ test("mobile chat list, detail, composer, and drawer navigation", async ({ page 
   await expect(page.getByRole("search", { name: "검색 조건" })).toBeVisible();
 });
 
+test("mobile chat composer sends a maximum-length multiline message", async ({ page }) => {
+  await businessLogin(page);
+  await openMenu(page);
+  const search = page.getByRole("searchbox", { name: "채팅 검색" });
+  await search.fill("QA 조건 협의 · 양측 승인");
+  await page.locator(".workspace-room-item").filter({ hasText: "QA 조건 협의 · 양측 승인" }).click();
+
+  const dock = page.locator(".chat-composer-dock");
+  await expect(dock.locator(".chat-composer-footer")).toHaveCount(0);
+  const messageInput = page.getByRole("textbox", { name: "메시지 입력" });
+  const longMessage = Array.from({ length: 100 }, (_, index) => `문단 ${index + 1}: 모바일에서도 줄바꿈과 긴 협업 대화를 안정적으로 입력합니다.`).join("\n").slice(0, 3000);
+  await messageInput.fill(longMessage);
+  await expect(messageInput).toHaveValue(longMessage);
+  const dimensions = await messageInput.evaluate(element => ({ height: element.getBoundingClientRect().height, scrollHeight: element.scrollHeight }));
+  expect(dimensions.height).toBeLessThanOrEqual(136);
+  expect(dimensions.scrollHeight).toBeGreaterThan(dimensions.height);
+  await expectNoHorizontalOverflow(page);
+
+  await page.getByRole("button", { name: "메시지 보내기" }).click();
+  const sentMessage = page.locator(".room-bubble.mine p").last();
+  await expect.poll(() => sentMessage.evaluate(element => element.textContent)).toBe(longMessage);
+  await expectNoHorizontalOverflow(page);
+});
+
 test("mobile creator discovery stays on the advertiser list", async ({ page }) => {
   await creatorLogin(page);
   await openMenu(page);
