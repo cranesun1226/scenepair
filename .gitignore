@@ -18,3 +18,4 @@ playwright-report/
 .porturun-smoke.*/
 .DS_Store
 *.tsbuildinfo
+.qa-password
