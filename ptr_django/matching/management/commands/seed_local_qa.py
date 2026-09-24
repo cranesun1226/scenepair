@@ -10,8 +10,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
 from accounts.models import WithdrawalRecord
+from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
 from creators.models import Channel, CreatorProfile, MetricSnapshot, Video
 from matching.constants import PPL_TYPE_ORDER
 from matching.models import (

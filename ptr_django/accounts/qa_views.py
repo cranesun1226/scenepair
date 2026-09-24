@@ -7,6 +7,7 @@ from django.contrib.auth import authenticate, login
 from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.middleware.csrf import get_token
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from config.surfaces import LOOPBACK_HOSTS, host_matches_surface
@@ -15,6 +16,7 @@ from creators.models import CreatorProfile
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("password")
 def local_qa_login(request):
     host = urlsplit(f"//{request.get_host()}").hostname or ""
     if (
@@ -47,7 +49,7 @@ def local_qa_login(request):
         '<title>로컬 QA 인플루언서 로그인</title>'
         '<main style="max-width:28rem;margin:4rem auto;font:16px system-ui">'
         '<h1>로컬 QA 인플루언서 로그인</h1>'
-        f'{notice}<form method="post"><input type="hidden" name="csrfmiddlewaretoken" value="{token}">'
+        f'{notice}<form class="ph-no-capture" method="post"><input type="hidden" name="csrfmiddlewaretoken" value="{token}">'
         '<p><label>계정명<br><input name="username" autocomplete="username" required></label></p>'
         '<p><label>비밀번호<br><input name="password" type="password" autocomplete="current-password" required></label></p>'
         '<button type="submit">로그인</button></form></main></html>',
