@@ -116,10 +116,10 @@ test("사이드바 팝오버가 메인 콘텐츠 위로 올라온다", () => {
   assert.match(consoleCss, /\.console-menu \{[\s\S]*?z-index: 60;/);
 });
 
-test("목록·상세 전환 화면이 공용 스크롤 여백을 공유한다", () => {
-  for (const file of ["discover-feed.tsx", "creator-discovery.tsx", "business-requests.tsx"]) {
+test("탐색 목록과 내 의뢰 화면이 공용 스크롤 여백을 공유한다", () => {
+  for (const file of ["company-list.tsx", "creator-channel-list.tsx", "business-requests.tsx"]) {
     const source = readFileSync(new URL(`../src/components/${file}`, import.meta.url), "utf8");
     assert.ok(source.includes("creator-market"), `${file}이 공용 섹션 클래스를 쓰지 않는다`);
-    assert.ok(source.includes("createSkipFirstRun"), `${file}이 마운트 스크롤 가드를 쓰지 않는다`);
   }
+  assert.match(globalsCss, /\.creator-market \{[^}]*scroll-margin-top: 76px/);
 });

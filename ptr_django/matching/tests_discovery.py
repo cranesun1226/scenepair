@@ -154,12 +154,22 @@ class DiscoverFeedTests(TestCase):
             published_at=timezone.now() + timedelta(minutes=1),
             title="두 번째 공개 캠페인", **PITCH_CAMPAIGN,
         )
+        third = Campaign.objects.create(
+            business=self.business, status="RECEIVED", mode="DIRECT",
+            published_at=timezone.now() + timedelta(minutes=2),
+            title="세 번째 공개 캠페인", **PITCH_CAMPAIGN,
+        )
         payload = self.creator.get("/api/matching/companies/").json()
         self.assertEqual(payload["total"], 2)
         company = next(c for c in payload["companies"] if c["id"] == self.business.pk)
         quiet = next(c for c in payload["companies"] if c["id"] == self.quiet.pk)
-        self.assertEqual(company["open_campaign_count"], 2)
-        self.assertEqual([c["id"] for c in company["open_campaigns"]], [str(second.pk), str(self.campaign.pk)])
+        self.assertEqual(company["open_campaign_count"], 3)
+        self.assertEqual([c["id"] for c in company["open_campaigns"]], [str(third.pk), str(second.pk)])
+        expanded = self.creator.get(
+            f"/api/matching/companies/{self.business.pk}/campaigns/?limit=2&offset=2"
+        ).json()
+        self.assertEqual(expanded["total"], 3)
+        self.assertEqual([c["id"] for c in expanded["campaigns"]], [str(self.campaign.pk)])
         self.assertEqual(quiet["open_campaign_count"], 0)
         self.assertEqual(quiet["open_campaigns"], [])
         self.assertNotIn("contact_email", json.dumps(payload))

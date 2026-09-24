@@ -112,3 +112,12 @@ test("식별·리셋 전이를 상태 조합대로 정한다", () => {
   assert.equal(identifyTransition(null, false, "anon-1"), "none");
   assert.equal(identifyTransition(null, false, null), "none");
 });
+
+test("탐색 링크·행동 이벤트는 고정 분류만 보낸다", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const source = readFileSync(join(root, "src/lib/directory-analytics.ts"), "utf8");
+  assert.match(source, /posthog\.capture\("directory_external_opened", \{ target_type: targetType \}\)/);
+  assert.match(source, /posthog\.capture\("directory_action_started", \{ action \}\)/);
+  assert.match(source, /targetType: "creator" \| "business"/);
+  assert.match(source, /action: "propose" \| "apply" \| "pitch"/);
+});

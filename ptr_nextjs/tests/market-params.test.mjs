@@ -77,16 +77,16 @@ test("범위 밖 키는 쓰기·비교에서 제외한다", () => {
 });
 
 test("인플루언서 탐색은 필터·페이지를 URL과 동기화한다", () => {
-  const source = readFileSync(join(root, "src/components/discover-feed.tsx"), "utf8");
+  const source = readFileSync(join(root, "src/components/company-list.tsx"), "utf8");
   assert.match(source, /readMarketParams\(new URLSearchParams\(window\.location\.search\)/);
   assert.match(source, /writeMarketParams\(url, state, "recent", DISCOVER_PARAM_KEYS\)/);
-  assert.match(source, /prev\.filters === filters && prev\.offset !== offset/);
+  assert.match(source, /previous\.filters === filters && previous\.offset !== offset/);
 });
 
 test("광고주 탐색은 필터·제안 캠페인·페이지를 URL과 동기화한다", () => {
-  const source = readFileSync(join(root, "src/components/creator-discovery.tsx"), "utf8");
+  const source = readFileSync(join(root, "src/components/creator-channel-list.tsx"), "utf8");
   assert.match(source, /readMarketParams\(new URLSearchParams\(window\.location\.search\)/);
-  assert.match(source, /writeMarketParams\(url, state, "updated", DISCOVERY_PARAM_KEYS\)/);
+  assert.match(source, /writeMarketParams\(url, state, "updated", PARAM_KEYS\)/);
   assert.match(source, /campaign: campaignId/);
 });
 
