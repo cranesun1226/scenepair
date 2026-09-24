@@ -11,6 +11,10 @@ Port U Run
 
 Django 관리자 운영 절차와 권한·안전 원칙은 [docs/admin-operations.md](docs/admin-operations.md)에 정리되어 있다.
 
+## 로컬 QA
+
+역할별 재사용 계정, 개발 전용 로그인, 협업 단계별 시나리오와 초기화 절차는 [docs/local-qa.md](docs/local-qa.md)에 정리되어 있다.
+
 ## 프로젝트 문서
 
 - [개발·배포 지침](AGENTS.md) · [운영 배포](deploy/README.md)

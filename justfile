@@ -64,6 +64,11 @@ config:
 manage *args:
     {{ compose }} exec django python manage.py {{ args }}
 
+qa-seed:
+    @if [[ ! -s .qa-password ]]; then umask 077; {{ compose }} exec -T django python -c 'import secrets; print(secrets.token_urlsafe(24))' > .qa-password; fi
+    @chmod 600 .qa-password
+    @QA_ACCOUNT_PASSWORD="$(cat .qa-password)" {{ compose }} exec -T -e QA_ACCOUNT_PASSWORD django python manage.py seed_local_qa
+
 django-shell:
     {{ compose }} exec django bash
 

@@ -1,0 +1,96 @@
+"""로컬 QA 시드가 역할 경계와 재실행 가능성을 유지하는지 검증한다."""
+
+import io
+import secrets
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import Client, TestCase, override_settings
+
+from accounts.services import withdraw_user
+from creators.models import Channel
+
+from .models import Block, BusinessAccount, Campaign, MatchOffer, Report
+
+
+@override_settings(DEBUG=True)
+class LocalQaTests(TestCase):
+    def setUp(self):
+        self.password = secrets.token_urlsafe(20)
+
+    def seed(self):
+        with patch.dict("os.environ", {"QA_ACCOUNT_PASSWORD": self.password}):
+            call_command("seed_local_qa", stdout=io.StringIO())
+
+    def test_seed_is_repeatable_and_keeps_unrelated_data(self):
+        unrelated = get_user_model().objects.create_user(username="unrelated")
+        self.seed()
+        self.assertEqual(BusinessAccount.objects.filter(user__username__startswith="qa-local-").count(), 2)
+        self.assertEqual(Channel.objects.filter(user__username="qa-local-creator-main").count(), 1)
+        self.assertEqual(Campaign.objects.filter(business__user__username="qa-local-business-main").count(), 19)
+        self.assertEqual(MatchOffer.objects.filter(campaign__business__user__username="qa-local-business-main").count(), 16)
+        self.assertEqual(set(MatchOffer.objects.values_list("status", flat=True)), set(MatchOffer.Status.values))
+        self.assertEqual(Report.objects.filter(status="PENDING").count(), 1)
+        self.assertEqual(Block.objects.filter(user__username="qa-local-creator-main").count(), 1)
+        self.assertEqual(
+            set(MatchOffer.objects.filter(status="CONFIRMED").values_list("progress", flat=True)),
+            {"BRIEF", "PRODUCTION", "REVIEW", "SCHEDULED", "LIVE", "SETTLED"},
+        )
+        self.seed()
+        self.assertTrue(get_user_model().objects.filter(pk=unrelated.pk).exists())
+        self.assertEqual(Campaign.objects.filter(business__user__username="qa-local-business-main").count(), 19)
+        self.assertTrue(get_user_model().objects.get(username="qa-local-operator-manager").has_perm("matching.change_campaign"))
+        self.assertFalse(get_user_model().objects.get(username="qa-local-operator-viewer").has_perm("matching.change_campaign"))
+
+    def test_login_and_role_surfaces(self):
+        self.seed()
+        creator = Client(HTTP_HOST="localhost:3100", enforce_csrf_checks=True)
+        page = creator.get("/api/qa/login/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("porturun_influencer_csrf", creator.cookies)
+        result = creator.post(
+            "/api/qa/login/",
+            {"username": "qa-local-creator-main", "password": self.password},
+            HTTP_X_CSRFTOKEN=creator.cookies["porturun_influencer_csrf"].value,
+        )
+        self.assertEqual(result.status_code, 302)
+        self.assertIsNotNone(creator.get("/api/auth/me/").json()["user"])
+        self.assertEqual(creator.get("/api/business/creators/").status_code, 404)
+
+        business = Client(HTTP_HOST="localhost:3200")
+        response = business.post(
+            "/api/business/auth/login/",
+            data='{"email":"qa-local-business-main@example.test","password":"' + self.password + '"}',
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNotNone(business.get("/api/business/auth/me/").json()["business"])
+        self.assertGreaterEqual(business.get("/api/business/creators/").json()["total"], 1)
+        self.assertEqual(business.get("/api/business/campaigns/").status_code, 200)
+
+        operator = Client(HTTP_HOST="localhost:8100")
+        operator.force_login(get_user_model().objects.get(username="qa-local-operator-manager"))
+        self.assertEqual(operator.get("/admin/").status_code, 200)
+
+    def test_debug_only_login_and_password_requirement(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(CommandError):
+                call_command("seed_local_qa", stdout=io.StringIO())
+        self.assertEqual(Client(HTTP_HOST="localhost:3200").get("/api/qa/login/").status_code, 404)
+        with override_settings(DEBUG=False):
+            self.assertEqual(Client(HTTP_HOST="localhost:3100").get("/api/qa/login/").status_code, 404)
+            with patch.dict("os.environ", {"QA_ACCOUNT_PASSWORD": self.password}):
+                with self.assertRaises(CommandError):
+                    call_command("seed_local_qa", stdout=io.StringIO())
+
+    def test_withdrawn_empty_creator_can_be_reseeded(self):
+        self.seed()
+        user = get_user_model().objects.get(username="qa-local-creator-empty")
+        withdraw_user(user.pk)
+        self.assertFalse(get_user_model().objects.get(pk=user.pk).is_active)
+        self.seed()
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.check_password(self.password))
