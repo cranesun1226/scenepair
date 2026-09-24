@@ -7,5 +7,20 @@ for url in http://localhost:3100/api/qa/login/ http://localhost:3200/ http://loc
   curl --fail --silent --max-time 10 --output /dev/null "$url"
 done
 just qa-seed
+
+# Restore the shared QA fixtures even when Playwright fails or is interrupted.
+cleanup() {
+  status=$?
+  trap - EXIT INT TERM
+  if ! just qa-seed; then
+    echo "QA 시드 복원에 실패했습니다. just qa-seed를 다시 실행하세요." >&2
+    if (( status == 0 )); then status=1; fi
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 cd ptr_nextjs
 pnpm test:e2e "$@"
