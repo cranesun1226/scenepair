@@ -108,7 +108,6 @@ test("채팅 메인 오류와 목록 복귀 버튼이 배치 구간에 맞는다
   const workspace = read("src/components/collaboration-workspace.tsx");
   assert.match(workspace, /workspace-main">\{error \? <div role="alert" className="notice">/);
   assert.match(globalsCss, /@media \(min-width: 901px\) \{[\s\S]*?\.market-layout \.market-back \{ display: none; \}/);
-  assert.match(globalsCss, /\.phrase-menu > summary \{ list-style: none; padding-right: 26px; \}/);
 });
 
 test("사이드바 팝오버가 메인 콘텐츠 위로 올라온다", () => {

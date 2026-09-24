@@ -31,7 +31,7 @@ function readParameter(parameter: string, allowed: readonly string[], fallback: 
 
 // 채팅 등 다른 URL 상태를 보존하면서 탭을 새로고침·뒤로가기와 동기화한다.
 // 첫 렌더는 서버와 같은 fallback으로 맞추고 페인트 전에 URL 값으로 확정해 탭 깜빡임을 막는다.
-export function useUrlTab(parameter: string, allowed: readonly string[], fallback: string, options?: { pruneSelections?: ConsoleRole }) {
+export function useUrlTab(parameter: string, allowed: readonly string[], fallback: string, options?: { pruneSelections?: ConsoleRole; preserveScroll?: boolean }) {
   const [value, setValue] = useState(fallback);
   const choices = allowed.join(",");
   useIsomorphicLayoutEffect(() => {
@@ -52,8 +52,15 @@ export function useUrlTab(parameter: string, allowed: readonly string[], fallbac
       // 선택 정리가 스레드를 지웠을 수 있으므로 패널·메인 구독자에게도 알린다.
       notifyThreadChange();
     }
-    window.scrollTo({ top: 0, behavior: "instant" });
+    if (!options?.preserveScroll) window.scrollTo({ top: 0, behavior: "instant" });
     setValue(next);
   }
-  return [value, select] as const;
+  function replace(next: string) {
+    if (!allowed.includes(next)) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set(parameter, next);
+    window.history.replaceState(null, "", url);
+    setValue(next);
+  }
+  return [value, select, replace] as const;
 }

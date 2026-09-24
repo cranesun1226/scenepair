@@ -12,7 +12,7 @@
 |---|---|---|---|
 | `tab` | 내비게이션 | 전체 | 역할별 탭 키 |
 | `companyTab` | 선호 | 광고주 `company` | `info` \| `requests` |
-| `channelTab` | 선호 | 인플루언서 `channel` | `profile` \| `overview` \| `audience` \| `videos` \| `manage` |
+| `channelTab` | 채널 화면 | 인플루언서 `channel` | 기본 `overview`(성과), `audience`(시청자), `profile`(협업 설정). 기존 링크 `videos`는 성과의 공개 영상 목록, `manage`는 채널 관리로 복원 |
 | `thread` | 선택 | 양쪽 `workspace` | `offer:<uuid>` |
 | `request` | 선택 | 광고주 `company` | `<uuid>` |
 | `opportunity` | 이전 링크 호환 | 인플루언서 `market` | `campaign:<uuid>` \| `company:<id>`를 광고주 목록의 강조 행으로 복원한 뒤 삭제 |
@@ -40,6 +40,7 @@
 ## 히스토리 규칙
 
 - 탭·서브탭 전환: `pushState`. 뒤로가기는 이전 탭으로 돌아간다.
+- 다른 영역에서 사이드바 `채널`을 선택하면 `overview`로 진입한다. 목적이 있는 협업 설정·채널 관리 링크와 브라우저 뒤로가기는 URL의 화면을 유지한다. 채널 안에서 탭을 바꿀 때 현재 스크롤을 강제로 최상단으로 옮기지 않는다.
 - 탐색 필터 변경: `replaceState`. 페이지 단독 이동: `pushState`로 뒤로가기에
   남긴다. 필터·페이지는 선호라 탭을 옮겨도 유지하고 복귀 시 복원한다.
 - 채팅방 첫 선택: `pushState`. 채팅방 갈아타기: `replaceState`.

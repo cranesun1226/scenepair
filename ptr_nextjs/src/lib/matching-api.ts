@@ -36,7 +36,7 @@ export type MatchingNotification = { id: number; text: string; target: string; r
 export type NotificationPage = { notifications: MatchingNotification[]; has_more: boolean; unread_count: number };
 export type SafetyReport = { id: number; reason: string; reason_label: string; status: string; status_label: string; offer_id: string | null; campaign_id: string | null; created_at: string };
 export type SafetyBlock = { id: number; display: string; created_at: string };
-export type Collaboration = { available: boolean; eligible: boolean; prices: Record<string, number> };
+export type Collaboration = { available: boolean; eligible: boolean; registered: boolean; discovery_paused_at: string | null; prices: Record<string, number> };
 
 export async function matchingApi<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   const form = data instanceof FormData;

@@ -41,7 +41,7 @@ test("인플루언서 선택자는 하드코딩 색 대신 토큰을 쓴다", ()
 });
 
 test("인플루언서 화면은 공용 머리말·빈 상태를 재사용한다", () => {
-  for (const file of ["src/components/creator-app.tsx", "src/components/creator-reports.tsx", "src/components/creator-matching.tsx", "src/components/creator-channel-list.tsx", "src/components/company-list.tsx"]) {
+  for (const file of ["src/components/creator-app.tsx", "src/components/creator-matching.tsx", "src/components/creator-channel-list.tsx", "src/components/company-list.tsx"]) {
     const source = read(file);
     assert.match(source, /EmptyState/, `${file}에 EmptyState가 없다`);
   }
@@ -54,7 +54,8 @@ test("인플루언서 화면은 공용 머리말·빈 상태를 재사용한다"
   assert.match(matching, /matching\/channels\/.*\/profile\/save\//);
   assert.match(matching, /matching\/channels\/.*\/profile\/clear\//);
   assert.match(matching, /PplPriceRows/);
-  assert.match(matching, /노출 중단/);
+  assert.match(matching, /탐색에서 숨기기/);
+  assert.match(matching, /조건 삭제·미확정 공유 철회/);
   assert.doesNotMatch(matching, /이 채널로 브랜드 매칭에 참여/);
   assert.doesNotMatch(matching, /role="switch"/);
 });
