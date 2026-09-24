@@ -40,4 +40,6 @@
 
 OAuth 토큰, 외부 이메일, 실제 정산·YouTube API는 만들거나 호출하지 않는다. 따라서 카카오 가입, 채널 재연결, 실제 동기화, 비밀번호 재설정 메일 전송은 별도 통합 환경에서 확인한다. 로컬 QA 데이터의 영상과 URL은 예시이며 외부 자료로 쓰지 않는다.
 
-`scripts/test-e2e`(또는 `just test-e2e`)는 시드를 재설정한 뒤 Chrome에서 양측 콘솔과 관리자·조회자 화면을 반복 검증한다. 실행 전 `just up`, 호스트의 Node.js·pnpm·Chrome 설치와 `cd ptr_nextjs && pnpm install`이 필요하다. 실제 제공자 점검은 [스테이징 연동 검증](staging-integrations.md)을 따른다.
+`scripts/test-e2e`(또는 `just test-e2e`)는 실행 전후 QA 시드를 재설정한다. 테스트가 실패하거나 중단돼도 종료 시 복원하므로 E2E가 만든 공개 캠페인·제안·메시지가 탐색 피드에 남지 않는다. 종료 복원이 실패하면 오류를 출력하며 `just qa-seed`를 다시 실행해야 한다.
+
+Chrome에서 1440×900 데스크톱 흐름과 390×844·768×1024 터치 뷰포트의 채팅 목록·상세, 탐색 상세, 폼 입력, 모바일 메뉴 드로어를 검증한다. 920/921px에서는 드로어와 고정 사이드바의 전환을 확인한다. 현재 모바일 콘솔에는 하단 탭 바 대신 상단 메뉴 버튼과 드로어 하단 계정 메뉴가 있다. 실행 전 `just up`, 호스트의 Node.js·pnpm·Chrome 설치와 `cd ptr_nextjs && pnpm install`이 필요하다. 실제 제공자 점검은 [스테이징 연동 검증](staging-integrations.md)을 따른다.

@@ -12,7 +12,7 @@ export async function businessLogin(page: Page, username = "qa-local-business-ma
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page).toHaveURL("http://localhost:3200/");
   if (username === "qa-local-business-main") {
-    await expect(page.getByRole("searchbox", { name: "채팅 검색" })).toBeVisible();
+    await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
   }
 }
 
@@ -23,7 +23,7 @@ export async function creatorLogin(page: Page, username = "qa-local-creator-main
   await page.getByRole("button", { name: "로그인" }).click();
   await expect(page).toHaveURL("http://localhost:3100/");
   if (username === "qa-local-creator-main") {
-    await expect(page.getByRole("searchbox", { name: "채팅 검색" })).toBeVisible();
+    await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
   }
 }
 
@@ -39,4 +39,5 @@ export async function openChat(page: Page, title: string) {
   await page.getByRole("searchbox", { name: "채팅 검색" }).fill(title);
   await page.locator(".workspace-room-item").filter({ hasText: title }).click();
   await expect(page.locator(".chat-main-header")).toContainText(title);
+  await expect(page.getByRole("region", { name: "채팅방" })).toBeVisible();
 }
