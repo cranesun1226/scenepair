@@ -992,21 +992,27 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .campaign-form fieldset[hidden] { display: none !important; }
 /* 협업 공간·대화방의 좁은 화면 규칙은 위 기본값에, 넓은 화면 규칙은 min-width 블록에 둔다. */
 
-.channel-navigation { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 16px; min-width: 0; }
+.creator-channel-view { min-width: 0; }
+.channel-navigation { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 12px; min-width: 0; }
 @media (min-width: 640px) {
-  .channel-navigation { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 16px; }
+  .channel-navigation { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px; }
 }
 /* 매칭 조건 머리말: 기존 설명 문단의 리듬을 유지한다. */
 .creator-matching > .section-header { margin-bottom: 24px; }
-.channel-summary { padding-bottom: 16px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.channel-summary { padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .channel-summary h2 { margin: 0; }
 .channel-summary p { margin: 4px 0; line-height: 1.5; }
+.channel-meta { display: flex; flex-wrap: wrap; column-gap: 6px; row-gap: 2px; }
+.channel-meta span { white-space: nowrap; }
 .channel-header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; font-size: 13px; }
 .channel-header-actions a { color: var(--muted); white-space: nowrap; }
 .channel-header-actions .button { width: auto; }
+.creator-channel-view .report-section { margin-block: 24px 28px; }
+.report-note--inline-action { display: block; }
 .dashboard-controls { border: 0; padding-bottom: 4px; }
 .dashboard-controls { flex-direction: row; align-items: center; flex-wrap: wrap; }
 .sync-line { padding-block: 8px 12px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.sync-line-meta { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; }
 .sync-line .button { width: auto; align-self: flex-start; }
 .metric { padding-block: 15px; }
 .metric strong { font-size: clamp(18px, 2.5vw, 32px); }
@@ -1034,7 +1040,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .video-list-controls label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .video-list-controls input, .video-list-controls select { min-height: 44px; min-width: 180px; border: 1px solid var(--line); border-radius: var(--radius-md); padding: 8px 12px; background: var(--surface); color: var(--ink); }
 .inline-button { border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; cursor: pointer; padding: 0; }
-@media (max-width: 639px) { .channel-navigation { gap: 8px; } .channel-summary { gap: 8px; } .channel-header-actions .button { min-height: 36px; } .sync-line { gap: 4px; } .tabs--pill { width: 100%; } .tabs--pill button { flex: 1; padding-inline: 8px; } }
+@media (max-width: 639px) { .channel-navigation { gap: 8px; } .channel-summary { gap: 8px; } .channel-header-actions .button { min-height: 36px; } .sync-line { gap: 8px; } .tabs--pill { width: 100%; } .tabs--pill button { flex: 1; padding-inline: 8px; } }
 .legal-notice { margin-block: 12px; }
 
 /* 터치·확대에서도 제어가 잘리지 않도록 한다. */

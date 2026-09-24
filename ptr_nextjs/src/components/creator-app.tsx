@@ -293,12 +293,29 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
         {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setTab("channel"); replaceSub("profile"); }} onMarket={() => setTab("market")} />) : null}
         {tab === "market" ? <CompanyList channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); replaceSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); replaceSub("profile"); }} /> : null}
 
-        {tab === "channel" ? <>
+        {tab === "channel" ? <div className="creator-channel-view">
           <div className="channel-navigation">
-          {channels.length > 1 ? <Select id="channel-picker" inlineLabel="채널" value={selected} onChange={changeChannel} options={channelOptions} /> : null}
-          <Tabs variant="pill" label="채널 메뉴" value={sub === "videos" || sub === "manage" ? "overview" : sub} onChange={openSection} items={[{ key: "overview", label: "성과" }, { key: "audience", label: "시청자" }, { key: "profile", label: "협업 설정" }]} />
+            {channels.length > 1 ? <Select id="channel-picker" inlineLabel="채널" value={selected} onChange={changeChannel} options={channelOptions} /> : null}
+            <Tabs variant="pill" label="채널 메뉴" value={sub === "videos" || sub === "manage" ? "overview" : sub} onChange={openSection} items={[{ key: "overview", label: "성과" }, { key: "audience", label: "시청자" }, { key: "profile", label: "협업 설정" }]} />
           </div>
-          {channel ? <section className="channel-summary"><div><div className="channel-identity">{channel.metadata.thumbnail ? <img className="channel-thumbnail" src={channel.metadata.thumbnail} alt="" width={48} height={48} /> : null}<h2>{channelTitle(channel)}</h2></div><p>{channelStatusLabel(channel)} · 구독자 {channel.metadata.subscriber_count == null ? "비공개 또는 미제공" : `${number(channel.metadata.subscriber_count)}명`} · 공개 영상 {number(channel.metadata.video_count)}개</p>{channel.metadata.description ? <details className="channel-description"><summary>채널 상세 정보</summary><p>{channel.metadata.description}</p><p>누적 조회수 {number(channel.metadata.view_count)}회 · 공개 통계 업데이트 {timestamp(channel.metadata_at)}</p></details> : null}</div><div className="channel-header-actions">{channel.youtube_id ? <a href={`https://www.youtube.com/channel/${encodeURIComponent(channel.youtube_id)}`} target="_blank" rel="noreferrer">YouTube에서 보기 ↗</a> : null}<button className="button quiet" type="button" onClick={() => openSection("manage")}>채널 관리</button></div></section> : null}
+          {channel ? <section className="channel-summary">
+            <div>
+              <div className="channel-identity">
+                {channel.metadata.thumbnail ? <img className="channel-thumbnail" src={channel.metadata.thumbnail} alt="" width={48} height={48} /> : null}
+                <h2>{channelTitle(channel)}</h2>
+              </div>
+              <p className="channel-meta">
+                <span>{channelStatusLabel(channel)}</span>
+                <span>· 구독자 {channel.metadata.subscriber_count == null ? "비공개 또는 미제공" : `${number(channel.metadata.subscriber_count)}명`}</span>
+                <span>· 공개 영상 {number(channel.metadata.video_count)}개</span>
+              </p>
+              {channel.metadata.description ? <details className="channel-description"><summary>채널 상세 정보</summary><p>{channel.metadata.description}</p><p>누적 조회수 {number(channel.metadata.view_count)}회 · 공개 통계 업데이트 {timestamp(channel.metadata_at)}</p></details> : null}
+            </div>
+            <div className="channel-header-actions">
+              {channel.youtube_id ? <a href={`https://www.youtube.com/channel/${encodeURIComponent(channel.youtube_id)}`} target="_blank" rel="noreferrer">YouTube에서 보기 ↗</a> : null}
+              <button className="button quiet" type="button" onClick={() => openSection("manage")}>채널 관리</button>
+            </div>
+          </section> : null}
           <TabPanel label="채널 메뉴" value={sub}>
         {sub === "profile" ? channel ? <CreatorMatching channelId={selected} csrf={session.csrf_token} channelStatus={channel.status} onChanged={loadWorkspace} onDirtyChange={setMatchingDirty} /> : <EmptyState title="채널 연결" description="YouTube 채널을 연결하면 조건을 등록할 수 있습니다." actions={<OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" />} /> : null}
           {sub === "manage" ? <Modal title="채널 관리" variant="sheet" onClose={() => replaceSub(detailReturn.current)}>
@@ -321,13 +338,23 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
           {channel.status !== "CONNECTED" ? <div className="reconnect-notice"><p>{channel.status === "PAUSED" ? "저장된 YouTube 데이터를 삭제하고 수집을 중단했습니다. 다시 분석하려면 채널을 연결해 주세요." : message("REAUTH_REQUIRED")}</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label="채널 다시 연결" /></div> : null}
           {sub === "videos" ? <PublicVideos videos={videos} hasMore={videosHasMore} loadingMore={videosLoadingMore} onLoadMore={() => void loadMoreVideos()} onBack={() => replaceSub(detailReturn.current)} /> : <>
             <div className="dashboard-controls"><Segmented label="분석 기간" value={period} onChange={next => { setPeriod(next); channelEvent("channel_period_changed", { period: next }); }} options={[{ value: 28, label: "28일" }, { value: 90, label: "90일" }, { value: 365, label: "1년" }]} /><InfoTip label="분석 기준 안내">YouTube 분석은 미국 태평양 시간 기준이며, 데이터 제공 범위는 보고서마다 다를 수 있습니다.</InfoTip></div>
-            <div className="sync-line"><span role="status">{reports.summary ? <>요청 {reports.summary.requested_start}–{reports.summary.requested_end} · {reports.summary.actual_end ? `일별 집계 ${reports.summary.actual_start}–${reports.summary.actual_end}` : "집계 범위 확인 불가"} · {timestamp(reports.summary.collected_at)} 가져옴</> : syncing ? "YouTube 데이터를 가져오고 있습니다." : "첫 데이터 수집을 기다리고 있습니다."}{cooldown && !syncing ? ` · 수동 재시도 ${timestamp(sync.next_manual_sync_at)} 이후` : ""}</span><button className="button quiet" disabled={busy || syncing || cooldown || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>데이터 새로고침</button></div>
+            <div className="sync-line">
+              <div className="sync-line-meta" role="status">
+                {reports.summary ? <>
+                  <span>요청 {reports.summary.requested_start}–{reports.summary.requested_end}</span>
+                  <span>· {reports.summary.actual_end ? `일별 집계 ${reports.summary.actual_start}–${reports.summary.actual_end}` : "집계 범위 확인 불가"}</span>
+                  <span>· {timestamp(reports.summary.collected_at)} 가져옴</span>
+                </> : <span>{syncing ? "YouTube 데이터를 가져오고 있습니다." : "첫 데이터 수집을 기다리고 있습니다."}</span>}
+                {cooldown && !syncing ? <span>· 수동 재시도 {timestamp(sync.next_manual_sync_at)} 이후</span> : null}
+              </div>
+              <button className="button quiet" disabled={busy || syncing || cooldown || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>데이터 새로고침</button>
+            </div>
             {sync.error_code ? <div className="notice">{message(sync.error_code)}</div> : null}
-            {!dashboard && loading ? <LoadingBlock label="분석 데이터를 불러오고 있습니다…" /> : <div className={loading ? "is-updating" : undefined} aria-busy={loading || undefined}>{sub === "overview" ? <PerformanceReports reports={reports} period={period} videos={videos} onOpenVideos={() => openSection("videos")} /> : <><AudienceReports reports={reports} onShowNinety={period === 28 ? () => { setPeriod(90); channelEvent("channel_period_changed", { period: 90 }); } : undefined} /><p className="report-note">이 정보가 광고주에게 보이나요? 공개 채널 정보와 개별 동의 정보는 <button type="button" className="inline-button" onClick={() => openSection("profile")}>협업 설정의 미리보기</button>에서 확인하세요.</p></>}</div>}
+            {!dashboard && loading ? <LoadingBlock label="분석 데이터를 불러오고 있습니다…" /> : <div className={loading ? "is-updating" : undefined} aria-busy={loading || undefined}>{sub === "overview" ? <PerformanceReports reports={reports} period={period} videos={videos} onOpenVideos={() => openSection("videos")} /> : <><AudienceReports reports={reports} onShowNinety={period === 28 ? () => { setPeriod(90); channelEvent("channel_period_changed", { period: 90 }); } : undefined} /><p className="report-note report-note--inline-action">이 정보가 광고주에게 보이나요? 공개 채널 정보와 개별 동의 정보는 <button type="button" className="inline-button" onClick={() => openSection("profile")}>협업 설정의 미리보기</button>에서 확인하세요.</p></>}</div>}
           </>}
         </> : null}
           </TabPanel>
-        </> : null}
+        </div> : null}
         {tab === "settings" ? <SettingsGroups side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
       </>}
     </>}
