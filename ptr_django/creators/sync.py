@@ -1,6 +1,7 @@
 """보고서를 개별 수집하고 PostgreSQL 잠금으로 중복 실행을 방지한다."""
 
-from datetime import timedelta
+import logging
+from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
@@ -19,6 +20,8 @@ from .models import (
     Video,
 )
 from .services import average_recent_views, channel_metadata, enqueue, new_lease
+
+logger = logging.getLogger(__name__)
 
 METRICS = "engagedViews,views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,subscribersGained,subscribersLost,likes,comments,shares"
 REPORTS = {
@@ -88,6 +91,50 @@ def store_report(job, generation, name, period, payload, successful):
                 period=period,
                 defaults={"payload": payload, "collected_at": now},
             )
+
+
+def enrich_top_videos(job, generation, token):
+    """최근 공개 영상 50개 밖의 상위 영상 제목을 별도 조회해 보고서에만 보관한다."""
+    if not current_channel(job, generation):
+        return
+    snapshots = list(MetricSnapshot.objects.filter(channel_id=job.channel_id, report="top_videos"))
+    ids = {str(row["video"]) for snapshot in snapshots for row in snapshot.payload.get("rows", []) if row.get("video")}
+    if not ids:
+        return
+    known = {
+        video.youtube_id: video.metadata
+        for video in Video.objects.filter(channel_id=job.channel_id, youtube_id__in=ids)
+    }
+    missing = sorted(ids - known.keys())
+    if missing:
+        try:
+            fetched = google.data_api(
+                token, "videos", part="snippet,status", id=",".join(missing[:50])
+            ).get("items", [])
+            known.update({
+                item["id"]: {
+                    "title": item.get("snippet", {}).get("title", ""),
+                    "published_at": item.get("snippet", {}).get("publishedAt"),
+                }
+                for item in fetched
+                if item.get("status", {}).get("privacyStatus") == "public"
+            })
+        except google.ProviderError as exc:
+            # 제목 조회 실패는 이미 성공한 분석 보고서를 실패로 바꾸지 않는다.
+            logger.warning("top video metadata unavailable: %s", exc.code)
+    with transaction.atomic():
+        channel = Channel.objects.select_for_update().filter(pk=job.channel_id).first()
+        if not channel or not current_channel(job, generation):
+            return
+        for snapshot in snapshots:
+            payload = snapshot.payload
+            for row in payload.get("rows", []):
+                metadata = known.get(str(row.get("video")), {})
+                if metadata.get("title"):
+                    row["title"] = metadata["title"]
+                    row["published_at"] = metadata.get("published_at")
+            snapshot.payload = payload
+            snapshot.save(update_fields=["payload"])
 
 
 @sensitive_variables()
@@ -221,6 +268,40 @@ def collect(job):
                     raise
                 transient |= exc.code == "TRANSIENT_ERROR"
                 partial = True
+        # 평균 지표를 일별 평균으로 재계산하지 않고 직전 동기간 요약만 별도로 수집한다.
+        # 현재 보고서의 실제 일별 범위에 맞춰 길이를 같게 하며, 실패해도 현재 수집을 보존한다.
+        previous_start = date.fromisoformat(actual_start) - timedelta(days=period) if actual_start else None
+        previous_end = date.fromisoformat(actual_end) - timedelta(days=period) if actual_end else None
+        previous = {
+            "source": "YOUTUBE_ANALYTICS",
+            "scope": "CHANNEL",
+            "requested_start": previous_start.isoformat() if previous_start else None,
+            "requested_end": previous_end.isoformat() if previous_end else None,
+            "query_end": previous_end.isoformat() if previous_end else None,
+            "actual_start": None,
+            "actual_end": None,
+            "comparison_for_end": actual_end,
+            "timezone": "America/Los_Angeles",
+            "rows": [],
+            "status": "EMPTY_OR_LIMITED",
+        }
+        if previous_start and previous_end and current_channel(job, generation):
+            try:
+                previous["rows"] = normalize(google.analytics(
+                    token, channel.youtube_id, previous_start.isoformat(), previous_end.isoformat(), metrics=METRICS
+                ))
+                previous["status"] = "AVAILABLE" if previous["rows"] else "EMPTY_OR_LIMITED"
+                store_report(job, generation, "previous_summary", period, previous, True)
+            except google.ProviderError as exc:
+                previous.update(status=exc.code, error_code=exc.code)
+                store_report(job, generation, "previous_summary", period, previous, False)
+                if exc.code in ["REAUTH_REQUIRED", "QUOTA_EXCEEDED"]:
+                    raise
+                transient |= exc.code == "TRANSIENT_ERROR"
+                partial = True
+        else:
+            store_report(job, generation, "previous_summary", period, previous, True)
+    enrich_top_videos(job, generation, token)
     if transient:
         raise google.ProviderError("TRANSIENT_ERROR")
     if partial:

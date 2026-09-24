@@ -9,6 +9,8 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
+from creators.models import Channel
+
 from .models import (
     Block,
     Campaign,
@@ -149,9 +151,19 @@ def cpv(amount, avg_views):
 
 
 def channel_participating(channel):
-    """광고주 노출·지원 자격. 확정가 1개 이상이 곧 참여 의사다."""
+    """기존 제안·지원의 참여 자격. 탐색 숨김으로 진행 중인 협업을 막지 않는다."""
     return CollaborationProfile.objects.filter(
         channel=channel, consented_at__isnull=False, prices__isnull=False
+    ).exists()
+
+
+def channel_discoverable(channel):
+    """광고주 탐색과 새로운 직접·운영 제안의 공통 자격."""
+    return channel.status == "CONNECTED" and CollaborationProfile.objects.filter(
+        channel=channel,
+        consented_at__isnull=False,
+        discovery_paused_at__isnull=True,
+        prices__isnull=False,
     ).exists()
 
 
@@ -173,8 +185,7 @@ def ensure_sourceable(offer):
     if not offer.campaign.business.verified or offer.campaign.status not in ACTIVE_CAMPAIGNS:
         raise ValidationError("인증된 광고주의 진행 중인 요청만 섭외할 수 있습니다.")
     if (
-        offer.channel.status != "CONNECTED"
-        or not channel_participating(offer.channel)
+        not channel_discoverable(offer.channel)
     ):
         raise ValidationError("채널 연결과 매칭 참여 동의를 확인해 주세요.")
     clean_fee_range({"proposed_fee_min": offer.proposed_fee_min, "proposed_fee_max": offer.proposed_fee_max}, "proposed_fee", "제안 보수")
@@ -193,6 +204,8 @@ def publish_offer(offer_id, actor):
     )
     if offer.status != "DRAFT":
         raise ValidationError("운영 초안만 발송할 수 있습니다.")
+    # 탐색 숨김과 같은 채널 잠금을 잡고 공개 자격을 검사한다.
+    Channel.objects.select_for_update().get(pk=offer.channel_id)
     ensure_sourceable(offer)
     offer.status = "SENT"
     offer.save(update_fields=["status", "updated_at"])

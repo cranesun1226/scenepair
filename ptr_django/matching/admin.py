@@ -1001,10 +1001,11 @@ class CollaborationPriceInline(admin.TabularInline):
 class CollaborationAdmin(ReadOnlyAdmin):
     list_display = [
         "channel",
-        "available",
+        "discovery_status",
+        "discovery_paused_at",
         "price_summary",
     ]
-    list_filter = ["available"]
+    list_filter = [("discovery_paused_at", admin.EmptyFieldListFilter), ("consented_at", admin.EmptyFieldListFilter), "channel__status"]
     search_fields = ["channel__metadata__title"]
     readonly_fields = [field.name for field in CollaborationProfile._meta.fields]
     list_select_related = ["channel"]
@@ -1012,6 +1013,14 @@ class CollaborationAdmin(ReadOnlyAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related("prices")
+
+    @admin.display(description="광고주 탐색")
+    def discovery_status(self, obj):
+        if obj.channel.status != "CONNECTED":
+            return "재연결 필요"
+        if not obj.consented_at or not obj.prices.all():
+            return "조건 미등록"
+        return "숨김" if obj.discovery_paused_at else "공개"
 
     @admin.display(description="유형별 확정가")
     def price_summary(self, obj):

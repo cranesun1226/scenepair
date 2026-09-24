@@ -105,6 +105,7 @@ from .services import (
     blocked_between,
     business_reputation,
     business_reputation_map,
+    channel_discoverable,
     channel_participating,
     close_dormant_pitch_shell,
     confirm_if_approved,
@@ -767,6 +768,7 @@ def creator_queryset(user):
         .filter(
             status="CONNECTED",
             collaboration__consented_at__isnull=False,
+            collaboration__discovery_paused_at__isnull=True,
             collaboration__prices__isnull=False,
         )
         .exclude(user=user)
@@ -783,6 +785,7 @@ def price_queryset(user):
         .filter(
             profile__channel__status="CONNECTED",
             profile__consented_at__isnull=False,
+            profile__discovery_paused_at__isnull=True,
         )
         .exclude(profile__channel__user=user)
     )
@@ -1042,7 +1045,7 @@ def propose_creator(request):
         raise ValidationError("본인 채널에는 제안할 수 없습니다.")
     if blocked_between(request.user.pk, channel.user_id):
         raise ValidationError("차단 관계인 인플루언서에게는 제안할 수 없습니다.")
-    if channel.status != "CONNECTED" or not channel_participating(channel):
+    if not channel_discoverable(channel):
         raise ValidationError("협업에 참여 중인 채널에만 제안할 수 있습니다.")
     fee_min, fee_max = clean_fee_range(data, "proposed_fee", "제안 보수")
     ppl_type = clean_optional_ppl_type(data)
@@ -1752,17 +1755,74 @@ def collaboration(request, channel_id):
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     profile, _ = CollaborationProfile.objects.get_or_create(channel=channel)
     prices = {item.ppl_type: item.amount for item in profile.prices.all()}
-    exposed = bool(prices) and profile.consented_at is not None
+    registered = bool(prices) and profile.consented_at is not None
+    exposed = channel.status == "CONNECTED" and registered and profile.discovery_paused_at is None
     return JsonResponse(
         {
             "profile": {
                 # 구 클라이언트 호환용 파생값. 확정가 유무가 곧 참여 의사다.
                 "available": exposed,
                 "eligible": channel.status == "CONNECTED" and exposed,
+                "registered": registered,
+                "discovery_paused_at": profile.discovery_paused_at,
                 "prices": prices,
             }
         }
     )
+
+
+@surface_api("creator")
+@require_GET
+def collaboration_preview(request, channel_id):
+    """광고주 디렉터리와 같은 직렬화 규칙으로 소유자에게 저장된 공개값을 보여준다."""
+    require_verified_creator(request.user)
+    channel = Channel.objects.get(pk=channel_id, user=request.user)
+    profile = CollaborationProfile.objects.filter(channel=channel).first()
+    if profile:
+        channel.collaboration = profile
+        creator = creator_channel_item(channel)
+    else:
+        creator = {
+            **creator_base(channel),
+            "avg_views": channel.avg_views,
+            "avg_views_at": channel.avg_views_at,
+            "prices": [],
+            "my_proposal": None,
+        }
+    return JsonResponse({"creator": creator, "visible": channel_discoverable(channel)})
+
+
+@surface_api("creator")
+@require_GET
+def collaboration_clear_impact(request, channel_id):
+    require_verified_creator(request.user)
+    channel = Channel.objects.get(pk=channel_id, user=request.user)
+    offers = MatchOffer.objects.select_related("campaign").filter(channel=channel)
+    blocked = offers.filter(status="SELECTED", campaign__mode=Campaign.Mode.DIRECT).exists()
+    shared = offers.filter(status__in=VISIBLE_OFFERS, share_consented_at__isnull=False).exclude(status="CONFIRMED")
+    withdrawn = shared.filter(campaign__mode=Campaign.Mode.DIRECT, status__in=("APPLIED", "INTERESTED")).count()
+    return JsonResponse({"blocked": blocked, "shared_offer_count": shared.count(), "withdrawn_application_count": withdrawn})
+
+
+@surface_api("creator")
+@require_POST
+@transaction.atomic
+def set_collaboration_visibility(request, channel_id):
+    require_verified_creator(request.user)
+    channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
+    data = body(request)
+    if type(data.get("visible")) is not bool:
+        raise ValidationError("공개 상태를 선택해 주세요.")
+    profile, _ = CollaborationProfile.objects.select_for_update().get_or_create(channel=channel)
+    visible = data["visible"]
+    if visible and (channel.status != "CONNECTED" or not channel_participating(channel)):
+        raise ValidationError("연결된 채널에 확정가를 등록한 뒤 공개할 수 있습니다.")
+    changed = (profile.discovery_paused_at is None) != visible
+    if changed:
+        profile.discovery_paused_at = None if visible else timezone.now()
+        profile.save(update_fields=["discovery_paused_at", "updated_at"])
+        capture_event(request, "channel_visibility_changed", {"state": "visible" if visible else "hidden"})
+    return JsonResponse({"visible": channel_discoverable(channel), "discovery_paused_at": profile.discovery_paused_at})
 
 
 @surface_api("creator")
@@ -1832,6 +1892,7 @@ def clear_collaboration(request, channel_id):
     pitch_campaign_ids = set()
     profile.available = False
     profile.consented_at = None
+    profile.discovery_paused_at = None
     profile.save()
     profile.prices.all().delete()
     direct_withdrawn_at = timezone.now()

@@ -123,6 +123,7 @@ class CollaborationProfile(models.Model):
     minimum_fee = models.PositiveBigIntegerField("최소 희망 보수(원)", default=0)
     maximum_fee = models.PositiveBigIntegerField("최대 희망 보수(원)", null=True, blank=True)
     consented_at = models.DateTimeField("조건 공유 동의 시각", null=True, blank=True)
+    discovery_paused_at = models.DateTimeField("광고주 탐색 숨김 시각", null=True, blank=True)
     # 최초 조건 등록 시각. 노출 중단에서는 유지되어 첫 진입 게이트와 일시중단 복귀를
     # 구분하고, 탈퇴 시에만 파기한다.
     onboarded_at = models.DateTimeField("매칭 조건 최초 등록 시각", null=True, blank=True)

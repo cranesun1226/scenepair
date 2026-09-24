@@ -503,7 +503,7 @@ class CreatorTests(TestCase):
             self.assertTrue(sync.tick())
         channel.refresh_from_db()
         self.assertEqual(channel.jobs.get().status, "DONE")
-        self.assertEqual(channel.snapshots.count(), 24)
+        self.assertEqual(channel.snapshots.count(), 27)
         self.assertEqual(channel.videos.count(), 1)
         self.assertIsNone(channel.metadata["subscriber_count"])
         self.assertEqual(channel.videos.get().metadata["content_type"], "UNSPECIFIED")
@@ -518,6 +518,13 @@ class CreatorTests(TestCase):
         ]
         self.assertEqual(len(video_calls), 3)
         self.assertTrue(all(call.kwargs["metrics"] == sync.METRICS for call in video_calls))
+        previous = channel.snapshots.get(report="previous_summary", period=28).payload
+        self.assertEqual(previous["status"], "AVAILABLE")
+        self.assertEqual(previous["comparison_for_end"], actual)
+        self.client.force_login(self.user)
+        comparison = self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28").json()["reports"]["summary"]["comparison"]
+        self.assertEqual(comparison["row"]["views"], 40)
+        self.assertNotIn("previous_summary", self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28").json()["reports"])
 
     def test_collect_stores_avg_views(self):
         channel = self.connect()
@@ -529,6 +536,29 @@ class CreatorTests(TestCase):
         channel.refresh_from_db()
         self.assertEqual(channel.avg_views, 30)
         self.assertIsNotNone(channel.avg_views_at)
+
+    def test_top_video_outside_recent_fifty_gets_public_title_without_entering_list(self):
+        channel = self.connect()
+
+        def public(token, resource, **params):
+            if resource == "videos" and params.get("id") == "older-top":
+                return {"items": [{"id": "older-top", "snippet": {"title": "이전 인기 영상", "publishedAt": "2025-01-01T00:00:00Z"}, "status": {"privacyStatus": "public"}}]}
+            return self.mock_public(token, resource, **params)
+
+        def analytics(token, channel_id, start, end, metrics, **params):
+            if params.get("dimensions") == "video":
+                return {"columnHeaders": [{"name": "video"}, {"name": "views"}], "rows": [["older-top", 50]]}
+            return self.mock_analytics(token, channel_id, start, end, metrics, **params)
+
+        with (
+            patch("creators.sync.google.data_api", side_effect=public),
+            patch("creators.sync.google.analytics", side_effect=analytics),
+        ):
+            sync.tick()
+        top = channel.snapshots.get(report="top_videos", period=28).payload["rows"][0]
+        self.assertEqual(top["title"], "이전 인기 영상")
+        self.assertEqual(top["published_at"], "2025-01-01T00:00:00Z")
+        self.assertFalse(channel.videos.filter(youtube_id="older-top").exists())
 
     def test_public_failure_keeps_previous_avg_views(self):
         channel = self.connect()
@@ -650,6 +680,25 @@ class CreatorTests(TestCase):
         snapshot = channel.snapshots.get(report="summary", period=28)
         self.assertEqual(snapshot.payload["rows"], [])
         self.assertEqual(snapshot.payload["status"], "EMPTY_OR_LIMITED")
+
+    def test_previous_period_failure_does_not_hide_current_summary(self):
+        channel = self.connect()
+        current_end = (timezone.now().date() - timedelta(days=4)).isoformat()
+
+        def analytics(token, channel_id, start, end, metrics, **params):
+            if not params and end < current_end:
+                raise google.ProviderError("TRANSIENT_ERROR")
+            return self.mock_analytics(token, channel_id, start, end, metrics, **params)
+
+        with (
+            patch("creators.sync.google.data_api", side_effect=self.mock_public),
+            patch("creators.sync.google.analytics", side_effect=analytics),
+        ):
+            sync.tick()
+        self.client.force_login(self.user)
+        reports = self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28").json()["reports"]
+        self.assertEqual(reports["summary"]["status"], "AVAILABLE")
+        self.assertNotIn("comparison", reports["summary"])
 
     def test_transient_retry_quota_deferral_and_reauth(self):
         for code in ["TRANSIENT_ERROR", "QUOTA_EXCEEDED", "REAUTH_REQUIRED"]:
@@ -791,6 +840,16 @@ class CreatorTests(TestCase):
         self.assertNotIn("synthetic-access", result.content.decode())
         self.assertNotIn("grant", result.json()["channel"])
 
+    def test_sync_status_exposes_server_retry_time(self):
+        channel = self.connect()
+        channel.last_requested_at = timezone.now()
+        channel.save(update_fields=["last_requested_at"])
+        self.client.force_login(self.user)
+        result = self.client.get(f"/api/channels/{channel.pk}/sync/status/")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["next_manual_sync_at"][:19], (channel.last_requested_at + timedelta(minutes=10)).isoformat()[:19])
+        self.assertEqual(result.json()["next_auto_sync_at"][:19], channel.next_sync_at.isoformat()[:19])
+
     def test_paused_channel_requires_explicit_reconnect(self):
         channel = self.connect()
         remove_channel(channel.pk, self.user, keep_placeholder=True)
@@ -867,7 +926,7 @@ class CreatorTests(TestCase):
         ):
             sync.tick()
         self.assertEqual(channel.jobs.get().status, "PARTIAL")
-        self.assertEqual(channel.snapshots.count(), 24)
+        self.assertEqual(channel.snapshots.count(), 27)
 
 
 @override_settings(YOUTUBE_TOKEN_ENCRYPTION_KEY=TEST_KEY)
