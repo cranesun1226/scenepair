@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# The seed command rejects production settings. Keep the browser suite on loopback.
+for url in http://localhost:3100/api/qa/login/ http://localhost:3200/ http://localhost:8100/admin/login/; do
+  curl --fail --silent --max-time 10 --output /dev/null "$url"
+done
+just qa-seed
+cd ptr_nextjs
+pnpm test:e2e "$@"

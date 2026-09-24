@@ -39,3 +39,5 @@
 시나리오 이름의 `QA` 접두어로 일반 데이터와 구분한다. 각 단계는 독립된 캠페인으로 준비되므로 한 흐름을 변경해도 다른 단계가 남아 있다. `just qa-seed`로 언제든 초기 상태로 되돌릴 수 있다.
 
 OAuth 토큰, 외부 이메일, 실제 정산·YouTube API는 만들거나 호출하지 않는다. 따라서 카카오 가입, 채널 재연결, 실제 동기화, 비밀번호 재설정 메일 전송은 별도 통합 환경에서 확인한다. 로컬 QA 데이터의 영상과 URL은 예시이며 외부 자료로 쓰지 않는다.
+
+`scripts/test-e2e`(또는 `just test-e2e`)는 시드를 재설정한 뒤 Chrome에서 양측 콘솔과 관리자·조회자 화면을 반복 검증한다. 실행 전 `just up`, 호스트의 Node.js·pnpm·Chrome 설치와 `cd ptr_nextjs && pnpm install`이 필요하다. 실제 제공자 점검은 [스테이징 연동 검증](staging-integrations.md)을 따른다.
