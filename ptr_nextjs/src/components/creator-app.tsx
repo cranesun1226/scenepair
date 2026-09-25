@@ -350,7 +350,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
               <button className="button quiet" disabled={busy || syncing || cooldown || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>데이터 새로고침</button>
             </div>
             {sync.error_code ? <div className="notice">{message(sync.error_code)}</div> : null}
-            {!dashboard && loading ? <LoadingBlock label="분석 데이터를 불러오고 있습니다…" /> : <div className={loading ? "is-updating" : undefined} aria-busy={loading || undefined}>{sub === "overview" ? <PerformanceReports reports={reports} period={period} videos={videos} onOpenVideos={() => openSection("videos")} /> : <><div className="audience-privacy">이 분석은 광고주에게 자동 공개되지 않습니다.</div><AudienceReports reports={reports} /></>}</div>}
+            {!dashboard && loading ? <LoadingBlock label="분석 데이터를 불러오고 있습니다…" /> : <div className={loading ? "is-updating" : undefined} aria-busy={loading || undefined}>{sub === "overview" ? <PerformanceReports reports={reports} period={period} videos={videos} onOpenVideos={() => openSection("videos")} /> : <AudienceReports reports={reports} />}</div>}
           </>}
         </> : null}
           </TabPanel>

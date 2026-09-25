@@ -33,8 +33,13 @@ export const CAMPAIGN_OBJECTIVES = [
   "기타",
 ];
 
-export const AUDIENCE_AGES = ["10~20대", "30~40대", "50대 이상"];
-export const AUDIENCE_GENDERS = ["무관", "여성 중심", "남성 중심"];
+export const AUDIENCE_AGE_OPTIONS = [
+  { value: "age18-24", label: "18~24세" }, { value: "age25-34", label: "25~34세" },
+  { value: "age35-44", label: "35~44세" }, { value: "age45-54", label: "45~54세" },
+  { value: "age55-64", label: "55~64세" }, { value: "age65-", label: "65세 이상" },
+];
+export const AUDIENCE_AGES = AUDIENCE_AGE_OPTIONS.map(item => item.label);
+export const AUDIENCE_GENDERS = ["전체", "여성", "남성"];
 
 export const SECONDARY_USE = ["없음", "게시 후 30일", "게시 후 90일", "협의"];
 export const COMPETITOR_LIMIT = ["없음", "게시 후 30일", "게시 후 90일", "협의"];
@@ -105,16 +110,16 @@ export function composeSchedule(state: { type: string; date: string; from: strin
 /** 목표 시청자 문자열을 연령대·성별 선택으로 되돌린다. */
 export function parseAudience(value: string) {
   const trimmed = (value || "").trim();
-  if (!trimmed || trimmed === "상관 없음") return { ages: [] as string[], gender: "무관" };
+  if (!trimmed || trimmed === "상관 없음") return { ages: [] as string[], gender: "전체" };
   const parts = trimmed.split("·").map(item => item.trim()).filter(Boolean);
   const ages = parts.filter(part => (AUDIENCE_AGES as string[]).includes(part));
-  const gender = parts.find(part => (AUDIENCE_GENDERS as string[]).includes(part)) || "무관";
-  if (ages.length + (gender === "무관" ? 0 : 1) === parts.length) return { ages, gender };
-  return { ages: [] as string[], gender: "무관", legacy: trimmed };
+  const gender = parts.find(part => (AUDIENCE_GENDERS as string[]).includes(part)) || "전체";
+  if (ages.length + (gender === "전체" ? 0 : 1) === parts.length) return { ages, gender };
+  return { ages: [] as string[], gender: "전체", legacy: trimmed };
 }
 
 export function composeAudience(state: { ages: string[]; gender: string }) {
-  const parts = [...state.ages, ...(state.gender !== "무관" ? [state.gender] : [])];
+  const parts = [...state.ages, ...(state.gender !== "전체" ? [state.gender] : [])];
   return parts.length ? parts.join(" · ") : "상관 없음";
 }
 
