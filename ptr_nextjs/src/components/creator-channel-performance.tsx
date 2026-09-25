@@ -49,18 +49,23 @@ export function PerformanceReports({ reports, period, videos, onOpenVideos }: { 
     {reports.summary?.comparison ? <p className="report-note comparison-period">직전 동기간 {reports.summary.comparison.start}–{reports.summary.comparison.end} 비교</p> : null}
     <div className="metric-grid">{metrics.map(item => <div className="metric" key={item.title}><span>{item.title}</span><strong>{item.value}<small>{item.unit}</small></strong>{item.comparison ? <span className="metric-comparison">{item.comparison}</span> : null}</div>)}</div>
     <ReportNote report={reports.summary} />
-    <DailyChart report={reports.daily} />
-    <section className="report-section"><SectionHeader title={`이 기간 상위 영상`} description={`선택한 ${period}일 조회수 순 · 최대 10개`} actions={<button className="button quiet" type="button" onClick={onOpenVideos}>공개 영상 목록</button>} /><ReportNote report={reports.top_videos} />
-      {topRows.length ? <><div className="table-scroll" tabIndex={0} aria-label="선택 기간 상위 영상 표"><table><thead><tr><th>영상</th><th>기간 조회수</th><th>평균 시청시간</th></tr></thead><tbody>{topRows.slice(0, showTen ? 10 : 5).map((row, index) => {
+    <div className="performance-main-grid">
+      <DailyChart report={reports.daily} />
+      <section className="report-section top-videos-section"><SectionHeader title="이 기간 상위 영상" description={`선택한 ${period}일 조회수 순`} /><ReportNote report={reports.top_videos} />
+      {topRows.length ? <><ol className="top-videos-list">{topRows.slice(0, showTen ? 10 : 5).map((row, index) => {
         const id = String(row.video || "");
         const video = videos.find(item => item.youtube_id === id);
         const title = video?.title || row.title || "정보를 확인할 수 없는 영상";
         const published = video?.published_at || row.published_at;
-        return <tr key={`${id}-${index}`}><td><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`} target="_blank" rel="noreferrer" onClick={() => channelEvent("channel_video_opened", { source: "top" })}>{title} ↗</a>{published ? <small className="video-date">게시 {String(published).slice(0, 10)}</small> : null}</td><td>{number(row.views)}회</td><td>{formatDuration(row.averageViewDuration)}</td></tr>;
-      })}</tbody></table></div>{topRows.length > 5 && !showTen ? <button className="button quiet" type="button" onClick={() => setShowTen(true)}>상위 10개 보기</button> : null}</> : <p className="report-note">선택 기간에 제공된 상위 영상 데이터가 없습니다.</p>}
-    </section>
-    <ReportTable title="콘텐츠 유형별 성과" report={reports.content} columns={[{ key: "creatorContentType", title: "콘텐츠", format: contentTypeLabel }, { key: "views", title: "조회수", format: v => number(v) }, { key: "engagedViews", title: "유효 조회수", format: v => number(v) }]} />
-    <ReportTable title="유입 경로별 조회수" report={reports.traffic} columns={[{ key: "insightTrafficSourceType", title: "유입 경로", format: trafficSourceLabel }, { key: "views", title: "조회수", format: v => number(v) }]} />
+        return <li key={`${id}-${index}`}><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`} target="_blank" rel="noreferrer" onClick={() => channelEvent("channel_video_opened", { source: "top" })}>{title} ↗</a><span className="top-video-meta">기간 조회수 <strong>{number(row.views)}회</strong> · 평균 시청 {formatDuration(row.averageViewDuration)}{published ? ` · 게시 ${String(published).slice(0, 10)}` : ""}</span></li>;
+      })}</ol>{topRows.length > 5 && !showTen ? <button className="button quiet" type="button" onClick={() => setShowTen(true)}>상위 10개 보기</button> : null}</> : <p className="report-note">선택 기간에 제공된 상위 영상 데이터가 없습니다.</p>}
+      <button className="button quiet top-videos-all" type="button" onClick={onOpenVideos}>공개 영상 목록</button>
+      </section>
+    </div>
+    <div className="performance-breakdown-grid">
+      <ReportTable title="콘텐츠 유형별 성과" report={reports.content} columns={[{ key: "creatorContentType", title: "콘텐츠", format: contentTypeLabel }, { key: "views", title: "조회수", format: v => number(v) }, { key: "engagedViews", title: "유효 조회수", format: v => number(v) }]} />
+      <ReportTable title="유입 경로별 조회수" report={reports.traffic} columns={[{ key: "insightTrafficSourceType", title: "유입 경로", format: trafficSourceLabel }, { key: "views", title: "조회수", format: v => number(v) }]} />
+    </div>
     <details className="performance-details"><summary>상세 지표와 반응 보기</summary><dl className="secondary-metrics">{[
       ["유효 조회수", "engagedViews", "회"], ["평균 시청 비율", "averageViewPercentage", "%"], ["늘어난 구독자", "subscribersGained", "명"], ["줄어든 구독자", "subscribersLost", "명"], ["좋아요", "likes", "개"], ["댓글", "comments", "개"], ["공유", "shares", "회"],
     ].map(([title, key, unit]) => <div key={key}><dt>{title}{key === "engagedViews" ? <> <InfoTip label="유효 조회수 안내">첫 프레임을 넘어 시청했거나 클릭·탭해 재생된 횟수입니다. 고유 시청자 수가 아닙니다.</InfoTip></> : null}</dt><dd>{number(summary?.[key], 1)} {unit}</dd></div>)}</dl></details>

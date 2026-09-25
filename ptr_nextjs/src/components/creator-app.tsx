@@ -294,10 +294,6 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
         {tab === "market" ? <CompanyList channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); replaceSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); replaceSub("profile"); }} /> : null}
 
         {tab === "channel" ? <div className="creator-channel-view">
-          <div className="channel-navigation">
-            {channels.length > 1 ? <Select id="channel-picker" inlineLabel="채널" value={selected} onChange={changeChannel} options={channelOptions} /> : null}
-            <Tabs variant="pill" label="채널 메뉴" value={sub === "videos" || sub === "manage" ? "overview" : sub} onChange={openSection} items={[{ key: "overview", label: "성과" }, { key: "audience", label: "시청자" }, { key: "profile", label: "협업 설정" }]} />
-          </div>
           {channel ? <section className="channel-summary">
             <div>
               <div className="channel-identity">
@@ -316,6 +312,10 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
               <button className="button quiet" type="button" onClick={() => openSection("manage")}>채널 관리</button>
             </div>
           </section> : null}
+          <div className="channel-navigation">
+            {channels.length > 1 ? <Select id="channel-picker" inlineLabel="채널" value={selected} onChange={changeChannel} options={channelOptions} /> : null}
+            <Tabs label="채널 메뉴" value={sub === "videos" || sub === "manage" ? "overview" : sub} onChange={openSection} items={[{ key: "overview", label: "성과" }, { key: "audience", label: "시청자" }, { key: "profile", label: "협업 설정" }]} />
+          </div>
           <TabPanel label="채널 메뉴" value={sub}>
         {sub === "profile" ? channel ? <CreatorMatching channelId={selected} csrf={session.csrf_token} channelStatus={channel.status} onChanged={loadWorkspace} onDirtyChange={setMatchingDirty} /> : <EmptyState title="채널 연결" description="YouTube 채널을 연결하면 조건을 등록할 수 있습니다." actions={<OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" />} /> : null}
           {sub === "manage" ? <Modal title="채널 관리" variant="sheet" onClose={() => replaceSub(detailReturn.current)}>
@@ -350,7 +350,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
               <button className="button quiet" disabled={busy || syncing || cooldown || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>데이터 새로고침</button>
             </div>
             {sync.error_code ? <div className="notice">{message(sync.error_code)}</div> : null}
-            {!dashboard && loading ? <LoadingBlock label="분석 데이터를 불러오고 있습니다…" /> : <div className={loading ? "is-updating" : undefined} aria-busy={loading || undefined}>{sub === "overview" ? <PerformanceReports reports={reports} period={period} videos={videos} onOpenVideos={() => openSection("videos")} /> : <><AudienceReports reports={reports} onShowNinety={period === 28 ? () => { setPeriod(90); channelEvent("channel_period_changed", { period: 90 }); } : undefined} /><p className="report-note report-note--inline-action">이 정보가 광고주에게 보이나요? 공개 채널 정보와 개별 동의 정보는 <button type="button" className="inline-button" onClick={() => openSection("profile")}>협업 설정의 미리보기</button>에서 확인하세요.</p></>}</div>}
+            {!dashboard && loading ? <LoadingBlock label="분석 데이터를 불러오고 있습니다…" /> : <div className={loading ? "is-updating" : undefined} aria-busy={loading || undefined}>{sub === "overview" ? <PerformanceReports reports={reports} period={period} videos={videos} onOpenVideos={() => openSection("videos")} /> : <><AudienceReports reports={reports} /><p className="report-note report-note--inline-action">이 정보가 광고주에게 보이나요? 공개 채널 정보와 개별 동의 정보는 <button type="button" className="inline-button" onClick={() => openSection("profile")}>협업 설정의 미리보기</button>에서 확인하세요.</p></>}</div>}
           </>}
         </> : null}
           </TabPanel>
