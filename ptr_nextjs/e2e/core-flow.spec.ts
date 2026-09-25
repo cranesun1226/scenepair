@@ -10,7 +10,7 @@ test("advertiser compares one channel row and follows the YouTube link", async (
   const row = page.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".directory-card");
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("브랜디드 PPL");
-  await expect(row).toContainText("예상 CPV");
+  await expect(row).toContainText("참고 CPV");
   await expect(row.getByRole("link", { name: /QA 라이프 채널/ })).toHaveAttribute("href", /youtube\.com\/channel\//);
   await expect(row.getByRole("link", { name: /QA 라이프 채널/ })).toHaveAttribute("target", "_blank");
   await expect(row).toContainText("제안 상태:");
