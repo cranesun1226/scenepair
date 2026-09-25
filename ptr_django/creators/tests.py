@@ -762,8 +762,14 @@ class CreatorTests(TestCase):
 
     def test_invalidated_approval_removes_cached_data_and_tokens(self):
         channel = self.connect()
+        from matching.models import ChannelAudienceSlice
+
         MetricSnapshot.objects.create(
             channel=channel, report="summary", period=28, collected_at=timezone.now()
+        )
+        ChannelAudienceSlice.objects.create(
+            channel=channel, age_group="age25-34", gender="female", percentage=25,
+            collected_at=timezone.now(),
         )
         Video.objects.create(channel=channel, youtube_id="example-video", fetched_at=timezone.now())
         with patch("creators.sync.collect", side_effect=google.ProviderError("REAUTH_REQUIRED")):
@@ -771,6 +777,7 @@ class CreatorTests(TestCase):
         channel.refresh_from_db()
         self.assertEqual(channel.metadata, {})
         self.assertEqual(channel.snapshots.count(), 0)
+        self.assertFalse(ChannelAudienceSlice.objects.filter(channel=channel).exists())
         self.assertEqual(channel.videos.count(), 0)
         self.assertFalse(channel.grant.active)
         self.assertEqual(channel.grant.access_encrypted, "")
@@ -815,6 +822,8 @@ class CreatorTests(TestCase):
 
     def test_retention_purges_stale_data_and_keeps_recent(self):
         channel = self.connect()
+        from matching.models import ChannelAudienceSlice
+
         old = timezone.now() - timedelta(days=31)
         channel.metadata_at = old
         channel.save()
@@ -823,11 +832,16 @@ class CreatorTests(TestCase):
             channel=channel, report="daily", period=90, collected_at=timezone.now()
         )
         Video.objects.create(channel=channel, youtube_id="stale", fetched_at=old)
+        ChannelAudienceSlice.objects.create(
+            channel=channel, age_group="age25-34", gender="female", percentage=25,
+            collected_at=old,
+        )
         sync.cleanup()
         channel.refresh_from_db()
         self.assertEqual(channel.metadata, {})
         self.assertEqual(channel.snapshots.count(), 1)
         self.assertEqual(channel.videos.count(), 0)
+        self.assertFalse(ChannelAudienceSlice.objects.filter(channel=channel).exists())
 
     def test_dashboard_invalid_period_no_tokens_and_private_cache(self):
         channel = self.connect()

@@ -71,7 +71,7 @@ class Migration(migrations.Migration):
                 ('channel', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='audience_slices', to='creators.channel')),
             ],
             options={
-                'indexes': [models.Index(fields=['age_group', 'gender', 'channel'], name='audience_target_lookup')],
+                'indexes': [models.Index(fields=['age_group', 'gender', 'channel'], name='audience_target_lookup'), models.Index(fields=['collected_at'], name='audience_slice_collected')],
                 'constraints': [models.UniqueConstraint(fields=('channel', 'age_group', 'gender'), name='one_audience_slice')],
             },
         ),

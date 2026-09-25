@@ -319,6 +319,9 @@ def collect(job):
 def cleanup():
     now = timezone.now()
     threshold = now - timedelta(days=30)
+    from matching.models import ChannelAudienceSlice
+
+    ChannelAudienceSlice.objects.filter(collected_at__lte=threshold).delete()
     MetricSnapshot.objects.filter(collected_at__lte=threshold).delete()
     Video.objects.filter(fetched_at__lte=threshold).delete()
     Channel.objects.filter(metadata_at__lte=threshold).update(
@@ -360,6 +363,9 @@ def invalidate_grant(grant_id, current_job=None):
     )
     Video.objects.filter(channel_id__in=affected).delete()
     MetricSnapshot.objects.filter(channel_id__in=affected).delete()
+    from matching.models import ChannelAudienceSlice
+
+    ChannelAudienceSlice.objects.filter(channel_id__in=affected).delete()
     SyncJob.objects.filter(channel_id__in=affected, status__in=["PENDING", "RUNNING"]).exclude(
         pk=current_job
     ).delete()

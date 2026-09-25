@@ -802,6 +802,7 @@ def creator_queryset(user):
         .filter(
             status="CONNECTED",
             collaboration__consented_at__isnull=False,
+            collaboration__discovery_paused_at__isnull=True,
             collaboration__prices__isnull=False,
         )
         .exclude(user=user)
@@ -818,6 +819,7 @@ def price_queryset(user):
         .filter(
             profile__channel__status="CONNECTED",
             profile__consented_at__isnull=False,
+            profile__discovery_paused_at__isnull=True,
         )
         .exclude(profile__channel__user=user)
     )
@@ -1823,7 +1825,7 @@ def collaboration(request, channel_id):
     profile, _ = CollaborationProfile.objects.get_or_create(channel=channel)
     prices = {item.ppl_type: item.amount for item in profile.prices.all()}
     registered = bool(prices) and profile.consented_at is not None
-    exposed = channel.status == "CONNECTED" and registered
+    exposed = channel.status == "CONNECTED" and registered and profile.discovery_paused_at is None
     return JsonResponse(
         {
             "profile": {
@@ -1831,8 +1833,7 @@ def collaboration(request, channel_id):
                 "available": exposed,
                 "eligible": channel.status == "CONNECTED" and exposed,
                 "registered": registered,
-                # 구 화면 응답 호환. 탐색 숨김은 더 이상 사용하지 않는다.
-                "discovery_paused_at": None,
+                "discovery_paused_at": profile.discovery_paused_at,
                 "prices": prices,
                 "analytics_consented": profile.analytics_consent_version == CONSENT_VERSION and bool(profile.analytics_consented_at),
                 "analytics_enabled": settings.ADVERTISER_AUDIENCE_ENABLED,
@@ -1898,8 +1899,20 @@ def collaboration_clear_impact(request, channel_id):
 @transaction.atomic
 def set_collaboration_visibility(request, channel_id):
     require_verified_creator(request.user)
-    Channel.objects.get(pk=channel_id, user=request.user)
-    return JsonResponse({"error": "VISIBILITY_REMOVED"}, status=410)
+    channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
+    data = body(request)
+    if type(data.get("visible")) is not bool:
+        raise ValidationError("공개 상태를 선택해 주세요.")
+    profile, _ = CollaborationProfile.objects.select_for_update().get_or_create(channel=channel)
+    visible = data["visible"]
+    if visible and (channel.status != "CONNECTED" or not channel_participating(channel)):
+        raise ValidationError("연결된 채널에 확정가를 등록한 뒤 공개할 수 있습니다.")
+    changed = (profile.discovery_paused_at is None) != visible
+    if changed:
+        profile.discovery_paused_at = None if visible else timezone.now()
+        profile.save(update_fields=["discovery_paused_at", "updated_at"])
+        capture_event(request, "channel_visibility_changed", {"state": "visible" if visible else "hidden"})
+    return JsonResponse({"visible": channel_discoverable(channel), "discovery_paused_at": profile.discovery_paused_at})
 
 
 @surface_api("creator")
@@ -1916,7 +1929,9 @@ def save_collaboration(request, channel_id):
     was_exposed = profile.consented_at is not None and profile.prices.exists()
     profile.available = True
     profile.consented_at = timezone.now()
-    new_analytics_consent = settings.ADVERTISER_AUDIENCE_ENABLED and data.get("analytics_consent") is True and profile.analytics_consent_version != CONSENT_VERSION
+    if "analytics_consent" in data and type(data["analytics_consent"]) is not bool:
+        raise ValidationError("시청자 통계 제공 동의를 확인해 주세요.")
+    new_analytics_consent = settings.ADVERTISER_AUDIENCE_ENABLED and data.get("analytics_consent") is True and (profile.analytics_consent_version != CONSENT_VERSION or profile.analytics_consented_at is None)
     if new_analytics_consent:
         profile.analytics_consent_version = CONSENT_VERSION
         profile.analytics_consented_at = timezone.now()
@@ -1947,6 +1962,7 @@ def save_collaboration(request, channel_id):
 @transaction.atomic
 def revoke_discovery_analytics(request, channel_id):
     require_verified_creator(request.user)
+    Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
     profile = CollaborationProfile.objects.select_for_update().get(channel_id=channel_id, channel__user=request.user)
     profile.analytics_consent_version = ""
     profile.analytics_consented_at = None

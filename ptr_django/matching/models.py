@@ -125,7 +125,6 @@ class CollaborationProfile(models.Model):
     consented_at = models.DateTimeField("조건 공유 동의 시각", null=True, blank=True)
     analytics_consent_version = models.CharField("탐색 분석 동의 버전", max_length=32, blank=True)
     analytics_consented_at = models.DateTimeField("탐색 분석 동의 시각", null=True, blank=True)
-    # 구버전 호환용으로 남겨두며 0034 이후에는 읽거나 쓰지 않는다.
     discovery_paused_at = models.DateTimeField("광고주 탐색 숨김 시각", null=True, blank=True)
     # 최초 조건 등록 시각. 노출 중단에서는 유지되어 첫 진입 게이트와 일시중단 복귀를
     # 구분하고, 탈퇴 시에만 파기한다.
@@ -189,7 +188,10 @@ class ChannelAudienceSlice(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["channel", "age_group", "gender"], name="one_audience_slice")]
-        indexes = [models.Index(fields=["age_group", "gender", "channel"], name="audience_target_lookup")]
+        indexes = [
+            models.Index(fields=["age_group", "gender", "channel"], name="audience_target_lookup"),
+            models.Index(fields=["collected_at"], name="audience_slice_collected"),
+        ]
 
 
 class Campaign(models.Model):

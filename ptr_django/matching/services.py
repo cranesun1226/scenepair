@@ -162,6 +162,7 @@ def channel_discoverable(channel):
     return channel.status == "CONNECTED" and CollaborationProfile.objects.filter(
         channel=channel,
         consented_at__isnull=False,
+        discovery_paused_at__isnull=True,
         prices__isnull=False,
     ).exists()
 

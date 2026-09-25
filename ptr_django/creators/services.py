@@ -166,6 +166,12 @@ def remove_channel(channel_id, user, keep_placeholder=False, protect_offers=Fals
         channel.videos.all().delete()
         channel.snapshots.all().delete()
         if keep_placeholder:
+            from matching.models import ChannelAudienceSlice, CollaborationProfile
+
+            ChannelAudienceSlice.objects.filter(channel=channel).delete()
+            CollaborationProfile.objects.filter(channel=channel).update(
+                analytics_consent_version="", analytics_consented_at=None
+            )
             channel.grant = None
             channel.youtube_id = None
             channel.metadata = {}
@@ -195,6 +201,12 @@ def scrub_channel_for_withdrawal(channel_id, user):
     channel.jobs.all().delete()
     channel.videos.all().delete()
     channel.snapshots.all().delete()
+    from matching.models import ChannelAudienceSlice, CollaborationProfile
+
+    ChannelAudienceSlice.objects.filter(channel=channel).delete()
+    CollaborationProfile.objects.filter(channel=channel).update(
+        analytics_consent_version="", analytics_consented_at=None
+    )
     channel.grant = None
     channel.youtube_id = None
     channel.metadata = {}

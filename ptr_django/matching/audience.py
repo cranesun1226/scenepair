@@ -86,7 +86,12 @@ def replace_audience_slices(channel_id, payload, collected_at):
         return
     slices = []
     seen = set()
-    for row in payload.get("rows", []):
+    rows = payload.get("rows", [])
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
         age, gender = row.get("ageGroup"), row.get("gender")
         try:
             percentage = float(row.get("viewerPercentage"))

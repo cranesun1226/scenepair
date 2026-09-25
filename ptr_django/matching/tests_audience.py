@@ -66,6 +66,26 @@ class AudienceDiscoveryTests(TestCase):
         self.assertEqual(ChannelAudienceSlice.objects.filter(channel=self.channel).count(), 3)
         self.assertEqual(self.listing().json()["creators"][0]["target_share"], 20)
 
+    def test_data_deletion_removes_derived_audience_and_consent(self):
+        CollaborationProfile.objects.filter(channel=self.channel).update(
+            analytics_consent_version=CONSENT_VERSION, analytics_consented_at=timezone.now()
+        )
+        response = self.creator.post(f"/api/channels/{self.channel.pk}/data/delete/", data="{}", content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(ChannelAudienceSlice.objects.filter(channel=self.channel).exists())
+        profile = CollaborationProfile.objects.get(channel=self.channel)
+        self.assertEqual(profile.analytics_consent_version, "")
+        self.assertIsNone(profile.analytics_consented_at)
+
+    def test_invalid_opt_in_type_is_rejected(self):
+        response = self.creator.post(
+            f"/api/matching/channels/{self.channel.pk}/profile/save/",
+            data=json.dumps({"prices": {"PLANNED": 100000}, "analytics_consent": "true"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(CollaborationProfile.objects.get(channel=self.channel).analytics_consent_version, "")
+
     def test_revocation_and_stale_or_failed_reports_hide_values(self):
         profile = CollaborationProfile.objects.get(channel=self.channel)
         profile.analytics_consent_version = CONSENT_VERSION

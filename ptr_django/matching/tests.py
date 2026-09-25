@@ -3,10 +3,8 @@
 import base64
 import json
 from datetime import timedelta
-from importlib import import_module
 from unittest.mock import patch
 
-from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.forms import modelform_factory
@@ -520,7 +518,7 @@ class MatchingTests(TestCase):
         self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
         self.assertFalse(self.creator.get(get_path).json()["profile"]["available"])
 
-    def test_removed_visibility_endpoint_does_not_hide_registered_channel(self):
+    def test_visibility_endpoint_preserves_creator_choice(self):
         base = f"/api/matching/channels/{self.channel.pk}/profile/"
         preview = self.creator.get(base + "preview/")
         self.assertEqual(preview.status_code, 200)
@@ -528,13 +526,15 @@ class MatchingTests(TestCase):
         self.assertEqual(preview.json()["creator"]["prices"][0]["price"], 500000)
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 1)
         visibility = base + "visibility/"
-        self.assertEqual(self.post(self.creator, visibility, {"visible": False}).status_code, 410)
-        self.assertEqual(self.post(self.creator, visibility, {"visible": True}).status_code, 410)
+        self.assertEqual(self.post(self.creator, visibility, {"visible": False}).status_code, 200)
         profile = CollaborationProfile.objects.get(channel=self.channel)
-        self.assertIsNone(profile.discovery_paused_at)
+        self.assertIsNotNone(profile.discovery_paused_at)
         self.assertEqual(profile.prices.get(ppl_type="PLANNED").amount, 500000)
+        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
+        self.assertEqual(self.brand.get("/api/business/creator-channels/").json()["total"], 0)
+        self.assertIsNotNone(self.creator.get(base).json()["profile"]["discovery_paused_at"])
+        self.assertEqual(self.post(self.creator, visibility, {"visible": True}).status_code, 200)
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 1)
-        self.assertEqual(self.creator.get(base).json()["profile"]["discovery_paused_at"], None)
 
     def test_preview_without_profile_does_not_create_one(self):
         channel = Channel.objects.create(
@@ -549,19 +549,14 @@ class MatchingTests(TestCase):
         self.assertEqual(response.json()["creator"]["prices"], [])
         self.assertFalse(CollaborationProfile.objects.filter(channel=channel).exists())
 
-    def test_legacy_paused_value_no_longer_blocks_discovery_or_offer(self):
-        CollaborationProfile.objects.filter(channel=self.channel).update(discovery_paused_at=timezone.now())
-        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 1)
+    def test_paused_channel_is_hidden_but_existing_offer_can_continue(self):
         publish_offer(self.offer.pk, self.brand_user)
-        self.offer.refresh_from_db()
-        self.assertEqual(self.offer.status, "SENT")
-
-    def test_migration_releases_previously_hidden_channel(self):
+        self.assertEqual(self.respond().status_code, 200)
         CollaborationProfile.objects.filter(channel=self.channel).update(discovery_paused_at=timezone.now())
-        migration = import_module("matching.migrations.0034_clear_discovery_pause")
-        migration.clear_discovery_pause(apps, None)
-        self.assertIsNone(CollaborationProfile.objects.get(channel=self.channel).discovery_paused_at)
-        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 1)
+        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.status, "INTERESTED")
+        self.assertEqual(self.brand.get(f"/api/business/offers/{self.offer.pk}/room/").status_code, 200)
 
     def test_disconnect_preserves_channel_with_offer_record(self):
         channels = self.creator.get("/api/channels/").json()["channels"]
