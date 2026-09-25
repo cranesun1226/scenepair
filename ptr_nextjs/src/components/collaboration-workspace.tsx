@@ -34,8 +34,8 @@ function dateLabel(value: string | null) {
 function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = []): RoomItem[] {
   const offerItems = offers.map(offer => {
     const stage = offerStage(offer.status);
-    const due = EXPIRING_OFFER.includes(offer.status) ? dDay(offer.expires_at) : null;
     const section = chatSectionKey(offer);
+    const due = section === "history" ? null : dDay(offer.next_action.due_at || (EXPIRING_OFFER.includes(offer.status) ? offer.expires_at : null));
     const result = section === "history" ? offer.campaign.status === "COMPLETED" ? "완료" : offer.status === "CONFIRMED" ? "중단" : "무산" : "";
     return {
       id: `offer:${offer.id}`, offer,
@@ -49,14 +49,18 @@ function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = []): Ro
     };
   });
   if (side !== "business") return offerItems;
-  return [...offerItems, ...campaigns.filter(campaign => campaign.mode === "OPERATOR" && campaign.status !== "DRAFT").map(campaign => ({
-    id: `consultation:${campaign.id}`, campaign, title: "포투런 상담", subtitle: campaign.title || campaign.brand,
-    status: campaign.status, stage: campaign.status === "COMPLETED" ? "완료" : campaign.status === "CLOSED" ? "종료" : campaign.status_label,
-    stageTone: "neutral" as const, result: consultationSectionKey(campaign.status) === "history" ? campaign.status === "COMPLETED" ? "완료" : "종료" : "",
-    dDayLabel: null, dDayUrgent: false, lastText: campaign.consultation?.last_text || campaign.public_note || campaign.status_label,
-    lastAt: campaign.consultation?.last_at || campaign.created_at, unread: campaign.consultation?.unread || 0, action: campaign.next_action,
-    mine: consultationSectionKey(campaign.status) !== "history" && campaign.next_action.actor === side,
-  }))];
+  return [...offerItems, ...campaigns.filter(campaign => campaign.mode === "OPERATOR" && campaign.status !== "DRAFT").map(campaign => {
+    const section = consultationSectionKey(campaign.status);
+    const due = section === "history" ? null : dDay(campaign.next_action.due_at);
+    return {
+      id: `consultation:${campaign.id}`, campaign, title: "포투런 상담", subtitle: campaign.title || campaign.brand,
+      status: campaign.status, stage: campaign.status === "COMPLETED" ? "완료" : campaign.status === "CLOSED" ? "종료" : campaign.status_label,
+      stageTone: "neutral" as const, result: section === "history" ? campaign.status === "COMPLETED" ? "완료" : "종료" : "",
+      dDayLabel: due?.label || null, dDayUrgent: due?.urgent || false, lastText: campaign.consultation?.last_text || campaign.public_note || campaign.status_label,
+      lastAt: campaign.consultation?.last_at || campaign.created_at, unread: campaign.consultation?.unread || 0, action: campaign.next_action,
+      mine: section !== "history" && campaign.next_action.actor === side,
+    };
+  })];
 }
 
 

@@ -23,6 +23,10 @@ test("광고주 채팅은 PPL 단계·상담방·서버 고정을 함께 보여�
   await expect(panel.locator(".workspace-section").first()).toContainText("QA 운영 의뢰 · 상담");
   await panel.locator(".workspace-section").first().getByRole("button", { name: /고정 해제/ }).click();
   await expect(panel).not.toContainText("고정됨");
+
+  await panel.getByRole("searchbox", { name: "채팅 검색" }).fill("QA 영상 공개 예정");
+  const production = panel.locator(".workspace-room-row").filter({ hasText: "QA 영상 공개 예정" });
+  await expect(production.locator(".workspace-dday")).toContainText(/^D-\d+$/);
 });
 
 test("인플루언서는 완료와 무산을 지난 대화에서 구분한다", async ({ page }) => {
