@@ -5,15 +5,16 @@ import { number, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Campaign, type Consultation, type NextAction, type Offer, type RoomMessage, type SchedulePlan } from "@/lib/matching-api";
 import { validateScheduleInput } from "@/lib/safety";
 import { feeRangeLabel } from "@/lib/matching-options";
-import { EXPIRING_OFFER_STATUSES, chatSectionKey, dDay, isPitchPending, offerStage, timeAgo, type ChatSectionKey, type StageTone } from "@/lib/thread-format";
-import { readPinnedThreads, togglePinnedThread, writePinnedThreads } from "@/lib/chat-pins";
+import { EXPIRING_OFFER_STATUSES, chatSectionKey, consultationSectionKey, dDay, offerStage, timeAgo, type ChatSectionKey, type StageTone } from "@/lib/thread-format";
+import { PINNED_THREADS_KEY, readPinnedThreads, togglePinnedThread } from "@/lib/chat-pins";
 import { CollabRoom, type CollabRoomActions, type RoomDraft } from "./collab-room";
 import { OfferCard, creatorFeeSummary } from "./matching-shared";
 import { Badge, EmptyState, Modal, SectionHeader, TabPanel, Tabs } from "./ui";
 import { THREAD_EVENT, notifyMenuOpen, notifyThreadChange } from "./use-url-tab";
 
 type Side = "business" | "creator";
-type RoomItem = { id: string; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; dDayLabel: string | null; dDayUrgent: boolean; lastText: string; lastAt: string | null; unread: number; action: NextAction; offer?: Offer };
+const EMPTY_CAMPAIGNS: Campaign[] = [];
+type RoomItem = { id: string; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; result: string; mine: boolean; dDayLabel: string | null; dDayUrgent: boolean; lastText: string; lastAt: string | null; unread: number; action: NextAction; offer?: Offer; campaign?: Campaign };
 const EXPIRING_OFFER = EXPIRING_OFFER_STATUSES;
 const ACTORS: Record<string, string> = { business: "광고주", creator: "인플루언서", operator: "포투런", none: "완료" };
 const SCHEDULE_ROWS: { key: keyof SchedulePlan; label: string }[] = [
@@ -30,32 +31,32 @@ function dateLabel(value: string | null) {
   return value ? timestamp(value) : "기한 미정";
 }
 
-function buildItems(side: Side, offers: Offer[]): RoomItem[] {
-  return offers.map(offer => {
+function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = []): RoomItem[] {
+  const offerItems = offers.map(offer => {
     const stage = offerStage(offer.status);
     const due = EXPIRING_OFFER.includes(offer.status) ? dDay(offer.expires_at) : null;
+    const section = chatSectionKey(offer);
+    const result = section === "history" ? offer.campaign.status === "COMPLETED" ? "완료" : offer.status === "CONFIRMED" ? "중단" : "무산" : "";
     return {
       id: `offer:${offer.id}`, offer,
       title: side === "business" ? offer.channel_title : offer.campaign.brand,
       subtitle: offer.campaign.title || offer.campaign.brand,
-      status: offer.status, stage: stage?.label || offer.status_label, stageTone: stage?.tone || "neutral",
+      status: offer.status, stage: result || (offer.status === "CONFIRMED" ? offer.room?.progress_label || "진행 중" : stage?.label || offer.status_label), stageTone: result ? "neutral" as const : stage?.tone || "neutral" as const, result,
       dDayLabel: due?.label || null, dDayUrgent: due?.urgent || false,
       lastText: offer.room?.last_text || offer.operator_note || offer.status_label,
       lastAt: offer.room?.last_at || offer.updated_at, unread: offer.room?.unread || 0,
-      action: offer.next_action,
+      action: offer.next_action, mine: section !== "history" && offer.next_action.actor === side,
     };
   });
-}
-
-function isHistory(item: RoomItem) {
-  const expiredOffer = ["APPLIED", "SENT", "COUNTER", "INTERESTED"].includes(item.status) &&
-    new Date(item.offer?.expires_at || 0).getTime() <= Date.now();
-  return ["CLOSED", "COMPLETED"].includes(item.offer?.campaign.status || "") ||
-    ["DECLINED", "EXPIRED", "WITHDRAWN"].includes(item.status) || expiredOffer;
-}
-
-function isPitch(item: RoomItem) {
-  return !isHistory(item) && isPitchPending(item.offer);
+  if (side !== "business") return offerItems;
+  return [...offerItems, ...campaigns.filter(campaign => campaign.mode === "OPERATOR" && campaign.status !== "DRAFT").map(campaign => ({
+    id: `consultation:${campaign.id}`, campaign, title: "포투런 상담", subtitle: campaign.title || campaign.brand,
+    status: campaign.status, stage: campaign.status === "COMPLETED" ? "완료" : campaign.status === "CLOSED" ? "종료" : campaign.status_label,
+    stageTone: "neutral" as const, result: consultationSectionKey(campaign.status) === "history" ? campaign.status === "COMPLETED" ? "완료" : "종료" : "",
+    dDayLabel: null, dDayUrgent: false, lastText: campaign.consultation?.last_text || campaign.public_note || campaign.status_label,
+    lastAt: campaign.consultation?.last_at || campaign.created_at, unread: campaign.consultation?.unread || 0, action: campaign.next_action,
+    mine: consultationSectionKey(campaign.status) !== "history" && campaign.next_action.actor === side,
+  }))];
 }
 
 
@@ -131,6 +132,7 @@ export function ConsultationRoom({ campaign, csrf, onChanged, onError }: { campa
   const [room, setRoom] = useState<Consultation>();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const retryKey = useRef<{ text: string; key: string } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastIdRef = useRef(0);
   const changedRef = useRef(onChanged);
@@ -156,9 +158,11 @@ export function ConsultationRoom({ campaign, csrf, onChanged, onError }: { campa
     event.preventDefault();
     const value = text.trim();
     if (!value || busy) return;
+    if (retryKey.current?.text !== value) retryKey.current = { text: value, key: crypto.randomUUID() };
     setBusy(true); onError("");
     try {
-      await matchingApi(`business/campaigns/${campaign.id}/consultation/messages/`, csrf, { text: value, client_key: crypto.randomUUID() });
+      await matchingApi(`business/campaigns/${campaign.id}/consultation/messages/`, csrf, { text: value, client_key: retryKey.current.key });
+      retryKey.current = null;
       setText(""); await load();
     } catch (error) { onError((error as Error).message); }
     finally { setBusy(false); }
@@ -171,7 +175,7 @@ export function ConsultationRoom({ campaign, csrf, onChanged, onError }: { campa
       <div className="consultation-intro"><strong>광고 의뢰 접수</strong><p>{campaign.brand} · {campaign.schedule}</p><span>{campaign.public_note || campaign.status_label}</span></div>
       {room?.messages.map((item: RoomMessage) => <div className={`room-bubble${item.mine ? " mine" : ""}`} key={item.id}>{!item.mine ? <small className="room-side">포투런</small> : null}<p>{item.text}</p><small className="room-time">{timestamp(item.created_at)}</small></div>)}
     </div>
-    {room?.open ? <form className="room-composer" onSubmit={send}><textarea aria-label="상담 메시지 입력" maxLength={3000} rows={2} placeholder="포투런에 문의하거나 조건을 알려주세요" value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button type="submit" className="button primary" disabled={busy || !text.trim()} aria-label="보내기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg></button></form> : <p className="small-muted">상담이 종료되었습니다. 기록을 확인할 수 있습니다.</p>}
+    {room?.open ? <form className="room-composer" onSubmit={send}><textarea aria-label="상담 메시지 입력" maxLength={3000} rows={2} placeholder="포투런에 문의하거나 조건을 알려주세요" value={text} onChange={event => { retryKey.current = null; setText(event.target.value); }} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button type="submit" className="button primary" disabled={busy || !text.trim()} aria-label="보내기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg></button></form> : <p className="small-muted">상담이 종료되었습니다. 기록을 확인할 수 있습니다.</p>}
   </div>;
 }
 
@@ -179,11 +183,16 @@ function byRecent(a: RoomItem, b: RoomItem) {
   return new Date(b.lastAt || 0).getTime() - new Date(a.lastAt || 0).getTime();
 }
 
-/** 패널 2줄 행. 본문 버튼과 핀 버튼을 형제로 둬 중첩 버튼을 피한다. */
+/** 패널 행. 본문 버튼과 핀 버튼을 형제로 둬 중첩 버튼을 피한다. */
 function RoomRow({ item, selected, pinned, onOpen, onTogglePin }: { item: RoomItem; selected: boolean; pinned: boolean; onOpen: (item: RoomItem) => void; onTogglePin: (id: string) => void }) {
   return <div className={`workspace-room-row${selected ? " selected" : ""}`}>
     <button type="button" className="workspace-room-item" aria-current={selected || undefined} onClick={() => onOpen(item)}>
-      <span className="workspace-room-copy"><span className="workspace-room-top"><strong>{item.title}</strong><span className="workspace-room-meta">{item.dDayLabel ? <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>{item.dDayLabel}</span> : null}<time dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span></span><small>{item.offer?.source === "CREATOR_PITCHED" ? <Badge tone="info">역제안</Badge> : null}{item.subtitle}</small></span>
+      <span className="workspace-room-copy">
+        <span className="workspace-room-top"><strong>{item.title}</strong><span className="workspace-room-meta">{item.dDayLabel ? <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>{item.dDayLabel}</span> : null}<time dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span></span>
+        <small className="workspace-room-detail"><span className="workspace-room-stage">{item.stage}</span>{item.offer?.source === "CREATOR_PITCHED" ? <Badge tone="info">역제안</Badge> : null}<span>{item.subtitle}</span></small>
+        <small className="workspace-room-preview">{item.lastText}</small>
+        {item.mine ? <small className="workspace-room-action">내 할 일 · {item.action.label}</small> : null}
+      </span>
       {item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>{item.unread > 9 ? "9+" : item.unread}</b> : null}
     </button>
     <button type="button" className="chat-pin" aria-pressed={pinned} aria-label={pinned ? `고정 해제: ${item.title}` : `고정하기: ${item.title}`} onClick={() => onTogglePin(item.id)}><PinIcon /></button>
@@ -288,65 +297,88 @@ export function useThreadId() {
   return threadId;
 }
 
-const SECTION_TITLES: Record<ChatSectionKey, string> = { mine: "내 차례", progressing: "진행 중", pending: "검토 대기", history: "종료" };
+const SECTION_TITLES: Record<ChatSectionKey, string> = { before: "PPL 전", during: "PPL 중", history: "지난 대화" };
 const PINNED_TITLE = "고정됨";
 
-/** 고정+상태 섹션별로 묶는다. 핀은 고정됨에만 단일 소속되고, 검토 대기 안에서는 수락 전 역제안을 뒤에 둔다. */
-function groupChatItems(items: RoomItem[], side: Side, pinnedIds: string[]): { pinned: RoomItem[] } & Record<ChatSectionKey, RoomItem[]> {
+/** 고정 대화는 단일 소속으로 맨 위에 둔다. 각 구분 안은 최근 활동순이다. */
+function groupChatItems(items: RoomItem[], pinnedIds: string[]): { pinned: RoomItem[] } & Record<ChatSectionKey, RoomItem[]> {
   const pinnedSet = new Set(pinnedIds);
-  const grouped: { pinned: RoomItem[] } & Record<ChatSectionKey, RoomItem[]> = { pinned: [], mine: [], progressing: [], pending: [], history: [] };
+  const grouped: { pinned: RoomItem[] } & Record<ChatSectionKey, RoomItem[]> = { pinned: [], before: [], during: [], history: [] };
   for (const item of items) {
     if (pinnedSet.has(item.id)) { grouped.pinned.push(item); continue; }
-    grouped[item.offer ? chatSectionKey(item.offer, item.action.actor, side) : "pending"].push(item);
+    grouped[item.offer ? chatSectionKey(item.offer) : consultationSectionKey(item.campaign?.status || "")].push(item);
   }
   grouped.pinned.sort(byRecent);
-  grouped.mine.sort(byRecent);
-  grouped.progressing.sort(byRecent);
-  grouped.pending.sort((a, b) => Number(isPitch(a)) - Number(isPitch(b)) || byRecent(a, b));
+  grouped.before.sort(byRecent);
+  grouped.during.sort(byRecent);
   grouped.history.sort(byRecent);
   return grouped;
 }
 
 function matchesQuery(item: RoomItem, query: string) {
-  return `${item.title} ${item.subtitle} ${item.stage}`.toLowerCase().includes(query);
+  return `${item.title} ${item.subtitle} ${item.stage} ${item.action.label}`.toLowerCase().includes(query);
 }
 
-/** 좌측 패널의 채팅 목록: 검색 + 상태 그룹 섹션. 방 선택은 앱의 openThread에 위임한다. */
-export function ChatPanelList({ side, offers, currentId, onOpenThread }: { side: Side; offers: Offer[]; currentId: string; onOpenThread: (id: string) => void }) {
+/** 좌측 패널의 채팅 목록: 검색 + PPL 단계 섹션. */
+export function ChatPanelList({ side, offers, campaigns = EMPTY_CAMPAIGNS, csrf, currentId, onOpenThread }: { side: Side; offers: Offer[]; campaigns?: Campaign[]; csrf: string; currentId: string; onOpenThread: (id: string) => void }) {
   const [query, setQuery] = useState("");
-  const [limits, setLimits] = useState<Record<string, number>>({ pinned: SECTION_PAGE_SIZE, mine: SECTION_PAGE_SIZE, progressing: SECTION_PAGE_SIZE, pending: SECTION_PAGE_SIZE, history: SECTION_PAGE_SIZE });
-  const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
-    try {
-      return typeof window === "undefined" ? [] : readPinnedThreads(window.localStorage);
-    } catch {
-      return [];
-    }
-  });
+  const [limits, setLimits] = useState<Record<string, number>>({ pinned: SECTION_PAGE_SIZE, before: SECTION_PAGE_SIZE, during: SECTION_PAGE_SIZE, history: SECTION_PAGE_SIZE });
+  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+  const [pinError, setPinError] = useState("");
+  const pinning = useRef(new Set<string>());
+  const pinVersion = useRef(0);
   const searchRef = useRef<HTMLInputElement>(null);
   /** Escape 판정용 검색어. 신뢰할 수 있는 Escape는 DOM 값을 먼저 비우므로 상태 대신 본다. */
   const queryRef = useRef("");
-  const items = useMemo(() => buildItems(side, offers), [side, offers]);
+  const items = useMemo(() => buildItems(side, offers, campaigns), [side, offers, campaigns]);
   const normalized = query.trim().toLowerCase();
-  const sections = useMemo(() => groupChatItems(normalized ? items.filter(item => matchesQuery(item, normalized)) : items, side, pinnedIds), [items, normalized, side, pinnedIds]);
-  const total = sections.pinned.length + sections.mine.length + sections.progressing.length + sections.pending.length + sections.history.length;
-  const [fold, setFold] = useState<Record<string, boolean>>(() => {
-    const grouped = groupChatItems(items, side, pinnedIds);
-    const anyActive = grouped.pinned.length + grouped.mine.length + grouped.progressing.length + grouped.pending.length > 0;
-    return { pinned: true, mine: true, progressing: true, pending: true, history: !anyActive };
-  });
+  const sections = useMemo(() => groupChatItems(normalized ? items.filter(item => matchesQuery(item, normalized)) : items, pinnedIds), [items, normalized, pinnedIds]);
+  const total = sections.pinned.length + sections.before.length + sections.during.length + sections.history.length;
+  const [fold, setFold] = useState<Record<string, boolean>>({ pinned: true, before: true, during: true, history: false });
 
   function toggleFold(section: string) {
     setFold(previous => ({ ...previous, [section]: !previous[section] }));
   }
 
-  function togglePin(id: string) {
-    const next = togglePinnedThread(pinnedIds, id);
-    setPinnedIds(next);
-    try {
-      writePinnedThreads(window.localStorage, next);
-    } catch {
-      // 저장 차단 환경은 메모리 상태로만 유지한다.
+  useEffect(() => {
+    let active = true;
+    const prefix = side === "business" ? "business" : "matching";
+    async function loadPins() {
+      const version = pinVersion.current;
+      try {
+        const response = await matchingApi<{ pins: string[] }>(`${prefix}/chat-pins/`);
+        const accessible = new Set(items.map(item => item.id));
+        const stored = readPinnedThreads(window.localStorage);
+        const legacy = stored.filter(id => accessible.has(id));
+        for (const thread of legacy) await matchingApi(`${prefix}/chat-pins/`, csrf, { thread, pinned: true });
+        if (stored.length && items.length) {
+          try { window.localStorage.removeItem(PINNED_THREADS_KEY); } catch { /* 서버 고정은 유지한다. */ }
+        }
+        if (active) {
+          if (version === pinVersion.current && pinning.current.size === 0) setPinnedIds([...new Set([...response.pins, ...legacy])]);
+          setPinError("");
+        }
+      } catch {
+        if (active) setPinError("고정 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      }
     }
+    void loadPins();
+    return () => { active = false; };
+  }, [side, csrf, items]);
+
+  async function togglePin(id: string) {
+    if (pinning.current.has(id)) return;
+    const pinned = !pinnedIds.includes(id);
+    pinning.current.add(id);
+    pinVersion.current += 1;
+    setPinnedIds(previous => togglePinnedThread(previous, id));
+    setPinError("");
+    try {
+      await matchingApi(`${side === "business" ? "business" : "matching"}/chat-pins/`, csrf, { thread: id, pinned });
+    } catch (error) {
+      setPinnedIds(previous => togglePinnedThread(previous, id));
+      setPinError((error as Error).message);
+    } finally { pinning.current.delete(id); }
   }
 
   useEffect(() => {
@@ -384,18 +416,18 @@ export function ChatPanelList({ side, offers, currentId, onOpenThread }: { side:
     <div className="chat-search">
       <input ref={searchRef} type="search" role="searchbox" aria-label="채팅 검색" aria-keyshortcuts="Control+k Meta+k" placeholder="채팅 검색" autoComplete="off" value={query} onChange={event => { queryRef.current = event.target.value; setQuery(event.target.value); }} />
     </div>
+    {pinError ? <p className="workspace-list-error" role="alert">{pinError}</p> : null}
     {total ? <>
       <RoomSection title={PINNED_TITLE} items={sections.pinned} currentId={currentId} limit={limits.pinned} open={fold.pinned || searching} pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("pinned")} onMore={() => more("pinned")} />
-      <RoomSection title={SECTION_TITLES.mine} items={sections.mine} currentId={currentId} limit={limits.mine} open={fold.mine || searching} pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("mine")} onMore={() => more("mine")} />
-      <RoomSection title={SECTION_TITLES.progressing} items={sections.progressing} currentId={currentId} limit={limits.progressing} open={fold.progressing || searching} pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("progressing")} onMore={() => more("progressing")} />
-      <RoomSection title={SECTION_TITLES.pending} items={sections.pending} currentId={currentId} limit={limits.pending} open={fold.pending || searching} pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("pending")} onMore={() => more("pending")} />
+      <RoomSection title={SECTION_TITLES.before} items={sections.before} currentId={currentId} limit={limits.before} open={fold.before || searching} pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("before")} onMore={() => more("before")} />
+      <RoomSection title={SECTION_TITLES.during} items={sections.during} currentId={currentId} limit={limits.during} open={fold.during || searching} pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("during")} onMore={() => more("during")} />
       <RoomSection title={SECTION_TITLES.history} items={sections.history} currentId={currentId} limit={limits.history} open={fold.history || searching} emptyText={searching ? undefined : "종료된 협업이 없습니다."} separator pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("history")} onMore={() => more("history")} />
     </> : <p className="workspace-list-empty">{searching ? "검색 결과가 없습니다." : "아직 협업이 없습니다."}</p>}
   </section>;
 }
 
 /** 메인 영역의 채팅방: URL ?thread의 대화를 그리고, 없으면 빈 상태를 둔다. */
-export function ChatMain({ side, offers, csrf, onChanged, onNew, onProfile, onDiscover, onMarket }: { side: Side; offers: Offer[]; csrf: string; onChanged: () => Promise<void>; onNew?: () => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void }) {
+export function ChatMain({ side, offers, campaigns = EMPTY_CAMPAIGNS, csrf, onChanged, onNew, onProfile, onDiscover, onMarket, onOpenRequest }: { side: Side; offers: Offer[]; campaigns?: Campaign[]; csrf: string; onChanged: () => Promise<void>; onNew?: () => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void; onOpenRequest?: (id: string, action?: boolean) => void }) {
   const threadId = useThreadId();
   const [error, setError] = useState("");
   const [cleared, setCleared] = useState("");
@@ -422,7 +454,7 @@ export function ChatMain({ side, offers, csrf, onChanged, onNew, onProfile, onDi
   }, []);
   /** 현재 방이 push로 열린 것인지. 닫기 버튼의 back/replace 판정에 쓴다. */
   const pushedRef = useRef(false);
-  const items = useMemo(() => buildItems(side, offers), [side, offers]);
+  const items = useMemo(() => buildItems(side, offers, campaigns), [side, offers, campaigns]);
   const current = items.find(item => item.id === threadId) || null;
 
   // 스레드가 바뀌면 방별 UI 상태를 초기화한다.
@@ -457,7 +489,7 @@ export function ChatMain({ side, offers, csrf, onChanged, onNew, onProfile, onDi
     notifyThreadChange();
     notifyMenuOpen();
   }
-  const grouped = useMemo(() => groupChatItems(items, side, []), [items, side]);
+  const grouped = useMemo(() => groupChatItems(items, []), [items]);
   const summaryParts = (Object.keys(SECTION_TITLES) as ChatSectionKey[]).filter(key => grouped[key].length).map(key => `${SECTION_TITLES[key]} ${grouped[key].length}개`);
   function openContext(tab = "summary") {
     roomActions.current?.closeDetails();
@@ -468,14 +500,15 @@ export function ChatMain({ side, offers, csrf, onChanged, onNew, onProfile, onDi
     <div className="workspace-main">{error ? <div role="alert" className="notice">{error}</div> : null}{current ? <>
       <div className="chat-main-header">
         <div className="workspace-mobile-back"><button type="button" className="button quiet" onClick={back} aria-label="채팅 목록으로">←</button></div>
-        {current.offer ? <OfferRoomHeader offer={current.offer} side={side} contextOpen={contextOpen} onToggleContext={() => contextOpen ? setContextOpen(false) : openContext()} /> : null}
-        <button type="button" className="button quiet chat-manage-button" aria-label="대화 관리" onClick={() => { setContextOpen(false); roomActions.current?.openAction("manage"); }}>···</button>
+        {current.offer ? <OfferRoomHeader offer={current.offer} side={side} contextOpen={contextOpen} onToggleContext={() => contextOpen ? setContextOpen(false) : openContext()} /> : current.campaign ? <div className="workspace-room-header"><span className="workspace-room-avatar" aria-hidden="true">포</span><span className="workspace-room-identity"><strong>포투런 상담</strong><small>{current.campaign.title || current.campaign.brand} · {current.campaign.status_label}</small></span>{onOpenRequest ? <button type="button" className="button quiet" onClick={() => onOpenRequest(current.campaign!.id)}>의뢰 보기</button> : null}</div> : null}
+        {current.offer ? <button type="button" className="button quiet chat-manage-button" aria-label="대화 관리" onClick={() => { setContextOpen(false); roomActions.current?.openAction("manage"); }}>···</button> : null}
       </div>
       <NextActionCard action={current.action} side={side} onOpen={() => {
+        if (current.campaign) { onOpenRequest?.(current.campaign.id, true); return; }
         if (roomActions.current?.openAction(current.action.key)) return;
         openContext(current.action.key === "approve_schedule" ? "schedule" : "terms");
       }} />
-      {current.offer ? <div className="workspace-offer-room"><CollabRoom actionRef={roomActions} key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged}
+      {current.campaign ? <div className="workspace-offer-room"><ConsultationRoom key={current.campaign.id} campaign={current.campaign} csrf={csrf} onChanged={onChanged} onError={setError} /></div> : current.offer ? <div className="workspace-offer-room"><CollabRoom actionRef={roomActions} key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged}
         draft={drafts.current[current.id]} onDraft={draft => { drafts.current[current.id] = draft; }}
         onCloseContext={() => setContextOpen(false)}
         contextPanel={contextOpen ? { title: "협업 정보", content: <>{error ? <div role="alert" className="notice">{error}</div> : null}<OfferContextPanel key={current.id + contextTab} item={current} side={side} csrf={csrf} onChanged={onChanged} setError={setError} initialTab={contextTab} onDetail={() => setDetail(current.offer || null)} /></> } : undefined}

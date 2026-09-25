@@ -88,6 +88,7 @@ from .models import (
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
+    ChatPin,
     CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
@@ -2005,16 +2006,24 @@ def clear_collaboration(request, channel_id):
     return JsonResponse({"ok": True})
 
 
+ARCHIVED_OFFER_STATUSES = {"DECLINED", "WITHDRAWN", "EXPIRED"}
+
+
+def business_offer_access_q(prefix=""):
+    """광고주가 볼 수 있는 제안. 공유 철회는 종료 후에도 다시 노출하지 않는다."""
+    return (
+        Q(**{f"{prefix}share_consented_at__isnull": False, f"{prefix}status__in": VISIBLE_OFFERS | ARCHIVED_OFFER_STATUSES})
+        | Q(**{f"{prefix}source": "BUSINESS_SOURCED", f"{prefix}status__in": ["SENT", "COUNTER"]})
+    )
+
+
 def get_offer(request, offer_id, side, lock=False):
     query = MatchOffer.objects.select_for_update(of=("self",)) if lock else MatchOffer.objects
     query = query.select_related("campaign__business", "channel__user")
     if side == "business":
         return query.get(
             Q(pk=offer_id, campaign__business__user=request.user)
-            & (
-                Q(status__in=VISIBLE_OFFERS, share_consented_at__isnull=False)
-                | Q(source="BUSINESS_SOURCED", status__in=["SENT", "COUNTER"])
-            )
+            & business_offer_access_q()
         )
     return query.exclude(status="DRAFT").get(pk=offer_id, channel__user=request.user)
 
@@ -2223,10 +2232,7 @@ def offers_view(side):
         if side == "business":
             query = query.filter(
                 Q(campaign__business__user=request.user)
-                & (
-                    Q(status__in=VISIBLE_OFFERS, share_consented_at__isnull=False)
-                    | Q(source="BUSINESS_SOURCED", status__in=["SENT", "COUNTER"])
-                )
+                & business_offer_access_q()
             )
         else:
             query = query.filter(channel__user=request.user).exclude(status="DRAFT")
@@ -2277,6 +2283,67 @@ def offers_view(side):
                 {"has_more": has_more, "limit": limit, "offset": offset}
             )
         return JsonResponse(payload)
+
+    return view
+
+
+def chat_pins_view(side):
+    @surface_api(side)
+    @require_http_methods(["GET", "POST"])
+    def view(request):
+        require_console_access(request.user, side)
+        if request.method == "GET":
+            rows = list(ChatPin.objects.filter(user=request.user).order_by("-created_at"))
+            offer_ids = [row.offer_id for row in rows if row.offer_id]
+            campaign_ids = [row.campaign_id for row in rows if row.campaign_id]
+            offers = MatchOffer.objects.filter(pk__in=offer_ids)
+            if side == "business":
+                offers = offers.filter(campaign__business__user=request.user).filter(business_offer_access_q())
+            else:
+                offers = offers.filter(channel__user=request.user).exclude(status="DRAFT")
+            visible_offers = set(offers.values_list("pk", flat=True))
+            visible_campaigns = (
+                set(Campaign.objects.filter(
+                    pk__in=campaign_ids, business__user=request.user,
+                    mode=Campaign.Mode.OPERATOR,
+                ).exclude(status=Campaign.Status.DRAFT).values_list("pk", flat=True))
+                if side == "business" else set()
+            )
+            return JsonResponse({"pins": [
+                f"offer:{row.offer_id}" if row.offer_id else f"consultation:{row.campaign_id}"
+                for row in rows
+                if row.offer_id in visible_offers or row.campaign_id in visible_campaigns
+            ]})
+
+        data = body(request)
+        thread = data.get("thread")
+        pinned = data.get("pinned")
+        if not isinstance(thread, str) or not isinstance(pinned, bool):
+            raise ValidationError("고정할 대화를 확인해 주세요.")
+        kind, separator, raw_id = thread.partition(":")
+        if not separator or kind not in ("offer", "consultation"):
+            raise ValidationError("고정할 대화를 확인해 주세요.")
+        try:
+            target_id = uuid.UUID(raw_id)
+        except (ValueError, AttributeError):
+            raise ValidationError("고정할 대화를 확인해 주세요.") from None
+        if kind == "offer":
+            offer = get_offer(request, target_id, side)
+            target = {"offer": offer}
+        else:
+            if side != "business":
+                raise ValidationError("상담방을 확인해 주세요.")
+            campaign = Campaign.objects.get(
+                pk=target_id, business__user=request.user, mode=Campaign.Mode.OPERATOR
+            )
+            if campaign.status == Campaign.Status.DRAFT:
+                raise ValidationError("상담방을 확인해 주세요.")
+            target = {"campaign": campaign}
+        if pinned:
+            ChatPin.objects.get_or_create(user=request.user, **target)
+        else:
+            ChatPin.objects.filter(user=request.user, **target).delete()
+        return JsonResponse({"thread": f"{kind}:{target_id}", "pinned": pinned})
 
     return view
 
@@ -3082,10 +3149,8 @@ def _room_updates(offer_id, last_id, user_id, side, session_key):
     # 동의 철회가 위의 권한 검사 직후 커밋돼도 메시지 조회에서 다시 제외한다.
     query = rooms.Message.objects.filter(offer_id=offer_id, id__gt=last_id)
     if side == "business":
-        query = query.filter(
-            offer__campaign__business__user_id=user_id,
-            offer__status__in=VISIBLE_OFFERS,
-            offer__share_consented_at__isnull=False,
+        query = query.filter(offer__campaign__business__user_id=user_id).filter(
+            business_offer_access_q("offer__")
         )
     else:
         query = query.filter(offer__channel__user_id=user_id).exclude(offer__status="DRAFT")

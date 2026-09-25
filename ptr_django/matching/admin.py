@@ -32,6 +32,7 @@ from .models import (
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
+    ChatPin,
     CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
@@ -1099,6 +1100,18 @@ class BlockAdmin(ReadOnlyAdmin):
     @admin.display(description="차단된 회원")
     def blocked_user_link(self, obj):
         return admin_change_link(obj.blocked_user)
+
+
+@admin.register(ChatPin)
+class ChatPinAdmin(ReadOnlyAdmin):
+    list_display = ["user", "target_link", "created_at"]
+    search_fields = ["user__username", "offer__campaign__title", "campaign__title"]
+    list_select_related = ["user", "offer", "campaign"]
+    date_hierarchy = "created_at"
+
+    @admin.display(description="고정 대화")
+    def target_link(self, obj):
+        return admin_change_link(obj.offer or obj.campaign)
 
 
 @admin.register(Report)

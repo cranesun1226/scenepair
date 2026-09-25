@@ -864,14 +864,20 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .workspace-dday { font-size: 10px; font-weight: 600; white-space: nowrap; color: var(--warn); background: var(--warn-soft); padding: 2px 7px; border-radius: 999px; }
 .workspace-dday.urgent { color: var(--danger); background: var(--danger-soft); }
 .workspace-room-copy .status-badge { font-size: 10px; line-height: 1.5; padding: 1px 7px; margin-right: 6px; vertical-align: 1px; }
+.workspace-room-detail { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.workspace-room-detail > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-room-stage { flex: none; max-width: 90px; padding: 1px 5px; border-radius: 5px; background: var(--neutral-soft); color: var(--ink) !important; font-size: 10px !important; }
+.workspace-room-preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-room-action { display: block; color: var(--action) !important; font-weight: 600; }
 .workspace-list-empty { padding: 22px; color: var(--muted); font-size: 13px; }
+.workspace-list-error { margin: 6px 8px; color: var(--danger); font-size: 12px; }
 /* 좌측 패널의 채팅 목록. 검색은 목록 스크롤에 고정한다. */
 .chat-panel { display: flex; flex-direction: column; min-height: 0; }
 .chat-search { position: sticky; top: 0; z-index: 2; padding: 10px 2px 6px; background: var(--sidebar-bg); }
 .chat-search input { width: 100%; min-height: var(--control-height); border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 10px 14px; background: var(--surface); color: var(--ink); font: inherit; }
 .chat-search input::placeholder { color: var(--muted); }
 .chat-search input:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
-/* 접힘 섹션과 핀 버튼. 핀은 호버·포커스·고정 상태에서만 보인다. */
+/* 접힘 섹션과 항상 보이는 핀 버튼. */
 .workspace-fold-toggle { width: 100%; background: none; border: 0; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
 .workspace-fold-toggle:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
 .fold-chevron { margin-left: auto; flex: none; opacity: 0; transition: transform 0.18s ease, opacity 0.18s ease; }
@@ -880,8 +886,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 @media (pointer: coarse) {
   .fold-chevron { opacity: 1; }
 }
-.chat-pin { flex: none; align-self: center; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; }
-.workspace-room-row:hover .chat-pin, .workspace-room-row:focus-within .chat-pin, .chat-pin[aria-pressed="true"] { opacity: 1; }
+.chat-pin { flex: none; align-self: center; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; opacity: 1; }
 .chat-pin:hover { background: var(--neutral-soft); color: var(--ink); }
 .chat-pin:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; opacity: 1; }
 .chat-pin[aria-pressed="true"] { color: var(--action); }

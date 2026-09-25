@@ -17,6 +17,7 @@ urlpatterns = [
     path("companies/<int:business_id>/", views.company_directory_detail),
     path("companies/<int:business_id>/pitch/", views.pitch_company),
     path("offers/", views.offers_view("creator")),
+    path("chat-pins/", views.chat_pins_view("creator")),
     path("offers/<uuid:offer_id>/action/", views.offer_action_view("creator")),
     path("offers/<uuid:offer_id>/schedule/ack/", views.schedule_ack_view("creator")),
     path("offers/<uuid:offer_id>/schedule/propose/", views.schedule_propose_view("creator")),

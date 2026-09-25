@@ -42,22 +42,23 @@ const DONE_CAMPAIGNS = ["CLOSED", "COMPLETED"];
 /** 서버 `matching/discovery.py`와 같은 접촉 중 판정. 화면 뱃지와 목록 제외가 공유한다. */
 export const CLOSED_OFFER_STATUSES = ["DECLINED", "WITHDRAWN", "EXPIRED"];
 export const EXPIRING_OFFER_STATUSES = ["APPLIED", "SENT", "COUNTER", "INTERESTED"];
-/** 조건 확정 이후의 진행 중 상태. 좌측 패널 "진행 중" 섹션이 쓴다. */
-export const PROGRESSING_OFFER_STATUSES = ["SELECTED", "CONFIRMED"];
-
-/** 좌측 패널의 채팅 섹션 키. 내 차례·진행 중·검토 대기·종료 순으로 둔다. */
-export type ChatSectionKey = "mine" | "progressing" | "pending" | "history";
+/** 좌측 패널의 PPL 단계. 고정 대화는 이 단계보다 먼저 표시한다. */
+export type ChatSectionKey = "before" | "during" | "history";
 
 type ChatSectionOfferLike = { status: string; expires_at: string; campaign: { status: string } };
 
-/** 제안을 패널 섹션에 배정한다. 모르는 활성 상태는 검토 대기로 둔다. */
-export function chatSectionKey(offer: ChatSectionOfferLike, actor: string, side: string, now = Date.now()): ChatSectionKey {
+/** 조건 확정 전, 정산 완료 전, 지난 대화로 제안을 배정한다. */
+export function chatSectionKey(offer: ChatSectionOfferLike, now = Date.now()): ChatSectionKey {
   const expiredOffer = EXPIRING_OFFER_STATUSES.includes(offer.status) &&
     new Date(offer.expires_at || 0).getTime() <= now;
   if (DONE_CAMPAIGNS.includes(offer.campaign.status) || CLOSED_OFFER_STATUSES.includes(offer.status) || expiredOffer) return "history";
-  if (actor === side) return "mine";
-  if (PROGRESSING_OFFER_STATUSES.includes(offer.status)) return "progressing";
-  return "pending";
+  return offer.status === "CONFIRMED" ? "during" : "before";
+}
+
+/** 포투런 상담방은 의뢰의 조건 확정과 종료를 기준으로 분류한다. */
+export function consultationSectionKey(status: string): ChatSectionKey {
+  if (DONE_CAMPAIGNS.includes(status)) return "history";
+  return status === "AGREED" ? "during" : "before";
 }
 
 type OfferRefLike = { status: string; expires_at: string };
@@ -71,7 +72,7 @@ export function isOpenOfferRef(ref: OfferRefLike | null | undefined, now = Date.
 
 type PitchOfferLike = { status: string; source: string; expires_at: string; campaign: { status: string } };
 
-/** 수락 전 역제안인지 확인한다. 채팅 목록에서 활성 최하위 그룹으로 묶는다. */
+/** 수락 전 역제안인지 확인한다. */
 export function isPitchPending(offer: PitchOfferLike | null | undefined, now = Date.now()): boolean {
   if (!offer || offer.source !== "CREATOR_PITCHED") return false;
   if (DONE_CAMPAIGNS.includes(offer.campaign.status) || HISTORY_STATUSES.includes(offer.status)) return false;

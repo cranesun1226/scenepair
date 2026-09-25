@@ -1079,3 +1079,30 @@ class Block(models.Model):
                 condition=~Q(user=F("blocked_user")), name="block_not_self"
             ),
         ]
+
+
+class ChatPin(models.Model):
+    """회원별 고정 대화. 정확히 하나의 제안 또는 상담 의뢰를 가리킨다."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_pins"
+    )
+    offer = models.ForeignKey(
+        MatchOffer, null=True, blank=True, on_delete=models.CASCADE, related_name="chat_pins"
+    )
+    campaign = models.ForeignKey(
+        Campaign, null=True, blank=True, on_delete=models.CASCADE, related_name="chat_pins"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "고정 대화"
+        verbose_name_plural = "고정 대화"
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(offer__isnull=False, campaign__isnull=True) | Q(offer__isnull=True, campaign__isnull=False)),
+                name="chat_pin_one_target",
+            ),
+            models.UniqueConstraint(fields=["user", "offer"], condition=Q(offer__isnull=False), name="one_chat_pin_per_offer"),
+            models.UniqueConstraint(fields=["user", "campaign"], condition=Q(campaign__isnull=False), name="one_chat_pin_per_campaign"),
+        ]

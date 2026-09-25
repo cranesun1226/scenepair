@@ -42,6 +42,23 @@ test("mobile chat list, detail, composer, and drawer navigation", async ({ page 
   await expect(page.getByRole("search", { name: "검색 조건" })).toBeVisible();
 });
 
+test("mobile PPL list opens the operator consultation without horizontal overflow", async ({ page }) => {
+  await businessLogin(page);
+  await openMenu(page);
+  const panel = page.getByRole("region", { name: "채팅 목록" });
+  await expect(panel).toContainText("PPL 전");
+  await panel.getByRole("searchbox", { name: "채팅 검색" }).fill("QA 운영 의뢰 · 상담");
+  const row = panel.locator(".workspace-room-row").filter({ hasText: "QA 운영 의뢰 · 상담" });
+  await expect(row).toContainText("내 할 일");
+  await expect(row.getByRole("button", { name: /고정하기/ })).toBeVisible();
+  const widths = await row.evaluate(element => ({ row: element.getBoundingClientRect().width, panel: element.closest(".chat-panel")!.getBoundingClientRect().width }));
+  expect(widths.row).toBeLessThanOrEqual(widths.panel + 1);
+  await row.locator(".workspace-room-item").click();
+  await expect(page.locator(".console-sidebar")).toBeHidden();
+  await expect(page.locator(".chat-main")).toContainText("목표 시청자를 확인해 주세요.");
+  await expectNoHorizontalOverflow(page);
+});
+
 test("mobile chat composer sends a maximum-length multiline message", async ({ page }) => {
   await businessLogin(page);
   await openMenu(page);
