@@ -78,8 +78,10 @@ test("협업 현황 복귀와 간결한 도구 막대를 제공한다", () => {
   assert.match(workspace, /function showOverview\(\)/);
   assert.match(workspace, /url\.searchParams\.delete\("thread"\); url\.searchParams\.delete\("chatView"\)/);
   assert.match(workspace, /className="chat-overview-toolbar"/);
+  assert.doesNotMatch(workspace, /chat-overview-views/);
   assert.doesNotMatch(workspace, /chat-overview-heading/);
   assert.match(globalsCss, /\.chat-overview-toolbar \{/);
+  assert.match(globalsCss, /\.chat-overview-tools \{[^}]*justify-content: flex-start;/);
   assert.match(globalsCss, /\.chat-overview-return \{/);
 });
 

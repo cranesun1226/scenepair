@@ -1,11 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 
-test("협업 현황 보드와 전체 대화에서 검색·고정·상세 이동을 공유한다", async ({ page }) => {
+test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한다", async ({ page }) => {
   await businessLogin(page);
   const overview = page.locator(".chat-overview");
-  await expect(overview.getByRole("tab", { name: "상태별" })).toBeVisible();
+  const overviewSearch = overview.getByRole("searchbox", { name: "협업 현황 검색" });
+  await expect(overviewSearch).toBeVisible();
+  await expect(overview.getByRole("tab", { name: "전체 대화" })).toHaveCount(0);
   await expect(overview.locator(".chat-overview-column")).toHaveCount(3);
+  const positions = await overview.evaluate(node => ({ search: node.querySelector(".chat-overview-tools input")!.getBoundingClientRect().left, board: node.querySelector(".chat-overview-board")!.getBoundingClientRect().left }));
+  expect(Math.abs(positions.search - positions.board)).toBeLessThanOrEqual(1);
   await expect(overview.locator(".chat-overview-column").nth(0)).toContainText("협업 진행 중");
   await expect(overview.locator(".chat-overview-column").nth(1)).toContainText("대화 시작 전");
   await expect(overview.locator(".chat-overview-column").nth(2)).toContainText("지난 대화");
@@ -23,7 +27,7 @@ test("협업 현황 보드와 전체 대화에서 검색·고정·상세 이동�
   await expect(overview.locator(".chat-overview-card:visible").first()).toContainText("읽지 않음");
   await overview.getByRole("button", { name: "읽지 않음", exact: true }).click();
 
-  await overview.getByRole("searchbox", { name: "협업 현황 검색" }).fill("QA 운영 의뢰 · 상담");
+  await overviewSearch.fill("QA 운영 의뢰 · 상담");
   const card = overview.locator(".chat-overview-card").filter({ hasText: "QA 운영 의뢰 · 상담" });
   await expect(card).toContainText("포투런 상담");
   await card.getByRole("button", { name: /고정하기/ }).click();
@@ -32,22 +36,23 @@ test("협업 현황 보드와 전체 대화에서 검색·고정·상세 이동�
   await panel.locator(".workspace-room-row").filter({ hasText: "QA 운영 의뢰 · 상담" }).getByRole("button", { name: /고정 해제/ }).click();
   await expect(card.getByRole("button", { name: /고정하기/ })).toBeVisible();
 
-  await overview.getByRole("tab", { name: "전체 대화" }).click();
-  await expect(page).toHaveURL(/chatView=list/);
-  await overview.locator(".chat-overview-list .chat-overview-card-main").click();
+  await card.locator(".chat-overview-card-main").click();
   await expect(page).toHaveURL(/thread=consultation%3A/);
   await page.goBack();
-  await expect(page.getByRole("tab", { name: "전체 대화" })).toHaveAttribute("aria-selected", "true");
+  await expect(overviewSearch).toHaveValue("QA 운영 의뢰 · 상담");
   await expect(page).not.toHaveURL(/thread=/);
 
-  await page.locator(".chat-overview-list .chat-overview-card-main").click();
+  await card.locator(".chat-overview-card-main").click();
   await page.getByRole("button", { name: "협업 현황으로" }).click();
-  await expect(page.getByRole("tab", { name: "상태별" })).toHaveAttribute("aria-selected", "true");
-  await expect(page).not.toHaveURL(/chatView=/);
+  await expect(overviewSearch).toBeVisible();
   await overview.locator(".chat-overview-card-main").first().click();
   await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "채팅" }).click();
-  await expect(overview.getByRole("tab", { name: "상태별" })).toBeVisible();
+  await expect(overviewSearch).toBeVisible();
   await expect(page).not.toHaveURL(/thread=/);
+
+  await page.goto(`${businessUrl}/?tab=workspace&chatView=list`);
+  await expect(overview.locator(".chat-overview-board")).toBeVisible();
+  await expect(page).not.toHaveURL(/chatView=/);
 });
 
 test("인플루언서 보드는 단계와 직접 링크를 유지한다", async ({ page }) => {
@@ -64,7 +69,7 @@ test("인플루언서 보드는 단계와 직접 링크를 유지한다", async 
   await page.goto(`${creatorUrl}/?tab=workspace&thread=${encodeURIComponent(thread)}`);
   await expect(page.locator(".chat-main-header")).toBeVisible();
   await page.getByRole("button", { name: "협업 현황으로" }).click();
-  await expect(overview.getByRole("tab", { name: "상태별" })).toBeVisible();
+  await expect(overview.locator(".chat-overview-board")).toBeVisible();
 });
 
 test("광고주 채팅은 대화 단계·상담방·서버 고정을 함께 보여준다", async ({ page }) => {

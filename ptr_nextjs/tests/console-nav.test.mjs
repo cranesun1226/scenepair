@@ -70,10 +70,10 @@ test("탭 전환 정리는 대상 탭 소유 선택만 남긴다", () => {
   assert.equal(pruneSelectionsForTab(url, "creator", "market"), false);
 });
 
-test("채팅 탭은 스레드와 보기 선택을 유지하고 의뢰 선택은 지운다", () => {
+test("채팅 탭은 스레드만 유지하고 예전 보기·의뢰 선택은 지운다", () => {
   const url = new URL("https://console.test/?tab=company&thread=offer:1&chatView=list&request=2");
   assert.equal(pruneSelectionsForTab(url, "business", "workspace"), true);
-  assert.equal(url.search, "?tab=company&thread=offer%3A1&chatView=list");
+  assert.equal(url.search, "?tab=company&thread=offer%3A1");
 });
 
 test("레거시 의뢰 탭도 의뢰 선택을 소유한다", () => {
