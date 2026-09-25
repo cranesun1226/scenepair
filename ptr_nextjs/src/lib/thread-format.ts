@@ -55,6 +55,12 @@ export function chatSectionKey(offer: ChatSectionOfferLike, now = Date.now()): C
   return offer.status === "CONFIRMED" ? "during" : "before";
 }
 
+/** 지난 대화의 결과는 캠페인 전체가 아니라 이 제안의 확정 여부로 먼저 가른다. */
+export function offerHistoryResult(offer: { status: string; campaign: { status: string } }): "완료" | "중단" | "무산" {
+  if (offer.status !== "CONFIRMED") return "무산";
+  return offer.campaign.status === "COMPLETED" ? "완료" : "중단";
+}
+
 /** 포투런 상담방은 의뢰의 조건 확정과 종료를 기준으로 분류한다. */
 export function consultationSectionKey(status: string): ChatSectionKey {
   if (DONE_CAMPAIGNS.includes(status)) return "history";

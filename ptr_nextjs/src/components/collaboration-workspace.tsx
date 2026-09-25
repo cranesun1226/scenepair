@@ -5,7 +5,7 @@ import { number, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Campaign, type Consultation, type NextAction, type Offer, type RoomMessage, type SchedulePlan } from "@/lib/matching-api";
 import { validateScheduleInput } from "@/lib/safety";
 import { feeRangeLabel } from "@/lib/matching-options";
-import { EXPIRING_OFFER_STATUSES, chatSectionKey, consultationSectionKey, dDay, offerStage, timeAgo, type ChatSectionKey, type StageTone } from "@/lib/thread-format";
+import { EXPIRING_OFFER_STATUSES, chatSectionKey, consultationSectionKey, dDay, offerHistoryResult, offerStage, timeAgo, type ChatSectionKey, type StageTone } from "@/lib/thread-format";
 import { PINNED_THREADS_KEY, readPinnedThreads, togglePinnedThread } from "@/lib/chat-pins";
 import { CollabRoom, type CollabRoomActions, type RoomDraft } from "./collab-room";
 import { OfferCard, creatorFeeSummary } from "./matching-shared";
@@ -36,7 +36,7 @@ function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = []): Ro
     const stage = offerStage(offer.status);
     const section = chatSectionKey(offer);
     const due = section === "history" ? null : dDay(offer.next_action.due_at || (EXPIRING_OFFER.includes(offer.status) ? offer.expires_at : null));
-    const result = section === "history" ? offer.campaign.status === "COMPLETED" ? "완료" : offer.status === "CONFIRMED" ? "중단" : "무산" : "";
+    const result = section === "history" ? offerHistoryResult(offer) : "";
     return {
       id: `offer:${offer.id}`, offer,
       title: side === "business" ? offer.channel_title : offer.campaign.brand,

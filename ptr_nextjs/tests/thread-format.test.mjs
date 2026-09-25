@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatSectionKey, consultationSectionKey, dDay, isOpenOfferRef, isPitchPending, offerStage, timeAgo } from "../src/lib/thread-format.ts";
+import { chatSectionKey, consultationSectionKey, dDay, isOpenOfferRef, isPitchPending, offerHistoryResult, offerStage, timeAgo } from "../src/lib/thread-format.ts";
 
 const NOW = new Date("2026-09-18T12:00:00+09:00").getTime();
 
@@ -44,7 +44,7 @@ test("응답 기한을 D-day 뱃지로 표시한다", () => {
   assert.equal(dDay("not-a-date", NOW), null);
 });
 
-test("수락 전 역제안만 채팅 최하위 그룹으로 묶는다", () => {
+test("수락 전 역제안을 판정한다", () => {
   const live = { status: "APPLIED", source: "CREATOR_PITCHED", expires_at: new Date(NOW + 86_400_000).toISOString(), campaign: { status: "RECEIVED" } };
   assert.equal(isPitchPending(live, NOW), true);
   assert.equal(isPitchPending({ ...live, status: "INTERESTED" }, NOW), true);
@@ -54,6 +54,14 @@ test("수락 전 역제안만 채팅 최하위 그룹으로 묶는다", () => {
   assert.equal(isPitchPending({ ...live, expires_at: new Date(NOW - 1000).toISOString() }, NOW), false);
   assert.equal(isPitchPending({ ...live, campaign: { status: "CLOSED" } }, NOW), false);
   assert.equal(isPitchPending(null, NOW), false);
+});
+
+test("캠페인이 완료돼도 거절된 개별 제안은 무산으로 구분한다", () => {
+  const result = (status, campaign) => offerHistoryResult({ status, campaign: { status: campaign } });
+  assert.equal(result("CONFIRMED", "COMPLETED"), "완료");
+  assert.equal(result("CONFIRMED", "CLOSED"), "중단");
+  assert.equal(result("DECLINED", "COMPLETED"), "무산");
+  assert.equal(result("EXPIRED", "COMPLETED"), "무산");
 });
 
 test("제안은 조건 확정 전·PPL 중·지난 대화로 배정한다", () => {
