@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { message, number, type Report, type Row } from "@/lib/creator-api";
+import { dateLabel, message, number, type Report, type Row } from "@/lib/creator-api";
 import { ageGroupLabel, countryLabel, deviceLabel, genderLabel } from "@/lib/creator-labels";
 import { SectionHeader, Segmented } from "./ui";
 
@@ -68,11 +68,11 @@ export function DailyChart({ report }: { report?: Report }) {
     const nearest = values.reduce((best, row, index) => Math.abs(x(row.day) - chartX) < Math.abs(x(values[best].day) - chartX) ? index : best, 0);
     setActiveDay(values[nearest].day);
   }
-  return <section className="report-section"><SectionHeader title="일별 추이" description="차트에서 날짜를 선택하면 해당 날짜의 값을 볼 수 있습니다." />
+  return <section className="report-section daily-chart-section"><SectionHeader title="일별 추이" description="차트에서 날짜별 수치를 확인하세요." />
     <Segmented label="추이 지표" value={metric} onChange={setMetric} options={chartMetrics.map(item => ({ value: item.value, label: item.label }))} />{report?.status !== "EMPTY_OR_LIMITED" ? <ReportNote report={report} /> : null}
     {values.length ? <>
-      <p className="chart-readout"><span>{active.day}</span><strong>{selected.label} {number(active.value, 1)}{selected.unit}</strong></p>
-      <svg className="trend-chart trend-chart--interactive" viewBox="0 0 770 210" role="slider" tabIndex={0} aria-label={`일별 ${selected.label} 날짜 선택`} aria-description="마우스나 터치로 날짜를 선택하고, 좌우 방향키로 날짜를 이동합니다." aria-valuemin={1} aria-valuemax={values.length} aria-valuenow={selectedIndex + 1} aria-valuetext={`${active.day} ${number(active.value, 1)}${selected.unit}`} onPointerMove={selectPointerDay} onPointerDown={selectPointerDay} onKeyDown={event => {
+      <p className="chart-readout"><span>{dateLabel(active.day)}</span><strong>{selected.label} {number(active.value, 1)}{selected.unit}</strong></p>
+      <svg className="trend-chart trend-chart--interactive" viewBox="0 0 770 210" role="slider" tabIndex={0} aria-label={`일별 ${selected.label} 날짜 선택`} aria-description="마우스나 터치로 날짜를 선택하고, 좌우 방향키로 날짜를 이동합니다." aria-valuemin={1} aria-valuemax={values.length} aria-valuenow={selectedIndex + 1} aria-valuetext={`${dateLabel(active.day)} ${number(active.value, 1)}${selected.unit}`} onPointerMove={selectPointerDay} onPointerDown={selectPointerDay} onKeyDown={event => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
         event.preventDefault();
         const next = event.key === "Home" ? 0 : event.key === "End" ? values.length - 1 : Math.max(0, Math.min(values.length - 1, selectedIndex + (event.key === "ArrowRight" ? 1 : -1)));
@@ -122,11 +122,11 @@ export function AudienceReports({ reports }: { reports: Record<string, Report> }
     {!hasCountries && countries && !["AVAILABLE", "EMPTY_OR_LIMITED"].includes(countries.status) ? <ReportNote report={countries} /> : null}
     {!hasDemographics && !hasCountries && hasDevices ? deviceTable : null}
     {hasDemographics || hasCountries ? <div className="audience-report-grid">
-    {hasDemographics ? <section className="report-section"><SectionHeader title="시청자 연령·성별" description="YouTube 로그인 시청자 비율 · 전체 시청자 구성을 뜻하지 않습니다." /><div className="audience-composition">{([
+    {hasDemographics ? <section className="report-section"><SectionHeader title="시청자 연령·성별" description="YouTube 로그인 시청자 기준" /><div className="audience-composition">{([
         ["연령", demographicTotals(demographics.rows, "ageGroup"), ageGroupLabel],
         ["성별", demographicTotals(demographics.rows, "gender"), genderLabel],
       ] as const).map(([heading, totals, label]) => <div key={heading}><h3>{heading}</h3>{totals.map(([key, value]) => <div className="audience-composition-row" key={key}><span>{label(key)}</span><div className="audience-composition-track"><span style={{ width: `${Math.max(0, Math.min(100, value))}%` }} /></div><strong>{number(value, 1)}%</strong></div>)}</div>)}</div></section> : null}
-    {hasCountries ? <ReportTable title="국가별 조회수" note="사람 수나 국적이 아닌 국가별 조회 횟수입니다." report={countries} columns={[{ key: "country", title: "국가", format: countryLabel }, { key: "views", title: "조회수", format: count }]} /> : null}
+    {hasCountries ? <ReportTable title="국가별 조회수" note="조회 발생 국가 기준" report={countries} columns={[{ key: "country", title: "국가", format: countryLabel }, { key: "views", title: "조회수", format: count }]} /> : null}
     </div> : null}
     {hasDemographics || hasCountries || !hasDevices ? deviceTable : null}
   </>;

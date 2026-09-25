@@ -30,7 +30,7 @@ function comparisonLabel(current: Row | undefined, previous: Row | undefined, ke
   return `전기 대비 ${sign}${formatter(Math.abs(delta))}${percent}`;
 }
 
-export function PerformanceReports({ reports, period, videos, onOpenVideos }: { reports: Record<string, Report>; period: number; videos: Video[]; onOpenVideos: () => void }) {
+export function PerformanceReports({ reports, videos, onOpenVideos }: { reports: Record<string, Report>; videos: Video[]; onOpenVideos: () => void }) {
   const summary = reports.summary?.rows[0];
   const gained = summary?.subscribersGained;
   const lost = summary?.subscribersLost;
@@ -44,22 +44,21 @@ export function PerformanceReports({ reports, period, videos, onOpenVideos }: { 
     { title: "순증 구독자", value: number(net), unit: "명", comparison: comparisonLabel(summary, previous, "subscribersNet", value => `${number(value)}명`), detail: gained == null || lost == null ? null : `증가 ${number(gained)}명 · 감소 ${number(lost)}명` },
   ];
   return <>
-    {reports.summary?.comparison ? <p className="comparison-period">직전 동기간 비교 · {reports.summary.comparison.start}–{reports.summary.comparison.end}</p> : null}
+    {reports.summary?.comparison ? <p className="comparison-period">이전 같은 기간 대비</p> : null}
     <div className="metric-grid">{metrics.map(item => <div className="metric" key={item.title}><span>{item.title}</span><strong>{item.value}<small>{item.unit}</small></strong>{item.comparison ? <span className="metric-comparison">{item.comparison}</span> : null}{"detail" in item && item.detail ? <span className="metric-detail">{item.detail}</span> : null}</div>)}</div>
     <ReportNote report={reports.summary} />
     <div className="performance-main-grid">
       <DailyChart report={reports.daily} />
-      <section className="report-section top-videos-section"><SectionHeader title="이 기간 상위 영상" description={`선택한 ${period}일 조회수 순 · 상위 5개`} actions={<button className="button quiet" type="button" onClick={onOpenVideos}>공개 영상 목록</button>} /><ReportNote report={reports.top_videos} />
+      <section className="report-section top-videos-section"><SectionHeader title="이 기간 상위 영상" description="조회수 상위 5개" actions={<button className="button quiet" type="button" onClick={onOpenVideos}>공개 영상 목록</button>} /><ReportNote report={reports.top_videos} />
       {topRows.length ? <ol className="top-videos-list">{topRows.slice(0, 5).map((row, index) => {
         const id = String(row.video || "");
         const video = videos.find(item => item.youtube_id === id);
         const title = video?.title || row.title || "정보를 확인할 수 없는 영상";
-        const published = video?.published_at || row.published_at;
-        return <li key={`${id}-${index}`}><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`} target="_blank" rel="noreferrer" onClick={() => channelEvent("channel_video_opened", { source: "top" })}>{title} ↗</a><span className="top-video-meta">기간 조회수 <strong>{number(row.views)}회</strong> · 평균 시청 {formatDuration(row.averageViewDuration)}{published ? ` · 게시 ${String(published).slice(0, 10)}` : ""}</span></li>;
+        return <li key={`${id}-${index}`}><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`} target="_blank" rel="noreferrer" onClick={() => channelEvent("channel_video_opened", { source: "top" })}>{title} ↗</a><span className="top-video-meta">기간 조회수 <strong>{number(row.views)}회</strong> · 평균 시청 {formatDuration(row.averageViewDuration)}</span></li>;
       })}</ol> : <p className="report-note">선택 기간에 제공된 상위 영상 데이터가 없습니다.</p>}
       </section>
     </div>
-    <section className="report-section response-section"><SectionHeader title="시청과 반응" description="유효 조회수는 첫 프레임을 넘어 시청했거나 클릭·탭해 재생된 횟수이며, 고유 시청자 수가 아닙니다." /><dl className="secondary-metrics">{[
+    <section className="report-section response-section"><SectionHeader title="시청과 반응" description="유효 조회수: 첫 프레임을 넘겨 시청했거나 직접 재생한 횟수" /><dl className="secondary-metrics">{[
       ["유효 조회수", "engagedViews", "회"], ["평균 시청 비율", "averageViewPercentage", "%"], ["좋아요", "likes", "개"], ["댓글", "comments", "개"], ["공유", "shares", "회"],
     ].map(([title, key, unit]) => <div key={key}><dt>{title}</dt><dd>{number(summary?.[key], 1)} {unit}</dd></div>)}</dl></section>
     <div className="performance-breakdown-grid">

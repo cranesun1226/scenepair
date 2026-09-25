@@ -19,7 +19,7 @@ test("인플루언서 대시보드는 모바일 우선으로 쌓인다", () => {
   assert.match(globalsCss, /\.channel-navigation \{ display: flex; flex-direction: column;/);
   assert.match(globalsCss, /@media \(min-width: 800px\) \{[\s\S]*?\.metric-grid \{ grid-template-columns: repeat\(4, 1fr\);/);
   assert.match(globalsCss, /@media \(min-width: 1150px\) \{[\s\S]*?\.report-grid \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
-  assert.match(globalsCss, /@media \(min-width: 641px\) \{[\s\S]*?\.channel-manage-row \{ flex-direction: row;/);
+  assert.match(globalsCss, /\.channel-manage-row \{ display: flex; flex-direction: column;/);
 });
 
 test("인플루언서 탐색·매칭 카드는 좁은 화면에서 한 열로 둔다", () => {
@@ -45,17 +45,17 @@ test("인플루언서 화면은 공용 머리말·빈 상태를 재사용한다"
     const source = read(file);
     assert.match(source, /EmptyState/, `${file}에 EmptyState가 없다`);
   }
-  for (const file of ["src/components/creator-app.tsx", "src/components/creator-reports.tsx", "src/components/creator-matching.tsx"]) {
+  for (const file of ["src/components/creator-reports.tsx", "src/components/creator-matching.tsx"]) {
     const source = read(file);
     assert.match(source, /SectionHeader/, `${file}에 SectionHeader가 없다`);
   }
   assert.match(read("src/components/creator-reports.tsx"), /className="report-section"/);
   const matching = read("src/components/creator-matching.tsx");
   assert.match(matching, /matching\/channels\/.*\/profile\/save\//);
-  assert.match(matching, /matching\/channels\/.*\/profile\/clear\//);
   assert.match(matching, /PplPriceRows/);
-  assert.match(matching, /탐색에서 숨기기/);
-  assert.match(matching, /조건 삭제·미확정 공유 철회/);
+  assert.doesNotMatch(matching, /profile\/visibility\//);
+  assert.doesNotMatch(matching, /profile\/clear\//);
+  assert.doesNotMatch(matching, /탐색에서 숨기기|조건 삭제·미확정 공유 철회/);
   assert.doesNotMatch(matching, /이 채널로 브랜드 매칭에 참여/);
   assert.doesNotMatch(matching, /role="switch"/);
 });
