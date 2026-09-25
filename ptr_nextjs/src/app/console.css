@@ -365,18 +365,12 @@
   padding: 20px 16px 64px;
 }
 
-.console-content--wide {
-  max-width: 1200px;
-  padding: 14px 12px 40px;
-}
-
-/* 인플루언서의 모든 메인 화면은 같은 본문 프레임을 사용한다. */
-.console[data-console-role="creator"] .console-content {
-  max-width: 1120px;
+/* 로그인한 세 탭의 본문은 인플루언서 콘솔과 같은 여백을 사용한다. */
+.console-content--uniform {
   padding: 24px 16px 64px;
 }
 
-.console[data-console-role="creator"] .console-content:has(> .chat-main) {
+.console-content:has(> .chat-main) {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -384,7 +378,7 @@
 }
 
 @media (min-width: 640px) and (max-width: 920px) {
-  .console[data-console-role="creator"] .console-content {
+  .console-content--uniform {
     padding-inline: 24px;
   }
 }
@@ -394,15 +388,7 @@
     padding: 40px 40px 64px;
   }
 
-  .console-content--wide {
-    padding: 24px 32px 48px;
-  }
-
-  .console[data-console-role="creator"] .console-content {
-    padding: 40px 40px 64px;
-  }
-
-  .console[data-console-role="creator"] .console-content:has(> .chat-main) {
+  .console-content:has(> .chat-main) {
     padding-bottom: 0;
   }
 }
@@ -579,12 +565,6 @@
 
 .console a {
   text-underline-offset: 3px;
-}
-
-@media (min-width: 921px) {
-  .console-content--wide .collaboration-workspace {
-    min-height: max(560px, calc(100dvh - 240px));
-  }
 }
 
 .console-scrim {

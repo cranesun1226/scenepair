@@ -213,24 +213,26 @@ export function CreatorChannelList({ campaigns, csrf, onChanged, onOpenThread }:
 
   const visible = legacyRow && !rows.some(row => row.channel_id === legacyRow.channel_id) ? [legacyRow, ...rows] : rows;
   const campaignAudience = parseAudience(campaigns.find(item => item.id === campaignId)?.audience || "");
+  const extraFilterCount = Number(!!feeFilter.min || !!feeFilter.max) + Number(hideContacted) + Number(targetAges.length > 0) + Number(targetGender !== "all");
   return <section ref={sectionRef} className="creator-market directory" aria-label="탐색">
-    <SectionHeader title="인플루언서 탐색" description="협업 조건과 시청자 구성을 비교해 캠페인에 맞는 채널을 찾으세요." />
+    <SectionHeader title="인플루언서 탐색" />
     <div className="directory-target-controls">
       <Chips label="PPL 유형" options={PPL_TYPES} values={pplFilter} onChange={value => { setPplFilter(value); resetPage(); }} />
-      {analyticsEnabled ? <>
-        <div className="chip-field"><span className="chip-label">목표 연령 · 18세 이상</span><div className="chip-group">{AUDIENCE_AGE_OPTIONS.map(age => <button key={age.value} type="button" className={targetAges.includes(age.value) ? "chip active" : "chip"} aria-pressed={targetAges.includes(age.value)} onClick={() => { setTargetAges(previous => previous.includes(age.value) ? previous.filter(item => item !== age.value) : [...previous, age.value]); resetPage(); }}>{age.label}</button>)}</div></div>
-        <Select id="discovery-target-gender" label="목표 성별" value={targetGender} onChange={value => { setTargetGender(value); resetPage(); }} options={[{ value: "all", label: "전체" }, { value: "female", label: "여성" }, { value: "male", label: "남성" }]} />
-        {campaignId && (campaignAudience.legacy ? <p className="directory-target-note">이 캠페인의 기존 연령 구간은 분석 구간과 다릅니다. 위에서 목표 연령을 다시 선택해 주세요.</p> : campaignAudience.ages.length ? <button type="button" className="button quiet" onClick={() => { setTargetAges(AUDIENCE_AGE_OPTIONS.filter(age => campaignAudience.ages.includes(age.label)).map(age => age.value)); setTargetGender(campaignAudience.gender === "여성" ? "female" : campaignAudience.gender === "남성" ? "male" : "all"); resetPage(); }}>캠페인 타깃 적용</button> : null)}
-        <p className="directory-target-note">연령을 선택하면 로그인 시청자 비중과 타깃 CPV 추정치를 비교할 수 있습니다.</p>
-      </> : null}
     </div>
     <form className="market-filters" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
-      <div className="market-keyword-search"><label className="filter-keyword">검색<input value={keyword} maxLength={120} onChange={event => setKeyword(event.target.value)} placeholder="채널명" /></label><button className="button quiet" type="submit">검색</button></div>
-      <details className="market-filter-options"><summary className="button quiet">추가 필터{Number(!!feeFilter.min || !!feeFilter.max) + Number(hideContacted) ? ` · ${Number(!!feeFilter.min || !!feeFilter.max) + Number(hideContacted)}개 적용` : ""}</summary>
-        <div className="market-filter-body"><FeeRangePicker label="희망 보수" value={feeFilter} resetLabel="전체" onChange={value => { setFeeFilter(value); resetPage(); }} />
+      <div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">검색</span><input value={keyword} maxLength={120} onChange={event => setKeyword(event.target.value)} placeholder="채널명" /></label><button className="button quiet" type="submit">검색</button></div>
+      <details className="market-filter-options"><summary className="button quiet">추가 필터{extraFilterCount ? ` · ${extraFilterCount}개 적용` : ""}</summary>
+        <div className="market-filter-body">
+          {analyticsEnabled ? <div className="directory-audience-filters">
+            <div className="chip-field"><span className="chip-label">목표 연령 · 18세 이상</span><div className="chip-group">{AUDIENCE_AGE_OPTIONS.map(age => <button key={age.value} type="button" className={targetAges.includes(age.value) ? "chip active" : "chip"} aria-pressed={targetAges.includes(age.value)} onClick={() => { setTargetAges(previous => previous.includes(age.value) ? previous.filter(item => item !== age.value) : [...previous, age.value]); resetPage(); }}>{age.label}</button>)}</div></div>
+            <Select id="discovery-target-gender" label="목표 성별" value={targetGender} onChange={value => { setTargetGender(value); resetPage(); }} options={[{ value: "all", label: "전체" }, { value: "female", label: "여성" }, { value: "male", label: "남성" }]} />
+            {campaignId && (campaignAudience.legacy ? <p className="directory-target-note">이 캠페인의 기존 연령 구간은 분석 구간과 다릅니다. 위에서 목표 연령을 다시 선택해 주세요.</p> : campaignAudience.ages.length ? <button type="button" className="button quiet" onClick={() => { setTargetAges(AUDIENCE_AGE_OPTIONS.filter(age => campaignAudience.ages.includes(age.label)).map(age => age.value)); setTargetGender(campaignAudience.gender === "여성" ? "female" : campaignAudience.gender === "남성" ? "male" : "all"); resetPage(); }}>캠페인 타깃 적용</button> : null)}
+            <p className="directory-target-note">연령을 선택하면 로그인 시청자 비중과 타깃 CPV 추정치를 비교할 수 있습니다.</p>
+          </div> : null}
+          <FeeRangePicker label="희망 보수" value={feeFilter} resetLabel="전체" onChange={value => { setFeeFilter(value); resetPage(); }} />
           <label className="consent"><input type="checkbox" className="check" checked={hideContacted} onChange={event => { setHideContacted(event.target.checked); resetPage(); }} /><span>제안 진행 중 제외</span></label>
         </div></details>
-      <Select id="discovery-ordering" label="정렬" value={ordering.startsWith("target_") && !targetSelectionReady ? "updated" : ordering} onChange={value => { setOrdering(value); resetPage(); }} options={availableOrderings} />
+      <Select id="discovery-ordering" label="정렬" hideLabel value={ordering.startsWith("target_") && !targetSelectionReady ? "updated" : ordering} onChange={value => { setOrdering(value); resetPage(); }} options={availableOrderings} />
       {proposable.length > 1 ? <Select id="discovery-campaign" label="제안 기준 캠페인" value={campaignId} onChange={value => { setCampaignId(value); resetPage(); }} options={proposable.map(item => ({ value: item.id, label: item.title || item.brand }))} /> : null}
     </form>
     {error && !selected ? <div role="alert" className="notice">{error}</div> : null}

@@ -77,7 +77,7 @@ export function Segmented<T extends string | number>({ label, options, value, on
 
 type SelectOption = { value: string; label: ReactNode; hint?: string };
 
-export function Select({ id, label, inlineLabel, value, options, onChange, disabled, placeholder = "선택하세요" }: { id?: string; label?: string; inlineLabel?: string; value: string; options: SelectOption[]; onChange: (value: string) => void; disabled?: boolean; placeholder?: string }) {
+export function Select({ id, label, hideLabel = false, inlineLabel, value, options, onChange, disabled, placeholder = "선택하세요" }: { id?: string; label?: string; hideLabel?: boolean; inlineLabel?: string; value: string; options: SelectOption[]; onChange: (value: string) => void; disabled?: boolean; placeholder?: string }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const root = useRef<HTMLDivElement>(null);
@@ -132,7 +132,7 @@ export function Select({ id, label, inlineLabel, value, options, onChange, disab
       </li>)}
     </ul> : null}
   </div>;
-  return label ? <div className="select-field"><span className="select-label" id={labelId}>{label}</span>{control}</div> : control;
+  return label ? <div className="select-field"><span className={hideLabel ? "select-label sr-only" : "select-label"} id={labelId}>{label}</span>{control}</div> : control;
 }
 
 export function InfoTip({ label = "안내", children }: { label?: string; children: ReactNode }) {

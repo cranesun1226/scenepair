@@ -64,8 +64,9 @@
 .market-detail .matching-form { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
 .market-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 12px; font-size: 13px; }
 .directory-list { gap: 12px; }
-.directory-target-controls { display: grid; gap: 16px; padding: 20px; margin: 18px 0 20px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
-.directory-target-controls .select-field { max-width: 240px; }
+.directory-target-controls { padding: 14px 16px; margin: 0 0 20px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.directory-audience-filters { grid-column: 1 / -1; display: grid; gap: 14px; min-width: 0; }
+.directory-audience-filters .select-field { max-width: 240px; }
 .directory-target-note { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .directory-decision { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
 .directory-decision > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; background: var(--neutral-soft); border-radius: var(--radius-md); }
@@ -93,7 +94,7 @@
 .analytics-optin { align-items: flex-start; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); line-height: 1.6; }
 .analytics-consent-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 0; font-size: 14px; }
 @media (max-width: 600px) {
-  .directory-target-controls { padding: 16px; }
+  .directory-target-controls { padding: 14px 16px; }
   .directory-decision { grid-template-columns: 1fr 1fr; }
   .directory-decision > div:first-child { grid-column: 1 / -1; }
   .directory-decision strong, .directory-decision b { font-size: 15px; }
@@ -380,12 +381,6 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 @media (min-width: 640px) {
   .creator-market > .section-header .button { width: auto; }
 }
-.request-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin: 0 0 14px; }
-.request-list-head p { margin: 0; flex: 1 1 220px; }
-.request-list-head .button { flex-shrink: 0; width: 100%; }
-@media (min-width: 640px) {
-  .request-list-head .button { width: auto; }
-}
 .connect-panel { padding: 24px 20px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .connect-panel h2 { margin: 0 0 16px; font-size: 22px; letter-spacing: -.03em; }
 @media (min-width: 640px) {
@@ -650,6 +645,7 @@ input[type="checkbox"].check:focus-visible { outline: 2px solid var(--action); o
 .select-option.active { background: var(--neutral-soft); }
 .select-option.selected { color: var(--action); font-weight: 650; }
 .select-field .select-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.select-field .select-label.sr-only { margin: -1px; }
 /* 커스텀 컨트롤: 세그먼트 */
 .segmented { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .segmented-label { font-size: 13px; font-weight: 600; }
@@ -1006,10 +1002,10 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .schedule-rows dd { margin: 0; text-align: right; }
 .workspace-context-section summary { font-size: 12px; cursor: pointer; }
 .collaboration-workspace.overview-mode { width: 100%; max-width: 1500px; }
-.chat-overview { container-type: inline-size; width: 100%; min-width: 0; padding: clamp(12px, 1.5vw, 20px) clamp(16px, 2.5vw, 36px) 28px; }
-.console[data-console-role="creator"] .chat-overview { padding: 0 0 64px; }
-.console[data-console-role="creator"] .chat-overview > .section-header { margin-bottom: 24px; }
+.chat-overview { container-type: inline-size; width: 100%; min-width: 0; padding: 0 0 64px; }
+.chat-overview > .section-header { margin-bottom: 24px; }
 .console[data-console-role="creator"] .creator-market > .section-header { margin-bottom: 24px; }
+.console[data-console-role="business"] .creator-market.directory > .section-header { margin-bottom: 24px; }
 .console[data-console-role="creator"] .creator-channel-view .channel-summary { margin-bottom: 24px; padding-bottom: 0; }
 .chat-overview-toolbar { margin-bottom: 16px; }
 .chat-overview-tools { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; min-width: 0; gap: 8px; }
@@ -1069,9 +1065,12 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
   .channel-navigation { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px; }
 }
 .creator-channel-view .channel-summary { padding-bottom: 14px; margin-bottom: 0; border-bottom: 0; }
-.creator-channel-view .channel-navigation { border-bottom: 1px solid var(--line); margin-bottom: 18px; }
-.creator-channel-view .channel-navigation .tabs { gap: 24px; }
-.creator-channel-view .channel-navigation .tabs button { min-height: 44px; padding: 10px 2px; }
+.creator-channel-view .channel-navigation, .business-channel-view .channel-navigation { border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+.creator-channel-view .channel-navigation .tabs, .business-channel-view .channel-navigation .tabs { gap: 24px; }
+.creator-channel-view .channel-navigation .tabs button, .business-channel-view .channel-navigation .tabs button { min-height: 44px; padding: 10px 2px; }
+.business-channel-view .channel-summary { padding-bottom: 14px; margin-bottom: 0; border-bottom: 0; }
+.business-summary .channel-meta { margin-top: 10px; }
+.business-verification-note { margin: 0 0 20px; }
 .channel-manage-panel { min-width: 0; }
 .channel-manage-primary { padding-top: 8px; }
 .channel-manage-primary .channel-identity { gap: 12px; }
@@ -1230,7 +1229,6 @@ dialog::backdrop { background: transparent; }
 }
 
 .market-filters[hidden] { display: none; }
-.console[data-console-role="creator"] .creator-market .market-filters > .select-field > .select-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .market-filter-options { flex: 0 1 auto; order: 2; min-width: 0; }
 .market-filter-options > summary { min-width: 88px; padding-right: 32px; }
 .market-filter-options[open] { flex-basis: 100%; }
@@ -1240,4 +1238,26 @@ dialog::backdrop { background: transparent; }
 .market-filter-body .chip-field > .small-muted { margin: 0; }
 @media (min-width: 921px) {
   .market-filter-body { grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr); }
+}
+
+/* 광고주 의뢰는 본문 가용 폭에 맞춰 목록·상세를 나눈다. */
+.business-requests { container: business-requests / inline-size; }
+.business-requests > .section-header { margin-bottom: 24px; }
+.business-requests .market-layout { display: block; }
+.business-requests .market-layout > .market-list { position: static; max-height: none; overflow: visible; }
+.business-requests .market-layout > .market-detail { display: none; }
+.business-requests.market-detail-open .market-layout > .market-list { display: none; }
+.business-requests.market-detail-open .market-layout > .market-detail { display: block; }
+.business-requests .market-layout .market-back { display: inline-flex; }
+@media (max-width: 1199px) {
+  .business-requests.market-detail-open > .section-header { display: none; }
+}
+@media (min-width: 921px) {
+  @container business-requests (min-width: 840px) {
+    .business-requests .market-layout { display: grid; grid-template-columns: minmax(280px, 320px) minmax(0, 1fr); gap: 24px; align-items: start; }
+    .business-requests .market-layout > .market-list,
+    .business-requests.market-detail-open .market-layout > .market-list { display: flex; position: sticky; top: 76px; max-height: calc(100dvh - 160px); overflow-y: auto; }
+    .business-requests .market-layout > .market-detail { display: block; }
+    .business-requests .market-layout .market-back { display: none; }
+  }
 }

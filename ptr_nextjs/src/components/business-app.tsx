@@ -5,6 +5,7 @@ import { isLoginRequired, message } from "@/lib/creator-api";
 import { matchingApi, type BusinessSession, type Campaign, type Offer } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
+import { safeExternalUrl } from "@/lib/external-links";
 import { AdvertiserWaitlistGate, AdvertiserWelcome, type WaitlistProfile } from "./advertiser-gate";
 import { useWorkspaceRefresh } from "./use-workspace-refresh";
 import { BusinessEntry } from "./business-entry";
@@ -203,6 +204,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
   }
 
   const business = session?.business;
+  const businessWebsite = safeExternalUrl(business?.website);
   const gated = session ? needsBusinessVerification(session) : false;
   const welcoming = Boolean(session?.user && business?.verified && business.needs_onboarding);
 
@@ -218,7 +220,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
 
 
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
-  return <AppShell mainHomeUrl={mainHomeUrl} wide={!!session.user && displayTab === "workspace"} alert={error} status={success} chrome={session.user && !gated && !welcoming ? {
+  return <AppShell mainHomeUrl={mainHomeUrl} alert={error} status={success} chrome={session.user && !gated && !welcoming ? {
     role: "business", userName: session.user.name, identityName: business?.name || undefined, busy,
     onLogout: () => { void logout(); },
     navigation: { value: displayTab, onChange: selectNavigation },
@@ -227,22 +229,26 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
     {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onRefresh={reload} onLogout={() => { void logout(); }} /> : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
       {displayTab === "workspace" ? (!workspaceReady && !offers.length && !campaigns.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="business" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setTab("company"); setCompanySub("info"); }} onDiscover={() => setTab("creators")} onOpenRequest={(id, action) => { setLastRequestId(id); setTab("company"); setCompanySub("requests"); const campaign = campaigns.find(item => item.id === id); if (action && campaign?.status === "NEEDS_INFO") openCompose(campaign); }} />) : null}
       {displayTab === "creators" ? <CreatorChannelList campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
-      {displayTab === "company" && business ? <>
+      {displayTab === "company" && business ? <div className="business-channel-view">
+        <section className="channel-summary business-summary">
+          <div><h2>{business.name}</h2><p className="channel-meta"><Badge tone="success">{business.status_label}</Badge></p></div>
+          {businessWebsite ? <a className="button quiet" href={businessWebsite} target="_blank" rel="noopener noreferrer">광고주 사이트 열기 ↗</a> : null}
+        </section>
         <div className="channel-navigation">
-          <Tabs variant="pill" label="광고주 메뉴" value={companyView} onChange={setCompanySub} items={[{ key: "info", label: "광고주 정보" }, { key: "requests", label: "내 의뢰" }]} />
-          <Badge tone="success">{business.status_label}</Badge>
+          <Tabs label="광고주 메뉴" value={companyView} onChange={setCompanySub} items={[{ key: "info", label: "광고주 정보" }, { key: "requests", label: "내 의뢰" }]} />
         </div>
         <TabPanel label="광고주 메뉴" value={companyView}>
           {companyView === "info" ? <div className="settings-groups">
             <section className="report-section settings">
-              <SectionHeader title="광고주 정보" description="승인은 거래 이행이나 지급 능력을 보증하지 않습니다." />
+              <SectionHeader title="기본 정보" />
+              <p className="small-muted business-verification-note">승인은 거래 이행이나 지급 능력을 보증하지 않습니다.</p>
               {infoForm("광고주 저장")}
               <LegalNotice />
             </section>
           </div> : null}
           {companyView === "requests" ? <BusinessRequests campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onOpenThread={openThread} highlightRequestId={lastRequestId} /> : null}
         </TabPanel>
-      </> : null}
+      </div> : null}
       {displayTab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
       <ConfirmDialog open={!!closing} danger busy={busy} title="이 요청을 종료할까요?" description="진행 중인 섭외 제안도 함께 종료됩니다. 종료 후에는 다시 열 수 없습니다." confirmLabel="요청 종료" onCancel={() => setClosing(undefined)} onConfirm={() => { const target = closing; setClosing(undefined); if (target) void act(`campaigns/${target.id}/close/`, {}, "요청을 종료했습니다."); }} />
       {composer ? (() => {
