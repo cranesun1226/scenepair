@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { businessLogin, creatorLogin, creatorUrl } from "./qa";
+import { businessLogin, creatorLogin, creatorUrl, showCompanyCampaigns } from "./qa";
 
 test("mobile creator channel shows performance first without horizontal overflow", async ({ page }) => {
   await creatorLogin(page);
@@ -89,8 +89,8 @@ test("mobile creator discovery stays on the advertiser list", async ({ page }) =
   await openMenu(page);
   await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "탐색" }).click();
   const market = page.locator(".creator-market");
-  const row = market.getByRole("group", { name: "광고주 목록" }).locator(".directory-card")
-    .filter({ hasText: "QA 공개 모집 · 지원 시작" });
+  const company = await showCompanyCampaigns(page, "QA 승인 광고주");
+  const row = company.locator(".directory-campaigns li").filter({ hasText: "QA 공개 모집 · 지원 시작" });
   await expect(row).toContainText("지원 상태: 지원 접수");
   await expect(market.getByRole("search", { name: "검색 조건" })).toBeVisible();
   await expect(market.locator(".market-detail")).toHaveCount(0);

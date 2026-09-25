@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "./qa";
+import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat, showCompanyCampaigns } from "./qa";
 
 test("advertiser compares one channel row and follows the YouTube link", async ({ page }) => {
   await businessLogin(page);
@@ -115,8 +115,8 @@ test("chat next action doesn't repeat its button label", async ({ page }) => {
 test("creator discovers an advertiser and inspects collaboration stages", async ({ page }) => {
   await creatorLogin(page);
   await page.goto(`${creatorUrl}/?tab=market`);
-  await expect(page.locator(".creator-market")).toContainText("QA 공개 모집 · 지원 시작");
-  const company = page.getByRole("group", { name: "광고주 목록" }).locator(".directory-card").first();
+  const company = await showCompanyCampaigns(page, "QA 승인 광고주");
+  await expect(company).toContainText("QA 공개 모집 · 지원 시작");
   await expect(company.getByRole("link")).toHaveAttribute("target", "_blank");
   const companyId = await company.getAttribute("data-market-key");
   await page.goto(`${creatorUrl}/?tab=market&opportunity=company:${companyId}`);
@@ -281,8 +281,9 @@ test("creator applies to a public campaign and advertiser sees the application",
   const creator = await browser.newPage();
   await creatorLogin(creator);
   await creator.goto(`${creatorUrl}/?tab=market`);
-  await creator.getByRole("group", { name: "광고주 목록" }).locator(".directory-card")
-    .filter({ hasText: "QA 공개 모집 · 지원 시작" }).getByRole("button", { name: "지원하기" }).click();
+  const company = await showCompanyCampaigns(creator, "QA 승인 광고주");
+  await company.locator(".directory-campaigns li").filter({ hasText: "QA 공개 모집 · 지원 시작" })
+    .getByRole("button", { name: "지원하기" }).click();
   const application = creator.getByRole("dialog", { name: /QA 공개 모집 · 지원 시작 지원하기/ });
   await application.getByRole("spinbutton", { name: "희망 보수 확정가" }).fill("800000");
   await application.getByRole("textbox", { name: "콘텐츠 아이디어·조건" }).fill("E2E 제품 사용기");
