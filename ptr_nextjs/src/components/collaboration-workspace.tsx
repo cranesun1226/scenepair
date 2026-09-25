@@ -534,6 +534,7 @@ export function ChatMain({ side, workspace, csrf, onChanged, onOpenThread, onNew
     const url = new URL(window.location.href);
     url.searchParams.delete("thread");
     window.history.replaceState(null, "", url);
+    notifyThreadChange();
   }, [threadId, current, cleared]);
   function showOverview() {
     setContextOpen(false);

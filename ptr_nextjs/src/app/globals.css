@@ -1156,6 +1156,10 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .audience-unavailable strong { color: var(--ink); }
 .audience-unavailable span { color: var(--muted); }
 .collaboration-editor { min-width: 0; }
+.collaboration-visibility { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 18px 0; margin-bottom: 18px; border-block: 1px solid var(--line); }
+.collaboration-visibility p { max-width: 560px; margin: 6px 0 0; }
+.collaboration-danger { border-top: 1px solid var(--line); padding-block: 16px; margin-block: 24px; }
+.collaboration-danger summary { cursor: pointer; font-weight: 600; }
 .collaboration-editor .matching-form { max-width: none; gap: 14px; }
 .collaboration-editor .matching-form .form-actions { margin-top: 4px; }
 .collaboration-editor .analytics-optin { max-width: 780px; margin-top: 6px; font-size: 15px; color: var(--ink); }

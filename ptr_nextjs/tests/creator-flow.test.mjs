@@ -53,9 +53,10 @@ test("인플루언서 화면은 공용 머리말·빈 상태를 재사용한다"
   const matching = read("src/components/creator-matching.tsx");
   assert.match(matching, /matching\/channels\/.*\/profile\/save\//);
   assert.match(matching, /PplPriceRows/);
-  assert.doesNotMatch(matching, /profile\/visibility\//);
-  assert.doesNotMatch(matching, /profile\/clear\//);
-  assert.doesNotMatch(matching, /탐색에서 숨기기|조건 삭제·미확정 공유 철회/);
+  assert.match(matching, /profile\/visibility\//);
+  assert.match(matching, /profile\/clear-impact\//);
+  assert.match(matching, /profile\/clear\//);
+  assert.match(matching, /탐색에서 숨기기|협업 조건 삭제·미확정 공유 철회/);
   assert.doesNotMatch(matching, /이 채널로 브랜드 매칭에 참여/);
   assert.doesNotMatch(matching, /role="switch"/);
 });
