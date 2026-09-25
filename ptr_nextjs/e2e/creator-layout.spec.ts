@@ -74,10 +74,10 @@ test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화�
   }
 });
 
-test("광고주 채팅의 기존 프레임은 유지된다", async ({ page }) => {
+test("광고주 채팅도 공통 프레임과 협업 현황 제목을 사용한다", async ({ page }) => {
   await businessLogin(page);
   await expect(page.locator('.console[data-console-role="business"]')).toBeVisible();
-  await expect(page.locator(".chat-overview > .section-header")).toHaveCount(0);
+  await expect(page.locator(".chat-overview > .section-header")).toContainText("협업 현황");
   const frame = await page.locator(".console-content").evaluate(element => element.getBoundingClientRect());
-  expect(frame.width).toBeGreaterThan(1120);
+  expect(frame.width).toBeLessThanOrEqual(1120);
 });

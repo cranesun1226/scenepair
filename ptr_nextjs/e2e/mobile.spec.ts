@@ -98,7 +98,8 @@ test("mobile creator discovery stays on the advertiser list", async ({ page }) =
   const market = page.locator(".creator-market");
   const company = await showCompanyCampaigns(page, "QA 승인 광고주");
   const row = company.locator(".directory-campaigns li").filter({ hasText: "QA 공개 모집 · 지원 시작" });
-  await expect(row).toContainText("지원 상태: 지원 접수");
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("기획 PPL");
   await expect(market.getByRole("search", { name: "검색 조건" })).toBeVisible();
   await expect(market.locator(".market-detail")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);

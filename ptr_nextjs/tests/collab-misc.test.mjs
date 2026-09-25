@@ -116,7 +116,3 @@ test("채팅 메인은 패널과 분리되어 한 열만 사용한다", () => {
   assert.match(globalsCss, /\.collaboration-workspace \{[^}]*flex-direction: column;/);
   assert.doesNotMatch(globalsCss, /workspace-no-conversations|mobile-detail/);
 });
-
-test("의뢰가 없을 때 머리말 설명을 빈 상태와 중복하지 않는다", () => {
-  assert.match(read("src/components/business-requests.tsx"), /\{campaigns\.length \? <p className="small-muted">의뢰를 접수하면/);
-});

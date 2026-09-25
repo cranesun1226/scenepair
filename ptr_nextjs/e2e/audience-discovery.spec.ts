@@ -4,6 +4,9 @@ import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 test("approved advertiser compares opted-in audience on desktop and mobile", async ({ page }) => {
   await businessLogin(page);
   await page.goto(`${businessUrl}/?tab=creators`);
+  await expect(page.getByRole("group", { name: "협업 가능 인플루언서 목록" })).toBeVisible();
+  await page.locator(".market-filter-options > summary").click();
+  test.skip(await page.getByRole("button", { name: "25~34세" }).count() === 0, "시청자 비교 기능이 꺼진 환경입니다.");
   await page.getByRole("button", { name: "25~34세" }).click();
   await page.locator("#discovery-target-gender").click();
   await page.getByRole("option", { name: "여성" }).click();

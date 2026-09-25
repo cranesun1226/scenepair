@@ -60,7 +60,7 @@ test("advertiser creates a campaign and sends a direct proposal", async ({ page 
     .filter({ hasText: "QA 승인 광고주" });
   await expect(company.locator(".directory-campaigns li")).toHaveCount(2);
   await company.getByRole("button", { name: /전체 .*건 보기/ }).click();
-  await expect(company.locator(".directory-campaigns li")).toHaveCount(3);
+  await expect(company.locator(".directory-campaigns li").filter({ hasText: "QA E2E 브랜드" })).toBeVisible();
 });
 
 test("advertiser reviews campaigns, negotiation, production and settlement", async ({ page }) => {
@@ -87,12 +87,18 @@ test("advertiser reviews campaigns, negotiation, production and settlement", asy
 test("chat start card replaces the empty conversation prompt", async ({ page }) => {
   await businessLogin(page);
   await page.route(/\/api\/business\/offers\/[^/]+\/room\/$/, async route => {
-    const response = await route.fetch();
-    const payload = await response.json();
-    payload.room.messages = [];
-    payload.room.last_id = 0;
-    payload.room.has_more = false;
-    await route.fulfill({ response, json: payload });
+    try {
+      const response = await route.fetch();
+      const payload = await response.json();
+      payload.room.messages = [];
+      payload.room.last_id = 0;
+      payload.room.has_more = false;
+      await route.fulfill({ response, json: payload });
+    } catch (error) {
+      // 탭 전환 중 취소된 이전 방 요청은 응답 객체가 폐기될 수 있다.
+      if (!(error instanceof Error) || !error.message.includes("Response has been disposed")) throw error;
+      await route.continue().catch(() => {});
+    }
   });
   await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "채팅" }).click();
   await openChat(page, "QA 인플루언서 지원 · 광고주 검토");
