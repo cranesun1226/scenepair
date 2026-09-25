@@ -1,5 +1,71 @@
 import { expect, test } from "@playwright/test";
-import { businessLogin, businessUrl, creatorLogin } from "./qa";
+import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
+
+test("협업 현황 보드와 전체 대화에서 검색·고정·상세 이동을 공유한다", async ({ page }) => {
+  await businessLogin(page);
+  const overview = page.locator(".chat-overview");
+  await expect(overview.getByRole("heading", { name: "협업 현황" })).toBeVisible();
+  await expect(overview.locator(".chat-overview-column")).toHaveCount(3);
+  await expect(overview.locator(".chat-overview-column").nth(0)).toContainText("협업 진행 중");
+  await expect(overview.locator(".chat-overview-column").nth(1)).toContainText("대화 시작 전");
+  await expect(overview.locator(".chat-overview-column").nth(2)).toContainText("지난 대화");
+  const active = overview.locator(".chat-overview-column").first();
+  const activeCount = Number(await active.locator("h2 span").textContent());
+  await expect(active.locator(".chat-overview-card")).toHaveCount(Math.min(activeCount, 10));
+  if (activeCount > 10) {
+    await active.getByRole("button", { name: /더 보기/ }).click();
+    await expect(active.locator(".chat-overview-card")).toHaveCount(Math.min(activeCount, 20));
+  }
+  await overview.getByRole("button", { name: "내 할 일", exact: true }).click();
+  await expect(overview.locator(".chat-overview-card:visible").first()).toContainText("내 할 일");
+  await overview.getByRole("button", { name: "내 할 일", exact: true }).click();
+  await overview.getByRole("button", { name: "읽지 않음", exact: true }).click();
+  await expect(overview.locator(".chat-overview-card:visible").first()).toContainText("읽지 않음");
+  await overview.getByRole("button", { name: "읽지 않음", exact: true }).click();
+
+  await overview.getByRole("searchbox", { name: "협업 현황 검색" }).fill("QA 운영 의뢰 · 상담");
+  const card = overview.locator(".chat-overview-card").filter({ hasText: "QA 운영 의뢰 · 상담" });
+  await expect(card).toContainText("포투런 상담");
+  await card.getByRole("button", { name: /고정하기/ }).click();
+  const panel = page.getByRole("region", { name: "채팅 목록" });
+  await expect(panel.locator(".workspace-section").first()).toContainText("QA 운영 의뢰 · 상담");
+  await panel.locator(".workspace-room-row").filter({ hasText: "QA 운영 의뢰 · 상담" }).getByRole("button", { name: /고정 해제/ }).click();
+  await expect(card.getByRole("button", { name: /고정하기/ })).toBeVisible();
+
+  await overview.getByRole("tab", { name: "전체 대화" }).click();
+  await expect(page).toHaveURL(/chatView=list/);
+  await overview.locator(".chat-overview-list .chat-overview-card-main").click();
+  await expect(page).toHaveURL(/thread=consultation%3A/);
+  await page.goBack();
+  await expect(page.getByRole("tab", { name: "전체 대화" })).toHaveAttribute("aria-selected", "true");
+  await expect(page).not.toHaveURL(/thread=/);
+
+  await page.locator(".chat-overview-list .chat-overview-card-main").click();
+  await page.getByRole("button", { name: "협업 현황으로" }).click();
+  await expect(page.getByRole("tab", { name: "상태별" })).toHaveAttribute("aria-selected", "true");
+  await expect(page).not.toHaveURL(/chatView=/);
+  await overview.locator(".chat-overview-card-main").first().click();
+  await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "채팅" }).click();
+  await expect(overview.getByRole("heading", { name: "협업 현황" })).toBeVisible();
+  await expect(page).not.toHaveURL(/thread=/);
+});
+
+test("인플루언서 보드는 단계와 직접 링크를 유지한다", async ({ page }) => {
+  await creatorLogin(page);
+  const overview = page.locator(".chat-overview");
+  await expect(overview.locator(".chat-overview-column").nth(1)).toContainText("QA 첫 대화 대기");
+  await expect(overview.locator(".chat-overview-column").nth(2)).toContainText("완료");
+  await expect(overview.locator(".chat-overview-column").nth(2)).toContainText("무산");
+  const thread = await page.evaluate(async () => {
+    const response = await fetch("/api/matching/offers/");
+    const data = await response.json() as { offers: { id: string }[] };
+    return `offer:${data.offers[0].id}`;
+  });
+  await page.goto(`${creatorUrl}/?tab=workspace&thread=${encodeURIComponent(thread)}`);
+  await expect(page.locator(".chat-main-header")).toBeVisible();
+  await page.getByRole("button", { name: "협업 현황으로" }).click();
+  await expect(overview.getByRole("heading", { name: "협업 현황" })).toBeVisible();
+});
 
 test("광고주 채팅은 대화 단계·상담방·서버 고정을 함께 보여준다", async ({ page }) => {
   await businessLogin(page);

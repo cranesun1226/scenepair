@@ -10,7 +10,7 @@ import { useWorkspaceRefresh } from "./use-workspace-refresh";
 import { BusinessEntry } from "./business-entry";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
 import dynamic from "next/dynamic";
-import { ChatMain, ChatPanelList, useThreadId } from "./collaboration-workspace";
+import { ChatMain, ChatPanelList, useChatWorkspace, useThreadId } from "./collaboration-workspace";
 // 기본 탭이 아닌 무거운 패널·모달은 별도 청크로 나눠 초기 JS를 줄인다.
 const CreatorChannelList = dynamic(() => import("./creator-channel-list").then(module => module.CreatorChannelList), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
 const BusinessRequests = dynamic(() => import("./business-requests").then(module => module.BusinessRequests), { loading: () => <LoadingBlock label="내 의뢰를 불러오고 있습니다…" /> });
@@ -177,6 +177,17 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
   }
 
   const threadId = useThreadId();
+  const chatWorkspace = useChatWorkspace("business", offers, workspaceReady && session?.user && session.business?.verified ? session.csrf_token : "", campaigns);
+
+  function selectNavigation(key: string) {
+    if (key === "workspace" && displayTab === "workspace") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("thread"); url.searchParams.delete("chatView");
+      window.history.replaceState(null, "", url);
+      notifyThreadChange();
+    }
+    setTab(key); setError(""); setSuccess("");
+  }
 
   function openThread(id: string) {
     setError(""); setSuccess("");
@@ -210,11 +221,11 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
   return <AppShell mainHomeUrl={mainHomeUrl} wide={!!session.user && displayTab === "workspace"} alert={error} status={success} chrome={session.user && !gated && !welcoming ? {
     role: "business", userName: session.user.name, identityName: business?.name || undefined, busy,
     onLogout: () => { void logout(); },
-    navigation: { value: displayTab, onChange: key => { setTab(key); setError(""); setSuccess(""); } },
-  } : undefined} panel={workspaceReady ? <ChatPanelList side="business" offers={offers} campaigns={campaigns} csrf={session.csrf_token} currentId={threadId} onOpenThread={openThread} /> : undefined}>
+    navigation: { value: displayTab, onChange: selectNavigation },
+  } : undefined} panel={workspaceReady ? <ChatPanelList workspace={chatWorkspace} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
     {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onRefresh={reload} onLogout={() => { void logout(); }} /> : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
-      {displayTab === "workspace" ? (!workspaceReady && !offers.length && !campaigns.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="business" offers={offers} campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setTab("company"); setCompanySub("info"); }} onDiscover={() => setTab("creators")} onOpenRequest={(id, action) => { setLastRequestId(id); setTab("company"); setCompanySub("requests"); const campaign = campaigns.find(item => item.id === id); if (action && campaign?.status === "NEEDS_INFO") openCompose(campaign); }} />) : null}
+      {displayTab === "workspace" ? (!workspaceReady && !offers.length && !campaigns.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="business" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setTab("company"); setCompanySub("info"); }} onDiscover={() => setTab("creators")} onOpenRequest={(id, action) => { setLastRequestId(id); setTab("company"); setCompanySub("requests"); const campaign = campaigns.find(item => item.id === id); if (action && campaign?.status === "NEEDS_INFO") openCompose(campaign); }} />) : null}
       {displayTab === "creators" ? <CreatorChannelList campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "company" && business ? <>
         <div className="channel-navigation">

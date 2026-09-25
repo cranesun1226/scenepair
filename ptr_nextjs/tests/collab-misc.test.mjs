@@ -13,7 +13,7 @@ const tokensCss = read("src/app/tokens.css");
 
 test("협업 공간·대화방은 모바일 우선으로 쌓인다", () => {
   assert.match(globalsCss, /\.collaboration-workspace \{ position: relative; display: flex;/);
-  assert.match(globalsCss, /\.workspace-mobile-back \{ display: block;/);
+  assert.match(globalsCss, /\.chat-overview-return \{/);
   assert.match(globalsCss, /\.room-composer \{ display: flex; flex-wrap: wrap;/);
   assert.match(globalsCss, /\.comment-row \{ display: grid; grid-template-columns: 1fr 1fr;/);
   assert.match(globalsCss, /\.stepper li \{ flex: 0 0 auto;/);

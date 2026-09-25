@@ -79,12 +79,12 @@ export function consoleTabMeta(role: ConsoleRole, key: string): ConsoleNavItem |
 }
 
 /** 선택 파라미터. 특정 엔티티를 가리키며 소유 탭을 벗어나면 삭제한다. */
-export const SELECTION_PARAMS = ["thread", "request", "opportunity", "creator"];
+export const SELECTION_PARAMS = ["thread", "chatView", "request", "opportunity", "creator"];
 
 /** 탭이 소유하는 선택 파라미터. 여기에 없는 선택은 탭 전환 시 삭제한다. */
 export const TAB_SELECTION_PARAMS: Record<ConsoleRole, Record<string, string[]>> = {
-  creator: { market: ["opportunity"], workspace: ["thread"], channel: [], settings: [] },
-  business: { creators: ["creator"], workspace: ["thread"], company: ["request"], settings: [], requests: ["request"] },
+  creator: { market: ["opportunity"], workspace: ["thread", "chatView"], channel: [], settings: [] },
+  business: { creators: ["creator"], workspace: ["thread", "chatView"], company: ["request"], settings: [], requests: ["request"] },
 };
 
 /** 대상 탭이 소유하지 않은 선택 파라미터를 URL에서 지운다. 바뀐 경우 true. */

@@ -12,7 +12,7 @@ import { CreatorOnboarding } from "./creator-onboarding";
 const CompanyList = dynamic(() => import("./company-list").then(module => module.CompanyList), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
 const CreatorMatching = dynamic(() => import("./creator-matching").then(module => module.CreatorMatching), { loading: () => <LoadingBlock label="협업 조건을 불러오고 있습니다…" /> });
 import { EnrollmentLayout } from "./enrollment-layout";
-import { ChatMain, ChatPanelList, useThreadId } from "./collaboration-workspace";
+import { ChatMain, ChatPanelList, useChatWorkspace, useThreadId } from "./collaboration-workspace";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { needsMatchingOnboarding, onboardingChannelId } from "@/lib/creator-onboarding";
 import { parseCreatorPeriod, readCreatorChannel } from "@/lib/creator-preferences";
@@ -204,6 +204,19 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   }
 
   const threadId = useThreadId();
+  const chatWorkspace = useChatWorkspace("creator", offers, workspaceReady && session?.user && session.verified ? session.csrf_token : "");
+
+  function selectNavigation(key: string) {
+    if (key === "workspace" && tab === "workspace") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("thread"); url.searchParams.delete("chatView");
+      window.history.replaceState(null, "", url);
+      notifyThreadChange();
+    }
+    setTab(key);
+    if (key === "channel" && tab !== "channel") { replaceSub("overview"); channelEvent("channel_section_viewed", { section: "performance", entry: "sidebar" }); }
+    setError("");
+  }
 
   function openThread(id: string) {
     setError("");
@@ -293,8 +306,8 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   return <AppShell mainHomeUrl={mainHomeUrl} wide={!!session.user && !connecting && tab === "workspace"} alert={error} chrome={session.user && !gated && !showOnboarding && !connecting ? {
     role: "creator", userName: session.user.name, identityName: identity ? channelTitle(identity) : undefined, avatarUrl: identity?.metadata.thumbnail || undefined, busy,
     onLogout: () => void act("auth/logout/", {}, true),
-    navigation: connecting ? undefined : { value: tab, onChange: key => { setTab(key); if (key === "channel" && tab !== "channel") { replaceSub("overview"); channelEvent("channel_section_viewed", { section: "performance", entry: "sidebar" }); } setError(""); } },
-  } : undefined} panel={!connecting && workspaceReady ? <ChatPanelList side="creator" offers={offers} csrf={session.csrf_token} currentId={threadId} onOpenThread={openThread} /> : undefined}>
+    navigation: connecting ? undefined : { value: tab, onChange: selectNavigation },
+  } : undefined} panel={!connecting && workspaceReady ? <ChatPanelList workspace={chatWorkspace} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="influencer" role={session.user ? "creator" : null} />
     {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : showOnboarding ? <CreatorOnboarding channels={channels} channelId={onboardingChannelId(channels, selected)} csrf={session.csrf_token} busy={busy} onChannelChange={setSelected} onSaved={refreshSession} onLogout={() => void act("auth/logout/", {}, true)} /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
       {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
@@ -302,7 +315,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" disabled={busy} checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong></span></label>)}
         <button className="button primary enrollment-primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>{busy ? "연결 중…" : "선택한 채널 연결"}</button><div className="enrollment-secondary"><a className="enrollment-link" href="/">연결 취소하고 돌아가기</a></div>
       </div></EnrollmentLayout> : <>
-        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="creator" offers={offers} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onProfile={() => { setTab("channel"); replaceSub("profile"); }} onMarket={() => setTab("market")} />) : null}
+        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="creator" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onProfile={() => { setTab("channel"); replaceSub("profile"); }} onMarket={() => setTab("market")} />) : null}
         {tab === "market" ? <CompanyList channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); replaceSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); replaceSub("profile"); }} /> : null}
 
         {tab === "channel" ? <div className="creator-channel-view">
