@@ -118,6 +118,25 @@ export async function api<T>(path: string, csrf?: string, data?: unknown, signal
 export function number(value: string | number | null | undefined, digits = 0) {
   return value === undefined || value === null || value === "" ? "—" : Number(value).toLocaleString("ko-KR", { maximumFractionDigits: digits });
 }
+type MetricValue = string | number | null | undefined;
+
+export function formatWatchMinutes(value: MetricValue) {
+  if (value == null) return "—";
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes)) return "—";
+  if (minutes === 0) return "0분";
+  if (minutes > 0 && minutes < 1) return "1분 미만";
+  if (minutes < 60) return `${number(minutes, 1)}분`;
+  const hours = Math.floor(minutes / 60);
+  const rest = Math.floor(minutes % 60);
+  return rest ? `${number(hours)}시간 ${rest}분` : `${number(hours)}시간`;
+}
+
+export function formatTotalWatchMinutes(minutes: MetricValue, views: MetricValue, averageSeconds: MetricValue) {
+  // 제공자가 분 단위 총계를 0으로 반올림했더라도 실제 시청이 있었다면 0분으로 단정하지 않는다.
+  if (minutes != null && Number(minutes) === 0 && Number(views) > 0 && Number(averageSeconds) > 0) return "1분 미만";
+  return formatWatchMinutes(minutes);
+}
 export function timestamp(value?: string | null) {
   return value ? new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "아직 수집되지 않음";
 }

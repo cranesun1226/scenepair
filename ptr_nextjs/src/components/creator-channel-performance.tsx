@@ -1,23 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { number, type Report, type Row, type Video } from "@/lib/creator-api";
+import { formatTotalWatchMinutes, formatWatchMinutes, number, type Report, type Row, type Video } from "@/lib/creator-api";
 import { contentTypeLabel, trafficSourceLabel } from "@/lib/creator-labels";
 import { DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { InfoTip, SectionHeader } from "./ui";
 import { channelEvent } from "@/lib/channel-analytics";
-
-export function formatWatchMinutes(value: Row[string] | undefined) {
-  if (value == null) return "—";
-  const minutes = Number(value);
-  if (!Number.isFinite(minutes)) return "—";
-  if (minutes === 0) return "0분";
-  if (minutes > 0 && minutes < 1) return "1분 미만";
-  if (minutes < 60) return `${number(minutes, 1)}분`;
-  const hours = Math.floor(minutes / 60);
-  const rest = Math.floor(minutes % 60);
-  return rest ? `${number(hours)}시간 ${rest}분` : `${number(hours)}시간`;
-}
 
 export function formatDuration(value: Row[string] | undefined) {
   if (value == null) return "—";
@@ -53,7 +41,7 @@ export function PerformanceReports({ reports, period, videos, onOpenVideos }: { 
   const previous = reports.summary?.comparison?.row;
   const metrics = [
     { title: "조회수", value: number(summary?.views), unit: "회", comparison: comparisonLabel(summary, previous, "views", value => `${number(value)}회`) },
-    { title: "총 시청시간", value: formatWatchMinutes(summary?.estimatedMinutesWatched), unit: "", comparison: comparisonLabel(summary, previous, "estimatedMinutesWatched", value => formatWatchMinutes(value)) },
+    { title: "총 시청시간", value: formatTotalWatchMinutes(summary?.estimatedMinutesWatched, summary?.views, summary?.averageViewDuration), unit: "", comparison: comparisonLabel(summary, previous, "estimatedMinutesWatched", value => formatWatchMinutes(value)) },
     { title: "평균 시청시간", value: formatDuration(summary?.averageViewDuration), unit: "", comparison: comparisonLabel(summary, previous, "averageViewDuration", value => formatDuration(value)) },
     { title: "순증 구독자", value: number(net), unit: "명", comparison: comparisonLabel(summary, previous, "subscribersNet", value => `${number(value)}명`) },
   ];

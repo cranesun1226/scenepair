@@ -309,7 +309,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
                 <span>· 구독자 {channel.metadata.subscriber_count == null ? "비공개 또는 미제공" : `${number(channel.metadata.subscriber_count)}명`}</span>
                 <span>· 공개 영상 {number(channel.metadata.video_count)}개</span>
               </p>
-              {channel.metadata.description ? <details className="channel-description"><summary>채널 상세 정보</summary><p>{channel.metadata.description}</p><p>누적 조회수 {number(channel.metadata.view_count)}회 · 공개 통계 업데이트 {timestamp(channel.metadata_at)}</p></details> : null}
+              {channel.metadata.description ? <details className="channel-description"><summary>채널 상세 정보</summary><p>{channel.metadata.description}</p><p>채널 전체 누적 조회수 {number(channel.metadata.view_count)}회 · 공개 통계 업데이트 {timestamp(channel.metadata_at)}</p></details> : null}
             </div>
             <div className="channel-header-actions">
               {channel.youtube_id ? <a href={`https://www.youtube.com/channel/${encodeURIComponent(channel.youtube_id)}`} target="_blank" rel="noreferrer">YouTube에서 보기 ↗</a> : null}
