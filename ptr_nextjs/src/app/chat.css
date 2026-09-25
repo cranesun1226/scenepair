@@ -106,3 +106,12 @@
 @media (pointer: coarse) {
   .chat-room .button, .chat-tool-body .button, .chat-tool-body .comment-resolve { min-height: 44px; }
 }
+
+/* 인플루언서 채팅은 탐색·채널과 같은 본문 폭 안에서 높이만 화면에 맞춘다. */
+.console[data-console-role="creator"] .chat-main-header { min-height: 64px; padding: 0; }
+.console[data-console-role="creator"] .chat-main .workspace-next-action { padding: 10px 0; background: transparent; }
+.console[data-console-role="creator"] .chat-room .room-messages { padding: 24px 0; }
+.console[data-console-role="creator"] .chat-offer-summary { margin-inline-start: max(0px, calc((100% - 800px) / 2)); }
+.console[data-console-role="creator"] .chat-composer-dock { padding: 12px 0 max(12px, env(safe-area-inset-bottom)); }
+.console[data-console-role="creator"] .chat-main .chat-room .room-composer { max-width: 800px; }
+.console[data-console-role="creator"] .chat-main .consultation-room > .room-composer { width: min(100%, 800px); margin-inline: auto; }

@@ -470,6 +470,7 @@ function ChatOverview({ workspace, hidden, onOpenThread, onNew, onProfile, onDis
   const emptyActions = side === "business" ? <>{onDiscover ? <button className="button primary" onClick={onDiscover}>인플루언서 탐색하기</button> : null}{onNew ? <button className="button quiet" onClick={onNew}>새 의뢰 작성</button> : null}</> : <>{onMarket ? <button className="button primary" onClick={onMarket}>캠페인 탐색하기</button> : null}<button className="button quiet" onClick={onProfile}>협업 조건 등록하기</button></>;
   function more(key: ChatSectionKey) { setLimits(previous => ({ ...previous, [key]: previous[key] + OVERVIEW_PAGE_SIZE })); }
   return <section className="chat-overview" aria-label="협업 현황" hidden={hidden}>
+    {side === "creator" ? <SectionHeader title="협업 현황" /> : null}
     <div className="chat-overview-toolbar">
       <div className="chat-overview-tools"><input type="search" aria-label="협업 현황 검색" placeholder="의뢰명·대화 상대 검색" value={query} onChange={event => setQuery(event.target.value)} /><button type="button" className="chat-overview-filter" aria-pressed={mineOnly} onClick={() => setMineOnly(value => !value)}>내 할 일</button><button type="button" className="chat-overview-filter" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(value => !value)}>읽지 않음</button></div>
     </div>

@@ -1007,6 +1007,10 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .workspace-context-section summary { font-size: 12px; cursor: pointer; }
 .collaboration-workspace.overview-mode { width: 100%; max-width: 1500px; }
 .chat-overview { container-type: inline-size; width: 100%; min-width: 0; padding: clamp(12px, 1.5vw, 20px) clamp(16px, 2.5vw, 36px) 28px; }
+.console[data-console-role="creator"] .chat-overview { padding: 0 0 64px; }
+.console[data-console-role="creator"] .chat-overview > .section-header { margin-bottom: 24px; }
+.console[data-console-role="creator"] .creator-market > .section-header { margin-bottom: 24px; }
+.console[data-console-role="creator"] .creator-channel-view .channel-summary { margin-bottom: 24px; padding-bottom: 0; }
 .chat-overview-toolbar { margin-bottom: 16px; }
 .chat-overview-tools { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; min-width: 0; gap: 8px; }
 .chat-overview-tools input { flex: 1 1 220px; width: min(320px, 100%); max-width: 320px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }

@@ -281,7 +281,7 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children,
     navigation?.onChange(key);
   }
 
-  return <div className="console">
+  return <div className="console" data-console-role={chrome.role}>
     <aside ref={sidebarRef} className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
       <div className="console-brand-row">
         <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
