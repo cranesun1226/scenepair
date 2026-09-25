@@ -122,11 +122,10 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
   const status = !connected ? "채널 재연결 필요" : !registered ? "조건 미등록" : hidden ? "광고주 탐색에서 숨김" : "광고주 탐색에 공개 중";
   const profileForm = <form className="matching-form" onSubmit={save}>
     <SectionHeader title="유형별 확정가" description="저장된 가격은 광고주 탐색에 반영됩니다. 숨김 상태라면 다시 공개할 때 적용됩니다." />
-    <PplPriceRows value={prices} onChange={setPrices} disabled={busy || !connected} compact />
-    <p className="action-consent">개별 제안에서 동의한 최근 성과·시청자 정보만 해당 광고주에게 공유됩니다.</p>
+    <PplPriceRows value={prices} onChange={setPrices} disabled={busy || !connected} />
     <div className="form-actions">
       <button className="button primary" type="submit" disabled={busy || !connected || (!dirty && registered)}>{busy ? "저장 중…" : registered ? "변경사항 저장" : "조건 저장하고 공개"}</button>
-      {dirty ? <span role="status" className="small-muted">저장되지 않은 변경사항</span> : null}
+      {dirty ? <span role="status" className="matching-dirty-status">저장되지 않은 변경사항</span> : null}
     </div>
   </form>;
 
@@ -134,15 +133,15 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
     <SectionHeader title="협업 설정" description="광고주에게 보이는 유형별 확정가와 탐색 공개 상태를 관리합니다." />
     <div className="collaboration-layout">
     <div className="collaboration-editor">
-    <div className="collaboration-visibility"><div><strong>{status}</strong><p className="small-muted">숨기면 새 직접 제안과 후보 탐색에서 제외됩니다. 가격과 이미 진행 중인 협업은 유지됩니다.</p></div>{registered && connected ? <button className="button quiet" type="button" disabled={busy || dirty} onClick={() => void changeVisibility(hidden)}>{hidden ? "다시 공개" : "탐색에서 숨기기"}</button> : null}</div>
+    <div className="collaboration-visibility"><div><strong>{status}</strong><p>숨기면 새 직접 제안과 후보 탐색에서 제외됩니다. 가격과 이미 진행 중인 협업은 유지됩니다.</p></div>{registered && connected ? <button className="button quiet" type="button" disabled={busy || dirty} onClick={() => void changeVisibility(hidden)}>{hidden ? "다시 공개" : "탐색에서 숨기기"}</button> : null}</div>
     {profileForm}
-    {registered ? <details className="collaboration-danger"><summary>조건 삭제·미확정 공유 철회</summary><p>가격을 삭제하고 미확정 정보 공유를 철회합니다. 일부 지원·관심 표시도 철회될 수 있습니다. 이 작업은 탐색에서 숨기기와 다릅니다.</p><button className="button danger" type="button" disabled={busy} onClick={() => void openClear()}>영향 확인</button></details> : null}
+    {registered ? <section className="collaboration-danger"><h3>조건 삭제·미확정 공유 철회</h3><p>가격을 삭제하고 미확정 정보 공유를 철회합니다. 일부 지원·관심 표시도 철회될 수 있습니다. 이 작업은 탐색에서 숨기기와 다릅니다.</p><button className="button danger" type="button" disabled={busy} onClick={() => void openClear()}>삭제 영향 확인</button></section> : null}
     </div>
-    <section className="report-section collaboration-preview-panel"><SectionHeader title="광고주 화면 미리보기" description="현재 저장된 공개 정보입니다." actions={<button className="button quiet" type="button" disabled={busy} onClick={() => void openPreview()}>새로고침</button>} />
+    <section className="report-section collaboration-preview-panel"><SectionHeader title="광고주 화면 미리보기" description={dirty ? "현재 저장된 가격을 표시합니다. 변경사항을 저장하면 업데이트됩니다." : "현재 저장된 공개 정보입니다."} actions={<button className="button quiet" type="button" disabled={busy} onClick={() => void openPreview()}>새로고침</button>} />
+      <div className="collaboration-sharing-scope"><div><strong>탐색 공개 시 표시</strong><span>채널 정보 · 유형별 확정가 · 최근 영상 평균 조회수</span></div><div><strong>제안별 동의 후 공유</strong><span>최근 성과와 시청자 정보는 동의한 해당 광고주에게만 공유</span></div></div>
       {previewError ? <p className="report-note" role="alert">{previewError}</p> : null}
-      {preview ? <div className="collaboration-preview"><p className="small-muted">{preview.visible ? "현재 광고주 탐색에 공개 중" : "현재 탐색에서 보이지 않음"}{dirty ? " · 아래 가격은 저장된 값입니다" : ""}</p><h3>{preview.creator.title}</h3><p>구독자 {number(preview.creator.subscriber_count)}명 · 공개 영상 {number(preview.creator.video_count)}개</p><p>최근 영상 평균 조회수 {preview.creator.avg_views == null ? "—" : `${number(preview.creator.avg_views)}회`}{preview.creator.avg_views_at ? ` · 기준 ${timestamp(preview.creator.avg_views_at)}` : ""}</p><ul>{preview.creator.prices.map(item => <li key={item.ppl_type}>{item.ppl_type_label} · {number(item.price)}원 · 참고 CPV {item.cpv == null ? "—" : `${number(item.cpv, 1)}원/회`}</li>)}</ul><p className="small-muted">CPV는 확정가를 최근 영상 평균 조회수로 나눈 참고값이며 성과를 보장하지 않습니다.</p>{preview.creator.youtube_id ? <a href={`https://www.youtube.com/channel/${encodeURIComponent(preview.creator.youtube_id)}`} target="_blank" rel="noreferrer">YouTube 채널 ↗</a> : null}</div> : null}
+      {preview ? <div className="collaboration-preview"><p className="collaboration-preview-status">{preview.visible ? "현재 광고주 탐색에 공개 중" : "현재 탐색에서 보이지 않음"}</p><h3>{preview.creator.title}</h3><p>구독자 {number(preview.creator.subscriber_count)}명 · 공개 영상 {number(preview.creator.video_count)}개</p><p>최근 영상 평균 조회수 {preview.creator.avg_views == null ? "—" : `${number(preview.creator.avg_views)}회`}{preview.creator.avg_views_at ? ` · 기준 ${timestamp(preview.creator.avg_views_at)}` : ""}</p>{preview.creator.prices.length ? <div className="collaboration-preview-prices"><p>참고 CPV = 확정가 ÷ 최근 영상 평균 조회수 · 광고 성과를 보장하지 않습니다.</p><ul>{preview.creator.prices.map(item => <li key={item.ppl_type}><strong>{item.ppl_type_label} · {number(item.price)}원</strong><span>참고 CPV {item.cpv == null ? "—" : `${number(item.cpv, 1)}원/회`}</span></li>)}</ul></div> : null}{preview.creator.youtube_id ? <a className="button quiet" href={`https://www.youtube.com/channel/${encodeURIComponent(preview.creator.youtube_id)}`} target="_blank" rel="noreferrer">YouTube 채널 열기 ↗</a> : null}</div> : null}
       {!preview && !previewError ? <p className="report-note">저장된 공개 정보를 확인할 수 없습니다.</p> : null}
-      <p className="small-muted">최근 상세 분석은 제안별 동의 전까지 표시되지 않습니다.</p>
     </section>
     </div>
   </> : <EmptyState title="아직 채널이 선택되지 않았습니다" description="위에서 채널을 선택해 주세요." />}

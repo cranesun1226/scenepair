@@ -14,7 +14,7 @@ test("인플루언서 대시보드는 모바일 우선으로 쌓인다", () => {
   assert.match(globalsCss, /\.dashboard-controls \{ display: flex; flex-direction: column;/);
   assert.match(globalsCss, /\.sync-line \{ display: flex; flex-direction: column;/);
   assert.match(globalsCss, /\.metric-grid \{ display: grid; grid-template-columns: repeat\(2, 1fr\);/);
-  assert.match(globalsCss, /\.secondary-metrics \{ display: grid; grid-template-columns: repeat\(3, 1fr\);/);
+  assert.match(globalsCss, /\.secondary-metrics \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
   assert.match(globalsCss, /\.report-grid \{ display: grid; grid-template-columns: 1fr;/);
   assert.match(globalsCss, /\.channel-navigation \{ display: flex; flex-direction: column;/);
   assert.match(globalsCss, /@media \(min-width: 800px\) \{[\s\S]*?\.metric-grid \{ grid-template-columns: repeat\(4, 1fr\);/);
