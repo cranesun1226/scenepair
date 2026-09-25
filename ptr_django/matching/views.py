@@ -385,6 +385,7 @@ def consultation_summary(campaign, user):
         "unread": campaign.consultation_messages.filter(id__gt=last_read, side="operator").count(),
         "last_text": last.text[:80] if last else "",
         "last_at": last.created_at if last else None,
+        "has_text_message": last is not None,
     }
 
 
@@ -392,7 +393,7 @@ def consultation_map(campaigns, user):
     """캠페인 목록의 상담 요약을 네 쿼리로 미리 계산한다. 목록 조회 전용이다."""
     campaigns = list(campaigns)
     result = {
-        campaign.pk: {"unread": 0, "last_text": "", "last_at": None}
+        campaign.pk: {"unread": 0, "last_text": "", "last_at": None, "has_text_message": False}
         for campaign in campaigns
     }
     ids = [campaign.pk for campaign in campaigns]
@@ -418,6 +419,7 @@ def consultation_map(campaigns, user):
         if message:
             result[row["campaign_id"]]["last_text"] = message.text[:80]
             result[row["campaign_id"]]["last_at"] = message.created_at
+            result[row["campaign_id"]]["has_text_message"] = True
     floor = min([cursor_map.get(pk, 0) for pk in ids], default=0)
     operator_rows = CampaignMessage.objects.filter(
         campaign_id__in=ids, side="operator", id__gt=floor
@@ -2145,6 +2147,7 @@ def room_summary(offer, user):
         "unread": unread,
         "last_text": preview,
         "last_at": last.created_at if last else None,
+        "has_text_message": any(message.kind == Message.Kind.TEXT for message in messages),
     }
 
 
@@ -2316,7 +2319,7 @@ def offers_view(side):
                 Prefetch(
                     "messages",
                     queryset=Message.objects.order_by("id").only(
-                        "id", "offer", "author", "created_at"
+                        "id", "offer", "author", "kind", "created_at"
                     ),
                 ),
                 "read_cursors",

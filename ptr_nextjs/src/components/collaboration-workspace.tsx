@@ -14,7 +14,7 @@ import { THREAD_EVENT, notifyMenuOpen, notifyThreadChange } from "./use-url-tab"
 
 type Side = "business" | "creator";
 const EMPTY_CAMPAIGNS: Campaign[] = [];
-type RoomItem = { id: string; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; result: string; mine: boolean; dDayLabel: string | null; dDayUrgent: boolean; lastText: string; lastAt: string | null; unread: number; action: NextAction; offer?: Offer; campaign?: Campaign };
+type RoomItem = { id: string; section: ChatSectionKey; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; result: string; mine: boolean; dDayLabel: string | null; dDayUrgent: boolean; lastText: string; lastAt: string | null; unread: number; action: NextAction; offer?: Offer; campaign?: Campaign };
 const EXPIRING_OFFER = EXPIRING_OFFER_STATUSES;
 const ACTORS: Record<string, string> = { business: "광고주", creator: "인플루언서", operator: "포투런", none: "완료" };
 const SCHEDULE_ROWS: { key: keyof SchedulePlan; label: string }[] = [
@@ -38,7 +38,7 @@ function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = []): Ro
     const due = section === "history" ? null : dDay(offer.next_action.due_at || (EXPIRING_OFFER.includes(offer.status) ? offer.expires_at : null));
     const result = section === "history" ? offerHistoryResult(offer) : "";
     return {
-      id: `offer:${offer.id}`, offer,
+      id: `offer:${offer.id}`, section, offer,
       title: side === "business" ? offer.channel_title : offer.campaign.brand,
       subtitle: offer.campaign.title || offer.campaign.brand,
       status: offer.status, stage: result || (offer.status === "CONFIRMED" ? offer.room?.progress_label || "진행 중" : stage?.label || offer.status_label), stageTone: result ? "neutral" as const : stage?.tone || "neutral" as const, result,
@@ -50,10 +50,10 @@ function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = []): Ro
   });
   if (side !== "business") return offerItems;
   return [...offerItems, ...campaigns.filter(campaign => campaign.mode === "OPERATOR" && campaign.status !== "DRAFT").map(campaign => {
-    const section = consultationSectionKey(campaign.status);
+    const section = consultationSectionKey(campaign.status, campaign.consultation?.has_text_message);
     const due = section === "history" ? null : dDay(campaign.next_action.due_at);
     return {
-      id: `consultation:${campaign.id}`, campaign, title: "포투런 상담", subtitle: campaign.title || campaign.brand,
+      id: `consultation:${campaign.id}`, section, campaign, title: "포투런 상담", subtitle: campaign.title || campaign.brand,
       status: campaign.status, stage: campaign.status === "COMPLETED" ? "완료" : campaign.status === "CLOSED" ? "종료" : campaign.status_label,
       stageTone: "neutral" as const, result: section === "history" ? campaign.status === "COMPLETED" ? "완료" : "종료" : "",
       dDayLabel: due?.label || null, dDayUrgent: due?.urgent || false, lastText: campaign.consultation?.last_text || campaign.public_note || campaign.status_label,
@@ -301,20 +301,20 @@ export function useThreadId() {
   return threadId;
 }
 
-const SECTION_TITLES: Record<ChatSectionKey, string> = { before: "PPL 전", during: "PPL 중", history: "지난 대화" };
+const SECTION_TITLES: Record<ChatSectionKey, string> = { active: "협업 진행 중", before: "대화 시작 전", history: "지난 대화" };
 const PINNED_TITLE = "고정됨";
 
 /** 고정 대화는 단일 소속으로 맨 위에 둔다. 각 구분 안은 최근 활동순이다. */
 function groupChatItems(items: RoomItem[], pinnedIds: string[]): { pinned: RoomItem[] } & Record<ChatSectionKey, RoomItem[]> {
   const pinnedSet = new Set(pinnedIds);
-  const grouped: { pinned: RoomItem[] } & Record<ChatSectionKey, RoomItem[]> = { pinned: [], before: [], during: [], history: [] };
+  const grouped: { pinned: RoomItem[] } & Record<ChatSectionKey, RoomItem[]> = { pinned: [], active: [], before: [], history: [] };
   for (const item of items) {
     if (pinnedSet.has(item.id)) { grouped.pinned.push(item); continue; }
-    grouped[item.offer ? chatSectionKey(item.offer) : consultationSectionKey(item.campaign?.status || "")].push(item);
+    grouped[item.section].push(item);
   }
   grouped.pinned.sort(byRecent);
+  grouped.active.sort(byRecent);
   grouped.before.sort(byRecent);
-  grouped.during.sort(byRecent);
   grouped.history.sort(byRecent);
   return grouped;
 }
@@ -323,10 +323,10 @@ function matchesQuery(item: RoomItem, query: string) {
   return `${item.title} ${item.subtitle} ${item.stage} ${item.action.label}`.toLowerCase().includes(query);
 }
 
-/** 좌측 패널의 채팅 목록: 검색 + PPL 단계 섹션. */
+/** 좌측 패널의 채팅 목록: 검색 + 대화 단계 섹션. */
 export function ChatPanelList({ side, offers, campaigns = EMPTY_CAMPAIGNS, csrf, currentId, onOpenThread }: { side: Side; offers: Offer[]; campaigns?: Campaign[]; csrf: string; currentId: string; onOpenThread: (id: string) => void }) {
   const [query, setQuery] = useState("");
-  const [limits, setLimits] = useState<Record<string, number>>({ pinned: SECTION_PAGE_SIZE, before: SECTION_PAGE_SIZE, during: SECTION_PAGE_SIZE, history: SECTION_PAGE_SIZE });
+  const [limits, setLimits] = useState<Record<string, number>>({ pinned: SECTION_PAGE_SIZE, active: SECTION_PAGE_SIZE, before: SECTION_PAGE_SIZE, history: SECTION_PAGE_SIZE });
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [pinError, setPinError] = useState("");
   const pinning = useRef(new Set<string>());
@@ -337,8 +337,8 @@ export function ChatPanelList({ side, offers, campaigns = EMPTY_CAMPAIGNS, csrf,
   const items = useMemo(() => buildItems(side, offers, campaigns), [side, offers, campaigns]);
   const normalized = query.trim().toLowerCase();
   const sections = useMemo(() => groupChatItems(normalized ? items.filter(item => matchesQuery(item, normalized)) : items, pinnedIds), [items, normalized, pinnedIds]);
-  const total = sections.pinned.length + sections.before.length + sections.during.length + sections.history.length;
-  const [fold, setFold] = useState<Record<string, boolean>>({ pinned: true, before: true, during: true, history: false });
+  const total = sections.pinned.length + sections.active.length + sections.before.length + sections.history.length;
+  const [fold, setFold] = useState<Record<string, boolean>>({ pinned: true, active: true, before: true, history: false });
 
   function toggleFold(section: string) {
     setFold(previous => ({ ...previous, [section]: !previous[section] }));
@@ -423,8 +423,8 @@ export function ChatPanelList({ side, offers, campaigns = EMPTY_CAMPAIGNS, csrf,
     {pinError ? <p className="workspace-list-error" role="alert">{pinError}</p> : null}
     {total ? <>
       <RoomSection title={PINNED_TITLE} items={sections.pinned} currentId={currentId} limit={limits.pinned} open={fold.pinned || searching} pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("pinned")} onMore={() => more("pinned")} />
+      <RoomSection title={SECTION_TITLES.active} items={sections.active} currentId={currentId} limit={limits.active} open={fold.active || searching} pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("active")} onMore={() => more("active")} />
       <RoomSection title={SECTION_TITLES.before} items={sections.before} currentId={currentId} limit={limits.before} open={fold.before || searching} pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("before")} onMore={() => more("before")} />
-      <RoomSection title={SECTION_TITLES.during} items={sections.during} currentId={currentId} limit={limits.during} open={fold.during || searching} pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("during")} onMore={() => more("during")} />
       <RoomSection title={SECTION_TITLES.history} items={sections.history} currentId={currentId} limit={limits.history} open={fold.history || searching} emptyText={searching ? undefined : "종료된 협업이 없습니다."} separator pinnedIds={pinnedIds} onOpen={open} onTogglePin={togglePin} onToggle={() => toggleFold("history")} onMore={() => more("history")} />
     </> : <p className="workspace-list-empty">{searching ? "검색 결과가 없습니다." : "아직 협업이 없습니다."}</p>}
   </section>;

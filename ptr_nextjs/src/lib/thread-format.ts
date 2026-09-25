@@ -42,17 +42,17 @@ const DONE_CAMPAIGNS = ["CLOSED", "COMPLETED"];
 /** 서버 `matching/discovery.py`와 같은 접촉 중 판정. 화면 뱃지와 목록 제외가 공유한다. */
 export const CLOSED_OFFER_STATUSES = ["DECLINED", "WITHDRAWN", "EXPIRED"];
 export const EXPIRING_OFFER_STATUSES = ["APPLIED", "SENT", "COUNTER", "INTERESTED"];
-/** 좌측 패널의 PPL 단계. 고정 대화는 이 단계보다 먼저 표시한다. */
-export type ChatSectionKey = "before" | "during" | "history";
+/** 좌측 패널의 대화 단계. 고정 대화는 이 단계보다 먼저 표시한다. */
+export type ChatSectionKey = "active" | "before" | "history";
 
-type ChatSectionOfferLike = { status: string; expires_at: string; campaign: { status: string } };
+type ChatSectionOfferLike = { status: string; expires_at: string; campaign: { status: string }; room?: { has_text_message: boolean } | null };
 
-/** 조건 확정 전, 정산 완료 전, 지난 대화로 제안을 배정한다. */
+/** 종료를 우선하고, 첫 사람 메시지 또는 조건 확정부터 진행 중으로 배정한다. */
 export function chatSectionKey(offer: ChatSectionOfferLike, now = Date.now()): ChatSectionKey {
   const expiredOffer = EXPIRING_OFFER_STATUSES.includes(offer.status) &&
     new Date(offer.expires_at || 0).getTime() <= now;
   if (DONE_CAMPAIGNS.includes(offer.campaign.status) || CLOSED_OFFER_STATUSES.includes(offer.status) || expiredOffer) return "history";
-  return offer.status === "CONFIRMED" ? "during" : "before";
+  return offer.status === "CONFIRMED" || offer.room?.has_text_message ? "active" : "before";
 }
 
 /** 지난 대화의 결과는 캠페인 전체가 아니라 이 제안의 확정 여부로 먼저 가른다. */
@@ -61,10 +61,10 @@ export function offerHistoryResult(offer: { status: string; campaign: { status: 
   return offer.campaign.status === "COMPLETED" ? "완료" : "중단";
 }
 
-/** 포투런 상담방은 의뢰의 조건 확정과 종료를 기준으로 분류한다. */
-export function consultationSectionKey(status: string): ChatSectionKey {
+/** 포투런 상담방은 첫 메시지 또는 의뢰 확정부터 진행 중으로 배정한다. */
+export function consultationSectionKey(status: string, hasTextMessage = false): ChatSectionKey {
   if (DONE_CAMPAIGNS.includes(status)) return "history";
-  return status === "AGREED" ? "during" : "before";
+  return status === "AGREED" || hasTextMessage ? "active" : "before";
 }
 
 type OfferRefLike = { status: string; expires_at: string };

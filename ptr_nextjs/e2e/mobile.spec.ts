@@ -42,11 +42,12 @@ test("mobile chat list, detail, composer, and drawer navigation", async ({ page 
   await expect(page.getByRole("search", { name: "검색 조건" })).toBeVisible();
 });
 
-test("mobile PPL list opens the operator consultation without horizontal overflow", async ({ page }) => {
+test("mobile chat list opens the operator consultation without horizontal overflow", async ({ page }) => {
   await businessLogin(page);
   await openMenu(page);
   const panel = page.getByRole("region", { name: "채팅 목록" });
-  await expect(panel).toContainText("PPL 전");
+  await expect(panel).toContainText("협업 진행 중");
+  await expect(panel).toContainText("대화 시작 전");
   await panel.getByRole("searchbox", { name: "채팅 검색" }).fill("QA 운영 의뢰 · 상담");
   const row = panel.locator(".workspace-room-row").filter({ hasText: "QA 운영 의뢰 · 상담" });
   await expect(row).toContainText("내 할 일");

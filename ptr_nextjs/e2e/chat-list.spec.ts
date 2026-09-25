@@ -1,13 +1,19 @@
 import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin } from "./qa";
 
-test("광고주 채팅은 PPL 단계·상담방·서버 고정을 함께 보여준다", async ({ page }) => {
+test("광고주 채팅은 대화 단계·상담방·서버 고정을 함께 보여준다", async ({ page }) => {
   await businessLogin(page);
   const panel = page.getByRole("region", { name: "채팅 목록" });
-  await expect(panel).toContainText("PPL 전");
-  await expect(panel).toContainText("PPL 중");
+  await expect(panel).toContainText("협업 진행 중");
+  await expect(panel).toContainText("대화 시작 전");
   await expect(panel).toContainText("지난 대화");
   await expect(panel).not.toContainText("내 차례");
+  const titles = await panel.locator(".workspace-section-title").allTextContents();
+  const index = (label: string) => titles.findIndex(title => title.includes(label));
+  expect(index("협업 진행 중")).toBeLessThan(index("대화 시작 전"));
+  expect(index("대화 시작 전")).toBeLessThan(index("지난 대화"));
+  const before = panel.locator(".workspace-section").filter({ hasText: "대화 시작 전" });
+  await expect(before).toContainText("QA 첫 대화 대기");
 
   await panel.getByRole("searchbox", { name: "채팅 검색" }).fill("QA 운영 의뢰 · 상담");
   const consultation = panel.locator(".workspace-room-row").filter({ hasText: "QA 운영 의뢰 · 상담" });
@@ -32,8 +38,10 @@ test("광고주 채팅은 PPL 단계·상담방·서버 고정을 함께 보여�
 test("인플루언서는 완료와 무산을 지난 대화에서 구분한다", async ({ page }) => {
   await creatorLogin(page);
   const panel = page.getByRole("region", { name: "채팅 목록" });
-  await expect(panel).toContainText("PPL 전");
-  await expect(panel).toContainText("PPL 중");
+  await expect(panel).toContainText("협업 진행 중");
+  await expect(panel).toContainText("대화 시작 전");
+  const before = panel.locator(".workspace-section").filter({ hasText: "대화 시작 전" });
+  await expect(before).toContainText("QA 첫 대화 대기");
   const history = panel.locator(".workspace-history");
   await history.getByRole("button", { name: /지난 대화/ }).click();
   await expect(history).toContainText("완료");

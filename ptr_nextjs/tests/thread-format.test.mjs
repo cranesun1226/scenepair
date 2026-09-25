@@ -64,26 +64,28 @@ test("캠페인이 완료돼도 거절된 개별 제안은 무산으로 구분�
   assert.equal(result("EXPIRED", "COMPLETED"), "무산");
 });
 
-test("제안은 조건 확정 전·PPL 중·지난 대화로 배정한다", () => {
+test("제안은 첫 대화 또는 확정부터 진행 중이며 종료가 우선한다", () => {
   const live = new Date(NOW + 86_400_000).toISOString();
   const past = new Date(NOW - 1000).toISOString();
-  const offer = (status, expires_at = live, campaign = "RECEIVED") => ({ status, expires_at, campaign: { status: campaign } });
+  const offer = (status, hasTextMessage = false, expires_at = live, campaign = "RECEIVED") => ({ status, expires_at, campaign: { status: campaign }, room: { has_text_message: hasTextMessage } });
   for (const status of ["APPLIED", "SENT", "COUNTER", "INTERESTED", "SELECTED"]) {
     assert.equal(chatSectionKey(offer(status), NOW), "before");
+    assert.equal(chatSectionKey(offer(status, true), NOW), "active");
   }
-  assert.equal(chatSectionKey(offer("CONFIRMED"), NOW), "during");
-  assert.equal(chatSectionKey(offer("DECLINED"), NOW), "history");
-  assert.equal(chatSectionKey(offer("WITHDRAWN"), NOW), "history");
-  assert.equal(chatSectionKey(offer("APPLIED", past), NOW), "history");
-  assert.equal(chatSectionKey(offer("CONFIRMED", live, "CLOSED"), NOW), "history");
-  assert.equal(chatSectionKey(offer("CONFIRMED", live, "COMPLETED"), NOW), "history");
+  assert.equal(chatSectionKey(offer("CONFIRMED"), NOW), "active");
+  assert.equal(chatSectionKey(offer("DECLINED", true), NOW), "history");
+  assert.equal(chatSectionKey(offer("WITHDRAWN", true), NOW), "history");
+  assert.equal(chatSectionKey(offer("APPLIED", true, past), NOW), "history");
+  assert.equal(chatSectionKey(offer("CONFIRMED", true, live, "CLOSED"), NOW), "history");
+  assert.equal(chatSectionKey(offer("CONFIRMED", false, live, "COMPLETED"), NOW), "history");
 });
 
-test("상담방은 의뢰 상태로 PPL 단계에 배정한다", () => {
+test("상담방은 첫 대화 또는 확정부터 진행 중이며 종료가 우선한다", () => {
   assert.equal(consultationSectionKey("SOURCING"), "before");
-  assert.equal(consultationSectionKey("AGREED"), "during");
-  assert.equal(consultationSectionKey("CLOSED"), "history");
-  assert.equal(consultationSectionKey("COMPLETED"), "history");
+  assert.equal(consultationSectionKey("NEEDS_INFO", true), "active");
+  assert.equal(consultationSectionKey("AGREED"), "active");
+  assert.equal(consultationSectionKey("CLOSED", true), "history");
+  assert.equal(consultationSectionKey("COMPLETED", true), "history");
 });
 
 test("접촉 중 판정은 서버와 같은 기한형 4상태를 쓴다", () => {

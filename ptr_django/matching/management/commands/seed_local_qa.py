@@ -268,6 +268,7 @@ class Command(BaseCommand):
         )
 
         cases = [
+            ("첫 대화 대기", direct, "RECEIVED", "APPLIED", "CREATOR_APPLIED", "NONE"),
             ("광고주 직접 제안 · 인플루언서 응답", direct, "NEGOTIATING", "SENT", "BUSINESS_SOURCED", "NONE"),
             ("인플루언서 지원 · 광고주 검토", direct, "RECEIVED", "APPLIED", "CREATOR_APPLIED", "NONE"),
             ("인플루언서 의향 확인 · 광고주 선정", direct, "PROPOSED", "INTERESTED", "BUSINESS_SOURCED", "NONE"),
@@ -291,6 +292,8 @@ class Command(BaseCommand):
                 operator=manager if mode == operator else None,
             )
             offer = self._offer(campaign, channel, offer_status, source, now, progress)
+            if title == "첫 대화 대기":
+                continue
             message = Message.objects.create(
                 offer=offer, author=business_user, side="business", text="QA 협업을 시작합니다."
             )
