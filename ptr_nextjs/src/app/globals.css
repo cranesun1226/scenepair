@@ -1230,6 +1230,7 @@ dialog::backdrop { background: transparent; }
 }
 
 .market-filters[hidden] { display: none; }
+.console[data-console-role="creator"] .creator-market .market-filters > .select-field > .select-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .market-filter-options { flex: 0 1 auto; order: 2; min-width: 0; }
 .market-filter-options > summary { min-width: 88px; padding-right: 32px; }
 .market-filter-options[open] { flex-basis: 100%; }
