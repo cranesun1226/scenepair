@@ -32,6 +32,7 @@ from .models import (
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
+    ChannelAudienceSlice,
     ChatPin,
     CollaborationPrice,
     CollaborationProfile,
@@ -1004,9 +1005,11 @@ class CollaborationAdmin(ReadOnlyAdmin):
         "channel",
         "discovery_status",
         "discovery_paused_at",
+        "analytics_consent_version",
+        "analytics_consented_at",
         "price_summary",
     ]
-    list_filter = [("discovery_paused_at", admin.EmptyFieldListFilter), ("consented_at", admin.EmptyFieldListFilter), "channel__status"]
+    list_filter = [("discovery_paused_at", admin.EmptyFieldListFilter), ("consented_at", admin.EmptyFieldListFilter), ("analytics_consented_at", admin.EmptyFieldListFilter), "channel__status"]
     search_fields = ["channel__metadata__title"]
     readonly_fields = [field.name for field in CollaborationProfile._meta.fields]
     list_select_related = ["channel"]
@@ -1040,6 +1043,15 @@ class CollaborationPriceAdmin(ReadOnlyAdmin):
     search_fields = ["profile__channel__metadata__title"]
     readonly_fields = [field.name for field in CollaborationPrice._meta.fields]
     list_select_related = ["profile__channel"]
+
+
+@admin.register(ChannelAudienceSlice)
+class ChannelAudienceSliceAdmin(ReadOnlyAdmin):
+    list_display = ["channel", "age_group", "gender", "percentage", "collected_at"]
+    list_filter = ["age_group", "gender", "collected_at"]
+    search_fields = ["channel__metadata__title"]
+    readonly_fields = [field.name for field in ChannelAudienceSlice._meta.fields]
+    list_select_related = ["channel"]
 
 
 @admin.register(Message)

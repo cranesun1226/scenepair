@@ -16,7 +16,19 @@ from django.contrib.auth import get_user, logout
 from django.core import signing
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import IntegrityError, close_old_connections, transaction
-from django.db.models import Case, Exists, F, FloatField, Max, OuterRef, Prefetch, Q, Subquery, When
+from django.db.models import (
+    Case,
+    Exists,
+    F,
+    FloatField,
+    Max,
+    OuterRef,
+    Prefetch,
+    Q,
+    Subquery,
+    Sum,
+    When,
+)
 from django.http import (
     HttpResponse,
     HttpResponseNotAllowed,
@@ -49,6 +61,16 @@ from creators.views import (
 )
 
 from . import rooms
+from .audience import (
+    CONSENT_VERSION,
+    audience_ready,
+    fresh_average_views,
+    parse_target,
+    replace_audience_slices,
+    report_payloads,
+    target_cpv,
+    target_share_subquery,
+)
 from .constants import (
     APPLICATION_REVIEW_DAYS,
     MAX_ACTIVE_PITCHES_PER_BUSINESS,
@@ -88,6 +110,7 @@ from .models import (
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
+    ChannelAudienceSlice,
     ChatPin,
     CollaborationPrice,
     CollaborationProfile,
@@ -741,16 +764,22 @@ def creator_row(price, proposal=None, reputation=None):
     }
 
 
-def creator_channel_item(channel, proposal=None, reputation=None):
+def creator_channel_item(channel, proposal=None, reputation=None, allowed_types=None):
     """목록 한 행은 채널 하나이며, 공개된 유형별 가격을 모두 포함한다."""
     prices = sorted(
         channel.collaboration.prices.all(),
         key=lambda item: PPL_TYPE_ORDER.index(item.ppl_type),
     )
+    matching = [price for price in prices if not allowed_types or price.ppl_type in allowed_types]
+    primary = min(matching, key=lambda price: (price.amount, price.pk)) if matching else None
+    share = getattr(channel, "_target_share", None) if audience_ready(channel) else None
     return {
         **creator_base(channel, reputation),
         "avg_views": channel.avg_views,
         "avg_views_at": channel.avg_views_at,
+        "target_share": share,
+        "primary_ppl_type": primary.ppl_type if primary else None,
+        "target_cpv": target_cpv(primary.amount, fresh_average_views(channel), share) if primary else None,
         "prices": [
             {
                 "ppl_type": price.ppl_type,
@@ -927,9 +956,10 @@ def creator_channel_directory(request):
     if fee_min is not None and fee_max is not None and fee_max < fee_min:
         raise ValidationError("최대 예산은 최소 예산 이상으로 입력해 주세요.")
     ppl_types = parse_ppl_types(request.GET)
+    target_ages, target_gender = parse_target(request.GET)
     campaign = directory_campaign(request.user, request.GET.get("campaign_id"))
     ordering = str(request.GET.get("ordering", "") or "updated").strip()
-    if ordering not in {"updated", "fee_asc", "fee_desc", "cpv_asc", "cpv_desc"}:
+    if ordering not in {"updated", "fee_asc", "fee_desc", "cpv_asc", "cpv_desc", "target_share_desc", "target_cpv_asc"}:
         raise ValidationError("정렬 조건을 확인해 주세요.")
     limit, offset = parse_page(request.GET)
 
@@ -961,6 +991,15 @@ def creator_channel_directory(request):
             output_field=FloatField(),
         ),
     )
+    if settings.ADVERTISER_AUDIENCE_ENABLED and target_ages:
+        share_query = target_share_subquery(target_ages, target_gender)
+        query = query.annotate(_target_share=Case(
+            When(collaboration__analytics_consent_version=CONSENT_VERSION, collaboration__analytics_consented_at__isnull=False, then=share_query),
+            default=None, output_field=FloatField(),
+        )).annotate(_sort_target_cpv=Case(
+            When(avg_views__gt=0, avg_views_at__gt=timezone.now() - timedelta(days=30), _target_share__gt=0, then=F("_sort_fee") * 100.0 / (F("avg_views") * F("_target_share"))),
+            default=None, output_field=FloatField(),
+        ))
     if ordering == "fee_asc":
         query = query.order_by("_sort_fee", "pk")
     elif ordering == "fee_desc":
@@ -969,6 +1008,10 @@ def creator_channel_directory(request):
         query = query.order_by(F("_sort_cpv").asc(nulls_last=True), "pk")
     elif ordering == "cpv_desc":
         query = query.order_by(F("_sort_cpv").desc(nulls_last=True), "pk")
+    elif ordering == "target_share_desc" and settings.ADVERTISER_AUDIENCE_ENABLED and target_ages:
+        query = query.order_by(F("_target_share").desc(nulls_last=True), "pk")
+    elif ordering == "target_cpv_asc" and settings.ADVERTISER_AUDIENCE_ENABLED and target_ages:
+        query = query.order_by(F("_sort_target_cpv").asc(nulls_last=True), "pk")
     else:
         query = query.order_by("-collaboration__updated_at", "pk")
     total = query.count()
@@ -980,12 +1023,13 @@ def creator_channel_directory(request):
     reputations = creator_reputation_map(page)
     return JsonResponse({
         "creators": [
-            creator_channel_item(channel, mine.get(channel.pk), reputations.get(channel.pk))
+            creator_channel_item(channel, mine.get(channel.pk), reputations.get(channel.pk), ppl_types)
             for channel in page
         ],
         "total": total,
         "limit": limit,
         "offset": offset,
+        "analytics_enabled": settings.ADVERTISER_AUDIENCE_ENABLED,
     })
 
 
@@ -993,6 +1037,7 @@ def creator_channel_directory(request):
 @require_GET
 def creator_directory_detail(request, channel_id):
     require_verified_business(request.user)
+    target_ages, target_gender = parse_target(request.GET)
     try:
         channel = creator_queryset(request.user).get(pk=channel_id)
     except (Channel.DoesNotExist, ValueError):
@@ -1004,17 +1049,36 @@ def creator_directory_detail(request, channel_id):
         key=lambda item: PPL_TYPE_ORDER.index(item.ppl_type),
     )
     avg = channel.avg_views
+    share = None
+    if audience_ready(channel) and target_ages:
+        slices = ChannelAudienceSlice.objects.filter(
+            channel=channel, age_group__in=target_ages,
+            collected_at__gt=timezone.now() - timedelta(days=30),
+        )
+        if target_gender != "all":
+            slices = slices.filter(gender=target_gender)
+        share = slices.aggregate(total=Sum("percentage"))["total"]
+    reports = report_payloads(channel)
     return JsonResponse(
         {
             "creator": {
                 **creator_base(channel),
                 "avg_views": avg,
+                "avg_views_at": channel.avg_views_at,
+                "target_share": share,
+                "reports": reports,
+                "videos": [
+                    {"title": video.metadata.get("title", "영상"), "youtube_id": video.youtube_id,
+                     "view_count": video.metadata.get("view_count"), "published_at": video.metadata.get("published_at")}
+                    for video in channel.videos.order_by("-metadata__published_at")[:8]
+                ],
                 "prices": [
                     {
                         "ppl_type": item.ppl_type,
                         "ppl_type_label": PPL_TYPES[item.ppl_type]["label"],
                         "price": item.amount,
                         "cpv": cpv(item.amount, avg),
+                        "target_cpv": target_cpv(item.amount, fresh_average_views(channel), share),
                     }
                     for item in prices
                 ],
@@ -1769,6 +1833,8 @@ def collaboration(request, channel_id):
                 "registered": registered,
                 "discovery_paused_at": profile.discovery_paused_at,
                 "prices": prices,
+                "analytics_consented": profile.analytics_consent_version == CONSENT_VERSION and bool(profile.analytics_consented_at),
+                "analytics_enabled": settings.ADVERTISER_AUDIENCE_ENABLED,
             }
         }
     )
@@ -1801,6 +1867,7 @@ def clear_impact_fingerprint(channel, profile, offers):
     snapshot = {
         "channel_status": channel.status,
         "consented_at": profile.consented_at.isoformat() if profile and profile.consented_at else None,
+        "analytics_consented_at": profile.analytics_consented_at.isoformat() if profile and profile.analytics_consented_at else None,
         "discovery_paused_at": profile.discovery_paused_at.isoformat() if profile and profile.discovery_paused_at else None,
         "prices": prices,
         "offers": sorted((
@@ -1860,9 +1927,20 @@ def save_collaboration(request, channel_id):
     was_exposed = profile.consented_at is not None and profile.prices.exists()
     profile.available = True
     profile.consented_at = timezone.now()
+    new_analytics_consent = settings.ADVERTISER_AUDIENCE_ENABLED and data.get("analytics_consent") is True and profile.analytics_consent_version != CONSENT_VERSION
+    if new_analytics_consent:
+        profile.analytics_consent_version = CONSENT_VERSION
+        profile.analytics_consented_at = timezone.now()
     if profile.onboarded_at is None:
         profile.onboarded_at = timezone.now()
     profile.save()
+    if new_analytics_consent:
+        snapshot = MetricSnapshot.objects.filter(
+            channel=channel, report="demographics", period=90,
+            collected_at__gt=timezone.now() - timedelta(days=30),
+        ).first()
+        if snapshot:
+            replace_audience_slices(channel.pk, snapshot.payload, snapshot.collected_at)
     profile.prices.all().delete()
     CollaborationPrice.objects.bulk_create(
         [
@@ -1872,6 +1950,19 @@ def save_collaboration(request, channel_id):
     )
     if not was_exposed:
         capture_event(request, "creator_matching_onboarded", {"ppl_types": sorted(prices)})
+    return JsonResponse({"ok": True})
+
+
+@surface_api("creator")
+@require_POST
+@transaction.atomic
+def revoke_discovery_analytics(request, channel_id):
+    require_verified_creator(request.user)
+    profile = CollaborationProfile.objects.select_for_update().get(channel_id=channel_id, channel__user=request.user)
+    profile.analytics_consent_version = ""
+    profile.analytics_consented_at = None
+    profile.save(update_fields=["analytics_consent_version", "analytics_consented_at", "updated_at"])
+    ChannelAudienceSlice.objects.filter(channel_id=channel_id).delete()
     return JsonResponse({"ok": True})
 
 
@@ -1922,8 +2013,11 @@ def clear_collaboration(request, channel_id):
     pitch_campaign_ids = set()
     profile.available = False
     profile.consented_at = None
+    profile.analytics_consent_version = ""
+    profile.analytics_consented_at = None
     profile.discovery_paused_at = None
     profile.save()
+    ChannelAudienceSlice.objects.filter(channel=channel).delete()
     profile.prices.all().delete()
     direct_withdrawn_at = timezone.now()
     for offer in offers_to_handoff:
@@ -2092,7 +2186,12 @@ def offer_data(offer, side, user=None, ctx=None):
     )
     metadata = offer.channel.metadata if known else {}
     reports = {}
-    if side == "business" and sharing:
+    if side == "business" and settings.ADVERTISER_AUDIENCE_ENABLED and offer.campaign.business.verified and participating_now and audience_ready(offer.channel):
+        reports = report_payloads(
+            offer.channel,
+            snapshots_map.get(offer.channel_id, []) if snapshots_map is not None else None,
+        )
+    elif side == "business" and sharing:
         if snapshots_map is not None:
             snapshots = snapshots_map.get(offer.channel_id, [])
         else:
@@ -2211,7 +2310,7 @@ def offers_view(side):
         require_console_access(request.user, side)
         query = (
             MatchOffer.objects.select_related(
-                "campaign__business__user", "channel__user"
+                "campaign__business__user", "channel__user", "channel__collaboration"
             )
             .prefetch_related(
                 Prefetch(
@@ -2274,7 +2373,7 @@ def offers_view(side):
         }
         if side == "business":
             for snapshot in MetricSnapshot.objects.filter(
-                channel_id__in=[channel.pk for channel in channels], period=28
+                channel_id__in=[channel.pk for channel in channels], period__in=[28, 90]
             ):
                 ctx["snapshots"].setdefault(snapshot.channel_id, []).append(snapshot)
         payload = {"offers": [offer_data(o, side, request.user, ctx) for o in offers]}

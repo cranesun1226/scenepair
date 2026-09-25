@@ -495,6 +495,8 @@ class MatchingTests(TestCase):
                 "registered": True,
                 "discovery_paused_at": None,
                 "prices": {"PLANNED": 1000000, "SHORTS": 500000},
+                "analytics_consented": False,
+                "analytics_enabled": False,
             },
         )
         Channel.objects.create(
@@ -636,7 +638,7 @@ class MatchingTests(TestCase):
         self.assertEqual(profile.prices.count(), 0)
         self.assertEqual(
             self.creator.get(get_path).json()["profile"],
-            {"available": False, "eligible": False, "registered": False, "discovery_paused_at": None, "prices": {}},
+            {"available": False, "eligible": False, "registered": False, "discovery_paused_at": None, "prices": {}, "analytics_consented": False, "analytics_enabled": False},
         )
         self.offer.refresh_from_db()
         self.assertEqual(self.offer.shared_fields, [])

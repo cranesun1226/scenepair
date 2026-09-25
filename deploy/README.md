@@ -42,6 +42,10 @@ scripts/check-staging-integrations
 
 로컬 자동 검증은 `just check`, `docker compose exec -T django python manage.py test accounts.tests_provider_integration`, `scripts/test-e2e`를 사용한다. E2E는 실행 전후에 QA 시드를 초기화한다.
 
+## 광고주 시청자 분석 출시 게이트
+
+`ADVERTISER_AUDIENCE_ENABLED`는 기본 `false`다. 기존 탐색은 그대로 제공하고, 새 연령·성별 집계와 타깃 CPV, 인플루언서의 별도 동의 UI는 숨긴다. 새 기능을 켜기 전에 YouTube 승인 데이터의 제공 대상을 인증된 광고주 전체로 지정할 수 있는지, 타깃 CPV 파생 지표에 필요한 YouTube 정책 개정 동의·승인을 갖췄는지, 개인정보 처리방침과 동의 문구가 실제 제공 범위에 맞는지 확인한다. 그 결과를 배포 기록에 남긴 뒤 환경 파일에서 `ADVERTISER_AUDIENCE_ENABLED=true`로 설정해 배포한다. 문제가 생기면 `false`로 재배포하여 새 분석 노출을 즉시 끈다. 기존 채널은 켠 뒤에도 별도 동의 전까지 공개 채널 정보만 보인다.
+
 ## 배포 후
 
 `scripts/production verify`로 Caddy, PostgreSQL, 활성 슬롯의 컨테이너·이미지 태그·완료된 DB 백업·세 공개 HTTPS 진입점·`/api/health/`를 확인한다. `/data/active-slot`과 `/data/previous-slot`은 Caddy 데이터 볼륨에 있다. 원격 Git HEAD도 배포한 `main`의 전체 SHA인지 확인한다. 배포 명령은 서비스 전환 과정에서 같은 검증을 실행한다. GitHub Actions workflow는 사용하지 않으므로 주기적 공개 상태 확인이 필요하면 별도 모니터링 서비스를 운영자가 선택해 연결한다.

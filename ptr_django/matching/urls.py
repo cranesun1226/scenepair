@@ -7,6 +7,7 @@ urlpatterns = [
     path("channels/<uuid:channel_id>/profile/save/", views.save_collaboration),
     path("channels/<uuid:channel_id>/profile/clear/", views.clear_collaboration),
     path("channels/<uuid:channel_id>/profile/visibility/", views.set_collaboration_visibility),
+    path("channels/<uuid:channel_id>/profile/analytics-consent/revoke/", views.revoke_discovery_analytics),
     path("channels/<uuid:channel_id>/profile/preview/", views.collaboration_preview),
     path("channels/<uuid:channel_id>/profile/clear-impact/", views.collaboration_clear_impact),
     path("discover/", views.discover_feed),

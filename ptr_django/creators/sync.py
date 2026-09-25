@@ -91,6 +91,14 @@ def store_report(job, generation, name, period, payload, successful):
                 period=period,
                 defaults={"payload": payload, "collected_at": now},
             )
+        if name == "demographics" and period == 90:
+            from matching.audience import audience_ready, replace_audience_slices
+            from matching.models import ChannelAudienceSlice
+
+            if audience_ready(channel):
+                replace_audience_slices(channel.pk, payload, now)
+            else:
+                ChannelAudienceSlice.objects.filter(channel=channel).delete()
 
 
 def enrich_top_videos(job, generation, token):
