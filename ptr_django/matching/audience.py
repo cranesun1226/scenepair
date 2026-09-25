@@ -33,7 +33,6 @@ def audience_ready(channel):
         and profile
         and profile.analytics_consent_version == CONSENT_VERSION
         and profile.analytics_consented_at
-        and profile.discovery_paused_at is None
         and channel.status == "CONNECTED"
     )
 

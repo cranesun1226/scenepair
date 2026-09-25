@@ -1004,14 +1004,14 @@ class CollaborationAdmin(ReadOnlyAdmin):
     list_display = [
         "channel",
         "discovery_status",
-        "discovery_paused_at",
         "analytics_consent_version",
         "analytics_consented_at",
         "price_summary",
     ]
-    list_filter = [("discovery_paused_at", admin.EmptyFieldListFilter), ("consented_at", admin.EmptyFieldListFilter), ("analytics_consented_at", admin.EmptyFieldListFilter), "channel__status"]
+    list_filter = [("consented_at", admin.EmptyFieldListFilter), ("analytics_consented_at", admin.EmptyFieldListFilter), "channel__status"]
     search_fields = ["channel__metadata__title"]
-    readonly_fields = [field.name for field in CollaborationProfile._meta.fields]
+    readonly_fields = [field.name for field in CollaborationProfile._meta.fields if field.name != "discovery_paused_at"]
+    exclude = ("discovery_paused_at",)
     list_select_related = ["channel"]
     inlines = [CollaborationPriceInline]
 
@@ -1024,7 +1024,7 @@ class CollaborationAdmin(ReadOnlyAdmin):
             return "재연결 필요"
         if not obj.consented_at or not obj.prices.all():
             return "조건 미등록"
-        return "숨김" if obj.discovery_paused_at else "공개"
+        return "등록됨"
 
     @admin.display(description="유형별 확정가")
     def price_summary(self, obj):

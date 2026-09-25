@@ -147,9 +147,18 @@ def enqueue(channel_id, user=None, manual=False):
     return SyncJob.objects.create(channel=channel, run_at=now)
 
 
-def remove_channel(channel_id, user, keep_placeholder=False):
+class ChannelHasOffers(Exception):
+    """제안 기록이 있는 채널은 완전히 삭제할 수 없다."""
+
+
+def remove_channel(channel_id, user, keep_placeholder=False, protect_offers=False):
     with transaction.atomic():
         channel = Channel.objects.select_for_update().get(pk=channel_id, user=user)
+        if protect_offers:
+            from matching.models import MatchOffer
+
+            if MatchOffer.objects.filter(channel=channel).exists():
+                raise ChannelHasOffers
         PendingConnection.objects.filter(user=user).delete()
         OAuthAttempt.objects.filter(user=user, consumed=False).delete()
         grant_id = channel.grant_id
