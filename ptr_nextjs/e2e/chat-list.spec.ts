@@ -4,7 +4,7 @@ import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 test("협업 현황 보드와 전체 대화에서 검색·고정·상세 이동을 공유한다", async ({ page }) => {
   await businessLogin(page);
   const overview = page.locator(".chat-overview");
-  await expect(overview.getByRole("heading", { name: "협업 현황" })).toBeVisible();
+  await expect(overview.getByRole("tab", { name: "상태별" })).toBeVisible();
   await expect(overview.locator(".chat-overview-column")).toHaveCount(3);
   await expect(overview.locator(".chat-overview-column").nth(0)).toContainText("협업 진행 중");
   await expect(overview.locator(".chat-overview-column").nth(1)).toContainText("대화 시작 전");
@@ -46,7 +46,7 @@ test("협업 현황 보드와 전체 대화에서 검색·고정·상세 이동�
   await expect(page).not.toHaveURL(/chatView=/);
   await overview.locator(".chat-overview-card-main").first().click();
   await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "채팅" }).click();
-  await expect(overview.getByRole("heading", { name: "협업 현황" })).toBeVisible();
+  await expect(overview.getByRole("tab", { name: "상태별" })).toBeVisible();
   await expect(page).not.toHaveURL(/thread=/);
 });
 
@@ -64,7 +64,7 @@ test("인플루언서 보드는 단계와 직접 링크를 유지한다", async 
   await page.goto(`${creatorUrl}/?tab=workspace&thread=${encodeURIComponent(thread)}`);
   await expect(page.locator(".chat-main-header")).toBeVisible();
   await page.getByRole("button", { name: "협업 현황으로" }).click();
-  await expect(overview.getByRole("heading", { name: "협업 현황" })).toBeVisible();
+  await expect(overview.getByRole("tab", { name: "상태별" })).toBeVisible();
 });
 
 test("광고주 채팅은 대화 단계·상담방·서버 고정을 함께 보여준다", async ({ page }) => {

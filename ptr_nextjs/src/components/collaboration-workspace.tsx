@@ -10,7 +10,7 @@ import { PINNED_THREADS_KEY, readPinnedThreads, togglePinnedThread } from "@/lib
 import { CollabRoom, type CollabRoomActions, type RoomDraft } from "./collab-room";
 import { OfferCard, creatorFeeSummary } from "./matching-shared";
 import { Badge, EmptyState, Modal, SectionHeader, TabPanel, Tabs } from "./ui";
-import { THREAD_EVENT, notifyMenuOpen, notifyThreadChange } from "./use-url-tab";
+import { THREAD_EVENT, notifyThreadChange } from "./use-url-tab";
 
 type Side = "business" | "creator";
 const EMPTY_CAMPAIGNS: Campaign[] = [];
@@ -474,16 +474,17 @@ function ChatOverview({ workspace, view, hidden, onViewChange, onOpenThread, onN
   const sections = useMemo(() => Object.fromEntries(BOARD_SECTIONS.map(key => [key, sorted.filter(item => item.section === key)])) as Record<ChatSectionKey, RoomItem[]>, [sorted]);
   const emptyActions = side === "business" ? <>{onDiscover ? <button className="button primary" onClick={onDiscover}>인플루언서 탐색하기</button> : null}{onNew ? <button className="button quiet" onClick={onNew}>새 의뢰 작성</button> : null}</> : <>{onMarket ? <button className="button primary" onClick={onMarket}>캠페인 탐색하기</button> : null}<button className="button quiet" onClick={onProfile}>협업 조건 등록하기</button></>;
   function more(key: string) { setLimits(previous => ({ ...previous, [key]: previous[key] + OVERVIEW_PAGE_SIZE })); }
-  return <div className="chat-overview" aria-label="협업 현황" hidden={hidden}>
-    <header className="chat-overview-heading"><div><span className="chat-overview-eyebrow">채팅</span><h1>협업 현황</h1><p>대화와 협업의 진행 상황을 한눈에 확인하세요.</p></div><button type="button" className="button quiet workspace-list-open" onClick={notifyMenuOpen}>채팅 목록</button></header>
-    <div className="chat-overview-views" role="tablist" aria-label="협업 현황 보기"><button type="button" role="tab" aria-selected={view === "board"} onClick={() => onViewChange("board")}>상태별</button><button type="button" role="tab" aria-selected={view === "list"} onClick={() => onViewChange("list")}>전체 대화</button></div>
-    <div className="chat-overview-tools"><input type="search" aria-label="협업 현황 검색" placeholder="의뢰명 또는 대화 상대 검색" value={query} onChange={event => setQuery(event.target.value)} /><button type="button" className="chat-overview-filter" aria-pressed={mineOnly} onClick={() => setMineOnly(value => !value)}>내 할 일</button><button type="button" className="chat-overview-filter" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(value => !value)}>읽지 않음</button></div>
+  return <section className="chat-overview" aria-label="협업 현황" hidden={hidden}>
+    <div className="chat-overview-toolbar">
+      <div className="chat-overview-views" role="tablist" aria-label="협업 현황 보기"><button type="button" role="tab" aria-selected={view === "board"} onClick={() => onViewChange("board")}>상태별</button><button type="button" role="tab" aria-selected={view === "list"} onClick={() => onViewChange("list")}>전체 대화</button></div>
+      <div className="chat-overview-tools"><input type="search" aria-label="협업 현황 검색" placeholder="의뢰명·대화 상대 검색" value={query} onChange={event => setQuery(event.target.value)} /><button type="button" className="chat-overview-filter" aria-pressed={mineOnly} onClick={() => setMineOnly(value => !value)}>내 할 일</button><button type="button" className="chat-overview-filter" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(value => !value)}>읽지 않음</button></div>
+    </div>
     {pinError ? <p role="alert" className="workspace-list-error">{pinError}</p> : null}
     {!items.length ? <div className="chat-overview-empty"><EmptyState title="아직 시작된 대화가 없어요" description={side === "business" ? "인플루언서를 찾아 제안하거나 포투런에 의뢰하면 여기서 현황을 볼 수 있습니다." : "캠페인에 지원하거나 제안을 받으면 여기서 현황을 볼 수 있습니다."} actions={emptyActions} /></div> : view === "board" ? <>
       <div className="chat-overview-mobile-stages" role="tablist" aria-label="대화 단계">{BOARD_SECTIONS.map(key => <button type="button" role="tab" key={key} aria-selected={mobileSection === key} onClick={() => setMobileSection(key)}>{SECTION_TITLES[key]} <span>{sections[key].length}</span></button>)}</div>
       <div className="chat-overview-board">{BOARD_SECTIONS.map(key => <section key={key} className={`chat-overview-column${mobileSection === key ? " mobile-selected" : ""}`} aria-label={SECTION_TITLES[key]}><h2>{SECTION_TITLES[key]} <span>{sections[key].length}</span></h2><div className="chat-overview-column-body">{sections[key].length ? sections[key].slice(0, limits[key]).map(item => <OverviewCard key={item.id} item={item} pinned={pinnedSet.has(item.id)} onOpen={onOpenThread} onTogglePin={togglePin} />) : <p className="chat-overview-no-results">{filtered.length ? "이 단계의 대화가 없습니다." : "표시할 대화가 없습니다."}</p>}</div>{sections[key].length > limits[key] ? <button type="button" className="chat-overview-more" onClick={() => more(key)}>더 보기 ({sections[key].length - limits[key]}개 남음)</button> : null}</section>)}</div>
     </> : <div className="chat-overview-list" role="region" aria-label="전체 대화 목록">{sorted.length ? sorted.slice(0, limits.list).map(item => <OverviewCard key={item.id} compact item={item} pinned={pinnedSet.has(item.id)} onOpen={onOpenThread} onTogglePin={togglePin} />) : <p className="chat-overview-no-results">표시할 대화가 없습니다.</p>}{sorted.length > limits.list ? <button type="button" className="chat-overview-more" onClick={() => more("list")}>더 보기 ({sorted.length - limits.list}개 남음)</button> : null}</div>}
-  </div>;
+  </section>;
 }
 
 /** 메인 영역의 채팅방: URL ?thread가 없으면 현황 보드를 보여준다. */
