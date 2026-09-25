@@ -39,3 +39,23 @@ test("인플루언서는 완료와 무산을 지난 대화에서 구분한다", 
   await expect(history).toContainText("완료");
   await expect(history).toContainText("무산");
 });
+
+test("기존 브라우저 고정은 접근 가능한 제안만 서버로 이전한다", async ({ page }) => {
+  await businessLogin(page);
+  const offerId = await page.evaluate(async () => {
+    const response = await fetch("/api/business/offers/");
+    const data = await response.json() as { offers: { id: string }[] };
+    return data.offers[0].id;
+  });
+  const thread = `offer:${offerId}`;
+  const inaccessible = "offer:11111111-1111-1111-1111-111111111111";
+  await page.evaluate(ids => localStorage.setItem("porturun:pinned-threads", JSON.stringify(ids)), [thread, inaccessible]);
+  await page.reload();
+  await expect.poll(() => page.evaluate(async () => {
+    const response = await fetch("/api/business/chat-pins/");
+    const data = await response.json() as { pins: string[] };
+    return data.pins;
+  })).toEqual([thread]);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("porturun:pinned-threads"))).toBeNull();
+  await expect(page.getByRole("region", { name: "채팅 목록" }).locator(".workspace-section").first()).toContainText("고정됨");
+});
