@@ -2,13 +2,14 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { isLoginRequired, message } from "@/lib/creator-api";
-import { matchingApi, type BusinessSession, type Campaign, type Offer } from "@/lib/matching-api";
+import { matchingApi, type BusinessSession, type Campaign, type Offer, type Inquiry } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { safeExternalUrl } from "@/lib/external-links";
 import { AdvertiserWaitlistGate, AdvertiserWelcome, type WaitlistProfile } from "./advertiser-gate";
 import { useWorkspaceRefresh } from "./use-workspace-refresh";
 import { BusinessEntry } from "./business-entry";
+import { BusinessLogoEditor } from "./business-logo-editor";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
 import dynamic from "next/dynamic";
 import { ChatMain, ChatPanelList, useChatWorkspace, useThreadId } from "./collaboration-workspace";
@@ -32,6 +33,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
   const companyView = tab === "requests" ? "requests" : companySub;
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [error, setError] = useState(notice && notice !== "EMAIL_VERIFIED" ? message(notice) : "");
   const [success, setSuccess] = useState(notice === "EMAIL_VERIFIED" ? "이메일 확인을 완료했습니다. 로그인하면 신청한 단계로 이어집니다." : "");
   const [busy, setBusy] = useState(false);
@@ -71,11 +73,12 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
   }
 
   async function loadWorkspace(signal?: AbortSignal) {
-      const [requests, proposals] = await Promise.all([
+      const [requests, proposals, conversations] = await Promise.all([
         matchingApi<{ campaigns: Campaign[] }>("business/campaigns/", undefined, undefined, signal),
         matchingApi<{ offers: Offer[] }>("business/offers/", undefined, undefined, signal),
+        matchingApi<{ inquiries: Inquiry[] }>("business/inquiries/", undefined, undefined, signal),
       ]);
-      if (!signal?.aborted) { setCampaigns(requests.campaigns); setOffers(proposals.offers); }
+      if (!signal?.aborted) { setCampaigns(requests.campaigns); setOffers(proposals.offers); setInquiries(conversations.inquiries); }
   }
 
   useWorkspaceRefresh(workspaceReady && !!session?.business?.verified && !busy, loadWorkspace);
@@ -178,7 +181,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
   }
 
   const threadId = useThreadId();
-  const chatWorkspace = useChatWorkspace("business", offers, workspaceReady && session?.user && session.business?.verified ? session.csrf_token : "", campaigns);
+  const chatWorkspace = useChatWorkspace("business", offers, workspaceReady && session?.user && session.business?.verified ? session.csrf_token : "", campaigns, inquiries);
 
   function selectNavigation(key: string) {
     if (key === "workspace" && displayTab === "workspace") {
@@ -197,7 +200,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
     const roomSwitch = url.searchParams.get("tab") === "workspace" && url.searchParams.has("thread");
     url.searchParams.set("thread", id); url.searchParams.set("tab", "workspace");
     pruneSelectionsForTab(url, "business", "workspace");
-    if (roomSwitch) window.history.replaceState(null, "", url);
+    if (roomSwitch) window.history.replaceState(window.history.state, "", url);
     else pushUrlOnce(url);
     notifyThreadChange();
     setTab("workspace");
@@ -241,6 +244,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
           {companyView === "info" ? <div className="settings-groups">
             <section className="report-section settings">
               <SectionHeader title="기본 정보" />
+              <BusinessLogoEditor business={business} csrf={session.csrf_token} onChanged={reload} />
               <p className="small-muted business-verification-note">승인은 거래 이행이나 지급 능력을 보증하지 않습니다.</p>
               {infoForm("광고주 저장")}
               <LegalNotice />

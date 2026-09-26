@@ -23,13 +23,13 @@ test("콘솔 화면은 저장하지 않는 캐시 지시자를 둔다", () => {
   assert.match(source, /Cache-Control.*private, no-store/);
 });
 
-test("이전 탐색 상세 URL은 목록의 강조 행으로 바꾸고 선택 파라미터를 지운다", () => {
-  for (const file of ["src/components/company-list.tsx", "src/components/creator-channel-list.tsx"]) {
-    const source = readFileSync(join(root, file), "utf8");
-    assert.match(source, /directory-card--highlight/);
-    assert.match(source, /history\.replaceState\(null, "", url\)/);
-    assert.doesNotMatch(source, /useDetailUrl\(/);
-  }
+test("이전 탐색 상세 URL은 해당 캠페인·광고주·채널 목록으로 해석한다", () => {
+  const company = readFileSync(join(root, "src/components/company-list.tsx"), "utf8");
+  const creator = readFileSync(join(root, "src/components/creator-channel-list.tsx"), "utf8");
+  assert.match(company, /legacy\.startsWith\("campaign:"\)/);
+  assert.match(company, /legacy\.startsWith\("company:"\)/);
+  assert.match(creator, /params\.set\("channel_id"/);
+  for (const source of [company, creator]) assert.doesNotMatch(source, /useDetailUrl\(/);
 });
 
 test("양쪽 콘솔의 메인 탭은 전환 시 선택을 정리한다", () => {

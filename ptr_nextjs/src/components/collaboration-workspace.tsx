@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { number, timestamp } from "@/lib/creator-api";
-import { matchingApi, type Campaign, type NextAction, type Offer, type SchedulePlan } from "@/lib/matching-api";
+import dynamic from "next/dynamic";
+import { number, timestamp, type Channel } from "@/lib/creator-api";
+import { matchingApi, type Campaign, type Inquiry, type DiscoveryTarget, type NextAction, type Offer, type SchedulePlan } from "@/lib/matching-api";
 import { validateScheduleInput } from "@/lib/safety";
 import { feeRangeLabel } from "@/lib/matching-options";
 import { EXPIRING_OFFER_STATUSES, chatSectionKey, consultationSectionKey, dDay, offerHistoryResult, offerStage, timeAgo, type ChatSectionKey, type StageTone } from "@/lib/thread-format";
@@ -16,9 +17,12 @@ import { ChatIcon } from "./chat-icon";
 import { ChatMenu } from "./chat-menu";
 import { THREAD_EVENT, notifyThreadChange } from "./use-url-tab";
 
+const InquiryChat = dynamic(() => import("./inquiry-chat").then(module => module.InquiryChat));
+
 type Side = "business" | "creator";
 const EMPTY_CAMPAIGNS: Campaign[] = [];
-type RoomItem = { id: string; section: ChatSectionKey; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; result: string; mine: boolean; dDayLabel: string | null; dDayUrgent: boolean; lastText: string; lastAt: string | null; unread: number; action: NextAction; offer?: Offer; campaign?: Campaign };
+const EMPTY_INQUIRIES: Inquiry[] = [];
+type RoomItem = { id: string; section: ChatSectionKey; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; result: string; mine: boolean; dDayLabel: string | null; dDayUrgent: boolean; lastText: string; lastAt: string | null; unread: number; action: NextAction; offer?: Offer; campaign?: Campaign; inquiry?: Inquiry };
 const EXPIRING_OFFER = EXPIRING_OFFER_STATUSES;
 const ACTORS: Record<string, string> = { business: "광고주", creator: "인플루언서", operator: "포투런", none: "완료" };
 const SCHEDULE_ROWS: { key: keyof SchedulePlan; label: string }[] = [
@@ -35,8 +39,8 @@ function dateLabel(value: string | null) {
   return value ? timestamp(value) : "기한 미정";
 }
 
-function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = []): RoomItem[] {
-  const offerItems = offers.map(offer => {
+function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = [], inquiries: Inquiry[] = []): RoomItem[] {
+  const offerItems: RoomItem[] = offers.map(offer => {
     const stage = offerStage(offer.status);
     const section = chatSectionKey(offer);
     const due = section === "history" ? null : dDay(offer.next_action.due_at || (EXPIRING_OFFER.includes(offer.status) ? offer.expires_at : null));
@@ -52,6 +56,15 @@ function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = []): Ro
       action: offer.next_action, mine: section !== "history" && offer.next_action.actor === side,
     };
   });
+  offerItems.push(...inquiries.filter(inquiry => inquiry.status !== "LINKED").map(inquiry => ({
+    id: `inquiry:${inquiry.id}`, inquiry, section: inquiry.open ? "active" as const : "history" as const,
+    title: side === "business" ? inquiry.channel_title : inquiry.company_name,
+    subtitle: inquiry.campaign_title || "새로운 협업 문의", status: inquiry.status,
+    stage: inquiry.open ? inquiry.replied ? "문의 중" : "응답 대기" : "문의 종료", stageTone: inquiry.open ? "info" as const : "neutral" as const,
+    result: inquiry.open ? "" : "문의 종료", mine: inquiry.room.unread > 0, dDayLabel: null, dDayUrgent: false,
+    lastText: inquiry.room.last_text, lastAt: inquiry.room.last_at || inquiry.updated_at, unread: inquiry.room.unread,
+    action: { label: "", actor: "none" as const, due_at: null, key: "" },
+  })));
   if (side !== "business") return offerItems;
   return [...offerItems, ...campaigns.filter(campaign => campaign.mode === "OPERATOR" && campaign.status !== "DRAFT").map(campaign => {
     const section = consultationSectionKey(campaign.status, campaign.consultation?.has_text_message);
@@ -256,8 +269,8 @@ const PINNED_TITLE = "고정됨";
 const BOARD_SECTIONS: ChatSectionKey[] = ["active", "before", "history"];
 
 /** 좌측 목록과 중앙 현황이 같은 요약·고정 상태를 사용한다. */
-export function useChatWorkspace(side: Side, offers: Offer[], csrf: string, campaigns: Campaign[] = EMPTY_CAMPAIGNS) {
-  const items = useMemo(() => buildItems(side, offers, campaigns), [side, offers, campaigns]);
+export function useChatWorkspace(side: Side, offers: Offer[], csrf: string, campaigns: Campaign[] = EMPTY_CAMPAIGNS, inquiries: Inquiry[] = EMPTY_INQUIRIES) {
+  const items = useMemo(() => buildItems(side, offers, campaigns, inquiries), [side, offers, campaigns, inquiries]);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [pinError, setPinError] = useState("");
   const pinning = useRef(new Set<string>());
@@ -305,7 +318,7 @@ export function useChatWorkspace(side: Side, offers: Offer[], csrf: string, camp
       setPinError((error as Error).message);
     } finally { pinning.current.delete(id); }
   }
-  return { items, pinnedIds, pinError, togglePin };
+  return { items, pinnedIds, pinError, togglePin, campaigns };
 }
 
 type ChatWorkspace = ReturnType<typeof useChatWorkspace>;
@@ -433,7 +446,7 @@ function ChatOverview({ workspace, hidden, onOpenThread, onNew, onProfile, onDis
 }
 
 /** 메인 영역의 채팅방: URL ?thread가 없으면 현황 보드를 보여준다. */
-export function ChatMain({ side, workspace, csrf, onChanged, onOpenThread, onNew, onProfile, onDiscover, onMarket, onOpenRequest }: { side: Side; workspace: ChatWorkspace; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onNew?: () => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void; onOpenRequest?: (id: string, action?: boolean) => void }) {
+export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOpenThread, onNew, onProfile, onDiscover, onMarket, onOpenRequest }: { side: Side; workspace: ChatWorkspace; channels?: Channel[]; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onNew?: () => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void; onOpenRequest?: (id: string, action?: boolean) => void }) {
   const threadId = useThreadId();
   useEffect(() => {
     // 이전 전체 대화 링크는 같은 협업 보드로 열고 URL을 정리한다.
@@ -477,6 +490,14 @@ export function ChatMain({ side, workspace, csrf, onChanged, onOpenThread, onNew
   }, [threadId]);
   const { items } = workspace;
   const current = items.find(item => item.id === threadId) || null;
+  let draftTarget: DiscoveryTarget | undefined;
+  if (threadId.startsWith("draft:")) {
+    try {
+      const candidate = JSON.parse(decodeURIComponent(threadId.slice(6))) as DiscoveryTarget;
+      if (candidate && typeof candidate.channel_id === "string" && /^[a-f0-9-]{36}$/i.test(candidate.channel_id)) draftTarget = { channel_id: candidate.channel_id, campaign_id: candidate.campaign_id, company_id: candidate.company_id, ppl_type: candidate.ppl_type };
+    } catch { /* 잘못된 초안 주소는 일반 없는 대화 처리로 이어진다. */ }
+  }
+  const inquiryId = /^inquiry:[a-f0-9-]{36}$/i.test(threadId) ? threadId.slice(8) : undefined;
 
   useLayoutEffect(() => {
     if (!threadId && mainRef.current) mainRef.current.scrollTop = overviewScroll.current;
@@ -486,14 +507,14 @@ export function ChatMain({ side, workspace, csrf, onChanged, onOpenThread, onNew
   useEffect(() => { setError(""); setDetail(null); setContextOpen(false); setContextTab("summary"); }, [threadId]);
   // 존재하지 않거나 권한 없는 값이면 목록으로 돌리고 안내한다. replace 정규화라 알리지 않는다.
   useEffect(() => {
-    if (!threadId || current || threadId === cleared) return;
+    if (!threadId || current || draftTarget || inquiryId || threadId === cleared) return;
     setCleared(threadId);
     setError("대화를 찾을 수 없습니다. 목록에서 다시 선택해 주세요.");
     const url = new URL(window.location.href);
     url.searchParams.delete("thread");
     window.history.replaceState(null, "", url);
     notifyThreadChange();
-  }, [threadId, current, cleared]);
+  }, [threadId, current, cleared, !!draftTarget, inquiryId]);
   function showOverview() {
     setContextOpen(false);
     const url = new URL(window.location.href); url.searchParams.delete("thread"); url.searchParams.delete("chatView");
@@ -505,10 +526,11 @@ export function ChatMain({ side, workspace, csrf, onChanged, onOpenThread, onNew
     setContextTab(tab);
     setContextOpen(true);
   }
+  if (draftTarget || inquiryId) return <section ref={workspaceRef} className="collaboration-workspace chat-main ph-no-capture" aria-label="채팅"><div ref={mainRef} className="workspace-main"><InquiryChat key={threadId} side={side} csrf={csrf} target={draftTarget} inquiryId={inquiryId} channels={channels} campaigns={workspace.campaigns} onChanged={onChanged} onOpenThread={onOpenThread} draft={drafts.current[threadId]} onDraft={draft => { drafts.current[threadId] = draft; }} onBack={() => { if (window.history.state?.discoveryOrigin) window.history.back(); else showOverview(); }} /></div></section>;
   return <section ref={workspaceRef} className={`collaboration-workspace chat-main ph-no-capture${current ? "" : " overview-mode"}`} aria-label="채팅">
     <div ref={mainRef} className="workspace-main" onScroll={event => { if (!threadId) overviewScroll.current = event.currentTarget.scrollTop; }}>{error ? <div role="alert" className="notice">{error}</div> : null}{current ? <>
       <div className="chat-main-header">
-        <button type="button" className="button quiet chat-overview-return" onClick={showOverview} aria-label="협업 현황으로"><ChatIcon name="back" /><span>협업 현황</span></button>
+        <button type="button" className="button quiet chat-overview-return" onClick={() => window.history.state?.discoveryOrigin ? window.history.back() : showOverview()} aria-label={window.history.state?.discoveryOrigin ? "탐색으로 돌아가기" : "협업 현황으로"}><ChatIcon name="back" /><span>{window.history.state?.discoveryOrigin ? "탐색으로" : "협업 현황"}</span></button>
         {current.offer ? <OfferRoomHeader offer={current.offer} side={side} stage={current.stage} contextOpen={contextOpen} onToggleContext={() => contextOpen ? setContextOpen(false) : openContext()} /> : current.campaign ? <div className="workspace-room-header"><span className="workspace-room-avatar" aria-hidden="true">포</span><span className="workspace-room-identity"><strong>포투런 상담</strong><small>{current.campaign.title || current.campaign.brand} · {current.campaign.status_label}</small></span>{onOpenRequest ? <button type="button" className="button quiet" onClick={() => onOpenRequest(current.campaign!.id)}>의뢰 보기</button> : null}</div> : null}
         <ChatMenu key={current.id} ready={readyThread === current.offer?.id} onManage={current.offer ? () => { setContextOpen(false); roomActions.current?.openAction("manage"); } : undefined} onHistory={current.offer ? () => { setContextOpen(false); roomActions.current?.openAction("overview"); } : undefined} />
       </div>

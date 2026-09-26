@@ -5,7 +5,7 @@ import { matchingApi, type SafetyBlock } from "@/lib/matching-api";
 import { REPORT_REASONS, validateReportInput } from "@/lib/safety";
 import { EmptyState, SectionHeader, Select } from "./ui";
 
-export function ReportButton({ offerId, side, csrf }: { offerId: string; side: "business" | "creator"; csrf: string }) {
+export function ReportButton({ offerId, inquiryId, side, csrf }: { offerId?: string; inquiryId?: string; side: "business" | "creator"; csrf: string }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [detail, setDetail] = useState("");
@@ -19,7 +19,7 @@ export function ReportButton({ offerId, side, csrf }: { offerId: string; side: "
     if (invalid || busy) { setNotice(invalid); return; }
     setBusy(true); setNotice("");
     try {
-      await matchingApi(`${prefix}/reports/`, csrf, { offer_id: offerId, reason, detail: detail.trim() });
+      await matchingApi(`${prefix}/reports/`, csrf, { offer_id: offerId, inquiry_id: inquiryId, reason, detail: detail.trim() });
       setNotice("신고가 접수되었습니다. 검토 후 처리 결과는 별도로 안내하지 않습니다.");
       setReason(""); setDetail("");
     } catch (error) { setNotice((error as Error).message); }
@@ -29,7 +29,7 @@ export function ReportButton({ offerId, side, csrf }: { offerId: string; side: "
   return <div className="report-wrap">
     <button type="button" className="button quiet" aria-expanded={open} onClick={() => { setOpen(previous => !previous); setNotice(""); }}>신고</button>
     {open ? <form className="matching-form report-form" onSubmit={submit}>
-      <Select id={`report-reason-${offerId}`} label="신고 사유" value={reason} onChange={setReason} options={REPORT_REASONS} />
+      <Select id={`report-reason-${offerId || inquiryId}`} label="신고 사유" value={reason} onChange={setReason} options={REPORT_REASONS} />
       <label className="full-width">신고 내용 (선택)<textarea maxLength={1000} rows={2} value={detail} onChange={event => setDetail(event.target.value)} placeholder="어떤 일이 있었는지 알려주세요" /></label>
       {notice ? <p role={notice.startsWith("신고가 접수") ? "status" : "alert"} className="small-muted">{notice}</p> : null}
       <div className="form-actions"><button className="button danger" type="submit" disabled={busy || !reason}>신고 접수</button></div>
@@ -37,7 +37,7 @@ export function ReportButton({ offerId, side, csrf }: { offerId: string; side: "
   </div>;
 }
 
-export function BlockButton({ offerId, side, csrf }: { offerId: string; side: "business" | "creator"; csrf: string }) {
+export function BlockButton({ offerId, inquiryId, side, csrf }: { offerId?: string; inquiryId?: string; side: "business" | "creator"; csrf: string }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -46,7 +46,7 @@ export function BlockButton({ offerId, side, csrf }: { offerId: string; side: "b
   async function block() {
     setBusy(true); setNotice("");
     try {
-      await matchingApi(`${prefix}/blocks/`, csrf, { offer_id: offerId });
+      await matchingApi(`${prefix}/blocks/`, csrf, { offer_id: offerId, inquiry_id: inquiryId });
       setNotice("상대방을 차단했습니다. 설정에서 해제할 수 있습니다.");
       setConfirming(false);
     } catch (error) { setNotice((error as Error).message); }

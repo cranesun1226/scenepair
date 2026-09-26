@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 test("양쪽 탐색의 페이지 이동은 목록 상단으로 스크롤하고 건수에 포커스한다", () => {
   for (const file of ["src/components/company-list.tsx", "src/components/creator-channel-list.tsx"]) {
     const source = readFileSync(join(root, file), "utf8");
-    assert.match(source, /function goPage\(next: number\)/);
+    assert.match(source, /function goPage\(page: number\)/);
     assert.match(source, /sectionRef\.current\?\.scrollIntoView\(\{ block: "start" \}\)/);
     assert.match(source, /countRef\.current\?\.focus\(\{ preventScroll: true \}\)/);
     assert.match(source, /ref=\{countRef\} tabIndex=\{-1\}/);
@@ -17,13 +17,14 @@ test("양쪽 탐색의 페이지 이동은 목록 상단으로 스크롤하고 �
 });
 
 test("목록 갱신 중에는 기존 목록을 흐리게 유지하고 busy를 알린다", () => {
-  for (const [file, empty] of [["src/components/company-list.tsx", "!visible.length && loading"], ["src/components/creator-channel-list.tsx", "!visible.length && loading"]]) {
+  for (const file of ["src/components/company-list.tsx", "src/components/creator-channel-list.tsx"]) {
     const source = readFileSync(join(root, file), "utf8");
-    assert.match(source, new RegExp(empty.replace(/[!&.]/g, "\\$&")));
-    assert.match(source, /is-updating/);
-    assert.match(source, /aria-busy=\{loading \|\| undefined\}/);
-    assert.match(source, /목록을 갱신하고 있습니다/);
+    assert.match(source, /aria-busy=\{loading\}/);
+    assert.match(source, /role="status"/);
+    assert.match(source, /불러오는 중/);
   }
+  const css = readFileSync(join(root, "src/app/discovery.css"), "utf8");
+  assert.match(css, /\[aria-busy="true"\] \{ opacity:/);
 });
 
 test("채팅 목록은 섹션별로 끊어 보여주고 제한 밖 선택은 펼친다", () => {

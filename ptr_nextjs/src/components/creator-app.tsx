@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { api, channelTitle, dateLabel, identityChannel, isLoginRequired, message, needsCreatorVerification, number, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
-import { matchingApi, type Offer } from "@/lib/matching-api";
+import { matchingApi, type Offer, type Inquiry } from "@/lib/matching-api";
 import { AudienceReports } from "./creator-reports";
 import { PerformanceReports } from "./creator-channel-performance";
 import { PublicVideos } from "./creator-channel-videos";
@@ -61,6 +61,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   const [videosHasMore, setVideosHasMore] = useState(false);
   const [videosLoadingMore, setVideosLoadingMore] = useState(false);
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [sync, setSync] = useState<SyncStatus>({ status: "IDLE", error_code: "" });
   const [pending, setPending] = useState<{ youtube_id: string; title: string }[]>([]);
   const [checked, setChecked] = useState<string[]>([]);
@@ -75,8 +76,8 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   useConsumeNotice(notice);
 
   async function loadWorkspace(signal?: AbortSignal) {
-    const proposals = await matchingApi<{ offers: Offer[] }>("matching/offers/", undefined, undefined, signal);
-    if (!signal?.aborted) { setOffers(proposals.offers); }
+    const [proposals, conversations] = await Promise.all([matchingApi<{ offers: Offer[] }>("matching/offers/", undefined, undefined, signal), matchingApi<{ inquiries: Inquiry[] }>("matching/inquiries/", undefined, undefined, signal)]);
+    if (!signal?.aborted) { setOffers(proposals.offers); setInquiries(conversations.inquiries); }
   }
 
   useWorkspaceRefresh(workspaceReady && !!session?.verified && !busy, loadWorkspace);
@@ -204,7 +205,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   }
 
   const threadId = useThreadId();
-  const chatWorkspace = useChatWorkspace("creator", offers, workspaceReady && session?.user && session.verified ? session.csrf_token : "");
+  const chatWorkspace = useChatWorkspace("creator", offers, workspaceReady && session?.user && session.verified ? session.csrf_token : "", undefined, inquiries);
 
   function selectNavigation(key: string) {
     if (key === "workspace" && tab === "workspace") {
@@ -225,7 +226,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
     const roomSwitch = url.searchParams.get("tab") === "workspace" && url.searchParams.has("thread");
     url.searchParams.set("thread", id); url.searchParams.set("tab", "workspace");
     pruneSelectionsForTab(url, "creator", "workspace");
-    if (roomSwitch) window.history.replaceState(null, "", url);
+    if (roomSwitch) window.history.replaceState(window.history.state, "", url);
     else pushUrlOnce(url);
     notifyThreadChange();
     setTab("workspace");
@@ -315,8 +316,8 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" disabled={busy} checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><span><strong>{c.title}</strong></span></label>)}
         <button className="button primary enrollment-primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>{busy ? "연결 중…" : "선택한 채널 연결"}</button><div className="enrollment-secondary"><a className="enrollment-link" href="/">연결 취소하고 돌아가기</a></div>
       </div></EnrollmentLayout> : <>
-        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="creator" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onProfile={() => { setTab("channel"); replaceSub("profile"); }} onMarket={() => setTab("market")} />) : null}
-        {tab === "market" ? <CompanyList channels={channels} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); replaceSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); replaceSub("profile"); }} /> : null}
+        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain channels={channels} side="creator" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onProfile={() => { setTab("channel"); replaceSub("profile"); }} onMarket={() => setTab("market")} />) : null}
+        {tab === "market" ? <CompanyList channels={channels} selectedChannel={selected} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); replaceSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); replaceSub("profile"); }} /> : null}
 
         {tab === "channel" ? <div className="creator-channel-view">
           {channel ? <section className="channel-summary">

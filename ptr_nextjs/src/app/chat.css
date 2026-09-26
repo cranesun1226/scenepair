@@ -261,3 +261,13 @@
 .chat-context-caption .button { display: inline-flex; align-items: center; gap: 6px; border: 0; padding: 4px 0; background: transparent; font-size: 13px; }
 .chat-context-caption .chat-icon { width: 16px; height: 16px; }
 .chat-tool-body > .tabs { display: flex; width: 100%; margin-top: 0; }
+
+/* 문의도 기존 채팅의 스크롤·입력창 영역을 사용한다. */
+.inquiry-header > a { text-decoration: none; color: inherit; min-width: 0; flex: 1; }
+.inquiry-room { flex: 1; min-height: 0; }
+.inquiry-context { background: var(--neutral-soft); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 20px; }
+.inquiry-context h3 { font-size: 16px; margin: 8px 0; }
+.inquiry-context p { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 8px 0 0; }
+.inquiry-context .select-field { margin-top: 12px; }
+.inquiry-terms-action { border-top: 1px solid var(--line); padding: 0 16px; }
+.inquiry-terms-action button { min-height: 44px; font-size: 13px; }
