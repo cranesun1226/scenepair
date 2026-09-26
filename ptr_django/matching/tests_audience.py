@@ -10,7 +10,13 @@ from django.utils import timezone
 from creators.models import CreatorProfile, MetricSnapshot
 
 from .audience import CONSENT_VERSION, replace_audience_slices, target_cpv
-from .models import Campaign, ChannelAudienceSlice, CollaborationProfile, MatchOffer
+from .models import (
+    Campaign,
+    ChannelAudienceSlice,
+    CollaborationPrice,
+    CollaborationProfile,
+    MatchOffer,
+)
 from .tests_discovery import make_business, make_channel
 
 
@@ -54,6 +60,22 @@ class AudienceDiscoveryTests(TestCase):
         self.assertEqual(after["target_share"], 20)
         self.assertEqual(after["target_cpv"], 50)
         self.assertEqual(target_cpv(100000, 10000, 20), 50)
+
+    def test_ppl_rows_use_their_own_price_and_share_consent(self):
+        profile = CollaborationProfile.objects.get(channel=self.channel)
+        CollaborationPrice.objects.create(profile=profile, ppl_type="SHORTS", amount=50000)
+        path = "/api/business/creators/?age=age25-34&gender=female&ordering=target_cpv_asc"
+        rows = self.business.get(path).json()["creators"]
+        self.assertTrue(all(row["target_share"] is None for row in rows))
+        profile.analytics_consent_version = CONSENT_VERSION
+        profile.analytics_consented_at = timezone.now()
+        profile.save()
+        response = self.business.get(path)
+        self.assertEqual(response.status_code, 200, response.content)
+        rows = response.json()["creators"]
+        self.assertEqual([row["ppl_type"] for row in rows], ["SHORTS", "PLANNED"])
+        self.assertEqual([row["target_cpv"] for row in rows], [25, 50])
+        self.assertEqual([row["target_share"] for row in rows], [20, 20])
 
     def test_explicit_opt_in_indexes_existing_fresh_report(self):
         ChannelAudienceSlice.objects.filter(channel=self.channel).delete()

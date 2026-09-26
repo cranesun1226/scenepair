@@ -15,6 +15,7 @@ from django.utils.dateparse import parse_datetime
 from .constants import MAX_MESSAGES_PER_MINUTE
 from .models import (
     Brief,
+    InquiryThread,
     MatchOffer,
     Message,
     Publication,
@@ -61,8 +62,14 @@ def contains_off_platform_contact(text):
     return any(keyword in lowered for keyword in OFF_PLATFORM_LATIN)
 
 
+def room_parent(offer):
+    return {"inquiry" if isinstance(offer, InquiryThread) else "offer": offer}
+
+
 def room_open(offer):
     """대화·진행 기록을 남길 수 있는 제안인지 확인한다."""
+    if isinstance(offer, InquiryThread):
+        return offer.status == "OPEN" and (offer.replied_at is not None or offer.expires_at > timezone.now()) and (not offer.campaign_id or offer.campaign.status not in DONE_CAMPAIGNS)
     return (
         offer.status in CHAT_STATUSES or offer.status in PRE_CHAT_STATUSES
     ) and offer.campaign.status not in DONE_CAMPAIGNS
@@ -72,6 +79,14 @@ def send_block_reason(offer, side):
     """입력창 안내와 실제 발신 검증이 같은 규칙을 사용한다."""
     if not room_open(offer):
         return "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."
+    if isinstance(offer, InquiryThread):
+        from .services import blocked_between
+
+        if blocked_between(offer.business.user_id, offer.channel.user_id):
+            return "차단된 상대방과 대화할 수 없습니다."
+        if offer.replied_at is None and offer.messages.filter(kind=Message.Kind.TEXT, side=side).exists():
+            return "상대방이 답장하면 대화를 이어갈 수 있습니다."
+        return ""
     if offer.status in PRE_CHAT_STATUSES and offer.source != "CREATOR_PITCHED":
         peer = "creator" if side == "business" else "business"
         if offer.messages.filter(kind=Message.Kind.TEXT, side=side).exists() and not offer.messages.filter(kind=Message.Kind.TEXT, side=peer).exists():
@@ -81,7 +96,7 @@ def send_block_reason(offer, side):
 
 def counterparts(offer):
     return [
-        (offer.campaign.business.user, "business"),
+        ((offer.business if isinstance(offer, InquiryThread) else offer.campaign.business).user, "business"),
         (offer.channel.user, "creator"),
     ]
 
@@ -90,7 +105,7 @@ def notify_room(offer, exclude=None, text="협업 대화에 새 소식이 있습
     for user, surface in counterparts(offer):
         if exclude is not None and user.pk == exclude.pk:
             continue
-        notify(user, surface, text, target=f"offer:{offer.pk}")
+        notify(user, surface, text, target=f"{'inquiry' if isinstance(offer, InquiryThread) else 'offer'}:{offer.pk}")
 
 
 def post_message(offer, author, side, text, client_key="", files=None):
@@ -98,7 +113,7 @@ def post_message(offer, author, side, text, client_key="", files=None):
     files = files or []
     if client_key:
         existing = Message.objects.filter(
-            offer=offer, author=author, client_key=client_key
+            **room_parent(offer), author=author, client_key=client_key
         ).first()
         if existing:
             return existing, False
@@ -110,7 +125,7 @@ def post_message(offer, author, side, text, client_key="", files=None):
     # 재시도 중복은 위에서 걸러지므로 새로 쓰는 메시지만 분당 상한을 센다.
     minute_ago = timezone.now() - timedelta(minutes=1)
     if (
-        Message.objects.filter(offer=offer, author=author, created_at__gt=minute_ago).count()
+        Message.objects.filter(**room_parent(offer), author=author, created_at__gt=minute_ago).count()
         >= MAX_MESSAGES_PER_MINUTE
     ):
         raise ValidationError("메시지를 잠시 후 다시 보내 주세요.")
@@ -124,7 +139,7 @@ def post_message(offer, author, side, text, client_key="", files=None):
         # 세이브포인트로 제한해 상위 원자 블록 안에서도 중복 재시도를 안전하게 되돌린다.
         with transaction.atomic():
             message = Message.objects.create(
-                offer=offer,
+                **room_parent(offer),
                 author=author,
                 side=side,
                 kind=Message.Kind.TEXT,
@@ -136,7 +151,7 @@ def post_message(offer, author, side, text, client_key="", files=None):
         if not client_key:
             raise
         return (
-            Message.objects.get(offer=offer, author=author, client_key=client_key),
+            Message.objects.get(**room_parent(offer), author=author, client_key=client_key),
             False,
         )
     if files:
@@ -146,6 +161,10 @@ def post_message(offer, author, side, text, client_key="", files=None):
         ).update(message=message)
         if attached != len(files):
             raise ValidationError("이미 사용한 첨부 자료가 있습니다.")
+    if isinstance(offer, InquiryThread):
+        if author.pk != offer.started_by_id and offer.replied_at is None:
+            offer.replied_at = timezone.now()
+        offer.save(update_fields=["replied_at", "updated_at"])
     notify_room(offer, exclude=author, text="협업 대화에 새 메시지가 도착했습니다.")
     return message, True
 
@@ -188,7 +207,7 @@ def store_file(offer, user, upload):
     if offer.files.count() >= 100:
         raise ValidationError("협업방당 첨부 자료는 100개까지 보관합니다.")
     return RoomFile.objects.create(
-        offer=offer,
+        **room_parent(offer),
         uploader=user,
         filename=filename,
         content_type=content_type,
@@ -213,7 +232,7 @@ def attach_files(offer, user, file_ids):
         return []
     if len(set(ids)) > 5:
         raise ValidationError("메시지당 파일은 5개까지 첨부할 수 있습니다.")
-    files = list(RoomFile.objects.filter(offer=offer, pk__in=set(ids)))
+    files = list(RoomFile.objects.filter(**room_parent(offer), pk__in=set(ids)))
     if (
         len(files) != len(set(ids))
         or any(item.uploader_id != user.pk or item.message_id for item in files)
@@ -740,7 +759,7 @@ def mark_read(offer, user, last_read_id):
     except (TypeError, ValueError):
         raise ValidationError("읽음 위치를 확인해 주세요.") from None
     last_id = offer.messages.order_by("-id").values_list("id", flat=True).first() or 0
-    cursor, _ = RoomReadCursor.objects.get_or_create(offer=offer, user=user)
+    cursor, _ = RoomReadCursor.objects.get_or_create(**room_parent(offer), user=user)
     # 오래된 탭·느린 응답이 이미 읽은 위치를 되돌리지 않게 원자적으로 증가시킨다.
     target = min(requested, last_id)
     RoomReadCursor.objects.filter(pk=cursor.pk, last_read_id__lt=target).update(last_read_id=target)
@@ -749,7 +768,7 @@ def mark_read(offer, user, last_read_id):
 
 
 def unread_count(offer, user):
-    cursor = RoomReadCursor.objects.filter(offer=offer, user=user).first()
+    cursor = RoomReadCursor.objects.filter(**room_parent(offer), user=user).first()
     last_read = cursor.last_read_id if cursor else 0
     return offer.messages.filter(id__gt=last_read).exclude(author=user).count()
 

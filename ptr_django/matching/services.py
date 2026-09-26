@@ -344,7 +344,7 @@ def notification_url(notification):
     """알림 타깃에 맞는 콘솔 딥링크. 본문에는 화면 주소만 담고 내용은 담지 않는다."""
     base = surface_url(notification.surface)
     target = notification.target or ""
-    if target.startswith("offer:"):
+    if target.startswith(("offer:", "inquiry:")):
         return f"{base}/?tab=workspace&thread={target}"
     if target.startswith("campaign:"):
         campaign_id = target.split(":", 1)[1]

@@ -37,11 +37,11 @@ def audience_ready(channel):
     )
 
 
-def target_share_subquery(ages, gender):
+def target_share_subquery(ages, gender, channel_field="pk"):
     if not ages:
         return None
     rows = ChannelAudienceSlice.objects.filter(
-        channel_id=OuterRef("pk"),
+        channel_id=OuterRef(channel_field),
         age_group__in=ages,
         collected_at__gt=timezone.now() - timedelta(days=FRESH_DAYS),
     )

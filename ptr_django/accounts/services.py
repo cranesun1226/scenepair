@@ -15,9 +15,11 @@ from django.utils import timezone
 from creators.services import remove_channel, scrub_channel_for_withdrawal
 from matching.models import (
     BusinessAccount,
+    BusinessLogo,
     CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
+    InquiryThread,
     MatchOffer,
     Notification,
     QuickPhrase,
@@ -52,7 +54,7 @@ def unlink_cleanup(user):
 
     invalidate_sessions(user.pk)
     for channel in Channel.objects.filter(user=user):
-        if channel.match_offers.exists():
+        if channel.match_offers.exists() or channel.inquiries.exists():
             scrub_channel_for_withdrawal(channel.pk, user)
         else:
             remove_channel(channel.pk, user)
@@ -71,6 +73,8 @@ def anonymize_for_withdrawal(user):
     KakaoAttempt.objects.filter(user=user).delete()
     Notification.objects.filter(user=user).delete()
     QuickPhrase.objects.filter(user=user).delete()
+    InquiryThread.objects.filter(Q(business__user=user) | Q(channel__user=user), status="OPEN").update(status="CLOSED", updated_at=timezone.now())
+    BusinessLogo.objects.filter(business__user=user).delete()
     CollaborationProfile.objects.filter(channel__user=user).update(
         available=False,
         consented_at=None,
