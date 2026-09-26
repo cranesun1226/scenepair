@@ -79,15 +79,15 @@ test("advertiser discovery keeps PPL types visible and labels accessible", async
   const search = directory.getByRole("search", { name: "검색 조건" });
   await expect(search.getByRole("textbox", { name: "검색" })).toBeVisible();
   await expect(search.getByRole("combobox", { name: /정렬/ })).toBeVisible();
-  await expect(directory.getByRole("combobox", { name: /문의 캠페인/ })).toBeVisible();
+  await expect(directory.getByRole("button", { name: /문의 캠페인/ })).toBeVisible();
   const ppl = directory.getByRole("button", { name: "브랜디드 PPL" });
   await expect(ppl).toBeVisible();
   await ppl.click();
   await expect(ppl).toHaveAttribute("aria-pressed", "true");
   await expect(directory.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".discovery-row")).toHaveCount(1);
-  await search.locator(".market-filter-options > summary").click();
-  await expect(search.getByText("희망 보수")).toBeVisible();
-  await expect(search.getByRole("checkbox", { name: "진행 중 제외" })).toBeVisible();
+  await search.locator(".filter-toggle").click();
+  await expect(directory.locator("#discovery-filter-panel").getByRole("spinbutton", { name: "희망 보수 최소", exact: true })).toBeVisible();
+  await expect(directory.locator("#discovery-filter-panel").getByRole("checkbox", { name: "진행 중 제외" })).toBeVisible();
 });
 
 test("advertiser request deep links and browser back restore the list on narrow screens", async ({ page }) => {

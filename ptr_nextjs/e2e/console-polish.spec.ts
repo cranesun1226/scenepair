@@ -94,7 +94,7 @@ test("양쪽 콘솔의 모든 주요 화면은 작은 폰부터 PC까지 넘치�
   }
 });
 
-test("모바일 영상 목록에 주요 수치가 보이고 설정은 작은 빈 상태를 쓴다", async ({ page }) => {
+test("모바일 영상 목록에 주요 수치가 보이고 설정의 계정 동작은 나란히 배치한다", async ({ page }) => {
   await creatorLogin(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${creatorUrl}/?tab=channel&channelTab=videos`);
@@ -102,13 +102,14 @@ test("모바일 영상 목록에 주요 수치가 보이고 설정은 작은 빈
   await expect(page.locator(".video-mobile-list li").first()).toContainText("조회");
   await expect(page.locator(".video-mobile-list li").first()).toContainText("좋아요");
   await expect(page.locator(".video-desktop-table")).toBeHidden();
-  await page.route("**/api/matching/blocks/", route => route.fulfill({ json: { blocks: [] } }));
   await page.goto(`${creatorUrl}/?tab=settings`);
   const toggle = page.getByRole("switch", { name: "이메일 알림" });
   await expect(toggle).toBeVisible();
   expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(page.locator(".empty-state--compact")).toBeVisible();
-  expect((await page.locator(".empty-state--compact").boundingBox())!.height).toBeLessThan(60);
+  await expect(page.getByText("차단 관리", { exact: true })).toHaveCount(0);
+  const logout = await page.getByRole("button", { name: "로그아웃", exact: true }).boundingBox();
+  const withdraw = await page.getByRole("button", { name: "회원 탈퇴", exact: true }).boundingBox();
+  expect(Math.abs(logout!.y - withdraw!.y)).toBeLessThanOrEqual(1);
 });
 
 /** 상태 전환에서도 구조선과 컨트롤 크기가 바뀌지 않아야 한다. */

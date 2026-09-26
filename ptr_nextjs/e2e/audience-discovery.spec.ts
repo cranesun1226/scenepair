@@ -5,7 +5,7 @@ test("approved advertiser compares opted-in audience on desktop and mobile", asy
   await businessLogin(page);
   await page.goto(`${businessUrl}/?tab=creators`);
   await expect(page.getByRole("group", { name: "협업 가능 인플루언서 목록" })).toBeVisible();
-  await page.locator(".market-filter-options > summary").click();
+  await page.locator(".filter-toggle").click();
   test.skip(await page.getByRole("button", { name: "25~34세" }).count() === 0, "시청자 비교 기능이 꺼진 환경입니다.");
   await page.getByRole("button", { name: "25~34세" }).click();
   await page.locator("#discovery-target-gender").click();
@@ -42,8 +42,8 @@ test("creator channel keeps its reports and settings readable on desktop and mob
   await page.getByRole("dialog", { name: "채널 관리" }).getByRole("button", { name: "닫기" }).click();
   await page.getByRole("tab", { name: "협업 설정" }).click();
   await expect(page.getByRole("checkbox", { name: "브랜디드 PPL" })).toBeVisible();
-  await expect(page.getByText("협업 조건 삭제·미확정 공유 철회")).toBeVisible();
-  await expect(page.getByRole("button", { name: "탐색에서 숨기기" })).toBeVisible();
+  await expect(page.getByText("협업 조건 삭제·미확정 공유 철회")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "탐색에서 숨기기" })).toHaveCount(0);
   await expect(page.getByText("광고주에게 보이는 정보")).toHaveCount(0);
   await page.screenshot({ path: "/private/tmp/porturun-creator-settings-desktop.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -128,8 +128,7 @@ test("creator channel handles narrow screens and missing analytics", async ({ pa
   await page.getByRole("button", { name: "채널 관리" }).click();
   const manager = page.getByRole("dialog", { name: "채널 관리" });
   await expect(manager.getByText("수집 중단 · 저장 데이터 삭제됨")).toBeVisible();
-  await manager.locator("summary").filter({ hasText: "데이터·연결 관리" }).click();
-  await expect(manager.getByText("제안 기록이 있어 연결 해제 불가")).toBeVisible();
+  await expect(manager.getByText("데이터·연결 관리")).toHaveCount(0);
   await manager.screenshot({ path: "/private/tmp/porturun-creator-reconnect-mobile.png" });
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

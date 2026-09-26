@@ -8,6 +8,7 @@ for (const [role, username] of [
   test(`${role} can search, filter and inspect operational records`, async ({ page }) => {
     await operatorLogin(page, username);
     await expect(page.locator("#content")).toContainText("처리할 업무");
+    await expect(page.getByRole("link", { name: "직접 거래 차단", exact: true })).toHaveCount(0);
     await page.goto("http://localhost:8100/admin/operations/search/?q=QA%20라이프");
     await expect(page.locator("body")).toContainText("QA 라이프 채널");
 
@@ -26,6 +27,7 @@ for (const [role, username] of [
       await page.goto(`${listUrl}?q=${encodeURIComponent(term)}`);
       await page.locator("#result_list tbody tr").first().locator("a:visible").first().click();
       await expect(page.locator("#content")).toContainText(term);
+      if (model === "businessaccount") await expect(page.locator(".field-directory_registered_at .readonly")).not.toHaveText("-");
       if (role === "viewer") {
         await expect(page.locator('input[name="_save"]')).toHaveCount(0);
         await expect(page.locator('input[name="_delete"]')).toHaveCount(0);
@@ -34,5 +36,13 @@ for (const [role, username] of [
         await expect(page.locator('input[name="_delete"]')).toHaveCount(0);
       }
     }
+    await page.goto("http://localhost:8100/admin/matching/collaborationprofile/?q=QA%20라이프");
+    await expect(page.locator("#result_list")).toContainText("공개");
+    await page.locator("#result_list tbody tr").first().locator("a:visible").first().click();
+    await expect(page.locator(".field-discovery_paused_at")).toHaveCount(0);
+    await expect(page.locator(".field-available")).toHaveCount(0);
+    await page.goto("http://localhost:8100/admin/creators/channel/?q=QA%20라이프");
+    await page.locator("#result_list tbody tr").first().locator("a:visible").first().click();
+    await expect(page.locator(".field-last_requested_at")).toHaveCount(0);
   });
 }

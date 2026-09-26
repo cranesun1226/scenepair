@@ -51,9 +51,8 @@ test("advertiser creates a campaign and sends a direct proposal", async ({ page 
   await page.getByRole("textbox", { name: "메시지 입력" }).fill("E2E 직접 문의 확인");
   await page.getByRole("button", { name: "메시지 보내기" }).click();
   await page.getByRole("button", { name: "협업 조건 정리" }).click();
-  const proposal = page.getByRole("dialog", { name: "협업 조건 정리" });
-  await expect(proposal.locator("#inquiry-terms-campaign")).toContainText("QA E2E 브랜드");
-  await proposal.getByRole("checkbox", { name: "직접 입력" }).check();
+  const proposal = page.getByRole("dialog", { name: "협업 관리" });
+  await expect(proposal.locator(".campaign-picker")).toContainText("QA E2E 브랜드");
   await proposal.getByRole("spinbutton", { name: "제안 보수 범위 최소" }).fill("800000");
   await proposal.getByRole("textbox", { name: "제안 내용" }).fill("E2E 직접 제안 확인");
   await proposal.getByRole("button", { name: "조건 전달하고 협업 시작" }).click();
@@ -182,7 +181,7 @@ test("creator starts a company inquiry and shares terms in chat", async ({ page 
   await page.getByRole("textbox", { name: "메시지 입력" }).fill("QA 새로운 협업 문의");
   await page.getByRole("button", { name: "메시지 보내기" }).click();
   await page.getByRole("button", { name: "협업 조건 정리" }).click();
-  const pitch = page.getByRole("dialog", { name: "협업 조건 정리" });
+  const pitch = page.getByRole("dialog", { name: "협업 관리" });
   await pitch.locator("#inquiry-terms-ppl").click();
   await pitch.getByRole("option", { name: "기획 PPL" }).click();
   await pitch.getByRole("spinbutton", { name: "희망 보수 확정가" }).fill("800000");
@@ -304,7 +303,7 @@ test("creator applies to a public campaign and advertiser sees the application",
   await creator.getByRole("textbox", { name: "메시지 입력" }).fill("E2E 캠페인 문의");
   await creator.getByRole("button", { name: "메시지 보내기" }).click();
   await creator.getByRole("button", { name: "협업 조건 정리" }).click();
-  const application = creator.getByRole("dialog", { name: "협업 조건 정리" });
+  const application = creator.getByRole("dialog", { name: "협업 관리" });
   await application.getByRole("spinbutton", { name: "희망 보수 확정가" }).fill("800000");
   await application.getByRole("textbox", { name: "콘텐츠 아이디어·조건" }).fill("E2E 제품 사용기");
   await application.getByRole("textbox", { name: "가능 일정" }).fill("다음 달 협의");
@@ -326,13 +325,13 @@ test("production review and publication checks open the correct work panels", as
   await openChat(page, "QA 기획안 제출 · 광고주 검수");
   await expect(page.locator(".workspace-next-action")).toContainText("기획안 검수");
   await page.locator(".workspace-next-action button").click();
-  await expect(page.getByRole("dialog", { name: "제작물 검수" })).toContainText("QA 기획안");
-  await page.getByRole("button", { name: "제작물 검수 닫기" }).click();
+  await expect(page.getByRole("dialog", { name: "협업 관리" })).toContainText("QA 기획안");
+  await page.getByRole("button", { name: "협업 관리 닫기" }).click();
 
   await openChat(page, "QA 공개 확인 · 지급 보고");
   await expect(page.locator(".workspace-next-action")).toContainText("공개 확인");
   await page.locator(".workspace-next-action button").click();
-  await expect(page.getByRole("dialog", { name: "공개 확인" })).toContainText("유료 프로모션 표시");
+  await expect(page.getByRole("dialog", { name: "협업 관리" })).toContainText("유료 프로모션 표시");
 });
 
 test("publication confirmation reaches settlement receipt", async ({ browser }) => {
@@ -340,14 +339,14 @@ test("publication confirmation reaches settlement receipt", async ({ browser }) 
   await businessLogin(advertiser);
   await openChat(advertiser, "QA 공개 확인 · 지급 보고");
   await advertiser.locator(".workspace-next-action button").click();
-  const publication = advertiser.getByRole("dialog", { name: "공개 확인" });
+  const publication = advertiser.getByRole("dialog", { name: "협업 관리" });
   for (const label of ["유료 프로모션 표시", "더보기란 광고 표기", "링크 정상 동작"]) {
     await publication.getByRole("checkbox", { name: label }).check();
   }
   await publication.getByRole("button", { name: "확인 완료" }).click();
   await expect(advertiser.locator(".workspace-next-action")).toContainText("외부 지급 완료 보고");
-  await advertiser.locator(".workspace-next-action button").click();
-  const payment = advertiser.getByRole("dialog", { name: "외부 지급 완료 보고" });
+  await publication.getByRole("button", { name: "외부 지급 완료 보고", exact: true }).click();
+  const payment = advertiser.getByRole("dialog", { name: "협업 관리" });
   await payment.getByRole("textbox", { name: "지급액 (원, 선택)" }).fill("800000");
   await payment.getByRole("button", { name: "지급 완료 보고", exact: true }).click();
   await expect(advertiser.locator(".workspace-next-action")).toContainText("수령 확인");
@@ -357,7 +356,7 @@ test("publication confirmation reaches settlement receipt", async ({ browser }) 
   await openChat(creator, "QA 공개 확인 · 지급 보고");
   await expect(creator.locator(".workspace-next-action")).toContainText("수령 확인");
   await creator.locator(".workspace-next-action button").click();
-  await creator.getByRole("dialog", { name: "수령 확인" }).getByRole("button", { name: "수령 확인", exact: true }).click();
+  await creator.getByRole("dialog", { name: "협업 관리" }).getByRole("button", { name: "수령 확인", exact: true }).click();
   await expect(creator.locator(".chat-main")).toContainText("이번 협업이 완료되었습니다");
   await advertiser.close();
   await creator.close();

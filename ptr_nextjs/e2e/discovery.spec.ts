@@ -20,9 +20,9 @@ for (const role of ["business", "creator"] as const) {
       await expect(row.locator(".discovery-expanded")).toBeVisible();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
       await row.getByRole("button", { name: role === "business" ? "성과 접기" : "조건 접기" }).click();
-      await page.locator(".discovery-filters > summary").click();
+      await page.locator(".filter-toggle").click();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-      await page.locator(".discovery-filters > summary").click();
+      await page.locator(".filter-toggle").click();
       await page.screenshot({ path: `/tmp/porturun-discovery-${role}-${width}.png` });
     }
   });
