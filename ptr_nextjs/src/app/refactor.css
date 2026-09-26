@@ -95,5 +95,25 @@ details > summary::after { right: 16px; }
 @media (prefers-reduced-motion: reduce) { .disclosure-caret { transition: none; } }
 .settings-group .form-actions { flex-direction: row; }
 .campaign-options input { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; }
-.discovery-row { padding: 16px; }
+.discovery .discovery-row { padding: 16px; }
+.discovery-list { --discovery-action-width: 212px; --discovery-chat-width: 116px; }
+.discovery-actions .button { flex-basis: 90px; }
+.discovery-actions .button.primary { flex-basis: var(--discovery-chat-width); }
+@container (max-width: 850px) {
+  .discovery-list { --discovery-action-width: 116px; }
+  .discovery-actions .button, .discovery-actions .button.primary { flex-basis: auto; }
+}
+@container (max-width: 600px) {
+  .discovery-list { --discovery-action-width: 212px; }
+  .discovery-row.creator-row, .discovery-row.campaign-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .discovery-row.creator-row, .discovery-row.campaign-row { row-gap: 8px; }
+  .discovery-row.creator-row .discovery-row-main { grid-column: 1 / -1; }
+  .discovery-row.creator-row > .discovery-actions, .discovery-row.campaign-row > .discovery-actions { grid-column: 1 / -1; }
+  .discovery-description { margin-top: 4px; }
+  .discovery-metric { line-height: 1.4; }
+  .campaign-row .discovery-price { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .campaign-row .discovery-type { min-width: 72px; }
+  .discovery-actions .button { flex-basis: 90px; }
+  .discovery-actions .button.primary { flex-basis: var(--discovery-chat-width); }
+}
 @media (min-width: 640px) { .fee-range .range-inputs { min-width: 320px; } .fee-range { max-width: 620px; } }
