@@ -110,3 +110,152 @@ test("모바일 영상 목록에 주요 수치가 보이고 설정은 작은 빈
   await expect(page.locator(".empty-state--compact")).toBeVisible();
   expect((await page.locator(".empty-state--compact").boundingBox())!.height).toBeLessThan(60);
 });
+
+/** 상태 전환에서도 구조선과 컨트롤 크기가 바뀌지 않아야 한다. */
+async function controlGeometry(control: import("@playwright/test").Locator) {
+  return control.evaluate(element => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    return {
+      width: rect.width, height: rect.height,
+      borders: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth],
+      colors: [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor],
+    };
+  });
+}
+
+test("양쪽 콘솔 카드는 클릭·터치·키보드에서 테두리가 겹치지 않는다", async ({ page, hasTouch, browserName }) => {
+  test.setTimeout(120000);
+  for (const role of ["business", "creator"] as const) {
+    await (role === "business" ? businessLogin(page) : creatorLogin(page));
+    // 고정 상태 변경은 이 테스트 안에서만 유지한다.
+    await page.route("**/api/**/chat-pins/**", route => route.fulfill({ json: { pins: [] } }));
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${role === "business" ? businessUrl : creatorUrl}/?tab=workspace`);
+      const card = page.locator(".chat-overview-card:visible").first();
+      const main = card.locator(".chat-overview-card-main");
+      const pin = card.locator(".chat-pin");
+      await expect(card).toBeVisible();
+      const geometry = await controlGeometry(card);
+      expect(geometry.borders).toEqual(["1px", "1px", "1px", "1px"]);
+      if (hasTouch) await pin.tap(); else await pin.click();
+      await expect(card).toHaveCSS("outline-style", "none");
+      await expect(card).toHaveCSS("box-shadow", "none");
+      await expect(pin).toHaveCSS("outline-style", "none");
+      expect(await controlGeometry(card)).toEqual(geometry);
+      // 키보드 모드에서 본문과 내부 고정 버튼의 표시를 각각 확인한다.
+      // WebKit의 기본 Tab 대상은 OS 설정에 따라 버튼을 제외하므로 직접 포커스한다.
+      await page.keyboard.press("Tab");
+      await pin.focus();
+      if (browserName === "webkit") await main.focus(); else await page.keyboard.press("Shift+Tab");
+      await expect(main).toBeFocused();
+      await expect(card).not.toHaveCSS("box-shadow", "none");
+      await expect(main).toHaveCSS("box-shadow", "none");
+      await expect(main).toHaveCSS("outline-style", "none");
+      expect(await controlGeometry(card)).toEqual(geometry);
+      if (browserName === "webkit") await pin.focus(); else await page.keyboard.press("Tab");
+      await expect(pin).toBeFocused();
+      await expect(pin).not.toHaveCSS("box-shadow", "none");
+      await expect(card).toHaveCSS("box-shadow", "none");
+      const search = page.getByRole("searchbox", { name: "협업 현황 검색" });
+      const searchGroup = page.locator(".chat-overview-search");
+      const searchGeometry = await controlGeometry(searchGroup);
+      await search.focus();
+      await expect(searchGroup).not.toHaveCSS("box-shadow", "none");
+      await expect(search).toHaveCSS("box-shadow", "none");
+      await expect(search).toHaveCSS("outline-style", "none");
+      expect(await controlGeometry(searchGroup)).toEqual(searchGeometry);
+    }
+  }
+});
+
+test("탭·선택·입력·차트·대화 입력은 부드러운 포커스를 하나만 표시한다", async ({ page, browserName }) => {
+  await businessLogin(page);
+  await page.goto(`${businessUrl}/?tab=company&companyTab=info`);
+  const tab = page.locator('.tabs button[aria-selected="true"]:visible').first();
+  await expect(tab).toBeVisible();
+  const tabGeometry = await controlGeometry(tab);
+  await page.keyboard.press("Tab");
+  await tab.focus();
+  await expect(tab).not.toHaveCSS("box-shadow", "none");
+  await expect(tab).toHaveCSS("outline-style", "none");
+  expect(await controlGeometry(tab)).toEqual(tabGeometry);
+  if (browserName !== "webkit") {
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(tab).toHaveCSS("outline-width", "1px");
+    await expect(tab).toHaveCSS("outline-style", "solid");
+    await expect(tab).toHaveCSS("text-decoration-line", "underline");
+    expect((await controlGeometry(tab)).width).toEqual(tabGeometry.width);
+    await page.emulateMedia({ forcedColors: "none" });
+  }
+  await page.goto(`${businessUrl}/?tab=company&companyTab=requests`);
+  await page.getByRole("button", { name: "+ 새 의뢰", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "새 의뢰", exact: true });
+  const brand = dialog.getByRole("textbox", { name: "브랜드·제품", exact: true });
+  const inputGeometry = await controlGeometry(brand);
+  await brand.fill("포커스 확인");
+  await expect(brand).not.toHaveCSS("box-shadow", "none");
+  await expect(brand).toHaveCSS("outline-style", "none");
+  expect(await controlGeometry(brand)).toEqual(inputGeometry);
+  await dialog.getByRole("button", { name: /2\./ }).click();
+  const select = dialog.locator(".select-trigger:visible").first();
+  const selectGeometry = await controlGeometry(select);
+  await page.keyboard.press("Tab");
+  await select.focus();
+  await expect(select).not.toHaveCSS("box-shadow", "none");
+  await expect(select).toHaveCSS("outline-style", "none");
+  expect(await controlGeometry(select)).toEqual(selectGeometry);
+  await page.keyboard.press("ArrowDown");
+  await expect(dialog.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const chip = dialog.locator(".chip:visible").first();
+  const chipGeometry = await controlGeometry(chip);
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  expect(await controlGeometry(chip)).toEqual(chipGeometry);
+  await page.keyboard.press("Tab");
+  await chip.focus();
+  await expect(chip).toHaveCSS("background-color", "rgb(240, 240, 240)");
+  await page.keyboard.press("Space");
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  await expect(chip).toHaveCSS("background-color", "rgb(237, 242, 229)");
+  expect(await controlGeometry(chip)).toEqual(chipGeometry);
+  const selectedRadio = dialog.locator('.segmented-option[aria-checked="true"]:visible').first();
+  await selectedRadio.focus();
+  await expect(selectedRadio).toHaveCSS("background-color", "rgb(23, 23, 23)");
+  await expect(selectedRadio).not.toHaveCSS("box-shadow", "none");
+  await dialog.getByRole("button", { name: /3\. 예산/ }).click();
+  const minBudget = dialog.locator('[name="budget_min"]');
+  await minBudget.fill("-1");
+  await dialog.getByLabel("최대 총예산 (원)", { exact: true }).fill("1500000");
+  await dialog.getByRole("button", { name: "초안 저장", exact: true }).click();
+  await expect(minBudget).toHaveAttribute("aria-invalid", "true");
+  await minBudget.focus();
+  await expect(minBudget).toHaveCSS("background-color", "rgb(249, 235, 233)");
+  await expect(minBudget).toHaveCSS("border-top-width", "1px");
+  await dialog.getByLabel("최대 총예산 (원)", { exact: true }).focus();
+  await expect(minBudget).toHaveCSS("background-color", "rgb(249, 235, 233)");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true }).getByRole("button", { name: "변경 버리기", exact: true }).click();
+
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=channel&channelTab=overview`);
+  const chart = page.locator(".trend-chart--interactive").first();
+  await expect(chart).toBeVisible();
+  const chartGeometry = await controlGeometry(chart);
+  await page.keyboard.press("Tab");
+  await chart.focus();
+  await expect(chart).not.toHaveCSS("box-shadow", "none");
+  await expect(chart).toHaveCSS("outline-style", "none");
+  expect(await controlGeometry(chart)).toEqual(chartGeometry);
+  await openChat(page, "QA 조건 협의 · 양측 승인");
+  const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
+  const composer = page.locator(".chat-composer-dock .room-composer");
+  const composerGeometry = await controlGeometry(composer);
+  await input.focus();
+  await expect(composer).not.toHaveCSS("box-shadow", "none");
+  await expect(input).toHaveCSS("box-shadow", "none");
+  await expect(input).toHaveCSS("outline-style", "none");
+  expect(await controlGeometry(composer)).toEqual(composerGeometry);
+});

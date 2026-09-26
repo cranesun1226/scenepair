@@ -24,6 +24,13 @@ test("협업 현황·대화·입력 오류·상세의 시각 기준", async ({ p
   await page.reload();
   await expect(page.locator(".chat-overview-card").first()).toBeVisible();
   await expect(page).toHaveScreenshot("collaboration-overview.png", { animations: "disabled", maxDiffPixelRatio: .002 });
+  const card = page.locator(".chat-overview-card:visible").first();
+  await page.keyboard.press("Tab");
+  await card.locator(".chat-overview-card-main").focus();
+  await expect(card).toHaveScreenshot("collaboration-card-focus.png", { animations: "disabled" });
+  await page.keyboard.press("Tab");
+  await expect(card.locator(".chat-pin")).toBeFocused();
+  await expect(card).toHaveScreenshot("collaboration-pin-focus.png", { animations: "disabled" });
   await page.route("**/room/read/", route => route.fulfill({ json: {} }));
   await page.route(/\/room\/(?:\?.*)?$/, route => {
     return route.fulfill({ json: { room: { ...fixture.room.room, last_id: 2, last_read: 2, peer_last_read: 2, has_more: false, messages: [
