@@ -281,6 +281,22 @@ class InquiryTests(TestCase):
         self.assertEqual(
             Message.objects.filter(offer_id=response.json()["thread"]["id"], kind="TEXT").count(), 1
         )
+        thread = response.json()["thread"]
+        params = {"channel_id": str(self.channel.pk), "company_id": self.company.pk}
+        self.assertEqual(
+            self.creator.get("/api/matching/inquiries/resolve/", params).json()["thread"], thread
+        )
+        self.assertEqual(
+            self.business.get("/api/business/inquiries/resolve/", params).json()["thread"], thread
+        )
+        self.assertEqual(
+            self.creator.get("/api/matching/companies/", params).json()["companies"][0][
+                "contact_thread"
+            ],
+            thread,
+        )
+        rows = self.business.get("/api/business/creators/", params).json()["creators"]
+        self.assertTrue(all(row["contact_thread"] == thread for row in rows))
 
     def test_report_block_and_contacts(self):
         sent, _ = self.start(campaign=True)

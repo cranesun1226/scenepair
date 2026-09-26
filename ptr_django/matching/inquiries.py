@@ -113,6 +113,12 @@ def target(request, side, data):
     return business, channel, campaign, code, price.amount if price else None
 
 
+def general_offer_q():
+    # 캠페인 없이 시작한 문의는 캠페인에 연결된 후에도 같은 대화를 연다.
+    linked = InquiryThread.objects.filter(campaign=None, status="LINKED").values("offer_id")
+    return Q(campaign__origin="PITCH") | Q(pk__in=linked)
+
+
 def existing_thread(business, channel, campaign, user, side):
     if campaign:
         offers = MatchOffer.objects.filter(campaign=campaign, channel=channel).filter(
@@ -128,10 +134,8 @@ def existing_thread(business, channel, campaign, user, side):
     else:
         # 기존 역제안도 기업·채널 문의로 이어서 사용할 수 있다.
         offers = (
-            MatchOffer.objects.filter(
-                campaign__business=business, campaign__origin="PITCH", channel=channel
-            )
-            .filter(open_offer_q())
+            MatchOffer.objects.filter(campaign__business=business, channel=channel)
+            .filter(open_offer_q(), general_offer_q())
             .exclude(campaign__status__in=["CLOSED", "COMPLETED"])
         )
         if side == "business":
@@ -562,17 +566,13 @@ def directory_contacts(
         offers = offers.filter(campaign_id__in=campaign_ids)
     if business_ids is not None:
         inquiry_query = inquiry_query.filter(business_id__in=business_ids, campaign=None)
-        offers = offers.filter(campaign__business_id__in=business_ids, campaign__origin="PITCH")
+        offers = offers.filter(general_offer_q(), campaign__business_id__in=business_ids)
     if side == "business":
         inquiry_query = inquiry_query.filter(campaign=campaign)
         offers = offers.filter(campaign__business__user=request.user).filter(
             business_offer_access_q()
         )
-        offers = (
-            offers.filter(campaign=campaign)
-            if campaign
-            else offers.filter(campaign__origin="PITCH")
-        )
+        offers = offers.filter(campaign=campaign) if campaign else offers.filter(general_offer_q())
     else:
         offers = offers.filter(channel__user=request.user).exclude(status="DRAFT")
         if request.GET.get("channel_id"):
@@ -598,7 +598,7 @@ def directory_contacts(
             str(offer.channel_id)
             if side == "business"
             else f"company:{offer.campaign.business_id}"
-            if offer.campaign.origin == "PITCH"
+            if business_ids is not None or offer.campaign.origin == "PITCH"
             else str(offer.campaign_id)
         )
         result[key] = thread_ref(offer)
