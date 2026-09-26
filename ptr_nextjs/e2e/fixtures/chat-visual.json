@@ -1,0 +1,1018 @@
+{
+  "offers": [
+    {
+      "id": "3dd7112c-0033-4b6c-b06d-623f2bb8ea34",
+      "updated_at": "2026-09-25T01:00:00Z",
+      "campaign": {
+        "id": "65d7e7dc-c562-4e48-b3cd-6a6367f23165",
+        "title": "QA 정산 완료 · 이력",
+        "desired_ppl_type": "PLANNED",
+        "brand": "QA 테스트 브랜드",
+        "product_url": "https://example.test/product",
+        "objective": "브랜드·제품 인지도",
+        "audience": "20~40대 라이프스타일 관심 시청자",
+        "budget_min": 700000,
+        "budget_max": 1500000,
+        "schedule": "협의",
+        "deliverables": "유튜브 영상 1건",
+        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+        "revisions": 1,
+        "status": "COMPLETED",
+        "mode": "DIRECT",
+        "published_at": null,
+        "public_note": "",
+        "next_update_at": null,
+        "created_at": "2026-09-25T01:00:00Z",
+        "desired_ppl_type_label": "기획 PPL",
+        "status_label": "완료",
+        "mode_label": "직접 거래",
+        "origin": "BUSINESS",
+        "origin_label": "광고주 작성",
+        "next_action": {
+          "label": "진행 기록 확인",
+          "actor": "none",
+          "due_at": null,
+          "key": ""
+        },
+        "consultation": null
+      },
+      "company_name": "QA 승인 광고주",
+      "company_verification": "승인 완료",
+      "channel_title": "QA 라이프 채널",
+      "channel_youtube_id": "qa-local-channel-main",
+      "status": "CONFIRMED",
+      "status_label": "조건 확정",
+      "source": "BUSINESS_SOURCED",
+      "source_label": "광고주 직접 제안",
+      "proposed_fee_min": 800000,
+      "proposed_fee_max": 800000,
+      "creator_fee": 800000,
+      "ppl_type": "PLANNED",
+      "ppl_type_label": "기획 PPL",
+      "idea": "QA 제품 사용기를 자연스럽게 소개합니다.",
+      "available_schedule": "협의",
+      "operator_note": "",
+      "business_note": "",
+      "expires_at": "2026-10-10T01:00:00Z",
+      "shared_fields": [
+        "summary",
+        "audience"
+      ],
+      "reports": {
+        "summary": {
+          "rows": [
+            {
+              "likes": 2100,
+              "views": 52000,
+              "shares": 110,
+              "comments": 180,
+              "engagedViews": 41000,
+              "subscribersLost": 25,
+              "subscribersGained": 380,
+              "averageViewDuration": 283,
+              "averageViewPercentage": 46,
+              "estimatedMinutesWatched": 245000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "demographics": {
+          "rows": [
+            {
+              "gender": "female",
+              "ageGroup": "age25-34",
+              "viewerPercentage": 34.5
+            },
+            {
+              "gender": "male",
+              "ageGroup": "age35-44",
+              "viewerPercentage": 20.1
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "countries": {
+          "rows": [
+            {
+              "views": 49000,
+              "country": "KR",
+              "engagedViews": 39000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        }
+      },
+      "final_terms": "기획 PPL 영상 1건, 보수 800,000원",
+      "terms_version": 1,
+      "business_approved_version": 1,
+      "creator_approved_version": 1,
+      "contact_consent": false,
+      "contacts": null,
+      "creator_reputation": {
+        "completed_collabs": 1,
+        "active_collabs": 5
+      },
+      "room": {
+        "open": false,
+        "progress": "SETTLED",
+        "progress_label": "정산 확인됨",
+        "unread": 0,
+        "last_text": "협업 일정을 확인해 주세요.",
+        "last_at": "2026-09-25T01:00:00Z",
+        "has_text_message": true
+      },
+      "schedule_effective": {
+        "version": 1,
+        "confirmed": true,
+        "business_approved": true,
+        "creator_approved": true,
+        "mine_approved": true,
+        "note": "",
+        "created_at": "2026-09-25T01:00:00Z",
+        "brief_due_at": "2026-10-10T01:00:00Z",
+        "plan_due_at": "2026-10-10T01:00:00Z",
+        "plan_review_due_at": null,
+        "draft_due_at": "2026-10-10T01:00:00Z",
+        "draft_review_due_at": null,
+        "publication_due_at": "2026-10-10T01:00:00Z",
+        "settlement_due_at": "2026-10-10T01:00:00Z"
+      },
+      "schedule_pending": null,
+      "next_action": {
+        "label": "진행 기록 확인",
+        "actor": "none",
+        "due_at": null,
+        "key": ""
+      }
+    },
+    {
+      "id": "2c6f6692-a6f2-4394-b790-ec0375d7572e",
+      "updated_at": "2026-09-25T01:00:00Z",
+      "campaign": {
+        "id": "2a94dff5-b8e5-4aa9-8187-24421f2a3d54",
+        "title": "QA 공개 확인 · 지급 보고",
+        "desired_ppl_type": "PLANNED",
+        "brand": "QA 테스트 브랜드",
+        "product_url": "https://example.test/product",
+        "objective": "브랜드·제품 인지도",
+        "audience": "20~40대 라이프스타일 관심 시청자",
+        "budget_min": 700000,
+        "budget_max": 1500000,
+        "schedule": "협의",
+        "deliverables": "유튜브 영상 1건",
+        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+        "revisions": 1,
+        "status": "AGREED",
+        "mode": "DIRECT",
+        "published_at": null,
+        "public_note": "",
+        "next_update_at": null,
+        "created_at": "2026-09-25T01:00:00Z",
+        "desired_ppl_type_label": "기획 PPL",
+        "status_label": "조건 확정",
+        "mode_label": "직접 거래",
+        "origin": "BUSINESS",
+        "origin_label": "광고주 작성",
+        "next_action": {
+          "label": "협업 진행 확인",
+          "actor": "none",
+          "due_at": null,
+          "key": ""
+        },
+        "consultation": null
+      },
+      "company_name": "QA 승인 광고주",
+      "company_verification": "승인 완료",
+      "channel_title": "QA 라이프 채널",
+      "channel_youtube_id": "qa-local-channel-main",
+      "status": "CONFIRMED",
+      "status_label": "조건 확정",
+      "source": "BUSINESS_SOURCED",
+      "source_label": "광고주 직접 제안",
+      "proposed_fee_min": 800000,
+      "proposed_fee_max": 800000,
+      "creator_fee": 800000,
+      "ppl_type": "PLANNED",
+      "ppl_type_label": "기획 PPL",
+      "idea": "QA 제품 사용기를 자연스럽게 소개합니다.",
+      "available_schedule": "협의",
+      "operator_note": "",
+      "business_note": "",
+      "expires_at": "2026-10-10T01:00:00Z",
+      "shared_fields": [
+        "summary",
+        "audience"
+      ],
+      "reports": {
+        "summary": {
+          "rows": [
+            {
+              "likes": 2100,
+              "views": 52000,
+              "shares": 110,
+              "comments": 180,
+              "engagedViews": 41000,
+              "subscribersLost": 25,
+              "subscribersGained": 380,
+              "averageViewDuration": 283,
+              "averageViewPercentage": 46,
+              "estimatedMinutesWatched": 245000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "demographics": {
+          "rows": [
+            {
+              "gender": "female",
+              "ageGroup": "age25-34",
+              "viewerPercentage": 34.5
+            },
+            {
+              "gender": "male",
+              "ageGroup": "age35-44",
+              "viewerPercentage": 20.1
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "countries": {
+          "rows": [
+            {
+              "views": 49000,
+              "country": "KR",
+              "engagedViews": 39000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        }
+      },
+      "final_terms": "기획 PPL 영상 1건, 보수 800,000원",
+      "terms_version": 1,
+      "business_approved_version": 1,
+      "creator_approved_version": 1,
+      "contact_consent": false,
+      "contacts": null,
+      "creator_reputation": {
+        "completed_collabs": 1,
+        "active_collabs": 5
+      },
+      "room": {
+        "open": true,
+        "progress": "LIVE",
+        "progress_label": "공개됨",
+        "unread": 0,
+        "last_text": "협업 일정을 확인해 주세요.",
+        "last_at": "2026-09-25T01:00:00Z",
+        "has_text_message": true
+      },
+      "schedule_effective": {
+        "version": 1,
+        "confirmed": true,
+        "business_approved": true,
+        "creator_approved": true,
+        "mine_approved": true,
+        "note": "",
+        "created_at": "2026-09-25T01:00:00Z",
+        "brief_due_at": "2026-10-10T01:00:00Z",
+        "plan_due_at": "2026-10-10T01:00:00Z",
+        "plan_review_due_at": null,
+        "draft_due_at": "2026-10-10T01:00:00Z",
+        "draft_review_due_at": null,
+        "publication_due_at": "2026-10-10T01:00:00Z",
+        "settlement_due_at": "2026-10-10T01:00:00Z"
+      },
+      "schedule_pending": null,
+      "next_action": {
+        "label": "공개 확인",
+        "actor": "business",
+        "due_at": "2026-10-10T01:00:00Z",
+        "key": "verify_live"
+      }
+    },
+    {
+      "id": "f56dfad3-8b58-46c2-8f02-2f516d8fedb4",
+      "updated_at": "2026-09-25T01:00:00Z",
+      "campaign": {
+        "id": "88103961-7bb4-4e3e-8d49-b389c65105a1",
+        "title": "QA 초안 수정 · 의견 반영",
+        "desired_ppl_type": "PLANNED",
+        "brand": "QA 테스트 브랜드",
+        "product_url": "https://example.test/product",
+        "objective": "브랜드·제품 인지도",
+        "audience": "20~40대 라이프스타일 관심 시청자",
+        "budget_min": 700000,
+        "budget_max": 1500000,
+        "schedule": "협의",
+        "deliverables": "유튜브 영상 1건",
+        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+        "revisions": 1,
+        "status": "AGREED",
+        "mode": "DIRECT",
+        "published_at": null,
+        "public_note": "",
+        "next_update_at": null,
+        "created_at": "2026-09-25T01:00:00Z",
+        "desired_ppl_type_label": "기획 PPL",
+        "status_label": "조건 확정",
+        "mode_label": "직접 거래",
+        "origin": "BUSINESS",
+        "origin_label": "광고주 작성",
+        "next_action": {
+          "label": "협업 진행 확인",
+          "actor": "none",
+          "due_at": null,
+          "key": ""
+        },
+        "consultation": null
+      },
+      "company_name": "QA 승인 광고주",
+      "company_verification": "승인 완료",
+      "channel_title": "QA 라이프 채널",
+      "channel_youtube_id": "qa-local-channel-main",
+      "status": "CONFIRMED",
+      "status_label": "조건 확정",
+      "source": "BUSINESS_SOURCED",
+      "source_label": "광고주 직접 제안",
+      "proposed_fee_min": 800000,
+      "proposed_fee_max": 800000,
+      "creator_fee": 800000,
+      "ppl_type": "PLANNED",
+      "ppl_type_label": "기획 PPL",
+      "idea": "QA 제품 사용기를 자연스럽게 소개합니다.",
+      "available_schedule": "협의",
+      "operator_note": "",
+      "business_note": "",
+      "expires_at": "2026-10-10T01:00:00Z",
+      "shared_fields": [
+        "summary",
+        "audience"
+      ],
+      "reports": {
+        "summary": {
+          "rows": [
+            {
+              "likes": 2100,
+              "views": 52000,
+              "shares": 110,
+              "comments": 180,
+              "engagedViews": 41000,
+              "subscribersLost": 25,
+              "subscribersGained": 380,
+              "averageViewDuration": 283,
+              "averageViewPercentage": 46,
+              "estimatedMinutesWatched": 245000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "demographics": {
+          "rows": [
+            {
+              "gender": "female",
+              "ageGroup": "age25-34",
+              "viewerPercentage": 34.5
+            },
+            {
+              "gender": "male",
+              "ageGroup": "age35-44",
+              "viewerPercentage": 20.1
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "countries": {
+          "rows": [
+            {
+              "views": 49000,
+              "country": "KR",
+              "engagedViews": 39000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        }
+      },
+      "final_terms": "기획 PPL 영상 1건, 보수 800,000원",
+      "terms_version": 1,
+      "business_approved_version": 1,
+      "creator_approved_version": 1,
+      "contact_consent": false,
+      "contacts": null,
+      "creator_reputation": {
+        "completed_collabs": 1,
+        "active_collabs": 5
+      },
+      "room": {
+        "open": true,
+        "progress": "PRODUCTION",
+        "progress_label": "제작 중",
+        "unread": 0,
+        "last_text": "협업 일정을 확인해 주세요.",
+        "last_at": "2026-09-25T01:00:00Z",
+        "has_text_message": true
+      },
+      "schedule_effective": {
+        "version": 1,
+        "confirmed": true,
+        "business_approved": true,
+        "creator_approved": true,
+        "mine_approved": true,
+        "note": "",
+        "created_at": "2026-09-25T01:00:00Z",
+        "brief_due_at": "2026-10-10T01:00:00Z",
+        "plan_due_at": "2026-10-10T01:00:00Z",
+        "plan_review_due_at": null,
+        "draft_due_at": "2026-10-10T01:00:00Z",
+        "draft_review_due_at": null,
+        "publication_due_at": "2026-10-10T01:00:00Z",
+        "settlement_due_at": "2026-10-10T01:00:00Z"
+      },
+      "schedule_pending": null,
+      "next_action": {
+        "label": "초안 제출",
+        "actor": "creator",
+        "due_at": "2026-10-10T01:00:00Z",
+        "key": "submit_work"
+      }
+    },
+    {
+      "id": "6652fc0e-5882-4739-bd6d-6ddf7be88d51",
+      "updated_at": "2026-09-25T01:00:00Z",
+      "campaign": {
+        "id": "16dfa859-7f65-4544-8d6e-80e391cad44a",
+        "title": "QA 조건 협의 · 양측 승인",
+        "desired_ppl_type": "PLANNED",
+        "brand": "QA 테스트 브랜드",
+        "product_url": "https://example.test/product",
+        "objective": "브랜드·제품 인지도",
+        "audience": "20~40대 라이프스타일 관심 시청자",
+        "budget_min": 700000,
+        "budget_max": 1500000,
+        "schedule": "협의",
+        "deliverables": "유튜브 영상 1건",
+        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+        "revisions": 1,
+        "status": "NEGOTIATING",
+        "mode": "DIRECT",
+        "published_at": null,
+        "public_note": "",
+        "next_update_at": null,
+        "created_at": "2026-09-25T01:00:00Z",
+        "desired_ppl_type_label": "기획 PPL",
+        "status_label": "협의 중",
+        "mode_label": "직접 거래",
+        "origin": "BUSINESS",
+        "origin_label": "광고주 작성",
+        "next_action": {
+          "label": "캠페인 공개",
+          "actor": "business",
+          "due_at": null,
+          "key": "publish"
+        },
+        "consultation": null
+      },
+      "company_name": "QA 승인 광고주",
+      "company_verification": "승인 완료",
+      "channel_title": "QA 라이프 채널",
+      "channel_youtube_id": "qa-local-channel-main",
+      "status": "SELECTED",
+      "status_label": "광고주 협의 요청",
+      "source": "BUSINESS_SOURCED",
+      "source_label": "광고주 직접 제안",
+      "proposed_fee_min": 800000,
+      "proposed_fee_max": 800000,
+      "creator_fee": 800000,
+      "ppl_type": "PLANNED",
+      "ppl_type_label": "기획 PPL",
+      "idea": "QA 제품 사용기를 자연스럽게 소개합니다.",
+      "available_schedule": "협의",
+      "operator_note": "",
+      "business_note": "",
+      "expires_at": "2026-10-10T01:00:00Z",
+      "shared_fields": [
+        "summary",
+        "audience"
+      ],
+      "reports": {
+        "summary": {
+          "rows": [
+            {
+              "likes": 2100,
+              "views": 52000,
+              "shares": 110,
+              "comments": 180,
+              "engagedViews": 41000,
+              "subscribersLost": 25,
+              "subscribersGained": 380,
+              "averageViewDuration": 283,
+              "averageViewPercentage": 46,
+              "estimatedMinutesWatched": 245000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "demographics": {
+          "rows": [
+            {
+              "gender": "female",
+              "ageGroup": "age25-34",
+              "viewerPercentage": 34.5
+            },
+            {
+              "gender": "male",
+              "ageGroup": "age35-44",
+              "viewerPercentage": 20.1
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "countries": {
+          "rows": [
+            {
+              "views": 49000,
+              "country": "KR",
+              "engagedViews": 39000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        }
+      },
+      "final_terms": "기획 PPL 영상 1건, 보수 800,000원",
+      "terms_version": 0,
+      "business_approved_version": 0,
+      "creator_approved_version": 0,
+      "contact_consent": false,
+      "contacts": null,
+      "creator_reputation": {
+        "completed_collabs": 1,
+        "active_collabs": 5
+      },
+      "room": {
+        "open": true,
+        "progress": "NONE",
+        "progress_label": "조건 협의",
+        "unread": 0,
+        "last_text": "협업 일정을 확인해 주세요.",
+        "last_at": "2026-09-25T01:00:00Z",
+        "has_text_message": true
+      },
+      "schedule_effective": null,
+      "schedule_pending": null,
+      "next_action": {
+        "label": "협업 시작 대기",
+        "actor": "operator",
+        "due_at": null,
+        "key": ""
+      }
+    },
+    {
+      "id": "8872ff3d-ddcf-4815-b031-097a9ddac0b8",
+      "updated_at": "2026-09-25T01:00:00Z",
+      "campaign": {
+        "id": "23c89831-95ea-4161-b85c-75bfb4acace0",
+        "title": "QA 첫 대화 대기",
+        "desired_ppl_type": "PLANNED",
+        "brand": "QA 테스트 브랜드",
+        "product_url": "https://example.test/product",
+        "objective": "브랜드·제품 인지도",
+        "audience": "20~40대 라이프스타일 관심 시청자",
+        "budget_min": 700000,
+        "budget_max": 1500000,
+        "schedule": "협의",
+        "deliverables": "유튜브 영상 1건",
+        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+        "revisions": 1,
+        "status": "RECEIVED",
+        "mode": "DIRECT",
+        "published_at": "2026-09-25T01:00:00Z",
+        "public_note": "",
+        "next_update_at": null,
+        "created_at": "2026-09-25T01:00:00Z",
+        "desired_ppl_type_label": "기획 PPL",
+        "status_label": "접수",
+        "mode_label": "직접 거래",
+        "origin": "BUSINESS",
+        "origin_label": "광고주 작성",
+        "next_action": {
+          "label": "지원 검토",
+          "actor": "business",
+          "due_at": null,
+          "key": "shortlist"
+        },
+        "consultation": null
+      },
+      "company_name": "QA 승인 광고주",
+      "company_verification": "승인 완료",
+      "channel_title": "QA 라이프 채널",
+      "channel_youtube_id": "qa-local-channel-main",
+      "status": "APPLIED",
+      "status_label": "지원 접수",
+      "source": "CREATOR_APPLIED",
+      "source_label": "인플루언서 지원",
+      "proposed_fee_min": 800000,
+      "proposed_fee_max": 800000,
+      "creator_fee": 800000,
+      "ppl_type": "PLANNED",
+      "ppl_type_label": "기획 PPL",
+      "idea": "QA 제품 사용기를 자연스럽게 소개합니다.",
+      "available_schedule": "협의",
+      "operator_note": "",
+      "business_note": "",
+      "expires_at": "2026-10-10T01:00:00Z",
+      "shared_fields": [
+        "summary",
+        "audience"
+      ],
+      "reports": {
+        "summary": {
+          "rows": [
+            {
+              "likes": 2100,
+              "views": 52000,
+              "shares": 110,
+              "comments": 180,
+              "engagedViews": 41000,
+              "subscribersLost": 25,
+              "subscribersGained": 380,
+              "averageViewDuration": 283,
+              "averageViewPercentage": 46,
+              "estimatedMinutesWatched": 245000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "demographics": {
+          "rows": [
+            {
+              "gender": "female",
+              "ageGroup": "age25-34",
+              "viewerPercentage": 34.5
+            },
+            {
+              "gender": "male",
+              "ageGroup": "age35-44",
+              "viewerPercentage": 20.1
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "countries": {
+          "rows": [
+            {
+              "views": 49000,
+              "country": "KR",
+              "engagedViews": 39000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        }
+      },
+      "final_terms": "기획 PPL 영상 1건, 보수 800,000원",
+      "terms_version": 0,
+      "business_approved_version": 0,
+      "creator_approved_version": 0,
+      "contact_consent": false,
+      "contacts": null,
+      "creator_reputation": {
+        "completed_collabs": 1,
+        "active_collabs": 5
+      },
+      "room": {
+        "open": true,
+        "progress": "NONE",
+        "progress_label": "조건 협의",
+        "unread": 0,
+        "last_text": "협업 일정을 확인해 주세요.",
+        "last_at": null,
+        "has_text_message": false
+      },
+      "schedule_effective": null,
+      "schedule_pending": null,
+      "next_action": {
+        "label": "지원 검토",
+        "actor": "business",
+        "due_at": "2026-10-10T01:00:00Z",
+        "key": "shortlist"
+      }
+    }
+  ],
+  "campaigns": [
+    {
+      "id": "cb05f4eb-4aa7-427a-a0f0-19fcf29fe4ea",
+      "title": "QA 운영 섭외 초안",
+      "desired_ppl_type": "PLANNED",
+      "brand": "QA 테스트 브랜드",
+      "product_url": "https://example.test/product",
+      "objective": "브랜드·제품 인지도",
+      "audience": "20~40대 라이프스타일 관심 시청자",
+      "budget_min": 700000,
+      "budget_max": 1500000,
+      "schedule": "협의",
+      "deliverables": "유튜브 영상 1건",
+      "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+      "revisions": 1,
+      "status": "SOURCING",
+      "mode": "OPERATOR",
+      "published_at": null,
+      "public_note": "",
+      "next_update_at": null,
+      "created_at": "2026-09-25T01:00:00Z",
+      "desired_ppl_type_label": "기획 PPL",
+      "status_label": "섭외 중",
+      "mode_label": "운영 중재",
+      "origin": "BUSINESS",
+      "origin_label": "광고주 작성",
+      "next_action": {
+        "label": "포투런 진행 안내 대기",
+        "actor": "operator",
+        "due_at": null,
+        "key": ""
+      },
+      "consultation": {
+        "unread": 0,
+        "last_text": "협업 일정을 확인해 주세요.",
+        "last_at": null,
+        "has_text_message": false
+      }
+    },
+    {
+      "id": "c4ab34de-1e47-44a5-9f50-cb78a363f30b",
+      "title": "QA 운영 의뢰 · 상담",
+      "desired_ppl_type": "PLANNED",
+      "brand": "QA 테스트 브랜드",
+      "product_url": "https://example.test/product",
+      "objective": "브랜드·제품 인지도",
+      "audience": "20~40대 라이프스타일 관심 시청자",
+      "budget_min": 700000,
+      "budget_max": 1500000,
+      "schedule": "협의",
+      "deliverables": "유튜브 영상 1건",
+      "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+      "revisions": 1,
+      "status": "NEEDS_INFO",
+      "mode": "OPERATOR",
+      "published_at": null,
+      "public_note": "",
+      "next_update_at": null,
+      "created_at": "2026-09-25T01:00:00Z",
+      "desired_ppl_type_label": "기획 PPL",
+      "status_label": "조건 보완 요청",
+      "mode_label": "운영 중재",
+      "origin": "BUSINESS",
+      "origin_label": "광고주 작성",
+      "next_action": {
+        "label": "의뢰 조건 보완",
+        "actor": "business",
+        "due_at": null,
+        "key": "compose"
+      },
+      "consultation": {
+        "unread": 0,
+        "last_text": "협업 일정을 확인해 주세요.",
+        "last_at": "2026-09-25T01:00:00Z",
+        "has_text_message": true
+      }
+    }
+  ],
+  "room": {
+    "offer": {
+      "id": "6652fc0e-5882-4739-bd6d-6ddf7be88d51",
+      "updated_at": "2026-09-25T01:00:00Z",
+      "campaign": {
+        "id": "16dfa859-7f65-4544-8d6e-80e391cad44a",
+        "title": "QA 조건 협의 · 양측 승인",
+        "desired_ppl_type": "PLANNED",
+        "brand": "QA 테스트 브랜드",
+        "product_url": "https://example.test/product",
+        "objective": "브랜드·제품 인지도",
+        "audience": "20~40대 라이프스타일 관심 시청자",
+        "budget_min": 700000,
+        "budget_max": 1500000,
+        "schedule": "협의",
+        "deliverables": "유튜브 영상 1건",
+        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+        "revisions": 1,
+        "status": "NEGOTIATING",
+        "mode": "DIRECT",
+        "published_at": null,
+        "public_note": "",
+        "next_update_at": null,
+        "created_at": "2026-09-25T01:00:00Z",
+        "desired_ppl_type_label": "기획 PPL",
+        "status_label": "협의 중",
+        "mode_label": "직접 거래",
+        "origin": "BUSINESS",
+        "origin_label": "광고주 작성",
+        "next_action": {
+          "label": "캠페인 공개",
+          "actor": "business",
+          "due_at": null,
+          "key": "publish"
+        },
+        "consultation": null
+      },
+      "company_name": "QA 승인 광고주",
+      "company_verification": "승인 완료",
+      "channel_title": "QA 라이프 채널",
+      "channel_youtube_id": "qa-local-channel-main",
+      "status": "SELECTED",
+      "status_label": "광고주 협의 요청",
+      "source": "BUSINESS_SOURCED",
+      "source_label": "광고주 직접 제안",
+      "proposed_fee_min": 800000,
+      "proposed_fee_max": 800000,
+      "creator_fee": 800000,
+      "ppl_type": "PLANNED",
+      "ppl_type_label": "기획 PPL",
+      "idea": "QA 제품 사용기를 자연스럽게 소개합니다.",
+      "available_schedule": "협의",
+      "operator_note": "",
+      "business_note": "",
+      "expires_at": "2026-10-10T01:00:00Z",
+      "shared_fields": [
+        "summary",
+        "audience"
+      ],
+      "reports": {
+        "summary": {
+          "rows": [
+            {
+              "likes": 2100,
+              "views": 52000,
+              "shares": 110,
+              "comments": 180,
+              "engagedViews": 41000,
+              "subscribersLost": 25,
+              "subscribersGained": 380,
+              "averageViewDuration": 283,
+              "averageViewPercentage": 46,
+              "estimatedMinutesWatched": 245000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "demographics": {
+          "rows": [
+            {
+              "gender": "female",
+              "ageGroup": "age25-34",
+              "viewerPercentage": 34.5
+            },
+            {
+              "gender": "male",
+              "ageGroup": "age35-44",
+              "viewerPercentage": 20.1
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        },
+        "countries": {
+          "rows": [
+            {
+              "views": 49000,
+              "country": "KR",
+              "engagedViews": 39000
+            }
+          ],
+          "status": "AVAILABLE",
+          "actual_end": "2026-09-26",
+          "actual_start": "2026-08-29",
+          "requested_end": "2026-09-26",
+          "requested_start": "2026-08-29",
+          "collected_at": "2026-09-25T01:00:00Z"
+        }
+      },
+      "final_terms": "기획 PPL 영상 1건, 보수 800,000원",
+      "terms_version": 0,
+      "business_approved_version": 0,
+      "creator_approved_version": 0,
+      "contact_consent": false,
+      "contacts": null,
+      "creator_reputation": {
+        "completed_collabs": 1,
+        "active_collabs": 5
+      },
+      "room": {
+        "open": true,
+        "progress": "NONE",
+        "progress_label": "조건 협의",
+        "unread": 0,
+        "last_text": "협업 일정을 확인해 주세요.",
+        "last_at": "2026-09-25T01:00:00Z",
+        "has_text_message": true
+      },
+      "schedule_effective": null,
+      "schedule_pending": null,
+      "next_action": {
+        "label": "협업 시작 대기",
+        "actor": "operator",
+        "due_at": null,
+        "key": ""
+      }
+    },
+    "room": {
+      "last_read": 0,
+      "peer_last_read": 0,
+      "has_more": false,
+      "open": true,
+      "can_send": true,
+      "send_block_reason": "",
+      "progress": "NONE",
+      "progress_label": "조건 협의",
+      "messages": [],
+      "last_id": 1726,
+      "unread": 0,
+      "actions": [],
+      "brief": null,
+      "briefs": [],
+      "submissions": [],
+      "publication": null,
+      "settlement": null
+    }
+  }
+}

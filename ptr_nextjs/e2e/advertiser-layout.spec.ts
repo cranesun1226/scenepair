@@ -25,8 +25,8 @@ test("advertiser tabs and chat share the same responsive frame", async ({ page }
     await page.goto(`${businessUrl}/?tab=creators`);
     await expect(page.getByRole("heading", { name: "인플루언서 탐색" })).toBeVisible();
     await expect(page.getByRole("button", { name: "브랜디드 PPL" })).toBeVisible();
-    await expectAlignedWithContent(page, ".directory > .section-header");
-    await expectAlignedWithContent(page, ".directory-target-controls");
+    await expectAlignedWithContent(page, ".discovery > .section-header");
+    await expectAlignedWithContent(page, ".discovery-heading-tools");
 
     await page.goto(`${businessUrl}/?tab=company&companyTab=info`);
     await expect(page.getByRole("tab", { name: "광고주 정보" })).toHaveAttribute("aria-selected", "true");
@@ -45,25 +45,28 @@ test("advertiser chat keeps its composer at the bottom within an 800px conversat
   await openChat(page, "QA 조건 협의 · 양측 승인");
   for (const width of [1440, 921, 920, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    const sizes = await page.evaluate(() => {
-      const main = document.querySelector(".chat-main")!.getBoundingClientRect();
-      const composer = document.querySelector(".chat-main .room-composer")!.getBoundingClientRect();
-      const header = document.querySelector(".chat-main-header")!.getBoundingClientRect();
-      const next = document.querySelector(".workspace-next-action")!.getBoundingClientRect();
-      return {
-        main: { left: main.left, right: main.right },
-        composer: { left: composer.left, right: composer.right, width: composer.width, bottom: composer.bottom },
-        header: { left: header.left },
-        next: { left: next.left },
-        overflow: document.documentElement.scrollWidth - innerWidth,
-      };
-    });
-    expect(sizes.overflow).toBeLessThanOrEqual(1);
-    expect(sizes.composer.width).toBeLessThanOrEqual(800);
-    expect(Math.abs(sizes.header.left - sizes.next.left)).toBeLessThanOrEqual(1);
-    expect(sizes.composer.left).toBeGreaterThanOrEqual(sizes.main.left);
-    expect(sizes.composer.right).toBeLessThanOrEqual(sizes.main.right);
-    expect(sizes.composer.bottom).toBeGreaterThan(850);
+    // visualViewport의 resize가 반영된 다음 프레임까지 기다린다.
+    await expect(async () => {
+      const sizes = await page.evaluate(() => {
+        const main = document.querySelector(".chat-main")!.getBoundingClientRect();
+        const composer = document.querySelector(".chat-main .room-composer")!.getBoundingClientRect();
+        const header = document.querySelector(".chat-main-header")!.getBoundingClientRect();
+        const next = document.querySelector(".workspace-next-action")!.getBoundingClientRect();
+        return {
+          main: { left: main.left, right: main.right },
+          composer: { left: composer.left, right: composer.right, width: composer.width, bottom: composer.bottom },
+          header: { left: header.left },
+          next: { left: next.left },
+          overflow: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      expect(sizes.overflow).toBeLessThanOrEqual(1);
+      expect(sizes.composer.width).toBeLessThanOrEqual(800);
+      expect(Math.abs(sizes.header.left - sizes.next.left)).toBeLessThanOrEqual(1);
+      expect(sizes.composer.left).toBeGreaterThanOrEqual(sizes.main.left);
+      expect(sizes.composer.right).toBeLessThanOrEqual(sizes.main.right);
+      expect(sizes.composer.bottom).toBeGreaterThan(850);
+    }).toPass({ timeout: 3000 });
   }
 });
 
@@ -76,15 +79,15 @@ test("advertiser discovery keeps PPL types visible and labels accessible", async
   const search = directory.getByRole("search", { name: "검색 조건" });
   await expect(search.getByRole("textbox", { name: "검색" })).toBeVisible();
   await expect(search.getByRole("combobox", { name: /정렬/ })).toBeVisible();
-  await expect(search.getByRole("combobox", { name: /제안 기준 캠페인/ })).toBeVisible();
+  await expect(directory.getByRole("combobox", { name: /문의 캠페인/ })).toBeVisible();
   const ppl = directory.getByRole("button", { name: "브랜디드 PPL" });
   await expect(ppl).toBeVisible();
   await ppl.click();
   await expect(ppl).toHaveAttribute("aria-pressed", "true");
-  await expect(directory.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".directory-card")).toHaveCount(1);
+  await expect(directory.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".discovery-row")).toHaveCount(1);
   await search.locator(".market-filter-options > summary").click();
   await expect(search.getByText("희망 보수")).toBeVisible();
-  await expect(search.getByRole("checkbox", { name: "제안 진행 중 제외" })).toBeVisible();
+  await expect(search.getByRole("checkbox", { name: "진행 중 제외" })).toBeVisible();
 });
 
 test("advertiser request deep links and browser back restore the list on narrow screens", async ({ page }) => {

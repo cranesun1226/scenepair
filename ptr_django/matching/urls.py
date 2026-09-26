@@ -1,8 +1,19 @@
 from django.urls import path
 
-from . import views
+from . import inquiries, logos, views
 
 urlpatterns = [
+    path("inquiries/", inquiries.list_view("creator")),
+    path("inquiries/resolve/", inquiries.resolve_view("creator")),
+    path("inquiries/start/", inquiries.start_view("creator")),
+    path("inquiries/<uuid:inquiry_id>/room/", inquiries.room_view("creator")),
+    path("inquiries/<uuid:inquiry_id>/convert/", inquiries.convert_view("creator")),
+    path("inquiries/<uuid:inquiry_id>/room/files/<uuid:file_id>/", inquiries.file_view("creator")),
+    path("inquiries/<uuid:inquiry_id>/room/messages/", inquiries.mutation_view("creator", "messages")),
+    path("inquiries/<uuid:inquiry_id>/room/read/", inquiries.mutation_view("creator", "read")),
+    path("inquiries/<uuid:inquiry_id>/room/files/", inquiries.mutation_view("creator", "files")),
+    path("inquiries/<uuid:inquiry_id>/room/close/", inquiries.mutation_view("creator", "close")),
+    path("logos/<uuid:logo_id>/", logos.image_view("creator")),
     path("channels/<uuid:channel_id>/profile/", views.collaboration),
     path("channels/<uuid:channel_id>/profile/save/", views.save_collaboration),
     path("channels/<uuid:channel_id>/profile/clear/", views.clear_collaboration),

@@ -39,18 +39,16 @@ export async function operatorLogin(page: Page, username: "qa-local-operator-man
 }
 
 export async function openChat(page: Page, title: string) {
+  if (!await page.getByRole("searchbox", { name: "채팅 검색" }).isVisible()) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
   await page.getByRole("searchbox", { name: "채팅 검색" }).fill(title);
   await page.locator(".workspace-room-item").filter({ hasText: title }).click();
   await expect(page.locator(".chat-main-header")).toContainText(title);
   await expect(page.getByRole("region", { name: "채팅방" })).toBeVisible();
 }
 
-/** 앞선 시나리오가 공개 의뢰를 추가해도 목표 캠페인을 볼 수 있게 펼친다. */
+/** 캠페인을 목록에서 바로 확인한다. */
 export async function showCompanyCampaigns(page: Page, companyName: string) {
-  const company = page.getByRole("group", { name: "광고주 목록" }).locator(".directory-card")
-    .filter({ hasText: companyName });
-  await expect(company).toBeVisible();
-  const more = company.getByRole("button", { name: /전체 \d+건 보기/ });
-  if (await more.count()) await more.click();
-  return company;
+  const list = page.getByRole("group", { name: "캠페인 목록" });
+  await expect(list.locator(".campaign-row").filter({ hasText: companyName }).first()).toBeVisible();
+  return list;
 }

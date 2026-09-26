@@ -45,7 +45,7 @@
 .field-error { font-size: var(--text-sm); font-weight: 400; color: var(--danger); line-height: 1.6; }
 .field-hint { color: var(--muted); font-size: var(--text-sm); font-weight: 400; line-height: 1.7; margin: 0; word-break: keep-all; }
 .enrollment-panel > .field-hint { margin-top: 14px; }
-.enrollment-form input[aria-invalid="true"] { border-color: var(--danger); }
+.enrollment-form input[aria-invalid="true"] { --control-focus-surface: var(--danger-soft); background-color: var(--danger-soft); }
 .enrollment-status { display: inline-flex; padding: 5px 12px; border-radius: var(--radius-pill); background: var(--neutral-soft); color: var(--body); font-size: var(--text-xs); margin-bottom: 18px; }
 .enrollment-status--success { background: var(--success-soft); color: var(--success); }
 .enrollment-status--warning { background: var(--warn-soft); color: var(--warn); }
@@ -92,4 +92,17 @@
   .enrollment-receipt { padding: 20px; }
   .enrollment-form input:not([type="checkbox"]), .enrollment-form select { font-size: 16px; }
   .enrollment-legal a { padding-block: 12px; }
+}
+
+@media (max-width: 760px) {
+  .console-entry-brand, .console-entry-body { width: calc(100% - 32px); }
+  .console-entry-body { padding-block: 28px 32px; }
+  .enrollment { gap: 20px; }
+  .enrollment-description { margin-bottom: 20px; line-height: 1.65; }
+  .enrollment-form, .enrollment-fieldset { gap: 16px; }
+  .enrollment-fieldset .form-grid { gap: 14px; }
+  .enrollment-fieldset legend { padding-bottom: 12px; }
+  .enrollment-receipt, .enrollment-review-note { padding: 16px; margin-block: 16px; }
+  .enrollment-status { margin-bottom: 12px; }
+  .enrollment .channel-choice { gap: 12px; min-height: 64px; }
 }

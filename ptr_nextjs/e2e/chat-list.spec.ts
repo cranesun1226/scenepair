@@ -8,7 +8,7 @@ test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한�
   await expect(overviewSearch).toBeVisible();
   await expect(overview.getByRole("tab", { name: "전체 대화" })).toHaveCount(0);
   await expect(overview.locator(".chat-overview-column")).toHaveCount(3);
-  const positions = await overview.evaluate(node => ({ search: node.querySelector(".chat-overview-tools input")!.getBoundingClientRect().left, board: node.querySelector(".chat-overview-board")!.getBoundingClientRect().left }));
+  const positions = await overview.evaluate(node => ({ search: node.querySelector(".chat-overview-search")!.getBoundingClientRect().left, board: node.querySelector(".chat-overview-board")!.getBoundingClientRect().left }));
   expect(Math.abs(positions.search - positions.board)).toBeLessThanOrEqual(1);
   await expect(overview.locator(".chat-overview-column").nth(0)).toContainText("협업 진행 중");
   await expect(overview.locator(".chat-overview-column").nth(1)).toContainText("대화 시작 전");

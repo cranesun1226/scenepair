@@ -2,9 +2,22 @@ from django.urls import path
 
 from accounts import views as accounts
 
-from . import business_auth, views
+from . import business_auth, inquiries, logos, views
 
 urlpatterns = [
+    path("inquiries/", inquiries.list_view("business")),
+    path("inquiries/resolve/", inquiries.resolve_view("business")),
+    path("inquiries/start/", inquiries.start_view("business")),
+    path("inquiries/<uuid:inquiry_id>/room/", inquiries.room_view("business")),
+    path("inquiries/<uuid:inquiry_id>/convert/", inquiries.convert_view("business")),
+    path("inquiries/<uuid:inquiry_id>/room/files/<uuid:file_id>/", inquiries.file_view("business")),
+    path("inquiries/<uuid:inquiry_id>/room/messages/", inquiries.mutation_view("business", "messages")),
+    path("inquiries/<uuid:inquiry_id>/room/read/", inquiries.mutation_view("business", "read")),
+    path("inquiries/<uuid:inquiry_id>/room/files/", inquiries.mutation_view("business", "files")),
+    path("inquiries/<uuid:inquiry_id>/room/close/", inquiries.mutation_view("business", "close")),
+    path("logos/<uuid:logo_id>/", logos.image_view("business")),
+    path("profile/logo/", logos.save_logo),
+    path("profile/logo/delete/", logos.delete_logo),
     path("auth/me/", views.business_me),
     path("auth/kakao/start/", accounts.start),
     path("auth/kakao/callback/", accounts.callback),

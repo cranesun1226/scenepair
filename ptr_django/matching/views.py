@@ -154,7 +154,7 @@ from .workspace import (
 )
 
 
-def surface_api(side, authenticated=True):
+def surface_api(side, authenticated=True, cache_control="private, no-store"):
     def decorator(view):
         @wraps(view)
         def wrapped(request, *args, **kwargs):
@@ -173,7 +173,8 @@ def surface_api(side, authenticated=True):
                 response = view(request, *args, **kwargs)
             except ValidationError as exc:
                 response = JsonResponse(
-                    {"error": "VALIDATION_ERROR", "detail": " ".join(exc.messages)}, status=400
+                    {"error": "VALIDATION_ERROR", "detail": " ".join(exc.messages),
+                     **({"field_errors": exc.message_dict} if hasattr(exc, "message_dict") else {})}, status=400
                 )
             except (ValueError, TypeError, json.JSONDecodeError):
                 response = error("INVALID_REQUEST")
@@ -185,7 +186,7 @@ def surface_api(side, authenticated=True):
                 response = error("VERIFICATION_REQUIRED", 403)
             except Exception:
                 response = error("INTERNAL_ERROR", 503)
-            response["Cache-Control"] = "private, no-store"
+            response["Cache-Control"] = cache_control if response.status_code < 400 else "private, no-store"
             return response
 
         return wrapped
@@ -196,7 +197,7 @@ def surface_api(side, authenticated=True):
 def form_instance(form):
     if not form.is_valid():
         raise ValidationError(
-            [str(message) for messages in form.errors.values() for message in messages]
+            {field: [str(message) for message in messages] for field, messages in form.errors.items()}
         )
     return form.save(commit=False)
 
@@ -217,7 +218,10 @@ def require_console_access(user, side):
 
 
 def business_data(business):
+    from .logos import logo_url
+
     return {
+        "logo_url": logo_url(business, "business"),
         "name": business.name,
         "website": business.website,
         "pending_website": business.pending_website,
@@ -872,8 +876,13 @@ def own_proposals(campaign, channels):
 @surface_api("business")
 @require_GET
 def creator_directory(request):
+    from .inquiries import active_q, directory_contacts
+    from .models import InquiryThread
+
     require_verified_business(request.user)
     query = price_queryset(request.user)
+    if request.GET.get("channel_id"):
+        query = query.filter(profile__channel_id=request.GET["channel_id"])
     keyword = str(request.GET.get("keyword", "")).strip()
     if keyword:
         query = query.filter(profile__channel__metadata__title__icontains=keyword[:120])
@@ -894,8 +903,17 @@ def creator_directory(request):
             contacted = contacted.filter(campaign=campaign)
         query = query.exclude(profile__channel__pk__in=contacted.values("channel_id"))
     ordering = str(request.GET.get("ordering", "") or "updated").strip()
-    if ordering not in CREATOR_ORDERINGS:
+    if ordering not in CREATOR_ORDERINGS | {"target_share_desc", "target_cpv_asc"}:
         raise ValidationError("정렬 조건을 확인해 주세요.")
+    ages, gender = parse_target(request.GET)
+    if settings.ADVERTISER_AUDIENCE_ENABLED and ages:
+        share = target_share_subquery(ages, gender, "profile__channel_id")
+        query = query.annotate(_target_share=Case(When(profile__analytics_consent_version=CONSENT_VERSION, profile__analytics_consented_at__isnull=False, then=share), default=None, output_field=FloatField())).annotate(_target_cpv=Case(When(profile__channel__avg_views__gt=0, profile__channel__avg_views_at__gt=timezone.now()-timedelta(days=30), _target_share__gt=0, then=F("amount")*100.0/(F("profile__channel__avg_views")*F("_target_share"))), default=None, output_field=FloatField()))
+    if str(request.GET.get("hide_contacted", "")).lower() in ["1", "true"]:
+        inquiries = InquiryThread.objects.filter(active_q(), business__user=request.user)
+        if campaign:
+            inquiries = inquiries.filter(campaign=campaign)
+        query = query.exclude(profile__channel_id__in=inquiries.values("channel_id"))
     min_subscribers = parse_optional_int(
         request.GET.get("min_subscribers"), "최소 구독자 수"
     )
@@ -915,6 +933,11 @@ def creator_directory(request):
             cpv_order("amount", "profile__channel__avg_views").desc(nulls_last=True),
             "-profile__updated_at", "pk",
         )
+    if settings.ADVERTISER_AUDIENCE_ENABLED and ages:
+        if ordering == "target_share_desc":
+            query = query.order_by(F("_target_share").desc(nulls_last=True), "pk")
+        elif ordering == "target_cpv_asc":
+            query = query.order_by(F("_target_cpv").asc(nulls_last=True), "pk")
     needs_python = min_subscribers is not None or ordering == "subscribers_desc"
     if needs_python:
         # 구독자 기준은 JSON 메타데이터라 파이썬에서 거른다. 전체 스캔을 막도록
@@ -930,16 +953,18 @@ def creator_directory(request):
     channels = {row.profile.channel.pk: row.profile.channel for row in page}
     mine = own_proposals(campaign, list(channels.values()))
     reputations = creator_reputation_map(list(channels.values()))
+    contacts = directory_contacts(request, "business", campaign, channel_ids=list(channels))
     return JsonResponse(
         {
             "creators": [
-                creator_row(
+                {**creator_row(
                     row,
                     mine.get(row.profile.channel.pk),
                     reputations.get(row.profile.channel.pk),
-                )
+                ), "contact_thread": contacts.get(str(row.profile.channel.pk)), "target_share": getattr(row, "_target_share", None), "target_cpv": getattr(row, "_target_cpv", None)}
                 for row in page
             ],
+            "analytics_enabled": settings.ADVERTISER_AUDIENCE_ENABLED,
             "total": total,
             "limit": limit,
             "offset": offset,
@@ -1181,11 +1206,14 @@ def propose_creator(request):
 
 
 def market_item(campaign, mine, reputations, ctx=None):
+    from .logos import logo_url
+
     application = mine.get(campaign.pk)
     return {
         **campaign_data(campaign, None, ctx),
         "company_id": campaign.business_id,
         "company_name": campaign.business.name,
+        "company_logo_url": logo_url(campaign.business),
         "company_website": campaign.business.website,
         "company_verification": campaign.business.get_status_display(),
         "company_reputation": reputations.get(campaign.business_id),
@@ -1206,7 +1234,7 @@ def market_item(campaign, mine, reputations, ctx=None):
 def market_queryset(user):
     """차단 관계와 본인 광고주를 제외한 공개 직접 거래 캠페인."""
     query = (
-        Campaign.objects.select_related("business")
+        Campaign.objects.select_related("business", "business__logo").defer("business__logo__content")
         .filter(
             mode="DIRECT",
             published_at__isnull=False,
@@ -1309,9 +1337,35 @@ def discover_sort_key(kind, row, ordering):
 def discover_feed(request):
     """캠페인과 광고주를 한 목록으로 섞어 보여주는 통합 탐색 피드."""
     require_verified_creator(request.user)
+    from .inquiries import active_q, directory_contacts
+    from .models import InquiryThread
+
     spec = parse_discover_params(request.GET)
+    kind = request.GET.get("kind", "all")
+    if kind not in {"all", "campaign", "company"}:
+        raise ValidationError("탐색 종류를 확인해 주세요.")
     campaigns = filtered_market_queryset(request.user, spec)
     companies = filtered_company_queryset(request.user, spec)
+    if request.GET.get("campaign_id"):
+        campaigns = campaigns.filter(pk=request.GET["campaign_id"])
+    if request.GET.get("company_id"):
+        company = company_queryset(request.user).get(pk=request.GET["company_id"])
+        campaigns = campaigns.filter(business=company)
+    if spec["hide_contacted"]:
+        contacted = InquiryThread.objects.filter(active_q(), channel__user=request.user)
+        campaigns = campaigns.exclude(pk__in=contacted.values("campaign_id"))
+        companies = companies.exclude(pk__in=contacted.values("business_id"))
+    if kind == "campaign":
+        campaigns = campaigns.order_by("-budget_max", "-published_at", "pk") if spec["ordering"] == "budget_desc" else campaigns.order_by("-published_at", "pk")
+        total = campaigns.count()
+        page = list(campaigns[spec["offset"]:spec["offset"]+spec["limit"]])
+        contacts = directory_contacts(request, "creator", campaign_ids=[item.pk for item in page])
+        mine = own_applications(request.user, page)
+        reputations = business_reputation_map([item.business for item in page])
+        ctx = {"next_action": campaign_next_action_map(page)}
+        return JsonResponse({"items": [{"kind": "campaign", "campaign": {**market_item(item, mine, reputations, ctx), "contact_thread": contacts.get(str(item.pk))}} for item in page], "total": total, "limit": spec["limit"], "offset": spec["offset"]})
+    if kind == "company":
+        campaigns = campaigns.none()
     # 두 종류를 섞어 정렬하므로 후보를 상한까지만 읽는다. 상한을 넘으면
     # total도 상한 기준으로 센다. 키셋 페이지네이션 전환 시 함께 정리한다.
     camp_rows = [
@@ -1344,14 +1398,14 @@ def discover_feed(request):
     page = ranked[spec["offset"] : spec["offset"] + spec["limit"]]
     camp_map = {
         campaign.pk: campaign
-        for campaign in Campaign.objects.select_related("business").filter(
+        for campaign in Campaign.objects.select_related("business", "business__logo").defer("business__logo__content").filter(
             pk__in=[row["id"] for row in page if row["kind"] == "campaign"]
         )
     }
     bus_ids = [row["id"] for row in page if row["kind"] == "company"]
     bus_map = {
         business.pk: business
-        for business in BusinessAccount.objects.filter(pk__in=bus_ids)
+        for business in BusinessAccount.objects.select_related("logo").defer("logo__content").filter(pk__in=bus_ids)
     }
     page_campaigns = [camp_map[row["id"]] for row in page if row["kind"] == "campaign"]
     page_businesses = [bus_map[row["id"]] for row in page if row["kind"] == "company"]
@@ -1399,6 +1453,9 @@ def discover_feed(request):
 @require_GET
 def company_list(request):
     """광고주 한 곳을 한 행으로 반환한다. 캠페인은 목록 안에서 펼친다."""
+    from .inquiries import active_q, directory_contacts
+    from .models import InquiryThread
+
     require_verified_creator(request.user)
     spec = parse_discover_params(request.GET)
     matching_campaigns = market_queryset(request.user).filter(
@@ -1418,6 +1475,8 @@ def company_list(request):
             | Q(desired_ppl_type__isnull=True)
         )
     query = company_queryset(request.user)
+    if request.GET.get("company_id"):
+        query = query.filter(pk=request.GET["company_id"])
     if spec["ppl_types"] or spec["budget_min"] is not None or spec["budget_max"] is not None:
         query = query.filter(Exists(matching_campaigns))
     if spec["keyword"]:
@@ -1434,7 +1493,7 @@ def company_list(request):
         contacted = MatchOffer.objects.filter(
             open_offer_q(), channel__user=request.user
         ).values("campaign__business_id")
-        query = query.exclude(pk__in=contacted)
+        query = query.exclude(pk__in=contacted).exclude(pk__in=InquiryThread.objects.filter(active_q(), channel__user=request.user).values("business_id"))
     total = query.count()
     query = query.annotate(
         _last_published=Max("campaigns__published_at", filter=open_company_campaign_q()),
@@ -1474,12 +1533,14 @@ def company_list(request):
     reputations = business_reputation_map(page)
     pitches = own_pitches(request.user, page)
     campaign_ctx = {"next_action": campaign_next_action_map(preview_campaigns)}
+    contacts = directory_contacts(request, "creator", business_ids=[item.pk for item in page])
     companies = []
     for business in page:
         all_live = campaigns_by_company.get(business.pk, [])
         item = company_item(
             business, all_live, pitches.get(business.pk), reputations.get(business.pk)
         )
+        item["contact_thread"] = contacts.get(f"company:{business.pk}")
         item["open_campaign_count"] = len(all_live)
         item["matching_campaign_count"] = sum(
             campaign.pk in matching_ids for campaign in all_live
@@ -2118,7 +2179,7 @@ def business_offer_access_q(prefix=""):
 
 def get_offer(request, offer_id, side, lock=False):
     query = MatchOffer.objects.select_for_update(of=("self",)) if lock else MatchOffer.objects
-    query = query.select_related("campaign__business", "channel__user")
+    query = query.select_related("campaign__business__logo", "channel__user").defer("campaign__business__logo__content")
     if side == "business":
         return query.get(
             Q(pk=offer_id, campaign__business__user=request.user)
@@ -2166,6 +2227,8 @@ def _verified_contact_email(user, contacts):
 
 
 def offer_data(offer, side, user=None, ctx=None):
+    from .logos import logo_url
+
     ctx = ctx or {}
     participating = ctx.get("participating")
     reputations = ctx.get("reputations", {})
@@ -2242,6 +2305,9 @@ def offer_data(offer, side, user=None, ctx=None):
         "updated_at": offer.updated_at,
         "campaign": campaign_data(offer.campaign, None, ctx),
         "company_name": offer.campaign.business.name,
+        "company_logo_url": logo_url(offer.campaign.business, side),
+        "company_website": offer.campaign.business.website,
+        "channel_thumbnail": metadata.get("thumbnail"),
         "company_verification": offer.campaign.business.get_status_display(),
         "channel_title": metadata.get("title", "공유 승인 대기"),
         "channel_youtube_id": offer.channel.youtube_id if known else None,
@@ -2316,8 +2382,9 @@ def offers_view(side):
         require_console_access(request.user, side)
         query = (
             MatchOffer.objects.select_related(
-                "campaign__business__user", "channel__user", "channel__collaboration"
+                "campaign__business__user", "campaign__business__logo", "channel__user", "channel__collaboration"
             )
+            .defer("campaign__business__logo__content")
             .prefetch_related(
                 Prefetch(
                     "messages",
@@ -2396,6 +2463,8 @@ def chat_pins_view(side):
     @surface_api(side)
     @require_http_methods(["GET", "POST"])
     def view(request):
+        from .inquiries import get_inquiry, visible
+
         require_console_access(request.user, side)
         if request.method == "GET":
             rows = list(ChatPin.objects.filter(user=request.user).order_by("-created_at"))
@@ -2414,10 +2483,11 @@ def chat_pins_view(side):
                 ).exclude(status=Campaign.Status.DRAFT).values_list("pk", flat=True))
                 if side == "business" else set()
             )
+            visible_inquiries = set(visible(request.user, side).exclude(status="LINKED").values_list("pk", flat=True))
             return JsonResponse({"pins": [
-                f"offer:{row.offer_id}" if row.offer_id else f"consultation:{row.campaign_id}"
+                f"offer:{row.offer_id}" if row.offer_id else f"inquiry:{row.inquiry_id}" if row.inquiry_id else f"consultation:{row.campaign_id}"
                 for row in rows
-                if row.offer_id in visible_offers or row.campaign_id in visible_campaigns
+                if row.offer_id in visible_offers or row.campaign_id in visible_campaigns or row.inquiry_id in visible_inquiries
             ]})
 
         data = body(request)
@@ -2426,13 +2496,16 @@ def chat_pins_view(side):
         if not isinstance(thread, str) or not isinstance(pinned, bool):
             raise ValidationError("고정할 대화를 확인해 주세요.")
         kind, separator, raw_id = thread.partition(":")
-        if not separator or kind not in ("offer", "consultation"):
+        if not separator or kind not in ("offer", "consultation", "inquiry"):
             raise ValidationError("고정할 대화를 확인해 주세요.")
         try:
             target_id = uuid.UUID(raw_id)
         except (ValueError, AttributeError):
             raise ValidationError("고정할 대화를 확인해 주세요.") from None
-        if kind == "offer":
+        if kind == "inquiry":
+            inquiry = get_inquiry(request, target_id, side)
+            target = {"offer": get_offer(request, inquiry.offer_id, side)} if inquiry.offer_id else {"inquiry": inquiry}
+        elif kind == "offer":
             offer = get_offer(request, target_id, side)
             target = {"offer": offer}
         else:
@@ -3077,6 +3150,11 @@ def report_target(request, side, data):
     피신고자를 찾는다. 광고주는 본인 캠페인이라 제안으로만 신고한다.
     """
     offer = None
+    if data.get("inquiry_id"):
+        from .inquiries import get_inquiry
+
+        inquiry = get_inquiry(request, parse_context_id(data["inquiry_id"]), side)
+        return None, inquiry.campaign, inquiry.channel.user if side == "business" else inquiry.business.user
     if data.get("offer_id"):
         offer = get_offer(request, parse_context_id(data.get("offer_id")), side)
         campaign = offer.campaign
@@ -3150,6 +3228,7 @@ def reports_view(side):
         try:
             with transaction.atomic():
                 report = Report.objects.create(
+                    inquiry_id=data.get("inquiry_id") or None,
                     reporter=request.user,
                     reported_user=reported,
                     offer=offer,
@@ -3176,6 +3255,11 @@ def reports_view(side):
 
 def block_target(request, side, data):
     """차단할 상대방을 권한 있는 제안에서 찾는다."""
+    if data.get("inquiry_id"):
+        from .inquiries import get_inquiry
+
+        inquiry = get_inquiry(request, parse_context_id(data["inquiry_id"]), side)
+        return inquiry, inquiry.channel.user if side == "business" else inquiry.business.user
     if not data.get("offer_id"):
         raise ValidationError("차단할 상대방의 제안을 선택해 주세요.")
     offer = get_offer(request, parse_context_id(data.get("offer_id")), side)

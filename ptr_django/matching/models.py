@@ -61,6 +61,23 @@ class BusinessAccount(models.Model):
         ]
 
 
+class BusinessLogo(models.Model):
+    """검증·축소한 기업 로고. 외부 URL을 수집하지 않고 DB 백업에 함께 보관한다."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    business = models.OneToOneField(BusinessAccount, on_delete=models.CASCADE, related_name="logo")
+    content = models.BinaryField("로고 이미지")
+    version = models.UUIDField(default=uuid.uuid4, editable=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "광고주 로고"
+        verbose_name_plural = "광고주 로고"
+
+    def __str__(self):
+        return f"{self.business} 로고"
+
+
 class ContactPreference(models.Model):
     """서비스 연락 수단이다. 인플루언서는 카카오 확인값, 광고주는 로그인
     이메일로 채운다. 회원이 직접 등록·수정하지 않는다."""
@@ -469,6 +486,42 @@ class MatchOffer(models.Model):
         ]
 
 
+class InquiryThread(models.Model):
+    """제안 조건을 확정하기 전 문의. 캠페인이 없어도 대화를 시작할 수 있다."""
+
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "문의 중"
+        CLOSED = "CLOSED", "문의 종료"
+        LINKED = "LINKED", "협업으로 연결"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    business = models.ForeignKey(BusinessAccount, on_delete=models.CASCADE, related_name="inquiries")
+    channel = models.ForeignKey("creators.Channel", on_delete=models.CASCADE, related_name="inquiries")
+    campaign = models.ForeignKey(Campaign, null=True, blank=True, on_delete=models.CASCADE, related_name="inquiries")
+    offer = models.ForeignKey(MatchOffer, null=True, blank=True, on_delete=models.PROTECT, related_name="inquiries")
+    started_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    status = models.CharField(max_length=12, choices=Status, default=Status.OPEN)
+    ppl_type = models.CharField(max_length=16, blank=True, choices=[(code, spec["label"]) for code, spec in PPL_TYPES.items()])
+    reference_price = models.PositiveBigIntegerField(null=True, blank=True)
+    replied_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "협업 문의"
+        verbose_name_plural = "협업 문의"
+        constraints = [
+            models.UniqueConstraint(fields=["business", "channel", "campaign"], condition=Q(status="OPEN", campaign__isnull=False), name="one_open_campaign_inquiry"),
+            models.UniqueConstraint(fields=["business", "channel"], condition=Q(status="OPEN", campaign__isnull=True), name="one_open_general_inquiry"),
+            models.CheckConstraint(condition=Q(status="LINKED", offer__isnull=False) | (~Q(status="LINKED") & Q(offer__isnull=True)), name="inquiry_linked_offer"),
+        ]
+        indexes = [models.Index(fields=["business", "status", "updated_at"]), models.Index(fields=["channel", "status", "updated_at"])]
+
+    def __str__(self):
+        return f"{self.business} · {self.channel} · {self.get_status_display()}"
+
+
 class SchedulePlan(models.Model):
     """운영자가 제안하고 양측이 확인하는 협업 단계별 기한 버전."""
 
@@ -520,8 +573,9 @@ class Message(models.Model):
         CARD = "CARD", "진행 카드"
 
     offer = models.ForeignKey(
-        MatchOffer, verbose_name="협업", on_delete=models.CASCADE, related_name="messages"
+        MatchOffer, verbose_name="협업", null=True, blank=True, on_delete=models.CASCADE, related_name="messages"
     )
+    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="messages")
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="작성자",
@@ -540,14 +594,16 @@ class Message(models.Model):
     created_at = models.DateTimeField("작성 시각", auto_now_add=True)
 
     def __str__(self):
-        return f"{self.offer} · {self.get_kind_display()} #{self.pk or '새 항목'}"
+        return f"{self.offer or self.inquiry} · {self.get_kind_display()} #{self.pk or '새 항목'}"
 
     class Meta:
         verbose_name = "협업 대화"
         verbose_name_plural = "협업 대화"
         ordering = ["id"]
-        indexes = [models.Index(fields=["offer", "id"])]
+        indexes = [models.Index(fields=["offer", "id"]), models.Index(fields=["inquiry", "id"])]
         constraints = [
+            models.UniqueConstraint(fields=["inquiry", "author", "client_key"], condition=Q(client_key__gt=""), name="one_inquiry_message_client_key"),
+            models.CheckConstraint(condition=Q(offer__isnull=False, inquiry__isnull=True) | Q(offer__isnull=True, inquiry__isnull=False), name="message_one_parent"),
             models.UniqueConstraint(
                 fields=["offer", "author", "client_key"],
                 condition=Q(client_key__gt=""),
@@ -561,8 +617,9 @@ class RoomFile(models.Model):
 
     id = models.UUIDField("파일 ID", primary_key=True, default=uuid.uuid4, editable=False)
     offer = models.ForeignKey(
-        MatchOffer, verbose_name="협업", on_delete=models.CASCADE, related_name="files"
+        MatchOffer, verbose_name="협업", null=True, blank=True, on_delete=models.CASCADE, related_name="files"
     )
+    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="files")
     uploader = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="업로더",
@@ -584,11 +641,14 @@ class RoomFile(models.Model):
     created_at = models.DateTimeField("업로드 시각", auto_now_add=True)
 
     def __str__(self):
-        return f"{self.offer} · {self.filename}"
+        return f"{self.offer or self.inquiry} · {self.filename}"
 
     class Meta:
         verbose_name = "협업 첨부 자료"
         verbose_name_plural = "협업 첨부 자료"
+        constraints = [
+            models.CheckConstraint(condition=Q(offer__isnull=False, inquiry__isnull=True) | Q(offer__isnull=True, inquiry__isnull=False), name="roomfile_one_parent"),
+        ]
 
 
 class QuickPhrase(models.Model):
@@ -625,11 +685,12 @@ class RoomReadCursor(models.Model):
     """참여자별 협업 대화 읽음 위치."""
 
     offer = models.ForeignKey(
-        MatchOffer,
+        MatchOffer, null=True, blank=True,
         verbose_name="협업",
         on_delete=models.CASCADE,
         related_name="read_cursors",
     )
+    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="read_cursors")
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, verbose_name="회원", on_delete=models.CASCADE
     )
@@ -637,12 +698,14 @@ class RoomReadCursor(models.Model):
     updated_at = models.DateTimeField("갱신 시각", auto_now=True)
 
     def __str__(self):
-        return f"{self.offer} · {self.user} 읽음 위치"
+        return f"{self.offer or self.inquiry} · {self.user} 읽음 위치"
 
     class Meta:
         verbose_name = "대화 읽음 위치"
         verbose_name_plural = "대화 읽음 위치"
         constraints = [
+            models.UniqueConstraint(fields=["inquiry", "user"], name="one_read_cursor_per_inquiry"),
+            models.CheckConstraint(condition=Q(offer__isnull=False, inquiry__isnull=True) | Q(offer__isnull=True, inquiry__isnull=False), name="roomreadcursor_one_parent"),
             models.UniqueConstraint(
                 fields=["offer", "user"], name="one_read_cursor_per_room_member"
             )
@@ -1015,6 +1078,7 @@ class Report(models.Model):
         on_delete=models.CASCADE,
         related_name="received_reports",
     )
+    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="reports")
     offer = models.ForeignKey(
         MatchOffer,
         verbose_name="협업",
@@ -1044,9 +1108,10 @@ class Report(models.Model):
         verbose_name_plural = "직접 거래 신고"
         constraints = [
             models.CheckConstraint(
-                condition=Q(offer__isnull=False) | Q(campaign__isnull=False),
+                condition=Q(offer__isnull=False) | Q(campaign__isnull=False) | Q(inquiry__isnull=False),
                 name="report_needs_context",
             ),
+            models.UniqueConstraint(fields=["reporter", "inquiry"], condition=Q(inquiry__isnull=False), name="one_report_per_inquiry"),
             models.UniqueConstraint(
                 fields=["reporter", "offer"],
                 condition=Q(offer__isnull=False),
@@ -1106,6 +1171,7 @@ class ChatPin(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_pins"
     )
+    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="chat_pins")
     offer = models.ForeignKey(
         MatchOffer, null=True, blank=True, on_delete=models.CASCADE, related_name="chat_pins"
     )
@@ -1118,8 +1184,9 @@ class ChatPin(models.Model):
         verbose_name = "고정 대화"
         verbose_name_plural = "고정 대화"
         constraints = [
+            models.UniqueConstraint(fields=["user", "inquiry"], condition=Q(inquiry__isnull=False), name="one_chat_pin_per_inquiry"),
             models.CheckConstraint(
-                condition=(Q(offer__isnull=False, campaign__isnull=True) | Q(offer__isnull=True, campaign__isnull=False)),
+                condition=(Q(offer__isnull=False, campaign__isnull=True, inquiry__isnull=True) | Q(offer__isnull=True, campaign__isnull=False, inquiry__isnull=True) | Q(offer__isnull=True, campaign__isnull=True, inquiry__isnull=False)),
                 name="chat_pin_one_target",
             ),
             models.UniqueConstraint(fields=["user", "offer"], condition=Q(offer__isnull=False), name="one_chat_pin_per_offer"),

@@ -24,6 +24,7 @@ from matching.models import (
     CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
+    InquiryThread,
     MatchOffer,
     Message,
     Notification,
@@ -104,6 +105,8 @@ class Command(BaseCommand):
         # QA 소유 데이터만 초기화한다. 일반 로컬 데이터에는 손대지 않는다.
         business_users = [users["business"], users["business_pending"]]
         creator_users = [users["creator"], users["creator_empty"]]
+        InquiryThread.objects.filter(business__user__in=business_users).delete()
+        InquiryThread.objects.filter(channel__user__in=creator_users).delete()
         Campaign.objects.filter(business__user__in=business_users).delete()
         Channel.objects.filter(user__in=creator_users).delete()
         BusinessAccount.objects.filter(user__in=business_users).delete()

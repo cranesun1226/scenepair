@@ -12,30 +12,20 @@ test("approved advertiser compares opted-in audience on desktop and mobile", asy
   await page.getByRole("option", { name: "여성" }).click();
 
   const row = page.getByRole("group", { name: "협업 가능 인플루언서 목록" })
-    .locator(".directory-card").filter({ hasText: "QA 라이프 채널" });
+    .locator(".discovery-row").filter({ hasText: "QA 라이프 채널" }).first();
   await expect(row).toContainText("34.5%");
-  await expect(row).toContainText("타깃 CPV 추정");
-  await page.screenshot({ path: "/private/tmp/porturun-audience-desktop.png", fullPage: true });
-
-  await row.getByRole("button", { name: "채널 상세" }).click();
-  const detail = page.getByRole("dialog", { name: "QA 라이프 채널" });
-  await expect(detail).toContainText("연령×성별 · 90일");
-  await expect(detail).toContainText("국가별 조회 · 90일");
+  await expect(row).toContainText("타깃 CPV");
+  await row.getByRole("button", { name: "성과 보기" }).click();
+  const detail = row.locator(".discovery-expanded");
+  await expect(detail).toContainText("연령·성별");
+  await expect(detail).toContainText("국가별");
   await expect(detail).toContainText("최근 28일");
   await expect(detail).toContainText("최근 90일");
-  await page.screenshot({ path: "/private/tmp/porturun-audience-detail-desktop.png", fullPage: true });
-  await detail.locator(".dialog-body").evaluate(node => { node.scrollTop = node.scrollHeight; });
-  await page.screenshot({ path: "/private/tmp/porturun-audience-detail-bottom-desktop.png" });
-
   await page.setViewportSize({ width: 390, height: 844 });
-  await detail.locator(".dialog-body").evaluate(node => { node.scrollTop = 0; });
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: "/private/tmp/porturun-audience-detail-mobile.png", fullPage: true });
-  await detail.locator(".dialog-body").evaluate(node => { node.scrollTop = node.scrollHeight; });
-  await page.screenshot({ path: "/private/tmp/porturun-audience-detail-bottom-mobile.png" });
-  await detail.getByRole("button", { name: "닫기" }).click();
-  await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: "/private/tmp/porturun-audience-mobile.png", fullPage: true });
+  await expect(detail).toBeVisible();
+  await row.getByRole("button", { name: "성과 접기" }).click();
+  await expect(detail).toHaveCount(0);
 });
 
 test("creator channel keeps its reports and settings readable on desktop and mobile", async ({ page }) => {
@@ -138,6 +128,7 @@ test("creator channel handles narrow screens and missing analytics", async ({ pa
   await page.getByRole("button", { name: "채널 관리" }).click();
   const manager = page.getByRole("dialog", { name: "채널 관리" });
   await expect(manager.getByText("수집 중단 · 저장 데이터 삭제됨")).toBeVisible();
+  await manager.locator("summary").filter({ hasText: "데이터·연결 관리" }).click();
   await expect(manager.getByText("제안 기록이 있어 연결 해제 불가")).toBeVisible();
   await manager.screenshot({ path: "/private/tmp/porturun-creator-reconnect-mobile.png" });
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

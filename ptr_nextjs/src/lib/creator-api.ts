@@ -9,7 +9,7 @@ export type Channel = {
   id: string; youtube_id: string | null; status: string; metadata_at: string | null; last_synced_at: string | null; has_offers: boolean;
   metadata: { title?: string; description?: string; thumbnail?: string; country?: string; subscriber_count?: string | null; video_count?: string | null; view_count?: string | null };
 };
-export type Video = { youtube_id: string; title: string; published_at: string; duration: string; view_count: string | null; like_count: string | null; comment_count: string | null; collected_at: string };
+export type Video = { thumbnail?: string; youtube_id: string; title: string; published_at: string; duration: string; view_count: string | null; like_count: string | null; comment_count: string | null; collected_at: string };
 export type Dashboard = { channel: Channel; period: number; reports: Record<string, Report> };
 export type CreatorContact = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
 export type CreatorSession = { user: { name: string } | null; analytics_id?: string | null; verified: boolean; verified_channel_count: number; matching_onboarded: boolean; matching_setup: boolean; contact: CreatorContact; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
@@ -82,10 +82,12 @@ export function message(code: string) { return MESSAGES[code] || "요청을 처�
 /** 서버 에러 코드를 보존하는 API 에러. 화면 문구는 message(code)로 변환한다. */
 export class ApiError extends Error {
   code: string;
-  constructor(code: string, message?: string) {
+  fieldErrors: Record<string, string[]>;
+  constructor(code: string, message?: string, fields?: unknown) {
     super(message ?? code);
     this.name = "ApiError";
     this.code = code;
+    this.fieldErrors = fields && typeof fields === "object" ? Object.fromEntries(Object.entries(fields).filter((entry): entry is [string, string[]] => Array.isArray(entry[1]) && entry[1].every(value => typeof value === "string"))) : {};
   }
 }
 export function isLoginRequired(error: unknown): boolean {

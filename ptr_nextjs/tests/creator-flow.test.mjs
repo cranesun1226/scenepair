@@ -61,20 +61,22 @@ test("인플루언서 화면은 공용 머리말·빈 상태를 재사용한다"
   assert.doesNotMatch(matching, /role="switch"/);
 });
 
-test("탐색은 목록에서 외부 링크와 내부 폼을 분리한다", () => {
+test("탐색은 목록에서 외부 링크와 문의 채팅을 바로 연다", () => {
   for (const file of ["src/components/company-list.tsx", "src/components/creator-channel-list.tsx"]) {
     const source = read(file);
-    assert.match(source, /data-market-key/, `${file}에 market key가 없다`);
-    assert.match(source, /target="_blank" rel="noopener noreferrer"/, `${file}에 외부 링크 보호가 없다`);
-    assert.match(source, /<Modal title=/, `${file}에 제안 폼 모달이 없다`);
-    assert.doesNotMatch(source, /market-detail/, `${file}에 탐색 상세 화면이 남아 있다`);
-    assert.match(source, /role="alert"/, `${file}에 role=alert이 없다`);
+    assert.match(source, /DiscoveryRow/);
+    assert.match(source, /DiscoveryIdentity/);
+    assert.match(source, /openDiscoveryChat/);
+    assert.match(source, /aria-expanded=\{open\}/);
+    assert.match(source, /role="alert"/);
+    assert.doesNotMatch(source, /market-detail|<Modal title=/);
   }
-  assert.match(read("src/components/ui.tsx"), /dialog-body ph-no-capture/);
-  assert.match(read("src/components/company-list.tsx"), /matching\/companies\/\?\$\{params\}/);
-  assert.match(read("src/components/company-list.tsx"), /matching\/campaigns\/\$\{action\.campaign\.id\}\/apply\//);
-  assert.match(read("src/components/creator-channel-list.tsx"), /business\/creator-channels\/\?\$\{params\}/);
-  assert.match(read("src/components/matching-shared.tsx"), /<Modal title=/);
-  assert.match(read("src/components/matching-shared.tsx"), /ph-no-capture/);
+  assert.match(read("src/components/discovery-shared.tsx"), /data-market-key=\{itemKey\}/);
+  assert.match(read("src/components/discovery-shared.tsx"), /target="_blank" rel="noopener noreferrer"/);
+  assert.match(read("src/components/company-list.tsx"), /matching\/discover\//);
+  assert.match(read("src/components/company-list.tsx"), /matching\/companies\//);
+  assert.match(read("src/components/creator-channel-list.tsx"), /business\/creators\//);
+  assert.match(read("src/components/inquiry-chat.tsx"), /inquiries\/start\//);
+  assert.match(read("src/components/inquiry-chat.tsx"), /prepareMessage/);
   assert.match(read("src/components/creator-app.tsx"), /PostHogSync/);
 });

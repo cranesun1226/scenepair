@@ -76,18 +76,20 @@ test("범위 밖 키는 쓰기·비교에서 제외한다", () => {
   assert.equal(currentMarketParams(url.searchParams, DISCOVER_PARAM_KEYS), "");
 });
 
-test("인플루언서 탐색은 필터·페이지를 URL과 동기화한다", () => {
-  const source = readFileSync(join(root, "src/components/company-list.tsx"), "utf8");
-  assert.match(source, /readMarketParams\(new URLSearchParams\(window\.location\.search\)/);
-  assert.match(source, /writeMarketParams\(url, state, "recent", DISCOVER_PARAM_KEYS\)/);
-  assert.match(source, /previous\.filters === filters && previous\.offset !== offset/);
-});
-
-test("광고주 탐색은 필터·제안 캠페인·페이지를 URL과 동기화한다", () => {
-  const source = readFileSync(join(root, "src/components/creator-channel-list.tsx"), "utf8");
-  assert.match(source, /readMarketParams\(new URLSearchParams\(window\.location\.search\)/);
-  assert.match(source, /writeMarketParams\(url, state, "updated", PARAM_KEYS\)/);
-  assert.match(source, /campaign: campaignId/);
+test("양쪽 탐색은 공통 훅으로 필터·캠페인·페이지와 브라우저 이력을 동기화한다", () => {
+  for (const file of ["company-list.tsx", "creator-channel-list.tsx"]) {
+    const source = readFileSync(join(root, "src/components", file), "utf8");
+    assert.match(source, /useDiscoveryFilters/);
+    assert.match(source, /discoveryParams/);
+  }
+  const shared = readFileSync(join(root, "src/components/discovery-shared.tsx"), "utf8");
+  assert.match(shared, /readMarketParams/);
+  assert.match(shared, /writeMarketParams/);
+  assert.match(shared, /addEventListener\("popstate"/);
+  assert.match(shared, /history\.pushState/);
+  assert.match(shared, /history\.replaceState/);
+  assert.match(shared, /limit: "20"/);
+  assert.match(shared, /campaign_id/);
 });
 
 test("페이지 제외 직렬화로 필터 단독 변경을 판별한다", () => {

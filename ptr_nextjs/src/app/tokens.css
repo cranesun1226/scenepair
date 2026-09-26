@@ -28,6 +28,9 @@
 
   /* 색: 브랜드 */
   --brand: #d4f884;
+  --chat-own: #f0f7e5;
+  --chat-selected: #f4f7ef;
+  --chat-radius: 16px;
   /* 색: 소셜·플랫폼 브랜드 (외부 가이드 색상) */
   --kakao: #fee500;
   --kakao-deep: #f4dc00;
@@ -42,8 +45,8 @@
   /* 면: 최소 내비 반투명 (뒤 배경을 살짝 비추는 고정 바) */
   --surface-veil: rgb(255 255 255 / .92);
 
-  /* 포커스 링 */
-  --focus: #171717;
+  /* 상호작용: 선의 굵기 대신 면과 부드러운 깊이로 상태를 구분한다. */
+  --focus-surface: #edf2e5;
 
   /* 반경 */
   --radius-sm: 6px;
@@ -73,6 +76,7 @@
   /* 그림자 */
   --shadow-pop: 0 8px 32px rgb(0 0 0 / .1);
   --shadow-card: none;
+  --shadow-focus: 0 2px 12px rgb(0 0 0 / .16), 0 4px 8px rgb(0 0 0 / .08);
 
   /* 터치 대상 최소 높이 */
   --control-height: 44px;

@@ -191,7 +191,7 @@ def cpv_order(amount_field, avg_field):
 
 def company_queryset(user):
     """승인된 전체 광고주의 공개 디렉터리. 본인과 차단 관계만 제외한다."""
-    query = BusinessAccount.objects.filter(
+    query = BusinessAccount.objects.select_related("logo").defer("logo__content").filter(
         status=BusinessAccount.Status.REVIEW_APPROVED
     ).exclude(user=user)
     return exclude_blocked(query, user)
@@ -218,7 +218,10 @@ def company_item(business, campaigns, my_pitch=None, reputation=None):
         }
         for c in live
     ][:OPEN_CAMPAIGN_LIMIT]
+    from .logos import logo_url
+
     return {
+        "logo_url": logo_url(business),
         "id": business.pk,
         "name": business.name,
         "website": business.website,

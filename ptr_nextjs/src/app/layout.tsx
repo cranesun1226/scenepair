@@ -4,6 +4,7 @@ import "./globals.css";
 import "./chat.css";
 import "./console.css";
 import "./enrollment.css";
+import "./interaction.css";
 
 import { SITE_DESCRIPTION, SITE_NAME_KO, SITE_NAME_LATIN, SITE_ORIGIN } from "@/lib/site";
 

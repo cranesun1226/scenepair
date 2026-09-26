@@ -29,6 +29,7 @@ from .models import (
     Brief,
     BusinessAccount,
     BusinessAuthAttempt,
+    BusinessLogo,
     Campaign,
     CampaignMessage,
     CampaignReadCursor,
@@ -37,6 +38,7 @@ from .models import (
     CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
+    InquiryThread,
     MatchOffer,
     Message,
     Notification,
@@ -1058,13 +1060,13 @@ class MessageAdmin(ProtectedAdmin):
     list_display = ["offer_link", "side", "kind", "message_preview", "created_at"]
     list_filter = ["side", "kind", "created_at"]
     search_fields = ["text", "offer__campaign__title", "offer__channel__metadata__title"]
-    autocomplete_fields = ["offer"]
+    autocomplete_fields = ["offer", "inquiry"]
     date_hierarchy = "created_at"
-    fields = ["offer", "kind", "text", "side", "author", "created_at"]
+    fields = ["offer", "inquiry", "kind", "text", "side", "author", "created_at"]
     readonly_fields = ["side", "author", "created_at", "kind"]
 
     def get_readonly_fields(self, request, obj=None):
-        return self.readonly_fields + (["offer", "text"] if obj else [])
+        return self.readonly_fields + (["offer", "inquiry", "text"] if obj else [])
 
     def get_form(self, request, obj=None, **kwargs):
         form = super().get_form(request, obj, **kwargs)
@@ -1081,19 +1083,24 @@ class MessageAdmin(ProtectedAdmin):
 
     @admin.display(description="협업")
     def offer_link(self, obj):
-        return admin_change_link(obj.offer)
+        return admin_change_link(obj.offer or obj.inquiry)
 
     @admin.display(description="내용")
     def message_preview(self, obj):
         return obj.text[:80] + ("…" if len(obj.text) > 80 else "")
 
+    @transaction.atomic
     def save_model(self, request, obj, form, change):
         from .rooms import notify_room
 
+        if obj.inquiry_id:
+            inquiry = InquiryThread.objects.select_for_update().get(pk=obj.inquiry_id)
+            if inquiry.offer_id:
+                obj.offer, obj.inquiry = inquiry.offer, None
         obj.author, obj.side, obj.kind = request.user, "operator", Message.Kind.TEXT
         super().save_model(request, obj, form, change)
         notify_room(
-            obj.offer, exclude=request.user, text="포투런이 협업 대화에 새 안내를 남겼습니다."
+            obj.offer or obj.inquiry, exclude=request.user, text="포투런이 협업 대화에 새 안내를 남겼습니다."
         )
 
 
@@ -1122,7 +1129,7 @@ class ChatPinAdmin(ReadOnlyAdmin):
 
     @admin.display(description="고정 대화")
     def target_link(self, obj):
-        return admin_change_link(obj.offer or obj.campaign)
+        return admin_change_link(obj.offer or obj.campaign or obj.inquiry)
 
 
 @admin.register(Report)
@@ -1141,6 +1148,7 @@ class ReportAdmin(ProtectedAdmin):
         "reporter",
         "reported_user",
         "offer",
+        "inquiry",
         "campaign",
         "reason",
         "detail",
@@ -1724,7 +1732,7 @@ class RoomReadCursorAdmin(ReadOnlyAdmin):
 
     @admin.display(description="협업")
     def offer_link(self, obj):
-        return admin_change_link(obj.offer)
+        return admin_change_link(obj.offer or obj.inquiry)
 
     @admin.display(description="회원")
     def user_link(self, obj):
@@ -1790,7 +1798,7 @@ class RoomFileAdmin(ReadOnlyAdmin):
 
     @admin.display(description="협업")
     def offer_link(self, obj):
-        return admin_change_link(obj.offer)
+        return admin_change_link(obj.offer or obj.inquiry)
 
     @admin.display(description="업로더")
     def uploader_link(self, obj):
@@ -1976,3 +1984,49 @@ class BusinessAuthAttemptAdmin(ReadOnlyAdmin):
     @admin.display(description="이메일 해시")
     def masked_email(self, obj):
         return obj.email_hash[:12] + "…"
+
+
+@admin.register(InquiryThread)
+class InquiryThreadAdmin(ProtectedAdmin):
+    list_display = ["business", "channel", "campaign", "status", "replied_at", "expires_at"]
+    list_filter = ["status"]
+    search_fields = ["business__name", "channel__metadata__title", "campaign__title"]
+    readonly_fields = [field.name for field in InquiryThread._meta.fields]
+    actions = ["close_inquiries"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.action(description="선택한 문의 종료", permissions=["change"])
+    @transaction.atomic
+    def close_inquiries(self, request, queryset):
+        for inquiry in queryset.select_for_update().filter(status="OPEN"):
+            inquiry.status = "CLOSED"
+            inquiry.save(update_fields=["status", "updated_at"])
+            log(request.user, "운영 문의 종료", business=inquiry.business, campaign=inquiry.campaign)
+
+
+@admin.register(BusinessLogo)
+class BusinessLogoAdmin(ProtectedAdmin):
+    list_display = ["business", "updated_at"]
+    fields = ["business", "preview", "updated_at"]
+    readonly_fields = ["business", "preview", "updated_at"]
+    actions = ["remove_logos"]
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.action(description="선택한 기업 로고 삭제", permissions=["change"])
+    def remove_logos(self, request, queryset):
+        for logo in queryset.select_related("business"):
+            log(request.user, "운영 광고주 로고 삭제", business=logo.business)
+            logo.delete()
+
+    @admin.display(description="로고 미리보기")
+    def preview(self, obj):
+        import base64
+
+        return format_html('<img src="data:image/webp;base64,{}" width="128" height="128" style="object-fit:contain" alt="기업 로고">', base64.b64encode(bytes(obj.content)).decode())

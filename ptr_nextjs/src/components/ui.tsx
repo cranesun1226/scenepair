@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
+import { createPortal } from "react-dom";
+import { PanelContext } from "./panel-context";
+import { useFormProtection } from "./use-unsaved-changes";
 import { useDialog } from "./use-dialog";
 
 export function Badge({ tone = "neutral", className = "", children }: { tone?: "neutral" | "success" | "warn" | "danger" | "info"; className?: string; children: ReactNode }) {
@@ -15,8 +18,8 @@ export function SectionHeader({ title, description, actions, level = 2 }: { titl
 }
 
 /** 빈 상태: `.empty-state` 마크업을 한 곳에서 만든다. */
-export function EmptyState({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
-  return <div className="empty-state"><h2>{title}</h2>{description ? <p>{description}</p> : null}{actions ? <div className="empty-actions">{actions}</div> : null}</div>;
+export function EmptyState({ title, description, actions, compact = false }: { title: string; description?: string; actions?: ReactNode; compact?: boolean }) {
+  return <div className={`empty-state${compact ? " empty-state--compact" : ""}`}><h2>{title}</h2>{description ? <p>{description}</p> : null}{actions ? <div className="empty-actions">{actions}</div> : null}</div>;
 }
 
 /** 데이터 도착 전 최종 영역의 높이를 미리 확보해 레이아웃 이동을 막는다. */
@@ -37,17 +40,32 @@ export function LegalNotice() {
 }
 
 /** Esc로 닫히는 공용 모달. 폼 유실을 막기 위해 오버레이 클릭으로는 닫지 않는다. */
-export function Modal({ title, onClose, children, variant = "center" }: { title: string; onClose: () => void; children: ReactNode; variant?: "center" | "sheet" }) {
-  const dialog = useDialog(true);
-  return <dialog ref={dialog} className={`dialog-overlay${variant === "sheet" ? " dialog-overlay--sheet" : ""}`} role="dialog" aria-modal="true" aria-label={title} onCancel={event => { event.preventDefault(); onClose(); }}>
+export function Modal({ title, onClose, children, variant = "center", busy = false, dirty, onSaveDraft }: { title: string; onClose: () => void; children: ReactNode; variant?: "center" | "sheet"; busy?: boolean; dirty?: boolean; onSaveDraft?: () => Promise<boolean> }) {
+  const panel = useContext(PanelContext);
+  const dialog = useDialog(!panel);
+  const protection = useFormProtection(title, busy, dirty, onSaveDraft);
+  const close = () => protection.request(onClose);
+  useLayoutEffect(() => {
+    if (!panel?.host) return;
+    const origin = document.activeElement as HTMLElement | null;
+    const frame = requestAnimationFrame(() => panel.host?.querySelector<HTMLElement>(".panel-subview button")?.focus({ preventScroll: true }));
+    return () => { cancelAnimationFrame(frame); requestAnimationFrame(() => { if (origin?.isConnected) origin.focus({ preventScroll: true }); }); };
+  }, [panel?.host]);
+  // Remove inert before the next paint, so restoring focus also works in Firefox.
+  useLayoutEffect(() => { if (!panel) return; panel.setEditing(true); return () => panel.setEditing(false); }, [panel?.setEditing]);
+  if (panel) return panel.host ? createPortal(<><div className="panel-subview" role="region" aria-label={title} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}>
+    <div className="chat-detail-heading"><button type="button" className="button quiet" disabled={busy} onClick={close}>← 뒤로</button><h2>{title}</h2></div>
+    <div className="chat-tool-body ph-no-capture" ref={protection.root}>{children}</div>
+  </div>{protection.dialog}</>, panel.host) : null;
+  return <><dialog ref={dialog} className={`dialog-overlay${variant === "sheet" ? " dialog-overlay--sheet" : ""}`} role="dialog" aria-modal="true" aria-label={title} onCancel={event => { event.preventDefault(); close(); }}>
     <div className="dialog-card" tabIndex={-1}>
-      <div className="dialog-head"><h2>{title}</h2><button type="button" className="button quiet dialog-close" onClick={onClose} aria-label="닫기">×</button></div>
-      <div className="dialog-body ph-no-capture">{children}</div>
+      <div className="dialog-head"><h2>{title}</h2><button type="button" className="button quiet dialog-close" disabled={busy} onClick={close} aria-label="닫기">×</button></div>
+      <div ref={protection.root} className="dialog-body ph-no-capture">{children}</div>
     </div>
-  </dialog>;
+  </dialog>{protection.dialog}</>;
 }
 
-export function Tabs({ label, items, value, onChange, className = "", variant = "underline" }: { label: string; items: { key: string; label: ReactNode }[]; value: string; onChange: (key: string) => void; className?: string; variant?: "underline" | "pill" }) {
+export function Tabs({ label, items, value, onChange, className = "", variant = "surface" }: { label: string; items: { key: string; label: ReactNode }[]; value: string; onChange: (key: string) => void; className?: string; variant?: "surface" | "pill" }) {
   const isPill = variant === "pill";
   return <nav className={`tabs ${isPill ? "tabs--pill" : ""} ${className}`.trim()} role="tablist" aria-label={label}>
     {items.map((item, index) => <button type="button" key={item.key} id={`${tabId(label)}-${item.key}`} role="tab" aria-selected={value === item.key} aria-controls={`${tabId(label)}-panel`} tabIndex={value === item.key ? 0 : -1} onClick={() => onChange(item.key)} onKeyDown={event => {
@@ -77,7 +95,7 @@ export function Segmented<T extends string | number>({ label, options, value, on
 
 type SelectOption = { value: string; label: ReactNode; hint?: string };
 
-export function Select({ id, label, hideLabel = false, inlineLabel, value, options, onChange, disabled, placeholder = "선택하세요" }: { id?: string; label?: string; hideLabel?: boolean; inlineLabel?: string; value: string; options: SelectOption[]; onChange: (value: string) => void; disabled?: boolean; placeholder?: string }) {
+export function Select({ id, label, hideLabel = false, inlineLabel, value, options, onChange, disabled, placeholder = "선택하세요", "aria-invalid": invalid, "aria-describedby": describedBy }: { id?: string; label?: string; hideLabel?: boolean; inlineLabel?: string; value: string; options: SelectOption[]; onChange: (value: string) => void; disabled?: boolean; placeholder?: string; "aria-invalid"?: boolean; "aria-describedby"?: string }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const root = useRef<HTMLDivElement>(null);
@@ -121,7 +139,7 @@ export function Select({ id, label, hideLabel = false, inlineLabel, value, optio
   }
 
   const control = <div className={`select${open ? " open" : ""}`} ref={root}>
-    <button type="button" id={controlId} className="select-trigger" role="combobox" aria-controls={open ? listId : undefined} aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-labelledby={labelledBy} onClick={() => { setActive(options.findIndex(option => option.value === value)); setOpen(previous => !previous); }} onKeyDown={onKeyDown}>
+    <button type="button" id={controlId} className="select-trigger" role="combobox" aria-invalid={invalid} aria-describedby={describedBy} aria-controls={open ? listId : undefined} aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-labelledby={labelledBy} onClick={() => { setActive(options.findIndex(option => option.value === value)); setOpen(previous => !previous); }} onKeyDown={onKeyDown}>
       {inlineLabel ? <span id={prefixId} className="select-prefix">{inlineLabel}</span> : null}
       <span id={valueId} className={current ? "select-value" : "select-value placeholder"}>{current ? current.label : placeholder}</span>
       <svg className="select-caret" width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useState } from "react";
+import { guardNavigation } from "./use-unsaved-changes";
 import { pruneSelectionsForTab, type ConsoleRole } from "@/lib/console-nav";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -40,7 +41,8 @@ export function useUrlTab(parameter: string, allowed: readonly string[], fallbac
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
   }, [parameter, choices, fallback]);
-  function select(next: string) {
+  function select(next: string) { guardNavigation(() => selectUnchecked(next)); }
+  function selectUnchecked(next: string) {
     if (!allowed.includes(next)) return;
     const url = new URL(window.location.href);
     const changed = url.searchParams.get(parameter) !== next;
