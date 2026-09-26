@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 
 for (const role of ["business", "creator"] as const) {
@@ -27,6 +27,125 @@ for (const role of ["business", "creator"] as const) {
     }
   });
 }
+
+async function expectAlignedRows(page: Page, numeric: boolean) {
+  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(async () => page.locator(".discovery-list").evaluate((list, numeric) => {
+    const rows = [...list.querySelectorAll<HTMLElement>(".discovery-row")];
+    const ordinary = rows.filter(row => !row.hasAttribute("data-wide-price"));
+    const spread = (values: number[]) => values.length ? Math.max(...values) - Math.min(...values) : 0;
+    const starts = (selector: string) => ordinary.flatMap(row => {
+      const element = row.querySelector(selector);
+      return element ? [element.getBoundingClientRect().left] : [];
+    });
+    const amountsFit = rows.every(row => {
+      const price = row.querySelector(".discovery-price")!.getBoundingClientRect();
+      return [...row.querySelectorAll(".discovery-amount")].every(amount => {
+        const box = amount.getBoundingClientRect();
+        return box.left >= price.left - 1 && box.right <= price.right + 1 && box.height < 30;
+      });
+    });
+    const controlsFit = rows.every(row => {
+      const buttons = [...row.querySelectorAll<HTMLButtonElement>(".discovery-actions .button")];
+      const boxes = buttons.map(button => button.getBoundingClientRect());
+      return buttons.every((button, i) => boxes[i].height >= 44 && button.scrollWidth <= button.clientWidth + 1)
+        && (boxes.length < 2 || boxes[0].right <= boxes[1].left + 1 || boxes[0].bottom <= boxes[1].top + 1);
+    });
+    const cellsFit = rows.every(row => {
+      const cells = [...row.children].map(child => child.getBoundingClientRect());
+      const bounds = row.getBoundingClientRect();
+      return cells.every((cell, i) => cell.left >= bounds.left - 1 && cell.right <= bounds.right + 1
+        && cells.slice(i + 1).every(other => cell.right <= other.left + 1 || cell.left >= other.right - 1 || cell.bottom <= other.top + 1 || cell.top >= other.bottom - 1));
+    });
+    const arrowsFit = rows.every(row => {
+      const arrow = row.querySelector(".discovery-external")?.getBoundingClientRect();
+      const name = row.querySelector(".discovery-name-label")?.getBoundingClientRect();
+      return !arrow || !name || Math.abs(arrow.top - name.top) <= 3;
+    });
+    return {
+      comparableRows: ordinary.length >= 2,
+      pricesAligned: spread(starts(numeric ? ".discovery-amount" : ".discovery-price")) <= 1,
+      metricsAligned: spread(starts(".discovery-metric strong")) <= 1,
+      buttonsAligned: spread(starts(".discovery-actions .primary")) <= 1,
+      buttonWidthsMatch: spread(rows.map(row => row.querySelector(".discovery-actions .primary")!.getBoundingClientRect().width)) <= 1,
+      amountsFit, controlsFit, cellsFit, arrowsFit,
+      compact: ordinary.every(row => row.getBoundingClientRect().height < 225 || row.classList.contains("expanded")),
+      subscriberUnitsFit: rows.every(row => [...row.querySelectorAll(".discovery-subscriber-count")].every(count => count.getClientRects().length === 1 && count.getBoundingClientRect().right <= row.querySelector(".discovery-row-main")!.getBoundingClientRect().right + 1)),
+      pageFits: document.documentElement.scrollWidth <= innerWidth + 1,
+    };
+  }, numeric)).toEqual({ comparableRows: true, pricesAligned: true, metricsAligned: true, buttonsAligned: true, buttonWidthsMatch: true, amountsFit: true, controlsFit: true, cellsFit: true, arrowsFit: true, compact: true, subscriberUnitsFit: true, pageFits: true });
+}
+
+for (const role of ["business", "creator"] as const) {
+  test(`${role} discovery fits mixed amounts and stable action columns`, async ({ page, isMobile }) => {
+    await (role === "business" ? businessLogin(page) : creatorLogin(page));
+    const errors: string[] = [];
+    page.on("pageerror", error => {
+      // WebKit can block local telemetry requests; keep UI/ResizeObserver errors visible.
+      if (/\/(sentry-tunnel|phx-relay)[/?].* due to access control checks\.$/.test(error.message)) return;
+      errors.push(error.message);
+    });
+    const origin = role === "business" ? businessUrl : creatorUrl;
+    const endpoint = role === "business" ? "/api/business/creators/" : "/api/matching/discover/";
+    const original = await page.request.get(`${origin}${endpoint}?kind=campaign`).then(response => response.json());
+    const sample = role === "business" ? original.creators[0] : original.items[0].campaign;
+    const amounts = [700_000, 700_000, 1, 30_000, 10_000_000, 90_000_000_000, Number.MAX_SAFE_INTEGER];
+    const items = amounts.map((amount, i) => ({
+      ...sample,
+      id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      channel_id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      title: i === 4 ? "이름이 길어도 가격 열을 밀어내지 않는 채널과 캠페인" : "QA 라이프 채널",
+      price: amount, budget_min: amount, budget_max: i < 2 ? 1_500_000 : amount,
+      contact_thread: i % 2 ? { kind: "inquiry", id: "00000000-0000-4000-8000-000000000099" } : null,
+      cpv: i % 2 ? null : 99_999.9, target_cpv: i % 2 ? null : 99_999.9, target_share: i % 2 ? null : 55.5,
+    }));
+    await page.route(url => url.pathname === endpoint, route => route.fulfill({ json: role === "business"
+      ? { creators: items, total: items.length, analytics_enabled: true }
+      : { items: items.map(campaign => ({ campaign })), total: items.length } }));
+    await page.goto(`${origin}/?tab=${role === "business" ? "creators&age=age25-34" : "market"}`);
+    await expect(page.locator(".discovery-row")).toHaveCount(items.length);
+    // Also cover both sides of the container queries and the sidebar breakpoint.
+    for (const width of [1440, 1179, 1178, 1177, 1024, 929, 928, 927, 921, 920, 919, 768, 390, 320, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expectAlignedRows(page, true);
+      const matchingPrices = await page.locator(".discovery-row .discovery-price strong").evaluateAll(values => values.slice(0, 2).map(value => value.getBoundingClientRect().height));
+      expect(Math.abs(matchingPrices[0] - matchingPrices[1])).toBeLessThanOrEqual(1);
+      // Desktop keyboard navigation; mobile WebKit uses touch navigation.
+      if (!isMobile && [1440, 768, 390].includes(width)) {
+        const actions = page.locator(".discovery-row").first().locator(".discovery-actions");
+        await actions.locator(".quiet").focus();
+        await page.keyboard.press("Tab");
+        await expect(actions.locator(".primary")).toBeFocused();
+      }
+      if ([1440, 390, 320].includes(width)) await page.screenshot({ path: `/tmp/porturun-discovery-alignment-${role}-${width}.png` });
+    }
+    await page.setViewportSize({ width: 320, height: 1000 });
+    await expect(page.locator(".discovery-row").last()).toHaveAttribute("data-wide-price", "true");
+    await expect(page.locator(".discovery-row .discovery-amount").last()).toHaveText("9,007,199,254,740,991원");
+    if (role === "creator") {
+      const first = page.locator(".discovery-row").first();
+      await first.getByRole("button", { name: "조건 보기" }).click();
+      await expectAlignedRows(page, true);
+      await first.getByRole("button", { name: "조건 접기" }).click();
+    }
+    await page.unrouteAll({ behavior: "wait" });
+    expect(errors).toEqual([]);
+  });
+}
+
+test("company discovery fits campaign counts and different chat labels", async ({ page }) => {
+  await creatorLogin(page);
+  const original = await page.request.get(`${creatorUrl}/api/matching/companies/`).then(response => response.json());
+  const companies = [1, 1234, 0].map((count, i) => ({ ...original.companies[0], id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`, open_campaign_count: count, contact_thread: i % 2 ? { kind: "inquiry", id: "00000000-0000-4000-8000-000000000099" } : null }));
+  await page.route("**/api/matching/companies/?**", route => route.fulfill({ json: { companies, total: companies.length } }));
+  await page.goto(`${creatorUrl}/?tab=market&view=company`);
+  await expect(page.locator(".company-row")).toHaveCount(3);
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expectAlignedRows(page, false);
+  }
+  await page.unrouteAll({ behavior: "wait" });
+});
 
 test("opening a draft preserves filters and expanded row without creating an inquiry", async ({ page }) => {
   await businessLogin(page);
