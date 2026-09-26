@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
 
 import "./globals.css";
+import "./interaction.css";
 
 /** 루트 레이아웃까지 깨졌을 때 보여줄 최후의 에러 화면. */
 export default function GlobalError({

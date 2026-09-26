@@ -206,7 +206,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
   }, [sidebarOpen, menuOpen]);
 
   // 드로어·메뉴의 자동 포커스는 키보드 조작 때만 수행한다. 터치·마우스로 열 때
-  // 프로그램 포커스를 옮기면 :focus-visible 링(검정 테두리)이 잔상으로 남는다.
+  // 포인터로 열 때는 불필요한 포커스 이동으로 현재 작업 위치를 바꾸지 않는다.
   useEffect(() => {
     if (sidebarOpen && sidebarViaKeyboard.current) firstNavButtonRef.current?.focus();
   }, [sidebarOpen]);

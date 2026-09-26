@@ -73,12 +73,6 @@
   }
 }
 
-.console-sidebar button:focus-visible,
-.console-sidebar a:focus-visible {
-  outline: 2px solid var(--console-accent);
-  outline-offset: 2px;
-}
-
 .console-brand-row {
   display: flex;
   align-items: center;
@@ -598,7 +592,8 @@
 
 /* Shared form protection and compact, single-screen campaign editing. */
 .field-error { color: var(--danger); font-size: 13px; margin: 4px 0 0; line-height: 1.5; }
-[aria-invalid="true"] { border-color: var(--danger); }
+[aria-invalid="true"],
+.matching-form :is(input, textarea, select, button)[aria-invalid="true"] { --control-focus-surface: var(--danger-soft); background-color: var(--danger-soft); }
 .sticky-form-actions { position: sticky; bottom: 0; z-index: 2; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); margin-top: 16px; }
 .campaign-section { border-bottom: 1px solid var(--line); min-width: 0; }
 .campaign-section-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 64px; padding: 12px 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
@@ -607,7 +602,7 @@
 .campaign-section-toggle small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .campaign-section-state { flex-shrink: 0; font-size: 12px; color: var(--muted); }
 .campaign-section .form-section { margin: 0; padding: 4px 0 16px; border: 0; }
-.campaign-review { padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--neutral-soft); outline-offset: 4px; }
+.campaign-review { padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--neutral-soft); }
 .campaign-form { gap: 0; }
 .campaign-actions { display: flex; flex-direction: row; flex-wrap: wrap; }
 .campaign-actions > .button { flex: 1; width: auto; }

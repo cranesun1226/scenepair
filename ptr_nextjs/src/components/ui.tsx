@@ -65,7 +65,7 @@ export function Modal({ title, onClose, children, variant = "center", busy = fal
   </dialog>{protection.dialog}</>;
 }
 
-export function Tabs({ label, items, value, onChange, className = "", variant = "underline" }: { label: string; items: { key: string; label: ReactNode }[]; value: string; onChange: (key: string) => void; className?: string; variant?: "underline" | "pill" }) {
+export function Tabs({ label, items, value, onChange, className = "", variant = "surface" }: { label: string; items: { key: string; label: ReactNode }[]; value: string; onChange: (key: string) => void; className?: string; variant?: "surface" | "pill" }) {
   const isPill = variant === "pill";
   return <nav className={`tabs ${isPill ? "tabs--pill" : ""} ${className}`.trim()} role="tablist" aria-label={label}>
     {items.map((item, index) => <button type="button" key={item.key} id={`${tabId(label)}-${item.key}`} role="tab" aria-selected={value === item.key} aria-controls={`${tabId(label)}-panel`} tabIndex={value === item.key ? 0 : -1} onClick={() => onChange(item.key)} onKeyDown={event => {

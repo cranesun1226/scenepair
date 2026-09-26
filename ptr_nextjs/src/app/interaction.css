@@ -1,0 +1,91 @@
+/* 모든 진입점의 상호작용 기준. 구조선은 고정하고 면·부드러운 그림자로 상태를 표시한다. */
+:is(button, a, input, textarea, select, summary, [tabindex]):focus {
+  outline: none;
+}
+
+:is(button, a, input, textarea, select, summary, :where([tabindex]:not([tabindex="-1"]))):focus-visible {
+  box-shadow: var(--shadow-focus);
+}
+
+:is(.button.quiet, .button.danger, .select-trigger, .chip, .chat-icon-button, .chat-pin,
+  .chat-overview-filter, .chat-overview-more, .console-nav-item, .console-menu-button,
+  .console-account-trigger, .console-menu-item, .workspace-fold-toggle, .workspace-room-item,
+  .market-item, .inline-action, .text-action, .enrollment-link, .campaign-section-toggle,
+  .report-disclosure-toggle, .info-button, .chat-menu-items button, summary):focus-visible {
+  background-color: var(--control-focus-surface, var(--focus-surface));
+}
+
+:is(.tabs button, .discovery-views button, .segmented-option, .chat-overview-mobile-stages button):focus-visible {
+  background: var(--focus-surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-focus);
+}
+
+/* 포커스가 선택 상태를 가리지 않아야 한다. 키보드로 켜고 끌 때도 면이 달라진다. */
+:is(.tabs button, .chat-overview-mobile-stages button)[aria-selected="true"]:focus-visible,
+:is(.discovery-views button, .chip, .chat-overview-filter)[aria-pressed="true"]:focus-visible {
+  background: var(--selection);
+}
+.segmented-option[aria-checked="true"]:focus-visible {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+/* 링크는 텍스트 단위로, 버튼은 면 단위로 보인다. */
+a:not(.button):focus-visible {
+  background-color: var(--focus-surface);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  border-radius: var(--radius-sm);
+}
+
+input:where(:not([type="checkbox"]):not([type="radio"]):not([type="file"])):focus,
+textarea:focus, select:focus {
+  background-color: var(--control-focus-surface, var(--focus-surface));
+  box-shadow: var(--shadow-focus);
+}
+
+/* 한 입력 그룹에 표시를 하나만 둔다. 내부 입력에는 그림자를 겹치지 않는다. */
+.chat-overview-search:focus-within,
+.chat-composer-dock .room-composer:has(textarea:focus),
+.file-field:has(input:focus-visible) {
+  background: var(--focus-surface);
+  box-shadow: var(--shadow-focus);
+}
+.chat-overview-search input:focus,
+.chat-composer-dock textarea:focus {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 본문을 키보드로 선택할 때만 카드 전체에 깊이를 준다. 고정 버튼은 독립적이다. */
+.chat-overview-card:has(.chat-overview-card-main:focus-visible),
+.directory-card:has(h3 a:focus-visible) {
+  background: var(--focus-surface);
+  box-shadow: var(--shadow-focus);
+}
+.chat-overview-card-main:focus-visible,
+.directory-card-head h3 a:focus-visible {
+  box-shadow: none;
+}
+.chat-overview-card:has(.chat-overview-card-main:active) { background: var(--selection); }
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-overview-card, .button, .tabs button, .chip, input[type="checkbox"].check {
+    transition: none;
+  }
+}
+
+/* OS 고대비 모드에서는 그림자가 제거된다. 시스템 색의 얇은 표시를 유지한다. */
+@media (forced-colors: active) {
+  :is(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+  .chat-overview-card-main:focus-visible { outline-offset: -3px; }
+  .file-field:has(input:focus-visible) { outline: 1px solid Highlight; outline-offset: -1px; }
+  :is(.tabs button, .discovery-views button)[aria-selected="true"],
+  .chat-overview-mobile-stages button[aria-selected="true"],
+  .discovery-views button[aria-pressed="true"], .chip[aria-pressed="true"],
+  .segmented-option[aria-checked="true"] { text-decoration: underline; text-underline-offset: 4px; }
+}
