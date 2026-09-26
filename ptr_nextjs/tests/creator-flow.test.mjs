@@ -64,13 +64,14 @@ test("인플루언서 화면은 공용 머리말·빈 상태를 재사용한다"
 test("탐색은 목록에서 외부 링크와 문의 채팅을 바로 연다", () => {
   for (const file of ["src/components/company-list.tsx", "src/components/creator-channel-list.tsx"]) {
     const source = read(file);
-    assert.match(source, /data-market-key/);
+    assert.match(source, /DiscoveryRow/);
     assert.match(source, /DiscoveryIdentity/);
     assert.match(source, /openDiscoveryChat/);
     assert.match(source, /aria-expanded=\{open\}/);
     assert.match(source, /role="alert"/);
     assert.doesNotMatch(source, /market-detail|<Modal title=/);
   }
+  assert.match(read("src/components/discovery-shared.tsx"), /data-market-key=\{itemKey\}/);
   assert.match(read("src/components/discovery-shared.tsx"), /target="_blank" rel="noopener noreferrer"/);
   assert.match(read("src/components/company-list.tsx"), /matching\/discover\//);
   assert.match(read("src/components/company-list.tsx"), /matching\/companies\//);

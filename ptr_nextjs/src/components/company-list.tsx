@@ -8,7 +8,7 @@ import { safeExternalUrl } from "@/lib/external-links";
 import { companyReputationLabel } from "@/lib/safety";
 import { FeeRangePicker } from "./fee-range";
 import { Chips, EmptyState, SectionHeader, Select } from "./ui";
-import { DiscoveryFilterSummary, DiscoveryIdentity, DiscoveryPagination, discoveryParams, openDiscoveryChat, useDiscoveryFilters, useDiscoveryPosition } from "./discovery-shared";
+import { DiscoveryAmount, DiscoveryFilterSummary, DiscoveryIdentity, DiscoveryPagination, DiscoveryRow, discoveryParams, openDiscoveryChat, useDiscoveryFilters, useDiscoveryPosition } from "./discovery-shared";
 
 const ORDERINGS = [{ value: "recent", label: "최근 공개 순" }, { value: "budget_desc", label: "예산 높은 순" }];
 type Props = { channels: Channel[]; selectedChannel?: string; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onConnectChannel: () => void; onConfigureChannel: (id: string) => void };
@@ -91,13 +91,12 @@ export function CompanyList({ channels, selectedChannel, onOpenThread, onConnect
     <div className="discovery-list" role="group" aria-label={view === "campaign" ? "캠페인 목록" : "광고주 목록"} aria-busy={loading}>
       {view === "campaign" ? campaigns.map(campaign => {
         const open = expanded === campaign.id;
-        const [minimum, maximum] = (feeRangeLabel(campaign.budget_min, campaign.budget_max) || "예산 협의").split("~");
-        return <article key={campaign.id} className={`discovery-row campaign-row${open ? " expanded" : ""}`} data-market-key={campaign.id}>
-          <div className="discovery-row-main"><DiscoveryIdentity name={campaign.company_name} image={campaign.company_logo_url} href={safeExternalUrl(campaign.company_website)} company /><h3>{campaign.title || campaign.brand}</h3><p className="discovery-description">{campaign.objective} · {campaign.schedule || "일정 협의"}</p></div>
-          <div className="discovery-price"><span className="discovery-type">{campaign.desired_ppl_type_label || "유형 협의"}</span><strong><span className="discovery-amount">{minimum}</span>{maximum ? <><wbr />~<span className="discovery-amount">{maximum}</span></> : null}</strong><small>캠페인 예산</small></div>
+        return <DiscoveryRow key={campaign.id} className={`discovery-row campaign-row${open ? " expanded" : ""}`} itemKey={campaign.id}>
+          <div className="discovery-row-main"><DiscoveryIdentity name={campaign.company_name} image={campaign.company_logo_url} href={safeExternalUrl(campaign.company_website)} company /><h3 title={campaign.title || campaign.brand}>{campaign.title || campaign.brand}</h3><p className="discovery-description">{campaign.objective} · {campaign.schedule || "일정 협의"}</p></div>
+          <div className="discovery-price"><span className="discovery-type">{campaign.desired_ppl_type_label || "유형 협의"}</span><DiscoveryAmount label={feeRangeLabel(campaign.budget_min, campaign.budget_max) || "예산 협의"} /><small>캠페인 예산</small></div>
           <div className="discovery-actions"><button className="button quiet" type="button" aria-expanded={open} aria-controls={`conditions-${campaign.id}`} onClick={() => setExpanded(open ? "" : campaign.id)}>조건 {open ? "접기" : "보기"}</button><button className="button primary" disabled={chatDisabled} onClick={() => openDiscoveryChat({ channel_id: activeChannel, campaign_id: campaign.id, ppl_type: campaign.desired_ppl_type }, campaign.contact_thread, onOpenThread, expanded)}>{campaign.contact_thread ? "대화 이어가기" : "채팅하기"}</button></div>
           {open ? <div id={`conditions-${campaign.id}`} className="discovery-expanded"><dl className="detail-list">{[["목표", campaign.objective], ["대상", campaign.audience], ["일정", campaign.schedule], ["산출물·필수 메시지", campaign.deliverables], ["활용 권리", campaign.rights], ["수정 횟수", `${campaign.revisions}회`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value || "협의"}</dd></div>)}</dl>{safeExternalUrl(campaign.product_url) ? <a className="discovery-product" href={safeExternalUrl(campaign.product_url)!} target="_blank" rel="noopener noreferrer">제품 사이트 ↗</a> : null}</div> : null}
-        </article>;
+        </DiscoveryRow>;
       }) : companies.map(company => <article key={company.id} className="discovery-row company-row" data-market-key={company.id}>
         <div className="discovery-row-main"><DiscoveryIdentity name={company.name} image={company.logo_url} href={safeExternalUrl(company.website)} company subtitle={company.verification} /><p className="discovery-description">{companyReputationLabel(company.reputation)}</p></div>
         <div className="discovery-price">{company.open_campaign_count ? <button className="inline-action" onClick={() => update({ view: "campaign", company: String(company.id) })}>공개 캠페인 {company.open_campaign_count}건 →</button> : <span className="small-muted">새로운 협업을 제안해 보세요</span>}</div>

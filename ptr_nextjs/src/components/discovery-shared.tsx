@@ -71,8 +71,33 @@ export function DiscoveryAvatar({ src, name, company = false }: { src?: string |
   return <span className={`discovery-avatar${company ? " company" : ""}`} aria-hidden="true">{src && !failed ? <img src={src} alt="" width={48} height={48} loading="lazy" decoding="async" onError={() => setFailed(true)} /> : <span>{[...name.trim()].slice(0, 2).join("") || "P"}</span>}</span>;
 }
 export function DiscoveryIdentity({ name, image, href, company, subtitle }: { name: string; image?: string | null; href?: string | null; company?: boolean; subtitle?: ReactNode }) {
-  const content = <><DiscoveryAvatar src={image} name={name} company={company} /><span className="discovery-name"><strong>{name}{href ? <span aria-hidden="true"> ↗</span> : null}</strong>{subtitle ? <small>{subtitle}</small> : null}</span></>;
-  return href ? <a className="discovery-identity" href={href} target="_blank" rel="noopener noreferrer" onClick={() => directoryExternalOpened(company ? "business" : "creator")}>{content}</a> : <div className="discovery-identity">{content}</div>;
+  const content = <><DiscoveryAvatar src={image} name={name} company={company} /><span className="discovery-name"><strong><span className="discovery-name-label">{name}</span>{href ? <span className="discovery-external" aria-hidden="true">↗</span> : null}</strong>{subtitle ? <small>{subtitle}</small> : null}</span></>;
+  return href ? <a className="discovery-identity" title={name} href={href} target="_blank" rel="noopener noreferrer" onClick={() => directoryExternalOpened(company ? "business" : "creator")}>{content}</a> : <div className="discovery-identity" title={name}>{content}</div>;
+}
+export function DiscoveryAmount({ label }: { label: string }) {
+  const [minimum, maximum] = label.split("~");
+  return <strong>{maximum ? <><span className="discovery-amount">{minimum}</span><wbr /><span className="discovery-amount">~{maximum}</span></> : <span className="discovery-amount">{label}</span>}</strong>;
+}
+export function DiscoveryRow({ className, itemKey, children }: { className: string; itemKey: string; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const [widePrice, setWidePrice] = useState(false);
+  useLayoutEffect(() => {
+    const row = ref.current!;
+    const amounts = [...row.querySelectorAll<HTMLElement>(".discovery-price .discovery-amount")];
+    const measure = () => {
+      const style = getComputedStyle(row);
+      // The reserved track stays the same even when the price spans the whole row.
+      const track = Number(style.getPropertyValue("--discovery-price-track"));
+      const width = Number.parseFloat(style.gridTemplateColumns.split(" ")[track]);
+      setWidePrice(amounts.some(amount => amount.getBoundingClientRect().width > width + .5));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    amounts.forEach(amount => observer.observe(amount));
+    measure();
+    return () => observer.disconnect();
+  }, [children]);
+  return <article ref={ref} className={className} data-market-key={itemKey} data-wide-price={widePrice || undefined}>{children}</article>;
 }
 export function openDiscoveryChat(target: DiscoveryTarget, contact: ContactThread | null | undefined, onOpen: (id: string) => void, expanded: string) {
   saveDiscoveryPosition(expanded);
