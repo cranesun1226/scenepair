@@ -1051,16 +1051,18 @@ class DirectNegotiationTests(TestCase):
             400,
         )
 
-    def test_direct_share_withdrawal_releases_selected_candidate(self):
+    def test_removed_share_withdrawal_keeps_selected_candidate(self):
         offer = self.prepare_selected()
+        shared_at = offer.share_consented_at
         response = self.offer_action(self.creator, offer.pk, {"action": "revoke_share"})
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 410)
+        self.assertEqual(response.json()["error"], "FEATURE_REMOVED")
         offer.refresh_from_db()
         self.campaign.refresh_from_db()
-        self.assertEqual(offer.status, "WITHDRAWN")
-        self.assertEqual(self.campaign.status, "PROPOSED")
-        self.assertIsNone(offer.share_consented_at)
-        self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
+        self.assertEqual(offer.status, "SELECTED")
+        self.assertEqual(self.campaign.status, "NEGOTIATING")
+        self.assertEqual(offer.share_consented_at, shared_at)
+        self.assertEqual(len(self.brand.get("/api/business/offers/").json()["offers"]), 1)
 
     def test_reapplication_does_not_reuse_old_terms_or_schedule_approvals(self):
         offer = self.prepare_selected()
@@ -1068,7 +1070,9 @@ class DirectNegotiationTests(TestCase):
         self.propose_schedule(self.creator, offer.pk, {
             "brief_due_at": (timezone.now() + timedelta(days=1)).isoformat(),
         })
-        self.offer_action(self.creator, offer.pk, {"action": "revoke_share"})
+        # 구 배포의 철회 기록은 새 지원 시 이전 승인·일정을 재사용하지 않는다.
+        MatchOffer.objects.filter(pk=offer.pk).update(status="WITHDRAWN", share_consented_at=None)
+        Campaign.objects.filter(pk=self.campaign.pk).update(status="PROPOSED")
         response = self.post(self.creator, f"/api/matching/campaigns/{self.campaign.pk}/apply/", {
             "channel_id": str(self.channel.pk), **DIRECT_PITCH,
         })

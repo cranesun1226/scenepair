@@ -1948,7 +1948,7 @@ ARCHIVED_OFFER_STATUSES = {"DECLINED", "WITHDRAWN", "EXPIRED"}
 
 
 def business_offer_access_q(prefix=""):
-    """광고주가 볼 수 있는 제안. 공유 철회는 종료 후에도 다시 노출하지 않는다."""
+    """광고주가 볼 수 있는 공유된 제안과 보낸 직접 제안."""
     return (
         Q(**{f"{prefix}share_consented_at__isnull": False, f"{prefix}status__in": VISIBLE_OFFERS | ARCHIVED_OFFER_STATUSES})
         | Q(**{f"{prefix}source": "BUSINESS_SOURCED", f"{prefix}status__in": ["SENT", "COUNTER"]})
@@ -2320,50 +2320,9 @@ def offer_action_view(side):
         analytics_props = {}
         if campaign.mode == "DIRECT" and action == "counter":
             raise ValidationError("협업방에서 조건을 직접 협의하고 응답 수정으로 전달해 주세요.")
-        if action == "revoke_share" and side == "creator":
-            if offer.status == "CONFIRMED":
-                raise ValidationError(
-                    "확정된 협업의 공유 철회는 포투런과 협의해 주세요."
-                )
-            offer.shared_fields, offer.share_consented_at, offer.creator_contact_consent = (
-                [],
-                None,
-                False,
-            )
-            if campaign.mode == "DIRECT" and offer.status in ["APPLIED", "INTERESTED", "SELECTED"]:
-                if offer.status == "SELECTED" and campaign.status == "NEGOTIATING":
-                    campaign.status = "PROPOSED"
-                    campaign.save(update_fields=["status", "updated_at"])
-                offer.status = "WITHDRAWN"
-                offer.business_contact_consent = False
-                offer.business_approved_version = offer.creator_approved_version = 0
-            elif offer.status == "APPLIED":
-                # 검토 전 지원의 공유 철회는 지원 철회와 같다.
-                offer.status = "WITHDRAWN"
-            offer.save()
-            pitched = offer.source == "CREATOR_PITCHED"
-            notify(
-                campaign.business.user,
-                "business",
-                "인플루언서가 역제안과 정보 공유를 철회했습니다."
-                if pitched
-                else "인플루언서가 정보 공유와 지원을 철회했습니다. 다른 후보와 협의할 수 있습니다."
-                if campaign.mode == "DIRECT"
-                else "인플루언서가 후보 정보 공유를 철회했습니다. 포투런이 진행 여부를 확인합니다.",
-                target=f"campaign:{campaign.pk}" if campaign.mode == "DIRECT" else f"offer:{offer.pk}",
-            )
-            capture_event(
-                request,
-                "offer_withdrawn",
-                {
-                    "source": offer.source,
-                    "campaign_id": campaign.pk,
-                    "offer_id": offer.pk,
-                },
-            )
-            if offer.status == "WITHDRAWN":
-                close_dormant_pitch_shell(campaign)
-            return JsonResponse({"ok": True})
+        if action == "revoke_share":
+            # 정보 공유 철회 기능은 폐기했다. 구 클라이언트도 공유·거래 상태를 바꿀 수 없다.
+            return JsonResponse({"error": "FEATURE_REMOVED"}, status=410)
         if campaign.status not in ACTIVE_CAMPAIGNS and not (
             action == "contact" and campaign.status == "AGREED"
         ):
@@ -2523,7 +2482,7 @@ def offer_action_view(side):
             offer.ppl_type = ppl_type
             offer.idea, offer.available_schedule = idea, schedule
             offer.shared_fields = fields
-            # 수정은 공유 재확인이다. 중단 후 재개한 지원도 다시 광고주에 보인다.
+            # 구 배포에서 공유 시각이 비어 있는 지원도 수정 후 같은 조회 계약을 따른다.
             offer.share_consented_at = timezone.now()
             notify(
                 campaign.business.user,

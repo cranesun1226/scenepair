@@ -415,7 +415,7 @@ class CreatorTests(TestCase):
                 google.data_api("synthetic", "channels")
             self.assertEqual(str(failure.exception), "TRANSIENT_ERROR")
 
-    def test_queue_merges_duplicate_manual_requests_and_limits_interval(self):
+    def test_queue_merges_active_jobs_and_allows_next_scheduled_job(self):
         channel = self.connect()
         job = enqueue(channel.pk, self.user)
         self.assertEqual(enqueue(channel.pk, self.user).pk, job.pk)

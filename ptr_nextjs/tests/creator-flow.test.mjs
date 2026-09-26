@@ -59,6 +59,7 @@ test("인플루언서 화면은 공용 머리말·빈 상태를 재사용한다"
   assert.doesNotMatch(matching, /탐색에서 숨기기|협업 조건 삭제·미확정 공유 철회/);
   assert.doesNotMatch(matching, /이 채널로 브랜드 매칭에 참여/);
   assert.doesNotMatch(matching, /role="switch"/);
+  assert.doesNotMatch(read("src/components/matching-shared.tsx"), /revoke_share|협업 참여 중단|다시 공유하면/);
 });
 
 test("탐색은 목록에서 외부 링크와 문의 채팅을 바로 연다", () => {

@@ -649,11 +649,15 @@ class MatchingTests(TestCase):
         self.assertEqual(data["reports"], {})
         self.assertIsNone(data["channel_youtube_id"])
 
-    def test_revocation_removes_company_access(self):
+    def test_removed_revocation_keeps_company_access(self):
         publish_offer(self.offer.pk, self.brand_user)
         self.respond()
-        self.assertEqual(self.respond("revoke_share").status_code, 200)
-        self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
+        self.offer.refresh_from_db()
+        shared_at = self.offer.share_consented_at
+        self.assertEqual(self.respond("revoke_share").status_code, 410)
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.share_consented_at, shared_at)
+        self.assertEqual(len(self.brand.get("/api/business/offers/").json()["offers"]), 1)
 
     def test_final_terms_need_both_users_and_same_version(self):
         self.prepare_selected()
