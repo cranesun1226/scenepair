@@ -220,7 +220,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
 
 
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
-  return <AppShell mainHomeUrl={mainHomeUrl} alert={error} status={success} chrome={session.user && !gated && !welcoming ? {
+  return <AppShell mobileHeader={displayTab === "workspace" && threadId ? false : undefined} mainHomeUrl={mainHomeUrl} alert={error} status={success} chrome={session.user && !gated && !welcoming ? {
     role: "business", userName: session.user.name, identityName: business?.name || undefined, busy,
     onLogout: () => { void logout(); },
     navigation: { value: displayTab, onChange: selectNavigation },

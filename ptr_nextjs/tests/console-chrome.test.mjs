@@ -5,6 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const globalsCss = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
+const chatCss = readFileSync(new URL("../src/app/chat.css", import.meta.url), "utf8");
 const consoleCss = readFileSync(new URL("../src/app/console.css", import.meta.url), "utf8");
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = file => readFileSync(join(root, file), "utf8");
@@ -52,11 +53,11 @@ test("콘솔 셸은 상단바 없이 패널+메인 2영역으로 둔다", () => 
   assert.doesNotMatch(globalsCss, /\.bell-/);
   assert.doesNotMatch(globalsCss, /notification-open/);
   assert.match(shell, /panel\?: ReactNode/);
-  assert.match(globalsCss, /\.chat-search input \{/);
+  assert.match(chatCss, /\.chat-search input \{/);
   assert.match(globalsCss, /\.collaboration-workspace \{[^}]*display: flex;/);
-  assert.match(globalsCss, /\.workspace-fold-toggle \{/);
-  assert.match(globalsCss, /\.fold-chevron \{/);
-  assert.match(globalsCss, /\.chat-pin \{/);
+  assert.match(chatCss, /\.workspace-fold-toggle \{/);
+  assert.match(chatCss, /\.fold-chevron \{/);
+  assert.match(chatCss, /\.chat-pin \{/);
   const workspace = read("src/components/collaboration-workspace.tsx");
   assert.match(workspace, /export function ChatPanelList/);
   assert.match(workspace, /export function ChatMain/);
@@ -80,9 +81,9 @@ test("협업 현황 복귀와 간결한 도구 막대를 제공한다", () => {
   assert.match(workspace, /className="chat-overview-toolbar"/);
   assert.doesNotMatch(workspace, /chat-overview-views/);
   assert.doesNotMatch(workspace, /chat-overview-heading/);
-  assert.match(globalsCss, /\.chat-overview-toolbar \{/);
-  assert.match(globalsCss, /\.chat-overview-tools \{[^}]*justify-content: flex-start;/);
-  assert.match(globalsCss, /\.chat-overview-return \{/);
+  assert.match(chatCss, /\.chat-overview-toolbar \{/);
+  assert.match(chatCss, /\.chat-overview-tools \{[^}]*align-items: center;/);
+  assert.match(chatCss, /\.chat-overview-return \{/);
 });
 
 test("패널 상태와 무관하게 셸 레이아웃이 깨지지 않는다", () => {
@@ -101,7 +102,7 @@ test("패널 상태와 무관하게 셸 레이아웃이 깨지지 않는다", ()
 
 test("채팅 메인 오류와 목록 복귀 버튼이 배치 구간에 맞는다", () => {
   const workspace = read("src/components/collaboration-workspace.tsx");
-  assert.match(workspace, /workspace-main">\{error \? <div role="alert" className="notice">/);
+  assert.match(workspace, /className="workspace-main"[\s\S]*?>\{error \? <div role="alert" className="notice">/);
   assert.match(globalsCss, /@media \(min-width: 901px\) \{[\s\S]*?\.market-layout \.market-back \{ display: none; \}/);
 });
 

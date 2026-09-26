@@ -118,8 +118,10 @@ export function SessionLoading({ error, label }: { error?: string; label: string
 }
 
 /** 좌측 패널 + 메인 2영역 셸. 상단바 없이 패널에 기능·채팅·계정을 둔다. */
-export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl }: {
+export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, mobileHeader }: {
   mainHomeUrl: string;
+  /** undefined는 기본 메뉴 헤더, false는 본문의 헤더를 사용한다. */
+  mobileHeader?: ReactNode;
   alert?: string;
   status?: string;
   chrome?: AppChrome;
@@ -214,7 +216,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl }
 
   useEffect(() => {
     if (wasOpen.current && !sidebarOpen) {
-      if (sidebarViaKeyboard.current) menuButtonRef.current?.focus();
+      if (sidebarViaKeyboard.current) (menuButtonRef.current || document.querySelector<HTMLButtonElement>(".chat-more-trigger"))?.focus();
       else if (sidebarRef.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
       sidebarViaKeyboard.current = false;
     }
@@ -242,7 +244,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl }
   // 채팅 메인의 목록 복귀는 반대로 드로어를 열어 방 목록을 보여준다.
   useEffect(() => {
     function close() { setSidebarOpen(false); }
-    function open() { setSidebarOpen(true); }
+    function open() { sidebarViaKeyboard.current = true; setSidebarOpen(true); }
     window.addEventListener(THREAD_EVENT, close);
     window.addEventListener(MENU_OPEN_EVENT, open);
     return () => { window.removeEventListener(THREAD_EVENT, close); window.removeEventListener(MENU_OPEN_EVENT, open); };
@@ -305,12 +307,12 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl }
     {sidebarOpen ? <button ref={scrimRef} type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(false); }} /> : null}
     <main id="main" className="console-main" inert={sidebarOpen}>
       <h1 className="visually-hidden">Porturun {ROLE_LABEL[chrome.role]} 콘솔</h1>
-      <div className="console-mininav">
+      {mobileHeader === undefined ? <div className="console-mininav">
         <button type="button" ref={menuButtonRef} className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(true); }}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" /></svg>
         </button>
         {meta ? <span className="console-mininav-title">{meta.label}</span> : null}
-      </div>
+      </div> : mobileHeader}
       <div className={`console-content${chrome.role === "creator" || navigation?.value !== "settings" ? " console-content--uniform" : ""}`}>
         {alert ? <div role="alert" className="notice">{alert}</div> : null}
         {status ? <div role="status" className="success-notice">{status}</div> : null}

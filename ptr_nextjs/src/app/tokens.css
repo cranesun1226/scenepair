@@ -28,6 +28,9 @@
 
   /* 색: 브랜드 */
   --brand: #d4f884;
+  --chat-own: #f0f7e5;
+  --chat-selected: #f4f7ef;
+  --chat-radius: 16px;
   /* 색: 소셜·플랫폼 브랜드 (외부 가이드 색상) */
   --kakao: #fee500;
   --kakao-deep: #f4dc00;

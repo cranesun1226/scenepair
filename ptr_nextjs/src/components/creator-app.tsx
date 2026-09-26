@@ -303,7 +303,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
       {c.status !== "PAUSED" ? <button className="button quiet" type="button" disabled={busy} onClick={() => setConfirming({ type: "delete", id: c.id })}>데이터 삭제</button> : null}
     </div>;
   }
-  return <AppShell mainHomeUrl={mainHomeUrl} alert={error} chrome={session.user && !gated && !showOnboarding && !connecting ? {
+  return <AppShell mobileHeader={tab === "workspace" && threadId ? false : undefined} mainHomeUrl={mainHomeUrl} alert={error} chrome={session.user && !gated && !showOnboarding && !connecting ? {
     role: "creator", userName: session.user.name, identityName: identity ? channelTitle(identity) : undefined, avatarUrl: identity?.metadata.thumbnail || undefined, busy,
     onLogout: () => void act("auth/logout/", {}, true),
     navigation: connecting ? undefined : { value: tab, onChange: selectNavigation },

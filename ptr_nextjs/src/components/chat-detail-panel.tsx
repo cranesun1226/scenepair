@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ChatIcon } from "./chat-icon";
 import { useDialog } from "./use-dialog";
 
 /** 넓은 화면에서는 대화와 나란히, 좁은 화면에서는 포커스를 제한하는 전체 시트. */
@@ -31,7 +32,7 @@ export function ChatDetailPanel({ title, onClose, children }: { title: string; o
   return <dialog className={`chat-detail-panel ph-no-capture${wide ? "" : " chat-detail-panel--modal"}`} aria-label={title} aria-modal={!wide} ref={panel} tabIndex={-1}
     onCancel={event => { event.preventDefault(); onClose(); }}
     onKeyDown={event => { if (wide && event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
-    <div className="chat-detail-heading"><h2>{title}</h2><button type="button" className="button quiet" onClick={onClose} aria-label={`${title} 닫기`}>×</button></div>
+    <div className="chat-detail-heading"><h2>{title}</h2><button type="button" className="chat-icon-button" onClick={onClose} aria-label={`${title} 닫기`}><ChatIcon name="close" /></button></div>
     <div className="chat-tool-body ph-no-capture">{children}</div>
   </dialog>;
 }

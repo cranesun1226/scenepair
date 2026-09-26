@@ -51,10 +51,11 @@ test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화�
     const room = await geometry(page, ".chat-main-header");
 
     for (const actual of [overview, market, channel, room]) {
+      const top = actual === room && width <= 920 ? 0 : expectedTop;
       expect(Math.abs(actual.frameWidth - expectedFrameWidth)).toBeLessThanOrEqual(1);
       expect(Math.abs(actual.left - expectedInset)).toBeLessThanOrEqual(1);
       expect(Math.abs(actual.right - expectedInset)).toBeLessThanOrEqual(1);
-      expect(Math.abs(actual.top - expectedTop)).toBeLessThanOrEqual(1);
+      expect(Math.abs(actual.top - top)).toBeLessThanOrEqual(1);
       expect(actual.overflow).toBeLessThanOrEqual(1);
     }
 

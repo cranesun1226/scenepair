@@ -8,13 +8,14 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = file => readFileSync(join(root, file), "utf8");
 
 const globalsCss = read("src/app/globals.css");
+const chatCss = read("src/app/chat.css");
 const consoleCss = read("src/app/console.css");
 const tokensCss = read("src/app/tokens.css");
 
 test("협업 공간·대화방은 모바일 우선으로 쌓인다", () => {
   assert.match(globalsCss, /\.collaboration-workspace \{ position: relative; display: flex;/);
-  assert.match(globalsCss, /\.chat-overview-return \{/);
-  assert.match(globalsCss, /\.room-composer \{ display: flex; flex-wrap: wrap;/);
+  assert.match(chatCss, /\.chat-overview-return \{/);
+  assert.match(chatCss, /\.room-composer \{[^}]*grid-template-columns: 44px minmax\(0, 1fr\) 44px;/);
   assert.match(globalsCss, /\.comment-row \{ display: grid; grid-template-columns: 1fr 1fr;/);
   assert.match(globalsCss, /\.stepper li \{ flex: 0 0 auto;/);
   assert.match(globalsCss, /\.room-bubble \{[^}]*max-width: 92%;/);
@@ -26,7 +27,7 @@ test("협업 선택자는 하드코딩 색 대신 토큰을 쓴다", () => {
     assert.ok(tokensCss.includes(token), `${token} 토큰이 없다`);
   }
   assert.match(globalsCss, /\.room-bubble\.mine \{[^}]*background: var\(--neutral-soft\);/);
-  assert.match(globalsCss, /\.room-composer \{[^}]*border: 1px solid var\(--line-strong\);/);
+  assert.match(chatCss, /\.room-composer \{[^}]*border: 1px solid var\(--line-strong\);/);
   assert.match(globalsCss, /\.workspace-next-action \{[^}]*background: var\(--surface\);/);
   assert.match(globalsCss, /\.schedule-proposal \{[^}]*border: 1px solid var\(--line\);/);
   assert.match(globalsCss, /\.consultation-intro \{[^}]*background: var\(--surface\);/);
@@ -73,8 +74,8 @@ test("협업·안전 계약(API·역할·캡처 제외)을 유지한다", () => 
   assert.match(room, /endpoint \+ "messages\//);
   assert.match(room, /ph-no-capture/);
   assert.match(room, /role="alert"/);
-  assert.match(room, /role="separator"/);
-  assert.match(room, /aria-label="메시지 입력"/);
+  assert.match(read("src/components/chat-message.tsx"), /role="separator"/);
+  assert.match(read("src/components/chat-composer.tsx"), /label = "메시지 입력"/);
   const workspace = read("src/components/collaboration-workspace.tsx");
   assert.match(workspace, /SECTION_PAGE_SIZE = 30/);
   assert.match(workspace, /aria-expanded=\{contextOpen\}/);

@@ -7,6 +7,9 @@ import { briefById, isNearBottom, parseTimecode, prepareMessage, reviewTarget, s
 import { BlockButton, ReportButton } from "./safety-report";
 import { Badge, EmptyState, LoadingBlock } from "./ui";
 import { ChatDetailPanel } from "./chat-detail-panel";
+import { ChatComposer } from "./chat-composer";
+import { ChatBubble, MessageTime, UnreadDivider, messageDate } from "./chat-message";
+import { ChatIcon } from "./chat-icon";
 
 const STEPS = [
   { key: "NONE", label: "조건 협의" }, { key: "BRIEF", label: "가이드" },
@@ -27,13 +30,8 @@ const LIVE_CHECKS = [
   { key: "paid_promotion", label: "유료 프로모션 표시" }, { key: "description_tag", label: "더보기란 광고 표기" },
   { key: "pinned_comment", label: "고정댓글·링크" }, { key: "link_works", label: "링크 정상 동작" },
 ];
-const MESSAGE_LIMIT = 3000;
-const MESSAGE_COUNT_THRESHOLD = MESSAGE_LIMIT - 300;
 function secondsLabel(seconds: number | null) {
   return seconds == null ? "" : Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
-}
-function fileSize(size: number) {
-  return size >= 1048576 ? (size / 1048576).toFixed(1) + "MB" : Math.max(1, Math.ceil(size / 1024)) + "KB";
 }
 function messageFiles(message: RoomMessage): RoomFile[] {
   return Array.isArray(message.payload.files) ? message.payload.files as RoomFile[] : [];
@@ -42,9 +40,9 @@ export type RoomDraft = { text: string; files: RoomFile[]; pending: PendingMessa
 export type CollabRoomActions = { openAction: (key: string) => boolean; closeDetails: () => void };
 type ContextPanel = { title: string; content: ReactNode };
 
-export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, contextPanel, onCloseContext, draft, onDraft }: {
+export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, contextPanel, onCloseContext, draft, onDraft, onReady }: {
   offer: Offer; side: "business" | "creator"; csrf: string; onChanged?: () => Promise<void>; actionRef?: Ref<CollabRoomActions>;
-  intro?: ReactNode; contextPanel?: ContextPanel; onCloseContext?: () => void; draft?: RoomDraft; onDraft?: (draft: RoomDraft) => void;
+  intro?: ReactNode; contextPanel?: ContextPanel; onCloseContext?: () => void; draft?: RoomDraft; onDraft?: (draft: RoomDraft) => void; onReady?: (id: string) => void;
 }) {
   const [room, setRoom] = useState<Room>();
   const [text, setText] = useState(draft?.text || "");
@@ -60,8 +58,6 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   const [live, setLive] = useState(true);
   const [hasNew, setHasNew] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const sendingRef = useRef(false);
   const actingRef = useRef(false);
   const readBusy = useRef(false);
@@ -77,28 +73,15 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   const loadingRef = useRef(false);
   const mutationVersion = useRef(0);
   const currentDraft = useRef<RoomDraft>({ text, files, pending });
-  const resizeComposer = useCallback(() => {
-    const input = textareaRef.current;
-    if (!input) return;
-    const maxHeight = Number.parseFloat(window.getComputedStyle(input).maxHeight);
-    input.style.height = "0px";
-    const contentHeight = Math.max(44, input.scrollHeight);
-    input.style.height = Math.min(Number.isFinite(maxHeight) ? maxHeight : contentHeight, contentHeight) + "px";
-  }, []);
   const prefix = side === "business" ? "business" : "matching";
   const endpoint = prefix + "/offers/" + offer.id + "/room/";
   useEffect(() => { roomRef.current = room; changedRef.current = onChanged; draftRef.current = onDraft; onCloseContextRef.current = onCloseContext; });
   useEffect(() => { activeRef.current = true; return () => { activeRef.current = false; }; }, []);
   useEffect(() => { currentDraft.current = { text, files, pending }; draftRef.current?.(currentDraft.current); }, [text, files, pending]);
-  useLayoutEffect(() => { resizeComposer(); }, [resizeComposer, text]);
   useEffect(() => {
-    window.addEventListener("resize", resizeComposer);
-    window.visualViewport?.addEventListener("resize", resizeComposer);
-    return () => {
-      window.removeEventListener("resize", resizeComposer);
-      window.visualViewport?.removeEventListener("resize", resizeComposer);
-    };
-  }, [resizeComposer]);
+    onReady?.(room ? offer.id : "");
+    return () => onReady?.("");
+  }, [room !== undefined, offer.id, onReady]);
 
   const load = useCallback(async () => {
     if (!activeRef.current || loadingRef.current || actingRef.current || sendingRef.current) return;
@@ -226,7 +209,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   }
   async function send(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (sendingRef.current || uploading || (!pending && !text.trim() && !files.length)) return;
+    if (sendingRef.current || uploading || (!pending && (roomRef.current?.can_send === false || !roomRef.current?.open || (!text.trim() && !files.length)))) return;
     const message = prepareMessage(pending, text, files.map(item => item.id), () => crypto.randomUUID());
     mutationVersion.current += 1;
     sendingRef.current = true; setSending(true); setPending(message); setSendError("");
@@ -250,10 +233,8 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
     }
     finally { sendingRef.current = false; setSending(false); void load().catch(() => {}); }
   }
-  async function uploadFile(list: FileList | null) {
-    const upload = list?.[0];
+  async function uploadFile(upload: File) {
     if (!upload || files.length >= 5 || uploading || pending) return;
-    if (fileInputRef.current) fileInputRef.current.value = "";
     if (upload.size > 10 * 1024 * 1024) { setError("10MB 이하의 파일을 첨부해 주세요."); return; }
     setUploading(true); setError("");
     try {
@@ -301,26 +282,15 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
       }}>
         {room.has_more ? <button type="button" className="room-older" disabled={busy} onClick={() => void loadOlder()}>이전 메시지 더 보기</button> : intro}
         {room.messages.map((message, index) => <div className="chat-entry" data-message-id={message.id} key={message.id}>
-          {!index || message.created_at.slice(0, 10) !== room.messages[index - 1].created_at.slice(0, 10) ? <p className="chat-date">{new Date(message.created_at).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" })}</p> : null}
+          {!index || messageDate(message.created_at) !== messageDate(room.messages[index - 1].created_at) ? <p className="chat-date">{messageDate(message.created_at)}</p> : null}
           <RoomEntry message={message} room={room} onOpen={openDetail} unreadMarker={firstUnread === message.id} peerUnread={message.mine && message.id > room.peer_last_read} fileHref={fileHref} />
         </div>)}
         {!room.messages.length && !showIntro ? <EmptyState title="여기서 대화를 시작하세요" description="궁금한 점을 묻고, 협업 내용을 함께 조율해 보세요." /> : null}
       </div>
-      {hasNew ? <button type="button" className="chat-new-message" onClick={() => { nearBottomRef.current = true; scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }); setHasNew(false); }}>새 메시지 ↓</button> : null}
-      <div className="chat-composer-dock">
-        {room.open || pending ? <form className="room-composer" onSubmit={send}>
-          {sendError ? <div className="chat-send-error" role="alert"><span>{pending ? "전송 확인 필요" : "전송 실패"} · {sendError}</span><button type="button" className="button quiet" disabled={sending} onClick={() => void send()}>다시 보내기</button>{!pending ? <button type="button" className="button quiet" onClick={() => { setSendError(""); textareaRef.current?.focus(); }}>수정하기</button> : <small>본문과 첨부를 유지해 중복 전송 없이 결과를 확인합니다.</small>}</div> : null}
-          {blocked ? <p className="chat-send-hint" role="status">{room.send_block_reason || "현재 대화를 보낼 수 없습니다."}</p> : null}
-          {files.length ? <ul className="composer-files">{files.map(item => <li key={item.id}><span>{item.filename} <small>({fileSize(item.size)})</small></span><button type="button" disabled={!!pending || sending} aria-label={item.filename + " 첨부 취소"} onClick={() => setFiles(previous => previous.filter(file => file.id !== item.id))}>×</button></li>)}</ul> : null}
-          <div className="composer-tools">
-            <button type="button" className="button quiet chat-attach" disabled={blocked || uploading || !!pending || files.length >= 5} aria-label={uploading ? "파일 업로드 중" : "파일 첨부"} onClick={() => fileInputRef.current?.click()}>{uploading ? "…" : "+"}</button>
-            <input ref={fileInputRef} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.txt,.hwp,.docx,.pptx,.xlsx,.zip" onChange={event => void uploadFile(event.target.files)} />
-          </div>
-          <textarea ref={textareaRef} aria-label="메시지 입력" maxLength={MESSAGE_LIMIT} rows={1} disabled={blocked || !!pending} placeholder={blocked ? "상대방의 답장을 기다리고 있어요" : "메시지를 입력하세요"} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-          <button className="button primary" type="submit" disabled={sending || uploading || (!!pending && !!sendError) || (blocked && !pending) || (!text.trim() && !files.length)} aria-label={sending ? "메시지 전송 중" : "메시지 보내기"}>{sending ? "…" : "↑"}</button>
-          {text.length >= MESSAGE_COUNT_THRESHOLD ? <span className="chat-composer-count" aria-live="off">{text.length.toLocaleString("ko-KR")} / {MESSAGE_LIMIT.toLocaleString("ko-KR")}자</span> : null}
-        </form> : <p className="chat-closed" role="status">{room.send_block_reason || "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."}</p>}
-      </div>
+      {hasNew ? <button type="button" className="chat-new-message" onClick={() => { nearBottomRef.current = true; scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }); setHasNew(false); }}><ChatIcon name="down" />새 메시지</button> : null}
+      <ChatComposer text={text} onTextChange={setText} onSend={() => void send()} open={room.open} blocked={blocked} reason={room.send_block_reason}
+        sending={sending} pending={!!pending} uploading={uploading} error={sendError} onClearError={() => setSendError("")}
+        files={files} onAttach={file => void uploadFile(file)} onRemove={id => setFiles(previous => previous.filter(file => file.id !== id))} />
     </div>
     {form ? <ChatDetailPanel title={ACTION_LABELS[form] || "협업 도구"} onClose={() => { if (!busy) { setForm(""); setError(""); } }}>
       {error ? <div role="alert" className="notice">{error}</div> : null}
@@ -343,10 +313,10 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
 
 function RoomEntry({ message, room, onOpen, unreadMarker, peerUnread, fileHref }: { message: RoomMessage; room: Room; onOpen: (key: string, id?: number | null) => void; unreadMarker: boolean; peerUnread: boolean; fileHref: (id: string) => string }) {
   const files = messageFiles(message);
-  const content = <>{unreadMarker ? <div className="room-unread-divider" role="separator"><span>여기부터 새 메시지</span></div> : null}
-    {message.kind === "SYSTEM" ? <p className="room-system">{message.text}<small>{timestamp(message.created_at)}</small></p>
-    : message.kind === "CARD" ? <div className={`room-card-entry${message.mine ? " mine" : ""}`}><CardMessage message={message} room={room} onOpen={onOpen} /><small>{SIDE_LABELS[message.side]} · {timestamp(message.created_at)}{peerUnread ? <em className="room-peer-unread">읽음 전</em> : null}</small></div>
-    : <div className={`room-bubble${message.mine ? " mine" : ""}`}>{!message.mine ? <small className="room-side">{SIDE_LABELS[message.side]}</small> : null}{message.text ? <p>{message.text}</p> : null}{files.length ? <div className="room-files">{files.map(item => <a key={item.id} className="room-file" href={fileHref(item.id)}>{item.filename} <small>({fileSize(item.size)})</small></a>)}</div> : null}<small className="room-time">{timestamp(message.created_at)}{peerUnread ? <em className="room-peer-unread">읽음 전</em> : null}</small></div>}
+  const content = <>{unreadMarker ? <UnreadDivider /> : null}
+    {message.kind === "SYSTEM" ? <div className="room-system"><p>{message.text}</p><MessageTime value={message.created_at} /></div>
+    : message.kind === "CARD" ? <div className={`room-card-entry${message.mine ? " mine" : ""}`}><CardMessage message={message} room={room} onOpen={onOpen} /><div className="chat-card-meta"><span>{SIDE_LABELS[message.side]}</span><MessageTime value={message.created_at} unread={peerUnread} /></div></div>
+    : <ChatBubble message={message} files={files} fileHref={fileHref} unread={peerUnread} />}
   </>;
   return content;
 }
@@ -357,7 +327,10 @@ function CardMessage({ message, room, onOpen }: { message: RoomMessage; room: Ro
   const submission = room.submissions.find(item => item.id === message.payload.submission_id);
   const brief = briefById(room, message.payload.brief_id);
   const required = submission?.comments.filter(item => item.kind === "REQUIRED").length || 0;
-  return <div className={"room-card card-" + (card || "note")}>
+  return <div className={"room-card card-" + (card || "note")} onClickCapture={event => {
+    // Safari도 상세를 연 버튼으로 포커스를 돌려줄 수 있도록 클릭 출처를 남긴다.
+    (event.target as HTMLElement).closest<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+  }}>
     <span className="chat-card-kind">{card === "brief" ? "제작 가이드" : card === "submission" ? "제작물 제출" : card === "review" ? "검수 결과" : "협업 기록"}</span>
     <p>{message.text}</p>
     {submission ? <><Badge tone={submission.status === "APPROVED" ? "success" : submission.status === "CHANGES_REQUESTED" ? "warn" : "info"}>{submission.status_label}</Badge>{card === "review" ? <small>필수 수정 {required} · 전체 의견 {submission.comments.length}</small> : null}<button type="button" className="button quiet" onClick={() => onOpen("submission", submission.id)}>{card === "review" ? "검수 의견 보기" : room.actions.includes("review") && submission.status === "SUBMITTED" ? "검수하기" : "제출물 보기"}</button></> : null}
