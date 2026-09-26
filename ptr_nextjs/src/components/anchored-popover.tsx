@@ -1,5 +1,7 @@
 "use client";
 
+import { createResizeObserver } from "./resize-observer";
+
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
@@ -27,7 +29,7 @@ export function AnchoredPopover({ anchor, children, className, onDismiss, role, 
     const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node) && !body.current?.contains(event.target as Node)) onDismiss(); };
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onDismiss(); (anchor.current?.querySelector("button") || anchor.current)?.focus(); } };
     place();
-    const observer = new ResizeObserver(place); if (body.current) observer.observe(body.current);
+    const observer = createResizeObserver(place); if (body.current) observer.observe(body.current);
     window.addEventListener("resize", place); window.addEventListener("scroll", place, true);
     window.visualViewport?.addEventListener("resize", place);
     document.addEventListener("pointerdown", outside); document.addEventListener("keydown", escape, true);

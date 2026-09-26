@@ -87,7 +87,7 @@ for (const side of ["creator", "business"] as const) {
       await expect(panel).toBeVisible();
       await expect(page.locator(".chat-detail-panel[open]")).toHaveCount(1);
       await fits(page);
-      if (width < 640) expect((await panel.boundingBox())!.width).toBe(width);
+      if (width < 640) await expect.poll(async () => (await panel.boundingBox())?.width).toBe(width);
     }
     await page.getByRole("button", { name: "협업 관리 닫기" }).click();
     await expect(panel).toHaveCount(0);

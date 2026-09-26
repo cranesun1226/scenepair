@@ -1,5 +1,7 @@
 "use client";
 
+import { createResizeObserver } from "./resize-observer";
+
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { ApiError, number, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
@@ -161,7 +163,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
   useEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
-    const observer = new ResizeObserver(() => {
+    const observer = createResizeObserver(() => {
       if (nearBottomRef.current) node.scrollTop = node.scrollHeight;
       markVisibleRead();
     });

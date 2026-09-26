@@ -1,5 +1,7 @@
 "use client";
 
+import { createResizeObserver } from "./resize-observer";
+
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PanelContext } from "./panel-context";
 import { guardNavigation, useFormProtection } from "./use-unsaved-changes";
@@ -21,7 +23,7 @@ export function ChatDetailPanel({ title, onClose, children, busy = false, formKe
     const node = panel.current?.parentElement;
     const update = () => setWide((node?.getBoundingClientRect().width || 0) >= 960);
     update();
-    const observer = new ResizeObserver(update); if (node) observer.observe(node);
+    const observer = createResizeObserver(update); if (node) observer.observe(node);
     return () => observer.disconnect();
   }, []);
   useEffect(() => {

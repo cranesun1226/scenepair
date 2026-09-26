@@ -1,5 +1,7 @@
 "use client";
 
+import { createResizeObserver } from "./resize-observer";
+
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { readMarketParams, writeMarketParams, type MarketUrlState } from "@/lib/market-params";
 import { AUDIENCE_AGE_OPTIONS, PPL_TYPES } from "@/lib/matching-options";
@@ -89,7 +91,7 @@ export function DiscoveryRow({ className, itemKey, children }: { className: stri
       const width = Number.parseFloat(style.gridTemplateColumns.split(" ")[track]);
       setWidePrice(amounts.some(amount => amount.getBoundingClientRect().width > width + .5));
     };
-    const observer = new ResizeObserver(measure);
+    const observer = createResizeObserver(measure);
     observer.observe(row);
     amounts.forEach(amount => observer.observe(amount));
     measure();

@@ -1,5 +1,7 @@
 "use client";
 
+import { createResizeObserver } from "./resize-observer";
+
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/creator-api";
 import { matchingApi, type Campaign, type Consultation, type RoomMessage } from "@/lib/matching-api";
@@ -102,7 +104,7 @@ export function ConsultationRoom({ campaign, csrf, onChanged, onError, draft, on
   useEffect(() => {
     const node = scroll.current;
     if (!node) return;
-    const observer = new ResizeObserver(() => { if (nearBottom.current) node.scrollTop = node.scrollHeight; markRead(); });
+    const observer = createResizeObserver(() => { if (nearBottom.current) node.scrollTop = node.scrollHeight; markRead(); });
     observer.observe(node);
     const timer = setInterval(markRead, 3000);
     return () => { observer.disconnect(); clearInterval(timer); };

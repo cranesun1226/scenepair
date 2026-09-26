@@ -1,5 +1,7 @@
 "use client";
 
+import { createResizeObserver } from "./resize-observer";
+
 import { useCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { RoomFile } from "@/lib/matching-api";
 import { ChatIcon } from "./chat-icon";
@@ -38,7 +40,7 @@ export function ChatComposer({ text, onTextChange, onSend, open, blocked = false
   useEffect(() => {
     const row = input.current?.parentElement;
     let width = 0;
-    const observer = new ResizeObserver(entries => {
+    const observer = createResizeObserver(entries => {
       const next = entries[0]?.contentRect.width;
       if (next !== width) { width = next; resize(); }
     });

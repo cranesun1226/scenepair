@@ -1,5 +1,7 @@
 "use client";
 
+import { createResizeObserver } from "./resize-observer";
+
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, channelTitle, type Channel } from "@/lib/creator-api";
 import { matchingApi, type Campaign, type ContactThread, type DiscoveryTarget, type Inquiry, type InquiryContext, type InquiryRoom, type RoomFile, type RoomMessage } from "@/lib/matching-api";
@@ -126,7 +128,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, campaigns = [], cha
   useEffect(() => {
     const node = scroll.current;
     if (!node) return;
-    const observer = new ResizeObserver(() => { if (nearBottom.current) node.scrollTop = node.scrollHeight; markRead(); });
+    const observer = createResizeObserver(() => { if (nearBottom.current) node.scrollTop = node.scrollHeight; markRead(); });
     observer.observe(node);
     const timer = setInterval(markRead, 3000);
     return () => { observer.disconnect(); clearInterval(timer); };
