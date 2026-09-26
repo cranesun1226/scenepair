@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedChanges } from "./use-unsaved-changes";
 import { useState } from "react";
 import type { Business } from "@/lib/matching-api";
 import { applicationErrors, phoneLabel, type ApplicationErrors, type BusinessApplication } from "@/lib/safety";
@@ -19,6 +20,8 @@ export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onRefre
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState("");
+  const dirty = editing && (["name", "website", "representative", "contact_phone"] as const).some(key => profile[key] !== business[key]) || editing && email !== (business.contact_email || business.login_email);
+  const protection = useUnsavedChanges(dirty, busy, undefined, () => setEditing(false));
   useWorkspaceRefresh(!editing && !busy && !checking, onRefresh);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -60,9 +63,9 @@ export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onRefre
       <p className="action-consent">제출하면 광고주 확인과 전화 심사를 위한 광고주 정보·담당자 연락처 처리에 동의하는 것으로 처리됩니다.</p>
       <EnrollmentLegal />
       <button className="button primary enrollment-primary" disabled={busy} type="submit">{busy ? "저장 중…" : needsInfo ? "수정하고 다시 제출" : business.status === "WAITLIST" ? "신청 정보 저장" : "광고주 확인 신청"}</button>
-      {business.status === "WAITLIST" ? <button type="button" className="enrollment-link" disabled={busy} onClick={() => { setEditing(false); setErrors({}); }}>수정 취소</button> : null}
+      {business.status === "WAITLIST" ? <button type="button" className="enrollment-link" disabled={busy} onClick={() => protection.request(() => { setEditing(false); setErrors({}); })}>수정 취소</button> : null}
     </form>}
-    <GateAccountActions csrf={csrf} busy={busy} onLogout={onLogout} />
+    {protection.dialog}<GateAccountActions csrf={csrf} busy={busy} onLogout={() => protection.request(onLogout)} />
   </EnrollmentLayout></div>;
 }
 

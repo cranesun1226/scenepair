@@ -37,7 +37,8 @@ test("원시 컴포넌트는 기존 계약을 유지하며 머리말·빈 상태
   assert.match(ui, /export function SectionHeader\(/);
   assert.match(ui, /export function EmptyState\(/);
   assert.match(ui, /className="section-header"/);
-  assert.match(ui, /className="empty-state"/);
+  assert.match(ui, /empty-state\$\{compact/);
+  assert.match(ui, /empty-state--compact/);
   assert.match(ui, /className="empty-actions"/);
   assert.match(ui, /role="dialog"/);
   assert.match(ui, /role="status"/);

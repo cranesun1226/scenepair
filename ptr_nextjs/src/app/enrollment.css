@@ -93,3 +93,16 @@
   .enrollment-form input:not([type="checkbox"]), .enrollment-form select { font-size: 16px; }
   .enrollment-legal a { padding-block: 12px; }
 }
+
+@media (max-width: 760px) {
+  .console-entry-brand, .console-entry-body { width: calc(100% - 32px); }
+  .console-entry-body { padding-block: 28px 32px; }
+  .enrollment { gap: 20px; }
+  .enrollment-description { margin-bottom: 20px; line-height: 1.65; }
+  .enrollment-form, .enrollment-fieldset { gap: 16px; }
+  .enrollment-fieldset .form-grid { gap: 14px; }
+  .enrollment-fieldset legend { padding-bottom: 12px; }
+  .enrollment-receipt, .enrollment-review-note { padding: 16px; margin-block: 16px; }
+  .enrollment-status { margin-bottom: 12px; }
+  .enrollment .channel-choice { gap: 12px; min-height: 64px; }
+}
