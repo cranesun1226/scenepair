@@ -173,7 +173,8 @@ def surface_api(side, authenticated=True, cache_control="private, no-store"):
                 response = view(request, *args, **kwargs)
             except ValidationError as exc:
                 response = JsonResponse(
-                    {"error": "VALIDATION_ERROR", "detail": " ".join(exc.messages)}, status=400
+                    {"error": "VALIDATION_ERROR", "detail": " ".join(exc.messages),
+                     **({"field_errors": exc.message_dict} if hasattr(exc, "message_dict") else {})}, status=400
                 )
             except (ValueError, TypeError, json.JSONDecodeError):
                 response = error("INVALID_REQUEST")
@@ -196,7 +197,7 @@ def surface_api(side, authenticated=True, cache_control="private, no-store"):
 def form_instance(form):
     if not form.is_valid():
         raise ValidationError(
-            [str(message) for messages in form.errors.values() for message in messages]
+            {field: [str(message) for message in messages] for field, messages in form.errors.items()}
         )
     return form.save(commit=False)
 
@@ -2178,7 +2179,7 @@ def business_offer_access_q(prefix=""):
 
 def get_offer(request, offer_id, side, lock=False):
     query = MatchOffer.objects.select_for_update(of=("self",)) if lock else MatchOffer.objects
-    query = query.select_related("campaign__business", "channel__user")
+    query = query.select_related("campaign__business__logo", "channel__user").defer("campaign__business__logo__content")
     if side == "business":
         return query.get(
             Q(pk=offer_id, campaign__business__user=request.user)
@@ -2226,6 +2227,8 @@ def _verified_contact_email(user, contacts):
 
 
 def offer_data(offer, side, user=None, ctx=None):
+    from .logos import logo_url
+
     ctx = ctx or {}
     participating = ctx.get("participating")
     reputations = ctx.get("reputations", {})
@@ -2302,6 +2305,9 @@ def offer_data(offer, side, user=None, ctx=None):
         "updated_at": offer.updated_at,
         "campaign": campaign_data(offer.campaign, None, ctx),
         "company_name": offer.campaign.business.name,
+        "company_logo_url": logo_url(offer.campaign.business, side),
+        "company_website": offer.campaign.business.website,
+        "channel_thumbnail": metadata.get("thumbnail"),
         "company_verification": offer.campaign.business.get_status_display(),
         "channel_title": metadata.get("title", "공유 승인 대기"),
         "channel_youtube_id": offer.channel.youtube_id if known else None,
@@ -2376,8 +2382,9 @@ def offers_view(side):
         require_console_access(request.user, side)
         query = (
             MatchOffer.objects.select_related(
-                "campaign__business__user", "channel__user", "channel__collaboration"
+                "campaign__business__user", "campaign__business__logo", "channel__user", "channel__collaboration"
             )
+            .defer("campaign__business__logo__content")
             .prefetch_related(
                 Prefetch(
                     "messages",

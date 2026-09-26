@@ -6,6 +6,9 @@ import { AUDIENCE_AGE_OPTIONS, PPL_TYPES } from "@/lib/matching-options";
 import type { ContactThread, DiscoveryTarget } from "@/lib/matching-api";
 import { directoryActionStarted, directoryExternalOpened } from "@/lib/directory-analytics";
 
+import { IdentityAvatar as DiscoveryAvatar } from "./identity-avatar";
+export { IdentityAvatar as DiscoveryAvatar } from "./identity-avatar";
+
 export type DiscoveryFilters = MarketUrlState & { view: "campaign" | "company"; company: string; sender: string; ages: string[]; gender: string };
 const positions = new Map<string, { top: number; expanded: string }>();
 const locationKey = () => window.location.pathname + window.location.search;
@@ -64,11 +67,6 @@ export function discoveryParams(filters: DiscoveryFilters, role: "creator" | "bu
   for (const age of filters.ages) params.append("age", age);
   if (filters.gender !== "all") params.set("gender", filters.gender);
   return params;
-}
-export function DiscoveryAvatar({ src, name, company = false }: { src?: string | null; name: string; company?: boolean }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  return <span className={`discovery-avatar${company ? " company" : ""}`} aria-hidden="true">{src && !failed ? <img src={src} alt="" width={48} height={48} loading="lazy" decoding="async" onError={() => setFailed(true)} /> : <span>{[...name.trim()].slice(0, 2).join("") || "P"}</span>}</span>;
 }
 export function DiscoveryIdentity({ name, image, href, company, subtitle }: { name: string; image?: string | null; href?: string | null; company?: boolean; subtitle?: ReactNode }) {
   const content = <><DiscoveryAvatar src={image} name={name} company={company} /><span className="discovery-name"><strong><span className="discovery-name-label">{name}</span>{href ? <span className="discovery-external" aria-hidden="true">↗</span> : null}</strong>{subtitle ? <small>{subtitle}</small> : null}</span></>;

@@ -49,8 +49,8 @@ def active_q():
 
 def visible(user, side):
     query = InquiryThread.objects.select_related(
-        "business__user", "channel__user", "campaign", "offer"
-    )
+        "business__user", "business__logo", "channel__user", "campaign", "offer"
+    ).defer("business__logo__content")
     return query.filter(**{"business__user" if side == "business" else "channel__user": user})
 
 
@@ -148,11 +148,15 @@ def existing_thread(business, channel, campaign, user, side):
     ).first()
 
 
-def context_data(business, channel, campaign, code, price):
+def context_data(business, channel, campaign, code, price, side="creator"):
+    from .logos import logo_url
+
     return {
         "company_id": business.pk,
         "company_name": business.name,
         "company_website": business.website,
+        "company_logo_url": logo_url(business, side),
+        "channel_thumbnail": channel.metadata.get("thumbnail"),
         "channel_id": str(channel.pk),
         "channel_title": channel.metadata.get("title", "채널"),
         "channel_youtube_id": channel.youtube_id,
@@ -188,6 +192,7 @@ def inquiry_data(inquiry, user):
             inquiry.campaign,
             inquiry.ppl_type,
             inquiry.reference_price,
+            "business" if inquiry.business.user_id == user.pk else "creator",
         ),
         "status": inquiry.status,
         "open": rooms.room_open(inquiry),
@@ -209,7 +214,7 @@ def resolve_view(side):
         return JsonResponse(
             {
                 "thread": thread_ref(existing) if existing else None,
-                "context": context_data(business, channel, campaign, code, price),
+                "context": context_data(business, channel, campaign, code, price, side),
             }
         )
 

@@ -290,7 +290,8 @@ def pending(request):
     return JsonResponse(
         {
             "channels": [
-                {"youtube_id": item["id"], "title": item.get("snippet", {}).get("title", "")}
+                {"youtube_id": item["id"], "title": item.get("snippet", {}).get("title", ""),
+                 "thumbnail": item.get("snippet", {}).get("thumbnails", {}).get("default", {}).get("url")}
                 for item in payload["items"]
             ]
         }

@@ -369,6 +369,36 @@ class MatchingTests(TestCase):
         self.assertEqual(self.business.status, "REVIEW_APPROVED")
         self.assertEqual(response.json()["business"]["website"], "https://brand.example.com")
 
+    def test_campaign_validation_preserves_field_errors_and_legacy_detail(self):
+        response = self.post(
+            self.brand, "/api/business/campaigns/save/",
+            {**CAMPAIGN, "budget_min": -1, "deliverables": "가" * 5001, "submit": True},
+        )
+        self.assertEqual(response.status_code, 400)
+        payload = response.json()
+        self.assertEqual(payload["error"], "VALIDATION_ERROR")
+        self.assertTrue(payload["detail"])
+        self.assertIn("budget_min", payload["field_errors"])
+        self.assertIn("deliverables", payload["field_errors"])
+        self.assertEqual(Campaign.objects.count(), 1)
+
+    def test_offer_thumbnail_follows_existing_identity_visibility(self):
+        from .views import offer_data
+
+        self.channel.metadata["thumbnail"] = "https://example.test/channel.webp"
+        self.offer.source = "OPERATOR"
+        self.offer.share_consented_at = None
+        self.assertIsNone(offer_data(self.offer, "business")["channel_thumbnail"])
+        self.assertEqual(
+            offer_data(self.offer, "creator")["channel_thumbnail"],
+            "https://example.test/channel.webp",
+        )
+        self.offer.source = "BUSINESS_SOURCED"
+        self.assertEqual(
+            offer_data(self.offer, "business")["channel_thumbnail"],
+            "https://example.test/channel.webp",
+        )
+
     def test_campaign_text_limits_apply_to_drafts_and_submissions(self):
         path = "/api/business/campaigns/save/"
         for submit in (False, True):
