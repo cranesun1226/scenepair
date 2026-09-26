@@ -10,6 +10,8 @@ export const djangoUrl = process.env.QA_DJANGO_URL || "http://localhost:8100";
 
 export async function businessLogin(page: Page, username = "qa-local-business-main") {
   await page.goto(`${businessUrl}/?auth=login`);
+  // 서버의 기본 가입 폼이 URL을 읽어 로그인 폼으로 전환된 뒤 입력한다.
+  await expect(page.getByRole("heading", { name: "광고주 로그인", exact: true })).toBeVisible();
   await page.getByLabel("이메일", { exact: true }).fill(`${username}@example.test`);
   await page.getByLabel("비밀번호", { exact: true }).fill(password);
   await page.getByRole("button", { name: "로그인", exact: true }).click();
