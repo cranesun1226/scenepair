@@ -15,6 +15,7 @@ type Props = { channels: Channel[]; selectedChannel?: string; csrf: string; onCh
 
 export function CompanyList({ channels, selectedChannel, onOpenThread, onConnectChannel, onConfigureChannel }: Props) {
   const { filters, update } = useDiscoveryFilters(ORDERINGS, "recent");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [keyword, setKeyword] = useState(filters.keyword);
   const [campaigns, setCampaigns] = useState<MarketCampaign[]>([]);
   const [companies, setCompanies] = useState<CompanyListItem[]>([]);
@@ -81,8 +82,9 @@ export function CompanyList({ channels, selectedChannel, onOpenThread, onConnect
     <form className="discovery-toolbar" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setExpanded(""); update({ keyword }); }}>
       <div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">검색</span><input value={keyword} maxLength={120} onChange={event => setKeyword(event.target.value)} placeholder={view === "campaign" ? "캠페인·브랜드·광고주 검색" : "광고주 검색"} /></label><button className="button quiet" type="submit">검색</button></div>
       <Select id="discover-ordering" label="정렬" hideLabel value={filters.ordering} onChange={ordering => update({ ordering })} options={ORDERINGS} />
-      <details className="discovery-filters market-filter-options"><summary className="button quiet">필터{extraCount ? ` · ${extraCount}` : ""}</summary><div className="discovery-filter-body"><FeeRangePicker label="예산 범위" value={{ min: filters.min, max: filters.max }} resetLabel="전체" onChange={range => update(range)} /><label className="consent"><input type="checkbox" className="check" checked={filters.hideContacted} onChange={event => update({ hideContacted: event.target.checked })} /><span>진행 중 제외</span></label></div></details>
+      <button type="button" className="button quiet filter-toggle" aria-expanded={filtersOpen} aria-controls="discovery-filter-panel" onClick={() => setFiltersOpen(previous => !previous)}>필터{extraCount ? ` · ${extraCount}` : ""}<span className="disclosure-caret" aria-hidden="true">⌄</span></button>
     </form>
+    {filtersOpen ? <div id="discovery-filter-panel" className="discovery-filter-panel"><div className="discovery-filter-body"><FeeRangePicker label="예산 범위" value={{ min: filters.min, max: filters.max }} resetLabel="전체" onChange={range => update(range)} /><label className="consent"><input type="checkbox" className="check" checked={filters.hideContacted} onChange={event => update({ hideContacted: event.target.checked })} /><span>진행 중 제외</span></label></div></div> : null}
     <div className="discovery-types"><button className={`chip${filters.ppl.length ? "" : " active"}`} type="button" aria-pressed={!filters.ppl.length} onClick={() => update({ ppl: [] })}>전체</button><Chips label="PPL 유형" options={PPL_TYPES} values={filters.ppl} onChange={ppl => update({ ppl })} /></div>
     <DiscoveryFilterSummary filters={filters} onReset={reset} />
     {!checking && !activeChannel ? <p className="setup-notice">{profileError ? <>채널 참여 상태를 확인하지 못했습니다. <button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 확인</button></> : channels.some(item => item.status === "CONNECTED") ? <>문의하려면 협업 조건을 등록해 주세요. <button className="inline-action" onClick={() => onConfigureChannel(channels.find(item => item.status === "CONNECTED")!.id)}>협업 조건 등록</button></> : <>문의하려면 YouTube 채널을 연결해 주세요. <button className="inline-action" onClick={onConnectChannel}>채널 연결</button></>}</p> : null}
@@ -100,7 +102,7 @@ export function CompanyList({ channels, selectedChannel, onOpenThread, onConnect
       }) : companies.map(company => <article key={company.id} className="discovery-row company-row" data-market-key={company.id}>
         <div className="discovery-row-main"><DiscoveryIdentity name={company.name} image={company.logo_url} href={safeExternalUrl(company.website)} company subtitle={company.verification} /><p className="discovery-description">{companyReputationLabel(company.reputation)}</p></div>
         <div className="discovery-price">{company.open_campaign_count ? <button className="inline-action" onClick={() => update({ view: "campaign", company: String(company.id) })}>공개 캠페인 {company.open_campaign_count}건 →</button> : <span className="small-muted">새로운 협업을 제안해 보세요</span>}</div>
-        <div className="discovery-actions"><button className="button primary" disabled={chatDisabled} onClick={() => openDiscoveryChat({ channel_id: activeChannel, company_id: company.id }, company.contact_thread, onOpenThread, expanded)}>{company.contact_thread ? "대화 이어가기" : "채팅하기"}</button></div>
+        <div className="discovery-actions"><button className="button primary" disabled={chatDisabled || (company.eligible === false && !company.contact_thread)} onClick={() => openDiscoveryChat({ channel_id: activeChannel, company_id: company.id }, company.contact_thread, onOpenThread, expanded)}>{company.contact_thread ? "대화 이어가기" : company.eligible === false ? "승인 확인 중" : "채팅하기"}</button></div>
       </article>)}
       {!loading && !error && !rowsPresent ? <EmptyState title={view === "campaign" ? "조건에 맞는 캠페인이 없습니다" : "조건에 맞는 광고주가 없습니다"} actions={<button className="button quiet" onClick={reset}>검색 조건 초기화</button>} /> : null}
     </div>

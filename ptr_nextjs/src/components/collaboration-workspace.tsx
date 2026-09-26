@@ -12,7 +12,7 @@ import { ConsultationRoom } from "./consultation-room";
 export { ConsultationRoom } from "./consultation-room";
 import { CollabRoom, type CollabRoomActions, type RoomDraft } from "./collab-room";
 import { OfferCard, creatorFeeSummary } from "./matching-shared";
-import { EmptyState, Modal, SectionHeader, TabPanel, Tabs } from "./ui";
+import { EmptyState, Modal, SectionHeader } from "./ui";
 import { IdentityAvatar } from "./identity-avatar";
 import { guardNavigation } from "./use-unsaved-changes";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
@@ -206,7 +206,7 @@ function OfferRoomHeader({ offer, side, stage, contextOpen, onToggleContext }: {
   return <div className="workspace-room-header">
     <IdentityAvatar src={side === "business" ? offer.channel_thumbnail : offer.company_logo_url} name={name} company={side === "creator"} />
     <span className="workspace-room-identity"><strong>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{name} ↗</a> : name}</strong><small>{offer.campaign.title || offer.campaign.brand} · {stage}</small></span>
-    <button type="button" className="button quiet chat-info-button" aria-label="협업 정보" aria-expanded={contextOpen} onClick={event => { event.currentTarget.focus({ preventScroll: true }); onToggleContext(); }}><ChatIcon name="info" /><span>협업 정보</span></button>
+    <button type="button" className="button quiet chat-info-button" aria-label="협업 관리" aria-expanded={contextOpen} onClick={event => { event.currentTarget.focus({ preventScroll: true }); onToggleContext(); }}><ChatIcon name="info" /><span>협업 관리</span></button>
   </div>;
 }
 
@@ -249,17 +249,15 @@ function ContextTerms({ offer, side, csrf, reload, setError }: { offer: Offer; s
   return <div className="workspace-context-section"><OfferCard key={offer.id} offer={offer} side={side} csrf={csrf} reload={reload} setError={setError} showRoom={false} /></div>;
 }
 
-function OfferContextPanel({ item, side, csrf, onChanged, setError, initialTab, onDetail }: { item: RoomItem; side: Side; csrf: string; onChanged: () => Promise<void>; setError: (error: string) => void; initialTab: string; onDetail: () => void }) {
-  const [tab, setTab] = useState(initialTab);
+function OfferContextPanel({ item, side, csrf, onChanged, setError, initialTab }: { item: RoomItem; side: Side; csrf: string; onChanged: () => Promise<void>; setError: (error: string) => void; initialTab: string }) {
   const offer = item.offer;
   if (!offer) return null;
-  return <>
-    <div className="chat-context-caption"><p>{offer.campaign.title} · {item.stage}</p><button type="button" className="button quiet" onClick={onDetail}>{side === "business" ? "제안 요약" : "공고 보기"}<ChatIcon name="info" /></button></div>
-    <Tabs variant="pill" label="현황 정보" value={tab} onChange={next => guardNavigation(() => setTab(next))} items={[{ key: "summary", label: "요약" }, { key: "schedule", label: "일정" }, { key: "terms", label: "조건" }]} />
-    <TabPanel label="현황 정보" value={tab}>
-      {tab === "summary" ? <ContextSummary offer={offer} side={side} /> : tab === "schedule" ? <SchedulePanel key={item.id} offer={offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /> : <ContextTerms key={item.id} offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} />}
-    </TabPanel>
-  </>;
+  return <div className="management-context">
+    <section className="management-section"><h3>협업 요약</h3><ContextSummary offer={offer} side={side} /></section>
+    <details className="management-section" open={initialTab === "terms"}><summary>협업 조건</summary><ContextTerms offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} /></details>
+    <details className="management-section" open={initialTab === "schedule"}><summary>일정</summary><SchedulePanel offer={offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details>
+    <details className="management-section"><summary>{side === "business" ? "제안 내용" : "캠페인 공고"}</summary><OfferDetailBody offer={offer} side={side} /></details>
+  </div>;
 }
 
 const SECTION_PAGE_SIZE = 30;
@@ -474,7 +472,6 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
   }, []);
   const [error, setError] = useState("");
   const [cleared, setCleared] = useState("");
-  const [detail, setDetail] = useState<Offer | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
   const [contextTab, setContextTab] = useState("summary");
   const roomActions = useRef<CollabRoomActions>(null);
@@ -515,7 +512,7 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
   }, [threadId]);
 
   // 스레드가 바뀌면 방별 UI 상태를 초기화한다.
-  useEffect(() => { setError(""); setDetail(null); setContextOpen(false); setContextTab("summary"); }, [threadId]);
+  useEffect(() => { setError(""); setContextOpen(false); setContextTab("summary"); }, [threadId]);
   // 존재하지 않거나 권한 없는 값이면 목록으로 돌리고 안내한다. replace 정규화라 알리지 않는다.
   useEffect(() => {
     if (!threadId || current || draftTarget || inquiryId || threadId === cleared) return;
@@ -539,25 +536,26 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
     setContextTab(tab);
     setContextOpen(true);
   }
-  if (draftTarget || inquiryId) return <section ref={workspaceRef} className="collaboration-workspace chat-main ph-no-capture" aria-label="채팅"><div ref={mainRef} className="workspace-main"><InquiryChat key={threadId} side={side} csrf={csrf} target={draftTarget} inquiryId={inquiryId} channels={channels} campaigns={workspace.campaigns} onChanged={onChanged} onOpenThread={onOpenThread} draft={drafts.current[threadId]} onDraft={draft => { drafts.current[threadId] = draft; }} onBack={() => { if (window.history.state?.discoveryOrigin) window.history.back(); else showOverview(); }} /></div></section>;
-  return <section ref={workspaceRef} className={`collaboration-workspace chat-main ph-no-capture${current ? "" : " overview-mode"}`} aria-label="채팅">
-    <div ref={mainRef} className="workspace-main" onScroll={event => { if (!threadId) overviewScroll.current = event.currentTarget.scrollTop; }}>{error ? <div role="alert" className="notice">{error}</div> : null}{current ? <>
-      <div className="chat-main-header">
-        <button type="button" className="button quiet chat-overview-return" onClick={() => window.history.state?.discoveryOrigin ? window.history.back() : showOverview()} aria-label={window.history.state?.discoveryOrigin ? "탐색으로 돌아가기" : "협업 현황으로"}><ChatIcon name="back" /><span>{window.history.state?.discoveryOrigin ? "탐색으로" : "협업 현황"}</span></button>
-        {current.offer ? <OfferRoomHeader offer={current.offer} side={side} stage={current.stage} contextOpen={contextOpen} onToggleContext={() => guardNavigation(() => contextOpen ? setContextOpen(false) : openContext())} /> : current.campaign ? <div className="workspace-room-header"><span className="workspace-room-avatar" aria-hidden="true">포</span><span className="workspace-room-identity"><strong>포투런 상담</strong><small>{current.campaign.title || current.campaign.brand} · {current.campaign.status_label}</small></span>{onOpenRequest ? <button type="button" className="button quiet" onClick={() => onOpenRequest(current.campaign!.id)}>의뢰 보기</button> : null}</div> : null}
-        <ChatMenu key={current.id} ready={readyThread === current.offer?.id} onManage={current.offer ? () => guardNavigation(() => { setContextOpen(false); roomActions.current?.openAction("manage"); }) : undefined} onHistory={current.offer ? () => guardNavigation(() => { setContextOpen(false); roomActions.current?.openAction("overview"); }) : undefined} />
-      </div>
-      <NextActionCard action={current.action} side={side} disabled={!!current.offer && readyThread !== current.offer.id} onOpen={() => {
+  const nextAction = current ? <NextActionCard action={current.action} side={side} disabled={!!current.offer && readyThread !== current.offer.id} onOpen={() => {
         if (current.campaign) { onOpenRequest?.(current.campaign.id, true); return; }
         if (readyThread !== current.offer?.id) return;
         if (roomActions.current?.openAction(current.action.key)) return;
         if (["share_brief", "acknowledge_brief", "submit_work", "submit_plan", "submit_draft", "review", "report_live", "verify_live", "report_settlement", "confirm_settlement"].includes(current.action.key)) return;
         openContext(current.action.key === "approve_schedule" ? "schedule" : "terms");
-      }} />
-      {current.campaign ? <div className="workspace-offer-room"><ConsultationRoom key={current.campaign.id} campaign={current.campaign} csrf={csrf} onChanged={onChanged} onError={setError} embedded draft={drafts.current[current.id]} onDraft={draft => { drafts.current[current.id] = draft; }} /></div> : current.offer ? <div className="workspace-offer-room"><CollabRoom onReady={setReadyThread} actionRef={roomActions} key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged}
+      }} /> : null;
+  if (draftTarget || inquiryId) return <section ref={workspaceRef} className="collaboration-workspace chat-main ph-no-capture" aria-label="채팅"><div ref={mainRef} className="workspace-main"><InquiryChat key={threadId} side={side} csrf={csrf} target={draftTarget} inquiryId={inquiryId} channels={channels} campaigns={workspace.campaigns} onChanged={onChanged} onOpenThread={onOpenThread} draft={drafts.current[threadId]} onDraft={draft => { drafts.current[threadId] = draft; }} onBack={() => { if (window.history.state?.discoveryOrigin) window.history.back(); else showOverview(); }} /></div></section>;
+  return <section ref={workspaceRef} className={`collaboration-workspace chat-main ph-no-capture${current ? "" : " overview-mode"}`} aria-label="채팅">
+    <div ref={mainRef} className="workspace-main" onScroll={event => { if (!threadId) overviewScroll.current = event.currentTarget.scrollTop; }}>{error ? <div role="alert" className="notice">{error}</div> : null}{current ? <>
+      <div className="chat-main-header">
+        <button type="button" className="button quiet chat-overview-return" onClick={() => window.history.state?.discoveryOrigin ? window.history.back() : showOverview()} aria-label={window.history.state?.discoveryOrigin ? "탐색으로 돌아가기" : "협업 현황으로"}><ChatIcon name="back" /><span>{window.history.state?.discoveryOrigin ? "탐색으로" : "협업 현황"}</span></button>
+        {current.offer ? <OfferRoomHeader offer={current.offer} side={side} stage={current.stage} contextOpen={contextOpen} onToggleContext={() => guardNavigation(() => contextOpen ? (roomActions.current?.closeDetails(), setContextOpen(false)) : openContext())} /> : current.campaign ? <div className="workspace-room-header"><span className="workspace-room-avatar" aria-hidden="true">포</span><span className="workspace-room-identity"><strong>포투런 상담</strong><small>{current.campaign.title || current.campaign.brand} · {current.campaign.status_label}</small></span>{onOpenRequest ? <button type="button" className="button quiet" onClick={() => onOpenRequest(current.campaign!.id)}>의뢰 보기</button> : null}</div> : null}
+        <ChatMenu key={current.id} />
+      </div>
+      {current.campaign ? nextAction : null}
+      {current.campaign ? <div className="workspace-offer-room"><ConsultationRoom key={current.campaign.id} campaign={current.campaign} csrf={csrf} onChanged={onChanged} onError={setError} embedded draft={drafts.current[current.id]} onDraft={draft => { drafts.current[current.id] = draft; }} /></div> : current.offer ? <div className="workspace-offer-room"><CollabRoom onReady={setReadyThread} actionRef={roomActions} notice={nextAction} key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged}
         draft={drafts.current[current.id]} onDraft={draft => { drafts.current[current.id] = draft; }}
-        onCloseContext={() => setContextOpen(false)}
-        contextPanel={contextOpen ? { title: "협업 정보", content: <>{error ? <div role="alert" className="notice">{error}</div> : null}<OfferContextPanel key={current.id + contextTab} item={current} side={side} csrf={csrf} onChanged={onChanged} setError={setError} initialTab={contextTab} onDetail={() => setDetail(current.offer || null)} /></> } : undefined}
+        onCloseContext={() => setContextOpen(false)} onOpenContext={() => setContextOpen(true)}
+        contextPanel={contextOpen ? { title: "협업 관리", content: <>{error ? <div role="alert" className="notice">{error}</div> : null}<OfferContextPanel key={current.id} item={current} side={side} csrf={csrf} onChanged={onChanged} setError={setError} initialTab={contextTab} /></> } : undefined}
         intro={current.offer.status !== "CONFIRMED" ? <section className="chat-offer-summary">
           <span className="chat-card-kind">{current.offer.source_label} · {current.offer.status_label}</span>
           <SectionHeader title={current.offer.campaign.title || current.title} />
@@ -566,6 +564,5 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
         </section> : undefined}
       /></div> : null}
     </> : null}<ChatOverview workspace={workspace} hidden={!!current} onOpenThread={onOpenThread} onNew={onNew} onProfile={onProfile} onDiscover={onDiscover} onMarket={onMarket} side={side} /></div>
-    {detail ? <Modal title={side === "business" ? "제안 요약" : "캠페인 공고"} onClose={() => setDetail(null)}><OfferDetailBody offer={detail} side={side} /></Modal> : null}
   </section>;
 }

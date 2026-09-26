@@ -17,10 +17,11 @@ export function ChatDetailPanel({ title, onClose, children, busy = false }: { ti
   const trigger = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!trigger.current) trigger.current = document.activeElement as HTMLElement | null;
-    const query = window.matchMedia("(min-width: 1320px)");
-    const update = () => setWide(query.matches);
-    update(); query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
+    const node = panel.current?.parentElement;
+    const update = () => setWide((node?.getBoundingClientRect().width || 0) >= 960);
+    update();
+    const observer = new ResizeObserver(update); if (node) observer.observe(node);
+    return () => observer.disconnect();
   }, []);
   useEffect(() => {
     if (!wide) return;
@@ -38,7 +39,7 @@ export function ChatDetailPanel({ title, onClose, children, busy = false }: { ti
   return <><dialog className={`chat-detail-panel ph-no-capture${wide ? "" : " chat-detail-panel--modal"}`} aria-label={title} aria-modal={!wide} ref={panel} tabIndex={-1}
     onCancel={event => { event.preventDefault(); close(); }}
     onKeyDown={event => { if (wide && event.key === "Escape") { event.stopPropagation(); close(); } }}>
-    <div className="chat-detail-heading" inert={editing}><h2>{title}</h2><button type="button" className="chat-icon-button" onClick={close} disabled={busy} aria-label={`${title} 닫기`}><ChatIcon name="close" /></button></div>
+    <div className="chat-detail-heading" inert={editing}><h2><button type="button" className="management-title-toggle" onClick={close} disabled={busy} aria-expanded="true">{title}</button></h2><button type="button" className="chat-icon-button" onClick={close} disabled={busy} aria-label={`${title} 닫기`}><ChatIcon name="close" /></button></div>
     <PanelContext value={{ host, setEditing }}><div ref={protection.root} inert={editing} className="chat-tool-body ph-no-capture">{children}</div></PanelContext><div className="panel-subview-host" ref={setHost} />
   </dialog>{protection.dialog}</>;
 }

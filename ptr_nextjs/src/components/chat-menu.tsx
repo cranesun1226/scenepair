@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ChatIcon } from "./chat-icon";
 import { notifyMenuOpen } from "./use-url-tab";
 
-export function ChatMenu({ ready, onManage, onHistory }: { ready: boolean; onManage?: () => void; onHistory?: () => void }) {
+export function ChatMenu() {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -17,7 +17,7 @@ export function ChatMenu({ ready, onManage, onHistory }: { ready: boolean; onMan
     return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
   function act(callback: () => void) { setOpen(false); trigger.current?.focus(); callback(); }
-  return <div ref={root} className={`chat-menu${onManage || onHistory ? "" : " chat-menu--mobile"}`} onBlur={event => {
+  return <div ref={root} className="chat-menu chat-menu--mobile" onBlur={event => {
     // Safari의 버튼 클릭은 잠시 body로 포커스를 옮긴다. 클릭이 실행되기 전에 메뉴를 제거하지 않는다.
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }} onKeyDown={event => {
@@ -31,8 +31,6 @@ export function ChatMenu({ ready, onManage, onHistory }: { ready: boolean; onMan
   }}>
     <button ref={trigger} type="button" className="chat-icon-button chat-more-trigger" aria-label="대화 더보기" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(value => !value)}><ChatIcon name="more" /></button>
     {open ? <div id={id} className="chat-menu-items" role="menu" aria-label="대화 메뉴">
-      {onHistory ? <button type="button" role="menuitem" disabled={!ready} onClick={() => act(onHistory)}><ChatIcon name="clock" />제작물·진행 기록</button> : null}
-      {onManage ? <button type="button" role="menuitem" disabled={!ready} onClick={() => act(onManage)}><ChatIcon name="info" />대화 관리</button> : null}
       <button type="button" role="menuitem" className="chat-menu-global" onClick={() => act(notifyMenuOpen)}><ChatIcon name="menu" />전체 메뉴</button>
     </div> : null}
   </div>;

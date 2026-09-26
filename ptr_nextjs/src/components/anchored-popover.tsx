@@ -1,0 +1,37 @@
+"use client";
+
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
+
+/** 스크롤 컨테이너와 무관하게 트리거를 따라가고 화면 여유에 따라 위·아래로 열린다. */
+export function AnchoredPopover({ anchor, children, className, onDismiss, role, id, labelledBy, width = "anchor" }: { anchor: RefObject<HTMLElement | null>; children: ReactNode; className?: string; onDismiss: () => void; role?: string; id?: string; labelledBy?: string; width?: "anchor" | number }) {
+  const body = useRef<HTMLDivElement>(null);
+  const [style, setStyle] = useState<CSSProperties>({ visibility: "hidden" });
+  useLayoutEffect(() => {
+    function place() {
+      const origin = anchor.current?.getBoundingClientRect();
+      if (!origin || !body.current) return;
+      const margin = 16, gap = 6;
+      const viewport = window.visualViewport;
+      const vh = viewport?.height ?? window.innerHeight;
+      const vw = viewport?.width ?? window.innerWidth;
+      const topOffset = viewport?.offsetTop ?? 0;
+      const below = vh + topOffset - origin.bottom - margin - gap;
+      const above = origin.top - topOffset - margin - gap;
+      const down = below >= Math.min(body.current.scrollHeight, 280) || below >= above;
+      const maxHeight = Math.min(360, Math.max(44, down ? below : above));
+      const height = Math.min(body.current.scrollHeight, maxHeight, 360);
+      const w = Math.min(width === "anchor" ? Math.max(origin.width, 200) : width, vw - margin * 2);
+      setStyle({ position: "fixed", inset: "auto", left: Math.max(margin, Math.min(origin.left, vw - w - margin)), top: down ? origin.bottom + gap : origin.top - gap - height, width: w, maxHeight, visibility: "visible", zIndex: 1200 });
+    }
+    const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node) && !body.current?.contains(event.target as Node)) onDismiss(); };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onDismiss(); (anchor.current?.querySelector("button") || anchor.current)?.focus(); } };
+    place();
+    const observer = new ResizeObserver(place); if (body.current) observer.observe(body.current);
+    window.addEventListener("resize", place); window.addEventListener("scroll", place, true);
+    window.visualViewport?.addEventListener("resize", place);
+    document.addEventListener("pointerdown", outside); document.addEventListener("keydown", escape, true);
+    return () => { observer.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); window.visualViewport?.removeEventListener("resize", place); document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape, true); };
+  }, [anchor, width, onDismiss]);
+  return createPortal(<div ref={body} style={style} className={`anchored-popover ${className || ""}`} role={role} id={id} aria-labelledby={labelledBy}>{children}</div>, anchor.current?.closest("dialog[open]") || document.body);
+}

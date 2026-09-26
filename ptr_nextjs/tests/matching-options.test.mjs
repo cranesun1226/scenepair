@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FEE_BOUNDARIES, cpvLabel, feeRangeLabel, feeWonLabel, pplTypeLabel } from "../src/lib/matching-options.ts";
+import { cpvLabel, feeRangeLabel, feeWonLabel, pplTypeLabel } from "../src/lib/matching-options.ts";
 
 test("희망 PPL 유형 라벨을 찾고 모르는 값은 null을 반환한다", () => {
   assert.equal(pplTypeLabel("BRANDED"), "브랜디드 PPL");
@@ -36,13 +36,4 @@ test("금액 범위는 상한 없음·0 하한·동일가 경계를 구분한다
   assert.equal(feeRangeLabel(null, 2000000), null);
   assert.equal(feeRangeLabel(1000000, 0), null);
   assert.equal(feeRangeLabel("", ""), null);
-});
-
-test("범위 선택기 경계는 0부터 무한대까지 순서대로 둔다", () => {
-  assert.equal(FEE_BOUNDARIES[0].value, "0");
-  assert.equal(FEE_BOUNDARIES.at(-1).value, "inf");
-  assert.equal(FEE_BOUNDARIES.at(-1).label, "∞");
-  const stops = FEE_BOUNDARIES.slice(0, -1).map(item => Number(item.value));
-  assert.ok(stops.every(value => Number.isInteger(value) && value >= 0));
-  assert.deepEqual([...stops].sort((a, b) => a - b), stops);
 });

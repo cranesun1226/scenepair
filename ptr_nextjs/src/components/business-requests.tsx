@@ -11,7 +11,6 @@ import { IdentityAvatar } from "./identity-avatar";
 import { useUrlTab } from "./use-url-tab";
 import { Badge, CAMPAIGN_TONES, EmptyState, SectionHeader } from "./ui";
 
-const PUBLISH_HIDDEN = ["DRAFT", "NEEDS_INFO", "AGREED", "CLOSED", "COMPLETED"];
 const CLOSE_HIDDEN = ["AGREED", "CLOSED", "COMPLETED"];
 /** 종료 그룹으로 접어 두는 의뢰 상태. 목록 하단에 모아 둔다. */
 const DONE_CAMPAIGN_STATUSES = ["CLOSED", "COMPLETED"];
@@ -52,7 +51,7 @@ function ApplicantList({ campaignId, offers, onOpenThread }: { campaignId: strin
 }
 
 /** 광고주의 의뢰 목록. 지원 현황·공개·상담을 의뢰 단위로 관리한다. */
-export function BusinessRequests({ campaigns, offers, onNew, onEdit, onClose, onPublish, onOpenThread, highlightRequestId = "" }: {
+export function BusinessRequests({ campaigns, offers, onNew, onEdit, onClose, onOpenThread, highlightRequestId = "" }: {
   campaigns: Campaign[];
   offers: Offer[];
   csrf: string;
@@ -60,7 +59,6 @@ export function BusinessRequests({ campaigns, offers, onNew, onEdit, onClose, on
   onNew: () => void;
   onEdit: (campaign: Campaign) => void;
   onClose: (campaign: Campaign) => void;
-  onPublish: (campaign: Campaign, publish: boolean) => void;
   onOpenThread: (id: string) => void;
   highlightRequestId?: string;
 }) {
@@ -195,7 +193,6 @@ export function BusinessRequests({ campaigns, offers, onNew, onEdit, onClose, on
         <div className="form-actions">
           {current.status === "DRAFT" ? <button className="button primary" onClick={() => onEdit(current)}>의뢰서 이어쓰기</button> : null}
           {current.origin === "PITCH" && !CLOSE_HIDDEN.includes(current.status) ? <button className="button primary" onClick={() => onEdit(current)}>조건 보완하기</button> : null}
-          {current.origin !== "PITCH" && current.mode === "DIRECT" && !PUBLISH_HIDDEN.includes(current.status) ? <button className="button quiet" onClick={() => onPublish(current, !current.published_at)}>{current.published_at ? "비공개로 전환" : "캠페인 공개"}</button> : null}
           {!CLOSE_HIDDEN.includes(current.status) ? <details className="request-management"><summary>의뢰 관리</summary><button className="button danger" onClick={() => onClose(current)}>의뢰 종료</button></details> : null}
         </div>
         <p className="request-next-action"><strong>{current.next_action.label}</strong>{current.next_action.due_at ? ` · ${new Date(current.next_action.due_at).toLocaleDateString("ko-KR")}` : ""}</p>

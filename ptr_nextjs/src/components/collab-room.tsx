@@ -4,7 +4,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, u
 import { ApiError, number, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
 import { briefById, isNearBottom, parseTimecode, prepareMessage, reviewTarget, submissionAction, type PendingMessage } from "@/lib/room-workflow";
-import { BlockButton, ReportButton } from "./safety-report";
+import { ReportButton } from "./safety-report";
 import { Badge, EmptyState, LoadingBlock } from "./ui";
 import { ChatDetailPanel } from "./chat-detail-panel";
 import { ChatComposer } from "./chat-composer";
@@ -42,9 +42,9 @@ export type RoomDraft = { text: string; files: RoomFile[]; pending: PendingMessa
 export type CollabRoomActions = { openAction: (key: string) => boolean; closeDetails: () => void };
 type ContextPanel = { title: string; content: ReactNode };
 
-export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, contextPanel, onCloseContext, draft, onDraft, onReady }: {
+export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, notice, contextPanel, onCloseContext, onOpenContext, draft, onDraft, onReady }: {
   offer: Offer; side: "business" | "creator"; csrf: string; onChanged?: () => Promise<void>; actionRef?: Ref<CollabRoomActions>;
-  intro?: ReactNode; contextPanel?: ContextPanel; onCloseContext?: () => void; draft?: RoomDraft; onDraft?: (draft: RoomDraft) => void; onReady?: (id: string) => void;
+  intro?: ReactNode; notice?: ReactNode; contextPanel?: ContextPanel; onCloseContext?: () => void; onOpenContext?: () => void; draft?: RoomDraft; onDraft?: (draft: RoomDraft) => void; onReady?: (id: string) => void;
 }) {
   const [room, setRoom] = useState<Room>();
   const [text, setText] = useState(draft?.text || "");
@@ -70,14 +70,14 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   const roomRef = useRef<Room | undefined>(undefined);
   const changedRef = useRef(onChanged);
   const draftRef = useRef(onDraft);
-  const onCloseContextRef = useRef(onCloseContext);
+  const onOpenContextRef = useRef(onOpenContext);
   const activeRef = useRef(true);
   const loadingRef = useRef(false);
   const mutationVersion = useRef(0);
   const currentDraft = useRef<RoomDraft>({ text, files, pending });
   const prefix = side === "business" ? "business" : "matching";
   const endpoint = prefix + "/offers/" + offer.id + "/room/";
-  useEffect(() => { roomRef.current = room; changedRef.current = onChanged; draftRef.current = onDraft; onCloseContextRef.current = onCloseContext; });
+  useEffect(() => { roomRef.current = room; changedRef.current = onChanged; draftRef.current = onDraft; onOpenContextRef.current = onOpenContext; });
   useEffect(() => { activeRef.current = true; return () => { activeRef.current = false; }; }, []);
   useEffect(() => { currentDraft.current = { text, files, pending }; draftRef.current?.(currentDraft.current); }, [text, files, pending]);
   useEffect(() => {
@@ -180,7 +180,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
   function openDetail(key: string, id: number | null = null) { guardNavigation(() => openDetailUnchecked(key, id)); }
   function openDetailUnchecked(key: string, id: number | null) {
     if (actingRef.current) return;
-    onCloseContextRef.current?.(); setTarget(id); setForm(key); setError("");
+    onOpenContextRef.current?.(); setTarget(id); setForm(key === "manage" || key === "overview" ? "" : key); setError("");
   }
   useImperativeHandle(actionRef, () => ({
     closeDetails() { if (!actingRef.current) setForm(""); },
@@ -276,6 +276,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
     : target && ["review", "submission"].includes(form) ? { ...room, brief: null, submissions: room.submissions.filter(item => item.id === target), publication: null, settlement: null } : room;
   return <section className="collab-room chat-room" aria-label="채팅방">
     <div className="chat-conversation">
+      {notice}
       {!live ? <p className="chat-connection" role="status">연결을 복구하고 있습니다. 대화는 자동으로 다시 불러옵니다.</p> : null}
       {error && !form ? <div role="alert" className="notice chat-error">{error}</div> : null}
       <div className="room-messages ph-no-capture" ref={scrollRef} aria-label="대화 내역" onScroll={() => {
@@ -295,7 +296,8 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
         sending={sending} pending={!!pending} uploading={uploading} error={sendError} onClearError={() => setSendError("")}
         files={files} onAttach={file => void uploadFile(file)} onRemove={id => setFiles(previous => previous.filter(file => file.id !== id))} />
     </div>
-    {form ? <ChatDetailPanel busy={busy} key={form} title={ACTION_LABELS[form] || "협업 도구"} onClose={() => { if (!busy) { setForm(""); setError(""); } }}>
+    {form || contextPanel ? <ChatDetailPanel busy={busy} title="협업 관리" onClose={() => { if (!busy) { setForm(""); setError(""); onCloseContext?.(); } }}>
+      {form ? <div className="management-subheading"><button className="button quiet" type="button" disabled={busy} onClick={() => guardNavigation(() => { setForm(""); setError(""); })}>← 전체 현황</button><h3>{ACTION_LABELS[form] || "협업 상세"}</h3></div> : null}
       {error ? <div role="alert" className="notice">{error}</div> : null}
       {form === "share_brief" ? <BriefForm busy={busy} onSubmit={data => void act("share_brief", data)} /> : null}
       {form === "submit_plan" || form === "submit_draft" ? <SubmitForm key={form} kind={form === "submit_plan" ? "PLAN" : "DRAFT"} busy={busy} onSubmit={data => void act("submit_work", { kind: form === "submit_plan" ? "PLAN" : "DRAFT", ...data })} /> : null}
@@ -309,8 +311,17 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, con
         {form === "overview" ? <div className="chat-tool-actions">{room.actions.filter(action => ACTION_LABELS[action]).map(action => <button type="button" className="button quiet" key={action} disabled={busy} onClick={() => openDetail(action, action === "review" ? reviewTarget(room)?.id ?? null : null)}>{ACTION_LABELS[action]}</button>)}</div> : null}
         {form === "overview" && !room.brief && !room.submissions.length && !room.publication && !room.settlement ? <EmptyState title="협업 기록이 쌓이는 공간이에요" description="최종 조건을 확정하면 가이드 전달과 제작을 시작할 수 있습니다." /> : null}
       </> : null}
-      {form === "manage" ? <><ol className="stepper" aria-label="진행 단계">{STEPS.map((step, index) => <li key={step.key} className={index < stepIndex ? "done" : index === stepIndex ? "current" : ""}>{step.label}</li>)}</ol><ReportButton offerId={offer.id} side={side} csrf={csrf} /><BlockButton offerId={offer.id} side={side} csrf={csrf} /></> : null}
-    </ChatDetailPanel> : contextPanel ? <ChatDetailPanel title={contextPanel.title} onClose={() => onCloseContext?.()}>{contextPanel.content}</ChatDetailPanel> : null}
+      {!form ? <>
+        {contextPanel?.content}
+        <section className="management-section"><h3>제작·진행</h3>
+          <ol className="stepper" aria-label="진행 단계">{STEPS.map((step, index) => <li key={step.key} className={index < stepIndex ? "done" : index === stepIndex ? "current" : ""} aria-current={index === stepIndex ? "step" : undefined}>{step.label}</li>)}</ol>
+          <div className="chat-tool-actions">{room.actions.filter(action => ACTION_LABELS[action]).map(action => <button type="button" className="button quiet" key={action} disabled={busy} onClick={() => openDetail(action, action === "review" ? reviewTarget(room)?.id ?? null : null)}>{ACTION_LABELS[action]}</button>)}</div>
+          <RoomState room={room} side={side} busy={busy} onAct={act} expanded />
+          {!room.brief && !room.submissions.length && !room.publication && !room.settlement ? <p className="small-muted">제작이 시작되면 가이드와 제출·검수 기록이 여기에 표시됩니다.</p> : null}
+        </section>
+        <section className="management-section"><h3>문의·신고</h3><ReportButton offerId={offer.id} side={side} csrf={csrf} /></section>
+      </> : null}
+    </ChatDetailPanel> : null}
   </section>;
 }
 
