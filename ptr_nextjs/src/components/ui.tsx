@@ -45,13 +45,14 @@ export function Modal({ title, onClose, children, variant = "center", busy = fal
   const dialog = useDialog(!panel);
   const protection = useFormProtection(title, busy, dirty, onSaveDraft);
   const close = () => protection.request(onClose);
-  useEffect(() => { if (!panel) return; panel.setEditing(true); return () => panel.setEditing(false); }, [panel?.setEditing]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!panel?.host) return;
     const origin = document.activeElement as HTMLElement | null;
     const frame = requestAnimationFrame(() => panel.host?.querySelector<HTMLElement>(".panel-subview button")?.focus({ preventScroll: true }));
     return () => { cancelAnimationFrame(frame); requestAnimationFrame(() => { if (origin?.isConnected) origin.focus({ preventScroll: true }); }); };
   }, [panel?.host]);
+  // Remove inert before the next paint, so restoring focus also works in Firefox.
+  useLayoutEffect(() => { if (!panel) return; panel.setEditing(true); return () => panel.setEditing(false); }, [panel?.setEditing]);
   if (panel) return panel.host ? createPortal(<><div className="panel-subview" role="region" aria-label={title} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}>
     <div className="chat-detail-heading"><button type="button" className="button quiet" disabled={busy} onClick={close}>← 뒤로</button><h2>{title}</h2></div>
     <div className="chat-tool-body ph-no-capture" ref={protection.root}>{children}</div>
