@@ -105,6 +105,7 @@ test("chat start card replaces the empty conversation prompt", async ({ page }) 
 
   await expect(page.locator(".chat-offer-summary")).toBeVisible();
   await expect(page.getByText("여기서 대화를 시작하세요")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("chat next action doesn't repeat its button label", async ({ page }) => {
