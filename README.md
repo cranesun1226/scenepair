@@ -15,6 +15,8 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 `just up`·`just stop`으로 개발 서비스를 켜고 끈다. `just check`는 백엔드·프런트엔드 검사와 테스트, production build를 실행한다.
 
+`.env.example`에 항목이 추가되면 기존 `.env`의 값을 보존하며 누락된 항목만 반영한다. 운영 비밀값을 로컬로 복사하지 않는다. 환경 값을 수정한 뒤에는 `just up`으로 컨테이너를 다시 만들고 이미지를 빌드한다. `just restart`는 변경된 환경 값을 반영하지 않는다. 광고주 시청자 분석은 로컬도 `ADVERTISER_AUDIENCE_ENABLED=false`가 기본이며, 해당 기능을 검증할 때만 켠 뒤 검증 후 원래 값으로 돌린다.
+
 ## 로컬 QA
 
 `just qa-seed`는 `qa-local-*` 사용자 여섯 명과 역할별 시나리오를 준비한다. 처음 실행하면 저장소 루트의 `.qa-password`에 전용 비밀번호가 생성된다. 로컬 터미널에서만 확인하고 채팅이나 화면 캡처에 붙여 넣지 않는다.

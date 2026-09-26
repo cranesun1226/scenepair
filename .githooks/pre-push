@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    if [[ "$remote_ref" = refs/heads/main ]]; then
+        echo 'main 직접 push는 금지합니다. 작업 브랜치의 PR을 merge commit으로 병합하세요.' >&2
+        exit 1
+    fi
+done
