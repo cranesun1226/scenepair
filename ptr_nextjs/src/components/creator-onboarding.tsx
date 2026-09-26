@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedChanges } from "./use-unsaved-changes";
 import { useEffect, useState } from "react";
 import { channelTitle, type Channel } from "@/lib/creator-api";
 import { onboardingProfileReady } from "@/lib/creator-onboarding";
@@ -21,6 +22,7 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
   onLogout: () => void;
 }) {
   const [prices, setPrices] = useState<Record<string, string>>({});
+  const [savedPrices, setSavedPrices] = useState<Record<string, string>>({});
   const [profileChannelId, setProfileChannelId] = useState("");
   const [profileRetry, setProfileRetry] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -29,6 +31,8 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
   const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
   const [analyticsConsented, setAnalyticsConsented] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
+
+  const protection = useUnsavedChanges(!loading && (JSON.stringify(prices) !== JSON.stringify(savedPrices) || consentChecked), saving);
 
   // 기존 확정가가 있으면(노출 중단·구 조건) 미리 채워 바로 저장할 수 있게 한다.
   useEffect(() => {
@@ -42,7 +46,8 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
     void matchingApi<{ profile: Collaboration }>(`matching/channels/${channelId}/profile/`, undefined, undefined, controller.signal)
       .then(result => {
         if (!controller.signal.aborted) {
-          setPrices(Object.fromEntries(Object.entries(result.profile.prices || {}).map(([code, amount]) => [code, String(amount)])));
+          const values = Object.fromEntries(Object.entries(result.profile.prices || {}).map(([code, amount]) => [code, String(amount)]));
+          setPrices(values); setSavedPrices(values);
           setAnalyticsEnabled(result.profile.analytics_enabled);
           setAnalyticsConsented(result.profile.analytics_consented);
           setConsentChecked(false);
@@ -64,6 +69,7 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
     setSaving(true); setError("");
     try {
       await matchingApi(`matching/channels/${channelId}/profile/save/`, csrf, { prices: payload, analytics_consent: analyticsEnabled && consentChecked });
+      setSavedPrices({ ...prices }); setConsentChecked(false);
       await onSaved();
     } catch (e) { setError((e as Error).message); }
     finally { setSaving(false); }
@@ -86,7 +92,8 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
             {analyticsEnabled && !analyticsConsented ? <label className="consent analytics-optin"><input type="checkbox" className="check" checked={consentChecked} onChange={event => setConsentChecked(event.target.checked)} /><span>인증된 광고주가 최근 성과와 90일 연령·성별·국가별 집계 통계를 탐색과 제안에서 확인하는 데 동의합니다. 협업 설정에서 언제든 중단할 수 있습니다.</span></label> : null}
             <button className="button primary enrollment-primary" type="submit" disabled={saving || busy}>{saving ? "저장 중…" : "조건 저장하고 캠페인 둘러보기"}</button>
           </form>}
-      <GateAccountActions csrf={csrf} busy={busy || saving} onLogout={onLogout} />
+      {protection.dialog}
+      <GateAccountActions csrf={csrf} busy={busy || saving} onLogout={() => protection.request(onLogout)} />
     </div>
   </EnrollmentLayout>;
 }
