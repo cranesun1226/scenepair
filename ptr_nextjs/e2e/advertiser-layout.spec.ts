@@ -45,25 +45,28 @@ test("advertiser chat keeps its composer at the bottom within an 800px conversat
   await openChat(page, "QA 조건 협의 · 양측 승인");
   for (const width of [1440, 921, 920, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    const sizes = await page.evaluate(() => {
-      const main = document.querySelector(".chat-main")!.getBoundingClientRect();
-      const composer = document.querySelector(".chat-main .room-composer")!.getBoundingClientRect();
-      const header = document.querySelector(".chat-main-header")!.getBoundingClientRect();
-      const next = document.querySelector(".workspace-next-action")!.getBoundingClientRect();
-      return {
-        main: { left: main.left, right: main.right },
-        composer: { left: composer.left, right: composer.right, width: composer.width, bottom: composer.bottom },
-        header: { left: header.left },
-        next: { left: next.left },
-        overflow: document.documentElement.scrollWidth - innerWidth,
-      };
-    });
-    expect(sizes.overflow).toBeLessThanOrEqual(1);
-    expect(sizes.composer.width).toBeLessThanOrEqual(800);
-    expect(Math.abs(sizes.header.left - sizes.next.left)).toBeLessThanOrEqual(1);
-    expect(sizes.composer.left).toBeGreaterThanOrEqual(sizes.main.left);
-    expect(sizes.composer.right).toBeLessThanOrEqual(sizes.main.right);
-    expect(sizes.composer.bottom).toBeGreaterThan(850);
+    // visualViewport의 resize가 반영된 다음 프레임까지 기다린다.
+    await expect(async () => {
+      const sizes = await page.evaluate(() => {
+        const main = document.querySelector(".chat-main")!.getBoundingClientRect();
+        const composer = document.querySelector(".chat-main .room-composer")!.getBoundingClientRect();
+        const header = document.querySelector(".chat-main-header")!.getBoundingClientRect();
+        const next = document.querySelector(".workspace-next-action")!.getBoundingClientRect();
+        return {
+          main: { left: main.left, right: main.right },
+          composer: { left: composer.left, right: composer.right, width: composer.width, bottom: composer.bottom },
+          header: { left: header.left },
+          next: { left: next.left },
+          overflow: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      expect(sizes.overflow).toBeLessThanOrEqual(1);
+      expect(sizes.composer.width).toBeLessThanOrEqual(800);
+      expect(Math.abs(sizes.header.left - sizes.next.left)).toBeLessThanOrEqual(1);
+      expect(sizes.composer.left).toBeGreaterThanOrEqual(sizes.main.left);
+      expect(sizes.composer.right).toBeLessThanOrEqual(sizes.main.right);
+      expect(sizes.composer.bottom).toBeGreaterThan(850);
+    }).toPass({ timeout: 3000 });
   }
 });
 

@@ -221,7 +221,9 @@ test("advertiser and creator exchange a negotiation message", async ({ browser }
   await businessLogin(advertiser);
   await openChat(advertiser, "QA 조건 협의 · 양측 승인");
   await advertiser.getByRole("textbox", { name: "메시지 입력" }).fill("E2E 협의 확인");
-  await advertiser.getByRole("button", { name: "메시지 보내기" }).click();
+  await advertiser.getByRole("textbox", { name: "메시지 입력" }).press("Enter");
+  await expect(advertiser.getByRole("textbox", { name: "메시지 입력" })).toHaveValue("");
+  await expect(advertiser.getByRole("textbox", { name: "메시지 입력" })).toBeFocused();
   await expect(advertiser.locator(".chat-main")).toContainText("E2E 협의 확인");
 
   const creator = await browser.newPage();
@@ -229,7 +231,9 @@ test("advertiser and creator exchange a negotiation message", async ({ browser }
   await openChat(creator, "QA 조건 협의 · 양측 승인");
   await expect(creator.locator(".chat-main")).toContainText("E2E 협의 확인");
   await creator.getByRole("textbox", { name: "메시지 입력" }).fill("E2E 조건 확인 완료");
-  await creator.getByRole("button", { name: "메시지 보내기" }).click();
+  await creator.getByRole("textbox", { name: "메시지 입력" }).press("Enter");
+  await expect(creator.getByRole("textbox", { name: "메시지 입력" })).toHaveValue("");
+  await expect(creator.getByRole("textbox", { name: "메시지 입력" })).toBeFocused();
   await expect(creator.locator(".chat-main")).toContainText("E2E 조건 확인 완료");
   await expect(advertiser.locator(".chat-main")).toContainText("E2E 조건 확인 완료");
   await advertiser.close();
