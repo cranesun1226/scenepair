@@ -7,8 +7,9 @@ import { ChatIcon } from "./chat-icon";
 import { useDialog } from "./use-dialog";
 
 /** 넓은 화면에서는 대화와 나란히, 좁은 화면에서는 포커스를 제한하는 전체 시트. */
-export function ChatDetailPanel({ title, onClose, children, busy = false }: { title: string; onClose: () => void; children: ReactNode; busy?: boolean }) {
-  const protection = useFormProtection(title, busy);
+export function ChatDetailPanel({ title, onClose, children, busy = false, formKey = title }: { title: string; onClose: () => void; children: ReactNode; busy?: boolean; formKey?: string }) {
+  // 저장·화면 전환으로 폼이 바뀔 때만 초기화한다. 크기 변경은 작성 상태를 유지한다.
+  const protection = useFormProtection(formKey, busy);
   const close = () => guardNavigation(onClose);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [editing, setEditing] = useState(false);

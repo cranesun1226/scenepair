@@ -296,7 +296,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
         sending={sending} pending={!!pending} uploading={uploading} error={sendError} onClearError={() => setSendError("")}
         files={files} onAttach={file => void uploadFile(file)} onRemove={id => setFiles(previous => previous.filter(file => file.id !== id))} />
     </div>
-    {form || contextPanel ? <ChatDetailPanel busy={busy} title="협업 관리" onClose={() => { if (!busy) { setForm(""); setError(""); onCloseContext?.(); } }}>
+    {form || contextPanel ? <ChatDetailPanel busy={busy} title="협업 관리" formKey={`${offer.id}:${form}:${target ?? ""}`} onClose={() => { if (!busy) { setForm(""); setError(""); onCloseContext?.(); } }}>
       {form ? <div className="management-subheading"><button className="button quiet" type="button" disabled={busy} onClick={() => guardNavigation(() => { setForm(""); setError(""); })}>← 전체 현황</button><h3>{ACTION_LABELS[form] || "협업 상세"}</h3></div> : null}
       {error ? <div role="alert" className="notice">{error}</div> : null}
       {form === "share_brief" ? <BriefForm busy={busy} onSubmit={data => void act("share_brief", data)} /> : null}
