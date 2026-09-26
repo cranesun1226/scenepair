@@ -48,6 +48,7 @@
 .discovery-description { margin: 7px 0 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
 .discovery-price, .discovery-metric { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .discovery-price > strong { font-size: 17px; font-weight: 650; letter-spacing: -.35px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.discovery-amount { white-space: nowrap; }
 .discovery-type { width: fit-content; font-size: 11px; line-height: 1.4; color: var(--muted); border-radius: 4px; padding: 3px 6px; background: var(--neutral-soft); }
 .discovery-price small, .discovery-metric span, .discovery-metric small { color: var(--muted); font-size: 11px; }
 .discovery-metric strong { font-size: 14px; font-weight: 600; }
