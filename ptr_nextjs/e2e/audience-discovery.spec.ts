@@ -128,6 +128,7 @@ test("creator channel handles narrow screens and missing analytics", async ({ pa
   await page.getByRole("button", { name: "채널 관리" }).click();
   const manager = page.getByRole("dialog", { name: "채널 관리" });
   await expect(manager.getByText("수집 중단 · 저장 데이터 삭제됨")).toBeVisible();
+  await manager.locator("summary").filter({ hasText: "데이터·연결 관리" }).click();
   await expect(manager.getByText("제안 기록이 있어 연결 해제 불가")).toBeVisible();
   await manager.screenshot({ path: "/private/tmp/porturun-creator-reconnect-mobile.png" });
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

@@ -30,7 +30,7 @@ test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화�
     await page.setViewportSize({ width, height: 844 });
     const expectedFrameWidth = Math.min(1120, width - (width >= 921 ? 248 : 0));
     const expectedInset = width >= 921 ? 40 : width >= 640 ? 24 : 16;
-    const expectedTop = width >= 921 ? 40 : 24;
+    const expectedTop = width >= 921 ? 40 : width >= 768 ? 24 : 16;
 
     await page.goto(`${creatorUrl}/?tab=workspace`);
     await expect(page.locator(".chat-overview > .section-header")).toBeVisible();

@@ -192,7 +192,8 @@ test("lost first-message response retries the same inquiry and message", async (
 
 test("business logo upload appears on creator discovery and can be removed", async ({ page }) => {
   await businessLogin(page);
-  await page.goto(`${businessUrl}/?tab=company`);
+  await page.goto(`${businessUrl}/?tab=company&companyTab=info`);
+  await page.getByRole("button", { name: "정보 수정", exact: true }).click();
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aY9sAAAAASUVORK5CYII=", "base64");
   await page.getByLabel("기업 로고 파일").setInputFiles({ name: "qa-logo.png", mimeType: "image/png", buffer: png });
   await expect(page.locator(".business-logo-editor img")).toHaveCount(1);
@@ -202,7 +203,8 @@ test("business logo upload appears on creator discovery and can be removed", asy
   const logo = page.locator(".company-row .discovery-avatar img");
   await expect(logo).toHaveCount(1);
   await expect.poll(() => logo.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-  await page.goto(`${businessUrl}/?tab=company`);
+  await page.goto(`${businessUrl}/?tab=company&companyTab=info`);
+  await page.getByRole("button", { name: "정보 수정", exact: true }).click();
   await page.getByRole("button", { name: "로고 삭제" }).click();
   await expect(page.locator(".business-logo-editor img")).toHaveCount(0);
 });

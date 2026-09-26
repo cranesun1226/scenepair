@@ -113,12 +113,13 @@ test("mobile advertiser campaign form and channel list", async ({ page }) => {
   await page.getByRole("button", { name: "+ 새 의뢰" }).click();
   const form = page.getByRole("dialog", { name: "새 의뢰" });
   await form.getByRole("textbox", { name: "브랜드·제품" }).fill("모바일 작성 확인");
-  await form.getByRole("button", { name: "다음" }).click();
-  await expect(form.getByRole("progressbar", { name: "의뢰 작성 단계" })).toHaveAttribute("aria-valuenow", "2");
+  await form.getByRole("button", { name: /2\. 목표/ }).click();
+  await expect(form.getByRole("button", { name: /2\. 목표/ })).toHaveAttribute("aria-expanded", "true");
   await form.locator("#campaign-objective").click();
   await form.getByRole("option", { name: "브랜드·제품 인지도" }).click();
   await expectNoHorizontalOverflow(page);
   await form.getByRole("button", { name: "닫기" }).first().click();
+  await page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true }).getByRole("button", { name: "변경 버리기" }).click();
 
   await openMenu(page);
   await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "탐색" }).click();

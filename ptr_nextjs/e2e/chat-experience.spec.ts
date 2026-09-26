@@ -146,6 +146,7 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
   await expect(dialog).toHaveAttribute("aria-modal", "true");
   await expect(note).toHaveValue("작성 중인 제작 설명");
   await dialog.press("Escape");
+  await page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true }).getByRole("button", { name: "변경 버리기" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(action).toBeFocused();
   await page.getByRole("button", { name: "대화 더보기" }).click();

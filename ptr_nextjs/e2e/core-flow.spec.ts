@@ -27,18 +27,19 @@ test("advertiser creates a campaign and sends a direct proposal", async ({ page 
   await page.getByRole("button", { name: "+ 새 의뢰" }).click();
   const form = page.getByRole("dialog", { name: "새 의뢰" });
   await form.getByRole("textbox", { name: "브랜드·제품" }).fill("QA E2E 브랜드");
-  await form.getByRole("button", { name: "다음" }).click();
+  await form.getByRole("button", { name: /2\. 목표/ }).click();
   await form.locator("#campaign-objective").click();
   await form.getByRole("option", { name: "브랜드·제품 인지도" }).click();
   await form.locator("#campaign-ppl-type").click();
   await form.getByRole("option", { name: "기획 PPL" }).click();
   await form.getByRole("radiogroup", { name: "희망 일정" }).getByRole("radio", { name: "협의" }).click();
-  await form.getByRole("button", { name: "다음" }).click();
-  await form.getByRole("spinbutton", { name: "최소 총예산" }).fill("700000");
-  await form.getByRole("spinbutton", { name: "최대 총예산" }).fill("1500000");
-  await form.getByRole("button", { name: "다음" }).click();
+  await form.getByRole("button", { name: /3\. 예산/ }).click();
+  await form.getByLabel("최소 총예산 (원)", { exact: true }).fill("700000");
+  await form.getByLabel("최대 총예산 (원)", { exact: true }).fill("1500000");
+  await form.getByRole("button", { name: /4\. 산출물/ }).click();
   await form.getByRole("textbox", { name: "산출물·필수 메시지" }).fill("QA 기획 PPL 영상 1건");
-  await form.getByRole("button", { name: "매칭 요청 접수" }).click();
+  await form.getByRole("button", { name: "공개 전 확인", exact: true }).click();
+  await form.getByRole("button", { name: "캠페인 공개", exact: true }).click();
   await expect(page.locator(".console-main")).toContainText("캠페인을 공개했습니다");
   const campaignId = new URL(page.url()).searchParams.get("request");
   expect(campaignId).toBeTruthy();
@@ -195,8 +196,9 @@ test("creator starts a company inquiry and shares terms in chat", async ({ page 
 test("advertiser website changes wait for review before the directory link changes", async ({ page }) => {
   await businessLogin(page);
   await page.goto(`${businessUrl}/?tab=company&companyTab=info`);
-  await page.getByRole("textbox", { name: "광고주 사이트 URL" }).fill("https://example.test/updated");
-  await page.getByRole("button", { name: "광고주 저장" }).click();
+  await page.getByRole("button", { name: "정보 수정", exact: true }).click();
+  await page.getByRole("textbox", { name: "광고주 사이트", exact: true }).fill("https://example.test/updated");
+  await page.getByRole("button", { name: "변경 저장", exact: true }).click();
   await expect(page.locator(".console-main")).toContainText("새 사이트 주소는 운영진 확인 후 탐색 목록에 반영됩니다");
   await expect(page.locator(".console-main")).toContainText("현재 공개 주소: https://example.test/qa");
   await expect(page.locator(".console-main")).toContainText("변경 검토 중: https://example.test/updated");
