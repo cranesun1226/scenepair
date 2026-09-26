@@ -16,7 +16,6 @@ from creators.models import Channel, CreatorProfile, MetricSnapshot, Video
 from matching.audience import CONSENT_VERSION, replace_audience_slices
 from matching.constants import PPL_TYPE_ORDER
 from matching.models import (
-    Block,
     Brief,
     BusinessAccount,
     Campaign,
@@ -115,7 +114,6 @@ class Command(BaseCommand):
         Notification.objects.filter(user__in=users.values()).delete()
         QuickPhrase.objects.filter(user__in=users.values()).delete()
         Report.objects.filter(reporter__in=users.values()).delete()
-        Block.objects.filter(user__in=users.values()).delete()
         WithdrawalRecord.objects.filter(user__in=users.values()).delete()
 
     def _business(self, user, name, approved, now):
@@ -377,7 +375,6 @@ class Command(BaseCommand):
             offer=report_offer, reason=Report.Reason.SPAM,
             detail="로컬 QA 신고 검토 예시", status=Report.Status.PENDING,
         )
-        Block.objects.create(user=creator_user, blocked_user=users["business_pending"])
 
         Notification.objects.create(
             user=creator_user, surface="creator", text="QA 협업 제안이 도착했습니다."

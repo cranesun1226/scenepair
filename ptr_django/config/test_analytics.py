@@ -269,19 +269,9 @@ class HookFiringTests(TestCase):
     def test_publish_campaign_fires_with_budget_props(self):
         fake = FakeClient()
         with patch.object(analytics, "_client", fake):
-            response = self.brand.post(
-                f"/api/business/campaigns/{self.campaign.pk}/publish/",
-                json.dumps({"publish": True}),
-                content_type="application/json",
-            )
-        self.assertEqual(response.status_code, 200)
-        names = [event for event, _ in fake.captures]
-        self.assertIn("campaign_published", names)
-        props = fake.captures[names.index("campaign_published")][1]["properties"]
-        self.assertEqual(props["campaign_id"], str(self.campaign.pk))
-        self.assertEqual(props["budget_min"], 1000000)
-        self.assertEqual(props["surface"], "advertiser")
-        self.assertEqual(props["role"], "business")
+            response = self.brand.post(f"/api/business/campaigns/{self.campaign.pk}/publish/", json.dumps({"publish": True}), content_type="application/json")
+        self.assertEqual(response.status_code, 410)
+        self.assertEqual(fake.captures, [])
 
     def test_decline_fires_without_consent_cookie(self):
         fake = FakeClient()

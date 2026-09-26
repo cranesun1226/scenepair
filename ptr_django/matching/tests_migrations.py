@@ -52,6 +52,7 @@ class RollingMigrationTests(TransactionTestCase):
             ).pk)
 
             executor = MigrationExecutor(connection)
+            executor = MigrationExecutor(connection)
             executor.migrate(latest)
             new = executor.loader.project_state(latest).apps
             NewProfile = new.get_model('matching', 'CollaborationProfile')
@@ -87,6 +88,7 @@ class RollingMigrationTests(TransactionTestCase):
                 campaign_id=campaign.pk, channel_id=channel.pk, proposed_fee=150000, creator_fee=170000,
                 expires_at=timezone.now() + timedelta(days=14),
             )
+            executor = MigrationExecutor(connection)
             executor = MigrationExecutor(connection)
             executor.migrate(latest)
             new = executor.loader.project_state(latest).apps
@@ -129,5 +131,45 @@ class RollingMigrationTests(TransactionTestCase):
             with self.assertRaises(IntegrityError), transaction.atomic():
                 OldOffer.objects.create(campaign_id=private_campaign.pk, channel_id=channel.pk,
                                         source="BUSINESS_SOURCED", expires_at=timezone.now())
+        finally:
+            MigrationExecutor(connection).migrate(latest)
+
+
+@skipUnless(connection.vendor == "postgresql", "운영 PostgreSQL 호환성 검증")
+class DirectoryRegistrationMigrationTests(TransactionTestCase):
+    def test_backfill_preserves_registration_and_only_restores_submitted_campaigns(self):
+        executor = MigrationExecutor(connection)
+        latest = executor.loader.graph.leaf_nodes()
+        before = [("matching", "0035_remove_report_report_needs_context_and_more")]
+        now = timezone.now()
+        try:
+            executor.migrate(before)
+            old = executor.loader.project_state(before).apps
+            User = old.get_model("auth", "User")
+            Business = old.get_model("matching", "BusinessAccount")
+            Campaign = old.get_model("matching", "Campaign")
+            Log = old.get_model("matching", "OperationLog")
+            Profile = old.get_model("matching", "CollaborationProfile")
+            Channel = old.get_model("creators", "Channel")
+            approved = Business.objects.create(user=User.objects.create(username="approval-policy"), status="NEEDS_INFO")
+            Log.objects.create(business=approved, action="광고주 검수: REVIEW_APPROVED")
+            pending = Business.objects.create(user=User.objects.create(username="pending-policy"), status="WAITLIST")
+            channel = Channel.objects.create(user=User.objects.create(username="hidden-policy"), status="REAUTH_REQUIRED", next_sync_at=now)
+            profile = Profile.objects.create(channel=channel, onboarded_at=now, discovery_paused_at=now)
+            campaign_ids = {}
+            for origin, mode, status in [("BUSINESS", "DIRECT", "RECEIVED"), ("BUSINESS", "DIRECT", "DRAFT"), ("BUSINESS", "DIRECT", "NEEDS_INFO"), ("BUSINESS", "DIRECT", "CLOSED"), ("BUSINESS", "OPERATOR", "RECEIVED"), ("PITCH", "DIRECT", "RECEIVED")]:
+                campaign_ids[(origin, mode, status)] = Campaign.objects.create(business=approved, origin=origin, mode=mode, status=status, budget_min=100000, budget_max=200000).pk
+            executor = MigrationExecutor(connection)
+            executor.migrate(latest)
+            new = executor.loader.project_state(latest).apps
+            Business = new.get_model("matching", "BusinessAccount")
+            self.assertIsNotNone(Business.objects.get(pk=approved.pk).directory_registered_at)
+            self.assertIsNone(Business.objects.get(pk=pending.pk).directory_registered_at)
+            migrated = new.get_model("matching", "CollaborationProfile").objects.get(pk=profile.pk)
+            self.assertEqual(migrated.onboarded_at, now)
+            self.assertIsNone(migrated.discovery_paused_at)
+            for key, pk in campaign_ids.items():
+                published = new.get_model("matching", "Campaign").objects.get(pk=pk).published_at
+                self.assertEqual(published is not None, key == ("BUSINESS", "DIRECT", "RECEIVED"))
         finally:
             MigrationExecutor(connection).migrate(latest)

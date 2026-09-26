@@ -206,7 +206,7 @@ class InquiryTests(TestCase):
             self.business.get(
                 "/api/business/inquiries/resolve/", {"channel_id": str(self.channel.pk)}
             ).status_code,
-            400,
+            200,
         )
 
     def test_conversion_keeps_messages_files_read_and_pin_and_alias(self):
@@ -313,12 +313,8 @@ class InquiryTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(str(Report.objects.get().inquiry_id), inquiry_id)
         response = self.post(self.creator, "matching/blocks/", {"inquiry_id": inquiry_id})
-        self.assertIn(response.status_code, [200, 201], response.content)
-        self.assertFalse(
-            self.business.get(f"/api/business/inquiries/{inquiry_id}/room/").json()["room"][
-                "can_send"
-            ]
-        )
+        self.assertEqual(response.status_code, 410, response.content)
+        self.assertNotIn("차단", self.business.get(f"/api/business/inquiries/{inquiry_id}/room/").json()["room"]["send_block_reason"])
 
     def test_general_inquiry_report_is_valid_and_deduplicated(self):
         sent, _ = self.start()

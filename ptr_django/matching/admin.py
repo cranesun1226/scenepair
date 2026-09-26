@@ -25,7 +25,6 @@ from config.admin_mixins import (
 from config.analytics import capture_event, current_analytics_id
 
 from .models import (
-    Block,
     Brief,
     BusinessAccount,
     BusinessAuthAttempt,
@@ -164,7 +163,7 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
                 "fields": ["status", "review_note", "reviewed_by", "reviewed_at"],
             },
         ),
-        ("관련 업무", {"fields": ["campaign_count", "started_at", "updated_at"]}),
+        ("관련 업무", {"fields": ["campaign_count", "directory_registered_at", "started_at", "updated_at"]}),
     ]
     readonly_fields = [
         "user_link",
@@ -178,6 +177,7 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
         "reviewed_by",
         "reviewed_at",
         "started_at",
+        "directory_registered_at",
         "campaign_count",
         "updated_at",
     ]
@@ -1012,8 +1012,9 @@ class CollaborationAdmin(ReadOnlyAdmin):
     ]
     list_filter = [("consented_at", admin.EmptyFieldListFilter), ("analytics_consented_at", admin.EmptyFieldListFilter), "channel__status"]
     search_fields = ["channel__metadata__title"]
-    readonly_fields = [field.name for field in CollaborationProfile._meta.fields]
-    list_select_related = ["channel"]
+    fields = ["channel", "onboarded_at", "consented_at", "analytics_consent_version", "analytics_consented_at", "updated_at"]
+    readonly_fields = fields
+    list_select_related = ["channel__user"]
     inlines = [CollaborationPriceInline]
 
     def get_queryset(self, request):
@@ -1021,11 +1022,11 @@ class CollaborationAdmin(ReadOnlyAdmin):
 
     @admin.display(description="광고주 탐색")
     def discovery_status(self, obj):
+        if not obj.channel.user.is_active or not obj.onboarded_at:
+            return "미등록·탈퇴"
         if obj.channel.status != "CONNECTED":
-            return "재연결 필요"
-        if not obj.consented_at or not obj.prices.all():
-            return "조건 미등록"
-        return "숨김" if obj.discovery_paused_at else "공개"
+            return "공개 · 새 협업은 재연결 필요"
+        return "공개"
 
     @admin.display(description="유형별 확정가")
     def price_summary(self, obj):
@@ -1102,22 +1103,6 @@ class MessageAdmin(ProtectedAdmin):
         notify_room(
             obj.offer or obj.inquiry, exclude=request.user, text="포투런이 협업 대화에 새 안내를 남겼습니다."
         )
-
-
-@admin.register(Block)
-class BlockAdmin(ReadOnlyAdmin):
-    list_display = ["user_link", "blocked_user_link", "created_at"]
-    search_fields = ["user__username", "blocked_user__username"]
-    date_hierarchy = "created_at"
-    list_select_related = ["user", "blocked_user"]
-
-    @admin.display(description="차단한 회원")
-    def user_link(self, obj):
-        return admin_change_link(obj.user)
-
-    @admin.display(description="차단된 회원")
-    def blocked_user_link(self, obj):
-        return admin_change_link(obj.blocked_user)
 
 
 @admin.register(ChatPin)

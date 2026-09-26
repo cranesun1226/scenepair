@@ -33,7 +33,7 @@ class LocalQaTests(TestCase):
         self.assertEqual(MatchOffer.objects.filter(campaign__business__user__username="qa-local-business-main").count(), 17)
         self.assertEqual(set(MatchOffer.objects.values_list("status", flat=True)), set(MatchOffer.Status.values))
         self.assertEqual(Report.objects.filter(status="PENDING").count(), 1)
-        self.assertEqual(Block.objects.filter(user__username="qa-local-creator-main").count(), 1)
+        self.assertEqual(Block.objects.filter(user__username="qa-local-creator-main").count(), 0)
         self.assertEqual(
             set(MatchOffer.objects.filter(status="CONFIRMED").values_list("progress", flat=True)),
             {"BRIEF", "PRODUCTION", "REVIEW", "SCHEDULED", "LIVE", "SETTLED"},

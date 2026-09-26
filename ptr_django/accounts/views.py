@@ -24,7 +24,7 @@ from config.surfaces import host_matches_surface
 
 from . import kakao
 from .models import KakaoAttempt, KakaoIdentity
-from .services import apply_kakao_unlink, invalidate_sessions, withdraw_user
+from .services import apply_kakao_unlink, withdraw_user
 
 
 def digest(value):
@@ -379,16 +379,6 @@ def unlink(request):
 
 @account_api()
 @require_POST
-def logout_everywhere(request):
-    """해당 계정의 모든 세션을 파기하고 현재 세션도 종료한다."""
-    capture_event(request, "auth_logged_out")
-    invalidate_sessions(request.user.pk)
-    logout(request)
-    return JsonResponse({"ok": True, "unstamp_url": stamp_url(surface(request), "remove")})
-
-
-@account_api()
-@require_POST
 def withdraw(request):
     """회원 탈퇴를 즉시 확정한다. 재가입은 새 계정으로 시작한다."""
     data = body(request)
@@ -398,3 +388,9 @@ def withdraw(request):
     capture_event(request, "auth_withdrawn")
     logout(request)
     return JsonResponse({"ok": True, "unstamp_url": stamp_url(surface(request), "remove")})
+
+
+@account_api()
+@require_POST
+def removed_feature(request):
+    return JsonResponse({"error": "FEATURE_REMOVED"}, status=410)

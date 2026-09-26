@@ -80,10 +80,6 @@ def send_block_reason(offer, side):
     if not room_open(offer):
         return "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."
     if isinstance(offer, InquiryThread):
-        from .services import blocked_between
-
-        if blocked_between(offer.business.user_id, offer.channel.user_id):
-            return "차단된 상대방과 대화할 수 없습니다."
         if offer.replied_at is None and offer.messages.filter(kind=Message.Kind.TEXT, side=side).exists():
             return "상대방이 답장하면 대화를 이어갈 수 있습니다."
         return ""

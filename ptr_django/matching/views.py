@@ -1,7 +1,6 @@
 """각 진입점에서 본인의 광고주·협업·제안만 읽고 변경한다."""
 
 import asyncio
-import hashlib
 import json
 import time
 import uuid
@@ -13,7 +12,6 @@ from types import SimpleNamespace
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import get_user, logout
-from django.core import signing
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import IntegrityError, close_old_connections, transaction
 from django.db.models import (
@@ -85,13 +83,11 @@ from .constants import (
 )
 from .discovery import (
     CREATOR_ORDERINGS,
-    DIRECTORY_SCAN_LIMIT,
     DISCOVER_SCAN_LIMIT,
     channel_stats,
     company_item,
     company_queryset,
     cpv_order,
-    exclude_blocked,
     fee_overlap_q,
     is_open_offer,
     open_offer_q,
@@ -101,11 +97,9 @@ from .discovery import (
     parse_page,
     parse_ppl_types,
     price_contains_q,
-    subscriber_count,
 )
 from .forms import BusinessForm, CampaignForm, clean_ppl_prices
 from .models import (
-    Block,
     BusinessAccount,
     Campaign,
     CampaignMessage,
@@ -128,10 +122,10 @@ from .services import (
     ACTIVE_CAMPAIGNS,
     SHARED_FIELDS,
     VISIBLE_OFFERS,
-    blocked_between,
     business_reputation,
     business_reputation_map,
     channel_discoverable,
+    channel_listed,
     channel_participating,
     close_dormant_pitch_shell,
     confirm_if_approved,
@@ -192,6 +186,15 @@ def surface_api(side, authenticated=True, cache_control="private, no-store"):
         return wrapped
 
     return decorator
+
+
+def removed_feature_view(side, methods=("POST",)):
+    """구 클라이언트의 상태 변경을 거부한다. 인증·CSRF는 일반 API와 같다."""
+    @surface_api(side)
+    @require_http_methods(methods)
+    def view(request, **kwargs):
+        return error("FEATURE_REMOVED", 410)
+    return view
 
 
 def form_instance(form):
@@ -502,6 +505,29 @@ def campaigns(request):
 
 
 @surface_api("business")
+@require_GET
+def campaign_options(request):
+    """문의 캠페인 선택 전용: 전체 작업공간 대신 검색·페이지 단위로 읽는다."""
+    require_verified_business(request.user)
+    limit, offset = parse_page(request.GET)
+    query = Campaign.objects.filter(business__user=request.user, mode="DIRECT", status__in=ACTIVE_CAMPAIGNS).exclude(origin="PITCH")
+    keyword = str(request.GET.get("keyword", "")).strip()[:120]
+    if keyword:
+        query = query.filter(Q(title__icontains=keyword) | Q(brand__icontains=keyword))
+    def item(campaign):
+        return {"id": str(campaign.pk), "title": campaign.title, "brand": campaign.brand, "status_label": campaign.get_status_display(), "audience": campaign.audience}
+    total = query.count()
+    rows = list(query.order_by("-created_at", "pk")[offset:offset + limit])
+    selected = None
+    if request.GET.get("selected"):
+        selected_campaign = directory_campaign(request.user, request.GET["selected"])
+        if selected_campaign.mode != "DIRECT" or selected_campaign.origin == "PITCH" or selected_campaign.status not in ACTIVE_CAMPAIGNS:
+            raise Campaign.DoesNotExist
+        selected = item(selected_campaign)
+    return JsonResponse({"campaigns": [item(row) for row in rows], "selected": selected, "total": total, "limit": limit, "offset": offset})
+
+
+@surface_api("business")
 @require_POST
 @transaction.atomic
 def save_campaign(request, campaign_id=None):
@@ -691,51 +717,12 @@ def close_campaign(request, campaign_id):
     return JsonResponse({"ok": True})
 
 
-@surface_api("business")
-@require_POST
-@transaction.atomic
-def publish_campaign(request, campaign_id):
-    require_verified_business(request.user)
-    campaign = Campaign.objects.select_for_update().get(pk=campaign_id, business__user=request.user)
-    if campaign.mode != "DIRECT":
-        raise ValidationError("직접 거래 캠페인만 공개 상태를 변경할 수 있습니다.")
-    if campaign.origin == "PITCH":
-        raise ValidationError("역제안으로 생성된 요청은 공개할 수 없습니다.")
-    if campaign.status in ["DRAFT", "NEEDS_INFO"]:
-        raise ValidationError("의뢰를 접수하면 자동으로 공개됩니다.")
-    if campaign.status in ["AGREED", "COMPLETED", "CLOSED"]:
-        raise ValidationError("조건 확정 이후에는 공개 상태를 변경할 수 없습니다.")
-    publish = body(request).get("publish")
-    if publish is True:
-        if not campaign.business.verified:
-            raise ValidationError("광고주 승인 후 캠페인을 공개할 수 있습니다.")
-        campaign.published_at = timezone.now()
-        log(request.user, "직접 거래 캠페인 공개", campaign=campaign)
-    elif publish is False:
-        campaign.published_at = None
-        log(request.user, "직접 거래 캠페인 비공개", campaign=campaign)
-    else:
-        raise ValidationError("공개 여부를 확인해 주세요.")
-    campaign.save(update_fields=["published_at"])
-    campaign.refresh_from_db()
-    if publish is True:
-        props = {
-            "campaign_id": campaign.pk,
-            "budget_min": campaign.budget_min,
-            "budget_max": campaign.budget_max,
-        }
-        if campaign.desired_ppl_type:
-            props["desired_ppl_type"] = campaign.desired_ppl_type
-        capture_event(request, "campaign_published", props)
-    else:
-        capture_event(request, "campaign_unpublished", {"campaign_id": campaign.pk})
-    return JsonResponse({"campaign": campaign_data(campaign, request.user)})
-
-
 def creator_base(channel, reputation=None):
     return {
         "channel_id": str(channel.pk),
-        "title": channel.metadata.get("title", "채널"),
+        "listed": channel_listed(channel),
+        "eligible": channel_discoverable(channel),
+        "title": channel.metadata.get("title") or "재연결이 필요한 채널",
         "youtube_id": channel.youtube_id,
         **channel_stats(channel),
         "reputation": reputation
@@ -800,54 +787,31 @@ def creator_channel_item(channel, proposal=None, reputation=None, allowed_types=
 
 
 def creator_queryset(user):
-    """차단 관계와 본인 채널을 제외한 협업 가능 채널. 유형별 확정가 보유분만 둔다."""
+    """등록된 활성 회원의 공개 채널. 연결·수집 중단은 목록에서 숨기지 않는다."""
     query = (
-        Channel.objects.select_related("collaboration")
+        Channel.objects.select_related("collaboration", "user").prefetch_related("collaboration__prices")
         .filter(
-            status="CONNECTED",
-            collaboration__consented_at__isnull=False,
-            collaboration__discovery_paused_at__isnull=True,
-            collaboration__prices__isnull=False,
+            user__is_active=True,
+            collaboration__onboarded_at__isnull=False,
         )
         .exclude(user=user)
         .distinct()
         .order_by("-collaboration__updated_at")
     )
-    return exclude_blocked(query, user)
+    return query
 
 
 def price_queryset(user):
     """광고주 탐색의 후보 확정가 행. 채널 자격은 디렉터리와 같은 기준이다."""
     query = (
-        CollaborationPrice.objects.select_related("profile__channel")
+        CollaborationPrice.objects.select_related("profile__channel__user").prefetch_related("profile__prices")
         .filter(
-            profile__channel__status="CONNECTED",
-            profile__consented_at__isnull=False,
-            profile__discovery_paused_at__isnull=True,
+            profile__channel__user__is_active=True,
+            profile__onboarded_at__isnull=False,
         )
         .exclude(profile__channel__user=user)
     )
-    return exclude_blocked(query, user, "profile__channel__user_id")
-
-
-def rank_price_rows(rows, min_subscribers, ordering):
-    """구독자 기준은 JSON 메타데이터라 파이썬 단계에서 걸러 정렬한다."""
-    ranked = list(rows)
-    if min_subscribers is not None:
-        ranked = [
-            row
-            for row in ranked
-            if (count := subscriber_count(row.profile.channel.metadata)) is not None
-            and count >= min_subscribers
-        ]
-    if ordering == "subscribers_desc":
-        ranked.sort(
-            key=lambda row: (
-                subscriber_count(row.profile.channel.metadata) is None,
-                -(subscriber_count(row.profile.channel.metadata) or 0),
-            )
-        )
-    return ranked
+    return query
 
 
 def directory_campaign(user, campaign_id):
@@ -914,9 +878,6 @@ def creator_directory(request):
         if campaign:
             inquiries = inquiries.filter(campaign=campaign)
         query = query.exclude(profile__channel_id__in=inquiries.values("channel_id"))
-    min_subscribers = parse_optional_int(
-        request.GET.get("min_subscribers"), "최소 구독자 수"
-    )
     limit, offset = parse_page(request.GET)
     query = query.order_by("-profile__updated_at", "ppl_type", "pk")
     if ordering == "fee_asc":
@@ -938,19 +899,26 @@ def creator_directory(request):
             query = query.order_by(F("_target_share").desc(nulls_last=True), "pk")
         elif ordering == "target_cpv_asc":
             query = query.order_by(F("_target_cpv").asc(nulls_last=True), "pk")
-    needs_python = min_subscribers is not None or ordering == "subscribers_desc"
-    if needs_python:
-        # 구독자 기준은 JSON 메타데이터라 파이썬에서 거른다. 전체 스캔을 막도록
-        # 후보를 상한까지만 읽는다. 상한을 넘으면 total도 상한 기준으로 센다.
-        ranked = rank_price_rows(
-            query[:DIRECTORY_SCAN_LIMIT], min_subscribers, ordering
-        )
-        total = len(ranked)
-        page = ranked[offset : offset + limit]
+    priced_total = query.count()
+    page = list(query[offset : offset + limit])
+    # 구 버전에서 조건을 삭제했던 등록자도 목록에 남긴다. 금액·유형 필터를
+    # 적용한 경우에는 미등록 조건이 해당 필터를 만족한다고 간주하지 않는다.
+    unpriced = creator_queryset(request.user).filter(collaboration__prices__isnull=True)
+    if keyword:
+        unpriced = unpriced.filter(metadata__title__icontains=keyword)
+    if request.GET.get("channel_id"):
+        unpriced = unpriced.filter(pk=request.GET["channel_id"])
+    if str(request.GET.get("hide_contacted", "")).lower() in ["1", "true"]:
+        unpriced = unpriced.exclude(pk__in=contacted.values("channel_id")).exclude(pk__in=inquiries.values("channel_id"))
+    if fee_min is not None or fee_max is not None or ppl_types or ages:
+        empty_total, empty_page = 0, []
     else:
-        total = query.count()
-        page = list(query[offset : offset + limit])
+        empty_total = unpriced.count()
+        empty_offset = max(0, offset - priced_total)
+        empty_page = list(unpriced[empty_offset:empty_offset + limit - len(page)]) if empty_total and offset + limit > priced_total else []
+    total = priced_total + empty_total
     channels = {row.profile.channel.pk: row.profile.channel for row in page}
+    channels.update({channel.pk: channel for channel in empty_page})
     mine = own_proposals(campaign, list(channels.values()))
     reputations = creator_reputation_map(list(channels.values()))
     contacts = directory_contacts(request, "business", campaign, channel_ids=list(channels))
@@ -963,7 +931,7 @@ def creator_directory(request):
                     reputations.get(row.profile.channel.pk),
                 ), "contact_thread": contacts.get(str(row.profile.channel.pk)), "target_share": getattr(row, "_target_share", None), "target_cpv": getattr(row, "_target_cpv", None)}
                 for row in page
-            ],
+            ] + [{**creator_base(channel, reputations.get(channel.pk)), "ppl_type": "", "ppl_type_label": "조건 재등록 필요", "price": None, "avg_views": channel.avg_views, "cpv": None, "my_proposal": proposal_item(mine.get(channel.pk)), "contact_thread": contacts.get(str(channel.pk))} for channel in empty_page],
             "analytics_enabled": settings.ADVERTISER_AUDIENCE_ENABLED,
             "total": total,
             "limit": limit,
@@ -998,9 +966,10 @@ def creator_channel_directory(request):
     cheapest_price = matching_prices.filter(
         profile__channel_id=OuterRef("pk")
     ).order_by("amount", "pk").values("amount")[:1]
-    query = creator_queryset(request.user).filter(
-        pk__in=matching_prices.values("profile__channel_id")
-    )
+    matching_q = Q(pk__in=matching_prices.values("profile__channel_id"))
+    if not ppl_types and fee_min is None and fee_max is None:
+        matching_q |= Q(collaboration__prices__isnull=True)
+    query = creator_queryset(request.user).filter(matching_q)
     if keyword:
         query = query.filter(metadata__title__icontains=keyword)
     if str(request.GET.get("hide_contacted", "")).lower() in {"1", "true"}:
@@ -1137,8 +1106,6 @@ def propose_creator(request):
     channel = Channel.objects.select_for_update().get(pk=channel_id)
     if channel.user_id == request.user.pk:
         raise ValidationError("본인 채널에는 제안할 수 없습니다.")
-    if blocked_between(request.user.pk, channel.user_id):
-        raise ValidationError("차단 관계인 인플루언서에게는 제안할 수 없습니다.")
     if not channel_discoverable(channel):
         raise ValidationError("협업에 참여 중인 채널에만 제안할 수 있습니다.")
     fee_min, fee_max = clean_fee_range(data, "proposed_fee", "제안 보수")
@@ -1232,7 +1199,7 @@ def market_item(campaign, mine, reputations, ctx=None):
 
 
 def market_queryset(user):
-    """차단 관계와 본인 광고주를 제외한 공개 직접 거래 캠페인."""
+    """본인 광고주를 제외한 공개 직접 거래 캠페인."""
     query = (
         Campaign.objects.select_related("business", "business__logo").defer("business__logo__content")
         .filter(
@@ -1244,7 +1211,7 @@ def market_queryset(user):
         .exclude(business__user=user)
         .order_by("-published_at")
     )
-    return exclude_blocked(query, user, "business__user_id")
+    return query
 
 
 def own_applications(user, campaigns):
@@ -1634,8 +1601,6 @@ def pitch_company(request, business_id):
     )
     if business.user_id == request.user.pk:
         raise ValidationError("본인 광고주에는 역제안할 수 없습니다.")
-    if blocked_between(request.user.pk, business.user_id):
-        raise ValidationError("차단 관계인 광고주에는 역제안할 수 없습니다.")
     data = body(request)
     try:
         channel_id = uuid.UUID(str(data.get("channel_id", "")))
@@ -1809,8 +1774,6 @@ def apply_campaign(request, campaign_id):
         raise ValidationError("본인 광고주의 캠페인에는 지원할 수 없습니다.")
     if not campaign.business.verified:
         raise ValidationError("광고주 승인을 다시 확인하고 있습니다. 확인 후 지원할 수 있습니다.")
-    if blocked_between(request.user.pk, campaign.business.user_id):
-        raise ValidationError("차단 관계인 캠페인은 지원할 수 없습니다.")
     data = body(request)
     try:
         channel_id = uuid.UUID(str(data.get("channel_id", "")))
@@ -1885,16 +1848,17 @@ def collaboration(request, channel_id):
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     profile, _ = CollaborationProfile.objects.get_or_create(channel=channel)
     prices = {item.ppl_type: item.amount for item in profile.prices.all()}
-    registered = bool(prices) and profile.consented_at is not None
-    exposed = channel.status == "CONNECTED" and registered and profile.discovery_paused_at is None
+    registered = profile.onboarded_at is not None
+    exposed = channel_listed(channel)
     return JsonResponse(
         {
             "profile": {
                 # 구 클라이언트 호환용 파생값. 확정가 유무가 곧 참여 의사다.
                 "available": exposed,
-                "eligible": channel.status == "CONNECTED" and exposed,
+                "eligible": channel_discoverable(channel),
+                "listed": exposed,
                 "registered": registered,
-                "discovery_paused_at": profile.discovery_paused_at,
+                "discovery_paused_at": None,
                 "prices": prices,
                 "analytics_consented": profile.analytics_consent_version == CONSENT_VERSION and bool(profile.analytics_consented_at),
                 "analytics_enabled": settings.ADVERTISER_AUDIENCE_ENABLED,
@@ -1921,59 +1885,7 @@ def collaboration_preview(request, channel_id):
             "prices": [],
             "my_proposal": None,
         }
-    return JsonResponse({"creator": creator, "visible": channel_discoverable(channel)})
-
-
-def clear_impact_fingerprint(channel, profile, offers):
-    """확인창과 실제 삭제 사이의 조건·공유 대상 변화를 감지한다."""
-    prices = sorted((price.ppl_type, price.amount) for price in profile.prices.all()) if profile else []
-    snapshot = {
-        "channel_status": channel.status,
-        "consented_at": profile.consented_at.isoformat() if profile and profile.consented_at else None,
-        "analytics_consented_at": profile.analytics_consented_at.isoformat() if profile and profile.analytics_consented_at else None,
-        "discovery_paused_at": profile.discovery_paused_at.isoformat() if profile and profile.discovery_paused_at else None,
-        "prices": prices,
-        "offers": sorted((
-            str(offer.pk), offer.status, offer.campaign.mode, offer.source,
-            offer.share_consented_at.isoformat() if offer.share_consented_at else None,
-        ) for offer in offers),
-    }
-    return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
-
-
-@surface_api("creator")
-@require_GET
-def collaboration_clear_impact(request, channel_id):
-    require_verified_creator(request.user)
-    channel = Channel.objects.get(pk=channel_id, user=request.user)
-    profile = CollaborationProfile.objects.filter(channel=channel).first()
-    offers = list(MatchOffer.objects.select_related("campaign").filter(channel=channel))
-    blocked = any(offer.status == "SELECTED" and offer.campaign.mode == Campaign.Mode.DIRECT for offer in offers)
-    shared = [offer for offer in offers if offer.status in VISIBLE_OFFERS and offer.status != "CONFIRMED" and offer.share_consented_at]
-    withdrawn = sum(offer.campaign.mode == Campaign.Mode.DIRECT and offer.status in ("APPLIED", "INTERESTED") for offer in shared)
-    token = signing.dumps({"channel": str(channel.pk), "fingerprint": clear_impact_fingerprint(channel, profile, offers)}, salt="matching.clear-impact.v1")
-    return JsonResponse({"blocked": blocked, "shared_offer_count": len(shared), "withdrawn_application_count": withdrawn, "confirmation_token": token})
-
-
-@surface_api("creator")
-@require_POST
-@transaction.atomic
-def set_collaboration_visibility(request, channel_id):
-    require_verified_creator(request.user)
-    channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
-    data = body(request)
-    if type(data.get("visible")) is not bool:
-        raise ValidationError("공개 상태를 선택해 주세요.")
-    profile, _ = CollaborationProfile.objects.select_for_update().get_or_create(channel=channel)
-    visible = data["visible"]
-    if visible and (channel.status != "CONNECTED" or not channel_participating(channel)):
-        raise ValidationError("연결된 채널에 확정가를 등록한 뒤 공개할 수 있습니다.")
-    changed = (profile.discovery_paused_at is None) != visible
-    if changed:
-        profile.discovery_paused_at = None if visible else timezone.now()
-        profile.save(update_fields=["discovery_paused_at", "updated_at"])
-        capture_event(request, "channel_visibility_changed", {"state": "visible" if visible else "hidden"})
-    return JsonResponse({"visible": channel_discoverable(channel), "discovery_paused_at": profile.discovery_paused_at})
+    return JsonResponse({"creator": creator, "visible": channel_listed(channel)})
 
 
 @surface_api("creator")
@@ -2029,140 +1941,6 @@ def revoke_discovery_analytics(request, channel_id):
     profile.analytics_consented_at = None
     profile.save(update_fields=["analytics_consent_version", "analytics_consented_at", "updated_at"])
     ChannelAudienceSlice.objects.filter(channel_id=channel_id).delete()
-    return JsonResponse({"ok": True})
-
-
-@surface_api("creator")
-@require_POST
-@transaction.atomic
-def clear_collaboration(request, channel_id):
-    """노출 중단과 미확정 광고주 공유 회수. 가격 삭제는 복원되지 않는다."""
-    require_verified_creator(request.user)
-    channel = Channel.objects.select_for_update().get(pk=channel_id, user=request.user)
-    profile, _ = CollaborationProfile.objects.select_for_update().get_or_create(
-        channel=channel
-    )
-    # Offer actions lock their own row. Serialize on the offer rows before checking
-    # status; leave campaign audit writes until after commit to avoid lock inversion.
-    channel_offers = list(
-        MatchOffer.objects.select_for_update(of=("self",))
-        .select_related("campaign__business")
-        .filter(channel=channel)
-        .order_by("pk")
-    )
-    # 구 클라이언트는 기존 계약을 유지한다. 새 확인창은 서명된 영향 버전을 필수로 보낸다.
-    token = body(request).get("confirmation_token")
-    if token is not None:
-        try:
-            confirmation = signing.loads(token, salt="matching.clear-impact.v1", max_age=600)
-        except (signing.BadSignature, TypeError, ValueError):
-            raise ValidationError("삭제 영향을 다시 확인해 주세요.") from None
-        if confirmation != {"channel": str(channel.pk), "fingerprint": clear_impact_fingerprint(channel, profile, channel_offers)}:
-            raise ValidationError("삭제 영향이 달라졌습니다. 다시 확인해 주세요.")
-    if any(
-        offer.status == "SELECTED" and offer.campaign.mode == Campaign.Mode.DIRECT
-        for offer in channel_offers
-    ):
-        raise ValidationError(
-            "협의 중인 직접 거래가 있어 노출을 중단할 수 없습니다."
-            " 먼저 해당 제안을 철회한 뒤 중단해 주세요."
-        )
-    offers_to_handoff = [
-        offer
-        for offer in channel_offers
-        if offer.status in VISIBLE_OFFERS
-        and offer.status != "CONFIRMED"
-        and offer.share_consented_at is not None
-    ]
-    was_exposed = profile.consented_at is not None and profile.prices.exists()
-    handoff_campaign_ids = set()
-    pitch_campaign_ids = set()
-    profile.available = False
-    profile.consented_at = None
-    profile.analytics_consent_version = ""
-    profile.analytics_consented_at = None
-    profile.discovery_paused_at = None
-    profile.save()
-    ChannelAudienceSlice.objects.filter(channel=channel).delete()
-    profile.prices.all().delete()
-    direct_withdrawn_at = timezone.now()
-    for offer in offers_to_handoff:
-        direct = offer.campaign.mode == Campaign.Mode.DIRECT
-        if direct and offer.status in ("APPLIED", "INTERESTED"):
-            offer.status = "WITHDRAWN"
-            offer.business_contact_consent = False
-            offer.business_approved_version = 0
-            offer.creator_approved_version = 0
-            offer.updated_at = direct_withdrawn_at
-            offer.save(
-                update_fields=[
-                    "status",
-                    "business_contact_consent",
-                    "business_approved_version",
-                    "creator_approved_version",
-                    "updated_at",
-                ]
-            )
-            if offer.source == "CREATOR_PITCHED":
-                pitch_campaign_ids.add(offer.campaign_id)
-        if direct:
-            message = (
-                "인플루언서가 역제안과 정보 공유를 철회했습니다."
-                if offer.source == "CREATOR_PITCHED"
-                else "인플루언서가 정보 공유와 지원을 철회했습니다. 다른 후보와 협의할 수 있습니다."
-            )
-        else:
-            message = "인플루언서가 후보 정보 공유를 철회했습니다. 포투런이 진행 여부를 확인합니다."
-        notify(
-            offer.campaign.business.user,
-            "business",
-            message,
-            target=f"campaign:{offer.campaign_id}",
-        )
-        handoff_campaign_ids.add(offer.campaign_id)
-    # 확정된 협업은 공유 철회 대상이 아니다.
-    MatchOffer.objects.filter(channel=channel).exclude(status="CONFIRMED").update(
-        shared_fields=[],
-        share_consented_at=None,
-        creator_contact_consent=False,
-        business_contact_consent=False,
-    )
-    if was_exposed:
-        capture_event(request, "creator_matching_paused")
-    if handoff_campaign_ids:
-        def record_handoffs():
-            for campaign_id in sorted(handoff_campaign_ids):
-                business_id = Campaign.objects.filter(pk=campaign_id).values_list(
-                    "business_id", flat=True
-                ).first()
-                if business_id is None:
-                    continue
-                # Business endpoints lock BusinessAccount before Campaign.
-                # Keep that order while re-fetching so an admin edit cannot be
-                # overwritten and an OperationLog FK check cannot deadlock.
-                with transaction.atomic():
-                    business = BusinessAccount.objects.select_for_update().filter(
-                        pk=business_id
-                    ).first()
-                    if business is None:
-                        continue
-                    campaign = (
-                        Campaign.objects.select_for_update(of=("self",))
-                        .filter(pk=campaign_id, business=business)
-                        .first()
-                    )
-                    if campaign is None:
-                        continue
-                    log(
-                        request.user,
-                        "인플루언서 매칭 중단으로 후보 정보 공유 회수",
-                        campaign=campaign,
-                        business=business,
-                    )
-                    if campaign.pk in pitch_campaign_ids:
-                        close_dormant_pitch_shell(campaign)
-
-        transaction.on_commit(record_handoffs, robust=True)
     return JsonResponse({"ok": True})
 
 
@@ -3140,7 +2918,7 @@ def parse_context_id(value):
     try:
         return uuid.UUID(str(value))
     except (ValueError, AttributeError, TypeError):
-        raise ValidationError("신고·차단 대상을 확인해 주세요.") from None
+        raise ValidationError("신고 대상을 확인해 주세요.") from None
 
 
 def report_target(request, side, data):
@@ -3249,74 +3027,6 @@ def reports_view(side):
             },
         )
         return JsonResponse({"report": report_data(report)}, status=201)
-
-    return view
-
-
-def block_target(request, side, data):
-    """차단할 상대방을 권한 있는 제안에서 찾는다."""
-    if data.get("inquiry_id"):
-        from .inquiries import get_inquiry
-
-        inquiry = get_inquiry(request, parse_context_id(data["inquiry_id"]), side)
-        return inquiry, inquiry.channel.user if side == "business" else inquiry.business.user
-    if not data.get("offer_id"):
-        raise ValidationError("차단할 상대방의 제안을 선택해 주세요.")
-    offer = get_offer(request, parse_context_id(data.get("offer_id")), side)
-    if side == "business":
-        return offer, offer.channel.user
-    return offer, offer.campaign.business.user
-
-
-def block_data(item, side):
-    if side == "business":
-        channel = (
-            Channel.objects.filter(user=item.blocked_user).order_by("created_at").first()
-        )
-        display = (channel.metadata.get("title") if channel else "") or "차단한 인플루언서"
-    else:
-        business = BusinessAccount.objects.filter(user=item.blocked_user).first()
-        display = (business.name if business else "") or "차단한 광고주"
-    return {"id": item.pk, "display": display, "created_at": item.created_at}
-
-
-def blocks_view(side):
-    @surface_api(side)
-    @require_http_methods(["GET", "POST"])
-    def view(request):
-        require_console_access(request.user, side)
-        if request.method == "GET":
-            return JsonResponse(
-                {
-                    "blocks": [
-                        block_data(item, side)
-                        for item in Block.objects.filter(user=request.user).order_by(
-                            "-created_at"
-                        )[:100]
-                    ]
-                }
-            )
-        offer, counterpart = block_target(request, side, body(request))
-        if counterpart.pk == request.user.pk:
-            raise ValidationError("본인은 차단할 수 없습니다.")
-        try:
-            with transaction.atomic():
-                block = Block.objects.create(user=request.user, blocked_user=counterpart)
-        except IntegrityError:
-            raise ValidationError("이미 차단한 상대방입니다.") from None
-        log(request.user, "직접 거래 상대방 차단", campaign=offer.campaign)
-        return JsonResponse({"block": block_data(block, side)}, status=201)
-
-    return view
-
-
-def block_delete_view(side):
-    @surface_api(side)
-    @require_POST
-    def view(request, block_id):
-        require_console_access(request.user, side)
-        Block.objects.filter(pk=block_id, user=request.user).delete()
-        return JsonResponse({"ok": True})
 
     return view
 

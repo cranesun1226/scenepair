@@ -162,10 +162,10 @@ class BusinessDirectoryTests(TestCase):
 
     def test_directory_hides_channels_without_prices(self):
         CollaborationPrice.objects.all().delete()
-        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
+        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 1)
         self.assertEqual(
             self.brand.get(f"/api/business/creators/{self.channel.pk}/").status_code,
-            404,
+            200,
         )
 
     def test_directory_filters_and_pagination(self):
@@ -193,25 +193,10 @@ class BusinessDirectoryTests(TestCase):
 
     def test_directory_excludes_blocked_unavailable_and_own(self):
         Block.objects.create(user=self.brand_user, blocked_user=self.creator_user)
-        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
-        self.assertEqual(
-            self.brand.get(f"/api/business/creators/{self.channel.pk}/").status_code, 404
-        )
-        Block.objects.all().delete()
-        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
-        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
-        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=timezone.now())
-        CollaborationPrice.objects.filter(profile__channel=self.channel).delete()
-        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
-        CollaborationPrice.objects.create(
-            profile=CollaborationProfile.objects.get(channel=self.channel),
-            ppl_type="PLANNED",
-            amount=500000,
-        )
         self.channel.status = "PAUSED"
         self.channel.save()
-        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
-        self.channel.status = "CONNECTED"
+        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 1)
+        self.assertEqual(self.brand.get(f"/api/business/creators/{self.channel.pk}/").status_code, 200)
         self.channel.user = self.brand_user
         self.channel.save()
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
@@ -443,7 +428,7 @@ class BusinessProposalTests(TestCase):
         self.channel.user = self.creator_user
         self.channel.save()
         Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
-        self.assertEqual(self.propose().status_code, 400)
+        Block.objects.all().delete()
         Block.objects.all().delete()
         CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
         self.assertEqual(self.propose().status_code, 400)

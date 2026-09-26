@@ -311,9 +311,9 @@ class AccountTests(TestCase):
             json.dumps({}),
             content_type="application/json",
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertIsNone(creator.get("/api/auth/me/").json()["user"])
-        self.assertIsNone(business.get("/api/business/auth/me/").json()["user"])
+        self.assertEqual(response.status_code, 410)
+        self.assertIsNotNone(creator.get("/api/auth/me/").json()["user"])
+        self.assertIsNotNone(business.get("/api/business/auth/me/").json()["user"])
         self.assertEqual(
             Client(HTTP_HOST="localhost:3100")
             .post("/api/account/logout-everywhere/")
@@ -878,10 +878,7 @@ class WithdrawalTests(TestCase):
             json.dumps({}),
             content_type="application/json",
         )
-        params = parse_qs(urlsplit(everywhere.json()["unstamp_url"]).query)
-        self.assertEqual(params["role"], ["creator"])
-        self.assertEqual(params["action"], ["remove"])
-        self.assertEqual(params["next"], ["http://localhost:3100/"])
+        self.assertEqual(everywhere.status_code, 410)
         other = Client(HTTP_HOST="localhost:3100")
         self.finish(
             other, self.begin(other), identity={**IDENTITY, "subject_hash": "unstamp-subject"}

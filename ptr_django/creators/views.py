@@ -27,7 +27,7 @@ from config.surfaces import host_matches_surface
 
 from . import google
 from .models import Channel, CreatorProfile, OAuthAttempt, PendingConnection
-from .services import ChannelHasOffers, connect_channels, enqueue, remove_channel, verified_channels
+from .services import connect_channels, verified_channels
 
 
 def error(code, status=400):
@@ -451,29 +451,16 @@ def videos(request, channel_id):
 
 
 @influencer_api()
-@require_POST
-def sync_request(request, channel_id):
-    require_verified_creator(request.user)
-    Channel.objects.get(pk=channel_id, user=request.user)
-    if not google.configured():
-        return error("OAUTH_NOT_CONFIGURED", 503)
-    job = enqueue(channel_id, user=request.user, manual=True)
-    return JsonResponse({"job_id": str(job.pk), "status": job.status}, status=202)
-
-
-@influencer_api()
 @require_GET
 def sync_status(request, channel_id):
     require_verified_creator(request.user)
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     job = channel.jobs.order_by("-created_at").first()
-    next_manual_sync_at = channel.last_requested_at + timedelta(minutes=10) if channel.last_requested_at else None
     return JsonResponse(
         {
             "status": job.status if job else "IDLE",
             "error_code": job.error_code if job else "",
             "finished_at": job.finished_at if job else None,
-            "next_manual_sync_at": next_manual_sync_at,
             "next_auto_sync_at": channel.next_sync_at,
         }
     )
@@ -481,19 +468,8 @@ def sync_status(request, channel_id):
 
 @influencer_api()
 @require_POST
-def disconnect(request, channel_id):
-    try:
-        remove_channel(channel_id, request.user, protect_offers=True)
-    except ChannelHasOffers:
-        return error("CHANNEL_HAS_OFFERS", 409)
-    return JsonResponse({"ok": True, "notice": "REVOKE_MAY_REQUIRE_RECONNECT"})
-
-
-@influencer_api()
-@require_POST
-def delete_data(request, channel_id):
-    remove_channel(channel_id, request.user, keep_placeholder=True)
-    return JsonResponse({"ok": True, "notice": "REVOKE_MAY_REQUIRE_RECONNECT"})
+def removed_feature(request, channel_id):
+    return error("FEATURE_REMOVED", 410)
 
 
 urlpatterns = [
@@ -506,8 +482,8 @@ urlpatterns = [
     path("channels/connection/confirm/", confirm_connection),
     path("channels/<uuid:channel_id>/dashboard/", dashboard),
     path("channels/<uuid:channel_id>/videos/", videos),
-    path("channels/<uuid:channel_id>/sync/", sync_request),
+    path("channels/<uuid:channel_id>/sync/", removed_feature),
     path("channels/<uuid:channel_id>/sync/status/", sync_status),
-    path("channels/<uuid:channel_id>/disconnect/", disconnect),
-    path("channels/<uuid:channel_id>/data/delete/", delete_data),
+    path("channels/<uuid:channel_id>/disconnect/", removed_feature),
+    path("channels/<uuid:channel_id>/data/delete/", removed_feature),
 ]

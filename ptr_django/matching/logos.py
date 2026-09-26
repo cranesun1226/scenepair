@@ -10,7 +10,7 @@ from django.utils.http import quote_etag
 from django.views.decorators.http import require_GET, require_POST
 
 from .models import BusinessAccount, BusinessLogo
-from .services import blocked_between, log
+from .services import log
 from .views import require_console_access, require_verified_business, surface_api
 
 
@@ -87,10 +87,8 @@ def image_view(side):
     def view(request, logo_id):
         require_console_access(request.user, side)
         logo = BusinessLogo.objects.select_related("business").get(
-            pk=logo_id, business__status="REVIEW_APPROVED"
+            pk=logo_id, business__directory_registered_at__isnull=False, business__user__is_active=True
         )
-        if blocked_between(request.user.pk, logo.business.user_id):
-            raise BusinessLogo.DoesNotExist
         etag = quote_etag(str(logo.version))
         response = (
             HttpResponse(status=304)
