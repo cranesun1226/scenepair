@@ -9,6 +9,7 @@ import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
 import { validateApplicationInput, validateProposalInput } from "@/lib/safety";
 import { ChatComposer } from "./chat-composer";
 import { ChatBubble, messageDate, UnreadDivider } from "./chat-message";
+import { afterFormSaved, guardNavigation, useUnsavedChanges } from "./use-unsaved-changes";
 import { ChatDetailPanel } from "./chat-detail-panel";
 import { ChatIcon } from "./chat-icon";
 import { DiscoveryAvatar } from "./discovery-shared";
@@ -63,7 +64,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, campaigns = [], cha
     Object.entries(selectedTarget).forEach(([key, value]) => { if (value != null && value !== "") params.set(key, String(value)); });
     void matchingApi<{ context: InquiryContext; thread: ContactThread | null }>(`${prefix}/inquiries/resolve/?${params}`, undefined, undefined, controller.signal).then(result => {
       if (controller.signal.aborted) return;
-      if (result.thread && !pendingRef.current) { callbacks.current.onOpenThread(`${result.thread.kind}:${result.thread.id}`); return; }
+      if (result.thread && !pendingRef.current) { const thread = result.thread; afterFormSaved(() => callbacks.current.onOpenThread(`${thread.kind}:${thread.id}`)); return; }
       setContext(result.context);
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
@@ -145,7 +146,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, campaigns = [], cha
         roomRef.current = next; setRoom(next);
       }
       await callbacks.current.onChanged().catch(() => {});
-      if (!inquiryId || result.thread.kind === "offer") callbacks.current.onOpenThread(`${result.thread.kind}:${result.thread.id}`);
+      if (!inquiryId || result.thread.kind === "offer") afterFormSaved(() => callbacks.current.onOpenThread(`${result.thread.kind}:${result.thread.id}`));
     } catch (e) {
       if (!active.current) return;
       if (e instanceof ApiError && ["VALIDATION_ERROR", "INVALID_REQUEST", "CSRF_EXPIRED"].includes(e.code)) setPending(null);
@@ -172,7 +173,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, campaigns = [], cha
   const external = side === "business" ? youtubeChannelUrl(context.channel_youtube_id) : safeExternalUrl(context.company_website);
   const firstUnread = room?.messages.find(item => !item.mine && item.id > initialRead.current)?.id;
   return <>
-    <div className="chat-main-header inquiry-header"><button className="button quiet chat-overview-return" onClick={onBack} aria-label="이전 화면으로"><ChatIcon name="back" /></button><a className="workspace-room-header" href={external || undefined} target="_blank" rel="noopener noreferrer"><DiscoveryAvatar name={name} company={side === "creator"} /><span className="workspace-room-identity"><strong>{name} {external ? "↗" : ""}</strong><small>{context.campaign_title || "새로운 협업 문의"}</small></span></a>{inquiryId ? <button className="chat-icon-button" aria-label="대화 관리" onClick={() => setPanel(panel === "manage" ? "" : "manage")}><ChatIcon name="more" /></button> : null}</div>
+    <div className="chat-main-header inquiry-header"><button className="button quiet chat-overview-return" onClick={onBack} aria-label="이전 화면으로"><ChatIcon name="back" /></button><a className="workspace-room-header" href={external || undefined} target="_blank" rel="noopener noreferrer"><DiscoveryAvatar src={side === "business" ? context.channel_thumbnail : context.company_logo_url} name={name} company={side === "creator"} /><span className="workspace-room-identity"><strong>{name} {external ? "↗" : ""}</strong><small>{context.campaign_title || "새로운 협업 문의"}</small></span></a>{inquiryId ? <button className="chat-icon-button" aria-label="대화 관리" onClick={() => guardNavigation(() => setPanel(panel === "manage" ? "" : "manage"))}><ChatIcon name="more" /></button> : null}</div>
     <section className="collab-room chat-room inquiry-room" aria-label="채팅방"><div className="chat-conversation">
       {error ? <p className="notice chat-error" role="alert">{error}<button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button></p> : null}
       <div className="room-messages ph-no-capture" ref={scroll} aria-label="대화 내역" onScroll={() => { if (scroll.current) nearBottom.current = isNearBottom(scroll.current); if (nearBottom.current) setHasNew(false); markRead(); }}>
@@ -197,11 +198,11 @@ function InquiryTerms({ inquiry, side, csrf, campaigns, onChanged, onOpenThread 
   const [error, setError] = useState("");
   const [compose, setCompose] = useState(false);
   const attempt = useRef(crypto.randomUUID());
+  useUnsavedChanges(false, busy);
   const options = campaigns.filter(item => item.mode === "DIRECT" && item.origin !== "PITCH" && ["RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"].includes(item.status));
   async function createCampaign(payload: CampaignDraftPayload, submit: boolean) {
     setBusy(true);
-    try { const result = await matchingApi<{ campaign: Campaign }>("business/campaigns/save/", csrf, { ...payload, submit }); await onChanged(); setCampaignId(result.campaign.id); setCompose(false); return ""; }
-    catch (e) { return (e as Error).message; }
+    try { const result = await matchingApi<{ campaign: Campaign }>("business/campaigns/save/", csrf, { ...payload, submit }); setCampaignId(result.campaign.id); setCompose(false); void onChanged().catch(() => setError("의뢰는 저장했습니다. 목록을 새로고침해 주세요.")); return ""; }
     finally { setBusy(false); }
   }
   async function submit(event: FormEvent) {
@@ -213,7 +214,7 @@ function InquiryTerms({ inquiry, side, csrf, campaigns, onChanged, onOpenThread 
     try {
       const payload = side === "business" ? { campaign_id: campaignId, ppl_type: ppl, proposed_fee_min: Number(range.min), proposed_fee_max: range.max === "" ? null : Number(range.max), business_note: note.trim() } : { ppl_type: ppl, creator_fee: Number(fee), idea: note.trim(), available_schedule: schedule.trim(), shared_fields: [], client_key: attempt.current };
       const result = await matchingApi<{ thread: ContactThread }>(`${side === "business" ? "business" : "matching"}/inquiries/${inquiry.id}/convert/`, csrf, payload);
-      await onChanged(); onOpenThread(`${result.thread.kind}:${result.thread.id}`);
+      await onChanged().catch(() => {}); afterFormSaved(() => onOpenThread(`${result.thread.kind}:${result.thread.id}`));
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }

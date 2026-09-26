@@ -13,6 +13,9 @@ export { ConsultationRoom } from "./consultation-room";
 import { CollabRoom, type CollabRoomActions, type RoomDraft } from "./collab-room";
 import { OfferCard, creatorFeeSummary } from "./matching-shared";
 import { EmptyState, Modal, SectionHeader, TabPanel, Tabs } from "./ui";
+import { IdentityAvatar } from "./identity-avatar";
+import { guardNavigation } from "./use-unsaved-changes";
+import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
 import { ChatIcon } from "./chat-icon";
 import { ChatMenu } from "./chat-menu";
 import { THREAD_EVENT, notifyThreadChange } from "./use-url-tab";
@@ -22,7 +25,7 @@ const InquiryChat = dynamic(() => import("./inquiry-chat").then(module => module
 type Side = "business" | "creator";
 const EMPTY_CAMPAIGNS: Campaign[] = [];
 const EMPTY_INQUIRIES: Inquiry[] = [];
-type RoomItem = { id: string; section: ChatSectionKey; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; result: string; mine: boolean; dDayLabel: string | null; dDayUrgent: boolean; lastText: string; lastAt: string | null; unread: number; action: NextAction; offer?: Offer; campaign?: Campaign; inquiry?: Inquiry };
+type RoomItem = { image?: string | null; company?: boolean; id: string; section: ChatSectionKey; title: string; subtitle: string; status: string; stage: string; stageTone: StageTone; result: string; mine: boolean; dDayLabel: string | null; dDayUrgent: boolean; lastText: string; lastAt: string | null; unread: number; action: NextAction; offer?: Offer; campaign?: Campaign; inquiry?: Inquiry };
 const EXPIRING_OFFER = EXPIRING_OFFER_STATUSES;
 const ACTORS: Record<string, string> = { business: "광고주", creator: "인플루언서", operator: "포투런", none: "완료" };
 const SCHEDULE_ROWS: { key: keyof SchedulePlan; label: string }[] = [
@@ -46,7 +49,7 @@ function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = [], inq
     const due = section === "history" ? null : dDay(offer.next_action.due_at || (EXPIRING_OFFER.includes(offer.status) ? offer.expires_at : null));
     const result = section === "history" ? offerHistoryResult(offer) : "";
     return {
-      id: `offer:${offer.id}`, section, offer,
+      id: `offer:${offer.id}`, section, offer, image: side === "business" ? offer.channel_thumbnail : offer.company_logo_url, company: side === "creator",
       title: side === "business" ? offer.channel_title : offer.campaign.brand,
       subtitle: offer.campaign.title || offer.campaign.brand,
       status: offer.status, stage: result || (offer.status === "CONFIRMED" ? offer.room?.progress_label || "진행 중" : stage?.label || offer.status_label), stageTone: result ? "neutral" as const : stage?.tone || "neutral" as const, result,
@@ -57,7 +60,7 @@ function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = [], inq
     };
   });
   offerItems.push(...inquiries.filter(inquiry => inquiry.status !== "LINKED").map(inquiry => ({
-    id: `inquiry:${inquiry.id}`, inquiry, section: inquiry.open ? "active" as const : "history" as const,
+    id: `inquiry:${inquiry.id}`, inquiry, image: side === "business" ? inquiry.channel_thumbnail : inquiry.company_logo_url, company: side === "creator", section: inquiry.open ? "active" as const : "history" as const,
     title: side === "business" ? inquiry.channel_title : inquiry.company_name,
     subtitle: inquiry.campaign_title || "새로운 협업 문의", status: inquiry.status,
     stage: inquiry.open ? inquiry.replied ? "문의 중" : "응답 대기" : "문의 종료", stageTone: inquiry.open ? "info" as const : "neutral" as const,
@@ -84,7 +87,7 @@ function buildItems(side: Side, offers: Offer[], campaigns: Campaign[] = [], inq
 function NextActionCard({ action, side, onOpen, disabled }: { action: NextAction; side: Side; onOpen: () => void; disabled?: boolean }) {
   const mine = action.actor === side;
   return <div className={`workspace-next-action${mine ? " mine" : ""}`}>
-    <div><span className="workspace-next-caption">{mine ? "다음 할 일" : "다음 진행"}</span>{mine ? null : <strong>{action.label}</strong>}<small>{action.actor === "none" ? "협업 기록" : ACTORS[action.actor] + " 담당"}{action.due_at ? " · " + new Date(action.due_at).toLocaleDateString("ko-KR", { month: "long", day: "numeric" }) : ""}</small></div>
+    <div><span className="workspace-next-caption">{action.actor === "none" ? "협업 기록" : mine ? "다음 할 일" : "진행 대기"}</span>{mine ? null : <strong>{action.label}</strong>}<small>{action.actor === "none" ? "종료된 협업의 기록을 확인할 수 있어요" : ACTORS[action.actor] + " 담당"}{action.due_at ? " · " + new Date(action.due_at).toLocaleDateString("ko-KR", { month: "long", day: "numeric" }) : ""}</small></div>
     {mine ? <button type="button" className="button primary" disabled={disabled} onClick={event => { event.currentTarget.focus({ preventScroll: true }); onOpen(); }}>{action.label}</button> : null}
   </div>;
 }
@@ -93,6 +96,7 @@ function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer
   const [busy, setBusy] = useState(false);
   const [proposing, setProposing] = useState(false);
   const [formError, setFormError] = useState("");
+  const [dateError, setDateError] = useState("");
   const [dates, setDates] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
   const pending = offer.schedule_pending;
@@ -101,7 +105,7 @@ function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer
   const closed = ["CLOSED", "COMPLETED"].includes(offer.campaign.status);
   const canPropose = !closed && offer.campaign.mode === "DIRECT" && ["SELECTED", "CONFIRMED"].includes(offer.status);
   async function approve() {
-    if (!pending) return;
+    if (!pending || busy) return;
     setBusy(true); onError("");
     try {
       await matchingApi(`${prefix}/offers/${offer.id}/schedule/ack/`, csrf, { version: pending.version });
@@ -111,13 +115,20 @@ function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer
   }
   async function propose(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const invalid = validateScheduleInput(dates);
-    if (invalid) { setFormError(invalid); return; }
+    if (invalid) {
+      const picked = SCHEDULE_ROWS.filter(row => dates[row.key]);
+      const offending = picked.find((row, index) => !Number.isFinite(Date.parse(dates[row.key])) || index > 0 && Date.parse(dates[row.key]) < Date.parse(dates[picked[index - 1].key]));
+      setDateError(offending?.key || SCHEDULE_ROWS[0].key); setFormError(invalid);
+      const form = event.currentTarget; requestAnimationFrame(() => form.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus()); return;
+    }
+    setDateError("");
     if ((pending || effective) && !note.trim()) { setFormError("일정 변경 사유를 입력해 주세요."); return; }
     if (note.trim().length > 300) { setFormError("변경 사유는 300자 이하로 입력해 주세요."); return; }
     setBusy(true); setFormError("");
     try {
-      await matchingApi(`${prefix}/offers/${offer.id}/schedule/propose/`, csrf, { ...dates, note: note.trim() });
+      await matchingApi(`${prefix}/offers/${offer.id}/schedule/propose/`, csrf, { ...Object.fromEntries(Object.entries(dates).map(([key, value]) => [key, value ? `${value}+09:00` : ""])), note: note.trim() });
       setDates({}); setNote(""); setProposing(false);
       await onChanged();
     } catch (error) { setFormError((error as Error).message); }
@@ -126,17 +137,17 @@ function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer
 
   function closePropose() { setProposing(false); setFormError(""); }
   return <section className="workspace-context-section">
-    <h3>일정</h3>
-    {pending ? <div className="schedule-proposal"><strong>일정안 v{pending.version} · 양측 확인 대기</strong>{pending.note ? <p>{pending.note}</p> : null}<ScheduleRows plan={pending} />
+    <h3>일정</h3><p className="small-muted">모든 협업 일정은 한국 시간(KST) 기준입니다.</p>
+    {pending ? <div className="schedule-proposal"><strong>일정안 v{pending.version} · 양측 확인 대기</strong>{pending.note ? <p>{pending.note}</p> : null}<ScheduleRows plan={pending} previous={effective} />
       {pending.mine_approved ? <p className="small-muted">확인 완료 · 상대방 확인을 기다립니다.</p> : <button className="button primary" disabled={busy || closed} onClick={() => void approve()}>일정안 확인</button>}
     </div> : null}
     {effective ? <details open={!pending}><summary>확정된 일정 v{effective.version}</summary><ScheduleRows plan={effective} /></details> : !pending ? <p className="small-muted">{offer.campaign.mode === "DIRECT" ? "단계별 기한을 제안하면 양쪽이 확인합니다." : "포투런이 단계별 기한을 제안하면 양쪽이 확인합니다."}</p> : null}
     {canPropose ? <>
-      <button className="button quiet" disabled={busy} onClick={() => { setFormError(""); setProposing(true); }}>새 일정안 제안</button>
-      {proposing ? <Modal title="새 일정안 제안" onClose={closePropose}>
+      <button className="button quiet" disabled={busy} onClick={() => { const source = pending || effective; setDates(Object.fromEntries(SCHEDULE_ROWS.map(row => [row.key, source?.[row.key] ? new Date(new Date(source[row.key] as string).getTime() + 9 * 3600000).toISOString().slice(0, 16) : ""]))); setNote(""); setFormError(""); setProposing(true); }}>새 일정안 제안</button>
+      {proposing ? <Modal busy={busy} title="새 일정안 제안" onClose={closePropose}>
         {formError ? <div role="alert" className="notice">{formError}</div> : null}
         <form className="matching-form schedule-form" onSubmit={propose}>
-          {SCHEDULE_ROWS.map(row => <label key={row.key}>{row.label}<input type="datetime-local" value={dates[row.key] || ""} onChange={e => setDates(previous => ({ ...previous, [row.key]: e.target.value }))} /></label>)}
+          {SCHEDULE_ROWS.map(row => <label key={row.key}>{row.label}<input type="datetime-local" aria-invalid={dateError === row.key} aria-describedby={dateError === row.key ? `schedule-error-${row.key}` : undefined} value={dates[row.key] || ""} onChange={e => { setDateError(""); setDates(previous => ({ ...previous, [row.key]: e.target.value })); }} />{dateError === row.key ? <span className="field-error" id={`schedule-error-${row.key}`}>{formError}</span> : null}</label>)}
           <label className="full-width">변경 사유{(pending || effective) ? " (필수)" : " (선택)"}<input required={Boolean(pending || effective)} maxLength={300} value={note} onChange={e => setNote(e.target.value)} placeholder="일정을 조정하는 이유" /></label>
           <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>일정안 제안</button></div>
         </form>
@@ -145,8 +156,8 @@ function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer
   </section>;
 }
 
-function ScheduleRows({ plan }: { plan: SchedulePlan }) {
-  return <dl className="schedule-rows">{SCHEDULE_ROWS.filter(row => plan[row.key]).map(row => <div key={row.key}><dt>{row.label}</dt><dd>{dateLabel(plan[row.key] as string)}</dd></div>)}</dl>;
+function ScheduleRows({ plan, previous }: { plan: SchedulePlan; previous?: SchedulePlan | null }) {
+  return <dl className="schedule-rows">{SCHEDULE_ROWS.filter(row => plan[row.key] || previous?.[row.key]).map(row => { const changed = !!previous && plan[row.key] !== previous[row.key]; return <div key={row.key} className={changed ? "schedule-changed" : undefined}><dt>{row.label}{changed ? " · 변경" : ""}</dt><dd>{changed ? <small>기존: {dateLabel(previous[row.key] as string)}</small> : null}{dateLabel(plan[row.key] as string)}</dd></div>; })}</dl>;
 }
 
 function byRecent(a: RoomItem, b: RoomItem) {
@@ -157,7 +168,7 @@ function byRecent(a: RoomItem, b: RoomItem) {
 function RoomRow({ item, selected, pinned, onOpen, onTogglePin }: { item: RoomItem; selected: boolean; pinned: boolean; onOpen: (item: RoomItem) => void; onTogglePin: (id: string) => void }) {
   return <div className={`workspace-room-row${selected ? " selected" : ""}`}>
     <button type="button" className="workspace-room-item" aria-current={selected || undefined} aria-label={`${item.subtitle} · ${item.title} 대화 열기`} onClick={() => onOpen(item)}>
-      <span className="workspace-room-copy">
+      <IdentityAvatar src={item.image} name={item.title} company={item.company} /><span className="workspace-room-copy">
         <strong className="workspace-room-title">{item.subtitle}</strong>
         <span className="workspace-room-partner"><span>{item.title}</span><time dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span>
         <small className="workspace-room-preview">{item.lastText}</small>
@@ -191,9 +202,10 @@ function RoomSection({ title, items, currentId, limit, open, emptyText, separato
 
 function OfferRoomHeader({ offer, side, stage, contextOpen, onToggleContext }: { offer: Offer; side: Side; stage: string; contextOpen: boolean; onToggleContext: () => void }) {
   const name = side === "business" ? offer.channel_title : offer.campaign.brand;
+  const href = side === "business" ? youtubeChannelUrl(offer.channel_youtube_id) : safeExternalUrl(offer.company_website);
   return <div className="workspace-room-header">
-    <span className="workspace-room-avatar" aria-hidden="true">{name.charAt(0)}</span>
-    <span className="workspace-room-identity"><strong>{name}</strong><small>{offer.campaign.title || offer.campaign.brand} · {stage}</small></span>
+    <IdentityAvatar src={side === "business" ? offer.channel_thumbnail : offer.company_logo_url} name={name} company={side === "creator"} />
+    <span className="workspace-room-identity"><strong>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{name} ↗</a> : name}</strong><small>{offer.campaign.title || offer.campaign.brand} · {stage}</small></span>
     <button type="button" className="button quiet chat-info-button" aria-label="협업 정보" aria-expanded={contextOpen} onClick={event => { event.currentTarget.focus({ preventScroll: true }); onToggleContext(); }}><ChatIcon name="info" /><span>협업 정보</span></button>
   </div>;
 }
@@ -243,7 +255,7 @@ function OfferContextPanel({ item, side, csrf, onChanged, setError, initialTab, 
   if (!offer) return null;
   return <>
     <div className="chat-context-caption"><p>{offer.campaign.title} · {item.stage}</p><button type="button" className="button quiet" onClick={onDetail}>{side === "business" ? "제안 요약" : "공고 보기"}<ChatIcon name="info" /></button></div>
-    <Tabs variant="pill" label="현황 정보" value={tab} onChange={setTab} items={[{ key: "summary", label: "요약" }, { key: "schedule", label: "일정" }, { key: "terms", label: "조건" }]} />
+    <Tabs variant="pill" label="현황 정보" value={tab} onChange={next => guardNavigation(() => setTab(next))} items={[{ key: "summary", label: "요약" }, { key: "schedule", label: "일정" }, { key: "terms", label: "조건" }]} />
     <TabPanel label="현황 정보" value={tab}>
       {tab === "summary" ? <ContextSummary offer={offer} side={side} /> : tab === "schedule" ? <SchedulePanel key={item.id} offer={offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /> : <ContextTerms key={item.id} offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} />}
     </TabPanel>
@@ -409,11 +421,10 @@ const OVERVIEW_PAGE_SIZE = 10;
 function OverviewCard({ item, pinned, onOpen, onTogglePin }: { item: RoomItem; pinned: boolean; onOpen: (id: string) => void; onTogglePin: (id: string) => void }) {
   return <div className="chat-overview-card">
     <button type="button" className="chat-overview-card-main" onClick={() => onOpen(item.id)} aria-label={`${item.subtitle} · ${item.title} 대화 열기`}>
-      <span className="chat-overview-card-top"><strong>{item.subtitle}</strong></span>
+      <span className="chat-overview-card-top"><IdentityAvatar src={item.image} name={item.title} company={item.company} /><strong>{item.subtitle}</strong></span>
       <span className="chat-overview-card-partner"><span>{item.title}{item.offer?.source === "CREATOR_PITCHED" ? " · 역제안" : ""}</span><time className="chat-overview-card-time" dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span>
       <span className="chat-overview-card-meta"><span className="chat-overview-stage">{item.stage}</span>{item.dDayLabel ? <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>{item.dDayLabel}</span> : null}{item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>읽지 않음 {item.unread > 99 ? "99+" : item.unread}</b> : null}</span>
-      {item.mine ? <span className="chat-overview-action">내 할 일 · {item.action.label}</span> : null}
-      <span className="chat-overview-preview">{item.lastText}</span>
+      {item.mine && item.action.label ? <span className="chat-overview-action">내 할 일 · {item.action.label}</span> : <span className="chat-overview-preview">{item.lastText === item.stage ? "대화 내용을 확인해 주세요" : item.lastText}</span>}
     </button>
     <button type="button" className="chat-pin" aria-pressed={pinned} aria-label={pinned ? `고정 해제: ${item.subtitle}` : `고정하기: ${item.subtitle}`} onClick={() => onTogglePin(item.id)}><PinIcon /></button>
   </div>;
@@ -439,8 +450,8 @@ function ChatOverview({ workspace, hidden, onOpenThread, onNew, onProfile, onDis
     </div>
     {pinError ? <p role="alert" className="workspace-list-error">{pinError}</p> : null}
     {!items.length ? <div className="chat-overview-empty"><EmptyState title="아직 시작된 대화가 없어요" description={side === "business" ? "인플루언서를 찾아 제안하거나 포투런에 의뢰하면 여기서 현황을 볼 수 있습니다." : "캠페인에 지원하거나 제안을 받으면 여기서 현황을 볼 수 있습니다."} actions={emptyActions} /></div> : <>
-      <div className="chat-overview-mobile-stages" role="tablist" aria-label="대화 단계">{BOARD_SECTIONS.map(key => <button type="button" role="tab" key={key} aria-selected={mobileSection === key} onClick={() => setMobileSection(key)}>{SECTION_TITLES[key]} <span>{sections[key].length}</span></button>)}</div>
-      <div className="chat-overview-board">{BOARD_SECTIONS.map(key => <section key={key} className={`chat-overview-column${mobileSection === key ? " mobile-selected" : ""}`} aria-label={SECTION_TITLES[key]}><h2>{SECTION_TITLES[key]} <span>{sections[key].length}</span></h2><div className="chat-overview-column-body">{sections[key].length ? sections[key].slice(0, limits[key]).map(item => <OverviewCard key={item.id} item={item} pinned={pinnedSet.has(item.id)} onOpen={onOpenThread} onTogglePin={togglePin} />) : <p className="chat-overview-no-results">{filtered.length ? "이 단계의 대화가 없습니다." : "표시할 대화가 없습니다."}</p>}</div>{sections[key].length > limits[key] ? <button type="button" className="chat-overview-more" onClick={() => more(key)}>더 보기 ({sections[key].length - limits[key]}개 남음)</button> : null}</section>)}</div>
+      <div className="chat-overview-mobile-stages" role="tablist" aria-label="대화 단계">{BOARD_SECTIONS.map(key => <button type="button" role="tab" key={key} id={`board-stage-${key}`} aria-controls={`board-section-${key}`} tabIndex={mobileSection === key ? 0 : -1} aria-selected={mobileSection === key} onClick={() => setMobileSection(key)} onKeyDown={event => { if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return; event.preventDefault(); const index = BOARD_SECTIONS.indexOf(key); const next = event.key === "Home" ? 0 : event.key === "End" ? BOARD_SECTIONS.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + BOARD_SECTIONS.length) % BOARD_SECTIONS.length; setMobileSection(BOARD_SECTIONS[next]); document.getElementById(`board-stage-${BOARD_SECTIONS[next]}`)?.focus(); }}>{SECTION_TITLES[key]} <span>{sections[key].length}</span></button>)}</div>
+      <div className="chat-overview-board">{BOARD_SECTIONS.map(key => <section key={key} id={`board-section-${key}`} className={`chat-overview-column${mobileSection === key ? " mobile-selected" : ""}`} aria-label={SECTION_TITLES[key]}><h2>{SECTION_TITLES[key]} <span>{sections[key].length}</span></h2><div className="chat-overview-column-body">{sections[key].length ? sections[key].slice(0, limits[key]).map(item => <OverviewCard key={item.id} item={item} pinned={pinnedSet.has(item.id)} onOpen={onOpenThread} onTogglePin={togglePin} />) : <p className="chat-overview-no-results">{filtered.length ? "이 단계의 대화가 없습니다." : "표시할 대화가 없습니다."}</p>}</div>{sections[key].length > limits[key] ? <button type="button" className="chat-overview-more" onClick={() => more(key)}>더 보기 ({sections[key].length - limits[key]}개 남음)</button> : null}</section>)}</div>
     </>}
   </section>;
 }
@@ -515,13 +526,15 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
     window.history.replaceState(null, "", url);
     notifyThreadChange();
   }, [threadId, current, cleared, !!draftTarget, inquiryId]);
-  function showOverview() {
+  function showOverview() { guardNavigation(showOverviewUnchecked); }
+  function showOverviewUnchecked() {
     setContextOpen(false);
     const url = new URL(window.location.href); url.searchParams.delete("thread"); url.searchParams.delete("chatView");
     window.history.replaceState(null, "", url);
     notifyThreadChange();
   }
-  function openContext(tab = "summary") {
+  function openContext(tab = "summary") { guardNavigation(() => openContextUnchecked(tab)); }
+  function openContextUnchecked(tab: string) {
     roomActions.current?.closeDetails();
     setContextTab(tab);
     setContextOpen(true);
@@ -531,8 +544,8 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
     <div ref={mainRef} className="workspace-main" onScroll={event => { if (!threadId) overviewScroll.current = event.currentTarget.scrollTop; }}>{error ? <div role="alert" className="notice">{error}</div> : null}{current ? <>
       <div className="chat-main-header">
         <button type="button" className="button quiet chat-overview-return" onClick={() => window.history.state?.discoveryOrigin ? window.history.back() : showOverview()} aria-label={window.history.state?.discoveryOrigin ? "탐색으로 돌아가기" : "협업 현황으로"}><ChatIcon name="back" /><span>{window.history.state?.discoveryOrigin ? "탐색으로" : "협업 현황"}</span></button>
-        {current.offer ? <OfferRoomHeader offer={current.offer} side={side} stage={current.stage} contextOpen={contextOpen} onToggleContext={() => contextOpen ? setContextOpen(false) : openContext()} /> : current.campaign ? <div className="workspace-room-header"><span className="workspace-room-avatar" aria-hidden="true">포</span><span className="workspace-room-identity"><strong>포투런 상담</strong><small>{current.campaign.title || current.campaign.brand} · {current.campaign.status_label}</small></span>{onOpenRequest ? <button type="button" className="button quiet" onClick={() => onOpenRequest(current.campaign!.id)}>의뢰 보기</button> : null}</div> : null}
-        <ChatMenu key={current.id} ready={readyThread === current.offer?.id} onManage={current.offer ? () => { setContextOpen(false); roomActions.current?.openAction("manage"); } : undefined} onHistory={current.offer ? () => { setContextOpen(false); roomActions.current?.openAction("overview"); } : undefined} />
+        {current.offer ? <OfferRoomHeader offer={current.offer} side={side} stage={current.stage} contextOpen={contextOpen} onToggleContext={() => guardNavigation(() => contextOpen ? setContextOpen(false) : openContext())} /> : current.campaign ? <div className="workspace-room-header"><span className="workspace-room-avatar" aria-hidden="true">포</span><span className="workspace-room-identity"><strong>포투런 상담</strong><small>{current.campaign.title || current.campaign.brand} · {current.campaign.status_label}</small></span>{onOpenRequest ? <button type="button" className="button quiet" onClick={() => onOpenRequest(current.campaign!.id)}>의뢰 보기</button> : null}</div> : null}
+        <ChatMenu key={current.id} ready={readyThread === current.offer?.id} onManage={current.offer ? () => guardNavigation(() => { setContextOpen(false); roomActions.current?.openAction("manage"); }) : undefined} onHistory={current.offer ? () => guardNavigation(() => { setContextOpen(false); roomActions.current?.openAction("overview"); }) : undefined} />
       </div>
       <NextActionCard action={current.action} side={side} disabled={!!current.offer && readyThread !== current.offer.id} onOpen={() => {
         if (current.campaign) { onOpenRequest?.(current.campaign.id, true); return; }
