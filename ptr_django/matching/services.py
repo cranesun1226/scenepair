@@ -151,7 +151,7 @@ def cpv(amount, avg_views):
 
 
 def channel_participating(channel):
-    """기존 제안·지원의 참여 자격. 탐색 숨김으로 진행 중인 협업을 막지 않는다."""
+    """기존 제안·지원의 참여 자격."""
     return CollaborationProfile.objects.filter(
         channel=channel, consented_at__isnull=False, prices__isnull=False
     ).exists()
@@ -204,7 +204,7 @@ def publish_offer(offer_id, actor):
     )
     if offer.status != "DRAFT":
         raise ValidationError("운영 초안만 발송할 수 있습니다.")
-    # 탐색 숨김과 같은 채널 잠금을 잡고 공개 자격을 검사한다.
+    # 채널 상태 변경과 같은 잠금을 잡고 공개 자격을 검사한다.
     Channel.objects.select_for_update().get(pk=offer.channel_id)
     ensure_sourceable(offer)
     offer.status = "SENT"

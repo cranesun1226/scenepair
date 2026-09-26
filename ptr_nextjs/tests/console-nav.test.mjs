@@ -64,14 +64,14 @@ test("모든 탭의 선택 소유권이 등록되어 있다", () => {
 });
 
 test("탭 전환 정리는 대상 탭 소유 선택만 남긴다", () => {
-  const url = new URL("https://console.test/?tab=workspace&thread=offer:1&request=2&opportunity=campaign:3&creator=4:BRANDED&channelTab=videos");
+  const url = new URL("https://console.test/?tab=workspace&thread=offer:1&chatView=list&request=2&opportunity=campaign:3&creator=4:BRANDED&channelTab=videos");
   assert.equal(pruneSelectionsForTab(url, "creator", "market"), true);
   assert.equal(url.search, "?tab=workspace&opportunity=campaign%3A3&channelTab=videos");
   assert.equal(pruneSelectionsForTab(url, "creator", "market"), false);
 });
 
-test("채팅 탭은 스레드를 유지하고 의뢰 선택은 지운다", () => {
-  const url = new URL("https://console.test/?tab=company&thread=offer:1&request=2");
+test("채팅 탭은 스레드만 유지하고 예전 보기·의뢰 선택은 지운다", () => {
+  const url = new URL("https://console.test/?tab=company&thread=offer:1&chatView=list&request=2");
   assert.equal(pruneSelectionsForTab(url, "business", "workspace"), true);
   assert.equal(url.search, "?tab=company&thread=offer%3A1");
 });

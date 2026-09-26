@@ -26,6 +26,9 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
+  const [analyticsConsented, setAnalyticsConsented] = useState(false);
+  const [consentChecked, setConsentChecked] = useState(false);
 
   // 기존 확정가가 있으면(노출 중단·구 조건) 미리 채워 바로 저장할 수 있게 한다.
   useEffect(() => {
@@ -40,6 +43,9 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
       .then(result => {
         if (!controller.signal.aborted) {
           setPrices(Object.fromEntries(Object.entries(result.profile.prices || {}).map(([code, amount]) => [code, String(amount)])));
+          setAnalyticsEnabled(result.profile.analytics_enabled);
+          setAnalyticsConsented(result.profile.analytics_consented);
+          setConsentChecked(false);
           setProfileChannelId(channelId);
         }
       })
@@ -57,7 +63,7 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
     if (invalid) { setError(invalid); return; }
     setSaving(true); setError("");
     try {
-      await matchingApi(`matching/channels/${channelId}/profile/save/`, csrf, { prices: payload });
+      await matchingApi(`matching/channels/${channelId}/profile/save/`, csrf, { prices: payload, analytics_consent: analyticsEnabled && consentChecked });
       await onSaved();
     } catch (e) { setError((e as Error).message); }
     finally { setSaving(false); }
@@ -77,7 +83,7 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
           : !profileReady ? <div className="failure-state" role="alert"><p>현재 채널의 조건을 불러오지 못했습니다. {error} 다시 시도해 주세요.</p><div className="empty-actions"><button type="button" className="button primary" onClick={() => setProfileRetry(value => value + 1)}>다시 불러오기</button></div></div>
           : <form className="matching-form enrollment-form" onSubmit={save}>
             <PplPriceRows value={prices} onChange={setPrices} disabled={saving} />
-            <p className="action-consent">저장하면 광고주 탐색에 바로 노출되고, 조건에 맞는 캠페인 제안을 받거나 원하는 캠페인에 직접 지원할 수 있습니다. 광고주에는 개별 제안·지원에서 공유를 승인한 정보만 전달됩니다.</p>
+            {analyticsEnabled && !analyticsConsented ? <label className="consent analytics-optin"><input type="checkbox" className="check" checked={consentChecked} onChange={event => setConsentChecked(event.target.checked)} /><span>인증된 광고주가 최근 성과와 90일 연령·성별·국가별 집계 통계를 탐색과 제안에서 확인하는 데 동의합니다. 협업 설정에서 언제든 중단할 수 있습니다.</span></label> : null}
             <button className="button primary enrollment-primary" type="submit" disabled={saving || busy}>{saving ? "저장 중…" : "조건 저장하고 캠페인 둘러보기"}</button>
           </form>}
       <GateAccountActions csrf={csrf} busy={busy || saving} onLogout={onLogout} />

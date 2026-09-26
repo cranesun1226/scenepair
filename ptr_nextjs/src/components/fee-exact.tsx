@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { PPL_TYPES, feeWonLabel } from "@/lib/matching-options";
 
 export function ExactFeeInput({ id, label, value, onChange, disabled, hint }: { id?: string; label: string; value: string; onChange: (value: string) => void; disabled?: boolean; hint?: string }) {
@@ -12,7 +13,35 @@ export function ExactFeeInput({ id, label, value, onChange, disabled, hint }: { 
   </label>;
 }
 
-export function PplPriceRows({ value, onChange, disabled, compact = false }: { value: Record<string, string>; onChange: (value: Record<string, string>) => void; disabled?: boolean; compact?: boolean }) {
+const shortDescriptions: Record<string, string> = {
+  BRANDED: "브랜드 중심 영상",
+  PLANNED: "영상 속 기획 광고 구간",
+  SIMPLE: "짧은 제품 노출·언급",
+  SHORTS: "쇼츠 한 편",
+};
+
+function PplMoneyInput({ label, raw, disabled, onChange }: { label: string; raw: string; disabled?: boolean; onChange: (value: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const formatted = raw.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return <label className="ppl-price-input"><span className="sr-only">{label} 확정가</span><span className="money-input"><input ref={input} type="text" inputMode="numeric" autoComplete="off" placeholder="금액 입력" disabled={disabled} value={formatted} onChange={event => {
+    const nextRaw = event.currentTarget.value.replace(/\D/g, "");
+    const digitsBeforeCaret = event.currentTarget.value.slice(0, event.currentTarget.selectionStart ?? 0).replace(/\D/g, "").length;
+    onChange(nextRaw);
+    window.requestAnimationFrame(() => {
+      const field = input.current;
+      if (!field || document.activeElement !== field) return;
+      let position = 0;
+      let digits = 0;
+      while (position < field.value.length && digits < digitsBeforeCaret) {
+        if (/\d/.test(field.value[position])) digits++;
+        position++;
+      }
+      field.setSelectionRange(position, position);
+    });
+  }} /><span aria-hidden="true">원</span></span></label>;
+}
+
+export function PplPriceRows({ value, onChange, disabled }: { value: Record<string, string>; onChange: (value: Record<string, string>) => void; disabled?: boolean }) {
   function toggle(code: string, enabled: boolean) {
     if (enabled) onChange({ ...value, [code]: value[code] || "" });
     else {
@@ -21,19 +50,16 @@ export function PplPriceRows({ value, onChange, disabled, compact = false }: { v
       onChange(next);
     }
   }
-  const selected = PPL_TYPES.filter(type => type.value in value);
-  const remaining = PPL_TYPES.filter(type => !(type.value in value));
   function row(type: typeof PPL_TYPES[number]) {
     const enabled = type.value in value;
     return <div className="ppl-price-row" key={type.value}>
-      <label className="consent"><input type="checkbox" className="check" checked={enabled} disabled={disabled} onChange={e => toggle(type.value, e.target.checked)} /><span>{type.label}</span></label>
-      {(!compact || enabled) ? <p className="small-muted">{type.description}</p> : null}
-      {enabled ? <ExactFeeInput label={`${type.label} 확정가`} value={value[type.value]} disabled={disabled} onChange={amount => onChange({ ...value, [type.value]: amount })} /> : null}
+      <div className="ppl-price-info"><label className="consent"><input type="checkbox" className="check" checked={enabled} disabled={disabled} onChange={e => toggle(type.value, e.target.checked)} /><span>{type.label}</span></label>
+      <p className="ppl-type-description">{shortDescriptions[type.value]}</p></div>
+      {enabled ? <PplMoneyInput label={type.label} raw={value[type.value]} disabled={disabled} onChange={amount => onChange({ ...value, [type.value]: amount })} /> : null}
     </div>;
   }
   return <fieldset className="ppl-price-rows">
-    <legend>유형별 확정가</legend>
-    <p className="small-muted">제공하는 유형을 1개 이상 선택해 주세요.</p>
-    {compact ? <>{selected.map(row)}{remaining.length ? selected.length ? <details className="ppl-more"><summary>유형 추가 ({remaining.length})</summary>{remaining.map(row)}</details> : remaining.map(row) : null}</> : PPL_TYPES.map(row)}
+    <legend className="sr-only">유형별 확정가</legend>
+    <div className="ppl-price-grid">{PPL_TYPES.map(row)}</div>
   </fieldset>;
 }

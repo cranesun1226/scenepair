@@ -91,6 +91,14 @@ def store_report(job, generation, name, period, payload, successful):
                 period=period,
                 defaults={"payload": payload, "collected_at": now},
             )
+        if name == "demographics" and period == 90:
+            from matching.audience import audience_ready, replace_audience_slices
+            from matching.models import ChannelAudienceSlice
+
+            if audience_ready(channel):
+                replace_audience_slices(channel.pk, payload, now)
+            else:
+                ChannelAudienceSlice.objects.filter(channel=channel).delete()
 
 
 def enrich_top_videos(job, generation, token):
@@ -311,6 +319,9 @@ def collect(job):
 def cleanup():
     now = timezone.now()
     threshold = now - timedelta(days=30)
+    from matching.models import ChannelAudienceSlice
+
+    ChannelAudienceSlice.objects.filter(collected_at__lte=threshold).delete()
     MetricSnapshot.objects.filter(collected_at__lte=threshold).delete()
     Video.objects.filter(fetched_at__lte=threshold).delete()
     Channel.objects.filter(metadata_at__lte=threshold).update(
@@ -352,6 +363,9 @@ def invalidate_grant(grant_id, current_job=None):
     )
     Video.objects.filter(channel_id__in=affected).delete()
     MetricSnapshot.objects.filter(channel_id__in=affected).delete()
+    from matching.models import ChannelAudienceSlice
+
+    ChannelAudienceSlice.objects.filter(channel_id__in=affected).delete()
     SyncJob.objects.filter(channel_id__in=affected, status__in=["PENDING", "RUNNING"]).exclude(
         pk=current_job
     ).delete()

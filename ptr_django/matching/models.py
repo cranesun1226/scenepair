@@ -123,6 +123,8 @@ class CollaborationProfile(models.Model):
     minimum_fee = models.PositiveBigIntegerField("최소 희망 보수(원)", default=0)
     maximum_fee = models.PositiveBigIntegerField("최대 희망 보수(원)", null=True, blank=True)
     consented_at = models.DateTimeField("조건 공유 동의 시각", null=True, blank=True)
+    analytics_consent_version = models.CharField("탐색 분석 동의 버전", max_length=32, blank=True)
+    analytics_consented_at = models.DateTimeField("탐색 분석 동의 시각", null=True, blank=True)
     discovery_paused_at = models.DateTimeField("광고주 탐색 숨김 시각", null=True, blank=True)
     # 최초 조건 등록 시각. 노출 중단에서는 유지되어 첫 진입 게이트와 일시중단 복귀를
     # 구분하고, 탈퇴 시에만 파기한다.
@@ -172,6 +174,23 @@ class CollaborationPrice(models.Model):
             models.UniqueConstraint(
                 fields=["profile", "ppl_type"], name="one_price_per_ppl_type"
             )
+        ]
+
+
+class ChannelAudienceSlice(models.Model):
+    """90일 연령×성별 집계의 검색용 사본. 원본과 동의는 별도로 검사한다."""
+
+    channel = models.ForeignKey("creators.Channel", on_delete=models.CASCADE, related_name="audience_slices")
+    age_group = models.CharField(max_length=16)
+    gender = models.CharField(max_length=24)
+    percentage = models.FloatField()
+    collected_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["channel", "age_group", "gender"], name="one_audience_slice")]
+        indexes = [
+            models.Index(fields=["age_group", "gender", "channel"], name="audience_target_lookup"),
+            models.Index(fields=["collected_at"], name="audience_slice_collected"),
         ]
 
 
@@ -1078,4 +1097,31 @@ class Block(models.Model):
             models.CheckConstraint(
                 condition=~Q(user=F("blocked_user")), name="block_not_self"
             ),
+        ]
+
+
+class ChatPin(models.Model):
+    """회원별 고정 대화. 정확히 하나의 제안 또는 상담 의뢰를 가리킨다."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_pins"
+    )
+    offer = models.ForeignKey(
+        MatchOffer, null=True, blank=True, on_delete=models.CASCADE, related_name="chat_pins"
+    )
+    campaign = models.ForeignKey(
+        Campaign, null=True, blank=True, on_delete=models.CASCADE, related_name="chat_pins"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "고정 대화"
+        verbose_name_plural = "고정 대화"
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(offer__isnull=False, campaign__isnull=True) | Q(offer__isnull=True, campaign__isnull=False)),
+                name="chat_pin_one_target",
+            ),
+            models.UniqueConstraint(fields=["user", "offer"], condition=Q(offer__isnull=False), name="one_chat_pin_per_offer"),
+            models.UniqueConstraint(fields=["user", "campaign"], condition=Q(campaign__isnull=False), name="one_chat_pin_per_campaign"),
         ]

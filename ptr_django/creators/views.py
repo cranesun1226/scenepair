@@ -11,7 +11,7 @@ from functools import wraps
 from django.conf import settings
 from django.contrib.auth import logout
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import HttpResponseRedirect, JsonResponse
 from django.middleware.csrf import get_token
 from django.urls import path
@@ -27,7 +27,7 @@ from config.surfaces import host_matches_surface
 
 from . import google
 from .models import Channel, CreatorProfile, OAuthAttempt, PendingConnection
-from .services import connect_channels, enqueue, remove_channel, verified_channels
+from .services import ChannelHasOffers, connect_channels, enqueue, remove_channel, verified_channels
 
 
 def error(code, status=400):
@@ -350,17 +350,24 @@ def serialize_channel(channel):
         "metadata": channel.metadata,
         "metadata_at": channel.metadata_at,
         "last_synced_at": channel.last_synced_at,
+        "has_offers": getattr(channel, "_has_offers", None)
+        if getattr(channel, "_has_offers", None) is not None
+        else channel.match_offers.exists(),
     }
 
 
 @influencer_api()
 @require_GET
 def channels(request):
+    from matching.models import MatchOffer
+
     return JsonResponse(
         {
             "channels": [
                 serialize_channel(c)
-                for c in Channel.objects.filter(user=request.user).order_by("created_at")
+                for c in Channel.objects.filter(user=request.user).annotate(
+                    _has_offers=Exists(MatchOffer.objects.filter(channel_id=OuterRef("pk")))
+                ).order_by("created_at")
             ]
         }
     )
@@ -474,7 +481,10 @@ def sync_status(request, channel_id):
 @influencer_api()
 @require_POST
 def disconnect(request, channel_id):
-    remove_channel(channel_id, request.user)
+    try:
+        remove_channel(channel_id, request.user, protect_offers=True)
+    except ChannelHasOffers:
+        return error("CHANNEL_HAS_OFFERS", 409)
     return JsonResponse({"ok": True, "notice": "REVOKE_MAY_REQUIRE_RECONNECT"})
 
 

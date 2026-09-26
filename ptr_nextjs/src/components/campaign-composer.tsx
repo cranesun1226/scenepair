@@ -31,7 +31,7 @@ type DraftState = {
 
 const emptyDraft: DraftState = {
   brand: "", productUrl: "", objective: "", desiredPplType: "",
-  audienceAges: [], audienceGender: "무관",
+  audienceAges: [], audienceGender: "전체",
   scheduleType: "", scheduleDate: "", scheduleFrom: "", scheduleUntil: "",
   scheduleFallback: "",
   budgetMin: "", budgetMax: "", revisions: 1,

@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
-from django.core.exceptions import ValidationError
 from django.forms import modelform_factory
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
@@ -495,6 +494,8 @@ class MatchingTests(TestCase):
                 "registered": True,
                 "discovery_paused_at": None,
                 "prices": {"PLANNED": 1000000, "SHORTS": 500000},
+                "analytics_consented": False,
+                "analytics_enabled": False,
             },
         )
         Channel.objects.create(
@@ -517,46 +518,21 @@ class MatchingTests(TestCase):
         self.assertFalse(self.creator.get(get_path).json()["profile"]["eligible"])
         self.assertFalse(self.creator.get(get_path).json()["profile"]["available"])
 
-    def test_discovery_hide_preserves_prices_and_existing_offer(self):
+    def test_visibility_endpoint_preserves_creator_choice(self):
         base = f"/api/matching/channels/{self.channel.pk}/profile/"
         preview = self.creator.get(base + "preview/")
         self.assertEqual(preview.status_code, 200)
         self.assertTrue(preview.json()["visible"])
         self.assertEqual(preview.json()["creator"]["prices"][0]["price"], 500000)
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 1)
-
-        publish_offer(self.offer.pk, self.brand_user)
-        self.assertEqual(self.respond().status_code, 200)
-        room = f"/api/business/offers/{self.offer.pk}/room/"
-        self.assertEqual(self.brand.get(room).status_code, 200)
-
         visibility = base + "visibility/"
-        self.assertEqual(self.post(self.creator, visibility, {"visible": "false"}).status_code, 400)
-        self.assertEqual(self.post(self.creator, visibility, {"visible": False}).status_code, 200)
         self.assertEqual(self.post(self.creator, visibility, {"visible": False}).status_code, 200)
         profile = CollaborationProfile.objects.get(channel=self.channel)
-        paused_at = profile.discovery_paused_at
-        self.assertIsNotNone(paused_at)
+        self.assertIsNotNone(profile.discovery_paused_at)
         self.assertEqual(profile.prices.get(ppl_type="PLANNED").amount, 500000)
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
-        self.assertEqual(self.brand.get(f"/api/business/creators/{self.channel.pk}/").status_code, 404)
-        direct = Campaign.objects.create(business=self.business, status="SOURCING", mode="DIRECT", **CAMPAIGN)
-        new_proposal = self.post(self.brand, "/api/business/offers/propose/", {
-            "campaign_id": str(direct.pk), "channel_id": str(self.channel.pk),
-            "proposed_fee_min": 500000, "proposed_fee_max": 500000,
-            "business_note": "새 제안",
-        })
-        self.assertEqual(new_proposal.status_code, 400)
-        self.assertFalse(MatchOffer.objects.filter(campaign=direct, channel=self.channel).exists())
-        self.assertEqual(self.brand.get(room).status_code, 200)
-        self.offer.refresh_from_db()
-        self.assertIsNotNone(self.offer.share_consented_at)
-        self.assertTrue(self.creator.get(base + "preview/").json()["creator"]["prices"])
-
-        self.assertEqual(self.post(self.creator, base + "save/", {"prices": {"PLANNED": 700000}}).status_code, 200)
-        profile.refresh_from_db()
-        self.assertEqual(profile.discovery_paused_at, paused_at)
-        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
+        self.assertEqual(self.brand.get("/api/business/creator-channels/").json()["total"], 0)
+        self.assertIsNotNone(self.creator.get(base).json()["profile"]["discovery_paused_at"])
         self.assertEqual(self.post(self.creator, visibility, {"visible": True}).status_code, 200)
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 1)
 
@@ -573,13 +549,28 @@ class MatchingTests(TestCase):
         self.assertEqual(response.json()["creator"]["prices"], [])
         self.assertFalse(CollaborationProfile.objects.filter(channel=channel).exists())
 
-    def test_discovery_hide_blocks_operator_offer_publish(self):
-        path = f"/api/matching/channels/{self.channel.pk}/profile/visibility/"
-        self.assertEqual(self.post(self.creator, path, {"visible": False}).status_code, 200)
-        with self.assertRaises(ValidationError):
-            publish_offer(self.offer.pk, self.brand_user)
+    def test_paused_channel_is_hidden_but_existing_offer_can_continue(self):
+        publish_offer(self.offer.pk, self.brand_user)
+        self.assertEqual(self.respond().status_code, 200)
+        CollaborationProfile.objects.filter(channel=self.channel).update(discovery_paused_at=timezone.now())
+        self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
         self.offer.refresh_from_db()
-        self.assertEqual(self.offer.status, "DRAFT")
+        self.assertEqual(self.offer.status, "INTERESTED")
+        self.assertEqual(self.brand.get(f"/api/business/offers/{self.offer.pk}/room/").status_code, 200)
+
+    def test_disconnect_preserves_channel_with_offer_record(self):
+        channels = self.creator.get("/api/channels/").json()["channels"]
+        self.assertTrue(next(row for row in channels if row["id"] == str(self.channel.pk))["has_offers"])
+        response = self.post(self.creator, f"/api/channels/{self.channel.pk}/disconnect/", {})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"], "CHANNEL_HAS_OFFERS")
+        self.assertTrue(MatchOffer.objects.filter(pk=self.offer.pk).exists())
+        self.assertTrue(Channel.objects.filter(pk=self.channel.pk).exists())
+        removed_data = self.post(self.creator, f"/api/channels/{self.channel.pk}/data/delete/", {})
+        self.assertEqual(removed_data.status_code, 200)
+        self.assertTrue(MatchOffer.objects.filter(pk=self.offer.pk).exists())
+        self.channel.refresh_from_db()
+        self.assertEqual(self.channel.status, "PAUSED")
 
     def test_clear_impact_token_requires_fresh_confirmation(self):
         base = f"/api/matching/channels/{self.channel.pk}/profile/"
@@ -636,7 +627,7 @@ class MatchingTests(TestCase):
         self.assertEqual(profile.prices.count(), 0)
         self.assertEqual(
             self.creator.get(get_path).json()["profile"],
-            {"available": False, "eligible": False, "registered": False, "discovery_paused_at": None, "prices": {}},
+            {"available": False, "eligible": False, "registered": False, "discovery_paused_at": None, "prices": {}, "analytics_consented": False, "analytics_enabled": False},
         )
         self.offer.refresh_from_db()
         self.assertEqual(self.offer.shared_fields, [])

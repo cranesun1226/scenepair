@@ -6,7 +6,7 @@ export type Report = {
   comparison?: { start: string; end: string; row: Row };
 };
 export type Channel = {
-  id: string; youtube_id: string | null; status: string; metadata_at: string | null; last_synced_at: string | null;
+  id: string; youtube_id: string | null; status: string; metadata_at: string | null; last_synced_at: string | null; has_offers: boolean;
   metadata: { title?: string; description?: string; thumbnail?: string; country?: string; subscriber_count?: string | null; video_count?: string | null; view_count?: string | null };
 };
 export type Video = { youtube_id: string; title: string; published_at: string; duration: string; view_count: string | null; like_count: string | null; comment_count: string | null; collected_at: string };
@@ -45,6 +45,7 @@ export const MESSAGES: Record<string, string> = {
   NO_CHANNEL: "선택한 YouTube 계정에서 연결 가능한 YouTube 채널을 찾지 못했습니다.",
   REAUTH_REQUIRED: "YouTube 접근 권한이 만료되었습니다. 채널을 다시 연결해 주세요.",
   CHANNEL_CONFLICT: "이 채널은 다른 Porturun 계정에 연결되어 있습니다. 기존 계정으로 로그인해 주세요.",
+  CHANNEL_HAS_OFFERS: "제안 기록이 있는 채널은 연결을 해제할 수 없습니다. 채널 관리에서 데이터 삭제를 이용해 주세요.",
   CONNECTION_CONFLICT: "연결 요청이 겹쳤습니다. 다시 로그인해 주세요.",
   WRONG_CHANNEL: "선택한 채널과 다른 채널입니다. 원래 채널을 선택해 다시 연결해 주세요.",
   CONNECTION_EXPIRED: "채널 확인 시간이 지났습니다. YouTube 연결을 다시 시작해 주세요.",
@@ -118,6 +119,33 @@ export async function api<T>(path: string, csrf?: string, data?: unknown, signal
 export function number(value: string | number | null | undefined, digits = 0) {
   return value === undefined || value === null || value === "" ? "—" : Number(value).toLocaleString("ko-KR", { maximumFractionDigits: digits });
 }
+type MetricValue = string | number | null | undefined;
+
+export function formatWatchMinutes(value: MetricValue) {
+  if (value == null) return "—";
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes)) return "—";
+  if (minutes === 0) return "0분";
+  if (minutes > 0 && minutes < 1) return "1분 미만";
+  if (minutes < 60) return `${number(minutes, 1)}분`;
+  const hours = Math.floor(minutes / 60);
+  const rest = Math.floor(minutes % 60);
+  return rest ? `${number(hours)}시간 ${rest}분` : `${number(hours)}시간`;
+}
+
+export function formatTotalWatchMinutes(minutes: MetricValue, views: MetricValue, averageSeconds: MetricValue) {
+  // 제공자가 분 단위 총계를 0으로 반올림했더라도 실제 시청이 있었다면 0분으로 단정하지 않는다.
+  if (minutes != null && Number(minutes) === 0 && Number(views) > 0 && Number(averageSeconds) > 0) return "1분 미만";
+  return formatWatchMinutes(minutes);
+}
 export function timestamp(value?: string | null) {
   return value ? new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "아직 수집되지 않음";
+}
+export function dateLabel(value?: string | null) {
+  if (!value) return "아직 수집되지 않음";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "아직 수집되지 않음";
+  const year = Number(new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric" }).format(date).replace(/\D/g, ""));
+  const currentYear = Number(new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric" }).format(new Date()).replace(/\D/g, ""));
+  return date.toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", ...(year === currentYear ? {} : { year: "numeric" }), month: "long", day: "numeric" });
 }

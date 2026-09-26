@@ -1,4 +1,4 @@
-/** 기기별 고정 스레드 저장. 서버 동기화 없이 localStorage에만 둔다. */
+/** 기존 기기별 고정 스레드를 서버로 한 번 이전할 때 쓰는 저장 형식. */
 
 export const PINNED_THREADS_KEY = "porturun:pinned-threads";
 

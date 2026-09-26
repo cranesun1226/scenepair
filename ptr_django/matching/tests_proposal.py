@@ -229,6 +229,7 @@ class BusinessDirectoryTests(TestCase):
                     "ppl_type_label": "기획 PPL",
                     "price": 500000,
                     "cpv": None,
+                    "target_cpv": None,
                 }
             ],
         )

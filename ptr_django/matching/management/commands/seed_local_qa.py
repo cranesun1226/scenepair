@@ -13,6 +13,7 @@ from django.utils import timezone
 from accounts.models import WithdrawalRecord
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
 from creators.models import Channel, CreatorProfile, MetricSnapshot, Video
+from matching.audience import CONSENT_VERSION, replace_audience_slices
 from matching.constants import PPL_TYPE_ORDER
 from matching.models import (
     Block,
@@ -155,7 +156,8 @@ class Command(BaseCommand):
             next_sync_at=now + timedelta(days=30),
         )
         profile = CollaborationProfile.objects.create(
-            channel=channel, available=True, consented_at=now, onboarded_at=now
+            channel=channel, available=True, consented_at=now, onboarded_at=now,
+            analytics_consent_version=CONSENT_VERSION, analytics_consented_at=now,
         )
         for index, ppl_type in enumerate(PPL_TYPE_ORDER):
             CollaborationPrice.objects.create(
@@ -204,6 +206,7 @@ class Command(BaseCommand):
                              "actual_end": now.date().isoformat()},
                     collected_at=now,
                 )
+        replace_audience_slices(channel.pk, {"status": "AVAILABLE", "rows": report_rows["demographics"]}, now)
         return channel
 
     def _campaign(self, business, title, mode, status, now, **extra):
@@ -265,6 +268,7 @@ class Command(BaseCommand):
         )
 
         cases = [
+            ("첫 대화 대기", direct, "RECEIVED", "APPLIED", "CREATOR_APPLIED", "NONE"),
             ("광고주 직접 제안 · 인플루언서 응답", direct, "NEGOTIATING", "SENT", "BUSINESS_SOURCED", "NONE"),
             ("인플루언서 지원 · 광고주 검토", direct, "RECEIVED", "APPLIED", "CREATOR_APPLIED", "NONE"),
             ("인플루언서 의향 확인 · 광고주 선정", direct, "PROPOSED", "INTERESTED", "BUSINESS_SOURCED", "NONE"),
@@ -288,6 +292,8 @@ class Command(BaseCommand):
                 operator=manager if mode == operator else None,
             )
             offer = self._offer(campaign, channel, offer_status, source, now, progress)
+            if title == "첫 대화 대기":
+                continue
             message = Message.objects.create(
                 offer=offer, author=business_user, side="business", text="QA 협업을 시작합니다."
             )

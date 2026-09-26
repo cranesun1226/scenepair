@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatSectionKey, dDay, isOpenOfferRef, isPitchPending, offerStage, timeAgo } from "../src/lib/thread-format.ts";
+import { chatSectionKey, consultationSectionKey, dDay, isOpenOfferRef, isPitchPending, offerHistoryResult, offerStage, timeAgo } from "../src/lib/thread-format.ts";
 
 const NOW = new Date("2026-09-18T12:00:00+09:00").getTime();
 
@@ -44,7 +44,7 @@ test("응답 기한을 D-day 뱃지로 표시한다", () => {
   assert.equal(dDay("not-a-date", NOW), null);
 });
 
-test("수락 전 역제안만 채팅 최하위 그룹으로 묶는다", () => {
+test("수락 전 역제안을 판정한다", () => {
   const live = { status: "APPLIED", source: "CREATOR_PITCHED", expires_at: new Date(NOW + 86_400_000).toISOString(), campaign: { status: "RECEIVED" } };
   assert.equal(isPitchPending(live, NOW), true);
   assert.equal(isPitchPending({ ...live, status: "INTERESTED" }, NOW), true);
@@ -56,22 +56,36 @@ test("수락 전 역제안만 채팅 최하위 그룹으로 묶는다", () => {
   assert.equal(isPitchPending(null, NOW), false);
 });
 
-test("패널 섹션은 내 차례·진행 중·검토 대기·종료로 배정한다", () => {
+test("캠페인이 완료돼도 거절된 개별 제안은 무산으로 구분한다", () => {
+  const result = (status, campaign) => offerHistoryResult({ status, campaign: { status: campaign } });
+  assert.equal(result("CONFIRMED", "COMPLETED"), "완료");
+  assert.equal(result("CONFIRMED", "CLOSED"), "중단");
+  assert.equal(result("DECLINED", "COMPLETED"), "무산");
+  assert.equal(result("EXPIRED", "COMPLETED"), "무산");
+});
+
+test("제안은 첫 대화 또는 확정부터 진행 중이며 종료가 우선한다", () => {
   const live = new Date(NOW + 86_400_000).toISOString();
   const past = new Date(NOW - 1000).toISOString();
-  const offer = (status, expires_at = live, campaign = "RECEIVED") => ({ status, expires_at, campaign: { status: campaign } });
-  assert.equal(chatSectionKey(offer("CONFIRMED"), "creator", "creator", NOW), "mine");
-  assert.equal(chatSectionKey(offer("APPLIED"), "creator", "creator", NOW), "mine");
-  assert.equal(chatSectionKey(offer("CONFIRMED"), "business", "creator", NOW), "progressing");
-  assert.equal(chatSectionKey(offer("SELECTED"), "operator", "business", NOW), "progressing");
-  assert.equal(chatSectionKey(offer("APPLIED"), "business", "creator", NOW), "pending");
-  assert.equal(chatSectionKey(offer("SENT"), "creator", "business", NOW), "pending");
-  assert.equal(chatSectionKey(offer("DRAFT"), "operator", "creator", NOW), "pending");
-  assert.equal(chatSectionKey(offer("DECLINED"), "creator", "creator", NOW), "history");
-  assert.equal(chatSectionKey(offer("WITHDRAWN"), "business", "business", NOW), "history");
-  assert.equal(chatSectionKey(offer("APPLIED", past), "creator", "creator", NOW), "history");
-  assert.equal(chatSectionKey(offer("CONFIRMED", live, "CLOSED"), "creator", "creator", NOW), "history");
-  assert.equal(chatSectionKey(offer("CONFIRMED", live, "COMPLETED"), "business", "business", NOW), "history");
+  const offer = (status, hasTextMessage = false, expires_at = live, campaign = "RECEIVED") => ({ status, expires_at, campaign: { status: campaign }, room: { has_text_message: hasTextMessage } });
+  for (const status of ["APPLIED", "SENT", "COUNTER", "INTERESTED", "SELECTED"]) {
+    assert.equal(chatSectionKey(offer(status), NOW), "before");
+    assert.equal(chatSectionKey(offer(status, true), NOW), "active");
+  }
+  assert.equal(chatSectionKey(offer("CONFIRMED"), NOW), "active");
+  assert.equal(chatSectionKey(offer("DECLINED", true), NOW), "history");
+  assert.equal(chatSectionKey(offer("WITHDRAWN", true), NOW), "history");
+  assert.equal(chatSectionKey(offer("APPLIED", true, past), NOW), "history");
+  assert.equal(chatSectionKey(offer("CONFIRMED", true, live, "CLOSED"), NOW), "history");
+  assert.equal(chatSectionKey(offer("CONFIRMED", false, live, "COMPLETED"), NOW), "history");
+});
+
+test("상담방은 첫 대화 또는 확정부터 진행 중이며 종료가 우선한다", () => {
+  assert.equal(consultationSectionKey("SOURCING"), "before");
+  assert.equal(consultationSectionKey("NEEDS_INFO", true), "active");
+  assert.equal(consultationSectionKey("AGREED"), "active");
+  assert.equal(consultationSectionKey("CLOSED", true), "history");
+  assert.equal(consultationSectionKey("COMPLETED", true), "history");
 });
 
 test("접촉 중 판정은 서버와 같은 기한형 4상태를 쓴다", () => {

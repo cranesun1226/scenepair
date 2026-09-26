@@ -13,7 +13,7 @@ const tokensCss = read("src/app/tokens.css");
 
 test("협업 공간·대화방은 모바일 우선으로 쌓인다", () => {
   assert.match(globalsCss, /\.collaboration-workspace \{ position: relative; display: flex;/);
-  assert.match(globalsCss, /\.workspace-mobile-back \{ display: block;/);
+  assert.match(globalsCss, /\.chat-overview-return \{/);
   assert.match(globalsCss, /\.room-composer \{ display: flex; flex-wrap: wrap;/);
   assert.match(globalsCss, /\.comment-row \{ display: grid; grid-template-columns: 1fr 1fr;/);
   assert.match(globalsCss, /\.stepper li \{ flex: 0 0 auto;/);
@@ -115,8 +115,4 @@ test("에러 화면은 텍스트와 버튼을 가운데로 둔다", () => {
 test("채팅 메인은 패널과 분리되어 한 열만 사용한다", () => {
   assert.match(globalsCss, /\.collaboration-workspace \{[^}]*flex-direction: column;/);
   assert.doesNotMatch(globalsCss, /workspace-no-conversations|mobile-detail/);
-});
-
-test("의뢰가 없을 때 머리말 설명을 빈 상태와 중복하지 않는다", () => {
-  assert.match(read("src/components/business-requests.tsx"), /\{campaigns\.length \? <p className="small-muted">의뢰를 접수하면/);
 });

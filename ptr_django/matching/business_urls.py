@@ -34,6 +34,7 @@ urlpatterns = [
     path("creators/<uuid:channel_id>/", views.creator_directory_detail),
     path("offers/propose/", views.propose_creator),
     path("offers/", views.offers_view("business")),
+    path("chat-pins/", views.chat_pins_view("business")),
     path("offers/<uuid:offer_id>/action/", views.offer_action_view("business")),
     path("offers/<uuid:offer_id>/schedule/ack/", views.schedule_ack_view("business")),
     path("offers/<uuid:offer_id>/schedule/propose/", views.schedule_propose_view("business")),

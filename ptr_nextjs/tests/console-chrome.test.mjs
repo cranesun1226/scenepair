@@ -73,21 +73,16 @@ test("콘솔 셸은 상단바 없이 패널+메인 2영역으로 둔다", () => 
   }
 });
 
-test("드로어 구간의 채팅 목록 복귀는 목록을 실제로 보여준다", () => {
-  const urlTab = read("src/components/use-url-tab.ts");
-  const shell = read("src/components/app-shell.tsx");
+test("협업 현황 복귀와 간결한 도구 막대를 제공한다", () => {
   const workspace = read("src/components/collaboration-workspace.tsx");
-  assert.match(urlTab, /MENU_OPEN_EVENT = "porturun:open-menu"/);
-  assert.match(urlTab, /export function notifyMenuOpen/);
-  assert.ok(shell.includes("MENU_OPEN_EVENT"), "셸이 목록 열기 이벤트를 듣지 않는다");
-  assert.match(shell, /addEventListener\(MENU_OPEN_EVENT, open\)/);
-  assert.ok(workspace.includes("notifyMenuOpen"), "채팅 메인이 목록 열기를 보내지 않는다");
-  assert.match(workspace, /window\.history\.back\(\); notifyMenuOpen\(\)/);
-  assert.match(workspace, /notifyThreadChange\(\);\s+notifyMenuOpen\(\);/);
-  assert.match(workspace, /workspace-list-open/);
-  assert.match(globalsCss, /\.workspace-list-open \{ display: inline-flex; \}/);
-  assert.match(globalsCss, /@media \(min-width: 921px\) \{[\s\S]*?\.workspace-list-open \{ display: none; \}/);
-  assert.match(globalsCss, /@media \(min-width: 921px\) \{[\s\S]*?\.workspace-mobile-back \{ display: none; \}/);
+  assert.match(workspace, /function showOverview\(\)/);
+  assert.match(workspace, /url\.searchParams\.delete\("thread"\); url\.searchParams\.delete\("chatView"\)/);
+  assert.match(workspace, /className="chat-overview-toolbar"/);
+  assert.doesNotMatch(workspace, /chat-overview-views/);
+  assert.doesNotMatch(workspace, /chat-overview-heading/);
+  assert.match(globalsCss, /\.chat-overview-toolbar \{/);
+  assert.match(globalsCss, /\.chat-overview-tools \{[^}]*justify-content: flex-start;/);
+  assert.match(globalsCss, /\.chat-overview-return \{/);
 });
 
 test("패널 상태와 무관하게 셸 레이아웃이 깨지지 않는다", () => {

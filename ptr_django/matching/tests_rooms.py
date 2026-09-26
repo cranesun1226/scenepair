@@ -158,6 +158,31 @@ class RoomTests(TestCase):
             self.creator.get(f"/api/business/offers/{self.offer.pk}/room/").status_code, 404
         )
 
+    def test_list_summaries_count_only_conversation_messages(self):
+        def offer_started(client, side):
+            rows = client.get(f"/api/{side}/offers/").json()["offers"]
+            return next(row["room"]["has_text_message"] for row in rows if row["id"] == str(self.offer.pk))
+
+        def consultation_started():
+            rows = self.brand.get("/api/business/campaigns/").json()["campaigns"]
+            return next(row["consultation"]["has_text_message"] for row in rows if row["id"] == str(self.campaign.pk))
+
+        self.assertFalse(offer_started(self.brand, "business"))
+        self.assertFalse(offer_started(self.creator, "matching"))
+        self.assertFalse(consultation_started())
+
+        Message.objects.create(offer=self.offer, kind=Message.Kind.SYSTEM, side="operator", text="기록")
+        Message.objects.create(offer=self.offer, kind=Message.Kind.CARD, side="operator", text="진행 카드")
+        self.assertFalse(offer_started(self.brand, "business"))
+        self.assertFalse(offer_started(self.creator, "matching"))
+
+        # 작성자 계정이 삭제되어 author가 null인 예전 대화도 시작된 대화다.
+        Message.objects.create(offer=self.offer, kind=Message.Kind.TEXT, side="business", text="문의")
+        CampaignMessage.objects.create(campaign=self.campaign, side="operator", text="상담 안내")
+        self.assertTrue(offer_started(self.brand, "business"))
+        self.assertTrue(offer_started(self.creator, "matching"))
+        self.assertTrue(consultation_started())
+
     def test_campaign_consultation_is_private_idempotent_and_readable(self):
         path = f"/api/business/campaigns/{self.campaign.pk}/consultation/"
         first = self.post(self.brand, path + "messages/", {"text": "게시일을 조정할 수 있나요?", "client_key": "same-key"})

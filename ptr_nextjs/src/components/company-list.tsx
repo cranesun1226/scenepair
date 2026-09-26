@@ -8,7 +8,7 @@ import { safeExternalUrl } from "@/lib/external-links";
 import { DISCOVER_PARAM_KEYS, currentMarketParams, readMarketParams, serializeMarketParams, writeMarketParams, type MarketUrlState } from "@/lib/market-params";
 import { matchingApi, type Collaboration, type CompanyListItem, type DirectoryCompany, type MarketCampaign, type Offer } from "@/lib/matching-api";
 import { PPL_TYPES, feeRangeLabel } from "@/lib/matching-options";
-import { SHARED_DATA_OPTIONS, companyReputationLabel, validateApplicationInput, validatePitchInput } from "@/lib/safety";
+import { companyReputationLabel, validateApplicationInput, validatePitchInput } from "@/lib/safety";
 import { isOpenOfferRef } from "@/lib/thread-format";
 import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
@@ -62,7 +62,6 @@ export function CompanyList({ channels, csrf, onChanged, onOpenThread, onConnect
   const [pplType, setPplType] = useState("");
   const [idea, setIdea] = useState("");
   const [schedule, setSchedule] = useState("");
-  const [shared, setShared] = useState<string[]>([]);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset), ordering });
@@ -185,7 +184,7 @@ export function CompanyList({ channels, csrf, onChanged, onOpenThread, onConnect
     } catch (e) { setExpanded(previous => ({ ...previous, [company.id]: { rows: prior, total: current?.total || company.open_campaign_count, loading: false, error: (e as Error).message } })); }
   }
   function openAction(next: Action) {
-    setAction(next); setFee(""); setPplType(next.kind === "apply" ? next.campaign.desired_ppl_type || "" : ""); setIdea(""); setSchedule(""); setShared([]); setError("");
+    setAction(next); setFee(""); setPplType(next.kind === "apply" ? next.campaign.desired_ppl_type || "" : ""); setIdea(""); setSchedule(""); setError("");
     directoryActionStarted(next.kind);
   }
   async function submit(event: React.FormEvent) {
@@ -194,12 +193,12 @@ export function CompanyList({ channels, csrf, onChanged, onOpenThread, onConnect
     if (!eligibleIds.includes(activeChannelId)) { setError("채널의 매칭 참여 조건을 확인해 주세요."); return; }
     const amount = fee === "" ? NaN : Number(fee);
     const invalid = action.kind === "apply"
-      ? validateApplicationInput({ fee: amount, pplType, idea, schedule, sharedFields: shared })
-      : validatePitchInput({ channelId: activeChannelId, fee: amount, pplType, idea, schedule, sharedFields: shared });
+      ? validateApplicationInput({ fee: amount, pplType, idea, schedule, sharedFields: [] })
+      : validatePitchInput({ channelId: activeChannelId, fee: amount, pplType, idea, schedule, sharedFields: [] });
     if (invalid) { setError(invalid); return; }
     setBusy(true); setError(""); setSuccess("");
     try {
-      const payload = { channel_id: activeChannelId, creator_fee: amount, ppl_type: pplType, idea: idea.trim(), available_schedule: schedule.trim(), shared_fields: shared };
+      const payload = { channel_id: activeChannelId, creator_fee: amount, ppl_type: pplType, idea: idea.trim(), available_schedule: schedule.trim(), shared_fields: [] };
       let result: { offer: Offer };
       if (action.kind === "apply") result = await matchingApi<{ offer: Offer }>(`matching/campaigns/${action.campaign.id}/apply/`, csrf, payload);
       else {
@@ -217,11 +216,11 @@ export function CompanyList({ channels, csrf, onChanged, onOpenThread, onConnect
 
   const visible = legacyCompany && !companies.some(item => item.id === legacyCompany.id) ? [legacyCompany, ...companies] : companies;
   return <section ref={sectionRef} className="creator-market directory" aria-label="탐색">
-    <SectionHeader title="광고주 탐색" description="광고주 사이트에서 회사를 확인하고, 공개 캠페인 지원이나 역제안을 이 목록에서 시작할 수 있습니다." />
+    <SectionHeader title="광고주 탐색" />
     <form className="market-filters" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setAppliedKeyword(keyword); resetPage(); }}>
-      <div className="market-keyword-search"><label className="filter-keyword">검색<input value={keyword} maxLength={120} onChange={event => setKeyword(event.target.value)} placeholder="광고주·브랜드·캠페인" /></label><button className="button quiet" type="submit">검색</button></div>
+      <div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">검색</span><input value={keyword} maxLength={120} onChange={event => setKeyword(event.target.value)} placeholder="광고주·브랜드·캠페인" /></label><button className="button quiet" type="submit">검색</button></div>
       <details className="market-filter-options"><summary className="button quiet">필터{pplFilter.length + Number(!!budgetRange.min || !!budgetRange.max) + Number(hideContacted) ? ` · ${pplFilter.length + Number(!!budgetRange.min || !!budgetRange.max) + Number(hideContacted)}개 적용` : ""}</summary><div className="market-filter-body"><div className="chip-field"><Chips label="희망 PPL 유형" options={PPL_TYPES} values={pplFilter} onChange={value => { setPplFilter(value); resetPage(); }} />{pplFilter.length ? <button type="button" className="inline-action" onClick={() => { setPplFilter([]); resetPage(); }}>전체</button> : null}</div><FeeRangePicker label="예산 범위" value={budgetRange} resetLabel="전체" onChange={value => { setBudgetRange(value); resetPage(); }} /><label className="consent"><input type="checkbox" className="check" checked={hideContacted} onChange={event => { setHideContacted(event.target.checked); resetPage(); }} /><span>진행 중 제외</span></label></div></details>
-      <Select id="discover-ordering" label="정렬" value={ordering} onChange={value => { setOrdering(value); resetPage(); }} options={ORDERINGS} />
+      <Select id="discover-ordering" label="정렬" hideLabel value={ordering} onChange={value => { setOrdering(value); resetPage(); }} options={ORDERINGS} />
     </form>
     {error && !action ? <div role="alert" className="notice">{error}</div> : null}
     {success ? <div role="status" className="success-notice notice-action"><span>{success}</span>{successOffer ? <button className="button primary" type="button" onClick={() => onOpenThread(`offer:${successOffer}`)}>채팅에서 이어하기</button> : null}</div> : null}
@@ -256,7 +255,7 @@ export function CompanyList({ channels, csrf, onChanged, onOpenThread, onConnect
       {error ? <p role="alert" className="notice">{error}</p> : null}
       {gate !== "eligible" ? <ParticipationGuidance gate={gate} channelId={connectedIds[0]} onConnectChannel={onConnectChannel} onConfigureChannel={onConfigureChannel} onRetry={() => setProfileRetry(value => value + 1)} /> : <>
         {failedProfileCount ? <p role="status" className="setup-notice">일부 채널 상태를 확인하지 못했습니다. <button type="button" className="inline-action" onClick={() => setProfileRetry(value => value + 1)}>다시 확인</button></p> : null}
-        <form className="matching-form" onSubmit={submit}><Select id="discover-action-channel" label={action.kind === "apply" ? "지원 채널" : "역제안 채널"} value={activeChannelId} disabled={busy} onChange={setChannelId} options={eligibleChannels.map(item => ({ value: item.id, label: channelTitle(item) }))} /><Select id="discover-action-ppl" label="PPL 유형" value={pplType} disabled={busy} onChange={setPplType} options={PPL_TYPES} /><ExactFeeInput label="희망 보수 확정가" value={fee} onChange={setFee} disabled={busy} /><label>콘텐츠 아이디어·조건<textarea required maxLength={5000} value={idea} onChange={event => setIdea(event.target.value)} placeholder="콘셉트·구성·소구 포인트" /></label><label>가능 일정<input required maxLength={300} value={schedule} onChange={event => setSchedule(event.target.value)} placeholder="예: 10월 중순 공개 가능" /></label><fieldset className="consent-fields"><legend>추가로 공유할 인증 데이터 (선택)</legend>{SHARED_DATA_OPTIONS.map(option => <label className="consent" key={option.value}><input type="checkbox" className="check" checked={shared.includes(option.value)} onChange={event => setShared(previous => event.target.checked ? [...previous, option.value] : previous.filter(item => item !== option.value))} /><span>{option.label}</span></label>)}</fieldset><p className="action-consent">{action.kind === "apply" ? "지원하면" : "역제안하면"} {action.company.name}에 채널 이름·주소와 제안 내용이 공유됩니다.</p><div className="form-actions"><button className="button primary" type="submit" disabled={busy}>{busy ? "보내는 중…" : action.kind === "apply" ? "지원하기" : "역제안하기"}</button></div></form>
+        <form className="matching-form" onSubmit={submit}><Select id="discover-action-channel" label={action.kind === "apply" ? "지원 채널" : "역제안 채널"} value={activeChannelId} disabled={busy} onChange={setChannelId} options={eligibleChannels.map(item => ({ value: item.id, label: channelTitle(item) }))} /><Select id="discover-action-ppl" label="PPL 유형" value={pplType} disabled={busy} onChange={setPplType} options={PPL_TYPES} /><ExactFeeInput label="희망 보수 확정가" value={fee} onChange={setFee} disabled={busy} /><label>콘텐츠 아이디어·조건<textarea required maxLength={5000} value={idea} onChange={event => setIdea(event.target.value)} placeholder="콘셉트·구성·소구 포인트" /></label><label>가능 일정<input required maxLength={300} value={schedule} onChange={event => setSchedule(event.target.value)} placeholder="예: 10월 중순 공개 가능" /></label><div className="form-actions"><button className="button primary" type="submit" disabled={busy}>{busy ? "보내는 중…" : action.kind === "apply" ? "지원하기" : "역제안하기"}</button></div></form>
       </>}
     </Modal> : null}
   </section>;

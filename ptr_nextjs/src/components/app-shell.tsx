@@ -118,9 +118,8 @@ export function SessionLoading({ error, label }: { error?: string; label: string
 }
 
 /** 좌측 패널 + 메인 2영역 셸. 상단바 없이 패널에 기능·채팅·계정을 둔다. */
-export function AppShell({ wide = false, alert, status, chrome, panel, children, mainHomeUrl }: {
+export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl }: {
   mainHomeUrl: string;
-  wide?: boolean;
   alert?: string;
   status?: string;
   chrome?: AppChrome;
@@ -281,7 +280,7 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children,
     navigation?.onChange(key);
   }
 
-  return <div className="console">
+  return <div className="console" data-console-role={chrome.role}>
     <aside ref={sidebarRef} className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
       <div className="console-brand-row">
         <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
@@ -312,7 +311,7 @@ export function AppShell({ wide = false, alert, status, chrome, panel, children,
         </button>
         {meta ? <span className="console-mininav-title">{meta.label}</span> : null}
       </div>
-      <div className={`console-content${wide ? " console-content--wide" : ""}`}>
+      <div className={`console-content${chrome.role === "creator" || navigation?.value !== "settings" ? " console-content--uniform" : ""}`}>
         {alert ? <div role="alert" className="notice">{alert}</div> : null}
         {status ? <div role="status" className="success-notice">{status}</div> : null}
         {children}
