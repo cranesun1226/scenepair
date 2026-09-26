@@ -97,7 +97,7 @@ test("mobile creator discovery stays on the advertiser list", async ({ page }) =
   await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "탐색" }).click();
   const market = page.locator(".creator-market");
   const company = await showCompanyCampaigns(page, "QA 승인 광고주");
-  const row = company.locator(".directory-campaigns li").filter({ hasText: "QA 공개 모집 · 지원 시작" });
+  const row = company.locator(".campaign-row").filter({ hasText: "QA 공개 모집 · 지원 시작" });
   await expect(row).toBeVisible();
   await expect(row).toContainText("기획 PPL");
   await expect(market.getByRole("search", { name: "검색 조건" })).toBeVisible();
@@ -123,10 +123,10 @@ test("mobile advertiser campaign form and channel list", async ({ page }) => {
   await openMenu(page);
   await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "탐색" }).click();
   const search = page.getByRole("search", { name: "검색 조건" });
-  await search.getByPlaceholder("채널명").fill("QA 라이프 채널");
+  await search.getByPlaceholder("채널명 검색").fill("QA 라이프 채널");
   await search.getByRole("button", { name: "검색" }).click();
   const market = page.locator(".creator-market");
-  const row = market.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".directory-card").first();
+  const row = market.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".discovery-row").first();
   await expect(row.getByRole("link", { name: /QA 라이프 채널/ })).toBeVisible();
   await expect(search).toBeVisible();
   await expect(market.locator(".market-detail")).toHaveCount(0);

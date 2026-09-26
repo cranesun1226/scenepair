@@ -20,5 +20,7 @@ export default defineConfig({
     { name: "mobile-768", testMatch: /mobile\.spec\.ts/, use: { channel: "chrome", viewport: { width: 768, height: 1024 }, isMobile: true, hasTouch: true } },
     { name: "chat-firefox", testMatch: /chat-experience\.spec\.ts/, use: { browserName: "firefox", viewport: { width: 1440, height: 900 } } },
     { name: "chat-webkit", testMatch: /chat-experience\.spec\.ts/, use: { browserName: "webkit", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    { name: "discovery-firefox", testMatch: /discovery\.spec\.ts/, grep: /discovery fits/, use: { browserName: "firefox", viewport: { width: 1440, height: 1000 } } },
+    { name: "discovery-webkit", testMatch: /discovery\.spec\.ts/, grep: /discovery fits/, use: { browserName: "webkit", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
   ],
 });

@@ -19,6 +19,7 @@ test("협업 현황·대화·입력 오류·상세의 시각 기준", async ({ p
   await businessLogin(page);
   await page.route("**/api/business/offers/", route => route.fulfill({ json: { offers: fixture.offers } }));
   await page.route("**/api/business/campaigns/", route => route.fulfill({ json: { campaigns: fixture.campaigns } }));
+  await page.route("**/api/business/inquiries/", route => route.fulfill({ json: { inquiries: [] } }));
   await page.route("**/api/business/chat-pins/**", route => route.fulfill({ json: { pins: [] } }));
   await page.reload();
   await expect(page.locator(".chat-overview-card").first()).toBeVisible();
