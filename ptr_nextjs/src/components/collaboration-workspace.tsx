@@ -249,13 +249,19 @@ function ContextTerms({ offer, side, csrf, reload, setError }: { offer: Offer; s
   return <div className="workspace-context-section"><OfferCard key={offer.id} offer={offer} side={side} csrf={csrf} reload={reload} setError={setError} showRoom={false} /></div>;
 }
 
-function OfferContextPanel({ item, side, csrf, onChanged, setError, initialTab }: { item: RoomItem; side: Side; csrf: string; onChanged: () => Promise<void>; setError: (error: string) => void; initialTab: string }) {
+function OfferContextPanel({ item, side, csrf, onChanged, setError, initialTab, request }: { item: RoomItem; side: Side; csrf: string; onChanged: () => Promise<void>; setError: (error: string) => void; initialTab: string; request: number }) {
+  const terms = useRef<HTMLDetailsElement>(null);
+  const schedule = useRef<HTMLDetailsElement>(null);
+  useLayoutEffect(() => {
+    const section = initialTab === "terms" ? terms.current : initialTab === "schedule" ? schedule.current : null;
+    if (section) section.open = true;
+  }, [initialTab, request]);
   const offer = item.offer;
   if (!offer) return null;
   return <div className="management-context">
     <section className="management-section"><h3>협업 요약</h3><ContextSummary offer={offer} side={side} /></section>
-    <details className="management-section" open={initialTab === "terms"}><summary>협업 조건</summary><ContextTerms offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} /></details>
-    <details className="management-section" open={initialTab === "schedule"}><summary>일정</summary><SchedulePanel offer={offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details>
+    <details ref={terms} className="management-section" open={initialTab === "terms"}><summary>협업 조건</summary><ContextTerms offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} /></details>
+    <details ref={schedule} className="management-section" open={initialTab === "schedule"}><summary>일정</summary><SchedulePanel offer={offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details>
     <details className="management-section"><summary>{side === "business" ? "제안 내용" : "캠페인 공고"}</summary><OfferDetailBody offer={offer} side={side} /></details>
   </div>;
 }
@@ -474,6 +480,7 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
   const [cleared, setCleared] = useState("");
   const [contextOpen, setContextOpen] = useState(false);
   const [contextTab, setContextTab] = useState("summary");
+  const [contextRequest, setContextRequest] = useState(0);
   const roomActions = useRef<CollabRoomActions>(null);
   const [readyThread, setReadyThread] = useState("");
   const mainRef = useRef<HTMLDivElement>(null);
@@ -534,6 +541,7 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
   function openContextUnchecked(tab: string) {
     roomActions.current?.closeDetails();
     setContextTab(tab);
+    setContextRequest(previous => previous + 1);
     setContextOpen(true);
   }
   const nextAction = current ? <NextActionCard action={current.action} side={side} disabled={!!current.offer && readyThread !== current.offer.id} onOpen={() => {
@@ -555,7 +563,7 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
       {current.campaign ? <div className="workspace-offer-room"><ConsultationRoom key={current.campaign.id} campaign={current.campaign} csrf={csrf} onChanged={onChanged} onError={setError} embedded draft={drafts.current[current.id]} onDraft={draft => { drafts.current[current.id] = draft; }} /></div> : current.offer ? <div className="workspace-offer-room"><CollabRoom onReady={setReadyThread} actionRef={roomActions} notice={nextAction} key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={onChanged}
         draft={drafts.current[current.id]} onDraft={draft => { drafts.current[current.id] = draft; }}
         onCloseContext={() => setContextOpen(false)} onOpenContext={() => setContextOpen(true)}
-        contextPanel={contextOpen ? { title: "협업 관리", content: <>{error ? <div role="alert" className="notice">{error}</div> : null}<OfferContextPanel key={current.id} item={current} side={side} csrf={csrf} onChanged={onChanged} setError={setError} initialTab={contextTab} /></> } : undefined}
+        contextPanel={contextOpen ? { title: "협업 관리", content: <>{error ? <div role="alert" className="notice">{error}</div> : null}<OfferContextPanel key={current.id} item={current} side={side} csrf={csrf} onChanged={onChanged} setError={setError} initialTab={contextTab} request={contextRequest} /></> } : undefined}
         intro={current.offer.status !== "CONFIRMED" ? <section className="chat-offer-summary">
           <span className="chat-card-kind">{current.offer.source_label} · {current.offer.status_label}</span>
           <SectionHeader title={current.offer.campaign.title || current.title} />

@@ -1853,7 +1853,7 @@ def collaboration(request, channel_id):
     return JsonResponse(
         {
             "profile": {
-                # 구 클라이언트 호환용 파생값. 확정가 유무가 곧 참여 의사다.
+                # 구 클라이언트 호환용 파생값. 등록 후 탈퇴 전까지 공개한다.
                 "available": exposed,
                 "eligible": channel_discoverable(channel),
                 "listed": exposed,
