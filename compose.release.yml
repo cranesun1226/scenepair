@@ -25,6 +25,8 @@ x-backend: &backend
     DATABASE_URL: postgres://porturun:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD가 필요합니다}@postgres:5432/porturun
     REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     SENTRY_RELEASE: ${RELEASE_TAG}
+    # 프론트 소스맵 업로드 자격 증명은 Django·worker 런타임에서 사용하지 않는다.
+    SENTRY_AUTH_TOKEN: ""
   stop_grace_period: 90s
   networks: [production]
 
@@ -62,7 +64,7 @@ services:
         POSTHOG_HOST: ${POSTHOG_HOST:-}
         SENTRY_ORG: ${SENTRY_ORG:-}
         SENTRY_PROJECT: ${SENTRY_PROJECT:-}
-        SENTRY_AUTH_TOKEN: ${SENTRY_AUTH_TOKEN:-}
+      secrets: [sentry_auth_token]
     environment:
       API_ORIGIN: http://${BACKEND_HOST}:8000
       SENTRY_DSN: ${SENTRY_DSN:-}
@@ -118,6 +120,10 @@ services:
     <<: *backend
     command: python manage.py matching_worker
     profiles: [workers]
+
+secrets:
+  sentry_auth_token:
+    environment: SENTRY_AUTH_TOKEN
 
 networks:
   production:

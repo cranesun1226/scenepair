@@ -165,6 +165,14 @@ services:
     init: true
     network_mode: none
 
+  operations-check:
+    build:
+      context: ./deploy/ops
+    image: ${COMPOSE_PROJECT_NAME:-porturun}-operations-check
+    profiles: [tools]
+    init: true
+    network_mode: none
+
   youtube-worker:
     <<: *django-service
     command: python manage.py youtube_worker

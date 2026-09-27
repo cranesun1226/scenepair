@@ -1,0 +1,11 @@
+[Unit]
+Description=Porturun hourly backup
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=120
+Persistent=true
+Unit=porturun-backup.service
+
+[Install]
+WantedBy=timers.target

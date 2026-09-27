@@ -1,0 +1,11 @@
+[Unit]
+Description=Porturun heartbeat every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+Unit=porturun-heartbeat.service
+
+[Install]
+WantedBy=timers.target
