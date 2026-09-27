@@ -11,7 +11,9 @@ just check
 scripts/test-production
 ```
 
-`just check`는 백엔드 검사·테스트와 프론트엔드 타입체크·단위 테스트·production build를 실행한다. `scripts/test-production`은 실제 배포 명령으로 HTTPS, 백업 복원, 슬롯 전환, rollback을 격리된 Docker 환경에서 검사한다. merge commit으로 병합한 `main`의 전체 SHA만 배포한다.
+`just check`는 백엔드 검사·테스트와 프론트엔드 타입체크·단위 테스트·production build, 네트워크와 인증 파일이 없는 보조 도구 테스트를 실행한다. `scripts/test-production`은 실제 배포 명령으로 HTTPS, 백업 복원, 슬롯 전환, rollback을 격리된 Docker 환경에서 검사한다. merge commit으로 병합한 `main`의 전체 SHA만 배포한다.
+
+`ptr_manage`는 웹서비스의 운영 Compose와 배포 슬롯에 포함하지 않는다. 보조 도구 실행은 [별도 안내](../ptr_manage/README.md)를 따르고, 웹서비스 환경 파일이나 DB·배포 자격 증명을 재사용하지 않는다. 정기 실행을 추가할 때는 단일 실행 보장과 실패 관측을 별도로 검증한다.
 
 검증한 작업 브랜치를 push하고 `main`을 대상으로 PR을 만든다. PR에는 변경 내용, 검사 결과, 마이그레이션과 환경 설정 영향을 기록한다. 병합 직전에 원격 `main`과 PR head를 다시 확인하고, 검사한 head를 `--match-head-commit`으로 지정해 `gh pr merge <PR 번호> --merge --match-head-commit <검사한 전체 SHA>`로 병합한다. squash·rebase 병합은 사용하지 않는다. 병합 후 `git fetch origin`으로 받은 `origin/main`의 전체 SHA를 배포 대상으로 고정한다.
 

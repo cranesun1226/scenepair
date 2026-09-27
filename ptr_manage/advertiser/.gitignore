@@ -1,0 +1,8 @@
+.venv/
+.env
+.gcloud/
+*.json
+!package.json
+__pycache__/
+*.pyc
+.pytest_cache/

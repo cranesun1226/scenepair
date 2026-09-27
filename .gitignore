@@ -21,3 +21,6 @@ playwright-report/
 *.tsbuildinfo
 .qa-password
 .orca/
+.gcloud/
+service-account.json
+application_default_credentials.json

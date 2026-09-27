@@ -2,6 +2,14 @@
 
 Port U Run은 광고주와 인플루언서가 캠페인과 협업을 관리하는 서비스다. Django API와 Next.js 웹 앱으로 구성되며, PostgreSQL·Redis와 백그라운드 worker를 Docker Compose로 실행한다.
 
+세 프로그램은 하나의 Git 저장소에서 관리하며 의존성·환경 설정·실행 단위는 구분한다.
+
+| 폴더 | 역할 |
+| --- | --- |
+| `ptr_nextjs` | 고객용 웹 |
+| `ptr_django` | API·서비스 데이터·Django Admin·worker |
+| `ptr_manage` | 광고주 후보 수집 등 운영 보조 도구 |
+
 ## 로컬 개발
 
 Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Git hook을 준비하고 개발 서비스를 시작한다. 이후에는 다음 주소를 사용한다.
@@ -13,7 +21,7 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 | 광고주 | http://localhost:3200/ |
 | Django 상태 확인 | http://localhost:8100/api/health/ |
 
-`just up`·`just stop`으로 개발 서비스를 켜고 끈다. `just check`는 백엔드·프런트엔드 검사와 테스트, production build를 실행한다.
+`just up`·`just stop`으로 개발 서비스를 켜고 끈다. `just check`는 백엔드·프런트엔드 검사와 테스트, production build, 운영 보조 도구의 외부 연결 없는 테스트를 실행한다.
 
 `.env.example`에 항목이 추가되면 기존 `.env`의 값을 보존하며 누락된 항목만 반영한다. 운영 비밀값을 로컬로 복사하지 않는다. 환경 값을 수정한 뒤에는 `just up`으로 컨테이너를 다시 만들고 이미지를 빌드한다. `just restart`는 변경된 환경 값을 반영하지 않는다. 광고주 시청자 분석은 로컬도 `ADVERTISER_AUDIENCE_ENABLED=false`가 기본이며, 해당 기능을 검증할 때만 켠 뒤 검증 후 원래 값으로 돌린다.
 
@@ -28,6 +36,10 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 ## 운영
 
 작업 지침은 [AGENTS.md](AGENTS.md), 배포·백업·롤백 절차는 [운영 안내](deploy/README.md)를 따른다.
+
+보조 도구는 [ptr_manage 안내](ptr_manage/README.md)를 따른다. 로컬 실행 준비는 `just setup-manage`, 독립 검사는 `just check-manage`를 사용한다. 기본 웹서비스 시작에는 보조 도구가 포함되지 않는다.
+
+작업 브랜치와 PR은 이 저장소에서 관리한다. 기존 보조 저장소의 마지막 커밋과 전체 이력은 `archive/porturun-sub-20260927` 태그와 통합 커밋의 부모 이력에 보존한다. 운영 배포는 계속 병합된 `main`의 전체 SHA를 기준으로 하며, 보조 도구 변경 자체가 웹서비스 재배포를 요구하지는 않는다.
 
 ### 미가입 기업 등록
 
