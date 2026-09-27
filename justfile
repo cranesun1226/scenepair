@@ -102,4 +102,16 @@ check-frontend: env
     {{ compose }} --profile tools run --rm --no-deps next-check pnpm test:unit
     {{ compose }} --profile tools run --rm --no-deps next-check pnpm build
 
-check: config check-backend test-backend check-frontend
+setup-manage:
+    python3 ptr_manage/advertiser/cli.py setup
+
+# --dry-run도 YouTube API를 호출한다. 옵션을 생략하면 설정한 시트에 기록한다.
+[positional-arguments]
+advertiser *args:
+    python3 ptr_manage/advertiser/cli.py advertiser "$@"
+
+check-manage:
+    {{ compose }} --profile tools build advertiser-check
+    {{ compose }} --profile tools run --rm --no-deps advertiser-check
+
+check: config check-backend test-backend check-frontend check-manage

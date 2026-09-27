@@ -156,6 +156,15 @@ services:
     <<: *next-container
     profiles: [tools]
 
+  advertiser-check:
+    build:
+      context: ./ptr_manage/advertiser
+      target: test
+    image: ${COMPOSE_PROJECT_NAME:-porturun}-advertiser-check
+    profiles: [tools]
+    init: true
+    network_mode: none
+
   youtube-worker:
     <<: *django-service
     command: python manage.py youtube_worker
