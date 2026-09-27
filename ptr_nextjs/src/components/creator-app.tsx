@@ -212,7 +212,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   }
 
   const threadId = useThreadId();
-  const chatWorkspace = useChatWorkspace("creator", offers, workspaceReady && session?.user && session.verified ? session.csrf_token : "", undefined, inquiries);
+  const chatWorkspace = useChatWorkspace("creator", offers, workspaceReady && session?.user && session.verified ? session.csrf_token : "", inquiries);
 
   function selectNavigation(key: string) { guardNavigation(() => selectNavigationUnchecked(key)); }
   function selectNavigationUnchecked(key: string) {
@@ -308,7 +308,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   } : undefined} panel={!connecting && workspaceReady ? <ChatPanelList workspace={chatWorkspace} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="influencer" role={session.user ? "creator" : null} />
     {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : showOnboarding ? <CreatorOnboarding channels={channels} channelId={onboardingChannelId(channels, selected)} csrf={session.csrf_token} busy={busy} onChannelChange={changeChannel} onSaved={refreshSession} onLogout={() => void act("auth/logout/", {}, true)} /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
-      {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
+      {!session.oauth_configured && tab === "channel" && sub === "manage" ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
       {connecting ? <EnrollmentLayout role="creator" step={1}><div className="ph-no-capture"><h1>연결할 채널을 확인해 주세요</h1><p className="enrollment-description">선택한 채널의 데이터를 읽기 전용으로 연결합니다. 다른 채널은 나중에 추가할 수 있어요.</p>
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" disabled={busy} checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><IdentityAvatar src={c.thumbnail} name={c.title} /><span><strong>{c.title}</strong></span></label>)}
         <button className="button primary enrollment-primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>{busy ? "연결 중…" : "선택한 채널 연결"}</button><div className="enrollment-secondary"><a className="enrollment-link" href="/">연결 취소하고 돌아가기</a></div>

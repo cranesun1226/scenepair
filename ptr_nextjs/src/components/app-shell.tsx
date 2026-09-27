@@ -335,7 +335,7 @@ export function SettingsGroups({ side, contact, userName, busy, onToggleEmail, o
     </div></section>
     <section className="settings-group"><h3>계정 관리</h3><div>
       <div className="form-actions"><button className="button quiet" disabled={busy} onClick={() => guardNavigation(onLogout)}>로그아웃</button><button className="button danger" disabled={busy} onClick={() => setLeaving(true)}>회원 탈퇴</button></div>
-      <ConfirmDialog open={leaving} danger busy={busy} title="탈퇴할까요?" description="탈퇴는 즉시 확정됩니다. 연락처·알림·연결 정보는 바로 삭제되고, 캠페인·거래 기록은 5년간 보관됩니다. 진행 중인 협업은 정산을 마친 뒤 탈퇴할 수 있습니다." confirmLabel="탈퇴하기" onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); onWithdraw(); }} />
+      <ConfirmDialog open={leaving} danger busy={busy} title="탈퇴할까요?" description="탈퇴는 즉시 확정됩니다. 연락처·알림·연결 정보는 바로 삭제되고, 제안·거래 기록은 5년간 보관됩니다. 진행 중인 협업은 정산을 마친 뒤 탈퇴할 수 있습니다." confirmLabel="탈퇴하기" onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); onWithdraw(); }} />
       <LegalNotice />
     </div></section>
   </div>;

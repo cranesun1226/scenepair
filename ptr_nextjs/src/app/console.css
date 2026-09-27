@@ -590,22 +590,11 @@
   }
 }
 
-/* Shared form protection and compact, single-screen campaign editing. */
+/* Shared form protection. */
 .field-error { color: var(--danger); font-size: 13px; margin: 4px 0 0; line-height: 1.5; }
 [aria-invalid="true"],
 .matching-form :is(input, textarea, select, button)[aria-invalid="true"] { --control-focus-surface: var(--danger-soft); background-color: var(--danger-soft); }
 .sticky-form-actions { position: sticky; bottom: 0; z-index: 2; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); margin-top: 16px; }
-.campaign-section { border-bottom: 1px solid var(--line); min-width: 0; }
-.campaign-section-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 64px; padding: 12px 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
-.campaign-section-toggle > span:first-child { display: grid; gap: 4px; min-width: 0; }
-.campaign-section-toggle strong { font-size: 15px; }
-.campaign-section-toggle small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.campaign-section-state { flex-shrink: 0; font-size: 12px; color: var(--muted); }
-.campaign-section .form-section { margin: 0; padding: 4px 0 16px; border: 0; }
-.campaign-review { padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--neutral-soft); }
-.campaign-form { gap: 0; }
-.campaign-actions { display: flex; flex-direction: row; flex-wrap: wrap; }
-.campaign-actions > .button { flex: 1; width: auto; }
 .panel-subview-host { position: absolute; inset: 0; pointer-events: none; }
 .panel-subview { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); z-index: 4; pointer-events: auto; }
 .panel-subview .chat-tool-body { min-height: 0; overflow: auto; }
@@ -615,8 +604,6 @@
 .dialog-head { flex-shrink: 0; }
 .dialog-body { min-height: 0; }
 @media (max-width: 600px) {
-  .campaign-actions { flex-direction: row !important; }
-  .campaign-actions > .button { width: auto !important; min-width: 0; padding-inline: 12px; }
   .modal-actions { flex-wrap: wrap; }
   .modal-actions > .button { min-height: 44px; }
 }
@@ -780,5 +767,4 @@
 .discovery .identity-avatar { --avatar-size: 48px; }
 @media (max-width: 639px) {
   .discovery .identity-avatar { --avatar-size: 42px; }
-  .discovery .campaign-row .identity-avatar { --avatar-size: 36px; }
 }

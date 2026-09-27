@@ -1,10 +1,10 @@
 /** 탐색 필터·페이지와 URL 쿼리의 변환. 순수 함수만 두어 단위 테스트한다. */
 
-export const MARKET_PARAM_KEYS = ["q", "ppl", "min", "max", "sort", "hide", "page", "campaign"];
+export const MARKET_PARAM_KEYS = ["q", "ppl", "min", "max", "sort", "hide", "page"];
 
 /** 피드가 관리하는 키. 범위 밖 키는 읽지도 지우지도 않는다. */
 export const DISCOVER_PARAM_KEYS = ["q", "ppl", "min", "max", "sort", "hide", "page"];
-export const DISCOVERY_PARAM_KEYS = ["q", "ppl", "min", "max", "sort", "page", "campaign"];
+export const DISCOVERY_PARAM_KEYS = ["q", "ppl", "min", "max", "sort", "page"];
 
 export type MarketUrlState = {
   keyword: string;
@@ -14,14 +14,7 @@ export type MarketUrlState = {
   ordering: string;
   hideContacted: boolean;
   page: number;
-  campaign: string;
 };
-
-export type CompanyRegistration = "all" | "registered" | "external";
-
-export function parseCompanyRegistrationParam(value: string | null): CompanyRegistration {
-  return value === "registered" || value === "external" ? value : "all";
-}
 
 /** 검색어. 앞뒤 공백을 떼고 서버 상한(120자)으로 자른다. */
 export function parseKeywordParam(value: string | null): string {
@@ -68,7 +61,7 @@ export function parsePageParam(value: string | null): number {
   return Number.isInteger(page) && page >= 1 ? page : 1;
 }
 
-/** URL에서 탐색 상태를 읽는다. 캠페인은 목록 대조가 필요해 원문을 둔다. */
+/** URL에서 인플루언서 탐색 조건을 읽는다. */
 export function readMarketParams(search: URLSearchParams, orderings: string[], orderingFallback: string, pplCodes: string[]): MarketUrlState {
   const { min, max } = parseRangeParams(search.get("min"), search.get("max"));
   return {
@@ -79,7 +72,6 @@ export function readMarketParams(search: URLSearchParams, orderings: string[], o
     ordering: parseOrderingParam(search.get("sort"), orderings, orderingFallback),
     hideContacted: parseFlagParam(search.get("hide")),
     page: parsePageParam(search.get("page")),
-    campaign: (search.get("campaign") || "").trim(),
   };
 }
 
@@ -97,7 +89,6 @@ function composeParams(state: MarketUrlState, orderingFallback: string, includeP
   if (keys.includes("sort")) setOrDelete(params, "sort", state.ordering === orderingFallback ? "" : state.ordering);
   if (keys.includes("hide")) setOrDelete(params, "hide", state.hideContacted ? "1" : "");
   if (includePage && keys.includes("page")) setOrDelete(params, "page", state.page <= 1 ? "" : String(state.page));
-  if (keys.includes("campaign")) setOrDelete(params, "campaign", state.campaign);
   return params;
 }
 

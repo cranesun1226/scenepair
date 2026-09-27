@@ -31,6 +31,12 @@ for (const side of ["creator", "business"] as const) {
       await expect(page.getByRole("button", { name: "모든 기기에서 로그아웃" })).toHaveCount(0);
       await fits(page);
       await page.goto(`${origin}/?tab=${side === "creator" ? "market" : "creators"}`);
+      if (side === "creator") {
+        await expect(page.locator(".advertiser-row").first()).toBeVisible();
+        await expect(page.locator(".fee-range")).toHaveCount(0);
+        await fits(page);
+        continue;
+      }
       const toggle = page.getByRole("button", { name: /^필터/ });
       await expect(toggle).toBeVisible();
       const before = await toggle.boundingBox();

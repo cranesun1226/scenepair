@@ -98,12 +98,9 @@
   .discovery-list { --discovery-action-width: 148px; --discovery-chat-width: 84px; }
   .discovery-row, .discovery-row.creator-row { grid-template-columns: minmax(0, 1fr) var(--discovery-action-width); gap: 10px 12px; padding: 14px 0; }
   .discovery-row.company-row { grid-template-columns: minmax(0, 1fr) var(--discovery-chat-width); }
-  .discovery-row.campaign-row { --discovery-price-track: 0; }
   .discovery-avatar { width: 42px; height: 42px; flex-basis: 42px; font-size: 14px; }
   .discovery-name strong { font-size: 14px; }
   .discovery-name small { font-size: 11px; }
-  .campaign-row .discovery-row-main { grid-column: 1 / -1; }
-  .campaign-row .discovery-identity .discovery-avatar { width: 36px; height: 36px; flex-basis: 36px; }
   .discovery-row h3 { font-size: 14px; margin-top: 8px; }
   .discovery-price { gap: 3px; }
   .discovery-price > strong { font-size: 14px; }
@@ -123,3 +120,11 @@
 @media (prefers-reduced-motion: reduce) { .discovery * { scroll-behavior: auto; } }
 .external-company-row .discovery-price { flex-direction: column; align-items: flex-start; }
 .external-company-row .discovery-price small { display: block; }
+
+.discovery-row.advertiser-row { grid-template-columns: minmax(0, 1fr) var(--discovery-chat-width); }
+.advertiser-row .discovery-actions { align-items: flex-end; gap: 6px; }
+.advertiser-details { grid-column: 1 / -1; padding-block: 12px; border-top: 1px solid var(--line); }
+@media (max-width: 600px) {
+  .discovery-row.advertiser-row { grid-template-columns: minmax(0, 1fr); }
+  .advertiser-row .discovery-actions { flex-direction: row; justify-content: flex-end; }
+}

@@ -18,7 +18,6 @@ test("협업 현황·대화·입력 오류·상세의 시각 기준", async ({ p
   await page.clock.setFixedTime(new Date("2026-09-26T01:00:00Z"));
   await businessLogin(page);
   await page.route("**/api/business/offers/", route => route.fulfill({ json: { offers: fixture.offers } }));
-  await page.route("**/api/business/campaigns/", route => route.fulfill({ json: { campaigns: fixture.campaigns } }));
   await page.route("**/api/business/inquiries/", route => route.fulfill({ json: { inquiries: [] } }));
   await page.route("**/api/business/chat-pins/**", route => route.fulfill({ json: { pins: [] } }));
   await page.reload();

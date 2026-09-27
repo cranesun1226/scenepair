@@ -29,7 +29,7 @@ test("탭 메타데이터 조회와 소속 판별이 동작한다", () => {
   assert.equal(consoleTabMeta("business", "creators")?.label, "탐색");
   assert.equal(consoleTabMeta("business", "requests"), undefined);
   assert.equal(consoleTabMeta("creator", "channel")?.label, "채널");
-  assert.equal(consoleTabMeta("business", "company")?.label, "광고");
+  assert.equal(consoleTabMeta("business", "company")?.label, "광고주 정보");
   assert.equal(consoleTabMeta("creator", "company"), undefined);
   assert.equal(isConsoleTab("business", "settings"), true);
   assert.equal(isConsoleTab("creator", "unknown"), false);
@@ -47,13 +47,6 @@ test("양 역할의 섹션은 메인·설정으로 나뉜다", () => {
   assert.deepEqual(CONSOLE_NAV["business"].map(section => section.items.length), [3, 1]);
 });
 
-test("사이드바 라벨은 모두 두 글자로 통일된다", () => {
-  for (const role of ["creator", "business"]) {
-    for (const key of consoleTabKeys(role)) {
-      assert.equal([...(consoleTabMeta(role, key)?.label ?? "")].length, 2);
-    }
-  }
-});
 
 test("모든 탭의 선택 소유권이 등록되어 있다", () => {
   for (const role of ["creator", "business"]) {
@@ -64,10 +57,12 @@ test("모든 탭의 선택 소유권이 등록되어 있다", () => {
 });
 
 test("탭 전환 정리는 대상 탭 소유 선택만 남긴다", () => {
-  const url = new URL("https://console.test/?tab=workspace&thread=offer:1&chatView=list&request=2&opportunity=campaign:3&creator=4:BRANDED&channelTab=videos");
+  const url = new URL("https://console.test/?tab=workspace&thread=offer:1&chatView=list&request=2&opportunity=company:3&advertiser=company-uuid&creator=4:BRANDED&channelTab=videos");
   assert.equal(pruneSelectionsForTab(url, "creator", "market"), true);
-  assert.equal(url.search, "?tab=workspace&opportunity=campaign%3A3&channelTab=videos");
+  assert.equal(url.search, "?tab=workspace&opportunity=company%3A3&advertiser=company-uuid&channelTab=videos");
   assert.equal(pruneSelectionsForTab(url, "creator", "market"), false);
+  assert.equal(pruneSelectionsForTab(url, "creator", "workspace"), true);
+  assert.equal(url.searchParams.has("advertiser"), false);
 });
 
 test("채팅 탭은 스레드만 유지하고 예전 보기·의뢰 선택은 지운다", () => {

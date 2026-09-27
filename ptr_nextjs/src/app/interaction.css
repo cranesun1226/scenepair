@@ -10,7 +10,7 @@
 :is(.button.quiet, .button.danger, .select-trigger, .chip, .chat-icon-button, .chat-pin,
   .chat-overview-filter, .chat-overview-more, .console-nav-item, .console-menu-button,
   .console-account-trigger, .console-menu-item, .workspace-fold-toggle, .workspace-room-item,
-  .market-item, .inline-action, .text-action, .enrollment-link, .campaign-section-toggle,
+  .market-item, .inline-action, .text-action, .enrollment-link,
   .report-disclosure-toggle, .info-button, .chat-menu-items button, summary):focus-visible {
   background-color: var(--control-focus-surface, var(--focus-surface));
 }

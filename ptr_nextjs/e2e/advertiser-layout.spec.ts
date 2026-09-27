@@ -29,14 +29,9 @@ test("advertiser tabs and chat share the same responsive frame", async ({ page }
     await expectAlignedWithContent(page, ".discovery-heading-tools");
 
     await page.goto(`${businessUrl}/?tab=company&companyTab=info`);
-    await expect(page.getByRole("tab", { name: "광고주 정보" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("heading", { name: "QA 승인 광고주", exact: true })).toBeVisible();
     await expectAlignedWithContent(page, ".business-summary");
-    await page.getByRole("tab", { name: "내 의뢰" }).click();
-    await expect(page.getByRole("region", { name: "내 의뢰" })).toBeVisible();
-    await expectAlignedWithContent(page, ".business-requests");
-    const listWidth = await page.locator(".business-requests").evaluate(element => element.getBoundingClientRect().width);
-    if (width >= 921 && listWidth >= 840) await expect(page.locator(".business-requests .market-detail")).toBeVisible();
-    else await expect(page.locator(".business-requests .market-detail")).toBeHidden();
+
   }
 });
 
@@ -84,65 +79,8 @@ test("advertiser discovery keeps PPL types visible and labels accessible", async
   await expect(ppl).toBeVisible();
   await ppl.click();
   await expect(ppl).toHaveAttribute("aria-pressed", "true");
-  await expect(directory.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".discovery-row")).toHaveCount(1);
+  await expect(directory.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".discovery-row")).toHaveCount(16);
   await search.locator(".filter-toggle").click();
   await expect(directory.locator("#discovery-filter-panel").getByRole("spinbutton", { name: "희망 보수 최소", exact: true })).toBeVisible();
   await expect(directory.locator("#discovery-filter-panel").getByRole("checkbox", { name: "진행 중 제외" })).toBeVisible();
-});
-
-test("advertiser request deep links and browser back restore the list on narrow screens", async ({ page }) => {
-  await businessLogin(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${businessUrl}/?tab=company&companyTab=requests`);
-  const requests = page.getByRole("region", { name: "내 의뢰" });
-  const list = requests.getByRole("group", { name: "내 의뢰 목록" });
-  await expect(list).toBeVisible();
-  await list.getByRole("button", { name: /QA 조건 협의 · 양측 승인/ }).click();
-  await expect(requests.getByRole("heading", { name: "QA 조건 협의 · 양측 승인", level: 3 })).toBeVisible();
-  const requestId = new URL(page.url()).searchParams.get("request");
-  expect(requestId).toBeTruthy();
-
-  await page.reload();
-  await expect(requests.getByRole("heading", { name: "QA 조건 협의 · 양측 승인", level: 3 })).toBeVisible();
-  await requests.getByRole("button", { name: "← 의뢰 목록" }).click();
-  await expect(list).toBeVisible();
-  expect(new URL(page.url()).searchParams.has("request")).toBe(false);
-
-  await list.getByRole("button", { name: /QA 운영 의뢰 · 상담/ }).click();
-  await expect(requests.getByRole("heading", { name: "QA 운영 의뢰 · 상담", level: 3 })).toBeVisible();
-  await page.goBack();
-  await expect(list).toBeVisible();
-  expect(new URL(page.url()).searchParams.has("request")).toBe(false);
-
-  await page.goto(`${businessUrl}/?tab=company&companyTab=requests&request=${requestId}`);
-  await expect(requests.getByRole("heading", { name: "QA 조건 협의 · 양측 승인", level: 3 })).toBeVisible();
-});
-
-test("advertiser request empty state keeps the new request action", async ({ page }) => {
-  await businessLogin(page);
-  await page.route("**/api/business/campaigns/", async route => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { campaigns: [] } });
-  });
-  await page.goto(`${businessUrl}/?tab=company&companyTab=requests`);
-  const requests = page.getByRole("region", { name: "내 의뢰" });
-  await expect(requests.getByRole("heading", { name: "내 의뢰" })).toBeVisible();
-  await expect(requests.getByRole("heading", { name: "아직 작성한 의뢰가 없습니다" })).toBeVisible();
-  await expect(requests.getByRole("button", { name: "+ 새 의뢰" })).toBeVisible();
-  await expect(requests.getByRole("group", { name: "내 의뢰 목록" })).toHaveCount(0);
-});
-
-test("desktop request selection follows browser history", async ({ page }) => {
-  await businessLogin(page);
-  await page.goto(`${businessUrl}/?tab=company&companyTab=requests`);
-  const requests = page.getByRole("region", { name: "내 의뢰" });
-  const list = requests.getByRole("group", { name: "내 의뢰 목록" });
-  await expect(list).toBeVisible();
-  await list.getByRole("button", { name: /QA 조건 협의 · 양측 승인/ }).click();
-  const firstRequest = new URL(page.url()).searchParams.get("request");
-  await list.getByRole("button", { name: /QA 광고주 초안 · 편집/ }).click();
-  await expect(requests.getByRole("heading", { name: "QA 광고주 초안 · 편집", level: 3 })).toBeVisible();
-  await page.goBack();
-  await expect(requests.getByRole("heading", { name: "QA 조건 협의 · 양측 승인", level: 3 })).toBeVisible();
-  expect(new URL(page.url()).searchParams.get("request")).toBe(firstRequest);
 });

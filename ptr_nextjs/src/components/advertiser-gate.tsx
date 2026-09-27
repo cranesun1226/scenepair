@@ -75,6 +75,6 @@ export function AdvertiserWelcome({ business, busy, onStart, onLogout }: { busin
     <h1>이제 협업을 시작해 볼까요?</h1><p className="enrollment-description">{business.name}의 이용 승인이 완료됐어요.<br />브랜드에 맞는 인플루언서를 만나보세요.</p>
     <div className="enrollment-receipt"><span>시작할 수 있는 일</span><strong>인플루언서 탐색과 협업 제안</strong><p>채널을 살펴보고 조건에 맞는 상대를 찾아보세요.</p></div>
     <button type="button" className="button primary enrollment-primary" disabled={busy} onClick={() => onStart(false)}>{busy ? "준비 중…" : "인플루언서 탐색하기"}</button>
-    <div className="enrollment-secondary"><button type="button" className="enrollment-link" disabled={busy} onClick={() => onStart(true)}>캠페인 먼저 작성하기</button><button type="button" className="enrollment-link" disabled={busy} onClick={onLogout}>로그아웃</button></div>
+    <div className="enrollment-secondary"><button type="button" className="enrollment-link" disabled={busy} onClick={() => onStart(true)}>광고주 정보 확인하기</button><button type="button" className="enrollment-link" disabled={busy} onClick={onLogout}>로그아웃</button></div>
   </EnrollmentLayout></div>;
 }

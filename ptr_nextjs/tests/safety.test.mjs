@@ -55,7 +55,7 @@ test("일정안은 최소 하나의 기한과 진행 순서를 전송 전에 검
 
 test("평판 지표를 한 줄 문구로 표시한다", () => {
   assert.equal(creatorReputationLabel({ completed_collabs: 3, active_collabs: 1 }), "완료한 협업 3건 · 진행 중 1건");
-  assert.equal(companyReputationLabel({ completed_campaigns: 2, active_campaigns: 0 }), "완료한 캠페인 2건 · 진행 중 0건");
+  assert.equal(companyReputationLabel({ completed_collabs: 2, active_collabs: 0 }), "완료한 협업 2건 · 진행 중 0건");
   assert.equal(creatorReputationLabel(null), "");
   assert.equal(companyReputationLabel(null), "");
 });

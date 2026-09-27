@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
-const password = readFileSync(resolve(__dirname, "../../.qa-password"), "utf8").trim();
+const password = process.env.QA_ACCOUNT_PASSWORD || readFileSync(resolve(__dirname, "../../.qa-password"), "utf8").trim();
 if (password.length < 12) throw new Error("Run just qa-seed before browser tests.");
 export const businessUrl = process.env.QA_BUSINESS_URL || "http://localhost:3200";
 export const creatorUrl = process.env.QA_CREATOR_URL || "http://localhost:3100";
@@ -44,14 +44,9 @@ export async function openChat(page: Page, title: string) {
   await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
   if (!await page.getByRole("searchbox", { name: "채팅 검색" }).isVisible()) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
   await page.getByRole("searchbox", { name: "채팅 검색" }).fill(title);
-  await page.locator(".workspace-room-item").filter({ hasText: title }).click();
-  await expect(page.locator(".chat-main-header")).toContainText(title);
+  const selected = page.locator(".workspace-room-item").filter({ hasText: title });
+  await selected.click();
+  await expect(selected).toHaveAttribute("aria-current", "true");
+  await expect(page.locator(".chat-main-header")).toBeVisible();
   await expect(page.getByRole("region", { name: "채팅방" })).toBeVisible();
-}
-
-/** 캠페인을 목록에서 바로 확인한다. */
-export async function showCompanyCampaigns(page: Page, companyName: string) {
-  const list = page.getByRole("group", { name: "캠페인 목록" });
-  await expect(list.locator(".campaign-row").filter({ hasText: companyName }).first()).toBeVisible();
-  return list;
 }

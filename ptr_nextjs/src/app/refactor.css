@@ -49,15 +49,6 @@ details > summary::after { right: 16px; }
 .discovery-target .select-trigger { min-width: 104px; }
 .metric-definition { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .discovery-list-heading { align-items: center; flex-wrap: wrap; }
-.campaign-picker { flex: 0 1 260px; min-width: 0; max-width: 100%; }
-.campaign-picker > .select-label { font-size: 12px; margin-bottom: 4px; display: block; }
-.campaign-picker > .select-trigger { width: 100%; }
-.campaign-options { padding: 12px; }
-.campaign-options input { width: 100%; min-height: 44px; margin-bottom: 8px; padding: 10px 12px; }
-.campaign-option { display: flex; flex-direction: column; gap: 4px; width: 100%; min-height: 44px; padding: 12px 16px; border: 0; border-radius: 6px; background: none; color: var(--ink); text-align: left; font: inherit; font-size: 14px; cursor: pointer; overflow-wrap: anywhere; }
-.campaign-option:hover, .campaign-option.selected { background: var(--selection); }
-.campaign-option small { color: var(--muted); font-size: 12px; }
-.campaign-pagination { display: flex; gap: 12px; justify-content: space-between; align-items: center; font-size: 12px; margin-top: 8px; }
 .chat-detail-panel { flex-basis: 400px; width: 400px; max-width: 42%; margin-left: 20px; }
 .chat-detail-panel--modal { width: min(480px, 100%); max-width: 100%; margin: 0; }
 .management-title-toggle { padding: 8px 0; min-height: 44px; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
@@ -77,6 +68,7 @@ details > summary::after { right: 16px; }
 .management-subheading h3 { margin: 0; font-size: 16px; }
 @media (max-width: 1023px) { :root { --group-inset: var(--space-4); } }
 @media (max-width: 639px) {
+  .creator-matching .sticky-form-actions { position: static; }
   .settings-group { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-block: 20px; }
   .settings-group .form-actions .button { flex: 1; }
   .console .business-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding-bottom: 16px; }
@@ -87,7 +79,6 @@ details > summary::after { right: 16px; }
   .fee-range legend { flex-basis: 100%; float: none; }
   .fee-range .range-inputs { min-width: 0; flex-basis: calc(100% - 52px); }
   .discovery-target { flex-direction: row; }
-  .campaign-picker { flex-basis: 100%; }
   .chat-detail-panel--modal { width: 100%; max-width: 100%; }
   .chat-detail-heading { padding-inline: 16px; }
   .chat-tool-body { padding-inline: 16px; }
@@ -97,7 +88,6 @@ details > summary::after { right: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .disclosure-caret { transition: none; } }
 .settings-group .form-actions { flex-direction: row; }
-.campaign-options input { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; }
 .discovery .discovery-row { padding: 16px; }
 .discovery-list { --discovery-action-width: 212px; --discovery-chat-width: 116px; }
 .discovery-actions .button { flex-basis: 90px; }
@@ -108,14 +98,11 @@ details > summary::after { right: 16px; }
 }
 @container (max-width: 600px) {
   .discovery-list { --discovery-action-width: 212px; }
-  .discovery-row.creator-row, .discovery-row.campaign-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .discovery-row.creator-row, .discovery-row.campaign-row { row-gap: 8px; }
+  .discovery-row.creator-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 8px; }
   .discovery-row.creator-row .discovery-row-main { grid-column: 1 / -1; }
-  .discovery-row.creator-row > .discovery-actions, .discovery-row.campaign-row > .discovery-actions { grid-column: 1 / -1; }
+  .discovery-row.creator-row > .discovery-actions { grid-column: 1 / -1; }
   .discovery-description { margin-top: 4px; }
   .discovery-metric { line-height: 1.4; }
-  .campaign-row .discovery-price { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .campaign-row .discovery-type { min-width: 72px; }
   .discovery-actions .button { flex-basis: 90px; }
   .discovery-actions .button.primary { flex-basis: var(--discovery-chat-width); }
 }
@@ -126,7 +113,6 @@ details > summary::after { right: 16px; }
   .creator-matching .form-actions { flex-direction: row; flex-wrap: wrap; gap: 8px; }
   .creator-matching .form-actions > .button { flex: 1; min-width: 0; width: auto; }
   .creator-matching .matching-dirty-status { flex-basis: 100%; text-align: center; }
-  .campaign-form .date-range-inputs { flex-direction: column; align-items: stretch; }
 }
 
 /* 터치 화면에서도 짧은 레이블을 누르기 쉽고 네이티브 입력을 읽기 쉽게 한다. */

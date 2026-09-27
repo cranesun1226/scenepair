@@ -3,7 +3,7 @@ import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 
 test("approved advertiser compares opted-in audience on desktop and mobile", async ({ page }) => {
   await businessLogin(page);
-  await page.goto(`${businessUrl}/?tab=creators`);
+  await page.goto(`${businessUrl}/?tab=creators&q=QA+라이프`);
   await expect(page.getByRole("group", { name: "협업 가능 인플루언서 목록" })).toBeVisible();
   await page.locator(".filter-toggle").click();
   test.skip(await page.getByRole("button", { name: "25~34세" }).count() === 0, "시청자 비교 기능이 꺼진 환경입니다.");

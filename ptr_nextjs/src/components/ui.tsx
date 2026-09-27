@@ -28,8 +28,6 @@ export function LoadingBlock({ label, tall = false }: { label: string; tall?: bo
   return <p className={`loading-block${tall ? " loading-block--tall" : ""}`} role="status">{label}</p>;
 }
 
-export const CAMPAIGN_TONES: Record<string, "neutral" | "success" | "warn" | "info"> = { DRAFT: "neutral", NEEDS_INFO: "warn", RECEIVED: "info", SOURCING: "info", PROPOSED: "info", NEGOTIATING: "info", AGREED: "success", CLOSED: "neutral", COMPLETED: "success" };
-
 function tabId(label: string) { return `tabs-${encodeURIComponent(label)}`; }
 
 export function TabPanel({ label, value, children, className }: { label: string; value: string; children: ReactNode; className?: string }) {

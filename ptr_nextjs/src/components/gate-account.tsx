@@ -23,6 +23,6 @@ export function GateAccountActions({ csrf, busy, onLogout }: { csrf: string; bus
       <button type="button" className="enrollment-link" disabled={busy} onClick={onLogout}>로그아웃</button>
       <details className="gate-account-details"><summary>계정 관리</summary><button type="button" className="enrollment-link" disabled={busy || withdrawing} onClick={() => setLeaving(true)}>탈퇴하기</button></details>
     </div>
-    <ConfirmDialog open={leaving} danger busy={withdrawing} title="탈퇴할까요?" description="탈퇴는 즉시 확정됩니다. 연락처·알림·연결 정보는 바로 삭제되고, 캠페인·거래 기록은 5년간 보관됩니다." confirmLabel="탈퇴하기" onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); void withdraw(); }} />
+    <ConfirmDialog open={leaving} danger busy={withdrawing} title="탈퇴할까요?" description="탈퇴는 즉시 확정됩니다. 연락처·알림·연결 정보는 바로 삭제되고, 제안·거래 기록은 5년간 보관됩니다." confirmLabel="탈퇴하기" onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); void withdraw(); }} />
   </div>;
 }

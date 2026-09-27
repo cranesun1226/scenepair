@@ -25,14 +25,6 @@ export function cpvLabel(value: number | string | null | undefined): string | nu
   return `${Number(value).toLocaleString("ko-KR")}원/회`;
 }
 
-export const CAMPAIGN_OBJECTIVES = [
-  "브랜드·제품 인지도",
-  "제품 리뷰·구매 유도",
-  "신제품·서비스 런칭",
-  "채널 방문·가입 유도",
-  "기타",
-];
-
 export const AUDIENCE_AGE_OPTIONS = [
   { value: "age18-24", label: "18~24세" }, { value: "age25-34", label: "25~34세" },
   { value: "age35-44", label: "35~44세" }, { value: "age45-54", label: "45~54세" },
@@ -78,7 +70,7 @@ export function splitList(value: string): string[] {
 const DATE_RANGE = /^(\d{4}-\d{2}-\d{2}) ~ (\d{4}-\d{2}-\d{2})$/;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** 캠페인 희망 일정 문자열을 화면 상태로 되돌린다. */
+/** 협업 희망 일정 문자열을 화면 상태로 되돌린다. */
 export function parseSchedule(value: string) {
   const trimmed = (value || "").trim();
   if (trimmed === "협의" || trimmed === "상시 가능") return { type: "FLEXIBLE", date: "", from: "", until: "" };

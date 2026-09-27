@@ -1,27 +1,27 @@
 import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "./qa";
-import type { Campaign } from "../src/lib/matching-api";
+
 
 const phones = [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 430, height: 932 }];
 
 test.beforeEach(async ({ page }) => {
   // 화면 순회가 공유 QA 대화를 모두 읽음 처리해 다른 검사의 초기 상태를 바꾸지 않게 한다.
   // 실제 읽음 처리는 chat-experience·mobile의 업무 검사에서 검증한다.
-  await page.route(/\/(?:room|consultation)\/read\/$/, route => route.fulfill({ json: {} }));
+  await page.route(/\/room\/read\/$/, route => route.fulfill({ json: {} }));
 });
 
-test("첫 협업 조건 저장 후에는 작성 보호창 없이 캠페인 탐색으로 이동한다", async ({ page }, info) => {
+test("첫 협업 조건 저장 후에는 작성 보호창 없이 광고주 탐색으로 이동한다", async ({ page }, info) => {
   const browser = info.project.name === "console-webkit" ? "webkit" : "chrome";
   await page.setViewportSize(phones[0]);
   await creatorLogin(page, `qa-local-creator-onboarding-${browser}`);
   await expect(page.getByRole("heading", { name: "협업 조건을 등록해 주세요", exact: true })).toBeVisible();
-  const save = page.getByRole("button", { name: "조건 저장하고 캠페인 둘러보기", exact: true });
+  const save = page.getByRole("button", { name: "조건 저장하고 광고주 둘러보기", exact: true });
   await save.tap();
   await expect(page.locator(".enrollment [role=alert]")).toContainText("1개 이상");
   await page.getByRole("checkbox", { name: "기획 PPL", exact: true }).check();
   await page.locator(".ppl-price-input input").fill("800000");
   await save.tap();
-  await expect(page.locator(".creator-market .campaign-row").first()).toBeVisible();
+  await expect(page.locator(".creator-market .advertiser-row").first()).toBeVisible();
   expect(new URL(page.url()).searchParams.get("tab")).toBe("market");
   await expect(page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true })).toHaveCount(0);
   await expectPosition(page, 0);
@@ -36,34 +36,9 @@ async function expectPosition(page: Page, top: number) {
   expect(Math.abs(await page.evaluate(() => scrollY) - top)).toBeLessThanOrEqual(1);
 }
 
-async function navigate(page: Page, role: "business" | "creator", label: string) {
-  await page.getByRole("button", { name: "메뉴 열기", exact: true }).tap();
-  await page.getByRole("navigation", { name: role === "business" ? "광고주 메뉴" : "인플루언서 메뉴" }).getByRole("button", { name: label, exact: true }).tap();
-  await expect(page.locator(".console-sidebar")).toBeHidden();
-}
 
-test("광고 첫 진입·직접 링크·재진입은 광고주 요약부터 시작한다", async ({ page }) => {
-  await businessLogin(page);
-  for (const size of phones) {
-    await page.setViewportSize(size);
-    await page.goto(businessUrl);
-    await expect(page.locator(".chat-overview")).toBeVisible();
-    await navigate(page, "business", "광고");
-    await expect(page.locator(".business-requests .market-item").first()).toBeVisible();
-    await expectPosition(page, 0);
-    await expect(page.locator(".business-summary")).toBeInViewport();
-    await expect(page.getByRole("tab", { name: "내 의뢰", exact: true })).toBeInViewport();
-    await page.evaluate(() => scrollTo(0, 700));
-    await navigate(page, "business", "탐색");
-    await expect(page.locator(".creator-row").first()).toBeVisible();
-    await navigate(page, "business", "광고");
-    await expect(page.locator(".business-requests .market-item").first()).toBeVisible();
-    await expectPosition(page, 0);
-    await page.goto(`${businessUrl}/?tab=company&companyTab=requests`);
-    await expect(page.locator(".business-requests .market-item").first()).toBeVisible();
-    await expectPosition(page, 0);
-  }
-});
+
+
 
 test("모바일 광고주 사이트는 이름과 승인 상태 오른쪽에 배치된다", async ({ page }) => {
   await businessLogin(page);
@@ -86,27 +61,7 @@ test("모바일 광고주 사이트는 이름과 승인 상태 오른쪽에 배�
   }
 });
 
-test("의뢰를 저장한 뒤 메뉴로 광고에 재진입해도 이전 의뢰 강조가 스크롤하지 않는다", async ({ page }) => {
-  await businessLogin(page);
-  const { campaigns } = await (await page.request.get(`${businessUrl}/api/business/campaigns/`)).json() as { campaigns: Campaign[] };
-  const draft = campaigns.find(campaign => campaign.title === "QA 광고주 초안 · 편집")!;
-  expect(draft).toBeTruthy();
-  // 저장 성공에 따른 UI 이동만 재현하고 공유 QA 초안은 변경하지 않는다.
-  await page.route(`**/api/business/campaigns/${draft.id}/save/`, route => route.fulfill({ json: { campaign: draft } }));
-  await page.goto(`${businessUrl}/?tab=company`);
-  await page.locator(".market-item").filter({ hasText: draft.title }).tap();
-  await page.getByRole("button", { name: "의뢰서 이어쓰기", exact: true }).tap();
-  const dialog = page.getByRole("dialog", { name: "의뢰 수정", exact: true });
-  await dialog.getByRole("button", { name: "초안 저장", exact: true }).tap();
-  await expect(dialog).toHaveCount(0);
-  await expect(page.locator(".market-detail")).toContainText(draft.title);
-  await navigate(page, "business", "탐색");
-  await expect(page.locator(".creator-row").first()).toBeVisible();
-  await navigate(page, "business", "광고");
-  await expect(page.locator(".market-item").first()).toBeVisible();
-  await expectPosition(page, 0);
-  await expect(page.locator(".business-summary")).toBeInViewport();
-});
+
 
 for (const role of ["business", "creator"] as const) {
   test(`${role} 정렬 선택과 키보드 옵션 이동은 페이지를 스크롤하지 않는다`, async ({ page }) => {
@@ -114,8 +69,13 @@ for (const role of ["business", "creator"] as const) {
     for (const size of phones) {
       await page.setViewportSize(size);
       await page.goto(`${role === "business" ? businessUrl : creatorUrl}/?tab=${role === "business" ? "creators" : "market"}`);
-      await expect(page.locator(role === "business" ? ".creator-row" : ".campaign-row").first()).toBeVisible();
+      await expect(page.locator(role === "business" ? ".creator-row" : ".advertiser-row").first()).toBeVisible();
       const sort = page.getByRole("combobox", { name: /정렬/ });
+      if (role === "creator") {
+        await expect(sort).toHaveCount(0);
+        await expectPosition(page, 0);
+        continue;
+      }
       await sort.tap();
       await expect(page.getByRole("listbox")).toBeInViewport();
       await expectPosition(page, 0);
@@ -135,9 +95,9 @@ for (const role of ["business", "creator"] as const) {
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
     const paths = role === "business" ? [
       ["tab=workspace", ".chat-overview"], ["tab=creators", ".creator-row"],
-      ["tab=company&companyTab=requests", ".market-item"], ["tab=company&companyTab=info", ".company-info-summary"], ["tab=settings", ".settings-groups"],
+      ["tab=company&companyTab=info", ".company-info-summary"], ["tab=settings", ".settings-groups"],
     ] : [
-      ["tab=workspace", ".chat-overview"], ["tab=market", ".campaign-row"], ["tab=market&view=company", ".company-row"],
+      ["tab=workspace", ".chat-overview"], ["tab=market", ".advertiser-row"],
       ["tab=channel&channelTab=overview", ".metric-grid"], ["tab=channel&channelTab=audience", ".audience-summary"],
       ["tab=channel&channelTab=profile", ".ppl-price-input"], ["tab=channel&channelTab=videos", ".public-videos"], ["tab=settings", ".settings-groups"],
     ];
@@ -159,6 +119,7 @@ for (const role of ["business", "creator"] as const) {
       }
     }
     await page.goto(`${role === "business" ? businessUrl : creatorUrl}/?tab=${role === "business" ? "creators" : "market"}`);
+    if (role === "creator") return;
     await page.getByRole("button", { name: /^필터/ }).tap();
     const minimum = page.locator(".fee-range input").first();
     await expect(minimum).toHaveCSS("font-size", "16px");
@@ -184,67 +145,9 @@ test("작은 폰에서 협업 가격을 수정해도 입력과 저장 버튼이 
   await expect(input).toHaveValue(original);
 });
 
-test("의뢰 상세·목록 복귀와 작성창의 선택·확인창은 작업 위치를 유지한다", async ({ page }) => {
-  await businessLogin(page);
-  for (const size of phones) {
-    await page.setViewportSize(size);
-    await page.goto(`${businessUrl}/?tab=company&companyTab=requests`);
-    const row = page.locator(".market-item").filter({ hasText: "QA 인플루언서 지원 · 광고주 검토" });
-    await row.scrollIntoViewIfNeeded();
-    const top = await page.evaluate(() => scrollY);
-    await row.tap();
-    await expect(page.locator(".market-back")).toBeInViewport();
-    await page.getByRole("button", { name: "← 의뢰 목록", exact: true }).tap();
-    await expect(row).toBeVisible();
-    await expectPosition(page, top);
-    await page.getByRole("button", { name: "+ 새 의뢰", exact: true }).tap();
-    const dialog = page.getByRole("dialog", { name: "새 의뢰", exact: true });
-    await dialog.getByRole("textbox", { name: "브랜드·제품", exact: true }).fill("모바일 작성 위치 검사");
-    await dialog.getByRole("button", { name: /2\. 목표/ }).tap();
-    await dialog.getByRole("radio", { name: "기간 지정", exact: true }).tap();
-    const dates = dialog.locator('input[type="date"]');
-    await expect(dates).toHaveCount(2);
-    for (const date of await dates.all()) {
-      expect(await date.evaluate(field => field.getBoundingClientRect().right <= innerWidth - 12)).toBe(true);
-    }
-    const select = dialog.locator("#campaign-objective");
-    await select.scrollIntoViewIfNeeded();
-    const before = await dialog.locator(".dialog-body").evaluate(body => body.scrollTop);
-    const documentTop = await page.evaluate(() => scrollY);
-    await select.tap();
-    await expect(page.getByRole("listbox")).toBeInViewport();
-    await expectPosition(page, documentTop);
-    await expect.poll(() => dialog.locator(".dialog-body").evaluate(body => body.scrollTop)).toBe(before);
-    await dialog.getByRole("option", { name: "브랜드·제품 인지도", exact: true }).tap();
-    await dialog.getByRole("button", { name: "닫기", exact: true }).tap();
-    const prompt = page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true });
-    await expect(prompt).toBeVisible();
-    await prompt.getByRole("button", { name: "계속 작성", exact: true }).tap();
-    await expect(dialog.getByRole("textbox", { name: "브랜드·제품", exact: true })).toHaveValue("모바일 작성 위치 검사");
-    await dialog.getByRole("button", { name: "닫기", exact: true }).tap();
-    await prompt.getByRole("button", { name: "변경 버리기", exact: true }).tap();
-    await expect(dialog).toHaveCount(0);
-    await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
-  }
-});
 
-test("의뢰 입력 오류로 이동해도 작성창 제목과 닫기는 화면에 남는다", async ({ page }) => {
-  await businessLogin(page);
-  for (const size of phones) {
-    await page.setViewportSize(size);
-    await page.goto(`${businessUrl}/?tab=company`);
-    await page.getByRole("button", { name: "+ 새 의뢰", exact: true }).tap();
-    const dialog = page.getByRole("dialog", { name: "새 의뢰", exact: true });
-    await dialog.getByRole("button", { name: /2\. 목표/ }).tap();
-    await dialog.getByRole("radio", { name: "기간 지정", exact: true }).tap();
-    await dialog.getByRole("button", { name: "공개 전 확인", exact: true }).tap();
-    await expect(dialog.locator('[name="brand"]')).toHaveAttribute("aria-invalid", "true");
-    await expect(dialog.getByRole("heading", { name: "새 의뢰", exact: true })).toBeInViewport();
-    await expect(dialog.getByRole("button", { name: "닫기", exact: true })).toBeInViewport();
-    await dialog.getByRole("button", { name: "닫기", exact: true }).tap();
-    await page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true }).getByRole("button", { name: "변경 버리기", exact: true }).tap();
-  }
-});
+
+
 
 test("터치로 대화 메뉴를 열 때 키보드 포커스를 강제로 옮기지 않는다", async ({ page }) => {
   await businessLogin(page);
@@ -302,13 +205,13 @@ for (const role of ["business", "creator"] as const) {
       for (const fold of await page.locator('.workspace-fold-toggle[aria-expanded="false"]').all()) await fold.tap();
     }
     await menu();
-    const rooms = await page.locator(".workspace-room-item").evaluateAll(items => items.map(item => item.getAttribute("aria-label")!));
+    const rooms = await page.locator(".workspace-room-item").evaluateAll(items => items.map(item => ({ id: item.getAttribute("data-thread-id")!, name: item.getAttribute("aria-label")! })));
     expect(rooms.length).toBeGreaterThanOrEqual(10);
-    for (const name of rooms) {
+    for (const { id, name } of rooms) {
       await test.step(name, async () => {
         await page.goto(origin);
         await menu();
-        await page.locator(".console-sidebar").getByRole("button", { name, exact: true }).tap();
+        await page.locator(`.console-sidebar .workspace-room-item[data-thread-id="${id}"]`).tap();
         await expect(page.locator(".chat-main-header")).toBeVisible();
         const next = page.locator(".workspace-next-action button");
         if (await next.count()) {
@@ -342,14 +245,14 @@ for (const role of ["business", "creator"] as const) {
     await page.setViewportSize(phones[0]);
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
     const origin = role === "business" ? businessUrl : creatorUrl;
-    const endpoint = role === "business" ? "/api/business/creators/" : "/api/matching/discover/";
+    const endpoint = role === "business" ? "/api/business/creators/" : "/api/matching/advertisers/";
     let fail = true;
     let release: () => void = () => {};
     const gate = new Promise<void>(resolve => { release = resolve; });
     await page.route(url => url.pathname === endpoint, async route => {
       await gate;
       await route.fulfill(fail ? { status: 503, json: { error: "TEMPORARY_ERROR" } } : {
-        json: role === "business" ? { creators: [], total: 0, analytics_enabled: false } : { items: [], total: 0 },
+        json: role === "business" ? { creators: [], total: 0, analytics_enabled: false } : { advertisers: [], total: 0 },
       });
     });
     await page.goto(`${origin}/?tab=${role === "business" ? "creators" : "market"}`);
@@ -362,6 +265,7 @@ for (const role of ["business", "creator"] as const) {
     await expect(page.locator(".discovery-list")).toHaveAttribute("aria-busy", "false");
     await expect(retry).toHaveCount(0);
     await expect(page.locator(".discovery .empty-state")).toBeVisible();
+    if (role === "creator") return;
     await page.getByRole("button", { name: /^필터/ }).tap();
     await expect(page.locator(".fee-range input").first()).toBeInViewport();
     await expectPosition(page, 0);

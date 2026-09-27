@@ -3,41 +3,7 @@
     {
       "id": "3dd7112c-0033-4b6c-b06d-623f2bb8ea34",
       "updated_at": "2026-09-25T01:00:00Z",
-      "campaign": {
-        "id": "65d7e7dc-c562-4e48-b3cd-6a6367f23165",
-        "title": "QA 정산 완료 · 이력",
-        "desired_ppl_type": "PLANNED",
-        "brand": "QA 테스트 브랜드",
-        "product_url": "https://example.test/product",
-        "objective": "브랜드·제품 인지도",
-        "audience": "20~40대 라이프스타일 관심 시청자",
-        "budget_min": 700000,
-        "budget_max": 1500000,
-        "schedule": "협의",
-        "deliverables": "유튜브 영상 1건",
-        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
-        "revisions": 1,
-        "status": "COMPLETED",
-        "mode": "DIRECT",
-        "published_at": null,
-        "public_note": "",
-        "next_update_at": null,
-        "created_at": "2026-09-25T01:00:00Z",
-        "desired_ppl_type_label": "기획 PPL",
-        "status_label": "완료",
-        "mode_label": "직접 거래",
-        "origin": "BUSINESS",
-        "origin_label": "광고주 작성",
-        "next_action": {
-          "label": "진행 기록 확인",
-          "actor": "none",
-          "due_at": null,
-          "key": ""
-        },
-        "consultation": null
-      },
       "company_name": "QA 승인 광고주",
-      "company_verification": "승인 완료",
       "channel_title": "QA 라이프 채널",
       "channel_youtube_id": "qa-local-channel-main",
       "status": "CONFIRMED",
@@ -158,46 +124,40 @@
         "actor": "none",
         "due_at": null,
         "key": ""
-      }
+      },
+      "advertiser": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "QA 승인 광고주",
+        "website": "https://example.test",
+        "description": "",
+        "products": "",
+        "logo_url": null,
+        "eligible": true,
+        "evidence": []
+      },
+      "collaboration": {
+        "product_url": "https://example.test/product",
+        "deliverables": "유튜브 영상 1건",
+        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+        "revisions": 1,
+        "product_name": "QA 정산 완료 · 이력"
+      },
+      "closed_at": "2026-09-25T01:00:00Z",
+      "member_ready": true,
+      "delivery_status": "NEGOTIATING",
+      "delivered_at": "2026-09-25T01:00:00Z",
+      "responded_at": null,
+      "available_ppl_types": [
+        "BRANDED",
+        "PLANNED",
+        "SIMPLE",
+        "SHORTS"
+      ]
     },
     {
       "id": "2c6f6692-a6f2-4394-b790-ec0375d7572e",
       "updated_at": "2026-09-25T01:00:00Z",
-      "campaign": {
-        "id": "2a94dff5-b8e5-4aa9-8187-24421f2a3d54",
-        "title": "QA 공개 확인 · 지급 보고",
-        "desired_ppl_type": "PLANNED",
-        "brand": "QA 테스트 브랜드",
-        "product_url": "https://example.test/product",
-        "objective": "브랜드·제품 인지도",
-        "audience": "20~40대 라이프스타일 관심 시청자",
-        "budget_min": 700000,
-        "budget_max": 1500000,
-        "schedule": "협의",
-        "deliverables": "유튜브 영상 1건",
-        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
-        "revisions": 1,
-        "status": "AGREED",
-        "mode": "DIRECT",
-        "published_at": null,
-        "public_note": "",
-        "next_update_at": null,
-        "created_at": "2026-09-25T01:00:00Z",
-        "desired_ppl_type_label": "기획 PPL",
-        "status_label": "조건 확정",
-        "mode_label": "직접 거래",
-        "origin": "BUSINESS",
-        "origin_label": "광고주 작성",
-        "next_action": {
-          "label": "협업 진행 확인",
-          "actor": "none",
-          "due_at": null,
-          "key": ""
-        },
-        "consultation": null
-      },
       "company_name": "QA 승인 광고주",
-      "company_verification": "승인 완료",
       "channel_title": "QA 라이프 채널",
       "channel_youtube_id": "qa-local-channel-main",
       "status": "CONFIRMED",
@@ -318,46 +278,40 @@
         "actor": "business",
         "due_at": "2026-10-10T01:00:00Z",
         "key": "verify_live"
-      }
+      },
+      "advertiser": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "QA 승인 광고주",
+        "website": "https://example.test",
+        "description": "",
+        "products": "",
+        "logo_url": null,
+        "eligible": true,
+        "evidence": []
+      },
+      "collaboration": {
+        "product_url": "https://example.test/product",
+        "deliverables": "유튜브 영상 1건",
+        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+        "revisions": 1,
+        "product_name": "QA 공개 확인 · 지급 보고"
+      },
+      "closed_at": null,
+      "member_ready": true,
+      "delivery_status": "NEGOTIATING",
+      "delivered_at": "2026-09-25T01:00:00Z",
+      "responded_at": null,
+      "available_ppl_types": [
+        "BRANDED",
+        "PLANNED",
+        "SIMPLE",
+        "SHORTS"
+      ]
     },
     {
       "id": "f56dfad3-8b58-46c2-8f02-2f516d8fedb4",
       "updated_at": "2026-09-25T01:00:00Z",
-      "campaign": {
-        "id": "88103961-7bb4-4e3e-8d49-b389c65105a1",
-        "title": "QA 초안 수정 · 의견 반영",
-        "desired_ppl_type": "PLANNED",
-        "brand": "QA 테스트 브랜드",
-        "product_url": "https://example.test/product",
-        "objective": "브랜드·제품 인지도",
-        "audience": "20~40대 라이프스타일 관심 시청자",
-        "budget_min": 700000,
-        "budget_max": 1500000,
-        "schedule": "협의",
-        "deliverables": "유튜브 영상 1건",
-        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
-        "revisions": 1,
-        "status": "AGREED",
-        "mode": "DIRECT",
-        "published_at": null,
-        "public_note": "",
-        "next_update_at": null,
-        "created_at": "2026-09-25T01:00:00Z",
-        "desired_ppl_type_label": "기획 PPL",
-        "status_label": "조건 확정",
-        "mode_label": "직접 거래",
-        "origin": "BUSINESS",
-        "origin_label": "광고주 작성",
-        "next_action": {
-          "label": "협업 진행 확인",
-          "actor": "none",
-          "due_at": null,
-          "key": ""
-        },
-        "consultation": null
-      },
       "company_name": "QA 승인 광고주",
-      "company_verification": "승인 완료",
       "channel_title": "QA 라이프 채널",
       "channel_youtube_id": "qa-local-channel-main",
       "status": "CONFIRMED",
@@ -478,46 +432,40 @@
         "actor": "creator",
         "due_at": "2026-10-10T01:00:00Z",
         "key": "submit_work"
-      }
+      },
+      "advertiser": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "QA 승인 광고주",
+        "website": "https://example.test",
+        "description": "",
+        "products": "",
+        "logo_url": null,
+        "eligible": true,
+        "evidence": []
+      },
+      "collaboration": {
+        "product_url": "https://example.test/product",
+        "deliverables": "유튜브 영상 1건",
+        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+        "revisions": 1,
+        "product_name": "QA 초안 수정 · 의견 반영"
+      },
+      "closed_at": null,
+      "member_ready": true,
+      "delivery_status": "NEGOTIATING",
+      "delivered_at": "2026-09-25T01:00:00Z",
+      "responded_at": null,
+      "available_ppl_types": [
+        "BRANDED",
+        "PLANNED",
+        "SIMPLE",
+        "SHORTS"
+      ]
     },
     {
       "id": "6652fc0e-5882-4739-bd6d-6ddf7be88d51",
       "updated_at": "2026-09-25T01:00:00Z",
-      "campaign": {
-        "id": "16dfa859-7f65-4544-8d6e-80e391cad44a",
-        "title": "QA 조건 협의 · 양측 승인",
-        "desired_ppl_type": "PLANNED",
-        "brand": "QA 테스트 브랜드",
-        "product_url": "https://example.test/product",
-        "objective": "브랜드·제품 인지도",
-        "audience": "20~40대 라이프스타일 관심 시청자",
-        "budget_min": 700000,
-        "budget_max": 1500000,
-        "schedule": "협의",
-        "deliverables": "유튜브 영상 1건",
-        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
-        "revisions": 1,
-        "status": "NEGOTIATING",
-        "mode": "DIRECT",
-        "published_at": null,
-        "public_note": "",
-        "next_update_at": null,
-        "created_at": "2026-09-25T01:00:00Z",
-        "desired_ppl_type_label": "기획 PPL",
-        "status_label": "협의 중",
-        "mode_label": "직접 거래",
-        "origin": "BUSINESS",
-        "origin_label": "광고주 작성",
-        "next_action": {
-          "label": "캠페인 공개",
-          "actor": "business",
-          "due_at": null,
-          "key": "publish"
-        },
-        "consultation": null
-      },
       "company_name": "QA 승인 광고주",
-      "company_verification": "승인 완료",
       "channel_title": "QA 라이프 채널",
       "channel_youtube_id": "qa-local-channel-main",
       "status": "SELECTED",
@@ -598,7 +546,7 @@
         }
       },
       "final_terms": "기획 PPL 영상 1건, 보수 800,000원",
-      "terms_version": 0,
+      "terms_version": 1,
       "business_approved_version": 0,
       "creator_approved_version": 0,
       "contact_consent": false,
@@ -619,50 +567,44 @@
       "schedule_effective": null,
       "schedule_pending": null,
       "next_action": {
-        "label": "협업 시작 대기",
-        "actor": "operator",
-        "due_at": null,
-        "key": ""
-      }
+        "label": "최종 조건 확인",
+        "actor": "business",
+        "key": "approve_terms",
+        "due_at": null
+      },
+      "advertiser": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "QA 승인 광고주",
+        "website": "https://example.test",
+        "description": "",
+        "products": "",
+        "logo_url": null,
+        "eligible": true,
+        "evidence": []
+      },
+      "collaboration": {
+        "product_url": "https://example.test/product",
+        "deliverables": "유튜브 영상 1건",
+        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+        "revisions": 1,
+        "product_name": "QA 조건 협의 · 양측 승인"
+      },
+      "closed_at": null,
+      "member_ready": true,
+      "delivery_status": "NEGOTIATING",
+      "delivered_at": "2026-09-25T01:00:00Z",
+      "responded_at": null,
+      "available_ppl_types": [
+        "BRANDED",
+        "PLANNED",
+        "SIMPLE",
+        "SHORTS"
+      ]
     },
     {
       "id": "8872ff3d-ddcf-4815-b031-097a9ddac0b8",
       "updated_at": "2026-09-25T01:00:00Z",
-      "campaign": {
-        "id": "23c89831-95ea-4161-b85c-75bfb4acace0",
-        "title": "QA 첫 대화 대기",
-        "desired_ppl_type": "PLANNED",
-        "brand": "QA 테스트 브랜드",
-        "product_url": "https://example.test/product",
-        "objective": "브랜드·제품 인지도",
-        "audience": "20~40대 라이프스타일 관심 시청자",
-        "budget_min": 700000,
-        "budget_max": 1500000,
-        "schedule": "협의",
-        "deliverables": "유튜브 영상 1건",
-        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
-        "revisions": 1,
-        "status": "RECEIVED",
-        "mode": "DIRECT",
-        "published_at": "2026-09-25T01:00:00Z",
-        "public_note": "",
-        "next_update_at": null,
-        "created_at": "2026-09-25T01:00:00Z",
-        "desired_ppl_type_label": "기획 PPL",
-        "status_label": "접수",
-        "mode_label": "직접 거래",
-        "origin": "BUSINESS",
-        "origin_label": "광고주 작성",
-        "next_action": {
-          "label": "지원 검토",
-          "actor": "business",
-          "due_at": null,
-          "key": "shortlist"
-        },
-        "consultation": null
-      },
       "company_name": "QA 승인 광고주",
-      "company_verification": "승인 완료",
       "channel_title": "QA 라이프 채널",
       "channel_youtube_id": "qa-local-channel-main",
       "status": "APPLIED",
@@ -742,7 +684,7 @@
           "collected_at": "2026-09-25T01:00:00Z"
         }
       },
-      "final_terms": "기획 PPL 영상 1건, 보수 800,000원",
+      "final_terms": "",
       "terms_version": 0,
       "business_approved_version": 0,
       "creator_approved_version": 0,
@@ -768,85 +710,35 @@
         "actor": "business",
         "due_at": "2026-10-10T01:00:00Z",
         "key": "shortlist"
-      }
-    }
-  ],
-  "campaigns": [
-    {
-      "id": "cb05f4eb-4aa7-427a-a0f0-19fcf29fe4ea",
-      "title": "QA 운영 섭외 초안",
-      "desired_ppl_type": "PLANNED",
-      "brand": "QA 테스트 브랜드",
-      "product_url": "https://example.test/product",
-      "objective": "브랜드·제품 인지도",
-      "audience": "20~40대 라이프스타일 관심 시청자",
-      "budget_min": 700000,
-      "budget_max": 1500000,
-      "schedule": "협의",
-      "deliverables": "유튜브 영상 1건",
-      "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
-      "revisions": 1,
-      "status": "SOURCING",
-      "mode": "OPERATOR",
-      "published_at": null,
-      "public_note": "",
-      "next_update_at": null,
-      "created_at": "2026-09-25T01:00:00Z",
-      "desired_ppl_type_label": "기획 PPL",
-      "status_label": "섭외 중",
-      "mode_label": "운영 중재",
-      "origin": "BUSINESS",
-      "origin_label": "광고주 작성",
-      "next_action": {
-        "label": "포투런 진행 안내 대기",
-        "actor": "operator",
-        "due_at": null,
-        "key": ""
       },
-      "consultation": {
-        "unread": 0,
-        "last_text": "협업 일정을 확인해 주세요.",
-        "last_at": null,
-        "has_text_message": false
-      }
-    },
-    {
-      "id": "c4ab34de-1e47-44a5-9f50-cb78a363f30b",
-      "title": "QA 운영 의뢰 · 상담",
-      "desired_ppl_type": "PLANNED",
-      "brand": "QA 테스트 브랜드",
-      "product_url": "https://example.test/product",
-      "objective": "브랜드·제품 인지도",
-      "audience": "20~40대 라이프스타일 관심 시청자",
-      "budget_min": 700000,
-      "budget_max": 1500000,
-      "schedule": "협의",
-      "deliverables": "유튜브 영상 1건",
-      "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
-      "revisions": 1,
-      "status": "NEEDS_INFO",
-      "mode": "OPERATOR",
-      "published_at": null,
-      "public_note": "",
-      "next_update_at": null,
-      "created_at": "2026-09-25T01:00:00Z",
-      "desired_ppl_type_label": "기획 PPL",
-      "status_label": "조건 보완 요청",
-      "mode_label": "운영 중재",
-      "origin": "BUSINESS",
-      "origin_label": "광고주 작성",
-      "next_action": {
-        "label": "의뢰 조건 보완",
-        "actor": "business",
-        "due_at": null,
-        "key": "compose"
+      "advertiser": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "QA 승인 광고주",
+        "website": "https://example.test",
+        "description": "",
+        "products": "",
+        "logo_url": null,
+        "eligible": true,
+        "evidence": []
       },
-      "consultation": {
-        "unread": 0,
-        "last_text": "협업 일정을 확인해 주세요.",
-        "last_at": "2026-09-25T01:00:00Z",
-        "has_text_message": true
-      }
+      "collaboration": {
+        "product_url": "https://example.test/product",
+        "deliverables": "유튜브 영상 1건",
+        "rights": "2차 활용: 별도 협의 · 경쟁사 제한: 없음",
+        "revisions": 1,
+        "product_name": "QA 첫 대화 대기"
+      },
+      "closed_at": null,
+      "member_ready": true,
+      "delivery_status": "NEGOTIATING",
+      "delivered_at": "2026-09-25T01:00:00Z",
+      "responded_at": null,
+      "available_ppl_types": [
+        "BRANDED",
+        "PLANNED",
+        "SIMPLE",
+        "SHORTS"
+      ]
     }
   ],
   "room": {
