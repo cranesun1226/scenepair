@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives import serialization
 
 import host
 import monitor
+from access import policies
 from recover import recover
 from seal import decrypt, digest, encrypt, generate, oaep
 from template import template
@@ -272,6 +273,28 @@ class InfrastructureTests(unittest.TestCase):
         self.assertNotIn("SecretAccessKey", json.dumps(result))
         monitor_role = result["Resources"]["MonitorRole"]["Properties"]
         self.assertNotIn("/backups/", json.dumps(monitor_role))
+
+
+class OperatorScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.config = {
+            "account": "123456789012", "region": "ap-northeast-2", "username": "porturun-owner",
+            "instances": ["arn:aws:lightsail:ap-northeast-2:123456789012:Instance/11111111-2222-3333-4444-555555555555"],
+            "bucket": "porturun-recovery-123456789012-ap-northeast-2",
+            "key": "arn:aws:kms:ap-northeast-2:123456789012:key/11111111-2222-3333-4444-555555555555",
+        }
+
+    def test_foreign_or_wildcard_resources_fail_before_generating_grants(self):
+        for changed in (
+            {"instances": []}, {"instances": ["*"]},
+            {"instances": [self.config["instances"][0].replace("123456789012", "999999999999")]},
+            {"instances": [self.config["instances"][0].replace("ap-northeast-2", "us-east-1")]},
+            {"instances": [self.config["instances"][0][:-36] + "-" * 36]},
+            {"bucket": "another-project-backups"}, {"key": self.config["key"] + "*"},
+            {"key": self.config["key"].replace("123456789012", "999999999999")},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                policies(**{**self.config, **changed})
 
 
 if __name__ == "__main__":
