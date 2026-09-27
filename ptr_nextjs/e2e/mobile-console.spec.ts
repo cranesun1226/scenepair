@@ -3,6 +3,12 @@ import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "
 
 const phones = [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 430, height: 932 }];
 
+test.beforeEach(async ({ page }) => {
+  // 화면 순회가 공유 QA 대화를 모두 읽음 처리해 다른 검사의 초기 상태를 바꾸지 않게 한다.
+  // 실제 읽음 처리는 chat-experience·mobile의 업무 검사에서 검증한다.
+  await page.route(/\/(?:room|consultation)\/read\/$/, route => route.fulfill({ json: {} }));
+});
+
 test("첫 협업 조건 저장 후에는 작성 보호창 없이 캠페인 탐색으로 이동한다", async ({ page }, info) => {
   const browser = info.project.name === "console-webkit" ? "webkit" : "chrome";
   await page.setViewportSize(phones[0]);
@@ -55,6 +61,27 @@ test("광고 첫 진입·직접 링크·재진입은 광고주 요약부터 시�
     await page.goto(`${businessUrl}/?tab=company&companyTab=requests`);
     await expect(page.locator(".business-requests .market-item").first()).toBeVisible();
     await expectPosition(page, 0);
+  }
+});
+
+test("모바일 광고주 사이트는 이름과 승인 상태 오른쪽에 배치된다", async ({ page }) => {
+  await businessLogin(page);
+  for (const size of phones) {
+    await page.setViewportSize(size);
+    await page.goto(`${businessUrl}/?tab=company`);
+    const summary = page.locator(".business-summary");
+    const identity = summary.locator(".identity-summary");
+    const site = summary.getByRole("link", { name: "광고주 사이트 열기 (새 창)", exact: true });
+    await expect(site).toBeVisible();
+    for (const longName of [false, true]) {
+      if (longName) await summary.locator("h2").evaluate(heading => { heading.textContent = "모바일에서 긴 광고주 이름도 함께 확인하는 브랜드"; });
+      const nameBox = (await identity.boundingBox())!;
+      const siteBox = (await site.boundingBox())!;
+      expect(siteBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width + 11);
+      expect(Math.abs(siteBox.y + siteBox.height / 2 - nameBox.y - nameBox.height / 2)).toBeLessThanOrEqual(1);
+      expect(siteBox.height).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    }
   }
 });
 
