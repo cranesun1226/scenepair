@@ -1,14 +1,17 @@
 """운영 입력, 공개 전이, 통합 목록과 가입 계정 연결을 검증한다."""
 
 import io
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Event
+from unittest import skipUnless
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, connection, transaction
-from django.test import Client, TestCase, override_settings
+from django.db import IntegrityError, close_old_connections, connection, transaction
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -330,3 +333,51 @@ class CompanyDirectoryTests(TestCase):
             )
             pk = cursor.fetchone()[0]
         self.assertEqual(OperationLog.objects.get(pk=pk).reason, "")
+
+
+@skipUnless(connection.vendor == "postgresql", "PostgreSQL 행 잠금 검증")
+class DirectoryLinkConcurrencyTests(TransactionTestCase):
+    def test_link_can_finish_while_business_user_row_is_locked(self):
+        User = get_user_model()
+        manager = User.objects.create_superuser(
+            username="directory-lock-manager", password="test-password"
+        )
+        user = User.objects.create_user(username="directory-lock-business")
+        business = make_business(user, "동시 처리 기업")
+        entry = CompanyDirectoryEntry.objects.create(name="동시 처리 조사 기업")
+        locked, release = Event(), Event()
+
+        def hold_user():
+            close_old_connections()
+            try:
+                with transaction.atomic():
+                    User.objects.select_for_update().get(pk=user.pk)
+                    locked.set()
+                    release.wait(10)
+            finally:
+                close_old_connections()
+
+        def link():
+            close_old_connections()
+            try:
+                return transition_entries(
+                    User.objects.get(pk=manager.pk),
+                    CompanyDirectoryEntry.objects.filter(pk=entry.pk),
+                    "link",
+                    "기업 정보 확인",
+                    business.pk,
+                )
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            holder = pool.submit(hold_user)
+            try:
+                self.assertTrue(locked.wait(5))
+                pending = pool.submit(link)
+                # 탈퇴가 먼저 회원 행을 잠가도 연결 작업이 광고주 행만 잠그면 완료할 수 있다.
+                self.assertEqual(pending.result(timeout=3), 1)
+                self.assertFalse(release.is_set())
+            finally:
+                release.set()
+                holder.result(timeout=5)

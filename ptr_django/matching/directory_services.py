@@ -50,7 +50,8 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
     business = None
     if action == "link":
         business = (
-            BusinessAccount.objects.select_for_update()
+            # 탈퇴는 회원 → 광고주 순서로 잠근다. JOIN된 회원 행까지 잠그지 않는다.
+            BusinessAccount.objects.select_for_update(of=("self",))
             .filter(
                 pk=business_id,
                 status="REVIEW_APPROVED",
