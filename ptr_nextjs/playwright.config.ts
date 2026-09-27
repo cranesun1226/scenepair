@@ -16,9 +16,9 @@ export default defineConfig({
   },
   projects: [
     { name: "console-firefox", testMatch: /(console-polish|ui-refactor|campaign-proposal)\.spec\.ts/, use: { browserName: "firefox", viewport: { width: 1440, height: 900 } } },
-    { name: "console-webkit", testMatch: /(console-polish|ui-refactor|campaign-proposal)\.spec\.ts/, use: { browserName: "webkit", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
-    { name: "desktop", testIgnore: /mobile\.spec\.ts/, use: { channel: "chrome", viewport: { width: 1440, height: 900 } } },
-    { name: "mobile-390", testMatch: /mobile\.spec\.ts|campaign-proposal\.spec\.ts|chat-experience\.spec\.ts|chat-visual\.spec\.ts|ui-refactor\.spec\.ts/, use: { channel: "chrome", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    { name: "console-webkit", testMatch: /(console-polish|ui-refactor|campaign-proposal|mobile-console)\.spec\.ts/, use: { browserName: "webkit", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    { name: "desktop", testIgnore: /mobile(?:-console)?\.spec\.ts/, use: { channel: "chrome", viewport: { width: 1440, height: 900 } } },
+    { name: "mobile-390", testMatch: /(mobile|mobile-console|campaign-proposal|chat-experience|chat-visual|ui-refactor)\.spec\.ts/, use: { channel: "chrome", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
     { name: "mobile-768", testMatch: /mobile\.spec\.ts/, use: { channel: "chrome", viewport: { width: 768, height: 1024 }, isMobile: true, hasTouch: true } },
     { name: "chat-firefox", testMatch: /chat-experience\.spec\.ts/, use: { browserName: "firefox", viewport: { width: 1440, height: 900 } } },
     { name: "chat-webkit", testMatch: /chat-experience\.spec\.ts/, use: { browserName: "webkit", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },

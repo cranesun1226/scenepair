@@ -110,7 +110,20 @@ export function Select({ id, label, hideLabel = false, inlineLabel, value, optio
   const labelledBy = labelId ? `${labelId}${valueId ? ` ${valueId}` : ""}` : prefixId && valueId ? `${prefixId} ${valueId}` : undefined;
 
   useEffect(() => {
-    if (open && active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
+    if (!open || active < 0) return;
+    // 팝오버 배치가 반영된 뒤 목록 안에서만 이동한다. scrollIntoView는 문서나
+    // 부모 dialog까지 스크롤해 터치로 메뉴를 여는 순간 작업 위치를 바꿀 수 있다.
+    const frame = requestAnimationFrame(() => {
+      const option = document.getElementById(`${listId}-${active}`);
+      const menu = option?.closest<HTMLElement>(".anchored-popover");
+      if (!option || !menu) return;
+      const item = option.getBoundingClientRect();
+      const top = menu.getBoundingClientRect().top + menu.clientTop;
+      const bottom = top + menu.clientHeight;
+      if (item.top < top) menu.scrollTop -= top - item.top;
+      else if (item.bottom > bottom) menu.scrollTop += item.bottom - bottom;
+    });
+    return () => cancelAnimationFrame(frame);
   }, [open, active, listId]);
 
   function choose(option: SelectOption) { onChange(option.value); setOpen(false); }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createSkipFirstRun } from "@/lib/skip-first-run";
 import { number } from "@/lib/creator-api";
 import type { Campaign, Offer } from "@/lib/matching-api";
 import { feeRangeLabel } from "@/lib/matching-options";
@@ -63,9 +62,9 @@ export function BusinessRequests({ campaigns, offers, onNew, onEdit, onClose, on
   highlightRequestId?: string;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
-  const [shouldToggleScroll] = useState(createSkipFirstRun);
   const [selected, setSelected] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("request") || "");
   const [mobileDetail, setMobileDetail] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("request"));
+  const previousDetail = useRef(mobileDetail);
   const openedFromList = useRef(false);
   const listScroll = useRef<number | null>(null);
   const [query, setQuery] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("requestQuery") || "");
@@ -115,15 +114,16 @@ export function BusinessRequests({ campaigns, offers, onNew, onEdit, onClose, on
   }, [highlightRequestId, campaigns]);
 
   useEffect(() => {
-    // 마운트 때는 탭 전환의 최상단 스크롤을 유지하고 목록·상세 전환 때만 스크롤한다.
-    if (!shouldToggleScroll()) return;
+    // 최초 마운트·StrictMode 재실행은 이동하지 않고 실제 목록·상세 전환만 처리한다.
+    if (previousDetail.current === mobileDetail) return;
+    previousDetail.current = mobileDetail;
     if (!window.matchMedia("(max-width: 1199px)").matches) return;
     const frame = requestAnimationFrame(() => {
       if (!mobileDetail && listScroll.current !== null) window.scrollTo({ top: listScroll.current, behavior: "instant" });
       else sectionRef.current?.scrollIntoView({ block: "start" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [mobileDetail, shouldToggleScroll]);
+  }, [mobileDetail]);
 
   const current = campaigns.find(campaign => campaign.id === selected) || null;
   const matches = campaigns.filter(campaign => `${campaign.title} ${campaign.brand}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
