@@ -52,15 +52,29 @@ test("advertiser creates a campaign and sends a direct proposal", async ({ page 
   await page.getByRole("button", { name: "메시지 보내기" }).click();
   await page.getByRole("button", { name: "협업 조건 정리" }).click();
   const proposal = page.getByRole("dialog", { name: "협업 관리" });
+  await expect(proposal.locator(".campaign-picker")).toContainText("캠페인 선택");
+  await proposal.locator(".campaign-picker > button").click();
+  await page.getByRole("dialog", { name: "제안 캠페인 선택" }).getByRole("button", { name: /QA E2E 브랜드/ }).click();
   await expect(proposal.locator(".campaign-picker")).toContainText("QA E2E 브랜드");
   await proposal.getByRole("spinbutton", { name: "제안 보수 범위 최소" }).fill("800000");
   await proposal.getByRole("textbox", { name: "제안 내용" }).fill("E2E 직접 제안 확인");
-  await proposal.getByRole("button", { name: "조건 전달하고 협업 시작" }).click();
+  await proposal.getByRole("button", { name: "제안 보내기" }).click();
   await expect(page).toHaveURL(/thread=offer/);
+  await expect(page.locator(".chat-main")).toContainText("E2E 직접 문의 확인");
+  const offerThread = new URL(page.url()).searchParams.get("thread");
+  await page.goto(`${businessUrl}/?tab=creators&q=QA+라이프+채널&ppl=PLANNED`);
+  await page.locator(".discovery-row").getByRole("button", { name: "대화 이어가기" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("thread")).toBe(offerThread);
   await expect(page.locator(".chat-main")).toContainText("E2E 직접 문의 확인");
   await creatorLogin(page);
   await page.goto(`${creatorUrl}/?tab=market&q=QA+E2E+브랜드`);
   await expect(page.locator(".discovery-row")).toContainText("QA E2E 브랜드");
+  // A general inquiry remains the entry to this offer on both consoles.
+  // Close this test's proposal so later tests can start another general inquiry.
+  await page.goto(`${creatorUrl}/?tab=workspace&thread=${offerThread}`);
+  await page.getByRole("button", { name: "제안·조건 보기" }).click();
+  await page.getByRole("dialog", { name: "협업 관리" }).getByRole("button", { name: "거절", exact: true }).click();
+  await expect(page.locator(".chat-main")).toContainText("거절");
 });
 
 test("advertiser reviews campaigns, negotiation, production and settlement", async ({ page }) => {

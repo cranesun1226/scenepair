@@ -12,7 +12,7 @@ import { validateApplicationInput, validateProposalInput } from "@/lib/safety";
 import { ChatComposer } from "./chat-composer";
 import { ChatBubble, messageDate, UnreadDivider } from "./chat-message";
 import { afterFormSaved, guardNavigation, useUnsavedChanges } from "./use-unsaved-changes";
-import { CampaignPicker } from "./campaign-picker";
+import { CampaignPicker, type CampaignOption } from "./campaign-picker";
 import { ChatDetailPanel } from "./chat-detail-panel";
 import { ChatIcon } from "./chat-icon";
 import { DiscoveryAvatar } from "./discovery-shared";
@@ -205,25 +205,56 @@ function InquiryTerms({ inquiry, side, csrf, onChanged, onOpenThread }: { inquir
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [compose, setCompose] = useState(false);
+  const [campaignRefreshKey, setCampaignRefreshKey] = useState(0);
+  const [selectedCampaign, setSelectedCampaign] = useState<CampaignOption | null>(null);
+  const [notice, setNotice] = useState("");
   const attempt = useRef(crypto.randomUUID());
-  useUnsavedChanges(false, busy);
+  const dirty = campaignId !== (inquiry.campaign_id || "") || ppl !== (inquiry.ppl_type || "") || !!range.min || !!range.max || !!fee || !!note || !!schedule;
+  const protection = useUnsavedChanges(dirty, busy);
   async function createCampaign(payload: CampaignDraftPayload, submit: boolean) {
     setBusy(true);
-    try { const result = await matchingApi<{ campaign: Campaign }>("business/campaigns/save/", csrf, { ...payload, submit }); setCampaignId(result.campaign.id); setCompose(false); void onChanged().catch(() => setError("의뢰는 저장했습니다. 목록을 새로고침해 주세요.")); return ""; }
+    try {
+      const result = await matchingApi<{ campaign: Campaign }>("business/campaigns/save/", csrf, { ...payload, submit });
+      if (submit) setCampaignId(result.campaign.id);
+      setNotice(submit ? "캠페인을 공개했습니다. 제안 내용을 확인하고 보내세요." : "초안을 저장했습니다. 내 의뢰에서 공개 후 제안할 수 있습니다.");
+      setCompose(false);
+      void onChanged().catch(() => setError("의뢰는 저장했습니다. 목록을 새로고침해 주세요."));
+      return "";
+    }
     finally { setBusy(false); }
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     const invalid = side === "business" ? validateProposalInput({ feeMin: range.min === "" ? NaN : Number(range.min), feeMax: range.max === "" ? null : Number(range.max), note }) : validateApplicationInput({ fee: fee === "" ? NaN : Number(fee), pplType: ppl, idea: note, schedule, sharedFields: [] });
-    if (invalid || !ppl || (side === "business" && !campaignId)) { setError(invalid || "캠페인과 PPL 유형을 선택해 주세요."); return; }
+    if (invalid || !ppl || (side === "business" && (!campaignId || selectedCampaign?.id !== campaignId))) { setError(invalid || "캠페인과 PPL 유형을 선택해 주세요."); return; }
     setBusy(true); setError("");
     try {
       const payload = side === "business" ? { campaign_id: campaignId, ppl_type: ppl, proposed_fee_min: Number(range.min), proposed_fee_max: range.max === "" ? null : Number(range.max), business_note: note.trim() } : { ppl_type: ppl, creator_fee: Number(fee), idea: note.trim(), available_schedule: schedule.trim(), shared_fields: [], client_key: attempt.current };
       const result = await matchingApi<{ thread: ContactThread }>(`${side === "business" ? "business" : "matching"}/inquiries/${inquiry.id}/convert/`, csrf, payload);
       await onChanged().catch(() => {}); afterFormSaved(() => onOpenThread(`${result.thread.kind}:${result.thread.id}`));
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) {
+      setError((e as Error).message);
+      if (side === "business" && e instanceof ApiError && ["VALIDATION_ERROR", "NOT_FOUND"].includes(e.code)) setCampaignRefreshKey(previous => previous + 1);
+    }
     finally { setBusy(false); }
   }
-  return <><form className="matching-form" onSubmit={submit}>{error ? <p className="notice" role="alert">{error}</p> : null}{side === "business" ? <><CampaignPicker label="제안 캠페인" value={campaignId} disabled={busy || !!inquiry.campaign_id} onChange={setCampaignId} onSelected={() => {}} />{!inquiry.campaign_id ? <button type="button" className="inline-action" onClick={() => setCompose(true)}>새 캠페인 작성</button> : null}</> : null}<Select id="inquiry-terms-ppl" label="PPL 유형" value={ppl} disabled={busy} onChange={setPpl} options={PPL_TYPES} />{side === "business" ? <FeeRangePicker label="제안 보수 범위" value={range} onChange={setRange} disabled={busy} /> : <ExactFeeInput label="희망 보수 확정가" value={fee} onChange={setFee} disabled={busy} />}<label>{side === "business" ? "제안 내용" : "콘텐츠 아이디어·조건"}<textarea required maxLength={5000} value={note} onChange={event => setNote(event.target.value)} disabled={busy} /></label>{side === "creator" ? <label>가능 일정<input required maxLength={300} value={schedule} onChange={event => setSchedule(event.target.value)} disabled={busy} /></label> : null}<p className="small-muted">조건을 전달하면 이 대화에서 협업을 이어갑니다. 최종 조건은 양쪽의 확인 후 확정됩니다.</p><button className="button primary" disabled={busy} type="submit">{busy ? "연결 중…" : "조건 전달하고 협업 시작"}</button></form>{compose ? <CampaignComposerModal busy={busy} onSubmit={createCampaign} onClose={() => { if (!busy) setCompose(false); }} /> : null}</>;
+  return <>
+    {protection.dialog}
+    <form className="matching-form" onSubmit={submit}>
+      {notice ? <p className="small-muted" role="status">{notice}</p> : null}
+      {error ? <p className="notice" role="alert">{error}</p> : null}
+      {side === "business" ? <>
+        <CampaignPicker refreshKey={campaignRefreshKey} value={campaignId} disabled={busy || !!inquiry.campaign_id} onChange={setCampaignId} onSelected={setSelectedCampaign} />
+        {!inquiry.campaign_id ? <button type="button" className="inline-action" disabled={busy} onClick={() => setCompose(true)}>새 캠페인 작성</button> : null}
+      </> : null}
+      <Select id="inquiry-terms-ppl" label="PPL 유형" value={ppl} disabled={busy} onChange={setPpl} options={PPL_TYPES} />
+      {side === "business" ? <FeeRangePicker label="제안 보수 범위" value={range} onChange={setRange} disabled={busy} /> : <ExactFeeInput label="희망 보수 확정가" value={fee} onChange={setFee} disabled={busy} />}
+      <label>{side === "business" ? "제안 내용" : "콘텐츠 아이디어·조건"}<textarea required maxLength={5000} value={note} onChange={event => setNote(event.target.value)} disabled={busy} /></label>
+      {side === "creator" ? <label>가능 일정<input required maxLength={300} value={schedule} onChange={event => setSchedule(event.target.value)} disabled={busy} /></label> : null}
+      <p className="small-muted">{side === "business" ? "제안 후 조건을 협의하며, 최종 조건은 양쪽 확인 후 확정됩니다." : "조건을 전달하면 이 대화에서 협업을 이어갑니다. 최종 조건은 양쪽의 확인 후 확정됩니다."}</p>
+      <button className="button primary" disabled={busy || (side === "business" && selectedCampaign?.id !== campaignId)} type="submit">{busy ? "연결 중…" : side === "business" ? "제안 보내기" : "조건 전달하고 협업 시작"}</button>
+    </form>
+    {compose ? <CampaignComposerModal busy={busy} onSubmit={createCampaign} onClose={() => { if (!busy) setCompose(false); }} /> : null}
+  </>;
 }
