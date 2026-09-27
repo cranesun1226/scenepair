@@ -17,7 +17,7 @@ import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { needsMatchingOnboarding, onboardingChannelId } from "@/lib/creator-onboarding";
 import { parseCreatorPeriod, readCreatorChannel } from "@/lib/creator-preferences";
 import { CreatorVerificationGate } from "./creator-gate";
-import { guardNavigation } from "./use-unsaved-changes";
+import { afterFormSaved, guardNavigation } from "./use-unsaved-changes";
 import { useWorkspaceRefresh } from "./use-workspace-refresh";
 import { RoleEntry } from "./role-entry";
 import { OAuthForm } from "./youtube-connect";
@@ -290,7 +290,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
   async function refreshSession() {
     setSession(await api<Session>("auth/me/"));
-    setTab("market");
+    afterFormSaved(() => setTab("market"));
   }
 
   if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" /></>;
