@@ -1,0 +1,14 @@
+{% extends "admin/base_site.html" %}
+{% block bodyclass %}{{ block.super }} directory-admin{% endblock %}
+{% block content %}
+<div class="ops-confirmation-card">
+  <p>저장된 정보의 미리보기입니다. 공개 상태와 관계없이 운영팀만 볼 수 있습니다.</p>
+  <h2>{{ entry.name }}</h2>
+  {{ logo }}
+  <p>미가입 기업 · {{ entry.description }}</p>
+  <p>공개된 광고 이력을 운영팀이 조사한 기업입니다. 현재 광고 집행이나 협업 의사가 확인된 것은 아닙니다.</p>
+  <ul>{% for item in evidence %}<li><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.get_source_display }}</a> · 광고 이력 확인 {{ item.checked_on|date:'Y.m.d' }}</li>{% empty %}<li>광고 근거를 등록해 주세요.</li>{% endfor %}</ul>
+  {% if entry.website %}<a class="button" href="{{ entry.website }}" target="_blank" rel="noopener noreferrer">기업 사이트 방문 ↗</a>{% endif %}
+  <p><a href="{% url 'admin:matching_companydirectoryentry_change' entry.pk %}">기업 관리로 돌아가기</a></p>
+</div>
+{% endblock %}

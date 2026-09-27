@@ -88,6 +88,8 @@
               <a href="{% url 'admin:matching_campaign_change' entry.campaign_id %}">{{ entry.action }}</a>
             {% elif entry.business_id %}
               <a href="{% url 'admin:matching_businessaccount_change' entry.business_id %}">{{ entry.action }}</a>
+            {% elif entry.directory_entry_id %}
+              <a href="{% url 'admin:matching_companydirectoryentry_change' entry.directory_entry_id %}">{{ entry.action }}</a>
             {% else %}
               <span>{{ entry.action }}</span>
             {% endif %}

@@ -137,7 +137,7 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
     ]
     list_filter = ["status", ("pending_website", admin.EmptyFieldListFilter), LoginEmailFilter, "waitlist_requested_at", "updated_at"]
     actions = ["approve_website_change", "send_password_setup"]
-    search_fields = ["name", "representative", "login_email", "contact_email", "contact_phone"]
+    search_fields = ["name", "website", "representative", "login_email", "contact_email", "contact_phone"]
     date_hierarchy = "updated_at"
     fieldsets = [
         (
@@ -163,7 +163,7 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
                 "fields": ["status", "review_note", "reviewed_by", "reviewed_at"],
             },
         ),
-        ("관련 업무", {"fields": ["campaign_count", "directory_registered_at", "started_at", "updated_at"]}),
+        ("관련 업무", {"fields": ["campaign_count", "researched_company", "directory_registered_at", "started_at", "updated_at"]}),
     ]
     readonly_fields = [
         "user_link",
@@ -179,6 +179,7 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
         "started_at",
         "directory_registered_at",
         "campaign_count",
+        "researched_company",
         "updated_at",
     ]
 
@@ -196,6 +197,10 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
     @admin.display(description="회원")
     def user_link(self, obj):
         return admin_change_link(obj.user)
+
+    @admin.display(description="운영 조사 기업")
+    def researched_company(self, obj):
+        return admin_change_link(getattr(obj, "directory_entry", None))
 
     @admin.display(description="인증 상태", ordering="status")
     def status_display(self, obj):
@@ -1829,11 +1834,15 @@ class QuickPhraseAdmin(ReadOnlyAdmin):
 
 @admin.register(OperationLog)
 class LogAdmin(ReadOnlyAdmin):
-    list_display = ["action", "actor_link", "campaign_link", "business_link", "created_at"]
+    list_display = ["action", "actor_link", "campaign_link", "business_link", "directory_entry_link", "created_at"]
     list_filter = ["created_at"]
-    search_fields = ["action", "actor__username", "campaign__title", "business__name"]
+    search_fields = ["action", "actor__username", "campaign__title", "business__name", "directory_entry__name"]
     date_hierarchy = "created_at"
-    list_select_related = ["actor", "campaign", "business"]
+    list_select_related = ["actor", "campaign", "business", "directory_entry"]
+
+    @admin.display(description="미가입 기업")
+    def directory_entry_link(self, obj):
+        return admin_change_link(obj.directory_entry)
 
     @admin.display(description="운영자")
     def actor_link(self, obj):
@@ -2015,3 +2024,6 @@ class BusinessLogoAdmin(ProtectedAdmin):
         import base64
 
         return format_html('<img src="data:image/webp;base64,{}" width="128" height="128" style="object-fit:contain" alt="기업 로고">', base64.b64encode(bytes(obj.content)).decode())
+
+
+from . import directory_admin  # noqa: E402, F401

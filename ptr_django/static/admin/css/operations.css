@@ -528,3 +528,18 @@ html[data-theme="dark"] .ops-search button:focus-visible {
 .ops-search input, .ops-search button, .ops-button { min-height: 44px; box-sizing: border-box; }
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--ops-primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+
+/* 기업 등록·확인 화면의 긴 주소와 입력을 작은 화면에서도 읽을 수 있게 한다. */
+.directory-admin #content { overflow-wrap: anywhere; }
+.directory-admin input:not([type="checkbox"]):not([type="hidden"]),
+.directory-admin select, .directory-admin textarea { box-sizing: border-box; max-width: 100%; min-height: 44px; }
+.directory-admin .ops-confirmation-card textarea,
+.directory-admin .ops-business-select { width: 100%; font: inherit; }
+.directory-admin .ops-confirmation-card--danger { border-top-width: 1px; border-top-color: var(--ops-line); }
+.directory-admin .object-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.directory-admin .object-tools li { float: none; height: auto; padding: 0; }
+.directory-admin .object-tools a { display: flex; align-items: center; box-sizing: border-box; min-height: 44px; border: 1px solid var(--ops-line); border-radius: 6px; background: var(--ops-soft); color: var(--ops-ink); }
+.directory-admin :is(a, button, input, select, textarea):focus-visible { outline-width: 1px; background-color: var(--ops-soft); }
+@media (forced-colors: active) {
+  .directory-admin :is(a, button, input, select, textarea):focus-visible { outline: 1px solid CanvasText; }
+}

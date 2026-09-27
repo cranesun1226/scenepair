@@ -15,6 +15,7 @@ from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_
 from creators.models import Channel, CreatorProfile, MetricSnapshot, Video
 from matching.audience import CONSENT_VERSION, replace_audience_slices
 from matching.constants import PPL_TYPE_ORDER
+from matching.directory_services import transition_entries
 from matching.models import (
     Brief,
     BusinessAccount,
@@ -22,11 +23,14 @@ from matching.models import (
     CampaignMessage,
     CollaborationPrice,
     CollaborationProfile,
+    CompanyAdvertisingEvidence,
+    CompanyDirectoryEntry,
     ContactPreference,
     InquiryThread,
     MatchOffer,
     Message,
     Notification,
+    OperationLog,
     Publication,
     QuickPhrase,
     Report,
@@ -83,6 +87,9 @@ class Command(BaseCommand):
                 )
                 CollaborationProfile.objects.create(channel=onboarding_channel)
             self._scenarios(business, channel, users, now)
+            entry = CompanyDirectoryEntry.objects.create(name="QA 조사 브랜드", website="https://example.test/researched-brand", description="공개 광고 이력을 확인한 테스트 브랜드", created_by=users["operator"], updated_by=users["operator"])
+            CompanyAdvertisingEvidence.objects.create(entry=entry, source="YOUTUBE", url="https://www.youtube.com/watch?v=qa-example", checked_on=now.date(), internal_note="QA 비공개 조사 메모")
+            transition_entries(users["operator"], CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
 
         self.stdout.write(self.style.SUCCESS(f"로컬 QA 계정 {len(USERS)}개와 시나리오를 준비했습니다."))
         for role, username in USERS.items():
@@ -116,6 +123,10 @@ class Command(BaseCommand):
         # QA 소유 데이터만 초기화한다. 일반 로컬 데이터에는 손대지 않는다.
         business_users = [users["business"], users["business_pending"]]
         creator_users = [user for role, user in users.items() if role.startswith("creator")]
+        # QA 운영 계정으로 만든 기업과 감사 기록만 초기화한다.
+        entries = CompanyDirectoryEntry.objects.filter(created_by__in=[users["operator"], users["viewer"]])
+        OperationLog.objects.filter(directory_entry__in=entries).delete()
+        entries.delete()
         InquiryThread.objects.filter(business__user__in=business_users).delete()
         InquiryThread.objects.filter(channel__user__in=creator_users).delete()
         Campaign.objects.filter(business__user__in=business_users).delete()

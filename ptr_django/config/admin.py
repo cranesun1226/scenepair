@@ -44,6 +44,7 @@ class OperationsAdminSite(AdminSite):
         from matching.models import (
             BusinessAccount,
             Campaign,
+            CompanyDirectoryEntry,
             MatchOffer,
             Notification,
             OperationLog,
@@ -68,6 +69,7 @@ class OperationsAdminSite(AdminSite):
                     }
                 )
 
+        add("matching.view_companydirectoryentry", "미가입 기업 초안", CompanyDirectoryEntry.objects.filter(status="DRAFT", linked_business__isnull=True).count(), self._list_url(CompanyDirectoryEntry, status__exact="DRAFT"), "기업 정보와 광고 근거를 확인하고 공개", "primary")
         add(
             "matching.view_businessaccount",
             "광고주 상담 대기",
@@ -227,7 +229,7 @@ class OperationsAdminSite(AdminSite):
 
     def search_view(self, request):
         from creators.models import Channel
-        from matching.models import BusinessAccount, Campaign, MatchOffer
+        from matching.models import BusinessAccount, Campaign, CompanyDirectoryEntry, MatchOffer
 
         query = request.GET.get("q", "").strip()
         results = []
@@ -244,6 +246,8 @@ class OperationsAdminSite(AdminSite):
                 )
 
         if len(query) >= 2:
+            if request.user.has_perm("matching.view_companydirectoryentry"):
+                append("미가입 기업", CompanyDirectoryEntry.objects.filter(Q(name__icontains=query) | Q(website__icontains=query)).order_by("-updated_at")[:8], lambda item: "가입 계정 연결" if item.linked_business_id else item.get_status_display())
             User = get_user_model()
             if request.user.has_perm("auth.view_user"):
                 append(
