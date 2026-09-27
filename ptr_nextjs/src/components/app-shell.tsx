@@ -240,7 +240,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
   // 채팅 메인의 목록 복귀는 반대로 드로어를 열어 방 목록을 보여준다.
   useEffect(() => {
     function close() { setSidebarOpen(false); }
-    function open() { sidebarViaKeyboard.current = true; setSidebarOpen(true); }
+    function open(event: Event) { sidebarViaKeyboard.current = (event as CustomEvent<{ keyboard: boolean }>).detail?.keyboard === true; setSidebarOpen(true); }
     window.addEventListener(THREAD_EVENT, close);
     window.addEventListener(MENU_OPEN_EVENT, open);
     return () => { window.removeEventListener(THREAD_EVENT, close); window.removeEventListener(MENU_OPEN_EVENT, open); };

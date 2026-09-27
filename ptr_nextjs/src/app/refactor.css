@@ -117,3 +117,23 @@ details > summary::after { right: 16px; }
   .discovery-actions .button.primary { flex-basis: var(--discovery-chat-width); }
 }
 @media (min-width: 640px) { .fee-range .range-inputs { min-width: 320px; } .fee-range { max-width: 620px; } }
+
+/* 작은 화면의 저장 영역이 가격 입력을 덮지 않도록 동작을 같은 행에 둔다. */
+@media (max-width: 639px) {
+  .creator-matching .form-actions { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+  .creator-matching .form-actions > .button { flex: 1; min-width: 0; width: auto; }
+  .creator-matching .matching-dirty-status { flex-basis: 100%; text-align: center; }
+  .campaign-form .date-range-inputs { flex-direction: column; align-items: stretch; }
+}
+
+/* 터치 화면에서도 짧은 레이블을 누르기 쉽고 네이티브 입력을 읽기 쉽게 한다. */
+@media (pointer: coarse) {
+  .chip, .inline-action { min-width: 44px; }
+  .console .legal-notice a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+@media (pointer: coarse) and (max-width: 920px) {
+  .console .chat-overview-search input, .console .chat-search input,
+  .console .discovery-toolbar input:not([type="checkbox"]), .console .fee-range input,
+  .console .request-list-controls :is(input, select), .console .video-list-controls :is(input, select),
+  .chat-detail-panel .schedule-form input, .chat-detail-panel .submission-review :is(input, textarea) { font-size: 16px; }
+}
