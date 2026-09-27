@@ -101,6 +101,8 @@ class CompanyDirectoryEntry(models.Model):
     name = models.CharField("기업명", max_length=120)
     website = models.URLField("공식 사이트", max_length=1000, blank=True)
     description = models.CharField("공개 소개", max_length=300, blank=True)
+    products = models.TextField("주요 사업·제품", blank=True, default="", db_default="")
+    contact = models.CharField("운영 연락처", max_length=1000, blank=True, default="", db_default="")
     internal_note = models.TextField("내부 메모", blank=True)
     dedup_key = models.CharField(max_length=64, unique=True, null=True, editable=False)
     status = models.CharField(
@@ -212,6 +214,10 @@ class CompanyAdvertisingEvidence(models.Model):
     url = models.URLField("광고 근거 URL", max_length=1000)
     checked_on = models.DateField("광고 이력 확인일", default=timezone.localdate)
     internal_note = models.TextField("근거 내부 메모", blank=True)
+    title = models.CharField("영상 제목", max_length=300, blank=True, default="", db_default="")
+    channel_name = models.CharField("영상 채널명", max_length=200, blank=True, default="", db_default="")
+    published_on = models.DateField("영상 게시일", null=True, blank=True)
+    candidate = models.ForeignKey("AdvertisingCandidate", null=True, blank=True, on_delete=models.PROTECT, related_name="evidence")
 
     def clean(self):
         from .directory_validation import checked_url
@@ -242,6 +248,67 @@ class CompanyDirectoryLogo(models.Model):
     class Meta:
         verbose_name = "미가입 기업 로고"
         verbose_name_plural = "미가입 기업 로고"
+
+
+class AdvertisingCandidate(models.Model):
+    """CSV 수집 후보. 검수 전 기업이나 공개 근거로 사용하지 않는다."""
+
+    class Status(models.TextChoices):
+        NEW = "NEW", "검수 대기"
+        REVIEWED = "REVIEWED", "검수 완료"
+        IGNORED = "IGNORED", "제외"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    video_id = models.CharField("영상 ID", max_length=11, unique=True)
+    url = models.URLField("영상 URL", max_length=1000)
+    title = models.CharField("영상 제목", max_length=300, blank=True)
+    channel_name = models.CharField("채널명", max_length=200, blank=True)
+    published_on = models.DateField("게시일", null=True, blank=True)
+    collected_at = models.DateTimeField("수집 시각", null=True, blank=True)
+    estimated_advertisers = models.CharField("추정 광고주", max_length=1000, blank=True)
+    excerpt = models.TextField("근거 발췌", blank=True)
+    status = models.CharField("검수 상태", max_length=12, choices=Status, default=Status.NEW)
+    imported_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="imported_ad_candidates")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "광고 영상 검수 후보"
+        verbose_name_plural = "광고 영상 검수 후보"
+        ordering = ["-created_at", "pk"]
+
+    def __str__(self):
+        return self.title or self.video_id
+
+
+class OutreachRecord(models.Model):
+    """실제로 수행한 기업 연락과 회신. 외부 발송을 실행하지 않는다."""
+
+    class Method(models.TextChoices):
+        EMAIL = "EMAIL", "이메일"
+        PHONE = "PHONE", "전화"
+        FORM = "FORM", "문의 폼"
+        OTHER = "OTHER", "기타"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    advertiser = models.ForeignKey(CompanyDirectoryEntry, on_delete=models.PROTECT, related_name="outreach_records", verbose_name="광고주")
+    offer = models.ForeignKey("MatchOffer", on_delete=models.PROTECT, related_name="outreach_records", verbose_name="제안")
+    method = models.CharField("연락 수단", max_length=12, choices=Method)
+    contact = models.CharField("실제 연락처", max_length=1000)
+    delivered_at = models.DateTimeField("실제 전달 시각", null=True, blank=True)
+    responded_at = models.DateTimeField("회신 확인 시각", null=True, blank=True)
+    response = models.TextField("기업 회신·내부 메모", blank=True)
+    next_contact_at = models.DateTimeField("다음 연락 시점", null=True, blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="outreach_records")
+    client_key = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "기업 연락 기록"
+        verbose_name_plural = "기업 연락 기록"
+        ordering = ["-created_at", "pk"]
+
+    def __str__(self):
+        return f"{self.advertiser} · {self.get_method_display()}"
 
 
 class ContactPreference(models.Model):
@@ -561,8 +628,20 @@ class MatchOffer(models.Model):
 
     id = models.UUIDField("제안 ID", primary_key=True, default=uuid.uuid4, editable=False)
     campaign = models.ForeignKey(
-        Campaign, verbose_name="매칭 요청", on_delete=models.CASCADE, related_name="offers"
+        Campaign, verbose_name="이전 매칭 요청", on_delete=models.CASCADE, related_name="offers", null=True, blank=True
     )
+    advertiser = models.ForeignKey(CompanyDirectoryEntry, null=True, blank=True, on_delete=models.PROTECT, related_name="offers", verbose_name="광고주")
+    product_name = models.CharField("브랜드·제품", max_length=120, blank=True, default="", db_default="")
+    product_url = models.URLField("제품 URL", blank=True, default="", db_default="")
+    deliverables = models.TextField("산출물·필수 메시지", blank=True, default="", db_default="")
+    rights = models.TextField("콘텐츠 활용 범위", blank=True, default="", db_default="")
+    revisions = models.PositiveSmallIntegerField("검수·수정 횟수", default=1, db_default=1)
+    operator = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="managed_offers", verbose_name="담당 운영자")
+    next_update_at = models.DateTimeField("다음 연락 시점", null=True, blank=True)
+    delivered_at = models.DateTimeField("기업 전달 시각", null=True, blank=True)
+    responded_at = models.DateTimeField("기업 응답 확인 시각", null=True, blank=True)
+    closed_at = models.DateTimeField("제안 종료 시각", null=True, blank=True, db_index=True)
+    delivery_consented_at = models.DateTimeField("기업 전달 동의 시각", null=True, blank=True)
     channel = models.ForeignKey(
         "creators.Channel",
         verbose_name="채널",
@@ -611,7 +690,7 @@ class MatchOffer(models.Model):
     progress = models.CharField(
         "협업 진행 단계", max_length=16, choices=Progress, default=Progress.NONE
     )
-    expires_at = models.DateTimeField("제안 응답 기한")
+    expires_at = models.DateTimeField("제안 응답 기한", null=True, blank=True)
     client_key = models.CharField("보낸 쪽 중복 방지 키", max_length=64, blank=True, db_default="")
     created_at = models.DateTimeField("생성 시각", auto_now_add=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
@@ -662,6 +741,7 @@ class InquiryThread(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     business = models.ForeignKey(BusinessAccount, on_delete=models.CASCADE, related_name="inquiries")
+    advertiser = models.ForeignKey(CompanyDirectoryEntry, null=True, blank=True, on_delete=models.PROTECT, related_name="inquiries")
     channel = models.ForeignKey("creators.Channel", on_delete=models.CASCADE, related_name="inquiries")
     campaign = models.ForeignKey(Campaign, null=True, blank=True, on_delete=models.CASCADE, related_name="inquiries")
     offer = models.ForeignKey(MatchOffer, null=True, blank=True, on_delete=models.PROTECT, related_name="inquiries")
@@ -1180,6 +1260,7 @@ class OperatorAlert(models.Model):
 
 
 class OperationLog(models.Model):
+    offer = models.ForeignKey(MatchOffer, null=True, blank=True, on_delete=models.PROTECT, related_name="operation_logs")
     directory_entry = models.ForeignKey(CompanyDirectoryEntry, verbose_name="미가입 기업", null=True, blank=True, on_delete=models.PROTECT, related_name="operation_logs")
     reason = models.TextField("작업 사유", blank=True, default="", db_default="")
     campaign = models.ForeignKey(
@@ -1245,7 +1326,10 @@ class Report(models.Model):
         verbose_name="신고 대상",
         on_delete=models.CASCADE,
         related_name="received_reports",
+        null=True,
+        blank=True,
     )
+    advertiser = models.ForeignKey(CompanyDirectoryEntry, null=True, blank=True, on_delete=models.PROTECT, related_name="reports")
     inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="reports")
     offer = models.ForeignKey(
         MatchOffer,
