@@ -3,7 +3,7 @@
 import { createResizeObserver } from "./resize-observer";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { readMarketParams, writeMarketParams, type MarketUrlState } from "@/lib/market-params";
+import { parseCompanyRegistrationParam, readMarketParams, writeMarketParams, type CompanyRegistration, type MarketUrlState } from "@/lib/market-params";
 import { AUDIENCE_AGE_OPTIONS, PPL_TYPES } from "@/lib/matching-options";
 import type { ContactThread, DiscoveryTarget } from "@/lib/matching-api";
 import { directoryActionStarted, directoryExternalOpened } from "@/lib/directory-analytics";
@@ -11,7 +11,7 @@ import { directoryActionStarted, directoryExternalOpened } from "@/lib/directory
 import { IdentityAvatar as DiscoveryAvatar } from "./identity-avatar";
 export { IdentityAvatar as DiscoveryAvatar } from "./identity-avatar";
 
-export type DiscoveryFilters = MarketUrlState & { view: "campaign" | "company"; company: string; sender: string; ages: string[]; gender: string };
+export type DiscoveryFilters = MarketUrlState & { view: "campaign" | "company"; company: string; sender: string; ages: string[]; gender: string; registration: CompanyRegistration };
 const positions = new Map<string, { top: number; expanded: string }>();
 const locationKey = () => window.location.pathname + window.location.search;
 export function saveDiscoveryPosition(expanded = "") {
@@ -34,7 +34,7 @@ export function useDiscoveryFilters(orderings: { value: string; label: string }[
   const read = (): DiscoveryFilters => {
     const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
     if (role === "business") params.delete("campaign");
-    return { ...readMarketParams(params, orderings.map(item => item.value), fallback, PPL_TYPES.map(item => item.value)), view: params.get("view") === "company" ? "company" : "campaign", company: params.get("company") || "", sender: params.get("sender") || "", ages: [...new Set(params.getAll("age"))].filter(age => AUDIENCE_AGE_OPTIONS.some(item => item.value === age)), gender: ["female", "male"].includes(params.get("gender") || "") ? params.get("gender")! : "all" };
+    return { ...readMarketParams(params, orderings.map(item => item.value), fallback, PPL_TYPES.map(item => item.value)), view: params.get("view") === "company" ? "company" : "campaign", company: params.get("company") || "", sender: params.get("sender") || "", ages: [...new Set(params.getAll("age"))].filter(age => AUDIENCE_AGE_OPTIONS.some(item => item.value === age)), gender: ["female", "male"].includes(params.get("gender") || "") ? params.get("gender")! : "all", registration: role === "creator" ? parseCompanyRegistrationParam(params.get("registration")) : "all" };
   };
   const [filters, setFilters] = useState(read);
   useEffect(() => {
@@ -56,8 +56,9 @@ export function useDiscoveryFilters(orderings: { value: string; label: string }[
     const next = { ...filters, ...patch, campaign: role === "business" ? "" : patch.campaign ?? filters.campaign, page: pageTurn ? patch.page || 1 : 1 };
     const url = new URL(window.location.href);
     writeMarketParams(url, next, fallback);
-    for (const key of ["view", "company", "sender", "age", "gender", "opportunity", "creator"]) url.searchParams.delete(key);
+    for (const key of ["view", "company", "sender", "age", "gender", "registration", "opportunity", "creator"]) url.searchParams.delete(key);
     if (next.view === "company") url.searchParams.set("view", next.view);
+    if (role === "creator" && next.view === "company" && next.registration !== "all") url.searchParams.set("registration", next.registration);
     if (next.company) url.searchParams.set("company", next.company);
     if (next.sender) url.searchParams.set("sender", next.sender);
     for (const age of next.ages) url.searchParams.append("age", age);
@@ -119,7 +120,7 @@ export function DiscoveryPagination({ page, total, loading, onPage }: { page: nu
   return <nav className="market-pagination" aria-label="탐색 페이지"><button className="button quiet" disabled={loading || page <= 1} onClick={() => onPage(page - 1)}>이전</button><span>{page} / {Math.max(1, Math.ceil(total / 20))}</span><button className="button quiet" disabled={loading || page * 20 >= total} onClick={() => onPage(page + 1)}>다음</button></nav>;
 }
 export function DiscoveryFilterSummary({ filters, onReset }: { filters: DiscoveryFilters; onReset: () => void }) {
-  const active = filters.keyword || filters.ppl.length || filters.min || filters.max || filters.hideContacted || filters.ages.length || filters.gender !== "all" || filters.company;
+  const active = filters.keyword || filters.ppl.length || filters.min || filters.max || filters.hideContacted || filters.ages.length || filters.gender !== "all" || filters.company || filters.view === "company" && filters.registration !== "all";
   if (!active) return null;
-  return <div className="discovery-applied" aria-label="적용한 검색 조건">{filters.keyword ? <span>“{filters.keyword}”</span> : null}{filters.ppl.map(code => <span key={code}>{PPL_TYPES.find(p => p.value === code)?.label}</span>)}{filters.min || filters.max ? <span>{filters.min ? Number(filters.min).toLocaleString("ko-KR") : "0"}~{filters.max ? Number(filters.max).toLocaleString("ko-KR") : "제한 없음"}원</span> : null}{filters.hideContacted ? <span>진행 중 제외</span> : null}{filters.ages.map(age => <span key={age}>{AUDIENCE_AGE_OPTIONS.find(item => item.value === age)?.label}</span>)}{filters.gender !== "all" ? <span>{filters.gender === "female" ? "여성" : "남성"}</span> : null}{filters.company ? <span>선택한 광고주</span> : null}<button className="inline-action" type="button" onClick={onReset}>초기화</button></div>;
+  return <div className="discovery-applied" aria-label="적용한 검색 조건">{filters.view === "company" && filters.registration !== "all" ? <span>{filters.registration === "external" ? "미가입 기업" : "가입 광고주"}</span> : null}{filters.keyword ? <span>“{filters.keyword}”</span> : null}{filters.ppl.map(code => <span key={code}>{PPL_TYPES.find(p => p.value === code)?.label}</span>)}{filters.min || filters.max ? <span>{filters.min ? Number(filters.min).toLocaleString("ko-KR") : "0"}~{filters.max ? Number(filters.max).toLocaleString("ko-KR") : "제한 없음"}원</span> : null}{filters.hideContacted ? <span>진행 중 제외</span> : null}{filters.ages.map(age => <span key={age}>{AUDIENCE_AGE_OPTIONS.find(item => item.value === age)?.label}</span>)}{filters.gender !== "all" ? <span>{filters.gender === "female" ? "여성" : "남성"}</span> : null}{filters.company ? <span>선택한 광고주</span> : null}<button className="inline-action" type="button" onClick={onReset}>초기화</button></div>;
 }

@@ -17,6 +17,12 @@ export type MarketUrlState = {
   campaign: string;
 };
 
+export type CompanyRegistration = "all" | "registered" | "external";
+
+export function parseCompanyRegistrationParam(value: string | null): CompanyRegistration {
+  return value === "registered" || value === "external" ? value : "all";
+}
+
 /** 검색어. 앞뒤 공백을 떼고 서버 상한(120자)으로 자른다. */
 export function parseKeywordParam(value: string | null): string {
   return (value || "").trim().slice(0, 120);

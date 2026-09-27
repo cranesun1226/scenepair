@@ -137,7 +137,7 @@ test("company discovery fits campaign counts and different chat labels", async (
   await creatorLogin(page);
   const original = await page.request.get(`${creatorUrl}/api/matching/companies/`).then(response => response.json());
   const companies = [1, 1234, 0].map((count, i) => ({ ...original.companies[0], id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`, open_campaign_count: count, contact_thread: i % 2 ? { kind: "inquiry", id: "00000000-0000-4000-8000-000000000099" } : null }));
-  await page.route("**/api/matching/companies/?**", route => route.fulfill({ json: { companies, total: companies.length } }));
+  await page.route("**/api/matching/company-directory/?**", route => route.fulfill({ json: { items: companies.map(company => ({ kind: "registered", company })), total: companies.length } }));
   await page.goto(`${creatorUrl}/?tab=market&view=company`);
   await expect(page.locator(".company-row")).toHaveCount(3);
   for (const width of [1440, 1024, 768, 390, 320]) {
@@ -145,6 +145,40 @@ test("company discovery fits campaign counts and different chat labels", async (
     await expectAlignedRows(page, false);
   }
   await page.unrouteAll({ behavior: "wait" });
+});
+
+test("company discovery fits registered and researched brands with evidence", async ({ page }) => {
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=market&view=company`);
+  const external = page.locator(".external-company-row").filter({ hasText: "QA 조사 브랜드" });
+  await expect(external).toBeVisible();
+  await expect(external).toContainText("미가입 기업");
+  await expect(external.getByRole("button", { name: "채팅하기" })).toHaveCount(0);
+  await expect(external.getByRole("link", { name: /기업 사이트 방문/ })).toHaveAttribute("href", "https://example.test/researched-brand");
+  await expectAlignedRows(page, false);
+  await page.getByLabel("가입 여부").click();
+  await page.getByRole("option", { name: "미가입 기업", exact: true }).click();
+  await expect(page).toHaveURL(/registration=external/);
+  await expect(page.locator(".company-row:not(.external-company-row)")).toHaveCount(0);
+  await external.getByRole("button", { name: "광고 근거 보기" }).click();
+  await expect(external.locator(".directory-evidence")).toContainText("YouTube 영상");
+  await expect(external).not.toContainText("QA 비공개 조사 메모");
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await expect(external.getByRole("link", { name: /기업 사이트 방문/ })).toBeVisible();
+    await expect(external.getByText(/광고 이력 확인/)).toBeVisible();
+    if ([1440, 390].includes(width)) await page.screenshot({ path: `/tmp/porturun-directory-${width}.png` });
+  }
+  await page.getByLabel("가입 여부").click();
+  await page.getByRole("option", { name: "전체", exact: true }).click();
+  await expect(page.locator(".company-row:not(.external-company-row)").first()).toBeVisible();
+  await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+  await external.getByRole("button", { name: "광고 근거 보기" }).focus();
+  await expect(external.getByRole("button", { name: "광고 근거 보기" })).toBeFocused();
+  await page.getByRole("button", { name: "쇼츠 PPL", exact: true }).click();
+  await expect(external).toHaveCount(0);
+  await expect(page.locator(".directory-explanation")).toContainText("공개 캠페인이 있는 가입 광고주");
 });
 
 test("opening a draft preserves filters and expanded row without creating an inquiry", async ({ page }) => {
