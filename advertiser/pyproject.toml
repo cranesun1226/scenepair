@@ -1,0 +1,19 @@
+[project]
+name = "advertiser"
+version = "0.1.0"
+description = "YouTube 인기 영상의 유료광고 집행 업체를 수집해 Google Sheets에 기록하는 자동화 스크립트"
+requires-python = ">=3.9"
+dependencies = [
+    "google-api-python-client>=2.0.0",
+    "gspread>=6.0.0",
+    "google-auth>=2.0.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
