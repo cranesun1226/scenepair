@@ -17,7 +17,6 @@ from creators.models import Channel, CreatorProfile, MetricSnapshot
 from .admin import OfferAdminForm
 from .models import (
     BusinessAccount,
-    Campaign,
     CollaborationPrice,
     CollaborationProfile,
     ContactPreference,
@@ -31,21 +30,9 @@ from .services import (
     notification_url,
     publish_offer,
 )
+from .test_factories import advertiser_for
 
 KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
-CAMPAIGN = {
-    "title": "검증용 캠페인",
-    "desired_ppl_type": "PLANNED",
-    "brand": "검증용 브랜드",
-    "objective": "브랜드·제품 인지도",
-    "audience": "상관 없음",
-    "budget_min": 1000000,
-    "budget_max": 2000000,
-    "schedule": "협의",
-    "deliverables": "영상 1건",
-    "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
-    "revisions": 1,
-}
 WAITLIST_PROFILE = {
     "name": "대기 광고주",
     "website": "https://waitlist.example.com",
@@ -97,9 +84,7 @@ class MatchingTests(TestCase):
             maximum_fee=1500000,
             consented_at=timezone.now(),
         )
-        CollaborationPrice.objects.create(
-            profile=profile, ppl_type="PLANNED", amount=500000
-        )
+        CollaborationPrice.objects.create(profile=profile, ppl_type="PLANNED", amount=500000)
         ContactPreference.objects.create(
             user=self.brand_user,
             email="manager@brand.example.com",
@@ -113,13 +98,12 @@ class MatchingTests(TestCase):
             email_verified=True,
         )
         # 운영 섭외 흐름을 검증하므로 운영 중재 모드로 고정한다.
-        self.campaign = Campaign.objects.create(
-            business=self.business, status="SOURCING", mode="OPERATOR", **CAMPAIGN
-        )
+        self.advertiser = advertiser_for(self.business)
         self.offer = MatchOffer.objects.create(
-            campaign=self.campaign,
+            advertiser=self.advertiser,
             channel=self.channel,
-            proposed_fee_min=1000000, proposed_fee_max=1000000,
+            proposed_fee_min=1000000,
+            proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=3),
         )
         self.brand = Client(HTTP_HOST="localhost:3200")
@@ -139,7 +123,8 @@ class MatchingTests(TestCase):
             f"/api/matching/offers/{self.offer.pk}/action/",
             {
                 "action": action,
-                "creator_fee": 1000000, "ppl_type": "PLANNED",
+                "creator_fee": 1000000,
+                "ppl_type": "PLANNED",
                 "idea": "검증 아이디어",
                 "available_schedule": "검증 일정",
                 "share_consent": True,
@@ -172,7 +157,7 @@ class MatchingTests(TestCase):
         self.channel.save()
         gated = [
             self.creator.get("/api/matching/discover/"),
-            self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/"),
+            self.creator.get(f"/api/matching/advertisers/{self.advertiser.pk}/"),
             self.creator.get("/api/matching/offers/"),
             self.creator.get(f"/api/matching/channels/{self.channel.pk}/profile/"),
             self.post(
@@ -314,8 +299,6 @@ class MatchingTests(TestCase):
         self.business.status = "WAITLIST"
         self.business.save()
         gated = [
-            self.brand.get("/api/business/campaigns/"),
-            self.post(self.brand, "/api/business/campaigns/save/", CAMPAIGN),
             self.brand.get("/api/business/creators/"),
             self.brand.get("/api/business/offers/"),
             self.brand.get("/api/business/notifications/"),
@@ -333,7 +316,7 @@ class MatchingTests(TestCase):
         self.assertEqual(resubmit.status_code, 200)
         self.business.status = "REVIEW_APPROVED"
         self.business.save()
-        self.assertEqual(self.brand.get("/api/business/campaigns/").status_code, 200)
+        self.assertEqual(self.brand.get("/api/business/offers/").status_code, 200)
 
     def test_verified_business_profile_save_keeps_approval(self):
         response = self.post(
@@ -348,13 +331,16 @@ class MatchingTests(TestCase):
         self.assertEqual(self.business.contact_phone, "01012345678")
         self.assertEqual(self.business.website, "https://brand.example.com")
         self.assertEqual(self.business.pending_website, "https://waitlist.example.com")
-        self.assertEqual(response.json()["business"]["pending_website"], "https://waitlist.example.com")
+        self.assertEqual(
+            response.json()["business"]["pending_website"], "https://waitlist.example.com"
+        )
 
     def test_approved_business_can_cancel_pending_site_without_losing_access(self):
         self.business.pending_website = "https://pending.example.com"
         self.business.save(update_fields=["pending_website"])
         response = self.post(
-            self.brand, "/api/business/profile/",
+            self.brand,
+            "/api/business/profile/",
             {**WAITLIST_PROFILE, "website": "https://brand.example.com"},
         )
         self.assertEqual(response.status_code, 200)
@@ -362,19 +348,6 @@ class MatchingTests(TestCase):
         self.assertEqual(self.business.pending_website, "")
         self.assertEqual(self.business.status, "REVIEW_APPROVED")
         self.assertEqual(response.json()["business"]["website"], "https://brand.example.com")
-
-    def test_campaign_validation_preserves_field_errors_and_legacy_detail(self):
-        response = self.post(
-            self.brand, "/api/business/campaigns/save/",
-            {**CAMPAIGN, "budget_min": -1, "deliverables": "가" * 5001, "submit": True},
-        )
-        self.assertEqual(response.status_code, 400)
-        payload = response.json()
-        self.assertEqual(payload["error"], "VALIDATION_ERROR")
-        self.assertTrue(payload["detail"])
-        self.assertIn("budget_min", payload["field_errors"])
-        self.assertIn("deliverables", payload["field_errors"])
-        self.assertEqual(Campaign.objects.count(), 1)
 
     def test_offer_thumbnail_follows_existing_identity_visibility(self):
         from .views import offer_data
@@ -392,93 +365,6 @@ class MatchingTests(TestCase):
             offer_data(self.offer, "business")["channel_thumbnail"],
             "https://example.test/channel.webp",
         )
-
-    def test_campaign_text_limits_apply_to_drafts_and_submissions(self):
-        path = "/api/business/campaigns/save/"
-        for submit in (False, True):
-            for field, limit in (("deliverables", 5000), ("rights", 1000)):
-                response = self.post(
-                    self.brand,
-                    path,
-                    {**CAMPAIGN, field: "가" * (limit + 1), "submit": submit},
-                )
-                self.assertEqual(response.status_code, 400)
-        self.assertEqual(Campaign.objects.count(), 1)
-        response = self.post(
-            self.brand, path, {**CAMPAIGN, "deliverables": "가" * 5000}
-        )
-        self.assertEqual(response.status_code, 201)
-
-    def test_campaign_draft_quota_allows_edits_and_direct_submissions(self):
-        path = "/api/business/campaigns/save/"
-        draft_ids = []
-        for index in range(10):
-            response = self.post(self.brand, path, {**CAMPAIGN, "title": f"초안 {index}"})
-            self.assertEqual(response.status_code, 201)
-            draft_ids.append(response.json()["campaign"]["id"])
-        self.assertEqual(self.post(self.brand, path, CAMPAIGN).status_code, 400)
-        updated = self.post(
-            self.brand,
-            f"/api/business/campaigns/{draft_ids[0]}/save/",
-            {**CAMPAIGN, "title": "수정한 초안"},
-        )
-        self.assertEqual(updated.status_code, 200)
-        self.assertEqual(updated.json()["campaign"]["title"], "수정한 초안")
-        self.assertEqual(
-            self.post(self.brand, path, {**CAMPAIGN, "submit": True}).status_code, 201
-        )
-
-    def test_campaign_desired_type_required_on_submit_only(self):
-        path = "/api/business/campaigns/save/"
-        bare = {k: v for k, v in CAMPAIGN.items() if k != "desired_ppl_type"}
-        draft = self.post(self.brand, path, {**bare, "title": "유형 없는 초안"})
-        self.assertEqual(draft.status_code, 201)
-        self.assertIsNone(draft.json()["campaign"]["desired_ppl_type"])
-        self.assertIsNone(draft.json()["campaign"]["desired_ppl_type_label"])
-        self.assertEqual(
-            self.post(self.brand, path, {**bare, "submit": True}).status_code, 400
-        )
-        self.assertEqual(
-            self.post(
-                self.brand, path, {**bare, "desired_ppl_type": "BOGUS", "submit": True}
-            ).status_code,
-            400,
-        )
-        submitted = self.post(self.brand, path, {**CAMPAIGN, "submit": True})
-        self.assertEqual(submitted.status_code, 201)
-        campaign = submitted.json()["campaign"]
-        self.assertEqual(
-            (campaign["desired_ppl_type"], campaign["desired_ppl_type_label"]),
-            ("PLANNED", "기획 PPL"),
-        )
-
-    def test_campaign_total_quota_blocks_new_rows_but_allows_draft_edits(self):
-        closed = [Campaign(business=self.business, status="CLOSED", **CAMPAIGN) for _ in range(198)]
-        draft = Campaign(business=self.business, status="DRAFT", **CAMPAIGN)
-        Campaign.objects.bulk_create([*closed, draft])
-        self.assertEqual(Campaign.objects.filter(business=self.business).count(), 200)
-        self.assertEqual(
-            self.post(self.brand, "/api/business/campaigns/save/", CAMPAIGN).status_code, 400
-        )
-        self.assertEqual(
-            self.post(
-                self.brand,
-                f"/api/business/campaigns/{draft.pk}/save/",
-                {**CAMPAIGN, "title": "한도 내 수정"},
-            ).status_code,
-            200,
-        )
-        self.assertEqual(Campaign.objects.filter(business=self.business).count(), 200)
-
-    def test_active_campaign_cannot_be_rewritten(self):
-        response = self.post(
-            self.brand,
-            f"/api/business/campaigns/{self.campaign.pk}/save/",
-            {**CAMPAIGN, "title": "changed"},
-        )
-        self.assertEqual(response.status_code, 400)
-        self.campaign.refresh_from_db()
-        self.assertEqual(self.campaign.title, CAMPAIGN["title"])
 
     def test_collaboration_requires_ppl_prices(self):
         path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
@@ -546,10 +432,14 @@ class MatchingTests(TestCase):
     def test_visibility_endpoint_preserves_creator_choice(self):
         base = f"/api/matching/channels/{self.channel.pk}/profile/"
         for visible in [False, True]:
-            self.assertEqual(self.post(self.creator, base + "visibility/", {"visible": visible}).status_code, 410)
+            self.assertEqual(
+                self.post(self.creator, base + "visibility/", {"visible": visible}).status_code, 410
+            )
         self.assertTrue(self.creator.get(base + "preview/").json()["visible"])
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 1)
-        self.assertIsNone(CollaborationProfile.objects.get(channel=self.channel).discovery_paused_at)
+        self.assertIsNone(
+            CollaborationProfile.objects.get(channel=self.channel).discovery_paused_at
+        )
 
     def test_preview_without_profile_does_not_create_one(self):
         channel = Channel.objects.create(
@@ -567,45 +457,63 @@ class MatchingTests(TestCase):
     def test_paused_channel_is_hidden_but_existing_offer_can_continue(self):
         publish_offer(self.offer.pk, self.brand_user)
         self.assertEqual(self.respond().status_code, 200)
-        CollaborationProfile.objects.filter(channel=self.channel).update(discovery_paused_at=timezone.now())
+        CollaborationProfile.objects.filter(channel=self.channel).update(
+            discovery_paused_at=timezone.now()
+        )
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 1)
         self.offer.refresh_from_db()
         self.assertEqual(self.offer.status, "INTERESTED")
-        self.assertEqual(self.brand.get(f"/api/business/offers/{self.offer.pk}/room/").status_code, 200)
+        self.assertEqual(
+            self.brand.get(f"/api/business/offers/{self.offer.pk}/room/").status_code, 200
+        )
 
     def test_disconnect_preserves_channel_with_offer_record(self):
         for endpoint in ["disconnect/", "data/delete/", "sync/"]:
-            self.assertEqual(self.post(self.creator, f"/api/channels/{self.channel.pk}/{endpoint}", {}).status_code, 410)
+            self.assertEqual(
+                self.post(
+                    self.creator, f"/api/channels/{self.channel.pk}/{endpoint}", {}
+                ).status_code,
+                410,
+            )
         self.channel.refresh_from_db()
         self.assertEqual(self.channel.status, "CONNECTED")
         self.assertTrue(MatchOffer.objects.filter(pk=self.offer.pk).exists())
 
-
     def test_visibility_and_preview_require_channel_owner_and_csrf(self):
         base = f"/api/matching/channels/{self.channel.pk}/profile/"
         CreatorProfile.objects.create(user=self.other, consented_at=timezone.now())
-        Channel.objects.create(user=self.other, youtube_id="other-owner-channel", metadata={"title": "다른 채널"}, next_sync_at=timezone.now() + timedelta(days=100))
+        Channel.objects.create(
+            user=self.other,
+            youtube_id="other-owner-channel",
+            metadata={"title": "다른 채널"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
         other_client = Client(HTTP_HOST="localhost:3100")
         other_client.force_login(self.other)
         self.assertEqual(other_client.get(base + "preview/").status_code, 404)
-        self.assertEqual(self.post(other_client, base + "visibility/", {"visible": False}).status_code, 410)
+        self.assertEqual(
+            self.post(other_client, base + "visibility/", {"visible": False}).status_code, 410
+        )
         csrf_client = Client(HTTP_HOST="localhost:3100", enforce_csrf_checks=True)
         csrf_client.cookies = self.creator.cookies
         csrf_response = self.post(csrf_client, base + "visibility/", {"visible": False})
         self.assertEqual(csrf_response.status_code, 302)
         self.assertIn("INVALID_OAUTH_STATE", csrf_response.headers["Location"])
-        self.assertIsNone(CollaborationProfile.objects.get(channel=self.channel).discovery_paused_at)
-
-
-
-
+        self.assertIsNone(
+            CollaborationProfile.objects.get(channel=self.channel).discovery_paused_at
+        )
 
     def test_matching_onboarding_events_fire_on_exposure_transitions(self):
         save_path = f"/api/matching/channels/{self.channel.pk}/profile/save/"
         fake = FakeClient()
         with patch.object(analytics, "_client", fake):
-            self.assertEqual(self.post(self.creator, save_path, {"prices": {"PLANNED": 1000000}}).status_code, 200)
-            self.assertEqual(self.post(self.creator, save_path.replace("save/", "clear/"), {}).status_code, 410)
+            self.assertEqual(
+                self.post(self.creator, save_path, {"prices": {"PLANNED": 1000000}}).status_code,
+                200,
+            )
+            self.assertEqual(
+                self.post(self.creator, save_path.replace("save/", "clear/"), {}).status_code, 410
+            )
         self.assertEqual(fake.captures, [])
 
     def test_offer_hidden_before_real_interest_and_share_consent(self):
@@ -678,9 +586,9 @@ class MatchingTests(TestCase):
         self.assertEqual(self.offer.status, "SELECTED")
         self.assertEqual(self.respond("approve_terms", terms_version=1).status_code, 200)
         self.offer.refresh_from_db()
-        self.campaign.refresh_from_db()
+        self.advertiser.refresh_from_db()
         self.assertEqual(self.offer.status, "CONFIRMED")
-        self.assertEqual(self.campaign.status, "AGREED")
+        self.assertEqual(self.advertiser.status, "PUBLISHED")
 
     def test_contacts_require_both_consents(self):
         self.prepare_selected()
@@ -710,7 +618,9 @@ class MatchingTests(TestCase):
         self.prepare_selected()
         path = f"/api/business/offers/{self.offer.pk}/action/"
         self.assertEqual(
-            self.post(self.brand, path, {"action": "approve_terms", "terms_version": 1}).status_code,
+            self.post(
+                self.brand, path, {"action": "approve_terms", "terms_version": 1}
+            ).status_code,
             200,
         )
         self.offer.refresh_from_db()
@@ -752,14 +662,18 @@ class MatchingTests(TestCase):
         )
 
     def test_notification_url_points_to_console_deep_link(self):
-        offer_target = Notification(user=self.creator_user, surface="creator", target=f"offer:{self.offer.pk}")
-        self.assertIn(f"?tab=workspace&thread=offer:{self.offer.pk}", notification_url(offer_target))
-        campaign_target = Notification(user=self.brand_user, surface="business", target=f"campaign:{self.campaign.pk}")
-        self.assertIn(f"?tab=requests&request={self.campaign.pk}", notification_url(campaign_target))
+        offer_target = Notification(
+            user=self.creator_user, surface="creator", target=f"offer:{self.offer.pk}"
+        )
+        self.assertIn(
+            f"?tab=workspace&thread=offer:{self.offer.pk}", notification_url(offer_target)
+        )
         business_profile = Notification(user=self.brand_user, surface="business", target="profile")
         self.assertTrue(notification_url(business_profile).endswith("?tab=company"))
         creator_profile = Notification(user=self.creator_user, surface="creator", target="profile")
-        self.assertTrue(notification_url(creator_profile).endswith("?tab=channel&channelTab=profile"))
+        self.assertTrue(
+            notification_url(creator_profile).endswith("?tab=channel&channelTab=profile")
+        )
         settings_target = Notification(user=self.brand_user, surface="business", target="settings")
         self.assertTrue(notification_url(settings_target).endswith("?tab=settings"))
         bare = Notification(user=self.brand_user, surface="business", target="")
@@ -789,9 +703,7 @@ class MatchingTests(TestCase):
         self.assertEqual(first["unread_count"], 35)
         first_ids = [item["id"] for item in first["notifications"]]
         self.assertEqual(first_ids, sorted(first_ids, reverse=True))
-        second = self.creator.get(
-            f"/api/matching/notifications/?before={first_ids[-1]}"
-        ).json()
+        second = self.creator.get(f"/api/matching/notifications/?before={first_ids[-1]}").json()
         self.assertEqual(len(second["notifications"]), 5)
         self.assertFalse(second["has_more"])
         self.assertEqual(second["unread_count"], 35)
@@ -818,9 +730,7 @@ class MatchingTests(TestCase):
         first = self.creator.get("/api/matching/notifications/").json()
         ids = [item["id"] for item in first["notifications"]]
         catchup = self.creator.get(f"/api/matching/notifications/?after={ids[-1]}").json()
-        self.assertEqual(
-            [item["id"] for item in catchup["notifications"]], sorted(ids[0:2])
-        )
+        self.assertEqual([item["id"] for item in catchup["notifications"]], sorted(ids[0:2]))
         self.assertFalse(catchup["has_more"])
         self.assertEqual(catchup["unread_count"], 3)
         empty = self.creator.get(f"/api/matching/notifications/?after={ids[0]}").json()
@@ -843,7 +753,7 @@ class MatchingTests(TestCase):
             MatchOffer,
             form=OfferAdminForm,
             fields=[
-                "campaign",
+                "advertiser",
                 "channel",
                 "proposed_fee_min",
                 "proposed_fee_max",
@@ -854,9 +764,10 @@ class MatchingTests(TestCase):
         )
         form = form_class(
             {
-                "campaign": self.campaign.pk,
+                "advertiser": self.advertiser.pk,
                 "channel": self.channel.pk,
-                "proposed_fee_min": 1000000, "proposed_fee_max": 1000000,
+                "proposed_fee_min": 1000000,
+                "proposed_fee_max": 1000000,
                 "expires_at": (timezone.now() + timedelta(days=1)).isoformat(),
             }
         )

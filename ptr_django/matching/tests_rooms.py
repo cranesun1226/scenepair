@@ -4,17 +4,14 @@ import asyncio
 import base64
 import json
 from datetime import timedelta
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from asgiref.sync import sync_to_async
-from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import (
     AsyncClient,
     Client,
-    RequestFactory,
     TestCase,
     TransactionTestCase,
     override_settings,
@@ -26,18 +23,13 @@ from creators import google
 from creators.models import Channel, CreatorProfile, OAuthGrant, Video
 
 from . import rooms
-from .admin import CampaignAdmin, SchedulePlanAdmin
 from .models import (
     BusinessAccount,
-    Campaign,
-    CampaignMessage,
-    CampaignReadCursor,
     CollaborationPrice,
     CollaborationProfile,
     MatchOffer,
     Message,
     Notification,
-    OperationLog,
     Publication,
     QuickPhrase,
     RoomReadCursor,
@@ -45,22 +37,11 @@ from .models import (
     Submission,
 )
 from .services import refresh_publications
+from .test_factories import advertiser_for
 from .views import _room_updates, get_offer
 from .workspace import offer_next_action
 
 KEY = base64.urlsafe_b64encode(b"test" * 8).decode()
-CAMPAIGN = {
-    "title": "검증용 캠페인",
-    "brand": "검증용 브랜드",
-    "objective": "브랜드·제품 인지도",
-    "audience": "상관 없음",
-    "budget_min": 1000000,
-    "budget_max": 2000000,
-    "schedule": "협의",
-    "deliverables": "영상 1건",
-    "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
-    "revisions": 1,
-}
 
 
 @override_settings(
@@ -103,19 +84,17 @@ class RoomTests(TestCase):
             available=True,
             consented_at=timezone.now(),
         )
-        CollaborationPrice.objects.create(
-            profile=profile, ppl_type="PLANNED", amount=500000
-        )
+        CollaborationPrice.objects.create(profile=profile, ppl_type="PLANNED", amount=500000)
         # 상담방·운영 화면을 검증하므로 운영 중재 모드로 고정한다.
-        self.campaign = Campaign.objects.create(
-            business=self.business, status="AGREED", mode="OPERATOR", **CAMPAIGN
-        )
+        self.advertiser = advertiser_for(self.business)
         self.offer = MatchOffer.objects.create(
-            campaign=self.campaign,
+            advertiser=self.advertiser,
             channel=self.channel,
             status="CONFIRMED",
-            proposed_fee_min=1000000, proposed_fee_max=1000000,
-            creator_fee=1000000, ppl_type="PLANNED",
+            proposed_fee_min=1000000,
+            proposed_fee_max=1000000,
+            creator_fee=1000000,
+            ppl_type="PLANNED",
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )
@@ -161,79 +140,28 @@ class RoomTests(TestCase):
     def test_list_summaries_count_only_conversation_messages(self):
         def offer_started(client, side):
             rows = client.get(f"/api/{side}/offers/").json()["offers"]
-            return next(row["room"]["has_text_message"] for row in rows if row["id"] == str(self.offer.pk))
-
-        def consultation_started():
-            rows = self.brand.get("/api/business/campaigns/").json()["campaigns"]
-            return next(row["consultation"]["has_text_message"] for row in rows if row["id"] == str(self.campaign.pk))
+            return next(
+                row["room"]["has_text_message"] for row in rows if row["id"] == str(self.offer.pk)
+            )
 
         self.assertFalse(offer_started(self.brand, "business"))
         self.assertFalse(offer_started(self.creator, "matching"))
-        self.assertFalse(consultation_started())
 
-        Message.objects.create(offer=self.offer, kind=Message.Kind.SYSTEM, side="operator", text="기록")
-        Message.objects.create(offer=self.offer, kind=Message.Kind.CARD, side="operator", text="진행 카드")
+        Message.objects.create(
+            offer=self.offer, kind=Message.Kind.SYSTEM, side="operator", text="기록"
+        )
+        Message.objects.create(
+            offer=self.offer, kind=Message.Kind.CARD, side="operator", text="진행 카드"
+        )
         self.assertFalse(offer_started(self.brand, "business"))
         self.assertFalse(offer_started(self.creator, "matching"))
 
         # 작성자 계정이 삭제되어 author가 null인 예전 대화도 시작된 대화다.
-        Message.objects.create(offer=self.offer, kind=Message.Kind.TEXT, side="business", text="문의")
-        CampaignMessage.objects.create(campaign=self.campaign, side="operator", text="상담 안내")
+        Message.objects.create(
+            offer=self.offer, kind=Message.Kind.TEXT, side="business", text="문의"
+        )
         self.assertTrue(offer_started(self.brand, "business"))
         self.assertTrue(offer_started(self.creator, "matching"))
-        self.assertTrue(consultation_started())
-
-    def test_campaign_consultation_is_private_idempotent_and_readable(self):
-        path = f"/api/business/campaigns/{self.campaign.pk}/consultation/"
-        first = self.post(self.brand, path + "messages/", {"text": "게시일을 조정할 수 있나요?", "client_key": "same-key"})
-        again = self.post(self.brand, path + "messages/", {"text": "게시일을 조정할 수 있나요?", "client_key": "same-key"})
-        self.assertEqual(first.status_code, 201)
-        self.assertEqual(again.status_code, 200)
-        self.assertEqual(self.campaign.consultation_messages.count(), 1)
-        self.assertTrue(
-            OperationLog.objects.filter(
-                campaign=self.campaign, action="광고주 상담 메시지 접수"
-            ).exists()
-        )
-        CampaignMessage.objects.create(campaign=self.campaign, author=self.other, side="operator", text="가능 일정을 확인하겠습니다.")
-        listed = self.brand.get(path).json()
-        self.assertEqual(len(listed["messages"]), 2)
-        self.assertEqual(self.brand.get("/api/business/campaigns/").json()["campaigns"][0]["consultation"]["unread"], 1)
-        self.assertEqual(self.post(self.brand, path + "read/", {"last_read_id": listed["last_id"]}).status_code, 200)
-        self.assertEqual(self.post(self.brand, path + "read/", {"last_read_id": 1}).status_code, 200)
-        self.assertEqual(
-            CampaignReadCursor.objects.get(campaign=self.campaign, user=self.brand_user).last_read_id,
-            listed["last_id"],
-        )
-        self.assertEqual(self.brand.get("/api/business/campaigns/").json()["campaigns"][0]["consultation"]["unread"], 0)
-        BusinessAccount.objects.create(
-            user=self.other,
-            name="무관한 광고주",
-            website="https://outsider.example.com",
-            representative="무관한 담당자",
-            contact_phone="01012345678",
-            contact_email="outsider@example.com",
-            status="REVIEW_APPROVED",
-        )
-        outsider = Client(HTTP_HOST="localhost:3200")
-        outsider.force_login(self.other)
-        outsider.cookies["porturun_business_session"] = outsider.cookies[
-            "porturun_influencer_session"
-        ].value
-        self.assertEqual(outsider.get(path).status_code, 404)
-        self.campaign.status = Campaign.Status.CLOSED
-        self.campaign.save(update_fields=["status"])
-        self.assertEqual(self.post(self.brand, path + "messages/", {"text": "닫힌 뒤"}).status_code, 400)
-
-    def test_needs_info_consultation_is_open(self):
-        self.campaign.status = Campaign.Status.NEEDS_INFO
-        self.campaign.save(update_fields=["status"])
-        path = f"/api/business/campaigns/{self.campaign.pk}/consultation/"
-        self.assertTrue(self.brand.get(path).json()["open"])
-        self.assertEqual(
-            self.post(self.brand, path + "messages/", {"text": "보완 내용을 확인했습니다."}).status_code,
-            201,
-        )
 
     def test_expired_response_offer_has_no_action_owner(self):
         for status in ("SENT", "COUNTER", "INTERESTED"):
@@ -241,41 +169,35 @@ class RoomTests(TestCase):
             self.offer.expires_at = timezone.now() - timedelta(minutes=1)
             self.offer.save(update_fields=["status", "expires_at"])
             next_action = offer_next_action(self.offer, "business")
-            self.assertEqual(next_action, {"label": "진행 기록 확인", "actor": "none", "due_at": None, "key": ""})
+            self.assertEqual(
+                next_action, {"label": "진행 기록 확인", "actor": "none", "due_at": None, "key": ""}
+            )
 
     def test_schedule_requires_latest_version_and_both_confirmations(self):
         path_business = f"/api/business/offers/{self.offer.pk}/schedule/ack/"
         path_creator = f"/api/matching/offers/{self.offer.pk}/schedule/ack/"
-        first = SchedulePlan.objects.create(offer=self.offer, version=1, plan_due_at=timezone.now() + timedelta(days=2))
-        self.assertIsNone(self.brand.get("/api/business/offers/").json()["offers"][0]["schedule_effective"])
+        first = SchedulePlan.objects.create(
+            offer=self.offer, version=1, plan_due_at=timezone.now() + timedelta(days=2)
+        )
+        self.assertIsNone(
+            self.brand.get("/api/business/offers/").json()["offers"][0]["schedule_effective"]
+        )
         self.assertEqual(self.post(self.brand, path_business, {"version": 1}).status_code, 200)
         self.assertFalse(self.offer.schedule_plans.get(pk=first.pk).confirmed)
         self.assertEqual(self.post(self.creator, path_creator, {"version": 1}).status_code, 200)
         self.assertTrue(self.offer.schedule_plans.get(pk=first.pk).confirmed)
-        second = SchedulePlan.objects.create(offer=self.offer, version=2, plan_due_at=timezone.now() + timedelta(days=3), note="납기 변경")
+        second = SchedulePlan.objects.create(
+            offer=self.offer,
+            version=2,
+            plan_due_at=timezone.now() + timedelta(days=3),
+            note="납기 변경",
+        )
         listing = self.brand.get("/api/business/offers/").json()["offers"][0]
         self.assertEqual(listing["schedule_effective"]["version"], 1)
         self.assertEqual(listing["schedule_pending"]["version"], 2)
         self.assertEqual(self.post(self.brand, path_business, {"version": 1}).status_code, 400)
         self.assertEqual(self.post(self.brand, path_business, {"version": 2}).status_code, 200)
         self.assertFalse(self.offer.schedule_plans.get(pk=second.pk).confirmed)
-
-    def test_operator_can_reply_and_propose_immutable_schedule_in_admin(self):
-        operator = get_user_model().objects.create_superuser(username="chat-qa-operator")
-        request = RequestFactory().post("/admin/matching/campaign/")
-        request.user = operator
-        CampaignAdmin(Campaign, admin.site).save_model(
-            request, self.campaign, SimpleNamespace(cleaned_data={"reply_text": "포투런 상담 답변"}, changed_data=["reply_text"]), True
-        )
-        reply = self.campaign.consultation_messages.get()
-        self.assertEqual(reply.side, "operator")
-        self.assertEqual(reply.author, operator)
-        self.assertTrue(Notification.objects.filter(user=self.brand_user, target=f"campaign:{self.campaign.pk}").exists())
-        schedule = SchedulePlan(offer=self.offer, plan_due_at=timezone.now() + timedelta(days=2))
-        SchedulePlanAdmin(SchedulePlan, admin.site).save_model(request, schedule, None, False)
-        self.assertEqual(schedule.version, 1)
-        self.assertEqual(schedule.proposed_by, operator)
-        self.assertFalse(schedule.confirmed)
 
     def test_message_idempotency_unread_and_read_cursor(self):
         first = self.message(self.brand, "안녕하세요", client_key="key-1")
@@ -295,9 +217,7 @@ class RoomTests(TestCase):
         self.assertEqual(RoomReadCursor.objects.get(user=self.creator_user).last_read_id, last)
         self.assertEqual(self.room(self.creator, business=False).json()["room"]["unread"], 0)
         self.assertTrue(
-            Notification.objects.filter(
-                user=self.creator_user, text__contains="새 메시지"
-            ).exists()
+            Notification.objects.filter(user=self.creator_user, text__contains="새 메시지").exists()
         )
 
     def test_pre_chat_inquiry_allows_first_exchange_only(self):
@@ -324,7 +244,9 @@ class RoomTests(TestCase):
             Message.objects.filter(offer=self.offer).delete()
             self.assertEqual(self.message(self.brand, "제안을 검토해 주세요.").status_code, 201)
             self.assertEqual(self.message(self.brand, "다시 확인합니다.").status_code, 400)
-            self.assertEqual(self.message(self.creator, "검토했습니다.", business=False).status_code, 201)
+            self.assertEqual(
+                self.message(self.creator, "검토했습니다.", business=False).status_code, 201
+            )
             self.assertEqual(self.message(self.brand, "협의합시다.").status_code, 201)
 
     def test_closed_offer_room_is_read_only(self):
@@ -332,13 +254,15 @@ class RoomTests(TestCase):
         self.offer.save(update_fields=["status"])
         room = self.room(self.creator, business=False).json()["room"]
         self.assertFalse(room["open"])
-        self.assertEqual(self.message(self.creator, "종료 뒤 문의", business=False).status_code, 400)
+        self.assertEqual(
+            self.message(self.creator, "종료 뒤 문의", business=False).status_code, 400
+        )
         self.offer.status = "APPLIED"
         self.offer.save(update_fields=["status"])
-        self.campaign.status = Campaign.Status.CLOSED
-        self.campaign.save(update_fields=["status"])
         self.assertFalse(self.room(self.creator, business=False).json()["room"]["open"])
-        self.assertEqual(self.message(self.creator, "종료 뒤 문의", business=False).status_code, 400)
+        self.assertEqual(
+            self.message(self.creator, "종료 뒤 문의", business=False).status_code, 400
+        )
 
     def test_incremental_room_fetch(self):
         self.message(self.brand, "첫 번째")
@@ -495,9 +419,9 @@ class RoomTests(TestCase):
             self.progress(self.creator, "confirm_settlement", business=False).status_code, 200
         )
         self.offer.refresh_from_db()
-        self.campaign.refresh_from_db()
+        self.advertiser.refresh_from_db()
         self.assertEqual(self.offer.progress, "SETTLED")
-        self.assertEqual(self.campaign.status, "COMPLETED")
+        self.assertIsNotNone(self.offer.closed_at)
         kinds = [m.kind for m in self.offer.messages.all()]
         self.assertIn("CARD", kinds)
         self.assertIn("SYSTEM", kinds)
@@ -514,9 +438,9 @@ class RoomTests(TestCase):
         )
         self.assertEqual(self.message(self.brand, "협의 메시지").status_code, 201)
 
-    def test_chat_closed_after_campaign_done(self):
-        self.campaign.status = "COMPLETED"
-        self.campaign.save(update_fields=["status"])
+    def test_chat_closed_after_collaboration_done(self):
+        self.offer.closed_at = timezone.now()
+        self.offer.save(update_fields=["closed_at"])
         self.assertEqual(self.message(self.brand, "완료 후 메시지").status_code, 400)
         self.assertEqual(self.room(self.brand).status_code, 200)
         self.assertFalse(self.room(self.brand).json()["room"]["open"])
@@ -532,9 +456,7 @@ class RoomTests(TestCase):
                 kind="DRAFT",
                 url=f"https://youtu.be/v{version}",
             )
-            submission = Submission.objects.get(
-                offer=self.offer, kind="DRAFT", version=version
-            )
+            submission = Submission.objects.get(offer=self.offer, kind="DRAFT", version=version)
             self.progress(
                 self.brand,
                 "review",
@@ -542,11 +464,7 @@ class RoomTests(TestCase):
                 decision="changes",
                 note=f"수정 {version}",
             )
-        card = (
-            Message.objects.filter(offer=self.offer, kind="CARD")
-            .order_by("-id")
-            .first()
-        )
+        card = Message.objects.filter(offer=self.offer, kind="CARD").order_by("-id").first()
         self.assertIn("수정 횟수", card.text)
 
     def test_brief_versioning_relocks_acknowledgement(self):
@@ -589,25 +507,34 @@ class RoomTests(TestCase):
         # 다른 사람이 올린 파일은 내 메시지에 붙일 수 없다.
         others = self.upload(self.creator, "상대방.pdf", b"%PDF-1.4 x", business=False)
         other_id = others.json()["file"]["id"]
-        self.assertEqual(
-            self.message(self.brand, "가로채기", file_ids=[other_id]).status_code, 400
-        )
+        self.assertEqual(self.message(self.brand, "가로채기", file_ids=[other_id]).status_code, 400)
 
     @patch("matching.views.capture_event")
     def test_attachment_retry_returns_same_message_and_captures_once(self, capture):
         file_id = self.upload(self.brand, "초안.pdf", b"%PDF-1.4 retry").json()["file"]["id"]
-        first = self.message(self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry")
-        retry = self.message(self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry")
+        first = self.message(
+            self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry"
+        )
+        retry = self.message(
+            self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry"
+        )
         self.assertEqual(first.status_code, 201)
         self.assertEqual(retry.status_code, 200)
         self.assertEqual(first.json()["message"]["id"], retry.json()["message"]["id"])
-        self.assertEqual(sum(call.args[1] == "room_message_sent" for call in capture.call_args_list), 1)
-        self.offer.campaign.status = "COMPLETED"
-        self.offer.campaign.save(update_fields=["status"])
-        closed_retry = self.message(self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry")
+        self.assertEqual(
+            sum(call.args[1] == "room_message_sent" for call in capture.call_args_list), 1
+        )
+        self.offer.closed_at = timezone.now()
+        self.offer.save(update_fields=["closed_at"])
+        closed_retry = self.message(
+            self.brand, "초안 확인", file_ids=[file_id], client_key="attachment-retry"
+        )
         self.assertEqual(closed_retry.status_code, 200)
         self.assertEqual(closed_retry.json()["message"]["id"], first.json()["message"]["id"])
-        self.assertEqual(self.message(self.brand, "종료 후 새 메시지", client_key="new-after-close").status_code, 400)
+        self.assertEqual(
+            self.message(self.brand, "종료 후 새 메시지", client_key="new-after-close").status_code,
+            400,
+        )
 
     def test_read_cursor_never_moves_backwards_and_rejects_invalid_values(self):
         first = self.message(self.brand, "첫 메시지").json()["message"]["id"]
@@ -615,8 +542,12 @@ class RoomTests(TestCase):
         path = f"/api/matching/offers/{self.offer.pk}/room/read/"
         self.assertEqual(self.post(self.creator, path, {"last_read_id": last}).status_code, 200)
         self.assertEqual(self.post(self.creator, path, {"last_read_id": first}).status_code, 200)
-        self.assertEqual(RoomReadCursor.objects.get(offer=self.offer, user=self.creator_user).last_read_id, last)
-        self.assertEqual(self.post(self.creator, path, {"last_read_id": "invalid"}).status_code, 400)
+        self.assertEqual(
+            RoomReadCursor.objects.get(offer=self.offer, user=self.creator_user).last_read_id, last
+        )
+        self.assertEqual(
+            self.post(self.creator, path, {"last_read_id": "invalid"}).status_code, 400
+        )
 
     def test_room_explains_pre_chat_send_restriction(self):
         self.offer.status = "SENT"
@@ -635,31 +566,36 @@ class RoomTests(TestCase):
         self.progress(self.brand, "share_brief", key_points="v2 가이드")
         room = self.room(self.creator, business=False).json()["room"]
         self.assertEqual([brief["version"] for brief in room["briefs"]], [2, 1])
-        self.assertEqual(self.progress(self.creator, "acknowledge_brief", business=False, version=1).status_code, 400)
-        self.assertEqual(self.progress(self.creator, "acknowledge_brief", business=False, version=2).status_code, 200)
+        self.assertEqual(
+            self.progress(self.creator, "acknowledge_brief", business=False, version=1).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.progress(self.creator, "acknowledge_brief", business=False, version=2).status_code,
+            200,
+        )
 
     @patch("matching.views.capture_event")
     def test_workflow_event_excludes_brief_text_and_identifiers(self, capture):
         response = self.progress(self.brand, "share_brief", key_points="민감한 제작 설명")
         self.assertEqual(response.status_code, 200)
-        event = next(call for call in capture.call_args_list if call.args[1] == "room_workflow_completed")
+        event = next(
+            call for call in capture.call_args_list if call.args[1] == "room_workflow_completed"
+        )
         self.assertEqual(event.args[2], {"action": "share_brief", "offer_id": self.offer.pk})
 
     def test_file_upload_rejects_bad_type_and_closed_room(self):
         self.assertEqual(self.upload(self.brand, "악성.exe", b"MZ fake").status_code, 400)
+        self.assertEqual(self.upload(self.brand, "위장.pdf", b"not a pdf").status_code, 400)
+        self.assertEqual(self.upload(self.brand, "문서.docx", b"not a zip").status_code, 400)
         self.assertEqual(
-            self.upload(self.brand, "위장.pdf", b"not a pdf").status_code, 400
-        )
-        self.assertEqual(
-            self.upload(self.brand, "문서.docx", b"not a zip").status_code, 400
-        )
-        self.assertEqual(
-            self.upload(self.creator, "메모.txt", "안녕하세요".encode(), business=False)
-            .status_code,
+            self.upload(
+                self.creator, "메모.txt", "안녕하세요".encode(), business=False
+            ).status_code,
             201,
         )
-        self.campaign.status = "COMPLETED"
-        self.campaign.save(update_fields=["status"])
+        self.offer.closed_at = timezone.now()
+        self.offer.save(update_fields=["closed_at"])
         self.assertEqual(self.upload(self.brand, "끝.pdf", b"%PDF-1.4").status_code, 400)
 
     def test_peer_last_read_marker(self):
@@ -683,15 +619,11 @@ class RoomTests(TestCase):
         first_page = self.room(self.brand).json()["room"]
         self.assertEqual(len(first_page["messages"]), 50)
         self.assertTrue(first_page["has_more"])
-        second_page = self.room(
-            self.brand, before=first_page["messages"][0]["id"]
-        ).json()["room"]
+        second_page = self.room(self.brand, before=first_page["messages"][0]["id"]).json()["room"]
         self.assertEqual(len(second_page["messages"]), 50)
         self.assertTrue(second_page["has_more"])
         self.assertLess(second_page["messages"][-1]["id"], first_page["messages"][0]["id"])
-        third_page = self.room(
-            self.brand, before=second_page["messages"][0]["id"]
-        ).json()["room"]
+        third_page = self.room(self.brand, before=second_page["messages"][0]["id"]).json()["room"]
         self.assertEqual(len(third_page["messages"]), 20)
         self.assertFalse(third_page["has_more"])
 
@@ -728,14 +660,10 @@ class RoomTests(TestCase):
         )
         refresh_publications()
         publication = Publication.objects.get(offer=self.offer)
-        self.assertEqual(
-            publication.metrics, {"views": 1234, "likes": 56, "comments": 7}
-        )
+        self.assertEqual(publication.metrics, {"views": 1234, "likes": 56, "comments": 7})
         self.assertIsNotNone(publication.metrics_at)
         self.assertTrue(
-            self.offer.messages.filter(
-                kind="SYSTEM", text__contains="성과 집계"
-            ).exists()
+            self.offer.messages.filter(kind="SYSTEM", text__contains="성과 집계").exists()
         )
         room = self.room(self.brand).json()["room"]
         self.assertEqual(room["publication"]["metrics"]["views"], 1234)
@@ -796,17 +724,13 @@ class RoomTests(TestCase):
             published_at="2026-09-16T15:30",
         )
         # 시간대 없는 입력도 서비스 시간대로 해석해 저장한다.
-        self.assertTrue(
-            timezone.is_aware(Publication.objects.get(offer=self.offer).published_at)
-        )
+        self.assertTrue(timezone.is_aware(Publication.objects.get(offer=self.offer).published_at))
         # 공개 확인 전에는 지급 보고가 막힌다.
         self.assertEqual(
             self.progress(self.brand, "report_settlement", amount=1000).status_code, 400
         )
         # 확인 항목 없이는 공개 확인을 완료할 수 없다.
-        self.assertEqual(
-            self.progress(self.brand, "verify_live", checks={}).status_code, 400
-        )
+        self.assertEqual(self.progress(self.brand, "verify_live", checks={}).status_code, 400)
         self.assertEqual(
             self.progress(
                 self.brand,
@@ -825,9 +749,7 @@ class RoomTests(TestCase):
         Publication.objects.create(
             offer=self.offer, url="https://youtu.be/abcDEF12345", confirmed_at=timezone.now()
         )
-        self.assertEqual(
-            self.progress(self.brand, "report_settlement", amount=-1).status_code, 400
-        )
+        self.assertEqual(self.progress(self.brand, "report_settlement", amount=-1).status_code, 400)
         self.assertEqual(
             self.progress(
                 self.brand, "report_settlement", amount=1500000, note="세금계산서 발행 완료"
@@ -846,13 +768,13 @@ class RoomTests(TestCase):
         self.assertEqual(self.brand.get(base).json()["phrases"], [])
         created = self.post(self.brand, base, {"text": "자료 전달드립니다."})
         self.assertEqual(created.status_code, 201)
-        self.assertEqual(self.post(self.brand, base, {"text": "자료 전달드립니다."}).status_code, 201)
+        self.assertEqual(
+            self.post(self.brand, base, {"text": "자료 전달드립니다."}).status_code, 201
+        )
         self.assertEqual(len(self.brand.get(base).json()["phrases"]), 1)
         for i in range(9):
             self.post(self.brand, base, {"text": f"문구{i}"})
-        self.assertEqual(
-            self.post(self.brand, base, {"text": "초과"}).status_code, 400
-        )
+        self.assertEqual(self.post(self.brand, base, {"text": "초과"}).status_code, 400)
         phrase_id = self.brand.get(base).json()["phrases"][0]["id"]
         self.post(self.brand, f"{base}{phrase_id}/delete/", {})
         self.assertEqual(len(self.brand.get(base).json()["phrases"]), 9)
@@ -867,7 +789,9 @@ class RoomTests(TestCase):
     def test_room_events_requires_auth_and_surface(self):
         path = f"/api/matching/offers/{self.offer.pk}/room/events/"
         self.assertEqual(Client(HTTP_HOST="localhost:3100").get(path).status_code, 401)
-        self.assertEqual(self.creator.get(path.replace("/matching/", "/business/")).status_code, 404)
+        self.assertEqual(
+            self.creator.get(path.replace("/matching/", "/business/")).status_code, 404
+        )
 
 
 @override_settings(INFLUENCER_SITE_URL="http://testserver")
@@ -892,14 +816,13 @@ class RoomEventTests(TransactionTestCase):
             status="CONNECTED",
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        self.campaign = Campaign.objects.create(
-            business=self.business, status="AGREED", **CAMPAIGN
-        )
+        self.advertiser = advertiser_for(self.business)
         self.offer = MatchOffer.objects.create(
-            campaign=self.campaign,
+            advertiser=self.advertiser,
             channel=self.channel,
             status="CONFIRMED",
-            proposed_fee_min=1000000, proposed_fee_max=1000000,
+            proposed_fee_min=1000000,
+            proposed_fee_max=1000000,
             share_consented_at=timezone.now(),
             expires_at=timezone.now() + timedelta(days=3),
         )
@@ -917,9 +840,7 @@ class RoomEventTests(TransactionTestCase):
         async def scenario():
             client = AsyncClient()
             client.cookies.update(sync.cookies)
-            response = await client.get(
-                f"/api/matching/offers/{self.offer.pk}/room/events/"
-            )
+            response = await client.get(f"/api/matching/offers/{self.offer.pk}/room/events/")
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response["Content-Type"], "text/event-stream")
             stream = response.streaming_content.__aiter__()
@@ -938,8 +859,8 @@ class RoomEventTests(TransactionTestCase):
         ADVERTISER_SITE_URL="http://testserver",
     )
     def test_room_events_stop_after_legacy_offer_access_removed(self):
-        self.campaign.status = "NEGOTIATING"
-        self.campaign.save(update_fields=["status"])
+        self.advertiser.status = "NEGOTIATING"
+        self.advertiser.save(update_fields=["status"])
         self.offer.status = "INTERESTED"
         self.offer.save(update_fields=["status"])
         Message.objects.create(offer=self.offer, side="operator", text="첫 메시지")
@@ -957,9 +878,7 @@ class RoomEventTests(TransactionTestCase):
         async def scenario():
             client = AsyncClient()
             client.cookies.update(sync.cookies)
-            response = await client.get(
-                f"/api/business/offers/{self.offer.pk}/room/events/"
-            )
+            response = await client.get(f"/api/business/offers/{self.offer.pk}/room/events/")
             self.assertEqual(response.status_code, 200)
             stream = response.streaming_content.__aiter__()
             try:
@@ -987,9 +906,7 @@ class RoomEventTests(TransactionTestCase):
         async def scenario():
             client = AsyncClient()
             client.cookies.update(sync.cookies)
-            response = await client.get(
-                f"/api/matching/offers/{self.offer.pk}/room/events/"
-            )
+            response = await client.get(f"/api/matching/offers/{self.offer.pk}/room/events/")
             self.assertEqual(response.status_code, 200)
             stream = response.streaming_content.__aiter__()
             try:

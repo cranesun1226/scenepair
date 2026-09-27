@@ -1,0 +1,14 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>영상별 검수 후보로 저장합니다. 실제 광고주 지정과 기업 공개는 검수 후 진행합니다.</p>
+{% if error %}<p class="errornote">{{ error }}</p>{% endif %}
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+<label for="csv-file">수집 CSV (UTF-8, 2MB 이하)</label> <input id="csv-file" type="file" name="file" accept=".csv" required> <button type="submit">미리보기</button>
+</form>
+{% if preview %}
+<table><thead><tr><th>행</th><th>영상</th><th>채널</th><th>추정 광고주</th><th>처리</th></tr></thead><tbody>
+{% for row in rows %}<tr><td>{{ row.line }}</td><td>{{ row.data.title }}</td><td>{{ row.data.channel_name }}</td><td>{{ row.data.estimated_advertisers|default:"미상" }}</td><td>{% if row.error %}{{ row.error }}{% elif row.duplicate %}중복 · 기존 검수 보존{% else %}후보 등록{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+<form method="post">{% csrf_token %}<input type="hidden" name="preview" value="{{ preview }}"><button type="submit" name="confirm" value="1">오류 없는 행 가져오기</button></form>
+{% endif %}
+{% endblock %}

@@ -10,14 +10,15 @@ def invalidate_offer_reputation(sender, instance, **kwargs):
     from .services import invalidate_creator_reputation
 
     invalidate_creator_reputation(instance.channel_id)
-
-
-@receiver(post_save, sender="matching.Campaign")
-@receiver(post_delete, sender="matching.Campaign")
-def invalidate_campaign_reputation(sender, instance, **kwargs):
+    from .models import CompanyDirectoryEntry
     from .services import invalidate_business_reputation
 
-    invalidate_business_reputation(instance.business_id)
+    business_id = (
+        CompanyDirectoryEntry.objects.filter(pk=instance.advertiser_id)
+        .values_list("linked_business_id", flat=True)
+        .first()
+    )
+    invalidate_business_reputation(business_id)
 
 
 @receiver(post_save, sender="matching.CollaborationPrice")
@@ -27,4 +28,6 @@ def register_priced_profile(sender, instance, **kwargs):
 
     from .models import CollaborationProfile
 
-    CollaborationProfile.objects.filter(pk=instance.profile_id, onboarded_at=None, consented_at__isnull=False).update(onboarded_at=timezone.now())
+    CollaborationProfile.objects.filter(
+        pk=instance.profile_id, onboarded_at=None, consented_at__isnull=False
+    ).update(onboarded_at=timezone.now())

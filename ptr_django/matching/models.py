@@ -40,7 +40,9 @@ class BusinessAccount(models.Model):
         related_name="business_reviews",
     )
     reviewed_at = models.DateTimeField("검수 시각", null=True, blank=True)
-    directory_registered_at = models.DateTimeField("최초 광고주 승인 시각", null=True, blank=True, editable=False, db_index=True)
+    directory_registered_at = models.DateTimeField(
+        "최초 광고주 승인 시각", null=True, blank=True, editable=False, db_index=True
+    )
     started_at = models.DateTimeField("첫 이용 시작", null=True, blank=True)
     consented_at = models.DateTimeField("약관 동의 시각", null=True, blank=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
@@ -102,7 +104,9 @@ class CompanyDirectoryEntry(models.Model):
     website = models.URLField("공식 사이트", max_length=1000, blank=True)
     description = models.CharField("공개 소개", max_length=300, blank=True)
     products = models.TextField("주요 사업·제품", blank=True, default="", db_default="")
-    contact = models.CharField("운영 연락처", max_length=1000, blank=True, default="", db_default="")
+    contact = models.CharField(
+        "운영 연락처", max_length=1000, blank=True, default="", db_default=""
+    )
     internal_note = models.TextField("내부 메모", blank=True)
     dedup_key = models.CharField(max_length=64, unique=True, null=True, editable=False)
     status = models.CharField(
@@ -170,10 +174,8 @@ class CompanyDirectoryEntry(models.Model):
             and type(self).objects.filter(dedup_key=self.dedup_key).exclude(pk=self.pk).exists()
         ):
             raise ValidationError("기업명과 사이트가 동일한 기업이 이미 등록되어 있습니다.")
-        if self.status == self.Status.PUBLISHED and (not self.website or self.linked_business_id):
-            raise ValidationError(
-                "공개 기업은 공식 사이트가 있어야 하며 가입 계정과 연결되지 않아야 합니다."
-            )
+        if self.status == self.Status.PUBLISHED and not self.website:
+            raise ValidationError({"website": "공개 기업의 공식 사이트를 등록해 주세요."})
 
     def save(self, *args, **kwargs):
         from .directory_validation import company_dedup_key
@@ -188,14 +190,8 @@ class CompanyDirectoryEntry(models.Model):
         return self.name
 
     class Meta:
-        verbose_name = "미가입 기업 관리"
-        verbose_name_plural = "미가입 기업 관리"
-        constraints = [
-            models.CheckConstraint(
-                condition=~Q(status="PUBLISHED") | Q(linked_business__isnull=True),
-                name="directory_public_unlinked",
-            )
-        ]
+        verbose_name = "광고주 기업"
+        verbose_name_plural = "광고주 기업"
 
 
 class CompanyAdvertisingEvidence(models.Model):
@@ -215,9 +211,17 @@ class CompanyAdvertisingEvidence(models.Model):
     checked_on = models.DateField("광고 이력 확인일", default=timezone.localdate)
     internal_note = models.TextField("근거 내부 메모", blank=True)
     title = models.CharField("영상 제목", max_length=300, blank=True, default="", db_default="")
-    channel_name = models.CharField("영상 채널명", max_length=200, blank=True, default="", db_default="")
+    channel_name = models.CharField(
+        "영상 채널명", max_length=200, blank=True, default="", db_default=""
+    )
     published_on = models.DateField("영상 게시일", null=True, blank=True)
-    candidate = models.ForeignKey("AdvertisingCandidate", null=True, blank=True, on_delete=models.PROTECT, related_name="evidence")
+    candidate = models.ForeignKey(
+        "AdvertisingCandidate",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="evidence",
+    )
 
     def clean(self):
         from .directory_validation import checked_url
@@ -268,7 +272,13 @@ class AdvertisingCandidate(models.Model):
     estimated_advertisers = models.CharField("추정 광고주", max_length=1000, blank=True)
     excerpt = models.TextField("근거 발췌", blank=True)
     status = models.CharField("검수 상태", max_length=12, choices=Status, default=Status.NEW)
-    imported_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="imported_ad_candidates")
+    imported_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="imported_ad_candidates",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -290,15 +300,27 @@ class OutreachRecord(models.Model):
         OTHER = "OTHER", "기타"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    advertiser = models.ForeignKey(CompanyDirectoryEntry, on_delete=models.PROTECT, related_name="outreach_records", verbose_name="광고주")
-    offer = models.ForeignKey("MatchOffer", on_delete=models.PROTECT, related_name="outreach_records", verbose_name="제안")
+    advertiser = models.ForeignKey(
+        CompanyDirectoryEntry,
+        on_delete=models.PROTECT,
+        related_name="outreach_records",
+        verbose_name="광고주",
+    )
+    offer = models.ForeignKey(
+        "MatchOffer", null=True, blank=True, on_delete=models.PROTECT, related_name="outreach_records", verbose_name="관련 제안"
+    )
     method = models.CharField("연락 수단", max_length=12, choices=Method)
     contact = models.CharField("실제 연락처", max_length=1000)
     delivered_at = models.DateTimeField("실제 전달 시각", null=True, blank=True)
     responded_at = models.DateTimeField("회신 확인 시각", null=True, blank=True)
     response = models.TextField("기업 회신·내부 메모", blank=True)
     next_contact_at = models.DateTimeField("다음 연락 시점", null=True, blank=True)
-    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="outreach_records")
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="outreach_records",
+    )
     client_key = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -364,7 +386,9 @@ class CollaborationProfile(models.Model):
     available = models.BooleanField("매칭 참여", default=False)
     # 이전 배포 슬롯의 읽기·쓰기와 롤백을 위해 보존한다. 공개 API에서는 사용하지 않는다.
     categories = models.CharField("이전 협업 가능 업종", max_length=300, blank=True, editable=False)
-    excluded_categories = models.CharField("이전 제외 업종", max_length=300, blank=True, editable=False)
+    excluded_categories = models.CharField(
+        "이전 제외 업종", max_length=300, blank=True, editable=False
+    )
     formats = models.CharField("이전 콘텐츠 형식", max_length=120, blank=True, editable=False)
     availability = models.CharField("이전 가능 일정", max_length=300, blank=True, editable=False)
     notes = models.TextField("이전 협업 조건", blank=True, editable=False)
@@ -421,187 +445,37 @@ class CollaborationPrice(models.Model):
             models.Index(fields=["ppl_type", "amount"], name="price_type_amount"),
         ]
         constraints = [
-            models.UniqueConstraint(
-                fields=["profile", "ppl_type"], name="one_price_per_ppl_type"
-            )
+            models.UniqueConstraint(fields=["profile", "ppl_type"], name="one_price_per_ppl_type")
         ]
 
 
 class ChannelAudienceSlice(models.Model):
     """90일 연령×성별 집계의 검색용 사본. 원본과 동의는 별도로 검사한다."""
 
-    channel = models.ForeignKey("creators.Channel", on_delete=models.CASCADE, related_name="audience_slices")
+    channel = models.ForeignKey(
+        "creators.Channel", on_delete=models.CASCADE, related_name="audience_slices"
+    )
     age_group = models.CharField(max_length=16)
     gender = models.CharField(max_length=24)
     percentage = models.FloatField()
     collected_at = models.DateTimeField()
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["channel", "age_group", "gender"], name="one_audience_slice")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["channel", "age_group", "gender"], name="one_audience_slice"
+            )
+        ]
         indexes = [
             models.Index(fields=["age_group", "gender", "channel"], name="audience_target_lookup"),
             models.Index(fields=["collected_at"], name="audience_slice_collected"),
         ]
 
 
-class Campaign(models.Model):
-    class Status(models.TextChoices):
-        DRAFT = "DRAFT", "초안"
-        RECEIVED = "RECEIVED", "접수"
-        NEEDS_INFO = "NEEDS_INFO", "조건 보완 요청"
-        SOURCING = "SOURCING", "섭외 중"
-        PROPOSED = "PROPOSED", "후보 제안"
-        NEGOTIATING = "NEGOTIATING", "협의 중"
-        AGREED = "AGREED", "조건 확정"
-        COMPLETED = "COMPLETED", "완료"
-        CLOSED = "CLOSED", "종료"
-
-    class Mode(models.TextChoices):
-        DIRECT = "DIRECT", "직접 거래"
-        OPERATOR = "OPERATOR", "운영 중재"
-
-    class Origin(models.TextChoices):
-        BUSINESS = "BUSINESS", "광고주 작성"
-        PITCH = "PITCH", "역제안 생성"
-
-    id = models.UUIDField("요청 ID", primary_key=True, default=uuid.uuid4, editable=False)
-    business = models.ForeignKey(
-        BusinessAccount,
-        verbose_name="광고주",
-        on_delete=models.CASCADE,
-        related_name="campaigns",
-    )
-    title = models.CharField("요청 제목", max_length=120, blank=True)
-    desired_ppl_type = models.CharField(
-        "희망 PPL 유형",
-        max_length=16,
-        choices=[(code, spec["label"]) for code, spec in PPL_TYPES.items()],
-        null=True,
-        blank=True,
-    )
-    brand = models.CharField("브랜드·제품", max_length=120)
-    product_url = models.URLField("제품 URL", blank=True)
-    category = models.CharField("이전 업종", max_length=80, blank=True, editable=False)
-    format = models.CharField("이전 콘텐츠 형식", max_length=80, blank=True, editable=False)
-    objective = models.CharField("캠페인 목표", max_length=300)
-    audience = models.CharField("목표 시청자", max_length=300)
-    budget_min = models.PositiveBigIntegerField("최소 총예산(원)")
-    budget_max = models.PositiveBigIntegerField("최대 총예산(원)")
-    schedule = models.CharField("희망 일정", max_length=300)
-    deliverables = models.TextField("산출물·필수 메시지")
-    rights = models.TextField("콘텐츠 활용 범위")
-    revisions = models.PositiveSmallIntegerField("검수·수정 횟수", default=1)
-    status = models.CharField("진행 상태", max_length=24, choices=Status, default=Status.DRAFT)
-    mode = models.CharField("운영 방식", max_length=16, choices=Mode, default=Mode.DIRECT)
-    origin = models.CharField("생성 경로", max_length=16, choices=Origin, default=Origin.BUSINESS, db_default="BUSINESS")
-    published_at = models.DateTimeField("인플루언서 공개 시각", null=True, blank=True)
-    public_note = models.TextField("광고주에 전달할 진행 안내", blank=True)
-    next_update_at = models.DateTimeField("다음 안내 시점", null=True, blank=True)
-    operator = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        verbose_name="담당 운영자",
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="managed_campaigns",
-    )
-    created_at = models.DateTimeField("접수 시각", auto_now_add=True)
-    updated_at = models.DateTimeField("수정 시각", auto_now=True)
-
-    def __str__(self):
-        return f"{self.business} · {self.title}"
-
-    class Meta:
-        verbose_name = "매칭 요청"
-        verbose_name_plural = "매칭 요청"
-        # 광고주 목록·완료 집계는 (business, status, created_at),
-        # 공개 시장·탐색 피드는 (mode, status, published_at) 순서로 읽는다.
-        indexes = [
-            models.Index(fields=["business", "status", "created_at"], name="campaign_biz_status"),
-            models.Index(fields=["mode", "status", "published_at"], name="campaign_mode_status"),
-        ]
-        constraints = [
-            models.CheckConstraint(
-                condition=Q(budget_max__gte=models.F("budget_min")), name="matching_budget_order"
-            ),
-            models.CheckConstraint(
-                condition=~Q(origin="PITCH") | Q(mode="DIRECT", published_at__isnull=True),
-                name="matching_pitch_stays_private",
-            )
-        ]
-
-
-class CampaignMessage(models.Model):
-    """의뢰 접수 후 광고주와 포투런이 나누는 상담 기록."""
-
-    campaign = models.ForeignKey(
-        Campaign,
-        verbose_name="매칭 요청",
-        on_delete=models.CASCADE,
-        related_name="consultation_messages",
-    )
-    author = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        verbose_name="작성자",
-        null=True,
-        on_delete=models.SET_NULL,
-    )
-    side = models.CharField(
-        "작성 주체",
-        max_length=16,
-        choices=[("business", "광고주"), ("operator", "포투런")],
-    )
-    text = models.TextField("상담 내용")
-    client_key = models.CharField("중복 방지 키", max_length=64, blank=True)
-    created_at = models.DateTimeField("작성 시각", auto_now_add=True)
-
-    def __str__(self):
-        return f"{self.campaign.title} · {self.get_side_display()} 상담 #{self.pk or '새 항목'}"
-
-    class Meta:
-        verbose_name = "의뢰 상담 메시지"
-        verbose_name_plural = "의뢰 상담 메시지"
-        ordering = ["id"]
-        indexes = [models.Index(fields=["campaign", "id"])]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["campaign", "author", "client_key"],
-                condition=Q(client_key__gt=""),
-                name="one_consultation_message_per_client_key",
-            )
-        ]
-
-
-class CampaignReadCursor(models.Model):
-    """광고주 담당자의 상담방 읽음 위치."""
-
-    campaign = models.ForeignKey(
-        Campaign,
-        verbose_name="매칭 요청",
-        on_delete=models.CASCADE,
-        related_name="consultation_cursors",
-    )
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, verbose_name="회원", on_delete=models.CASCADE
-    )
-    last_read_id = models.BigIntegerField("마지막으로 읽은 메시지 ID", default=0)
-    updated_at = models.DateTimeField("갱신 시각", auto_now=True)
-
-    def __str__(self):
-        return f"{self.campaign.title} · {self.user} 읽음 위치"
-
-    class Meta:
-        verbose_name = "의뢰 상담 읽음 위치"
-        verbose_name_plural = "의뢰 상담 읽음 위치"
-        constraints = [
-            models.UniqueConstraint(fields=["campaign", "user"], name="one_consultation_cursor_per_user")
-        ]
-
-
 class MatchOffer(models.Model):
     class Status(models.TextChoices):
         DRAFT = "DRAFT", "운영 초안"
-        APPLIED = "APPLIED", "지원 접수"
+        APPLIED = "APPLIED", "제안 접수"
         SENT = "SENT", "참여 의향 확인 중"
         INTERESTED = "INTERESTED", "참여 의향 확인"
         COUNTER = "COUNTER", "조건 변경 요청"
@@ -627,16 +501,27 @@ class MatchOffer(models.Model):
         CREATOR_PITCHED = "CREATOR_PITCHED", "인플루언서 역제안"
 
     id = models.UUIDField("제안 ID", primary_key=True, default=uuid.uuid4, editable=False)
-    campaign = models.ForeignKey(
-        Campaign, verbose_name="이전 매칭 요청", on_delete=models.CASCADE, related_name="offers", null=True, blank=True
+    advertiser = models.ForeignKey(
+        CompanyDirectoryEntry,
+        on_delete=models.PROTECT,
+        related_name="offers",
+        verbose_name="광고주",
     )
-    advertiser = models.ForeignKey(CompanyDirectoryEntry, null=True, blank=True, on_delete=models.PROTECT, related_name="offers", verbose_name="광고주")
-    product_name = models.CharField("브랜드·제품", max_length=120, blank=True, default="", db_default="")
+    product_name = models.CharField(
+        "브랜드·제품", max_length=120, blank=True, default="", db_default=""
+    )
     product_url = models.URLField("제품 URL", blank=True, default="", db_default="")
     deliverables = models.TextField("산출물·필수 메시지", blank=True, default="", db_default="")
     rights = models.TextField("콘텐츠 활용 범위", blank=True, default="", db_default="")
     revisions = models.PositiveSmallIntegerField("검수·수정 횟수", default=1, db_default=1)
-    operator = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="managed_offers", verbose_name="담당 운영자")
+    operator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="managed_offers",
+        verbose_name="담당 운영자",
+    )
     next_update_at = models.DateTimeField("다음 연락 시점", null=True, blank=True)
     delivered_at = models.DateTimeField("기업 전달 시각", null=True, blank=True)
     responded_at = models.DateTimeField("기업 응답 확인 시각", null=True, blank=True)
@@ -664,9 +549,7 @@ class MatchOffer(models.Model):
     creator_fee_max = models.PositiveBigIntegerField(
         "인플루언서 희망 보수 최대(원)", null=True, blank=True
     )
-    creator_fee = models.PositiveBigIntegerField(
-        "인플루언서 희망 보수(원)", null=True, blank=True
-    )
+    creator_fee = models.PositiveBigIntegerField("인플루언서 희망 보수(원)", null=True, blank=True)
     ppl_type = models.CharField(
         "PPL 유형",
         max_length=16,
@@ -699,29 +582,51 @@ class MatchOffer(models.Model):
         # 신 코드에서 구 컬럼까지 저장할 때 stale 객체 값으로 범위를 되돌리지 않는다.
         # 구 슬롯의 쓰기는 DB 트리거가 역방향으로 동기화한다.
         update_fields = kwargs.get("update_fields")
-        if update_fields is None or {"proposed_fee_min", "proposed_fee_max"}.intersection(update_fields):
-            self.proposed_fee = self.proposed_fee_max if self.proposed_fee_max is not None else self.proposed_fee_min
+        if update_fields is None or {"proposed_fee_min", "proposed_fee_max"}.intersection(
+            update_fields
+        ):
+            self.proposed_fee = (
+                self.proposed_fee_max
+                if self.proposed_fee_max is not None
+                else self.proposed_fee_min
+            )
             if update_fields is not None:
                 kwargs["update_fields"] = {*update_fields, "proposed_fee"}
+        if self.closed_at is None and (
+            self.status in {"DECLINED", "WITHDRAWN", "EXPIRED"} or self.progress == "SETTLED"
+        ):
+            self.closed_at = timezone.now()
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = {*kwargs["update_fields"], "closed_at"}
         return super().save(*args, **kwargs)
 
     def __str__(self):
-        return f"{self.campaign.title} · {self.channel.metadata.get('title', '채널')}"
+        return f"{self.advertiser} · {self.channel.metadata.get('title', '채널')}"
+
+    @property
+    def business(self):
+        return self.advertiser.linked_business
 
     class Meta:
         verbose_name = "섭외·매칭 제안"
         verbose_name_plural = "섭외·매칭 제안"
-        # 만료 스윕은 (status, expires_at), 목록·집계는 캠페인·채널별
+        # 만료 스윕은 (status, expires_at), 목록·집계는 기업·채널별
         # (status, created_at), 역제안 조회는 (source, created_at)로 읽는다.
         indexes = [
             models.Index(fields=["status", "expires_at"], name="offer_status_expires"),
-            models.Index(fields=["campaign", "status", "created_at"], name="offer_campaign_status"),
+            models.Index(
+                fields=["advertiser", "status", "created_at"], name="offer_advertiser_status"
+            ),
             models.Index(fields=["channel", "status", "created_at"], name="offer_channel_status"),
             models.Index(fields=["source", "created_at"], name="offer_source_created"),
         ]
         constraints = [
             models.UniqueConstraint(
-                fields=["campaign", "channel"], name="one_matching_offer_per_channel"
+                fields=["advertiser", "channel"],
+                condition=Q(closed_at__isnull=True)
+                & ~Q(status__in=["DECLINED", "WITHDRAWN", "EXPIRED"])
+                & ~Q(progress="SETTLED"),
+                name="one_active_offer_per_company_channel",
             ),
             models.UniqueConstraint(
                 fields=["channel", "client_key"],
@@ -732,7 +637,7 @@ class MatchOffer(models.Model):
 
 
 class InquiryThread(models.Model):
-    """제안 조건을 확정하기 전 문의. 캠페인이 없어도 대화를 시작할 수 있다."""
+    """기업·채널에 직접 연결된 조건 미정 문의."""
 
     class Status(models.TextChoices):
         OPEN = "OPEN", "문의 중"
@@ -740,17 +645,25 @@ class InquiryThread(models.Model):
         LINKED = "LINKED", "협업으로 연결"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    business = models.ForeignKey(BusinessAccount, on_delete=models.CASCADE, related_name="inquiries")
-    advertiser = models.ForeignKey(CompanyDirectoryEntry, null=True, blank=True, on_delete=models.PROTECT, related_name="inquiries")
-    channel = models.ForeignKey("creators.Channel", on_delete=models.CASCADE, related_name="inquiries")
-    campaign = models.ForeignKey(Campaign, null=True, blank=True, on_delete=models.CASCADE, related_name="inquiries")
-    offer = models.ForeignKey(MatchOffer, null=True, blank=True, on_delete=models.PROTECT, related_name="inquiries")
+    advertiser = models.ForeignKey(
+        CompanyDirectoryEntry, on_delete=models.PROTECT, related_name="inquiries"
+    )
+    channel = models.ForeignKey(
+        "creators.Channel", on_delete=models.CASCADE, related_name="inquiries"
+    )
+    offer = models.ForeignKey(
+        MatchOffer, null=True, blank=True, on_delete=models.PROTECT, related_name="inquiries"
+    )
     started_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     status = models.CharField(max_length=12, choices=Status, default=Status.OPEN)
-    ppl_type = models.CharField(max_length=16, blank=True, choices=[(code, spec["label"]) for code, spec in PPL_TYPES.items()])
+    ppl_type = models.CharField(
+        max_length=16,
+        blank=True,
+        choices=[(code, spec["label"]) for code, spec in PPL_TYPES.items()],
+    )
     reference_price = models.PositiveBigIntegerField(null=True, blank=True)
     replied_at = models.DateTimeField(null=True, blank=True)
-    expires_at = models.DateTimeField()
+    expires_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -758,14 +671,26 @@ class InquiryThread(models.Model):
         verbose_name = "협업 문의"
         verbose_name_plural = "협업 문의"
         constraints = [
-            models.UniqueConstraint(fields=["business", "channel", "campaign"], condition=Q(status="OPEN", campaign__isnull=False), name="one_open_campaign_inquiry"),
-            models.UniqueConstraint(fields=["business", "channel"], condition=Q(status="OPEN", campaign__isnull=True), name="one_open_general_inquiry"),
-            models.CheckConstraint(condition=Q(status="LINKED", offer__isnull=False) | (~Q(status="LINKED") & Q(offer__isnull=True)), name="inquiry_linked_offer"),
+            models.UniqueConstraint(
+                fields=["advertiser", "channel"],
+                condition=Q(status="OPEN"),
+                name="one_open_company_inquiry",
+            ),
+            models.CheckConstraint(
+                condition=Q(status="LINKED", offer__isnull=False)
+                | (~Q(status="LINKED") & Q(offer__isnull=True)),
+                name="inquiry_linked_offer",
+            ),
         ]
-        indexes = [models.Index(fields=["business", "status", "updated_at"]), models.Index(fields=["channel", "status", "updated_at"])]
+        indexes = [
+            models.Index(
+                fields=["advertiser", "status", "updated_at"], name="inquiry_company_status"
+            ),
+            models.Index(fields=["channel", "status", "updated_at"]),
+        ]
 
     def __str__(self):
-        return f"{self.business} · {self.channel} · {self.get_status_display()}"
+        return f"{self.advertiser} · {self.channel} · {self.get_status_display()}"
 
 
 class SchedulePlan(models.Model):
@@ -803,7 +728,11 @@ class SchedulePlan(models.Model):
         verbose_name = "협업 일정안"
         verbose_name_plural = "협업 일정안"
         ordering = ["version"]
-        constraints = [models.UniqueConstraint(fields=["offer", "version"], name="one_schedule_plan_per_version")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["offer", "version"], name="one_schedule_plan_per_version"
+            )
+        ]
 
     @property
     def confirmed(self):
@@ -819,9 +748,16 @@ class Message(models.Model):
         CARD = "CARD", "진행 카드"
 
     offer = models.ForeignKey(
-        MatchOffer, verbose_name="협업", null=True, blank=True, on_delete=models.CASCADE, related_name="messages"
+        MatchOffer,
+        verbose_name="협업",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="messages",
     )
-    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="messages")
+    inquiry = models.ForeignKey(
+        InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="messages"
+    )
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="작성자",
@@ -848,13 +784,21 @@ class Message(models.Model):
         ordering = ["id"]
         indexes = [models.Index(fields=["offer", "id"]), models.Index(fields=["inquiry", "id"])]
         constraints = [
-            models.UniqueConstraint(fields=["inquiry", "author", "client_key"], condition=Q(client_key__gt=""), name="one_inquiry_message_client_key"),
-            models.CheckConstraint(condition=Q(offer__isnull=False, inquiry__isnull=True) | Q(offer__isnull=True, inquiry__isnull=False), name="message_one_parent"),
+            models.UniqueConstraint(
+                fields=["inquiry", "author", "client_key"],
+                condition=Q(client_key__gt=""),
+                name="one_inquiry_message_client_key",
+            ),
+            models.CheckConstraint(
+                condition=Q(offer__isnull=False, inquiry__isnull=True)
+                | Q(offer__isnull=True, inquiry__isnull=False),
+                name="message_one_parent",
+            ),
             models.UniqueConstraint(
                 fields=["offer", "author", "client_key"],
                 condition=Q(client_key__gt=""),
                 name="one_matching_message_per_client_key",
-            )
+            ),
         ]
 
 
@@ -863,9 +807,16 @@ class RoomFile(models.Model):
 
     id = models.UUIDField("파일 ID", primary_key=True, default=uuid.uuid4, editable=False)
     offer = models.ForeignKey(
-        MatchOffer, verbose_name="협업", null=True, blank=True, on_delete=models.CASCADE, related_name="files"
+        MatchOffer,
+        verbose_name="협업",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="files",
     )
-    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="files")
+    inquiry = models.ForeignKey(
+        InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="files"
+    )
     uploader = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="업로더",
@@ -893,7 +844,11 @@ class RoomFile(models.Model):
         verbose_name = "협업 첨부 자료"
         verbose_name_plural = "협업 첨부 자료"
         constraints = [
-            models.CheckConstraint(condition=Q(offer__isnull=False, inquiry__isnull=True) | Q(offer__isnull=True, inquiry__isnull=False), name="roomfile_one_parent"),
+            models.CheckConstraint(
+                condition=Q(offer__isnull=False, inquiry__isnull=True)
+                | Q(offer__isnull=True, inquiry__isnull=False),
+                name="roomfile_one_parent",
+            ),
         ]
 
 
@@ -931,12 +886,16 @@ class RoomReadCursor(models.Model):
     """참여자별 협업 대화 읽음 위치."""
 
     offer = models.ForeignKey(
-        MatchOffer, null=True, blank=True,
+        MatchOffer,
+        null=True,
+        blank=True,
         verbose_name="협업",
         on_delete=models.CASCADE,
         related_name="read_cursors",
     )
-    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="read_cursors")
+    inquiry = models.ForeignKey(
+        InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="read_cursors"
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, verbose_name="회원", on_delete=models.CASCADE
     )
@@ -951,10 +910,14 @@ class RoomReadCursor(models.Model):
         verbose_name_plural = "대화 읽음 위치"
         constraints = [
             models.UniqueConstraint(fields=["inquiry", "user"], name="one_read_cursor_per_inquiry"),
-            models.CheckConstraint(condition=Q(offer__isnull=False, inquiry__isnull=True) | Q(offer__isnull=True, inquiry__isnull=False), name="roomreadcursor_one_parent"),
+            models.CheckConstraint(
+                condition=Q(offer__isnull=False, inquiry__isnull=True)
+                | Q(offer__isnull=True, inquiry__isnull=False),
+                name="roomreadcursor_one_parent",
+            ),
             models.UniqueConstraint(
                 fields=["offer", "user"], name="one_read_cursor_per_room_member"
-            )
+            ),
         ]
 
 
@@ -1260,17 +1223,18 @@ class OperatorAlert(models.Model):
 
 
 class OperationLog(models.Model):
-    offer = models.ForeignKey(MatchOffer, null=True, blank=True, on_delete=models.PROTECT, related_name="operation_logs")
-    directory_entry = models.ForeignKey(CompanyDirectoryEntry, verbose_name="미가입 기업", null=True, blank=True, on_delete=models.PROTECT, related_name="operation_logs")
-    reason = models.TextField("작업 사유", blank=True, default="", db_default="")
-    campaign = models.ForeignKey(
-        Campaign,
-        verbose_name="매칭 요청",
+    offer = models.ForeignKey(
+        MatchOffer, null=True, blank=True, on_delete=models.PROTECT, related_name="operation_logs"
+    )
+    directory_entry = models.ForeignKey(
+        CompanyDirectoryEntry,
+        verbose_name="미가입 기업",
         null=True,
         blank=True,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="operation_logs",
     )
+    reason = models.TextField("작업 사유", blank=True, default="", db_default="")
     business = models.ForeignKey(
         BusinessAccount,
         verbose_name="광고주",
@@ -1329,19 +1293,19 @@ class Report(models.Model):
         null=True,
         blank=True,
     )
-    advertiser = models.ForeignKey(CompanyDirectoryEntry, null=True, blank=True, on_delete=models.PROTECT, related_name="reports")
-    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="reports")
+    advertiser = models.ForeignKey(
+        CompanyDirectoryEntry,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="reports",
+    )
+    inquiry = models.ForeignKey(
+        InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="reports"
+    )
     offer = models.ForeignKey(
         MatchOffer,
         verbose_name="협업",
-        null=True,
-        blank=True,
-        on_delete=models.CASCADE,
-        related_name="reports",
-    )
-    campaign = models.ForeignKey(
-        Campaign,
-        verbose_name="매칭 요청",
         null=True,
         blank=True,
         on_delete=models.CASCADE,
@@ -1360,19 +1324,25 @@ class Report(models.Model):
         verbose_name_plural = "직접 거래 신고"
         constraints = [
             models.CheckConstraint(
-                condition=Q(offer__isnull=False) | Q(campaign__isnull=False) | Q(inquiry__isnull=False),
+                condition=Q(offer__isnull=False)
+                | Q(inquiry__isnull=False)
+                | Q(advertiser__isnull=False),
                 name="report_needs_context",
             ),
-            models.UniqueConstraint(fields=["reporter", "inquiry"], condition=Q(inquiry__isnull=False), name="one_report_per_inquiry"),
+            models.UniqueConstraint(
+                fields=["reporter", "advertiser"],
+                condition=Q(advertiser__isnull=False, offer__isnull=True, inquiry__isnull=True),
+                name="one_report_per_advertiser",
+            ),
+            models.UniqueConstraint(
+                fields=["reporter", "inquiry"],
+                condition=Q(inquiry__isnull=False),
+                name="one_report_per_inquiry",
+            ),
             models.UniqueConstraint(
                 fields=["reporter", "offer"],
                 condition=Q(offer__isnull=False),
                 name="one_report_per_offer",
-            ),
-            models.UniqueConstraint(
-                fields=["reporter", "campaign"],
-                condition=Q(campaign__isnull=False),
-                name="one_report_per_campaign",
             ),
             models.CheckConstraint(
                 condition=~Q(reporter=F("reported_user")), name="report_not_self"
@@ -1408,12 +1378,8 @@ class Block(models.Model):
             models.Index(fields=["blocked_user", "user"], name="block_reverse"),
         ]
         constraints = [
-            models.UniqueConstraint(
-                fields=["user", "blocked_user"], name="one_block_per_user"
-            ),
-            models.CheckConstraint(
-                condition=~Q(user=F("blocked_user")), name="block_not_self"
-            ),
+            models.UniqueConstraint(fields=["user", "blocked_user"], name="one_block_per_user"),
+            models.CheckConstraint(condition=~Q(user=F("blocked_user")), name="block_not_self"),
         ]
 
 
@@ -1423,12 +1389,11 @@ class ChatPin(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_pins"
     )
-    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="chat_pins")
+    inquiry = models.ForeignKey(
+        InquiryThread, null=True, blank=True, on_delete=models.CASCADE, related_name="chat_pins"
+    )
     offer = models.ForeignKey(
         MatchOffer, null=True, blank=True, on_delete=models.CASCADE, related_name="chat_pins"
-    )
-    campaign = models.ForeignKey(
-        Campaign, null=True, blank=True, on_delete=models.CASCADE, related_name="chat_pins"
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -1436,11 +1401,19 @@ class ChatPin(models.Model):
         verbose_name = "고정 대화"
         verbose_name_plural = "고정 대화"
         constraints = [
-            models.UniqueConstraint(fields=["user", "inquiry"], condition=Q(inquiry__isnull=False), name="one_chat_pin_per_inquiry"),
+            models.UniqueConstraint(
+                fields=["user", "inquiry"],
+                condition=Q(inquiry__isnull=False),
+                name="one_chat_pin_per_inquiry",
+            ),
             models.CheckConstraint(
-                condition=(Q(offer__isnull=False, campaign__isnull=True, inquiry__isnull=True) | Q(offer__isnull=True, campaign__isnull=False, inquiry__isnull=True) | Q(offer__isnull=True, campaign__isnull=True, inquiry__isnull=False)),
+                condition=Q(offer__isnull=False, inquiry__isnull=True)
+                | Q(offer__isnull=True, inquiry__isnull=False),
                 name="chat_pin_one_target",
             ),
-            models.UniqueConstraint(fields=["user", "offer"], condition=Q(offer__isnull=False), name="one_chat_pin_per_offer"),
-            models.UniqueConstraint(fields=["user", "campaign"], condition=Q(campaign__isnull=False), name="one_chat_pin_per_campaign"),
+            models.UniqueConstraint(
+                fields=["user", "offer"],
+                condition=Q(offer__isnull=False),
+                name="one_chat_pin_per_offer",
+            ),
         ]

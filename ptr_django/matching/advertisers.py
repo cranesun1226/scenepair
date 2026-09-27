@@ -1,0 +1,271 @@
+"""계정 유무와 무관한 광고주 탐색과 구체적인 역제안."""
+
+import uuid
+from datetime import timedelta
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
+from django.http import HttpResponse, JsonResponse
+from django.utils import timezone
+from django.utils.http import quote_etag
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_GET, require_POST
+
+from creators.models import Channel, CreatorProfile
+from creators.views import body, require_verified_creator
+
+from .advertiser_services import approved_business, deliver_to_member, expire_pending
+from .constants import MAX_PITCHES_PER_DAY
+from .discovery import open_offer_q, parse_page
+from .models import CompanyDirectoryEntry, MatchOffer, OperationLog
+from .services import channel_participating, log
+from .views import clean_application_pitch, offer_data, surface_api
+
+
+def visible_advertisers():
+    return (
+        CompanyDirectoryEntry.objects.filter(status="PUBLISHED")
+        .filter(Q(linked_business=None) | Q(linked_business__user__is_active=True))
+        .exclude(website="")
+        .select_related("linked_business__user", "logo")
+        .defer("logo__content")
+        .prefetch_related("evidence")
+    )
+
+
+def logo_url(entry, side="creator"):
+    logo = getattr(entry, "logo", None)
+    return (
+        f"/api/{'business' if side == 'business' else 'matching'}/advertisers/{entry.pk}/logo/?v={logo.version}"
+        if logo
+        else None
+    )
+
+
+def advertiser_data(entry, side="creator"):
+    return {
+        "id": str(entry.pk),
+        "name": entry.name,
+        "website": entry.website,
+        "description": entry.description,
+        "products": entry.products,
+        "logo_url": logo_url(entry, side),
+        "eligible": not entry.linked_business_id or bool(approved_business(entry)),
+        "evidence": [
+            {
+                "source": evidence.source,
+                "source_label": evidence.get_source_display(),
+                "url": evidence.url,
+                "title": evidence.title,
+                "channel_name": evidence.channel_name,
+                "published_on": evidence.published_on,
+                "checked_on": evidence.checked_on,
+            }
+            for evidence in entry.evidence.all()
+        ],
+    }
+
+
+def mine_for(user, entries, channel_id=None):
+    query = MatchOffer.objects.filter(
+        open_offer_q(), advertiser__in=entries, channel__user=user
+    ).order_by("-created_at")
+    if channel_id:
+        query = query.filter(channel_id=channel_id)
+    found = {}
+    for offer in query:
+        found.setdefault(
+            offer.advertiser_id,
+            {
+                "offer_id": str(offer.pk),
+                "channel_id": str(offer.channel_id),
+                "status": offer.status,
+                "status_label": offer.get_status_display(),
+                "expires_at": offer.expires_at,
+            },
+        )
+    return found
+
+
+@surface_api("creator")
+@require_GET
+def list_view(request):
+    require_verified_creator(request.user)
+    limit, offset = parse_page(request.GET)
+    query = visible_advertisers().exclude(linked_business__user=request.user)
+    keyword = str(request.GET.get("keyword", "")).strip()[:120]
+    if keyword:
+        query = query.filter(
+            Q(name__icontains=keyword)
+            | Q(website__icontains=keyword)
+            | Q(description__icontains=keyword)
+            | Q(products__icontains=keyword)
+        )
+    if request.GET.get("ordering", "recent") != "recent":
+        raise ValidationError("정렬 조건을 확인해 주세요.")
+    if request.GET.get("hide_contacted") in {"1", "true"}:
+        from .inquiries import active_q
+        from .models import InquiryThread
+
+        query = query.exclude(
+            Exists(
+                MatchOffer.objects.filter(
+                    open_offer_q(), advertiser=OuterRef("pk"), channel__user=request.user
+                )
+            )
+        ).exclude(
+            Exists(
+                InquiryThread.objects.filter(
+                    active_q(), advertiser=OuterRef("pk"), channel__user=request.user
+                )
+            )
+        )
+    total = query.count()
+    entries = list(query.order_by("-published_at", "pk")[offset : offset + limit])
+    mine = mine_for(request.user, entries, request.GET.get("channel_id"))
+    from .inquiries import directory_contacts
+
+    contacts = (
+        directory_contacts(request, "creator", advertiser_ids=[entry.pk for entry in entries])
+        if entries
+        else {}
+    )
+    return JsonResponse(
+        {
+            "advertisers": [
+                {
+                    **advertiser_data(entry),
+                    "my_pitch": mine.get(entry.pk),
+                    "contact_thread": contacts.get(str(entry.pk)),
+                }
+                for entry in entries
+            ],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+    )
+
+
+@surface_api("creator")
+@require_GET
+def detail_view(request, advertiser_id):
+    require_verified_creator(request.user)
+    entry = visible_advertisers().exclude(linked_business__user=request.user).get(pk=advertiser_id)
+    mine = mine_for(request.user, [entry], request.GET.get("channel_id"))
+    return JsonResponse({"advertiser": {**advertiser_data(entry), "my_pitch": mine.get(entry.pk)}})
+
+
+def logo_view(side):
+    @surface_api(side, cache_control="private, no-cache")
+    @require_GET
+    def view(request, advertiser_id):
+        from .views import require_console_access
+
+        require_console_access(request.user, side)
+        entry = visible_advertisers().get(pk=advertiser_id)
+        logo = entry.logo
+        etag = quote_etag(str(logo.version))
+        response = (
+            HttpResponse(status=304)
+            if request.headers.get("If-None-Match") == etag
+            else HttpResponse(bytes(logo.content), content_type="image/webp")
+        )
+        response["ETag"] = etag
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    return view
+
+
+@surface_api("creator")
+@require_POST
+@sensitive_post_parameters()
+@transaction.atomic
+def pitch_view(request, advertiser_id):
+    require_verified_creator(request.user)
+    CreatorProfile.objects.select_for_update().get(user=request.user)
+    data = body(request)
+    entry = (
+        visible_advertisers()
+        .select_for_update(of=("self",))
+        .exclude(linked_business__user=request.user)
+        .get(pk=advertiser_id)
+    )
+    if entry.linked_business_id and not approved_business(entry):
+        raise ValidationError("기업 정보를 확인 중입니다. 확인 후 제안해 주세요.")
+    channel = Channel.objects.select_for_update().get(pk=data.get("channel_id"), user=request.user)
+    if channel.status != "CONNECTED" or not channel_participating(channel):
+        raise ValidationError("연결된 채널의 협업 조건을 먼저 등록해 주세요.")
+    key = str(data.get("client_key", ""))
+    try:
+        uuid.UUID(key)
+    except (ValueError, TypeError, AttributeError):
+        raise ValidationError("제안 요청 키를 확인해 주세요.") from None
+    old = MatchOffer.objects.filter(channel=channel, client_key=key).first()
+    if old:
+        if old.advertiser_id != entry.pk or old.source != "CREATOR_PITCHED":
+            raise ValidationError("다른 제안에서 사용한 요청 키입니다.")
+        return JsonResponse({"offer": offer_data(old, "creator", request.user)})
+    expire_pending(entry, channel)
+    old = MatchOffer.objects.filter(open_offer_q(), advertiser=entry, channel=channel).first()
+    if old:
+        return JsonResponse({"offer": offer_data(old, "creator", request.user), "existing": True})
+    if data.get("delivery_consent") is not True:
+        raise ValidationError("제안 정보의 기업 전달에 동의해 주세요.")
+    if (
+        OperationLog.objects.filter(
+            actor=request.user,
+            action="인플루언서 역제안 접수",
+            created_at__gt=timezone.now() - timedelta(days=1),
+        ).count()
+        >= MAX_PITCHES_PER_DAY
+    ):
+        raise ValidationError("오늘 역제안 가능한 횟수를 초과했습니다.")
+    fee, code, idea, schedule, fields = clean_application_pitch(data)
+    if not channel.collaboration.prices.filter(ppl_type=code).exists():
+        raise ValidationError("채널이 제공하는 PPL 유형을 선택해 주세요.")
+    offer = MatchOffer.objects.create(
+        advertiser=entry,
+        channel=channel,
+        status="APPLIED",
+        source="CREATOR_PITCHED",
+        creator_fee=fee,
+        ppl_type=code,
+        idea=idea,
+        available_schedule=schedule,
+        shared_fields=fields,
+        share_consented_at=timezone.now(),
+        delivery_consented_at=timezone.now(),
+        client_key=key,
+    )
+    from .inquiries import link_open_inquiry
+
+    link_open_inquiry(offer)
+    deliver_to_member(offer)
+    log(request.user, "인플루언서 역제안 접수", offer=offer)
+    from config.analytics import capture_event
+
+    capture_event(
+        request,
+        "offer_created",
+        {"source": offer.source, "advertiser_id": entry.pk, "offer_id": offer.pk, "ppl_type": code},
+    )
+    return JsonResponse({"offer": offer_data(offer, "creator", request.user)}, status=201)
+
+
+@surface_api("creator")
+@require_GET
+def legacy_company_view(request, business_id):
+    from django.http import HttpResponseRedirect
+
+    require_verified_creator(request.user)
+    entry = visible_advertisers().get(linked_business_id=business_id)
+    return HttpResponseRedirect(f"/api/matching/advertisers/{entry.pk}/")
+
+
+@surface_api("creator")
+@require_GET
+def legacy_logo_view(request, entry_id):
+    return logo_view("creator")(request, entry_id)

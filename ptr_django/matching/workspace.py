@@ -2,7 +2,7 @@
 
 from django.utils import timezone
 
-from .models import Campaign, MatchOffer, Submission
+from .models import MatchOffer, Submission
 
 SCHEDULE_FIELDS = (
     "brief_due_at",
@@ -62,107 +62,6 @@ def action(label, actor, due_at=None, key=""):
     return {"label": label, "actor": actor, "due_at": due_at, "key": key}
 
 
-def _campaign_next_action_for_flags(campaign, has_applied, has_open, has_sent):
-    if campaign.status == Campaign.Status.DRAFT:
-        return action("의뢰서 작성", "business", key="compose")
-    if campaign.status == Campaign.Status.NEEDS_INFO:
-        return action("의뢰 조건 보완", "business", key="compose")
-    if campaign.status in (Campaign.Status.CLOSED, Campaign.Status.COMPLETED):
-        return action("진행 기록 확인", "none")
-    if campaign.mode == Campaign.Mode.DIRECT:
-        if campaign.status == Campaign.Status.AGREED:
-            return action("협업 진행 확인", "none")
-        if campaign.origin == Campaign.Origin.PITCH:
-            if has_applied:
-                return action("역제안 검토", "business", key="shortlist")
-            if has_open:
-                return action("역제안 협의 진행", "none")
-            return action("역제안 종료 기록 확인", "none")
-        if has_applied:
-            return action("지원 검토", "business", key="shortlist")
-        if has_sent:
-            return action("제안 응답 대기", "none")
-        if campaign.published_at:
-            return action("지원 도착 대기", "none")
-        return action("캠페인 공개", "business", key="publish")
-    return action("포투런 진행 안내 대기", "operator", campaign.next_update_at)
-
-
-def campaign_next_action(campaign):
-    if campaign.status == Campaign.Status.DRAFT:
-        return action("의뢰서 작성", "business", key="compose")
-    if campaign.status == Campaign.Status.NEEDS_INFO:
-        return action("의뢰 조건 보완", "business", key="compose")
-    if campaign.status in (Campaign.Status.CLOSED, Campaign.Status.COMPLETED):
-        return action("진행 기록 확인", "none")
-    if campaign.mode == Campaign.Mode.DIRECT:
-        if campaign.status == Campaign.Status.AGREED:
-            return action("협업 진행 확인", "none")
-        if campaign.origin == Campaign.Origin.PITCH:
-            if campaign.offers.filter(status=MatchOffer.Status.APPLIED).exists():
-                return action("역제안 검토", "business", key="shortlist")
-            if campaign.offers.exclude(
-                status__in=["DECLINED", "WITHDRAWN", "EXPIRED"]
-            ).exists():
-                return action("역제안 협의 진행", "none")
-            return action("역제안 종료 기록 확인", "none")
-        if campaign.offers.filter(status=MatchOffer.Status.APPLIED).exists():
-            return action("지원 검토", "business", key="shortlist")
-        if campaign.offers.filter(
-            status=MatchOffer.Status.SENT, source="BUSINESS_SOURCED"
-        ).exists():
-            return action("제안 응답 대기", "none")
-        if campaign.published_at:
-            return action("지원 도착 대기", "none")
-        return action("캠페인 공개", "business", key="publish")
-    return action("포투런 진행 안내 대기", "operator", campaign.next_update_at)
-
-
-def campaign_next_action_map(campaigns):
-    """캠페인 목록의 다음 행동을 세 쿼리로 미리 계산한다. 목록 조회 전용이다."""
-    campaigns = list(campaigns)
-    direct = [
-        campaign
-        for campaign in campaigns
-        if campaign.mode == Campaign.Mode.DIRECT
-        and campaign.status
-        not in (
-            Campaign.Status.DRAFT,
-            Campaign.Status.NEEDS_INFO,
-            Campaign.Status.CLOSED,
-            Campaign.Status.COMPLETED,
-            Campaign.Status.AGREED,
-        )
-    ]
-    ids = [campaign.pk for campaign in direct]
-    applied, opened, sent = set(), set(), set()
-    if ids:
-        applied = set(
-            MatchOffer.objects.filter(campaign_id__in=ids, status="APPLIED").values_list(
-                "campaign_id", flat=True
-            )
-        )
-        opened = set(
-            MatchOffer.objects.filter(campaign_id__in=ids)
-            .exclude(status__in=["DECLINED", "WITHDRAWN", "EXPIRED"])
-            .values_list("campaign_id", flat=True)
-        )
-        sent = set(
-            MatchOffer.objects.filter(
-                campaign_id__in=ids, status="SENT", source="BUSINESS_SOURCED"
-            ).values_list("campaign_id", flat=True)
-        )
-    return {
-        campaign.pk: _campaign_next_action_for_flags(
-            campaign,
-            campaign.pk in applied,
-            campaign.pk in opened,
-            campaign.pk in sent,
-        )
-        for campaign in campaigns
-    }
-
-
 def _latest_brief(offer):
     cached = _cached_list(offer, "briefs")
     if cached is not None:
@@ -180,10 +79,22 @@ def _latest_submission(offer, kind):
 
 def offer_next_action(offer, side, effective=None, pending=None):
     """상태 전이의 주체를 하나로 요약한다. 기한은 양측 확인된 일정만 사용한다."""
-    if offer.campaign.status in (Campaign.Status.CLOSED, Campaign.Status.COMPLETED):
+    if offer.closed_at:
         return action("진행 기록 확인", "none")
-    if offer.status in (MatchOffer.Status.APPLIED, MatchOffer.Status.SENT, MatchOffer.Status.COUNTER, MatchOffer.Status.INTERESTED) and offer.expires_at <= timezone.now():
+    if (
+        offer.status
+        in (
+            MatchOffer.Status.APPLIED,
+            MatchOffer.Status.SENT,
+            MatchOffer.Status.COUNTER,
+            MatchOffer.Status.INTERESTED,
+        )
+        and offer.expires_at
+        and offer.expires_at <= timezone.now()
+    ):
         return action("진행 기록 확인", "none")
+    if not offer.advertiser.linked_business_id:
+        return action("기업 연락 진행", "operator", offer.next_update_at)
     if offer.status == MatchOffer.Status.APPLIED:
         if offer.source == "CREATOR_PITCHED":
             return action("역제안 검토", "business", offer.expires_at, "shortlist")
@@ -194,9 +105,7 @@ def offer_next_action(offer, side, effective=None, pending=None):
         return action("후보 선택", "business", offer.expires_at, "select")
     if offer.status == MatchOffer.Status.SELECTED:
         if not offer.final_terms:
-            if offer.campaign.mode == "DIRECT":
-                return action("최종 조건 제안", "business", key="propose_terms")
-            return action("최종 조건 안내 대기", "operator")
+            return action("최종 조건 제안", "business", key="propose_terms")
         if offer.business_approved_version != offer.terms_version:
             return action("최종 조건 확인", "business", key="approve_terms")
         if offer.creator_approved_version != offer.terms_version:
@@ -232,7 +141,11 @@ def offer_next_action(offer, side, effective=None, pending=None):
         return action("공개 확인", "business", due.get("publication_due_at"), "verify_live")
     settlement = getattr(offer, "settlement", None)
     if not settlement or settlement.status == "PENDING":
-        return action("외부 지급 완료 보고", "business", due.get("settlement_due_at"), "report_settlement")
+        return action(
+            "외부 지급 완료 보고", "business", due.get("settlement_due_at"), "report_settlement"
+        )
     if settlement.status == "PAID":
-        return action("외부 지급 수령 확인", "creator", due.get("settlement_due_at"), "confirm_settlement")
+        return action(
+            "외부 지급 수령 확인", "creator", due.get("settlement_due_at"), "confirm_settlement"
+        )
     return action("협업 완료 확인", "none")

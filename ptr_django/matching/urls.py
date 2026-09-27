@@ -1,15 +1,21 @@
 from django.urls import path
 
-from . import directory, inquiries, logos, views
+from . import advertisers, inquiries, logos, views
 
 urlpatterns = [
+    path("advertisers/", advertisers.list_view),
+    path("advertisers/<uuid:advertiser_id>/", advertisers.detail_view),
+    path("advertisers/<uuid:advertiser_id>/pitch/", advertisers.pitch_view),
+    path("advertisers/<uuid:advertiser_id>/logo/", advertisers.logo_view("creator")),
     path("inquiries/", inquiries.list_view("creator")),
     path("inquiries/resolve/", inquiries.resolve_view("creator")),
     path("inquiries/start/", inquiries.start_view("creator")),
     path("inquiries/<uuid:inquiry_id>/room/", inquiries.room_view("creator")),
     path("inquiries/<uuid:inquiry_id>/convert/", inquiries.convert_view("creator")),
     path("inquiries/<uuid:inquiry_id>/room/files/<uuid:file_id>/", inquiries.file_view("creator")),
-    path("inquiries/<uuid:inquiry_id>/room/messages/", inquiries.mutation_view("creator", "messages")),
+    path(
+        "inquiries/<uuid:inquiry_id>/room/messages/", inquiries.mutation_view("creator", "messages")
+    ),
     path("inquiries/<uuid:inquiry_id>/room/read/", inquiries.mutation_view("creator", "read")),
     path("inquiries/<uuid:inquiry_id>/room/files/", inquiries.mutation_view("creator", "files")),
     path("inquiries/<uuid:inquiry_id>/room/close/", inquiries.mutation_view("creator", "close")),
@@ -18,18 +24,24 @@ urlpatterns = [
     path("channels/<uuid:channel_id>/profile/save/", views.save_collaboration),
     path("channels/<uuid:channel_id>/profile/clear/", views.removed_feature_view("creator")),
     path("channels/<uuid:channel_id>/profile/visibility/", views.removed_feature_view("creator")),
-    path("channels/<uuid:channel_id>/profile/analytics-consent/revoke/", views.revoke_discovery_analytics),
+    path(
+        "channels/<uuid:channel_id>/profile/analytics-consent/revoke/",
+        views.revoke_discovery_analytics,
+    ),
     path("channels/<uuid:channel_id>/profile/preview/", views.collaboration_preview),
-    path("channels/<uuid:channel_id>/profile/clear-impact/", views.removed_feature_view("creator", ("GET",))),
-    path("discover/", views.discover_feed),
-    path("companies/", views.company_list),
-    path("company-directory/", directory.list_view),
-    path("company-directory/<uuid:entry_id>/logo/", directory.logo_view),
-    path("companies/<int:business_id>/campaigns/", views.company_campaign_list),
-    path("campaigns/<uuid:campaign_id>/", views.market_campaign_detail),
-    path("campaigns/<uuid:campaign_id>/apply/", views.apply_campaign),
-    path("companies/<int:business_id>/", views.company_directory_detail),
-    path("companies/<int:business_id>/pitch/", views.pitch_company),
+    path(
+        "channels/<uuid:channel_id>/profile/clear-impact/",
+        views.removed_feature_view("creator", ("GET",)),
+    ),
+    path("discover/", advertisers.list_view),
+    path("companies/", advertisers.list_view),
+    path("company-directory/", advertisers.list_view),
+    path("company-directory/<uuid:entry_id>/logo/", advertisers.legacy_logo_view),
+    path("companies/<int:business_id>/campaigns/", views.removed_feature_view("creator", ("GET",))),
+    path("campaigns/<uuid:campaign_id>/", views.removed_feature_view("creator", ("GET",))),
+    path("campaigns/<uuid:campaign_id>/apply/", views.removed_feature_view("creator", ("POST",))),
+    path("companies/<int:business_id>/", advertisers.legacy_company_view),
+    path("companies/<int:business_id>/pitch/", views.removed_feature_view("creator", ("POST",))),
     path("offers/", views.offers_view("creator")),
     path("chat-pins/", views.chat_pins_view("creator")),
     path("offers/<uuid:offer_id>/action/", views.offer_action_view("creator")),

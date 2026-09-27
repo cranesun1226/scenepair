@@ -51,8 +51,11 @@ def split_one(apps, user_id, notes):
     Notification = apps.get_model("matching", "Notification")
     QuickPhrase = apps.get_model("matching", "QuickPhrase")
     Message = apps.get_model("matching", "Message")
-    CampaignMessage = apps.get_model("matching", "CampaignMessage")
-    CampaignReadCursor = apps.get_model("matching", "CampaignReadCursor")
+    try:
+        CampaignMessage = apps.get_model("matching", "CampaignMessage")
+        CampaignReadCursor = apps.get_model("matching", "CampaignReadCursor")
+    except LookupError:
+        CampaignMessage = CampaignReadCursor = None
     RoomFile = apps.get_model("matching", "RoomFile")
     SchedulePlan = apps.get_model("matching", "SchedulePlan")
     Settlement = apps.get_model("matching", "Settlement")
@@ -82,29 +85,31 @@ def split_one(apps, user_id, notes):
     Notification.objects.filter(user=old, surface="business").update(user=new)
     QuickPhrase.objects.filter(user=old, surface="business").update(user=new)
     Message.objects.filter(author=old, side="business").update(author=new)
-    CampaignMessage.objects.filter(author=old, campaign__business=business).update(
-        author=new
-    )
-    CampaignReadCursor.objects.filter(
-        user=old, campaign__business=business
-    ).update(user=new)
+    if CampaignMessage is not None:
+        CampaignMessage.objects.filter(author=old, campaign__business=business).update(author=new)
+        CampaignReadCursor.objects.filter(user=old, campaign__business=business).update(user=new)
+    legacy = CampaignMessage is not None
+    offer_business = "offer__campaign__business" if legacy else "offer__advertiser__linked_business"
     for model, field in [
         (RoomFile, "uploader"),
         (SchedulePlan, "proposed_by"),
         (Settlement, "confirmed_by"),
     ]:
         # 본인 채널이 걸린 기록은 인플루언서 목소리로 보고 남긴다.
-        model.objects.filter(
-            **{field: old, "offer__campaign__business": business}
-        ).exclude(offer__channel__user=old).update(**{field: new})
-    context = Q(campaign__business=business) | Q(offer__campaign__business=business)
+        model.objects.filter(**{field: old, offer_business: business}).exclude(
+            offer__channel__user=old
+        ).update(**{field: new})
+    context = (
+        Q(campaign__business=business) | Q(offer__campaign__business=business)
+        if legacy
+        else Q(advertiser__linked_business=business)
+        | Q(offer__advertiser__linked_business=business)
+    )
     Report.objects.filter(reporter=old).filter(context).update(reporter=new)
     Report.objects.filter(reported_user=old).filter(context).update(reported_user=new)
     for block in Block.objects.filter(user=old):
         Block.objects.create(user=new, blocked_user=block.blocked_user)
-    OperationLog.objects.create(
-        business=business, actor=None, action="광고주 계정 분리"
-    )
+    OperationLog.objects.create(business=business, actor=None, action="광고주 계정 분리")
     notes.append(f"split user={old.pk} business={business.pk} new_user={new.pk}")
     return new.pk
 
@@ -139,7 +144,5 @@ def split_dual_users(apps):
         user__businessaccount__isnull=False,
         user__creatorprofile__isnull=True,
     ).update(linked=False, unlinked_at=timezone.now())
-    notes.append(
-        f"split complete: duals={len(duals)} unlinked_business_kakao={unlinked}"
-    )
+    notes.append(f"split complete: duals={len(duals)} unlinked_business_kakao={unlinked}")
     return notes

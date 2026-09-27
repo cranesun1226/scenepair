@@ -7,7 +7,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Max, Q
+from django.db.models import Count, Max, Min, Q
 from django.forms.models import BaseInlineFormSet
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
@@ -46,7 +46,7 @@ class DirectoryEntryForm(forms.ModelForm):
 
     class Meta:
         model = CompanyDirectoryEntry
-        fields = ["name", "website", "description", "internal_note"]
+        fields = ["name", "website", "description", "products", "contact", "internal_note"]
 
     def clean_logo_upload(self):
         upload = self.cleaned_data.get("logo_upload")
@@ -64,7 +64,7 @@ class EvidenceFormSet(BaseInlineFormSet):
         super().clean()
         if any(self.errors):
             return
-        if self.instance.status == "PUBLISHED":
+        if self.instance.status == "PUBLISHED" and not self.instance.linked_business_id:
             valid = [
                 form
                 for form in self.forms
@@ -81,7 +81,16 @@ class EvidenceFormSet(BaseInlineFormSet):
 class EvidenceInline(admin.StackedInline):
     model = CompanyAdvertisingEvidence
     formset = EvidenceFormSet
-    fields = ["source", "url", "checked_on", "internal_note"]
+    fields = [
+        "source",
+        "url",
+        "title",
+        "channel_name",
+        "published_on",
+        "checked_on",
+        "candidate",
+        "internal_note",
+    ]
     extra = 1
 
     def has_delete_permission(self, request, obj=None):
@@ -127,6 +136,9 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
         "website",
         "status_display",
         "last_checked_on",
+        "interest_count",
+        "uncontacted_count",
+        "next_contact",
         "business_link",
         "updated_by",
         "updated_at",
@@ -158,6 +170,7 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
                     "name",
                     "website",
                     "description",
+                    "products",
                     "logo_preview",
                     "logo_upload",
                     "remove_logo",
@@ -182,7 +195,14 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
             "운영 내부 정보",
             {
                 "description": "내부 메모와 작업 이력은 인플루언서에게 공개하지 않습니다.",
-                "fields": ["internal_note", "created_by", "updated_by", "created_at", "updated_at"],
+                "fields": [
+                    "contact",
+                    "internal_note",
+                    "created_by",
+                    "updated_by",
+                    "created_at",
+                    "updated_at",
+                ],
             },
         ),
     ]
@@ -192,7 +212,24 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
             super()
             .get_queryset(request)
             .select_related("linked_business", "created_by", "updated_by", "linked_by")
-            .annotate(_last_checked_on=Max("evidence__checked_on"))
+            .annotate(
+                _last_checked_on=Max("evidence__checked_on"),
+                _interest_count=Count(
+                    "offers",
+                    filter=Q(offers__source="CREATOR_PITCHED", offers__closed_at=None),
+                    distinct=True,
+                ),
+                _uncontacted_count=Count(
+                    "offers",
+                    filter=Q(
+                        offers__source="CREATOR_PITCHED",
+                        offers__closed_at=None,
+                        offers__delivered_at=None,
+                    ),
+                    distinct=True,
+                ),
+                _next_contact=Min("offers__next_update_at", filter=Q(offers__closed_at=None)),
+            )
         )
 
     def get_fieldsets(self, request, obj=None):
@@ -235,6 +272,18 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
     def last_checked_on(self, obj):
         return obj._last_checked_on
 
+    @admin.display(description="진행 중 역제안", ordering="_interest_count")
+    def interest_count(self, obj):
+        return obj._interest_count
+
+    @admin.display(description="미전달", ordering="_uncontacted_count")
+    def uncontacted_count(self, obj):
+        return obj._uncontacted_count
+
+    @admin.display(description="다음 연락", ordering="_next_contact")
+    def next_contact(self, obj):
+        return obj._next_contact
+
     @admin.display(description="연결된 가입 광고주")
     def business_link(self, obj):
         return admin_change_link(obj.linked_business)
@@ -261,12 +310,13 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
 
     @admin.display(description="중복·연결 후보")
     def duplicate_candidates(self, obj):
-        if not obj.website:
-            return "사이트를 입력하고 저장하면 후보를 확인할 수 있습니다."
-        host = urlsplit(obj.website).hostname
-        if not host:
-            return "—"
-        predicate = Q(website__icontains=f"://{host}") | Q(name__iexact=obj.name)
+        name = obj.name.strip()
+        host = (urlsplit(obj.website).hostname or "").lower().removeprefix("www.")
+        if not name and not host:
+            return "기업명 또는 사이트를 입력하고 저장하면 후보를 확인할 수 있습니다."
+        predicate = Q(name__icontains=name) if name else Q(pk__in=[])
+        if host:
+            predicate |= Q(website__icontains=host)
         items = list(CompanyDirectoryEntry.objects.filter(predicate).exclude(pk=obj.pk)[:8])
         items += list(BusinessAccount.objects.filter(predicate, user__is_active=True)[:8])
         if not items:
@@ -291,7 +341,7 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
         OperationLog.objects.create(
             actor=request.user,
             directory_entry=obj,
-            action="미가입 기업 수정" if change else "미가입 기업 등록",
+            action="광고주 기업 수정" if change else "광고주 기업 등록",
         )
 
     def get_urls(self):
@@ -393,7 +443,7 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
             queryset,
             action_name=name,
             title=f"기업 {labels[action]}",
-            message="저장된 기업 정보와 광고 근거를 확인해 주세요. 계정 연결 시 미가입 기업은 비공개 처리되며 가입 광고주 한 건으로 표시됩니다. 연결 해제 후에도 비공개 상태를 유지합니다.",
+            message="저장된 기업 정보와 광고 근거를 확인해 주세요. 계정 연결 시 기업 ID와 제안·대화를 유지하여 인증된 담당자에게 인계합니다. 연결 해제 후에는 비공개 상태를 유지합니다.",
             confirm_label=labels[action],
             danger=action != "publish",
             force_preview=True,

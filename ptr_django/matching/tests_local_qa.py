@@ -12,7 +12,7 @@ from django.test import Client, TestCase, override_settings
 from accounts.services import withdraw_user
 from creators.models import Channel
 
-from .models import Block, BusinessAccount, Campaign, MatchOffer, Report
+from .models import Block, BusinessAccount, CompanyDirectoryEntry, MatchOffer, Report
 
 
 @override_settings(DEBUG=True)
@@ -27,11 +27,25 @@ class LocalQaTests(TestCase):
     def test_seed_is_repeatable_and_keeps_unrelated_data(self):
         unrelated = get_user_model().objects.create_user(username="unrelated")
         self.seed()
-        self.assertEqual(BusinessAccount.objects.filter(user__username__startswith="qa-local-").count(), 2)
-        self.assertEqual(Channel.objects.filter(user__username="qa-local-creator-main").count(), 1)
-        self.assertEqual(Campaign.objects.filter(business__user__username="qa-local-business-main").count(), 20)
-        self.assertEqual(MatchOffer.objects.filter(campaign__business__user__username="qa-local-business-main").count(), 17)
-        self.assertEqual(set(MatchOffer.objects.values_list("status", flat=True)), set(MatchOffer.Status.values))
+        self.assertEqual(
+            BusinessAccount.objects.filter(user__username__startswith="qa-local-").count(), 2
+        )
+        self.assertEqual(Channel.objects.filter(user__username="qa-local-creator-main").count(), 16)
+        self.assertEqual(
+            CompanyDirectoryEntry.objects.filter(
+                linked_business__user__username="qa-local-business-main"
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            MatchOffer.objects.filter(
+                advertiser__linked_business__user__username="qa-local-business-main"
+            ).count(),
+            17,
+        )
+        self.assertEqual(
+            set(MatchOffer.objects.values_list("status", flat=True)), set(MatchOffer.Status.values)
+        )
         self.assertEqual(Report.objects.filter(status="PENDING").count(), 1)
         self.assertEqual(Block.objects.filter(user__username="qa-local-creator-main").count(), 0)
         self.assertEqual(
@@ -40,9 +54,22 @@ class LocalQaTests(TestCase):
         )
         self.seed()
         self.assertTrue(get_user_model().objects.filter(pk=unrelated.pk).exists())
-        self.assertEqual(Campaign.objects.filter(business__user__username="qa-local-business-main").count(), 20)
-        self.assertTrue(get_user_model().objects.get(username="qa-local-operator-manager").has_perm("matching.change_campaign"))
-        self.assertFalse(get_user_model().objects.get(username="qa-local-operator-viewer").has_perm("matching.change_campaign"))
+        self.assertEqual(
+            CompanyDirectoryEntry.objects.filter(
+                linked_business__user__username="qa-local-business-main"
+            ).count(),
+            1,
+        )
+        self.assertTrue(
+            get_user_model()
+            .objects.get(username="qa-local-operator-manager")
+            .has_perm("matching.change_matchoffer")
+        )
+        self.assertFalse(
+            get_user_model()
+            .objects.get(username="qa-local-operator-viewer")
+            .has_perm("matching.change_matchoffer")
+        )
 
     def test_login_and_role_surfaces(self):
         self.seed()
@@ -62,13 +89,15 @@ class LocalQaTests(TestCase):
         business = Client(HTTP_HOST="localhost:3200")
         response = business.post(
             "/api/business/auth/login/",
-            data='{"email":"qa-local-business-main@example.test","password":"' + self.password + '"}',
+            data='{"email":"qa-local-business-main@example.test","password":"'
+            + self.password
+            + '"}',
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 200)
         self.assertIsNotNone(business.get("/api/business/auth/me/").json()["business"])
         self.assertGreaterEqual(business.get("/api/business/creators/").json()["total"], 1)
-        self.assertEqual(business.get("/api/business/campaigns/").status_code, 200)
+        self.assertEqual(business.get("/api/business/offers/").status_code, 200)
 
         operator = Client(HTTP_HOST="localhost:8100")
         operator.force_login(get_user_model().objects.get(username="qa-local-operator-manager"))
@@ -78,7 +107,9 @@ class LocalQaTests(TestCase):
         for _ in range(2):
             self.seed()
             for browser in ("chrome", "webkit"):
-                user = get_user_model().objects.get(username=f"qa-local-creator-onboarding-{browser}")
+                user = get_user_model().objects.get(
+                    username=f"qa-local-creator-onboarding-{browser}"
+                )
                 client = Client(HTTP_HOST="localhost:3100")
                 client.force_login(user)
                 session = client.get("/api/auth/me/").json()
@@ -94,7 +125,9 @@ class LocalQaTests(TestCase):
                 call_command("seed_local_qa", stdout=io.StringIO())
         self.assertEqual(Client(HTTP_HOST="localhost:3200").get("/api/qa/login/").status_code, 404)
         with override_settings(DEBUG=False):
-            self.assertEqual(Client(HTTP_HOST="localhost:3100").get("/api/qa/login/").status_code, 404)
+            self.assertEqual(
+                Client(HTTP_HOST="localhost:3100").get("/api/qa/login/").status_code, 404
+            )
             with patch.dict("os.environ", {"QA_ACCOUNT_PASSWORD": self.password}):
                 with self.assertRaises(CommandError):
                     call_command("seed_local_qa", stdout=io.StringIO())

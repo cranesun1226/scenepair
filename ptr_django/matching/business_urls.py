@@ -2,16 +2,20 @@ from django.urls import path
 
 from accounts import views as accounts
 
-from . import business_auth, inquiries, logos, views
+from . import advertisers, business_auth, inquiries, logos, views
 
 urlpatterns = [
+    path("advertisers/<uuid:advertiser_id>/logo/", advertisers.logo_view("business")),
     path("inquiries/", inquiries.list_view("business")),
     path("inquiries/resolve/", inquiries.resolve_view("business")),
     path("inquiries/start/", inquiries.start_view("business")),
     path("inquiries/<uuid:inquiry_id>/room/", inquiries.room_view("business")),
     path("inquiries/<uuid:inquiry_id>/convert/", inquiries.convert_view("business")),
     path("inquiries/<uuid:inquiry_id>/room/files/<uuid:file_id>/", inquiries.file_view("business")),
-    path("inquiries/<uuid:inquiry_id>/room/messages/", inquiries.mutation_view("business", "messages")),
+    path(
+        "inquiries/<uuid:inquiry_id>/room/messages/",
+        inquiries.mutation_view("business", "messages"),
+    ),
     path("inquiries/<uuid:inquiry_id>/room/read/", inquiries.mutation_view("business", "read")),
     path("inquiries/<uuid:inquiry_id>/room/files/", inquiries.mutation_view("business", "files")),
     path("inquiries/<uuid:inquiry_id>/room/close/", inquiries.mutation_view("business", "close")),
@@ -34,15 +38,21 @@ urlpatterns = [
     path("profile/", views.save_business),
     path("waitlist/", views.submit_waitlist),
     path("onboarding/complete/", views.start_business),
-    path("campaigns/", views.campaigns),
-    path("campaigns/options/", views.campaign_options),
-    path("campaigns/save/", views.save_campaign),
-    path("campaigns/<uuid:campaign_id>/save/", views.save_campaign),
-    path("campaigns/<uuid:campaign_id>/close/", views.close_campaign),
+    path("campaigns/", views.removed_feature_view("business", ("GET",))),
+    path("campaigns/options/", views.removed_feature_view("business", ("GET",))),
+    path("campaigns/save/", views.removed_feature_view("business", ("POST",))),
+    path("campaigns/<uuid:campaign_id>/save/", views.removed_feature_view("business", ("POST",))),
+    path("campaigns/<uuid:campaign_id>/close/", views.removed_feature_view("business", ("POST",))),
     path("campaigns/<uuid:campaign_id>/publish/", views.removed_feature_view("business")),
-    path("campaigns/<uuid:campaign_id>/consultation/", views.campaign_consultation),
-    path("campaigns/<uuid:campaign_id>/consultation/messages/", views.campaign_consultation_message),
-    path("campaigns/<uuid:campaign_id>/consultation/read/", views.campaign_consultation_read),
+    path(
+        "campaigns/<uuid:campaign_id>/consultation/",
+        views.removed_feature_view("business", ("GET",)),
+    ),
+    path(
+        "campaigns/<uuid:campaign_id>/consultation/messages/",
+        views.removed_feature_view("business"),
+    ),
+    path("campaigns/<uuid:campaign_id>/consultation/read/", views.removed_feature_view("business")),
     path("creators/", views.creator_directory),
     path("creator-channels/", views.creator_channel_directory),
     path("creators/<uuid:channel_id>/", views.creator_directory_detail),

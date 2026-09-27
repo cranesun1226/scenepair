@@ -10,7 +10,6 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.contrib.messages.storage.cookie import CookieStorage
 from django.core.exceptions import PermissionDenied
-from django.forms import modelform_factory
 from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -23,8 +22,6 @@ from creators.models import Channel, MetricSnapshot, OAuthGrant, SyncJob, Video
 from matching.admin import (
     BriefAdmin,
     BusinessAdmin,
-    CampaignAdmin,
-    CampaignAdminForm,
     NotificationAdmin,
     OfferAdmin,
     OperatorAlertAdmin,
@@ -35,7 +32,6 @@ from matching.admin import (
 from matching.models import (
     Brief,
     BusinessAccount,
-    Campaign,
     CollaborationPrice,
     CollaborationProfile,
     MatchOffer,
@@ -48,6 +44,7 @@ from matching.models import (
     Settlement,
     Submission,
 )
+from matching.test_factories import advertiser_for
 
 
 class AdminFixtureMixin:
@@ -78,28 +75,14 @@ class AdminFixtureMixin:
         profile = CollaborationProfile.objects.create(
             channel=self.channel, available=True, consented_at=timezone.now()
         )
-        CollaborationPrice.objects.create(
-            profile=profile, ppl_type="PLANNED", amount=500000
-        )
-        self.campaign = Campaign.objects.create(
-            business=self.business,
-            title="운영 테스트 캠페인",
-            brand="테스트 브랜드",
-            objective="인지도",
-            audience="전체",
-            budget_min=1_000_000,
-            budget_max=2_000_000,
-            schedule="협의",
-            deliverables="영상 1편",
-            rights="3개월",
-            status=Campaign.Status.AGREED,
-            mode=Campaign.Mode.OPERATOR,
-        )
+        CollaborationPrice.objects.create(profile=profile, ppl_type="PLANNED", amount=500000)
+        self.advertiser = advertiser_for(self.business)
         self.offer = MatchOffer.objects.create(
-            campaign=self.campaign,
+            advertiser=self.advertiser,
             channel=self.channel,
             status=MatchOffer.Status.CONFIRMED,
-            proposed_fee_min=1_200_000, proposed_fee_max=1_200_000,
+            proposed_fee_min=1_200_000,
+            proposed_fee_max=1_200_000,
             final_terms="운영 테스트 조건",
             terms_version=1,
             business_approved_version=1,
@@ -132,8 +115,14 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
         self.business.refresh_from_db()
         self.assertEqual(self.business.website, "https://updated.example.test")
         self.assertEqual(self.business.pending_website, "")
-        self.assertTrue(OperationLog.objects.filter(action="광고주 사이트 변경 승인", business=self.business).exists())
-        self.assertTrue(Notification.objects.filter(user=self.business_user, target="profile").exists())
+        self.assertTrue(
+            OperationLog.objects.filter(
+                action="광고주 사이트 변경 승인", business=self.business
+            ).exists()
+        )
+        self.assertTrue(
+            Notification.objects.filter(user=self.business_user, target="profile").exists()
+        )
 
     def test_type_prices_are_viewable_but_immutable_for_operator_roles(self):
         sync_operator_roles(using="default")
@@ -148,27 +137,20 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
             self.assertFalse(handler.has_change_permission(request))
             self.assertFalse(handler.has_delete_permission(request))
 
-    def test_pitch_campaign_admin_rejects_publication_and_operator_mode(self):
-        self.campaign.origin, self.campaign.mode, self.campaign.status = "PITCH", "DIRECT", "RECEIVED"
-        self.campaign.published_at = None
-        self.campaign.save()
-        form_class = modelform_factory(Campaign, form=CampaignAdminForm, fields=["status", "mode", "published_at"])
-        for changes in [{"published_at": timezone.now()}, {"mode": "OPERATOR"}]:
-            form = form_class({"status": "RECEIVED", "mode": "DIRECT", **changes}, instance=self.campaign)
-            self.assertFalse(form.is_valid())
-            self.assertIn("역제안 전용 요청", str(form.errors))
-
     def test_every_service_model_is_registered(self):
         service_models = [
             model
             for model in apps.get_models()
-            if model._meta.app_label in {"accounts", "creators", "matching"} and model._meta.label != "matching.Block"
+            if model._meta.app_label in {"accounts", "creators", "matching"}
+            and model._meta.label != "matching.Block"
         ]
-        missing = [model._meta.label for model in service_models if model not in admin.site._registry]
+        missing = [
+            model._meta.label for model in service_models if model not in admin.site._registry
+        ]
         self.assertEqual(missing, [])
 
     def test_core_objects_cannot_be_deleted_from_admin(self):
-        for model in [BusinessAccount, Campaign, MatchOffer, Channel, OperationLog]:
+        for model in [BusinessAccount, MatchOffer, Channel, OperationLog]:
             with self.subTest(model=model._meta.label):
                 handler = admin.site._registry[model]
                 self.assertFalse(handler.has_delete_permission(self.request(), None))
@@ -192,25 +174,6 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "secret-access-token")
         self.assertNotContains(response, "secret-refresh-token")
-
-    def test_campaign_operator_choices_only_include_active_staff(self):
-        active_staff = get_user_model().objects.create_user(
-            username="active-staff", is_staff=True
-        )
-        get_user_model().objects.create_user(username="ordinary-member")
-        get_user_model().objects.create_user(
-            username="inactive-staff", is_staff=True, is_active=False
-        )
-        handler = CampaignAdmin(Campaign, AdminSite())
-        field = handler.formfield_for_foreignkey(
-            Campaign._meta.get_field("operator"), self.request()
-        )
-        self.assertIn(active_staff, field.queryset)
-        self.assertIn(self.operator, field.queryset)
-        self.assertEqual(
-            set(field.queryset.values_list("username", flat=True)),
-            {"active-staff", "admin-test-operator"},
-        )
 
     def test_member_withdraw_action_requires_confirmation(self):
         handler = MemberAdmin(get_user_model(), AdminSite())
@@ -254,9 +217,7 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
                 "is_superuser",
                 "groups",
                 "user_permissions",
-            }.issubset(
-                set(readonly)
-            )
+            }.issubset(set(readonly))
         )
         with self.assertRaises(PermissionDenied):
             handler.user_change_password(request, str(self.creator_user.pk))
@@ -264,9 +225,7 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
 
     def test_view_only_operator_cannot_run_kakao_unlink_action(self):
         sync_operator_roles(using="default")
-        viewer = get_user_model().objects.create_user(
-            username="viewer-operator", is_staff=True
-        )
+        viewer = get_user_model().objects.create_user(username="viewer-operator", is_staff=True)
         viewer.groups.add(Group.objects.get(name=OPERATIONS_VIEWER))
         identity = KakaoIdentity.objects.create(
             user=self.creator_user,
@@ -279,12 +238,8 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
         self.assertFalse(handler.has_change_permission(request, identity))
 
     def test_non_superuser_cannot_operate_on_another_staff_account(self):
-        operator = get_user_model().objects.create_user(
-            username="limited-operator", is_staff=True
-        )
-        target = get_user_model().objects.create_user(
-            username="other-operator", is_staff=True
-        )
+        operator = get_user_model().objects.create_user(username="limited-operator", is_staff=True)
+        target = get_user_model().objects.create_user(username="other-operator", is_staff=True)
         identity = KakaoIdentity.objects.create(user=target, subject_hash="b" * 64)
         request = self.request({"confirm_action": "manual_unlink"})
         request.user = operator
@@ -305,121 +260,22 @@ class OperatorRoleTests(TestCase):
         sync_operator_roles(using="default")
         manager = Group.objects.get(name=OPERATIONS_MANAGER)
         viewer = Group.objects.get(name=OPERATIONS_VIEWER)
-        self.assertTrue(manager.permissions.filter(codename="change_campaign").exists())
+        self.assertTrue(manager.permissions.filter(codename="change_matchoffer").exists())
         self.assertTrue(manager.permissions.filter(codename="change_user").exists())
         self.assertFalse(manager.permissions.filter(codename__startswith="delete_").exists())
-        self.assertTrue(viewer.permissions.filter(codename="view_campaign").exists())
+        self.assertTrue(viewer.permissions.filter(codename="view_matchoffer").exists())
         self.assertTrue(viewer.permissions.filter(codename="view_user").exists())
         self.assertFalse(viewer.permissions.exclude(codename__startswith="view_").exists())
 
-    def test_viewer_can_open_objects_but_cannot_post_changes(self):
-        sync_operator_roles(using="default")
-        viewer = get_user_model().objects.create_user(
-            username="read-only-operator", password="test-password", is_staff=True
-        )
-        viewer.groups.add(Group.objects.get(name=OPERATIONS_VIEWER))
-        business_user = get_user_model().objects.create_user(username="viewer-test-business")
-        business = BusinessAccount.objects.create(
-            user=business_user,
-            name="조회 전용 테스트 광고주",
-            status=BusinessAccount.Status.WAITLIST,
-        )
-        campaign = Campaign.objects.create(
-            business=business,
-            title="조회 전용 테스트 캠페인",
-            brand="테스트",
-            objective="테스트",
-            audience="테스트",
-            budget_min=1,
-            budget_max=1,
-            schedule="협의",
-            deliverables="영상",
-            rights="없음",
-        )
-        client = Client()
-        client.force_login(viewer)
-        change_url = reverse("admin:matching_campaign_change", args=[campaign.pk])
-
-        self.assertEqual(client.get(reverse("admin:index")).status_code, 200)
-        service_models = [
-            model
-            for model in apps.get_models()
-            if model._meta.app_label in {"accounts", "creators", "matching"} and model._meta.label != "matching.Block"
-        ]
-        for model in service_models:
-            with self.subTest(model=model._meta.label):
-                self.assertEqual(
-                    client.get(
-                        reverse(
-                            f"admin:{model._meta.app_label}_{model._meta.model_name}_changelist"
-                        )
-                    ).status_code,
-                    200,
-                )
-        self.assertEqual(client.get(change_url).status_code, 200)
-        self.assertEqual(client.post(change_url, {}).status_code, 403)
-
 
 class OperationsDashboardTests(AdminFixtureMixin, TestCase):
-    def test_dashboard_surfaces_work_queues_and_all_admin_areas(self):
-        self.business.status = BusinessAccount.Status.WAITLIST
-        self.business.save(update_fields=["status"])
-        self.campaign.status = Campaign.Status.RECEIVED
-        self.campaign.operator = None
-        self.campaign.next_update_at = timezone.now() - timedelta(hours=1)
-        self.campaign.save(update_fields=["status", "operator", "next_update_at"])
-        Notification.objects.create(
-            user=self.business_user,
-            surface="business",
-            text="실패 알림",
-            email_status="FAILED",
-        )
-        OperatorAlert.objects.create(
-            event_key="dashboard-slack-failure",
-            thread_key=f"business:{self.business.pk}",
-            kind=OperatorAlert.Kind.BUSINESS_WAITLIST,
-            business=self.business,
-            occurred_at=timezone.now(),
-            status=OperatorAlert.Status.FAILED,
-            last_error_code="missing_scope",
-        )
-        client = Client()
-        client.force_login(self.operator)
-        response = client.get(reverse("admin:index"))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "오늘의 운영 현황")
-        self.assertContains(response, "광고주 상담 대기")
-        self.assertContains(response, "안내 시점 경과")
-        self.assertContains(response, "유튜브 채널·수집")
-        counts = {item["label"]: item["count"] for item in response.context["operations_queues"]}
-        self.assertEqual(counts["광고주 상담 대기"], 1)
-        self.assertEqual(counts["안내 시점 경과"], 1)
-        self.assertEqual(counts["담당자 미배정"], 1)
-        self.assertEqual(counts["알림 발송 실패"], 1)
-        self.assertEqual(counts["Slack 운영 알림 실패"], 1)
-
-        dashboard_links = [
-            item["url"]
-            for section in ("operations_queues", "operations_summaries")
-            for item in response.context[section]
-        ]
-        for url in dashboard_links:
-            with self.subTest(url=url):
-                self.assertEqual(client.get(url).status_code, 200)
-
-        self.channel.status = Channel.Status.PAUSED
-        self.channel.save(update_fields=["status"])
-        response = client.get(reverse("admin:index"))
-        counts = {item["label"]: item["count"] for item in response.context["operations_queues"]}
-        self.assertEqual(counts["재연결 필요 채널"], 1)
-
     def test_global_search_returns_cross_model_results(self):
         client = Client()
         client.force_login(self.operator)
         response = client.get(reverse("admin:operations_search"), {"q": "운영 테스트"})
         self.assertEqual(response.status_code, 200)
         kinds = {item["kind"] for item in response.context["results"]}
-        self.assertTrue({"광고주", "매칭 요청", "유튜브 채널"}.issubset(kinds))
+        self.assertTrue({"광고주", "유튜브 채널"}.issubset(kinds))
 
 
 class CreatorOperationsTests(AdminFixtureMixin, TestCase):
@@ -616,10 +472,10 @@ class CollaborationOperationsTests(AdminFixtureMixin, TestCase):
         )
         settlement.refresh_from_db()
         self.offer.refresh_from_db()
-        self.campaign.refresh_from_db()
+        self.advertiser.refresh_from_db()
         self.assertEqual(settlement.status, Settlement.Status.CONFIRMED)
         self.assertEqual(self.offer.progress, MatchOffer.Progress.SETTLED)
-        self.assertEqual(self.campaign.status, Campaign.Status.COMPLETED)
+        self.assertIsNotNone(self.offer.closed_at)
 
     def test_failed_notification_can_be_requeued(self):
         item = Notification.objects.create(

@@ -32,17 +32,32 @@ from .workspace import SCHEDULE_FIELDS, current_schedule_plans
 
 CHAT_STATUSES = {"INTERESTED", "SELECTED", "CONFIRMED"}
 PRE_CHAT_STATUSES = {"APPLIED", "SENT", "COUNTER"}
-DONE_CAMPAIGNS = {"CLOSED", "COMPLETED"}
 MESSAGE_LIMIT = 3000
 LIVE_CHECKS = {"paid_promotion", "description_tag", "pinned_comment", "link_works"}
 COMMENT_KINDS = {choice for choice, _ in ReviewComment.Kind.choices}
 FILE_LIMIT = 10 * 1024 * 1024
-FILE_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".hwp", ".docx", ".pptx", ".xlsx", ".zip"}
+FILE_EXTENSIONS = {
+    ".pdf",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".txt",
+    ".hwp",
+    ".docx",
+    ".pptx",
+    ".xlsx",
+    ".zip",
+}
 OFFICE_EXTENSIONS = {".docx", ".pptx", ".xlsx", ".zip"}
 PHRASE_LIMIT = 10
 YOUTUBE_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
-PHONE_NUMBER = re.compile(r"(?<!\d)(?:01[016789]|\+82[\s.-]?1[016789])[\s.-]?\d{3,4}[\s.-]?\d{4}(?!\d)")
-MESSENGER_CONTACT = re.compile(r"(?:카톡|카카오톡|텔레그램|라인)\s*(?:아이디|id)|(?:https?://)?(?:open\.kakao\.com|t\.me|line\.me)/", re.I)
+PHONE_NUMBER = re.compile(
+    r"(?<!\d)(?:01[016789]|\+82[\s.-]?1[016789])[\s.-]?\d{3,4}[\s.-]?\d{4}(?!\d)"
+)
+MESSENGER_CONTACT = re.compile(
+    r"(?:카톡|카카오톡|텔레그램|라인)\s*(?:아이디|id)|(?:https?://)?(?:open\.kakao\.com|t\.me|line\.me)/",
+    re.I,
+)
 OFF_PLATFORM_KEYWORDS = ("카톡 아이디", "카카오톡 아이디", "텔레그램 아이디", "라인 아이디")
 OFF_PLATFORM_LATIN = ("telegram", "kakaotalk")
 
@@ -67,12 +82,13 @@ def room_parent(offer):
 
 
 def room_open(offer):
-    """대화·진행 기록을 남길 수 있는 제안인지 확인한다."""
     if isinstance(offer, InquiryThread):
-        return offer.status == "OPEN" and (offer.replied_at is not None or offer.expires_at > timezone.now()) and (not offer.campaign_id or offer.campaign.status not in DONE_CAMPAIGNS)
-    return (
-        offer.status in CHAT_STATUSES or offer.status in PRE_CHAT_STATUSES
-    ) and offer.campaign.status not in DONE_CAMPAIGNS
+        return offer.status == "OPEN" and (
+            offer.replied_at is not None
+            or offer.expires_at is None
+            or offer.expires_at > timezone.now()
+        )
+    return offer.closed_at is None and offer.status in CHAT_STATUSES | PRE_CHAT_STATUSES
 
 
 def send_block_reason(offer, side):
@@ -80,28 +96,40 @@ def send_block_reason(offer, side):
     if not room_open(offer):
         return "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."
     if isinstance(offer, InquiryThread):
-        if offer.replied_at is None and offer.messages.filter(kind=Message.Kind.TEXT, side=side).exists():
+        if (
+            offer.replied_at is None
+            and offer.messages.filter(kind=Message.Kind.TEXT, side=side).exists()
+        ):
             return "상대방이 답장하면 대화를 이어갈 수 있습니다."
         return ""
     if offer.status in PRE_CHAT_STATUSES and offer.source != "CREATOR_PITCHED":
         peer = "creator" if side == "business" else "business"
-        if offer.messages.filter(kind=Message.Kind.TEXT, side=side).exists() and not offer.messages.filter(kind=Message.Kind.TEXT, side=peer).exists():
+        if (
+            offer.messages.filter(kind=Message.Kind.TEXT, side=side).exists()
+            and not offer.messages.filter(kind=Message.Kind.TEXT, side=peer).exists()
+        ):
             return "상대방이 답장하면 대화를 이어갈 수 있습니다."
     return ""
 
 
 def counterparts(offer):
-    return [
-        ((offer.business if isinstance(offer, InquiryThread) else offer.campaign.business).user, "business"),
-        (offer.channel.user, "creator"),
-    ]
+    business = offer.advertiser.linked_business
+    result = [(offer.channel.user, "creator")]
+    if business and business.verified and business.user.is_active:
+        result.append((business.user, "business"))
+    return result
 
 
 def notify_room(offer, exclude=None, text="협업 대화에 새 소식이 있습니다."):
     for user, surface in counterparts(offer):
         if exclude is not None and user.pk == exclude.pk:
             continue
-        notify(user, surface, text, target=f"{'inquiry' if isinstance(offer, InquiryThread) else 'offer'}:{offer.pk}")
+        notify(
+            user,
+            surface,
+            text,
+            target=f"{'inquiry' if isinstance(offer, InquiryThread) else 'offer'}:{offer.pk}",
+        )
 
 
 def post_message(offer, author, side, text, client_key="", files=None):
@@ -121,16 +149,16 @@ def post_message(offer, author, side, text, client_key="", files=None):
     # 재시도 중복은 위에서 걸러지므로 새로 쓰는 메시지만 분당 상한을 센다.
     minute_ago = timezone.now() - timedelta(minutes=1)
     if (
-        Message.objects.filter(**room_parent(offer), author=author, created_at__gt=minute_ago).count()
+        Message.objects.filter(
+            **room_parent(offer), author=author, created_at__gt=minute_ago
+        ).count()
         >= MAX_MESSAGES_PER_MINUTE
     ):
         raise ValidationError("메시지를 잠시 후 다시 보내 주세요.")
     blocked = send_block_reason(offer, side)
     if blocked:
         raise ValidationError(blocked)
-    payload = (
-        {"files": [file_data(item) for item in files]} if files else {}
-    )
+    payload = {"files": [file_data(item) for item in files]} if files else {}
     try:
         # 세이브포인트로 제한해 상위 원자 블록 안에서도 중복 재시도를 안전하게 되돌린다.
         with transaction.atomic():
@@ -161,6 +189,9 @@ def post_message(offer, author, side, text, client_key="", files=None):
         if author.pk != offer.started_by_id and offer.replied_at is None:
             offer.replied_at = timezone.now()
         offer.save(update_fields=["replied_at", "updated_at"])
+    elif side == "business" and offer.responded_at is None:
+        offer.responded_at = timezone.now()
+        offer.save(update_fields=["responded_at", "updated_at"])
     notify_room(offer, exclude=author, text="협업 대화에 새 메시지가 도착했습니다.")
     return message, True
 
@@ -229,9 +260,8 @@ def attach_files(offer, user, file_ids):
     if len(set(ids)) > 5:
         raise ValidationError("메시지당 파일은 5개까지 첨부할 수 있습니다.")
     files = list(RoomFile.objects.filter(**room_parent(offer), pk__in=set(ids)))
-    if (
-        len(files) != len(set(ids))
-        or any(item.uploader_id != user.pk or item.message_id for item in files)
+    if len(files) != len(set(ids)) or any(
+        item.uploader_id != user.pk or item.message_id for item in files
     ):
         raise ValidationError("첨부할 수 없는 파일이 포함되어 있습니다.")
     return files
@@ -313,7 +343,10 @@ def propose_schedule_plan(offer, user, side, data):
     except IntegrityError:
         raise ValidationError("일정안을 다시 제안해 주세요.") from None
     who = "광고주" if side == "business" else "인플루언서"
-    record(offer, f"{who}가 협업 일정안 v{plan.version}을 제안했습니다. 양측 확인 후 기한이 확정됩니다.")
+    record(
+        offer,
+        f"{who}가 협업 일정안 v{plan.version}을 제안했습니다. 양측 확인 후 기한이 확정됩니다.",
+    )
     return plan
 
 
@@ -365,6 +398,9 @@ def latest_brief(offer):
 
 def share_brief(offer, user, side, data):
     """광고주·운영자가 제작 가이드 새 버전을 전달한다."""
+    from .advertiser_services import require_collaboration_member
+
+    require_collaboration_member(offer)
     if offer.progress in [
         MatchOffer.Progress.SCHEDULED,
         MatchOffer.Progress.LIVE,
@@ -462,15 +498,11 @@ def review_submission(offer, user, side, data):
     if not isinstance(comments, list) or len(comments) > 50:
         raise ValidationError("검수 의견은 50개까지 등록할 수 있습니다.")
     submission.status = (
-        Submission.Status.APPROVED
-        if decision == "approve"
-        else Submission.Status.CHANGES_REQUESTED
+        Submission.Status.APPROVED if decision == "approve" else Submission.Status.CHANGES_REQUESTED
     )
     submission.review_note = note
     submission.reviewed_by, submission.reviewed_at = user, timezone.now()
-    submission.save(
-        update_fields=["status", "review_note", "reviewed_by", "reviewed_at"]
-    )
+    submission.save(update_fields=["status", "review_note", "reviewed_by", "reviewed_at"])
     for item in comments:
         if not isinstance(item, dict):
             raise ValidationError("검수 의견 형식을 확인해 주세요.")
@@ -479,9 +511,7 @@ def review_submission(offer, user, side, data):
         kind = str(item.get("kind", "REQUIRED")).upper()
         if not text or len(text) > 1000 or kind not in COMMENT_KINDS:
             raise ValidationError("검수 의견 내용을 확인해 주세요.")
-        if seconds is not None and (
-            not isinstance(seconds, int) or seconds < 0 or seconds > 86400
-        ):
+        if seconds is not None and (not isinstance(seconds, int) or seconds < 0 or seconds > 86400):
             raise ValidationError("타임코드는 영상 내 초 단위로 입력해 주세요.")
         ReviewComment.objects.create(
             submission=submission,
@@ -504,9 +534,9 @@ def review_submission(offer, user, side, data):
             kind=Submission.Kind.DRAFT, status=Submission.Status.CHANGES_REQUESTED
         ).count()
         summary = "수정이 요청되었습니다."
-        if submission.kind == Submission.Kind.DRAFT and requested > offer.campaign.revisions:
+        if submission.kind == Submission.Kind.DRAFT and requested > offer.revisions:
             summary += (
-                f" 약속된 수정 횟수({offer.campaign.revisions}회)를 넘긴 요청입니다. "
+                f" 약속된 수정 횟수({offer.revisions}회)를 넘긴 요청입니다. "
                 "추가 비용·범위를 포투런과 협의해 주세요."
             )
     set_progress(offer, progress)
@@ -618,9 +648,7 @@ def verify_live(offer, user, side, data):
 def report_settlement(offer, user, side, data):
     """광고주·운영자가 외부 지급 완료를 보고한다. 공개 확인이 끝난 협업만 가능하다."""
     publication = getattr(offer, "publication", None)
-    if offer.progress != MatchOffer.Progress.LIVE or not (
-        publication and publication.confirmed_at
-    ):
+    if offer.progress != MatchOffer.Progress.LIVE or not (publication and publication.confirmed_at):
         raise ValidationError("공개 확인이 완료된 협업만 정산을 기록할 수 있습니다.")
     settlement, _ = Settlement.objects.get_or_create(offer=offer)
     if settlement.status != Settlement.Status.PENDING:
@@ -648,11 +676,7 @@ def report_settlement(offer, user, side, data):
         user,
         side,
         "settlement_report",
-        (
-            f"{amount:,}원 지급이 보고되었습니다."
-            if amount
-            else "지급 완료가 보고되었습니다."
-        )
+        (f"{amount:,}원 지급이 보고되었습니다." if amount else "지급 완료가 보고되었습니다.")
         + " 인플루언서가 수령을 확인하면 협업이 완료됩니다.",
         {"amount": amount},
     )
@@ -668,11 +692,8 @@ def confirm_settlement(offer, user, side, data):
     settlement.confirmed_by, settlement.confirmed_at = user, timezone.now()
     settlement.save(update_fields=["status", "confirmed_by", "confirmed_at"])
     set_progress(offer, MatchOffer.Progress.SETTLED)
-    campaign = offer.campaign
-    campaign.status = "COMPLETED"
-    campaign.public_note = "콘텐츠 공개와 지급 확인이 완료되어 협업이 종료되었습니다."
-    campaign.next_update_at = None
-    campaign.save(update_fields=["status", "public_note", "next_update_at"])
+    offer.next_update_at = None
+    offer.save(update_fields=["next_update_at", "updated_at"])
     record(offer, "인플루언서가 지급 수령을 확인했습니다. 이번 협업이 완료되었습니다.")
     return settlement
 
@@ -697,14 +718,21 @@ def apply_action(offer, user, side, action, data):
     allowed, handler = ACTIONS[action]
     if side not in allowed:
         raise ValidationError("현재 역할에서는 사용할 수 없는 작업입니다.")
-    if offer.status != "CONFIRMED" or offer.campaign.status in DONE_CAMPAIGNS:
+    if offer.status != "CONFIRMED" or offer.closed_at is not None:
         raise ValidationError("최종 조건이 확정된 협업에서만 진행할 수 있습니다.")
+    from .advertiser_services import require_collaboration_member
+
+    require_collaboration_member(offer)
     return handler(offer, user, side, data)
 
 
 def available_actions(offer, side):
     """현재 단계에서 이 사용자에게 보여줄 카드 액션 목록."""
-    if offer.status != "CONFIRMED" or offer.campaign.status in DONE_CAMPAIGNS:
+    if offer.status != "CONFIRMED" or offer.closed_at is not None:
+        return []
+    from .advertiser_services import approved_business
+
+    if not approved_business(offer.advertiser):
         return []
     progress = offer.progress
     brief = latest_brief(offer)
@@ -735,9 +763,7 @@ def available_actions(offer, side):
             actions.append("acknowledge_brief")
         if brief and brief.acknowledged_at:
             actions += ["submit_plan", "submit_draft"]
-        if ReviewComment.objects.filter(
-            submission__offer=offer, resolved=False
-        ).exists():
+        if ReviewComment.objects.filter(submission__offer=offer, resolved=False).exists():
             actions.append("resolve_comment")
         if progress in [MatchOffer.Progress.SCHEDULED, MatchOffer.Progress.LIVE]:
             publication = getattr(offer, "publication", None)
@@ -858,25 +884,21 @@ ROOM_CATCHUP_PAGE_SIZE = 200
 def room_state(offer, user, side, after=0, before=0):
     """대화방 화면에 필요한 진행 객체·메시지·읽음 정보를 한 번에 돌려준다."""
     if before:
-        messages = list(
-            offer.messages.filter(id__lt=before).order_by("-id")[:ROOM_PAGE_SIZE]
-        )[::-1]
-        has_more = (
-            offer.messages.filter(id__lt=messages[0].id).exists() if messages else False
-        )
+        messages = list(offer.messages.filter(id__lt=before).order_by("-id")[:ROOM_PAGE_SIZE])[::-1]
+        has_more = offer.messages.filter(id__lt=messages[0].id).exists() if messages else False
     elif after:
-        messages = list(
-            offer.messages.filter(id__gt=after).order_by("id")[:ROOM_CATCHUP_PAGE_SIZE]
-        )
+        messages = list(offer.messages.filter(id__gt=after).order_by("id")[:ROOM_CATCHUP_PAGE_SIZE])
         has_more = False
     else:
         messages = list(offer.messages.order_by("-id")[:ROOM_PAGE_SIZE])[::-1]
-        has_more = (
-            offer.messages.filter(id__lt=messages[0].id).exists() if messages else False
-        )
+        has_more = offer.messages.filter(id__lt=messages[0].id).exists() if messages else False
     cursor = RoomReadCursor.objects.filter(offer=offer, user=user).first()
     peer_id = (
-        offer.channel.user_id if side == "business" else offer.campaign.business.user_id
+        offer.channel.user_id
+        if side == "business"
+        else offer.business.user_id
+        if offer.business
+        else None
     )
     peer = RoomReadCursor.objects.filter(offer=offer, user_id=peer_id).first()
     blocked = send_block_reason(offer, side)

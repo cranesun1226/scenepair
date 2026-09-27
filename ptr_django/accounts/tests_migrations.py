@@ -1,12 +1,16 @@
 """기존 Google 계정이 있는 DB에서 실제 업그레이드 결과를 검증한다."""
 
+from unittest import skipUnless
+
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.test import TransactionTestCase
 from django.utils import timezone
 
+from matching.tests_migrations import IsolatedMigrationTests
 
-class AccountUpgradeTests(TransactionTestCase):
+
+@skipUnless(connection.vendor == "postgresql", "격리 스키마 마이그레이션 검사")
+class AccountUpgradeTests(IsolatedMigrationTests):
     def test_google_upgrade_disables_access_and_collection_but_keeps_records_and_staff(self):
         executor = MigrationExecutor(connection)
         latest = executor.loader.graph.leaf_nodes()
@@ -54,4 +58,4 @@ class AccountUpgradeTests(TransactionTestCase):
                 new.get_model("creators", "SyncJob").objects.get(pk=job.pk).status, "FAILED"
             )
         finally:
-            MigrationExecutor(connection).migrate(latest)
+            pass

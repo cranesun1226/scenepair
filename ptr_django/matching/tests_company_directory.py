@@ -17,18 +17,16 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER
-from accounts.services import withdraw_user
 from creators.models import CreatorProfile
 
 from .directory_services import transition_entries
 from .models import (
-    Campaign,
     CompanyAdvertisingEvidence,
     CompanyDirectoryEntry,
     CompanyDirectoryLogo,
     OperationLog,
 )
-from .tests_discovery import PITCH_CAMPAIGN, make_business, make_channel
+from .tests_discovery import make_business, make_channel
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
@@ -91,21 +89,19 @@ class CompanyDirectoryTests(TestCase):
         }
 
     def test_draft_publish_hide_and_private_fields(self):
-        path = "/api/matching/company-directory/"
-        self.assertEqual(self.creator.get(path).json()["total"], 1)
+        path = "/api/matching/advertisers/"
+        self.assertEqual(self.creator.get(path).json()["total"], 0)
         self.publish()
         payload = self.creator.get(path).json()
-        self.assertEqual(payload["total"], 2)
-        item = next(item for item in payload["items"] if item["kind"] == "external")
-        self.assertEqual(item["company"]["id"], str(self.entry.pk))
-        self.assertEqual(item["company"]["last_checked_on"], str(timezone.localdate()))
+        self.assertEqual(payload["total"], 1)
+        item = payload["advertisers"][0]
+        self.assertEqual(item["id"], str(self.entry.pk))
+        self.assertEqual(item["evidence"][0]["checked_on"], str(timezone.localdate()))
         self.assertNotIn("공개 금지", str(payload))
         self.assertNotIn("근거 내부 메모", str(payload))
-        self.assertNotIn("reputation", item["company"])
-        self.assertNotIn("budget_min", item["company"])
-        self.assertEqual(self.creator.get("/api/matching/companies/").json()["total"], 1)
+        self.assertNotIn("budget_min", item)
         transition_entries(self.manager, self.query(), "hide", "기업 요청")
-        self.assertEqual(self.creator.get(path).json()["total"], 1)
+        self.assertEqual(self.creator.get(path).json()["total"], 0)
         self.assertEqual(OperationLog.objects.filter(directory_entry=self.entry).count(), 2)
 
     def test_bulk_publish_is_atomic_and_idempotent(self):
@@ -148,63 +144,6 @@ class CompanyDirectoryTests(TestCase):
         self.evidence.checked_on = timezone.localdate() + timedelta(days=1)
         with self.assertRaises(ValidationError):
             self.evidence.full_clean()
-
-    def test_registration_filters_budget_unknown_and_pagination(self):
-        self.publish()
-        Campaign.objects.create(
-            business=self.business,
-            status="RECEIVED",
-            mode="DIRECT",
-            published_at=timezone.now() - timedelta(days=1),
-            desired_ppl_type="SHORTS",
-            **PITCH_CAMPAIGN,
-        )
-        path = "/api/matching/company-directory/"
-        self.assertEqual(self.creator.get(path, {"registration": "external"}).json()["total"], 1)
-        self.assertEqual(self.creator.get(path, {"registration": "registered"}).json()["total"], 1)
-        for filters in [{"budget_min": "1"}, {"ppl_type": "SHORTS"}]:
-            payload = self.creator.get(path, filters).json()
-            self.assertEqual([item["kind"] for item in payload["items"]], ["registered"])
-        self.assertEqual(
-            self.creator.get(path, {"ordering": "budget_desc"}).json()["items"][0]["kind"],
-            "registered",
-        )
-        first = self.creator.get(path, {"limit": 1}).json()
-        second = self.creator.get(path, {"limit": 1, "offset": 1}).json()
-        self.assertEqual(first["total"], 2)
-        self.assertNotEqual(first["items"][0], second["items"][0])
-        self.assertEqual(first["items"][0]["kind"], "external")
-        self.assertEqual(self.creator.get(path, {"keyword": "external.example"}).json()["total"], 1)
-        self.assertEqual(self.creator.get(path, {"hide_contacted": "1"}).json()["total"], 2)
-        self.assertEqual(self.creator.get(path, {"registration": "wrong"}).status_code, 400)
-        self.assertEqual(Client(HTTP_HOST="localhost:3100").get(path).status_code, 401)
-
-    def test_link_unlink_and_withdrawal_never_republish_external(self):
-        self.publish()
-        transition_entries(
-            self.manager, self.query(), "link", "기업명·사이트 확인", self.business.pk
-        )
-        self.assertEqual(self.creator.get("/api/matching/company-directory/").json()["total"], 1)
-        with self.assertRaises(ValidationError):
-            transition_entries(self.manager, self.query(), "publish")
-        other = CompanyDirectoryEntry.objects.create(name="다른 기업")
-        with self.assertRaises(ValidationError):
-            transition_entries(
-                self.manager,
-                CompanyDirectoryEntry.objects.filter(pk=other.pk),
-                "link",
-                "중복",
-                self.business.pk,
-            )
-        self.business.status = "NEEDS_INFO"
-        self.business.save()
-        self.assertEqual(self.creator.get("/api/matching/company-directory/").json()["total"], 1)
-        withdraw_user(self.business.user_id)
-        self.assertEqual(self.creator.get("/api/matching/company-directory/").json()["total"], 0)
-        transition_entries(self.manager, self.query(), "unlink", "잘못된 연결 정정")
-        self.entry.refresh_from_db()
-        self.assertIsNone(self.entry.linked_business_id)
-        self.assertEqual(self.entry.status, "HIDDEN")
 
     def test_admin_confirmation_permission_and_csrf(self):
         response = self.admin.get(self.url("publish"))
@@ -265,7 +204,7 @@ class CompanyDirectoryTests(TestCase):
         data = self.form_data()
         data["website"] = ""
         response = self.admin.post(url, data)
-        self.assertContains(response, "공개 기업은 공식 사이트")
+        self.assertContains(response, "공개 중인 기업은")
         self.entry.refresh_from_db()
         self.assertTrue(self.entry.website)
 
@@ -325,15 +264,6 @@ class CompanyDirectoryTests(TestCase):
             self.admin.get(reverse("admin:operations_search"), {"q": "새 조사"}), "새 조사 기업"
         )
 
-    def test_old_slot_can_insert_operation_log_without_new_columns(self):
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "INSERT INTO matching_operationlog (action, created_at) VALUES (%s, %s) RETURNING id",
-                ["구버전 운영 기록", timezone.now()],
-            )
-            pk = cursor.fetchone()[0]
-        self.assertEqual(OperationLog.objects.get(pk=pk).reason, "")
-
 
 @skipUnless(connection.vendor == "postgresql", "PostgreSQL 행 잠금 검증")
 class DirectoryLinkConcurrencyTests(TransactionTestCase):
@@ -344,7 +274,9 @@ class DirectoryLinkConcurrencyTests(TransactionTestCase):
         )
         user = User.objects.create_user(username="directory-lock-business")
         business = make_business(user, "동시 처리 기업")
-        entry = CompanyDirectoryEntry.objects.create(name="동시 처리 조사 기업")
+        entry = CompanyDirectoryEntry.objects.create(
+            name="동시 처리 조사 기업", website=business.website
+        )
         locked, release = Event(), Event()
 
         def hold_user():

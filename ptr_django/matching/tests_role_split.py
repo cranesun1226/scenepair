@@ -24,9 +24,7 @@ from matching.admin import BusinessAdmin, BusinessReviewForm
 from matching.models import (
     Block,
     BusinessAccount,
-    Campaign,
-    CampaignMessage,
-    CampaignReadCursor,
+    CompanyDirectoryEntry,
     ContactPreference,
     MatchOffer,
     Message,
@@ -40,17 +38,6 @@ from matching.models import (
     Settlement,
 )
 from matching.role_split import prepare_login_emails, split_dual_users
-
-CAMPAIGN = {
-    "brand": "검증 브랜드",
-    "objective": "검증 목표",
-    "audience": "검증 시청자",
-    "budget_min": 10000,
-    "budget_max": 20000,
-    "schedule": "검증 일정",
-    "deliverables": "검증 산출물",
-    "rights": "검증 활용 범위",
-}
 
 
 class RoleSplitTests(TestCase):
@@ -68,16 +55,21 @@ class RoleSplitTests(TestCase):
 
     def channel(self, user, youtube_id):
         return Channel.objects.create(
-            user=user, grant=self.grant(user), youtube_id=youtube_id,
+            user=user,
+            grant=self.grant(user),
+            youtube_id=youtube_id,
             next_sync_at=timezone.now(),
         )
 
-    def campaign(self, business):
-        return Campaign.objects.create(business=business, **CAMPAIGN)
-
     def offer(self, business, channel):
         return MatchOffer.objects.create(
-            campaign=self.campaign(business),
+            advertiser=CompanyDirectoryEntry.objects.get_or_create(
+                linked_business=business,
+                defaults={
+                    "name": f"역할 기업 {business.pk}",
+                    "website": "https://brand.example.test",
+                },
+            )[0],
             channel=channel,
             expires_at=timezone.now() + timedelta(days=7),
         )
@@ -89,9 +81,7 @@ class RoleSplitTests(TestCase):
         business = BusinessAccount.objects.create(
             user=user, login_email=email, representative="검증 담당자"
         )
-        ContactPreference.objects.create(
-            user=user, email=email, email_verified=True
-        )
+        ContactPreference.objects.create(user=user, email=email, email_verified=True)
         return user, business
 
     def test_prepare_normalizes_and_dedupes(self):
@@ -142,25 +132,31 @@ class RoleSplitTests(TestCase):
         creator_message = Message.objects.create(
             offer=business_offer, author=user, side="creator", text="인플루언서 메시지"
         )
-        consultation = CampaignMessage.objects.create(
-            campaign=business_offer.campaign, author=user, side="business", text="상담"
-        )
-        cursor = CampaignReadCursor.objects.create(
-            campaign=business_offer.campaign, user=user
-        )
         moved_file = RoomFile.objects.create(
-            offer=business_offer, uploader=user, filename="a.pdf", content_type="application/pdf", content=b"a", size=1
+            offer=business_offer,
+            uploader=user,
+            filename="a.pdf",
+            content_type="application/pdf",
+            content=b"a",
+            size=1,
         )
         kept_file = RoomFile.objects.create(
-            offer=own_offer, uploader=user, filename="b.pdf", content_type="application/pdf", content=b"b", size=1
+            offer=own_offer,
+            uploader=user,
+            filename="b.pdf",
+            content_type="application/pdf",
+            content=b"b",
+            size=1,
         )
         plan = SchedulePlan.objects.create(offer=business_offer, version=1, proposed_by=user)
         settlement = Settlement.objects.create(
             offer=business_offer, confirmed_by=user, reported_at=timezone.now()
         )
         report = Report.objects.create(
-            reporter=user, reported_user=other_channel.user,
-            campaign=business_offer.campaign, reason="SPAM",
+            reporter=user,
+            reported_user=other_channel.user,
+            advertiser=business_offer.advertiser,
+            reason="SPAM",
         )
         block = Block.objects.create(user=user, blocked_user=other_channel.user)
 
@@ -183,10 +179,6 @@ class RoleSplitTests(TestCase):
         creator_message.refresh_from_db()
         self.assertEqual(business_message.author, new_user)
         self.assertEqual(creator_message.author, user)
-        consultation.refresh_from_db()
-        cursor.refresh_from_db()
-        self.assertEqual(consultation.author, new_user)
-        self.assertEqual(cursor.user, new_user)
         moved_file.refresh_from_db()
         kept_file.refresh_from_db()
         self.assertEqual(moved_file.uploader, new_user)
@@ -197,25 +189,17 @@ class RoleSplitTests(TestCase):
         self.assertEqual(settlement.confirmed_by, new_user)
         report.refresh_from_db()
         self.assertEqual(report.reporter, new_user)
-        self.assertEqual(
-            Notification.objects.filter(user=new_user).count(), 1
-        )
-        self.assertEqual(
-            Notification.objects.filter(user=user).get(), creator_notice
-        )
+        self.assertEqual(Notification.objects.filter(user=new_user).count(), 1)
+        self.assertEqual(Notification.objects.filter(user=user).get(), creator_notice)
         self.assertEqual(QuickPhrase.objects.filter(user=new_user).count(), 1)
         self.assertEqual(QuickPhrase.objects.filter(user=user).get(), creator_phrase)
         # 차단은 원본을 남기고 광고주 계정에 복제한다.
         self.assertTrue(Block.objects.filter(pk=block.pk, user=user).exists())
         self.assertTrue(
-            Block.objects.filter(
-                user=new_user, blocked_user=other_channel.user
-            ).exists()
+            Block.objects.filter(user=new_user, blocked_user=other_channel.user).exists()
         )
         self.assertTrue(
-            OperationLog.objects.filter(
-                business=business, action="광고주 계정 분리"
-            ).exists()
+            OperationLog.objects.filter(business=business, action="광고주 계정 분리").exists()
         )
         # 인플루언서 자격은 그대로 남는다.
         self.assertTrue(CreatorProfile.objects.filter(user=user).exists())
@@ -233,9 +217,7 @@ class RoleSplitTests(TestCase):
         self.assertNotEqual(business.user.pk, user.pk)
         self.assertFalse(business.user.has_usable_password())
         self.assertTrue(
-            ContactPreference.objects.filter(
-                user=business.user, email_verified=True
-            ).exists()
+            ContactPreference.objects.filter(user=business.user, email_verified=True).exists()
         )
 
     def test_split_unlinks_business_only_kakao_and_skips_staff(self):
@@ -252,9 +234,7 @@ class RoleSplitTests(TestCase):
         inactive.is_active = False
         inactive.save()
         CreatorProfile.objects.create(user=inactive)
-        BusinessAccount.objects.create(
-            user=inactive, login_email="inactive@brand.example.com"
-        )
+        BusinessAccount.objects.create(user=inactive, login_email="inactive@brand.example.com")
 
         notes = split_dual_users(apps)
         solo_identity.refresh_from_db()
@@ -324,9 +304,7 @@ class RoleSplitTests(TestCase):
         off_user = self.make_user("off")
         off_user.is_active = False
         off_user.save()
-        BusinessAccount.objects.create(
-            user=off_user, login_email="off@brand.example.com"
-        )
+        BusinessAccount.objects.create(user=off_user, login_email="off@brand.example.com")
         staff = self.make_user("operator")
         handler = BusinessAdmin(BusinessAccount, AdminSite())
         request = RequestFactory().post("/admin/")
@@ -336,9 +314,7 @@ class RoleSplitTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ["manager@brand.example.com"])
         self.assertIn("/reset-password", mail.outbox[0].body)
-        self.assertTrue(
-            OperationLog.objects.filter(action__contains="비밀번호 설정 메일").exists()
-        )
+        self.assertTrue(OperationLog.objects.filter(action__contains="비밀번호 설정 메일").exists())
 
     def test_review_form_validates_login_email(self):
         user, business = self.dual()
