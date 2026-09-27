@@ -14,7 +14,7 @@
    (YouTube Data API v3) → 사용자 인증 정보 → API 키 생성
 2. **서비스계정 인증**: 같은 프로젝트에서 서비스계정을 생성합니다.
    조직에서 JSON 키 발급을 차단한 경우 아래의 키 없는 위임 인증을 사용합니다.
-   키 발급이 허용된 환경에서는 JSON을 `advertiser/service-account.json`으로
+   키 발급이 허용된 환경에서는 JSON을 `ptr_manage/advertiser/service-account.json`으로
    저장할 수 있습니다. 인증 파일은 Git에 커밋하지 않습니다.
 3. **시트 공유**: 위 구글 시트에 서비스계정 이메일(`xxx@xxx.iam.gserviceaccount.com`)을
    **편집자**로 초대 (gid=0 첫 번째 탭에 기록됨)
@@ -29,7 +29,7 @@
 이 권한은 해당 서비스계정으로 단기 토큰을 발급할 수 있게 하므로
 서비스계정의 시트 공유 범위를 제한하세요.
 
-Google Cloud CLI 설치 후 `advertiser/`에서 실행합니다.
+Google Cloud CLI 설치 후 저장소의 `ptr_manage/advertiser/`에서 실행합니다.
 
 ```bash
 mkdir -p .gcloud
@@ -61,22 +61,25 @@ Git에서 제외되며 다른 사람과 공유하면 안 됩니다.
 
 ## 2. 설치
 
+Python 3.12와 `uv.lock`을 기준으로 실행합니다. 저장소 루트에서 준비하면
+전용 `.venv`를 생성하고 `.env`가 없을 때만 예시 파일을 복사합니다.
+
 ```bash
-cd advertiser
-uv venv                    # 또는: python3 -m venv .venv
-source .venv/bin/activate  # uv 사용 시: uv sync 로 대체 가능
-uv pip install -r requirements.txt   # 또는: pip install -r requirements.txt
-cp .env.example .env      # 이후 .env에 API 키 입력
+just setup-manage
 ```
+
+`ptr_manage/advertiser/.env`에 API 키와 인증 경로를 설정합니다.
+기존 환경 파일을 예시 파일로 덮어쓰지 않습니다. 이 도구는 루트 Git 저장소에서
+관리하며 웹서비스와 의존성·환경 파일을 공유하지 않습니다.
 
 ## 3. 실행
 
 ```bash
-source .venv/bin/activate
-python main.py --mode most_popular --max-results 50   # 기본: 한국 인기 영상
-python main.py --mode most_popular --dry-run          # 시트 기록 없이 확인만
-python main.py --mode search --query "프로틴" --order viewCount
-python main.py --mode channels --channels-file channels.txt
+just advertiser --help
+just advertiser --mode most_popular --dry-run          # YouTube 조회만, 시트 연결 없음
+just advertiser --mode most_popular --max-results 50    # 지정한 시트에 기록
+just advertiser --mode search --query 프로틴 --order viewCount
+just advertiser --mode channels --channels-file channels.txt
 ```
 
 `channels.txt`는 `channels.txt.example`을 복사해 채널 ID를 한 줄에 하나씩 적습니다.
@@ -91,7 +94,7 @@ python main.py --mode channels --channels-file channels.txt
 다음처럼 이름을 지정할 수 있습니다.
 
 ```bash
-SHEET_NAME="API 연결 테스트" .venv/bin/python main.py --max-results 50
+SHEET_NAME="API 연결 테스트" uv run --frozen --project ptr_manage/advertiser python ptr_manage/advertiser/main.py --max-results 50
 ```
 
 ### 판별과 기록 방식
@@ -119,12 +122,10 @@ SHEET_NAME="API 연결 테스트" .venv/bin/python main.py --max-results 50
 ## 4. 테스트
 
 ```bash
-source .venv/bin/activate
-pip install pytest
-pytest -q
+just check-manage
 ```
 
-테스트는 실제 API 키나 서비스계정 없이 실행할 수 있습니다.
+테스트 컨테이너는 네트워크와 실제 API 키·서비스계정 없이 실행합니다.
 광고 판별 회귀 테스트와 함께 모의 YouTube API·워크시트로 인기 영상,
 검색, 채널 수집부터 시트 기록까지 검증합니다. 동일 데이터 재실행,
 수집·기존 ID 조회 실패, dry-run, CLI 입력값 검증도 포함합니다.
