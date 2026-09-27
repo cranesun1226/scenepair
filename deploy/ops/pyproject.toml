@@ -2,8 +2,7 @@
 name = "porturun-operations"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["boto3>=1.43.103,<2", "cryptography>=46,<49"]
+dependencies = ["boto3>=1.43.103,<2", "cryptography>=50,<51"]
 
 [tool.uv]
 package = false
-
