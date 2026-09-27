@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "./qa";
+import type { Campaign } from "../src/lib/matching-api";
 
 const phones = [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 430, height: 932 }];
 
@@ -83,6 +84,28 @@ test("모바일 광고주 사이트는 이름과 승인 상태 오른쪽에 배�
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     }
   }
+});
+
+test("의뢰를 저장한 뒤 메뉴로 광고에 재진입해도 이전 의뢰 강조가 스크롤하지 않는다", async ({ page }) => {
+  await businessLogin(page);
+  const { campaigns } = await (await page.request.get(`${businessUrl}/api/business/campaigns/`)).json() as { campaigns: Campaign[] };
+  const draft = campaigns.find(campaign => campaign.title === "QA 광고주 초안 · 편집")!;
+  expect(draft).toBeTruthy();
+  // 저장 성공에 따른 UI 이동만 재현하고 공유 QA 초안은 변경하지 않는다.
+  await page.route(`**/api/business/campaigns/${draft.id}/save/`, route => route.fulfill({ json: { campaign: draft } }));
+  await page.goto(`${businessUrl}/?tab=company`);
+  await page.locator(".market-item").filter({ hasText: draft.title }).tap();
+  await page.getByRole("button", { name: "의뢰서 이어쓰기", exact: true }).tap();
+  const dialog = page.getByRole("dialog", { name: "의뢰 수정", exact: true });
+  await dialog.getByRole("button", { name: "초안 저장", exact: true }).tap();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".market-detail")).toContainText(draft.title);
+  await navigate(page, "business", "탐색");
+  await expect(page.locator(".creator-row").first()).toBeVisible();
+  await navigate(page, "business", "광고");
+  await expect(page.locator(".market-item").first()).toBeVisible();
+  await expectPosition(page, 0);
+  await expect(page.locator(".business-summary")).toBeInViewport();
 });
 
 for (const role of ["business", "creator"] as const) {
@@ -291,6 +314,7 @@ for (const role of ["business", "creator"] as const) {
         if (await next.count()) {
           await expect(next).toBeEnabled();
           await next.tap();
+          await expect(page.getByRole("dialog")).toBeVisible();
           const composer = page.locator(".dialog-overlay[open]");
           if (await composer.count()) await composer.getByRole("button", { name: "닫기", exact: true }).tap();
           const close = page.getByRole("button", { name: "협업 관리 닫기", exact: true });

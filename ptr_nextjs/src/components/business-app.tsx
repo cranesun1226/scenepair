@@ -215,7 +215,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
       window.history.replaceState(null, "", url);
       notifyThreadChange();
     }
-    setTab(key); setError(""); setSuccess("");
+    setLastRequestId(""); setTab(key); setError(""); setSuccess("");
   }
 
   function openThread(id: string) { guardNavigation(() => openThreadUnchecked(id)); }
