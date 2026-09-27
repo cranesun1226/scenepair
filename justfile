@@ -114,4 +114,8 @@ check-manage:
     {{ compose }} --profile tools build advertiser-check
     {{ compose }} --profile tools run --rm --no-deps advertiser-check
 
-check: config check-backend test-backend check-frontend check-manage
+check-operations:
+    {{ compose }} --profile tools build operations-check
+    {{ compose }} --profile tools run --rm --no-deps operations-check
+
+check: config check-backend test-backend check-frontend check-manage check-operations

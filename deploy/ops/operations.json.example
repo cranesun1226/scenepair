@@ -1,0 +1,9 @@
+{
+  "region": "ap-northeast-2",
+  "bucket": "porturun-recovery-ACCOUNT_ID-ap-northeast-2",
+  "project": "porturun-production",
+  "env_file": "/etc/porturun/production.env",
+  "public_key": "/etc/porturun/recovery-public.pem",
+  "recovery_key_arn": "arn:aws:kms:ap-northeast-2:ACCOUNT_ID:key/KEY_ID",
+  "state_dir": "/var/lib/porturun-operations"
+}

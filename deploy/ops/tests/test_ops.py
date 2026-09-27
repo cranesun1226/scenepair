@@ -1,0 +1,278 @@
+import fcntl
+import json
+import os
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import serialization
+
+import host
+import monitor
+from recover import recover
+from seal import decrypt, digest, encrypt, generate, oaep
+from template import template
+
+
+class EncryptionTests(unittest.TestCase):
+    def setUp(self):
+        self.work = tempfile.TemporaryDirectory()
+        self.addCleanup(self.work.cleanup)
+        self.root = Path(self.work.name)
+        self.private, self.public = self.root / "private.pem", self.root / "public.pem"
+        generate(self.private, self.public)
+        self.source, self.sealed = self.root / "source", self.root / "sealed"
+        self.source.write_bytes(os.urandom(2 * 1024 * 1024 + 17))
+        encrypt(self.source, self.sealed, self.public)
+
+    def test_streaming_round_trip_and_private_modes(self):
+        destination = self.root / "recovered"
+        decrypt(self.sealed, destination, self.private)
+        self.assertEqual(digest(self.source), digest(destination))
+        for path in (self.private, self.sealed, destination):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(self.source.read_bytes()[:100], self.sealed.read_bytes())
+
+    def test_tamper_leaves_no_plaintext(self):
+        contents = bytearray(self.sealed.read_bytes())
+        contents[-100] ^= 1
+        self.sealed.write_bytes(contents)
+        destination = self.root / "recovered"
+        with self.assertRaises(InvalidTag):
+            decrypt(self.sealed, destination, self.private)
+        self.assertFalse(destination.exists())
+        self.assertFalse(Path(str(destination) + ".partial").exists())
+
+    def test_wrong_key_and_existing_output_are_rejected(self):
+        other = self.root / "other.pem"
+        generate(other, self.root / "other-public.pem")
+        destination = self.root / "recovered"
+        with self.assertRaises(ValueError):
+            decrypt(self.sealed, destination, other)
+        destination.write_text("preserve")
+        with self.assertRaises(FileExistsError):
+            decrypt(self.sealed, destination, self.private)
+        self.assertEqual(destination.read_text(), "preserve")
+
+    def test_kms_recovery_uses_correct_asymmetric_algorithm(self):
+        sealed = self.root / "kms.sealed"
+        key_arn = "arn:aws:kms:ap-northeast-2:123456789012:key/test-key"
+        encrypt(self.source, sealed, self.public, key_arn)
+        private = serialization.load_pem_private_key(self.private.read_bytes(), password=None)
+        kms = MagicMock()
+        kms.decrypt.side_effect = lambda **kwargs: {"Plaintext": private.decrypt(kwargs["CiphertextBlob"], oaep())}
+        destination = self.root / "kms-recovered"
+        with patch("boto3.client", return_value=kms):
+            decrypt(sealed, destination, "kms")
+        self.assertEqual(digest(self.source), digest(destination))
+        self.assertEqual(kms.decrypt.call_args.kwargs["KeyId"], key_arn)
+        self.assertEqual(kms.decrypt.call_args.kwargs["EncryptionAlgorithm"], "RSAES_OAEP_SHA_256")
+
+    def bundle(self, malicious=False):
+        dump, env = b"database", b"secret environment"
+        (self.root / "database.dump").write_bytes(dump)
+        (self.root / "production.env").write_bytes(env)
+        manifest = {"format": 1, "database_sha256": digest(self.root / "database.dump"),
+                    "environment_sha256": digest(self.root / "production.env")}
+        (self.root / "manifest.json").write_text(json.dumps(manifest))
+        archive = self.root / "archive.tar"
+        with tarfile.open(archive, "w") as bundle:
+            for name in ("database.dump", "production.env", "manifest.json"):
+                if malicious and name == "production.env":
+                    item = tarfile.TarInfo(name)
+                    item.type = tarfile.SYMTYPE
+                    item.linkname = "../../outside"
+                    bundle.addfile(item)
+                else:
+                    bundle.add(self.root / name, arcname=name)
+        sealed = self.root / "archive.sealed"
+        encrypt(archive, sealed, self.public)
+        return sealed
+
+    def test_recovery_checks_contents_and_never_overwrites(self):
+        sealed = self.bundle()
+        destination = self.root / "recovery"
+        recover(sealed, self.private, destination)
+        self.assertTrue((destination / "COMPLETE").exists())
+        self.assertEqual((destination / "production.env").read_bytes(), b"secret environment")
+        with self.assertRaises(FileExistsError):
+            recover(sealed, self.private, destination)
+
+    def test_recovery_rejects_archive_links(self):
+        sealed = self.bundle(malicious=True)
+        destination = self.root / "recovery"
+        with self.assertRaises(ValueError):
+            recover(sealed, self.private, destination)
+        self.assertFalse(destination.exists())
+        self.assertFalse((self.root / "outside").exists())
+
+
+class MemoryS3:
+    def __init__(self):
+        self.objects = {}
+        self.corrupt_download = False
+
+    def upload_file(self, path, bucket, key, ExtraArgs):
+        self.objects[key] = Path(path).read_bytes()
+
+    def download_file(self, bucket, key, path):
+        Path(path).write_bytes(b"corrupt" if self.corrupt_download else self.objects[key])
+
+    def copy_object(self, **kwargs):
+        self.objects[kwargs["Key"]] = self.objects[kwargs["CopySource"]["Key"]]
+
+    def put_object(self, **kwargs):
+        self.objects[kwargs["Key"]] = kwargs["Body"]
+
+
+class BackupTests(unittest.TestCase):
+    def setUp(self):
+        self.work = tempfile.TemporaryDirectory()
+        self.addCleanup(self.work.cleanup)
+        root = Path(self.work.name)
+        public = root / "public.pem"
+        self.private = root / "private.pem"
+        generate(self.private, public)
+        env = root / "production.env"
+        env.write_text("SECRET=preserve-this-value\n")
+        os.chmod(env, 0o600)
+        self.config = {"env_file": str(env), "public_key": str(public), "state_dir": str(root / "state"),
+                       "project": "porturun-production", "bucket": "test-bucket", "region": "ap-northeast-2"}
+        self.client = MemoryS3()
+        self.now = 1800000000
+        self.addCleanup(patch.stopall)
+        patch("host.postgres", return_value="existing-postgres").start()
+        patch("host.run", return_value=b"12506803").start()
+        self.restore = patch("host.restore_check").start()
+        def dump(*args, **kwargs):
+            kwargs["stdout"].write(b"dump data")
+        patch("host.subprocess.run", side_effect=dump).start()
+
+    def test_backup_contains_environment_and_remote_verified_dump(self):
+        host.validate_config(self.config)
+        host.backup(self.config, self.client, self.now)
+        status = json.loads(self.client.objects["status/backup.json"])
+        self.assertEqual(status["at"], self.now)
+        self.assertEqual(status["restored_at"], self.now)
+        self.restore.assert_called_once()
+        self.assertEqual(len([key for key in self.client.objects if key.startswith("backups/")]), 3)
+        encrypted = Path(self.work.name) / "remote.sealed"
+        encrypted.write_bytes(self.client.objects[status["key"]])
+        recover(encrypted, self.private, Path(self.work.name) / "recovery")
+        self.assertEqual((Path(self.work.name) / "recovery/production.env").read_text(), "SECRET=preserve-this-value\n")
+        self.assertNotIn(b"preserve-this-value", encrypted.read_bytes())
+        self.assertFalse(list(Path(self.config["state_dir"]).glob("backup-*")))
+
+    def test_corrupt_remote_never_advances_success_status(self):
+        host.backup(self.config, self.client, self.now)
+        prior = self.client.objects["status/backup.json"]
+        local_prior = (Path(self.config["state_dir"]) / "backup.json").read_bytes()
+        self.client.corrupt_download = True
+        with self.assertRaises(RuntimeError):
+            host.backup(self.config, self.client, self.now + 3600)
+        self.assertEqual(self.client.objects["status/backup.json"], prior)
+        self.assertEqual((Path(self.config["state_dir"]) / "backup.json").read_bytes(), local_prior)
+
+    def test_restore_failure_prevents_upload(self):
+        self.restore.side_effect = RuntimeError("failed")
+        with self.assertRaises(RuntimeError):
+            host.backup(self.config, self.client, self.now)
+        self.assertEqual(self.client.objects, {})
+
+    def test_restore_runs_daily_not_every_hour(self):
+        host.backup(self.config, self.client, self.now)
+        host.backup(self.config, self.client, self.now + 3600)
+        self.restore.assert_called_once()
+        host.backup(self.config, self.client, self.now + 86400)
+        self.assertEqual(self.restore.call_count, 2)
+
+    def test_private_environment_required(self):
+        os.chmod(self.config["env_file"], 0o644)
+        with self.assertRaises(ValueError):
+            host.validate_config(self.config)
+
+    def test_deployment_lock_skips_without_touching_database(self):
+        with open(self.config["env_file"] + ".lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with patch("host.postgres") as postgres:
+                host.backup(self.config, self.client, self.now)
+            postgres.assert_not_called()
+        self.assertEqual(self.client.objects, {})
+
+
+class MonitorTests(unittest.TestCase):
+    def healthy(self, now):
+        services = dict.fromkeys(("caddy", "postgres", "redis", "django", "next", "gateway",
+                                  "youtube-worker", "matching-worker"), True)
+        return {"at": now, "services": services, "memory_available_pct": 60, "disk_free_pct": 70}
+
+    def test_missing_and_future_status_is_not_healthy(self):
+        self.assertIn("host_heartbeat_stale", monitor.issues({}, {}, [True] * 4, 10000))
+        self.assertFalse(monitor.fresh({"at": 11000}, "at", 10000, 900))
+        self.assertEqual(monitor.issues(self.healthy(10000), {"at": 10000, "restored_at": 10000}, [True] * 4, 10000), [])
+
+    def test_failures_are_debounced_and_recover_once(self):
+        first, notify = monitor.transition({}, ["backup_stale"], 100)
+        self.assertFalse(notify)
+        second, notify = monitor.transition(first, ["backup_stale"], 400)
+        self.assertTrue(notify)
+        third, notify = monitor.transition(second, ["backup_stale"], 700)
+        self.assertFalse(notify)
+        reminded, notify = monitor.transition(third, ["backup_stale"], 44000)
+        self.assertTrue(notify)
+        recovered, notify = monitor.transition(reminded, [], 44300)
+        self.assertTrue(notify)
+        _, notify = monitor.transition(recovered, [], 44600)
+        self.assertFalse(notify)
+
+    def test_worker_and_resource_problems_are_detected(self):
+        host_status = self.healthy(10000)
+        host_status["services"]["matching-worker"] = False
+        host_status["disk_free_pct"] = 3
+        found = monitor.issues(host_status, {"at": 10000, "restored_at": 10000}, [True, False, True, True], 10000)
+        self.assertEqual(found, ["container_unhealthy", "disk_low", "public_endpoint_2"])
+
+    def test_sns_failure_does_not_mark_notification_delivered(self):
+        s3, sns = MagicMock(), MagicMock()
+        sns.publish.side_effect = RuntimeError("temporary SNS failure")
+        previous = {"pending": ["public_endpoint_1"], "count": 1}
+        with patch.dict(os.environ, {"BACKUP_BUCKET": "test", "ALERT_TOPIC": "topic"}), \
+                patch("monitor.boto3.client", side_effect=[s3, sns]), \
+                patch("monitor.read_json", side_effect=[self.healthy(10000), {"at": 10000, "restored_at": 10000}, previous]), \
+                patch("monitor.probe", side_effect=[False, True, True, True]), patch("monitor.time.time", return_value=10000):
+            with self.assertRaises(RuntimeError):
+                monitor.handler({}, None)
+        s3.put_object.assert_not_called()
+
+    def test_probe_verifies_tls_and_uses_known_health_user_agent(self):
+        response = MagicMock()
+        response.status = 200
+        response.read.return_value = b'{"status":"ok"}'
+        response.__enter__.return_value = response
+        with patch("monitor.urllib.request.urlopen", return_value=response) as open_url:
+            self.assertTrue(monitor.probe(monitor.URLS[-1]))
+        args, kwargs = open_url.call_args
+        self.assertEqual(args[0].get_header("User-agent"), "Porturun-Healthcheck/1.0")
+        self.assertEqual(kwargs, {"timeout": 5})
+
+
+class InfrastructureTests(unittest.TestCase):
+    def test_credentials_are_not_embedded_and_backup_user_cannot_delete(self):
+        result = template()
+        self.assertEqual(result["Resources"]["BackupBucket"]["DeletionPolicy"], "Retain")
+        writer = result["Resources"]["BackupWriter"]["Properties"]
+        self.assertNotIn("LoginProfile", writer)
+        statements = writer["Policies"][0]["PolicyDocument"]["Statement"]
+        self.assertNotIn("s3:DeleteObject", json.dumps(statements))
+        self.assertNotIn('"Resource": "*"', json.dumps(statements))
+        self.assertNotIn("AWS::IAM::AccessKey", json.dumps(result))
+        self.assertNotIn("SecretAccessKey", json.dumps(result))
+        monitor_role = result["Resources"]["MonitorRole"]["Properties"]
+        self.assertNotIn("/backups/", json.dumps(monitor_role))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $EUID == 0 ]] || { echo 'root로 실행해 주세요.' >&2; exit 1; }
+[[ -z $(git status --porcelain) ]] || { echo '작업 트리가 깨끗하지 않습니다.' >&2; exit 1; }
+[[ $(git rev-parse HEAD) == "${OPERATIONS_RELEASE_SHA:?병합한 main의 전체 SHA가 필요합니다}" ]] || exit 1
+[[ $(git rev-parse origin/main) == "$OPERATIONS_RELEASE_SHA" ]] || exit 1
+for file in operations.json operations-aws.env recovery-public.pem production.env; do
+    [[ -s /etc/porturun/$file ]] || { echo "설정 파일이 없습니다: $file" >&2; exit 1; }
+done
+for file in operations.json operations-aws.env production.env; do
+    [[ $(stat -c %a /etc/porturun/$file) == 600 ]] || { echo "파일 권한이 600이 아닙니다: $file" >&2; exit 1; }
+done
+for unit in porturun-backup.service porturun-heartbeat.service; do
+    if systemctl is-active --quiet "$unit"; then
+        echo "실행 중인 작업이 끝난 뒤 설치해 주세요: $unit" >&2
+        exit 1
+    fi
+done
+systemctl stop porturun-backup.timer porturun-heartbeat.timer 2>/dev/null || true
+apt-get update -qq
+apt-get install -y -qq python3-venv
+install -d -m 700 /opt/porturun-operations /var/lib/porturun-operations
+install -m 600 deploy/ops/host.py deploy/ops/seal.py /opt/porturun-operations/
+python3 -m venv /opt/porturun-operations/.venv
+/opt/porturun-operations/.venv/bin/pip install --quiet --require-hashes -r deploy/ops/requirements.txt
+printf '%s\n' "$OPERATIONS_RELEASE_SHA" > /opt/porturun-operations/release.txt
+install -m 644 deploy/ops/porturun-*.service deploy/ops/porturun-*.timer /etc/systemd/system/
+systemctl daemon-reload
+install_started=$(date +%s)
+systemctl start porturun-backup.service
+python3 - "$install_started" <<'PY'
+import json, sys
+from pathlib import Path
+status = json.loads(Path('/var/lib/porturun-operations/backup.json').read_text())
+if status['at'] < int(sys.argv[1]):
+    raise SystemExit('첫 백업이 완료되지 않아 정기 실행을 켜지 않습니다.')
+PY
+systemctl start porturun-heartbeat.service
+systemctl enable --now porturun-backup.timer porturun-heartbeat.timer
+systemctl is-active porturun-backup.timer porturun-heartbeat.timer
+echo '첫 백업·복원 검사와 heartbeat가 성공했고 정기 실행을 켰습니다.'
