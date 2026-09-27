@@ -48,7 +48,7 @@ async function selectCampaign(page: Page, index = 1) {
   await expect(page.getByRole("button", { name: "제안 보내기", exact: true })).toBeEnabled();
 }
 
-test("proposal requires explicit campaign selection and keeps keyboard focus across viewports", async ({ page }) => {
+test("proposal requires explicit campaign selection and keeps keyboard focus across viewports", async ({ page, isMobile }) => {
   await mockOptions(page);
   const panel = await openTerms(page);
   await expect(panel.locator(".campaign-picker")).toContainText("캠페인 선택");
@@ -72,9 +72,19 @@ test("proposal requires explicit campaign selection and keeps keyboard focus acr
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   }
   await selectCampaign(page);
-  await picker.focus();
-  await page.keyboard.press("Tab");
-  await expect(panel.getByRole("button", { name: "새 캠페인 작성" })).toBeFocused();
+  const create = panel.getByRole("button", { name: "새 캠페인 작성" });
+  if (isMobile) {
+    // Mobile WebKit uses touch navigation; Tab does not visit every button.
+    await create.tap();
+    const form = page.getByRole("region", { name: "새 의뢰" });
+    await expect(form).toBeVisible();
+    await form.getByRole("button", { name: "← 뒤로", exact: true }).tap();
+    await expect(picker).toContainText(campaign.title);
+  } else {
+    await picker.focus();
+    await page.keyboard.press("Tab");
+    await expect(create).toBeFocused();
+  }
 });
 
 test("campaign options handle empty results, search, paging and network retry", async ({ page }) => {
