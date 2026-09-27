@@ -1,0 +1,39 @@
+# 공유 개발·운영 데이터와 분리된 임시 프로젝트에서만 사용한다.
+services:
+  postgres:
+    ports: !override []
+  django:
+    ports: !override
+      - "127.0.0.1:${QA_API_PORT:-18100}:8000"
+    environment:
+      PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
+      INFLUENCER_SITE_URL: http://localhost:${QA_CREATOR_PORT:-3310}
+      ADVERTISER_SITE_URL: http://localhost:${QA_BUSINESS_PORT:-3320}
+      CSRF_TRUSTED_ORIGINS: http://localhost:${QA_CREATOR_PORT:-3310},http://localhost:${QA_BUSINESS_PORT:-3320}
+      KAKAO_REST_API_KEY: ""
+      KAKAO_CLIENT_SECRET: ""
+      KAKAO_ADMIN_KEY: ""
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
+      MATCHING_EMAIL_ENABLED: "False"
+      SLACK_NOTIFICATIONS_ENABLED: "False"
+      ADVERTISER_AUDIENCE_ENABLED: "True"
+      SENTRY_DSN: ""
+      POSTHOG_PROJECT_API_KEY: ""
+  next:
+    command: sh -c "CI=true pnpm install --frozen-lockfile && pnpm build && pnpm exec next start --hostname 0.0.0.0 --port 3000"
+    healthcheck:
+      start_period: 90s
+    environment:
+      NEXT_PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
+      PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
+      INFLUENCER_SITE_URL: http://localhost:${QA_CREATOR_PORT:-3310}
+      ADVERTISER_SITE_URL: http://localhost:${QA_BUSINESS_PORT:-3320}
+      SENTRY_DSN: ""
+      NEXT_PUBLIC_SENTRY_DSN: ""
+      NEXT_PUBLIC_POSTHOG_KEY: ""
+  gateway:
+    ports: !override
+      - "127.0.0.1:${QA_SITE_PORT:-3300}:3000"
+      - "127.0.0.1:${QA_CREATOR_PORT:-3310}:3100"
+      - "127.0.0.1:${QA_BUSINESS_PORT:-3320}:3200"

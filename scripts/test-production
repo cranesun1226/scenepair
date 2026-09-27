@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 격리된 볼륨/포트에서 실제 배포 명령을 두 번 실행해 슬롯 전환과 복원을 확인한다.
+# 격리된 볼륨/포트에서 확장·전환·제거 배포와 슬롯 전환·백업 복원을 확인한다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 workspace=$(mktemp -d)
@@ -65,20 +65,42 @@ trap cleanup EXIT
 
 docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -f "$mount_workspace/legacy.override.yml" -p "$DEPLOY_PROJECT" up -d --wait postgres caddy
 legacy_caddy_id=$("${base[@]}" ps -q caddy)
-scripts/production deploy
+scripts/production expand
+# 확장 상태에 실제와 같은 승인 계정·단가·동의·로고를 보존 기준으로 만든다.
+export DEPLOY_SLOT=blue BACKEND_HOST=django-blue FRONTEND_HOST=next-blue GATEWAY_HOST=gateway-blue
+release=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.release.yml -p "$DEPLOY_PROJECT-blue")
+"${release[@]}" run --rm --no-deps -T -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_FIXTURE_STAGE=accounts django python manage.py shell --no-imports < deploy/smoke_advertisers.py
+preserve_expansion=$("${release[@]}" run --rm --no-deps -T django python manage.py advertiser_schema)
+
+restore_stage() {
+    local stage="$1" result backup database="smoke_restore_$1"
+    result=$(scripts/production backup)
+    backup="${result#백업 완료: }"
+    [[ -f "$backup/COMPLETE" && -s "$backup/database.dump" ]]
+    "${base[@]}" exec -T postgres createdb -U porturun "$database"
+    "${base[@]}" exec -T postgres pg_restore -U porturun -d "$database" --exit-on-error --no-owner < "$backup/database.dump"
+    "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) FROM matching_collaborationprice' | grep -qx 4
+    if [[ "$stage" != expansion ]]; then
+        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) FROM matching_matchoffer' | grep -qx 1
+        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) FROM matching_roomfile' | grep -qx 1
+    fi
+    if [[ "$stage" = contract ]]; then
+        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT to_regclass('matching_campaign') IS NULL" | grep -qx t
+    else
+        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT to_regclass('matching_campaign') IS NOT NULL" | grep -qx t
+    fi
+}
+restore_stage expansion
+scripts/production deploy transition
+preserve_transition=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_schema)
+python3 -c 'import json,sys; assert json.loads(sys.argv[1])["preserve"] == json.loads(sys.argv[2])["preserve"]' "$preserve_expansion" "$preserve_transition"
+docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_FIXTURE_STAGE=offers "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertisers.py
+restore_stage transition
 caddy_id=$("${base[@]}" ps -q caddy)
 postgres_id=$("${base[@]}" ps -q postgres)
 [[ "$caddy_id" != "$legacy_caddy_id" ]]
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
-backup_result=$(scripts/production backup)
-backup="${backup_result#백업 완료: }"
-[[ -f "$backup/COMPLETE" ]]
-[[ -s "$backup/database.dump" ]]
-"${base[@]}" exec -T postgres createdb -U porturun smoke_restore
-"${base[@]}" exec -T postgres pg_restore -U porturun -d smoke_restore --exit-on-error --no-owner < "$backup/database.dump"
-"${base[@]}" exec -T postgres psql -U porturun -d smoke_restore -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) > 0 FROM django_migrations' | grep -qx t
-
-scripts/production deploy
+scripts/production deploy transition
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
 scripts/production verify
 [[ "$("${base[@]}" ps -q caddy)" = "$caddy_id" ]]
@@ -99,9 +121,19 @@ for service in youtube-worker matching-worker; do
     docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-blue-$service-1"
     ! docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-green-$service-1"
 done
+# 두 슬롯이 호환 코드인 상태에서만 물리 제거를 실행한다.
+scripts/production deploy contract
+[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
+restore_stage contract
+preserve_contract=$(docker exec "$DEPLOY_PROJECT-green-django-1" python manage.py advertiser_schema)
+python3 -c 'import json,sys; assert json.loads(sys.argv[1])["preserve"] == json.loads(sys.argv[2])["preserve"]' "$preserve_expansion" "$preserve_contract"
+scripts/production rollback
+[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
+docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_FIXTURE_STAGE=assert "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertisers.py
+scripts/production verify
 docker compose --profile tools build operations-check
 docker run --rm --network none --user root \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -e OPS_SMOKE_PROJECT="$DEPLOY_PROJECT" \
     "${COMPOSE_PROJECT_NAME:-porturun}-operations-check" python -m tests.integration
-echo '운영 스모크 통과: HTTPS·세 진입점·백업 복원·슬롯 전환·rollback·worker 단일 실행'
+echo '운영 스모크 통과: 확장·전환·제거·보존 지문·세 단계 백업 복원·호환 rollback·HTTPS·worker 단일 실행'

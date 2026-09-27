@@ -1,26 +1,27 @@
 #!/usr/bin/env bash
+# 브라우저 검사는 항상 독립 DB·Redis·캐시·포트에서 실행한다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
-# The seed command rejects production settings. Keep the browser suite on loopback.
-for url in http://localhost:3100/api/qa/login/ http://localhost:3200/ http://localhost:8100/admin/login/; do
-  curl --fail --silent --max-time 10 --output /dev/null "$url"
-done
-just qa-seed
-
-# Restore the shared QA fixtures even when Playwright fails or is interrupted.
+workspace=$(mktemp -d)
+export COMPOSE_PROJECT_NAME="porturun-e2e-$(date +%s)-$$"
+export QA_ACCOUNT_PASSWORD="$(openssl rand -hex 24)"
+export QA_CREATOR_URL="http://localhost:${QA_CREATOR_PORT:-3310}"
+export QA_BUSINESS_URL="http://localhost:${QA_BUSINESS_PORT:-3320}"
+export QA_DJANGO_URL="http://localhost:${QA_API_PORT:-18100}"
+# 외부 API·메일 자격 증명이 없는 빈 환경 파일을 사용한다.
+touch "$workspace/empty.env"
+compose=(docker compose --env-file "$workspace/empty.env" -f docker-compose.yml -f compose.e2e.yml -p "$COMPOSE_PROJECT_NAME")
 cleanup() {
   status=$?
   trap - EXIT INT TERM
-  if ! just qa-seed; then
-    echo "QA 시드 복원에 실패했습니다. just qa-seed를 다시 실행하세요." >&2
-    if (( status == 0 )); then status=1; fi
-  fi
+  "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  rm -rf "$workspace"
   exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-
+"${compose[@]}" up -d --build --wait --wait-timeout 240 postgres redis django next gateway
+"${compose[@]}" exec -T -e QA_ACCOUNT_PASSWORD django python manage.py seed_local_qa
 cd ptr_nextjs
 pnpm test:e2e "$@"
