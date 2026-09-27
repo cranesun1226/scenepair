@@ -84,6 +84,15 @@ python3 deploy/ops/template.py /tmp/porturun-operations-template.json
 
 스택은 비공개 S3, KMS RSA-3072 복구 키, S3 한 버킷의 `backups/`·`status/`에만 접근하는 콘솔 로그인 없는 IAM 사용자, SNS 이메일, 5분 주기의 Lambda·EventBridge, 14일 로그, 모니터 자체 오류 경보를 생성한다. 백업 사용자에게 객체 삭제, KMS 복호화, IAM 관리 권한을 주지 않는다. Lambda도 DB 백업을 읽거나 복호화하지 못한다. S3 공개 접근은 모두 차단하고 HTTPS만 허용한다. 스택을 삭제하거나 교체해도 백업 버킷과 복구 키는 보존한다. KMS 키를 비활성화·삭제하면 기존 백업을 복원할 수 없으므로 보존 대상에 포함한다.
 
+새 스택을 처음 만들면 운영자의 인증된 AWS CLI에서 모니터 초기 상태를 한 번 생성한다. Lambda에는 버킷 목록 권한이 없으므로 상태 파일이 없으면 S3가 `404` 대신 `403`을 반환한다. 아래 조건부 생성은 기존 모니터 상태를 덮어쓰지 않는다. `PreconditionFailed`가 반환되면 파일이 이미 있으므로 다시 생성하지 않는다.
+
+```bash
+printf '{}\n' > /tmp/porturun-monitor-initial.json
+aws s3api put-object --region ap-northeast-2 --bucket <BackupBucket-출력값> \
+  --key monitor/state.json --body /tmp/porturun-monitor-initial.json \
+  --content-type application/json --server-side-encryption AES256 --if-none-match '*'
+```
+
 복구 키의 공개 키만 호스트에 배포한다. `RecoveryKey` 출력의 전체 ARN을 사용한다. 아래 AWS CLI 명령은 복구 권한을 가진 운영자의 인증된 환경에서 실행하며 공개 키 파일에는 비밀값이 없다.
 
 ```bash
@@ -110,6 +119,8 @@ sudo journalctl -u porturun-backup.service -u porturun-heartbeat.service --since
 Lambda는 세 공개 진입점·API 건강 상태와 S3의 숫자 상태 정보를 검사한다. host heartbeat 15분, 백업 3시간, 복원 검사 48시간이 지나거나 컨테이너·메모리·디스크에 문제가 있으면 연속 두 번 실패 후 알리고, 복구 시에도 알린다. 장애가 지속되면 12시간마다 다시 알린다. worker는 현재 컨테이너 실행 여부를 검사하므로 프로세스 내부의 작업 정체까지 검증하는 것은 아니다. 로그·경보에는 URL 쿼리, 응답 본문, 고객 정보, DB 키, 비밀값을 기록하지 않는다.
 
 SNS 확인 이메일의 **Confirm subscription**을 계정 소유자가 눌러야 알림을 받을 수 있다. 설정 완료 후 SNS 테스트 경보 수신, Lambda 수동 호출 성공, S3 최신 백업과 heartbeat, 아래 복호화 후 별도 DB 복원을 확인한다. 백업 실패 테스트는 운영 데이터를 훼손하지 않는 별도 환경에서 수행한다. Lightsail 자동 스냅샷은 별도 비용과 보관 동작을 검토한 뒤 켜며, DB·설정 파일의 독립된 S3 백업을 대체하지 않는다.
+
+확인 메일이 없으면 SNS 구독의 이메일 주소와 `PendingConfirmation` 여부부터 확인하고, 스팸·휴지통을 포함해 `AWS Notification - Subscription Confirmation`을 검색한다. 같은 구독의 확인 메일을 재요청한 API 성공은 수신 완료를 뜻하지 않는다. 실제 구독 확인과 테스트 메일 수신 전에는 알림 설치 완료로 기록하지 않는다. 구독 미확인 상태에서는 백업과 상태 점검이 실행되어도 이메일 경보가 전달되지 않는다.
 
 ## 호스트 장애 복구와 서버 축소
 
