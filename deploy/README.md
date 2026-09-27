@@ -11,7 +11,7 @@ just check
 scripts/test-production
 ```
 
-`just check`는 백엔드 검사·테스트와 프론트엔드 타입체크·단위 테스트·production build, 네트워크와 인증 파일이 없는 보조 도구 테스트를 실행한다. `scripts/test-production`은 실제 배포 명령으로 HTTPS, 백업 복원, 슬롯 전환, rollback을 격리된 Docker 환경에서 검사한다. merge commit으로 병합한 `main`의 전체 SHA만 배포한다.
+`just check`는 백엔드 검사·테스트와 프론트엔드 타입체크·단위 테스트·production build, 네트워크와 인증 파일이 없는 보조 도구·운영 백업 테스트를 실행한다. `scripts/test-production`은 실제 배포 명령으로 HTTPS, 백업 복원, 슬롯 전환, rollback을 격리된 Docker 환경에서 검사한다. 새 운영 백업 도구도 해당 테스트 DB를 dump하고, 네트워크가 없는 임시 PostgreSQL에 복원한 뒤 암호화·다운로드 검증·복호화 후 재복원을 확인한다. merge commit으로 병합한 `main`의 전체 SHA만 배포한다.
 
 `ptr_manage`는 웹서비스의 운영 Compose와 배포 슬롯에 포함하지 않는다. 보조 도구 실행은 [별도 안내](../ptr_manage/README.md)를 따르고, 웹서비스 환경 파일이나 DB·배포 자격 증명을 재사용하지 않는다. 정기 실행을 추가할 때는 단일 실행 보장과 실패 관측을 별도로 검증한다.
 
@@ -35,7 +35,7 @@ scripts/production deploy
 
 로컬은 `.env.example`, 운영은 `deploy/production.env.example`을 기준으로 필요한 키와 기본값을 비교한다. 기존 환경 파일을 예시 파일로 덮어쓰지 않는다. 운영 파일은 저장소 밖에서 권한 `600`으로 백업한 뒤 필요한 항목만 수정하고, 백업도 같은 권한으로 보관한다. 비밀값·OAuth 앱·암호화 키·DB 비밀번호는 환경별 기존 값을 유지한다. 특히 YouTube 토큰 암호화 키를 바꾸면 저장된 연결 토큰을 읽지 못한다. `KAKAO_SIGNUP_TERMS_TAGS`는 실제 제공자 콘솔에 등록된 필수 약관 태그가 있을 때만 설정한다.
 
-운영 Django와 worker는 환경 파일을 런타임에 읽는다. 프론트엔드의 `NEXT_PUBLIC_*`, 역할별 URL, Sentry 소스맵 설정은 이미지 빌드 때도 반영된다. 환경 수정 후에는 `scripts/production check`와 정상 배포를 실행하여 앱·worker·프론트엔드 빌드를 함께 갱신한다. 컨테이너 `restart`만으로는 변경된 환경이 적용되지 않는다. 확인할 때는 키의 존재 여부와 설정 일치 여부만 출력하고 환경 파일·Compose 전체 설정·컨테이너 환경을 그대로 출력하지 않는다.
+운영 Django와 worker는 환경 파일을 런타임에 읽는다. 프론트엔드의 `NEXT_PUBLIC_*`, 역할별 URL, Sentry 소스맵 설정은 이미지 빌드 때도 반영된다. Sentry 업로드 토큰은 Compose의 환경 기반 BuildKit secret으로 전달하고 빌드 명령에서만 사용한다. Docker의 `ARG`·`ENV`에 토큰을 저장하지 않으며 Django·worker 런타임에서는 빈 값으로 덮어쓴다. 토큰이 없거나 빈 값이면 기존처럼 소스맵 업로드를 생략할 수 있다. 환경 수정 후에는 `scripts/production check`와 정상 배포를 실행하여 앱·worker·프론트엔드 빌드를 함께 갱신한다. 컨테이너 `restart`만으로는 변경된 환경이 적용되지 않는다. 확인할 때는 키의 존재 여부와 설정 일치 여부만 출력하고 환경 파일·Compose 전체 설정·컨테이너 환경을 그대로 출력하지 않는다.
 
 ## 스테이징 외부 연동 확인
 
@@ -60,7 +60,7 @@ scripts/check-staging-integrations
 
 ## 배포 후
 
-`scripts/production verify`로 Caddy, PostgreSQL, 활성 슬롯의 컨테이너·이미지 태그·완료된 DB 백업·세 공개 HTTPS 진입점·`/api/health/`를 확인한다. `/data/active-slot`과 `/data/previous-slot`은 Caddy 데이터 볼륨에 있다. 원격 Git HEAD도 배포한 `main`의 전체 SHA인지 확인한다. 배포 명령은 서비스 전환 과정에서 같은 검증을 실행한다. GitHub Actions workflow는 사용하지 않으므로 주기적 공개 상태 확인이 필요하면 별도 모니터링 서비스를 운영자가 선택해 연결한다.
+`scripts/production verify`로 Caddy, PostgreSQL, 활성 슬롯의 컨테이너·이미지 태그·완료된 DB 백업·세 공개 HTTPS 진입점·`/api/health/`를 확인한다. `/data/active-slot`과 `/data/previous-slot`은 Caddy 데이터 볼륨에 있다. 원격 Git HEAD도 배포한 `main`의 전체 SHA인지 확인한다. 배포 명령은 서비스 전환 과정에서 같은 검증을 실행한다. 주기적 확인은 아래 운영 백업·알림 구성으로 별도 설치한다.
 
 앱 문제가 생기면 이전 앱과 현재 DB 스키마의 호환성을 확인한 뒤 `scripts/production rollback`을 실행한다. 이 명령은 이전 슬롯이 살아 있고 건강할 때 경로와 worker를 되돌린다. DB 마이그레이션은 자동으로 되돌리지 않는다. 이미 기록된 백업은 별도 복구 판단에 사용한다.
 
@@ -68,7 +68,60 @@ scripts/check-staging-integrations
 
 ## 단일 호스트 장애 범위
 
-현재 운영은 EC2 한 대와 그 안의 PostgreSQL 볼륨을 사용한다. blue/green은 앱 교체 중단을 줄이지만 호스트·디스크·가용 영역 장애를 흡수하지 못한다. 광고주 인증 자료와 협업 첨부도 데이터베이스에 저장된다. 백업 완료 여부와 복구 가능성을 배포 때마다 확인하고, 호스트 장애 시에는 백업으로 별도 복구가 필요하다.
+현재 운영은 서울 리전의 Lightsail 한 대와 그 안의 PostgreSQL 볼륨을 사용한다. blue/green은 앱 교체 중단을 줄이지만 호스트·디스크·가용 영역 장애를 흡수하지 못한다. 광고주 인증 자료와 협업 첨부도 데이터베이스에 저장된다. 백업 완료 여부와 복구 가능성을 배포 때마다 확인하고, 호스트 장애 시에는 백업으로 별도 복구가 필요하다.
+
+## 운영 백업·알림 설치
+
+`deploy/ops`는 웹서비스 및 `ptr_manage`와 분리된 호스트 운영 도구다. 코드를 저장소에 넣는 것만으로 AWS 리소스나 정기 실행이 생기지는 않는다. 아래 설치 후 실제 S3 객체·복원·이메일 수신까지 확인해야 운영 적용이 완료된다. 고정비가 큰 RDS, 로드밸런서, NAT Gateway는 이 구성에 포함하지 않는다.
+
+CloudFormation 템플릿은 검증한 병합 SHA에서 생성한다. 템플릿에는 자격 증명·DB·운영 환경 값이 들어가지 않는다.
+
+```bash
+python3 deploy/ops/template.py /tmp/porturun-operations-template.json
+```
+
+서울 리전에서 `porturun-operations` 스택의 change set을 만들고 리소스·권한·요금 영향을 검토한다. `AlertEmail`에는 AWS 계정 소유자가 지정한 이메일을 넣는다. `MonthlyBudgetUSD` 기본값 55는 크레딧·환불 차감 전 **계정 전체** 비용의 알림 기준이며 지출을 차단하는 상한이 아니다. 실제 비용 80%·100%, 예상 비용 100%에서 알린다. 서버 축소 후에는 실제 청구와 다른 프로젝트 비용을 확인해 기준을 낮춘다.
+
+스택은 비공개 S3, KMS RSA-3072 복구 키, S3 한 버킷의 `backups/`·`status/`에만 접근하는 콘솔 로그인 없는 IAM 사용자, SNS 이메일, 5분 주기의 Lambda·EventBridge, 14일 로그, 모니터 자체 오류 경보를 생성한다. 백업 사용자에게 객체 삭제, KMS 복호화, IAM 관리 권한을 주지 않는다. Lambda도 DB 백업을 읽거나 복호화하지 못한다. S3 공개 접근은 모두 차단하고 HTTPS만 허용한다. 스택을 삭제하거나 교체해도 백업 버킷과 복구 키는 보존한다. KMS 키를 비활성화·삭제하면 기존 백업을 복원할 수 없으므로 보존 대상에 포함한다.
+
+복구 키의 공개 키만 호스트에 배포한다. `RecoveryKey` 출력의 전체 ARN을 사용한다. 아래 AWS CLI 명령은 복구 권한을 가진 운영자의 인증된 환경에서 실행하며 공개 키 파일에는 비밀값이 없다.
+
+```bash
+aws kms get-public-key --region ap-northeast-2 --key-id <RecoveryKey-ARN> \
+  --query PublicKey --output text | base64 --decode > /tmp/porturun-recovery-public.der
+openssl pkey -pubin -inform DER -in /tmp/porturun-recovery-public.der \
+  -out /tmp/porturun-recovery-public.pem
+```
+
+IAM 백업 사용자에게 발급한 키는 `/etc/porturun/operations-aws.env`에만 넣고 `deploy/ops/aws.env.example`의 항목을 따른다. 화면·명령 출력·Git·웹서비스 환경·앱 이미지에는 넣지 않는다. 분실 또는 노출 시 새 키로 교체하고 기존 키를 폐기한다. KMS 개인 키와 복호화 권한은 호스트에 배포하지 않는다. 일상 운영은 MFA를 적용한 별도 운영자 역할과 임시 자격 증명을 사용하고 루트 계정은 복구·계정 관리에 한정한다. Lightsail 호스트의 백업 키는 이 제한된 S3 사용자와 별도로 관리한다.
+
+`deploy/ops/operations.json.example`을 기준으로 `/etc/porturun/operations.json`을 만들고 버킷·복구 키 ARN을 스택 출력과 맞춘다. `/etc/porturun/recovery-public.pem`은 위 공개 키 파일을 사용한다. 두 운영 설정 파일은 root 소유·권한 600으로 둔다. 기존 `/etc/porturun/production.env` 값은 유지한다. 운영 저장소를 병합된 `main`의 전체 SHA로 갱신한 뒤 설치한다. 설치 중에는 기존 운영 백업 서비스가 실행 중이지 않은지 먼저 확인한다.
+
+```bash
+sudo OPERATIONS_RELEASE_SHA=<병합한-main-전체-SHA> scripts/install-operations
+sudo systemctl list-timers 'porturun-*'
+sudo journalctl -u porturun-backup.service -u porturun-heartbeat.service --since today
+```
+
+설치는 해시가 고정된 별도 Python 환경과 systemd timer를 사용한다. 첫 백업·DB 복원·원격 파일 검증·heartbeat가 성공한 뒤 정기 실행을 켠다. 시간마다 DB dump와 운영 환경을 함께 AES-256-GCM으로 암호화하고, 매번 새 데이터 키를 KMS 공개 키로 감싼다. 복구에는 별도 KMS 복호화 권한이 필요하다. 원격 객체를 다시 내려받아 SHA-256을 비교한 후에만 성공 상태를 갱신한다. 환경 파일의 공통 lock으로 배포와 중복 실행을 방지하며 배포 중에는 다음 정기 실행으로 미룬다. 실패하면 이전 성공 기록을 유지한다.
+
+시간별 백업은 3일, 일별 백업은 14일, 주별 백업은 60일 보관한다. DB가 작은 동안에는 최소 보관 용량·기간이 없는 S3 Standard를 사용한다. 이미 생성한 로컬 배포 백업은 이 도구가 삭제하지 않는다. 기존 객체가 덮어써지더라도 백업의 이전 버전은 60일 보관하며, heartbeat와 모니터 상태의 이전 버전은 1일만 보관한다. 매일 실제 dump를 외부 네트워크·공개 포트가 없는 PostgreSQL 17에 복원해 마이그레이션 기록까지 확인한다. 임시 DB와 전용 볼륨은 검사 후 제거한다.
+
+Lambda는 세 공개 진입점·API 건강 상태와 S3의 숫자 상태 정보를 검사한다. host heartbeat 15분, 백업 3시간, 복원 검사 48시간이 지나거나 컨테이너·메모리·디스크에 문제가 있으면 연속 두 번 실패 후 알리고, 복구 시에도 알린다. 장애가 지속되면 12시간마다 다시 알린다. worker는 현재 컨테이너 실행 여부를 검사하므로 프로세스 내부의 작업 정체까지 검증하는 것은 아니다. 로그·경보에는 URL 쿼리, 응답 본문, 고객 정보, DB 키, 비밀값을 기록하지 않는다.
+
+SNS 확인 이메일의 **Confirm subscription**을 계정 소유자가 눌러야 알림을 받을 수 있다. 설정 완료 후 SNS 테스트 경보 수신, Lambda 수동 호출 성공, S3 최신 백업과 heartbeat, 아래 복호화 후 별도 DB 복원을 확인한다. 백업 실패 테스트는 운영 데이터를 훼손하지 않는 별도 환경에서 수행한다. Lightsail 자동 스냅샷은 별도 비용과 보관 동작을 검토한 뒤 켜며, DB·설정 파일의 독립된 S3 백업을 대체하지 않는다.
+
+## 호스트 장애 복구와 서버 축소
+
+복구 운영자는 S3 객체 읽기와 해당 KMS 키 복호화 권한을 가진 임시 자격 증명으로 암호화 백업을 내려받는다. SHA-256을 성공 상태 및 객체 메타데이터와 비교한다. 설치된 `deploy/ops`의 별도 Python 환경에서 다음 명령을 실행한다. 출력 폴더는 새 경로여야 한다.
+
+```bash
+python deploy/ops/recover.py decrypt /안전한/경로/recovery.sealed kms /안전한/경로/recovered
+```
+
+GCM 인증과 DB·환경 파일의 SHA-256 검증 후에만 `COMPLETE`를 만든다. 기존 DB를 자동 변경하지 않는다. 복원 대상은 별도 서버의 새 PostgreSQL 볼륨으로 지정하고, `pg_restore --exit-on-error`로 가져온 뒤 마이그레이션·데이터·세 HTTPS 진입점·인증·worker 단일 실행을 검증한다. 데이터 손실 범위는 마지막 성공 백업 이후의 기록이며, 정상 스케줄 기준 RPO 목표는 약 1시간이다. 자동 고가용성·확정된 RTO를 제공하는 구성은 아니다.
+
+Lightsail은 큰 인스턴스의 스냅샷을 더 작은 번들로 복원할 수 없다. 축소할 때는 같은 리전에 새 서버를 만들고 복원한다. 새 서버에서는 worker와 외부 발송을 끈 상태로 이미지 빌드·DB 복원·HTTPS 사전 검사를 진행한다. 전환 시 쓰기를 일시 중지하고 마지막 DB 백업을 복원한 다음 기존 고정 IP를 옮기며 worker를 한 곳에서만 실행한다. 기존 서버·검증한 독립 백업·롤백 경로를 유지한 상태에서 공개 확인을 통과시킨다. 안정성을 확인한 뒤에만 기존 인스턴스를 정리한다. 서버 메모리·디스크 수치뿐 아니라 동시 앱 슬롯과 실제 빌드 중 최대 사용량을 확인하며 번들을 결정한다.
 
 ## 구버전 앱으로 롤백할 때
 
