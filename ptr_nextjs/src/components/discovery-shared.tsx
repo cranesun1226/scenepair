@@ -30,19 +30,30 @@ export function useDiscoveryPosition(loading: boolean, setExpanded: (id: string)
     return () => cancelAnimationFrame(frame);
   }, [loading, setExpanded]);
 }
-export function useDiscoveryFilters(orderings: { value: string; label: string }[], fallback: string) {
+export function useDiscoveryFilters(orderings: { value: string; label: string }[], fallback: string, role: "business" | "creator") {
   const read = (): DiscoveryFilters => {
     const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+    if (role === "business") params.delete("campaign");
     return { ...readMarketParams(params, orderings.map(item => item.value), fallback, PPL_TYPES.map(item => item.value)), view: params.get("view") === "company" ? "company" : "campaign", company: params.get("company") || "", sender: params.get("sender") || "", ages: [...new Set(params.getAll("age"))].filter(age => AUDIENCE_AGE_OPTIONS.some(item => item.value === age)), gender: ["female", "male"].includes(params.get("gender") || "") ? params.get("gender")! : "all" };
   };
   const [filters, setFilters] = useState(read);
   useEffect(() => {
-    const sync = () => setFilters(read());
+    const sync = () => {
+      if (role === "business") {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("campaign")) {
+          url.searchParams.delete("campaign");
+          window.history.replaceState(window.history.state, "", url);
+        }
+      }
+      setFilters(read());
+    };
+    sync();
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, []);
+  }, [role]);
   function update(patch: Partial<DiscoveryFilters>, pageTurn = false) {
-    const next = { ...filters, ...patch, page: pageTurn ? patch.page || 1 : 1 };
+    const next = { ...filters, ...patch, campaign: role === "business" ? "" : patch.campaign ?? filters.campaign, page: pageTurn ? patch.page || 1 : 1 };
     const url = new URL(window.location.href);
     writeMarketParams(url, next, fallback);
     for (const key of ["view", "company", "sender", "age", "gender", "opportunity", "creator"]) url.searchParams.delete(key);
@@ -65,7 +76,6 @@ export function discoveryParams(filters: DiscoveryFilters, role: "creator" | "bu
   for (const type of filters.ppl) params.append("ppl_type", type);
   if (filters.hideContacted) params.set("hide_contacted", "1");
   if (role === "creator" && filters.company) params.set("company_id", filters.company);
-  if (role === "business" && filters.campaign) params.set("campaign_id", filters.campaign);
   for (const age of filters.ages) params.append("age", age);
   if (filters.gender !== "all") params.set("gender", filters.gender);
   return params;

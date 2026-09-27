@@ -54,20 +54,7 @@ for (const side of ["creator", "business"] as const) {
       }
       await fits(page);
       if (side === "business") {
-        const picker = page.locator(".campaign-picker > button");
-        await picker.click();
-        const menu = page.getByRole("dialog", { name: "문의 캠페인 선택" });
-        await expect(menu).toBeVisible();
-        await expect(menu.getByRole("searchbox", { name: "캠페인 검색" })).toBeVisible();
-        await expect(menu.locator(".campaign-option")).not.toHaveCount(1);
-        const bounds = await menu.boundingBox();
-        expect(bounds!.x).toBeGreaterThanOrEqual(15);
-        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width - 15);
-        expect(bounds!.y).toBeGreaterThanOrEqual(15);
-        expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(885);
-        await page.keyboard.press("Escape");
-        await expect(menu).toHaveCount(0);
-        await expect(picker).toBeFocused();
+        await expect(page.locator(".discovery .campaign-picker")).toHaveCount(0);
       }
     }
     await page.goto(`${origin}/`);

@@ -17,6 +17,7 @@
 .discovery-types .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .discovery-types .chip { min-height: 44px; padding: 8px 12px; font-size: 13px; }
 .discovery-filter-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 24px; padding: 16px; margin-top: 10px; background: var(--neutral-soft); border-radius: var(--radius-md); }
+.discovery-contact-filter { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; }
 .discovery-filter-body .consent { grid-column: 1 / -1; margin: 0; }
 .discovery-target { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .discovery-target .chip-field > .chip-label { display: none; }

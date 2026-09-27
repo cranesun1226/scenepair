@@ -14,7 +14,7 @@ const ORDERINGS = [{ value: "recent", label: "최근 공개 순" }, { value: "bu
 type Props = { channels: Channel[]; selectedChannel?: string; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onConnectChannel: () => void; onConfigureChannel: (id: string) => void };
 
 export function CompanyList({ channels, selectedChannel, onOpenThread, onConnectChannel, onConfigureChannel }: Props) {
-  const { filters, update } = useDiscoveryFilters(ORDERINGS, "recent");
+  const { filters, update } = useDiscoveryFilters(ORDERINGS, "recent", "creator");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [keyword, setKeyword] = useState(filters.keyword);
   const [campaigns, setCampaigns] = useState<MarketCampaign[]>([]);

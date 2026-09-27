@@ -79,7 +79,7 @@ test("advertiser discovery keeps PPL types visible and labels accessible", async
   const search = directory.getByRole("search", { name: "검색 조건" });
   await expect(search.getByRole("textbox", { name: "검색" })).toBeVisible();
   await expect(search.getByRole("combobox", { name: /정렬/ })).toBeVisible();
-  await expect(directory.getByRole("button", { name: /문의 캠페인/ })).toBeVisible();
+  await expect(directory.locator(".campaign-picker")).toHaveCount(0);
   const ppl = directory.getByRole("button", { name: "브랜디드 PPL" });
   await expect(ppl).toBeVisible();
   await ppl.click();
