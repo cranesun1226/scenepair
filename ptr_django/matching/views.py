@@ -1416,15 +1416,11 @@ def discover_feed(request):
     )
 
 
-@surface_api("creator")
-@require_GET
-def company_list(request):
-    """광고주 한 곳을 한 행으로 반환한다. 캠페인은 목록 안에서 펼친다."""
-    from .inquiries import active_q, directory_contacts
+def company_list_queryset(request, spec):
+    """구 목록과 통합 디렉터리가 같은 가입 광고주 필터를 사용한다."""
+    from .inquiries import active_q
     from .models import InquiryThread
 
-    require_verified_creator(request.user)
-    spec = parse_discover_params(request.GET)
     matching_campaigns = market_queryset(request.user).filter(
         business_id=OuterRef("pk")
     )
@@ -1461,21 +1457,15 @@ def company_list(request):
             open_offer_q(), channel__user=request.user
         ).values("campaign__business_id")
         query = query.exclude(pk__in=contacted).exclude(pk__in=InquiryThread.objects.filter(active_q(), channel__user=request.user).values("business_id"))
-    total = query.count()
-    query = query.annotate(
+    return query.annotate(
         _last_published=Max("campaigns__published_at", filter=open_company_campaign_q()),
         _budget_max=Max("campaigns__budget_max", filter=open_company_campaign_q()),
     )
-    if spec["ordering"] == "budget_desc":
-        query = query.order_by(
-            F("_budget_max").desc(nulls_last=True),
-            F("_last_published").desc(nulls_last=True), "pk",
-        )
-    else:
-        query = query.order_by(
-            F("_last_published").desc(nulls_last=True), "-updated_at", "pk"
-        )
-    page = list(query[spec["offset"] : spec["offset"] + spec["limit"]])
+
+
+def company_list_items(request, page, spec):
+    from .inquiries import directory_contacts
+
     live = list(
         market_queryset(request.user)
         .filter(business__in=page)
@@ -1517,8 +1507,24 @@ def company_list(request):
             for campaign in previews_by_company.get(business.pk, [])
         ]
         companies.append(item)
+    return companies
+
+
+@surface_api("creator")
+@require_GET
+def company_list(request):
+    """광고주 한 곳을 한 행으로 반환한다. 구 API 계약·정렬을 보존한다."""
+    require_verified_creator(request.user)
+    spec = parse_discover_params(request.GET)
+    query = company_list_queryset(request, spec)
+    total = query.count()
+    if spec["ordering"] == "budget_desc":
+        query = query.order_by(F("_budget_max").desc(nulls_last=True), F("_last_published").desc(nulls_last=True), "pk")
+    else:
+        query = query.order_by(F("_last_published").desc(nulls_last=True), "-updated_at", "pk")
+    page = list(query[spec["offset"] : spec["offset"] + spec["limit"]])
     return JsonResponse({
-        "companies": companies,
+        "companies": company_list_items(request, page, spec),
         "total": total,
         "limit": spec["limit"],
         "offset": spec["offset"],

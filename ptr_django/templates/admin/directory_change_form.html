@@ -1,0 +1,15 @@
+{% extends "admin/change_form.html" %}
+{% block bodyclass %}{{ block.super }} directory-admin{% endblock %}
+{% block object-tools-items %}
+  {{ block.super }}
+  <li><a href="{% url 'admin:matching_companydirectoryentry_preview' original.pk %}">공개 미리보기</a></li>
+  {% if has_change_permission %}
+    {% if not original.linked_business_id %}
+      {% if original.status != 'PUBLISHED' %}<li><a href="{% url 'admin:matching_companydirectoryentry_operate' original.pk 'publish' %}">기업 공개</a></li>{% endif %}
+      <li><a href="{% url 'admin:matching_companydirectoryentry_operate' original.pk 'link' %}">가입 계정 연결</a></li>
+    {% else %}
+      <li><a href="{% url 'admin:matching_companydirectoryentry_operate' original.pk 'unlink' %}">연결 해제</a></li>
+    {% endif %}
+    {% if original.status != 'HIDDEN' %}<li><a href="{% url 'admin:matching_companydirectoryentry_operate' original.pk 'hide' %}">비공개 처리</a></li>{% endif %}
+  {% endif %}
+{% endblock %}

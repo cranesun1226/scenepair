@@ -7,6 +7,7 @@ import {
   DISCOVER_PARAM_KEYS,
   currentMarketParams,
   parseAmountParam,
+  parseCompanyRegistrationParam,
   parseFlagParam,
   parseKeywordParam,
   parseOrderingParam,
@@ -20,6 +21,14 @@ import {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ORDERINGS = ["recent", "budget_desc"];
+
+test("기업 가입 여부는 허용 값만 읽고 기본값은 전체다", () => {
+  assert.equal(parseCompanyRegistrationParam("registered"), "registered");
+  assert.equal(parseCompanyRegistrationParam("external"), "external");
+  assert.equal(parseCompanyRegistrationParam("all"), "all");
+  assert.equal(parseCompanyRegistrationParam("unknown"), "all");
+  assert.equal(parseCompanyRegistrationParam(null), "all");
+});
 
 test("검색어·금액·정렬·플래그·페이지를 검증하고 기본값으로 되돌린다", () => {
   assert.equal(parseKeywordParam("  브랜드 "), "브랜드");

@@ -20,6 +20,7 @@
     </ul>
     <form method="post">
       {% csrf_token %}
+      {% block operation_fields %}{% endblock %}
       {% for value in selected %}<input type="hidden" name="{{ action_checkbox_name|default:'_selected_action' }}" value="{{ value }}">{% empty %}{% for object in queryset %}<input type="hidden" name="_selected_action" value="{{ object.pk }}">{% endfor %}{% endfor %}
       <input type="hidden" name="action" value="{{ action_name }}">
       <input type="hidden" name="confirm_action" value="{{ action_name }}">

@@ -1,0 +1,10 @@
+{% extends "admin/confirm_action.html" %}
+{% block content_title %}{% endblock %}
+{% block bodyclass %}{{ block.super }} directory-admin{% endblock %}
+{% block operation_fields %}
+  {% for entry in directory_targets %}
+    <p><strong>{{ entry.name }}</strong> · <a href="{{ entry.website }}" target="_blank" rel="noopener noreferrer">{{ entry.website }}</a>
+    · <a href="{% url 'admin:matching_companydirectoryentry_preview' entry.pk %}" target="_blank" rel="noopener noreferrer">저장된 정보 미리보기</a></p>
+  {% endfor %}
+  {{ operation_form.as_p }}
+{% endblock %}

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import inquiries, logos, views
+from . import directory, inquiries, logos, views
 
 urlpatterns = [
     path("inquiries/", inquiries.list_view("creator")),
@@ -23,6 +23,8 @@ urlpatterns = [
     path("channels/<uuid:channel_id>/profile/clear-impact/", views.removed_feature_view("creator", ("GET",))),
     path("discover/", views.discover_feed),
     path("companies/", views.company_list),
+    path("company-directory/", directory.list_view),
+    path("company-directory/<uuid:entry_id>/logo/", directory.logo_view),
     path("companies/<int:business_id>/campaigns/", views.company_campaign_list),
     path("campaigns/<uuid:campaign_id>/", views.market_campaign_detail),
     path("campaigns/<uuid:campaign_id>/apply/", views.apply_campaign),

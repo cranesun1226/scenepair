@@ -87,8 +87,9 @@ class ConfirmActionMixin:
         message,
         confirm_label,
         danger=True,
+        force_preview=False,
     ):
-        if request.POST.get("confirm_action") == action_name:
+        if request.POST.get("confirm_action") == action_name and not force_preview:
             return None
         preview_limit = 50
         object_count = queryset.count()

@@ -75,7 +75,7 @@ test("탐색은 목록에서 외부 링크와 문의 채팅을 바로 연다", (
   assert.match(read("src/components/discovery-shared.tsx"), /data-market-key=\{itemKey\}/);
   assert.match(read("src/components/discovery-shared.tsx"), /target="_blank" rel="noopener noreferrer"/);
   assert.match(read("src/components/company-list.tsx"), /matching\/discover\//);
-  assert.match(read("src/components/company-list.tsx"), /matching\/companies\//);
+  assert.match(read("src/components/company-list.tsx"), /matching\/company-directory\//);
   assert.match(read("src/components/creator-channel-list.tsx"), /business\/creators\//);
   assert.match(read("src/components/inquiry-chat.tsx"), /inquiries\/start\//);
   assert.match(read("src/components/inquiry-chat.tsx"), /prepareMessage/);

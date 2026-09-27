@@ -3,6 +3,7 @@
 import uuid
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
@@ -86,6 +87,161 @@ class BusinessLogo(models.Model):
 
     def __str__(self):
         return f"{self.business} 로고"
+
+
+class CompanyDirectoryEntry(models.Model):
+    """운영팀이 조사한 기업. 회원 인증·거래 주체와 분리한다."""
+
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "초안"
+        PUBLISHED = "PUBLISHED", "공개"
+        HIDDEN = "HIDDEN", "비공개"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField("기업명", max_length=120)
+    website = models.URLField("공식 사이트", max_length=1000, blank=True)
+    description = models.CharField("공개 소개", max_length=300, blank=True)
+    internal_note = models.TextField("내부 메모", blank=True)
+    dedup_key = models.CharField(max_length=64, unique=True, null=True, editable=False)
+    status = models.CharField(
+        "공개 상태",
+        max_length=12,
+        choices=Status,
+        default=Status.DRAFT,
+        editable=False,
+        db_index=True,
+    )
+    published_at = models.DateTimeField("최근 공개 시각", null=True, blank=True, editable=False)
+    linked_business = models.OneToOneField(
+        BusinessAccount,
+        verbose_name="연결된 가입 광고주",
+        null=True,
+        blank=True,
+        editable=False,
+        on_delete=models.PROTECT,
+        related_name="directory_entry",
+    )
+    linked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="연결 담당자",
+        null=True,
+        blank=True,
+        editable=False,
+        on_delete=models.SET_NULL,
+        related_name="directory_links",
+    )
+    linked_at = models.DateTimeField("연결 시각", null=True, blank=True, editable=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="등록 담당자",
+        null=True,
+        blank=True,
+        editable=False,
+        on_delete=models.SET_NULL,
+        related_name="directory_entries_created",
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="수정 담당자",
+        null=True,
+        blank=True,
+        editable=False,
+        on_delete=models.SET_NULL,
+        related_name="directory_entries_updated",
+    )
+    created_at = models.DateTimeField("등록 시각", auto_now_add=True)
+    updated_at = models.DateTimeField("수정 시각", auto_now=True)
+
+    def clean(self):
+        from .directory_validation import checked_url, company_dedup_key
+
+        self.name = self.name.strip()
+        if not self.name:
+            raise ValidationError({"name": "기업명을 입력해 주세요."})
+        try:
+            self.website = checked_url(self.website)
+        except ValidationError as exc:
+            raise ValidationError({"website": exc.messages}) from None
+        self.dedup_key = company_dedup_key(self.name, self.website)
+        if (
+            self.dedup_key
+            and type(self).objects.filter(dedup_key=self.dedup_key).exclude(pk=self.pk).exists()
+        ):
+            raise ValidationError("기업명과 사이트가 동일한 기업이 이미 등록되어 있습니다.")
+        if self.status == self.Status.PUBLISHED and (not self.website or self.linked_business_id):
+            raise ValidationError(
+                "공개 기업은 공식 사이트가 있어야 하며 가입 계정과 연결되지 않아야 합니다."
+            )
+
+    def save(self, *args, **kwargs):
+        from .directory_validation import company_dedup_key
+
+        self.name = self.name.strip()
+        self.dedup_key = company_dedup_key(self.name, self.website)
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"dedup_key"}
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        verbose_name = "미가입 기업 관리"
+        verbose_name_plural = "미가입 기업 관리"
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(status="PUBLISHED") | Q(linked_business__isnull=True),
+                name="directory_public_unlinked",
+            )
+        ]
+
+
+class CompanyAdvertisingEvidence(models.Model):
+    class Source(models.TextChoices):
+        YOUTUBE = "YOUTUBE", "YouTube 영상"
+        TRANSPARENCY = "TRANSPARENCY", "광고 투명성 센터"
+        OTHER = "OTHER", "기타"
+
+    entry = models.ForeignKey(
+        CompanyDirectoryEntry,
+        verbose_name="기업",
+        on_delete=models.CASCADE,
+        related_name="evidence",
+    )
+    source = models.CharField("근거 출처", max_length=16, choices=Source)
+    url = models.URLField("광고 근거 URL", max_length=1000)
+    checked_on = models.DateField("광고 이력 확인일", default=timezone.localdate)
+    internal_note = models.TextField("근거 내부 메모", blank=True)
+
+    def clean(self):
+        from .directory_validation import checked_url
+
+        try:
+            self.url = checked_url(self.url)
+        except ValidationError as exc:
+            raise ValidationError({"url": exc.messages}) from None
+        if self.checked_on and self.checked_on > timezone.localdate():
+            raise ValidationError({"checked_on": "미래 날짜를 확인일로 입력할 수 없습니다."})
+
+    def __str__(self):
+        return f"{self.get_source_display()} · {self.checked_on}"
+
+    class Meta:
+        verbose_name = "광고 근거"
+        verbose_name_plural = "광고 근거"
+        ordering = ["-checked_on", "-pk"]
+
+
+class CompanyDirectoryLogo(models.Model):
+    entry = models.OneToOneField(
+        CompanyDirectoryEntry, on_delete=models.CASCADE, related_name="logo"
+    )
+    content = models.BinaryField("로고 이미지")
+    version = models.UUIDField(default=uuid.uuid4, editable=False)
+
+    class Meta:
+        verbose_name = "미가입 기업 로고"
+        verbose_name_plural = "미가입 기업 로고"
 
 
 class ContactPreference(models.Model):
@@ -1024,6 +1180,8 @@ class OperatorAlert(models.Model):
 
 
 class OperationLog(models.Model):
+    directory_entry = models.ForeignKey(CompanyDirectoryEntry, verbose_name="미가입 기업", null=True, blank=True, on_delete=models.PROTECT, related_name="operation_logs")
+    reason = models.TextField("작업 사유", blank=True, default="", db_default="")
     campaign = models.ForeignKey(
         Campaign,
         verbose_name="매칭 요청",
