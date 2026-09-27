@@ -26,6 +26,7 @@ details > summary::after { right: 16px; }
 .settings-group .switch-field { margin: 0; }
 .console .business-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 0 20px; }
 .business-summary .identity-summary { min-width: 0; display: flex; align-items: center; gap: 12px; }
+.business-summary .identity-summary > div { min-width: 0; }
 .business-summary .identity-avatar { --avatar-size: 40px; }
 .business-summary h2 { margin: 0; font-size: 22px; overflow-wrap: anywhere; line-height: 1.35; }
 .business-summary .channel-meta { margin: 6px 0 0; }
@@ -78,8 +79,10 @@ details > summary::after { right: 16px; }
 @media (max-width: 639px) {
   .settings-group { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-block: 20px; }
   .settings-group .form-actions .button { flex: 1; }
-  .console .business-summary { align-items: flex-start; flex-wrap: wrap; padding-bottom: 16px; }
-  .business-summary > a.button { margin-left: 52px; max-width: calc(100% - 52px); }
+  .console .business-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding-bottom: 16px; }
+  .business-summary > a.button { margin-left: 0; max-width: none; padding-inline: 12px; white-space: nowrap; }
+  .business-summary h2 { word-break: keep-all; }
+  .business-summary .business-site-open-label { display: none; }
   .fee-range { width: 100%; max-width: none; }
   .fee-range legend { flex-basis: 100%; float: none; }
   .fee-range .range-inputs { min-width: 0; flex-basis: calc(100% - 52px); }

@@ -266,7 +266,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
       {displayTab === "company" && business ? <div className="business-channel-view">
         <section className="channel-summary business-summary">
           <div className="identity-summary"><IdentityAvatar src={business.logo_url} name={business.name} company /><div><h2>{business.name}</h2><p className="channel-meta"><Badge tone="success">{business.status_label}</Badge></p></div></div>
-          {businessWebsite ? <a className="button quiet" href={businessWebsite} target="_blank" rel="noopener noreferrer">광고주 사이트 열기 ↗</a> : null}
+          {businessWebsite ? <a className="button quiet" aria-label="광고주 사이트 열기 (새 창)" href={businessWebsite} target="_blank" rel="noopener noreferrer">광고주 사이트<span className="business-site-open-label"> 열기</span> ↗</a> : null}
         </section>
         <div className="channel-navigation">
           <Tabs label="광고주 메뉴" value={companyView} onChange={setCompanySub} items={[{ key: "requests", label: "내 의뢰" }, { key: "info", label: "광고주 정보" }]} />
