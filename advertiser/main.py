@@ -132,7 +132,10 @@ def main() -> None:
 
     print(f"[판별] 유료광고 의심 {len(rows)}건")
     for r in rows:
-        print(f"  - {r[2]} | {r[3][:60]} | 광고주 후보: {r[7] or '(미추출)'}")
+        print(f"  - {r[2]} | {r[3][:60]} | 광고주 후보: {r[7] or '(미확인·검수 필요)'}")
+    unidentified = sum(not row[7] for row in rows)
+    if unidentified:
+        print(f"[검수] 광고주 미확인 {unidentified}건 (광고 고지와 근거만 기록)")
 
     if args.dry_run:
         print("[종료] dry-run이므로 시트에 기록하지 않았습니다.")

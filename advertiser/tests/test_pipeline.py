@@ -74,7 +74,7 @@ class FakeWorksheet:
         self.writes.append(("rows", list(rows)))
 
 
-def video(video_id, description="유료광고 포함 #나이키", title="신제품 리뷰"):
+def video(video_id, description="나이키의 유료광고 포함 #나이키", title="신제품 리뷰"):
     return {
         "id": video_id,
         "snippet": {
@@ -119,7 +119,7 @@ def test_collect_detect_write_and_rerun_without_duplicates(setup_pipeline):
     assert row[1] == "https://www.youtube.com/watch?v=new"
     assert row[2:6] == ["테스트 채널", "신제품 리뷰", "2026-09-27", "123"]
     assert row[7] == "나이키"
-    assert row[8] == "유료광고 포함 #나이키"
+    assert row[8] == "나이키의 유료광고 포함 #나이키"
     assert row[9] == "new"
     assert client.calls[1][1]["pageToken"] == "page-two"
 
@@ -127,6 +127,43 @@ def test_collect_detect_write_and_rerun_without_duplicates(setup_pipeline):
     main.main()
     assert len(worksheet.rows) == 1
     assert worksheet.writes == writes_after_first_run
+
+
+def test_unidentified_banner_ad_is_recorded_for_review(setup_pipeline, bulldog_video, capsys):
+    item = video(bulldog_video["videoId"], bulldog_video["description"], bulldog_video["title"])
+    item["snippet"]["channelTitle"] = bulldog_video["channelTitle"]
+    worksheet = FakeWorksheet()
+    setup_pipeline(FakeYouTube(video_pages=[{"items": [item]}]), worksheet)
+
+    main.main()
+
+    assert len(worksheet.rows) == 1
+    row = worksheet.rows[0]
+    assert row[2] == "불도그"
+    assert row[7] == ""
+    assert row[8] == "유료광고배너 포함"
+    assert row[9] == "OAr4oTwtL8A"
+    output = capsys.readouterr().out
+    assert "미확인·검수 필요" in output
+    assert "광고주 미확인 1건" in output
+
+
+def test_recollection_preserves_manually_reviewed_advertiser(setup_pipeline, bulldog_video):
+    item = video(bulldog_video["videoId"], bulldog_video["description"], bulldog_video["title"])
+    worksheet = FakeWorksheet()
+    worksheet.headers = sheets_client.HEADERS[:]
+    reviewed_row = [
+        "2026-09-27 19:02:23", "https://www.youtube.com/watch?v=OAr4oTwtL8A",
+        "불도그", bulldog_video["title"], "2026-09-27", "176531", "유료광고",
+        "지지페이 (GGPAY)", "영상 09:36 하단 GGPAY 로고", "OAr4oTwtL8A",
+    ]
+    worksheet.rows = [reviewed_row[:]]
+    setup_pipeline(FakeYouTube(video_pages=[{"items": [item]}]), worksheet)
+
+    main.main()
+
+    assert worksheet.rows == [reviewed_row]
+    assert worksheet.writes == []
 
 
 def test_dry_run_does_not_open_or_write_sheet(setup_pipeline, capsys):

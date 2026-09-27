@@ -43,10 +43,10 @@ def test_weak_keyword_with_context_is_ad():
     assert ok and "협찬" in kw
 
 
-def test_extract_hashtag_brands():
-    brands = extract_advertisers("제목", "후기 #삼성전자 #광고 #협찬")
-    assert "삼성전자" in brands
-    assert "광고" not in brands
+def test_hashtag_brand_without_sponsorship_relation_is_not_extracted():
+    description = "후기 #삼성전자 #광고 #협찬"
+    assert is_paid_ad("제목", description)[0]
+    assert extract_advertisers("제목", description) == []
 
 
 def test_extract_bracket_brand():
@@ -113,27 +113,27 @@ def test_extract_brand_without_disclosure_particles(description, expected):
 
 def test_explicit_brand_is_prioritized_over_unrelated_hashtags():
     description = "#서울 #제주 #부산 #인천 #대구\n삼성전자에서 협찬받았습니다."
-    assert extract_advertisers("", description, limit=1) == ["삼성전자"]
+    assert extract_advertisers("", description) == ["삼성전자"]
 
 
-def test_disclosure_hashtag_is_prioritized_over_other_lines():
+def test_disclosure_hashtag_does_not_identify_an_advertiser():
     description = "#서울 #제주 #부산 #인천 #대구\n#광고 #나이키"
-    assert extract_advertisers("", description, limit=1) == ["나이키"]
+    assert extract_advertisers("", description, limit=1) == []
 
 
-def test_topic_hashtags_do_not_hide_brand():
+def test_hashtags_next_to_paid_disclosure_are_not_advertiser_evidence():
     description = "유료광고 포함 #운동 #다이어트 #헬스 #건강 #루틴 #나이키"
-    assert extract_advertisers("", description) == ["나이키"]
+    assert extract_advertisers("", description) == []
 
 
 def test_disclosure_on_next_line_does_not_turn_previous_word_into_brand():
     description = "유료광고배너 포함\n유료광고\n#리니지m"
-    assert extract_advertisers("", description) == ["리니지m"]
+    assert extract_advertisers("", description) == []
     assert extract_advertisers("", "나이키\n유료광고 포함") == []
 
 
 def test_brand_candidates_are_deduplicated_case_insensitively():
-    assert extract_advertisers("[Nike] 광고", "#광고 #NIKE #Nike") == ["Nike"]
+    assert extract_advertisers("[Nike] 광고", "This video is sponsored by NIKE. #Nike") == ["Nike"]
 
 
 def test_negation_hashtags_are_not_brand_candidates():
@@ -141,15 +141,31 @@ def test_negation_hashtags_are_not_brand_candidates():
 
 
 def test_nonpositive_brand_limit_returns_no_candidates():
-    assert extract_advertisers("", "#광고 #나이키", limit=0) == []
-    assert extract_advertisers("", "#광고 #나이키", limit=-1) == []
+    assert extract_advertisers("", "나이키의 유료광고입니다.", limit=0) == []
+    assert extract_advertisers("", "나이키의 유료광고입니다.", limit=-1) == []
 
 
 @pytest.mark.parametrize("hashtag", ["#PPL", "#협찬포함", "#브랜디드", "#제휴"])
 def test_disclosure_hashtags_are_not_brand_candidates(hashtag):
     description = f"{hashtag} #나이키"
     assert is_paid_ad("", description)[0]
-    assert extract_advertisers("", description) == ["나이키"]
+    assert extract_advertisers("", description) == []
+
+
+def test_bulldog_banner_disclosure_does_not_identify_games_or_channel(bulldog_video):
+    title, description = bulldog_video["title"], bulldog_video["description"]
+    ok, keywords = is_paid_ad(title, description)
+    assert ok and "유료광고" in keywords
+    assert extract_advertisers(title, description) == []
+    assert evidence_excerpt(title, description, keywords) == "유료광고배너 포함"
+
+
+@pytest.mark.parametrize("description, expected", [
+    ("지지페이에서 협찬받았습니다. #리니지m #불도그", ["지지페이"]),
+    ("리니지M의 유료광고를 포함합니다. #불도그", ["리니지M"]),
+])
+def test_named_sponsor_is_retained_when_topic_is_a_game(description, expected):
+    assert extract_advertisers("[리니지M] 플레이 영상", description) == expected
 
 
 def test_evidence_excludes_negated_and_unrelated_lines():

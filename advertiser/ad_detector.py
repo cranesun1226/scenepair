@@ -202,7 +202,11 @@ def is_paid_ad(title: str, description: str) -> tuple[bool, list[str]]:
 def extract_advertisers(
     title: str, description: str, limit: int = 5
 ) -> list[str]:
-    """명시적 고지의 브랜드, 고지 주변 해시태그, 나머지 후보 순으로 반환한다."""
+    """광고·협찬 관계가 명시된 문구에서만 광고주 후보를 반환한다.
+
+    해시태그는 게임명, 채널명, 리뷰 대상일 수 있으므로 고지와 같은 줄에
+    있어도 광고주의 근거로 사용하지 않는다. 근거가 없으면 빈 목록을 반환한다.
+    """
     if limit <= 0:
         return []
     text = f"{title or ''}\n{description or ''}"
@@ -226,13 +230,6 @@ def extract_advertisers(
     for pattern in (_BRACKET_AD_RE, _COLLABORATION_RE, _SPONSORED_BY_RE, _PREFIX_AD_RE):
         for match in pattern.finditer(positive):
             add(match.group("brand"))
-
-    for clause in _CLAUSE_SPLIT_RE.split(text):
-        if detect(clause)[0]:
-            for tag in _HASHTAG_RE.findall(clause):
-                add(tag)
-    for tag in _HASHTAG_RE.findall(text):
-        add(tag)
 
     return candidates[:limit]
 
