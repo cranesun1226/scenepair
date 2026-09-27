@@ -1,0 +1,10 @@
+{
+  "account": "123456789012",
+  "region": "ap-northeast-2",
+  "username": "porturun-owner",
+  "instances": [
+    "arn:aws:lightsail:ap-northeast-2:123456789012:Instance/11111111-2222-3333-4444-555555555555"
+  ],
+  "bucket": "porturun-recovery-123456789012-ap-northeast-2",
+  "key": "arn:aws:kms:ap-northeast-2:123456789012:key/11111111-2222-3333-4444-555555555555"
+}
