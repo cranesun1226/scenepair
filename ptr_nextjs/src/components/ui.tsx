@@ -3,6 +3,7 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { createPortal } from "react-dom";
+import { AnchoredPopover } from "./anchored-popover";
 import { PanelContext } from "./panel-context";
 import { useFormProtection } from "./use-unsaved-changes";
 import { useDialog } from "./use-dialog";
@@ -109,16 +110,20 @@ export function Select({ id, label, hideLabel = false, inlineLabel, value, optio
   const labelledBy = labelId ? `${labelId}${valueId ? ` ${valueId}` : ""}` : prefixId && valueId ? `${prefixId} ${valueId}` : undefined;
 
   useEffect(() => {
-    if (!open) return;
-    function onPointerDown(event: PointerEvent) { if (!root.current?.contains(event.target as Node)) setOpen(false); }
-    function onEscape(event: KeyboardEvent) { if (event.key === "Escape") setOpen(false); }
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onEscape);
-    return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onEscape); };
-  }, [open]);
-
-  useEffect(() => {
-    if (open && active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
+    if (!open || active < 0) return;
+    // 팝오버 배치가 반영된 뒤 목록 안에서만 이동한다. scrollIntoView는 문서나
+    // 부모 dialog까지 스크롤해 터치로 메뉴를 여는 순간 작업 위치를 바꿀 수 있다.
+    const frame = requestAnimationFrame(() => {
+      const option = document.getElementById(`${listId}-${active}`);
+      const menu = option?.closest<HTMLElement>(".anchored-popover");
+      if (!option || !menu) return;
+      const item = option.getBoundingClientRect();
+      const top = menu.getBoundingClientRect().top + menu.clientTop;
+      const bottom = top + menu.clientHeight;
+      if (item.top < top) menu.scrollTop -= top - item.top;
+      else if (item.bottom > bottom) menu.scrollTop += item.bottom - bottom;
+    });
+    return () => cancelAnimationFrame(frame);
   }, [open, active, listId]);
 
   function choose(option: SelectOption) { onChange(option.value); setOpen(false); }
@@ -144,11 +149,11 @@ export function Select({ id, label, hideLabel = false, inlineLabel, value, optio
       <span id={valueId} className={current ? "select-value" : "select-value placeholder"}>{current ? current.label : placeholder}</span>
       <svg className="select-caret" width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
     </button>
-    {open ? <ul className="select-list" role="listbox" aria-labelledby={labelledBy} id={listId} tabIndex={-1}>
+    {open ? <AnchoredPopover anchor={root} onDismiss={() => setOpen(false)}><ul className="select-list" role="listbox" aria-labelledby={labelledBy} id={listId} tabIndex={-1}>
       {options.map((option, index) => <li key={option.value} id={`${listId}-${index}`} role="option" aria-selected={option.value === value} className={`select-option${index === active ? " active" : ""}${option.value === value ? " selected" : ""}`} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}>
         <span>{option.label}</span>{option.hint ? <small>{option.hint}</small> : null}
       </li>)}
-    </ul> : null}
+    </ul></AnchoredPopover> : null}
   </div>;
   return label ? <div className="select-field"><span className={hideLabel ? "select-label sr-only" : "select-label"} id={labelId}>{label}</span>{control}</div> : control;
 }
@@ -156,30 +161,12 @@ export function Select({ id, label, hideLabel = false, inlineLabel, value, optio
 export function InfoTip({ label = "안내", children }: { label?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
-  const bubble = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    function onPointerDown(event: PointerEvent) { if (!root.current?.contains(event.target as Node)) setOpen(false); }
-    function onEscape(event: KeyboardEvent) { if (event.key === "Escape") setOpen(false); }
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onEscape);
-    return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onEscape); };
-  }, [open]);
-  // 가장자리 트리거에서는 가운데 정렬 말풍선이 화면을 벗어나므로 뷰포트 안으로 밀어 넣는다.
-  useLayoutEffect(() => {
-    if (!open) return;
-    const node = bubble.current;
-    if (!node) return;
-    const rect = node.getBoundingClientRect();
-    const margin = 12;
-    if (rect.left < margin) node.style.translate = `${Math.ceil(margin - rect.left)}px 0`;
-    else if (rect.right > window.innerWidth - margin) node.style.translate = `${Math.floor(window.innerWidth - margin - rect.right)}px 0`;
-  }, [open]);
+  const tooltipId = useId();
   return <span className="info-tip" ref={root}>
-    <button type="button" className="info-button" aria-label={label} aria-expanded={open} onKeyDown={event => { if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); } }} onClick={() => setOpen(previous => !previous)}>
+    <button type="button" className="info-button" aria-describedby={open ? tooltipId : undefined} aria-label={label} aria-expanded={open} onKeyDown={event => { if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); } }} onClick={() => setOpen(previous => !previous)}>
       <svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7.5 6.6v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /><circle cx="7.5" cy="4.4" r="1" fill="currentColor" /></svg>
     </button>
-    {open ? <span ref={bubble} className="info-bubble" role="tooltip">{children}</span> : null}
+    {open ? <AnchoredPopover anchor={root} width={300} onDismiss={() => setOpen(false)} className="info-bubble" role="tooltip" id={tooltipId}>{children}</AnchoredPopover> : null}
   </span>;
 }
 

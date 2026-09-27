@@ -27,7 +27,7 @@ from .models import (
     Report,
     SchedulePlan,
 )
-from .services import blocked_between, publish_offer
+from .services import publish_offer
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
@@ -261,42 +261,10 @@ class DirectSafetyTests(TestCase):
         )
 
     def test_block_and_unblock(self):
-        publish_offer(self.offer.pk, self.brand_user)
-        self.assertEqual(self.respond().status_code, 200)
-        response = self.post(
-            self.creator, "/api/matching/blocks/", {"offer_id": str(self.offer.pk)}
-        )
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["block"]["display"], "검증광고주")
-        self.assertTrue(blocked_between(self.creator_user.pk, self.brand_user.pk))
-        self.assertTrue(blocked_between(self.brand_user.pk, self.creator_user.pk))
-        self.assertFalse(blocked_between(self.creator_user.pk, self.creator_user.pk))
-        listed = self.creator.get("/api/matching/blocks/").json()["blocks"]
-        self.assertEqual(len(listed), 1)
-        self.assertEqual(
-            self.post(
-                self.creator, "/api/matching/blocks/", {"offer_id": str(self.offer.pk)}
-            ).status_code,
-            400,
-        )
-        response = self.post(
-            self.brand, "/api/business/blocks/", {"offer_id": str(self.offer.pk)}
-        )
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["block"]["display"], "검증 채널")
-        self.assertEqual(
-            self.post(
-                self.stranger, "/api/matching/blocks/", {"offer_id": str(self.offer.pk)}
-            ).status_code,
-            404,
-        )
-        self.assertEqual(self.post(self.creator, "/api/matching/blocks/", {}).status_code, 400)
-        block_id = Block.objects.get(user=self.creator_user).pk
-        self.assertEqual(
-            self.post(self.creator, f"/api/matching/blocks/{block_id}/delete/", {}).status_code,
-            200,
-        )
-        self.assertFalse(Block.objects.filter(user=self.creator_user).exists())
+        for client, prefix in [(self.creator, "matching"), (self.brand, "business")]:
+            self.assertEqual(self.post(client, f"/api/{prefix}/blocks/", {"offer_id": str(self.offer.pk)}).status_code, 410)
+            self.assertEqual(client.get(f"/api/{prefix}/blocks/").status_code, 410)
+        self.assertFalse(Block.objects.exists())
 
     def test_message_minute_limit(self):
         publish_offer(self.offer.pk, self.brand_user)
@@ -451,23 +419,11 @@ class DirectMarketTests(TestCase):
 
     def test_publish_toggle(self):
         path = f"/api/business/campaigns/{self.campaign.pk}/publish/"
-        self.assertEqual(self.post(self.brand, path, {"publish": False}).status_code, 200)
+        original = self.campaign.published_at
+        for payload in [{"publish": False}, {"publish": True}, {}]:
+            self.assertEqual(self.post(self.brand, path, payload).status_code, 410)
         self.campaign.refresh_from_db()
-        self.assertIsNone(self.campaign.published_at)
-        self.assertEqual(self.post(self.brand, path, {"publish": True}).status_code, 200)
-        self.campaign.refresh_from_db()
-        self.assertIsNotNone(self.campaign.published_at)
-        self.assertEqual(self.post(self.brand, path, {}).status_code, 400)
-        draft = Campaign.objects.create(
-            business=self.business, status="DRAFT", mode="DIRECT", **DIRECT_CAMPAIGN
-        )
-        self.assertEqual(
-            self.post(self.brand, f"/api/business/campaigns/{draft.pk}/publish/", {"publish": True}).status_code,
-            400,
-        )
-        self.campaign.mode = "OPERATOR"
-        self.campaign.save()
-        self.assertEqual(self.post(self.brand, path, {"publish": False}).status_code, 400)
+        self.assertEqual(self.campaign.published_at, original)
 
     def test_discover_feed_masks_filters_and_paginates(self):
         hidden = Campaign.objects.create(
@@ -509,9 +465,9 @@ class DirectMarketTests(TestCase):
         detail = self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/").json()["campaign"]
         self.assertEqual(detail["brand"], "지원형 브랜드")
         Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
-        self.assertEqual(self.creator.get("/api/matching/discover/").json()["total"], 0)
+        self.assertEqual(self.creator.get("/api/matching/discover/").json()["total"], 3)
         self.assertEqual(
-            self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/").status_code, 404
+            self.creator.get(f"/api/matching/campaigns/{self.campaign.pk}/").status_code, 200
         )
 
     def test_own_business_campaign_is_excluded(self):
@@ -602,7 +558,7 @@ class DirectMarketTests(TestCase):
         self.assertEqual(self.apply().status_code, 201)
         self.assertEqual(self.apply().status_code, 400)
         Block.objects.create(user=self.brand_user, blocked_user=self.creator_user)
-        self.assertEqual(self.apply(channel=self.make_channel("blocked-channel")).status_code, 400)
+        self.assertEqual(self.apply(channel=self.make_channel("blocked-channel")).status_code, 201)
 
     @patch("matching.views.MAX_APPLICATIONS_PER_DAY", 0)
     def test_apply_daily_cap(self):
@@ -1095,16 +1051,18 @@ class DirectNegotiationTests(TestCase):
             400,
         )
 
-    def test_direct_share_withdrawal_releases_selected_candidate(self):
+    def test_removed_share_withdrawal_keeps_selected_candidate(self):
         offer = self.prepare_selected()
+        shared_at = offer.share_consented_at
         response = self.offer_action(self.creator, offer.pk, {"action": "revoke_share"})
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 410)
+        self.assertEqual(response.json()["error"], "FEATURE_REMOVED")
         offer.refresh_from_db()
         self.campaign.refresh_from_db()
-        self.assertEqual(offer.status, "WITHDRAWN")
-        self.assertEqual(self.campaign.status, "PROPOSED")
-        self.assertIsNone(offer.share_consented_at)
-        self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
+        self.assertEqual(offer.status, "SELECTED")
+        self.assertEqual(self.campaign.status, "NEGOTIATING")
+        self.assertEqual(offer.share_consented_at, shared_at)
+        self.assertEqual(len(self.brand.get("/api/business/offers/").json()["offers"]), 1)
 
     def test_reapplication_does_not_reuse_old_terms_or_schedule_approvals(self):
         offer = self.prepare_selected()
@@ -1112,7 +1070,9 @@ class DirectNegotiationTests(TestCase):
         self.propose_schedule(self.creator, offer.pk, {
             "brief_due_at": (timezone.now() + timedelta(days=1)).isoformat(),
         })
-        self.offer_action(self.creator, offer.pk, {"action": "revoke_share"})
+        # 구 배포의 철회 기록은 새 지원 시 이전 승인·일정을 재사용하지 않는다.
+        MatchOffer.objects.filter(pk=offer.pk).update(status="WITHDRAWN", share_consented_at=None)
+        Campaign.objects.filter(pk=self.campaign.pk).update(status="PROPOSED")
         response = self.post(self.creator, f"/api/matching/campaigns/{self.campaign.pk}/apply/", {
             "channel_id": str(self.channel.pk), **DIRECT_PITCH,
         })

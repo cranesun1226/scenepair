@@ -1,5 +1,7 @@
 "use client";
 
+import { createResizeObserver } from "./resize-observer";
+
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, channelTitle, type Channel } from "@/lib/creator-api";
 import { matchingApi, type Campaign, type ContactThread, type DiscoveryTarget, type Inquiry, type InquiryContext, type InquiryRoom, type RoomFile, type RoomMessage } from "@/lib/matching-api";
@@ -10,10 +12,11 @@ import { validateApplicationInput, validateProposalInput } from "@/lib/safety";
 import { ChatComposer } from "./chat-composer";
 import { ChatBubble, messageDate, UnreadDivider } from "./chat-message";
 import { afterFormSaved, guardNavigation, useUnsavedChanges } from "./use-unsaved-changes";
+import { CampaignPicker, type CampaignOption } from "./campaign-picker";
 import { ChatDetailPanel } from "./chat-detail-panel";
 import { ChatIcon } from "./chat-icon";
 import { DiscoveryAvatar } from "./discovery-shared";
-import { BlockButton, ReportButton } from "./safety-report";
+import { ReportButton } from "./safety-report";
 import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
 import { CampaignComposerModal, type CampaignDraftPayload } from "./campaign-composer";
@@ -35,7 +38,8 @@ export function InquiryChat({ side, csrf, inquiryId, target, campaigns = [], cha
   const [error, setError] = useState("");
   const [sendError, setSendError] = useState(draft?.pending ? "전송 결과를 확인하지 못했습니다. 같은 메시지로 다시 확인해 주세요." : "");
   const [retry, setRetry] = useState(0);
-  const [panel, setPanel] = useState<"" | "terms" | "manage">("");
+  const [panel, setPanel] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
   const [hasNew, setHasNew] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const roomRef = useRef<InquiryRoom | null>(null);
@@ -124,7 +128,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, campaigns = [], cha
   useEffect(() => {
     const node = scroll.current;
     if (!node) return;
-    const observer = new ResizeObserver(() => { if (nearBottom.current) node.scrollTop = node.scrollHeight; markRead(); });
+    const observer = createResizeObserver(() => { if (nearBottom.current) node.scrollTop = node.scrollHeight; markRead(); });
     observer.observe(node);
     const timer = setInterval(markRead, 3000);
     return () => { observer.disconnect(); clearInterval(timer); };
@@ -164,7 +168,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, campaigns = [], cha
   async function closeInquiry() {
     if (sending) return;
     setSending(true);
-    try { await matchingApi(endpoint + "close/", csrf, {}); await onChanged(); setPanel(""); await load(); }
+    try { await matchingApi(endpoint + "close/", csrf, {}); await onChanged(); setPanel(false); await load(); }
     catch (e) { setError((e as Error).message); }
     finally { setSending(false); }
   }
@@ -173,7 +177,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, campaigns = [], cha
   const external = side === "business" ? youtubeChannelUrl(context.channel_youtube_id) : safeExternalUrl(context.company_website);
   const firstUnread = room?.messages.find(item => !item.mine && item.id > initialRead.current)?.id;
   return <>
-    <div className="chat-main-header inquiry-header"><button className="button quiet chat-overview-return" onClick={onBack} aria-label="이전 화면으로"><ChatIcon name="back" /></button><a className="workspace-room-header" href={external || undefined} target="_blank" rel="noopener noreferrer"><DiscoveryAvatar src={side === "business" ? context.channel_thumbnail : context.company_logo_url} name={name} company={side === "creator"} /><span className="workspace-room-identity"><strong>{name} {external ? "↗" : ""}</strong><small>{context.campaign_title || "새로운 협업 문의"}</small></span></a>{inquiryId ? <button className="chat-icon-button" aria-label="대화 관리" onClick={() => guardNavigation(() => setPanel(panel === "manage" ? "" : "manage"))}><ChatIcon name="more" /></button> : null}</div>
+    <div className="chat-main-header inquiry-header"><button className="button quiet chat-overview-return" onClick={onBack} aria-label="이전 화면으로"><ChatIcon name="back" /></button><a className="workspace-room-header" href={external || undefined} target="_blank" rel="noopener noreferrer"><DiscoveryAvatar src={side === "business" ? context.channel_thumbnail : context.company_logo_url} name={name} company={side === "creator"} /><span className="workspace-room-identity"><strong>{name} {external ? "↗" : ""}</strong><small>{context.campaign_title || "새로운 협업 문의"}</small></span></a>{inquiryId ? <button className="button quiet chat-info-button" aria-label="협업 관리" aria-expanded={panel} onClick={() => guardNavigation(() => setPanel(previous => !previous))}><ChatIcon name="info" /><span>협업 관리</span></button> : null}</div>
     <section className="collab-room chat-room inquiry-room" aria-label="채팅방"><div className="chat-conversation">
       {error ? <p className="notice chat-error" role="alert">{error}<button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button></p> : null}
       <div className="room-messages ph-no-capture" ref={scroll} aria-label="대화 내역" onScroll={() => { if (scroll.current) nearBottom.current = isNearBottom(scroll.current); if (nearBottom.current) setHasNew(false); markRead(); }}>
@@ -181,13 +185,17 @@ export function InquiryChat({ side, csrf, inquiryId, target, campaigns = [], cha
         {room?.messages.map((message, index) => <div className="chat-entry" key={message.id} data-message-id={message.id}>{!index || messageDate(message.created_at) !== messageDate(room.messages[index - 1].created_at) ? <p className="chat-date">{messageDate(message.created_at)}</p> : null}{firstUnread === message.id ? <UnreadDivider /> : null}<ChatBubble message={message} unread={message.mine && message.id > room.peer_last_read} files={Array.isArray(message.payload.files) ? message.payload.files as RoomFile[] : []} fileHref={id => `/api/${endpoint}files/${id}/`} /></div>)}
       </div>
       {hasNew ? <button className="chat-new-message" onClick={() => { nearBottom.current = true; scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); setHasNew(false); }}><ChatIcon name="down" />새 메시지</button> : null}
-      {inquiry?.open ? <div className="inquiry-terms-action"><button className="inline-action" onClick={() => setPanel(panel === "terms" ? "" : "terms")}>협업 조건 정리</button></div> : null}
+      {inquiry?.open ? <div className="inquiry-terms-action"><button className="inline-action" onClick={() => guardNavigation(() => { setPanel(true); setTermsOpen(true); })}>협업 조건 정리</button></div> : null}
       <ChatComposer text={text} onTextChange={setText} onSend={() => void send()} open={room?.open ?? true} blocked={room?.can_send === false} reason={room?.send_block_reason} sending={sending} pending={!!pending} uploading={uploading} error={sendError} onClearError={() => setSendError("")} files={files} onAttach={inquiryId ? file => void upload(file) : undefined} onRemove={id => setFiles(previous => previous.filter(file => file.id !== id))} placeholder={inquiryId ? "메시지를 입력하세요" : "궁금한 점이나 협업 이야기를 남겨보세요"} />
-    </div>{panel ? <ChatDetailPanel title={panel === "terms" ? "협업 조건 정리" : "대화 관리"} onClose={() => setPanel("")}>{panel === "terms" && inquiry ? <InquiryTerms inquiry={inquiry} side={side} csrf={csrf} campaigns={campaigns} onChanged={onChanged} onOpenThread={onOpenThread} /> : inquiryId ? <><ReportButton inquiryId={inquiryId} side={side} csrf={csrf} /><BlockButton inquiryId={inquiryId} side={side} csrf={csrf} />{inquiry?.open ? <button className="button quiet" disabled={sending} onClick={() => void closeInquiry()}>문의 종료</button> : null}</> : null}</ChatDetailPanel> : null}</section>
+    </div>{panel ? <ChatDetailPanel title="협업 관리" onClose={() => setPanel(false)}>
+      <section className="management-section"><h3>문의 요약</h3><dl className="detail-list"><div><dt>상대</dt><dd>{name}</dd></div><div><dt>캠페인</dt><dd>{context.campaign_title || "캠페인 없이 문의"}</dd></div><div><dt>진행 단계</dt><dd>{inquiry?.open ? "문의·조건 협의" : "종료"}</dd></div></dl></section>
+      {inquiry?.open ? <details className="management-section" open={termsOpen} onToggle={event => setTermsOpen(event.currentTarget.open)}><summary>협업 조건 정리</summary><InquiryTerms inquiry={inquiry} side={side} csrf={csrf} campaigns={campaigns} onChanged={onChanged} onOpenThread={onOpenThread} /></details> : null}
+      {inquiryId ? <section className="management-section"><h3>문의·신고</h3><ReportButton inquiryId={inquiryId} side={side} csrf={csrf} />{inquiry?.open ? <button className="button quiet" disabled={sending} onClick={() => void closeInquiry()}>문의 종료</button> : null}</section> : null}
+    </ChatDetailPanel> : null}</section>
   </>;
 }
 
-function InquiryTerms({ inquiry, side, csrf, campaigns, onChanged, onOpenThread }: { inquiry: Inquiry; side: "business" | "creator"; csrf: string; campaigns: Campaign[]; onChanged: () => Promise<void>; onOpenThread: (id: string) => void }) {
+function InquiryTerms({ inquiry, side, csrf, onChanged, onOpenThread }: { inquiry: Inquiry; side: "business" | "creator"; csrf: string; campaigns: Campaign[]; onChanged: () => Promise<void>; onOpenThread: (id: string) => void }) {
   const [campaignId, setCampaignId] = useState(inquiry.campaign_id || "");
   const [ppl, setPpl] = useState(inquiry.ppl_type || "");
   const [range, setRange] = useState<FeeRange>({ min: "", max: "" });
@@ -197,26 +205,56 @@ function InquiryTerms({ inquiry, side, csrf, campaigns, onChanged, onOpenThread 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [compose, setCompose] = useState(false);
+  const [campaignRefreshKey, setCampaignRefreshKey] = useState(0);
+  const [selectedCampaign, setSelectedCampaign] = useState<CampaignOption | null>(null);
+  const [notice, setNotice] = useState("");
   const attempt = useRef(crypto.randomUUID());
-  useUnsavedChanges(false, busy);
-  const options = campaigns.filter(item => item.mode === "DIRECT" && item.origin !== "PITCH" && ["RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"].includes(item.status));
+  const dirty = campaignId !== (inquiry.campaign_id || "") || ppl !== (inquiry.ppl_type || "") || !!range.min || !!range.max || !!fee || !!note || !!schedule;
+  const protection = useUnsavedChanges(dirty, busy);
   async function createCampaign(payload: CampaignDraftPayload, submit: boolean) {
     setBusy(true);
-    try { const result = await matchingApi<{ campaign: Campaign }>("business/campaigns/save/", csrf, { ...payload, submit }); setCampaignId(result.campaign.id); setCompose(false); void onChanged().catch(() => setError("의뢰는 저장했습니다. 목록을 새로고침해 주세요.")); return ""; }
+    try {
+      const result = await matchingApi<{ campaign: Campaign }>("business/campaigns/save/", csrf, { ...payload, submit });
+      if (submit) setCampaignId(result.campaign.id);
+      setNotice(submit ? "캠페인을 공개했습니다. 제안 내용을 확인하고 보내세요." : "초안을 저장했습니다. 내 의뢰에서 공개 후 제안할 수 있습니다.");
+      setCompose(false);
+      void onChanged().catch(() => setError("의뢰는 저장했습니다. 목록을 새로고침해 주세요."));
+      return "";
+    }
     finally { setBusy(false); }
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     const invalid = side === "business" ? validateProposalInput({ feeMin: range.min === "" ? NaN : Number(range.min), feeMax: range.max === "" ? null : Number(range.max), note }) : validateApplicationInput({ fee: fee === "" ? NaN : Number(fee), pplType: ppl, idea: note, schedule, sharedFields: [] });
-    if (invalid || !ppl || (side === "business" && !campaignId)) { setError(invalid || "캠페인과 PPL 유형을 선택해 주세요."); return; }
+    if (invalid || !ppl || (side === "business" && (!campaignId || selectedCampaign?.id !== campaignId))) { setError(invalid || "캠페인과 PPL 유형을 선택해 주세요."); return; }
     setBusy(true); setError("");
     try {
       const payload = side === "business" ? { campaign_id: campaignId, ppl_type: ppl, proposed_fee_min: Number(range.min), proposed_fee_max: range.max === "" ? null : Number(range.max), business_note: note.trim() } : { ppl_type: ppl, creator_fee: Number(fee), idea: note.trim(), available_schedule: schedule.trim(), shared_fields: [], client_key: attempt.current };
       const result = await matchingApi<{ thread: ContactThread }>(`${side === "business" ? "business" : "matching"}/inquiries/${inquiry.id}/convert/`, csrf, payload);
       await onChanged().catch(() => {}); afterFormSaved(() => onOpenThread(`${result.thread.kind}:${result.thread.id}`));
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) {
+      setError((e as Error).message);
+      if (side === "business" && e instanceof ApiError && ["VALIDATION_ERROR", "NOT_FOUND"].includes(e.code)) setCampaignRefreshKey(previous => previous + 1);
+    }
     finally { setBusy(false); }
   }
-  return <><form className="matching-form" onSubmit={submit}>{error ? <p className="notice" role="alert">{error}</p> : null}{side === "business" ? <><Select id="inquiry-terms-campaign" label="제안 캠페인" value={campaignId} disabled={busy || !!inquiry.campaign_id} onChange={setCampaignId} options={options.map(item => ({ value: item.id, label: item.title || item.brand }))} />{!inquiry.campaign_id ? <button type="button" className="inline-action" onClick={() => setCompose(true)}>새 캠페인 작성</button> : null}</> : null}<Select id="inquiry-terms-ppl" label="PPL 유형" value={ppl} disabled={busy} onChange={setPpl} options={PPL_TYPES} />{side === "business" ? <FeeRangePicker label="제안 보수 범위" value={range} onChange={setRange} disabled={busy} /> : <ExactFeeInput label="희망 보수 확정가" value={fee} onChange={setFee} disabled={busy} />}<label>{side === "business" ? "제안 내용" : "콘텐츠 아이디어·조건"}<textarea required maxLength={5000} value={note} onChange={event => setNote(event.target.value)} disabled={busy} /></label>{side === "creator" ? <label>가능 일정<input required maxLength={300} value={schedule} onChange={event => setSchedule(event.target.value)} disabled={busy} /></label> : null}<p className="small-muted">조건을 전달하면 이 대화에서 협업을 이어갑니다. 최종 조건은 양쪽의 확인 후 확정됩니다.</p><button className="button primary" disabled={busy} type="submit">{busy ? "연결 중…" : "조건 전달하고 협업 시작"}</button></form>{compose ? <CampaignComposerModal busy={busy} onSubmit={createCampaign} onClose={() => { if (!busy) setCompose(false); }} /> : null}</>;
+  return <>
+    {protection.dialog}
+    <form className="matching-form" onSubmit={submit}>
+      {notice ? <p className="small-muted" role="status">{notice}</p> : null}
+      {error ? <p className="notice" role="alert">{error}</p> : null}
+      {side === "business" ? <>
+        <CampaignPicker refreshKey={campaignRefreshKey} value={campaignId} disabled={busy || !!inquiry.campaign_id} onChange={setCampaignId} onSelected={setSelectedCampaign} />
+        {!inquiry.campaign_id ? <button type="button" className="inline-action" disabled={busy} onClick={() => setCompose(true)}>새 캠페인 작성</button> : null}
+      </> : null}
+      <Select id="inquiry-terms-ppl" label="PPL 유형" value={ppl} disabled={busy} onChange={setPpl} options={PPL_TYPES} />
+      {side === "business" ? <FeeRangePicker label="제안 보수 범위" value={range} onChange={setRange} disabled={busy} /> : <ExactFeeInput label="희망 보수 확정가" value={fee} onChange={setFee} disabled={busy} />}
+      <label>{side === "business" ? "제안 내용" : "콘텐츠 아이디어·조건"}<textarea required maxLength={5000} value={note} onChange={event => setNote(event.target.value)} disabled={busy} /></label>
+      {side === "creator" ? <label>가능 일정<input required maxLength={300} value={schedule} onChange={event => setSchedule(event.target.value)} disabled={busy} /></label> : null}
+      <p className="small-muted">{side === "business" ? "제안 후 조건을 협의하며, 최종 조건은 양쪽 확인 후 확정됩니다." : "조건을 전달하면 이 대화에서 협업을 이어갑니다. 최종 조건은 양쪽의 확인 후 확정됩니다."}</p>
+      <button className="button primary" disabled={busy || (side === "business" && selectedCampaign?.id !== campaignId)} type="submit">{busy ? "연결 중…" : side === "business" ? "제안 보내기" : "조건 전달하고 협업 시작"}</button>
+    </form>
+    {compose ? <CampaignComposerModal busy={busy} onSubmit={createCampaign} onClose={() => { if (!busy) setCompose(false); }} /> : null}
+  </>;
 }

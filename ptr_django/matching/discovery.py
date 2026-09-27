@@ -15,7 +15,6 @@ CREATOR_ORDERINGS = {
     "updated",
     "fee_asc",
     "fee_desc",
-    "subscribers_desc",
     "cpv_asc",
     "cpv_desc",
 }
@@ -24,7 +23,6 @@ DISCOVER_ORDERINGS = {"recent", "budget_desc"}
 OPEN_CAMPAIGN_LIMIT = 5
 
 # 파이썬 정렬 구간의 후보 상한. 전체 테이블 스캔을 막는다.
-DIRECTORY_SCAN_LIMIT = 2000
 DISCOVER_SCAN_LIMIT = 2000
 
 
@@ -36,17 +34,6 @@ def parse_page(params):
     except (TypeError, ValueError):
         raise ValidationError("목록 위치를 확인해 주세요.") from None
     return limit, offset
-
-
-def exclude_blocked(query, user, field="user_id"):
-    """양방향 차단을 지연 서브쿼리로 제외한다. 목록 쿼리에 합쳐지므로 별도 쿼리가 없다."""
-    from .models import Block
-
-    blocked_by_me = Block.objects.filter(user=user).values("blocked_user_id")
-    blocked_me = Block.objects.filter(blocked_user=user).values("user_id")
-    return query.exclude(**{f"{field}__in": blocked_by_me}).exclude(
-        **{f"{field}__in": blocked_me}
-    )
 
 
 def parse_optional_int(raw, label):
@@ -121,30 +108,6 @@ def channel_stats(channel):
     }
 
 
-def rank_python(channels, min_subscribers, ordering):
-    """구독자 기준은 JSON 메타데이터라 파이썬 단계에서 걸러 정렬한다.
-
-    DB 필터로 후보를 먼저 줄인 뒤 호출하므로 현 규모에서 부담이 없다.
-    채널이 수만 단위로 늘면 Channel에 구독자 수 컬럼을 비정규화한다.
-    """
-    ranked = list(channels)
-    if min_subscribers is not None:
-        ranked = [
-            channel
-            for channel in ranked
-            if (count := subscriber_count(channel.metadata)) is not None
-            and count >= min_subscribers
-        ]
-    if ordering == "subscribers_desc":
-        ranked.sort(
-            key=lambda c: (
-                subscriber_count(c.metadata) is None,
-                -(subscriber_count(c.metadata) or 0),
-            )
-        )
-    return ranked
-
-
 def fee_overlap_q(min_field, max_field, fee_min, fee_max, open_max=True):
     """보수·예산 범위와 탐색 창이 겹치는 조건. 상한 미설정은 무한대로 본다."""
     query = Q()
@@ -190,11 +153,11 @@ def cpv_order(amount_field, avg_field):
 
 
 def company_queryset(user):
-    """승인된 전체 광고주의 공개 디렉터리. 본인과 차단 관계만 제외한다."""
+    """최초 승인 후 탈퇴 전까지 노출하는 광고주 디렉터리."""
     query = BusinessAccount.objects.select_related("logo").defer("logo__content").filter(
-        status=BusinessAccount.Status.REVIEW_APPROVED
+        directory_registered_at__isnull=False, user__is_active=True
     ).exclude(user=user)
-    return exclude_blocked(query, user)
+    return query
 
 
 def is_open_campaign(campaign):
@@ -226,6 +189,7 @@ def company_item(business, campaigns, my_pitch=None, reputation=None):
         "name": business.name,
         "website": business.website,
         "verification": business.get_status_display(),
+        "eligible": business.verified,
         "reputation": reputation
         if reputation is not None
         else business_reputation(business),

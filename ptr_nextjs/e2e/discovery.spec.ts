@@ -20,9 +20,9 @@ for (const role of ["business", "creator"] as const) {
       await expect(row.locator(".discovery-expanded")).toBeVisible();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
       await row.getByRole("button", { name: role === "business" ? "성과 접기" : "조건 접기" }).click();
-      await page.locator(".discovery-filters > summary").click();
+      await page.locator(".filter-toggle").click();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-      await page.locator(".discovery-filters > summary").click();
+      await page.locator(".filter-toggle").click();
       await page.screenshot({ path: `/tmp/porturun-discovery-${role}-${width}.png` });
     }
   });
@@ -234,4 +234,47 @@ test("discovery pages request twenty rows and restore page history", async ({ pa
   await expect(page.locator(".discovery-row").first()).toContainText("페이지 검증 채널 21");
   // 개발 모드의 StrictMode는 최초 효과를 재실행할 수 있다.
   expect(offsets.filter((offset, index) => !index || offset !== offsets[index - 1])).toEqual([0, 20, 40, 20]);
+});
+
+test("advertiser retires campaign URLs without changing filters or general chat targets", async ({ page }) => {
+  await businessLogin(page);
+  // Resolve the general target even if another test already contacted this channel.
+  await page.route("**/api/business/creators/?**", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({ json: { ...data, creators: data.creators.map((row: { contact_thread?: unknown }) => ({ ...row, contact_thread: null })) } });
+  });
+  let optionRequests = 0;
+  const directoryQueries: URLSearchParams[] = [];
+  const resolveQueries: URLSearchParams[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/business/campaigns/options/") optionRequests++;
+    if (url.pathname === "/api/business/creators/") directoryQueries.push(url.searchParams);
+    if (url.pathname === "/api/business/inquiries/resolve/") resolveQueries.push(url.searchParams);
+  });
+  await page.goto(`${businessUrl}/?tab=creators&campaign=obsolete&q=QA+리뷰&ppl=SIMPLE&sort=fee_asc`);
+  const row = page.locator(".discovery-row");
+  await expect(row).toHaveCount(1);
+  await expect(page.locator(".campaign-picker")).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).searchParams.has("campaign")).toBe(false);
+  await row.getByRole("button", { name: "성과 보기" }).click();
+  await row.getByRole("button", { name: "채팅하기" }).click();
+  await expect(page.getByRole("textbox", { name: "메시지 입력" })).toBeVisible();
+  expect(resolveQueries.length).toBeGreaterThan(0);
+  expect(resolveQueries.every(params => !params.has("campaign_id"))).toBe(true);
+  await page.getByRole("button", { name: "이전 화면으로" }).click();
+  await expect(row.locator(".discovery-expanded")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "검색" })).toHaveValue("QA 리뷰");
+  expect(new URL(page.url()).searchParams.get("sort")).toBe("fee_asc");
+  // Old history entries must be normalized on popstate as well.
+  await page.evaluate(() => {
+    history.pushState(history.state, "", location.href + "&campaign=old-history&page=1");
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  });
+  await expect.poll(() => new URL(page.url()).searchParams.has("campaign")).toBe(false);
+  await expect(row).toHaveCount(1);
+  expect(directoryQueries.length).toBeGreaterThan(0);
+  expect(directoryQueries.every(params => !params.has("campaign_id"))).toBe(true);
+  expect(optionRequests).toBe(0);
 });

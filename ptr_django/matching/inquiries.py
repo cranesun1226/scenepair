@@ -31,7 +31,6 @@ from .models import (
 )
 from .services import (
     ACTIVE_CAMPAIGNS,
-    blocked_between,
     channel_discoverable,
     channel_participating,
     log,
@@ -101,7 +100,6 @@ def target(request, side, data):
     if (
         not business.verified
         or business.user_id == channel.user_id
-        or blocked_between(business.user_id, channel.user_id)
     ):
         raise ValidationError("문의할 수 없는 상대방입니다.")
     code = str(data.get("ppl_type") or (campaign.desired_ppl_type if campaign else "") or "")
@@ -517,9 +515,7 @@ def convert_view(side):
         if inquiry.offer_id:
             offer = get_offer(request, inquiry.offer_id, side)
             return JsonResponse({"thread": thread_ref(offer)})
-        if not rooms.room_open(inquiry) or blocked_between(
-            inquiry.business.user_id, inquiry.channel.user_id
-        ):
+        if not rooms.room_open(inquiry):
             raise ValidationError("진행 중인 문의에서 조건을 정리해 주세요.")
         data = body(request)
         campaign_id = str(inquiry.campaign_id or data.get("campaign_id") or "")

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createSkipFirstRun } from "@/lib/skip-first-run";
 import { number } from "@/lib/creator-api";
 import type { Campaign, Offer } from "@/lib/matching-api";
 import { feeRangeLabel } from "@/lib/matching-options";
@@ -11,7 +10,6 @@ import { IdentityAvatar } from "./identity-avatar";
 import { useUrlTab } from "./use-url-tab";
 import { Badge, CAMPAIGN_TONES, EmptyState, SectionHeader } from "./ui";
 
-const PUBLISH_HIDDEN = ["DRAFT", "NEEDS_INFO", "AGREED", "CLOSED", "COMPLETED"];
 const CLOSE_HIDDEN = ["AGREED", "CLOSED", "COMPLETED"];
 /** 종료 그룹으로 접어 두는 의뢰 상태. 목록 하단에 모아 둔다. */
 const DONE_CAMPAIGN_STATUSES = ["CLOSED", "COMPLETED"];
@@ -52,7 +50,7 @@ function ApplicantList({ campaignId, offers, onOpenThread }: { campaignId: strin
 }
 
 /** 광고주의 의뢰 목록. 지원 현황·공개·상담을 의뢰 단위로 관리한다. */
-export function BusinessRequests({ campaigns, offers, onNew, onEdit, onClose, onPublish, onOpenThread, highlightRequestId = "" }: {
+export function BusinessRequests({ campaigns, offers, onNew, onEdit, onClose, onOpenThread, highlightRequestId = "" }: {
   campaigns: Campaign[];
   offers: Offer[];
   csrf: string;
@@ -60,14 +58,13 @@ export function BusinessRequests({ campaigns, offers, onNew, onEdit, onClose, on
   onNew: () => void;
   onEdit: (campaign: Campaign) => void;
   onClose: (campaign: Campaign) => void;
-  onPublish: (campaign: Campaign, publish: boolean) => void;
   onOpenThread: (id: string) => void;
   highlightRequestId?: string;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
-  const [shouldToggleScroll] = useState(createSkipFirstRun);
   const [selected, setSelected] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("request") || "");
   const [mobileDetail, setMobileDetail] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("request"));
+  const previousDetail = useRef(mobileDetail);
   const openedFromList = useRef(false);
   const listScroll = useRef<number | null>(null);
   const [query, setQuery] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("requestQuery") || "");
@@ -117,15 +114,16 @@ export function BusinessRequests({ campaigns, offers, onNew, onEdit, onClose, on
   }, [highlightRequestId, campaigns]);
 
   useEffect(() => {
-    // 마운트 때는 탭 전환의 최상단 스크롤을 유지하고 목록·상세 전환 때만 스크롤한다.
-    if (!shouldToggleScroll()) return;
+    // 최초 마운트·StrictMode 재실행은 이동하지 않고 실제 목록·상세 전환만 처리한다.
+    if (previousDetail.current === mobileDetail) return;
+    previousDetail.current = mobileDetail;
     if (!window.matchMedia("(max-width: 1199px)").matches) return;
     const frame = requestAnimationFrame(() => {
       if (!mobileDetail && listScroll.current !== null) window.scrollTo({ top: listScroll.current, behavior: "instant" });
       else sectionRef.current?.scrollIntoView({ block: "start" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [mobileDetail, shouldToggleScroll]);
+  }, [mobileDetail]);
 
   const current = campaigns.find(campaign => campaign.id === selected) || null;
   const matches = campaigns.filter(campaign => `${campaign.title} ${campaign.brand}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
@@ -195,7 +193,6 @@ export function BusinessRequests({ campaigns, offers, onNew, onEdit, onClose, on
         <div className="form-actions">
           {current.status === "DRAFT" ? <button className="button primary" onClick={() => onEdit(current)}>의뢰서 이어쓰기</button> : null}
           {current.origin === "PITCH" && !CLOSE_HIDDEN.includes(current.status) ? <button className="button primary" onClick={() => onEdit(current)}>조건 보완하기</button> : null}
-          {current.origin !== "PITCH" && current.mode === "DIRECT" && !PUBLISH_HIDDEN.includes(current.status) ? <button className="button quiet" onClick={() => onPublish(current, !current.published_at)}>{current.published_at ? "비공개로 전환" : "캠페인 공개"}</button> : null}
           {!CLOSE_HIDDEN.includes(current.status) ? <details className="request-management"><summary>의뢰 관리</summary><button className="button danger" onClick={() => onClose(current)}>의뢰 종료</button></details> : null}
         </div>
         <p className="request-next-action"><strong>{current.next_action.label}</strong>{current.next_action.due_at ? ` · ${new Date(current.next_action.due_at).toLocaleDateString("ko-KR")}` : ""}</p>

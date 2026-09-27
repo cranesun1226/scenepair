@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createResizeObserver } from "./resize-observer";
 import { dateLabel, message, number, type Report, type Row } from "@/lib/creator-api";
 import { ageGroupLabel, countryLabel, deviceLabel, genderLabel } from "@/lib/creator-labels";
 import { ReportDisclosure } from "./report-disclosure";
@@ -40,7 +41,7 @@ function dailyValue(row: Row, key: string): number | null {
 export function DailyChart({ report }: { report?: Report }) {
   const chart = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(360);
-  useEffect(() => { const node = chart.current; if (!node) return; const measure = () => setWidth(Math.max(240, node.clientWidth)); const observer = new ResizeObserver(measure); observer.observe(node); measure(); return () => observer.disconnect(); }, []);
+  useEffect(() => { const node = chart.current; if (!node) return; const measure = () => setWidth(Math.max(240, node.clientWidth)); const observer = createResizeObserver(measure); observer.observe(node); measure(); return () => observer.disconnect(); }, []);
   const [metric, setMetric] = useState("views");
   const [activeDay, setActiveDay] = useState<string | null>(null);
   const selected = chartMetrics.find(item => item.value === metric) || chartMetrics[0];

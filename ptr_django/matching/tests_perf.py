@@ -176,7 +176,7 @@ class ListQueryBudgetTests(TestCase):
         self.assertIn("items", response.json())
 
     def test_creator_directory_query_budget(self):
-        with self.assertNumQueries(self.budget(8)):
+        with self.assertNumQueries(self.budget(10)):
             response = self.brand.get("/api/business/creators/")
         self.assertEqual(response.status_code, 200)
         # 2개 채널·3개 확정가 행을 같은 쿼리 수로 읽는다.

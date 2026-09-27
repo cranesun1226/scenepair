@@ -112,6 +112,7 @@ class Channel(models.Model):
     avg_views_at = models.DateTimeField("평균 조회수 집계 시각", null=True, blank=True)
     metadata_at = models.DateTimeField("메타데이터 갱신 시각", null=True)
     last_synced_at = models.DateTimeField("최근 동기화 시각", null=True)
+    # 구 슬롯의 수동 갱신 계약을 위한 저장 컬럼. 현재 예약·갱신 판단에는 사용하지 않는다.
     last_requested_at = models.DateTimeField("최근 요청 시각", null=True)
     next_sync_at = models.DateTimeField("다음 동기화 시각")
     data_generation = models.PositiveIntegerField("데이터 세대", default=0)

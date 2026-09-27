@@ -19,13 +19,13 @@ test("OAuth 시작 폼은 이중 제출을 막는다", () => {
   }
 });
 
-test("설정에서 모든 기기 로그아웃과 카카오 안내를 제공한다", () => {
+test("설정은 로그아웃과 회원 탈퇴만 병기한다", () => {
   const shell = read("src/components/app-shell.tsx");
-  assert.match(shell, /모든 기기에서 로그아웃/);
-  assert.match(shell, /카카오 계정에서도 로그아웃/);
+  assert.doesNotMatch(shell, /모든 기기에서 로그아웃/);
+  assert.match(shell, /회원 탈퇴/);
   for (const file of ["src/components/creator-app.tsx", "src/components/business-app.tsx"]) {
     const source = read(file);
-    assert.match(source, /account\/logout-everywhere\//);
-    assert.match(source, /onLogoutEverywhere/);
+    assert.doesNotMatch(source, /account\/logout-everywhere\//);
+    assert.doesNotMatch(source, /onLogoutEverywhere/);
   }
 });

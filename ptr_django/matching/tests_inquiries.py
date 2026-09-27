@@ -206,7 +206,7 @@ class InquiryTests(TestCase):
             self.business.get(
                 "/api/business/inquiries/resolve/", {"channel_id": str(self.channel.pk)}
             ).status_code,
-            400,
+            200,
         )
 
     def test_conversion_keeps_messages_files_read_and_pin_and_alias(self):
@@ -282,6 +282,13 @@ class InquiryTests(TestCase):
             Message.objects.filter(offer_id=response.json()["thread"]["id"], kind="TEXT").count(), 1
         )
         thread = response.json()["thread"]
+        retry = self.post(self.business, path, {
+            "campaign_id": str(self.campaign.pk), "ppl_type": "PLANNED",
+            "proposed_fee_min": 500000, "business_note": "함께 진행하고 싶습니다",
+        })
+        self.assertEqual(retry.json()["thread"], thread)
+        self.assertEqual(MatchOffer.objects.count(), 1)
+        self.assertEqual(Message.objects.filter(kind="TEXT").count(), 1)
         params = {"channel_id": str(self.channel.pk), "company_id": self.company.pk}
         self.assertEqual(
             self.creator.get("/api/matching/inquiries/resolve/", params).json()["thread"], thread
@@ -313,12 +320,35 @@ class InquiryTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(str(Report.objects.get().inquiry_id), inquiry_id)
         response = self.post(self.creator, "matching/blocks/", {"inquiry_id": inquiry_id})
-        self.assertIn(response.status_code, [200, 201], response.content)
-        self.assertFalse(
-            self.business.get(f"/api/business/inquiries/{inquiry_id}/room/").json()["room"][
-                "can_send"
-            ]
+        self.assertEqual(response.status_code, 410, response.content)
+        self.assertNotIn("차단", self.business.get(f"/api/business/inquiries/{inquiry_id}/room/").json()["room"]["send_block_reason"])
+
+    def test_general_directory_does_not_resume_separate_campaign_threads(self):
+        campaign_thread, _ = self.start(campaign=True)
+        params = {"channel_id": str(self.channel.pk)}
+        rows = self.business.get("/api/business/creators/", params).json()["creators"]
+        self.assertTrue(rows)
+        self.assertTrue(all(row["contact_thread"] is None for row in rows))
+        self.assertIsNone(self.business.get("/api/business/inquiries/resolve/", params).json()["thread"])
+        self.assertEqual(self.business.get("/api/business/creators/", {**params, "hide_contacted": 1}).json()["total"], 0)
+
+        general_thread, _ = self.start()
+        self.assertNotEqual(general_thread["thread"], campaign_thread["thread"])
+        rows = self.business.get("/api/business/creators/", params).json()["creators"]
+        self.assertTrue(all(row["contact_thread"] == general_thread["thread"] for row in rows))
+        visible_threads = self.business.get("/api/business/inquiries/").json()["inquiries"]
+        self.assertEqual({row["id"] for row in visible_threads}, {general_thread["thread"]["id"], campaign_thread["thread"]["id"]})
+
+    def test_general_directory_hides_campaign_offers_without_resuming_them(self):
+        MatchOffer.objects.create(
+            campaign=self.campaign, channel=self.channel, status="SENT",
+            source="BUSINESS_SOURCED", proposed_fee_min=500000,
+            expires_at=timezone.now() + timedelta(days=7),
         )
+        params = {"channel_id": str(self.channel.pk)}
+        rows = self.business.get("/api/business/creators/", params).json()["creators"]
+        self.assertTrue(all(row["contact_thread"] is None for row in rows))
+        self.assertEqual(self.business.get("/api/business/creators/", {**params, "hide_contacted": 1}).json()["total"], 0)
 
     def test_general_inquiry_report_is_valid_and_deduplicated(self):
         sent, _ = self.start()

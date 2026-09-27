@@ -8,8 +8,7 @@ import { CONSOLE_NAV, consoleAllowedKeys, consoleTabMeta, type ConsoleRole } fro
 import { isKeyboardActivation } from "@/lib/focus-origin";
 import { consumeNoticeParam } from "@/lib/url-notice";
 import { MENU_OPEN_EVENT, THREAD_EVENT } from "./use-url-tab";
-import { BlockList } from "./safety-report";
-import { ConfirmDialog, LegalNotice } from "./ui";
+import { ConfirmDialog, LegalNotice, SectionHeader } from "./ui";
 
 export const APP_TAB_KEYS: Record<ConsoleRole, string[]> = {
   creator: consoleAllowedKeys("creator"),
@@ -241,7 +240,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
   // 채팅 메인의 목록 복귀는 반대로 드로어를 열어 방 목록을 보여준다.
   useEffect(() => {
     function close() { setSidebarOpen(false); }
-    function open() { sidebarViaKeyboard.current = true; setSidebarOpen(true); }
+    function open(event: Event) { sidebarViaKeyboard.current = (event as CustomEvent<{ keyboard: boolean }>).detail?.keyboard === true; setSidebarOpen(true); }
     window.addEventListener(THREAD_EVENT, close);
     window.addEventListener(MENU_OPEN_EVENT, open);
     return () => { window.removeEventListener(THREAD_EVENT, close); window.removeEventListener(MENU_OPEN_EVENT, open); };
@@ -319,30 +318,25 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
   </div>;
 }
 
-/** 계정 요약, 알림, 차단과 계정 관리를 같은 순서로 제공한다. */
-export function SettingsGroups({ side, csrf, contact, userName, busy, onToggleEmail, onLogout, onLogoutEverywhere, onWithdraw }: {
+/** 계정 요약, 알림과 계정 관리를 같은 순서로 제공한다. */
+export function SettingsGroups({ side, contact, userName, busy, onToggleEmail, onLogout, onWithdraw }: {
   side: "business" | "creator"; csrf: string; contact: { email: string; email_verified: boolean; email_enabled: boolean }; userName: string; busy: boolean;
-  onToggleEmail: (enabled: boolean) => void; onLogout: () => void; onLogoutEverywhere: () => void; onWithdraw: () => void;
+  onToggleEmail: (enabled: boolean) => void; onLogout: () => void; onWithdraw: () => void;
 }) {
   const [leaving, setLeaving] = useState(false);
-  const [loggingOutAll, setLoggingOutAll] = useState(false);
   const creator = side === "creator";
-  return <div className="settings-groups">
-    <section className="report-section settings account-summary"><h2>계정</h2><strong>{userName}</strong><p className="small-muted">{creator ? "카카오 계정" : "이메일 계정"}으로 로그인 중입니다.</p></section>
-    <section className="report-section settings"><h2>알림</h2>
+  return <div className="settings-groups"><SectionHeader title="설정" />
+    <section className="settings-group"><h3>계정</h3><div><strong>{userName}</strong><p className="small-muted">{creator ? "카카오 계정" : "이메일 계정"}으로 로그인 중입니다.</p></div></section>
+    <section className="settings-group"><h3>알림</h3><div>
       {contact.email_verified && contact.email ? <div className="switch-field">
         <button type="button" role="switch" aria-checked={contact.email_enabled} aria-label="이메일 알림" disabled={busy} className={contact.email_enabled ? "switch active" : "switch"} onClick={() => onToggleEmail(!contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>
         <span className="switch-text">진행 안내를 {creator ? "카카오 계정 이메일로도 받기" : "이메일로도 받기"}<small>{contact.email}</small><small role="status">{busy ? "변경 처리 중…" : contact.email_enabled ? "이메일 알림 켜짐" : "이메일 알림 꺼짐"}</small></span>
       </div> : <p className="small-muted">{creator ? "카카오 계정에 확인된 이메일이 없어" : "확인된 이메일이 없어"} 이메일 알림을 사용할 수 없습니다. 진행 안내는 채팅에서 확인할 수 있습니다.</p>}
-    </section>
-    <BlockList side={side} csrf={csrf} />
-    <section className="report-section settings"><h2>계정 관리</h2>
-      <div className="form-actions"><button className="button quiet" disabled={busy} onClick={() => guardNavigation(onLogout)}>로그아웃</button><button className="button quiet" disabled={busy} onClick={() => setLoggingOutAll(true)}>모든 기기에서 로그아웃</button></div>
-      {creator ? <p className="small-muted">로그아웃해도 카카오 로그인은 유지됩니다. 공용 기기에서는 카카오 계정에서도 로그아웃해 주세요.</p> : null}
-      <details className="account-danger"><summary>회원 탈퇴</summary><p className="small-muted">탈퇴하면 로그인·알림·연결 정보가 바로 삭제되고, 다시 가입하면 새 계정으로 시작합니다. 진행 중인 정산이 있으면 먼저 마무리해 주세요.</p><button className="button danger" disabled={busy} onClick={() => setLeaving(true)}>탈퇴하기</button></details>
-      <ConfirmDialog open={loggingOutAll} busy={busy} title="모든 기기에서 로그아웃할까요?" description="현재 기기를 포함한 모든 로그인 세션이 종료됩니다. 계속 사용하려면 다시 로그인해야 합니다." confirmLabel="모든 기기에서 로그아웃" onCancel={() => setLoggingOutAll(false)} onConfirm={() => { setLoggingOutAll(false); onLogoutEverywhere(); }} />
-      <ConfirmDialog open={leaving} danger busy={busy} title="탈퇴할까요?" description="탈퇴는 즉시 확정됩니다. 연락처·알림·연결 정보는 바로 삭제되고, 캠페인·거래 기록은 5년간 보관됩니다." confirmLabel="탈퇴하기" onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); onWithdraw(); }} />
+    </div></section>
+    <section className="settings-group"><h3>계정 관리</h3><div>
+      <div className="form-actions"><button className="button quiet" disabled={busy} onClick={() => guardNavigation(onLogout)}>로그아웃</button><button className="button danger" disabled={busy} onClick={() => setLeaving(true)}>회원 탈퇴</button></div>
+      <ConfirmDialog open={leaving} danger busy={busy} title="탈퇴할까요?" description="탈퇴는 즉시 확정됩니다. 연락처·알림·연결 정보는 바로 삭제되고, 캠페인·거래 기록은 5년간 보관됩니다. 진행 중인 협업은 정산을 마친 뒤 탈퇴할 수 있습니다." confirmLabel="탈퇴하기" onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); onWithdraw(); }} />
       <LegalNotice />
-    </section>
+    </div></section>
   </div>;
 }

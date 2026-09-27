@@ -64,8 +64,7 @@ test("협업 화면은 공용 머리말·빈 상태·로딩을 재사용한다",
   assert.match(read("src/components/collab-room.tsx"), /LoadingBlock/);
   assert.match(read("src/components/collaboration-workspace.tsx"), /EmptyState/);
   assert.match(read("src/components/collaboration-workspace.tsx"), /SectionHeader/);
-  assert.match(read("src/components/safety-report.tsx"), /EmptyState/);
-  assert.match(read("src/components/safety-report.tsx"), /SectionHeader/);
+  assert.match(read("src/components/safety-report.tsx"), /ReportButton/);
 });
 
 test("협업·안전 계약(API·역할·캡처 제외)을 유지한다", () => {
@@ -82,9 +81,9 @@ test("협업·안전 계약(API·역할·캡처 제외)을 유지한다", () => 
   assert.match(workspace, /ph-no-capture/);
   const safety = read("src/components/safety-report.tsx");
   assert.match(safety, /reports\//);
-  assert.match(safety, /blocks\//);
+  assert.doesNotMatch(safety, /blocks\//);
   assert.match(safety, /validateReportInput/);
-  assert.match(safety, /role="alert"/);
+  assert.match(safety, /"alert"/);
 });
 
 test("진입·연결·분석 동기화는 시각 요소 없이 계약을 유지한다", () => {

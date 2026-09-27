@@ -20,7 +20,7 @@ export function needsCreatorVerification(session: CreatorSession) {
 }
 
 export function channelTitle(channel: Channel) {
-  return channel.metadata.title || (channel.status === "PAUSED" ? "데이터 삭제된 채널" : channel.status === "REAUTH_REQUIRED" ? "재연결이 필요한 채널" : "채널 정보 수집 대기");
+  return channel.metadata.title || (channel.status === "PAUSED" ? "재연결이 필요한 채널" : channel.status === "REAUTH_REQUIRED" ? "재연결이 필요한 채널" : "채널 정보 수집 대기");
 }
 
 /** 사이드바 정체성에 쓰는 대표 채널: 연결된 채널 우선, 없으면 첫 채널. */
@@ -45,11 +45,9 @@ export const MESSAGES: Record<string, string> = {
   NO_CHANNEL: "선택한 YouTube 계정에서 연결 가능한 YouTube 채널을 찾지 못했습니다.",
   REAUTH_REQUIRED: "YouTube 접근 권한이 만료되었습니다. 채널을 다시 연결해 주세요.",
   CHANNEL_CONFLICT: "이 채널은 다른 Porturun 계정에 연결되어 있습니다. 기존 계정으로 로그인해 주세요.",
-  CHANNEL_HAS_OFFERS: "제안 기록이 있는 채널은 연결을 해제할 수 없습니다. 채널 관리에서 데이터 삭제를 이용해 주세요.",
   CONNECTION_CONFLICT: "연결 요청이 겹쳤습니다. 다시 로그인해 주세요.",
   WRONG_CHANNEL: "선택한 채널과 다른 채널입니다. 원래 채널을 선택해 다시 연결해 주세요.",
   CONNECTION_EXPIRED: "채널 확인 시간이 지났습니다. YouTube 연결을 다시 시작해 주세요.",
-  SYNC_COOLDOWN: "새로고침은 10분 간격으로 가능합니다. 잠시 후 다시 시도해 주세요.",
   LOGIN_REQUIRED: "로그인이 필요합니다. 카카오 계정으로 다시 시작해 주세요.",
   CSRF_EXPIRED: "요청이 만료되었습니다. 다시 시도해 주세요.",
   VERIFICATION_REQUIRED: "콘솔을 이용하려면 인증이 필요합니다. 인증을 완료한 뒤 다시 시도해 주세요.",

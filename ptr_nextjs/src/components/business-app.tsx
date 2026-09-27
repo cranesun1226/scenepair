@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, isLoginRequired, message } from "@/lib/creator-api";
 import { matchingApi, type BusinessSession, type Campaign, type Offer, type Inquiry } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
@@ -36,6 +36,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
   const displayTab = tab === "requests" ? "company" : tab;
   const companyView = tab === "requests" ? "requests" : companySub;
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const campaignsLoaded = useRef(false);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [error, setError] = useState(notice && notice !== "EMAIL_VERIFIED" ? message(notice) : "");
@@ -81,12 +82,19 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
 
   async function loadWorkspace(signal?: AbortSignal) {
       const [requests, proposals, conversations] = await Promise.all([
-        matchingApi<{ campaigns: Campaign[] }>("business/campaigns/", undefined, undefined, signal),
+        tab === "creators" && !campaignsLoaded.current ? Promise.resolve({ campaigns: [] as Campaign[] }) : matchingApi<{ campaigns: Campaign[] }>("business/campaigns/", undefined, undefined, signal),
         matchingApi<{ offers: Offer[] }>("business/offers/", undefined, undefined, signal),
         matchingApi<{ inquiries: Inquiry[] }>("business/inquiries/", undefined, undefined, signal),
       ]);
-      if (!signal?.aborted) { setCampaigns(requests.campaigns); setOffers(proposals.offers); setInquiries(conversations.inquiries); }
+      if (!signal?.aborted) { if (tab !== "creators" || campaignsLoaded.current) campaignsLoaded.current = true; setCampaigns(requests.campaigns); setOffers(proposals.offers); setInquiries(conversations.inquiries); }
   }
+
+  useEffect(() => {
+    if (!workspaceReady || tab === "creators" || campaignsLoaded.current || !session?.business?.verified) return;
+    const controller = new AbortController();
+    void loadWorkspace(controller.signal).catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  }, [tab, workspaceReady, session?.business?.verified]);
 
   useWorkspaceRefresh(workspaceReady && !!session?.business?.verified && !busy, loadWorkspace);
 
@@ -190,16 +198,6 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
     finally { setBusy(false); }
   }
 
-  async function logoutEverywhere() {
-    if (!session) return;
-    setBusy(true); setError(""); setSuccess("");
-    try { const result = await matchingApi<{ unstamp_url: string }>("account/logout-everywhere/", session.csrf_token, {}); window.location.assign(result.unstamp_url); }
-    catch (e) {
-      if (isLoginRequired(e)) { window.location.assign("/"); return; }
-      setError((e as Error).message);
-    }
-    finally { setBusy(false); }
-  }
 
   function openCompose(campaign?: Campaign) {
     setComposer({ campaignId: campaign?.id });
@@ -217,7 +215,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
       window.history.replaceState(null, "", url);
       notifyThreadChange();
     }
-    setTab(key); setError(""); setSuccess("");
+    setLastRequestId(""); setTab(key); setError(""); setSuccess("");
   }
 
   function openThread(id: string) { guardNavigation(() => openThreadUnchecked(id)); }
@@ -264,11 +262,11 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
     {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onRefresh={reload} onLogout={() => { void logout(); }} /> : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
       {displayTab === "workspace" ? (!workspaceReady && !offers.length && !campaigns.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain side="business" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} onNew={() => { setTab("company"); setCompanySub("requests"); openCompose(); }} onProfile={() => { setTab("company"); setCompanySub("info"); }} onDiscover={() => setTab("creators")} onOpenRequest={(id, action) => { setLastRequestId(id); setTab("company"); setCompanySub("requests"); const campaign = campaigns.find(item => item.id === id); if (action && campaign?.status === "NEEDS_INFO") openCompose(campaign); }} />) : null}
-      {displayTab === "creators" ? <CreatorChannelList campaigns={campaigns} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
+      {displayTab === "creators" ? <CreatorChannelList csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "company" && business ? <div className="business-channel-view">
         <section className="channel-summary business-summary">
           <div className="identity-summary"><IdentityAvatar src={business.logo_url} name={business.name} company /><div><h2>{business.name}</h2><p className="channel-meta"><Badge tone="success">{business.status_label}</Badge></p></div></div>
-          {businessWebsite ? <a className="button quiet" href={businessWebsite} target="_blank" rel="noopener noreferrer">광고주 사이트 열기 ↗</a> : null}
+          {businessWebsite ? <a className="button quiet" aria-label="광고주 사이트 열기 (새 창)" href={businessWebsite} target="_blank" rel="noopener noreferrer">광고주 사이트<span className="business-site-open-label"> 열기</span> ↗</a> : null}
         </section>
         <div className="channel-navigation">
           <Tabs label="광고주 메뉴" value={companyView} onChange={setCompanySub} items={[{ key: "requests", label: "내 의뢰" }, { key: "info", label: "광고주 정보" }]} />
@@ -283,10 +281,10 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
               <LegalNotice />
             </section>
           </div> : null}
-          {companyView === "requests" ? <BusinessRequests campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onPublish={(campaign, publish) => void act(`campaigns/${campaign.id}/publish/`, { publish }, publish ? "캠페인을 공개했습니다." : "캠페인을 비공개로 전환했습니다.")} onOpenThread={openThread} highlightRequestId={lastRequestId} /> : null}
+          {companyView === "requests" ? <BusinessRequests campaigns={campaigns} offers={offers} csrf={session.csrf_token} onChanged={reload} onNew={() => openCompose()} onEdit={openCompose} onClose={setClosing} onOpenThread={openThread} highlightRequestId={lastRequestId} /> : null}
         </TabPanel>
       </div> : null}
-      {displayTab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy || emailBusy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
+      {displayTab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy || emailBusy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onWithdraw={() => void withdraw()} /> : null}
       {infoProtection.dialog}
       <ConfirmDialog open={!!closing} danger busy={busy} title="이 요청을 종료할까요?" description="진행 중인 섭외 제안도 함께 종료됩니다. 종료 후에는 다시 열 수 없습니다." confirmLabel="요청 종료" onCancel={() => setClosing(undefined)} onConfirm={() => { const target = closing; setClosing(undefined); if (target) void act(`campaigns/${target.id}/close/`, {}, "요청을 종료했습니다."); }} />
       {composer ? (() => {

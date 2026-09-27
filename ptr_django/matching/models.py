@@ -5,6 +5,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
+from django.utils import timezone
 
 from .constants import PPL_TYPES
 
@@ -38,9 +39,18 @@ class BusinessAccount(models.Model):
         related_name="business_reviews",
     )
     reviewed_at = models.DateTimeField("검수 시각", null=True, blank=True)
+    directory_registered_at = models.DateTimeField("최초 광고주 승인 시각", null=True, blank=True, editable=False, db_index=True)
     started_at = models.DateTimeField("첫 이용 시작", null=True, blank=True)
     consented_at = models.DateTimeField("약관 동의 시각", null=True, blank=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
+
+    def save(self, *args, **kwargs):
+        # 최초 승인 이후 탐색 노출은 탈퇴로만 종료한다. 노출 토글을 추가하지 않는다.
+        if self.status == self.Status.REVIEW_APPROVED and self.directory_registered_at is None:
+            self.directory_registered_at = timezone.now()
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = set(kwargs["update_fields"]) | {"directory_registered_at"}
+        return super().save(*args, **kwargs)
 
     @property
     def verified(self):
@@ -127,8 +137,7 @@ class CollaborationProfile(models.Model):
         on_delete=models.CASCADE,
         related_name="collaboration",
     )
-    # 노출 판정은 확정가+동의(channel_participating)가 맡는다. 이 컬럼은 구 경로·어드민
-    # 호환용으로 저장 시 True, 중단 시 False로 동기화만 유지하며 후속 정리에서 제거한다.
+    # 구 배포 슬롯의 롤백 호환용 저장 컬럼. 현재 노출 판정에는 사용하지 않는다.
     available = models.BooleanField("매칭 참여", default=False)
     # 이전 배포 슬롯의 읽기·쓰기와 롤백을 위해 보존한다. 공개 API에서는 사용하지 않는다.
     categories = models.CharField("이전 협업 가능 업종", max_length=300, blank=True, editable=False)
@@ -142,9 +151,10 @@ class CollaborationProfile(models.Model):
     consented_at = models.DateTimeField("조건 공유 동의 시각", null=True, blank=True)
     analytics_consent_version = models.CharField("탐색 분석 동의 버전", max_length=32, blank=True)
     analytics_consented_at = models.DateTimeField("탐색 분석 동의 시각", null=True, blank=True)
+    # 구 슬롯 롤백 호환용. 노출 판정·변경 API·Admin 동작에서 사용하지 않는다.
     discovery_paused_at = models.DateTimeField("광고주 탐색 숨김 시각", null=True, blank=True)
-    # 최초 조건 등록 시각. 노출 중단에서는 유지되어 첫 진입 게이트와 일시중단 복귀를
-    # 구분하고, 탈퇴 시에만 파기한다.
+    # 등록된 채널은 탈퇴 전까지 항상 탐색에 노출한다. 숨김·조건 삭제를 추가하지 않는다.
+    # 수집 동의·연결 상태와 새 협업 자격은 별도로 판정한다.
     onboarded_at = models.DateTimeField("매칭 조건 최초 등록 시각", null=True, blank=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
 
@@ -1129,7 +1139,7 @@ class Report(models.Model):
 
 
 class Block(models.Model):
-    """직접 거래 상대방 차단. 신규 접촉만 막고 기존 기록은 보존한다."""
+    """폐기된 기능의 롤백 호환 저장소. 런타임·Admin에서 사용하지 않는다."""
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,

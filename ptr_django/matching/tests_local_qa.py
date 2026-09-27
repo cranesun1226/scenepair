@@ -33,7 +33,7 @@ class LocalQaTests(TestCase):
         self.assertEqual(MatchOffer.objects.filter(campaign__business__user__username="qa-local-business-main").count(), 17)
         self.assertEqual(set(MatchOffer.objects.values_list("status", flat=True)), set(MatchOffer.Status.values))
         self.assertEqual(Report.objects.filter(status="PENDING").count(), 1)
-        self.assertEqual(Block.objects.filter(user__username="qa-local-creator-main").count(), 1)
+        self.assertEqual(Block.objects.filter(user__username="qa-local-creator-main").count(), 0)
         self.assertEqual(
             set(MatchOffer.objects.filter(status="CONFIRMED").values_list("progress", flat=True)),
             {"BRIEF", "PRODUCTION", "REVIEW", "SCHEDULED", "LIVE", "SETTLED"},
@@ -73,6 +73,20 @@ class LocalQaTests(TestCase):
         operator = Client(HTTP_HOST="localhost:8100")
         operator.force_login(get_user_model().objects.get(username="qa-local-operator-manager"))
         self.assertEqual(operator.get("/admin/").status_code, 200)
+
+    def test_onboarding_creators_stay_verified_without_registered_prices_after_reseed(self):
+        for _ in range(2):
+            self.seed()
+            for browser in ("chrome", "webkit"):
+                user = get_user_model().objects.get(username=f"qa-local-creator-onboarding-{browser}")
+                client = Client(HTTP_HOST="localhost:3100")
+                client.force_login(user)
+                session = client.get("/api/auth/me/").json()
+                self.assertTrue(session["verified"])
+                self.assertFalse(session["matching_onboarded"])
+                self.assertFalse(session["matching_setup"])
+                self.assertEqual(user.channel_set.count(), 1)
+                self.assertFalse(user.channel_set.get().collaboration.prices.exists())
 
     def test_debug_only_login_and_password_requirement(self):
         with patch.dict("os.environ", {}, clear=True):

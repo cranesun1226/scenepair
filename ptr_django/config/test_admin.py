@@ -162,7 +162,7 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
         service_models = [
             model
             for model in apps.get_models()
-            if model._meta.app_label in {"accounts", "creators", "matching"}
+            if model._meta.app_label in {"accounts", "creators", "matching"} and model._meta.label != "matching.Block"
         ]
         missing = [model._meta.label for model in service_models if model not in admin.site._registry]
         self.assertEqual(missing, [])
@@ -344,7 +344,7 @@ class OperatorRoleTests(TestCase):
         service_models = [
             model
             for model in apps.get_models()
-            if model._meta.app_label in {"accounts", "creators", "matching"}
+            if model._meta.app_label in {"accounts", "creators", "matching"} and model._meta.label != "matching.Block"
         ]
         for model in service_models:
             with self.subTest(model=model._meta.label):

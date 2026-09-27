@@ -18,3 +18,13 @@ def invalidate_campaign_reputation(sender, instance, **kwargs):
     from .services import invalidate_business_reputation
 
     invalidate_business_reputation(instance.business_id)
+
+
+@receiver(post_save, sender="matching.CollaborationPrice")
+def register_priced_profile(sender, instance, **kwargs):
+    """조건 등록 시 최초 등록 기록을 보존한다. 가격 변경·수집 중단으로 지우지 않는다."""
+    from django.utils import timezone
+
+    from .models import CollaborationProfile
+
+    CollaborationProfile.objects.filter(pk=instance.profile_id, onboarded_at=None, consented_at__isnull=False).update(onboarded_at=timezone.now())

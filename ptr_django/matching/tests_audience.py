@@ -89,15 +89,9 @@ class AudienceDiscoveryTests(TestCase):
         self.assertEqual(self.listing().json()["creators"][0]["target_share"], 20)
 
     def test_data_deletion_removes_derived_audience_and_consent(self):
-        CollaborationProfile.objects.filter(channel=self.channel).update(
-            analytics_consent_version=CONSENT_VERSION, analytics_consented_at=timezone.now()
-        )
-        response = self.creator.post(f"/api/channels/{self.channel.pk}/data/delete/", data="{}", content_type="application/json")
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(ChannelAudienceSlice.objects.filter(channel=self.channel).exists())
-        profile = CollaborationProfile.objects.get(channel=self.channel)
-        self.assertEqual(profile.analytics_consent_version, "")
-        self.assertIsNone(profile.analytics_consented_at)
+        response = self.creator.post(f"/api/channels/{self.channel.pk}/data/delete/", "{}", content_type="application/json")
+        self.assertEqual(response.status_code, 410)
+        self.assertTrue(ChannelAudienceSlice.objects.filter(channel=self.channel).exists())
 
     def test_invalid_opt_in_type_is_rejected(self):
         response = self.creator.post(

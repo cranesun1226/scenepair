@@ -648,19 +648,12 @@
 .console .detail-list dd { overflow-wrap: anywhere; }
 .report-note, .workspace-list-empty { padding-block: 12px; }
 .settings-groups { gap: 0; }
-.settings-groups > .settings { padding-block: 20px; border-bottom: 1px solid var(--line); margin: 0; }
-.settings-groups > .settings:first-child { padding-top: 0; }
-.settings-groups .settings h2 { margin: 0 0 12px; }
 .account-summary p { margin: 4px 0 0; }
 .switch-field .switch, .switch-field .switch.active { height: 44px; min-height: 44px; background: transparent; }
 .switch::before { content: ""; position: absolute; inset: 9px 0; border-radius: 13px; background: var(--line-strong); }
 .switch.active::before { background: var(--action); }
 .switch .switch-knob { top: 12px; }
 .switch-text { overflow-wrap: anywhere; }
-.account-danger { margin-top: 12px; }
-.channel-danger { width: 100%; }
-.channel-danger > .button { margin: 4px 8px 4px 0; }
-.channel-danger .channel-manage-hint { display: block; margin-block: 8px; }
 .console .ppl-price-row, .enrollment .ppl-price-row { flex-direction: row; align-items: center; padding-block: 12px; gap: 12px; }
 .ppl-price-info { min-width: 0; flex: 1; }
 .ppl-price-row .consent { min-height: 44px; }
@@ -675,10 +668,6 @@
 .video-list-controls label { display: grid; gap: 6px; font-size: 13px; }
 .public-videos > .section-header { flex-direction: row; align-items: center; }
 .video-list-scope { margin-top: 0; }
-.collaboration-visibility { padding-block: 12px; margin-bottom: 12px; }
-.collaboration-visibility > div { display: contents; }
-.collaboration-visibility strong { align-self: center; }
-.collaboration-visibility p { order: 3; flex-basis: 100%; margin: 0; }
 .request-next-action { padding: 12px; border-radius: 8px; background: var(--neutral-soft); font-size: 14px; }
 .request-applicants .action-item { display: flex; align-items: center; gap: 10px; }
 .request-applicants .action-item-copy { min-width: 0; flex: 1; }

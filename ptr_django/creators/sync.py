@@ -399,7 +399,7 @@ def tick():
     now = timezone.now()
     for channel in Channel.objects.filter(
         status="CONNECTED", grant__active=True, next_sync_at__lte=now
-    )[:100]:
+    ).order_by("next_sync_at", "pk")[:100]:
         try:
             enqueue(channel.pk)
         except (google.ProviderError, Channel.DoesNotExist):

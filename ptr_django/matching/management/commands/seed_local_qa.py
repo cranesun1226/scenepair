@@ -16,7 +16,6 @@ from creators.models import Channel, CreatorProfile, MetricSnapshot, Video
 from matching.audience import CONSENT_VERSION, replace_audience_slices
 from matching.constants import PPL_TYPE_ORDER
 from matching.models import (
-    Block,
     Brief,
     BusinessAccount,
     Campaign,
@@ -41,6 +40,8 @@ from matching.models import (
 USERS = {
     "creator": "qa-local-creator-main",
     "creator_empty": "qa-local-creator-empty",
+    "creator_onboarding_chrome": "qa-local-creator-onboarding-chrome",
+    "creator_onboarding_webkit": "qa-local-creator-onboarding-webkit",
     "business": "qa-local-business-main",
     "business_pending": "qa-local-business-pending",
     "operator": "qa-local-operator-manager",
@@ -71,9 +72,19 @@ class Command(BaseCommand):
             self._business(users["business_pending"], "QA 심사 대기 광고주", False, now)
             channel = self._creator(users["creator"], now)
             CreatorProfile.objects.create(user=users["creator_empty"], consented_at=now)
+            for role in ("creator_onboarding_chrome", "creator_onboarding_webkit"):
+                user = users[role]
+                CreatorProfile.objects.create(user=user, consented_at=now)
+                onboarding_channel = Channel.objects.create(
+                    user=user, youtube_id=f"{user.username}-channel",
+                    metadata={"title": "QA 가입 조건 등록 채널"},
+                    status=Channel.Status.CONNECTED, metadata_at=now,
+                    last_synced_at=now, next_sync_at=now + timedelta(days=30),
+                )
+                CollaborationProfile.objects.create(channel=onboarding_channel)
             self._scenarios(business, channel, users, now)
 
-        self.stdout.write(self.style.SUCCESS("로컬 QA 계정 6개와 시나리오를 준비했습니다."))
+        self.stdout.write(self.style.SUCCESS(f"로컬 QA 계정 {len(USERS)}개와 시나리오를 준비했습니다."))
         for role, username in USERS.items():
             self.stdout.write(f"{role}: {username}")
         self.stdout.write(
@@ -104,7 +115,7 @@ class Command(BaseCommand):
     def _clear(self, users):
         # QA 소유 데이터만 초기화한다. 일반 로컬 데이터에는 손대지 않는다.
         business_users = [users["business"], users["business_pending"]]
-        creator_users = [users["creator"], users["creator_empty"]]
+        creator_users = [user for role, user in users.items() if role.startswith("creator")]
         InquiryThread.objects.filter(business__user__in=business_users).delete()
         InquiryThread.objects.filter(channel__user__in=creator_users).delete()
         Campaign.objects.filter(business__user__in=business_users).delete()
@@ -115,7 +126,6 @@ class Command(BaseCommand):
         Notification.objects.filter(user__in=users.values()).delete()
         QuickPhrase.objects.filter(user__in=users.values()).delete()
         Report.objects.filter(reporter__in=users.values()).delete()
-        Block.objects.filter(user__in=users.values()).delete()
         WithdrawalRecord.objects.filter(user__in=users.values()).delete()
 
     def _business(self, user, name, approved, now):
@@ -377,7 +387,6 @@ class Command(BaseCommand):
             offer=report_offer, reason=Report.Reason.SPAM,
             detail="로컬 QA 신고 검토 예시", status=Report.Status.PENDING,
         )
-        Block.objects.create(user=creator_user, blocked_user=users["business_pending"])
 
         Notification.objects.create(
             user=creator_user, surface="creator", text="QA 협업 제안이 도착했습니다."

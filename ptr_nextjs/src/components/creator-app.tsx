@@ -17,12 +17,12 @@ import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { needsMatchingOnboarding, onboardingChannelId } from "@/lib/creator-onboarding";
 import { parseCreatorPeriod, readCreatorChannel } from "@/lib/creator-preferences";
 import { CreatorVerificationGate } from "./creator-gate";
-import { guardNavigation } from "./use-unsaved-changes";
+import { afterFormSaved, guardNavigation } from "./use-unsaved-changes";
 import { useWorkspaceRefresh } from "./use-workspace-refresh";
 import { RoleEntry } from "./role-entry";
 import { OAuthForm } from "./youtube-connect";
 import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReload, useConsumeNotice } from "./app-shell";
-import { ConfirmDialog, EmptyState, LoadingBlock, Modal, Segmented, Select, Tabs, TabPanel } from "./ui";
+import { EmptyState, LoadingBlock, Modal, Segmented, Select, Tabs, TabPanel } from "./ui";
 
 import { notifyThreadChange, pushUrlOnce, useUrlTab } from "./use-url-tab";
 import { IdentityAvatar } from "./identity-avatar";
@@ -31,7 +31,7 @@ import { pruneSelectionsForTab } from "@/lib/console-nav";
 import { channelEvent, type ChannelEventProperties } from "@/lib/channel-analytics";
 
 type Session = CreatorSession;
-type SyncStatus = { status: string; error_code: string; next_manual_sync_at?: string | null; next_auto_sync_at?: string | null };
+type SyncStatus = { status: string; error_code: string; finished_at?: string | null; next_auto_sync_at?: string | null };
 type ChannelSection = ChannelEventProperties["channel_section_viewed"]["section"];
 
 function analyticsChannelSection(next: string): ChannelSection | null {
@@ -71,8 +71,6 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   const [loading, setLoading] = useState(false);
   const [ready, setReady] = useState(false);
   const [workspaceReady, setWorkspaceReady] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [confirming, setConfirming] = useState<{ type: "disconnect" | "delete"; id: string } | null>(null);
   useBfcacheReload();
   useConsumeNotice(notice);
 
@@ -155,22 +153,41 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
     if (!selected || connecting || tab !== "channel") return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let finished: string | null | undefined;
+    let polling = false;
     setDashboard(undefined); setLoading(true);
-    async function load() {
-      try {
-        const [data, status] = await Promise.all([
-          api<Dashboard>(`channels/${selected}/dashboard/?period=${period}`, undefined, undefined, controller.signal),
-          api<SyncStatus>(`channels/${selected}/sync/status/`, undefined, undefined, controller.signal),
-        ]);
-        if (controller.signal.aborted) return;
-        setDashboard(data); setSync(status); setLoading(false);
-        setChannels(previous => previous.map(c => c.id === data.channel.id ? data.channel : c));
-        if (["PENDING", "RUNNING"].includes(status.status)) timer = setTimeout(load, 5000);
-      } catch (err) { if (!controller.signal.aborted) { setError(message((err as Error).message)); setLoading(false); } }
+    async function refreshData(includeVideos = false) {
+      const data = await api<Dashboard>(`channels/${selected}/dashboard/?period=${period}`, undefined, undefined, controller.signal);
+      if (controller.signal.aborted) return;
+      setDashboard(data); setLoading(false);
+      setChannels(previous => previous.map(c => c.id === data.channel.id ? data.channel : c));
+      if (includeVideos) {
+        const result = await api<{ videos: Video[]; has_more: boolean }>(`channels/${selected}/videos/`, undefined, undefined, controller.signal);
+        if (!controller.signal.aborted) { setVideos(result.videos); setVideosHasMore(result.has_more); }
+      }
     }
-    void load();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [selected, period, connecting, refreshKey, tab]);
+    async function poll() {
+      if (polling || controller.signal.aborted) return;
+      clearTimeout(timer);
+      if (document.hidden) return;
+      polling = true;
+      let delay = 30000;
+      try {
+        const status = await api<SyncStatus>(`channels/${selected}/sync/status/`, undefined, undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        setSync(status);
+        if (finished !== undefined && status.finished_at && status.finished_at !== finished) await refreshData(true);
+        finished = status.finished_at || null;
+        if (["PENDING", "RUNNING"].includes(status.status)) delay = 5000;
+      } catch (err) { if (!controller.signal.aborted) setError(message((err as Error).message)); }
+      finally { polling = false; if (!controller.signal.aborted && !document.hidden) timer = setTimeout(poll, delay); }
+    }
+    const resume = () => { if (!document.hidden) void poll(); else clearTimeout(timer); };
+    void refreshData().catch(err => { if (!controller.signal.aborted) { setError(message(err.message)); setLoading(false); } });
+    void poll();
+    window.addEventListener("focus", resume); document.addEventListener("visibilitychange", resume);
+    return () => { controller.abort(); clearTimeout(timer); window.removeEventListener("focus", resume); document.removeEventListener("visibilitychange", resume); };
+  }, [selected, period, connecting, tab]);
 
   useEffect(() => {
     if (!selected || connecting || tab !== "channel") return;
@@ -180,7 +197,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
       .then(result => { if (!controller.signal.aborted) { setVideos(result.videos); setVideosHasMore(result.has_more); } })
       .catch(err => { if (!controller.signal.aborted) setError(message((err as Error).message)); });
     return () => controller.abort();
-  }, [selected, connecting, refreshKey, tab]);
+  }, [selected, connecting, tab]);
 
   async function act(path: string, data?: unknown, reload = false) {
     if (!session) return;
@@ -191,17 +208,6 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
       if (isLoginRequired(err)) { window.location.assign("/"); return; }
       setError(message((err as Error).message));
     }
-    finally { setBusy(false); }
-  }
-
-  async function requestSync() {
-    if (!session) return;
-    setBusy(true); setError("");
-    try {
-      const result = await api<SyncStatus>(`channels/${selected}/sync/`, session.csrf_token);
-      setSync(previous => ({ ...previous, status: result.status, error_code: "" }));
-      setRefreshKey(previous => previous + 1);
-    } catch (err) { setError(message((err as Error).message)); }
     finally { setBusy(false); }
   }
 
@@ -253,16 +259,6 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
     finally { setBusy(false); }
   }
 
-  async function logoutEverywhere() {
-    if (!session) return;
-    setBusy(true); setError("");
-    try { const result = await matchingApi<{ unstamp_url: string }>("account/logout-everywhere/", session.csrf_token, {}); window.location.assign(result.unstamp_url); }
-    catch (err) {
-      if (isLoginRequired(err)) { window.location.assign("/"); return; }
-      setError((err as Error).message);
-    }
-    finally { setBusy(false); }
-  }
 
   function channelStatusLabel(channel: Channel) {
     if (channel.status === "CONNECTED") return "연결됨";
@@ -291,11 +287,10 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   const partialCoverage = summary?.status === "AVAILABLE" && summary.actual_start && summary.actual_end
     && (summary.actual_start > summary.requested_start || summary.actual_end < summary.requested_end);
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
-  const cooldown = !!sync.next_manual_sync_at && new Date(sync.next_manual_sync_at).getTime() > Date.now();
   const channelOptions = channels.map(c => ({ value: c.id, label: channelTitle(c), hint: c.status === "PAUSED" ? "수집 중단 · 다시 연결 필요" : c.status !== "CONNECTED" ? "재연결 필요" : undefined }));
   async function refreshSession() {
     setSession(await api<Session>("auth/me/"));
-    setTab("market");
+    afterFormSaved(() => setTab("market"));
   }
 
   if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" /></>;
@@ -304,8 +299,6 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   function manageActions(c: Channel) {
     return <div className="channel-manage-actions">
       {c.status !== "CONNECTED" ? <OAuthForm csrf={session!.csrf_token} configured={session!.oauth_configured} mode="reconnect" channelId={c.id} label="다시 연결" compact /> : null}
-      <details className="channel-danger"><summary>데이터·연결 관리</summary>{c.has_offers ? <span className="channel-manage-hint">제안 기록이 있어 연결 해제 불가</span> : <button className="button quiet" type="button" disabled={busy} onClick={() => setConfirming({ type: "disconnect", id: c.id })}>연결 해제</button>}
-      {c.status !== "PAUSED" ? <button className="button quiet" type="button" disabled={busy} onClick={() => setConfirming({ type: "delete", id: c.id })}>데이터 삭제</button> : null}</details>
     </div>;
   }
   return <AppShell mobileHeader={tab === "workspace" && threadId ? false : undefined} mainHomeUrl={mainHomeUrl} alert={error} chrome={session.user && !gated && !showOnboarding && !connecting ? {
@@ -367,10 +360,9 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
             <div className="dashboard-toolbar"><div className="dashboard-controls"><Segmented label="분석 기간" value={period} onChange={next => { setPeriod(next); channelEvent("channel_period_changed", { period: next }); }} options={[{ value: 28, label: "28일" }, { value: 90, label: "90일" }, { value: 365, label: "1년" }]} /><span className="analysis-timezone">미국 태평양 시간</span></div>
             <div className="sync-line">
               <div className="sync-line-meta" role="status">
-                {cooldown && sync.next_manual_sync_at ? <span>다음 새로고침 {new Date(sync.next_manual_sync_at).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" })} (KST)</span> : null}
+                <span>자동 갱신{syncing ? " 중" : ""}</span>
                 {summary ? <><span>{dateLabel(summary.collected_at)} 갱신</span>{partialCoverage ? <span>일부 날짜만 집계됨</span> : null}</> : <span>{syncing ? "데이터를 가져오는 중" : "첫 수집 대기 중"}</span>}
               </div>
-              <button className="button quiet" type="button" disabled={busy || syncing || cooldown || channel.status !== "CONNECTED" || !session.oauth_configured} onClick={() => void requestSync()}>{syncing ? "갱신 중" : cooldown ? "새로고침 대기" : "새로고침"}</button>
             </div></div>
             {sync.error_code ? <div className="notice">{message(sync.error_code)}</div> : null}
             {!dashboard && loading ? <LoadingBlock label="분석 데이터를 불러오고 있습니다…" /> : <div className={loading ? "is-updating" : undefined} aria-busy={loading || undefined}>{sub === "overview" ? <PerformanceReports reports={reports} videos={videos} onOpenVideos={() => openSection("videos")} /> : <AudienceReports reports={reports} />}</div>}
@@ -378,10 +370,8 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
         </> : null}
           </TabPanel>
         </div> : null}
-        {tab === "settings" ? <SettingsGroups side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy || emailBusy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} onLogoutEverywhere={() => void logoutEverywhere()} onWithdraw={() => void withdraw()} /> : null}
+        {tab === "settings" ? <SettingsGroups side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy || emailBusy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} onWithdraw={() => void withdraw()} /> : null}
       </>}
     </>}
-    <ConfirmDialog open={confirming?.type === "disconnect"} danger busy={busy} title="채널 연결을 해제할까요?" description="제안 기록이 없는 채널만 해제할 수 있습니다. 연결과 저장된 채널 정보를 삭제하며 YouTube 원본은 그대로입니다." confirmLabel="연결 해제" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/disconnect/`, {}, true); }} />
-    <ConfirmDialog open={confirming?.type === "delete"} danger busy={busy} title="수집 데이터를 삭제할까요?" description="YouTube 수집 데이터와 연결을 지우고 자동 수집을 중단합니다. 제안 기록은 유지되며 다시 분석하려면 채널을 재연결해야 합니다." confirmLabel="데이터 삭제" onCancel={() => setConfirming(null)} onConfirm={() => { const target = confirming?.id; setConfirming(null); void act(`channels/${target}/data/delete/`, {}, true); }} />
   </AppShell>;
 }

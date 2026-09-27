@@ -124,7 +124,7 @@ def connect_channels(user, tokens, identity, items, target=None):
 
 
 @transaction.atomic
-def enqueue(channel_id, user=None, manual=False):
+def enqueue(channel_id, user=None):
     channel = Channel.objects.select_for_update().get(pk=channel_id)
     if user and channel.user_id != user.pk:
         raise google.ProviderError("NOT_FOUND")
@@ -134,16 +134,8 @@ def enqueue(channel_id, user=None, manual=False):
     if active:
         return active
     now = timezone.now()
-    if (
-        manual
-        and channel.last_requested_at
-        and channel.last_requested_at > now - timedelta(minutes=10)
-    ):
-        raise google.ProviderError("SYNC_COOLDOWN")
-    if manual:
-        channel.last_requested_at = now
     channel.next_sync_at = now + timedelta(hours=24)
-    channel.save(update_fields=["last_requested_at", "next_sync_at"])
+    channel.save(update_fields=["next_sync_at"])
     return SyncJob.objects.create(channel=channel, run_at=now)
 
 

@@ -76,7 +76,7 @@ test("범위 밖 키는 쓰기·비교에서 제외한다", () => {
   assert.equal(currentMarketParams(url.searchParams, DISCOVER_PARAM_KEYS), "");
 });
 
-test("양쪽 탐색은 공통 훅으로 필터·캠페인·페이지와 브라우저 이력을 동기화한다", () => {
+test("양쪽 탐색은 공통 훅으로 필터·페이지와 브라우저 이력을 동기화한다", () => {
   for (const file of ["company-list.tsx", "creator-channel-list.tsx"]) {
     const source = readFileSync(join(root, "src/components", file), "utf8");
     assert.match(source, /useDiscoveryFilters/);
@@ -89,7 +89,7 @@ test("양쪽 탐색은 공통 훅으로 필터·캠페인·페이지와 브라�
   assert.match(shared, /history\.pushState/);
   assert.match(shared, /history\.replaceState/);
   assert.match(shared, /limit: "20"/);
-  assert.match(shared, /campaign_id/);
+  assert.doesNotMatch(shared, /params\.set\("campaign_id"/);
 });
 
 test("페이지 제외 직렬화로 필터 단독 변경을 판별한다", () => {

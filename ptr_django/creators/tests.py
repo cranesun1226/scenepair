@@ -302,7 +302,7 @@ class CreatorTests(TestCase):
             )
         for endpoint in ["sync/", "disconnect/", "data/delete/"]:
             self.assertEqual(
-                self.client.post(f"/api/channels/{channel.pk}/{endpoint}").status_code, 404
+                self.client.post(f"/api/channels/{channel.pk}/{endpoint}").status_code, 410
             )
 
     def test_mutations_require_csrf(self):
@@ -415,18 +415,15 @@ class CreatorTests(TestCase):
                 google.data_api("synthetic", "channels")
             self.assertEqual(str(failure.exception), "TRANSIENT_ERROR")
 
-    def test_queue_merges_duplicate_manual_requests_and_limits_interval(self):
+    def test_queue_merges_active_jobs_and_allows_next_scheduled_job(self):
         channel = self.connect()
-        job = enqueue(channel.pk, self.user, manual=True)
-        self.assertEqual(enqueue(channel.pk, self.user, manual=True).pk, job.pk)
+        job = enqueue(channel.pk, self.user)
+        self.assertEqual(enqueue(channel.pk, self.user).pk, job.pk)
         job.status = "DONE"
         job.save()
-        first = enqueue(channel.pk, self.user, manual=True)
-        first.status = "DONE"
-        first.save()
-        with self.assertRaises(google.ProviderError) as failure:
-            enqueue(channel.pk, self.user, manual=True)
-        self.assertEqual(failure.exception.code, "SYNC_COOLDOWN")
+        first = enqueue(channel.pk, self.user)
+        self.assertNotEqual(first.pk, job.pk)
+        self.assertEqual(enqueue(channel.pk, self.user).pk, first.pk)
 
     def test_database_rejects_second_active_job(self):
         channel = self.connect()
@@ -861,7 +858,7 @@ class CreatorTests(TestCase):
         self.client.force_login(self.user)
         result = self.client.get(f"/api/channels/{channel.pk}/sync/status/")
         self.assertEqual(result.status_code, 200)
-        self.assertEqual(result.json()["next_manual_sync_at"][:19], (channel.last_requested_at + timedelta(minutes=10)).isoformat()[:19])
+        self.assertNotIn("next_manual_sync_at", result.json())
         self.assertEqual(result.json()["next_auto_sync_at"][:19], channel.next_sync_at.isoformat()[:19])
 
     def test_paused_channel_requires_explicit_reconnect(self):

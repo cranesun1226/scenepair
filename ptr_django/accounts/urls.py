@@ -7,7 +7,7 @@ urlpatterns = [
     path("auth/kakao/callback/", views.callback),
     path("auth/kakao/unlink/", views.unlink),
     path("account/email-notifications/", views.email_notifications),
-    path("account/logout-everywhere/", views.logout_everywhere),
+    path("account/logout-everywhere/", views.removed_feature),
     path("account/withdraw/", views.withdraw),
     path("webhooks/kakao/unlink/", views.unlink),
 ]

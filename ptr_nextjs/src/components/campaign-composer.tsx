@@ -25,6 +25,17 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveO
   const incomplete = validateCampaignDraft(draft, true);
   const summaries = [draft.brand || "브랜드·제품을 입력하세요", [draft.objective, PPL_TYPES.find(type => type.value === draft.desiredPplType)?.label, composeSchedule({ type: draft.scheduleType, date: draft.scheduleDate, from: draft.scheduleFrom, until: draft.scheduleUntil })].filter(Boolean).join(" · ") || "목표와 조건을 선택하세요", draft.budgetMin || draft.budgetMax ? feeRangeLabel(Number(draft.budgetMin), Number(draft.budgetMax)) : "총예산 범위를 입력하세요", draft.deliverables.trim() || "산출물과 권리를 입력하세요"];
 
+  function reveal(target: HTMLElement | null | undefined, block: "center" | "start") {
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    const scroll = target.closest<HTMLElement>(".dialog-body, .chat-tool-body");
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+    if (scroll) {
+      const offset = target.getBoundingClientRect().top - scroll.getBoundingClientRect().top - scroll.clientTop;
+      scroll.scrollTo({ top: scroll.scrollTop + offset - (block === "center" ? Math.max(0, (scroll.clientHeight - target.offsetHeight) / 2) : 0), behavior });
+    } else target.scrollIntoView({ block, behavior });
+  }
+
   function showErrors(next: Record<string, string>) {
     setErrors(next); setReview(false);
     const field = Object.keys(next)[0];
@@ -32,7 +43,7 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveO
     if (section != null) setOpened(previous => [...new Set([...previous, section])]);
     requestAnimationFrame(() => {
       const target = form.current?.querySelector<HTMLElement>(`[name="${field}"], [data-field="${field}"] button, [data-field="${field}"] input`);
-      target?.focus(); target?.scrollIntoView({ block: "center", behavior: "smooth" });
+      reveal(target, "center");
     });
   }
   function check() {
@@ -40,7 +51,7 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveO
     setSubmitError("");
     if (Object.keys(next).length) { showErrors(next); return; }
     setErrors({}); setReview(true);
-    requestAnimationFrame(() => { form.current?.querySelector<HTMLElement>(".campaign-review")?.focus(); form.current?.querySelector(".campaign-review")?.scrollIntoView({ block: "start", behavior: "smooth" }); });
+    requestAnimationFrame(() => reveal(form.current?.querySelector<HTMLElement>(".campaign-review"), "start"));
   }
   async function save(submit: boolean) {
     if (savingRef.current || busy) return false;
@@ -84,7 +95,7 @@ export function CampaignComposerModal({ campaign, busy, onSubmit, onClose, saveO
         <Segmented label="목표 시청자 성별" options={AUDIENCE_GENDERS.map(value => ({ value, label: value }))} value={draft.audienceGender} onChange={audienceGender => { setReview(false); setDraft(p => ({ ...p, audienceGender })); }} />
         <div className="chip-field full-width" data-field="schedule"><Segmented label="희망 일정" options={[{ value: "DATE", label: "게시 희망일" }, { value: "RANGE", label: "기간 지정" }, { value: "FLEXIBLE", label: "협의" }]} value={draft.scheduleType} onChange={scheduleType => { setReview(false); setDraft(p => ({ ...p, scheduleType })); }} />
           {draft.scheduleType === "DATE" ? <input type="date" aria-label="게시 희망일" {...invalid("schedule")} value={draft.scheduleDate} onChange={e => setDraft(p => ({ ...p, scheduleDate: e.target.value }))} /> : null}
-          {draft.scheduleType === "RANGE" ? <div className="range-inputs"><input type="date" aria-label="희망 시작일" value={draft.scheduleFrom} onChange={e => setDraft(p => ({ ...p, scheduleFrom: e.target.value }))} /><span className="range-sep">~</span><input type="date" aria-label="희망 종료일" min={draft.scheduleFrom} value={draft.scheduleUntil} onChange={e => setDraft(p => ({ ...p, scheduleUntil: e.target.value }))} /></div> : null}{fieldError("schedule")}
+          {draft.scheduleType === "RANGE" ? <div className="range-inputs date-range-inputs"><label>시작일<input type="date" aria-label="희망 시작일" value={draft.scheduleFrom} onChange={e => setDraft(p => ({ ...p, scheduleFrom: e.target.value }))} /></label><label>종료일<input type="date" aria-label="희망 종료일" min={draft.scheduleFrom} value={draft.scheduleUntil} onChange={e => setDraft(p => ({ ...p, scheduleUntil: e.target.value }))} /></label></div> : null}{fieldError("schedule")}
         </div>
       </div><p className="small-muted">연령대를 선택하지 않으면 시청자는 상관 없음으로 처리됩니다.</p></>)}
       {section(2, <><div className="form-grid">

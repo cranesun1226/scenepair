@@ -12,7 +12,6 @@ from django.utils import timezone
 from creators.models import Channel
 
 from .models import (
-    Block,
     Campaign,
     CollaborationProfile,
     ContactPreference,
@@ -35,16 +34,6 @@ def notify(user, surface, text, target=""):
 
 def log(actor, action, campaign=None, business=None):
     OperationLog.objects.create(actor=actor, action=action, campaign=campaign, business=business)
-
-
-def blocked_between(first_id, second_id):
-    """어느 한쪽이라도 차단했으면 신규 접촉을 막는다. 기존 기록은 유지한다."""
-    if not first_id or not second_id or first_id == second_id:
-        return False
-    return Block.objects.filter(
-        Q(user_id=first_id, blocked_user_id=second_id)
-        | Q(user_id=second_id, blocked_user_id=first_id)
-    ).exists()
 
 
 # 읽기 전용 집계의 캐시 유효기간. 상태 전이는 시그널로 즉시 무효화한다.
@@ -157,14 +146,20 @@ def channel_participating(channel):
     ).exists()
 
 
+def channel_listed(channel):
+    """등록 후 탈퇴 전까지 노출. OAuth 수집 상태로 숨기지 않는다."""
+    try:
+        return channel.user.is_active and channel.collaboration.onboarded_at is not None
+    except CollaborationProfile.DoesNotExist:
+        return False
+
+
 def channel_discoverable(channel):
-    """광고주 탐색과 새로운 직접·운영 제안의 공통 자격."""
-    return channel.status == "CONNECTED" and CollaborationProfile.objects.filter(
-        channel=channel,
-        consented_at__isnull=False,
-        discovery_paused_at__isnull=True,
-        prices__isnull=False,
-    ).exists()
+    """새 협업 자격. 디렉터리 노출(channel_listed)과 구분한다."""
+    if channel.status != "CONNECTED" or not channel_listed(channel):
+        return False
+    profile = channel.collaboration
+    return profile.consented_at is not None and bool(profile.prices.all())
 
 
 def participating_channel_ids(channels):

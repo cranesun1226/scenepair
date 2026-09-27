@@ -44,18 +44,6 @@ export const AUDIENCE_GENDERS = ["전체", "여성", "남성"];
 export const SECONDARY_USE = ["없음", "게시 후 30일", "게시 후 90일", "협의"];
 export const COMPETITOR_LIMIT = ["없음", "게시 후 30일", "게시 후 90일", "협의"];
 
-export const FEE_BOUNDARIES = [
-  { value: "0", label: "0" },
-  { value: "1000000", label: "100만" },
-  { value: "3000000", label: "300만" },
-  { value: "5000000", label: "500만" },
-  { value: "10000000", label: "1,000만" },
-  { value: "30000000", label: "3,000만" },
-  { value: "50000000", label: "5,000만" },
-  { value: "100000000", label: "1억" },
-  { value: "inf", label: "∞" },
-];
-
 /** 금액 범위(최소·최대)를 목록 표시용 한 줄로 바꾼다. 비어 있으면 null. */
 export function feeRangeLabel(min: number | string | null | undefined, max: number | string | null | undefined): string | null {
   const lo = min === "" || min == null || Number.isNaN(Number(min)) ? null : Number(min);

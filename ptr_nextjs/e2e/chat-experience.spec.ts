@@ -136,7 +136,7 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
   await room(page, "QA 초안 수정 · 의견 반영");
   const action = page.getByRole("button", { name: "초안 제출", exact: true });
   await action.click();
-  const dialog = page.getByRole("dialog", { name: "초안 제출", exact: true });
+  const dialog = page.getByRole("dialog", { name: "협업 관리", exact: true });
   const note = dialog.getByLabel("설명 (선택)");
   await note.fill("작성 중인 제작 설명");
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -169,7 +169,7 @@ test("대화 로딩이 끝나기 전에는 업무 버튼으로 다른 패널을 
   finally { release(); }
   await expect(action).toBeEnabled();
   await action.click();
-  await expect(page.getByRole("dialog", { name: "가이드 확인", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "협업 관리", exact: true })).toBeVisible();
 });
 
 test("상담 메시지는 한 번 저장되고 다시 열어도 보인다", async ({ page }, info) => {

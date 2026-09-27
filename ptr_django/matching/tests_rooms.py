@@ -937,7 +937,7 @@ class RoomEventTests(TransactionTestCase):
         INFLUENCER_SITE_URL="http://localhost:3100",
         ADVERTISER_SITE_URL="http://testserver",
     )
-    def test_room_events_stop_after_share_revocation(self):
+    def test_room_events_stop_after_legacy_offer_access_removed(self):
         self.campaign.status = "NEGOTIATING"
         self.campaign.save(update_fields=["status"])
         self.offer.status = "INTERESTED"
@@ -949,15 +949,9 @@ class RoomEventTests(TransactionTestCase):
             "porturun_influencer_session"
         ].value
 
-        def revoke_and_post():
-            creator = Client(HTTP_HOST="localhost:3100")
-            creator.force_login(self.creator_user)
-            response = creator.post(
-                f"/api/matching/offers/{self.offer.pk}/action/",
-                json.dumps({"action": "revoke_share"}),
-                content_type="application/json",
-            )
-            self.assertEqual(response.status_code, 200)
+        def remove_access_and_post():
+            # 구 슬롯에서 변경된 접근 상태도 이미 열린 SSE에서 다시 검사한다.
+            MatchOffer.objects.filter(pk=self.offer.pk).update(share_consented_at=None)
             Message.objects.create(offer=self.offer, side="operator", text="철회 후 비밀")
 
         async def scenario():
@@ -971,7 +965,7 @@ class RoomEventTests(TransactionTestCase):
             try:
                 first = await asyncio.wait_for(stream.__anext__(), timeout=10)
                 self.assertIn("첫 메시지", first.decode() if isinstance(first, bytes) else first)
-                await sync_to_async(revoke_and_post)()
+                await sync_to_async(remove_access_and_post)()
                 next_frame = await asyncio.wait_for(stream.__anext__(), timeout=10)
                 text = next_frame.decode() if isinstance(next_frame, bytes) else next_frame
                 self.assertIn("event: close", text)

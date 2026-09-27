@@ -47,14 +47,18 @@ def invalidate_sessions(user_id):
         cache.delete_many(cache_keys)
 
 
-def unlink_cleanup(user):
+def unlink_cleanup(user, withdrawing=False):
     """연결해제 정리. 세션·수집·연락처는 지우고 거래 골격은 남긴다.
     카카오 연결은 인플루언서 전용이므로 광고주 기록은 건드리지 않는다."""
     from creators.models import Channel, PendingConnection
 
     invalidate_sessions(user.pk)
     for channel in Channel.objects.filter(user=user):
-        if channel.match_offers.exists() or channel.inquiries.exists():
+        registered = CollaborationProfile.objects.filter(channel=channel, onboarded_at__isnull=False).exists()
+        if not withdrawing and registered:
+            # 외부 수집 연결 해제는 등록·탐색 노출을 취소하지 않는다.
+            remove_channel(channel.pk, user, keep_placeholder=True)
+        elif channel.match_offers.exists() or channel.inquiries.exists():
             scrub_channel_for_withdrawal(channel.pk, user)
         else:
             remove_channel(channel.pk, user)
@@ -100,6 +104,7 @@ def anonymize_for_withdrawal(user):
         business.review_note = ""
         business.reviewed_by = None
         business.reviewed_at = None
+        business.directory_registered_at = None
         business.consented_at = None
         business.save()
 
@@ -142,7 +147,7 @@ def withdraw_user(user_id, reason="", force=False):
         )
     identity = KakaoIdentity.objects.select_for_update().filter(user=user).first()
     original_hash = identity.subject_hash if identity else ""
-    unlink_cleanup(user)
+    unlink_cleanup(user, withdrawing=True)
     anonymize_for_withdrawal(user)
     if identity:
         identity.linked = False

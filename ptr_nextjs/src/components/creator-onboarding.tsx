@@ -34,7 +34,7 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
 
   const protection = useUnsavedChanges(!loading && (JSON.stringify(prices) !== JSON.stringify(savedPrices) || consentChecked), saving);
 
-  // 기존 확정가가 있으면(노출 중단·구 조건) 미리 채워 바로 저장할 수 있게 한다.
+  // 이전에 등록한 확정가가 있으면 미리 채워 바로 수정할 수 있게 한다.
   useEffect(() => {
     if (!channelId) {
       setPrices({}); setProfileChannelId(""); setLoading(false);

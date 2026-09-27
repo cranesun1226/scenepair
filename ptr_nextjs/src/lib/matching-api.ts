@@ -22,21 +22,20 @@ export type CompanyReputation = { completed_campaigns: number; active_campaigns:
 export type CreatorReputation = { completed_collabs: number; active_collabs: number };
 export type MarketCampaign = Campaign & { company_logo_url?: string | null; contact_thread?: ContactThread | null; company_id: number; company_name: string; company_website: string; company_verification: string; company_reputation: CompanyReputation; my_application: MarketApplication | null };
 export type CreatorProposal = { offer_id: string; status: string; status_label: string; source: string; expires_at: string };
-export type BusinessCreator = { contact_thread?: ContactThread | null; target_share?: number | null; target_cpv?: number | null; channel_id: string; title: string; youtube_id: string; thumbnail: string; country: string; subscriber_count: number | string | null; video_count: number | string | null; view_count: number | string | null; ppl_type: string; ppl_type_label: string; price: number; avg_views: number | null; cpv: number | null; reputation: CreatorReputation; my_proposal: CreatorProposal | null };
+export type BusinessCreator = { eligible?: boolean; listed?: boolean; contact_thread?: ContactThread | null; target_share?: number | null; target_cpv?: number | null; channel_id: string; title: string; youtube_id: string; thumbnail: string; country: string; subscriber_count: number | string | null; video_count: number | string | null; view_count: number | string | null; ppl_type: string; ppl_type_label: string; price: number | null; avg_views: number | null; cpv: number | null; reputation: CreatorReputation; my_proposal: CreatorProposal | null };
 export type CreatorPrice = { ppl_type: string; ppl_type_label: string; price: number; cpv: number | null; target_cpv?: number | null };
-export type BusinessCreatorDetail = { channel_id: string; title: string; youtube_id: string; thumbnail: string; country: string; subscriber_count: number | string | null; video_count: number | string | null; view_count: number | string | null; avg_views: number | null; prices: CreatorPrice[]; reputation: CreatorReputation; my_proposal: CreatorProposal | null };
+export type BusinessCreatorDetail = { eligible?: boolean; listed?: boolean; channel_id: string; title: string; youtube_id: string; thumbnail: string; country: string; subscriber_count: number | string | null; video_count: number | string | null; view_count: number | string | null; avg_views: number | null; prices: CreatorPrice[]; reputation: CreatorReputation; my_proposal: CreatorProposal | null };
 export type CreatorChannel = BusinessCreatorDetail & { avg_views_at: string | null; target_share?: number | null; target_cpv?: number | null; primary_ppl_type?: string | null; reports?: Record<string, Report>; videos?: { title: string; youtube_id: string; view_count: number | string | null; published_at: string | null }[] };
 export type DirectoryOpenCampaign = { id: string; title: string; budget_min: number; budget_max: number };
 export type DirectoryPitch = { offer_id: string; channel_id: string; status: string; status_label: string; expires_at: string };
 export type DirectoryCompany = { logo_url?: string | null; contact_thread?: ContactThread | null; id: number; name: string; website: string; verification: string; reputation: CompanyReputation; budget_min: number | null; budget_max: number | null; open_campaigns: DirectoryOpenCampaign[]; my_pitch: DirectoryPitch | null };
-export type CompanyListItem = Omit<DirectoryCompany, "open_campaigns"> & { open_campaign_count: number; matching_campaign_count: number; open_campaigns: MarketCampaign[] };
+export type CompanyListItem = Omit<DirectoryCompany, "open_campaigns"> & { eligible?: boolean; open_campaign_count: number; matching_campaign_count: number; open_campaigns: MarketCampaign[] };
 export type DiscoverItem = { kind: "campaign"; campaign: MarketCampaign } | { kind: "company"; company: DirectoryCompany };
 export type Consultation = { messages: RoomMessage[]; has_more: boolean; last_id: number; last_read: number; open: boolean };
 export type MatchingNotification = { id: number; text: string; target: string; read_at: string | null; created_at: string };
 export type NotificationPage = { notifications: MatchingNotification[]; has_more: boolean; unread_count: number };
 export type SafetyReport = { id: number; reason: string; reason_label: string; status: string; status_label: string; offer_id: string | null; campaign_id: string | null; created_at: string };
-export type SafetyBlock = { id: number; display: string; created_at: string };
-export type Collaboration = { available: boolean; eligible: boolean; registered: boolean; discovery_paused_at: string | null; prices: Record<string, number>; analytics_enabled: boolean; analytics_consented: boolean };
+export type Collaboration = { available: boolean; eligible: boolean; registered: boolean; listed: boolean; prices: Record<string, number>; analytics_enabled: boolean; analytics_consented: boolean };
 
 export async function matchingApi<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   const form = data instanceof FormData;

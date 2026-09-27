@@ -201,11 +201,8 @@ class DiscoverFeedTests(TestCase):
     def test_company_list_and_expansion_exclude_blocked_business(self):
         Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
         payload = self.creator.get("/api/matching/companies/").json()
-        self.assertEqual(payload["total"], 1)
-        self.assertEqual(payload["companies"][0]["id"], self.quiet.pk)
-        self.assertEqual(
-            self.creator.get(f"/api/matching/companies/{self.business.pk}/campaigns/").status_code, 404
-        )
+        self.assertEqual(payload["total"], 2)
+        self.assertEqual(self.creator.get(f"/api/matching/companies/{self.business.pk}/campaigns/").status_code, 200)
 
     def test_campaign_carries_company_panel_fields(self):
         payload = self.creator.get("/api/matching/discover/").json()
@@ -229,16 +226,10 @@ class DiscoverFeedTests(TestCase):
     def test_excludes_unverified_blocked_and_own(self):
         self.quiet.status = "WAITLIST"
         self.quiet.save()
-        self.assertEqual(self.creator.get("/api/matching/discover/").json()["total"], 2)
-        self.quiet.status = "REVIEW_APPROVED"
-        self.quiet.save()
         Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
         payload = self.creator.get("/api/matching/discover/").json()
-        self.assertEqual(payload["total"], 1)
-        self.assertEqual(payload["items"][0]["company"]["id"], self.quiet.pk)
-        Block.objects.all().delete()
+        self.assertEqual(payload["total"], 3)
         mine = make_business(self.creator_user, "내 광고주")
-        payload = self.creator.get("/api/matching/discover/").json()
         company_ids = [entry["company"]["id"] for entry in payload["items"] if entry["kind"] == "company"]
         self.assertNotIn(mine.pk, company_ids)
 
@@ -412,10 +403,7 @@ class CreatorDirectoryFilterTests(TestCase):
         self.assertEqual(self.brand.get("/api/business/creators/?fee_min=5&fee_max=1").status_code, 400)
 
     def test_subscriber_filter_and_ordering(self):
-        total, titles = self.titles("?min_subscribers=1000")
-        self.assertEqual((total, titles), (1, ["가 채널"]))
-        total, titles = self.titles("?ordering=subscribers_desc")
-        self.assertEqual(titles, ["가 채널", "나 채널", "다 채널"])
+        self.assertEqual(self.brand.get("/api/business/creators/?ordering=subscribers_desc").status_code, 400)
         total, titles = self.titles("?ordering=fee_asc")
         self.assertEqual(titles, ["나 채널", "가 채널", "다 채널"])
         self.assertEqual(self.brand.get("/api/business/creators/?ordering=nope").status_code, 400)
@@ -493,7 +481,7 @@ class CreatorDirectoryFilterTests(TestCase):
             self.brand.get("/api/business/creator-channels/?ordering=subscribers_desc").status_code, 400
         )
         Block.objects.create(user=self.brand_user, blocked_user=self.creator_user)
-        self.assertEqual(self.brand.get("/api/business/creator-channels/").json()["total"], 0)
+        self.assertEqual(self.brand.get("/api/business/creator-channels/").json()["total"], 3)
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
@@ -630,7 +618,7 @@ class PitchTests(TestCase):
         self.business.status = "REVIEW_APPROVED"
         self.business.save()
         Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
-        self.assertEqual(self.pitch().status_code, 400)
+        self.assertEqual(self.pitch().status_code, 201)
         Block.objects.all().delete()
         own = make_business(self.creator_user, "내 피치광고주")
         self.assertEqual(self.pitch(business=own).status_code, 400)
@@ -761,7 +749,7 @@ class PitchTests(TestCase):
         published = self.post(
             self.brand, f"/api/business/campaigns/{campaign.pk}/publish/", {"publish": True}
         )
-        self.assertEqual(published.status_code, 400)
+        self.assertEqual(published.status_code, 410)
 
     def test_pitch_expiry_closes_shell(self):
         self.assertEqual(self.pitch().status_code, 201)

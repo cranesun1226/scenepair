@@ -16,9 +16,8 @@
 .discovery-types .chip-field, .discovery-types .chip-group { display: contents; }
 .discovery-types .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .discovery-types .chip { min-height: 44px; padding: 8px 12px; font-size: 13px; }
-.discovery-filters.market-filter-options { flex: 0 0 auto; order: initial; }
-.discovery-filters[open] { flex-basis: 100%; }
 .discovery-filter-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 24px; padding: 16px; margin-top: 10px; background: var(--neutral-soft); border-radius: var(--radius-md); }
+.discovery-contact-filter { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; }
 .discovery-filter-body .consent { grid-column: 1 / -1; margin: 0; }
 .discovery-target { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .discovery-target .chip-field > .chip-label { display: none; }
@@ -27,9 +26,6 @@
 .discovery-applied button { min-height: 44px; padding-inline: 8px; }
 .discovery-count { color: var(--muted); font-size: 12px; margin: 12px 0; }
 .discovery-list-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.discovery-help { max-width: 380px; text-align: right; font-size: 12px; color: var(--muted); }
-.discovery-help summary { min-height: 44px; padding: 12px 0; cursor: pointer; }
-.discovery-help p { text-align: left; line-height: 1.6; padding: 10px; margin: 0 0 10px; background: var(--neutral-soft); border-radius: 6px; }
 .discovery-list { border-top: 1px solid var(--line-strong); min-width: 0; }
 .discovery-list[aria-busy="true"] { opacity: .55; }
 /* Reserve the same columns in every row, including rows with an existing chat. */
