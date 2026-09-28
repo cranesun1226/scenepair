@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 /** 스크롤 컨테이너와 무관하게 트리거를 따라가고 화면 여유에 따라 위·아래로 열린다. */
-export function AnchoredPopover({ anchor, children, className, onDismiss, role, id, labelledBy, width = "anchor" }: { anchor: RefObject<HTMLElement | null>; children: ReactNode; className?: string; onDismiss: () => void; role?: string; id?: string; labelledBy?: string; width?: "anchor" | number }) {
+export function AnchoredPopover({ anchor, children, className, onDismiss, role, id, label, labelledBy, width = "anchor" }: { anchor: RefObject<HTMLElement | null>; children: ReactNode; className?: string; onDismiss: () => void; role?: string; id?: string; label?: string; labelledBy?: string; width?: "anchor" | number }) {
   const body = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -76,5 +76,5 @@ export function AnchoredPopover({ anchor, children, className, onDismiss, role, 
     document.addEventListener("pointerdown", outside); document.addEventListener("focusin", outside); document.addEventListener("keydown", escape, true);
     return () => { observer.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); window.visualViewport?.removeEventListener("resize", place); window.visualViewport?.removeEventListener("scroll", place); document.removeEventListener("pointerdown", outside); document.removeEventListener("focusin", outside); document.removeEventListener("keydown", escape, true); };
   }, [anchor, width, onDismiss]);
-  return createPortal(<div ref={body} style={{ position: "fixed", inset: "auto", visibility: "hidden", zIndex: 1200 }} className={`anchored-popover ${className || ""}`} role={role} id={id} aria-labelledby={labelledBy}><div ref={content} className="anchored-popover-content">{children}</div></div>, anchor.current?.closest("dialog[open]") || document.body);
+  return createPortal(<div ref={body} style={{ position: "fixed", inset: "auto", visibility: "hidden", zIndex: 1200 }} className={`anchored-popover ${className || ""}`} role={role} id={id} aria-label={label} aria-labelledby={labelledBy}><div ref={content} className="anchored-popover-content">{children}</div></div>, anchor.current?.closest("dialog[open]") || document.body);
 }

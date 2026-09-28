@@ -199,7 +199,7 @@
   .console-sidebar { overflow-y: auto; overscroll-behavior: contain; }
   .console-panel-scroll { flex: none; overflow: visible; }
   .console-sidebar .chat-search { position: static; }
-  .console-account { position: sticky; bottom: 0; flex-shrink: 0; background: var(--console-sidebar-bg); }
+  .console-account { position: sticky; bottom: 0; z-index: 3; flex-shrink: 0; background: var(--console-sidebar-bg); }
 }
 
 .console-menu {
@@ -212,7 +212,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 6px;
-  border: 1px solid var(--console-line);
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface);
   box-shadow: var(--shadow-pop);
@@ -227,13 +227,15 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--console-body);
+  color: var(--body);
   font: inherit;
   font-size: 13.5px;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
+
+.console-menu-items { display: flex; flex-direction: column; gap: 2px; }
 
 .console-menu-item:hover {
   background: var(--neutral-soft);

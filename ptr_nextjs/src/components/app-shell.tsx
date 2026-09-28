@@ -9,6 +9,7 @@ import { isKeyboardActivation } from "@/lib/focus-origin";
 import { consumeNoticeParam } from "@/lib/url-notice";
 import { MENU_OPEN_EVENT, THREAD_EVENT } from "./use-url-tab";
 import { ConfirmDialog, LegalNotice, SectionHeader } from "./ui";
+import { AnchoredPopover } from "./anchored-popover";
 
 export const APP_TAB_KEYS: Record<ConsoleRole, string[]> = {
   creator: consoleAllowedKeys("creator"),
@@ -51,13 +52,14 @@ type AppChrome = {
 };
 
 /** 사이드바 하단 정체성 행: 채널명·광고주명을 앞에, 로그인 이름을 뒤에 둔다. */
-function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTriggerDetail, accountRef, accountButtonRef, firstMenuItemRef, onSelect }: {
+function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTriggerDetail, accountRef, accountMenuRef, accountButtonRef, firstMenuItemRef, onSelect }: {
   chrome: AppChrome;
   navigation: AppChrome["navigation"];
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
   onMenuTriggerDetail: (detail: number) => void;
   accountRef: RefObject<HTMLDivElement | null>;
+  accountMenuRef: RefObject<HTMLDivElement | null>;
   accountButtonRef: RefObject<HTMLButtonElement | null>;
   firstMenuItemRef: RefObject<HTMLButtonElement | null>;
   onSelect: (key: string, detail: number) => void;
@@ -65,7 +67,7 @@ function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTri
   const identity = chrome.identityName?.trim() || chrome.userName;
   const detail = identity === chrome.userName ? ROLE_LABEL[chrome.role] : chrome.userName;
   return <div className="console-account" ref={accountRef}>
-    {menuOpen ? <div className="console-menu" role="menu" aria-label="계정 메뉴" onKeyDown={event => {
+    {menuOpen ? <AnchoredPopover anchor={accountRef} className="console-menu" role="menu" label="계정 메뉴" onDismiss={() => onMenuOpenChange(false)}><div ref={accountMenuRef} className="console-menu-items" onKeyDown={event => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
       const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
@@ -75,7 +77,7 @@ function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTri
     }}>
       {navigation ? <button ref={firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" onClick={event => { onMenuOpenChange(false); if (isKeyboardActivation(event.detail)) accountButtonRef.current?.focus(); onSelect("settings", event.detail); }}>설정</button> : null}
       <button ref={navigation ? undefined : firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" disabled={chrome.busy} onClick={() => guardNavigation(chrome.onLogout)}>로그아웃</button>
-    </div> : null}
+    </div></AnchoredPopover> : null}
     <button ref={accountButtonRef} type="button" className="console-account-trigger" aria-haspopup="menu" aria-expanded={menuOpen} onClick={event => { onMenuTriggerDetail(event.detail); onMenuOpenChange(!menuOpen); }}>
       <IdentityAvatar className="console-identity-avatar" src={chrome.avatarUrl} name={identity} company={chrome.role === "business"} />
       <span className="console-user-name">{identity}<small>{detail}</small></span>
@@ -135,6 +137,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuViaKeyboard = useRef(false);
   const accountRef = useRef<HTMLDivElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountButtonRef = useRef<HTMLButtonElement>(null);
   const firstMenuItemRef = useRef<HTMLButtonElement>(null);
   const navigation = chrome?.navigation;
@@ -188,7 +191,8 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
       if (event.key === "Escape") { if (menuOpen) return; sidebarViaKeyboard.current = true; setSidebarOpen(false); return; }
       if (event.key !== "Tab") return;
       const sidebarItems = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled])') || []);
-      const items = [...sidebarItems, ...(scrimRef.current ? [scrimRef.current] : [])]
+      const accountItems = Array.from(accountMenuRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || []);
+      const items = [...sidebarItems, ...accountItems, ...(scrimRef.current ? [scrimRef.current] : [])]
         .filter(item => item.getClientRects().length > 0 && getComputedStyle(item).visibility !== "hidden");
       const first = items[0];
       const last = items.at(-1);
@@ -229,7 +233,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
 
   useEffect(() => {
     if (!menuOpen) return;
-    function onPointerDown(event: PointerEvent) { if (accountRef.current && !accountRef.current.contains(event.target as Node)) setMenuOpen(false); }
+    function onPointerDown(event: PointerEvent) { if (accountRef.current && !accountRef.current.contains(event.target as Node) && !accountMenuRef.current?.contains(event.target as Node)) setMenuOpen(false); }
     function onKeyDown(event: KeyboardEvent) { if (event.key === "Escape") { setMenuOpen(false); accountButtonRef.current?.focus(); } }
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -298,7 +302,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
         </div>)}
       </nav> : null}
       {panel ? <div className="console-panel-scroll">{panel}</div> : null}
-      <AccountMenu chrome={chrome} navigation={navigation} menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} onMenuTriggerDetail={detail => { menuViaKeyboard.current = isKeyboardActivation(detail); }} accountRef={accountRef} accountButtonRef={accountButtonRef} firstMenuItemRef={firstMenuItemRef} onSelect={select} />
+      <AccountMenu chrome={chrome} navigation={navigation} menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} onMenuTriggerDetail={detail => { menuViaKeyboard.current = isKeyboardActivation(detail); }} accountRef={accountRef} accountMenuRef={accountMenuRef} accountButtonRef={accountButtonRef} firstMenuItemRef={firstMenuItemRef} onSelect={select} />
     </aside>
     {sidebarOpen ? <button ref={scrimRef} type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(false); }} /> : null}
     <main id="main" className="console-main" inert={sidebarOpen}>
