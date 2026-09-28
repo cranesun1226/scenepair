@@ -1,6 +1,7 @@
 import fcntl
 import json
 import os
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -208,7 +209,9 @@ class MonitorTests(unittest.TestCase):
     def healthy(self, now):
         services = dict.fromkeys(("caddy", "postgres", "redis", "django", "next", "gateway",
                                   "youtube-worker", "matching-worker"), True)
-        return {"at": now, "services": services, "memory_available_pct": 60, "disk_free_pct": 70}
+        return {"at": now, "services": services, "memory_available_pct": 60, "disk_free_pct": 70,
+                "worker_progress": {name: {"completed_at": now, "created_at": now - 3600}
+                                    for name in ("youtube-worker", "matching-worker")}}
 
     def test_missing_and_future_status_is_not_healthy(self):
         self.assertIn("host_heartbeat_stale", monitor.issues({}, {}, [True] * 4, 10000))
@@ -236,6 +239,59 @@ class MonitorTests(unittest.TestCase):
         found = monitor.issues(host_status, {"at": 10000, "restored_at": 10000}, [True, False, True, True], 10000)
         self.assertEqual(found, ["container_unhealthy", "disk_low", "public_endpoint_2"])
 
+    def test_other_flapping_issues_do_not_hide_persistent_worker_stall(self):
+        first, notify = monitor.transition({}, ["matching_worker_stalled", "public_endpoint_1"], 100)
+        self.assertFalse(notify)
+        second, notify = monitor.transition(first, ["matching_worker_stalled"], 400)
+        self.assertTrue(notify)
+        self.assertEqual(second["active"], ["matching_worker_stalled"])
+        third, notify = monitor.transition(second, ["matching_worker_stalled", "public_endpoint_1"], 700)
+        self.assertFalse(notify)
+        self.assertEqual(third["active"], ["matching_worker_stalled"])
+        fourth, notify = monitor.transition(third, ["public_endpoint_1"], 1000)
+        self.assertTrue(notify)
+        self.assertEqual(fourth["active"], ["public_endpoint_1"])
+
+    def test_live_container_with_stalled_or_missing_cycle_is_detected(self):
+        for completed in (8199, 0, None, True, 11000, float("nan")):
+            status = self.healthy(10000)
+            status["worker_progress"]["matching-worker"]["completed_at"] = completed
+            with self.subTest(completed=completed):
+                self.assertEqual(monitor.issues(status, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000),
+                                 ["matching_worker_stalled"])
+        status = self.healthy(10000)
+        del status["worker_progress"]
+        self.assertEqual(monitor.issues(status, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000),
+                         ["matching_worker_stalled", "youtube_worker_stalled"])
+
+    def test_first_batch_grace_expires_and_does_not_renew_on_process_restart(self):
+        status = self.healthy(10000)
+        status["worker_progress"]["youtube-worker"] = {"completed_at": 0, "created_at": 8200}
+        backup = {"at": 10000, "restored_at": 10000}
+        self.assertEqual(monitor.issues(status, backup, [True] * 4, 10000), [])
+        self.assertIn("youtube_worker_stalled", monitor.issues(status, backup, [True] * 4, 10001))
+        status["worker_progress"]["youtube-worker"]["completed_at"] = 8199
+        status["worker_progress"]["youtube-worker"]["created_at"] = 9999
+        self.assertIn("youtube_worker_stalled", monitor.issues(status, backup, [True] * 4, 10000))
+
+    def test_stall_email_uses_existing_topic_and_recovers_after_new_completion(self):
+        s3, sns = MagicMock(), MagicMock()
+        stalled = self.healthy(10000)
+        stalled["worker_progress"]["matching-worker"]["completed_at"] = 8000
+        previous = {}
+        with patch.dict(os.environ, {"BACKUP_BUCKET": "test", "ALERT_TOPIC": "existing-topic"}), \
+                patch("monitor.boto3.client", side_effect=lambda name, **kwargs: s3 if name == "s3" else sns), \
+                patch("monitor.probe", return_value=True), patch("monitor.time.time", return_value=10000):
+            for status in (stalled, stalled, self.healthy(10000)):
+                with patch("monitor.read_json", side_effect=[status, {"at": 10000, "restored_at": 10000}, previous]):
+                    monitor.handler({}, None)
+                previous = json.loads(s3.put_object.call_args.kwargs["Body"])
+        self.assertEqual(sns.publish.call_count, 2)
+        messages = [call.kwargs for call in sns.publish.call_args_list]
+        self.assertTrue(all(message["TopicArn"] == "existing-topic" for message in messages))
+        self.assertEqual(json.loads(messages[0]["Message"])["issues"], ["matching_worker_stalled"])
+        self.assertEqual(json.loads(messages[1]["Message"])["issues"], [])
+
     def test_sns_failure_does_not_mark_notification_delivered(self):
         s3, sns = MagicMock(), MagicMock()
         sns.publish.side_effect = RuntimeError("temporary SNS failure")
@@ -258,6 +314,20 @@ class MonitorTests(unittest.TestCase):
         args, kwargs = open_url.call_args
         self.assertEqual(args[0].get_header("User-agent"), "Porturun-Healthcheck/1.0")
         self.assertEqual(kwargs, {"timeout": 5})
+
+
+class HostWorkerTests(unittest.TestCase):
+    def test_reader_is_bounded_and_failure_does_not_become_success(self):
+        item = {"Id": "worker-container", "Created": "2026-09-28T00:00:00.000000Z",
+                "State": {"Running": True}}
+        with patch("host.run", return_value=b'{"completed_at":1800000000,"extra":"private"}') as run:
+            self.assertEqual(host.worker_progress(item), {"completed_at": 1800000000, "created_at": 1790553600})
+        self.assertEqual(run.call_args.kwargs["timeout"], 5)
+        for response in (b'{}', b'not-json', b'{"completed_at":true}', b'{"completed_at":NaN}'):
+            with patch("host.run", return_value=response):
+                self.assertEqual(host.worker_progress(item)["completed_at"], 0)
+        with patch("host.run", side_effect=subprocess.TimeoutExpired("docker", 5)):
+            self.assertEqual(host.worker_progress(item)["completed_at"], 0)
 
 
 class InfrastructureTests(unittest.TestCase):
