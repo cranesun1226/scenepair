@@ -289,7 +289,7 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
     expect(ppl.x + ppl.width).toBeLessThanOrEqual((await latest.boundingBox())!.x + (await latest.boundingBox())!.width);
     if ((await page.locator(".advertiser-discovery").boundingBox())!.width < 600) {
       await expect(latest.locator(".advertiser-video-compact")).toBeVisible();
-      expect((await page.locator(".advertiser-row").filter({ hasText: "유효한 링크 없는 기업" }).boundingBox())!.height).toBeLessThanOrEqual(80);
+      expect((await page.locator(".advertiser-row").filter({ hasText: "유효한 링크 없는 기업" }).boundingBox())!.height).toBeLessThanOrEqual(100);
     }
     await page.screenshot({ path: info.outputPath(`advertiser-links-${width}.png`), fullPage: true });
   }

@@ -23,7 +23,7 @@ async function geometry(page: Page, selector: string): Promise<PageGeometry> {
   }, selector);
 }
 
-test("인플루언서 본문 시작선을 맞추고 탐색은 비교하기 쉬운 폭으로 제한한다", async ({ page }) => {
+test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화면 폭마다 일치한다", async ({ page }) => {
   await creatorLogin(page);
 
   for (const width of [1440, 921, 920, 768, 390, 320]) {
@@ -52,10 +52,9 @@ test("인플루언서 본문 시작선을 맞추고 탐색은 비교하기 쉬�
 
     for (const actual of [overview, market, channel, room]) {
       const top = actual === room && width <= 920 ? 0 : expectedTop;
-      const right = actual === market ? expectedFrameWidth - expectedInset - Math.min(640, expectedFrameWidth - 2 * expectedInset) : expectedInset;
       expect(Math.abs(actual.frameWidth - expectedFrameWidth)).toBeLessThanOrEqual(1);
       expect(Math.abs(actual.left - expectedInset)).toBeLessThanOrEqual(1);
-      expect(Math.abs(actual.right - right)).toBeLessThanOrEqual(1);
+      expect(Math.abs(actual.right - expectedInset)).toBeLessThanOrEqual(1);
       expect(Math.abs(actual.top - top)).toBeLessThanOrEqual(1);
       expect(actual.overflow).toBeLessThanOrEqual(1);
     }

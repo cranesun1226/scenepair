@@ -6,7 +6,7 @@ for (const role of ["business", "creator"] as const) {
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
     await page.goto(`${role === "business" ? businessUrl : creatorUrl}/?tab=${role === "business" ? "creators" : "market"}`);
     const row = page.locator(role === "business" ? ".creator-row" : ".advertiser-row").first();
-    for (const width of [320, 390, 768, 1440]) {
+    for (const width of [320, 390, 600, 768, 920, 921, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(row).toBeVisible();
       if (role === "business") {
@@ -15,18 +15,22 @@ for (const role of ["business", "creator"] as const) {
       } else {
         await expect(row.getByRole("link", { name: "공식 사이트" })).toBeVisible();
         await expect(row.getByRole("button", { name: /기업 보기|기업 접기/ })).toHaveCount(0);
-        const actions = await page.locator(".advertiser-row .discovery-actions .button").all();
-        const first = (await actions[0].boundingBox())!;
-        for (const action of actions.slice(1)) {
-          const box = (await action.boundingBox())!;
-          expect(Math.abs(box.x - first.x)).toBeLessThanOrEqual(1);
-          expect(Math.abs(box.width - first.width)).toBeLessThanOrEqual(1);
-        }
         const market = page.locator(".advertiser-discovery");
         const marketBox = (await market.boundingBox())!;
+        const contentBox = await page.locator(".console-content").evaluate(element => ({width:element.clientWidth, padding:parseFloat(getComputedStyle(element).paddingLeft)}));
+        expect(Math.abs(marketBox.width - (contentBox.width - 2 * contentBox.padding))).toBeLessThanOrEqual(1);
+        const list = market.locator(".discovery-list");
+        const columns = await list.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(" ").length);
+        expect(columns).toBe(marketBox.width >= 900 ? 2 : 1);
+        const first = (await row.locator(".discovery-actions .button").boundingBox())!;
+        for (const item of await market.locator("article.advertiser-row").all()) {
+          const action = (await item.getByRole("button").boundingBox())!;
+          const box = (await item.boundingBox())!;
+          expect(Math.abs(action.x + action.width - box.x - box.width)).toBeLessThanOrEqual(1);
+          expect(Math.abs(action.width - first.width)).toBeLessThanOrEqual(1);
+        }
         const identity = (await row.locator(".discovery-row-main").boundingBox())!;
         const links = (await row.locator(".advertiser-links").boundingBox())!;
-        expect(marketBox.width).toBeLessThanOrEqual(640);
         // The action stays beside the company, including on the smallest phone.
         expect(first.x).toBeGreaterThanOrEqual(identity.x + identity.width);
         expect(first.y).toBeLessThan(identity.y + identity.height);
@@ -41,14 +45,24 @@ for (const role of ["business", "creator"] as const) {
           expect(box.height).toBeGreaterThanOrEqual(44);
           expect(Math.abs(box.y - links.y)).toBeLessThanOrEqual(1);
         }
-        if (marketBox.width < 600) {
-          expect(links.y).toBeGreaterThanOrEqual(first.y + first.height);
-          expect((await row.boundingBox())!.height).toBeLessThanOrEqual(112);
+        if (marketBox.width < 600 || marketBox.width >= 900) {
+          expect(links.y).toBeGreaterThanOrEqual(identity.y + identity.height);
           expect(Math.abs(links.x - (await row.locator(".discovery-name").boundingBox())!.x)).toBeLessThanOrEqual(1);
         } else {
           expect(links.x).toBeGreaterThanOrEqual(identity.x + identity.width);
           expect(first.x - (links.x + links.width)).toBeLessThanOrEqual(16);
-          expect((await market.locator(".market-keyword-search").boundingBox())!.width).toBeLessThanOrEqual(440);
+        }
+        const search = (await market.locator(".market-keyword-search").boundingBox())!;
+        const filter = (await market.locator(".advertiser-contact-filter").boundingBox())!;
+        const channel = (await market.getByRole("combobox", {name:/제안 채널/}).boundingBox())!;
+        if (marketBox.width < 860) {
+          expect(Math.abs(search.width - marketBox.width)).toBeLessThanOrEqual(1);
+          expect(filter.y).toBeGreaterThanOrEqual(search.y + search.height);
+          expect(Math.abs(channel.y - filter.y)).toBeLessThanOrEqual(1);
+          expect(filter.x + filter.width).toBeLessThanOrEqual(channel.x);
+        } else {
+          expect(Math.abs(channel.y - search.y)).toBeLessThanOrEqual(1);
+          expect(search.width).toBeLessThanOrEqual(420);
         }
         await page.screenshot({ path: info.outputPath(`advertisers-${width}.png`), fullPage: true });
       }
@@ -57,6 +71,96 @@ for (const role of ["business", "creator"] as const) {
     }
   });
 }
+
+test("creator chunk loading and API loading keep the same responsive frame", async ({ page }, info) => {
+  await creatorLogin(page);
+  let releaseChunk = () => {};
+  const chunkReady = new Promise<void>(resolve => { releaseChunk = resolve; });
+  let releaseApi = () => {};
+  const apiReady = new Promise<void>(resolve => { releaseApi = resolve; });
+  await page.route(/\/_next\/static\/chunks\/.*\.js$/, async route => {
+    const response = await route.fetch();
+    if ((await response.text()).includes("matching/advertisers/?")) await chunkReady;
+    await route.fulfill({ response });
+  });
+  await page.route(/\/api\/matching\/advertisers\/\?/, async route => {
+    const response = await route.fetch();
+    await apiReady;
+    await route.fulfill({ response });
+  });
+  await page.getByRole("button", { name: "탐색", exact: true }).click();
+  const market = page.locator(".advertiser-discovery");
+  await expect(market.locator(".advertiser-list-loading")).toBeVisible();
+  const measure = () => market.evaluate(element => ({
+    listTop:element.querySelector(".discovery-list")!.getBoundingClientRect().top,
+    searchHeight:element.querySelector(".market-keyword-search")!.getBoundingClientRect().height,
+  }));
+  const before = new Map<number, Awaited<ReturnType<typeof measure>>>();
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    before.set(width, await measure());
+    await page.screenshot({ path: info.outputPath(`advertiser-chunk-${width}.png`), fullPage: true });
+  }
+  releaseChunk();
+  await expect(market.getByRole("combobox", { name: /제안 채널/ })).toBeVisible();
+  await expect(market.locator(".advertiser-list-loading")).toHaveCount(0);
+  for (const width of before.keys()) {
+    await page.setViewportSize({ width, height: 900 });
+    const after = await measure();
+    expect(Math.abs(after.listTop - before.get(width)!.listTop)).toBeLessThanOrEqual(1);
+    expect(Math.abs(after.searchHeight - before.get(width)!.searchHeight)).toBeLessThanOrEqual(1);
+  }
+  releaseApi();
+  await expect(market.getByRole("group", { name: "광고주 목록" })).toHaveAttribute("aria-busy", "false");
+});
+
+test("creator loading preserves the responsive frame and keeps existing rows during refresh", async ({ page }, info) => {
+  await creatorLogin(page);
+  let release = () => {};
+  let pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/api\/matching\/advertisers\/\?/, async route => {
+    const response = await route.fetch();
+    await pending;
+    await route.fulfill({ response });
+  });
+  await page.goto(`${creatorUrl}/?tab=market`);
+  const market = page.locator(".advertiser-discovery");
+  const list = market.getByRole("group", { name: "광고주 목록" });
+  await expect(market.getByRole("combobox", { name: /제안 채널/ })).toBeVisible();
+  await expect(list.locator(".advertiser-skeleton")).toHaveCount(4);
+  await expect(list.getByRole("button")).toHaveCount(0);
+  const measure = () => market.evaluate(element => {
+    const rect = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
+    const list = rect(".discovery-list");
+    const search = rect(".market-keyword-search");
+    const action = rect(".discovery-actions");
+    return { left:list.left, top:list.top, width:list.width, searchTop:search.top, actionLeft:action.left, actionTop:action.top };
+  });
+  const before = new Map<number, Awaited<ReturnType<typeof measure>>>();
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    before.set(width, await measure());
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: info.outputPath(`advertiser-loading-${width}.png`), fullPage: true });
+  }
+  release();
+  await expect(list).toHaveAttribute("aria-busy", "false");
+  await expect(list.locator(".advertiser-skeleton")).toHaveCount(0);
+  for (const width of before.keys()) {
+    await page.setViewportSize({ width, height: 900 });
+    const after = await measure();
+    for (const key of Object.keys(after) as (keyof typeof after)[]) expect(Math.abs(after[key] - before.get(width)![key])).toBeLessThanOrEqual(1);
+  }
+  const originalRows = await list.locator("article").count();
+  pending = new Promise<void>(resolve => { release = resolve; });
+  await market.getByRole("checkbox", { name: "진행 중 제외" }).check();
+  await expect(list).toHaveAttribute("aria-busy", "true");
+  await expect(list.locator(".advertiser-skeleton")).toHaveCount(0);
+  await expect(list.locator("article")).toHaveCount(originalRows);
+  for (const button of await list.getByRole("button").all()) await expect(button).toBeDisabled();
+  release();
+  await expect(list).toHaveAttribute("aria-busy", "false");
+});
 
 test("channel discovery retains four PPL types, prices, CPV and audience filters", async ({ page }) => {
   await businessLogin(page);

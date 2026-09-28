@@ -8,8 +8,9 @@ import { AudienceReports } from "./creator-reports";
 import { PerformanceReports } from "./creator-channel-performance";
 import { PublicVideos } from "./creator-channel-videos";
 import { CreatorOnboarding } from "./creator-onboarding";
+import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
 // 기본 탭이 아닌 무거운 패널은 별도 청크로 나눠 초기 JS를 줄인다.
-const CompanyList = dynamic(() => import("./company-list").then(module => module.CompanyList), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
+const CompanyList = dynamic(() => import("./company-list").then(module => module.CompanyList), { loading: AdvertiserDiscoveryLoading });
 const CreatorMatching = dynamic(() => import("./creator-matching").then(module => module.CreatorMatching), { loading: () => <LoadingBlock label="협업 조건을 불러오고 있습니다…" /> });
 import { EnrollmentLayout } from "./enrollment-layout";
 import { ChatMain, ChatPanelList, useChatWorkspace, useThreadId } from "./collaboration-workspace";
