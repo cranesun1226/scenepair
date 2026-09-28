@@ -1169,6 +1169,7 @@ def offer_data(offer, side, user=None, ctx=None):
         and offer.business.verified
         and participating_now
         and audience_ready(offer.channel)
+        and (offer.source != "CREATOR_PITCHED" or bool(offer.shared_fields))
     ):
         reports = report_payloads(
             offer.channel,

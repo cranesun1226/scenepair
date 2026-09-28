@@ -12,9 +12,10 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from accounts.services import withdraw_user
-from creators.models import Channel, CreatorProfile
+from creators.models import Channel, CreatorProfile, MetricSnapshot
 
 from .advertiser_services import record_outreach
+from .audience import CONSENT_VERSION
 from .candidate_import import import_rows, preview_csv
 from .directory_services import transition_entries
 from .models import (
@@ -148,6 +149,10 @@ class AdvertiserTests(TestCase):
         self.assertEqual(
             self.creator.get("/api/matching/advertisers/?ordering=budget_desc").status_code, 400
         )
+        business, _ = self.member()
+        legacy = self.creator.get(f"/api/matching/companies/{business.pk}/", follow=True)
+        self.assertEqual(legacy.status_code, 200, legacy.content)
+        self.assertEqual(legacy.json()["advertiser"]["id"], str(self.entry.pk))
 
     def test_pitch_external_receipt_idempotency_and_price_preservation(self):
         first = self.pitch()
@@ -168,6 +173,53 @@ class AdvertiserTests(TestCase):
         self.assertEqual(
             self.creator.get("/api/matching/advertisers/?hide_contacted=1").json()["total"], 0
         )
+
+    def test_pitch_without_analytics_preserves_previously_shared_offer(self):
+        _, business = self.member()
+        profile = self.channel.collaboration
+        profile.analytics_consent_version = CONSENT_VERSION
+        profile.analytics_consented_at = timezone.now()
+        profile.save(update_fields=["analytics_consent_version", "analytics_consented_at"])
+        for period in (28, 90):
+            MetricSnapshot.objects.create(
+                channel=self.channel,
+                report="summary",
+                period=period,
+                payload={"status": "AVAILABLE", "rows": [{"views": 12345}]},
+                collected_at=timezone.now(),
+            )
+        old_response = self.pitch()
+        self.assertEqual(old_response.status_code, 201, old_response.content)
+        old = MatchOffer.objects.get(pk=old_response.json()["offer"]["id"])
+        self.assertEqual(
+            self.post(
+                self.creator,
+                f"/api/matching/offers/{old.pk}/action/",
+                {"action": "withdraw"},
+            ).status_code,
+            200,
+        )
+        response = self.pitch(shared_fields=[], client_key=str(uuid.uuid4()))
+        self.assertEqual(response.status_code, 201, response.content)
+        new = MatchOffer.objects.get(pk=response.json()["offer"]["id"])
+        self.assertEqual(new.shared_fields, [])
+        self.assertIsNotNone(new.delivery_consented_at)
+        for enabled in (False, True):
+            with self.subTest(analytics_enabled=enabled), override_settings(
+                ADVERTISER_AUDIENCE_ENABLED=enabled
+            ):
+                rows = business.get("/api/business/offers/").json()["offers"]
+                data = {item["id"]: item for item in rows}
+                self.assertEqual(data[str(new.pk)]["reports"], {})
+                self.assertEqual(data[str(new.pk)]["shared_fields"], [])
+                self.assertEqual(data[str(old.pk)]["shared_fields"], ["summary"])
+                self.assertEqual(
+                    set(data[str(old.pk)]["reports"]),
+                    {"summary_28", "summary_90"} if enabled else {"summary"},
+                )
+        old.refresh_from_db()
+        self.assertEqual(old.shared_fields, ["summary"])
+        self.assertIsNotNone(old.share_consented_at)
 
     def test_guards_and_daily_limit(self):
         for changes in [
