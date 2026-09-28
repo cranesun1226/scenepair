@@ -164,6 +164,9 @@ services:
     profiles: [tools]
     init: true
     network_mode: none
+    environment:
+      NAVER_SEARCH_PROVIDER: api_hub
+      NAVER_SEARCH_APPROVED: "false"
 
   operations-check:
     build:

@@ -13,6 +13,8 @@ def test_launcher_preserves_arguments_without_forwarding_service_secrets(tmp_pat
         "#!/usr/bin/env python3\n"
         "import json, os, sys\n"
         "print(json.dumps({'arguments': sys.argv[1:], 'sheet': os.getenv('SHEET_NAME'), "
+        "'search_provider': os.getenv('NAVER_SEARCH_PROVIDER'), "
+        "'search_approved': os.getenv('NAVER_SEARCH_APPROVED'), "
         "'service_keys': sorted(k for k in os.environ if k in "
         "{'DJANGO_SECRET_KEY', 'DATABASE_URL', 'GOOGLE_CLIENT_SECRET', 'SLACK_BOT_TOKEN'})}))\n"
     )
@@ -21,6 +23,8 @@ def test_launcher_preserves_arguments_without_forwarding_service_secrets(tmp_pat
     environment.update({
         "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
         "SHEET_NAME": "검증용 시트",
+        "NAVER_SEARCH_PROVIDER": "api_hub",
+        "NAVER_SEARCH_APPROVED": "false",
         "DJANGO_SECRET_KEY": "synthetic-django-secret",
         "DATABASE_URL": "synthetic-database-url",
         "GOOGLE_CLIENT_SECRET": "synthetic-oauth-secret",
@@ -35,6 +39,8 @@ def test_launcher_preserves_arguments_without_forwarding_service_secrets(tmp_pat
     assert observed["arguments"][-2:] == ["--query", query]
     assert str(cli.BASE_DIR / "main.py") in observed["arguments"]
     assert observed["sheet"] == "검증용 시트"
+    assert observed["search_provider"] == "api_hub"
+    assert observed["search_approved"] == "false"
     assert observed["service_keys"] == []
 
 

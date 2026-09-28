@@ -424,6 +424,8 @@ def main(args, settings):
         os.getenv("NAVER_SEARCH_CLIENT_ID", ""),
         os.getenv("NAVER_SEARCH_CLIENT_SECRET", ""),
         browser,
+        provider=os.getenv("NAVER_SEARCH_PROVIDER", "developers"),
+        search_approved=os.getenv("NAVER_SEARCH_APPROVED", "false").lower() == "true",
     )
     with store.locked():
         if args.mode == "purge":

@@ -474,7 +474,7 @@ def test_missing_search_credentials_and_ambiguous_domains():
 
 
 def test_naver_budget_and_auth_error_stop_further_requests(monkeypatch):
-    research = CompanyResearch("synthetic-id", "synthetic-secret", http=Mock())
+    research = CompanyResearch("synthetic-id", "synthetic-secret", http=Mock(), search_approved=True)
     research.search_calls = 1000
     assert research.search("브랜드") == []
     assert research.errors == ["naver_budget_exhausted"]
@@ -489,3 +489,49 @@ def test_naver_budget_and_auth_error_stop_further_requests(monkeypatch):
     assert research.search("다른 브랜드") == []
     assert client.get.call_count == 1
     assert research.search_disabled_reason == "naver_auth_failed"
+
+
+@pytest.mark.parametrize(
+    "provider,endpoint,id_header,secret_header",
+    [
+        ("developers", "https://openapi.naver.com/v1/search/webkr.json",
+         "X-Naver-Client-Id", "X-Naver-Client-Secret"),
+        ("api_hub", "https://naverapihub.apigw.ntruss.com/search/v1/webkr",
+         "X-NCP-APIGW-API-KEY-ID", "X-NCP-APIGW-API-KEY"),
+    ],
+)
+def test_search_provider_routes_credentials_only_to_its_official_endpoint(
+    monkeypatch, provider, endpoint, id_header, secret_header,
+):
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.get.return_value = httpx.Response(
+        200, json={"items": [{"link": "https://brand.example/"}]},
+        request=httpx.Request("GET", endpoint),
+    )
+    monkeypatch.setattr("company_research.httpx.Client", lambda **kw: client)
+    research = CompanyResearch(
+        "synthetic-id", "synthetic-secret", http=Mock(),
+        provider=provider, search_approved=True,
+    )
+    assert research.search("브랜드") == ["https://brand.example/"]
+    assert client.get.call_count == 3
+    for call in client.get.call_args_list:
+        assert call.args == (endpoint,)
+        assert call.kwargs["headers"] == {
+            id_header: "synthetic-id", secret_header: "synthetic-secret",
+        }
+        assert "synthetic" not in str(call.kwargs["params"])
+    assert research.errors == []
+
+
+def test_search_credentials_do_not_enable_unreviewed_usage(monkeypatch):
+    client_factory = Mock()
+    monkeypatch.setattr("company_research.httpx.Client", client_factory)
+    research = CompanyResearch("synthetic-id", "synthetic-secret", provider="api_hub", http=Mock())
+    assert research.search("브랜드") == []
+    assert research.errors == ["naver_policy_review_required"]
+    assert research.search_calls == 0
+    client_factory.assert_not_called()
+    with pytest.raises(ValueError, match="NAVER_SEARCH_PROVIDER"):
+        CompanyResearch(provider="https://unknown.example/")

@@ -186,8 +186,14 @@ def raster_logo(body):
 
 
 class CompanyResearch:
-    def __init__(self, client_id="", client_secret="", browser=False, http=None):
+    def __init__(
+        self, client_id="", client_secret="", browser=False, http=None,
+        provider="developers", search_approved=False,
+    ):
+        if provider not in {"developers", "api_hub"}:
+            raise ValueError("NAVER_SEARCH_PROVIDER는 developers 또는 api_hub로 지정해 주세요.")
         self.client_id, self.client_secret = client_id, client_secret
+        self.provider, self.search_approved = provider, search_approved
         self.browser, self.http = browser, http or PublicHTTP()
         self.search_calls = 0
         self.errors = []
@@ -205,6 +211,21 @@ class CompanyResearch:
         if not self.client_id or not self.client_secret:
             self.errors.append("naver_not_configured")
             return []
+        if not self.search_approved:
+            self.errors.append("naver_policy_review_required")
+            return []
+        if self.provider == "api_hub":
+            endpoint = "https://naverapihub.apigw.ntruss.com/search/v1/webkr"
+            headers = {
+                "X-NCP-APIGW-API-KEY-ID": self.client_id,
+                "X-NCP-APIGW-API-KEY": self.client_secret,
+            }
+        else:
+            endpoint = "https://openapi.naver.com/v1/search/webkr.json"
+            headers = {
+                "X-Naver-Client-Id": self.client_id,
+                "X-Naver-Client-Secret": self.client_secret,
+            }
         urls = []
         for suffix in ["공식", "회사", "제휴 문의"]:
             if self.search_calls >= 1000:
@@ -219,13 +240,10 @@ class CompanyResearch:
                         self.search_calls += 1
                         try:
                             response = client.get(
-                                "https://openapi.naver.com/v1/search/webkr.json",
+                                endpoint,
                                 timeout=self.http.remaining(),
                                 params={"query": brand + " " + suffix, "display": 10},
-                                headers={
-                                    "X-Naver-Client-Id": self.client_id,
-                                    "X-Naver-Client-Secret": self.client_secret,
-                                },
+                                headers=headers,
                             )
                         except httpx.HTTPError:
                             if attempt == 2:

@@ -14,9 +14,24 @@ just advertiser --mode purge
 ```
 
 조사에는 수집기 `.env`의 `YOUTUBE_API_KEY`를 사용한다. 공식 사이트 발견에는 별도 네이버 애플리케이션의
-`NAVER_SEARCH_CLIENT_ID`·`NAVER_SEARCH_CLIENT_SECRET`(검색 API 권한)이 필요하다. 값이 없으면 브랜드는
-`기업 확인 필요`에 남고 `naver_not_configured`를 보고한다. 운영자가 사이트를 지정한 `enrich`에는 네이버 인증이 필요 없다.
-웹서비스의 DB·배포 설정은 이 환경 파일에 넣지 않는다.
+`NAVER_SEARCH_CLIENT_ID`·`NAVER_SEARCH_CLIENT_SECRET`이 필요하다. 웹서비스의 DB·배포 설정이나
+클라우드 계정의 메인 Access Key를 이 환경 파일에 넣지 않는다.
+
+2026-07-31부터 검색 API 신규 신청은 [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub)에서 한다.
+네이버 클라우드 콘솔 → NAVER API HUB → Application 등록에서 **웹문서**만 선택한다.
+서비스 이용 신청·약관 확인 후 발급되는 Application의 Client ID·Client Secret을 수집기 `.env`에 저장하고
+`NAVER_SEARCH_PROVIDER=api_hub`를 설정한다. 파일 권한은 600으로 유지하며 키를 로그·Git·결과 묶음에 넣지 않는다.
+API HUB는 `https://naverapihub.apigw.ntruss.com/search/v1/webkr`와 `X-NCP-APIGW-API-KEY-ID`·`X-NCP-APIGW-API-KEY`를 사용한다.
+기존 개발자센터 키는 `NAVER_SEARCH_PROVIDER=developers`로 지정해야 하며, provider 미지정 시 구형 동작을 유지한다.
+신·구 키는 서로 호환되지 않는다. [공식 이관 가이드](https://guide.ncloud-docs.com/docs/apihub-migration)
+
+**검색 데이터의 기업 조사 목적 이용 범위를 확인하기 전에는 `NAVER_SEARCH_APPROVED=false`를 유지한다.**
+인증값을 저장해도 자동 검색은 실행하지 않고 `naver_policy_review_required`를 보고한다.
+개발자센터의 [2026-09-07 검색 API 약관 개정](https://developers.naver.com/notice/article/33400)은 검색결과 제공 목적,
+가공·저장·AI 입력·수익 활용을 제한한다. API HUB에 적용되는 조건과 우리 조사 방식의 허용 여부를 별도로 확인한 뒤에만 true로 설정한다.
+검색 결과 원문은 기업 근거로 저장하지 않으며 실제 공식 페이지에서 확인한 값과 출처를 사용한다.
+키가 없으면 `naver_not_configured`로 기업 확인 대기 상태가 된다.
+운영자가 공식 사이트를 지정한 `enrich`는 이 검색 API와 승인 옵션 없이도 실행할 수 있다.
 
 `research_terms.json`의 14개 업종에 유료 프로모션 필터 검색과 `유료광고`·`협찬` 텍스트 검색을 적용한다.
 처음에는 90일을 30일 구간으로 순회하고, 다음 완료 작업부터는 7일을 겹쳐 수집한다.
