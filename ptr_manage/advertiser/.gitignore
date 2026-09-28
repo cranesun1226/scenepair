@@ -2,6 +2,7 @@
 .env
 .gcloud/
 *.json
+!research_terms.json
 !package.json
 __pycache__/
 *.pyc

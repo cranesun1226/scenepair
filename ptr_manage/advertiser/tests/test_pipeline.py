@@ -18,9 +18,11 @@ class FakeRequest:
 
 
 class FakeYouTube:
-    def __init__(self, video_pages=(), search_pages=()):
+    def __init__(self, video_pages=(), search_pages=(), channel_pages=(), playlist_pages=()):
         self.video_pages = iter(video_pages)
         self.search_pages = iter(search_pages)
+        self.channel_pages = iter(channel_pages)
+        self.playlist_pages = iter(playlist_pages)
         self.calls = []
 
     def videos(self):
@@ -28,6 +30,12 @@ class FakeYouTube:
 
     def search(self):
         return FakeResource(self, "search", self.search_pages)
+
+    def channels(self):
+        return FakeResource(self, "channels", self.channel_pages)
+
+    def playlistItems(self):
+        return FakeResource(self, "playlistItems", self.playlist_pages)
 
 
 class FakeResource:
@@ -232,16 +240,17 @@ def test_channels_honor_max_results_and_remove_overlapping_videos(setup_pipeline
     channels_file = tmp_path / "channels.txt"
     channels_file.write_text("# comment\nchannel-one\nchannel-two\nchannel-one\n")
     client = FakeYouTube(
-        search_pages=[{"items": [{"id": {"videoId": "shared"}}]}] * 2,
+        channel_pages=[{"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}]}] * 2,
+        playlist_pages=[{"items": [{"contentDetails": {"videoId": "shared"}}]}] * 2,
         video_pages=[{"items": [video("shared")]}] * 2,
     )
     worksheet = FakeWorksheet()
     setup_pipeline(client, worksheet, ["--mode", "channels", "--channels-file", str(channels_file), "--max-results", "1"])
 
     main.main()
-    search_calls = [args for resource, args in client.calls if resource == "search"]
-    assert [args["channelId"] for args in search_calls] == ["channel-one", "channel-two"]
-    assert all(args["maxResults"] == 1 for args in search_calls)
+    assert [args["id"] for resource, args in client.calls if resource == "channels"] == ["channel-one", "channel-two"]
+    assert all(args["maxResults"] == 1 for resource, args in client.calls if resource == "playlistItems")
+    assert not any(resource == "search" for resource, _ in client.calls)
     assert len(worksheet.rows) == 1
 
 
@@ -250,10 +259,10 @@ def test_channels_use_configured_result_limit(setup_pipeline, monkeypatch, tmp_p
     channels_file.write_text("channel-one\n")
     settings = config.Settings("test-key", "test-sheet", "", "unused.json", max_results=7)
     monkeypatch.setattr(config, "load_settings", lambda: settings)
-    client = FakeYouTube(search_pages=[{"items": []}])
+    client = FakeYouTube(channel_pages=[{"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}]}], playlist_pages=[{"items": []}])
     setup_pipeline(client, FakeWorksheet(), ["--mode", "channels", "--channels-file", str(channels_file), "--dry-run"])
     main.main()
-    assert client.calls[0][1]["maxResults"] == 7
+    assert client.calls[1][1]["maxResults"] == 7
 
 
 @pytest.mark.parametrize("arguments", [

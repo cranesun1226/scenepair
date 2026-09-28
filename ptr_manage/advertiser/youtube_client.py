@@ -3,11 +3,13 @@ from __future__ import annotations
 
 from typing import Any
 
+import httplib2
+
 from googleapiclient.discovery import build
 
 
 def build_client(api_key: str):
-    return build("youtube", "v3", developerKey=api_key)
+    return build("youtube", "v3", developerKey=api_key, http=httplib2.Http(timeout=15))
 
 
 def _video_to_record(item: dict[str, Any]) -> dict[str, Any]:
@@ -94,21 +96,16 @@ def fetch_search(
 def fetch_channel_latest(
     client, channel_id: str, max_results: int = 20
 ) -> list[dict[str, Any]]:
-    res = (
-        client.search()
-        .list(
-            part="snippet",
-            channelId=channel_id,
-            type="video",
-            order="date",
-            maxResults=max_results,
-        )
-        .execute()
-    )
+    channels = client.channels().list(part="contentDetails", id=channel_id).execute()
+    items = channels.get("items", [])
+    if not items:
+        return []
+    playlist = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    res = client.playlistItems().list(part="contentDetails", playlistId=playlist, maxResults=max_results).execute()
     ids = [
-        i["id"]["videoId"]
+        i["contentDetails"]["videoId"]
         for i in res.get("items", [])
-        if i.get("id", {}).get("videoId")
+        if i.get("contentDetails", {}).get("videoId")
     ]
     if not ids:
         return []

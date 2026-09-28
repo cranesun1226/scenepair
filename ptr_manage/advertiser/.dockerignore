@@ -9,4 +9,6 @@ __pycache__
 service-account.json
 application_default_credentials.json
 *.json
+!research_terms.json
+research-data
 channels.txt
