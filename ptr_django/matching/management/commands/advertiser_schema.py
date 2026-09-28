@@ -5,6 +5,7 @@ import json
 
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
+from django.core.management.sql import emit_post_migrate_signal
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.recorder import MigrationRecorder
@@ -42,7 +43,14 @@ class Command(BaseCommand):
                 targets.append(("matching", target))
             if any(backwards for _, backwards in executor.migration_plan(targets)):
                 raise CommandError("DB 역마이그레이션은 허용하지 않습니다.")
-            executor.migrate(targets)
+            state = executor.migrate(targets)
+            state.clear_delayed_apps_cache()
+            # Executor alone does not create content types, permissions or the
+            # standard operator groups. Use the applied stage's historical apps,
+            # keeping the JSON output and existing group membership unchanged.
+            emit_post_migrate_signal(
+                0, False, connection.alias, stdout=self.stdout, apps=state.apps
+            )
         tables = set(connection.introspection.table_names())
         legacy = {}
         for table in [

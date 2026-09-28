@@ -79,6 +79,10 @@ restore_stage() {
     [[ -f "$backup/COMPLETE" && -s "$backup/database.dump" ]]
     "${base[@]}" exec -T postgres createdb -U porturun "$database"
     "${base[@]}" exec -T postgres pg_restore -U porturun -d "$database" --exit-on-error --no-owner < "$backup/database.dump"
+    # Each staged command must create the new Admin permissions, including in
+    # the restored database; schema-only success leaves operators locked out.
+    "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM auth_group g JOIN auth_group_permissions gp ON gp.group_id=g.id JOIN auth_permission p ON p.id=gp.permission_id WHERE g.name IN ('포투런 운영 관리자','포투런 운영 조회자') AND p.codename='view_outreachrecord'" | grep -qx 2
+    "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM auth_group g JOIN auth_group_permissions gp ON gp.group_id=g.id JOIN auth_permission p ON p.id=gp.permission_id WHERE g.name='포투런 운영 조회자' AND p.codename NOT LIKE 'view_%'" | grep -qx 0
     "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) FROM matching_collaborationprice' | grep -qx 4
     if [[ "$stage" != expansion ]]; then
         "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) FROM matching_matchoffer' | grep -qx 1

@@ -1,9 +1,12 @@
 """main 스키마의 실제 데이터를 보존하고 구·신 슬롯의 PostgreSQL 쓰기를 검증한다."""
 
+import json
 import uuid
 from datetime import timedelta
+from io import StringIO
 from unittest import skipUnless
 
+from django.core.management import call_command
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
@@ -30,6 +33,41 @@ class IsolatedMigrationTests(TransactionTestCase):
         target = [("matching", name), ("accounts", "0006_alter_kakaoattempt_options_and_more")]
         executor.migrate(target)
         return executor.loader.project_state(target).apps
+
+
+@skipUnless(connection.vendor == "postgresql", "운영 PostgreSQL 권한 검증")
+class AdvertiserSchemaPermissionTests(IsolatedMigrationTests):
+    def test_each_stage_creates_admin_permissions_and_keeps_operator_membership(self):
+        from django.contrib.auth import get_user_model
+        from django.contrib.auth.models import Group, Permission
+        from django.contrib.contenttypes.models import ContentType
+
+        from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER
+
+        ContentType.objects.clear_cache()
+        user = None
+        try:
+            for stage in ("expansion", "transition", "contract", "contract"):
+                output = StringIO()
+                call_command("advertiser_schema", migrate_stage=stage, stdout=output)
+                self.assertEqual(json.loads(output.getvalue())["stage"], stage)
+                contact = Permission.objects.get(
+                    content_type__app_label="matching", codename="view_outreachrecord"
+                )
+                manager = Group.objects.get(name=OPERATIONS_MANAGER)
+                viewer = Group.objects.get(name=OPERATIONS_VIEWER)
+                self.assertTrue(manager.permissions.filter(pk=contact.pk).exists())
+                self.assertTrue(viewer.permissions.filter(pk=contact.pk).exists())
+                self.assertTrue(manager.permissions.filter(codename="add_outreachrecord").exists())
+                self.assertFalse(viewer.permissions.exclude(codename__startswith="view_").exists())
+                self.assertFalse(manager.permissions.filter(codename__startswith="delete_").exists())
+                self.assertFalse(manager.permissions.filter(content_type__model="campaign").exists())
+                if user is None:
+                    user = get_user_model().objects.create(username="stage-operator")
+                    user.groups.add(manager)
+                self.assertEqual(list(user.groups.values_list("pk", flat=True)), [manager.pk])
+        finally:
+            ContentType.objects.clear_cache()
 
 
 @skipUnless(connection.vendor == "postgresql", "운영 PostgreSQL 호환성 검증")
