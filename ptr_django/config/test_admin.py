@@ -92,7 +92,7 @@ class AdminFixtureMixin:
         )
 
     def request(self, data=None):
-        request = RequestFactory().post("/admin/", data or {})
+        request = RequestFactory().post("/vhxnfjsqnwkehlwk!/", data or {})
         request.user = self.operator
         request._messages = CookieStorage(request)
         return request

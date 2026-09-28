@@ -18,7 +18,8 @@ const config: NextConfig = {
       : posthogApi;
     return [
       { source: "/api/:path*/", destination: `${api}/api/:path*/` },
-      { source: "/admin/:path*/", destination: `${api}/admin/:path*/` },
+      { source: "/vhxnfjsqnwkehlwk!", destination: `${api}/vhxnfjsqnwkehlwk!` },
+      { source: "/vhxnfjsqnwkehlwk!/:path*/", destination: `${api}/vhxnfjsqnwkehlwk!/:path*/` },
       { source: "/static/:path*", destination: `${api}/static/:path*` },
       { source: `${posthogPath}/static/:path*`, destination: `${posthogAssets}/static/:path*` },
       { source: `${posthogPath}/array/:path*`, destination: `${posthogAssets}/array/:path*` },

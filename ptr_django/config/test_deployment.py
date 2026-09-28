@@ -68,9 +68,9 @@ class ProductionSettingsTests(SimpleTestCase):
         SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"),
     )
     def test_https_proxy_does_not_redirect_loop(self):
-        response = self.client.get("/admin/login/", HTTP_X_FORWARDED_PROTO="https")
+        response = self.client.get("/vhxnfjsqnwkehlwk!/login/", HTTP_X_FORWARDED_PROTO="https")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.client.get("/admin/login/").status_code, 301)
+        self.assertEqual(self.client.get("/vhxnfjsqnwkehlwk!/login/").status_code, 301)
 
 
 class DebugStaticServingTests(SimpleTestCase):

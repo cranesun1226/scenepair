@@ -149,8 +149,10 @@ def feature_enabled(distinct_id, key, default=False):
 
 def posthog_request_filter(request):
     """미들웨어 컨텍스트 대상에서 제외할 요청을 고른다."""
+    from config.admin_route import is_admin_path
+
     path = request.path
-    if path.startswith(("/api/health/", "/admin/", "/static/")):
+    if is_admin_path(path) or path.startswith(("/api/health/", "/admin/", "/static/")):
         return False
     return True
 

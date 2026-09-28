@@ -489,11 +489,11 @@ class AdvertiserTests(TestCase):
         admin = Client(HTTP_HOST="localhost:8100")
         admin.force_login(self.operator)
         for path in [
-            "/admin/",
-            "/admin/matching/matchoffer/",
-            "/admin/matching/advertisingcandidate/",
-            "/admin/matching/advertisingcandidate/import/",
-            "/admin/matching/outreachrecord/add/",
+            "/vhxnfjsqnwkehlwk!/",
+            "/vhxnfjsqnwkehlwk!/matching/matchoffer/",
+            "/vhxnfjsqnwkehlwk!/matching/advertisingcandidate/",
+            "/vhxnfjsqnwkehlwk!/matching/advertisingcandidate/import/",
+            "/vhxnfjsqnwkehlwk!/matching/outreachrecord/add/",
         ]:
             self.assertEqual(admin.get(path).status_code, 200, path)
 

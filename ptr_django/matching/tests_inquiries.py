@@ -326,7 +326,7 @@ class InquiryAdminPermissionTests(TestCase):
         for group_name, manager in [(OPERATIONS_MANAGER, True), (OPERATIONS_VIEWER, False)]:
             user = get_user_model().objects.create_user(username=group_name, is_staff=True)
             user.groups.add(Group.objects.get(name=group_name))
-            request = RequestFactory().get("/admin/")
+            request = RequestFactory().get("/vhxnfjsqnwkehlwk!/")
             request.user = user
             for model, handler, action in [
                 (InquiryThread, InquiryThreadAdmin, "close_inquiries"),

@@ -155,7 +155,7 @@ class FeatureFlagTests(TestCase):
 class MiddlewareHookTests(TestCase):
     def test_request_filter_skips_only_system_paths(self):
         factory = RequestFactory()
-        for path in ["/api/health/", "/admin/", "/static/app.js"]:
+        for path in ["/api/health/", "/vhxnfjsqnwkehlwk!/", "/static/app.js"]:
             request = factory.get(path, HTTP_HOST="localhost:3100")
             self.assertFalse(posthog_request_filter(request), path)
         self.assertTrue(posthog_request_filter(request_with("localhost:3100")))

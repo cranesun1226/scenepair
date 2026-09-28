@@ -3,6 +3,7 @@ from django.http import JsonResponse
 from django.urls import include, path
 
 from accounts.qa_views import local_qa_login
+from config.admin_route import ADMIN_PATH
 
 
 def health(request):
@@ -15,6 +16,6 @@ urlpatterns = [
     path("api/business/", include("matching.business_urls")),
     path("api/matching/", include("matching.urls")),
     path("api/", include("creators.views")),
-    path("admin/", admin.site.urls),
+    path(ADMIN_PATH, admin.site.urls),
     path("api/health/", health, name="health"),
 ]

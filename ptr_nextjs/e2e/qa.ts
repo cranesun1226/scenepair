@@ -33,11 +33,11 @@ export async function creatorLogin(page: Page, username = "qa-local-creator-main
 }
 
 export async function operatorLogin(page: Page, username: "qa-local-operator-manager" | "qa-local-operator-viewer") {
-  await page.goto(`${djangoUrl}/admin/login/`);
+  await page.goto(`${djangoUrl}/vhxnfjsqnwkehlwk!/login/`);
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
   await page.locator('input[type="submit"]').click();
-  await expect(page).toHaveURL(`${djangoUrl}/admin/`);
+  await expect(page).toHaveURL(`${djangoUrl}/vhxnfjsqnwkehlwk!/`);
 }
 
 export async function openChat(page: Page, title: string) {

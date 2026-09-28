@@ -4,6 +4,8 @@
 
 ## 배포 전
 
+운영 센터의 접속 경로는 `/vhxnfjsqnwkehlwk!/`이며 마지막 `/`를 생략하면 같은 경로로 이동한다. 기존 `/admin` 및 하위 경로는 404로 응답하고 새 주소를 안내하지 않는다. 경로를 변경할 때는 Django의 `config/admin_route.py`, 세 Nginx 설정과 Next.js의 서버 리라이트를 같은 릴리스에 반영한다. 새 경로를 `robots.txt`에 나열하지 않으며 관리자 HTML의 `noindex, nofollow`를 유지한다. 경로 변경은 접근 제어를 대체하지 않는다. 운영자에게 새 북마크를 전달하고, 이전 슬롯으로 rollback하면 해당 슬롯의 이전 관리자 경로가 복원됨을 확인한다.
+
 GitHub Actions가 아닌 로컬 Docker 환경에서 다음 검사를 모두 통과시킨다.
 
 ```bash

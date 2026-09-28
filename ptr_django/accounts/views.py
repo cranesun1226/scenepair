@@ -115,8 +115,10 @@ def csrf_failure(request, reason=""):
     """CSRF 실패를 진입점에 맞게 돌려보낸다. fetch에는 JSON, 폼에는 홈 바운스."""
     from django.views.csrf import csrf_failure as default_failure
 
+    from config.admin_route import is_admin_path
+
     side = surface(request)
-    if side is None or request.path.startswith("/admin/"):
+    if side is None or is_admin_path(request.path):
         return default_failure(request, reason)
     if request.headers.get("X-CSRFToken"):
         response = JsonResponse({"error": "CSRF_EXPIRED"}, status=403)

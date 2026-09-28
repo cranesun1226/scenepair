@@ -922,7 +922,7 @@ class WithdrawalTests(TestCase):
             username="operator", is_staff=True, is_superuser=True
         )
         handler = MemberAdmin(get_user_model(), AdminSite())
-        request = RequestFactory().post("/admin/", {"confirm_action": "withdraw_member"})
+        request = RequestFactory().post("/vhxnfjsqnwkehlwk!/", {"confirm_action": "withdraw_member"})
         request.user = staff
         request._messages = CookieStorage(request)
         handler.withdraw_member(request, get_user_model().objects.filter(pk=user.pk))
@@ -945,14 +945,14 @@ class WithdrawalTests(TestCase):
             username="operator", is_staff=True, is_superuser=True
         )
         handler = MemberAdmin(get_user_model(), AdminSite())
-        request = RequestFactory().post("/admin/", {"confirm_action": "withdraw_member"})
+        request = RequestFactory().post("/vhxnfjsqnwkehlwk!/", {"confirm_action": "withdraw_member"})
         request.user = staff
         request._messages = CookieStorage(request)
         handler.withdraw_member(request, get_user_model().objects.filter(pk=user.pk))
         user.refresh_from_db()
         self.assertTrue(user.is_active)
         force_request = RequestFactory().post(
-            "/admin/", {"confirm_action": "force_withdraw_member"}
+            "/vhxnfjsqnwkehlwk!/", {"confirm_action": "force_withdraw_member"}
         )
         force_request.user = staff
         force_request._messages = CookieStorage(force_request)

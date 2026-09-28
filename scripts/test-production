@@ -96,6 +96,45 @@ restore_stage() {
 }
 restore_stage expansion
 scripts/production deploy transition
+# 운영 프록시에서 새 경로, 이전 경로 차단과 보안 헤더를 세 호스트 모두 검증한다.
+python3 - <<'PY'
+import os
+import ssl
+import urllib.error
+import urllib.request
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+opener = urllib.request.build_opener(
+    NoRedirect(), urllib.request.HTTPSHandler(context=ssl._create_unverified_context())
+)
+port = os.environ.get("SMOKE_HTTPS_PORT", "19443")
+for host in ("localhost", "influencer.localhost", "advertiser.localhost"):
+    for path, expected in (
+        ("/admin", 404), ("/admin/", 404), ("/admin/login/", 404),
+        ("/vhxnfjsqnwkehlwk!", 301), ("/vhxnfjsqnwkehlwk!/login/", 200),
+    ):
+        request = urllib.request.Request(
+            f"https://localhost:{port}{path}", headers={"Host": f"{host}:{port}"}
+        )
+        try:
+            response = opener.open(request, timeout=20)
+        except urllib.error.HTTPError as exc:
+            response = exc
+        with response:
+            assert response.code == expected, (host, path, response.code)
+            if expected == 404:
+                assert "Location" not in response.headers
+            elif expected == 301:
+                assert response.headers["Location"] == "/vhxnfjsqnwkehlwk!/"
+            else:
+                assert "no-store" in response.headers.get("Cache-Control", "")
+                assert response.headers["X-Frame-Options"] == "DENY"
+                assert b'noindex, nofollow' in response.read()
+print("운영 센터 HTTPS 경로·보안 헤더: 세 호스트 통과")
+PY
 preserve_transition=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_schema)
 python3 -c 'import json,sys; assert json.loads(sys.argv[1])["preserve"] == json.loads(sys.argv[2])["preserve"]' "$preserve_expansion" "$preserve_transition"
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_FIXTURE_STAGE=offers "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertisers.py

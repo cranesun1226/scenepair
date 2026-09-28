@@ -166,7 +166,7 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
         business = BusinessAccount.objects.get()
         staff = get_user_model().objects.create_user(username="ops", is_staff=True)
-        request = RequestFactory().post("/admin/")
+        request = RequestFactory().post("/vhxnfjsqnwkehlwk!/")
         request.user = staff
         form = BusinessReviewForm(data={
             "status": "WAITLIST", "review_note": "주소 정정", "login_email": "fixed@example.com",

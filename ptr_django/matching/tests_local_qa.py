@@ -101,7 +101,7 @@ class LocalQaTests(TestCase):
 
         operator = Client(HTTP_HOST="localhost:8100")
         operator.force_login(get_user_model().objects.get(username="qa-local-operator-manager"))
-        self.assertEqual(operator.get("/admin/").status_code, 200)
+        self.assertEqual(operator.get("/vhxnfjsqnwkehlwk!/").status_code, 200)
 
     def test_onboarding_creators_stay_verified_without_registered_prices_after_reseed(self):
         for _ in range(2):
