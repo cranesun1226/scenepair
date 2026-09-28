@@ -18,7 +18,7 @@ from matching.paid_discovery import candidate_page
 from matching.views import offer_data
 
 from .models import ChannelAccess, CreditEntry, PaymentOrder, WebhookNotice
-from .services import process_refund, reserve_refund
+from .services import apply_payment, process_refund, reserve_refund
 from .tests import SETTINGS, fund, make_channel, payment, quote, setup_account
 from .unlocks import confirm_quote
 
@@ -123,6 +123,24 @@ class BoundaryTests(TestCase):
         self.assertEqual(self.channel.discovery_metrics.get(content_type="VIDEO_ON_DEMAND").view_sum, 2000)
         self.assertEqual(self.channel.videos.get(youtube_id="unknown").metadata["content_type"], "UNSPECIFIED")
 
+    def test_unconfirmed_cancel_keeps_hold_until_provider_done(self):
+        order = fund(self, 10)
+        refund = reserve_refund(self.business, order.pk, {"quantity": 3, "client_key": str(uuid.uuid4())})
+        unconfirmed = payment(order, 3000)
+        unconfirmed["cancels"][0]["cancelStatus"] = "IN_PROGRESS"
+        with patch("billing.toss.lookup", return_value=payment(order)), patch("billing.toss.cancel", return_value=unconfirmed):
+            self.assertEqual(process_refund(refund.pk).status, "PENDING")
+        apply_payment(order.pk, unconfirmed)
+        self.wallet.refresh_from_db()
+        self.assertEqual((self.wallet.balance, self.wallet.reserved), (7, 3))
+        self.assertFalse(self.wallet.review_required)
+        self.assertFalse(CreditEntry.objects.filter(kind="REFUND_DONE").exists())
+        with patch("billing.toss.lookup", return_value=payment(order, 3000)), patch("billing.toss.cancel") as cancel:
+            self.assertEqual(process_refund(refund.pk).status, "DONE")
+        cancel.assert_not_called()
+        self.wallet.refresh_from_db()
+        self.assertEqual((self.wallet.balance, self.wallet.reserved), (7, 0))
+
     def test_zero_view_unpriced_stale_revoked_data_and_page_boundaries(self):
         self.channel.discovery_metrics.update(view_sum=0)
         rows, total, _ = candidate_page(self.user, QueryDict())
@@ -154,6 +172,13 @@ class BoundaryTests(TestCase):
             response = self.post("/api/business/credits/unlock-quotes/", {"mode": "all",
                 "filters": {"cpv_max": "30"}, "client_key": str(uuid.uuid4())})
             self.assertEqual(response.status_code, 429)
+
+    def test_single_quote_does_not_bypass_price_filters(self):
+        response = self.post("/api/business/credits/unlock-quotes/", {"mode": "single",
+            "channel_ids": [str(self.channel.pk)], "filters": {"fee_max": "1"},
+            "client_key": str(uuid.uuid4())})
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json()["error"], "VALIDATION_ERROR")
 
     def test_missing_target_cells_and_wallet_audit(self):
         from .audit import audit_wallet
@@ -204,3 +229,11 @@ class ScaleTests(TestCase):
         self.assertEqual(all_quote.required_credits, 10000)
         top = quote(self, mode="top100")
         self.assertEqual(len(top.selection), 100)
+        for _ in range(10):
+            fund(self, 1000)
+        with CaptureQueriesContext(connection) as unlock_queries:
+            unlocked = confirm_quote(self.business, self.user, all_quote.pk)
+        self.assertLess(len(unlock_queries), 100)
+        self.assertEqual(unlocked["charged_credits"], 10000)
+        self.assertEqual(unlocked["balance"], 0)
+        self.assertEqual(ChannelAccess.objects.count(), 10000)

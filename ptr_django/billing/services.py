@@ -69,6 +69,10 @@ def apply_payment(order_id, data):
     try:
         key, canceled = toss.validate(order, data)
     except toss.ProviderFailure as exc:
+        if exc.code == "CANCEL_UNCONFIRMED" and Refund.objects.filter(order=order, status=Refund.Status.PENDING).exists():
+            order.error_code, order.next_check_at = exc.code, timezone.now() + timedelta(minutes=1)
+            order.save(update_fields=["error_code", "next_check_at"])
+            return order
         review(wallet, order, exc.code)
         return order
     paid = CreditEntry.objects.filter(order=order, kind=CreditEntry.Kind.TOPUP).exists()
@@ -79,7 +83,8 @@ def apply_payment(order_id, data):
             review(wallet, order, "EXTERNAL_CANCEL_MISMATCH")
         elif order.status != PaymentOrder.Status.REVIEW:
             order.next_check_at = timezone.now() + timedelta(days=1) if order.status == PaymentOrder.Status.PAID else None
-            order.save(update_fields=["next_check_at"])
+            order.error_code = ""
+            order.save(update_fields=["next_check_at", "error_code"])
         return order
     # 부분취소 또는 미승인 응답으로 새 크레딧을 적립하지 않는다.
     if data.get("status") != "DONE" or canceled:
@@ -187,6 +192,10 @@ def finish_refund(refund_id, data):
     try:
         _, canceled = toss.validate(order, data)
     except toss.ProviderFailure as exc:
+        if exc.code == "CANCEL_UNCONFIRMED":
+            refund.error_code, refund.next_check_at = exc.code, timezone.now() + timedelta(minutes=1)
+            refund.save(update_fields=["error_code", "next_check_at"])
+            return refund
         review(wallet, order, exc.code)
         refund.status, refund.error_code = Refund.Status.REVIEW, exc.code
         refund.save(update_fields=["status", "error_code"])

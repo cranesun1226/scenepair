@@ -33,7 +33,7 @@ export function UnlockDialog({ csrf, selection, onClose, onUnlocked }: { csrf: s
   return <Modal title="채널 해제 확인" busy={busy} onClose={onClose}><div className="credit-quote">
     {quote ? <>
       <p>선택 {quote.channels.length}개 · 해제 가능 {quote.channels.length - quote.excluded_count}개{quote.excluded_count ? ` · 제외 ${quote.excluded_count}개` : ""}</p>
-      <dl><div><dt>광고 집행 예상 보수</dt><dd>{number(quote.advertising_total)}원</dd></div><div><dt>채널 해제 비용</dt><dd>{number(quote.required_credits)}크레딧 · {number(quote.unlock_amount)}원</dd></div><div><dt>현재 잔액</dt><dd>{number(wallet?.balance || 0)}크레딧</dd></div></dl>
+      <dl><div><dt>광고 집행 예상 보수</dt><dd>{quote.channels.some(row => row.eligible && !row.price) ? "보수 협의 필요" : `${number(quote.advertising_total)}원`}</dd></div><div><dt>채널 해제 비용</dt><dd>{number(quote.required_credits)}크레딧 · {number(quote.unlock_amount)}원</dd></div><div><dt>현재 잔액</dt><dd>{number(wallet?.balance || 0)}크레딧</dd></div></dl>
       <p className="small-muted">광고 집행 보수는 인플루언서와 별도 협의·지급합니다. 여기서는 채널 열람권만 사용합니다. 해제 후 7일 동안 최신 분석과 새 접촉이 가능하며, 이미 해제한 채널은 다시 차감하거나 기간을 연장하지 않습니다.</p>
       {quote.channels.some(row => row.reason && row.eligible) ? <p className="notice">현재 분석 미제공 채널이 포함되어 있습니다. 개별 해제하면 새 대화 권한을 이용할 수 있지만 분석 제공을 보장하지 않습니다.</p> : null}
       <ul className="credit-quote-channels">{quote.channels.map(row => <li key={row.channel_id}><span>{row.title}</span><span>{!row.eligible ? row.reason === "CHANNEL_DISCONNECTED" ? "연결 해제 · 제외" : "지표 미제공 · 제외" : row.charged ? "1크레딧" : "해제 중 · 추가 차감 없음"}</span></li>)}</ul>

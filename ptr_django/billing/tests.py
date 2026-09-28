@@ -64,7 +64,7 @@ def payment(order, canceled=0):
     return {"orderId": str(order.pk), "paymentKey": "synthetic-" + str(order.pk),
         "totalAmount": order.amount, "currency": "KRW", "method": "카드",
         "status": "CANCELED" if canceled == order.amount else "PARTIAL_CANCELED" if canceled else "DONE",
-        "cancels": [{"cancelAmount": canceled}] if canceled else []}
+        "cancels": [{"cancelAmount": canceled, "cancelStatus": "DONE"}] if canceled else []}
 
 
 def fund(test, qty):

@@ -84,7 +84,12 @@ def validate(order, data):
     cancels = data.get("cancels") or []
     if not isinstance(cancels, list) or any(not isinstance(c, dict) or type(c.get("cancelAmount")) is not int or c["cancelAmount"] <= 0 for c in cancels):
         raise ProviderFailure("PAYMENT_MISMATCH", True)
+    if any(c.get("cancelStatus") != "DONE" for c in cancels):
+        raise ProviderFailure("CANCEL_UNCONFIRMED", True)
     canceled = sum(c["cancelAmount"] for c in cancels)
-    if canceled > order.amount:
+    if (canceled > order.amount
+            or data.get("status") == "CANCELED" and canceled != order.amount
+            or data.get("status") == "PARTIAL_CANCELED" and not 0 < canceled < order.amount
+            or data.get("status") == "DONE" and canceled):
         raise ProviderFailure("PAYMENT_MISMATCH", True)
     return key, canceled

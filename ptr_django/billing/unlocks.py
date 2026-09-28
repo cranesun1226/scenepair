@@ -53,7 +53,7 @@ def selection(user, filters, mode, ids=None):
         if mode != "single":
             raise BillingError("SELECTION_CHANGED", "검색 조건에 맞지 않는 채널이 있습니다. 목록을 다시 확인해 주세요.")
         from matching.views import creator_queryset
-        for channel in creator_queryset(user).filter(pk__in=missing):
+        for channel in creator_queryset(user).filter(pk__in=missing, collaboration__prices__isnull=True):
             rows.append({"channel_id": str(channel.pk), "price_id": None, "ppl_type": None,
                 "price": 0, "title": channel.metadata.get("title", "채널"),
                 "eligible": True, "reason": "CPV_UNAVAILABLE", "connected": channel.status == "CONNECTED"})
@@ -139,8 +139,11 @@ def confirm_quote(business, user, quote_id):
             CreditAllocation.objects.create(entry=debit, order=lot, quantity=take)
             remaining -= take
         expires = now + timedelta(days=7)
-        for channel_id in debit_ids:
-            ChannelAccess.objects.update_or_create(wallet=wallet, channel_id=channel_id, defaults={"expires_at": expires})
+        ChannelAccess.objects.bulk_create([
+            ChannelAccess(wallet=wallet, channel_id=channel_id, expires_at=expires)
+            for channel_id in debit_ids
+        ], update_conflicts=True, update_fields=["expires_at", "updated_at"],
+            unique_fields=["wallet", "channel"], batch_size=1000)
     result_accesses = access_map(business, [request_key(row["channel_id"]) for row in quote.selection])
     result = {"charged_credits": count, "balance": wallet.balance,
         "channels": [{"channel_id": row["channel_id"], **access_data(request_key(row["channel_id"]),
