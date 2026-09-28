@@ -67,9 +67,15 @@ def parse_page(url, html):
         script.decompose()
     text = soup.get_text(" ", strip=True)
     legal = re.search(
-        r"(?:상호(?:명)?|법인명|회사명)\s*[:：]\s*([^|\n]{2,100}?)(?=\s*(?:대표|사업자|주소|전화|고객|통신|이메일|$))",
+        r"(?:상호(?:명)?|법인명|회사명)\s*[.:：]?\s*([^|\n]{2,100}?)(?=\s*(?:대표|사업자|주소|전화|고객|통신|이메일|$))",
         text,
     )
+    if not legal:
+        # 상호 라벨 없이 법인과 대표자 표기를 함께 쓰는 공식몰의 사업자 고지.
+        legal = re.search(
+            r"((?:주식회사\s+|\(주\)\s*|㈜\s*)[^|\n]{1,80}?)\s*\|\s*대표(?:자명|자|이사)?\s*[:：]",
+            text,
+        )
     if legal:
         value = legal.group(1).strip()
         data.setdefault("legal_name", value[:120])
@@ -77,8 +83,29 @@ def parse_page(url, html):
     for anchor in soup.find_all("a", href=True):
         label = anchor.get_text(" ", strip=True)
         href = anchor["href"]
+        if href.startswith("#") or not href.strip():
+            continue
         if href.startswith("mailto:"):
-            context = anchor.parent.get_text(" ", strip=True)
+            # 한 footer 안의 고객센터 주소를 뒤쪽 제휴 문구와 연결하지 않는다.
+            preceding = []
+            for sibling in anchor.previous_siblings:
+                if getattr(sibling, "name", None) == "a" or (
+                    hasattr(sibling, "find")
+                    and not isinstance(sibling, str)
+                    and sibling.find("a", href=re.compile(r"^mailto:"))
+                ):
+                    break
+                piece = (
+                    sibling.get_text(" ", strip=True)
+                    if hasattr(sibling, "get_text")
+                    else str(sibling).strip()
+                )
+                preceding.insert(0, piece)
+                if len(" ".join(preceding)) >= 160:
+                    break
+            context = " ".join(preceding + [label]).strip()
+            if not preceding and len(anchor.parent.find_all("a", href=re.compile(r"^mailto:"))) == 1:
+                context = anchor.parent.get_text(" ", strip=True)[:200]
             if re.search(r"제휴|협업|마케팅|광고|파트너", context):
                 value = href[7:].split("?")[0]
                 if re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value):
@@ -104,6 +131,16 @@ def parse_page(url, html):
             re.I,
         ):
             pages.append(urljoin(url, href))
+        # 공식몰이 제품명을 링크 본문에 직접 표시한 경우만 사용한다.
+        product_path = urlsplit(href).path
+        if label and (
+            product_path.endswith("/product/detail.html")
+            or re.search(r"/product/[^/]+/\d+(?:/|$)", product_path)
+        ):
+            product_url = urljoin(url, href)
+            if urlsplit(product_url).hostname == urlsplit(url).hostname:
+                data.setdefault("products", []).append(label[:200])
+                sources.append(source(product_url, "products", label[:200]))
     for img in soup.find_all("img", src=True):
         if re.search(
             r"logo|로고",
@@ -112,6 +149,7 @@ def parse_page(url, html):
                     str(img.get("alt", "")),
                     str(img.get("class", "")),
                     str(img.get("id", "")),
+                    urlsplit(img["src"]).path,
                 ]
             ),
             re.I,

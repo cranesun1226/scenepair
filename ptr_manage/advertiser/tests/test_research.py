@@ -1,3 +1,4 @@
+import gzip
 import io
 import json
 import socket
@@ -330,6 +331,40 @@ def test_network_retry_and_robots_disallow(monkeypatch):
     assert len(calls) == 3
 
 
+def test_compressed_html_is_decoded_once_and_size_limit_uses_decoded_bytes(monkeypatch):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kw: [(socket.AF_INET, 1, 6, "", ("93.184.216.34", 443))],
+    )
+    body = "<html>공식 기업 자료</html>".encode()
+    compressed = gzip.compress(body)
+    calls = []
+
+    def transport(request):
+        calls.append(request)
+        return httpx.Response(
+            200,
+            headers={
+                "Content-Type": "text/html; charset=utf-8",
+                "Content-Encoding": "gzip",
+                "Content-Length": str(len(compressed)),
+            },
+            stream=httpx.ByteStream(compressed),
+        )
+
+    http = PublicHTTP()
+    http.client = httpx.Client(transport=httpx.MockTransport(transport))
+    _, response = http.fetch("https://public.example/")
+    assert response.content == body
+    assert "공식 기업 자료" in response.text
+    assert "content-encoding" not in response.headers
+    assert int(response.headers["content-length"]) == len(body)
+    assert len(calls) == 1
+    with pytest.raises(FetchError, match="response_too_large"):
+        http.fetch("https://public.example/", limit=len(body) - 1)
+
+
 def test_company_official_sources_legal_entity_contacts_and_logo(monkeypatch):
     monkeypatch.setattr("company_research.public_target", lambda _: None)
     html = """<script type="application/ld+json">{"@type":"Organization","name":"브랜드A","legalName":"주식회사 B","logo":"/logo.png"}</script>
@@ -368,6 +403,57 @@ def test_company_official_sources_legal_entity_contacts_and_logo(monkeypatch):
     assert Image.open(io.BytesIO(logo)).format == "WEBP"
     with pytest.raises((ValueError, OSError)):
         raster_logo(b"<svg></svg>")
+
+
+@pytest.mark.parametrize(
+    "company_notice,expected",
+    [
+        ("주식회사 공식기업 | 대표자명: 홍길동 | 사업자번호: 123", "주식회사 공식기업"),
+        ("상호명 (주)운영기업 대표 홍길동 사업자등록번호 123", "(주)운영기업"),
+        ("상호. 주식회사 운영기업 대표자. 홍길동 사업자 등록번호. 123", "주식회사 운영기업"),
+        ("㈜운영기업 | 대표이사 : 홍길동 사업자등록번호 : 123", "㈜운영기업"),
+    ],
+)
+def test_official_store_notices_products_and_placeholder_contacts(company_notice, expected):
+    fields, sources, pages, _, _ = parse_page(
+        "https://brand.example/",
+        f"""<footer>{company_notice}</footer>
+        <a href="#none">문의하기</a><a href="#">회사 소개</a>
+        <a href="/contact">문의하기</a>
+        <a href="/product/detail.html?product_no=1">공식 제품 A</a>
+        <a href="/product/공식제품B/2/category/1/">공식 제품 B</a>
+        <a href="https://other.example/product/detail.html?product_no=3">외부 판매 상품</a>""",
+    )
+    assert fields["legal_name"] == expected
+    assert fields["products"] == ["공식 제품 A", "공식 제품 B"]
+    assert fields["contacts"] == [{"kind": "GENERAL_CONTACT", "value": "https://brand.example/contact"}]
+    assert not any("#" in value for value in pages)
+    assert any(row["field"] == "legal_name" and row["value"] == expected for row in sources)
+    assert all(row["url"].startswith("https://brand.example/") for row in sources)
+
+
+def test_contact_purpose_does_not_bleed_between_footer_addresses():
+    fields, sources, _, _, _ = parse_page(
+        "https://brand.example/",
+        """<footer>이메일 : <a href="mailto:cs@brand.example">cs@brand.example</a>
+        | 서비스제휴문의 : <a href="mailto:partner@brand.example">partner@brand.example</a>
+        | 분양광고 문의 : <a href="mailto:property@brand.example">property@brand.example</a>
+        | 개인정보 담당자 : <a href="mailto:privacy@brand.example">privacy@brand.example</a></footer>""",
+    )
+    assert fields["contacts"] == [
+        {"kind": "BUSINESS_EMAIL", "value": "partner@brand.example"},
+        {"kind": "BUSINESS_EMAIL", "value": "property@brand.example"},
+    ]
+    assert all("cs@" not in row["value"] and "privacy@" not in row["value"] for row in sources)
+
+
+def test_official_logo_filename_preserves_candidate_with_brand_alt():
+    _, _, _, logos, _ = parse_page(
+        "https://brand.example/",
+        '<img alt="공식브랜드" src="/snap/brand_logo_M.png">'
+        '<img alt="상품" src="/product/product.png">',
+    )
+    assert logos == ["https://brand.example/snap/brand_logo_M.png"]
 
 
 def test_missing_search_credentials_and_ambiguous_domains():

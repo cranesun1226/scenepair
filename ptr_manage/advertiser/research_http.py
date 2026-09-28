@@ -137,7 +137,13 @@ class PublicHTTP:
                                 raise FetchError("response_too_large")
                         response = httpx.Response(
                             stream.status_code,
-                            headers=stream.headers,
+                            # iter_bytes는 이미 압축을 해제한다. 새 응답에서 다시
+                            # 해제하거나 원래 압축 길이를 사용하지 않도록 한다.
+                            headers={
+                                key: value
+                                for key, value in stream.headers.items()
+                                if key.lower() not in {"content-encoding", "content-length"}
+                            },
                             content=bytes(body),
                         )
                 except httpx.HTTPError:
