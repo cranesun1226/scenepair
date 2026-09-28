@@ -86,13 +86,13 @@ test("advertiser website changes wait for review before the directory link chang
   await page.getByRole("textbox", { name: "광고주 사이트", exact: true }).fill("https://example.test/updated");
   await page.getByRole("button", { name: "변경 저장", exact: true }).click();
   await expect(page.locator(".console-main")).toContainText("새 사이트 주소는 운영진 확인 후 탐색 목록에 반영됩니다");
-  await expect(page.locator(".console-main")).toContainText("현재 공개 주소: https://example.test/qa");
-  await expect(page.locator(".console-main")).toContainText("변경 검토 중: https://example.test/updated");
+  const profile = page.locator(".company-info-summary");
+  await expect(profile.locator("div").filter({ has: page.getByText("공개 사이트", { exact: true }) }).locator("dd")).toHaveText("https://example.test/qa");
+  await expect(profile.locator("div").filter({ has: page.getByText("검토 중인 사이트", { exact: true }) }).locator("dd")).toHaveText("https://example.test/updated");
   await creatorLogin(page);
   await page.goto(`${creatorUrl}/?tab=market&view=company`);
   const company = page.getByRole("group", { name: "광고주 목록" }).locator(".discovery-row")
     .filter({ hasText: "QA 승인 광고주" });
-  await company.getByRole("button", { name: "기업 보기" }).click();
   await expect(company.getByRole("link", { name: /공식 사이트/ })).toHaveAttribute("href", "https://example.test/qa");
 });
 

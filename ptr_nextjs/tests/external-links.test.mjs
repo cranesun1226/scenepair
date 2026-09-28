@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { safeExternalUrl, youtubeChannelUrl } from "../src/lib/external-links.ts";
+import { latestPplVideo, safeExternalUrl, youtubeChannelUrl } from "../src/lib/external-links.ts";
 
 test("등록 사이트의 HTTP(S) 주소만 외부 링크로 사용한다", () => {
   assert.equal(safeExternalUrl("https://company.example/path"), "https://company.example/path");
@@ -14,4 +14,33 @@ test("등록 사이트의 HTTP(S) 주소만 외부 링크로 사용한다", () =
 test("YouTube 채널 ID는 경로 구성요소로 인코딩한다", () => {
   assert.equal(youtubeChannelUrl("UC/a?b"), "https://www.youtube.com/channel/UC%2Fa%3Fb");
   assert.equal(youtubeChannelUrl(""), null);
+});
+
+const evidence = (updates = {}) => ({ source: "YOUTUBE", source_label: "YouTube 영상", url: "https://www.youtube.com/watch?v=ABCDEFGHIJK", title: "제품 사용기", channel_name: "리뷰 채널", published_on: null, checked_on: "2026-09-28", ...updates });
+
+test("최근 PPL은 확인일보다 게시일을 우선하고 원본 순서를 보존한다", () => {
+  const older = evidence({ published_on: "2026-08-01" });
+  const latest = evidence({ published_on: "2026-09-01", checked_on: "2026-09-02" });
+  const undated = evidence();
+  const rows = [older, undated, latest];
+  assert.equal(latestPplVideo(rows), latest);
+  assert.deepEqual(rows, [older, undated, latest]);
+});
+
+test("게시일이 없거나 같으면 확인일을 비교하고 완전히 같으면 응답 순서를 유지한다", () => {
+  const older = evidence({ checked_on: "2026-09-01" });
+  const recent = evidence();
+  assert.equal(latestPplVideo([older, recent]), recent);
+  const first = evidence({ published_on: "2026-09-01" });
+  const same = evidence({ published_on: "2026-09-01" });
+  assert.equal(latestPplVideo([first, same]), first);
+  assert.equal(latestPplVideo([evidence({ published_on: "2026-09-01", checked_on: "2026-09-02" }), first]), first);
+});
+
+test("PPL 링크는 YouTube 근거의 안전한 외부 주소만 선택한다", () => {
+  const invalid = [evidence({ source: "TRANSPARENCY" }), evidence({ source: "OTHER" }), evidence({ url: "javascript:alert(1)" }), evidence({ url: "https://user:secret@example.com" }), evidence({ url: "/relative" })];
+  assert.equal(latestPplVideo(invalid), null);
+  const valid = evidence();
+  assert.equal(latestPplVideo([...invalid, valid]), valid);
+  assert.equal(latestPplVideo([]), null);
 });

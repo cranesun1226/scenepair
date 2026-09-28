@@ -2,18 +2,30 @@ import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 
 for (const role of ["business", "creator"] as const) {
-  test(`${role} discovery fits desktop, tablet and small phones with inline details`, async ({ page }) => {
+  test(`${role} discovery fits desktop, tablet and small phones with inline details`, async ({ page }, info) => {
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
     await page.goto(`${role === "business" ? businessUrl : creatorUrl}/?tab=${role === "business" ? "creators" : "market"}`);
     const row = page.locator(role === "business" ? ".creator-row" : ".advertiser-row").first();
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(row).toBeVisible();
-      const details = row.getByRole("button", { name: role === "business" ? "성과 보기" : "기업 보기" });
-      await details.click();
-      await expect(row.getByRole("button", { name: role === "business" ? "성과 접기" : "기업 접기" })).toHaveAttribute("aria-expanded", "true");
+      if (role === "business") {
+        await row.getByRole("button", { name: "성과 보기" }).click();
+        await expect(row.getByRole("button", { name: "성과 접기" })).toHaveAttribute("aria-expanded", "true");
+      } else {
+        await expect(row.getByRole("link", { name: "공식 사이트" })).toBeVisible();
+        await expect(row.getByRole("button", { name: /기업 보기|기업 접기/ })).toHaveCount(0);
+        const actions = await page.locator(".advertiser-row .discovery-actions .button").all();
+        const first = (await actions[0].boundingBox())!;
+        for (const action of actions.slice(1)) {
+          const box = (await action.boundingBox())!;
+          expect(Math.abs(box.x - first.x)).toBeLessThanOrEqual(1);
+          expect(Math.abs(box.width - first.width)).toBeLessThanOrEqual(1);
+        }
+        await page.screenshot({ path: info.outputPath(`advertisers-${width}.png`), fullPage: true });
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-      await row.getByRole("button", { name: role === "business" ? "성과 접기" : "기업 접기" }).click();
+      if (role === "business") await row.getByRole("button", { name: "성과 접기" }).click();
     }
   });
 }

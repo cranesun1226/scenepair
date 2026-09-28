@@ -81,7 +81,7 @@ test("mobile creator discovery stays on the advertiser list", async ({ page }) =
   await page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "탐색" }).click();
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
   await expect(row).toBeVisible();
-  await row.getByRole("button", { name: "기업 보기" }).click();
+  await expect(row.getByRole("link", { name: "공식 사이트" })).toBeVisible();
   await expect(row).toContainText("QA 제품 사용기");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 

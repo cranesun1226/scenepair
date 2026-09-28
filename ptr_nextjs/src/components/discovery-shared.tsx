@@ -18,14 +18,14 @@ export function saveDiscoveryPosition(expanded = "") {
   positions.set(locationKey(), { top: window.scrollY, expanded });
   if (positions.size > 30) positions.delete(positions.keys().next().value!);
 }
-export function useDiscoveryPosition(loading: boolean, setExpanded: (id: string) => void) {
+export function useDiscoveryPosition(loading: boolean, setExpanded?: (id: string) => void) {
   const restored = useRef(false);
   useLayoutEffect(() => {
     if (loading || restored.current) return;
     restored.current = true;
     const saved = positions.get(locationKey());
     if (!saved) return;
-    setExpanded(saved.expanded);
+    setExpanded?.(saved.expanded);
     const frame = requestAnimationFrame(() => window.scrollTo({ top: saved.top, behavior: "instant" }));
     return () => cancelAnimationFrame(frame);
   }, [loading, setExpanded]);

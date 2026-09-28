@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
-import type { Advertiser, Offer } from "../src/lib/matching-api";
+import type { Advertiser, Inquiry, Offer } from "../src/lib/matching-api";
 
 async function preparePitch(page: Page) {
   await creatorLogin(page);
@@ -25,7 +25,7 @@ async function fillPitch(page: Page) {
   await expect(page.getByLabel("가능 일정", { exact: true })).toHaveValue("다음 달 촬영 가능");
 }
 
-test("advertiser discovery retires campaign and budget filters and preserves expanded history", async ({ page }) => {
+test("advertiser discovery shows external links without company expansion", async ({ page }) => {
   await creatorLogin(page);
   await page.goto(`${creatorUrl}/?tab=market&opportunity=campaign:old&budget_min=999&sort=budget_desc&ppl=SIMPLE`);
   await expect(page.getByRole("heading", { name: "광고주 탐색" })).toBeVisible();
@@ -33,11 +33,13 @@ test("advertiser discovery retires campaign and budget filters and preserves exp
   await expect(page.getByRole("checkbox", { name: "가입 광고주" })).toHaveCount(0);
   await expect.poll(() => new URL(page.url()).searchParams.has("budget_min")).toBe(false);
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
-  await row.getByRole("button", { name: "기업 보기" }).click();
+  await expect(row.getByRole("button", { name: /기업 보기|기업 접기/ })).toHaveCount(0);
   await expect(row).toContainText("QA 제품 사용기");
   await expect(row.getByRole("link", { name: /공식 사이트/ })).toHaveAttribute("target", "_blank");
-  await page.goBack();
-  await expect(row.getByRole("button", { name: "기업 보기" })).toHaveAttribute("aria-expanded", "false");
+  await expect(row.getByRole("link", { name: /최근 PPL: QA 제품 사용기/ })).toHaveAttribute("href", "https://www.youtube.com/watch?v=ABCDEFGHIJK");
+  await expect(row.getByRole("link", { name: /최근 PPL/ })).toHaveAttribute("rel", "noopener noreferrer");
+  await page.getByRole("button", { name: "진행 중 제외 안내" }).click();
+  await expect(page.getByRole("tooltip")).toContainText("내 계정의 모든 채널");
 });
 
 test("reverse pitch receives without claiming delivery and leaves channel prices unchanged", async ({ page }) => {
@@ -56,6 +58,8 @@ test("reverse pitch receives without claiming delivery and leaves channel prices
   expect(offer.delivered_at).toBeNull();
   expect(offer.expires_at).toBeNull();
   expect(offer.member_ready).toBe(false);
+  expect(offer.shared_fields).toEqual([]);
+  expect(offer.reports).toEqual({});
   await page.goto(`${creatorUrl}/?tab=market`);
   await expect(page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" }).getByRole("button", { name: "대화 이어가기" })).toBeVisible();
 });
@@ -69,14 +73,21 @@ test("pitch protects edits and manually retries a lost response with the same re
   await guard.getByRole("button", { name: "계속 작성" }).click();
   await expect(page.getByLabel("콘텐츠 아이디어", { exact: true })).toHaveValue("제품 사용 장면을 소개하는 콘텐츠");
   const sent: unknown[] = [];
+  let releaseFirst!: () => void;
+  const firstResponse = new Promise<void>(resolve => { releaseFirst = resolve; });
   await page.route("**/api/matching/advertisers/*/pitch/", async route => {
     sent.push(route.request().postDataJSON());
     const response = await route.fetch();
-    if (sent.length === 1) await route.abort();
+    if (sent.length === 1) { await firstResponse; await route.abort(); }
     else await route.fulfill({ response });
   });
-  await dialog.getByRole("button", { name: "역제안 보내기" }).click();
+  const sendWidth = (await dialog.getByRole("button", { name: "역제안 보내기" }).boundingBox())!.width;
+  await dialog.getByRole("button", { name: "역제안 보내기" }).dblclick();
+  await expect(dialog.getByRole("button", { name: "접수 중…" })).toBeDisabled();
+  await expect.poll(() => sent.length).toBe(1);
+  releaseFirst();
   await expect(dialog.getByRole("button", { name: "전송 결과 다시 확인" })).toBeVisible();
+  expect(Math.abs((await dialog.getByRole("button", { name: "전송 결과 다시 확인" }).boundingBox())!.width - sendWidth)).toBeLessThanOrEqual(1);
   expect(sent).toHaveLength(1);
   await dialog.getByRole("button", { name: "전송 결과 다시 확인" }).click();
   await expect(page).toHaveURL(/thread=offer%3A/);
@@ -106,13 +117,198 @@ test("advertiser rows remain readable with keyboard, reduced motion and high con
   await page.goto(`${creatorUrl}/?tab=market`);
   await page.emulateMedia({ reducedMotion: "reduce", forcedColors: "active" });
   const row = page.locator(".advertiser-row").first();
-  const detail = row.getByRole("button", { name: /기업 보기|기업 접기/ });
-  await detail.focus();
-  await expect(detail).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(detail).toHaveAttribute("aria-expanded", "true");
-  if (isMobile) await detail.tap();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  const action = row.getByRole("button", { name: /역제안|대화 이어가기/ });
+  await expect(action).toBeEnabled();
+  const website = row.getByRole("link", { name: "공식 사이트" });
+  await website.focus();
+  await expect(website).toBeFocused();
+  const video = row.getByRole("link", { name: /PPL/ });
+  await video.focus();
+  await expect(video).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(action).toBeFocused();
   const border = await row.evaluate(element => parseFloat(getComputedStyle(element).borderBottomWidth));
   expect(border).toBeLessThanOrEqual(1);
+  if (isMobile) await action.tap();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
+test("역제안은 동의 전 클릭·키보드·직접 제출을 안내로 처리한다", async ({ page }) => {
+  const dialog = await preparePitch(page);
+  const send = dialog.getByRole("button", { name: "역제안 보내기" });
+  const consent = dialog.getByRole("checkbox", { name: /제안 내용과 공개 채널/ });
+  const notice = dialog.locator(".proposal-consent-notice");
+  await expect(dialog.getByLabel("희망 보수", { exact: true })).not.toHaveValue("");
+  await expect(send).toHaveAttribute("aria-disabled", "true");
+  expect(await send.evaluate((element: HTMLButtonElement) => element.disabled)).toBe(false);
+  await expect(dialog.getByText("기업 확인 후 공유할 분석 자료")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /최근 28일/ })).toHaveCount(0);
+  const requests: unknown[] = [];
+  await page.route("**/api/matching/advertisers/*/pitch/", async route => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({ status: 400, json: { error: { message: "전송하지 않아야 합니다." } } });
+  });
+  const relativeTop = () => send.evaluate(element => element.getBoundingClientRect().top - element.closest(".proposal-actions")!.getBoundingClientRect().top);
+  const before = await relativeTop();
+  for (const action of [
+    () => send.click({ force: true }),
+    async () => { await send.focus(); await page.keyboard.press("Enter"); },
+    async () => { await send.focus(); await page.keyboard.press("Space"); },
+    () => dialog.locator("form").evaluate((element: HTMLFormElement) => element.requestSubmit()),
+  ]) {
+    await action();
+    await expect(notice).toHaveText("위의 전달 동의에 체크해 주세요.");
+    await expect(consent).toBeFocused();
+    expect(requests).toHaveLength(0);
+    expect(Math.abs(await relativeTop() - before)).toBeLessThanOrEqual(1);
+  }
+  await consent.check();
+  await expect(send).not.toHaveAttribute("aria-disabled", "true");
+  await expect(notice).toBeEmpty();
+  await send.click();
+  await expect(dialog.getByLabel("콘텐츠 아이디어", { exact: true })).toBeFocused();
+  expect(requests).toHaveLength(0);
+  await consent.uncheck();
+  await expect(send).toHaveAttribute("aria-disabled", "true");
+});
+
+test("문의에서 역제안으로 전환할 때도 전달 동의와 빈 공유 항목을 사용한다", async ({ page }) => {
+  const dialog = await preparePitch(page);
+  const feeInput = dialog.getByLabel("희망 보수", { exact: true });
+  await expect(feeInput).not.toHaveValue("");
+  const channelId = (await feeInput.getAttribute("id"))!.replace("proposal-fee-", "");
+  await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+  const { advertisers } = await (await page.request.get(`${creatorUrl}/api/matching/advertisers/`)).json() as { advertisers: Advertiser[] };
+  const advertiser = advertisers.find(item => item.name === "QA 조사 브랜드")!;
+  const { offers } = await (await page.request.get(`${creatorUrl}/api/matching/offers/`)).json() as { offers: Offer[] };
+  const previous = offers.find(item => item.advertiser.id === advertiser.id)!;
+  const id = crypto.randomUUID();
+  const inquiry: Inquiry = {
+    id, channel_id: channelId, advertiser_id: advertiser.id, company_name: advertiser.name, company_website: advertiser.website,
+    channel_title: "QA 라이프 채널", channel_youtube_id: "", ppl_type: "PLANNED", ppl_type_label: "기획 PPL", reference_price: 800000,
+    status: "OPEN", open: true, replied: true, expires_at: null, updated_at: previous.updated_at,
+    thread: { kind: "inquiry", id }, room: { unread: 0, last_text: "제품 소개 협업을 문의합니다", last_at: previous.updated_at },
+  };
+  // 전환 폼의 요청 계약은 각 브라우저에서, 실제 DB 전환·보존은 InquiryTests에서 검사한다.
+  await page.route("**/api/matching/inquiries/", route => route.fulfill({ json: { inquiries: [inquiry] } }));
+  await page.route(`**/api/matching/inquiries/${id}/room/**`, route => route.fulfill({ json: { inquiry, thread: inquiry.thread, room: { open: true, can_send: true, send_block_reason: "", messages: [], last_id: 0, last_read: 0, peer_last_read: 0, has_more: false, unread: 0 } } }));
+  await page.route(`**/api/matching/inquiries/${id}/convert/`, route => route.fulfill({ json: { thread: { kind: "offer", id: previous.id } } }));
+  await page.goto(`${creatorUrl}/?tab=workspace&thread=inquiry:${id}`);
+  await page.getByRole("button", { name: "협업 조건 정리", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
+  await expect(panel.locator(".creator-proposal")).toBeVisible();
+  const send = panel.getByRole("button", { name: "역제안 보내기" });
+  await expect(send).toHaveAttribute("aria-disabled", "true");
+  await expect(panel.getByText("기업 확인 후 공유할 분석 자료")).toHaveCount(0);
+  await fillPitch(page);
+  const sent = page.waitForRequest(`**/api/matching/inquiries/${id}/convert/`);
+  await send.click();
+  expect((await sent).postDataJSON()).toMatchObject({ shared_fields: [], delivery_consent: true });
+  await expect(page).toHaveURL(/thread=offer%3A/);
+});
+
+test("역제안 폼은 실제 너비에 따라 2열·1열로 배치한다", async ({ page }, info) => {
+  const dialog = await preparePitch(page);
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const form = dialog.locator(".creator-proposal");
+    const type = dialog.getByRole("combobox");
+    const fee = dialog.getByLabel("희망 보수", { exact: true });
+    await expect(fee).not.toHaveValue("");
+    const formBox = (await form.boundingBox())!;
+    const typeBox = (await type.boundingBox())!;
+    const feeBox = (await fee.boundingBox())!;
+    if (formBox.width >= 600) {
+      expect(Math.abs(typeBox.y - feeBox.y)).toBeLessThanOrEqual(1);
+      expect(feeBox.x).toBeGreaterThan(typeBox.x + typeBox.width);
+    } else {
+      expect(feeBox.y).toBeGreaterThan(typeBox.y + typeBox.height);
+      expect(Math.abs(feeBox.x - typeBox.x)).toBeLessThanOrEqual(1);
+    }
+    const idea = (await dialog.getByLabel("콘텐츠 아이디어", { exact: true }).boundingBox())!;
+    expect(Math.abs(idea.width - formBox.width)).toBeLessThanOrEqual(1);
+    const send = (await dialog.getByRole("button", { name: "역제안 보내기" }).boundingBox())!;
+    if (formBox.width < 600) expect(Math.abs(send.width - formBox.width)).toBeLessThanOrEqual(1);
+    else expect(Math.abs(send.x + send.width - formBox.x - formBox.width)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await dialog.screenshot({ path: info.outputPath(`proposal-${width}.png`) });
+  }
+});
+
+test("이전 기업 링크는 기업명 검색과 기본 외부 링크로 이어진다", async ({ page }) => {
+  await creatorLogin(page);
+  const { advertisers } = await (await page.request.get(`${creatorUrl}/api/matching/advertisers/`)).json() as { advertisers: Advertiser[] };
+  const advertiser = advertisers.find(item => item.name === "QA 승인 광고주")!;
+  await page.route("**/api/matching/companies/42/", route => route.fulfill({ json: { advertiser } }));
+  await page.goto(`${creatorUrl}/?tab=market&opportunity=company:42`);
+  await expect(page.getByLabel("기업 검색")).toHaveValue("QA 승인 광고주");
+  const row = page.locator(".advertiser-row").filter({ hasText: "QA 승인 광고주" });
+  await expect(row.getByRole("link", { name: "공식 사이트" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /기업 보기|기업 접기/ })).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("QA 승인 광고주");
+});
+
+test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소를 구분한다", async ({ page }, info) => {
+  await creatorLogin(page);
+  const { advertisers } = await (await page.request.get(`${creatorUrl}/api/matching/advertisers/`)).json() as { advertisers: Advertiser[] };
+  const original = advertisers.find(item => item.name === "QA 조사 브랜드")!;
+  const video = original.evidence[0];
+  const longTitle = "제품 사용기를 비교하는 긴 PPL 영상 제목 ".repeat(15).trim();
+  const rows: Advertiser[] = [
+    { ...original, evidence: [
+      { ...video, source: "TRANSPARENCY", title: "영상이 아닌 광고 근거", published_on: "2026-09-28" },
+      { ...video, title: "오래된 영상", published_on: "2026-08-01", checked_on: "2026-09-28" },
+      { ...video, title: longTitle, published_on: "2026-09-01", checked_on: "2026-09-02" },
+      { ...video, title: "게시일 없는 영상", published_on: null, checked_on: "2026-09-28" },
+      { ...video, url: "javascript:alert(1)", title: "잘못된 주소", published_on: "2026-09-28" },
+    ] },
+    { ...original, id: "11111111-1111-4111-8111-111111111111", name: "게시일·제목 없는 기업", website: "/relative", evidence: [{ ...video, title: "", published_on: null }] },
+    { ...original, id: "22222222-2222-4222-8222-222222222222", name: "사이트만 있는 기업", evidence: [] },
+    { ...original, id: "33333333-3333-4333-8333-333333333333", name: "유효한 링크 없는 기업", website: "javascript:alert(1)", evidence: [{ ...video, url: "https://user:secret@example.test" }] },
+  ];
+  await page.route(/\/api\/matching\/advertisers\/\?/, route => route.fulfill({ json: { advertisers: rows, total: rows.length } }));
+  await page.goto(`${creatorUrl}/?tab=market`);
+  const latest = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
+  await expect(latest.getByRole("link", { name: `최근 PPL: ${longTitle}`, exact: true })).toBeVisible();
+  await expect(latest.getByRole("link")).toHaveCount(2);
+  const missing = page.locator(".advertiser-row").filter({ hasText: "게시일·제목 없는 기업" });
+  await expect(missing.getByRole("link", { name: "PPL 영상: YouTube 영상", exact: true })).toBeVisible();
+  await expect(missing.getByRole("link")).toHaveCount(1);
+  await expect(page.locator(".advertiser-row").filter({ hasText: "사이트만 있는 기업" }).getByRole("link")).toHaveCount(1);
+  await expect(page.locator(".advertiser-row").filter({ hasText: "유효한 링크 없는 기업" }).getByRole("link")).toHaveCount(0);
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: info.outputPath(`advertiser-links-${width}.png`), fullPage: true });
+  }
+});
+
+test("대화에서 돌아오면 탐색 검색·페이지·스크롤을 복원한다", async ({ page }) => {
+  await creatorLogin(page);
+  const { advertisers } = await (await page.request.get(`${creatorUrl}/api/matching/advertisers/`)).json() as { advertisers: Advertiser[] };
+  const contact = advertisers.find(item => item.contact_thread)!;
+  expect(contact).toBeTruthy();
+  const pages = [0, 1].map(offset => Array.from({ length: 20 }, (_, index) => index === 19 ? contact : { ...contact, id: crypto.randomUUID(), name: `QA 목록 ${offset * 20 + index + 1}`, contact_thread: null }));
+  await page.route(/\/api\/matching\/advertisers\/\?/, route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get("offset"));
+    return route.fulfill({ json: { advertisers: pages[offset / 20], total: 40 } });
+  });
+  await page.goto(`${creatorUrl}/?tab=market&q=QA&hide=1`);
+  await expect(page.locator(".advertiser-row")).toHaveCount(20);
+  await page.getByRole("button", { name: "다음", exact: true }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("2");
+  const chat = page.locator(".advertiser-row").last().getByRole("button", { name: "대화 이어가기" });
+  await chat.scrollIntoViewIfNeeded();
+  const top = await page.evaluate(() => window.scrollY);
+  expect(top).toBeGreaterThan(0);
+  await chat.click();
+  await expect(page).toHaveURL(/tab=workspace/);
+  await page.goBack();
+  await expect(page.locator(".advertiser-row")).toHaveCount(20);
+  await expect(page.getByLabel("기업 검색")).toHaveValue("QA");
+  await expect(page.getByRole("checkbox", { name: "진행 중 제외", exact: true })).toBeChecked();
+  await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("2");
+  await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - top)).toBeLessThanOrEqual(2);
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).searchParams.has("page")).toBe(false);
 });

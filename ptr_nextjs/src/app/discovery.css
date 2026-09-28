@@ -122,9 +122,23 @@
 .external-company-row .discovery-price small { display: block; }
 
 .discovery-row.advertiser-row { grid-template-columns: minmax(0, 1fr) var(--discovery-chat-width); }
-.advertiser-row .discovery-actions { align-items: flex-end; gap: 6px; }
-.advertiser-details { grid-column: 1 / -1; padding-block: 12px; border-top: 1px solid var(--line); }
-@media (max-width: 600px) {
+.advertiser-row .discovery-actions { justify-self: end; width: var(--discovery-chat-width); }
+.advertiser-row .discovery-actions .button.primary { width: 100%; flex: 0 0 auto; }
+.advertiser-row .discovery-row-main { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 4px 10px; }
+.advertiser-row .discovery-identity { display: contents; }
+.advertiser-row .discovery-identity:hover strong { text-decoration: none; }
+.advertiser-row .discovery-avatar { grid-column: 1; grid-row: 1 / span 3; align-self: start; }
+.advertiser-row .discovery-name, .advertiser-row .discovery-description, .advertiser-links { grid-column: 2; }
+.advertiser-row .discovery-description { margin: 0; }
+.advertiser-contact-filter { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+.advertiser-contact-filter .consent { align-items: center; margin: 0; }
+.advertiser-links { display: flex; flex-wrap: wrap; gap: 0 16px; min-width: 0; font-size: 12px; line-height: 1.5; }
+.advertiser-links a { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; min-width: 0; max-width: 100%; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.advertiser-links a > [aria-hidden] { flex-shrink: 0; }
+.advertiser-links .advertiser-video { flex: 1 1 240px; }
+.advertiser-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 600px) {
   .discovery-row.advertiser-row { grid-template-columns: minmax(0, 1fr); }
+  .advertiser-row .discovery-row-main { grid-template-columns: 42px minmax(0, 1fr); }
   .advertiser-row .discovery-actions { flex-direction: row; justify-content: flex-end; }
 }
