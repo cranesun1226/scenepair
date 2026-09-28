@@ -149,7 +149,7 @@ test("탐색의 모든 안내와 필터·정렬은 화면 끝에서도 겹치거
     await centered(filter, ":scope > .disclosure-label");
     await expect(filter.locator(".disclosure-caret")).toHaveCSS("transition-duration", "0s");
     const tips = page.locator(".info-tip > button");
-    expect(await tips.count()).toBe(3);
+    await expect(tips).toHaveCount(3);
     for (const tip of await tips.all()) {
       await tip.scrollIntoViewIfNeeded();
       const before = await tip.boundingBox();
