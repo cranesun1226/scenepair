@@ -85,7 +85,7 @@ test("인증·첫 조건 등록·광고주 대기의 하단 계정과 펼침 제
   for (const gate of ["channel", "onboarding", "waitlist"] as const) {
     await page.context().clearCookies();
     if (gate === "waitlist") await businessLogin(page, "qa-local-business-pending");
-    else await creatorLogin(page, gate === "channel" ? "qa-local-creator-empty" : "qa-local-creator-onboarding-chrome");
+    else await creatorLogin(page, gate === "channel" ? "qa-local-creator-empty" : "qa-local-creator-onboarding-layout");
     const storageState = await page.context().storageState();
     for (const size of sizes) {
       // 로그인 상태를 복원한 새 컨텍스트에서 화면 크기별로 독립 검증한다.
@@ -242,7 +242,7 @@ test("채널·역제안·첫 조건 등록의 모든 선택 목록은 긴 채널
     await expect(page.getByRole("listbox")).toHaveCount(0);
     await dialog.getByRole("button", { name: "닫기", exact: true }).click();
   }
-  await creatorLogin(page, "qa-local-creator-onboarding-chrome");
+  await creatorLogin(page, "qa-local-creator-onboarding-layout");
   await page.route("**/api/channels/", async route => {
     const response = await route.fetch();
     const data = await response.json() as { channels: Channel[] };

@@ -46,6 +46,7 @@ USERS = {
     "creator_empty": "qa-local-creator-empty",
     "creator_onboarding_chrome": "qa-local-creator-onboarding-chrome",
     "creator_onboarding_webkit": "qa-local-creator-onboarding-webkit",
+    "creator_onboarding_layout": "qa-local-creator-onboarding-layout",
     "business": "qa-local-business-main",
     "business_pending": "qa-local-business-pending",
     "operator": "qa-local-operator-manager",
@@ -78,7 +79,11 @@ class Command(BaseCommand):
             self._business(users["business_pending"], "QA 심사 대기 광고주", False, now)
             channel = self._creator(users["creator"], now)
             CreatorProfile.objects.create(user=users["creator_empty"], consented_at=now)
-            for role in ("creator_onboarding_chrome", "creator_onboarding_webkit"):
+            for role in (
+                "creator_onboarding_chrome",
+                "creator_onboarding_webkit",
+                "creator_onboarding_layout",
+            ):
                 user = users[role]
                 CreatorProfile.objects.create(user=user, consented_at=now)
                 onboarding_channel = Channel.objects.create(
