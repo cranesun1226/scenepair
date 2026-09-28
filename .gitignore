@@ -20,6 +20,7 @@ playwright-report/
 .DS_Store
 *.tsbuildinfo
 .qa-password
+.local-backups/
 .orca/
 .gcloud/
 service-account.json

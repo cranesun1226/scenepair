@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# 원본 DB를 남기고 백업을 복원한 별도 로컬 DB로 전환한다.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+command -v python3 >/dev/null
+umask 077
+compose=(docker compose)
+"${compose[@]}" up -d --wait postgres redis
+"${compose[@]}" build django
+inspect=$("${compose[@]}" run --rm --no-deps -T -e SENTRY_DSN= django python manage.py prepare_local_advertisers)
+if python3 -c 'import json,sys; sys.exit(not json.loads(sys.argv[1])["ready"])' "$inspect"; then
+    echo '이미 광고주 구조로 전환된 DB입니다. just up으로 시작하세요.'
+    exit 0
+fi
+python3 -c 'import json,sys; p=json.loads(sys.argv[1]); sys.exit(bool(p["blockers"]))' "$inspect" || {
+    echo 'QA 외 기록이 있어 자동 전환을 중단했습니다. DB와 설정은 유지됩니다.' >&2
+    exit 1
+}
+source_db=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["database"])' "$inspect")
+upgrade_stamp=$(date -u +%Y%m%d%H%M%S)
+target_db="${source_db:0:30}_advertisers_$upgrade_stamp"
+backup_dir="$PWD/.local-backups/advertiser-$upgrade_stamp"
+mkdir -p "$backup_dir"
+chmod 700 "$PWD/.local-backups" "$backup_dir"
+"${compose[@]}" stop django youtube-worker matching-worker
+"${compose[@]}" run --rm --no-deps -T -e SENTRY_DSN= django python manage.py advertiser_schema > "$backup_dir/before.json"
+cp .env "$backup_dir/development.env.before"
+"${compose[@]}" exec -T -e PORTURUN_UPGRADE_SOURCE="$source_db" postgres \
+    sh -c 'pg_dump --format=custom --no-owner --no-acl -U "$POSTGRES_USER" -d "$PORTURUN_UPGRADE_SOURCE"' > "$backup_dir/database.dump"
+"${compose[@]}" exec -T postgres pg_restore --list < "$backup_dir/database.dump" > "$backup_dir/restore-list.txt"
+"${compose[@]}" exec -T -e PORTURUN_UPGRADE_TARGET="$target_db" postgres \
+    sh -c 'createdb -U "$POSTGRES_USER" -T template0 "$PORTURUN_UPGRADE_TARGET"'
+"${compose[@]}" exec -T -e PORTURUN_UPGRADE_TARGET="$target_db" postgres \
+    sh -c 'pg_restore --exit-on-error --single-transaction --no-owner --no-acl -U "$POSTGRES_USER" -d "$PORTURUN_UPGRADE_TARGET"' < "$backup_dir/database.dump"
+"${compose[@]}" run --rm --no-deps -T -e SENTRY_DSN= \
+    -v "$backup_dir:/upgrade-backup:ro" django \
+    python manage.py prepare_local_advertisers --apply --target-database "$target_db" \
+    --baseline /upgrade-backup/before.json > "$backup_dir/after.json"
+# 원본은 그대로 두며, 복원과 모든 보존 검사가 성공한 경우에만 연결을 바꾼다.
+python3 - "$target_db" "$backup_dir" <<'PY'
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+target, backup_dir = sys.argv[1:]
+env_path = Path(".env")
+original = env_path.read_text()
+pattern = re.compile(r"^\s*(?:export\s+)?POSTGRES_DB\s*=.*$", re.MULTILINE)
+updated = pattern.sub(f"POSTGRES_DB={target}", original)
+if not pattern.search(original):
+    updated = original.rstrip("\n") + f"\nPOSTGRES_DB={target}\n"
+with tempfile.NamedTemporaryFile(mode="w", dir=".", prefix=".env.local-upgrade-", delete=False) as handle:
+    handle.write(updated)
+    temporary = handle.name
+os.chmod(temporary, 0o600)
+os.replace(temporary, env_path)
+Path(backup_dir, "COMPLETE.json").write_text(json.dumps({"target_database": target, "original_preserved": True}))
+PY
+echo "로컬 DB 전환 완료: 원본 DB 유지, 복원·계정·채널·단가 보존 검사 통과"
+echo "백업: $backup_dir"
+echo 'just up으로 서비스를 시작하세요.'

@@ -3,6 +3,7 @@
 import hashlib
 import json
 
+from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
@@ -70,6 +71,20 @@ class Command(BaseCommand):
 
         preserve = {}
         for model, fields in [
+            (
+                get_user_model(),
+                [
+                    "id",
+                    "username",
+                    "email",
+                    "password",
+                    "is_active",
+                    "is_staff",
+                    "is_superuser",
+                    "date_joined",
+                    "last_login",
+                ],
+            ),
             (
                 BusinessAccount,
                 ["id", "user_id", "status", "directory_registered_at", "consented_at"],
