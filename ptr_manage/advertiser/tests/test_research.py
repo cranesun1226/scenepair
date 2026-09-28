@@ -3,7 +3,7 @@ import json
 import socket
 import zipfile
 from datetime import timedelta
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import httpx
 import pytest
@@ -250,6 +250,30 @@ def test_private_and_disallowed_urls(url, monkeypatch):
         public_target(url)
 
 
+def test_bundle_splits_before_admin_entry_limit(tmp_path):
+    store = Store(tmp_path)
+    run = store.new_run(utcnow(), utcnow(), tmp_path / "exports")
+    candidates, proposed, logos = [], [], {}
+    for index in range(1000):
+        candidate = record("나이키의 유료광고", True)
+        candidate["video_id"] = f"{index:011}"
+        candidate["url"] = "https://www.youtube.com/watch?v=" + candidate["video_id"]
+        candidates.append(candidate)
+        for brand in range(6):
+            row = suggestions(candidate, True)[0]
+            name = f"logos/{index:08}-{brand:04}-0000-0000-000000000000.webp"
+            row["id"] = name.removeprefix("logos/").removesuffix(".webp")
+            row["brand"] = f"브랜드{brand}"
+            row["logo"] = {"file": name}
+            proposed.append(row)
+            logos[name] = b"synthetic-image"
+    paths = export_bundle(store, run, candidates, proposed, logos)
+    assert len(paths) == 2
+    for path in paths:
+        with zipfile.ZipFile(path) as archive:
+            assert len(archive.infolist()) <= 5003
+
+
 def test_redirect_rebinding_and_response_size(monkeypatch):
     def dns(host, *args, **kw):
         return [
@@ -361,3 +385,21 @@ def test_missing_search_credentials_and_ambiguous_domains():
     research.search = lambda brand: ["https://one.example/", "https://two.example/"]
     result, logo = research.investigate(suggestion)
     assert result["status"] == "NEEDS_COMPANY" and logo is None
+
+
+def test_naver_budget_and_auth_error_stop_further_requests(monkeypatch):
+    research = CompanyResearch("synthetic-id", "synthetic-secret", http=Mock())
+    research.search_calls = 1000
+    assert research.search("브랜드") == []
+    assert research.errors == ["naver_budget_exhausted"]
+    research.search_calls = 0
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.get.return_value = httpx.Response(
+        403, request=httpx.Request("GET", "https://openapi.naver.com/")
+    )
+    monkeypatch.setattr("company_research.httpx.Client", lambda **kw: client)
+    assert research.search("브랜드") == []
+    assert research.search("다른 브랜드") == []
+    assert client.get.call_count == 1
+    assert research.search_disabled_reason == "naver_auth_failed"

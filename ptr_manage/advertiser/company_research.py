@@ -153,6 +153,7 @@ class CompanyResearch:
         self.browser, self.http = browser, http or PublicHTTP()
         self.search_calls = 0
         self.errors = []
+        self.search_disabled_reason = ""
 
     def pause(self, delay):
         if self.http.deadline and time.monotonic() + delay >= self.http.deadline:
@@ -160,12 +161,16 @@ class CompanyResearch:
         time.sleep(delay)
 
     def search(self, brand):
+        if self.search_disabled_reason:
+            self.errors.append(self.search_disabled_reason)
+            return []
         if not self.client_id or not self.client_secret:
             self.errors.append("naver_not_configured")
             return []
         urls = []
         for suffix in ["공식", "회사", "제휴 문의"]:
             if self.search_calls >= 1000:
+                self.errors.append("naver_budget_exhausted")
                 break
             try:
                 with httpx.Client(timeout=15, trust_env=False) as client:
@@ -208,6 +213,14 @@ class CompanyResearch:
                         except ValueError:
                             delay = 2**attempt
                         self.pause(delay)
+                    if response.status_code in {401, 403, 429}:
+                        self.search_disabled_reason = (
+                            "naver_auth_failed"
+                            if response.status_code in {401, 403}
+                            else "naver_throttled"
+                        )
+                        self.errors.append(self.search_disabled_reason)
+                        break
                     response.raise_for_status()
                     urls.extend(
                         item["link"]

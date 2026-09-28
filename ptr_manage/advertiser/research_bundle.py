@@ -18,7 +18,7 @@ def export_bundle(store, run, candidates, suggestions, logos=None):
     grouped = {}
     for row in suggestions:
         grouped.setdefault(row["video_id"], []).append(row)
-    chunks, current, total = [], [], 0
+    chunks, current, total, suggestion_count = [], [], 0, 0
     for candidate in candidates:
         related = grouped.get(candidate["video_id"], [])
         size = len(json.dumps(candidate, ensure_ascii=False).encode()) + sum(
@@ -28,11 +28,16 @@ def export_bundle(store, run, candidates, suggestions, logos=None):
         )
         if size > 7 * 1024 * 1024:
             raise ValueError("영상 한 건의 조사 결과가 너무 큽니다.")
-        if current and (total + size > 7 * 1024 * 1024 or len(current) >= 1000):
+        if current and (
+            total + size > 7 * 1024 * 1024
+            or len(current) >= 1000
+            or suggestion_count + len(related) > 5000
+        ):
             chunks.append(current)
-            current, total = [], 0
+            current, total, suggestion_count = [], 0, 0
         current.append(candidate)
         total += size
+        suggestion_count += len(related)
     chunks.append(current)
     targets = []
     for index, chunk in enumerate(chunks, 1):
