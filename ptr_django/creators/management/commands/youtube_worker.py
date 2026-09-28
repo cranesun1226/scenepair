@@ -4,6 +4,7 @@ import time
 
 from django.core.management.base import BaseCommand
 
+from config.worker_progress import completed_cycle
 from creators.sync import tick
 
 
@@ -16,6 +17,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         while True:
             worked = tick()
+            completed_cycle()
             if options["once"]:
                 return
             if not worked:

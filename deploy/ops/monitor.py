@@ -1,6 +1,7 @@
 """External, bounded probes with state-change alerts. No URL queries or response bodies in logs."""
 
 import json
+import math
 import os
 import time
 import urllib.request
@@ -42,7 +43,7 @@ def read_json(client, bucket, key):
 
 def fresh(value, name, now, maximum):
     stamp = value.get(name, 0)
-    return isinstance(stamp, (int, float)) and 0 <= now - stamp <= maximum
+    return type(stamp) in (int, float) and math.isfinite(stamp) and stamp > 0 and 0 <= now - stamp <= maximum
 
 
 def issues(host, backup, results, now):
@@ -56,6 +57,13 @@ def issues(host, backup, results, now):
         required = ("caddy", "postgres", "redis", "django", "next", "gateway", "youtube-worker", "matching-worker")
         if any(host.get("services", {}).get(name) is not True for name in required):
             found.append("container_unhealthy")
+        for name in ("youtube-worker", "matching-worker"):
+            progress = host.get("worker_progress", {}).get(name, {})
+            # New containers may be working their first (bounded) batch. Old
+            # completion times and restart loops never receive renewed grace.
+            starting = progress.get("completed_at") == 0 and fresh(progress, "created_at", now, 30 * 60)
+            if not starting and not fresh(progress, "completed_at", now, 30 * 60):
+                found.append(name.replace("-", "_") + "_stalled")
         if host.get("memory_available_pct", 0) < 10:
             found.append("memory_low")
         if host.get("disk_free_pct", 0) < 15:
@@ -69,16 +77,16 @@ def issues(host, backup, results, now):
 
 def transition(previous, current, now):
     """Require two samples for failure, immediate recovery, then remind every 12 hours."""
-    pending = previous.get("pending", [])
-    count = previous.get("count", 0) + 1 if pending == current else 1
-    active = previous.get("active", [])
+    # Count each issue independently. A flapping endpoint must not keep resetting
+    # confirmation of a persistently stalled worker. Read old state on first rollout.
+    prior_counts = previous.get("counts", {code: previous.get("count", 0)
+                                          for code in previous.get("pending", [])})
+    counts = {code: min(prior_counts.get(code, 0) + 1, 3) for code in current}
+    prior_active = previous.get("active", [])
+    active = sorted(code for code in current if counts[code] >= 2 or code in prior_active)
     notified_at = previous.get("notified_at", 0)
-    notify = False
-    if not current and active:
-        active, notify = [], True
-    elif current and count >= 2 and (active != current or now - notified_at >= 12 * 3600):
-        active, notify = current, True
-    return {"pending": current, "count": min(count, 3), "active": active,
+    notify = active != prior_active or bool(active and now - notified_at >= 12 * 3600)
+    return {"pending": current, "counts": counts, "active": active,
             "notified_at": now if notify else notified_at}, notify
 
 
@@ -95,8 +103,8 @@ def handler(event, context):
     updated, notify = transition(previous, current, now)
     if notify:
         sns = boto3.client("sns", config=SDK_CONFIG)
-        sns.publish(TopicArn=os.environ["ALERT_TOPIC"], Subject="Porturun 운영 경보" if current else "Porturun 정상 복구",
-                    Message=json.dumps({"service": "porturun", "issues": current, "at": now}, ensure_ascii=False))
+        sns.publish(TopicArn=os.environ["ALERT_TOPIC"], Subject="Porturun 운영 경보" if updated["active"] else "Porturun 정상 복구",
+                    Message=json.dumps({"service": "porturun", "issues": updated["active"], "at": now}, ensure_ascii=False))
     s3.put_object(Bucket=bucket, Key="monitor/state.json", Body=json.dumps(updated).encode(),
                   ContentType="application/json", ServerSideEncryption="AES256")
     print(json.dumps({"issue_count": len(current), "notified": notify}))
