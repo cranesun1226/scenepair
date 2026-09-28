@@ -902,6 +902,13 @@ def room_state(offer, user, side, after=0, before=0):
     )
     peer = RoomReadCursor.objects.filter(offer=offer, user_id=peer_id).first()
     blocked = send_block_reason(offer, side)
+    # 채팅 자체는 무료로 이어가되 최신 분석은 응답 직렬화 직전에 마스킹한다.
+    publication = publication_data(getattr(offer, "publication", None))
+    if publication and side == "business":
+        from billing.access import has_access
+        if not offer.business or not has_access(offer.business, offer.channel_id):
+            publication["metrics"] = {}
+            publication["metrics_at"] = None
     return {
         "last_read": cursor.last_read_id if cursor else 0,
         "peer_last_read": peer.last_read_id if peer else 0,
@@ -923,6 +930,6 @@ def room_state(offer, user, side, after=0, before=0):
                 "kind", "version"
             )
         ],
-        "publication": publication_data(getattr(offer, "publication", None)),
+        "publication": publication,
         "settlement": settlement_data(getattr(offer, "settlement", None)),
     }

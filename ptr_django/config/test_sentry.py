@@ -15,6 +15,16 @@ from config.sentry import (
 
 
 class ScrubEventTests(SimpleTestCase):
+    def test_payment_keys_bodies_and_http_span_urls_are_redacted(self):
+        event = scrub_event({
+            "request": {"data": {"payment_key": "private-key"}},
+            "spans": [{"data": {"http.url": "https://api.tosspayments.com/v1/payments/private-key/cancel?token=private-token"}}],
+            "exception": {"values": [{"value": "GET https://api.tosspayments.com/v1/payments/private-key"}]},
+        })
+        self.assertNotIn("private-key", str(event))
+        self.assertNotIn("private-token", str(event))
+        self.assertEqual(event["request"]["data"], "[REDACTED]")
+
     def test_request_query_and_headers_are_redacted(self):
         event = scrub_event(
             {

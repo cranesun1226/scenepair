@@ -18,6 +18,8 @@ from . import google
 from .models import (
     Channel,
     CreatorProfile,
+    DiscoveryAudience,
+    DiscoveryMetric,
     MetricSnapshot,
     OAuthAttempt,
     OAuthGrant,
@@ -441,6 +443,21 @@ class MetricSnapshotAdmin(ReadOnlyAdmin):
     @admin.display(description="지표 payload")
     def payload_pretty(self, obj):
         return pretty_json(obj.payload)
+
+
+@admin.register(DiscoveryMetric)
+class DiscoveryMetricAdmin(ReadOnlyAdmin):
+    list_display = ["channel", "content_type", "sample_count", "view_sum", "collected_at", "audience_available", "audience_at"]
+    list_filter = ["content_type", "audience_available"]
+    list_select_related = ["channel"]
+    readonly_fields = tuple(f.name for f in DiscoveryMetric._meta.fields)
+
+
+@admin.register(DiscoveryAudience)
+class DiscoveryAudienceAdmin(ReadOnlyAdmin):
+    list_display = ["metric", "age_group", "gender", "percentage"]
+    list_select_related = ["metric__channel"]
+    readonly_fields = tuple(f.name for f in DiscoveryAudience._meta.fields)
 
 
 @admin.register(SyncJob)

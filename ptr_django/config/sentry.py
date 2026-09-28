@@ -28,12 +28,14 @@ _SENSITIVE_PARAMS = (
     "id_token",
     "client_secret",
     "password",
+    "paymentKey", "payment_key", "orderId", "client_key", "secret_key",
 )
 _SENSITIVE_PARAM_RE = re.compile(
     r"([?&#](?:" + "|".join(_SENSITIVE_PARAMS) + r")=)[^&#\s\"']*",
     re.IGNORECASE,
 )
 _QUERY_RE = re.compile(r"\?[^#\s]*")
+_PAYMENT_PATH_RE = re.compile(r"(api\.tosspayments\.com/v1/payments/)(?!orders/|confirm(?:[/?\s]|$))[^/?#\s]+")
 # `#section` 같은 앵커는 살리고 `#access_token=...` 같은 토큰 프래그먼트만 지운다.
 _FRAGMENT_TOKEN_RE = re.compile(r"#[^#\s]*=[^#\s]*")
 
@@ -42,7 +44,8 @@ def strip_query(value):
     """URL에서 쿼리 문자열을 떼고 흔적만 남긴다."""
     if not isinstance(value, str):
         return value
-    stripped = _QUERY_RE.sub("?%s" % REDACTED, value, count=1)
+    stripped = _PAYMENT_PATH_RE.sub(r"\1" + REDACTED, value)
+    stripped = _QUERY_RE.sub("?%s" % REDACTED, stripped, count=1)
     return _FRAGMENT_TOKEN_RE.sub("#%s" % REDACTED, stripped, count=1)
 
 
@@ -50,7 +53,15 @@ def redact_sensitive_params(value):
     """예외 메시지 등에 섞인 민감 쿼리 파라미터 값을 지운다."""
     if not isinstance(value, str):
         return value
+    value = _PAYMENT_PATH_RE.sub(r"\1" + REDACTED, value)
     return _SENSITIVE_PARAM_RE.sub(r"\1%s" % REDACTED, value)
+
+
+def _scrub_url_data(data):
+    if isinstance(data, dict):
+        for key in ("url", "http.url", "url.full", "http.target"):
+            if isinstance(data.get(key), str):
+                data[key] = strip_query(data[key])
 
 
 def _scrub_headers(headers):
@@ -73,6 +84,8 @@ def _scrub_request(request):
         request["headers"] = _scrub_headers(request["headers"])
     if "cookies" in request:
         request["cookies"] = REDACTED
+    if "data" in request:
+        request["data"] = REDACTED
 
 
 def _scrub_exception_values(event):
@@ -100,8 +113,7 @@ def _scrub_breadcrumbs(event):
         if "message" in crumb:
             crumb["message"] = redact_sensitive_params(crumb["message"])
         data = crumb.get("data")
-        if isinstance(data, dict) and "url" in data:
-            data["url"] = strip_query(data["url"])
+        _scrub_url_data(data)
 
 
 def resolve_environment(raw, debug):
@@ -135,8 +147,7 @@ def _scrub_transaction(event):
         if isinstance(span.get("description"), str):
             span["description"] = strip_query(span["description"])
         data = span.get("data")
-        if isinstance(data, dict) and isinstance(data.get("url"), str):
-            data["url"] = strip_query(data["url"])
+        _scrub_url_data(data)
 
 
 def scrub_event(event, hint=None):
@@ -168,6 +179,7 @@ def build_options(*, dsn, environment, release, traces_sample_rate):
         send_default_pii=False,
         before_send=scrub_event,
         before_send_transaction=scrub_event,
+        include_local_variables=False,
         integrations=[
             DjangoIntegration(),
             LoggingIntegration(level=logging.INFO, event_level=logging.ERROR),

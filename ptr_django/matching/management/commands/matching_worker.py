@@ -4,6 +4,7 @@ import time
 
 from django.core.management.base import BaseCommand
 
+from billing.services import reconcile
 from config.worker_progress import completed_cycle
 from matching.services import (
     dispatch_notifications,
@@ -25,6 +26,7 @@ class Command(BaseCommand):
             dispatch_notifications()
             dispatch_slack_alerts()
             refresh_publications()
+            reconcile()
             completed_cycle()
             if options["once"]:
                 return

@@ -13,8 +13,15 @@ from django.utils import timezone
 
 from accounts.models import WithdrawalRecord
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
-from creators.models import Channel, CreatorProfile, MetricSnapshot, Video
-from matching.audience import CONSENT_VERSION, replace_audience_slices
+from creators.models import (
+    Channel,
+    CreatorProfile,
+    DiscoveryAudience,
+    DiscoveryMetric,
+    MetricSnapshot,
+    Video,
+)
+from matching.audience import current_consent_version, replace_audience_slices
 from matching.constants import PPL_TYPE_ORDER
 from matching.directory_services import ensure_business_advertiser, transition_entries
 from matching.models import (
@@ -64,6 +71,9 @@ class Command(BaseCommand):
         if not password or len(password) < 12:
             raise CommandError("QA_ACCOUNT_PASSWORD 환경 변수에 12자 이상 비밀번호를 설정하세요.")
         existing = get_user_model().objects.filter(username__in=USERS.values())
+        from billing.models import Wallet
+        if Wallet.objects.filter(business__user__in=existing).exists():
+            raise CommandError("과금 기록이 있는 QA 계정은 다시 시드할 수 없습니다. 별도의 임시 DB를 사용하세요.")
         for user in existing:
             withdrawn = user.email == "" and WithdrawalRecord.objects.filter(user=user).exists()
             if (
@@ -228,7 +238,7 @@ class Command(BaseCommand):
             available=True,
             consented_at=now,
             onboarded_at=now,
-            analytics_consent_version=CONSENT_VERSION,
+            analytics_consent_version=current_consent_version(),
             analytics_consented_at=now,
         )
         for index, ppl_type in enumerate(PPL_TYPE_ORDER):
@@ -317,6 +327,17 @@ class Command(BaseCommand):
         replace_audience_slices(
             channel.pk, {"status": "AVAILABLE", "rows": report_rows["demographics"]}, now
         )
+        if settings.ADVERTISER_MONETIZATION_ENABLED:
+            # 임시 QA DB용 가상 표본이다. 실제 YouTube 수집 결과로 사용하지 않는다.
+            from matching.audience import ADULT_AGES
+            for content_type, views in [("SHORTS", 24000), ("VIDEO_ON_DEMAND", 37000)]:
+                metric = DiscoveryMetric.objects.create(channel=channel, content_type=content_type,
+                    view_sum=views, sample_count=2, generation=channel.data_generation,
+                    collected_at=now, audience_at=now, audience_available=True)
+                values = {("age25-34", "female"): 34.5, ("age35-44", "male"): 20.1}
+                DiscoveryAudience.objects.bulk_create([DiscoveryAudience(metric=metric, age_group=age,
+                    gender=gender, percentage=values.get((age, gender), 0))
+                    for age in ADULT_AGES for gender in ("female", "male")])
         return channel
 
     def _offer(self, advertiser, channel, status, source, now, progress="NONE", title="QA 협업"):
