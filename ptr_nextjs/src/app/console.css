@@ -199,6 +199,7 @@
   .console-sidebar { overflow-y: auto; overscroll-behavior: contain; }
   .console-panel-scroll { flex: none; overflow: visible; }
   .console-sidebar .chat-search { position: static; }
+  .console-account { position: sticky; bottom: 0; flex-shrink: 0; background: var(--console-sidebar-bg); }
 }
 
 .console-menu {

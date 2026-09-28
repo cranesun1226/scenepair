@@ -95,6 +95,8 @@ test("인증·첫 조건 등록·광고주 대기의 하단 계정과 펼침 제
         await gatePage.goto(gate === "waitlist" ? businessUrl : creatorUrl);
         const summary = gatePage.getByRole("button", { name: "계정 관리", exact: true });
         await expect(summary).toBeVisible();
+        if (gate === "onboarding") await expect(gatePage.locator(".matching-form")).toBeVisible();
+        await gatePage.evaluate(() => document.fonts.ready);
         await summary.scrollIntoViewIfNeeded();
         await centered(summary);
         const before = await summary.boundingBox();
