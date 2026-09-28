@@ -1,17 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "./qa";
 
-test("advertiser compares PPL rows and follows the YouTube link", async ({ page }) => {
+test("advertiser compares one row per channel and follows the YouTube link", async ({ page }) => {
   await businessLogin(page);
   await page.getByRole("navigation", { name: "광고주 메뉴" }).getByRole("button", { name: "탐색" }).click();
   const search = page.getByRole("search", { name: "검색 조건" });
   await search.getByPlaceholder("채널명 검색").fill("QA 라이프 채널");
   await search.getByRole("button", { name: "검색" }).click();
   const rows = page.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".discovery-row");
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(1);
   const row = rows.first();
-  await expect(row).toContainText("브랜디드 PPL");
-  await expect(row).toContainText("참고 CPV");
+  await expect(row).toContainText("대표 확정가");
+  await expect(row).toContainText("CPV");
   await expect(row.getByRole("link", { name: /QA 라이프 채널/ })).toHaveAttribute("href", /youtube\.com\/channel\//);
   await expect(row.getByRole("link", { name: /QA 라이프 채널/ })).toHaveAttribute("target", "_blank");
   await expect(row.getByRole("button", { name: "대화 이어가기" })).toBeVisible();

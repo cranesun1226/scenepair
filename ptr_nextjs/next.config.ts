@@ -47,6 +47,13 @@ const config: NextConfig = {
       },
       // 재설정 토큰이 주소에 실리므로 저장하지 않는다.
       {
+        source: "/payments/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+      {
         source: "/reset-password",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },

@@ -19,6 +19,7 @@ import dynamic from "next/dynamic";
 import { ChatMain, ChatPanelList, useChatWorkspace, useThreadId } from "./collaboration-workspace";
 // 기본 탭이 아닌 무거운 패널·모달은 별도 청크로 나눠 초기 JS를 줄인다.
 const CreatorChannelList = dynamic(() => import("./creator-channel-list").then(module => module.CreatorChannelList), { loading: CreatorDiscoveryLoading });
+const CreditWalletPanel = dynamic(() => import("./credit-wallet").then(module => module.CreditWalletPanel));
 import { ConsolePanelLoading, CreatorDiscoveryLoading } from "./console-loading";
 import { Badge, LoadingBlock, LegalNotice, SectionHeader } from "./ui";
 
@@ -225,6 +226,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
     {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? business?.verified ? <ConsolePanelLoading side="business" tab={displayTab} /> : <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onRefresh={reload} onLogout={() => { void logout(); }} /> : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
       {displayTab === "workspace" ? <ChatMain side="business" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} onProfile={() => setTab("company")} onDiscover={() => setTab("creators")} /> : null}
       {displayTab === "creators" ? <CreatorChannelList csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
+      {displayTab === "credits" ? <CreditWalletPanel csrf={session.csrf_token} /> : null}
       {displayTab === "company" && business ? <div className="business-channel-view">
         <section className="channel-summary business-summary">
           <div className="identity-summary"><IdentityAvatar src={business.logo_url} name={business.name} company /><div><h2>{business.name}</h2><p className="channel-meta"><Badge tone="success">{business.status_label}</Badge></p></div></div>

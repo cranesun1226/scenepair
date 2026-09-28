@@ -10,7 +10,7 @@ test("양 역할의 기본 탭은 채팅이다", () => {
 
 test("기존 서비스 탭이 사이드바에 빠짐없이 담긴다", () => {
   assert.deepEqual(consoleTabKeys("creator"), ["workspace", "market", "channel", "settings"]);
-  assert.deepEqual(consoleTabKeys("business"), ["workspace", "creators", "company", "settings"]);
+  assert.deepEqual(consoleTabKeys("business"), ["workspace", "creators", "company", "credits", "settings"]);
 });
 
 test("섹션 안에서 탭 키가 중복되지 않는다", () => {
@@ -44,7 +44,7 @@ test("레거시 의뢰 키는 사이드바 없이 URL로만 허용된다", () =>
 
 test("양 역할의 섹션은 메인·설정으로 나뉜다", () => {
   assert.deepEqual(CONSOLE_NAV["creator"].map(section => section.items.length), [3, 1]);
-  assert.deepEqual(CONSOLE_NAV["business"].map(section => section.items.length), [3, 1]);
+  assert.deepEqual(CONSOLE_NAV["business"].map(section => section.items.length), [4, 1]);
 });
 
 
