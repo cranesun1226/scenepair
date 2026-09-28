@@ -217,6 +217,8 @@ def require_console_access(user, side):
 
 
 def business_data(business):
+    from billing.models import PaymentOrder
+
     from .logos import logo_url
 
     entry = getattr(business, "directory_entry", None)
@@ -238,6 +240,7 @@ def business_data(business):
         "verified": business.verified,
         "review_note": business.review_note,
         "needs_onboarding": business.verified and business.started_at is None,
+        "has_credit_history": PaymentOrder.objects.filter(wallet__business=business).exists(),
     }
 
 

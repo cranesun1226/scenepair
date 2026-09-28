@@ -1,6 +1,6 @@
 from django.contrib import admin, messages
 
-from config.admin_mixins import OperationsAdmin, ReadOnlyAdmin
+from config.admin_mixins import ConfirmActionMixin, OperationsAdmin, ReadOnlyAdmin
 from matching.models import OperationLog
 
 from .audit import audit_wallet
@@ -18,7 +18,7 @@ from .models import (
 from .services import process_refund, recover_order
 
 
-class FinancialAdmin(OperationsAdmin):
+class FinancialAdmin(ConfirmActionMixin, OperationsAdmin):
     """금융 상태는 입력 폼으로 수정하지 않고 감사되는 복구 동작만 허용한다."""
     exclude = ()
 
@@ -48,6 +48,11 @@ class PaymentOrderAdmin(FinancialAdmin):
 
     @admin.action(description="토스 조회로 결제 상태 복구", permissions=["change"])
     def reconcile_orders(self, request, queryset):
+        confirmation = self.confirm_action(request, queryset, action_name="reconcile_orders",
+            title="선택한 결제 상태를 복구할까요?", message="서버가 토스의 실제 결제를 조회하고 검증한 뒤 충전 상태를 반영합니다.",
+            confirm_label="결제 조회·복구")
+        if confirmation is not None:
+            return confirmation
         for order in queryset[:50]:
             recover_order(order.pk)
             OperationLog.objects.create(actor=request.user, action="크레딧 결제 복구", reason=str(order.pk))
@@ -62,6 +67,11 @@ class RefundAdmin(FinancialAdmin):
 
     @admin.action(description="토스 조회·멱등 취소로 환불 복구", permissions=["change"])
     def reconcile_refunds(self, request, queryset):
+        confirmation = self.confirm_action(request, queryset, action_name="reconcile_refunds",
+            title="선택한 환불을 복구할까요?", message="이미 신청한 환불을 조회하고 같은 요청 키로 취소를 재시도합니다. 확정 결과만 원장에 반영합니다.",
+            confirm_label="환불 조회·복구")
+        if confirmation is not None:
+            return confirmation
         for refund in queryset[:50]:
             process_refund(refund.pk)
             OperationLog.objects.create(actor=request.user, action="크레딧 환불 복구", reason=str(refund.pk))

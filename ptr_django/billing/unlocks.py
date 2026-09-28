@@ -8,9 +8,9 @@ from django.utils import timezone
 from creators.models import Channel
 from matching.paid_discovery import candidate_page, metric_status
 
-from .access import access_data, access_map, require_writes, wallet_for
+from .access import access_data, access_map, locked_wallet_for, require_writes
 from .errors import BillingError
-from .models import ChannelAccess, CreditAllocation, CreditEntry, PaymentOrder, UnlockQuote, Wallet
+from .models import ChannelAccess, CreditAllocation, CreditEntry, PaymentOrder, UnlockQuote
 from .services import available, entry, request_key
 
 
@@ -69,7 +69,7 @@ def selection(user, filters, mode, ids=None):
 def make_quote(business, user, data):
     require_writes()
     key = request_key(data.get("client_key"))
-    wallet = Wallet.objects.select_for_update().get(pk=wallet_for(business).pk)
+    wallet = locked_wallet_for(business)
     available(wallet)
     filters, mode = data.get("filters", {}), data.get("mode")
     old = UnlockQuote.objects.filter(wallet=wallet, client_key=key).first()
@@ -96,7 +96,7 @@ def make_quote(business, user, data):
 def confirm_quote(business, user, quote_id):
     require_writes()
     quote = UnlockQuote.objects.get(pk=quote_id, wallet__business=business)
-    wallet = Wallet.objects.select_for_update().get(pk=quote.wallet_id)
+    wallet = locked_wallet_for(business)
     quote = UnlockQuote.objects.select_for_update().get(pk=quote.pk)
     if quote.consumed_at:
         return quote.result

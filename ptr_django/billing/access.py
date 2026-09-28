@@ -1,4 +1,6 @@
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from .errors import BillingError
@@ -39,6 +41,15 @@ def require_writes():
 
 def wallet_for(business):
     return Wallet.objects.get_or_create(business=business)[0]
+
+
+def locked_wallet_for(business):
+    # 탈퇴도 사용자 행을 먼저 잠근다. 인증 시점의 객체가 오래됐더라도
+    # 탈퇴 확인과 신규 결제·사용 사이에 금융 기록을 만들지 못하게 한다.
+    owner = get_user_model().objects.select_for_update().get(pk=business.user_id)
+    if not owner.is_active:
+        raise ValidationError("활성 광고주 계정이 필요합니다.")
+    return Wallet.objects.select_for_update().get(pk=wallet_for(business).pk)
 
 
 def mask_metrics(item, access):

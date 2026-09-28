@@ -41,16 +41,20 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
   const quoteFilters = Object.fromEntries([...new Set([...params.keys()])].filter(key => !["limit", "offset"].includes(key)).map(key => [key, params.getAll(key)]));
   const selectionKey = JSON.stringify(quoteFilters);
   const previousKey = useRef(selectionKey);
+  const restored = useRef(false);
   useEffect(() => {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(STORAGE) || "null");
-      if (saved?.filters === selectionKey && Array.isArray(saved.ids)) setSelected(saved.ids);
-    } catch {}
+    if (!restored.current) {
+      restored.current = true;
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(STORAGE) || "null");
+        if (saved?.filters === selectionKey && Array.isArray(saved.ids)) setSelected(saved.ids.filter((id: unknown): id is string => typeof id === "string"));
+      } catch {}
+    }
     void walletApi().then(setWallet).catch(() => {});
   }, []);
   useEffect(() => {
     if (previousKey.current !== selectionKey) { previousKey.current = selectionKey; setSelected([]); }
-    sessionStorage.setItem(STORAGE, JSON.stringify({ filters: selectionKey, ids: selected, returnUrl: location.pathname + location.search }));
+    try { sessionStorage.setItem(STORAGE, JSON.stringify({ filters: selectionKey, ids: selected, returnUrl: location.pathname + location.search })); } catch {}
   }, [selectionKey, selected]);
   useEffect(() => setKeyword(filters.keyword), [filters.keyword]);
   useEffect(() => {
@@ -67,7 +71,7 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
     if (!expiries.length) return;
     const timer = setTimeout(() => {
       setRows(current => current.map(row => row.access?.state === "ACTIVE" && Date.parse(row.access.expires_at!) <= Date.now()
-        ? { ...row, access: { ...row.access, state: "EXPIRED" }, cpv: null, target_cpv: null, target_share: null, avg_views: null, prices: row.prices?.map(p => ({ ...p, cpv: null })) } : row));
+        ? { ...row, access: { ...row.access, state: "EXPIRED" }, cpv: null, target_cpv: null, target_share: null, avg_views: null, prices: row.prices?.map(p => ({ ...p, cpv: null, target_cpv: null })) } : row));
       setExpanded(""); setRetry(v => v + 1);
     }, Math.min(2147483647, Math.max(0, Math.min(...expiries) - Date.now())));
     return () => clearTimeout(timer);
@@ -122,6 +126,6 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
       {!loading && !error && !rows.length ? <EmptyState title="조건에 맞는 인플루언서가 없습니다" actions={<button className="button quiet" onClick={reset}>검색 조건 초기화</button>} /> : null}
     </div>
     <DiscoveryPagination page={filters.page} total={total} loading={loading} onPage={goPage} />
-    {unlock ? <UnlockDialog csrf={csrf} selection={unlock} onClose={() => setUnlock(undefined)} onUnlocked={() => { setUnlock(undefined); setRetry(v => v + 1); void walletApi().then(setWallet); }} /> : null}
+    {unlock ? <UnlockDialog csrf={csrf} selection={unlock} onClose={() => setUnlock(undefined)} onUnlocked={() => { setUnlock(undefined); setRetry(v => v + 1); void walletApi().then(setWallet).catch(() => {}); }} /> : null}
   </section>;
 }

@@ -217,13 +217,20 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
 
 
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
+  const gatedContent = business && (displayTab === "credits" && business.has_credit_history ? <>
+    <CreditWalletPanel csrf={session.csrf_token} />
+    <button className="button quiet" onClick={() => selectNavigation("company")}>광고주 확인으로 돌아가기</button>
+  </> : <>
+    <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onRefresh={reload} onLogout={() => { void logout(); }} />
+    {business.has_credit_history ? <button className="button quiet" onClick={() => selectNavigation("credits")}>기존 크레딧 내역·환불</button> : null}
+  </>);
   return <AppShell mobileHeader={displayTab === "workspace" && threadId ? false : undefined} mainHomeUrl={mainHomeUrl} alert={error} status={success} chrome={session.user && !gated && !welcoming ? {
     role: "business", userName: session.user.name, identityName: business?.name || undefined, avatarUrl: business?.logo_url || undefined, busy,
     onLogout: () => { void logout(); },
     navigation: { value: displayTab, onChange: selectNavigation },
   } : undefined} panel={workspaceReady ? <ChatPanelList workspace={chatWorkspace} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
-    {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? business?.verified ? <ConsolePanelLoading side="business" tab={displayTab} /> : <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onRefresh={reload} onLogout={() => { void logout(); }} /> : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
+    {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? business?.verified ? <ConsolePanelLoading side="business" tab={displayTab} /> : <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? gatedContent : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
       {displayTab === "workspace" ? <ChatMain side="business" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} onProfile={() => setTab("company")} onDiscover={() => setTab("creators")} /> : null}
       {displayTab === "creators" ? <CreatorChannelList csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "credits" ? <CreditWalletPanel csrf={session.csrf_token} /> : null}

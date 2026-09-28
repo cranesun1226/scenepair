@@ -1,12 +1,13 @@
 import base64
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import close_old_connections, connection
+from django.db import close_old_connections, connection, transaction
 from django.http import QueryDict
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
@@ -262,6 +263,37 @@ class BillingConcurrencyTests(TransactionTestCase):
         self.wallet.refresh_from_db()
         self.assertEqual(self.wallet.balance, 9)
         self.assertEqual(ChannelAccess.objects.count(), 1)
+
+    def test_order_creation_waits_for_withdrawal_and_rechecks_active_owner(self):
+        from threading import Event
+
+        from accounts.services import withdraw_user
+
+        if connection.vendor != "postgresql":
+            self.skipTest("실제 행 잠금은 PostgreSQL에서 검증한다.")
+        started = Event()
+
+        def create_after_authentication():
+            close_old_connections()
+            try:
+                started.set()
+                create_order(self.business, {"quantity": 1, "client_key": str(uuid.uuid4())})
+                return "created"
+            except ValidationError:
+                return "blocked"
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                get_user_model().objects.select_for_update().get(pk=self.user.pk)
+                future = pool.submit(create_after_authentication)
+                self.assertTrue(started.wait(timeout=5))
+                with self.assertRaises(FutureTimeout):
+                    future.result(timeout=0.2)
+                withdraw_user(self.user.pk)
+            self.assertEqual(future.result(timeout=5), "blocked")
+        self.assertFalse(PaymentOrder.objects.exists())
 
     def test_refund_and_spend_compete_without_negative_balance(self):
         if connection.vendor != "postgresql":

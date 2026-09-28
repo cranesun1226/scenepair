@@ -311,8 +311,9 @@ def directory(request, detail_id=None, legacy=False):
                 {"youtube_id": v.youtube_id, "title": v.metadata.get("title"), "view_count": v.metadata.get("view_count"), "published_at": v.metadata.get("published_at")}
                 for v in channel.videos.order_by("-metadata__published_at")[:8]
             ] if access["state"] in {"ACTIVE", "FREE"} and channel.status == "CONNECTED" and audience_ready(channel) else []
-            if access["state"] in {"ACTIVE", "FREE"} and price._metric_id:
+            if access["state"] in {"ACTIVE", "FREE"} and audience_ready(channel) and price._metric_id:
                 payload["type_audience"] = [{"ageGroup": a.age_group, "gender": a.gender, "viewerPercentage": float(a.percentage)} for a in DiscoveryAudience.objects.filter(metric_id=price._metric_id, metric__audience_available=True, metric__audience_at__gt=timezone.now() - timedelta(days=30)).order_by("age_group", "gender")]
+                payload["type_audience_at"] = price._collected_at
         items.append(mask_metrics(payload, access))
     if detail_id:
         return JsonResponse({"creator": items[0]})

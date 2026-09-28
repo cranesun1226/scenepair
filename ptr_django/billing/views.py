@@ -9,6 +9,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
+from matching.models import BusinessAccount
 from matching.views import body, require_verified_business, surface_api
 
 from .access import wallet_for
@@ -30,10 +31,17 @@ def refund_data(refund):
         "created_at": refund.created_at, "completed_at": refund.completed_at}
 
 
+def billing_owner(user):
+    # 광고주 승인은 신규 구매·해제의 조건이다. 승인 상태가 바뀌어도
+    # 로그인한 소유자는 기존 충전금 조회·승인 복구·환불을 할 수 있다.
+    return BusinessAccount.objects.get(user=user)
+
+
 @surface_api("business")
 @require_GET
 def wallet_view(request):
-    wallet = wallet_for(require_verified_business(request.user))
+    business = billing_owner(request.user)
+    wallet = wallet_for(business)
     from matching.discovery import parse_optional_int
     offset = parse_optional_int(request.GET.get("offset"), "내역 시작 위치") or 0
     if offset > 1000000000:
@@ -45,9 +53,9 @@ def wallet_view(request):
         "customer_key": str(wallet.pk),
         "review_required": wallet.review_required,
         "enabled": settings.ADVERTISER_MONETIZATION_ENABLED,
-        "writes_enabled": settings.PAYMENTS_WRITE_ENABLED,
+        "writes_enabled": settings.PAYMENTS_WRITE_ENABLED and business.verified,
         "payment_mode": settings.TOSS_MODE,
-        "client_key": settings.TOSS_CLIENT_KEY if settings.PAYMENTS_WRITE_ENABLED else None,
+        "client_key": settings.TOSS_CLIENT_KEY if settings.PAYMENTS_WRITE_ENABLED and business.verified else None,
         "credit_price": 1000, "access_hours": 168,
         "next_offset": offset + 100 if max(len(orders), len(refunds), len(entries)) > 100 else None,
         "orders": [order_data(o) for o in orders[:100]],
@@ -68,14 +76,14 @@ def order_view(request):
 @sensitive_post_parameters()
 def confirm_view(request, order_id):
     data = body(request)
-    order = confirm_order(require_verified_business(request.user), order_id, data.get("payment_key"), data.get("amount"))
+    order = confirm_order(billing_owner(request.user), order_id, data.get("payment_key"), data.get("amount"))
     return JsonResponse({"order": order_data(order)})
 
 
 @surface_api("business")
 @require_GET
 def order_status_view(request, order_id):
-    order = PaymentOrder.objects.get(pk=order_id, wallet__business=require_verified_business(request.user))
+    order = PaymentOrder.objects.get(pk=order_id, wallet__business=billing_owner(request.user))
     # GET은 상태만 반환한다. 제공자 복구는 워커와 CSRF 보호 POST가 수행한다.
     return JsonResponse({"order": order_data(order)})
 
@@ -83,7 +91,7 @@ def order_status_view(request, order_id):
 @surface_api("business")
 @require_POST
 def order_recover_view(request, order_id):
-    order = PaymentOrder.objects.get(pk=order_id, wallet__business=require_verified_business(request.user))
+    order = PaymentOrder.objects.get(pk=order_id, wallet__business=billing_owner(request.user))
     return JsonResponse({"order": order_data(recover_order(order.pk))})
 
 
@@ -110,7 +118,7 @@ def unlock_view(request, quote_id):
 @surface_api("business")
 @require_POST
 def refund_view(request, order_id):
-    refund = reserve_refund(require_verified_business(request.user), order_id, body(request))
+    refund = reserve_refund(billing_owner(request.user), order_id, body(request))
     return JsonResponse({"refund": refund_data(process_refund(refund.pk))})
 
 

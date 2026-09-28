@@ -1,9 +1,11 @@
+import io
 import json
 import uuid
 from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.core.management import call_command
 from django.db import connection
 from django.http import QueryDict
 from django.test import Client, TestCase, override_settings
@@ -18,7 +20,15 @@ from matching.paid_discovery import candidate_page
 from matching.views import offer_data
 
 from .models import ChannelAccess, CreditEntry, PaymentOrder, WebhookNotice
-from .services import apply_payment, process_refund, reserve_refund
+from .services import (
+    apply_payment,
+    confirm_order,
+    create_order,
+    finish_refund,
+    process_refund,
+    recover_order,
+    reserve_refund,
+)
 from .tests import SETTINGS, fund, make_channel, payment, quote, setup_account
 from .unlocks import confirm_quote
 
@@ -194,6 +204,208 @@ class BoundaryTests(TestCase):
         self.assertIn("LOT_BALANCE", audit_wallet(self.wallet.pk))
         self.wallet.refresh_from_db()
         self.assertTrue(self.wallet.review_required)
+
+
+@override_settings(**SETTINGS)
+class ReviewRegressionTests(TestCase):
+    def setUp(self):
+        setup_account(self)
+
+    def test_delayed_payment_lookup_cannot_freeze_a_completed_refund(self):
+        order = fund(self, 10)
+        refund = reserve_refund(self.business, order.pk, {"quantity": 3, "client_key": str(uuid.uuid4())})
+
+        def delayed_lookup(_):
+            finish_refund(refund.pk, payment(order, 3000))
+            return payment(order)
+
+        with patch("billing.toss.lookup", side_effect=delayed_lookup):
+            recovered = recover_order(order.pk)
+        self.wallet.refresh_from_db()
+        self.assertFalse(self.wallet.review_required)
+        self.assertEqual(recovered.status, "PAID")
+        self.assertEqual(recovered.refunded_amount, 3000)
+
+    def test_definitive_refund_failure_releases_only_after_verified_lookup(self):
+        from . import toss
+        order = fund(self, 10)
+        refund = reserve_refund(self.business, order.pk, {"quantity": 3, "client_key": str(uuid.uuid4())})
+        with patch("billing.toss.lookup", return_value=payment(order)), patch(
+            "billing.toss.cancel", side_effect=toss.ProviderFailure("NOT_ALLOWED_PARTIAL_REFUND")
+        ):
+            result = process_refund(refund.pk)
+        self.wallet.refresh_from_db()
+        order.refresh_from_db()
+        self.assertEqual(result.status, "FAILED")
+        self.assertEqual((self.wallet.balance, self.wallet.reserved, order.remaining, order.reserved), (10, 0, 10, 0))
+        self.assertEqual(CreditEntry.objects.filter(refund=refund, kind="REFUND_RELEASE").count(), 1)
+        with patch("billing.toss.lookup") as lookup:
+            process_refund(refund.pk)
+        lookup.assert_not_called()
+
+    def test_failed_refund_with_uncertain_recheck_preserves_reservation(self):
+        from . import toss
+        order = fund(self, 10)
+        refund = reserve_refund(self.business, order.pk, {"quantity": 3, "client_key": str(uuid.uuid4())})
+        with patch("billing.toss.lookup", side_effect=[payment(order), toss.ProviderFailure("PROVIDER_TIMEOUT", True)]), patch(
+            "billing.toss.cancel", side_effect=toss.ProviderFailure("NOT_ALLOWED_PARTIAL_REFUND")
+        ):
+            result = process_refund(refund.pk)
+        self.wallet.refresh_from_db()
+        self.assertEqual(result.status, "PENDING")
+        self.assertEqual((self.wallet.balance, self.wallet.reserved), (7, 3))
+
+    def test_unclassified_or_inflight_cancel_errors_cannot_release_reserved_credits(self):
+        from . import toss
+        order = fund(self, 10)
+        refund = reserve_refund(self.business, order.pk, {"quantity": 3, "client_key": str(uuid.uuid4())})
+        for code in ("FORBIDDEN_CONSECUTIVE_REQUEST", "PROVIDER_ERROR", "ALREADY_CANCELED_PAYMENT"):
+            with self.subTest(code=code), patch("billing.toss.lookup", return_value=payment(order)), patch(
+                "billing.toss.cancel", side_effect=toss.ProviderFailure(code)
+            ):
+                result = process_refund(refund.pk)
+            self.assertEqual(result.status, "PENDING")
+        self.wallet.refresh_from_db()
+        self.assertEqual((self.wallet.balance, self.wallet.reserved), (7, 3))
+        self.assertFalse(CreditEntry.objects.filter(kind="REFUND_RELEASE").exists())
+
+    def test_disabled_audience_feature_hides_type_demographics_immediately(self):
+        fund(self, 1)
+        confirm_quote(self.business, self.user, quote(self).pk)
+        with override_settings(ADVERTISER_AUDIENCE_ENABLED=False):
+            response = self.client.get(f"/api/business/creators/{self.channel.pk}/")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertFalse(response.json()["creator"].get("type_audience"))
+
+    def test_withdrawn_owner_cannot_create_an_order_using_stale_business(self):
+        from django.core.exceptions import ValidationError
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        with self.assertRaises(ValidationError):
+            create_order(self.business, {"quantity": 1, "client_key": str(uuid.uuid4())})
+        self.assertFalse(PaymentOrder.objects.exists())
+
+    def test_pending_payments_require_billing_compatible_rollback(self):
+        output = io.StringIO()
+        call_command("advertiser_schema", billing_state=True, stdout=output)
+        self.assertEqual(output.getvalue().strip(), "empty")
+        create_order(self.business, {"quantity": 1, "client_key": str(uuid.uuid4())})
+        output = io.StringIO()
+        call_command("advertiser_schema", billing_state=True, stdout=output)
+        self.assertEqual(output.getvalue().strip(), "required")
+
+    def test_revoked_business_can_refund_own_credit_but_cannot_make_new_purchases(self):
+        from matching.models import BusinessAccount
+
+        order = fund(self, 10)
+        other_business = BusinessAccount.objects.create(user=self.creator, status="REVIEW_APPROVED")
+        foreign_order = create_order(other_business, {"quantity": 1, "client_key": str(uuid.uuid4())})
+        self.business.status = "NEEDS_INFO"
+        self.business.save(update_fields=["status"])
+        wallet = self.client.get("/api/business/credits/wallet/")
+        self.assertEqual(wallet.status_code, 200, wallet.content)
+        self.assertEqual(wallet.json()["balance"], 10)
+        self.assertFalse(wallet.json()["writes_enabled"])
+        self.assertIsNone(wallet.json()["client_key"])
+        me = self.client.get("/api/business/auth/me/")
+        self.assertTrue(me.json()["business"]["has_credit_history"])
+        self.assertEqual(self.client.get(f"/api/business/credits/orders/{order.pk}/").status_code, 200)
+        self.assertEqual(self.client.get(f"/api/business/credits/orders/{foreign_order.pk}/").status_code, 404)
+        data = {"quantity": 3, "client_key": str(uuid.uuid4())}
+        self.assertEqual(self.client.post("/api/business/credits/orders/", json.dumps(data), content_type="application/json").status_code, 403)
+        with patch("billing.toss.lookup", return_value=payment(order)), patch("billing.toss.cancel", return_value=payment(order, 3000)):
+            response = self.client.post(f"/api/business/credits/orders/{order.pk}/refunds/", json.dumps(data), content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["refund"]["status"], "DONE")
+        self.wallet.refresh_from_db()
+        self.assertEqual((self.wallet.balance, self.wallet.reserved), (7, 0))
+
+    def test_reconciliation_yields_to_other_worker_jobs_during_provider_delays(self):
+        from .services import reconcile
+        order = fund(self, 10)
+        refund = reserve_refund(self.business, order.pk, {"quantity": 3, "client_key": str(uuid.uuid4())})
+        now = timezone.now()
+        PaymentOrder.objects.filter(pk=order.pk).update(next_check_at=now - timedelta(minutes=1))
+        type(refund).objects.filter(pk=refund.pk).update(next_check_at=now - timedelta(minutes=2))
+        with patch("billing.services.time.monotonic", side_effect=[0, 0, 61]), patch(
+            "billing.services.process_refund"
+        ) as process, patch("billing.services.recover_order") as recover, patch("django.core.cache.cache.add", return_value=False):
+            reconcile()
+        process.assert_called_once_with(refund.pk)
+        recover.assert_not_called()
+
+    def test_invalid_payment_key_cannot_change_provider_request_path(self):
+        from django.core.exceptions import ValidationError
+        order = create_order(self.business, {"quantity": 1, "client_key": str(uuid.uuid4())})
+        with patch("billing.toss.confirm") as confirm:
+            for key in (".", "..", "key?query", "key#fragment", "%2forders", "key\\path", "key\n"):
+                with self.subTest(key=key), self.assertRaises(ValidationError):
+                    confirm_order(self.business, order.pk, key, order.amount)
+        confirm.assert_not_called()
+        order.refresh_from_db()
+        self.assertEqual(order.status, "CREATED")
+        self.assertFalse(order.payment_key_encrypted)
+
+    def test_nullable_unapproved_payment_method_never_freezes_or_funds_wallet(self):
+        for status in ("READY", "IN_PROGRESS", "ABORTED", "EXPIRED"):
+            order = create_order(self.business, {"quantity": 1, "client_key": str(uuid.uuid4())})
+            data = {**payment(order), "method": None, "status": status}
+            with self.subTest(status=status), patch("billing.toss.lookup", return_value=data):
+                recovered = recover_order(order.pk)
+                self.assertEqual(recovered.status, "FAILED" if status in {"ABORTED", "EXPIRED"} else "CREATED")
+                if status in {"READY", "IN_PROGRESS"}:
+                    self.assertGreater(recovered.next_check_at, timezone.now())
+        self.wallet.refresh_from_db()
+        self.assertFalse(self.wallet.review_required)
+        self.assertEqual(self.wallet.balance, 0)
+        self.assertFalse(CreditEntry.objects.exists())
+
+    def test_legacy_invalid_encrypted_key_cannot_reach_provider(self):
+        from . import toss
+        order = create_order(self.business, {"quantity": 1, "client_key": str(uuid.uuid4())})
+        PaymentOrder.objects.filter(pk=order.pk).update(payment_key_encrypted=toss.encrypt("../invalid?query"))
+        with patch("billing.toss.requests.request") as request:
+            recover_order(order.pk)
+        request.assert_not_called()
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.balance, 0)
+
+    def test_malformed_provider_fields_are_reviewed_without_crashing_worker(self):
+        order = create_order(self.business, {"quantity": 1, "client_key": str(uuid.uuid4())})
+        for fields in ({"method": {}}, {"status": []}, {"cancels": False}, {"cancels": ""}, {"cancels": {}}):
+            with self.subTest(fields=fields):
+                result = apply_payment(order.pk, {**payment(order), **fields})
+                self.assertEqual(result.status, "REVIEW")
+        self.assertFalse(CreditEntry.objects.exists())
+
+    def test_admin_refund_recovery_requires_recent_factor_and_reason(self):
+        from importlib import import_module
+
+        from django.conf import settings
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from config.admin_test_utils import force_admin_login
+
+        operator = get_user_model().objects.create_superuser("credit-review-operator", "", "synthetic-password")
+        order = fund(self, 10)
+        refund = reserve_refund(self.business, order.pk, {"quantity": 3, "client_key": str(uuid.uuid4())})
+        force_admin_login(self.client, operator)
+        session = import_module(settings.SESSION_ENGINE).SessionStore(self.client.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+        session["admin_auth"]["reauth"] = 0
+        session.save()
+        data = {"action": "reconcile_refunds", "_selected_action": str(refund.pk),
+                "confirm_action": "reconcile_refunds", "operation_reason": "recovery"}
+        url = reverse("admin:billing_refund_changelist")
+        with patch("billing.admin.process_refund") as process:
+            response = self.client.post(url, data)
+        self.assertEqual(response.status_code, 403, response.content)
+        process.assert_not_called()
+        force_admin_login(self.client, operator)
+        with patch("billing.admin.process_refund") as process:
+            response = self.client.post(url, {**data, "operation_reason": ""})
+        self.assertEqual(response.status_code, 200, response.content)
+        process.assert_not_called()
 
 
 @override_settings(**SETTINGS)

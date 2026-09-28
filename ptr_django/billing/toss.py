@@ -11,6 +11,12 @@ from django.views.decorators.debug import sensitive_variables
 from .errors import BillingError
 
 BASE = "https://api.tosspayments.com/v1/payments"
+# 명시적인 취소 거절만 예약 해제 후보로 삼는다. 중복 처리 중·미확인
+# 제공자 오류는 HTTP 4xx여도 기존 취소가 실행 중일 수 있다.
+REFUND_REJECTIONS = frozenset({
+    "NOT_ALLOWED_PARTIAL_REFUND", "NOT_CANCELABLE_PAYMENT", "EXCEED_MAX_REFUND_DUE",
+    "EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT", "NOT_CANCELABLE_PAYMENT_FOR_DORMANT_USER",
+})
 
 
 class ProviderFailure(Exception):
@@ -27,13 +33,21 @@ def encrypt(key):
 @sensitive_variables()
 def decrypt(key):
     try:
-        return Fernet(settings.PAYMENT_TOKEN_ENCRYPTION_KEY.encode()).decrypt(key.encode()).decode()
+        value = Fernet(settings.PAYMENT_TOKEN_ENCRYPTION_KEY.encode()).decrypt(key.encode()).decode()
+        if not valid_key(value):
+            raise ValueError
+        return value
     except (ValueError, InvalidToken):
         raise ProviderFailure("PAYMENT_KEY_UNAVAILABLE", True) from None
 
 
 def key_hash(key):
     return hashlib.sha256(key.encode()).hexdigest()
+
+
+def valid_key(key):
+    # 키가 경로·쿼리·프래그먼트 또는 인코딩된 경로 구분자로 해석되지 않게 한다.
+    return isinstance(key, str) and re.fullmatch(r"(?!\.\.?$)[A-Za-z0-9._~-]{1,300}", key) is not None
 
 
 @sensitive_variables()
@@ -53,7 +67,8 @@ def call(method, path="", *, payload=None, idempotency=None):
     if response.status_code >= 400:
         code = str(data.get("code", "PROVIDER_ERROR"))
         code = code if re.fullmatch(r"[A-Z_]{1,64}", code) else "PROVIDER_ERROR"
-        raise ProviderFailure(code, response.status_code >= 500 or response.status_code == 429)
+        raise ProviderFailure(code, response.status_code >= 500 or response.status_code in {408, 409, 429}
+                              or code == "FORBIDDEN_CONSECUTIVE_REQUEST")
     return data
 
 
@@ -73,15 +88,24 @@ def cancel(order, refund):
 
 
 def validate(order, data):
+    if not isinstance(data, dict):
+        raise ProviderFailure("PAYMENT_MISMATCH", True)
     key = data.get("paymentKey")
-    if not isinstance(key, str) or not 1 <= len(key) <= 300 or "/" in key:
+    if not valid_key(key):
+        raise ProviderFailure("PAYMENT_MISMATCH", True)
+    state, method = data.get("status"), data.get("method")
+    if not isinstance(state, str) or state not in {
+        "READY", "IN_PROGRESS", "WAITING_FOR_DEPOSIT", "DONE", "CANCELED", "PARTIAL_CANCELED", "ABORTED", "EXPIRED",
+    }:
         raise ProviderFailure("PAYMENT_MISMATCH", True)
     if (data.get("orderId") != str(order.pk) or type(data.get("totalAmount")) is not int
             or data["totalAmount"] != order.amount or data.get("currency") != "KRW"
-            or data.get("method") not in {"카드", "간편결제"}
+            or (method not in ("카드", "간편결제")
+                and not (method is None and state in {"READY", "IN_PROGRESS", "ABORTED", "EXPIRED"}))
             or (order.payment_key_hash and key_hash(key) != order.payment_key_hash)):
         raise ProviderFailure("PAYMENT_MISMATCH", True)
-    cancels = data.get("cancels") or []
+    cancels = data.get("cancels")
+    cancels = [] if cancels is None else cancels
     if not isinstance(cancels, list) or any(not isinstance(c, dict) or type(c.get("cancelAmount")) is not int or c["cancelAmount"] <= 0 for c in cancels):
         raise ProviderFailure("PAYMENT_MISMATCH", True)
     if any(c.get("cancelStatus") != "DONE" for c in cancels):
