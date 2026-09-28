@@ -26,7 +26,7 @@ class WorkerProgressTests(SimpleTestCase):
 
     def test_matching_records_only_after_all_stages_complete(self):
         module = "matching.management.commands.matching_worker."
-        stages = ["housekeeping", "dispatch_notifications", "dispatch_slack_alerts", "refresh_publications"]
+        stages = ["housekeeping", "dispatch_notifications", "dispatch_slack_alerts", "dispatch_security_alerts", "refresh_publications"]
         for failed in [None, *stages]:
             with self.subTest(failed=failed), patch(module + "completed_cycle") as completed:
                 from contextlib import ExitStack

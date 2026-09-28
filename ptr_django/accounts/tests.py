@@ -16,6 +16,7 @@ from django.core.management.base import CommandError
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
+from config.admin_test_utils import verified_admin_request
 from creators.models import Channel, CreatorProfile, OAuthGrant, PendingConnection
 from creators.tests import TEST_KEY
 from matching.models import (
@@ -925,11 +926,11 @@ class WithdrawalTests(TestCase):
         request = RequestFactory().post("/vhxnfjsqnwkehlwk!/", {"confirm_action": "withdraw_member"})
         request.user = staff
         request._messages = CookieStorage(request)
-        handler.withdraw_member(request, get_user_model().objects.filter(pk=user.pk))
+        handler.withdraw_member(verified_admin_request(request), get_user_model().objects.filter(pk=user.pk))
         user.refresh_from_db()
         self.assertFalse(user.is_active)
         self.assertEqual(WithdrawalRecord.objects.get(user=user).reason, "운영자 처리")
-        handler.withdraw_member(request, get_user_model().objects.filter(pk=user.pk))
+        handler.withdraw_member(verified_admin_request(request), get_user_model().objects.filter(pk=user.pk))
 
     def test_operator_force_withdraw_bypasses_unsettled_offer(self):
         _, user = self.member()
@@ -948,7 +949,7 @@ class WithdrawalTests(TestCase):
         request = RequestFactory().post("/vhxnfjsqnwkehlwk!/", {"confirm_action": "withdraw_member"})
         request.user = staff
         request._messages = CookieStorage(request)
-        handler.withdraw_member(request, get_user_model().objects.filter(pk=user.pk))
+        handler.withdraw_member(verified_admin_request(request), get_user_model().objects.filter(pk=user.pk))
         user.refresh_from_db()
         self.assertTrue(user.is_active)
         force_request = RequestFactory().post(
@@ -956,7 +957,7 @@ class WithdrawalTests(TestCase):
         )
         force_request.user = staff
         force_request._messages = CookieStorage(force_request)
-        handler.force_withdraw_member(force_request, get_user_model().objects.filter(pk=user.pk))
+        handler.force_withdraw_member(verified_admin_request(force_request), get_user_model().objects.filter(pk=user.pk))
         user.refresh_from_db()
         self.assertFalse(user.is_active)
         self.assertEqual(WithdrawalRecord.objects.get(user=user).reason, "운영자 강제 처리")

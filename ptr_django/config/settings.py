@@ -1,7 +1,10 @@
+import base64
+import hashlib
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import environ
+from cryptography.fernet import Fernet
 from django.core.exceptions import ImproperlyConfigured
 
 from config.analytics import (
@@ -21,6 +24,32 @@ DEBUG = env.bool("DEBUG", default=True)
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="porturun-local-development-only")
 if not DEBUG and (len(SECRET_KEY) < 50 or "development" in SECRET_KEY):
     raise ImproperlyConfigured("Set a random DJANGO_SECRET_KEY of at least 50 characters.")
+
+# MFA 키는 DB 백업과 별도로 보관한다. 개발용 기본값은 운영에서 허용하지 않는다.
+ADMIN_MFA_ENCRYPTION_KEY = env("ADMIN_MFA_ENCRYPTION_KEY", default="").strip()
+LOCAL_ADMIN_MFA_KEY = base64.urlsafe_b64encode(
+    hashlib.sha256(b"porturun-local-admin-mfa-only").digest()
+).decode()
+if not ADMIN_MFA_ENCRYPTION_KEY and DEBUG:
+    ADMIN_MFA_ENCRYPTION_KEY = LOCAL_ADMIN_MFA_KEY
+if not DEBUG and ADMIN_MFA_ENCRYPTION_KEY == LOCAL_ADMIN_MFA_KEY:
+    raise ImproperlyConfigured("The local MFA key cannot be used in production.")
+try:
+    Fernet(ADMIN_MFA_ENCRYPTION_KEY.encode())
+except (ValueError, TypeError):
+    raise ImproperlyConfigured("Set a valid ADMIN_MFA_ENCRYPTION_KEY (Fernet key).") from None
+ADMIN_SESSION_COOKIE_NAME = "porturun_admin_session"
+ADMIN_CSRF_COOKIE_NAME = "porturun_admin_csrf"
+ADMIN_IDLE_SECONDS = 30 * 60
+ADMIN_ABSOLUTE_SECONDS = 8 * 60 * 60
+ADMIN_REAUTH_SECONDS = 5 * 60
+ADMIN_PENDING_SECONDS = 5 * 60
+ADMIN_AUTH_WINDOW_SECONDS = 15 * 60
+ADMIN_ACCOUNT_ATTEMPTS = 10
+ADMIN_IP_ATTEMPTS = 50
+ADMIN_AUDIT_RETENTION_DAYS = 365
+ADMIN_SECURITY_ALERTS_ENABLED = env.bool("ADMIN_SECURITY_ALERTS_ENABLED", default=not DEBUG)
+SLACK_SECURITY_CHANNEL_ID = env("SLACK_SECURITY_CHANNEL_ID", default="").strip()
 
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list(
@@ -91,6 +120,7 @@ MIDDLEWARE = [
     "matching.middleware.SurfaceCsrfMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "accounts.admin_security.AdminSecurityMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -244,7 +274,9 @@ LOGGING = {
     "filters": {"remove_query": {"()": "creators.logging.RemoveQueryString"}},
     "handlers": {"safe_console": {"class": "logging.StreamHandler", "filters": ["remove_query"]}},
     "loggers": {
-        "django.server": {"handlers": ["safe_console"], "level": "INFO", "propagate": False}
+        "django.server": {"handlers": ["safe_console"], "level": "INFO", "propagate": False},
+        "django.request": {"handlers": ["safe_console"], "level": "WARNING", "propagate": False},
+        "django.security": {"handlers": ["safe_console"], "level": "WARNING", "propagate": False},
     },
 }
 

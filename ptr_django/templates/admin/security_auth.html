@@ -1,0 +1,31 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/css/login.css' %}"><link rel="stylesheet" href="{% static 'admin/css/security.css' %}">{% endblock %}
+{% block bodyclass %}{{ block.super }} login{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content %}
+<div id="content-main" class="ops-security">
+  {% if stage == "password" %}<p>계정 비밀번호를 확인한 뒤 인증 앱 코드로 로그인합니다.</p>{% endif %}
+  {% if stage == "enroll_start" %}<p>담당자가 전달한 등록 코드를 입력해 인증 앱을 연결하세요.</p>{% endif %}
+  {% if stage == "enroll_finish" %}
+    <p>인증 앱에서 QR 코드를 스캔한 뒤 현재 코드를 입력하세요.</p>
+    {% if qr_uri %}<img class="ops-mfa-qr" src="{{ qr_uri }}" alt="인증 앱 등록용 QR 코드">{% endif %}
+    {% if setup_secret %}<details><summary>키를 직접 입력하기</summary><code class="ops-mfa-secret">{{ setup_secret }}</code></details>{% endif %}
+  {% endif %}
+  {% if stage == "factor" %}<p>인증 앱의 현재 코드 또는 아직 사용하지 않은 복구 코드를 입력하세요.</p>{% endif %}
+  {% if stage == "reauth" %}<p>중요한 작업을 위해 비밀번호와 인증 코드를 다시 확인합니다. 확인 후 원래 화면에서 작업을 다시 실행해 주세요.</p>{% endif %}
+  {% if recovery_codes %}
+    <p>기기를 잃었을 때 사용할 수 있는 일회용 코드입니다. 비밀번호 관리자 등 안전한 곳에 보관하세요. 이 화면을 나가면 다시 볼 수 없습니다.</p>
+    <ul class="ops-recovery-codes">{% for code in recovery_codes %}<li><code>{{ code }}</code></li>{% endfor %}</ul>
+    <a class="button" href="{{ continue_url }}">보관 완료 · 운영 센터로 이동</a>
+  {% else %}
+    {% if form.non_field_errors %}<div class="errornote" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    <form method="post" class="ph-no-capture">{% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      {% for field in form %}<div class="form-row">{{ field.errors }}{{ field.label_tag }}{{ field }}</div>{% endfor %}
+      <div class="submit-row"><input type="submit" value="{% if stage == 'password' %}로그인{% elif stage == 'enroll_start' %}인증 앱 연결{% else %}확인{% endif %}"></div>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

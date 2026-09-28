@@ -7,6 +7,9 @@ Sentry 전송 직전에 URL·헤더·예외 메시지를 정제한다.
 
 import logging
 import re
+from urllib.parse import unquote, urlsplit
+
+from config.admin_route import ADMIN_PATH, is_admin_path
 
 REDACTED = "[REDACTED]"
 
@@ -73,6 +76,7 @@ def _scrub_request(request):
         request["headers"] = _scrub_headers(request["headers"])
     if "cookies" in request:
         request["cookies"] = REDACTED
+    request.pop("data", None)
 
 
 def _scrub_exception_values(event):
@@ -143,6 +147,39 @@ def scrub_event(event, hint=None):
     """Sentry 전송 직전에 민감 정보를 제거한다. hint는 훅 시그니처용으로 무시한다."""
     if not isinstance(event, dict):
         return event
+    request = event.get("request")
+    request = request if isinstance(request, dict) else {}
+    url = request.get("url")
+    url = url if isinstance(url, str) else ""
+    exception = event.get("exception")
+    exception = exception if isinstance(exception, dict) else {}
+    values = exception.get("values")
+    values = [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+    def frames_of(item):
+        stacktrace = item.get("stacktrace")
+        frames = stacktrace.get("frames") if isinstance(stacktrace, dict) else []
+        return [frame for frame in frames if isinstance(frame, dict)] if isinstance(frames, list) else []
+
+    admin_event = is_admin_path(unquote(urlsplit(url).path)) or ADMIN_PATH.rstrip("/") in unquote(str(event.get("transaction", "")))
+    if admin_event:
+        # 관리자 폼·메모·OTP·객체 식별자·SQL을 전송하지 않고 오류 위치만 남긴다.
+        safe = {key: event[key] for key in ("event_id", "timestamp", "level", "platform", "release", "environment", "type") if key in event}
+        safe["transaction"] = "admin"
+        safe["request"] = {"url": "/[admin]", "method": request.get("method", "")} if isinstance(request, dict) else {}
+        safe_values = []
+        for item in values:
+            frames = [{key: frame[key] for key in ("filename", "module", "function", "lineno", "in_app") if key in frame}
+                      for frame in frames_of(item)]
+            safe_values.append({"type": item.get("type", "Error"), "value": "Admin request failed", "stacktrace": {"frames": frames}})
+        if safe_values:
+            safe["exception"] = {"values": safe_values}
+        return safe
+    for item in values:
+        for frame in frames_of(item):
+            frame.pop("vars", None)
+    for frame in frames_of(event):
+        frame.pop("vars", None)
     _scrub_request(event.get("request"))
     _scrub_exception_values(event)
     _scrub_breadcrumbs(event)
@@ -166,6 +203,8 @@ def build_options(*, dsn, environment, release, traces_sample_rate):
         release=release or None,
         traces_sample_rate=traces_sample_rate,
         send_default_pii=False,
+        include_local_variables=False,
+        max_request_body_size="never",
         before_send=scrub_event,
         before_send_transaction=scrub_event,
         integrations=[

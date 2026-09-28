@@ -350,7 +350,7 @@ class ChannelAdmin(ConfirmActionMixin, ProtectedAdmin):
     def metadata_pretty(self, obj):
         return pretty_json(obj.metadata)
 
-    @admin.action(description="선택한 정상 채널을 지금 동기화")
+    @admin.action(description="선택한 정상 채널을 지금 동기화", permissions=["change"])
     def enqueue_sync(self, request, queryset):
         queued = 0
         for channel in queryset.select_related("grant"):
@@ -368,7 +368,7 @@ class ChannelAdmin(ConfirmActionMixin, ProtectedAdmin):
         if queued:
             self.message_user(request, f"{queued}개 채널의 동기화를 예약했습니다.")
 
-    @admin.action(description="선택한 채널 연결 중지·재연결 요구(확인 필요)")
+    @admin.action(description="선택한 채널 연결 중지·재연결 요구(확인 필요)", permissions=["change"])
     def disconnect_channels(self, request, queryset):
         confirmation = self.confirm_action(
             request,
@@ -495,7 +495,7 @@ class SyncJobAdmin(ProtectedAdmin):
         state = "유효" if obj.lease_until and obj.lease_until > timezone.now() else "만료"
         return f"{state} · {str(obj.lease_token)[:8]}… · {obj.lease_until}"
 
-    @admin.action(description="선택한 실패·부분 작업을 다시 동기화")
+    @admin.action(description="선택한 실패·부분 작업을 다시 동기화", permissions=["change"])
     def retry_jobs(self, request, queryset):
         queued = 0
         seen = set()

@@ -19,6 +19,7 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
+from config.admin_test_utils import force_admin_login
 from matching.advertisers import advertiser_data
 from matching.models import (
     AdvertisingCandidate,
@@ -341,7 +342,7 @@ class ResearchTests(TestCase):
 
     def test_admin_preview_confirmation_csrf_and_viewer(self):
         client = Client()
-        client.force_login(self.operator)
+        force_admin_login(client, self.operator)
         url = reverse("admin:advertiser_research_import")
         response = client.post(url, {"file": SimpleUploadedFile("research.zip", bundle_bytes())})
         self.assertEqual(response.status_code, 200)
@@ -357,9 +358,9 @@ class ResearchTests(TestCase):
             200,
         )
         csrf = Client(enforce_csrf_checks=True)
-        csrf.force_login(self.operator)
+        force_admin_login(csrf, self.operator)
         self.assertEqual(csrf.post(url, {"confirm": "1", "preview": token}).status_code, 403)
-        client.force_login(self.viewer)
+        force_admin_login(client, self.viewer)
         self.assertEqual(client.post(url, {"confirm": "1", "preview": token}).status_code, 403)
 
     def test_enrichment_export_uses_operator_site_without_review_values(self):

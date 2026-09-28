@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 
+from accounts.models import AdminCredential
 from config.admin_route import ADMIN_PATH, is_admin_path
 from config.analytics import posthog_request_filter
 
@@ -64,15 +65,16 @@ class AdminRouteTests(TestCase):
                                      reverse("admin:login"))
 
     def test_staff_login_and_logout_use_new_prefix_and_reject_external_next(self):
-        get_user_model().objects.create_user(
+        user = get_user_model().objects.create_user(
             username="route-operator", password="test-password", is_staff=True
         )
+        AdminCredential.objects.create(user=user)
         response = self.client.post(reverse("admin:login"), {
             "username": "route-operator", "password": "test-password",
             "next": "https://untrusted.example/",
         })
-        self.assertRedirects(response, reverse("admin:index"))
-        self.assertEqual(self.client.post(reverse("admin:logout")).status_code, 200)
+        self.assertRedirects(response, reverse("admin:security_mfa"))
+        self.assertEqual(self.client.post(reverse("admin:logout")).status_code, 302)
         self.assertEqual(self.client.get(reverse("admin:index")).status_code, 302)
 
     def test_analytics_exclusion_has_exact_path_boundary(self):

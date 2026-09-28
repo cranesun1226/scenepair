@@ -3,6 +3,9 @@ name: porturun
 x-django-environment: &django-environment
   DEBUG: "True"
   DJANGO_SECRET_KEY: porturun-local-development-only
+  ADMIN_MFA_ENCRYPTION_KEY: ${ADMIN_MFA_ENCRYPTION_KEY:-}
+  ADMIN_SECURITY_ALERTS_ENABLED: ${ADMIN_SECURITY_ALERTS_ENABLED:-False}
+  SLACK_SECURITY_CHANNEL_ID: ${SLACK_SECURITY_CHANNEL_ID:-}
   DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
   REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
   ALLOWED_HOSTS: localhost,127.0.0.1,django,next

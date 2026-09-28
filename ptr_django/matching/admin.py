@@ -288,7 +288,7 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
             return BusinessAccount.objects.select_for_update().get(pk=obj.pk)
         return obj
 
-    @admin.action(description="선택한 광고주의 변경 사이트를 확인 후 공개")
+    @admin.action(description="선택한 광고주의 변경 사이트를 확인 후 공개", permissions=["change"])
     def approve_website_change(self, request, queryset):
         candidates = queryset.filter(status=BusinessAccount.Status.REVIEW_APPROVED).exclude(
             pending_website=""
@@ -332,7 +332,7 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
                 updated += 1
         self.message_user(request, f"사이트 변경 {updated}건을 공개했습니다.")
 
-    @admin.action(description="선택한 광고주에 비밀번호 설정 메일 발송")
+    @admin.action(description="선택한 광고주에 비밀번호 설정 메일 발송", permissions=["change"])
     def send_password_setup(self, request, queryset):
         from .business_auth import reset_tokens, send_link
 
@@ -950,15 +950,15 @@ class ReportAdmin(ProtectedAdmin):
                 advertiser=obj.advertiser,
             )
 
-    @admin.action(description="선택한 신고를 검토 완료로 표시")
+    @admin.action(description="선택한 신고를 검토 완료로 표시", permissions=["change"])
     def mark_reviewed(self, request, queryset):
         self.review_reports(request, queryset, "REVIEWED")
 
-    @admin.action(description="선택한 신고를 조치 완료로 표시")
+    @admin.action(description="선택한 신고를 조치 완료로 표시", permissions=["change"])
     def mark_actioned(self, request, queryset):
         self.review_reports(request, queryset, "ACTIONED")
 
-    @admin.action(description="선택한 신고를 기각으로 표시")
+    @admin.action(description="선택한 신고를 기각으로 표시", permissions=["change"])
     def mark_dismissed(self, request, queryset):
         self.review_reports(request, queryset, "DISMISSED")
 
@@ -1781,7 +1781,7 @@ class NotificationAdmin(ProtectedAdmin):
             tones.get(obj.email_status, "warning"),
         )
 
-    @admin.action(description="선택한 실패 이메일 알림을 다시 대기열에 등록")
+    @admin.action(description="선택한 실패 이메일 알림을 다시 대기열에 등록", permissions=["change"])
     def retry_failed_email(self, request, queryset):
         count = queryset.filter(email_status="FAILED").update(
             email_status="PENDING", email_attempts=0, next_email_at=timezone.now()
@@ -1827,7 +1827,7 @@ class OperatorAlertAdmin(ProtectedAdmin):
         }
         return status_badge(obj.get_status_display(), tones.get(obj.status, "neutral"))
 
-    @admin.action(description="선택한 실패 Slack 알림을 다시 대기열에 등록")
+    @admin.action(description="선택한 실패 Slack 알림을 다시 대기열에 등록", permissions=["change"])
     def retry_failed(self, request, queryset):
         count = queryset.filter(status=OperatorAlert.Status.FAILED).update(
             status=OperatorAlert.Status.PENDING,

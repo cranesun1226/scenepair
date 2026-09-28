@@ -27,6 +27,7 @@ class ProductionSettingsTests(SimpleTestCase):
             **os.environ,
             "DEBUG": "False",
             "DJANGO_SECRET_KEY": "a-production-test-key-" + "x" * 64,
+            "ADMIN_MFA_ENCRYPTION_KEY": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
             "PUBLIC_SITE_URL": "https://app.example.com",
             "INFLUENCER_SITE_URL": "https://influencer.app.example.com",
             "ADVERTISER_SITE_URL": "https://advertiser.app.example.com",
@@ -59,6 +60,7 @@ class ProductionSettingsTests(SimpleTestCase):
             {"PUBLIC_SITE_URL": "http://app.example.com"},
             {"ALLOWED_HOSTS": "*"},
             {"DJANGO_SECRET_KEY": "short"},
+            {"ADMIN_MFA_ENCRYPTION_KEY": ""},
         ]:
             with self.subTest(override=override):
                 self.assertNotEqual(self.settings_process(**override).returncode, 0)

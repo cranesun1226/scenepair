@@ -1,0 +1,9 @@
+.login #container { width: min(30rem, calc(100% - 2rem)); }
+.ops-security .form-row { display: grid; gap: .5rem; }
+.ops-security .form-row input { box-sizing: border-box; width: 100%; padding: .65rem; }
+.ops-security .ops-mfa-qr { display: block; max-width: 100%; height: auto; margin: 1rem auto; }
+.ops-mfa-secret, .ops-recovery-codes code { overflow-wrap: anywhere; }
+.ops-recovery-codes { padding-left: 1rem; line-height: 1.8; }
+.ops-security details { margin: 1rem 0; }
+.ops-security input:focus-visible, .ops-security a:focus-visible, .ops-security summary:focus-visible { outline: 1px solid transparent; box-shadow: 0 0 0 3px var(--ops-focus-ring, #79aec833); }
+@media (forced-colors: active) { .ops-security :focus-visible { outline: 1px solid Highlight; } }

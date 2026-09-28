@@ -4,6 +4,7 @@ import time
 
 from django.core.management.base import BaseCommand
 
+from accounts.admin_alerts import dispatch_security_alerts
 from config.worker_progress import completed_cycle
 from matching.services import (
     dispatch_notifications,
@@ -24,6 +25,7 @@ class Command(BaseCommand):
             housekeeping()
             dispatch_notifications()
             dispatch_slack_alerts()
+            dispatch_security_alerts()
             refresh_publications()
             completed_cycle()
             if options["once"]:

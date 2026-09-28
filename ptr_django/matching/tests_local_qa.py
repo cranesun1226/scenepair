@@ -10,6 +10,7 @@ from django.core.management.base import CommandError
 from django.test import Client, TestCase, override_settings
 
 from accounts.services import withdraw_user
+from config.admin_test_utils import force_admin_login
 from creators.models import Channel
 
 from .models import Block, BusinessAccount, CompanyDirectoryEntry, MatchOffer, Report
@@ -100,7 +101,7 @@ class LocalQaTests(TestCase):
         self.assertEqual(business.get("/api/business/offers/").status_code, 200)
 
         operator = Client(HTTP_HOST="localhost:8100")
-        operator.force_login(get_user_model().objects.get(username="qa-local-operator-manager"))
+        force_admin_login(operator, get_user_model().objects.get(username="qa-local-operator-manager"))
         self.assertEqual(operator.get("/vhxnfjsqnwkehlwk!/").status_code, 200)
 
     def test_onboarding_creators_stay_verified_without_registered_prices_after_reseed(self):

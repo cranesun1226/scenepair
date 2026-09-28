@@ -381,7 +381,7 @@ class BrandSuggestionAdmin(ProtectedAdmin):
             },
         )
 
-    @admin.action(description="선택한 후보의 보완 조사 파일 내려받기")
+    @admin.action(description="선택한 후보의 보완 조사 파일 내려받기", permissions=["view"])
     def export_enrichment(self, request, queryset):
         require_directory_manager(request.user)
         rows = []
@@ -429,6 +429,8 @@ class BrandSuggestionAdmin(ProtectedAdmin):
             json.dumps({"version": 1, "suggestions": rows}, ensure_ascii=False),
             content_type="application/json",
         )
+        from accounts.admin_security import audit
+        audit("record_exported", request=request, resource=self.model._meta.label_lower)
         response["Content-Disposition"] = 'attachment; filename="advertiser-enrichment.json"'
         response["Cache-Control"] = "private, no-store"
         return response

@@ -12,6 +12,7 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from accounts.services import withdraw_user
+from config.admin_test_utils import force_admin_login
 from creators.models import Channel, CreatorProfile, MetricSnapshot
 
 from .advertiser_services import record_outreach
@@ -487,7 +488,7 @@ class AdvertiserTests(TestCase):
         with self.assertRaises(Exception):
             record_outreach(self.user, offer.pk, method="EMAIL", contact="x")
         admin = Client(HTTP_HOST="localhost:8100")
-        admin.force_login(self.operator)
+        force_admin_login(admin, self.operator)
         for path in [
             "/vhxnfjsqnwkehlwk!/",
             "/vhxnfjsqnwkehlwk!/matching/matchoffer/",

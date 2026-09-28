@@ -1,5 +1,7 @@
 """로컬 전용 역할별 QA 계정과 협업 시나리오를 다시 만든다."""
 
+import base64
+import hashlib
 import os
 from datetime import timedelta
 
@@ -11,7 +13,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from accounts.models import WithdrawalRecord
+from accounts.admin_security import encrypt_secret
+from accounts.models import AdminCredential, WithdrawalRecord
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
 from creators.models import Channel, CreatorProfile, MetricSnapshot, Video
 from matching.audience import CONSENT_VERSION, replace_audience_slices
@@ -145,6 +148,15 @@ class Command(BaseCommand):
             if role in {"operator", "viewer"}:
                 group_name = OPERATIONS_MANAGER if role == "operator" else OPERATIONS_VIEWER
                 user.groups.add(Group.objects.get(name=group_name))
+                credential, _ = AdminCredential.objects.get_or_create(user=user)
+                seed = os.environ.get("QA_ADMIN_TOTP_SECRET", "")
+                if seed:
+                    secret = base64.b32encode(hashlib.sha256((seed + username).encode()).digest()).decode()
+                    credential.secret = encrypt_secret(secret)
+                    credential.confirmed_at = timezone.now()
+                    credential.last_step = -1
+                    credential.version += 1
+                    credential.save()
             result[role] = user
         return result
 
