@@ -6,6 +6,7 @@ import { ageGroupLabel, genderLabel, countryLabel } from "@/lib/creator-labels";
 import { youtubeChannelUrl } from "@/lib/external-links";
 import { matchingApi, type BusinessCreator, type CreatorChannel } from "@/lib/matching-api";
 import { AUDIENCE_AGE_OPTIONS, PPL_TYPES, cpvLabel, feeWonLabel } from "@/lib/matching-options";
+import { CreatorPlaceholderRows } from "./console-loading";
 import { FeeRangePicker } from "./fee-range";
 import { DisclosureCaret, Chips, EmptyState, SectionHeader, Select, InfoTip } from "./ui";
 import { DiscoveryAmount, DiscoveryFilterSummary, DiscoveryIdentity, DiscoveryPagination, DiscoveryRow, discoveryParams, openDiscoveryChat, useDiscoveryFilters, useDiscoveryPosition } from "./discovery-shared";
@@ -62,9 +63,10 @@ export function CreatorChannelList({ onOpenThread }: { csrf: string; onChanged: 
       </div></div> : null}
     <div className="discovery-heading-tools"><div className="discovery-types"><button className={`chip${filters.ppl.length ? "" : " active"}`} type="button" aria-pressed={!filters.ppl.length} onClick={() => update({ ppl: [] })}>전체</button><Chips label="PPL 유형" options={PPL_TYPES} values={filters.ppl} onChange={ppl => update({ ppl })} /></div></div>
     <DiscoveryFilterSummary filters={filters} onReset={reset} />
-    <div className="discovery-list-heading"><p className="discovery-count" ref={countRef} tabIndex={-1}>PPL {number(total)}개{loading ? <span role="status"> · 불러오는 중…</span> : null}</p><span className="metric-definition">참고 CPV <InfoTip label="참고 CPV 정의">확정가 ÷ 최근 공개 영상 평균 조회수. 실제 광고 비용과 다를 수 있습니다.</InfoTip>{analytics ? <>타깃 CPV <InfoTip label="타깃 CPV 정의">평균 조회수에 90일 시청자 비중을 반영한 예상 타깃 조회당 비용입니다.</InfoTip></> : null}</span></div>
+    <div className="discovery-list-heading"><p className="discovery-count" ref={countRef} tabIndex={-1}>PPL {loading && !rows.length ? "—" : number(total)}개{loading ? <span role="status" className="sr-only"> · 불러오는 중…</span> : null}</p><span className="metric-definition">참고 CPV <InfoTip label="참고 CPV 정의">확정가 ÷ 최근 공개 영상 평균 조회수. 실제 광고 비용과 다를 수 있습니다.</InfoTip>{analytics ? <>타깃 CPV <InfoTip label="타깃 CPV 정의">평균 조회수에 90일 시청자 비중을 반영한 예상 타깃 조회당 비용입니다.</InfoTip></> : null}</span></div>
     {error ? <div className="notice" role="alert">{error} <button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button></div> : null}
     <div className="discovery-list" role="group" aria-label="협업 가능 인플루언서 목록" aria-busy={loading}>
+      {loading && !rows.length && !error ? <CreatorPlaceholderRows /> : null}
       {rows.map(row => {
         const key = `${row.channel_id}:${row.ppl_type}`;
         const open = expanded === key;

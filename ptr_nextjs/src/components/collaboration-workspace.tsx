@@ -14,11 +14,12 @@ import { DisclosureSummary, EmptyState, Modal, SectionHeader } from "./ui";
 import { IdentityAvatar } from "./identity-avatar";
 import { guardNavigation } from "./use-unsaved-changes";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
+import { ChatRoomLoading } from "./console-loading";
 import { ChatIcon } from "./chat-icon";
 import { ChatMenu } from "./chat-menu";
 import { THREAD_EVENT, notifyThreadChange } from "./use-url-tab";
 
-const InquiryChat = dynamic(() => import("./inquiry-chat").then(module => module.InquiryChat));
+const InquiryChat = dynamic(() => import("./inquiry-chat").then(module => module.InquiryChat), { loading: ChatRoomLoading });
 
 type Side = "business" | "creator";
 const EMPTY_INQUIRIES: Inquiry[] = [];

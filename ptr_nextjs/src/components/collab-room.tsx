@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatRoomLoading } from "./console-loading";
 import { createResizeObserver } from "./resize-observer";
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
@@ -7,7 +8,7 @@ import { ApiError, number, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
 import { briefById, isNearBottom, parseTimecode, prepareMessage, reviewTarget, submissionAction, type PendingMessage } from "@/lib/room-workflow";
 import { ReportButton } from "./safety-report";
-import { DisclosureSummary, Badge, EmptyState, LoadingBlock } from "./ui";
+import { DisclosureSummary, Badge, EmptyState } from "./ui";
 import { ChatDetailPanel } from "./chat-detail-panel";
 import { ChatComposer } from "./chat-composer";
 import { ChatBubble, MessageTime, UnreadDivider, messageDate } from "./chat-message";
@@ -267,7 +268,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
     finally { setBusy(false); }
   }
   const fileHref = (id: string) => "/api/" + endpoint + "files/" + id + "/";
-  if (!room) return <section className="collab-room chat-room" aria-label="채팅방"><div className="chat-conversation">{notice}<div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void load().catch(e => setError(e.message)); }}>다시 불러오기</button></div> : <LoadingBlock label="채팅방을 불러오고 있습니다…" />}</div></div></section>;
+  if (!room) return <section className="collab-room chat-room" aria-label="채팅방"><div className="chat-conversation">{notice}<div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void load().catch(e => setError(e.message)); }}>다시 불러오기</button></div> : <ChatRoomLoading />}</div></div></section>;
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
   const blocked = room.can_send === false || !room.open;
   const showIntro = !room.has_more && Boolean(intro);

@@ -95,9 +95,9 @@
 }
 @container (max-width: 600px) {
   .discovery-list { --discovery-action-width: 212px; }
-  .discovery-row.creator-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 8px; }
-  .discovery-row.creator-row .discovery-row-main { grid-column: 1 / -1; }
-  .discovery-row.creator-row > .discovery-actions { grid-column: 1 / -1; }
+  .discovery-row:is(.creator-row, .creator-skeleton) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 8px; }
+  .discovery-row:is(.creator-row, .creator-skeleton) .discovery-row-main { grid-column: 1 / -1; }
+  .discovery-row:is(.creator-row, .creator-skeleton) > .discovery-actions { grid-column: 1 / -1; }
   .discovery-description { margin-top: 4px; }
   .discovery-metric { line-height: 1.4; }
   .discovery-actions .button { flex-basis: 90px; }

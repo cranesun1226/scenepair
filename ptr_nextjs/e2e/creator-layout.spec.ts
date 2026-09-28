@@ -26,7 +26,7 @@ async function geometry(page: Page, selector: string): Promise<PageGeometry> {
 test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화면 폭마다 일치한다", async ({ page }) => {
   await creatorLogin(page);
 
-  for (const width of [1440, 921, 920, 768, 390, 320]) {
+  for (const width of [1440, 921, 920, 768, 767, 640, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const expectedFrameWidth = Math.min(1120, width - (width >= 921 ? 248 : 0));
     const expectedInset = width >= 921 ? 40 : width >= 640 ? 24 : 16;
@@ -44,13 +44,17 @@ test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화�
     await expect(page.locator(".creator-channel-view .channel-summary")).toBeVisible();
     const channel = await geometry(page, ".creator-channel-view .channel-summary");
 
+    await page.goto(`${creatorUrl}/?tab=settings`);
+    await expect(page.locator(".settings-groups > .section-header")).toBeVisible();
+    const settings = await geometry(page, ".settings-groups > .section-header");
+
     await page.goto(`${creatorUrl}/?tab=workspace`);
     await page.locator(".chat-overview-card-main").filter({ hasText: "QA 조건 협의 · 양측 승인" }).click();
     await expect(page.locator(".chat-main-header")).toBeVisible();
     await expect(page.locator(".room-composer")).toBeVisible();
     const room = await geometry(page, ".chat-main-header");
 
-    for (const actual of [overview, market, channel, room]) {
+    for (const actual of [overview, market, channel, settings, room]) {
       const top = actual === room && width <= 920 ? 0 : expectedTop;
       expect(Math.abs(actual.frameWidth - expectedFrameWidth)).toBeLessThanOrEqual(1);
       expect(Math.abs(actual.left - expectedInset)).toBeLessThanOrEqual(1);

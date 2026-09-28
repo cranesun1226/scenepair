@@ -2,7 +2,7 @@ import { InfoTip, Select } from "./ui";
 
 /** 청크·API 로딩 모두 최종 탐색의 프레임과 반응형 행을 사용한다. */
 export function AdvertiserPlaceholderRows() {
-  return Array.from({ length: 4 }, (_, index) => <div className="discovery-row company-row advertiser-row advertiser-skeleton" aria-hidden="true" key={index}>
+  return Array.from({ length: 4 }, (_, index) => <div className="discovery-row company-row advertiser-skeleton" aria-hidden="true" key={index}>
     <div className="discovery-row-main"><span className="discovery-avatar company advertiser-placeholder" /><span className="discovery-name"><span className="advertiser-placeholder advertiser-placeholder-name" /></span><span className="discovery-description advertiser-placeholder advertiser-placeholder-description" /></div>
     <div className="advertiser-links"><span className="advertiser-placeholder advertiser-placeholder-link" /><span className="advertiser-placeholder advertiser-placeholder-link" /></div>
     <div className="discovery-actions"><span className="advertiser-placeholder advertiser-placeholder-button" /></div>

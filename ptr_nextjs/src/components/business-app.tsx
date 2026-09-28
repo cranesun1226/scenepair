@@ -18,7 +18,8 @@ import { APP_TAB_KEYS, AppShell, SessionLoading, SettingsGroups, useBfcacheReloa
 import dynamic from "next/dynamic";
 import { ChatMain, ChatPanelList, useChatWorkspace, useThreadId } from "./collaboration-workspace";
 // 기본 탭이 아닌 무거운 패널·모달은 별도 청크로 나눠 초기 JS를 줄인다.
-const CreatorChannelList = dynamic(() => import("./creator-channel-list").then(module => module.CreatorChannelList), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
+const CreatorChannelList = dynamic(() => import("./creator-channel-list").then(module => module.CreatorChannelList), { loading: CreatorDiscoveryLoading });
+import { ConsolePanelLoading, CreatorDiscoveryLoading } from "./console-loading";
 import { Badge, LoadingBlock, LegalNotice, SectionHeader } from "./ui";
 
 import { notifyThreadChange, pushUrlOnce, useUrlTab } from "./use-url-tab";
@@ -221,7 +222,7 @@ export function BusinessApp({ notice, initialSession, mainHomeUrl }: { notice?: 
     navigation: { value: displayTab, onChange: selectNavigation },
   } : undefined} panel={workspaceReady ? <ChatPanelList workspace={chatWorkspace} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} />
-    {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onRefresh={reload} onLogout={() => { void logout(); }} /> : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
+    {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? business?.verified ? <ConsolePanelLoading side="business" tab={displayTab} /> : <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onRefresh={reload} onLogout={() => { void logout(); }} /> : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
       {displayTab === "workspace" ? <ChatMain side="business" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} onProfile={() => setTab("company")} onDiscover={() => setTab("creators")} /> : null}
       {displayTab === "creators" ? <CreatorChannelList csrf={session.csrf_token} onChanged={reload} onOpenThread={openThread} /> : null}
       {displayTab === "company" && business ? <div className="business-channel-view">

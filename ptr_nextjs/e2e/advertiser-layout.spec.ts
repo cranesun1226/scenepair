@@ -15,7 +15,7 @@ async function expectAlignedWithContent(page: Page, selector: string) {
 
 test("advertiser tabs and chat share the same responsive frame", async ({ page }) => {
   await businessLogin(page);
-  for (const width of [1440, 1200, 921, 920, 768, 390, 320]) {
+  for (const width of [1440, 1200, 921, 920, 768, 767, 640, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
 
     await page.goto(`${businessUrl}/?tab=workspace`);
@@ -31,6 +31,13 @@ test("advertiser tabs and chat share the same responsive frame", async ({ page }
     await page.goto(`${businessUrl}/?tab=company&companyTab=info`);
     await expect(page.getByRole("heading", { name: "QA 승인 광고주", exact: true })).toBeVisible();
     await expectAlignedWithContent(page, ".business-summary");
+
+    const companyInset = await page.locator(".console-content").evaluate(element => getComputedStyle(element).paddingLeft);
+    await page.goto(`${businessUrl}/?tab=settings`);
+    await expect(page.locator(".settings-groups > .section-header")).toBeVisible();
+    await expectAlignedWithContent(page, ".settings-groups > .section-header");
+    await expect(page.locator(".console-content")).toHaveCSS("padding-left", companyInset);
+    await expect(page.locator(".console-content")).toHaveCSS("padding-top", width >= 921 ? "40px" : width >= 768 ? "24px" : "16px");
 
   }
 });

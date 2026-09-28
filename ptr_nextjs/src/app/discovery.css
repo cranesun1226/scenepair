@@ -36,7 +36,7 @@
 /* Reserve the same columns in every row, including rows with an existing chat. */
 .discovery-list { --discovery-action-width: 176px; --discovery-chat-width: 100px; }
 .discovery-row { --discovery-price-track: 1; display: grid; grid-template-columns: minmax(0, 1fr) 224px var(--discovery-action-width); align-items: center; gap: 12px 24px; padding: 18px 4px; border-bottom: 1px solid var(--line); min-width: 0; position: relative; overflow-wrap: anywhere; }
-.discovery-row.creator-row { grid-template-columns: minmax(0, 1fr) 144px 116px var(--discovery-action-width); }
+.discovery-row:is(.creator-row, .creator-skeleton) { grid-template-columns: minmax(0, 1fr) 144px 116px var(--discovery-action-width); }
 .discovery-row.company-row { grid-template-columns: minmax(0, 1fr) 224px var(--discovery-chat-width); }
 .discovery-row-main { min-width: 0; }
 .discovery-row h3 { margin: 10px 0 4px; font-size: 16px; line-height: 1.4; }
@@ -81,7 +81,7 @@
 .business-logo-editor p { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--muted); }
 @container (max-width: 850px) {
   .discovery-list { --discovery-action-width: 100px; }
-  .discovery-row, .discovery-row.creator-row { column-gap: 14px; }
+  .discovery-row, .discovery-row:is(.creator-row, .creator-skeleton) { column-gap: 14px; }
   .discovery-row { grid-template-columns: minmax(0, 1fr) 200px var(--discovery-action-width); }
   .discovery-actions { flex-direction: column; align-items: stretch; }
   .discovery-actions .button, .discovery-actions .button.primary { flex-basis: auto; }
@@ -96,7 +96,7 @@
   .discovery-types .chip { font-size: 11px; padding: 7px 9px; }
   .discovery-filter-body { grid-template-columns: minmax(0, 1fr); padding: 12px; }
   .discovery-list { --discovery-action-width: 148px; --discovery-chat-width: 84px; }
-  .discovery-row, .discovery-row.creator-row { grid-template-columns: minmax(0, 1fr) var(--discovery-action-width); gap: 10px 12px; padding: 14px 0; }
+  .discovery-row, .discovery-row:is(.creator-row, .creator-skeleton) { grid-template-columns: minmax(0, 1fr) var(--discovery-action-width); gap: 10px 12px; padding: 14px 0; }
   .discovery-row.company-row { grid-template-columns: minmax(0, 1fr) var(--discovery-chat-width); }
   .discovery-avatar { width: 42px; height: 42px; flex-basis: 42px; font-size: 14px; }
   .discovery-name strong { font-size: 14px; }
@@ -133,7 +133,7 @@
 .advertiser-contact-filter .consent { align-items: center; margin: 0; }
 .advertiser-discovery .discovery-list { display: grid; grid-template-columns: minmax(0, 1fr); }
 .advertiser-discovery .discovery-list > .empty-state { grid-column: 1 / -1; }
-.advertiser-discovery .discovery-row.advertiser-row { grid-template-columns: minmax(0, 1fr) minmax(164px, .55fr) 116px; gap: 0 16px; padding: 16px 0; }
+.advertiser-discovery .discovery-row:is(.advertiser-row, .advertiser-skeleton) { grid-template-columns: minmax(0, 1fr) minmax(164px, .55fr) 116px; gap: 0 16px; padding: 16px 0; }
 .advertiser-discovery .discovery-actions { grid-column: 3; grid-row: 1; justify-self: end; width: 116px; }
 .advertiser-discovery .discovery-actions .button.primary { width: 100%; flex: 0 0 auto; padding-inline: 12px; font-size: 12px; }
 .advertiser-discovery .discovery-row-main { grid-column: 1; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 4px 12px; }
@@ -158,7 +158,7 @@
 /* 넓은 PC에서는 한 항목을 늘이지 않고 두 기업을 나란히 비교한다. */
 @container (min-width: 900px) {
   .advertiser-discovery .discovery-list { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
-  .advertiser-discovery .discovery-row.advertiser-row { grid-template-columns: minmax(0, 1fr) 116px; }
+  .advertiser-discovery .discovery-row:is(.advertiser-row, .advertiser-skeleton) { grid-template-columns: minmax(0, 1fr) 116px; }
   .advertiser-discovery .discovery-actions { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
   .advertiser-discovery .advertiser-links { grid-column: 1 / -1; grid-row: 2; margin-left: 52px; }
   .advertiser-discovery .advertiser-links:empty { display: none; }
@@ -167,8 +167,8 @@
   .advertiser-discovery .discovery-toolbar { column-gap: 12px; }
   .advertiser-discovery .discovery-toolbar > .select-field { width: 100%; }
   .advertiser-discovery .discovery-toolbar .select-prefix { display: none; }
-  .advertiser-discovery .discovery-toolbar .select-trigger { padding-inline: 12px; gap: 8px; }
-  .advertiser-discovery .discovery-row.advertiser-row { grid-template-columns: minmax(0, 1fr) 104px; column-gap: 12px; padding-block: 12px; }
+  .advertiser-discovery .discovery-toolbar .select-trigger { padding-inline: 12px; gap: 12px; }
+  .advertiser-discovery .discovery-row:is(.advertiser-row, .advertiser-skeleton) { grid-template-columns: minmax(0, 1fr) 104px; column-gap: 12px; padding-block: 12px; }
   .advertiser-discovery .discovery-row-main { grid-column: 1; grid-row: 1; grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; }
   .advertiser-discovery .discovery-avatar { width: 32px; height: 32px; flex-basis: 32px; }
   .advertiser-discovery .discovery-name strong { font-size: 14px; }

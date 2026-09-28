@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatRoomLoading } from "./console-loading";
 import { createResizeObserver } from "./resize-observer";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -15,7 +16,7 @@ import { ChatDetailPanel } from "./chat-detail-panel";
 import { ChatIcon } from "./chat-icon";
 import { DiscoveryAvatar } from "./discovery-shared";
 import { ReportButton } from "./safety-report";
-import { DisclosureSummary, LoadingBlock, Select } from "./ui";
+import { DisclosureSummary, Select } from "./ui";
 import { ProposalForm } from "./proposal-form";
 import type { RoomDraft } from "./collab-room";
 
@@ -169,7 +170,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
     catch (e) { setError((e as Error).message); }
     finally { setSending(false); }
   }
-  if (!context) return <div className="chat-room-loading">{error ? <div role="alert" className="notice">{error}<button className="button quiet" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button><button className="button quiet" onClick={onBack}>돌아가기</button></div> : <LoadingBlock label="대화를 준비하고 있습니다…" />}</div>;
+  if (!context) return <div className="chat-room-loading">{error ? <div role="alert" className="notice">{error}<button className="button quiet" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button><button className="button quiet" onClick={onBack}>돌아가기</button></div> : <ChatRoomLoading />}</div>;
   const name = side === "business" ? context.channel_title : context.company_name;
   const external = side === "business" ? youtubeChannelUrl(context.channel_youtube_id) : safeExternalUrl(context.company_website);
   const firstUnread = room?.messages.find(item => !item.mine && item.id > initialRead.current)?.id;

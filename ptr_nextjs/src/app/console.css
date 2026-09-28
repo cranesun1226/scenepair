@@ -366,10 +366,12 @@
   padding: 20px 16px 64px;
 }
 
-/* 로그인한 세 탭의 본문은 인플루언서 콘솔과 같은 여백을 사용한다. */
+/* 양쪽 콘솔의 모든 탭은 같은 본문 프레임을 사용한다. */
 .console-content--uniform {
   padding: 24px 16px 64px;
 }
+
+.console .settings-groups { width: 100%; max-width: none; }
 
 .console-content:has(> .chat-main) {
   display: flex;
@@ -718,8 +720,32 @@
 .audience-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-block: 12px; margin: 0; border-block: 1px solid var(--line); }
 .audience-summary dt { color: var(--muted); font-size: 12px; }
 .audience-summary dd { font-size: 14px; font-weight: 600; margin: 6px 0 0; line-height: 1.5; }
+
+/* 사이드바·패널을 제외한 실제 본문 폭에 따라 보고서와 가격 행을 배치한다. */
+.creator-channel-view { container: creator-channel / inline-size; }
+.console .creator-channel-view .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.console .creator-channel-view .performance-main-grid,
+.console .creator-channel-view .performance-breakdown-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.console .creator-channel-view .top-videos-section { border-left: 0; padding-left: 0; }
+.creator-channel-view .channel-navigation > .select { width: min(100%, 280px); min-width: 0; }
+@container creator-channel (min-width: 800px) {
+  .console .creator-channel-view .metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container creator-channel (min-width: 900px) {
+  .console .creator-channel-view .performance-main-grid { grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr); gap: 30px; }
+  .console .creator-channel-view .performance-breakdown-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px; }
+  .console .creator-channel-view .ppl-price-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
+  .console .creator-channel-view .top-videos-section { border-left: 1px solid var(--line); padding-left: 24px; }
+}
+
+/* 도구 모음의 입력·버튼 외곽 높이를 44px로 맞춘다. */
+.console .discovery-toolbar .filter-keyword input,
+.console .video-list-controls :is(input, select),
+.console .ppl-price-input .money-input input { height: 44px; min-height: 44px; line-height: 1.25; }
+.console .chat-overview-search { height: 44px; }
+.console .chat-overview-search input { height: 42px; min-height: 42px; line-height: 1.25; }
 @media (max-width: 767px) {
-  .console-content--uniform { padding: 16px; }
+  .console-content--uniform { padding-block: 16px; }
   .console .section-header { align-items: center; gap: 8px; }
   .console .channel-summary h2 { font-size: 20px; }
   .console .channel-summary .channel-header-actions { display: flex; flex-wrap: wrap; }

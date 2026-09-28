@@ -132,7 +132,7 @@ test("작은 폰에서 협업 가격을 수정해도 입력과 저장 버튼이 
   await creatorLogin(page);
   await page.goto(`${creatorUrl}/?tab=channel&channelTab=profile`);
   const input = page.locator(".ppl-price-input input").first();
-  await expect(input).toBeVisible();
+  await expect(input).toBeEnabled();
   const original = await input.inputValue();
   await input.fill("9999999999");
   await expect(page.getByRole("button", { name: "되돌리기", exact: true })).toBeVisible();

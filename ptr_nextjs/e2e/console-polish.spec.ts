@@ -1,12 +1,65 @@
 import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "./qa";
 
+function expectSameBox(actual: { x: number; y: number; width: number; height: number } | null, before: { x: number; y: number; width: number; height: number } | null) {
+  expect(actual).not.toBeNull();
+  expect(before).not.toBeNull();
+  for (const key of ["x", "y", "width", "height"] as const) expect(actual![key]).toBeCloseTo(before![key], 2);
+}
+
+test("탐색·협업 설정·영상의 지연 응답은 빈 상태 대신 입력 위치를 유지한다", async ({ page }) => {
+  test.setTimeout(120000);
+  await businessLogin(page);
+  for (const width of [320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/business/creators/?**", async route => { await gate; await route.continue(); });
+    try {
+      await page.goto(`${businessUrl}/?tab=creators`);
+      await expect(page.getByRole("search", { name: "검색 조건" })).toBeVisible();
+      await expect(page.locator(".creator-skeleton")).toHaveCount(4);
+      await expect(page.getByText("조건에 맞는 인플루언서가 없습니다", { exact: true })).toHaveCount(0);
+      const input = page.locator(".discovery-toolbar input");
+      const before = await input.boundingBox();
+      expect(before!.height).toBeCloseTo(44, 2);
+      release();
+      await expect(page.locator(".creator-row:not(.creator-skeleton)").first()).toBeVisible();
+      expectSameBox(await input.boundingBox(), before);
+    } finally { release(); await page.unrouteAll({ behavior: "wait" }); }
+  }
+  await creatorLogin(page);
+  for (const width of [320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const panel of ["profile", "videos"]) {
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const endpoint = panel === "profile" ? "**/api/matching/channels/*/profile/" : "**/api/channels/*/videos/";
+      await page.route(endpoint, async route => { await gate; await route.continue(); });
+      try {
+        await page.goto(`${creatorUrl}/?tab=channel&channelTab=${panel}`);
+        await expect(page.locator(".channel-title-link")).toBeVisible();
+        const control = panel === "profile" ? page.locator(".ppl-price-input input").first() : page.locator(".video-list-controls input");
+        await expect(panel === "profile" ? page.locator(".creator-matching .console-skeleton") : page.locator(".video-skeleton-list")).toBeVisible();
+        await expect(control).toBeDisabled();
+        await expect(page.getByText("확인된 공개 영상이 없습니다", { exact: true })).toHaveCount(0);
+        const before = await control.boundingBox();
+        expect(before!.height).toBeCloseTo(44, 2);
+        release();
+        await expect(control).toBeEnabled();
+        await expect(page.locator(".console-skeleton")).toHaveCount(0);
+        expectSameBox(await control.boundingBox(), before);
+      } finally { release(); await page.unrouteAll({ behavior: "wait" }); }
+    }
+  }
+});
+
 test("협업 가격은 탭 전환·브라우저 뒤로가기를 보호하고 되돌릴 수 있다", async ({ page }) => {
   await creatorLogin(page);
   await page.goto(`${creatorUrl}/?tab=channel`);
   await page.getByRole("tab", { name: "협업 설정", exact: true }).click();
   const price = page.locator(".ppl-price-input input").first();
-  await expect(price).toBeVisible();
+  await expect(price).toBeEnabled();
   const original = await price.inputValue();
   await price.fill("1234567");
   await page.getByRole("tab", { name: "성과", exact: true }).click();

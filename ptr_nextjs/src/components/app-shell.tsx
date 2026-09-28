@@ -309,7 +309,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
         </button>
         {meta ? <span className="console-mininav-title">{meta.label}</span> : null}
       </div> : mobileHeader}
-      <div className={`console-content${chrome.role === "creator" || navigation?.value !== "settings" ? " console-content--uniform" : ""}`}>
+      <div className="console-content console-content--uniform">
         {alert ? <div role="alert" className="notice">{alert}</div> : null}
         {status ? <div role="status" className="success-notice">{status}</div> : null}
         {children}
