@@ -1,0 +1,5 @@
+{% extends "admin/change_list.html" %}
+{% block object-tools-items %}
+{% if perms.matching.add_advertisingcandidate and perms.matching.change_companydirectoryentry %}<li><a href="{% url 'admin:advertiser_research_import' %}">조사 ZIP 가져오기</a></li>{% endif %}
+{{ block.super }}
+{% endblock %}

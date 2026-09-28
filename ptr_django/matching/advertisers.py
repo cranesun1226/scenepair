@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.utils.http import quote_etag
@@ -18,7 +18,7 @@ from creators.views import body, require_verified_creator
 from .advertiser_services import approved_business, deliver_to_member, expire_pending
 from .constants import MAX_PITCHES_PER_DAY
 from .discovery import open_offer_q, parse_page
-from .models import CompanyDirectoryEntry, MatchOffer, OperationLog
+from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffer, OperationLog
 from .services import channel_participating, log
 from .views import clean_application_pitch, offer_data, surface_api
 
@@ -30,7 +30,14 @@ def visible_advertisers():
         .exclude(website="")
         .select_related("linked_business__user", "logo")
         .defer("logo__content")
-        .prefetch_related("evidence")
+        .prefetch_related(
+            Prefetch(
+                "evidence",
+                queryset=CompanyAdvertisingEvidence.objects.select_related(
+                    "research_context", "candidate"
+                ),
+            )
+        )
     )
 
 
@@ -43,6 +50,38 @@ def logo_url(entry, side="creator"):
     )
 
 
+def evidence_data(evidence):
+    context = getattr(evidence, "research_context", None)
+    candidate = evidence.candidate
+    expired = bool(
+        context
+        and context.api_metadata_expires_at
+        and context.api_metadata_expires_at <= timezone.now()
+    )
+    expired = expired or bool(
+        candidate
+        and candidate.collected_at
+        and candidate.collected_at <= timezone.now() - timedelta(days=30)
+    )
+    url = evidence.url
+    if context and context.timestamp_seconds is not None:
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+        parsed = urlsplit(url)
+        query = [(key, value) for key, value in parse_qsl(parsed.query) if key != "t"]
+        query.append(("t", str(context.timestamp_seconds) + "s"))
+        url = urlunsplit(parsed._replace(query=urlencode(query)))
+    return {
+        "source": evidence.source,
+        "source_label": evidence.get_source_display(),
+        "url": url,
+        "title": "" if expired else evidence.title,
+        "channel_name": "" if expired else evidence.channel_name,
+        "published_on": None if expired else evidence.published_on,
+        "checked_on": evidence.checked_on,
+    }
+
+
 def advertiser_data(entry, side="creator"):
     return {
         "id": str(entry.pk),
@@ -52,18 +91,7 @@ def advertiser_data(entry, side="creator"):
         "products": entry.products,
         "logo_url": logo_url(entry, side),
         "eligible": not entry.linked_business_id or bool(approved_business(entry)),
-        "evidence": [
-            {
-                "source": evidence.source,
-                "source_label": evidence.get_source_display(),
-                "url": evidence.url,
-                "title": evidence.title,
-                "channel_name": evidence.channel_name,
-                "published_on": evidence.published_on,
-                "checked_on": evidence.checked_on,
-            }
-            for evidence in entry.evidence.all()
-        ],
+        "evidence": [evidence_data(evidence) for evidence in entry.evidence.all()],
     }
 
 

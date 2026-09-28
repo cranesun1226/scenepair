@@ -39,6 +39,9 @@ class CandidateReviewForm(forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if self.instance.pk and self.instance.brand_suggestions.exists():
+            if data.get("advertiser") or data.get("new_name") or data.get("status") != self.instance.status:
+                raise ValidationError("조사 묶음의 영상은 브랜드별 검수 화면에서 확정·제외해 주세요.")
         if data.get("advertiser") and data.get("new_name"):
             raise ValidationError("기존 기업 또는 새 기업 중 하나를 선택해 주세요.")
         if data.get("new_name"):
@@ -65,13 +68,26 @@ class AdvertisingCandidateAdmin(ProtectedAdmin):
         "status",
         "published_on",
         "created_at",
+        "brand_review",
     ]
     list_filter = ["status"]
     search_fields = ["video_id", "title", "estimated_advertisers", "channel_name"]
     readonly_fields = [
         field.name for field in AdvertisingCandidate._meta.fields if field.name != "status"
-    ]
+    ] + ["research_metadata"]
     fields = [*readonly_fields, "status", "advertiser", "new_name", "new_website"]
+
+    @admin.display(description="최근 API 조회 정보")
+    def research_metadata(self, obj):
+        snapshot = getattr(obj, "research_snapshot", None)
+        if not snapshot:
+            return "—"
+        return f"채널 {snapshot.channel_id or '미확인'} · 유료 프로모션 {snapshot.paid_promotion if snapshot.paid_promotion is not None else '미확인'} · 조회 {snapshot.fetched_at} · 만료 {snapshot.expires_at} · 원문 변경 {'있음' if snapshot.changed else '없음'}"
+
+    @admin.display(description="브랜드별 검수")
+    def brand_review(self, obj):
+        from django.utils.html import format_html
+        return format_html('<a href="{}?candidate__id__exact={}">브랜드 조사 후보</a>', reverse("admin:advertiser_research_brandsuggestion_changelist"), obj.pk)
 
     def has_add_permission(self, request):
         return False

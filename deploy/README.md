@@ -199,6 +199,14 @@ Lightsail 실행 스크립트는 서비스의 초기화 코드에 합쳐져 `sh`
 
 ## 구버전 앱으로 롤백할 때
 
+광고주 조사 테이블은 별도 `advertiser_research` 앱의 확장 마이그레이션으로 추가한다.
+`matching.0038`에 의존하므로 기존 확장·전환·제거 단계와 함께 적용되며 `0040` 제거를 앞당기지 않는다.
+수집기의 네이버·YouTube 인증값은 웹서비스 배포 환경에 추가하지 않는다.
+조사 ZIP 가져오기·검수·공개는 Admin의 표준 운영 관리자 권한을 사용한다.
+YouTube API 사본은 최소 일 단위 운영 점검에서 `python manage.py expire_advertiser_research`를 실행해 정리한다.
+외부 요청은 하지 않으며 독립 기업 자료·사람이 확인한 근거와 기업 공개 상태를 유지한다.
+수집기 작업 저장소·ZIP·보완 JSON의 만료 정리는 [수집기 운영 절차](../ptr_manage/advertiser/README.md)를 따른다.
+
 `scripts/production rollback`은 앱 경로와 worker를 이전 슬롯으로 돌릴 뿐 데이터베이스 마이그레이션을 역으로 실행하지 않는다.
 
 - 광고주 전환 후에는 `advertiser-compatible-v1`을 지원하는 이전 슬롯으로만 돌아갈 수 있다. 캠페인을 요구하는 버전으로의 롤백은 차단한다.

@@ -80,6 +80,7 @@ INSTALLED_APPS = [
     "accounts.apps.AccountsConfig",
     "creators.apps.CreatorsConfig",
     "matching.apps.MatchingConfig",
+    "advertiser_research.apps.AdvertiserResearchConfig",
 ]
 
 MIDDLEWARE = [

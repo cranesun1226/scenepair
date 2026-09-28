@@ -4,7 +4,7 @@ from django.db.models import Q
 
 OPERATIONS_MANAGER = "포투런 운영 관리자"
 OPERATIONS_VIEWER = "포투런 운영 조회자"
-SERVICE_APPS = {"accounts", "creators", "matching"}
+SERVICE_APPS = {"accounts", "creators", "matching", "advertiser_research"}
 
 
 def sync_operator_roles(sender=None, using="default", **kwargs):
