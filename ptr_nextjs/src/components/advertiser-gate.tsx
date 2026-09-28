@@ -1,5 +1,7 @@
 "use client";
 
+import { DisclosureSummary } from "./ui";
+
 import { useUnsavedChanges } from "./use-unsaved-changes";
 import { useState } from "react";
 import type { Business } from "@/lib/matching-api";
@@ -56,7 +58,7 @@ export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onRefre
       {checked ? <p className="field-hint" role="status">방금 확인했어요. 운영진의 연락을 기다려 주세요.</p> : null}
       <div className="enrollment-secondary"><button type="button" className="enrollment-link" disabled={busy} onClick={() => { setProfile(business); setEmail(business.contact_email || business.login_email); setEditing(true); }}>신청 정보·전화번호 수정</button></div>
       <p className="field-hint">이 화면을 닫아도 신청은 유지됩니다. 다시 로그인하면 진행 상태를 확인할 수 있어요.</p>
-      <details className="enrollment-details"><summary>제출한 광고주 정보</summary><dl className="detail-list">{[["광고주명", business.name], ["광고주 사이트", business.website], ["담당자", business.representative], ["담당자 이메일", business.contact_email]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl></details>
+      <details className="enrollment-details"><DisclosureSummary>제출한 광고주 정보</DisclosureSummary><dl className="detail-list">{[["광고주명", business.name], ["광고주 사이트", business.website], ["담당자", business.representative], ["담당자 이메일", business.contact_email]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl></details>
     </> : <form className="matching-form enrollment-form" onSubmit={submit}>
       <BusinessFields value={profile} onChange={value => { setProfile(value); if (Object.keys(errors).length) setErrors(applicationErrors(value)); }} errors={errors} busy={busy} />
       <label>담당자 이메일<input type="email" required autoComplete="email" maxLength={254} value={email} disabled={busy} onChange={e => setEmail(e.target.value)} /></label>

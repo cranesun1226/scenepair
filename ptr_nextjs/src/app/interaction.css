@@ -11,7 +11,7 @@
   .chat-overview-filter, .chat-overview-more, .console-nav-item, .console-menu-button,
   .console-account-trigger, .console-menu-item, .workspace-fold-toggle, .workspace-room-item,
   .market-item, .inline-action, .text-action, .enrollment-link,
-  .report-disclosure-toggle, .info-button, .chat-menu-items button, summary):focus-visible {
+  .report-disclosure-toggle, .info-button, .chat-menu-items button, .gate-account-trigger, .gate-account-menu button, summary):focus-visible {
   background-color: var(--control-focus-surface, var(--focus-surface));
 }
 
@@ -71,7 +71,7 @@ textarea:focus, select:focus {
 .chat-overview-card:has(.chat-overview-card-main:active) { background: var(--selection); }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-overview-card, .button, .tabs button, .chip, input[type="checkbox"].check {
+  .chat-overview-card, .button, .tabs button, .chip, input[type="checkbox"].check, .disclosure-caret, .select-caret {
     transition: none;
   }
 }

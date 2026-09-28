@@ -57,10 +57,14 @@
 .enrollment-review-note { padding: 20px; border-radius: var(--radius-md); background: var(--warn-soft); margin-block: 24px; font-size: var(--text-md); line-height: 1.8; }
 .enrollment-review-note p { margin: 8px 0 0; }
 .enrollment-details { margin-top: 24px; font-size: var(--text-sm); }
-.enrollment-details summary, .gate-account-details summary { cursor: pointer; min-height: 44px; padding-block: 10px; color: var(--muted); }
+.enrollment-details summary { cursor: pointer; min-height: 44px; padding-block: 10px; color: var(--muted); }
 .enrollment-details .detail-list { margin-top: 16px; }
 .gate-account { border-top: 1px solid var(--line); margin-top: 32px; padding-top: 12px; }
-.gate-account-details { font-size: var(--text-sm); }
+.gate-account-control { min-width: 0; font-size: var(--text-sm); }
+.gate-account-trigger { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.gate-account-trigger:hover, .gate-account-trigger[aria-expanded="true"] { color: var(--ink); }
+.gate-account-menu button { width: 100%; min-height: 44px; padding: 10px 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.gate-account-menu button:hover { background: var(--neutral-soft); }
 .gate-account .enrollment-secondary { justify-content: space-between; }
 .enrollment .kakao-button, .enrollment .youtube-button { min-height: 52px; width: 100%; }
 .enrollment .oauth-form { gap: 12px; }

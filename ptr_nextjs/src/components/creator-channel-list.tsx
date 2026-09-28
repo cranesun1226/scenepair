@@ -7,7 +7,7 @@ import { youtubeChannelUrl } from "@/lib/external-links";
 import { matchingApi, type BusinessCreator, type CreatorChannel } from "@/lib/matching-api";
 import { AUDIENCE_AGE_OPTIONS, PPL_TYPES, cpvLabel, feeWonLabel } from "@/lib/matching-options";
 import { FeeRangePicker } from "./fee-range";
-import { Chips, EmptyState, SectionHeader, Select, InfoTip } from "./ui";
+import { DisclosureCaret, Chips, EmptyState, SectionHeader, Select, InfoTip } from "./ui";
 import { DiscoveryAmount, DiscoveryFilterSummary, DiscoveryIdentity, DiscoveryPagination, DiscoveryRow, discoveryParams, openDiscoveryChat, useDiscoveryFilters, useDiscoveryPosition } from "./discovery-shared";
 
 const ORDERINGS = [{ value: "updated", label: "최신 조건 순" }, { value: "fee_asc", label: "보수 낮은 순" }, { value: "fee_desc", label: "보수 높은 순" }, { value: "cpv_asc", label: "참고 CPV 낮은 순" }, { value: "cpv_desc", label: "참고 CPV 높은 순" }, { value: "target_share_desc", label: "타깃 비중 높은 순" }, { value: "target_cpv_asc", label: "타깃 CPV 낮은 순" }];
@@ -53,7 +53,7 @@ export function CreatorChannelList({ onOpenThread }: { csrf: string; onChanged: 
     <form className="discovery-toolbar" role="search" aria-label="검색 조건" onSubmit={event => { event.preventDefault(); setExpanded(""); update({ keyword }); }}>
       <div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">검색</span><input value={keyword} maxLength={120} onChange={event => setKeyword(event.target.value)} placeholder="채널명 검색" /></label><button className="button quiet" type="submit">검색</button></div>
       <Select id="discovery-ordering" label="정렬" hideLabel value={effectiveSort} onChange={ordering => update({ ordering })} options={orderings} />
-      <button type="button" className="button quiet filter-toggle" aria-expanded={filtersOpen} aria-controls="discovery-filter-panel" onClick={() => setFiltersOpen(previous => !previous)}>필터{extraCount ? ` · ${extraCount}` : ""}<span className="disclosure-caret" aria-hidden="true">⌄</span></button>
+      <button type="button" className="button quiet filter-toggle" aria-expanded={filtersOpen} aria-controls="discovery-filter-panel" onClick={() => setFiltersOpen(previous => !previous)}><span className="disclosure-label">필터{extraCount ? ` · ${extraCount}` : ""}</span><DisclosureCaret /></button>
     </form>
     {filtersOpen ? <div id="discovery-filter-panel" className="discovery-filter-panel"><div className="discovery-filter-body">
         <FeeRangePicker label="희망 보수" value={{ min: filters.min, max: filters.max }} resetLabel="전체" onChange={range => update(range)} />

@@ -10,7 +10,7 @@ import { EXPIRING_OFFER_STATUSES, chatSectionKey, dDay, offerHistoryResult, offe
 import { PINNED_THREADS_KEY, readPinnedThreads, togglePinnedThread } from "@/lib/chat-pins";
 import { CollabRoom, type CollabRoomActions, type RoomDraft } from "./collab-room";
 import { OfferCard, creatorFeeSummary } from "./matching-shared";
-import { EmptyState, Modal, SectionHeader } from "./ui";
+import { DisclosureSummary, EmptyState, Modal, SectionHeader } from "./ui";
 import { IdentityAvatar } from "./identity-avatar";
 import { guardNavigation } from "./use-unsaved-changes";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
@@ -126,7 +126,7 @@ function SchedulePanel({ offer, side, csrf, onChanged, onError }: { offer: Offer
     {pending ? <div className="schedule-proposal"><strong>일정안 v{pending.version} · 양측 확인 대기</strong>{pending.note ? <p>{pending.note}</p> : null}<ScheduleRows plan={pending} previous={effective} />
       {pending.mine_approved ? <p className="small-muted">확인 완료 · 상대방 확인을 기다립니다.</p> : <button className="button primary" disabled={busy || closed} onClick={() => void approve()}>일정안 확인</button>}
     </div> : null}
-    {effective ? <details open={!pending}><summary>확정된 일정 v{effective.version}</summary><ScheduleRows plan={effective} /></details> : !pending ? <p className="small-muted">{"단계별 기한을 제안하면 양쪽이 확인합니다."}</p> : null}
+    {effective ? <details open={!pending}><DisclosureSummary>확정된 일정 v{effective.version}</DisclosureSummary><ScheduleRows plan={effective} /></details> : !pending ? <p className="small-muted">{"단계별 기한을 제안하면 양쪽이 확인합니다."}</p> : null}
     {canPropose ? <>
       <button className="button quiet" disabled={busy} onClick={() => { const source = pending || effective; setDates(Object.fromEntries(SCHEDULE_ROWS.map(row => [row.key, source?.[row.key] ? new Date(new Date(source[row.key] as string).getTime() + 9 * 3600000).toISOString().slice(0, 16) : ""]))); setNote(""); setFormError(""); setProposing(true); }}>새 일정안 제안</button>
       {proposing ? <Modal busy={busy} title="새 일정안 제안" onClose={closePropose}>
@@ -245,9 +245,9 @@ function OfferContextPanel({ item, side, csrf, onChanged, setError, initialTab, 
   if (!offer) return null;
   return <div className="management-context">
     <section className="management-section"><h3>협업 요약</h3><ContextSummary offer={offer} side={side} /></section>
-    <details ref={terms} className="management-section" open={initialTab === "terms"}><summary>협업 조건</summary><ContextTerms offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} /></details>
-    <details ref={schedule} className="management-section" open={initialTab === "schedule"}><summary>일정</summary><SchedulePanel offer={offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details>
-    <details className="management-section"><summary>{"제안 내용"}</summary><OfferDetailBody offer={offer} side={side} /></details>
+    <details ref={terms} className="management-section" open={initialTab === "terms"}><DisclosureSummary>협업 조건</DisclosureSummary><ContextTerms offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} /></details>
+    <details ref={schedule} className="management-section" open={initialTab === "schedule"}><DisclosureSummary>일정</DisclosureSummary><SchedulePanel offer={offer} side={side} csrf={csrf} onChanged={onChanged} onError={setError} /></details>
+    <details className="management-section"><DisclosureSummary>{"제안 내용"}</DisclosureSummary><OfferDetailBody offer={offer} side={side} /></details>
   </div>;
 }
 

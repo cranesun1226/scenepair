@@ -194,6 +194,13 @@
   flex: 1;
 }
 
+/* 높이가 작은 화면에서는 검색창이 목록 전체를 덮지 않게 메뉴를 함께 스크롤한다. */
+@media (max-height: 600px) {
+  .console-sidebar { overflow-y: auto; overscroll-behavior: contain; }
+  .console-panel-scroll { flex: none; overflow: visible; }
+  .console-sidebar .chat-search { position: static; }
+}
+
 .console-menu {
   position: absolute;
   left: 0;

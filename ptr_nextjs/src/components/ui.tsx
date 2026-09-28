@@ -38,6 +38,15 @@ export function LegalNotice() {
   return <p className="legal-notice small-muted"><a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리 안내</a> · <a href="/terms" target="_blank" rel="noreferrer">이용 안내</a></p>;
 }
 
+export function DisclosureCaret({ className = "disclosure-caret" }: { className?: string }) {
+  return <svg className={className} width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+
+/** 문구가 여러 줄이어도 화살표와 클릭 영역의 세로 중앙을 유지한다. */
+export function DisclosureSummary({ children }: { children: ReactNode }) {
+  return <summary><span className="disclosure-label">{children}</span><DisclosureCaret /></summary>;
+}
+
 /** Esc로 닫히는 공용 모달. 폼 유실을 막기 위해 오버레이 클릭으로는 닫지 않는다. */
 export function Modal({ title, onClose, children, variant = "center", busy = false, dirty, onSaveDraft }: { title: string; onClose: () => void; children: ReactNode; variant?: "center" | "sheet"; busy?: boolean; dirty?: boolean; onSaveDraft?: () => Promise<boolean> }) {
   const panel = useContext(PanelContext);
@@ -145,7 +154,7 @@ export function Select({ id, label, hideLabel = false, inlineLabel, value, optio
     <button type="button" id={controlId} className="select-trigger" role="combobox" aria-invalid={invalid} aria-describedby={describedBy} aria-controls={open ? listId : undefined} aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-labelledby={labelledBy} onClick={() => { setActive(options.findIndex(option => option.value === value)); setOpen(previous => !previous); }} onKeyDown={onKeyDown}>
       {inlineLabel ? <span id={prefixId} className="select-prefix">{inlineLabel}</span> : null}
       <span id={valueId} className={current ? "select-value" : "select-value placeholder"}>{current ? current.label : placeholder}</span>
-      <svg className="select-caret" width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+      <DisclosureCaret className="select-caret" />
     </button>
     {open ? <AnchoredPopover anchor={root} onDismiss={() => setOpen(false)}><ul className="select-list" role="listbox" aria-labelledby={labelledBy} id={listId} tabIndex={-1}>
       {options.map((option, index) => <li key={option.value} id={`${listId}-${index}`} role="option" aria-selected={option.value === value} className={`select-option${index === active ? " active" : ""}${option.value === value ? " selected" : ""}`} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}>
@@ -161,7 +170,7 @@ export function InfoTip({ label = "안내", children }: { label?: string; childr
   const root = useRef<HTMLSpanElement>(null);
   const tooltipId = useId();
   return <span className="info-tip" ref={root}>
-    <button type="button" className="info-button" aria-describedby={open ? tooltipId : undefined} aria-label={label} aria-expanded={open} onKeyDown={event => { if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); } }} onClick={() => setOpen(previous => !previous)}>
+    <button type="button" className="info-button" aria-describedby={open ? tooltipId : undefined} aria-label={label} aria-expanded={open} onKeyDown={event => { if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); } if (event.key === "Tab") setOpen(false); }} onClick={() => setOpen(previous => !previous)}>
       <svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7.5 6.6v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /><circle cx="7.5" cy="4.4" r="1" fill="currentColor" /></svg>
     </button>
     {open ? <AnchoredPopover anchor={root} width={300} onDismiss={() => setOpen(false)} className="info-bubble" role="tooltip" id={tooltipId}>{children}</AnchoredPopover> : null}

@@ -15,7 +15,7 @@ import { ChatDetailPanel } from "./chat-detail-panel";
 import { ChatIcon } from "./chat-icon";
 import { DiscoveryAvatar } from "./discovery-shared";
 import { ReportButton } from "./safety-report";
-import { LoadingBlock, Select } from "./ui";
+import { DisclosureSummary, LoadingBlock, Select } from "./ui";
 import { ProposalForm } from "./proposal-form";
 import type { RoomDraft } from "./collab-room";
 
@@ -187,7 +187,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
       <ChatComposer text={text} onTextChange={setText} onSend={() => void send()} open={room?.open ?? true} blocked={room?.can_send === false} reason={room?.send_block_reason} sending={sending} pending={!!pending} uploading={uploading} error={sendError} onClearError={() => setSendError("")} files={files} onAttach={inquiryId ? file => void upload(file) : undefined} onRemove={id => setFiles(previous => previous.filter(file => file.id !== id))} placeholder={inquiryId ? "메시지를 입력하세요" : "궁금한 점이나 협업 이야기를 남겨보세요"} />
     </div>{panel ? <ChatDetailPanel title="협업 관리" onClose={() => setPanel(false)}>
       <section className="management-section"><h3>문의 요약</h3><dl className="detail-list"><div><dt>상대</dt><dd>{name}</dd></div><div><dt>진행 단계</dt><dd>{inquiry?.open ? "문의·조건 협의" : "종료"}</dd></div></dl></section>
-      {inquiry?.open ? <details className="management-section" open={termsOpen} onToggle={event => setTermsOpen(event.currentTarget.open)}><summary>협업 조건 정리</summary><InquiryTerms inquiry={inquiry} side={side} csrf={csrf} onChanged={onChanged} onOpenThread={onOpenThread} /></details> : null}
+      {inquiry?.open ? <details className="management-section" open={termsOpen} onToggle={event => setTermsOpen(event.currentTarget.open)}><DisclosureSummary>협업 조건 정리</DisclosureSummary><InquiryTerms inquiry={inquiry} side={side} csrf={csrf} onChanged={onChanged} onOpenThread={onOpenThread} /></details> : null}
       {inquiryId ? <section className="management-section"><h3>문의·신고</h3><ReportButton inquiryId={inquiryId} side={side} csrf={csrf} />{inquiry?.open ? <button className="button quiet" disabled={sending} onClick={() => void closeInquiry()}>문의 종료</button> : null}</section> : null}
     </ChatDetailPanel> : null}</section>
   </>;

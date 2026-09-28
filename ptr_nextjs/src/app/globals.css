@@ -653,9 +653,10 @@ input[type="checkbox"].check:disabled { background: var(--neutral-soft); border-
 /* 커스텀 컨트롤: 접힘 영역과 숫자 입력 */
 details summary { list-style: none; }
 details summary::-webkit-details-marker { display: none; }
-details > summary { position: relative; padding-right: 26px; }
-details > summary::after { content: ""; position: absolute; right: 8px; top: 50%; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; transform: translateY(-70%) rotate(45deg); transition: transform .15s; }
-details[open] > summary::after { transform: translateY(-30%) rotate(-135deg); }
+details > summary { display: flex; align-items: center; gap: 12px; }
+.disclosure-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.disclosure-caret, .select-caret { display: block; flex: none; color: var(--muted); transition: transform .15s; }
+details[open] > summary > .disclosure-caret { transform: rotate(180deg); }
 input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
 input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .select-prefix { display: inline-flex; align-items: center; font-size: 11px; font-weight: 650; color: var(--muted); background: var(--neutral-soft); padding: 2px 7px; border-radius: 5px; flex-shrink: 0; }
