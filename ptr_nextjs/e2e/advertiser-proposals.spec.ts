@@ -112,7 +112,7 @@ test("advertiser console has one profile and sends proposals without a campaign 
   } else await expect(page).toHaveURL(/thread=offer%3A/);
 });
 
-test("advertiser rows remain readable with keyboard, reduced motion and high contrast", async ({ page, isMobile }) => {
+test("advertiser rows remain readable with keyboard, reduced motion and high contrast", async ({ page, isMobile, browserName }) => {
   await creatorLogin(page);
   await page.goto(`${creatorUrl}/?tab=market`);
   await page.emulateMedia({ reducedMotion: "reduce", forcedColors: "active" });
@@ -125,7 +125,7 @@ test("advertiser rows remain readable with keyboard, reduced motion and high con
   const video = row.getByRole("link", { name: /PPL/ });
   await video.focus();
   await expect(video).toBeFocused();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
   await expect(action).toBeFocused();
   const border = await row.evaluate(element => parseFloat(getComputedStyle(element).borderBottomWidth));
   expect(border).toBeLessThanOrEqual(1);
