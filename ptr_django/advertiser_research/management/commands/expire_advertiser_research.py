@@ -25,9 +25,17 @@ class Command(BaseCommand):
             )
         )
         candidates = list(
-            AdvertisingCandidate.objects.filter(pk__in=ids).select_for_update().order_by("pk")
+            AdvertisingCandidate.objects.filter(pk__in=ids).select_for_update().order_by("video_id")
         )
+        expired_ids = set()
         for candidate in candidates:
+            # 가져오기와 같은 순서로 잠근 뒤 만료를 재확인한다. 잠금을 기다리는
+            # 사이 새 API 사본이 들어왔다면 갱신한 영상 정보를 지우지 않는다.
+            if candidate.collected_at > cutoff and not VideoSnapshot.objects.filter(
+                candidate=candidate, expires_at__lte=now
+            ).exists():
+                continue
+            expired_ids.add(candidate.pk)
             candidate.title, candidate.channel_name, candidate.published_on = "", "", None
             candidate.excerpt, candidate.estimated_advertisers = "", ""
             candidate.save(
@@ -63,7 +71,7 @@ class Command(BaseCommand):
         stale = EvidenceContext.objects.filter(api_metadata_expires_at__lte=now)
         evidence_ids = list(stale.values_list("evidence_id", flat=True))
         CompanyAdvertisingEvidence.objects.filter(
-            Q(candidate_id__in=ids) | Q(pk__in=evidence_ids)
+            Q(candidate_id__in=expired_ids) | Q(pk__in=evidence_ids)
         ).update(title="", channel_name="", published_on=None)
         stale.update(api_metadata_expires_at=None)
-        self.stdout.write(f"YouTube 원문 만료 처리: 영상 {len(candidates)}건")
+        self.stdout.write(f"YouTube 원문 만료 처리: 영상 {len(expired_ids)}건")

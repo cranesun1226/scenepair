@@ -68,6 +68,24 @@ def test_policy_gate_and_title_are_not_advertiser_evidence():
     assert suggestions(record("게임 리뷰"), True) == []
 
 
+def test_malformed_structured_company_types_do_not_abort_research():
+    html = '<script type="application/ld+json">{"@type":[{"bad":"type"}]}</script><p>공식 회사 자료</p>'
+    fields, _, _, _, text = parse_page("https://example.com", html)
+    assert fields == {}
+    assert "공식 회사 자료" in text
+
+
+@pytest.mark.parametrize("payload", [["unexpected"], {"items": [None]}, {"items": {"link": "bad"}}])
+def test_malformed_naver_search_response_is_a_sanitized_failure(monkeypatch, payload):
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.get.return_value = httpx.Response(200, json=payload, request=httpx.Request("GET", "https://example.com"))
+    monkeypatch.setattr("company_research.httpx.Client", lambda **_: client)
+    researcher = CompanyResearch("synthetic-id", "synthetic-secret", search_approved=True)
+    assert researcher.search("회사") == []
+    assert researcher.errors == ["naver_search_failed"]
+
+
 def test_evidence_points_to_disclosure_not_first_brand_mention():
     text = (
         "나이키 제품 내돈내산 리뷰\n오늘의 영상입니다\n나이키의 유료광고가 포함됩니다"

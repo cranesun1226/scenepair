@@ -4,7 +4,9 @@ import json
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import timedelta
+from threading import Event
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -12,7 +14,8 @@ from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.db import close_old_connections, connection
+from django.db import close_old_connections, connection, transaction
+from django.db.models.query import QuerySet
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -383,6 +386,45 @@ class ResearchTests(TestCase):
 
 
 class ConcurrentImportTests(TransactionTestCase):
+    def test_expiration_waiting_for_import_does_not_erase_refreshed_metadata(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("행 잠금은 PostgreSQL 통합 검사에서 검증합니다.")
+        operator = get_user_model().objects.create_superuser(username="expiration-research")
+        import_bundle(operator, read_bundle(bundle_bytes()))
+        candidate = AdvertisingCandidate.objects.get(video_id=VIDEO_ID)
+        old = timezone.now() - timedelta(days=31)
+        AdvertisingCandidate.objects.filter(pk=candidate.pk).update(collected_at=old)
+        VideoSnapshot.objects.filter(candidate=candidate).update(expires_at=old)
+        waiting = Event()
+        lock_rows = QuerySet.select_for_update
+
+        def notify_lock(queryset, *args, **kwargs):
+            if queryset.model is AdvertisingCandidate:
+                waiting.set()
+            return lock_rows(queryset, *args, **kwargs)
+
+        def expire():
+            close_old_connections()
+            try:
+                call_command("expire_advertiser_research", stdout=io.StringIO())
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=1) as executor, patch.object(QuerySet, "select_for_update", notify_lock):
+            with transaction.atomic():
+                AdvertisingCandidate.objects.select_for_update().get(pk=candidate.pk)
+                waiting.clear()
+                future = executor.submit(expire)
+                self.assertTrue(waiting.wait(timeout=5))
+                with self.assertRaises(FutureTimeout):
+                    future.result(timeout=0.2)
+                import_bundle(operator, read_bundle(bundle_bytes(description="갱신한 유료광고 근거")))
+            future.result(timeout=10)
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.title, "게임 리뷰")
+        self.assertTrue(VideoSnapshot.objects.get(candidate=candidate).available)
+        self.assertIn("갱신한 유료광고 근거", BrandSuggestion.objects.get(pk=FIRST).proposed["evidence"]["excerpt"])
+
     def test_same_bundle_concurrent_import_is_idempotent(self):
         if connection.vendor != "postgresql":
             self.skipTest("행 잠금은 PostgreSQL 통합 검사에서 검증합니다.")

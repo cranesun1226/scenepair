@@ -47,7 +47,7 @@ def parse_page(url, html):
         for node in nodes:
             types = node.get("@type", [])
             types = [types] if isinstance(types, str) else types
-            if not isinstance(types, list):
+            if not isinstance(types, list) or any(not isinstance(value, str) for value in types):
                 continue
             if set(types) & {"Organization", "Corporation", "LocalBusiness"}:
                 for field, key in [("brand", "name"), ("legal_name", "legalName")]:
@@ -278,9 +278,13 @@ class CompanyResearch:
                         self.errors.append(self.search_disabled_reason)
                         break
                     response.raise_for_status()
+                    payload = response.json()
+                    items = payload.get("items") if isinstance(payload, dict) else None
+                    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+                        raise ValueError("invalid_search_response")
                     urls.extend(
                         item["link"]
-                        for item in response.json().get("items", [])
+                        for item in items
                         if isinstance(item.get("link"), str)
                     )
             except (httpx.HTTPError, ValueError, KeyError):
