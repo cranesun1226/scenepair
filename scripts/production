@@ -295,6 +295,7 @@ deploy() {
         "${release[@]}" --profile workers ps --status running --services | grep -qx "$service"
     done
     verify_release "$new_slot" "$RELEASE_TAG"
+    docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py admin_security_check --compatible | grep -qx admin-security-v1
     printf '%s\n' "$old_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/previous-slot'
     printf '%s\n' "$new_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/active-slot'
     cutover_started=0
@@ -307,6 +308,9 @@ rollback() {
     [[ "$old_slot" = blue || "$old_slot" = green ]] || { echo '되돌릴 활성 슬롯이 없습니다.' >&2; exit 1; }
     new_slot=$("${base[@]}" exec -T caddy cat /data/previous-slot)
     [[ "$new_slot" = legacy || "$new_slot" = blue || "$new_slot" = green ]] || { echo '이전 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
+    # 관리자 MFA·권한 보호 이전의 코드는 주소·세션 경계도 되돌리므로 차단한다.
+    [[ "$new_slot" = blue || "$new_slot" = green ]] || { echo '관리자 보안 이전 legacy 슬롯으로 rollback할 수 없습니다.' >&2; exit 1; }
+    docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py admin_security_check --compatible | grep -qx admin-security-v1
     # 새로운 제안이 생긴 뒤 구 캠페인 코드로 복귀하지 않는다.
     local db_stage
     db_stage=$(docker exec "$DEPLOY_PROJECT-$old_slot-django-1" python manage.py advertiser_schema | python3 -c 'import json,sys; print(json.load(sys.stdin)["stage"])')

@@ -64,6 +64,16 @@ def issues(host, backup, results, now):
             starting = progress.get("completed_at") == 0 and fresh(progress, "created_at", now, 30 * 60)
             if not starting and not fresh(progress, "completed_at", now, 30 * 60):
                 found.append(name.replace("-", "_") + "_stalled")
+        security = host.get("admin_security", {})
+        if not security:
+            found.append("admin_security_status_missing")
+        else:
+            if not security.get("active_staff", 0) or security.get("mfa_ready") != security["active_staff"] or not security.get("emergency_ready"):
+                found.append("admin_security_setup_incomplete")
+            if not security.get("alerts_configured"):
+                found.append("admin_security_alerts_unconfigured")
+        if security.get("failed_alerts", 0) or security.get("overdue_alerts", 0):
+            found.append("admin_security_alert_delivery_failed")
         if host.get("memory_available_pct", 0) < 10:
             found.append("memory_low")
         if host.get("disk_free_pct", 0) < 15:
