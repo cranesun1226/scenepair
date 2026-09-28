@@ -21,7 +21,7 @@ def worker_stall_check(config, storage):
     find_and_signal = (
         "import os, pathlib, signal; "
         "pids=[int(p.name) for p in pathlib.Path('/proc').iterdir() if p.name.isdigit() "
-        "and p.name!=str(os.getpid()) and (p/'cmdline').exists() "
+        "and p.name not in ('1',str(os.getpid())) and (p/'cmdline').exists() "
         "and b'manage.py\\x00matching_worker' in (p/'cmdline').read_bytes()]; "
         "assert len(pids)==1; os.kill(pids[0], signal.{})"
     )
