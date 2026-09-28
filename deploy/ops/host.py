@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 import time
 from pathlib import Path
+from datetime import datetime
 
 import boto3
 from botocore.config import Config
@@ -38,6 +39,24 @@ def service(items, name):
 def running(item):
     state = item["State"]
     return state["Running"] and state.get("Health", {}).get("Status", "healthy") == "healthy"
+
+
+def worker_progress(item):
+    # Created is immutable across restarts; restart loops cannot renew startup grace.
+    created = int(datetime.fromisoformat(item["Created"].replace("Z", "+00:00")).timestamp())
+    stamp = 0
+    if running(item):
+        try:
+            value = json.loads(run("docker", "exec", "--user", "app", item["Id"],
+                                   "python", "-m", "config.worker_progress", timeout=5))
+            candidate = value.get("completed_at")
+            if type(candidate) in (int, float) and 0 < candidate < float("inf"):
+                stamp = candidate
+        except (subprocess.SubprocessError, ValueError, AttributeError):
+            # Missing file, blocked docker exec and malformed data remain failures,
+            # without preventing host/resource/other-worker checks from uploading.
+            pass
+    return {"completed_at": stamp, "created_at": created}
 
 
 def s3_client(region):
@@ -186,10 +205,12 @@ def heartbeat(config, client):
     checks = {name: running(service(base, name)) for name in ("postgres", "redis", "caddy")}
     checks.update({name: running(service(apps, name)) for name in
                    ("django", "next", "gateway", "youtube-worker", "matching-worker")})
+    progress = {name: worker_progress(service(apps, name)) for name in
+                ("youtube-worker", "matching-worker")}
     memory = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
     disk = shutil.disk_usage(config["state_dir"])
     put_json(client, config["bucket"], "status/host.json", {
-        "at": int(time.time()), "services": checks,
+        "at": int(time.time()), "services": checks, "worker_progress": progress,
         "memory_available_pct": round(int(memory["MemAvailable"].split()[0]) * 100 /
                                       int(memory["MemTotal"].split()[0]), 1),
         "disk_free_pct": round(disk.free * 100 / disk.total, 1),

@@ -4,6 +4,7 @@ import time
 
 from django.core.management.base import BaseCommand
 
+from config.worker_progress import completed_cycle
 from matching.services import (
     dispatch_notifications,
     housekeeping,
@@ -24,6 +25,7 @@ class Command(BaseCommand):
             dispatch_notifications()
             dispatch_slack_alerts()
             refresh_publications()
+            completed_cycle()
             if options["once"]:
                 return
             time.sleep(30)
