@@ -69,6 +69,36 @@ GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")
 GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET", default="")
 YOUTUBE_TOKEN_ENCRYPTION_KEY = env("YOUTUBE_TOKEN_ENCRYPTION_KEY", default="")
 
+# 기본 배포는 과금 OFF. 테스트 키와 라이브 키를 환경에서 명시적으로 분리한다.
+ADVERTISER_MONETIZATION_ENABLED = env.bool("ADVERTISER_MONETIZATION_ENABLED", default=False)
+PAYMENTS_WRITE_ENABLED = env.bool("PAYMENTS_WRITE_ENABLED", default=False)
+TOSS_MODE = env("TOSS_MODE", default="off")
+TOSS_CLIENT_KEY = env("TOSS_CLIENT_KEY", default="")
+TOSS_SECRET_KEY = env("TOSS_SECRET_KEY", default="")
+PAYMENT_TOKEN_ENCRYPTION_KEY = env("PAYMENT_TOKEN_ENCRYPTION_KEY", default="")
+TOSS_CONTRACT_APPROVED = env.bool("TOSS_CONTRACT_APPROVED", default=False)
+YOUTUBE_DERIVED_TERMS_ACCEPTED = env.bool("YOUTUBE_DERIVED_TERMS_ACCEPTED", default=False)
+YOUTUBE_PAID_SHARING_APPROVED = env.bool("YOUTUBE_PAID_SHARING_APPROVED", default=False)
+DISCOVERY_ACCOUNT_RATE = env.int("DISCOVERY_ACCOUNT_RATE", default=60)
+DISCOVERY_IP_RATE = env.int("DISCOVERY_IP_RATE", default=240)
+DISCOVERY_REPEAT_RATE = env.int("DISCOVERY_REPEAT_RATE", default=20)
+DISCOVERY_TRUSTED_PROXY_CIDRS = env.list("DISCOVERY_TRUSTED_PROXY_CIDRS", default=[])
+if TOSS_MODE not in {"off", "test", "live"}:
+    raise ImproperlyConfigured("TOSS_MODE는 off, test, live 중 하나여야 합니다.")
+if PAYMENTS_WRITE_ENABLED:
+    from cryptography.fernet import Fernet
+    try:
+        Fernet(PAYMENT_TOKEN_ENCRYPTION_KEY.encode())
+    except (ValueError, TypeError):
+        raise ImproperlyConfigured("결제 키 암호화 키가 필요합니다.") from None
+    prefix = "test_" if TOSS_MODE == "test" else "live_"
+    if not ADVERTISER_MONETIZATION_ENABLED or TOSS_MODE == "off" or not (
+        TOSS_CLIENT_KEY.startswith(prefix) and TOSS_SECRET_KEY.startswith(prefix)
+    ):
+        raise ImproperlyConfigured("과금 쓰기에는 동일 환경의 토스 클라이언트·시크릿 키가 필요합니다.")
+    if TOSS_MODE == "live" and not (TOSS_CONTRACT_APPROVED and YOUTUBE_DERIVED_TERMS_ACCEPTED and YOUTUBE_PAID_SHARING_APPROVED):
+        raise ImproperlyConfigured("라이브 과금에는 토스 계약, YouTube 파생 지표 조건 수락과 유료 공유 범위 승인이 필요합니다.")
+
 # 운영에서는 공개 포트가 없는 앱 앞의 신뢰된 프록시만 이 헤더를 설정한다.
 TRUST_PROXY = env.bool("TRUST_PROXY", default=False)
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if TRUST_PROXY else None
@@ -109,6 +139,7 @@ INSTALLED_APPS = [
     "accounts.apps.AccountsConfig",
     "creators.apps.CreatorsConfig",
     "matching.apps.MatchingConfig",
+    "billing.apps.BillingConfig",
     "advertiser_research.apps.AdvertiserResearchConfig",
 ]
 

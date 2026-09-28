@@ -286,6 +286,9 @@ def start_view(side):
                 status=201 if created else 200,
             )
         # 만료된 문의는 기록을 유지하고 새 문의가 유일한 OPEN 행이 되게 한다.
+        if side == "business":
+            from billing.access import require_access
+            require_access(advertiser.linked_business, channel.pk)
         InquiryThread.objects.filter(advertiser=advertiser, channel=channel, status="OPEN").update(
             status="CLOSED"
         )

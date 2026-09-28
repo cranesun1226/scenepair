@@ -157,6 +157,7 @@ def remove_channel(channel_id, user, keep_placeholder=False, protect_offers=Fals
         channel.jobs.all().delete()
         channel.videos.all().delete()
         channel.snapshots.all().delete()
+        channel.discovery_metrics.all().delete()
         if keep_placeholder:
             from matching.models import ChannelAudienceSlice, CollaborationProfile
 
@@ -193,6 +194,7 @@ def scrub_channel_for_withdrawal(channel_id, user):
     channel.jobs.all().delete()
     channel.videos.all().delete()
     channel.snapshots.all().delete()
+    channel.discovery_metrics.all().delete()
     from matching.models import ChannelAudienceSlice, CollaborationProfile
 
     ChannelAudienceSlice.objects.filter(channel=channel).delete()

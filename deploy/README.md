@@ -93,6 +93,22 @@ scripts/production deploy
 
 모든 단계에서 저장소 밖의 백업, 실제 복원 검사와 보존 지문 비교를 수행한다. 단계별 명령은 적용한 스키마의 `post_migrate` 신호도 실행해 새 Admin 권한과 운영 그룹을 동기화하며 기존 그룹 회원은 보존한다. 기본 `deploy`는 전환 단계까지 적용하며, 제거 완료 DB에서는 과거 단계를 역으로 실행하지 않는다. `rollback`은 전환 후 데이터를 읽을 수 있는 이전 슬롯만 허용한다. DB 마이그레이션을 자동으로 되돌리지 않는다. `scripts/test-production`은 세 단계의 백업 복원·운영 권한과 전환·제거 뒤 호환 슬롯 rollback을 임시 프로젝트에서 검사한다.
 
+## 광고주 크레딧의 확장·테스트·운영 전환
+
+기본값은 `ADVERTISER_MONETIZATION_ENABLED=false`, `PAYMENTS_WRITE_ENABLED=false`, `TOSS_MODE=off`다. 유형별 분석 색인과 billing 테이블은 확장 단계에 적용되며 billing의 초기 의존성은 matching 0038이다. 제거 마이그레이션 0040은 실제 운영 협업 확인 전까지 계속 유예한다. 기존 동의 discovery-v1은 유료 분석 동의로 전환하지 않는다. 인플루언서가 새로운 discovery-v2 문구에 동의한 채널만 유형별 색인을 수집한다.
+
+샌드박스는 별도 DB·Redis·도메인에서 `ADVERTISER_AUDIENCE_ENABLED=true`, `ADVERTISER_MONETIZATION_ENABLED=true`, `PAYMENTS_WRITE_ENABLED=true`, `TOSS_MODE=test`와 같은 상점의 test 클라이언트·시크릿 키를 사용한다. `PAYMENT_TOKEN_ENCRYPTION_KEY`에는 YouTube 키와 별개인 Fernet 키를 설정하고 백업·복구 환경에도 동일하게 보존한다. 시크릿은 Django·worker에만 제공한다. Next.js 빌드 인자에는 결제 키를 넣지 않으며 공개 클라이언트 키는 인증된 지갑 응답에서 읽는다. 토스 결제위젯 DEFAULT 설정의 초기 결제수단은 국내 카드·간편결제만 활성화한다.
+
+토스의 PAYMENT_STATUS_CHANGED 웹훅 URL은 `https://<광고주 도메인>/api/payments/toss/webhook/`이다. 웹훅은 알려진 주문의 재조회를 예약하며 본문으로 적립하지 않는다. matching-worker가 승인·취소 상태를 조회해 복구한다. 테스트 승인, 결제창 취소, 부분 환불과 새로고침·모바일 복귀를 확인한다. 운영자 Admin의 충전 주문·환불 복구 동작과 지갑 원장 점검은 감사 이력을 남긴다. 자동 점검은 원장 합계·주문별 미사용 잔량·환불 예약을 비교하며 불일치 지갑의 신규 금융 쓰기를 차단한다.
+
+실제 과금 활성화 전 토스 계약·라이브 키, 인플루언서 재동의, YouTube 파생 지표 조건 수락 및 유료 분석·광고주 공유 허용 범위를 확인한다. 근거와 적용 범위를 운영에서 보관하고 `TOSS_CONTRACT_APPROVED`, `YOUTUBE_DERIVED_TERMS_ACCEPTED`, `YOUTUBE_PAID_SHARING_APPROVED`를 모두 true로 설정한 뒤에만 live 쓰기를 허용한다. 라이브/테스트 키 혼합은 시작 검사에서 거절한다. 신뢰 프록시 네트워크만 `DISCOVERY_TRUSTED_PROXY_CIDRS`에 지정하여 클라이언트가 전달한 IP를 임의로 신뢰하지 않도록 한다. 정밀 필터의 간접 추정은 완전히 제거할 수 없으며 보호 범위는 잠긴 원문 수치·캐시·권한 우회 차단이다.
+
+긴급 중지는 monetization을 유지한 채 `PAYMENTS_WRITE_ENABLED=false`로 재배포한다. 신규 충전·해제는 차단하고 유효한 열람·기존 대화·이미 시작한 승인 복구·미사용 환불은 유지한다. 원장이 생긴 후에는 `advertiser_schema --billing-compatible`가 billing-compatible-v1을 반환하는 슬롯으로만 rollback한다. 과금 이전 코드나 DB 역마이그레이션으로 돌아가지 않는다. DB 백업과 결제 키 암호화 키를 함께 복원하고 토스의 실제 상태를 재조회한다.
+
+운영에서는 REVIEW 주문·지갑, 장시간 PENDING 환불, CONFIRMING 주문, 처리되지 않은 웹훅, 원장 불일치 감사 이력을 확인한다. 제공자 취소 결과가 불명확하면 예약을 유지한다. 외부 취소 불일치와 사용된 크레딧은 임의 적립·원장 수정으로 해결하지 않으며 원결제 상태와 사용 기록을 비교해 운영 검토한다. 제공자 조회·복구 및 원장 점검 외에 금융 상태를 직접 바꾸는 Admin 입력은 제공하지 않는다.
+
+공식 연동 근거: [토스 SDK v2](https://docs.tosspayments.com/guides/v2/payment-widget/integration), [YouTube 보고서](https://developers.google.com/youtube/analytics/channel_reports), [파생 지표 정책](https://developers.google.com/youtube/terms/derived-metrics-policy), [개발자 정책](https://developers.google.com/youtube/terms/developer-policies).
+
 ## 기업 수집·연락·가입 인계
 
 `ptr_manage`에서 기록한 시트를 UTF-8 CSV로 내보내고 Admin의 **수집 영상 검수 → CSV 가져오기**에서 미리보기 후 가져온다. 영상URL/videoId, 영상제목, 채널명, 게시일, 수집일시, 추정광고주, 근거발췌 열을 사용한다. BOM·광고주 미상·복수 추정값도 후보로 보관한다. 같은 영상의 재가져오기는 검수 결과를 덮어쓰지 않는다. 공식 사이트와 실제 광고주를 수동 확인해 기존 기업에 연결하거나 기업 초안을 만들고, 로고·소개·제품·광고 근거를 검수한 뒤 별도로 공개한다. 후보 생성은 자동 공개나 외부 발송을 수행하지 않는다.

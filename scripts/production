@@ -317,6 +317,12 @@ rollback() {
     if [[ "$db_stage" = transition || "$db_stage" = contract ]]; then
         require_compatible_slot "$new_slot"
     fi
+    # 원장이 생긴 뒤에는 과금 권한을 이해하는 이전 코드로만 복귀한다.
+    if docker exec "$DEPLOY_PROJECT-$old_slot-django-1" python manage.py shell -c 'from billing.models import CreditEntry; print("funded" if CreditEntry.objects.exists() else "empty")' | grep -qx funded; then
+        docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_schema --billing-compatible | grep -qx billing-compatible-v1 || {
+            echo '과금 기록이 있어 과금 호환 버전으로만 rollback할 수 있습니다.' >&2; exit 1;
+        }
+    fi
     old_upstream="gateway-$old_slot"
     local previous_upstream=gateway service name
     [[ "$new_slot" = legacy ]] || previous_upstream="gateway-$new_slot"

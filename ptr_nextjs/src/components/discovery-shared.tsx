@@ -11,7 +11,8 @@ import { directoryActionStarted, directoryExternalOpened } from "@/lib/directory
 import { IdentityAvatar as DiscoveryAvatar } from "./identity-avatar";
 export { IdentityAvatar as DiscoveryAvatar } from "./identity-avatar";
 
-export type DiscoveryFilters = MarketUrlState & { sender: string; ages: string[]; gender: string };
+export const DISCOVERY_NUMERIC_KEYS = ["cpv_min", "cpv_max", "target_cpv_min", "target_cpv_max", "target_share_min", "target_share_max", "subscriber_min", "subscriber_max"] as const;
+export type DiscoveryFilters = MarketUrlState & { sender: string; ages: string[]; gender: string; ranges?: Record<string, string> };
 const positions = new Map<string, { top: number; expanded: string }>();
 const locationKey = () => window.location.pathname + window.location.search;
 export function saveDiscoveryPosition(expanded = "") {
@@ -34,7 +35,7 @@ export function useDiscoveryFilters(orderings: { value: string; label: string }[
   const read = (): DiscoveryFilters => {
     const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
     if (role === "business") params.delete("campaign");
-    return { ...readMarketParams(params, orderings.map(item => item.value), fallback, PPL_TYPES.map(item => item.value)), sender: params.get("sender") || "", ages: [...new Set(params.getAll("age"))].filter(age => AUDIENCE_AGE_OPTIONS.some(item => item.value === age)), gender: ["female", "male"].includes(params.get("gender") || "") ? params.get("gender")! : "all" };
+    return { ...readMarketParams(params, orderings.map(item => item.value), fallback, PPL_TYPES.map(item => item.value)), sender: params.get("sender") || "", ages: [...new Set(params.getAll("age"))].filter(age => AUDIENCE_AGE_OPTIONS.some(item => item.value === age)), gender: ["female", "male"].includes(params.get("gender") || "") ? params.get("gender")! : "all", ranges: role === "business" ? Object.fromEntries(DISCOVERY_NUMERIC_KEYS.map(key => [key, params.get(key) || ""])) : {} };
   };
   const [filters, setFilters] = useState(read);
   useEffect(() => {
@@ -60,6 +61,10 @@ export function useDiscoveryFilters(orderings: { value: string; label: string }[
     if (next.sender) url.searchParams.set("sender", next.sender);
     for (const age of next.ages) url.searchParams.append("age", age);
     if (next.gender !== "all") url.searchParams.set("gender", next.gender);
+    if (role === "business") for (const key of DISCOVERY_NUMERIC_KEYS) {
+      if (next.ranges?.[key]) url.searchParams.set(key, next.ranges[key]);
+      else url.searchParams.delete(key);
+    }
     if (pageTurn) window.history.pushState(null, "", url);
     else window.history.replaceState(null, "", url);
     setFilters(next);
@@ -71,6 +76,7 @@ export function discoveryParams(filters: DiscoveryFilters, _role: "creator" | "b
   if (filters.keyword) params.set("keyword", filters.keyword);
   if (filters.min) params.set("fee_min", filters.min);
   if (filters.max) params.set("fee_max", filters.max);
+  for (const key of DISCOVERY_NUMERIC_KEYS) if (filters.ranges?.[key]) params.set(key, filters.ranges[key]);
   for (const type of filters.ppl) params.append("ppl_type", type);
   if (filters.hideContacted) params.set("hide_contacted", "1");
   for (const age of filters.ages) params.append("age", age);
@@ -116,7 +122,8 @@ export function DiscoveryPagination({ page, total, loading, onPage }: { page: nu
   return <nav className="market-pagination" aria-label="탐색 페이지"><button className="button quiet" disabled={loading || page <= 1} onClick={() => onPage(page - 1)}>이전</button><span>{page} / {Math.max(1, Math.ceil(total / 20))}</span><button className="button quiet" disabled={loading || page * 20 >= total} onClick={() => onPage(page + 1)}>다음</button></nav>;
 }
 export function DiscoveryFilterSummary({ filters, onReset }: { filters: DiscoveryFilters; onReset: () => void }) {
-  const active = filters.keyword || filters.ppl.length || filters.min || filters.max || filters.hideContacted || filters.ages.length || filters.gender !== "all";
+  const ranges = [["cpv", "CPV", "원"], ["target_cpv", "타깃 CPV", "원"], ["target_share", "타깃 비중", "%"], ["subscriber", "구독자", "명"]].filter(([key]) => filters.ranges?.[`${key}_min`] || filters.ranges?.[`${key}_max`]);
+  const active = filters.keyword || filters.ppl.length || filters.min || filters.max || filters.hideContacted || filters.ages.length || filters.gender !== "all" || ranges.length;
   if (!active) return null;
-  return <div className="discovery-applied" aria-label="적용한 검색 조건">{filters.keyword ? <span>“{filters.keyword}”</span> : null}{filters.ppl.map(code => <span key={code}>{PPL_TYPES.find(p => p.value === code)?.label}</span>)}{filters.min || filters.max ? <span>{filters.min ? Number(filters.min).toLocaleString("ko-KR") : "0"}~{filters.max ? Number(filters.max).toLocaleString("ko-KR") : "제한 없음"}원</span> : null}{filters.hideContacted ? <span>진행 중 제외</span> : null}{filters.ages.map(age => <span key={age}>{AUDIENCE_AGE_OPTIONS.find(item => item.value === age)?.label}</span>)}{filters.gender !== "all" ? <span>{filters.gender === "female" ? "여성" : "남성"}</span> : null}<button className="inline-action" type="button" onClick={onReset}>초기화</button></div>;
+  return <div className="discovery-applied" aria-label="적용한 검색 조건">{filters.keyword ? <span>“{filters.keyword}”</span> : null}{filters.ppl.map(code => <span key={code}>{PPL_TYPES.find(p => p.value === code)?.label}</span>)}{filters.min || filters.max ? <span>{filters.min ? Number(filters.min).toLocaleString("ko-KR") : "0"}~{filters.max ? Number(filters.max).toLocaleString("ko-KR") : "제한 없음"}원</span> : null}{ranges.map(([key, label, unit]) => <span key={key}>{label} {filters.ranges?.[`${key}_min`] ? Number(filters.ranges[`${key}_min`]).toLocaleString("ko-KR") : "0"}~{filters.ranges?.[`${key}_max`] ? Number(filters.ranges[`${key}_max`]).toLocaleString("ko-KR") : "제한 없음"}{unit}</span>)}{filters.hideContacted ? <span>진행 중 제외</span> : null}{filters.ages.map(age => <span key={age}>{AUDIENCE_AGE_OPTIONS.find(item => item.value === age)?.label}</span>)}{filters.gender !== "all" ? <span>{filters.gender === "female" ? "여성" : "남성"}</span> : null}<button className="inline-action" type="button" onClick={onReset}>초기화</button></div>;
 }

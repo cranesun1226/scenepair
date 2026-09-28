@@ -39,6 +39,7 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
         { key: "workspace", label: "채팅", caption: "인플루언서와 협의 채팅방" },
         { key: "creators", label: "탐색", caption: "협업할 인플루언서를 탐색하고 제안" },
         { key: "company", label: "광고주 정보", caption: "기업 프로필·인증·담당자 정보" },
+        { key: "credits", label: "크레딧", caption: "충전·사용·환불 내역" },
       ],
     },
     {
@@ -84,7 +85,7 @@ export const SELECTION_PARAMS = ["thread", "chatView", "request", "opportunity",
 /** 탭이 소유하는 선택 파라미터. 여기에 없는 선택은 탭 전환 시 삭제한다. */
 export const TAB_SELECTION_PARAMS: Record<ConsoleRole, Record<string, string[]>> = {
   creator: { market: ["opportunity", "advertiser"], workspace: ["thread"], channel: [], settings: [] },
-  business: { creators: ["creator"], workspace: ["thread"], company: [], settings: [], requests: ["request"] },
+  business: { creators: ["creator"], workspace: ["thread"], company: [], credits: [], settings: [], requests: ["request"] },
 };
 
 /** 대상 탭이 소유하지 않은 선택 파라미터를 URL에서 지운다. 바뀐 경우 true. */
