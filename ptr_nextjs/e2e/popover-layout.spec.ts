@@ -222,7 +222,7 @@ test("채널 선택은 전체 목록이 들어갈 방향으로 열리고 스크�
   await expect(popup).toHaveCount(0);
 });
 
-test("채널·역제안·첫 조건 등록의 모든 선택 목록은 긴 채널명도 내부에서 처리한다", async ({ page }) => {
+test("채널·역제안·첫 조건 등록의 모든 선택 목록은 긴 채널명도 내부에서 처리한다", async ({ page, browser, hasTouch, isMobile }) => {
   test.setTimeout(180000);
   await creatorLogin(page);
   for (const size of sizes) {
@@ -245,15 +245,19 @@ test("채널·역제안·첫 조건 등록의 모든 선택 목록은 긴 채널
     await dialog.getByRole("button", { name: "닫기", exact: true }).click();
   }
   await creatorLogin(page, "qa-local-creator-onboarding-layout");
-  await page.route("**/api/channels/", async route => {
-    const response = await route.fetch();
-    const data = await response.json() as { channels: Channel[] };
-    const first = data.channels[0];
-    return route.fulfill({ json: { channels: [first, { ...first, id: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", metadata: { ...first.metadata, title: "아주 긴 채널 이름이 입력되어도 화살표와 목록이 겹치지 않는 채널" } }] } });
-  });
-  await page.setViewportSize(sizes[0]);
-  await page.goto(creatorUrl);
-  await inspectSelect(page, page.locator("#onboarding-channel"));
+  const context = await browser.newContext({ storageState: await page.context().storageState(), viewport: sizes[0], hasTouch, isMobile });
+  const onboarding = await context.newPage();
+  try {
+    await onboarding.route("**/api/channels/", async route => {
+      const response = await route.fetch();
+      const data = await response.json() as { channels: Channel[] };
+      const first = data.channels[0];
+      return route.fulfill({ json: { channels: [first, { ...first, id: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", metadata: { ...first.metadata, title: "아주 긴 채널 이름이 입력되어도 화살표와 목록이 겹치지 않는 채널" } }] } });
+    });
+    await onboarding.goto(creatorUrl);
+    await expect(onboarding.locator(".matching-form")).toBeVisible();
+    await inspectSelect(onboarding, onboarding.locator("#onboarding-channel"));
+  } finally { await context.close(); }
 });
 
 test("이전 문의 주소의 채널 선택과 두 역할 제안·문의 패널도 정상이다", async ({ page }) => {
