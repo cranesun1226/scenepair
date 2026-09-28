@@ -134,7 +134,7 @@ SNS 확인 이메일의 **Confirm subscription**을 계정 소유자가 눌러�
 
 역할 전환은 해당 사용자와 최근 1시간 이내 MFA 인증을 모두 요구한다. 역할에는 IAM·조직 관리, 백업 삭제, KMS 키 비활성화·삭제, 서버 삭제를 허용하지 않는다. 조회·조작 역할은 DB 백업과 복호화에 접근하지 못하며, 복구 역할은 서버를 조작하지 못한다. Lightsail의 SSH 자격 증명을 반환하는 `GetInstanceAccessDetails`도 허용하지 않는다. 서버 SSH 키와 제한된 S3 백업 사용자 키는 이 사람의 콘솔 권한과 별도로 관리한다.
 
-Lightsail 콘솔에 필요한 디스크·알림·키쌍 메타데이터·로드밸런서·버킷 목록 조회는 서울 리전으로 제한한다. `GetBuckets`는 버킷 설정 조회이며, 객체 읽기·액세스 키 조회(`GetBucketAccessKeys`) 권한은 추가하지 않는다. 콘솔이 함께 조회하는 CDN 배포 목록은 [AWS API의 리전 제약](https://docs.aws.amazon.com/lightsail/2016-11-28/api-reference/API_GetDistributions.html)에 따라 `GetDistributions` 한 개만 버지니아 북부(`us-east-1`) 조회도 허용한다. 다른 리전의 서버 조회·조작, 개인 키 다운로드와 SSH 자격 증명 발급은 허용하지 않는다. 실제 역할 로그인 후 Lightsail 서버 상세 화면까지 열어 확인한다.
+Lightsail 콘솔에 필요한 디스크·알림·키쌍 메타데이터·로드밸런서·버킷·인증서 목록 조회는 서울 리전으로 제한한다. `GetBuckets`는 버킷 설정 조회이며, 객체 읽기·액세스 키 조회(`GetBucketAccessKeys`) 권한은 추가하지 않는다. 콘솔이 함께 조회하는 CDN 배포 목록은 [AWS API의 리전 제약](https://docs.aws.amazon.com/lightsail/2016-11-28/api-reference/API_GetDistributions.html)에 따라 `GetDistributions` 한 개만 버지니아 북부(`us-east-1`) 조회도 허용한다. 서버 연결 화면이 함께 조회하는 도메인·DNS 레코드 목록은 [도메인 API의 리전 제약](https://docs.aws.amazon.com/lightsail/2016-11-28/api-reference/API_GetDomains.html)에 따라 `GetDomains` 한 개만 버지니아 북부에서 허용한다. 인증서·도메인 생성·수정·삭제 권한은 추가하지 않는다. 다른 리전의 서버 조회·조작, 개인 키 다운로드와 SSH 자격 증명 발급은 허용하지 않는다. 실제 역할 로그인 후 Lightsail 서버 상세 화면까지 열어 확인한다.
 
 `deploy/ops/access.json.example`을 저장소 밖으로 복사해 실제 계정·리전·인스턴스 ARN·복구 버킷·KMS ARN을 지정한다. ARN은 AWS 조회 결과로 확인하며 다른 프로젝트나 와일드카드를 넣지 않는다. 다음 명령은 검토할 정책만 생성하고 AWS 리소스·암호·키를 만들지 않는다.
 
