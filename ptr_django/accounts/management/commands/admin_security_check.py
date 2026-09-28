@@ -36,5 +36,7 @@ class Command(BaseCommand):
             "overdue_alerts": AdminAuditEvent.objects.filter(alert_status="PENDING", created_at__lt=timezone.now() - timedelta(minutes=15)).count(),
         }
         self.stdout.write(json.dumps(data))
-        if options["gate"] and (not data["active_staff"] or not data["alerts_configured"] or data["mfa_ready"] != data["active_staff"] or not data["emergency_ready"]):
-            raise CommandError("운영자 MFA·비상 계정·보안 경보 준비를 완료하세요.")
+        if options["gate"] and (not data["active_staff"] or not data["alerts_configured"]
+                or data["mfa_ready"] != data["active_staff"] or not data["emergency_ready"]
+                or data["failed_alerts"] or data["overdue_alerts"]):
+            raise CommandError("운영자 MFA·비상 계정·보안 경보 준비와 전달 확인을 완료하세요.")

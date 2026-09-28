@@ -141,6 +141,15 @@ docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" "$DEPLOY_PROJECT-blue-django-1
 preserve_transition=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_schema)
 python3 -c 'import json,sys; assert json.loads(sys.argv[1])["preserve"] == json.loads(sys.argv[2])["preserve"]' "$preserve_expansion" "$preserve_transition"
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_FIXTURE_STAGE=offers "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertisers.py
+# 승인 대기 주문도 금융 호환 rollback 검사에 포함한다. 외부 결제는 호출하지 않는다.
+docker exec -i "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports <<'PY'
+import uuid
+from billing.models import PaymentOrder, Wallet
+from matching.models import BusinessAccount
+wallet = Wallet.objects.create(business=BusinessAccount.objects.get(user__username="smoke-business"))
+PaymentOrder.objects.create(wallet=wallet, client_key=uuid.uuid4(), quantity=1, amount=1000)
+PY
+[[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_schema --billing-state)" = required ]]
 restore_stage transition
 caddy_id=$("${base[@]}" ps -q caddy)
 postgres_id=$("${base[@]}" ps -q postgres)

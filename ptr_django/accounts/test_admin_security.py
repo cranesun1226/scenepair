@@ -291,6 +291,28 @@ class AdminSecurityTests(TestCase):
         with self.assertRaises(CommandError):
             call_command("admin_security_check", gate=True, stdout=io.StringIO())
 
+    @override_settings(ADMIN_SECURITY_ALERTS_ENABLED=True, SLACK_BOT_TOKEN="test-token", SLACK_SECURITY_CHANNEL_ID="test-channel")
+    def test_malformed_alert_response_keeps_outbox_and_worker_available(self):
+        event = audit("mfa_reset", actor=self.user, reason="recovery")
+        with patch("accounts.admin_alerts.requests.post") as post:
+            post.return_value.status_code = 200
+            post.return_value.json.return_value = ["unexpected"]
+            dispatch_security_alerts()
+        event.refresh_from_db()
+        self.assertEqual(event.alert_status, "PENDING")
+        self.assertEqual(event.alert_attempts, 1)
+
+    @override_settings(ADMIN_SECURITY_ALERTS_ENABLED=True, SLACK_BOT_TOKEN="test-token", SLACK_SECURITY_CHANNEL_ID="test-channel")
+    def test_readiness_gate_rejects_failed_security_alert_delivery(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_superuser"])
+        self.credential.emergency = True
+        self.credential.save(update_fields=["emergency"])
+        call_command("admin_security_check", gate=True, stdout=io.StringIO())
+        AdminAuditEvent.objects.create(event="mfa_reset", alert_status="FAILED")
+        with self.assertRaises(CommandError):
+            call_command("admin_security_check", gate=True, stdout=io.StringIO())
+
     def test_user_password_hash_is_never_rendered_for_operator_roles(self):
         from accounts.operator_roles import OPERATIONS_MANAGER
         target = get_user_model().objects.create_user(username="hash-target", password="never-expose-this-password")

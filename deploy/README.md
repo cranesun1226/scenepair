@@ -99,13 +99,15 @@ scripts/production deploy
 
 샌드박스는 별도 DB·Redis·도메인에서 `ADVERTISER_AUDIENCE_ENABLED=true`, `ADVERTISER_MONETIZATION_ENABLED=true`, `PAYMENTS_WRITE_ENABLED=true`, `TOSS_MODE=test`와 같은 상점의 test 클라이언트·시크릿 키를 사용한다. `PAYMENT_TOKEN_ENCRYPTION_KEY`에는 YouTube 키와 별개인 Fernet 키를 설정하고 백업·복구 환경에도 동일하게 보존한다. 시크릿은 Django·worker에만 제공한다. Next.js 빌드 인자에는 결제 키를 넣지 않으며 공개 클라이언트 키는 인증된 지갑 응답에서 읽는다. 토스 결제위젯 DEFAULT 설정의 초기 결제수단은 국내 카드·간편결제만 활성화한다.
 
-토스의 PAYMENT_STATUS_CHANGED 웹훅 URL은 `https://<광고주 도메인>/api/payments/toss/webhook/`이다. 웹훅은 알려진 주문의 재조회를 예약하며 본문으로 적립하지 않는다. matching-worker가 승인·취소 상태를 조회해 복구한다. 테스트 승인, 결제창 취소, 부분 환불과 새로고침·모바일 복귀를 확인한다. 운영자 Admin의 충전 주문·환불 복구 동작과 지갑 원장 점검은 감사 이력을 남긴다. 자동 점검은 원장 합계·주문별 미사용 잔량·환불 예약을 비교하며 불일치 지갑의 신규 금융 쓰기를 차단한다.
+토스의 PAYMENT_STATUS_CHANGED 웹훅 URL은 `https://<광고주 도메인>/api/payments/toss/webhook/`이다. 웹훅은 알려진 주문의 재조회를 예약하며 본문으로 적립하지 않는다. matching-worker가 승인·취소 상태를 조회해 복구한다. 테스트 승인, 결제창 취소, 부분 환불과 새로고침·모바일 복귀를 확인한다. 운영자 Admin의 충전 주문·환불 복구 동작은 최근 MFA 인증과 처리 사유를 요구하며 지갑 원장 점검과 함께 감사 이력을 남긴다. 자동 점검은 원장 합계·주문별 미사용 잔량·환불 예약을 비교하며 불일치 지갑의 신규 금융 쓰기를 차단한다.
 
 실제 과금 활성화 전 토스 계약·라이브 키, 인플루언서 재동의, YouTube 파생 지표 조건 수락 및 유료 분석·광고주 공유 허용 범위를 확인한다. 근거와 적용 범위를 운영에서 보관하고 `TOSS_CONTRACT_APPROVED`, `YOUTUBE_DERIVED_TERMS_ACCEPTED`, `YOUTUBE_PAID_SHARING_APPROVED`를 모두 true로 설정한 뒤에만 live 쓰기를 허용한다. 라이브/테스트 키 혼합은 시작 검사에서 거절한다. 신뢰 프록시 네트워크만 `DISCOVERY_TRUSTED_PROXY_CIDRS`에 지정하여 클라이언트가 전달한 IP를 임의로 신뢰하지 않도록 한다. 정밀 필터의 간접 추정은 완전히 제거할 수 없으며 보호 범위는 잠긴 원문 수치·캐시·권한 우회 차단이다.
 
-긴급 중지는 monetization을 유지한 채 `PAYMENTS_WRITE_ENABLED=false`로 재배포한다. 신규 충전·해제는 차단하고 유효한 열람·기존 대화·이미 시작한 승인 복구·미사용 환불은 유지한다. 원장이 생긴 후에는 `advertiser_schema --billing-compatible`가 billing-compatible-v1을 반환하는 슬롯으로만 rollback한다. 과금 이전 코드나 DB 역마이그레이션으로 돌아가지 않는다. DB 백업과 결제 키 암호화 키를 함께 복원하고 토스의 실제 상태를 재조회한다.
+긴급 중지는 monetization을 유지한 채 `PAYMENTS_WRITE_ENABLED=false`로 재배포한다. `TOSS_MODE`와 기존 시크릿·암호화 키도 유지하여 이미 시작한 승인 복구와 미사용 환불을 계속 처리한다. 신규 충전·해제는 차단하고 유효한 열람·기존 대화는 유지한다. 원장 또는 승인 대기 주문이 생긴 후에는 `advertiser_schema --billing-compatible`가 billing-compatible-v1을 반환하는 슬롯으로만 rollback한다. 현재 금융 상태 조회가 실패하면 rollback을 중단한다. 과금 이전 코드나 DB 역마이그레이션으로 돌아가지 않는다. DB 백업과 결제 키 암호화 키를 함께 복원하고 토스의 실제 상태를 재조회한다.
 
-운영에서는 REVIEW 주문·지갑, 장시간 PENDING 환불, CONFIRMING 주문, 처리되지 않은 웹훅, 원장 불일치 감사 이력을 확인한다. 제공자 취소 결과가 불명확하면 예약을 유지한다. 외부 취소 불일치와 사용된 크레딧은 임의 적립·원장 수정으로 해결하지 않으며 원결제 상태와 사용 기록을 비교해 운영 검토한다. 제공자 조회·복구 및 원장 점검 외에 금융 상태를 직접 바꾸는 Admin 입력은 제공하지 않는다.
+운영에서는 REVIEW 주문·지갑, 장시간 PENDING 환불, CONFIRMING 주문, 처리되지 않은 웹훅, 원장 불일치 감사 이력을 확인한다. 제공자 취소 결과가 불명확하면 예약을 유지한다. 확정 거절과 재조회에서 취소되지 않은 상태를 모두 검증한 환불은 FAILED로 기록하고 예약 크레딧을 복구한다. 외부 취소 불일치와 사용된 크레딧은 임의 적립·원장 수정으로 해결하지 않으며 원결제 상태와 사용 기록을 비교해 운영 검토한다. 제공자 조회·복구 및 원장 점검 외에 금융 상태를 직접 바꾸는 Admin 입력은 제공하지 않는다.
+
+광고주 승인 상태를 보완 필요·확인 중으로 바꾸더라도 기존 충전 내역과 미사용 환불은 로그인한 소유자에게 제공한다. 확인 화면의 **기존 크레딧 내역·환불**에서 이용하며 신규 충전·채널 해제는 승인 전까지 차단한다.
 
 공식 연동 근거: [토스 SDK v2](https://docs.tosspayments.com/guides/v2/payment-widget/integration), [YouTube 보고서](https://developers.google.com/youtube/analytics/channel_reports), [파생 지표 정책](https://developers.google.com/youtube/terms/derived-metrics-policy), [개발자 정책](https://developers.google.com/youtube/terms/developer-policies).
 

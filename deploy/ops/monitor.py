@@ -65,6 +65,7 @@ def issues(host, backup, results, now):
             if not starting and not fresh(progress, "completed_at", now, 30 * 60):
                 found.append(name.replace("-", "_") + "_stalled")
         security = host.get("admin_security", {})
+        security = security if isinstance(security, dict) else {}
         if not security:
             found.append("admin_security_status_missing")
         else:

@@ -40,7 +40,8 @@ def dispatch_security_alerts():
                     "text": f"Porturun 운영 보안 경보: {event.event}. 발생 {event.created_at.isoformat()}. 감사 참조 {event.pk}. 운영 센터의 보안 감사를 확인해 주세요.",
                 }, timeout=10,
             )
-            succeeded = response.status_code == 200 and response.json().get("ok") is True
+            result = response.json()
+            succeeded = response.status_code == 200 and isinstance(result, dict) and result.get("ok") is True
         except (requests.RequestException, ValueError):
             pass  # 외부 응답·토큰·요청 객체를 오류 추적에 넘기지 않는다.
         AdminAuditEvent.objects.filter(pk=event.pk).update(

@@ -375,6 +375,14 @@ if __name__ == "__main__":
 class AdminSecurityMonitorTests(unittest.TestCase):
     healthy = MonitorTests.healthy
 
+    def test_malformed_security_status_is_reported_without_breaking_monitor(self):
+        for value in (None, [], "unavailable"):
+            state = self.healthy(10000)
+            state["admin_security"] = value
+            with self.subTest(value=value):
+                self.assertIn("admin_security_status_missing", monitor.issues(
+                    state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000))
+
     def test_no_operators_is_incomplete_setup(self):
         state = self.healthy(10000)
         state["admin_security"].update(active_staff=0, mfa_ready=0, emergency_ready=0)
