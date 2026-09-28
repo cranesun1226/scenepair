@@ -273,12 +273,24 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   await expect(latest.getByRole("link")).toHaveCount(2);
   const missing = page.locator(".advertiser-row").filter({ hasText: "게시일·제목 없는 기업" });
   await expect(missing.getByRole("link", { name: "PPL 영상: YouTube 영상", exact: true })).toBeVisible();
+  await expect(missing.locator(".advertiser-video-title")).toHaveText("PPL 영상");
   await expect(missing.getByRole("link")).toHaveCount(1);
   await expect(page.locator(".advertiser-row").filter({ hasText: "사이트만 있는 기업" }).getByRole("link")).toHaveCount(1);
   await expect(page.locator(".advertiser-row").filter({ hasText: "유효한 링크 없는 기업" }).getByRole("link")).toHaveCount(0);
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    const action = (await latest.getByRole("button").boundingBox())!;
+    const name = (await latest.locator(".discovery-name").boundingBox())!;
+    expect(action.x).toBeGreaterThanOrEqual(name.x + name.width);
+    const website = (await latest.getByRole("link", { name: "공식 사이트" }).boundingBox())!;
+    const ppl = (await latest.getByRole("link", { name: `최근 PPL: ${longTitle}`, exact: true }).boundingBox())!;
+    expect(Math.abs(website.y - ppl.y)).toBeLessThanOrEqual(1);
+    expect(ppl.x + ppl.width).toBeLessThanOrEqual((await latest.boundingBox())!.x + (await latest.boundingBox())!.width);
+    if ((await page.locator(".advertiser-discovery").boundingBox())!.width < 600) {
+      await expect(latest.locator(".advertiser-video-compact")).toBeVisible();
+      expect((await page.locator(".advertiser-row").filter({ hasText: "유효한 링크 없는 기업" }).boundingBox())!.height).toBeLessThanOrEqual(80);
+    }
     await page.screenshot({ path: info.outputPath(`advertiser-links-${width}.png`), fullPage: true });
   }
 });

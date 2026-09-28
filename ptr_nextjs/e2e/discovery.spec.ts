@@ -22,6 +22,34 @@ for (const role of ["business", "creator"] as const) {
           expect(Math.abs(box.x - first.x)).toBeLessThanOrEqual(1);
           expect(Math.abs(box.width - first.width)).toBeLessThanOrEqual(1);
         }
+        const market = page.locator(".advertiser-discovery");
+        const marketBox = (await market.boundingBox())!;
+        const identity = (await row.locator(".discovery-row-main").boundingBox())!;
+        const links = (await row.locator(".advertiser-links").boundingBox())!;
+        expect(marketBox.width).toBeLessThanOrEqual(640);
+        // The action stays beside the company, including on the smallest phone.
+        expect(first.x).toBeGreaterThanOrEqual(identity.x + identity.width);
+        expect(first.y).toBeLessThan(identity.y + identity.height);
+        expect(first.y + first.height).toBeGreaterThan(identity.y);
+        const heading = (await market.getByRole("heading", { name: "광고주 탐색" }).boundingBox())!;
+        const count = (await market.locator(".discovery-count").boundingBox())!;
+        expect(count.x).toBeGreaterThan(heading.x + heading.width);
+        expect(count.y).toBeLessThan(heading.y + heading.height);
+        const externalLinks = await row.getByRole("link").all();
+        for (const link of externalLinks) {
+          const box = (await link.boundingBox())!;
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          expect(Math.abs(box.y - links.y)).toBeLessThanOrEqual(1);
+        }
+        if (marketBox.width < 600) {
+          expect(links.y).toBeGreaterThanOrEqual(first.y + first.height);
+          expect((await row.boundingBox())!.height).toBeLessThanOrEqual(112);
+          expect(Math.abs(links.x - (await row.locator(".discovery-name").boundingBox())!.x)).toBeLessThanOrEqual(1);
+        } else {
+          expect(links.x).toBeGreaterThanOrEqual(identity.x + identity.width);
+          expect(first.x - (links.x + links.width)).toBeLessThanOrEqual(16);
+          expect((await market.locator(".market-keyword-search").boundingBox())!.width).toBeLessThanOrEqual(440);
+        }
         await page.screenshot({ path: info.outputPath(`advertisers-${width}.png`), fullPage: true });
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);

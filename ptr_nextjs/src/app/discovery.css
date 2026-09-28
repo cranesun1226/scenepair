@@ -121,24 +121,39 @@
 .external-company-row .discovery-price { flex-direction: column; align-items: flex-start; }
 .external-company-row .discovery-price small { display: block; }
 
-.discovery-row.advertiser-row { grid-template-columns: minmax(0, 1fr) var(--discovery-chat-width); }
-.advertiser-row .discovery-actions { justify-self: end; width: var(--discovery-chat-width); }
-.advertiser-row .discovery-actions .button.primary { width: 100%; flex: 0 0 auto; }
-.advertiser-row .discovery-row-main { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 4px 10px; }
-.advertiser-row .discovery-identity { display: contents; }
-.advertiser-row .discovery-identity:hover strong { text-decoration: none; }
-.advertiser-row .discovery-avatar { grid-column: 1; grid-row: 1 / span 3; align-self: start; }
-.advertiser-row .discovery-name, .advertiser-row .discovery-description, .advertiser-links { grid-column: 2; }
-.advertiser-row .discovery-description { margin: 0; }
+/* 광고주 탐색은 정보·링크·동작을 가까운 세 열에서 비교한다. */
+.advertiser-discovery { max-width: 640px; }
+.console[data-console-role="creator"] .discovery.advertiser-discovery > .advertiser-heading { justify-content: flex-start; align-items: baseline; gap: 8px 12px; margin-bottom: 16px; }
+.advertiser-discovery .advertiser-heading .discovery-count { margin: 0; font-size: 12px; }
+.advertiser-discovery .discovery-toolbar { gap: 4px 12px; }
+.advertiser-discovery .discovery-toolbar .market-keyword-search { max-width: 440px; }
+.advertiser-discovery .discovery-row.advertiser-row { grid-template-columns: minmax(0, 1fr) 164px 104px; gap: 4px 16px; padding: 12px 0; }
+.advertiser-discovery .discovery-actions { grid-column: 3; grid-row: 1; justify-self: end; width: 104px; }
+.advertiser-discovery .discovery-actions .button.primary { width: 100%; flex: 0 0 auto; padding-inline: 8px; }
+.advertiser-discovery .discovery-row-main { grid-column: 1; display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 3px 10px; }
+.advertiser-discovery .discovery-identity { display: contents; }
+.advertiser-discovery .discovery-identity:hover strong { text-decoration: none; }
+.advertiser-discovery .discovery-avatar { grid-column: 1; grid-row: 1 / span 2; align-self: center; width: 36px; height: 36px; flex-basis: 36px; font-size: 13px; border-radius: 8px; }
+.advertiser-discovery .discovery-name, .advertiser-discovery .discovery-description { grid-column: 2; }
+.advertiser-discovery .discovery-name strong { font-size: 14px; }
+.advertiser-discovery .discovery-description { margin: 0; }
 .advertiser-contact-filter { display: flex; align-items: center; gap: 6px; min-height: 44px; }
 .advertiser-contact-filter .consent { align-items: center; margin: 0; }
-.advertiser-links { display: flex; flex-wrap: wrap; gap: 0 16px; min-width: 0; font-size: 12px; line-height: 1.5; }
+.advertiser-links { grid-column: 2; display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 12px; line-height: 1.5; }
 .advertiser-links a { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; min-width: 0; max-width: 100%; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .advertiser-links a > [aria-hidden] { flex-shrink: 0; }
-.advertiser-links .advertiser-video { flex: 1 1 240px; }
+.advertiser-links a:first-child:not(.advertiser-video) { flex-shrink: 0; }
+.advertiser-links .advertiser-video { min-width: 0; }
 .advertiser-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@container (max-width: 600px) {
-  .discovery-row.advertiser-row { grid-template-columns: minmax(0, 1fr); }
-  .advertiser-row .discovery-row-main { grid-template-columns: 42px minmax(0, 1fr); }
-  .advertiser-row .discovery-actions { flex-direction: row; justify-content: flex-end; }
+.advertiser-video-compact { display: none; }
+@container (max-width: 599px) {
+  .advertiser-discovery .discovery-toolbar .market-keyword-search { flex-basis: 100%; max-width: none; }
+  .advertiser-discovery .discovery-row.advertiser-row { grid-template-columns: minmax(0, 1fr) 104px; column-gap: 12px; padding-block: 8px; }
+  .advertiser-discovery .discovery-row-main { grid-column: 1; grid-row: 1; grid-template-columns: 32px minmax(0, 1fr); }
+  .advertiser-discovery .discovery-avatar { width: 32px; height: 32px; flex-basis: 32px; }
+  .advertiser-discovery .discovery-actions { grid-column: 2; align-self: start; }
+  .advertiser-discovery .advertiser-links { grid-column: 1 / -1; grid-row: 2; margin-left: 42px; }
+  .advertiser-discovery .advertiser-links:empty { display: none; }
+  .advertiser-video-title { display: none; }
+  .advertiser-video-compact { display: inline; }
 }

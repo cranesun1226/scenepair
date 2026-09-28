@@ -6,7 +6,7 @@ import { matchingApi, type Advertiser, type Collaboration } from "@/lib/matching
 import { readAdvertiserParams, writeAdvertiserParams, type AdvertiserFilters } from "@/lib/advertiser-params";
 import { latestPplVideo, safeExternalUrl } from "@/lib/external-links";
 import { directoryExternalOpened } from "@/lib/directory-analytics";
-import { EmptyState, InfoTip, Modal, SectionHeader, Select } from "./ui";
+import { EmptyState, InfoTip, Modal, Select } from "./ui";
 import { DiscoveryIdentity, DiscoveryPagination, saveDiscoveryPosition, useDiscoveryPosition } from "./discovery-shared";
 import { ProposalForm } from "./proposal-form";
 import { guardNavigation } from "./use-unsaved-changes";
@@ -72,26 +72,26 @@ export function CompanyList({ channels, selectedChannel, csrf, onChanged, onOpen
   }
   function goPage(page: number) { update({ page }, true); }
   function open(id: string) { saveDiscoveryPosition(); onOpenThread(id); window.history.replaceState({ ...window.history.state, discoveryOrigin: true }, "", window.location.href); }
-  return <section className="creator-market discovery" aria-label="탐색" ref={sectionRef}>
-    <SectionHeader title="광고주 탐색" />
+  return <section className="creator-market discovery advertiser-discovery" aria-label="탐색" ref={sectionRef}>
+    <div className="section-header advertiser-heading"><h2>광고주 탐색</h2><p className="discovery-count" ref={countRef} tabIndex={-1}><span className="sr-only">광고주 </span>{number(total)}곳{loading ? <span role="status"> · 불러오는 중…</span> : null}</p></div>
     {legacyNotice ? <p className="small-muted" role="status">캠페인 탐색이 광고주 탐색으로 변경되었습니다.</p> : null}
     <form className="discovery-toolbar" role="search" onSubmit={e => { e.preventDefault(); update({ keyword }); }}><div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">기업 검색</span><input value={keyword} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="기업명·사업·제품 검색" /></label><button className="button quiet" type="submit">검색</button></div><div className="advertiser-contact-filter"><label className="consent"><input className="check" type="checkbox" checked={filters.hideContacted} onChange={e => update({ hideContacted: e.target.checked })} /><span>진행 중 제외</span></label><InfoTip label="진행 중 제외 안내">내 계정의 모든 채널에서 문의·제안·협업이 진행 중인 기업을 숨깁니다.</InfoTip></div>{eligible.length > 1 ? <Select id="advertiser-channel" label="제안 채널" value={activeChannel} onChange={setSender} options={channels.filter(c => eligible.includes(c.id)).map(c => ({ value: c.id, label: channelTitle(c) }))} /> : null}</form>
     {profileError ? <p className="notice" role="alert">채널의 협업 조건을 확인하지 못했습니다. <button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button></p> : !checking && !activeChannel ? <p className="setup-notice">{channels.some(c => c.status === "CONNECTED") ? <button className="inline-action" onClick={() => onConfigureChannel(channels.find(c => c.status === "CONNECTED")!.id)}>역제안할 채널의 협업 조건 등록</button> : <button className="inline-action" onClick={onConnectChannel}>YouTube 채널 연결</button>}</p> : null}
-    <p className="discovery-count" ref={countRef} tabIndex={-1}>광고주 {number(total)}곳{loading ? <span role="status"> · 불러오는 중…</span> : null}</p>
     {error ? <p className="notice" role="alert">{error} <button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button></p> : null}
     <div className="discovery-list" role="group" aria-label="광고주 목록" aria-busy={loading}>{companies.map(company => {
       const website = safeExternalUrl(company.website);
       const latest = latestPplVideo(company.evidence);
       const videoLabel = latest ? `${latest.published_on ? "최근 PPL" : "PPL 영상"}: ${latest.title.trim() || "YouTube 영상"}` : "";
+      const videoText = latest?.title.trim() ? videoLabel : "PPL 영상";
       const description = [...new Set([company.description.trim(), company.products.trim()].filter(Boolean))].join(" · ");
       return <article key={company.id} className="discovery-row company-row advertiser-row" data-market-key={company.id}>
         <div className="discovery-row-main">
           <DiscoveryIdentity name={company.name} image={company.logo_url} company />
           {description ? <p className="discovery-description" title={description}>{description}</p> : null}
-          {website || latest ? <div className="advertiser-links">
-            {website ? <a href={website} target="_blank" rel="noopener noreferrer" onClick={() => directoryExternalOpened("business")}><span>공식 사이트</span><span aria-hidden="true">↗</span></a> : null}
-            {latest ? <a className="advertiser-video" href={safeExternalUrl(latest.url)!} target="_blank" rel="noopener noreferrer" aria-label={videoLabel} title={videoLabel} onClick={() => directoryExternalOpened("business")}><span className="advertiser-link-label">{videoLabel}</span><span aria-hidden="true">↗</span></a> : null}
-          </div> : null}
+        </div>
+        <div className="advertiser-links">
+          {website ? <a href={website} target="_blank" rel="noopener noreferrer" aria-label="공식 사이트" onClick={() => directoryExternalOpened("business")}><span>사이트</span><span aria-hidden="true">↗</span></a> : null}
+          {latest ? <a className="advertiser-video" href={safeExternalUrl(latest.url)!} target="_blank" rel="noopener noreferrer" aria-label={videoLabel} title={videoLabel} onClick={() => directoryExternalOpened("business")}><span className="advertiser-link-label advertiser-video-title">{videoText}</span><span className="advertiser-video-compact" aria-hidden="true">PPL 영상</span><span aria-hidden="true">↗</span></a> : null}
         </div>
         <div className="discovery-actions"><button className="button primary" disabled={loading || !!error || checking || !activeChannel || !company.eligible} onClick={() => company.contact_thread ? open(`${company.contact_thread.kind}:${company.contact_thread.id}`) : setPitch(company)}>{company.contact_thread ? "대화 이어가기" : company.eligible ? "역제안" : "확인 중"}</button></div>
       </article>;
