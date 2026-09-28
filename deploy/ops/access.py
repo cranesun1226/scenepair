@@ -50,7 +50,7 @@ def policies(account, region, username, instances, bucket, key):
             "GetInstances", "GetInstance", "GetInstanceState", "GetInstanceMetricData", "GetInstancePortStates",
             "GetStaticIp", "GetStaticIps", "GetOperation", "GetOperations", "GetOperationsForResource",
             "GetBundles", "GetBlueprints", "GetRegions", "GetInstanceSnapshots", "GetAutoSnapshots",
-            "GetDisks", "GetAlarms", "GetKeyPairs", "GetLoadBalancers")], "*", region_only),
+            "GetDisks", "GetAlarms", "GetKeyPairs", "GetLoadBalancers", "GetBuckets")], "*", region_only),
         # The console loads CDN inventory from its only supported region, us-east-1.
         allow("ReadConsoleDistributionInventory", ["lightsail:GetDistributions"], "*",
               {"StringEquals": {"aws:RequestedRegion": sorted({region, "us-east-1"})}}),
