@@ -5,16 +5,22 @@ import uuid
 import warnings
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import HttpResponse, JsonResponse
 from django.utils.http import quote_etag
 from django.views.decorators.http import require_GET, require_POST
 
-from .models import BusinessAccount, BusinessLogo
+from .models import BusinessAccount, BusinessLogo, CompanyDirectoryLogo
 from .services import log
 from .views import require_console_access, require_verified_business, surface_api
 
 
 def logo_url(business, side="creator"):
+    entry = getattr(business, "directory_entry", None)
+    if entry:
+        from .advertisers import logo_url as advertiser_logo_url
+
+        return advertiser_logo_url(entry, side)
     logo = getattr(business, "logo", None)
     if not logo:
         return None
@@ -61,22 +67,33 @@ def normalize_logo(upload):
 
 @surface_api("business")
 @require_POST
+@transaction.atomic
 def save_logo(request):
     business = require_verified_business(request.user)
     content = normalize_logo(request.FILES.get("file"))
     BusinessLogo.objects.update_or_create(
         business=business, defaults={"content": content, "version": uuid.uuid4()}
     )
-    business = BusinessAccount.objects.select_related("logo").get(pk=business.pk)
+    from .directory_services import ensure_business_advertiser
+
+    entry = ensure_business_advertiser(business)
+    CompanyDirectoryLogo.objects.update_or_create(
+        entry=entry, defaults={"content": content, "version": uuid.uuid4()}
+    )
+    business = BusinessAccount.objects.select_related("logo", "directory_entry__logo").get(
+        pk=business.pk
+    )
     log(request.user, "광고주 로고 변경", business=business)
     return JsonResponse({"logo_url": logo_url(business, "business")})
 
 
 @surface_api("business")
 @require_POST
+@transaction.atomic
 def delete_logo(request):
     business = require_verified_business(request.user)
     BusinessLogo.objects.filter(business=business).delete()
+    CompanyDirectoryLogo.objects.filter(entry__linked_business=business).delete()
     log(request.user, "광고주 로고 삭제", business=business)
     return JsonResponse({"logo_url": None})
 
@@ -87,7 +104,9 @@ def image_view(side):
     def view(request, logo_id):
         require_console_access(request.user, side)
         logo = BusinessLogo.objects.select_related("business").get(
-            pk=logo_id, business__directory_registered_at__isnull=False, business__user__is_active=True
+            pk=logo_id,
+            business__directory_registered_at__isnull=False,
+            business__user__is_active=True,
         )
         etag = quote_etag(str(logo.version))
         response = (

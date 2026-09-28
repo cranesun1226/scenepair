@@ -24,17 +24,16 @@ from .admin import BusinessLogoAdmin, InquiryThreadAdmin
 from .models import (
     Block,
     BusinessLogo,
-    Campaign,
     ChatPin,
     InquiryThread,
     MatchOffer,
     Message,
     Notification,
-    Report,
     RoomFile,
     RoomReadCursor,
 )
-from .tests_discovery import PITCH_BODY, PITCH_CAMPAIGN, make_business, make_channel
+from .test_factories import advertiser_for
+from .tests_discovery import PITCH_BODY, make_business, make_channel
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
@@ -49,14 +48,7 @@ class InquiryTests(TestCase):
         self.channel = make_channel(
             self.cuser, "inquiry-test", "문의 채널", prices={"PLANNED": 500000, "SHORTS": 300000}
         )
-        self.campaign = Campaign.objects.create(
-            business=self.company,
-            status="RECEIVED",
-            mode="DIRECT",
-            published_at=timezone.now(),
-            title="문의 캠페인",
-            **PITCH_CAMPAIGN,
-        )
+        self.advertiser = advertiser_for(self.company)
         self.business = Client(HTTP_HOST="localhost:3200")
         self.business.force_login(self.buser)
         self.business.cookies["porturun_business_session"] = self.business.cookies[
@@ -73,7 +65,7 @@ class InquiryTests(TestCase):
     def post(self, client, path, data):
         return client.post("/api/" + path, json.dumps(data), content_type="application/json")
 
-    def start(self, campaign=False, creator=False, **extra):
+    def start(self, advertiser=False, creator=False, **extra):
         data = {
             "channel_id": str(self.channel.pk),
             "ppl_type": "PLANNED",
@@ -81,10 +73,8 @@ class InquiryTests(TestCase):
             "client_key": str(uuid.uuid4()),
             **extra,
         }
-        if campaign:
-            data["campaign_id"] = str(self.campaign.pk)
         if creator:
-            data["company_id"] = self.company.pk
+            data["advertiser_id"] = str(self.advertiser.pk)
         response = self.post(
             self.creator if creator else self.business,
             f"{'matching' if creator else 'business'}/inquiries/start/",
@@ -128,37 +118,6 @@ class InquiryTests(TestCase):
             sent["thread"],
         )
 
-    def test_wait_for_reply_and_contexts_are_separate(self):
-        sent, _ = self.start()
-        root = f"inquiries/{sent['thread']['id']}/room/"
-        response = self.post(
-            self.business,
-            "business/" + root + "messages/",
-            {"text": "두 번째", "client_key": str(uuid.uuid4())},
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("답장", response.json()["detail"])
-        self.assertEqual(
-            self.post(
-                self.creator,
-                "matching/" + root + "messages/",
-                {"text": "좋습니다", "client_key": str(uuid.uuid4())},
-            ).status_code,
-            201,
-        )
-        self.assertEqual(
-            self.post(
-                self.business,
-                "business/" + root + "messages/",
-                {"text": "감사합니다", "client_key": str(uuid.uuid4())},
-            ).status_code,
-            201,
-        )
-        second, _ = self.start(campaign=True)
-        self.assertNotEqual(sent["thread"], second["thread"])
-        self.assertEqual(InquiryThread.objects.count(), 2)
-        self.assertEqual(self.other.get("/api/business/" + root).status_code, 404)
-
     def test_creator_can_initiate_and_business_can_reply(self):
         sent, _ = self.start(creator=True)
         response = self.post(
@@ -197,9 +156,9 @@ class InquiryTests(TestCase):
         self.assertEqual(
             self.other.get(
                 "/api/business/inquiries/resolve/",
-                {"channel_id": str(self.channel.pk), "campaign_id": str(self.campaign.pk)},
+                {"channel_id": str(self.channel.pk), "advertiser_id": str(self.advertiser.pk)},
             ).status_code,
-            404,
+            200,
         )
         Block.objects.create(user=self.cuser, blocked_user=self.buser)
         self.assertEqual(
@@ -210,7 +169,7 @@ class InquiryTests(TestCase):
         )
 
     def test_conversion_keeps_messages_files_read_and_pin_and_alias(self):
-        sent, original = self.start(campaign=True, creator=True)
+        sent, original = self.start(advertiser=True, creator=True)
         inquiry_id = sent["thread"]["id"]
         root = f"inquiries/{inquiry_id}/room/"
         self.post(
@@ -234,7 +193,12 @@ class InquiryTests(TestCase):
         self.post(
             self.creator, "matching/chat-pins/", {"thread": f"inquiry:{inquiry_id}", "pinned": True}
         )
-        data = {**PITCH_BODY, "shared_fields": [], "client_key": str(uuid.uuid4())}
+        data = {
+            **PITCH_BODY,
+            "client_key": str(uuid.uuid4()),
+            "delivery_consent": True,
+            "shared_fields": [],
+        }
         response = self.post(self.creator, f"matching/inquiries/{inquiry_id}/convert/", data)
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json()["thread"]["kind"], "offer")
@@ -261,95 +225,6 @@ class InquiryTests(TestCase):
             response.json(),
         )
 
-    def test_business_conversion_validates_campaign_and_terms(self):
-        sent, _ = self.start()
-        path = f"business/inquiries/{sent['thread']['id']}/convert/"
-        self.assertEqual(self.post(self.business, path, {}).status_code, 400)
-        response = self.post(
-            self.business,
-            path,
-            {
-                "campaign_id": str(self.campaign.pk),
-                "ppl_type": "PLANNED",
-                "proposed_fee_min": 500000,
-                "proposed_fee_max": 900000,
-                "business_note": "함께 진행하고 싶습니다",
-            },
-        )
-        self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(MatchOffer.objects.get().status, "SENT")
-        self.assertEqual(
-            Message.objects.filter(offer_id=response.json()["thread"]["id"], kind="TEXT").count(), 1
-        )
-        thread = response.json()["thread"]
-        retry = self.post(self.business, path, {
-            "campaign_id": str(self.campaign.pk), "ppl_type": "PLANNED",
-            "proposed_fee_min": 500000, "business_note": "함께 진행하고 싶습니다",
-        })
-        self.assertEqual(retry.json()["thread"], thread)
-        self.assertEqual(MatchOffer.objects.count(), 1)
-        self.assertEqual(Message.objects.filter(kind="TEXT").count(), 1)
-        params = {"channel_id": str(self.channel.pk), "company_id": self.company.pk}
-        self.assertEqual(
-            self.creator.get("/api/matching/inquiries/resolve/", params).json()["thread"], thread
-        )
-        self.assertEqual(
-            self.business.get("/api/business/inquiries/resolve/", params).json()["thread"], thread
-        )
-        self.assertEqual(
-            self.creator.get("/api/matching/companies/", params).json()["companies"][0][
-                "contact_thread"
-            ],
-            thread,
-        )
-        rows = self.business.get("/api/business/creators/", params).json()["creators"]
-        self.assertTrue(all(row["contact_thread"] == thread for row in rows))
-
-    def test_report_block_and_contacts(self):
-        sent, _ = self.start(campaign=True)
-        inquiry_id = sent["thread"]["id"]
-        rows = self.creator.get(
-            "/api/matching/discover/", {"kind": "campaign", "channel_id": str(self.channel.pk)}
-        ).json()["items"]
-        self.assertEqual(rows[0]["campaign"]["contact_thread"], sent["thread"])
-        hidden = self.creator.get("/api/matching/discover/?kind=campaign&hide_contacted=1").json()
-        self.assertEqual(hidden["total"], 0)
-        response = self.post(
-            self.creator, "matching/reports/", {"inquiry_id": inquiry_id, "reason": "SPAM"}
-        )
-        self.assertEqual(response.status_code, 201, response.content)
-        self.assertEqual(str(Report.objects.get().inquiry_id), inquiry_id)
-        response = self.post(self.creator, "matching/blocks/", {"inquiry_id": inquiry_id})
-        self.assertEqual(response.status_code, 410, response.content)
-        self.assertNotIn("차단", self.business.get(f"/api/business/inquiries/{inquiry_id}/room/").json()["room"]["send_block_reason"])
-
-    def test_general_directory_does_not_resume_separate_campaign_threads(self):
-        campaign_thread, _ = self.start(campaign=True)
-        params = {"channel_id": str(self.channel.pk)}
-        rows = self.business.get("/api/business/creators/", params).json()["creators"]
-        self.assertTrue(rows)
-        self.assertTrue(all(row["contact_thread"] is None for row in rows))
-        self.assertIsNone(self.business.get("/api/business/inquiries/resolve/", params).json()["thread"])
-        self.assertEqual(self.business.get("/api/business/creators/", {**params, "hide_contacted": 1}).json()["total"], 0)
-
-        general_thread, _ = self.start()
-        self.assertNotEqual(general_thread["thread"], campaign_thread["thread"])
-        rows = self.business.get("/api/business/creators/", params).json()["creators"]
-        self.assertTrue(all(row["contact_thread"] == general_thread["thread"] for row in rows))
-        visible_threads = self.business.get("/api/business/inquiries/").json()["inquiries"]
-        self.assertEqual({row["id"] for row in visible_threads}, {general_thread["thread"]["id"], campaign_thread["thread"]["id"]})
-
-    def test_general_directory_hides_campaign_offers_without_resuming_them(self):
-        MatchOffer.objects.create(
-            campaign=self.campaign, channel=self.channel, status="SENT",
-            source="BUSINESS_SOURCED", proposed_fee_min=500000,
-            expires_at=timezone.now() + timedelta(days=7),
-        )
-        params = {"channel_id": str(self.channel.pk)}
-        rows = self.business.get("/api/business/creators/", params).json()["creators"]
-        self.assertTrue(all(row["contact_thread"] is None for row in rows))
-        self.assertEqual(self.business.get("/api/business/creators/", {**params, "hide_contacted": 1}).json()["total"], 0)
-
     def test_general_inquiry_report_is_valid_and_deduplicated(self):
         sent, _ = self.start()
         payload = {"inquiry_id": sent["thread"]["id"], "reason": "SPAM"}
@@ -361,32 +236,12 @@ class InquiryTests(TestCase):
         with CaptureQueriesContext(connection) as one:
             response = self.creator.get("/api/matching/inquiries/")
         self.assertEqual(response.status_code, 200, response.content)
-        self.start(campaign=True)
+        self.start(channel_id=str(make_channel(self.cuser, "query-extra", "다른 문의 채널").pk))
         with CaptureQueriesContext(connection) as many:
             response = self.creator.get("/api/matching/inquiries/")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(len(one), len(many))
         self.assertEqual([row["room"]["unread"] for row in response.json()["inquiries"]], [1, 1])
-
-    def test_legacy_filters_and_ppl_pagination(self):
-        rows = self.business.get(
-            "/api/business/creators/", {"channel_id": str(self.channel.pk), "limit": 1}
-        ).json()
-        self.assertEqual(rows["total"], 2)
-        self.assertEqual(len(rows["creators"]), 1)
-        self.assertEqual(
-            self.creator.get(
-                "/api/matching/discover/",
-                {"kind": "campaign", "campaign_id": str(self.campaign.pk)},
-            ).json()["total"],
-            1,
-        )
-        self.assertEqual(
-            self.creator.get("/api/matching/companies/", {"company_id": self.company.pk}).json()[
-                "total"
-            ],
-            1,
-        )
 
     def test_logo_normalizes_metadata_and_access(self):
         source = io.BytesIO()

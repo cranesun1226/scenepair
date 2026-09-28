@@ -42,8 +42,8 @@ class OperationsAdminSite(AdminSite):
     def _dashboard_context(self, request):
         from creators.models import Channel, OAuthGrant, SyncJob
         from matching.models import (
+            AdvertisingCandidate,
             BusinessAccount,
-            Campaign,
             CompanyDirectoryEntry,
             MatchOffer,
             Notification,
@@ -78,28 +78,9 @@ class OperationsAdminSite(AdminSite):
             "신청 정보를 검토하고 승인 또는 보완 안내",
             "warning",
         )
-        add(
-            "matching.view_campaign",
-            "안내 시점 경과",
-            Campaign.objects.filter(
-                status__in=["RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"],
-                next_update_at__lt=now,
-            ).count(),
-            self._list_url(Campaign, attention="overdue"),
-            "광고주에 약속한 다음 안내 시점이 지난 요청",
-            "danger",
-        )
-        add(
-            "matching.view_campaign",
-            "담당자 미배정",
-            Campaign.objects.filter(
-                status__in=["RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"],
-                operator__isnull=True,
-            ).count(),
-            self._list_url(Campaign, attention="unassigned"),
-            "진행 중이지만 운영 담당자가 없는 요청",
-            "warning",
-        )
+        add("matching.view_advertisingcandidate", "영상 검수 대기", AdvertisingCandidate.objects.filter(status="NEW").count(), self._list_url(AdvertisingCandidate, status__exact="NEW"), "추정 광고주와 영상 근거 검수", "primary")
+        add("matching.view_matchoffer", "기업 전달 대기", MatchOffer.objects.filter(closed_at=None, source="CREATOR_PITCHED", delivered_at=None).count(), self._list_url(MatchOffer, delivered_at__isempty="1"), "동의한 제안과 공개 채널 정보 전달", "primary")
+        add("matching.view_matchoffer", "후속 연락 시점 경과", MatchOffer.objects.filter(closed_at=None, next_update_at__lt=now).count(), self._list_url(MatchOffer, next_update_at__lt=now.isoformat()), "약속한 후속 연락 진행", "danger")
         add(
             "matching.view_submission",
             "제출물 검수 대기",
@@ -166,31 +147,8 @@ class OperationsAdminSite(AdminSite):
         )
 
         summaries = []
-        if request.user.has_perm("matching.view_campaign"):
-            summaries.extend(
-                [
-                    {
-                        "label": "진행 중 요청",
-                        "value": Campaign.objects.filter(
-                            status__in=[
-                                "RECEIVED",
-                                "NEEDS_INFO",
-                                "SOURCING",
-                                "PROPOSED",
-                                "NEGOTIATING",
-                            ]
-                        ).count(),
-                        "url": self._list_url(Campaign, attention="active"),
-                    },
-                    {
-                        "label": "확정 협업",
-                        "value": MatchOffer.objects.filter(status="CONFIRMED")
-                        .exclude(progress="SETTLED")
-                        .count(),
-                        "url": self._list_url(MatchOffer, status__exact="CONFIRMED"),
-                    },
-                ]
-            )
+        if request.user.has_perm("matching.view_matchoffer"):
+            summaries.append({"label": "진행 중 협업", "value": MatchOffer.objects.filter(status="CONFIRMED", closed_at=None).count(), "url": self._list_url(MatchOffer, status__exact="CONFIRMED")})
         if request.user.has_perm("creators.view_channel"):
             summaries.append(
                 {
@@ -212,7 +170,7 @@ class OperationsAdminSite(AdminSite):
         recent_operations = []
         if request.user.has_perm("matching.view_operationlog"):
             recent_operations = list(
-                OperationLog.objects.select_related("actor", "campaign", "business")
+                OperationLog.objects.select_related("actor", "offer", "business")
                 .order_by("-created_at")[:8]
             )
         return {
@@ -229,7 +187,7 @@ class OperationsAdminSite(AdminSite):
 
     def search_view(self, request):
         from creators.models import Channel
-        from matching.models import BusinessAccount, Campaign, CompanyDirectoryEntry, MatchOffer
+        from matching.models import BusinessAccount, CompanyDirectoryEntry, MatchOffer
 
         query = request.GET.get("q", "").strip()
         results = []
@@ -247,7 +205,7 @@ class OperationsAdminSite(AdminSite):
 
         if len(query) >= 2:
             if request.user.has_perm("matching.view_companydirectoryentry"):
-                append("미가입 기업", CompanyDirectoryEntry.objects.filter(Q(name__icontains=query) | Q(website__icontains=query)).order_by("-updated_at")[:8], lambda item: "가입 계정 연결" if item.linked_business_id else item.get_status_display())
+                append("광고주 기업", CompanyDirectoryEntry.objects.filter(Q(name__icontains=query) | Q(website__icontains=query)).order_by("-updated_at")[:8], lambda item: "가입 계정 연결" if item.linked_business_id else item.get_status_display())
             User = get_user_model()
             if request.user.has_perm("auth.view_user"):
                 append(
@@ -269,18 +227,6 @@ class OperationsAdminSite(AdminSite):
                     ).order_by("-updated_at")[:8],
                     lambda item: item.get_status_display(),
                 )
-            if request.user.has_perm("matching.view_campaign"):
-                append(
-                    "매칭 요청",
-                    Campaign.objects.select_related("business")
-                    .filter(
-                        Q(title__icontains=query)
-                        | Q(brand__icontains=query)
-                        | Q(business__name__icontains=query)
-                    )
-                    .order_by("-updated_at")[:8],
-                    lambda item: f"{item.get_status_display()} · {item.business}",
-                )
             if request.user.has_perm("creators.view_channel"):
                 append(
                     "유튜브 채널",
@@ -298,7 +244,7 @@ class OperationsAdminSite(AdminSite):
                     offer_id = uuid.UUID(query)
                 except (TypeError, ValueError, AttributeError):
                     offer_id = None
-                offers = MatchOffer.objects.select_related("campaign", "channel")
+                offers = MatchOffer.objects.select_related("advertiser", "channel")
                 if offer_id:
                     append(
                         "협업 제안",

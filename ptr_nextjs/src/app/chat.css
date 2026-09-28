@@ -54,9 +54,9 @@
 .chat-overview-column h2 { display: flex; align-items: center; gap: 8px; padding: 0 4px 14px; margin: 0; font-size: 14px; font-weight: 600; }
 .chat-overview-column h2 span, .chat-overview-mobile-stages span { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--neutral-soft); color: var(--muted); font-size: 12px; }
 .chat-overview-column-body { display: flex; flex-direction: column; gap: 12px; }
-.chat-overview-card { position: relative; min-width: 0; border: 1px solid var(--line); border-radius: var(--chat-radius); background: var(--surface); transition: background .15s ease, box-shadow .15s ease; }
+.chat-overview-card, .chat-overview-placeholder { position: relative; min-width: 0; border: 1px solid var(--line); border-radius: var(--chat-radius); background: var(--surface); transition: background .15s ease, box-shadow .15s ease; }
 .chat-overview-card:hover { background: var(--neutral-soft); }
-.chat-overview-card-main { display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: 100%; min-width: 0; padding: 18px; border: 0; border-radius: inherit; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.chat-overview-card-main, .chat-overview-placeholder-main { display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: 100%; min-width: 0; padding: 18px; border: 0; border-radius: inherit; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .chat-overview-card-top { padding-right: 24px; }
 .chat-overview-card-top strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 15px; line-height: 1.5; font-weight: 600; }
 .chat-overview-card-partner { display: flex; gap: 8px; align-items: baseline; color: var(--muted); font-size: 13px; }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatSectionKey, consultationSectionKey, dDay, isOpenOfferRef, isPitchPending, offerHistoryResult, offerStage, timeAgo } from "../src/lib/thread-format.ts";
+import { chatSectionKey, dDay, isOpenOfferRef, isPitchPending, offerHistoryResult, offerStage, timeAgo } from "../src/lib/thread-format.ts";
 
 const NOW = new Date("2026-09-18T12:00:00+09:00").getTime();
 
@@ -45,29 +45,29 @@ test("응답 기한을 D-day 뱃지로 표시한다", () => {
 });
 
 test("수락 전 역제안을 판정한다", () => {
-  const live = { status: "APPLIED", source: "CREATOR_PITCHED", expires_at: new Date(NOW + 86_400_000).toISOString(), campaign: { status: "RECEIVED" } };
+  const live = { status: "APPLIED", source: "CREATOR_PITCHED", expires_at: new Date(NOW + 86_400_000).toISOString(), closed_at: null };
   assert.equal(isPitchPending(live, NOW), true);
   assert.equal(isPitchPending({ ...live, status: "INTERESTED" }, NOW), true);
   assert.equal(isPitchPending({ ...live, source: "CREATOR_APPLIED" }, NOW), false);
   assert.equal(isPitchPending({ ...live, status: "SELECTED" }, NOW), false);
   assert.equal(isPitchPending({ ...live, status: "DECLINED" }, NOW), false);
   assert.equal(isPitchPending({ ...live, expires_at: new Date(NOW - 1000).toISOString() }, NOW), false);
-  assert.equal(isPitchPending({ ...live, campaign: { status: "CLOSED" } }, NOW), false);
+  assert.equal(isPitchPending({ ...live, closed_at: new Date(NOW).toISOString() }, NOW), false);
   assert.equal(isPitchPending(null, NOW), false);
 });
 
-test("캠페인이 완료돼도 거절된 개별 제안은 무산으로 구분한다", () => {
-  const result = (status, campaign) => offerHistoryResult({ status, campaign: { status: campaign } });
-  assert.equal(result("CONFIRMED", "COMPLETED"), "완료");
-  assert.equal(result("CONFIRMED", "CLOSED"), "중단");
-  assert.equal(result("DECLINED", "COMPLETED"), "무산");
-  assert.equal(result("EXPIRED", "COMPLETED"), "무산");
+test("완료는 개별 협업의 정산 상태로 구분한다", () => {
+  const result = (status, progress) => offerHistoryResult({ status, room: { progress } });
+  assert.equal(result("CONFIRMED", "SETTLED"), "완료");
+  assert.equal(result("CONFIRMED", "PRODUCTION"), "중단");
+  assert.equal(result("DECLINED", "SETTLED"), "무산");
+  assert.equal(result("EXPIRED", "SETTLED"), "무산");
 });
 
 test("제안은 첫 대화 또는 확정부터 진행 중이며 종료가 우선한다", () => {
   const live = new Date(NOW + 86_400_000).toISOString();
   const past = new Date(NOW - 1000).toISOString();
-  const offer = (status, hasTextMessage = false, expires_at = live, campaign = "RECEIVED") => ({ status, expires_at, campaign: { status: campaign }, room: { has_text_message: hasTextMessage } });
+  const offer = (status, hasTextMessage = false, expires_at = live, closed_at = null) => ({ status, expires_at, closed_at, room: { has_text_message: hasTextMessage } });
   for (const status of ["APPLIED", "SENT", "COUNTER", "INTERESTED", "SELECTED"]) {
     assert.equal(chatSectionKey(offer(status), NOW), "before");
     assert.equal(chatSectionKey(offer(status, true), NOW), "active");
@@ -76,17 +76,10 @@ test("제안은 첫 대화 또는 확정부터 진행 중이며 종료가 우선
   assert.equal(chatSectionKey(offer("DECLINED", true), NOW), "history");
   assert.equal(chatSectionKey(offer("WITHDRAWN", true), NOW), "history");
   assert.equal(chatSectionKey(offer("APPLIED", true, past), NOW), "history");
-  assert.equal(chatSectionKey(offer("CONFIRMED", true, live, "CLOSED"), NOW), "history");
-  assert.equal(chatSectionKey(offer("CONFIRMED", false, live, "COMPLETED"), NOW), "history");
+  assert.equal(chatSectionKey(offer("CONFIRMED", true, live, "2026-09-18"), NOW), "history");
+  assert.equal(chatSectionKey(offer("CONFIRMED", false, live, "2026-09-18"), NOW), "history");
 });
 
-test("상담방은 첫 대화 또는 확정부터 진행 중이며 종료가 우선한다", () => {
-  assert.equal(consultationSectionKey("SOURCING"), "before");
-  assert.equal(consultationSectionKey("NEEDS_INFO", true), "active");
-  assert.equal(consultationSectionKey("AGREED"), "active");
-  assert.equal(consultationSectionKey("CLOSED", true), "history");
-  assert.equal(consultationSectionKey("COMPLETED", true), "history");
-});
 
 test("접촉 중 판정은 서버와 같은 기한형 4상태를 쓴다", () => {
   const live = new Date(NOW + 86_400_000).toISOString();
@@ -100,5 +93,6 @@ test("접촉 중 판정은 서버와 같은 기한형 4상태를 쓴다", () => 
   for (const status of ["DECLINED", "WITHDRAWN", "EXPIRED"]) {
     assert.equal(isOpenOfferRef({ status, expires_at: live }, NOW), false);
   }
+  assert.equal(isOpenOfferRef({ status: "APPLIED", expires_at: null }, NOW), true);
   assert.equal(isOpenOfferRef(null, NOW), false);
 });

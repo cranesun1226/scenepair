@@ -25,6 +25,7 @@ from config.analytics import (
     role_for_request,
     surface_for_request,
 )
+from matching.test_factories import advertiser_for
 
 
 class FakeClient:
@@ -56,26 +57,18 @@ class AnalyticsIdTests(TestCase):
         self.assertIsNone(analytics_id_for_user(AnonymousUser(), "salt"))
         self.assertIsNone(analytics_id_for_user(None, "salt"))
         user = get_user_model().objects.create_user(username="analytics-id-test")
-        self.assertEqual(
-            analytics_id_for_user(user, "salt"), analytics_id_for(user.pk, "salt")
-        )
+        self.assertEqual(analytics_id_for_user(user, "salt"), analytics_id_for(user.pk, "salt"))
 
     def test_current_id_uses_configured_salt(self):
         user = get_user_model().objects.create_user(username="analytics-salt-test")
         with override_settings(POSTHOG_ID_SALT="explicit-salt"):
-            self.assertEqual(
-                current_analytics_id(user), analytics_id_for(user.pk, "explicit-salt")
-            )
+            self.assertEqual(current_analytics_id(user), analytics_id_for(user.pk, "explicit-salt"))
 
 
 class SurfaceTests(TestCase):
     def test_surface_and_role_follow_host(self):
-        self.assertEqual(
-            surface_for_request(request_with("localhost:3100")), "influencer"
-        )
-        self.assertEqual(
-            surface_for_request(request_with("localhost:3200")), "advertiser"
-        )
+        self.assertEqual(surface_for_request(request_with("localhost:3100")), "influencer")
+        self.assertEqual(surface_for_request(request_with("localhost:3200")), "advertiser")
         self.assertEqual(surface_for_request(request_with("localhost:3000")), "main")
         self.assertEqual(surface_for_request(request_with("testserver")), "unknown")
         self.assertEqual(role_for_request(request_with("localhost:3200")), "business")
@@ -184,9 +177,7 @@ class SessionAnalyticsIdTests(TestCase):
     def test_me_exposes_opaque_id_when_authenticated(self):
         from creators.models import CreatorProfile
 
-        user = get_user_model().objects.create_user(
-            username="analytics-me-test", first_name="측정"
-        )
+        user = get_user_model().objects.create_user(username="analytics-me-test", first_name="측정")
         CreatorProfile.objects.create(user=user)
         client = Client(HTTP_HOST="localhost:3100")
         client.force_login(user)
@@ -220,16 +211,12 @@ class SessionAnalyticsIdTests(TestCase):
 class HookFiringTests(TestCase):
     def setUp(self):
         from creators.models import Channel, CreatorProfile
-        from matching.models import BusinessAccount, Campaign, MatchOffer
+        from matching.models import BusinessAccount, MatchOffer
 
-        self.brand_user = get_user_model().objects.create_user(
-            username="analytics-hook-business"
-        )
-        self.creator_user = get_user_model().objects.create_user(
-            username="analytics-hook-creator"
-        )
+        self.brand_user = get_user_model().objects.create_user(username="analytics-hook-business")
+        self.creator_user = get_user_model().objects.create_user(username="analytics-hook-creator")
         self.business = BusinessAccount.objects.create(
-            user=self.brand_user, status="REVIEW_APPROVED"
+            user=self.brand_user, name="검증 기업", status="REVIEW_APPROVED"
         )
         CreatorProfile.objects.create(user=self.creator_user)
         self.channel = Channel.objects.create(
@@ -237,25 +224,14 @@ class HookFiringTests(TestCase):
             youtube_id="analytics-hook-channel",
             next_sync_at=timezone.now() + timedelta(days=100),
         )
-        self.campaign = Campaign.objects.create(
-            business=self.business,
-            brand="측정 브랜드",
-            objective="인지도",
-            audience="무관",
-            budget_min=1000000,
-            budget_max=2000000,
-            schedule="협의",
-            deliverables="영상 1건",
-            rights="없음",
-            status="RECEIVED",
-            mode="DIRECT",
-        )
+        self.advertiser = advertiser_for(self.business)
         self.offer = MatchOffer.objects.create(
-            campaign=self.campaign,
+            advertiser=self.advertiser,
             channel=self.channel,
             status="SENT",
             source="BUSINESS_SOURCED",
-            proposed_fee_min=1000000, proposed_fee_max=1000000,
+            proposed_fee_min=1000000,
+            proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=3),
         )
         self.brand = Client(HTTP_HOST="localhost:3200")
@@ -265,13 +241,6 @@ class HookFiringTests(TestCase):
         ].value
         self.creator = Client(HTTP_HOST="localhost:3100")
         self.creator.force_login(self.creator_user)
-
-    def test_publish_campaign_fires_with_budget_props(self):
-        fake = FakeClient()
-        with patch.object(analytics, "_client", fake):
-            response = self.brand.post(f"/api/business/campaigns/{self.campaign.pk}/publish/", json.dumps({"publish": True}), content_type="application/json")
-        self.assertEqual(response.status_code, 410)
-        self.assertEqual(fake.captures, [])
 
     def test_decline_fires_without_consent_cookie(self):
         fake = FakeClient()
@@ -283,8 +252,8 @@ class HookFiringTests(TestCase):
             )
         self.assertEqual(response.status_code, 200)
         names = [event for event, _ in fake.captures]
-        self.assertIn("offer_declined", names)
-        props = fake.captures[names.index("offer_declined")][1]["properties"]
+        self.assertIn("offer_action", names)
+        props = fake.captures[names.index("offer_action")][1]["properties"]
         self.assertEqual(props["role"], "creator")
         self.assertEqual(props["offer_id"], str(self.offer.pk))
 
@@ -329,12 +298,8 @@ class AuthHookTests(TestCase):
         return query["state"][0]
 
     def callback(self, client, state):
-        with patch(
-            "accounts.views.kakao.exchange_code", return_value=dict(self.identity)
-        ):
-            return client.get(
-                "/api/auth/kakao/callback/", {"state": state, "code": "synthetic"}
-            )
+        with patch("accounts.views.kakao.exchange_code", return_value=dict(self.identity)):
+            return client.get("/api/auth/kakao/callback/", {"state": state, "code": "synthetic"})
 
     def test_signup_then_login_fire_distinct_events(self):
         fake = FakeClient()
@@ -350,6 +315,4 @@ class AuthHookTests(TestCase):
         for _, kwargs in fake.captures:
             self.assertEqual(kwargs["properties"]["method"], "kakao")
             self.assertEqual(kwargs["properties"]["surface"], "influencer")
-        self.assertEqual(
-            fake.captures[0][1]["distinct_id"], fake.captures[1][1]["distinct_id"]
-        )
+        self.assertEqual(fake.captures[0][1]["distinct_id"], fake.captures[1][1]["distinct_id"])

@@ -19,18 +19,17 @@ from creators.views import body
 
 from . import rooms
 from .constants import APPLICATION_REVIEW_DAYS, MAX_BUSINESS_PROPOSALS_PER_DAY, PPL_TYPES
-from .discovery import is_open_offer, open_offer_q
+from .discovery import open_offer_q
 from .models import (
     BusinessAccount,
-    Campaign,
     ChatPin,
+    CompanyDirectoryEntry,
     InquiryThread,
     MatchOffer,
     Message,
     RoomReadCursor,
 )
 from .services import (
-    ACTIVE_CAMPAIGNS,
     channel_discoverable,
     channel_participating,
     log,
@@ -39,18 +38,18 @@ from .views import business_offer_access_q, get_offer, require_console_access, s
 
 
 def active_q():
-    return (
-        Q(status="OPEN")
-        & (Q(replied_at__isnull=False) | Q(expires_at__gt=timezone.now()))
-        & (Q(campaign__isnull=True) | ~Q(campaign__status__in=["CLOSED", "COMPLETED"]))
+    return Q(status="OPEN") & (
+        Q(replied_at__isnull=False) | Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
     )
 
 
 def visible(user, side):
     query = InquiryThread.objects.select_related(
-        "business__user", "business__logo", "channel__user", "campaign", "offer"
-    ).defer("business__logo__content")
-    return query.filter(**{"business__user" if side == "business" else "channel__user": user})
+        "advertiser__linked_business__user", "advertiser__logo", "channel__user", "offer"
+    ).defer("advertiser__logo__content")
+    return query.filter(
+        **{"advertiser__linked_business__user" if side == "business" else "channel__user": user}
+    )
 
 
 def get_inquiry(request, inquiry_id, side, lock=False):
@@ -69,20 +68,14 @@ def thread_ref(thread):
 
 
 def target(request, side, data):
+    from .advertiser_services import approved_business
+    from .advertisers import visible_advertisers
+    from .directory_services import ensure_business_advertiser
+    from .views import require_verified_business
+
     channel = Channel.objects.select_related("user", "collaboration").get(pk=data.get("channel_id"))
-    campaign = None
-    if data.get("campaign_id"):
-        campaign = Campaign.objects.select_related("business__user").get(pk=data["campaign_id"])
-        if (
-            campaign.mode != "DIRECT"
-            or campaign.status not in ACTIVE_CAMPAIGNS
-            or campaign.origin == "PITCH"
-        ):
-            raise ValidationError("문의할 수 있는 캠페인이 아닙니다.")
     if side == "business":
-        business = BusinessAccount.objects.get(user=request.user, status="REVIEW_APPROVED")
-        if campaign and campaign.business_id != business.pk:
-            raise Campaign.DoesNotExist
+        advertiser = ensure_business_advertiser(require_verified_business(request.user))
         if not channel_discoverable(channel):
             raise ValidationError("현재 문의를 받을 수 없는 채널입니다.")
     else:
@@ -90,76 +83,45 @@ def target(request, side, data):
             raise Channel.DoesNotExist
         if channel.status != "CONNECTED" or not channel_participating(channel):
             raise ValidationError("연결된 채널의 협업 조건을 먼저 등록해 주세요.")
-        business = (
-            campaign.business
-            if campaign
-            else BusinessAccount.objects.get(pk=data.get("company_id"), status="REVIEW_APPROVED")
-        )
-        if campaign and not campaign.published_at:
-            raise Campaign.DoesNotExist
-    if (
-        not business.verified
-        or business.user_id == channel.user_id
-    ):
-        raise ValidationError("문의할 수 없는 상대방입니다.")
-    code = str(data.get("ppl_type") or (campaign.desired_ppl_type if campaign else "") or "")
+        advertiser = visible_advertisers().get(pk=data.get("advertiser_id"))
+        if advertiser.linked_business_id and not approved_business(advertiser):
+            raise ValidationError("기업 정보를 확인 중입니다.")
+    if advertiser.linked_business_id and advertiser.linked_business.user_id == channel.user_id:
+        raise ValidationError("본인에게 문의할 수 없습니다.")
+    code = str(data.get("ppl_type") or "")
     if code and code not in PPL_TYPES:
         raise ValidationError("PPL 유형을 확인해 주세요.")
     price = channel.collaboration.prices.filter(ppl_type=code).first() if code else None
-    if side == "business" and code and not price:
+    if code and not price:
         raise ValidationError("채널에서 제공하는 PPL 유형을 선택해 주세요.")
-    return business, channel, campaign, code, price.amount if price else None
+    return advertiser, channel, code, price.amount if price else None
 
 
-def general_offer_q():
-    # 캠페인 없이 시작한 문의는 캠페인에 연결된 후에도 같은 대화를 연다.
-    linked = InquiryThread.objects.filter(campaign=None, status="LINKED").values("offer_id")
-    return Q(campaign__origin="PITCH") | Q(pk__in=linked)
+def existing_thread(advertiser, channel, user, side):
+    offers = MatchOffer.objects.filter(open_offer_q(), advertiser=advertiser, channel=channel)
+    offers = (
+        offers.filter(business_offer_access_q())
+        if side == "business"
+        else offers.exclude(status="DRAFT")
+    )
+    return (
+        offers.first()
+        or InquiryThread.objects.filter(active_q(), advertiser=advertiser, channel=channel).first()
+    )
 
 
-def existing_thread(business, channel, campaign, user, side):
-    if campaign:
-        offers = MatchOffer.objects.filter(campaign=campaign, channel=channel).filter(
-            open_offer_q()
-        )
-        if side == "business":
-            offers = offers.filter(business_offer_access_q())
-        else:
-            offers = offers.exclude(status="DRAFT")
-        offer = offers.first()
-        if offer and is_open_offer(offer):
-            return offer
-    else:
-        # 기존 역제안도 기업·채널 문의로 이어서 사용할 수 있다.
-        offers = (
-            MatchOffer.objects.filter(campaign__business=business, channel=channel)
-            .filter(open_offer_q(), general_offer_q())
-            .exclude(campaign__status__in=["CLOSED", "COMPLETED"])
-        )
-        if side == "business":
-            offers = offers.filter(business_offer_access_q())
-        offer = offers.first()
-        if offer:
-            return offer
-    return InquiryThread.objects.filter(
-        active_q(), business=business, channel=channel, campaign=campaign
-    ).first()
-
-
-def context_data(business, channel, campaign, code, price, side="creator"):
-    from .logos import logo_url
+def context_data(advertiser, channel, code, price, side="creator"):
+    from .advertisers import logo_url
 
     return {
-        "company_id": business.pk,
-        "company_name": business.name,
-        "company_website": business.website,
-        "company_logo_url": logo_url(business, side),
+        "advertiser_id": str(advertiser.pk),
+        "company_name": advertiser.name,
+        "company_website": advertiser.website,
+        "company_logo_url": logo_url(advertiser, side),
         "channel_thumbnail": channel.metadata.get("thumbnail"),
         "channel_id": str(channel.pk),
         "channel_title": channel.metadata.get("title", "채널"),
         "channel_youtube_id": channel.youtube_id,
-        "campaign_id": str(campaign.pk) if campaign else None,
-        "campaign_title": campaign.title if campaign else None,
         "ppl_type": code or None,
         "ppl_type_label": PPL_TYPES[code]["label"] if code else None,
         "reference_price": price,
@@ -185,12 +147,14 @@ def inquiry_data(inquiry, user):
     return {
         "id": str(inquiry.pk),
         **context_data(
-            inquiry.business,
+            inquiry.advertiser,
             inquiry.channel,
-            inquiry.campaign,
             inquiry.ppl_type,
             inquiry.reference_price,
-            "business" if inquiry.business.user_id == user.pk else "creator",
+            "business"
+            if inquiry.advertiser.linked_business
+            and inquiry.advertiser.linked_business.user_id == user.pk
+            else "creator",
         ),
         "status": inquiry.status,
         "open": rooms.room_open(inquiry),
@@ -207,12 +171,12 @@ def resolve_view(side):
     @require_GET
     def view(request):
         require_console_access(request.user, side)
-        business, channel, campaign, code, price = target(request, side, request.GET)
-        existing = existing_thread(business, channel, campaign, request.user, side)
+        advertiser, channel, code, price = target(request, side, request.GET)
+        existing = existing_thread(advertiser, channel, request.user, side)
         return JsonResponse(
             {
                 "thread": thread_ref(existing) if existing else None,
-                "context": context_data(business, channel, campaign, code, price, side),
+                "context": context_data(advertiser, channel, code, price, side),
             }
         )
 
@@ -279,15 +243,13 @@ def start_view(side):
         text, key = clean_message(data)
         if not text or data.get("file_ids"):
             raise ValidationError("첫 문의는 메시지로 시작해 주세요.")
-        business, channel, campaign, code, price = target(request, side, data)
+        advertiser, channel, code, price = target(request, side, data)
         if side == "creator":
             CreatorProfile.objects.select_for_update().get(user=request.user)
         # 양쪽의 동시 첫 전송과 조건 전환이 같은 기업 잠금을 사용한다.
-        BusinessAccount.objects.select_for_update().get(pk=business.pk)
+        CompanyDirectoryEntry.objects.select_for_update().get(pk=advertiser.pk)
         # 종료·만료·협업 전환 뒤 도착한 재시도도 최초 메시지로 응답한다.
-        contexts = InquiryThread.objects.filter(
-            business=business, channel=channel, campaign=campaign
-        )
+        contexts = InquiryThread.objects.filter(advertiser=advertiser, channel=channel)
         duplicate = (
             Message.objects.filter(author=request.user, client_key=key)
             .filter(
@@ -309,7 +271,7 @@ def start_view(side):
                     "message": rooms.message_data(duplicate, request.user),
                 }
             )
-        existing = existing_thread(business, channel, campaign, request.user, side)
+        existing = existing_thread(advertiser, channel, request.user, side)
         if existing:
             if isinstance(existing, InquiryThread):
                 existing = InquiryThread.objects.select_for_update().get(pk=existing.pk)
@@ -324,9 +286,9 @@ def start_view(side):
                 status=201 if created else 200,
             )
         # 만료된 문의는 기록을 유지하고 새 문의가 유일한 OPEN 행이 되게 한다.
-        InquiryThread.objects.filter(
-            business=business, channel=channel, campaign=campaign, status="OPEN"
-        ).update(status="CLOSED")
+        InquiryThread.objects.filter(advertiser=advertiser, channel=channel, status="OPEN").update(
+            status="CLOSED"
+        )
         if (
             InquiryThread.objects.filter(
                 started_by=request.user, created_at__gt=timezone.now() - timedelta(days=1)
@@ -335,16 +297,17 @@ def start_view(side):
         ):
             raise ValidationError("오늘 새 문의를 시작할 수 있는 횟수를 초과했습니다.")
         inquiry = InquiryThread.objects.create(
-            business=business,
+            advertiser=advertiser,
             channel=channel,
-            campaign=campaign,
             started_by=request.user,
             ppl_type=code,
             reference_price=price,
-            expires_at=timezone.now() + timedelta(days=APPLICATION_REVIEW_DAYS),
+            expires_at=timezone.now() + timedelta(days=APPLICATION_REVIEW_DAYS)
+            if advertiser.linked_business_id
+            else None,
         )
         message, _ = rooms.post_message(inquiry, request.user, side, text, key)
-        log(request.user, "탐색 문의 시작", business=business, campaign=campaign)
+        log(request.user, "탐색 문의 시작")
         return JsonResponse(
             {"thread": thread_ref(inquiry), "message": rooms.message_data(message, request.user)},
             status=201,
@@ -364,7 +327,13 @@ def room_data(inquiry, user, side, after=0, before=0):
     else:
         rows = list(query.order_by("-id")[: rooms.ROOM_PAGE_SIZE])[::-1]
     cursors = {cursor.user_id: cursor.last_read_id for cursor in inquiry.read_cursors.all()}
-    peer_id = inquiry.channel.user_id if side == "business" else inquiry.business.user_id
+    peer_id = (
+        inquiry.channel.user_id
+        if side == "business"
+        else inquiry.advertiser.linked_business.user_id
+        if inquiry.advertiser.linked_business
+        else None
+    )
     reason = rooms.send_block_reason(inquiry, side)
     return {
         "open": rooms.room_open(inquiry),
@@ -472,12 +441,8 @@ def file_view(side):
 
 def link_inquiry(inquiry, offer):
     """원래 메시지 ID·시각을 보존하며 문의를 협업에 연결한다. 상위 트랜잭션 필수."""
-    if (
-        inquiry.business_id != offer.campaign.business_id
-        or inquiry.channel_id != offer.channel_id
-        or (inquiry.campaign_id and inquiry.campaign_id != offer.campaign_id)
-    ):
-        raise ValidationError("문의와 협업의 상대방·캠페인이 일치하지 않습니다.")
+    if inquiry.advertiser_id != offer.advertiser_id or inquiry.channel_id != offer.channel_id:
+        raise ValidationError("문의와 협업의 상대방이 일치하지 않습니다.")
     if inquiry.offer_id:
         if inquiry.offer_id != offer.pk:
             raise ValidationError("이미 다른 협업에 연결된 문의입니다.")
@@ -504,103 +469,76 @@ def convert_view(side):
     @sensitive_post_parameters()
     @transaction.atomic
     def view(request, inquiry_id):
-        from . import views
+        from . import advertisers, views
 
         require_console_access(request.user, side)
         candidate = get_inquiry(request, inquiry_id, side)
         if side == "creator":
             CreatorProfile.objects.select_for_update().get(user=request.user)
-        BusinessAccount.objects.select_for_update().get(pk=candidate.business_id)
+        else:
+            BusinessAccount.objects.select_for_update().get(user=request.user)
+        CompanyDirectoryEntry.objects.select_for_update().get(pk=candidate.advertiser_id)
         inquiry = get_inquiry(request, inquiry_id, side, lock=True)
         if inquiry.offer_id:
-            offer = get_offer(request, inquiry.offer_id, side)
-            return JsonResponse({"thread": thread_ref(offer)})
+            return JsonResponse({"thread": thread_ref(get_offer(request, inquiry.offer_id, side))})
         if not rooms.room_open(inquiry):
             raise ValidationError("진행 중인 문의에서 조건을 정리해 주세요.")
         data = body(request)
-        campaign_id = str(inquiry.campaign_id or data.get("campaign_id") or "")
-        if (
-            inquiry.campaign_id
-            and data.get("campaign_id")
-            and str(data["campaign_id"]) != campaign_id
-        ):
-            raise ValidationError("문의한 캠페인의 조건을 정리해 주세요.")
-        request._body = json.dumps(
-            {**data, "channel_id": str(inquiry.channel_id), "campaign_id": campaign_id}
-        ).encode()
-        # 기존 입력·권한·알림 계약을 그대로 사용한다.
-        if side == "business":
-            response = views.propose_creator(request)
-        elif campaign_id:
-            response = views.apply_campaign(request, campaign_id)
-        else:
-            response = views.pitch_company(request, inquiry.business_id)
+        request._body = json.dumps({**data, "channel_id": str(inquiry.channel_id)}).encode()
+        response = (
+            views.propose_creator(request)
+            if side == "business"
+            else advertisers.pitch_view(request, inquiry.advertiser_id)
+        )
         if response.status_code >= 400:
             return response
-        payload = json.loads(response.content)
-        offer = (
-            MatchOffer.objects.select_for_update()
-            .select_related("campaign")
-            .get(pk=payload["offer"]["id"])
-        )
+        offer = MatchOffer.objects.get(pk=json.loads(response.content)["offer"]["id"])
         link_inquiry(inquiry, offer)
         return JsonResponse({"thread": thread_ref(offer)})
 
     return view
 
 
-def directory_contacts(
-    request, side, campaign=None, *, channel_ids=None, campaign_ids=None, business_ids=None
-):
-    """목록 전체의 대화 참조를 한 번에 조회한다. 기본 발신 채널도 반영한다."""
-    inquiry_query = visible(request.user, side).filter(active_q()).order_by("-updated_at")
-    offers = (
-        MatchOffer.objects.filter(open_offer_q())
-        .exclude(campaign__status__in=["CLOSED", "COMPLETED"])
-        .select_related("campaign")
-    )
-    if channel_ids is not None:
-        inquiry_query = inquiry_query.filter(channel_id__in=channel_ids)
-        offers = offers.filter(channel_id__in=channel_ids)
-    if campaign_ids is not None:
-        inquiry_query = inquiry_query.filter(campaign_id__in=campaign_ids)
-        offers = offers.filter(campaign_id__in=campaign_ids)
-    if business_ids is not None:
-        inquiry_query = inquiry_query.filter(business_id__in=business_ids, campaign=None)
-        offers = offers.filter(general_offer_q(), campaign__business_id__in=business_ids)
+def directory_contacts(request, side, *, channel_ids=None, advertiser_ids=None):
+    inquiries = visible(request.user, side).filter(active_q()).order_by("-updated_at")
+    offers = MatchOffer.objects.filter(open_offer_q()).order_by("-updated_at")
     if side == "business":
-        inquiry_query = inquiry_query.filter(campaign=campaign)
-        offers = offers.filter(campaign__business__user=request.user).filter(
+        offers = offers.filter(advertiser__linked_business__user=request.user).filter(
             business_offer_access_q()
         )
-        offers = offers.filter(campaign=campaign) if campaign else offers.filter(general_offer_q())
     else:
         offers = offers.filter(channel__user=request.user).exclude(status="DRAFT")
         if request.GET.get("channel_id"):
             channel = Channel.objects.get(pk=request.GET["channel_id"], user=request.user)
-            inquiry_query = inquiry_query.filter(channel=channel)
-            offers = offers.filter(channel=channel)
+            inquiries, offers = inquiries.filter(channel=channel), offers.filter(channel=channel)
+    if channel_ids is not None:
+        inquiries, offers = (
+            inquiries.filter(channel_id__in=channel_ids),
+            offers.filter(channel_id__in=channel_ids),
+        )
+    if advertiser_ids is not None:
+        inquiries, offers = (
+            inquiries.filter(advertiser_id__in=advertiser_ids),
+            offers.filter(advertiser_id__in=advertiser_ids),
+        )
     result = {}
-    for inquiry in inquiry_query.select_related(None).only(
-        "id", "business_id", "channel_id", "campaign_id", "offer_id"
-    ):
-        key = (
-            str(inquiry.channel_id)
-            if side == "business"
-            else str(inquiry.campaign_id)
-            if inquiry.campaign_id
-            else f"company:{inquiry.business_id}"
+    for thread in inquiries:
+        result.setdefault(
+            str(thread.channel_id if side == "business" else thread.advertiser_id),
+            thread_ref(thread),
         )
-        result.setdefault(key, thread_ref(inquiry))
-    for offer in offers.only(
-        "id", "channel_id", "campaign__id", "campaign__business_id", "campaign__origin"
-    ).order_by("-updated_at"):
-        key = (
-            str(offer.channel_id)
-            if side == "business"
-            else f"company:{offer.campaign.business_id}"
-            if business_ids is not None or offer.campaign.origin == "PITCH"
-            else str(offer.campaign_id)
+    for thread in offers:
+        result[str(thread.channel_id if side == "business" else thread.advertiser_id)] = thread_ref(
+            thread
         )
-        result[key] = thread_ref(offer)
     return result
+
+
+def link_open_inquiry(offer):
+    inquiry = (
+        InquiryThread.objects.select_for_update()
+        .filter(active_q(), advertiser=offer.advertiser, channel=offer.channel)
+        .first()
+    )
+    if inquiry:
+        link_inquiry(inquiry, offer)

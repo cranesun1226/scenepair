@@ -5,6 +5,8 @@ import "./chat.css";
 import "./console.css";
 import "./enrollment.css";
 import "./refactor.css";
+import "./console-loading.css";
+import "./proposal.css";
 import "./interaction.css";
 
 import { SITE_DESCRIPTION, SITE_NAME_KO, SITE_NAME_LATIN, SITE_ORIGIN } from "@/lib/site";

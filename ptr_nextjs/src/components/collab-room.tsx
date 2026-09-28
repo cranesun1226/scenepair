@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatRoomLoading } from "./console-loading";
 import { createResizeObserver } from "./resize-observer";
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
@@ -7,7 +8,7 @@ import { ApiError, number, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
 import { briefById, isNearBottom, parseTimecode, prepareMessage, reviewTarget, submissionAction, type PendingMessage } from "@/lib/room-workflow";
 import { ReportButton } from "./safety-report";
-import { Badge, EmptyState, LoadingBlock } from "./ui";
+import { DisclosureSummary, Badge, EmptyState } from "./ui";
 import { ChatDetailPanel } from "./chat-detail-panel";
 import { ChatComposer } from "./chat-composer";
 import { ChatBubble, MessageTime, UnreadDivider, messageDate } from "./chat-message";
@@ -267,7 +268,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
     finally { setBusy(false); }
   }
   const fileHref = (id: string) => "/api/" + endpoint + "files/" + id + "/";
-  if (!room) return <section className="collab-room chat-room" aria-label="채팅방"><div className="chat-conversation">{notice}<div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void load().catch(e => setError(e.message)); }}>다시 불러오기</button></div> : <LoadingBlock label="채팅방을 불러오고 있습니다…" />}</div></div></section>;
+  if (!room) return <section className="collab-room chat-room" aria-label="채팅방"><div className="chat-conversation">{notice}<div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void load().catch(e => setError(e.message)); }}>다시 불러오기</button></div> : <ChatRoomLoading />}</div></div></section>;
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
   const blocked = room.can_send === false || !room.open;
   const showIntro = !room.has_more && Boolean(intro);
@@ -365,7 +366,7 @@ function RoomState({ room, side, busy, onAct, expanded = false, showChecks = tru
   const canResolve = side === "creator" && room.actions.includes("resolve_comment");
   const canReview = side === "business" && room.actions.includes("review");
   return <details className="room-state" open={expanded || undefined}>
-    <summary>진행 현황 · {room.progress_label}</summary>
+    <DisclosureSummary>진행 현황 · {room.progress_label}</DisclosureSummary>
     {brief ? <section className="state-block">
       <h4>제작 가이드 v{brief.version} {brief.acknowledged_at ? <Badge tone="success">확인됨</Badge> : <Badge tone="warn">확인 대기</Badge>}</h4>
       <dl className="state-fields">
@@ -377,7 +378,7 @@ function RoomState({ room, side, busy, onAct, expanded = false, showChecks = tru
     </section> : null}
     {submissions.length ? <section className="state-block"><h4>제출물</h4>
       {latestSubmissions.map(submission => <SubmissionRow key={submission.id} submission={submission} canResolve={canResolve} canReview={canReview} busy={busy} onAct={onAct} />)}
-      {olderSubmissions.length ? <details className="previous-submissions"><summary>이전 제출물 {olderSubmissions.length}건</summary>{olderSubmissions.map(submission => <SubmissionRow key={submission.id} submission={submission} canResolve={false} canReview={false} busy={busy} onAct={onAct} />)}</details> : null}
+      {olderSubmissions.length ? <details className="previous-submissions"><DisclosureSummary>이전 제출물 {olderSubmissions.length}건</DisclosureSummary>{olderSubmissions.map(submission => <SubmissionRow key={submission.id} submission={submission} canResolve={false} canReview={false} busy={busy} onAct={onAct} />)}</details> : null}
     </section> : null}
     {publication ? <section className="state-block">
       <h4>공개 상태 {publication.confirmed_at ? <Badge tone="success">확인됨</Badge> : <Badge tone="info">확인 대기</Badge>}</h4>

@@ -12,7 +12,6 @@ from django.utils import timezone
 from creators.models import Channel
 
 from .models import (
-    Campaign,
     CollaborationProfile,
     ContactPreference,
     MatchOffer,
@@ -22,18 +21,22 @@ from .models import (
 from .validation import clean_fee_range
 
 VISIBLE_OFFERS = {"APPLIED", "INTERESTED", "SELECTED", "CONFIRMED"}
-ACTIVE_CAMPAIGNS = {"RECEIVED", "NEEDS_INFO", "SOURCING", "PROPOSED", "NEGOTIATING"}
 SHARED_FIELDS = {"summary", "audience"}
 
 
 def notify(user, surface, text, target=""):
-    return Notification.objects.create(
-        user=user, surface=surface, text=text, target=target
+    if user is not None and user.is_active:
+        return Notification.objects.create(user=user, surface=surface, text=text, target=target)
+
+
+def log(actor, action, business=None, offer=None, advertiser=None):
+    OperationLog.objects.create(
+        actor=actor,
+        action=action,
+        business=business,
+        offer=offer,
+        directory_entry=advertiser or (offer.advertiser if offer else None),
     )
-
-
-def log(actor, action, campaign=None, business=None):
-    OperationLog.objects.create(actor=actor, action=action, campaign=campaign, business=business)
 
 
 # 읽기 전용 집계의 캐시 유효기간. 상태 전이는 시그널로 즉시 무효화한다.
@@ -69,9 +72,7 @@ def creator_reputation_map(channels):
             .values("channel_id")
             .annotate(
                 completed=Count("pk", filter=Q(progress="SETTLED")),
-                active=Count(
-                    "pk", filter=Q(status="CONFIRMED") & ~Q(progress="SETTLED")
-                ),
+                active=Count("pk", filter=Q(status="CONFIRMED") & ~Q(progress="SETTLED")),
             )
         )
         fresh = {
@@ -92,34 +93,22 @@ def creator_reputation_map(channels):
 
 
 def business_reputation_map(businesses):
-    """광고주 목록의 완료·진행 건수를 캐시 적중분 외에는 한 쿼리로 센다."""
     ids = [business.pk for business in businesses]
-    found = cache.get_many([_business_reputation_key(pk) for pk in ids])
-    missing = [pk for pk in ids if _business_reputation_key(pk) not in found]
-    if missing:
-        rows = (
-            Campaign.objects.filter(business_id__in=missing)
-            .values("business_id")
-            .annotate(
-                completed=Count("pk", filter=Q(status="COMPLETED")),
-                active=Count("pk", filter=Q(status__in=ACTIVE_CAMPAIGNS)),
-            )
+    rows = (
+        MatchOffer.objects.filter(advertiser__linked_business_id__in=ids)
+        .values("advertiser__linked_business_id")
+        .annotate(
+            completed=Count("pk", filter=Q(progress="SETTLED")),
+            active=Count("pk", filter=Q(status="CONFIRMED", closed_at=None)),
         )
-        fresh = {
-            row["business_id"]: {
-                "completed_campaigns": row["completed"],
-                "active_campaigns": row["active"],
-            }
-            for row in rows
+    )
+    result = {pk: {"completed_collabs": 0, "active_collabs": 0} for pk in ids}
+    for row in rows:
+        result[row["advertiser__linked_business_id"]] = {
+            "completed_collabs": row["completed"],
+            "active_collabs": row["active"],
         }
-        for pk in missing:
-            fresh.setdefault(pk, {"completed_campaigns": 0, "active_campaigns": 0})
-        cache.set_many(
-            {_business_reputation_key(pk): value for pk, value in fresh.items()},
-            timeout=REPUTATION_TIMEOUT,
-        )
-        found.update({_business_reputation_key(pk): value for pk, value in fresh.items()})
-    return {pk: found[_business_reputation_key(pk)] for pk in ids}
+    return result
 
 
 def creator_reputation(channel):
@@ -128,7 +117,7 @@ def creator_reputation(channel):
 
 
 def business_reputation(business):
-    """인플루언서가 캠페인을 고르는 읽기 전용 완료·진행 건수."""
+    """인플루언서가 광고주를 고르는 읽기 전용 완료·진행 건수."""
     return business_reputation_map([business])[business.pk]
 
 
@@ -175,31 +164,29 @@ def participating_channel_ids(channels):
 
 
 def ensure_sourceable(offer):
-    if offer.campaign.mode == "DIRECT":
-        raise ValidationError("직접 거래 캠페인은 인플루언서 지원을 사용합니다.")
-    if not offer.campaign.business.verified or offer.campaign.status not in ACTIVE_CAMPAIGNS:
-        raise ValidationError("인증된 광고주의 진행 중인 요청만 섭외할 수 있습니다.")
-    if (
-        not channel_discoverable(offer.channel)
-    ):
+    from .advertiser_services import require_collaboration_member
+
+    require_collaboration_member(offer)
+    if not channel_discoverable(offer.channel):
         raise ValidationError("채널 연결과 매칭 참여 동의를 확인해 주세요.")
-    clean_fee_range({"proposed_fee_min": offer.proposed_fee_min, "proposed_fee_max": offer.proposed_fee_max}, "proposed_fee", "제안 보수")
-    if offer.expires_at <= timezone.now():
-        raise ValidationError("미래의 응답 기한과 양수의 제안 보수가 필요합니다.")
+    clean_fee_range(
+        {"proposed_fee_min": offer.proposed_fee_min, "proposed_fee_max": offer.proposed_fee_max},
+        "proposed_fee",
+        "제안 보수",
+    )
+    if not offer.expires_at or offer.expires_at <= timezone.now():
+        raise ValidationError("미래의 응답 기한이 필요합니다.")
 
 
 @transaction.atomic
 def publish_offer(offer_id, actor):
-    candidate = MatchOffer.objects.get(pk=offer_id)
-    Campaign.objects.select_for_update().get(pk=candidate.campaign_id)
     offer = (
         MatchOffer.objects.select_for_update(of=("self",))
-        .select_related("campaign__business", "channel")
+        .select_related("advertiser__linked_business__user", "channel")
         .get(pk=offer_id)
     )
     if offer.status != "DRAFT":
         raise ValidationError("운영 초안만 발송할 수 있습니다.")
-    # 채널 상태 변경과 같은 잠금을 잡고 공개 자격을 검사한다.
     Channel.objects.select_for_update().get(pk=offer.channel_id)
     ensure_sourceable(offer)
     offer.status = "SENT"
@@ -207,69 +194,37 @@ def publish_offer(offer_id, actor):
     notify(
         offer.channel.user,
         "creator",
-        "새 캠페인 제안이 도착했습니다. 조건을 확인하고 참여 의향을 알려주세요.",
+        "새 협업 제안이 도착했습니다. 조건을 확인하고 응답해 주세요.",
         target=f"offer:{offer.pk}",
     )
-    log(actor, "비공개 섭외 제안 발송", campaign=offer.campaign)
+    log(actor, "비공개 섭외 제안 발송", offer=offer)
 
 
 @transaction.atomic
 def confirm_if_approved(offer):
+    from .advertiser_services import require_collaboration_member
+
     if (
         offer.status == "SELECTED"
         and offer.terms_version > 0
         and offer.business_approved_version == offer.creator_approved_version == offer.terms_version
     ):
+        require_collaboration_member(offer)
         offer.status = "CONFIRMED"
         offer.confirmed_at = timezone.now()
         offer.save()
-        campaign = Campaign.objects.select_for_update().get(pk=offer.campaign_id)
-        campaign.status = "AGREED"
-        campaign.published_at = None
-        if campaign.mode == "DIRECT":
-            campaign.public_note = "양쪽이 최종 조건을 확인했습니다. 계약과 지급은 외부에서 진행하며 완료 여부를 기록해 주세요."
-            campaign.next_update_at = None
-        else:
-            campaign.public_note = "양쪽이 최종 조건을 확인했습니다. 계약과 지급은 외부에서 진행하며 포투런이 완료 여부를 확인합니다."
-            campaign.next_update_at = timezone.now() + timedelta(days=3)
-        campaign.save()
-        for other in campaign.offers.exclude(pk=offer.pk).exclude(
-            status__in=["DECLINED", "WITHDRAWN", "EXPIRED"]
-        ):
-            other.status = "WITHDRAWN"
-            other.save(update_fields=["status", "updated_at"])
-            notify(
-                other.channel.user,
-                "creator",
-                "캠페인의 다른 후보와 조건이 확정되어 이번 제안이 종료되었습니다.",
-                target=f"offer:{other.pk}",
-            )
         notify(
-            campaign.business.user,
+            offer.business.user,
             "business",
-            "인플루언서와 최종 조건이 확정되었습니다. 거래 조건을 확인해 주세요.",
+            "인플루언서와 최종 조건이 확정되었습니다.",
             target=f"offer:{offer.pk}",
         )
         notify(
             offer.channel.user,
             "creator",
-            "광고주와 최종 조건이 확정되었습니다. 거래 조건을 확인해 주세요.",
+            "광고주와 최종 조건이 확정되었습니다.",
             target=f"offer:{offer.pk}",
         )
-
-
-def close_dormant_pitch_shell(campaign):
-    """역제안이 모두 끝나 홀로 남은 쉘 캠페인을 정리한다."""
-    if campaign.origin != "PITCH" or campaign.status in ["CLOSED", "COMPLETED"]:
-        return False
-    if campaign.offers.exclude(status__in=["DECLINED", "WITHDRAWN", "EXPIRED"]).exists():
-        return False
-    campaign.status = "CLOSED"
-    campaign.published_at = None
-    campaign.next_update_at = None
-    campaign.public_note = "역제안이 종료되어 요청을 정리했습니다."
-    campaign.save()
-    return True
 
 
 def email_ready():
@@ -328,11 +283,7 @@ def dispatch_emails():
 
 
 def surface_url(surface):
-    return (
-        settings.ADVERTISER_SITE_URL
-        if surface == "business"
-        else settings.INFLUENCER_SITE_URL
-    )
+    return settings.ADVERTISER_SITE_URL if surface == "business" else settings.INFLUENCER_SITE_URL
 
 
 def notification_url(notification):
@@ -341,9 +292,6 @@ def notification_url(notification):
     target = notification.target or ""
     if target.startswith(("offer:", "inquiry:")):
         return f"{base}/?tab=workspace&thread={target}"
-    if target.startswith("campaign:"):
-        campaign_id = target.split(":", 1)[1]
-        return f"{base}/?tab=requests&request={campaign_id}"
     if target == "profile":
         if notification.surface == "business":
             return f"{base}/?tab=company"
@@ -391,16 +339,15 @@ def refresh_publications():
             stats = {
                 key: int(value) for key, value in stats.items() if str(value).isdigit()
             } or None
-        elif (
-            channel.grant_id
-            and channel.grant.active
-            and google.configured()
-        ):
+        elif channel.grant_id and channel.grant.active and google.configured():
             try:
                 token = google.access_token(channel.grant)
-                items = google.data_api(
-                    token, "videos", part="statistics", id=publication.video_id
-                ).get("items") or []
+                items = (
+                    google.data_api(
+                        token, "videos", part="statistics", id=publication.video_id
+                    ).get("items")
+                    or []
+                )
                 raw = items[0].get("statistics", {}) if items else {}
                 if raw:
                     stats = {
@@ -437,73 +384,35 @@ def housekeeping():
     Notification.objects.filter(created_at__lt=now - timedelta(days=90)).delete()
     WithdrawalRecord.objects.filter(created_at__lt=now - timedelta(days=365)).delete()
     OperationLog.objects.filter(created_at__lt=now - timedelta(days=365 * 3)).delete()
-    for offer in MatchOffer.objects.filter(
-        status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"], expires_at__lt=now
-    ):
+    ids = MatchOffer.objects.filter(
+        closed_at=None, status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"], expires_at__lte=now
+    ).values_list("pk", flat=True)
+    for pk in ids.iterator():
         with transaction.atomic():
-            campaign = Campaign.objects.select_for_update().get(pk=offer.campaign_id)
-            # 후보를 순회하는 동안 재지원·재제안으로 기한이 갱신됐을 수 있다.
-            offer = MatchOffer.objects.filter(
-                pk=offer.pk, status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"],
-                expires_at__lt=now,
-            ).first()
-            if offer is None:
+            offer = (
+                MatchOffer.objects.select_for_update(of=("self",))
+                .select_related("advertiser__linked_business__user", "channel__user")
+                .filter(
+                    pk=pk,
+                    closed_at=None,
+                    status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"],
+                    expires_at__lte=now,
+                )
+                .first()
+            )
+            if not offer:
                 continue
-            offer.campaign = campaign
-            changed = MatchOffer.objects.filter(pk=offer.pk).update(status="EXPIRED")
-            if changed:
-                pitched = offer.source == "CREATOR_PITCHED"
-                if offer.status == "APPLIED":
-                    notify(
-                        offer.channel.user,
-                        "creator",
-                        "역제안의 검토 기한이 지났습니다. 다른 광고주에 역제안해 보세요."
-                        if pitched
-                        else "캠페인 지원의 검토 기한이 지났습니다. 다른 캠페인에 지원해 보세요.",
-                        target=f"offer:{offer.pk}",
-                    )
-                    notify(
-                        offer.campaign.business.user,
-                        "business",
-                        "검토하지 않은 역제안이 만료되었습니다."
-                        if pitched
-                        else "검토하지 않은 캠페인 지원이 만료되었습니다.",
-                        target=f"offer:{offer.pk}",
-                    )
-                    if pitched:
-                        close_dormant_pitch_shell(offer.campaign)
-                    continue
-                direct = (
-                    offer.source == "BUSINESS_SOURCED"
-                    and offer.campaign.mode == "DIRECT"
-                )
-                notify(
-                    offer.channel.user,
-                    "creator",
-                    "역제안 협의의 유효기간이 지났습니다."
-                    if pitched
-                    else "광고주 직접 제안의 응답 기한이 지났습니다. 광고주가 다시 제안하면 응답할 수 있습니다."
-                    if direct
-                    else "캠페인 제안의 응답 기한이 지났습니다. 필요한 경우 포투런에 재협의를 요청해 주세요.",
-                    target=f"offer:{offer.pk}",
-                )
-                if direct and offer.status in ["SENT", "COUNTER"]:
-                    notify(
-                        offer.campaign.business.user,
-                        "business",
-                        "인플루언서가 응답하지 않아 직접 제안이 만료되었습니다.",
-                        target=f"offer:{offer.pk}",
-                    )
-                if offer.status == "INTERESTED":
-                    notify(
-                        offer.campaign.business.user,
-                        "business",
-                        "역제안 협의의 유효기간이 지났습니다."
-                        if pitched
-                        else "직접 제안한 후보의 유효기간이 지났습니다. 필요하면 다시 제안해 주세요."
-                        if direct
-                        else "후보 제안의 유효기간이 지났습니다. 포투런이 진행 조건을 다시 확인합니다.",
-                        target=f"offer:{offer.pk}",
-                    )
-                if pitched:
-                    close_dormant_pitch_shell(offer.campaign)
+            offer.status = "EXPIRED"
+            offer.save(update_fields=["status", "updated_at"])
+            notify(
+                offer.channel.user,
+                "creator",
+                "제안의 검토 기한이 지났습니다.",
+                target=f"offer:{offer.pk}",
+            )
+            notify(
+                offer.business.user if offer.business else None,
+                "business",
+                "검토 기한이 지난 제안이 종료되었습니다.",
+                target=f"offer:{offer.pk}",
+            )

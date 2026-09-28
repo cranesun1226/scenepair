@@ -103,7 +103,7 @@
 .directory-card { position: relative; min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); overflow-wrap: anywhere; }
 .directory-card:has(h3 a):hover { background: var(--neutral-soft); }
 .directory-card--highlight { background: var(--selection); }
-.directory-card-head, .directory-campaign-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.directory-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .directory-card-head h3 { margin: 0 0 3px; font-size: 17px; line-height: 1.4; }
 .directory-card-head h3 a { color: var(--ink); text-decoration: none; }
 .directory-card-head h3 a:hover { color: var(--action); text-decoration: underline; }
@@ -120,24 +120,13 @@
 .directory-prices small { color: var(--muted); font-size: 12px; }
 .directory-card-actions { position: relative; z-index: 1; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; margin-top: 16px; }
 .directory-card-actions .small-muted { margin: 0 auto 0 0; }
-.directory-campaigns { position: relative; z-index: 1; margin-top: 18px; }
-.directory-campaigns h4 { margin: 0 0 8px; font-size: 14px; }
-.directory-campaigns ul { padding: 0; margin: 0; list-style: none; border-top: 1px solid var(--line); }
-.directory-campaigns li { padding: 12px 0; border-bottom: 1px solid var(--line); }
-.directory-campaign-head > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.directory-campaign-head strong { font-size: 13px; }
-.directory-campaign-head small, .directory-status { font-size: 12px; color: var(--muted); }
-.directory-campaign-details { margin-top: 8px; font-size: 13px; }
-.directory-campaign-details summary { min-height: 44px; display: inline-flex; align-items: center; color: var(--action); cursor: pointer; }
-.directory-campaign-details .detail-list { margin-top: 8px; }
+.directory-status { font-size: 12px; color: var(--muted); }
 .directory-status { display: block; margin-top: 4px; }
 .directory-more { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 @media (max-width: 600px) {
   .directory-card { padding: 16px; }
   .directory-card-head { flex-direction: column; gap: 4px; }
   .directory-card-context { text-align: left; }
-  .directory-campaign-head { flex-wrap: wrap; }
-  .directory-campaign-head .button { margin-left: auto; }
 }
 .creator-market .market-back { display: inline-flex; width: 100%; margin-bottom: 16px; }
 @media (min-width: 640px) {
@@ -596,8 +585,7 @@ td a { text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
 .offer-card > details { margin-block: 8px; }
 .offer-summary { display: flex; gap: 8px 26px; flex-wrap: wrap; margin-block: 4px 16px; }
 .offer-summary p { margin: 0; }
-.campaign-details { padding-block: 14px; border-block: 1px solid var(--line); margin: 14px 0 18px; font-size: 14px; }
-.campaign-details summary, .offer-card details summary { cursor: pointer; padding-block: 10px; line-height: 1.6; }
+.offer-card details summary { cursor: pointer; padding-block: 10px; line-height: 1.6; }
 .detail-list { display: grid; gap: 15px; font-size: 14px; }
 .detail-list > div { display: grid; grid-template-columns: 1fr; gap: 6px; }
 @media (min-width: 641px) {
@@ -665,20 +653,20 @@ input[type="checkbox"].check:disabled { background: var(--neutral-soft); border-
 /* 커스텀 컨트롤: 접힘 영역과 숫자 입력 */
 details summary { list-style: none; }
 details summary::-webkit-details-marker { display: none; }
-details > summary { position: relative; padding-right: 26px; }
-details > summary::after { content: ""; position: absolute; right: 8px; top: 50%; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; transform: translateY(-70%) rotate(45deg); transition: transform .15s; }
-details[open] > summary::after { transform: translateY(-30%) rotate(-135deg); }
+details > summary { display: flex; align-items: center; gap: 12px; }
+.disclosure-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.disclosure-caret, .select-caret { display: block; flex: none; color: var(--muted); transition: transform .15s; }
+details[open] > summary > .disclosure-caret { transform: rotate(180deg); }
 input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
 input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .select-prefix { display: inline-flex; align-items: center; font-size: 11px; font-weight: 650; color: var(--muted); background: var(--neutral-soft); padding: 2px 7px; border-radius: 5px; flex-shrink: 0; }
-/* 캠페인 폼 섹션 */
+/* 제안·협업 폼 섹션 */
 .form-section { border: 0; border-top: 1px solid var(--line); padding: 20px 0; margin: 0; min-width: 0; background: var(--surface); }
 @media (min-width: 640px) {
   .form-section { padding: 24px 0; }
 }
 .form-section legend { font-size: 16px; font-weight: 600; color: var(--ink); padding: 0 10px; letter-spacing: -.02em; }
 .form-section > .small-muted { margin: 16px 0 0; }
-.campaign-form { display: flex; flex-direction: column; gap: 28px; }
 /* 제안 카드 보강 */
 .d-day { font-weight: 600; }
 .d-day.urgent { color: var(--danger); }
@@ -939,7 +927,6 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 @media (prefers-reduced-motion: reduce) {
   .request-step-track span { transition: none; }
 }
-.campaign-form fieldset[hidden] { display: none !important; }
 /* 협업 공간·대화방의 좁은 화면 규칙은 위 기본값에, 넓은 화면 규칙은 min-width 블록에 둔다. */
 
 .creator-channel-view { min-width: 0; }

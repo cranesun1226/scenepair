@@ -14,24 +14,12 @@ from creators.models import Channel, CreatorProfile
 from .models import (
     Block,
     BusinessAccount,
-    Campaign,
     CollaborationPrice,
     CollaborationProfile,
     MatchOffer,
     Notification,
 )
-
-DIRECT_CAMPAIGN = {
-    "brand": "역제안 브랜드",
-    "objective": "브랜드·제품 인지도",
-    "audience": "상관 없음",
-    "budget_min": 1000000,
-    "budget_max": 2000000,
-    "schedule": "협의",
-    "deliverables": "영상 1건",
-    "rights": "2차 활용: 없음 · 경쟁사 제한: 없음",
-    "revisions": 1,
-}
+from .test_factories import advertiser_for
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
@@ -60,17 +48,8 @@ class BusinessDirectoryTests(TestCase):
             available=True,
             consented_at=timezone.now(),
         )
-        CollaborationPrice.objects.create(
-            profile=self.profile, ppl_type="PLANNED", amount=500000
-        )
-        self.campaign = Campaign.objects.create(
-            business=self.business,
-            status="RECEIVED",
-            mode="DIRECT",
-            published_at=timezone.now(),
-            title="역제안 캠페인",
-            **DIRECT_CAMPAIGN,
-        )
+        CollaborationPrice.objects.create(profile=self.profile, ppl_type="PLANNED", amount=500000)
+        self.advertiser = advertiser_for(self.business)
         self.brand = Client(HTTP_HOST="localhost:3200")
         self.brand.force_login(self.brand_user)
         self.brand.cookies["porturun_business_session"] = self.brand.cookies[
@@ -85,13 +64,9 @@ class BusinessDirectoryTests(TestCase):
             next_sync_at=timezone.now() + timedelta(days=100),
         )
         defaults = {"available": True, "consented_at": timezone.now()}
-        created = CollaborationProfile.objects.create(
-            channel=channel, **{**defaults, **profile}
-        )
+        created = CollaborationProfile.objects.create(channel=channel, **{**defaults, **profile})
         for code, amount in (prices or {"SIMPLE": 300000}).items():
-            CollaborationPrice.objects.create(
-                profile=created, ppl_type=code, amount=amount
-            )
+            CollaborationPrice.objects.create(profile=created, ppl_type=code, amount=amount)
         return channel
 
     def test_directory_lists_available_creator(self):
@@ -105,16 +80,12 @@ class BusinessDirectoryTests(TestCase):
         self.assertEqual(item["price"], 500000)
         self.assertIsNone(item["avg_views"])
         self.assertIsNone(item["cpv"])
-        self.assertEqual(
-            item["reputation"], {"completed_collabs": 0, "active_collabs": 0}
-        )
+        self.assertEqual(item["reputation"], {"completed_collabs": 0, "active_collabs": 0})
         self.assertIsNone(item["my_proposal"])
         self.assertNotIn("manager@directory.example.com", json.dumps(payload))
 
     def test_directory_expands_ppl_type_rows_with_cpv(self):
-        CollaborationPrice.objects.create(
-            profile=self.profile, ppl_type="SHORTS", amount=1500000
-        )
+        CollaborationPrice.objects.create(profile=self.profile, ppl_type="SHORTS", amount=1500000)
         self.channel.avg_views = 75000
         self.channel.avg_views_at = timezone.now()
         self.channel.save()
@@ -129,9 +100,7 @@ class BusinessDirectoryTests(TestCase):
         shorts = self.brand.get("/api/business/creators/?ppl_type=SHORTS").json()
         self.assertEqual(shorts["total"], 1)
         self.assertEqual(shorts["creators"][0]["ppl_type"], "SHORTS")
-        self.assertEqual(
-            self.brand.get("/api/business/creators/?ppl_type=BOGUS").status_code, 400
-        )
+        self.assertEqual(self.brand.get("/api/business/creators/?ppl_type=BOGUS").status_code, 400)
 
     def test_directory_orders_by_cpv_with_nulls_last(self):
         cheap = self.make_channel("cpv-cheap-channel", prices={"SIMPLE": 100000})
@@ -148,8 +117,7 @@ class BusinessDirectoryTests(TestCase):
         def keys(query):
             payload = self.brand.get(f"/api/business/creators/{query}").json()
             return [
-                (item["channel_id"], item["ppl_type"], item["cpv"])
-                for item in payload["creators"]
+                (item["channel_id"], item["ppl_type"], item["cpv"]) for item in payload["creators"]
             ]
 
         asc = keys("?ordering=cpv_asc")
@@ -171,7 +139,9 @@ class BusinessDirectoryTests(TestCase):
     def test_directory_filters_and_pagination(self):
         self.make_channel("second-directory-channel")
         self.assertEqual(
-            self.brand.get("/api/business/creators/?keyword=second-directory-channel").json()["total"],
+            self.brand.get("/api/business/creators/?keyword=second-directory-channel").json()[
+                "total"
+            ],
             1,
         )
         self.assertEqual(
@@ -196,15 +166,15 @@ class BusinessDirectoryTests(TestCase):
         self.channel.status = "PAUSED"
         self.channel.save()
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 1)
-        self.assertEqual(self.brand.get(f"/api/business/creators/{self.channel.pk}/").status_code, 200)
+        self.assertEqual(
+            self.brand.get(f"/api/business/creators/{self.channel.pk}/").status_code, 200
+        )
         self.channel.user = self.brand_user
         self.channel.save()
         self.assertEqual(self.brand.get("/api/business/creators/").json()["total"], 0)
 
     def test_directory_detail(self):
-        detail = self.brand.get(f"/api/business/creators/{self.channel.pk}/").json()[
-            "creator"
-        ]
+        detail = self.brand.get(f"/api/business/creators/{self.channel.pk}/").json()["creator"]
         self.assertEqual(detail["title"], "탐색 채널")
         self.assertEqual(
             detail["prices"],
@@ -219,41 +189,25 @@ class BusinessDirectoryTests(TestCase):
             ],
         )
         self.assertIsNone(detail["my_proposal"])
+        self.assertEqual(self.brand.get(f"/api/business/creators/{uuid.uuid4()}/").status_code, 404)
         self.assertEqual(
-            self.brand.get(f"/api/business/creators/{uuid.uuid4()}/").status_code, 404
-        )
-        self.assertEqual(
-            self.brand.get(
-                f"/api/business/creators/{self.channel.pk}/?campaign_id=nope"
-            ).status_code,
-            400,
+            self.brand.get(f"/api/business/creators/{self.channel.pk}/").status_code,
+            200,
         )
 
-    def test_directory_shows_existing_proposal_for_campaign(self):
+    def test_directory_shows_existing_proposal_for_advertiser(self):
         offer = MatchOffer.objects.create(
-            campaign=self.campaign,
+            advertiser=self.advertiser,
             channel=self.channel,
             status="SENT",
             source="BUSINESS_SOURCED",
-            proposed_fee_min=1000000, proposed_fee_max=1000000,
+            proposed_fee_min=1000000,
+            proposed_fee_max=1000000,
             expires_at=timezone.now() + timedelta(days=14),
         )
-        payload = self.brand.get(
-            f"/api/business/creators/?campaign_id={self.campaign.pk}"
-        ).json()
-        self.assertEqual(
-            payload["creators"][0]["my_proposal"]["offer_id"], str(offer.pk)
-        )
+        payload = self.brand.get("/api/business/creators/").json()
+        self.assertEqual(payload["creators"][0]["my_proposal"]["offer_id"], str(offer.pk))
         self.assertEqual(payload["creators"][0]["my_proposal"]["status"], "SENT")
-        other = Campaign.objects.create(
-            business=self.business,
-            status="RECEIVED",
-            mode="DIRECT",
-            published_at=timezone.now(),
-            **DIRECT_CAMPAIGN,
-        )
-        payload = self.brand.get(f"/api/business/creators/?campaign_id={other.pk}").json()
-        self.assertIsNone(payload["creators"][0]["my_proposal"])
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)
@@ -282,17 +236,8 @@ class BusinessProposalTests(TestCase):
             available=True,
             consented_at=timezone.now(),
         )
-        CollaborationPrice.objects.create(
-            profile=profile, ppl_type="PLANNED", amount=500000
-        )
-        self.campaign = Campaign.objects.create(
-            business=self.business,
-            status="RECEIVED",
-            mode="DIRECT",
-            published_at=timezone.now(),
-            title="역제안 캠페인",
-            **DIRECT_CAMPAIGN,
-        )
+        CollaborationPrice.objects.create(profile=profile, ppl_type="PLANNED", amount=500000)
+        self.advertiser = advertiser_for(self.business)
         self.brand = Client(HTTP_HOST="localhost:3200")
         self.creator = Client(HTTP_HOST="localhost:3100")
         self.brand.force_login(self.brand_user)
@@ -306,9 +251,11 @@ class BusinessProposalTests(TestCase):
 
     def propose(self, **extra):
         payload = {
-            "campaign_id": str(self.campaign.pk),
+            "client_key": str(uuid.uuid4()),
+            "ppl_type": "PLANNED",
             "channel_id": str(self.channel.pk),
-            "proposed_fee_min": 1000000, "proposed_fee_max": 1000000,
+            "proposed_fee_min": 1000000,
+            "proposed_fee_max": 1000000,
             "business_note": "역제안 메시지",
         }
         payload.update(extra)
@@ -324,42 +271,45 @@ class BusinessProposalTests(TestCase):
             offer.pk,
             {
                 "action": "interested",
-                "creator_fee": 1000000, "ppl_type": "PLANNED",
+                "creator_fee": 1000000,
+                "ppl_type": "PLANNED",
                 "idea": "수락 아이디어",
                 "available_schedule": "수락 일정",
                 "shared_fields": ["summary"],
             },
         )
 
-    def test_rejects_pitch_shell_as_outbound_campaign(self):
-        self.campaign.origin = "PITCH"
-        self.campaign.published_at = None
-        self.campaign.save()
-        self.assertEqual(self.propose().status_code, 400)
-        self.assertFalse(self.campaign.offers.exists())
-
     def test_proposal_rejects_lossy_and_out_of_range_fees(self):
         for value in [True, 1.9, 2**53, 2**64, float("inf")]:
             for field in ["proposed_fee_min", "proposed_fee_max"]:
                 with self.subTest(value=value, field=field):
                     self.assertEqual(self.propose(**{field: value}).status_code, 400)
-        self.assertFalse(self.campaign.offers.exists())
+        self.assertFalse(self.advertiser.offers.exists())
 
     def test_reusing_saved_offer_instance_does_not_erase_fee_range(self):
         offer = MatchOffer.objects.create(
-            campaign=self.campaign, channel=self.channel, proposed_fee_min=1000000,
-            proposed_fee_max=2000000, expires_at=timezone.now() + timedelta(days=1),
+            advertiser=self.advertiser,
+            channel=self.channel,
+            proposed_fee_min=1000000,
+            proposed_fee_max=2000000,
+            expires_at=timezone.now() + timedelta(days=1),
         )
         offer.idea = "후속 안내"
         offer.save()
         offer.refresh_from_db()
-        self.assertEqual((offer.proposed_fee_min, offer.proposed_fee_max, offer.proposed_fee), (1000000, 2000000, 2000000))
+        self.assertEqual(
+            (offer.proposed_fee_min, offer.proposed_fee_max, offer.proposed_fee),
+            (1000000, 2000000, 2000000),
+        )
         offer.proposed_fee_max = 3000000
         offer.save(update_fields=["proposed_fee_max"])
         offer.idea = "범위 수정 후 안내"
         offer.save()
         offer.refresh_from_db()
-        self.assertEqual((offer.proposed_fee_min, offer.proposed_fee_max, offer.proposed_fee), (1000000, 3000000, 3000000))
+        self.assertEqual(
+            (offer.proposed_fee_min, offer.proposed_fee_max, offer.proposed_fee),
+            (1000000, 3000000, 3000000),
+        )
 
     def test_propose_and_inboxes(self):
         response = self.propose()
@@ -374,7 +324,7 @@ class BusinessProposalTests(TestCase):
         self.assertEqual(mine[0]["business_note"], "역제안 메시지")
         alerts = Notification.objects.filter(user=self.creator_user)
         self.assertEqual(alerts.count(), 1)
-        self.assertIn("직접 보낸", alerts.first().text)
+        self.assertIn("협업을 제안", alerts.first().text)
         outbox = self.brand.get("/api/business/offers/").json()["offers"]
         self.assertEqual(len(outbox), 1)
         self.assertEqual(outbox[0]["channel_title"], "역제안 채널")
@@ -383,70 +333,35 @@ class BusinessProposalTests(TestCase):
         self.assertIsNone(outbox[0]["creator_reputation"])
 
     def test_propose_stores_ppl_type_reference(self):
+        CollaborationPrice.objects.create(
+            profile=self.channel.collaboration, ppl_type="SHORTS", amount=100000
+        )
+        self.assertEqual(self.propose(ppl_type="BOGUS").status_code, 400)
         response = self.propose(ppl_type="SHORTS")
         self.assertEqual(response.status_code, 201)
         offer = response.json()["offer"]
         self.assertEqual(offer["ppl_type"], "SHORTS")
         self.assertEqual(offer["ppl_type_label"], "쇼츠 PPL")
-        self.assertEqual(self.propose(ppl_type="BOGUS").status_code, 400)
 
-    def test_propose_guards(self):
-        self.assertEqual(self.propose(proposed_fee_min=0, proposed_fee_max=0).status_code, 400)
-        self.assertEqual(self.propose(business_note="").status_code, 400)
-        self.assertEqual(self.propose(business_note="가" * 5001).status_code, 400)
-        self.assertEqual(self.propose(campaign_id="not-a-uuid").status_code, 400)
-        self.assertEqual(self.propose(channel_id="not-a-uuid").status_code, 400)
+    def test_propose_guards_and_one_active_conversation(self):
+        for extra in [
+            {"proposed_fee_min": 0, "proposed_fee_max": 0},
+            {"business_note": ""},
+            {"business_note": "x" * 5001},
+            {"ppl_type": "BOGUS"},
+            {"client_key": "bad"},
+        ]:
+            self.assertEqual(self.propose(**extra).status_code, 400)
         self.assertEqual(self.propose(channel_id=str(uuid.uuid4())).status_code, 404)
         self.business.status = "UNVERIFIED"
         self.business.save()
         self.assertEqual(self.propose().status_code, 403)
         self.business.status = "REVIEW_APPROVED"
         self.business.save()
-        self.campaign.status = "DRAFT"
-        self.campaign.save()
-        self.assertEqual(self.propose().status_code, 400)
-        self.campaign.status = "RECEIVED"
-        self.campaign.mode = "OPERATOR"
-        self.campaign.save()
-        self.assertEqual(self.propose().status_code, 400)
-        self.campaign.mode = "DIRECT"
-        self.campaign.save()
-        other = BusinessAccount.objects.create(
-            user=get_user_model().objects.create_user(username="proposal-other-test"),
-            name="다른광고주",
-            website="https://other.example.com",
-            representative="다른 담당자",
-            status="REVIEW_APPROVED",
-        )
-        foreign = Campaign.objects.create(
-            business=other, status="RECEIVED", mode="DIRECT", **DIRECT_CAMPAIGN
-        )
-        self.assertEqual(self.propose(campaign_id=str(foreign.pk)).status_code, 404)
-        self.channel.user = self.brand_user
-        self.channel.save()
-        self.assertEqual(self.propose().status_code, 400)
-        self.channel.user = self.creator_user
-        self.channel.save()
-        Block.objects.create(user=self.creator_user, blocked_user=self.brand_user)
-        Block.objects.all().delete()
-        Block.objects.all().delete()
-        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=None)
-        self.assertEqual(self.propose().status_code, 400)
-        CollaborationProfile.objects.filter(channel=self.channel).update(consented_at=timezone.now())
-        CollaborationPrice.objects.filter(profile__channel=self.channel).delete()
-        self.assertEqual(self.propose().status_code, 400)
-        CollaborationPrice.objects.create(
-            profile=CollaborationProfile.objects.get(channel=self.channel),
-            ppl_type="PLANNED",
-            amount=500000,
-        )
-        self.channel.status = "PAUSED"
-        self.channel.save()
-        self.assertEqual(self.propose().status_code, 400)
-        self.channel.status = "CONNECTED"
-        self.channel.save()
-        self.assertEqual(self.propose().status_code, 201)
-        self.assertEqual(self.propose().status_code, 400)
+        response = self.propose()
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(self.propose().json()["offer"]["id"], response.json()["offer"]["id"])
+        self.assertEqual(MatchOffer.objects.count(), 1)
 
     @patch("matching.views.MAX_BUSINESS_PROPOSALS_PER_DAY", 0)
     def test_propose_daily_cap(self):
@@ -462,7 +377,7 @@ class BusinessProposalTests(TestCase):
         response = self.propose(business_note="다시 보낸 메시지")
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()["offer"]["business_note"], "다시 보낸 메시지")
-        self.assertEqual(MatchOffer.objects.count(), 1)
+        self.assertEqual(MatchOffer.objects.count(), 2)
 
     def test_repropose_after_expiry(self):
         self.assertEqual(self.propose().status_code, 201)
@@ -473,7 +388,7 @@ class BusinessProposalTests(TestCase):
         response = self.propose(business_note="기한 만료 후 다시 보낸 메시지")
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()["offer"]["status"], "SENT")
-        self.assertEqual(MatchOffer.objects.count(), 1)
+        self.assertEqual(MatchOffer.objects.count(), 2)
 
     def test_business_withdraw(self):
         self.assertEqual(self.propose().status_code, 201)
@@ -485,9 +400,7 @@ class BusinessProposalTests(TestCase):
         offer.refresh_from_db()
         self.assertEqual(offer.status, "WITHDRAWN")
         self.assertTrue(
-            Notification.objects.filter(
-                user=self.creator_user, target=f"offer:{offer.pk}"
-            ).exists()
+            Notification.objects.filter(user=self.creator_user, target=f"offer:{offer.pk}").exists()
         )
         self.assertEqual(
             self.offer_action(self.brand, offer.pk, {"action": "withdraw"}).status_code,
@@ -505,7 +418,7 @@ class BusinessProposalTests(TestCase):
         offer.refresh_from_db()
         self.assertEqual(offer.status, "WITHDRAWN")
         self.assertEqual(self.propose().status_code, 201)
-        offer = MatchOffer.objects.get()
+        offer = MatchOffer.objects.filter(closed_at=None).get()
         self.assertEqual(self.respond_interested(offer).status_code, 200)
         self.assertEqual(
             self.offer_action(self.brand, offer.pk, {"action": "select"}).status_code,
@@ -518,7 +431,7 @@ class BusinessProposalTests(TestCase):
 
     def test_full_flow_to_confirm(self):
         self.assertEqual(self.propose().status_code, 201)
-        offer = MatchOffer.objects.get()
+        offer = MatchOffer.objects.filter(closed_at=None).get()
         self.assertEqual(self.respond_interested(offer).status_code, 200)
         self.assertEqual(
             self.offer_action(self.brand, offer.pk, {"action": "select"}).status_code,
@@ -543,25 +456,9 @@ class BusinessProposalTests(TestCase):
             200,
         )
         offer.refresh_from_db()
-        self.campaign.refresh_from_db()
+        self.advertiser.refresh_from_db()
         self.assertEqual(offer.status, "CONFIRMED")
-        self.assertEqual(self.campaign.status, "AGREED")
-
-    def test_housekeeping_does_not_expire_an_offer_renewed_after_scan(self):
-        offer_id = self.propose().json()["offer"]["id"]
-        MatchOffer.objects.filter(pk=offer_id).update(expires_at=timezone.now() - timedelta(days=1))
-        future = timezone.now() + timedelta(days=14)
-
-        def renew_before_lock(**kwargs):
-            MatchOffer.objects.filter(pk=offer_id).update(expires_at=future)
-            return Campaign.objects.get(**kwargs)
-
-        with patch("matching.services.Campaign.objects.select_for_update") as locked:
-            locked.return_value.get.side_effect = renew_before_lock
-            from .services import housekeeping
-            housekeeping()
-        offer = MatchOffer.objects.get(pk=offer_id)
-        self.assertEqual((offer.status, offer.expires_at), ("SENT", future))
+        self.assertEqual(self.advertiser.status, "PUBLISHED")
 
     def test_expiry_messages_for_direct_proposal(self):
         from matching.services import housekeeping
@@ -571,13 +468,15 @@ class BusinessProposalTests(TestCase):
         offer.expires_at = timezone.now() - timedelta(minutes=1)
         offer.save()
         housekeeping()
-        creator_text = Notification.objects.filter(user=self.creator_user).order_by("-id").first().text
-        self.assertIn("직접 제안", creator_text)
+        creator_text = (
+            Notification.objects.filter(user=self.creator_user).order_by("-id").first().text
+        )
+        self.assertIn("검토 기한", creator_text)
         self.assertNotIn("포투런", creator_text)
         self.assertTrue(
-            Notification.objects.filter(user=self.brand_user).exclude(
-                text__contains="지원"
-            ).exists()
+            Notification.objects.filter(user=self.brand_user)
+            .exclude(text__contains="지원")
+            .exists()
         )
         offer.refresh_from_db()
         self.assertEqual(offer.status, "EXPIRED")
@@ -595,17 +494,5 @@ class BusinessProposalTests(TestCase):
         business_text = (
             Notification.objects.filter(user=self.brand_user).order_by("-id").first().text
         )
-        self.assertIn("다시 제안", business_text)
+        self.assertIn("검토 기한", business_text)
         self.assertNotIn("포투런", business_text)
-
-    def test_campaign_next_action_for_sent_proposal(self):
-        self.assertEqual(self.propose().status_code, 201)
-        campaign = self.brand.get("/api/business/campaigns/").json()["campaigns"][0]
-        self.assertEqual(campaign["next_action"]["label"], "제안 응답 대기")
-        offer = MatchOffer.objects.get()
-        self.assertEqual(
-            self.offer_action(self.creator, offer.pk, {"action": "decline"}).status_code,
-            200,
-        )
-        campaign = self.brand.get("/api/business/campaigns/").json()["campaigns"][0]
-        self.assertEqual(campaign["next_action"]["label"], "지원 도착 대기")

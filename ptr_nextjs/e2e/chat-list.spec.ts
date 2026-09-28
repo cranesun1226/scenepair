@@ -2,6 +2,13 @@ import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 
 test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한다", async ({ page }) => {
+  // 앞선 브라우저 검사가 실제 읽음 상태를 바꿔도 필터 자체는 같은 자료로 확인한다.
+  await page.route("**/api/business/offers/", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.offers = data.offers.map((offer: { room: object }) => ({ ...offer, room: { ...offer.room, unread: 1 } }));
+    await route.fulfill({ response, json: data });
+  });
   await businessLogin(page);
   const overview = page.locator(".chat-overview");
   const overviewSearch = overview.getByRole("searchbox", { name: "협업 현황 검색" });
@@ -27,19 +34,19 @@ test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한�
   await expect(overview.locator(".chat-overview-card:visible").first()).toContainText("읽지 않음");
   await overview.getByRole("button", { name: "읽지 않음", exact: true }).click();
 
-  await overviewSearch.fill("QA 운영 의뢰 · 상담");
-  const card = overview.locator(".chat-overview-card").filter({ hasText: "QA 운영 의뢰 · 상담" });
-  await expect(card).toContainText("포투런 상담");
+  await overviewSearch.fill("QA 조건 협의 · 양측 승인");
+  const card = overview.locator(".chat-overview-card").filter({ hasText: "QA 조건 협의 · 양측 승인" });
+  await expect(card).toContainText("조건 확정 중");
   await card.getByRole("button", { name: /고정하기/ }).click();
   const panel = page.getByRole("region", { name: "채팅 목록" });
-  await expect(panel.locator(".workspace-section").first()).toContainText("QA 운영 의뢰 · 상담");
-  await panel.locator(".workspace-room-row").filter({ hasText: "QA 운영 의뢰 · 상담" }).getByRole("button", { name: /고정 해제/ }).click();
+  await expect(panel.locator(".workspace-section").first()).toContainText("QA 조건 협의 · 양측 승인");
+  await panel.locator(".workspace-room-row").filter({ hasText: "QA 조건 협의 · 양측 승인" }).getByRole("button", { name: /고정 해제/ }).click();
   await expect(card.getByRole("button", { name: /고정하기/ })).toBeVisible();
 
   await card.locator(".chat-overview-card-main").click();
-  await expect(page).toHaveURL(/thread=consultation%3A/);
+  await expect(page).toHaveURL(/thread=offer%3A/);
   await page.goBack();
-  await expect(overviewSearch).toHaveValue("QA 운영 의뢰 · 상담");
+  await expect(overviewSearch).toHaveValue("QA 조건 협의 · 양측 승인");
   await expect(page).not.toHaveURL(/thread=/);
 
   await card.locator(".chat-overview-card-main").click();
@@ -72,7 +79,7 @@ test("인플루언서 보드는 단계와 직접 링크를 유지한다", async 
   await expect(overview.locator(".chat-overview-board")).toBeVisible();
 });
 
-test("광고주 채팅은 대화 단계·상담방·서버 고정을 함께 보여준다", async ({ page }) => {
+test("광고주 채팅은 협업 단계와 서버 고정을 함께 보여준다", async ({ page }) => {
   await businessLogin(page);
   const panel = page.getByRole("region", { name: "채팅 목록" });
   await expect(panel).toContainText("협업 진행 중");
@@ -86,18 +93,18 @@ test("광고주 채팅은 대화 단계·상담방·서버 고정을 함께 보�
   const before = panel.locator(".workspace-section").filter({ hasText: "대화 시작 전" });
   await expect(before).toContainText("QA 첫 대화 대기");
 
-  await panel.getByRole("searchbox", { name: "채팅 검색" }).fill("QA 운영 의뢰 · 상담");
-  const consultation = panel.locator(".workspace-room-row").filter({ hasText: "QA 운영 의뢰 · 상담" });
-  await expect(consultation).toContainText("포투런 상담");
-  await expect(consultation).toContainText("내 할 일");
-  await consultation.getByRole("button", { name: /고정하기/ }).click();
+  await panel.getByRole("searchbox", { name: "채팅 검색" }).fill("QA 조건 협의 · 양측 승인");
+  const collaboration = panel.locator(".workspace-room-row").filter({ hasText: "QA 조건 협의 · 양측 승인" });
+  await expect(collaboration).toContainText("조건 확정 중");
+  await expect(collaboration).toContainText("내 할 일");
+  await collaboration.getByRole("button", { name: /고정하기/ }).click();
   await expect(panel.locator(".workspace-section").first()).toContainText("고정됨");
-  await consultation.locator(".workspace-room-item").click();
-  await expect(page).toHaveURL(/thread=consultation%3A/);
-  await expect(page.locator(".chat-main")).toContainText("목표 시청자를 확인해 주세요.");
+  await collaboration.locator(".workspace-room-item").click();
+  await expect(page).toHaveURL(/thread=offer%3A/);
+  await expect(page.locator(".chat-main")).toContainText("QA 협업을 시작합니다.");
 
   await page.goto(`${businessUrl}/?tab=workspace`);
-  await expect(panel.locator(".workspace-section").first()).toContainText("QA 운영 의뢰 · 상담");
+  await expect(panel.locator(".workspace-section").first()).toContainText("QA 조건 협의 · 양측 승인");
   await panel.locator(".workspace-section").first().getByRole("button", { name: /고정 해제/ }).click();
   await expect(panel).not.toContainText("고정됨");
 

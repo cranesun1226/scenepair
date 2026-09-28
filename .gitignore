@@ -16,10 +16,13 @@ staticfiles/
 test-results/
 playwright-report/
 .playwright-mcp/
+.playwright-cli/
+output/playwright/
 .porturun-smoke.*/
 .DS_Store
 *.tsbuildinfo
 .qa-password
+.local-backups/
 .orca/
 .gcloud/
 service-account.json

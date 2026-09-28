@@ -1,0 +1,531 @@
+"""광고주 등록·역제안·운영 전달·계정 인계의 실제 API 계약."""
+
+import json
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import close_old_connections
+from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
+
+from accounts.services import withdraw_user
+from creators.models import Channel, CreatorProfile, MetricSnapshot
+
+from .advertiser_services import record_outreach
+from .audience import CONSENT_VERSION
+from .candidate_import import import_rows, preview_csv
+from .directory_services import transition_entries
+from .models import (
+    AdvertisingCandidate,
+    BusinessAccount,
+    CollaborationPrice,
+    CollaborationProfile,
+    CompanyAdvertisingEvidence,
+    CompanyDirectoryEntry,
+    MatchOffer,
+    Message,
+    OperationLog,
+    OutreachRecord,
+    RoomFile,
+    RoomReadCursor,
+)
+from .services import housekeeping
+
+
+@override_settings(MATCHING_EMAIL_ENABLED=False)
+class AdvertiserTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(username="creator")
+        CreatorProfile.objects.create(user=self.user, consented_at=timezone.now())
+        self.channel = Channel.objects.create(
+            user=self.user,
+            youtube_id="creator-channel",
+            status="CONNECTED",
+            metadata={"title": "크리에이터"},
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        profile = CollaborationProfile.objects.create(
+            channel=self.channel, consented_at=timezone.now()
+        )
+        for code, amount in [
+            ("BRANDED", 2000000),
+            ("PLANNED", 1000000),
+            ("SIMPLE", 500000),
+            ("SHORTS", 300000),
+        ]:
+            CollaborationPrice.objects.create(profile=profile, ppl_type=code, amount=amount)
+        self.creator = Client(HTTP_HOST="localhost:3100")
+        self.creator.force_login(self.user)
+        self.operator = get_user_model().objects.create_superuser(
+            username="operator", password="synthetic-test-password"
+        )
+        self.entry = CompanyDirectoryEntry.objects.create(
+            name="광고주",
+            website="https://brand.example.com",
+            description="사업 소개",
+            products="주력 제품",
+            contact="PRIVATE CONTACT",
+            internal_note="PRIVATE NOTE",
+        )
+        CompanyAdvertisingEvidence.objects.create(
+            entry=self.entry,
+            source="YOUTUBE",
+            url="https://www.youtube.com/watch?v=ABCDEFGHIJK",
+            title="제품 사용기",
+            channel_name="광고 채널",
+            published_on=timezone.localdate() - timedelta(days=30),
+        )
+        transition_entries(
+            self.operator, CompanyDirectoryEntry.objects.filter(pk=self.entry.pk), "publish"
+        )
+        self.entry.refresh_from_db()
+        self.payload = {
+            "channel_id": str(self.channel.pk),
+            "client_key": str(uuid.uuid4()),
+            "ppl_type": "SIMPLE",
+            "creator_fee": 700000,
+            "idea": "콘텐츠 아이디어",
+            "available_schedule": "다음 달",
+            "shared_fields": ["summary"],
+            "delivery_consent": True,
+        }
+
+    def post(self, client, path, data):
+        return client.post(path, json.dumps(data), content_type="application/json")
+
+    def pitch(self, **updates):
+        return self.post(
+            self.creator,
+            f"/api/matching/advertisers/{self.entry.pk}/pitch/",
+            {**self.payload, **updates},
+        )
+
+    def member(self):
+        user = get_user_model().objects.create_user(username="business")
+        business = BusinessAccount.objects.create(
+            user=user, name=self.entry.name, website=self.entry.website, status="REVIEW_APPROVED"
+        )
+        transition_entries(
+            self.operator,
+            CompanyDirectoryEntry.objects.filter(pk=self.entry.pk),
+            "link",
+            reason="사이트와 기업 실체 확인",
+            business_id=business.pk,
+        )
+        client = Client(HTTP_HOST="localhost:3200")
+        client.force_login(user)
+        client.cookies["porturun_business_session"] = client.cookies[
+            "porturun_influencer_session"
+        ].value
+        return business, client
+
+    def test_unified_public_response_and_filters(self):
+        response = self.creator.get("/api/matching/advertisers/?keyword=주력")
+        self.assertEqual(response.status_code, 200)
+        item = response.json()["advertisers"][0]
+        self.assertEqual(item["id"], str(self.entry.pk))
+        self.assertEqual(
+            item["evidence"][0]["published_on"],
+            (timezone.localdate() - timedelta(days=30)).isoformat(),
+        )
+        for private in [
+            "PRIVATE",
+            "budget",
+            "campaign",
+            "linked_business",
+            "candidate",
+            "verification",
+        ]:
+            self.assertNotIn(private, response.content.decode())
+        draft = CompanyDirectoryEntry.objects.create(
+            name="초안", website="https://draft.example.com"
+        )
+        self.assertEqual(
+            self.creator.get(f"/api/matching/advertisers/{draft.pk}/").status_code, 404
+        )
+        self.assertEqual(
+            self.creator.get("/api/matching/advertisers/?ordering=budget_desc").status_code, 400
+        )
+        business, _ = self.member()
+        legacy = self.creator.get(f"/api/matching/companies/{business.pk}/", follow=True)
+        self.assertEqual(legacy.status_code, 200, legacy.content)
+        self.assertEqual(legacy.json()["advertiser"]["id"], str(self.entry.pk))
+
+    def test_pitch_external_receipt_idempotency_and_price_preservation(self):
+        first = self.pitch()
+        self.assertEqual(first.status_code, 201, first.content)
+        offer = MatchOffer.objects.get()
+        self.assertEqual(offer.advertiser_id, self.entry.pk)
+        self.assertIsNone(offer.expires_at)
+        self.assertEqual(first.json()["offer"]["delivery_status"], "RECEIVED")
+        self.assertEqual(self.pitch().json()["offer"]["id"], str(offer.pk))
+        self.assertEqual(
+            self.pitch(client_key=str(uuid.uuid4())).json()["offer"]["id"], str(offer.pk)
+        )
+        self.assertEqual(MatchOffer.objects.count(), 1)
+        self.assertEqual(self.channel.collaboration.prices.get(ppl_type="SIMPLE").amount, 500000)
+        housekeeping()
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, "APPLIED")
+        self.assertEqual(
+            self.creator.get("/api/matching/advertisers/?hide_contacted=1").json()["total"], 0
+        )
+
+    def test_pitch_without_analytics_preserves_previously_shared_offer(self):
+        _, business = self.member()
+        profile = self.channel.collaboration
+        profile.analytics_consent_version = CONSENT_VERSION
+        profile.analytics_consented_at = timezone.now()
+        profile.save(update_fields=["analytics_consent_version", "analytics_consented_at"])
+        for period in (28, 90):
+            MetricSnapshot.objects.create(
+                channel=self.channel,
+                report="summary",
+                period=period,
+                payload={"status": "AVAILABLE", "rows": [{"views": 12345}]},
+                collected_at=timezone.now(),
+            )
+        old_response = self.pitch()
+        self.assertEqual(old_response.status_code, 201, old_response.content)
+        old = MatchOffer.objects.get(pk=old_response.json()["offer"]["id"])
+        self.assertEqual(
+            self.post(
+                self.creator,
+                f"/api/matching/offers/{old.pk}/action/",
+                {"action": "withdraw"},
+            ).status_code,
+            200,
+        )
+        response = self.pitch(shared_fields=[], client_key=str(uuid.uuid4()))
+        self.assertEqual(response.status_code, 201, response.content)
+        new = MatchOffer.objects.get(pk=response.json()["offer"]["id"])
+        self.assertEqual(new.shared_fields, [])
+        self.assertIsNotNone(new.delivery_consented_at)
+        for enabled in (False, True):
+            with self.subTest(analytics_enabled=enabled), override_settings(
+                ADVERTISER_AUDIENCE_ENABLED=enabled
+            ):
+                rows = business.get("/api/business/offers/").json()["offers"]
+                data = {item["id"]: item for item in rows}
+                self.assertEqual(data[str(new.pk)]["reports"], {})
+                self.assertEqual(data[str(new.pk)]["shared_fields"], [])
+                self.assertEqual(data[str(old.pk)]["shared_fields"], ["summary"])
+                self.assertEqual(
+                    set(data[str(old.pk)]["reports"]),
+                    {"summary_28", "summary_90"} if enabled else {"summary"},
+                )
+        old.refresh_from_db()
+        self.assertEqual(old.shared_fields, ["summary"])
+        self.assertIsNotNone(old.share_consented_at)
+
+    def test_guards_and_daily_limit(self):
+        for changes in [
+            {"delivery_consent": False},
+            {"creator_fee": 0},
+            {"creator_fee": 1.5},
+            {"ppl_type": "OTHER"},
+            {"idea": "x" * 5001},
+            {"available_schedule": ""},
+            {"shared_fields": ["secret"]},
+            {"client_key": "invalid"},
+        ]:
+            with self.subTest(changes=changes):
+                self.assertEqual(self.pitch(**changes).status_code, 400)
+        other = Channel.objects.create(
+            user=self.operator, youtube_id="not-owned", next_sync_at=timezone.now()
+        )
+        self.assertEqual(self.pitch(channel_id=str(other.pk)).status_code, 404)
+        for _ in range(10):
+            OperationLog.objects.create(actor=self.user, action="인플루언서 역제안 접수")
+        self.assertEqual(self.pitch().status_code, 400)
+        self.assertFalse(MatchOffer.objects.exists())
+
+    def test_actual_delivery_response_and_contact_privacy(self):
+        self.pitch()
+        offer = MatchOffer.objects.get()
+        record_outreach(
+            self.operator,
+            offer.pk,
+            method="EMAIL",
+            contact="PRIVATE EMAIL",
+            response="FAILED DELIVERY",
+        )
+        offer.refresh_from_db()
+        self.assertIsNone(offer.expires_at)
+        now = timezone.now()
+        key = uuid.uuid4()
+        record_outreach(
+            self.operator,
+            offer.pk,
+            client_key=key,
+            method="EMAIL",
+            contact="PRIVATE EMAIL",
+            delivered_at=now,
+        )
+        record_outreach(
+            self.operator,
+            offer.pk,
+            client_key=key,
+            method="EMAIL",
+            contact="PRIVATE EMAIL",
+            delivered_at=now,
+        )
+        offer.refresh_from_db()
+        self.assertEqual(offer.expires_at, now + timedelta(days=14))
+        self.assertEqual(OutreachRecord.objects.count(), 2)
+        record_outreach(
+            self.operator,
+            offer.pk,
+            method="EMAIL",
+            contact="PRIVATE EMAIL",
+            responded_at=timezone.now(),
+            response="PRIVATE RESPONSE",
+        )
+        payload = self.creator.get("/api/matching/offers/").json()
+        self.assertEqual(payload["offers"][0]["delivery_status"], "RESPONDED")
+        self.assertNotIn("PRIVATE", json.dumps(payload))
+        self.assertEqual(set(Message.objects.values_list("side", flat=True)), {"operator"})
+
+    def test_member_handoff_preserves_ids_and_requires_verification(self):
+        self.pitch()
+        offer = MatchOffer.objects.get()
+        message = Message.objects.create(offer=offer, side="creator", text="인계 전 대화")
+        attachment = RoomFile.objects.create(
+            offer=offer,
+            uploader=self.user,
+            filename="idea.txt",
+            content_type="text/plain",
+            content=b"idea",
+            size=4,
+            message=message,
+        )
+        cursor = RoomReadCursor.objects.create(offer=offer, user=self.user, last_read_id=message.pk)
+        offer.status = "SELECTED"
+        offer.final_terms = "조건"
+        offer.terms_version = 1
+        offer.save()
+        path = f"/api/matching/offers/{offer.pk}/action/"
+        self.assertEqual(
+            self.post(
+                self.creator, path, {"action": "approve_terms", "terms_version": 1}
+            ).status_code,
+            400,
+        )
+        before_id = offer.pk
+        business, client = self.member()
+        self.assertEqual(
+            client.get("/api/business/offers/").json()["offers"][0]["id"], str(before_id)
+        )
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.status, "PUBLISHED")
+        self.assertEqual(self.entry.pk, offer.advertiser_id)
+        self.assertEqual(
+            self.post(
+                self.creator, path, {"action": "approve_terms", "terms_version": 1}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.post(
+                client,
+                f"/api/business/offers/{offer.pk}/action/",
+                {"action": "approve_terms", "terms_version": 1},
+            ).status_code,
+            200,
+        )
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, "CONFIRMED")
+        self.assertEqual(business.directory_entry.pk, self.entry.pk)
+        attachment.refresh_from_db()
+        cursor.refresh_from_db()
+        self.assertEqual(attachment.offer_id, before_id)
+        self.assertEqual(bytes(attachment.content), b"idea")
+        self.assertEqual(cursor.last_read_id, message.pk)
+        self.assertEqual(Message.objects.get(pk=message.pk).text, "인계 전 대화")
+
+    def test_contact_without_offer_and_invalid_actual_timestamps(self):
+        now = timezone.now()
+        record = record_outreach(
+            self.operator,
+            advertiser_id=self.entry.pk,
+            method="FORM",
+            contact="PRIVATE FORM",
+            delivered_at=now,
+            next_contact_at=now + timedelta(days=2),
+        )
+        self.assertIsNone(record.offer_id)
+        self.assertFalse(Message.objects.exists())
+        self.assertNotIn("PRIVATE", self.creator.get("/api/matching/advertisers/").content.decode())
+        for times in [
+            {"delivered_at": now + timedelta(days=1)},
+            {"responded_at": now},
+            {"delivered_at": now, "responded_at": now - timedelta(days=1)},
+        ]:
+            with self.subTest(times=times), self.assertRaises(ValidationError):
+                record_outreach(
+                    self.operator,
+                    advertiser_id=self.entry.pk,
+                    method="EMAIL",
+                    contact="PRIVATE",
+                    **times,
+                )
+        self.assertEqual(OutreachRecord.objects.count(), 1)
+
+    def test_revised_external_pitch_requires_new_actual_delivery(self):
+        self.pitch()
+        offer = MatchOffer.objects.get()
+        record_outreach(
+            self.operator, offer.pk, method="EMAIL", contact="PRIVATE", delivered_at=timezone.now()
+        )
+        response = self.post(
+            self.creator,
+            f"/api/matching/offers/{offer.pk}/action/",
+            {**self.payload, "action": "update_application", "idea": "수정한 아이디어"},
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        offer.refresh_from_db()
+        self.assertIsNone(offer.delivered_at)
+        self.assertIsNone(offer.expires_at)
+        self.assertEqual(
+            self.creator.get("/api/matching/offers/").json()["offers"][0]["delivery_status"],
+            "RECEIVED",
+        )
+        self.assertEqual(OutreachRecord.objects.count(), 1)
+        self.assertEqual(self.channel.collaboration.prices.get(ppl_type="SIMPLE").amount, 500000)
+
+    def test_wrong_handoff_rejected_and_withdrawn_business_hidden(self):
+        wrong = BusinessAccount.objects.create(
+            user=get_user_model().objects.create_user(username="wrong"),
+            name="다른 기업",
+            website="https://wrong.example.com",
+            status="REVIEW_APPROVED",
+        )
+        with self.assertRaises(ValidationError):
+            transition_entries(
+                self.operator,
+                CompanyDirectoryEntry.objects.filter(pk=self.entry.pk),
+                "link",
+                reason="확인",
+                business_id=wrong.pk,
+            )
+        business, _ = self.member()
+        withdraw_user(business.user_id)
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.status, "HIDDEN")
+        self.assertEqual(self.creator.get("/api/matching/advertisers/").json()["total"], 0)
+
+    def test_terminal_offer_new_id_and_independent_channels(self):
+        first = self.pitch().json()["offer"]["id"]
+        self.assertEqual(
+            self.post(
+                self.creator, f"/api/matching/offers/{first}/action/", {"action": "withdraw"}
+            ).status_code,
+            200,
+        )
+        second = self.pitch(client_key=str(uuid.uuid4())).json()["offer"]["id"]
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.pitch().json()["offer"]["id"], first)
+        other = Channel.objects.create(
+            user=self.user,
+            youtube_id="another-channel",
+            status="CONNECTED",
+            next_sync_at=timezone.now(),
+        )
+        profile = CollaborationProfile.objects.create(channel=other, consented_at=timezone.now())
+        CollaborationPrice.objects.create(profile=profile, ppl_type="SIMPLE", amount=100)
+        self.assertEqual(
+            self.pitch(channel_id=str(other.pk), client_key=str(uuid.uuid4())).status_code, 201
+        )
+        self.assertEqual(MatchOffer.objects.filter(closed_at=None).count(), 2)
+
+    def test_csv_bom_partial_errors_multiple_guesses_and_duplicate_preservation(self):
+        content = "\ufeffvideoId,영상URL,영상제목,추정광고주,게시일,근거발췌\nABCDEFGHIJK,https://youtu.be/ABCDEFGHIJK,한글 영상,가 / 나,2026-09-01,공개 근거\nLMNOPQRSTUV,https://youtu.be/LMNOPQRSTUV,미상,,2026-09-02,\ninvalid,https://evil.example.com/video,오류,,bad,\n".encode()
+        rows = preview_csv(content)
+        self.assertEqual(
+            import_rows(self.operator, rows), {"created": 2, "duplicate": 0, "error": 1}
+        )
+        candidate = AdvertisingCandidate.objects.get(video_id="ABCDEFGHIJK")
+        candidate.status = "IGNORED"
+        candidate.save()
+        self.assertEqual(import_rows(self.operator, rows)["duplicate"], 2)
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.status, "IGNORED")
+        self.assertEqual(candidate.estimated_advertisers, "가 / 나")
+        self.assertEqual(CompanyDirectoryEntry.objects.count(), 1)
+
+    def test_retired_changes_auth_csrf_host_and_no_replay(self):
+        anonymous = Client(HTTP_HOST="localhost:3200")
+        self.assertEqual(self.post(anonymous, "/api/business/campaigns/save/", {}).status_code, 401)
+        _, client = self.member()
+        self.assertEqual(self.post(client, "/api/business/campaigns/save/", {}).status_code, 410)
+        csrf = Client(HTTP_HOST="localhost:3100", enforce_csrf_checks=True)
+        csrf.force_login(self.user)
+        csrf.defaults["HTTP_X_CSRFTOKEN"] = "stale"
+        self.assertEqual(self.pitch().status_code, 201)
+        self.assertEqual(
+            self.post(
+                csrf,
+                f"/api/matching/advertisers/{self.entry.pk}/pitch/",
+                self.payload,
+            ).status_code,
+            403,
+        )
+        self.assertEqual(self.creator.get("/api/business/creators/").status_code, 404)
+
+    def test_company_report_without_account_and_operator_permissions(self):
+        r = self.post(
+            self.creator,
+            "/api/matching/reports/",
+            {"advertiser_id": str(self.entry.pk), "reason": "SPAM"},
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+        self.pitch()
+        offer = MatchOffer.objects.get()
+        with self.assertRaises(Exception):
+            record_outreach(self.user, offer.pk, method="EMAIL", contact="x")
+        admin = Client(HTTP_HOST="localhost:8100")
+        admin.force_login(self.operator)
+        for path in [
+            "/admin/",
+            "/admin/matching/matchoffer/",
+            "/admin/matching/advertisingcandidate/",
+            "/admin/matching/advertisingcandidate/import/",
+            "/admin/matching/outreachrecord/add/",
+        ]:
+            self.assertEqual(admin.get(path).status_code, 200, path)
+
+
+@override_settings(MATCHING_EMAIL_ENABLED=False)
+class AdvertiserConcurrencyTests(TransactionTestCase):
+    setUp = AdvertiserTests.setUp
+
+    def test_simultaneous_pitch_and_csv_import_do_not_duplicate(self):
+        session = self.creator.cookies["porturun_influencer_session"].value
+        rows = preview_csv(b"videoId,\nABCDEFGHIJK,\n")
+
+        def send(_):
+            close_old_connections()
+            try:
+                client = Client(HTTP_HOST="localhost:3100")
+                client.cookies["porturun_influencer_session"] = session
+                response = client.post(
+                    f"/api/matching/advertisers/{self.entry.pk}/pitch/",
+                    json.dumps(self.payload),
+                    content_type="application/json",
+                )
+                imported = import_rows(get_user_model().objects.get(pk=self.operator.pk), rows)
+                return response.status_code, response.json()["offer"]["id"], imported
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(send, range(2)))
+        self.assertEqual(sorted(result[0] for result in results), [200, 201], results)
+        self.assertEqual(results[0][1], results[1][1])
+        self.assertEqual(MatchOffer.objects.count(), 1)
+        self.assertEqual(AdvertisingCandidate.objects.count(), 1)
+        self.assertEqual(sum(result[2]["created"] for result in results), 1)
+        self.assertEqual(sum(result[2]["duplicate"] for result in results), 1)

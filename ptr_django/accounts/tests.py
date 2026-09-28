@@ -20,13 +20,14 @@ from creators.models import Channel, CreatorProfile, OAuthGrant, PendingConnecti
 from creators.tests import TEST_KEY
 from matching.models import (
     BusinessAccount,
-    Campaign,
+    CompanyDirectoryEntry,
     ContactPreference,
     MatchOffer,
     Notification,
     OperationLog,
     QuickPhrase,
 )
+from matching.test_factories import advertiser_for
 
 from . import kakao
 from .admin import MemberAdmin
@@ -39,8 +40,20 @@ IDENTITY = {
     "email": "",
     "phone": "",
     "signup_terms": [
-        {"tag": "test_terms", "required": True, "agreed": True, "agreed_by": "KAUTH", "agreed_at": "2026-01-01T00:00:00Z"},
-        {"tag": "test_privacy", "required": True, "agreed": True, "agreed_by": "KAUTH", "agreed_at": "2026-01-01T00:00:00Z"},
+        {
+            "tag": "test_terms",
+            "required": True,
+            "agreed": True,
+            "agreed_by": "KAUTH",
+            "agreed_at": "2026-01-01T00:00:00Z",
+        },
+        {
+            "tag": "test_privacy",
+            "required": True,
+            "agreed": True,
+            "agreed_by": "KAUTH",
+            "agreed_at": "2026-01-01T00:00:00Z",
+        },
     ],
 }
 TERMS_RESPONSE = {"id": 456, "service_terms": IDENTITY["signup_terms"]}
@@ -90,7 +103,6 @@ class AccountTests(TestCase):
         self.assertEqual(params["action"], ["set"])
         self.assertEqual(params["next"], ["http://localhost:3100" + console_target])
 
-
     def post(self, client, data):
         return client.post(
             "/api/account/email-notifications/", json.dumps(data), content_type="application/json"
@@ -128,16 +140,22 @@ class AccountTests(TestCase):
         original = IDENTITY["signup_terms"]
         invalid = [None, [], original[:1], original + [original[0]]]
         for key, value in [
-            ("agreed", False), ("agreed", 1), ("required", False),
-            ("agreed_by", "APP"), ("agreed_at", "invalid"),
-            ("agreed_at", "2026-99-01T00:00:00Z"), ("agreed_at", "2026-01-01T00:00:00"),
+            ("agreed", False),
+            ("agreed", 1),
+            ("required", False),
+            ("agreed_by", "APP"),
+            ("agreed_at", "invalid"),
+            ("agreed_at", "2026-99-01T00:00:00Z"),
+            ("agreed_at", "2026-01-01T00:00:00"),
             ("agreed_at", "2099-01-01T00:00:00Z"),
         ]:
             invalid.append([{**original[0], key: value}, original[1]])
         for terms in invalid:
             with self.subTest(terms=terms):
                 browser = Client(HTTP_HOST="localhost:3100")
-                response = self.finish(browser, self.begin(browser), identity={**IDENTITY, "signup_terms": terms})
+                response = self.finish(
+                    browser, self.begin(browser), identity={**IDENTITY, "signup_terms": terms}
+                )
                 self.assertIn("KAKAO_TERMS_REQUIRED", response.url)
                 self.assertEqual(get_user_model().objects.count(), 0)
                 self.assertEqual(KakaoIdentity.objects.count(), 0)
@@ -147,34 +165,56 @@ class AccountTests(TestCase):
         browser, user = self.member()
         browser.post("/api/auth/logout/")
         with override_settings(KAKAO_SIGNUP_TERMS_TAGS=[]):
-            response = self.finish(browser, self.begin(browser), identity={**IDENTITY, "signup_terms": []})
+            response = self.finish(
+                browser, self.begin(browser), identity={**IDENTITY, "signup_terms": []}
+            )
             self.assert_login_stamp(response)
             self.assertEqual(browser.session["_auth_user_id"], str(user.pk))
             other = Client(HTTP_HOST="localhost:3100")
-            response = self.finish(other, self.begin(other), identity={**IDENTITY, "subject_hash": "new-subject"})
+            response = self.finish(
+                other, self.begin(other), identity={**IDENTITY, "subject_hash": "new-subject"}
+            )
             self.assert_login_stamp(response)
             self.assertEqual(get_user_model().objects.count(), 2)
             self.assertEqual(KakaoIdentity.objects.get(subject_hash="new-subject").signup_terms, [])
 
     def test_provider_terms_are_bound_to_kakao_user_and_fail_closed(self):
         for terms in [{**TERMS_RESPONSE, "id": 999}, {"id": 456, "service_terms": []}]:
-            with patch("accounts.kakao.provider_request", side_effect=[{"access_token": "synthetic"}, {"id": 456}, terms]):
+            with patch(
+                "accounts.kakao.provider_request",
+                side_effect=[{"access_token": "synthetic"}, {"id": 456}, terms],
+            ):
                 with self.assertRaises(kakao.ProviderError):
                     kakao.exchange_code("synthetic", "creator")
-        with patch("accounts.kakao.provider_request", side_effect=[{"access_token": "synthetic"}, {"id": 456}, kakao.ProviderError()]):
+        with patch(
+            "accounts.kakao.provider_request",
+            side_effect=[{"access_token": "synthetic"}, {"id": 456}, kakao.ProviderError()],
+        ):
             with self.assertRaises(kakao.ProviderError):
                 kakao.exchange_code("synthetic", "creator")
 
     def test_existing_provider_login_does_not_query_signup_terms(self):
         _, user = self.member()
         KakaoIdentity.objects.filter(user=user).update(subject_hash=kakao.subject_hash(456))
-        with override_settings(KAKAO_SIGNUP_TERMS_TAGS=[]), patch("accounts.kakao.provider_request", side_effect=[{"access_token": "synthetic"}, {"id": 456}]) as provider:
+        with (
+            override_settings(KAKAO_SIGNUP_TERMS_TAGS=[]),
+            patch(
+                "accounts.kakao.provider_request",
+                side_effect=[{"access_token": "synthetic"}, {"id": 456}],
+            ) as provider,
+        ):
             result = kakao.exchange_code("synthetic", "creator")
         self.assertEqual(result["signup_terms"], [])
         self.assertEqual(provider.call_count, 2)
 
     def test_new_provider_signup_without_terms_configuration_skips_terms_api(self):
-        with override_settings(KAKAO_SIGNUP_TERMS_TAGS=[]), patch("accounts.kakao.provider_request", side_effect=[{"access_token": "synthetic"}, {"id": 456}]) as provider:
+        with (
+            override_settings(KAKAO_SIGNUP_TERMS_TAGS=[]),
+            patch(
+                "accounts.kakao.provider_request",
+                side_effect=[{"access_token": "synthetic"}, {"id": 456}],
+            ) as provider,
+        ):
             result = kakao.exchange_code("synthetic", "creator")
         self.assertEqual(result["signup_terms"], [])
         self.assertEqual(provider.call_count, 2)
@@ -184,9 +224,7 @@ class AccountTests(TestCase):
         start = business.post("/api/business/auth/kakao/start/")
         self.assertEqual(start.status_code, 302)
         self.assertIn("EMAIL_LOGIN_REQUIRED", start.url)
-        callback = business.get(
-            "/api/business/auth/kakao/callback/", {"state": "x", "code": "x"}
-        )
+        callback = business.get("/api/business/auth/kakao/callback/", {"state": "x", "code": "x"})
         self.assertEqual(callback.status_code, 302)
         self.assertIn("EMAIL_LOGIN_REQUIRED", callback.url)
         self.assertEqual(get_user_model().objects.count(), 0)
@@ -216,19 +254,23 @@ class AccountTests(TestCase):
         state = self.begin(browser)
         with patch("accounts.views.kakao.exchange_code") as exchange:
             for client, path, notice in [
-                (Client(HTTP_HOST="localhost:3100"), "/api/auth/kakao/callback/", "INVALID_OAUTH_STATE"),
-                (Client(HTTP_HOST="localhost:3200"), "/api/business/auth/kakao/callback/", "EMAIL_LOGIN_REQUIRED"),
+                (
+                    Client(HTTP_HOST="localhost:3100"),
+                    "/api/auth/kakao/callback/",
+                    "INVALID_OAUTH_STATE",
+                ),
+                (
+                    Client(HTTP_HOST="localhost:3200"),
+                    "/api/business/auth/kakao/callback/",
+                    "EMAIL_LOGIN_REQUIRED",
+                ),
             ]:
-                self.assertIn(
-                    notice, client.get(path, {"state": state, "code": "x"}).url
-                )
+                self.assertIn(notice, client.get(path, {"state": state, "code": "x"}).url)
             exchange.assert_not_called()
         self.finish(browser, state)
         # 로그인 상태의 뒤로가기(재사용)는 교환 없이 홈으로 돌려보낸다.
         with patch("accounts.views.kakao.exchange_code") as exchange:
-            replay = browser.get(
-                "/api/auth/kakao/callback/", {"state": state, "code": "x"}
-            )
+            replay = browser.get("/api/auth/kakao/callback/", {"state": state, "code": "x"})
             self.assertEqual(replay.url, "http://localhost:3100/")
             exchange.assert_not_called()
         browser.post("/api/auth/logout/")
@@ -290,9 +332,7 @@ class AccountTests(TestCase):
             identity={**IDENTITY, "email": "synthetic@example.com"},
         )
         user = get_user_model().objects.get()
-        business = BusinessAccount.objects.create(
-            user=user, login_email="manager@example.com"
-        )
+        business = BusinessAccount.objects.create(user=user, login_email="manager@example.com")
         business_browser = Client(HTTP_HOST="localhost:3200")
         response = business_browser.get(
             "/api/business/auth/kakao/callback/", {"state": "x", "code": "x"}
@@ -315,15 +355,11 @@ class AccountTests(TestCase):
         self.assertIsNotNone(creator.get("/api/auth/me/").json()["user"])
         self.assertIsNotNone(business.get("/api/business/auth/me/").json()["user"])
         self.assertEqual(
-            Client(HTTP_HOST="localhost:3100")
-            .post("/api/account/logout-everywhere/")
-            .status_code,
+            Client(HTTP_HOST="localhost:3100").post("/api/account/logout-everywhere/").status_code,
             401,
         )
         self.assertEqual(
-            Client(HTTP_HOST="localhost:3000")
-            .post("/api/account/logout-everywhere/")
-            .status_code,
+            Client(HTTP_HOST="localhost:3000").post("/api/account/logout-everywhere/").status_code,
             404,
         )
 
@@ -400,15 +436,15 @@ class AccountTests(TestCase):
         expired = client.post("/api/auth/kakao/start/", {"consent": "yes"})
         self.assertEqual(expired.status_code, 302)
         self.assertIn("INVALID_OAUTH_STATE", expired.url)
-        stale = client.post(
-            "/api/auth/kakao/start/", {"consent": "yes"}, HTTP_X_CSRFTOKEN="stale"
-        )
+        stale = client.post("/api/auth/kakao/start/", {"consent": "yes"}, HTTP_X_CSRFTOKEN="stale")
         self.assertEqual(stale.status_code, 403)
         self.assertEqual(stale.json(), {"error": "CSRF_EXPIRED"})
         csrf = client.get("/api/auth/me/").json()["csrf_token"]
         response = client.post("/api/auth/kakao/start/", {"csrfmiddlewaretoken": csrf})
         self.assertTrue(response.url.startswith("https://kauth.kakao.com/oauth/authorize?"))
-        self.assertEqual(parse_qs(urlsplit(response.url).query)["service_terms"], ["test_terms,test_privacy"])
+        self.assertEqual(
+            parse_qs(urlsplit(response.url).query)["service_terms"], ["test_terms,test_privacy"]
+        )
         with override_settings(KAKAO_REST_API_KEY=""):
             self.assertFalse(client.get("/api/auth/me/").json()["kakao_configured"])
             response = client.post(
@@ -671,7 +707,6 @@ class WithdrawalTests(TestCase):
         self.assertEqual(params["action"], ["set"])
         self.assertEqual(params["next"], ["http://localhost:3100" + console_target])
 
-
     def member(self):
         browser = Client(HTTP_HOST="localhost:3100")
         self.finish(browser, self.begin(browser))
@@ -701,18 +736,12 @@ class WithdrawalTests(TestCase):
             next_sync_at=timezone.now(),
         )
 
-    def campaign(self, business):
-        return Campaign.objects.create(
-            business=business,
-            brand="검증 브랜드",
-            objective="검증 목표",
-            audience="검증 시청자",
-            budget_min=10000,
-            budget_max=20000,
-            schedule="검증 일정",
-            deliverables="검증 산출물",
-            rights="검증 활용 범위",
-        )
+    def advertiser(self, business):
+        if not business.website:
+            business.website = "https://withdrawal.example.test"
+            business.status = "REVIEW_APPROVED"
+            business.save()
+        return advertiser_for(business)
 
     def test_withdraw_requires_login_and_confirm(self):
         browser, _ = self.member()
@@ -745,11 +774,11 @@ class WithdrawalTests(TestCase):
             waitlist_requested_at=timezone.now(),
             status="REVIEW_APPROVED",
         )
-        campaign = self.campaign(business)
+        advertiser = self.advertiser(business)
         plain = self.channel(user, "plain-channel")
         traded = self.channel(user, "traded-channel")
         offer = MatchOffer.objects.create(
-            campaign=campaign, channel=traded, expires_at=timezone.now() + timedelta(days=7)
+            advertiser=advertiser, channel=traded, expires_at=timezone.now() + timedelta(days=7)
         )
         Notification.objects.create(user=user, surface="creator", text="검증 알림")
         QuickPhrase.objects.create(user=user, surface="creator", text="검증 문구")
@@ -778,7 +807,7 @@ class WithdrawalTests(TestCase):
         self.assertEqual(business.contact_email, "")
         self.assertIsNone(business.waitlist_requested_at)
         self.assertEqual(business.status, "UNVERIFIED")
-        self.assertTrue(Campaign.objects.filter(pk=campaign.pk).exists())
+        self.assertTrue(CompanyDirectoryEntry.objects.filter(pk=advertiser.pk).exists())
         self.assertTrue(MatchOffer.objects.filter(pk=offer.pk).exists())
         self.assertFalse(Channel.objects.filter(pk=plain.pk).exists())
         traded.refresh_from_db()
@@ -795,7 +824,7 @@ class WithdrawalTests(TestCase):
         business = BusinessAccount.objects.create(user=user, name="검증 광고주")
         traded = self.channel(user, "traded-channel")
         offer = MatchOffer.objects.create(
-            campaign=self.campaign(business),
+            advertiser=self.advertiser(business),
             channel=traded,
             status="CONFIRMED",
             expires_at=timezone.now() + timedelta(days=7),
@@ -842,9 +871,7 @@ class WithdrawalTests(TestCase):
         housekeeping()
         self.assertEqual(WithdrawalRecord.objects.count(), 0)
         self.assertTrue(OperationLog.objects.exists())
-        OperationLog.objects.update(
-            created_at=timezone.now() - timedelta(days=365 * 3 + 1)
-        )
+        OperationLog.objects.update(created_at=timezone.now() - timedelta(days=365 * 3 + 1))
         housekeeping()
         self.assertEqual(OperationLog.objects.count(), 0)
 
@@ -909,7 +936,7 @@ class WithdrawalTests(TestCase):
         business = BusinessAccount.objects.create(user=user, name="검증 광고주")
         traded = self.channel(user, "traded-channel")
         MatchOffer.objects.create(
-            campaign=self.campaign(business),
+            advertiser=self.advertiser(business),
             channel=traded,
             status="CONFIRMED",
             expires_at=timezone.now() + timedelta(days=7),
@@ -929,11 +956,7 @@ class WithdrawalTests(TestCase):
         )
         force_request.user = staff
         force_request._messages = CookieStorage(force_request)
-        handler.force_withdraw_member(
-            force_request, get_user_model().objects.filter(pk=user.pk)
-        )
+        handler.force_withdraw_member(force_request, get_user_model().objects.filter(pk=user.pk))
         user.refresh_from_db()
         self.assertFalse(user.is_active)
-        self.assertEqual(
-            WithdrawalRecord.objects.get(user=user).reason, "운영자 강제 처리"
-        )
+        self.assertEqual(WithdrawalRecord.objects.get(user=user).reason, "운영자 강제 처리")

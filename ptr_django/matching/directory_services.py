@@ -4,7 +4,38 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from .models import BusinessAccount, CompanyDirectoryEntry, OperationLog
+from .models import (
+    BusinessAccount,
+    BusinessLogo,
+    CompanyDirectoryEntry,
+    CompanyDirectoryLogo,
+    OperationLog,
+)
+
+
+@transaction.atomic
+def ensure_business_advertiser(business):
+    """승인 계정의 공개 프로필. 조사 기업의 계정 소유권은 자동 추정하지 않는다."""
+    business = BusinessAccount.objects.select_for_update().get(pk=business.pk)
+    entry = CompanyDirectoryEntry.objects.filter(linked_business=business).first()
+    if entry:
+        return entry
+    if not business.verified or not business.user.is_active:
+        raise ValidationError("승인된 광고주 계정이 필요합니다.")
+    entry = CompanyDirectoryEntry(
+        name=business.name,
+        website=business.website,
+        linked_business=business,
+        status="PUBLISHED",
+        published_at=business.directory_registered_at or timezone.now(),
+        linked_at=timezone.now(),
+    )
+    entry.full_clean()
+    entry.save()
+    logo = BusinessLogo.objects.filter(business=business).first()
+    if logo:
+        CompanyDirectoryLogo.objects.create(entry=entry, content=logo.content, version=logo.version)
+    return entry
 
 
 def require_directory_manager(actor):
@@ -18,10 +49,12 @@ def require_directory_manager(actor):
 
 def validate_publication(entry):
     entry.full_clean()
-    if not entry.website or entry.linked_business_id:
-        raise ValidationError(
-            f"{entry}: 공식 사이트를 등록하고 가입 계정 연결 여부를 확인해 주세요."
-        )
+    if not entry.website:
+        raise ValidationError(f"{entry}: 공식 사이트를 등록해 주세요.")
+    if entry.linked_business_id:
+        if not entry.linked_business.user.is_active:
+            raise ValidationError("탈퇴한 광고주는 공개할 수 없습니다.")
+        return
     evidence = list(entry.evidence.all())
     if not evidence:
         raise ValidationError(f"{entry}: 광고 근거를 최소 한 개 등록해 주세요.")
@@ -39,14 +72,6 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
         raise ValidationError("작업 사유를 입력해 주세요.")
     if len(reason) > 1000:
         raise ValidationError("작업 사유는 1000자 이내로 입력해 주세요.")
-    # Admin 목록에는 집계와 nullable JOIN이 있어 그 쿼리 자체는 잠글 수 없다.
-    entries = list(
-        CompanyDirectoryEntry.objects.filter(pk__in=queryset.order_by().values("pk"))
-        .select_for_update()
-        .order_by("pk")
-    )
-    if action in {"link", "unlink"} and len(entries) != 1:
-        raise ValidationError("계정 연결은 기업 한 곳씩 처리해 주세요.")
     business = None
     if action == "link":
         business = (
@@ -62,12 +87,22 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
         )
         if not business:
             raise ValidationError("활성 상태의 승인 완료 광고주를 선택해 주세요.")
+    # Admin 목록에는 집계와 nullable JOIN이 있어 그 쿼리 자체는 잠글 수 없다.
+    entries = list(
+        CompanyDirectoryEntry.objects.filter(pk__in=queryset.order_by().values("pk"))
+        .select_for_update()
+        .order_by("pk")
+    )
+    if action in {"link", "unlink"} and len(entries) != 1:
+        raise ValidationError("계정 연결은 기업 한 곳씩 처리해 주세요.")
+    if action == "link":
         if (
             CompanyDirectoryEntry.objects.filter(linked_business=business)
             .exclude(pk=entries[0].pk)
             .exists()
         ):
             raise ValidationError("이미 다른 기업에 연결된 가입 광고주입니다.")
+        validate_link(entries[0], business)
         if entries[0].linked_business_id and entries[0].linked_business_id != business.pk:
             raise ValidationError("기존 연결을 해제한 뒤 다른 계정을 연결해 주세요.")
     # 선택한 모든 기업을 먼저 검증한다. 한 곳이 무효해도 부분 공개하지 않는다.
@@ -98,7 +133,7 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
             entry.linked_business = business
             entry.linked_by = actor
             entry.linked_at = timezone.now()
-            entry.status = "HIDDEN"
+            # 가입 전 공개한 기업과 제안·광고 이력을 같은 ID로 유지한다.
         else:
             if not entry.linked_business_id:
                 continue
@@ -108,6 +143,13 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
             entry.status = "HIDDEN"
         entry.updated_by = actor
         entry.save()
+        if action == "link":
+            from .advertiser_services import deliver_to_member
+
+            for offer in (
+                entry.offers.select_for_update().filter(closed_at=None).exclude(status="DRAFT")
+            ):
+                deliver_to_member(offer)
         OperationLog.objects.create(
             actor=actor,
             action=labels[action],
@@ -117,3 +159,18 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
         )
         changed += 1
     return changed
+
+
+def validate_link(entry, business):
+    from urllib.parse import urlsplit
+
+    if not business or not entry.website or not business.website:
+        raise ValidationError("기업과 계정의 공식 사이트를 먼저 확인해 주세요.")
+
+    def host(url):
+        return (urlsplit(url).hostname or "").lower().removeprefix("www.")
+
+    if host(entry.website) != host(business.website):
+        raise ValidationError("공식 사이트가 다른 기업에는 계정을 연결할 수 없습니다.")
+    if entry.linked_business_id and entry.linked_business_id != business.pk:
+        raise ValidationError("이미 다른 계정에 연결된 기업입니다.")

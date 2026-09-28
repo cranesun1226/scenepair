@@ -73,6 +73,7 @@ export const MESSAGES: Record<string, string> = {
   PASSWORD_SETUP_REQUIRED: "비밀번호 설정 메일을 보냈습니다. 메일의 링크로 비밀번호를 설정해 주세요.",
   PASSWORD_SETUP_UNAVAILABLE: "비밀번호 설정 메일을 보내지 못했습니다. 운영진에게 문의해 주세요.",
   INVALID_RESET_LINK: "재설정 링크가 만료됐거나 올바르지 않습니다. 다시 요청해 주세요.",
+  FEATURE_REMOVED: "서비스 구조가 변경되었습니다. 화면을 새로고침해 광고주 탐색을 이용해 주세요.",
   RATE_LIMITED: "요청이 많습니다. 잠시 후 다시 시도해 주세요.",
 };
 export function message(code: string) { return MESSAGES[code] || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."; }

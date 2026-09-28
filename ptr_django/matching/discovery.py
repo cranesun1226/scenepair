@@ -1,12 +1,10 @@
-"""양방향 탐색(광고주·인플루언서·캠페인) 목록의 공통 필터·정렬·페이지네이션."""
+"""인플루언서 탐색 목록의 공통 필터·정렬·페이지네이션."""
 
 from django.core.exceptions import ValidationError
 from django.db.models import Case, F, FloatField, Q, When
 from django.utils import timezone
 
 from .constants import PPL_TYPES
-from .models import BusinessAccount, MatchOffer
-from .services import ACTIVE_CAMPAIGNS, business_reputation
 
 CLOSED_OFFER_STATUSES = {"DECLINED", "WITHDRAWN", "EXPIRED"}
 EXPIRING_OFFER_STATUSES = {"APPLIED", "SENT", "COUNTER", "INTERESTED"}
@@ -18,9 +16,7 @@ CREATOR_ORDERINGS = {
     "cpv_asc",
     "cpv_desc",
 }
-DISCOVER_ORDERINGS = {"recent", "budget_desc"}
 
-OPEN_CAMPAIGN_LIMIT = 5
 
 # 파이썬 정렬 구간의 후보 상한. 전체 테이블 스캔을 막는다.
 DISCOVER_SCAN_LIMIT = 2000
@@ -48,43 +44,23 @@ def parse_optional_int(raw, label):
     return value
 
 
-def parse_discover_params(params):
-    """통합 탐색 피드의 검색 조건. 캠페인이든 광고주든 같은 조건으로 건다."""
-    keyword = str(params.get("keyword", "")).strip()[:120]
-    budget_min = parse_optional_int(params.get("budget_min"), "최소 예산")
-    budget_max = parse_optional_int(params.get("budget_max"), "최대 예산")
-    if budget_min is not None and budget_max is not None and budget_max < budget_min:
-        raise ValidationError("최대 예산은 최소 예산 이상으로 입력해 주세요.")
-    ppl_types = parse_ppl_types(params)
-    hide_contacted = str(params.get("hide_contacted", "")).lower() in ("1", "true")
-    ordering = str(params.get("ordering", "") or "recent").strip()
-    if ordering not in DISCOVER_ORDERINGS:
-        raise ValidationError("정렬 조건을 확인해 주세요.")
-    limit, offset = parse_page(params)
-    return {
-        "keyword": keyword,
-        "budget_min": budget_min,
-        "budget_max": budget_max,
-        "ppl_types": ppl_types,
-        "hide_contacted": hide_contacted,
-        "ordering": ordering,
-        "limit": limit,
-        "offset": offset,
-    }
-
-
 def open_offer_q():
     """목록에서 접촉 중으로 취급할 오퍼. 화면의 상태 뱃지 계산과 같은 기준이다."""
-    return ~Q(status__in=CLOSED_OFFER_STATUSES) & ~Q(
-        status__in=EXPIRING_OFFER_STATUSES, expires_at__lte=timezone.now()
+    return (
+        Q(closed_at=None)
+        & ~Q(progress="SETTLED")
+        & ~Q(status__in=CLOSED_OFFER_STATUSES)
+        & ~Q(status__in=EXPIRING_OFFER_STATUSES, expires_at__lte=timezone.now())
     )
 
 
 def is_open_offer(offer):
-    if offer.status in CLOSED_OFFER_STATUSES:
+    if offer.closed_at or offer.progress == "SETTLED" or offer.status in CLOSED_OFFER_STATUSES:
         return False
     return not (
-        offer.status in EXPIRING_OFFER_STATUSES and offer.expires_at <= timezone.now()
+        offer.status in EXPIRING_OFFER_STATUSES
+        and offer.expires_at is not None
+        and offer.expires_at <= timezone.now()
     )
 
 
@@ -150,77 +126,3 @@ def cpv_order(amount_field, avg_field):
         default=None,
         output_field=FloatField(),
     )
-
-
-def company_queryset(user):
-    """최초 승인 후 탈퇴 전까지 노출하는 광고주 디렉터리."""
-    query = BusinessAccount.objects.select_related("logo").defer("logo__content").filter(
-        directory_registered_at__isnull=False, user__is_active=True
-    ).exclude(user=user)
-    return query
-
-
-def is_open_campaign(campaign):
-    """피드에 노출되는 공개 직접 거래 캠페인. 시장 목록과 같은 기준이다."""
-    return (
-        campaign.mode == "DIRECT"
-        and campaign.published_at is not None
-        and campaign.status in ACTIVE_CAMPAIGNS
-    )
-
-
-def company_item(business, campaigns, my_pitch=None, reputation=None):
-    """광고주 디렉터리 1행. 담당자 연락처는 절대 싣지 않는다."""
-    live = [c for c in campaigns if is_open_campaign(c)]
-    open_campaigns = [
-        {
-            "id": str(c.pk),
-            "title": c.title or c.brand,
-            "budget_min": c.budget_min,
-            "budget_max": c.budget_max,
-        }
-        for c in live
-    ][:OPEN_CAMPAIGN_LIMIT]
-    from .logos import logo_url
-
-    return {
-        "logo_url": logo_url(business),
-        "id": business.pk,
-        "name": business.name,
-        "website": business.website,
-        "verification": business.get_status_display(),
-        "eligible": business.verified,
-        "reputation": reputation
-        if reputation is not None
-        else business_reputation(business),
-        "budget_min": min((c.budget_min for c in live), default=None),
-        "budget_max": max((c.budget_max for c in live), default=None),
-        "open_campaigns": open_campaigns,
-        "my_pitch": (
-            {
-                "offer_id": str(my_pitch.pk),
-                "channel_id": str(my_pitch.channel_id),
-                "status": my_pitch.status,
-                "status_label": my_pitch.get_status_display(),
-                "expires_at": my_pitch.expires_at,
-            }
-            if my_pitch
-            else None
-        ),
-    }
-
-
-def own_pitches(user, businesses):
-    """광고주별 최신 역제안 1건. 채널이 달라도 광고주당 1스레드로 본다."""
-    pitches = {}
-    for offer in (
-        MatchOffer.objects.filter(
-            channel__user=user,
-            campaign__business__in=businesses,
-            source="CREATOR_PITCHED",
-        )
-        .order_by("-created_at")
-        .select_related("campaign")
-    ):
-        pitches.setdefault(offer.campaign.business_id, offer)
-    return pitches

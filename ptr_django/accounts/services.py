@@ -77,7 +77,7 @@ def anonymize_for_withdrawal(user):
     KakaoAttempt.objects.filter(user=user).delete()
     Notification.objects.filter(user=user).delete()
     QuickPhrase.objects.filter(user=user).delete()
-    InquiryThread.objects.filter(Q(business__user=user) | Q(channel__user=user), status="OPEN").update(status="CLOSED", updated_at=timezone.now())
+    InquiryThread.objects.filter(Q(advertiser__linked_business__user=user) | Q(channel__user=user), status="OPEN").update(status="CLOSED", updated_at=timezone.now())
     BusinessLogo.objects.filter(business__user=user).delete()
     CollaborationProfile.objects.filter(channel__user=user).update(
         available=False,
@@ -127,7 +127,7 @@ def withdrawal_blocked(user):
     """정산 전 확정 협업이 있으면 탈퇴를 막는다."""
     return (
         MatchOffer.objects.filter(
-            Q(channel__user=user) | Q(campaign__business__user=user),
+            Q(channel__user=user) | Q(advertiser__linked_business__user=user),
             status="CONFIRMED",
         )
         .exclude(progress="SETTLED")
@@ -149,6 +149,8 @@ def withdraw_user(user_id, reason="", force=False):
     original_hash = identity.subject_hash if identity else ""
     unlink_cleanup(user, withdrawing=True)
     anonymize_for_withdrawal(user)
+    from matching.models import CompanyDirectoryEntry
+    CompanyDirectoryEntry.objects.filter(linked_business__user=user).update(status="HIDDEN")
     if identity:
         identity.linked = False
         identity.unlinked_at = timezone.now()

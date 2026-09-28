@@ -1,27 +1,57 @@
 import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "./qa";
 
-test("의뢰는 한 화면에서 작성하고 닫기·뒤로가기에 미저장 입력을 보호한다", async ({ page }) => {
+function expectSameBox(actual: { x: number; y: number; width: number; height: number } | null, before: { x: number; y: number; width: number; height: number } | null) {
+  expect(actual).not.toBeNull();
+  expect(before).not.toBeNull();
+  for (const key of ["x", "y", "width", "height"] as const) expect(actual![key]).toBeCloseTo(before![key], 2);
+}
+
+test("탐색·협업 설정·영상의 지연 응답은 빈 상태 대신 입력 위치를 유지한다", async ({ page }) => {
+  test.setTimeout(120000);
   await businessLogin(page);
-  await page.goto(`${businessUrl}/?tab=company&companyTab=requests`);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "+ 새 의뢰", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "새 의뢰", exact: true });
-  await dialog.getByRole("textbox", { name: "브랜드·제품", exact: true }).fill("저장하지 않은 의뢰");
-  await page.keyboard.press("Escape");
-  const prompt = page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true });
-  await expect(prompt).toBeVisible();
-  await prompt.getByRole("button", { name: "계속 작성" }).click();
-  await expect(dialog.getByRole("textbox", { name: "브랜드·제품", exact: true })).toHaveValue("저장하지 않은 의뢰");
-  await dialog.getByRole("button", { name: /3\. 예산/ }).click();
-  await dialog.getByLabel("최소 총예산 (원)", { exact: true }).fill("-1");
-  await dialog.getByLabel("최대 총예산 (원)", { exact: true }).fill("1500000");
-  await dialog.getByRole("button", { name: "초안 저장", exact: true }).click();
-  await expect(dialog.locator('[name="budget_min"]')).toHaveAttribute("aria-invalid", "true");
-  await expect(dialog.getByRole("button", { name: "공개 전 확인", exact: true })).toBeInViewport();
-  await page.keyboard.press("Escape");
-  await prompt.getByRole("button", { name: "변경 버리기" }).click();
-  await expect(dialog).toHaveCount(0);
+  for (const width of [320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/business/creators/?**", async route => { await gate; await route.continue(); });
+    try {
+      await page.goto(`${businessUrl}/?tab=creators`);
+      await expect(page.getByRole("search", { name: "검색 조건" })).toBeVisible();
+      await expect(page.locator(".creator-skeleton")).toHaveCount(4);
+      await expect(page.getByText("조건에 맞는 인플루언서가 없습니다", { exact: true })).toHaveCount(0);
+      const input = page.locator(".discovery-toolbar input");
+      const before = await input.boundingBox();
+      expect(before!.height).toBeCloseTo(44, 2);
+      release();
+      await expect(page.locator(".creator-row:not(.creator-skeleton)").first()).toBeVisible();
+      expectSameBox(await input.boundingBox(), before);
+    } finally { release(); await page.unrouteAll({ behavior: "wait" }); }
+  }
+  await creatorLogin(page);
+  for (const width of [320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const panel of ["profile", "videos"]) {
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const endpoint = panel === "profile" ? "**/api/matching/channels/*/profile/" : "**/api/channels/*/videos/";
+      await page.route(endpoint, async route => { await gate; await route.continue(); });
+      try {
+        await page.goto(`${creatorUrl}/?tab=channel&channelTab=${panel}`);
+        await expect(page.locator(".channel-title-link")).toBeVisible();
+        const control = panel === "profile" ? page.locator(".ppl-price-input input").first() : page.locator(".video-list-controls input");
+        await expect(panel === "profile" ? page.locator(".creator-matching .console-skeleton") : page.locator(".video-skeleton-list")).toBeVisible();
+        await expect(control).toBeDisabled();
+        await expect(page.getByText("확인된 공개 영상이 없습니다", { exact: true })).toHaveCount(0);
+        const before = await control.boundingBox();
+        expect(before!.height).toBeCloseTo(44, 2);
+        release();
+        await expect(control).toBeEnabled();
+        await expect(page.locator(".console-skeleton")).toHaveCount(0);
+        expectSameBox(await control.boundingBox(), before);
+      } finally { release(); await page.unrouteAll({ behavior: "wait" }); }
+    }
+  }
 });
 
 test("협업 가격은 탭 전환·브라우저 뒤로가기를 보호하고 되돌릴 수 있다", async ({ page }) => {
@@ -29,7 +59,7 @@ test("협업 가격은 탭 전환·브라우저 뒤로가기를 보호하고 되
   await page.goto(`${creatorUrl}/?tab=channel`);
   await page.getByRole("tab", { name: "협업 설정", exact: true }).click();
   const price = page.locator(".ppl-price-input input").first();
-  await expect(price).toBeVisible();
+  await expect(price).toBeEnabled();
   const original = await price.inputValue();
   await price.fill("1234567");
   await page.getByRole("tab", { name: "성과", exact: true }).click();
@@ -79,14 +109,14 @@ test("양쪽 콘솔의 모든 주요 화면은 작은 폰부터 PC까지 넘치�
   test.setTimeout(180000);
   for (const role of ["business", "creator"] as const) {
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
-    const paths = role === "business" ? ["tab=workspace", "tab=creators", "tab=company&companyTab=info", "tab=company&companyTab=requests", "tab=settings"] : ["tab=workspace", "tab=market", "tab=market&view=company", "tab=channel&channelTab=overview", "tab=channel&channelTab=audience", "tab=channel&channelTab=profile", "tab=channel&channelTab=videos", "tab=settings"];
+    const paths = role === "business" ? ["tab=workspace", "tab=creators", "tab=company&companyTab=info", "tab=settings"] : ["tab=workspace", "tab=market", "tab=channel&channelTab=overview", "tab=channel&channelTab=audience", "tab=channel&channelTab=profile", "tab=channel&channelTab=videos", "tab=settings"];
     for (const width of [320, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       for (const path of paths) {
         await page.goto(`${role === "business" ? businessUrl : creatorUrl}/?${path}`);
         await expect(page.locator(".console-main")).toBeVisible();
         await expect(page.locator(".console-main .loading-block")).toHaveCount(0);
-        const content = path.includes("workspace") ? ".chat-overview-card" : path.includes("settings") ? ".settings-groups" : path.includes("companyTab=info") ? ".company-info-summary" : path.includes("companyTab=requests") ? ".market-item" : path.includes("channelTab=overview") ? ".metric-grid" : path.includes("channelTab=audience") ? ".audience-summary" : path.includes("channelTab=profile") ? ".ppl-price-input" : path.includes("channelTab=videos") ? ".public-videos" : path.includes("creators") ? ".creator-row" : path.includes("view=company") ? ".company-row" : ".campaign-row";
+        const content = path.includes("workspace") ? ".chat-overview-card" : path.includes("settings") ? ".settings-groups" : path.includes("companyTab=info") ? ".company-info-summary" : path.includes("channelTab=overview") ? ".metric-grid" : path.includes("channelTab=audience") ? ".audience-summary" : path.includes("channelTab=profile") ? ".ppl-price-input" : path.includes("channelTab=videos") ? ".public-videos" : path.includes("creators") ? ".creator-row" : ".advertiser-row";
         await expect(page.locator(content).first()).toBeVisible();
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth), { message: `${role} ${path} ${width}` }).toBeLessThanOrEqual(1);
       }
@@ -173,73 +203,21 @@ test("양쪽 콘솔 카드는 클릭·터치·키보드에서 테두리가 겹�
 
 test("탭·선택·입력·차트·대화 입력은 부드러운 포커스를 하나만 표시한다", async ({ page, browserName }) => {
   await businessLogin(page);
-  await page.goto(`${businessUrl}/?tab=company&companyTab=info`);
-  const tab = page.locator('.tabs button[aria-selected="true"]:visible').first();
-  await expect(tab).toBeVisible();
-  const tabGeometry = await controlGeometry(tab);
+  await page.goto(`${businessUrl}/?tab=company`);
+  await page.getByRole("button", { name: "정보 수정", exact: true }).click();
+  const companyInput = page.getByLabel("광고주명", { exact: true });
+  await expect(companyInput).toBeVisible();
+  const inputGeometry = await controlGeometry(companyInput);
   await page.keyboard.press("Tab");
-  await tab.focus();
-  await expect(tab).not.toHaveCSS("box-shadow", "none");
-  await expect(tab).toHaveCSS("outline-style", "none");
-  expect(await controlGeometry(tab)).toEqual(tabGeometry);
+  await companyInput.focus();
+  await expect(companyInput).not.toHaveCSS("box-shadow", "none");
+  await expect(companyInput).toHaveCSS("outline-style", "none");
+  expect(await controlGeometry(companyInput)).toEqual(inputGeometry);
   if (browserName !== "webkit") {
     await page.emulateMedia({ forcedColors: "active" });
-    await expect(tab).toHaveCSS("outline-width", "1px");
-    await expect(tab).toHaveCSS("outline-style", "solid");
-    await expect(tab).toHaveCSS("text-decoration-line", "underline");
-    expect((await controlGeometry(tab)).width).toEqual(tabGeometry.width);
+    await expect(companyInput).toHaveCSS("outline-width", "1px");
     await page.emulateMedia({ forcedColors: "none" });
   }
-  await page.goto(`${businessUrl}/?tab=company&companyTab=requests`);
-  await page.getByRole("button", { name: "+ 새 의뢰", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "새 의뢰", exact: true });
-  const brand = dialog.getByRole("textbox", { name: "브랜드·제품", exact: true });
-  const inputGeometry = await controlGeometry(brand);
-  await brand.fill("포커스 확인");
-  await expect(brand).not.toHaveCSS("box-shadow", "none");
-  await expect(brand).toHaveCSS("outline-style", "none");
-  expect(await controlGeometry(brand)).toEqual(inputGeometry);
-  await dialog.getByRole("button", { name: /2\./ }).click();
-  const select = dialog.locator(".select-trigger:visible").first();
-  const selectGeometry = await controlGeometry(select);
-  await page.keyboard.press("Tab");
-  await select.focus();
-  await expect(select).not.toHaveCSS("box-shadow", "none");
-  await expect(select).toHaveCSS("outline-style", "none");
-  expect(await controlGeometry(select)).toEqual(selectGeometry);
-  await page.keyboard.press("ArrowDown");
-  await expect(dialog.getByRole("listbox")).toBeVisible();
-  await page.keyboard.press("Escape");
-  const chip = dialog.locator(".chip:visible").first();
-  const chipGeometry = await controlGeometry(chip);
-  await chip.click();
-  await expect(chip).toHaveAttribute("aria-pressed", "true");
-  expect(await controlGeometry(chip)).toEqual(chipGeometry);
-  await page.keyboard.press("Tab");
-  await chip.focus();
-  await expect(chip).toHaveCSS("background-color", "rgb(240, 240, 240)");
-  await page.keyboard.press("Space");
-  await expect(chip).toHaveAttribute("aria-pressed", "false");
-  await expect(chip).toHaveCSS("background-color", "rgb(237, 242, 229)");
-  expect(await controlGeometry(chip)).toEqual(chipGeometry);
-  const selectedRadio = dialog.locator('.segmented-option[aria-checked="true"]:visible').first();
-  await selectedRadio.focus();
-  await expect(selectedRadio).toHaveCSS("background-color", "rgb(23, 23, 23)");
-  await expect(selectedRadio).not.toHaveCSS("box-shadow", "none");
-  await dialog.getByRole("button", { name: /3\. 예산/ }).click();
-  const minBudget = dialog.locator('[name="budget_min"]');
-  await minBudget.fill("-1");
-  await dialog.getByLabel("최대 총예산 (원)", { exact: true }).fill("1500000");
-  await dialog.getByRole("button", { name: "초안 저장", exact: true }).click();
-  await expect(minBudget).toHaveAttribute("aria-invalid", "true");
-  await minBudget.focus();
-  await expect(minBudget).toHaveCSS("background-color", "rgb(249, 235, 233)");
-  await expect(minBudget).toHaveCSS("border-top-width", "1px");
-  await dialog.getByLabel("최대 총예산 (원)", { exact: true }).focus();
-  await expect(minBudget).toHaveCSS("background-color", "rgb(249, 235, 233)");
-  await page.keyboard.press("Escape");
-  await page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true }).getByRole("button", { name: "변경 버리기", exact: true }).click();
-
   await creatorLogin(page);
   await page.goto(`${creatorUrl}/?tab=channel&channelTab=overview`);
   const chart = page.locator(".trend-chart--interactive").first();

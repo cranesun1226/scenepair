@@ -1,17 +1,11 @@
-"""사용자 입력의 범위와 캠페인 조건을 검증한다."""
+"""사용자 입력의 범위와 협업 조건을 검증한다."""
 
 from django import forms
 from django.core.exceptions import ValidationError
 
-from .constants import (
-    CAMPAIGN_DELIVERABLES_MAX_LENGTH,
-    CAMPAIGN_OBJECTIVES,
-    CAMPAIGN_RIGHTS_MAX_LENGTH,
-    PPL_TYPES,
-    valid_schedule,
-)
-from .models import BusinessAccount, Campaign
-from .validation import MAX_EXACT_AMOUNT, clean_amount
+from .constants import PPL_TYPES
+from .models import BusinessAccount
+from .validation import clean_amount
 
 
 class BusinessForm(forms.ModelForm):
@@ -36,69 +30,6 @@ class BusinessForm(forms.ModelForm):
 
     def clean_contact_email(self):
         return str(self.cleaned_data.get("contact_email") or "").strip().lower()
-
-
-class CampaignForm(forms.ModelForm):
-    deliverables = forms.CharField(
-        max_length=CAMPAIGN_DELIVERABLES_MAX_LENGTH, widget=forms.Textarea
-    )
-    rights = forms.CharField(max_length=CAMPAIGN_RIGHTS_MAX_LENGTH, widget=forms.Textarea)
-
-    class Meta:
-        model = Campaign
-        fields = [
-            "title",
-            "desired_ppl_type",
-            "brand",
-            "product_url",
-            "objective",
-            "audience",
-            "budget_min",
-            "budget_max",
-            "schedule",
-            "deliverables",
-            "rights",
-            "revisions",
-        ]
-
-    def __init__(self, *args, require_complete=True, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.require_complete = require_complete
-        if not require_complete:
-            for field in self.fields.values():
-                field.required = False
-
-    def clean_title(self):
-        """제목은 비워 두면 브랜드로 자동 생성한다."""
-        title = str(self.cleaned_data.get("title") or "").strip()
-        if title:
-            return title
-        brand = str(self.data.get("brand") or "").strip()
-        return (brand or "매칭 요청")[:120]
-
-    def clean(self):
-        data = super().clean()
-        budget_min, budget_max = data.get("budget_min"), data.get("budget_max")
-        for name in ["budget_min", "budget_max"]:
-            if data.get(name) is not None and data[name] > MAX_EXACT_AMOUNT:
-                self.add_error(name, "정확하게 처리할 수 있는 예산 범위를 초과했습니다.")
-        if self.require_complete:
-            if not budget_min or not budget_max or budget_max < budget_min:
-                raise forms.ValidationError(
-                    "총예산은 양수이며 최대 예산이 최소 예산 이상이어야 합니다."
-                )
-            if data.get("objective") not in CAMPAIGN_OBJECTIVES:
-                raise forms.ValidationError("캠페인 목표를 목록에서 선택해 주세요.")
-            if data.get("desired_ppl_type") not in PPL_TYPES:
-                raise forms.ValidationError("희망 PPL 유형을 선택해 주세요.")
-            if not valid_schedule(data.get("schedule")):
-                raise forms.ValidationError("희망 일정을 선택하거나 협의로 지정해 주세요.")
-        elif budget_min is not None and budget_max is not None and budget_max < budget_min:
-            raise forms.ValidationError("최대 예산은 최소 예산 이상으로 입력해 주세요.")
-        revisions = data.get("revisions")
-        if revisions is not None and revisions > 20:
-            raise forms.ValidationError("수정 횟수는 20회 이하로 입력해 주세요.")
-        return data
 
 
 def clean_ppl_prices(raw):

@@ -18,25 +18,26 @@ export function guardNavigation(action: () => void) {
   proceed(action); return true;
 }
 
-export function useUnsavedChanges(dirty: boolean, busy = false, save?: () => Promise<boolean>, onDiscard?: () => void) {
+export function useUnsavedChanges(dirty: boolean | (() => boolean), busy = false, save?: () => Promise<boolean>, onDiscard?: () => void) {
   const current = useRef({ dirty, busy, save, onDiscard });
   current.current = { dirty, busy, save, onDiscard };
   const [pending, setPending] = useState<{ action: () => void } | null>(null);
   const [saving, setSaving] = useState(false);
   const id = useRef(Symbol("form"));
+  const isDirty = () => typeof current.current.dirty === "function" ? current.current.dirty() : current.current.dirty;
   function request(action: () => void) {
     if (current.current.busy) return;
-    if (!current.current.dirty) { proceed(action); return; }
+    if (!isDirty()) { proceed(action); return; }
     setPending({ action });
   }
   useLayoutEffect(() => {
     const key = id.current;
-    guards.set(key, { blocked: () => current.current.dirty || current.current.busy, busy: () => current.current.busy, request });
+    guards.set(key, { blocked: () => isDirty() || current.current.busy, busy: () => current.current.busy, request });
     return () => { guards.delete(key); };
   }, []);
   useEffect(() => {
     if (!dirty && !busy) return;
-    const leave = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    const leave = (event: BeforeUnloadEvent) => { if (!isDirty() && !current.current.busy) return; event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", leave);
     return () => window.removeEventListener("beforeunload", leave);
   }, [dirty, busy]);
@@ -66,10 +67,9 @@ export function useFormProtection(key: string, busy = false, explicitDirty?: boo
   const root = useRef<HTMLDivElement>(null);
   const initial = useRef("");
   const interacted = useRef(false);
-  const [dirty, setDirty] = useState(false);
   const snapshot = () => JSON.stringify(Array.from(root.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>("input,textarea,select,[role=combobox],[role=radio],button[aria-pressed]") || []).filter(node => !node.closest("[data-form-autosave]")).map(node => [node.getAttribute("name") || node.getAttribute("aria-label") || node.id, node instanceof HTMLInputElement && ["checkbox", "radio"].includes(node.type) ? node.checked : "value" in node && !node.hasAttribute("role") ? node.value : node.getAttribute("aria-checked") ?? node.getAttribute("aria-pressed") ?? node.textContent]));
-  useLayoutEffect(() => { interacted.current = false; setDirty(false); initial.current = snapshot(); }, [key]);
-  useLayoutEffect(() => { if (!interacted.current) initial.current = snapshot(); else setDirty(snapshot() !== initial.current); });
+  useLayoutEffect(() => { interacted.current = false; initial.current = snapshot(); }, [key]);
+  useLayoutEffect(() => { if (!interacted.current) initial.current = snapshot(); });
   useEffect(() => {
     const node = root.current;
     if (!node) return;
@@ -78,12 +78,13 @@ export function useFormProtection(key: string, busy = false, explicitDirty?: boo
       if (target.closest("[data-form-autosave]")) return;
       if (event.type === "click" && !target.closest('[role=option],[role=radio],button[aria-pressed]')) return;
       interacted.current = true;
-      queueMicrotask(() => setDirty(snapshot() !== initial.current));
+      // 네이티브 input 중 재렌더하면 React의 change 처리 전 값이 되돌아간다.
+      // 이동 경고가 필요할 때 기준값과 현재 입력을 비교한다.
     };
     node.addEventListener("input", change); node.addEventListener("change", change); node.addEventListener("click", change);
     return () => { node.removeEventListener("input", change); node.removeEventListener("change", change); node.removeEventListener("click", change); };
   });
-  return { root, ...useUnsavedChanges(explicitDirty ?? dirty, busy, save) };
+  return { root, ...useUnsavedChanges(() => explicitDirty ?? (interacted.current && snapshot() !== initial.current), busy, save) };
 }
 
 /** Restore the current history entry before asking; cancel keeps Back usable. */

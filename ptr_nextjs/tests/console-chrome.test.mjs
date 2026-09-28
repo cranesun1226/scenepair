@@ -112,7 +112,7 @@ test("사이드바 팝오버가 메인 콘텐츠 위로 올라온다", () => {
 });
 
 test("탐색 목록과 내 의뢰 화면이 공용 스크롤 여백을 공유한다", () => {
-  for (const file of ["company-list.tsx", "creator-channel-list.tsx", "business-requests.tsx"]) {
+  for (const file of ["company-list.tsx", "creator-channel-list.tsx"]) {
     const source = readFileSync(new URL(`../src/components/${file}`, import.meta.url), "utf8");
     assert.ok(source.includes("creator-market"), `${file}이 공용 섹션 클래스를 쓰지 않는다`);
   }

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { matchingApi, type Collaboration } from "@/lib/matching-api";
 import { validatePplPrices } from "@/lib/safety";
 import { PplPriceRows } from "./fee-exact";
+import { CollaborationSettingsLoading } from "./console-loading";
 import { EmptyState, SectionHeader } from "./ui";
 
 
@@ -90,7 +91,7 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
     </div>
   </form>;
 
-  return <section className="creator-matching ph-no-capture">{error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <p role="status">협업 설정을 불러오고 있습니다…</p> : channelId ? <>
+  return <section className="creator-matching ph-no-capture">{error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <CollaborationSettingsLoading /> : channelId ? <>
     <SectionHeader title="협업 설정" description="제공할 유형을 선택하고 확정가를 입력하세요." />
     <div className="collaboration-editor">
     {profileForm}

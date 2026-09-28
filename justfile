@@ -69,6 +69,9 @@ qa-seed:
     @chmod 600 .qa-password
     @QA_ACCOUNT_PASSWORD="$(cat .qa-password)" {{ compose }} exec -T -e QA_ACCOUNT_PASSWORD django python manage.py seed_local_qa
 
+upgrade-local-advertisers: env
+    scripts/upgrade-local-advertisers
+
 test-e2e:
     scripts/test-e2e
 

@@ -3,14 +3,6 @@
 import re
 from datetime import date
 
-CAMPAIGN_OBJECTIVES = [
-    "브랜드·제품 인지도",
-    "제품 리뷰·구매 유도",
-    "신제품·서비스 런칭",
-    "채널 방문·가입 유도",
-    "기타",
-]
-
 # 인플루언서가 유형별로 단일 확정가를 등록하는 PPL 분류. 프런트 `matching-options.ts`와 동일하게 유지한다.
 PPL_TYPES = {
     "BRANDED": {
@@ -33,14 +25,8 @@ PPL_TYPES = {
 
 PPL_TYPE_ORDER = ["BRANDED", "PLANNED", "SIMPLE", "SHORTS"]
 
-CAMPAIGN_DELIVERABLES_MAX_LENGTH = 5000
-CAMPAIGN_RIGHTS_MAX_LENGTH = 1000
-MAX_DRAFT_CAMPAIGNS = 10
-MAX_CAMPAIGNS_PER_BUSINESS = 200
-MAX_ACTIVE_PITCHES_PER_BUSINESS = 200
 
 # 직접 거래의 하루·분당 상한. DB 행 수로 세어 프로세스 수와 무관하게 적용한다.
-MAX_APPLICATIONS_PER_DAY = 10
 MAX_BUSINESS_PROPOSALS_PER_DAY = 10
 MAX_PITCHES_PER_DAY = 10
 MAX_REPORTS_PER_DAY = 20
@@ -49,7 +35,7 @@ MAX_MESSAGES_PER_MINUTE = 20
 # 인플루언서 지원의 광고주 검토 기한.
 APPLICATION_REVIEW_DAYS = 14
 
-# 협업 가능 일정과 캠페인 희망 일정은 표시 문자열로 저장한다.
+# 협업 가능 일정과 게시 희망 일정은 표시 문자열로 저장한다.
 AVAILABILITY_LABELS = {"상시 가능", "제안별 협의"}
 SCHEDULE_RANGE = re.compile(r"^(\d{4}-\d{2}-\d{2}) ~ (\d{4}-\d{2}-\d{2})$")
 SCHEDULE_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")

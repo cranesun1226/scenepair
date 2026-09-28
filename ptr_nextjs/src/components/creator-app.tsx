@@ -8,9 +8,11 @@ import { AudienceReports } from "./creator-reports";
 import { PerformanceReports } from "./creator-channel-performance";
 import { PublicVideos } from "./creator-channel-videos";
 import { CreatorOnboarding } from "./creator-onboarding";
+import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
+import { ChannelReportsLoading, ChatOverviewLoading, CollaborationSettingsLoading, ConsolePanelLoading } from "./console-loading";
 // 기본 탭이 아닌 무거운 패널은 별도 청크로 나눠 초기 JS를 줄인다.
-const CompanyList = dynamic(() => import("./company-list").then(module => module.CompanyList), { loading: () => <LoadingBlock label="탐색을 불러오고 있습니다…" /> });
-const CreatorMatching = dynamic(() => import("./creator-matching").then(module => module.CreatorMatching), { loading: () => <LoadingBlock label="협업 조건을 불러오고 있습니다…" /> });
+const CompanyList = dynamic(() => import("./company-list").then(module => module.CompanyList), { loading: AdvertiserDiscoveryLoading });
+const CreatorMatching = dynamic(() => import("./creator-matching").then(module => module.CreatorMatching), { loading: CollaborationSettingsLoading });
 import { EnrollmentLayout } from "./enrollment-layout";
 import { ChatMain, ChatPanelList, useChatWorkspace, useThreadId } from "./collaboration-workspace";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
@@ -58,6 +60,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   const detailReturn = useRef("overview");
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [videos, setVideos] = useState<Video[]>([]);
+  const [videosReady, setVideosReady] = useState(false);
   const [videosHasMore, setVideosHasMore] = useState(false);
   const [videosLoadingMore, setVideosLoadingMore] = useState(false);
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -192,10 +195,11 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   useEffect(() => {
     if (!selected || connecting || tab !== "channel") return;
     const controller = new AbortController();
-    setVideos([]); setVideosHasMore(false);
+    setVideos([]); setVideosHasMore(false); setVideosReady(false);
     void api<{ videos: Video[]; has_more: boolean }>(`channels/${selected}/videos/`, undefined, undefined, controller.signal)
       .then(result => { if (!controller.signal.aborted) { setVideos(result.videos); setVideosHasMore(result.has_more); } })
-      .catch(err => { if (!controller.signal.aborted) setError(message((err as Error).message)); });
+      .catch(err => { if (!controller.signal.aborted) setError(message((err as Error).message)); })
+      .finally(() => { if (!controller.signal.aborted) setVideosReady(true); });
     return () => controller.abort();
   }, [selected, connecting, tab]);
 
@@ -212,7 +216,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
   }
 
   const threadId = useThreadId();
-  const chatWorkspace = useChatWorkspace("creator", offers, workspaceReady && session?.user && session.verified ? session.csrf_token : "", undefined, inquiries);
+  const chatWorkspace = useChatWorkspace("creator", offers, workspaceReady && session?.user && session.verified ? session.csrf_token : "", inquiries);
 
   function selectNavigation(key: string) { guardNavigation(() => selectNavigationUnchecked(key)); }
   function selectNavigationUnchecked(key: string) {
@@ -307,13 +311,13 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
     navigation: connecting ? undefined : { value: tab, onChange: selectNavigation },
   } : undefined} panel={!connecting && workspaceReady ? <ChatPanelList workspace={chatWorkspace} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="influencer" role={session.user ? "creator" : null} />
-    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : showOnboarding ? <CreatorOnboarding channels={channels} channelId={onboardingChannelId(channels, selected)} csrf={session.csrf_token} busy={busy} onChannelChange={changeChannel} onSaved={refreshSession} onLogout={() => void act("auth/logout/", {}, true)} /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
-      {!session.oauth_configured ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
+    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? session.verified && !connecting ? <ConsolePanelLoading side="creator" tab={tab} sub={sub} /> : <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : showOnboarding ? <CreatorOnboarding channels={channels} channelId={onboardingChannelId(channels, selected)} csrf={session.csrf_token} busy={busy} onChannelChange={changeChannel} onSaved={refreshSession} onLogout={() => void act("auth/logout/", {}, true)} /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
+      {!session.oauth_configured && tab === "channel" && sub === "manage" ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
       {connecting ? <EnrollmentLayout role="creator" step={1}><div className="ph-no-capture"><h1>연결할 채널을 확인해 주세요</h1><p className="enrollment-description">선택한 채널의 데이터를 읽기 전용으로 연결합니다. 다른 채널은 나중에 추가할 수 있어요.</p>
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" disabled={busy} checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><IdentityAvatar src={c.thumbnail} name={c.title} /><span><strong>{c.title}</strong></span></label>)}
         <button className="button primary enrollment-primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>{busy ? "연결 중…" : "선택한 채널 연결"}</button><div className="enrollment-secondary"><a className="enrollment-link" href="/">연결 취소하고 돌아가기</a></div>
       </div></EnrollmentLayout> : <>
-        {tab === "workspace" ? (!workspaceReady && !offers.length ? <LoadingBlock tall label="채팅 목록을 불러오고 있습니다…" /> : <ChatMain channels={channels} side="creator" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onProfile={() => { setTab("channel"); replaceSub("profile"); }} onMarket={() => setTab("market")} />) : null}
+        {tab === "workspace" ? (!workspaceReady && !offers.length ? <ChatOverviewLoading /> : <ChatMain channels={channels} side="creator" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onProfile={() => { setTab("channel"); replaceSub("profile"); }} onMarket={() => setTab("market")} />) : null}
         {tab === "market" ? <CompanyList channels={channels} selectedChannel={selected} csrf={session.csrf_token} onChanged={() => loadWorkspace()} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); replaceSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); replaceSub("profile"); }} /> : null}
 
         {tab === "channel" ? <div className="creator-channel-view">
@@ -356,7 +360,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
           </Modal> : null}
         {!["profile", "manage"].includes(sub) ? !channel ? <EmptyState title="채널 연결" description="YouTube 채널을 연결하면 성과와 시청자를 확인할 수 있습니다." actions={<OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" />} /> : <>
           {channel.status !== "CONNECTED" ? <div className="reconnect-notice"><p>{channel.status === "PAUSED" ? "저장된 YouTube 데이터를 삭제하고 수집을 중단했습니다. 다시 분석하려면 채널을 연결해 주세요." : message("REAUTH_REQUIRED")}</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label="채널 다시 연결" /></div> : null}
-          {sub === "videos" ? <PublicVideos collectedAt={channel.last_synced_at} videos={videos} hasMore={videosHasMore} loadingMore={videosLoadingMore} onLoadMore={() => void loadMoreVideos()} onBack={() => replaceSub(detailReturn.current)} /> : <>
+          {sub === "videos" ? <PublicVideos loading={!videosReady} collectedAt={channel.last_synced_at} videos={videos} hasMore={videosHasMore} loadingMore={videosLoadingMore} onLoadMore={() => void loadMoreVideos()} onBack={() => replaceSub(detailReturn.current)} /> : <>
             <div className="dashboard-toolbar"><div className="dashboard-controls"><Segmented label="분석 기간" value={period} onChange={next => { setPeriod(next); channelEvent("channel_period_changed", { period: next }); }} options={[{ value: 28, label: "28일" }, { value: 90, label: "90일" }, { value: 365, label: "1년" }]} /><span className="analysis-timezone">미국 태평양 시간</span></div>
             <div className="sync-line">
               <div className="sync-line-meta" role="status">
@@ -365,7 +369,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, mainHom
               </div>
             </div></div>
             {sync.error_code ? <div className="notice">{message(sync.error_code)}</div> : null}
-            {!dashboard && loading ? <LoadingBlock label="분석 데이터를 불러오고 있습니다…" /> : <div className={loading ? "is-updating" : undefined} aria-busy={loading || undefined}>{sub === "overview" ? <PerformanceReports reports={reports} videos={videos} onOpenVideos={() => openSection("videos")} /> : <AudienceReports reports={reports} />}</div>}
+            {!dashboard && loading ? <ChannelReportsLoading audience={sub === "audience"} /> : <div className={loading ? "is-updating" : undefined} aria-busy={loading || undefined}>{sub === "overview" ? <PerformanceReports reports={reports} videos={videos} onOpenVideos={() => openSection("videos")} /> : <AudienceReports reports={reports} />}</div>}
           </>}
         </> : null}
           </TabPanel>

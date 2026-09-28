@@ -93,9 +93,9 @@ export function creatorReputationLabel(reputation: { completed_collabs: number; 
   return `완료한 협업 ${reputation.completed_collabs}건 · 진행 중 ${reputation.active_collabs}건`;
 }
 
-export function companyReputationLabel(reputation: { completed_campaigns: number; active_campaigns: number } | null) {
+export function companyReputationLabel(reputation: { completed_collabs: number; active_collabs: number } | null) {
   if (!reputation) return "";
-  return `완료한 캠페인 ${reputation.completed_campaigns}건 · 진행 중 ${reputation.active_campaigns}건`;
+  return `완료한 협업 ${reputation.completed_collabs}건 · 진행 중 ${reputation.active_collabs}건`;
 }
 
 export const WAITLIST_LIMITS = { name: 120, representative: 80, email: 254 };

@@ -1,14 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, creatorLogin } from "./qa";
 
-async function room(page: Page, title: string, consultation = false) {
+async function room(page: Page, title: string) {
   const back = page.getByRole("button", { name: "협업 현황으로" });
   if (await back.isVisible()) await back.click();
   await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill(title);
   if (title.includes("정산 완료")) { const history = page.getByRole("tab", { name: /지난 대화/ }); if (await history.isVisible()) await history.click(); }
   await page.locator(".chat-overview-card-main:visible").filter({ hasText: title }).click();
   if (title.includes("정산 완료")) await expect(page.locator(".chat-closed")).toBeVisible();
-  else await expect(page.getByRole("textbox", { name: consultation ? "상담 메시지 입력" : "메시지 입력", exact: true })).toBeVisible();
+  else await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
 }
 
 async function geometry(page: Page) {
@@ -34,7 +34,7 @@ test("두 역할의 입력 버튼은 모든 폭과 입력 길이에서 중앙 �
     await room(page, "QA 조건 협의 · 양측 승인");
     for (const width of widths) {
       await page.setViewportSize({ width, height: 844 });
-      for (const text of ["안녕하세요", "캠페인 일정을 확인했습니다.\n배송일에 맞춰 촬영을 준비하겠습니다.", "상세 내용과 일정 확인\n".repeat(300).slice(0, 3000)]) {
+      for (const text of ["안녕하세요", "협업 일정을 확인했습니다.\n배송일에 맞춰 촬영을 준비하겠습니다.", "상세 내용과 일정 확인\n".repeat(300).slice(0, 3000)]) {
         await page.getByRole("textbox", { name: "메시지 입력", exact: true }).fill(text);
         await expect.poll(async () => (await geometry(page)).gaps.every(gap => gap <= 1)).toBe(true);
         const result = await geometry(page);
@@ -54,14 +54,14 @@ test("두 역할의 입력 버튼은 모든 폭과 입력 길이에서 중앙 �
   }
 });
 
-test("상담과 협업의 줄바꿈·한글 조합·초안·실패 재시도가 일관된다", async ({ page }) => {
+test("협업의 줄바꿈·한글 조합·초안·실패 재시도가 일관된다", async ({ page }) => {
   await businessLogin(page);
-  for (const consultation of [false, true]) {
-    const title = consultation ? "QA 운영 의뢰 · 상담" : "QA 조건 협의 · 양측 승인";
-    await room(page, title, consultation);
-    const input = page.getByRole("textbox", { name: consultation ? "상담 메시지 입력" : "메시지 입력", exact: true });
+  {
+    const title = "QA 조건 협의 · 양측 승인";
+    await room(page, title);
+    const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
     const requests: Record<string, unknown>[] = [];
-    const pattern = consultation ? "**/consultation/messages/" : "**/room/messages/";
+    const pattern = "**/room/messages/";
     await page.route(pattern, async route => {
       requests.push(route.request().postDataJSON());
       await route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } });
@@ -76,10 +76,10 @@ test("상담과 협업의 줄바꿈·한글 조합·초안·실패 재시도가 
       await expect(input).toHaveValue("한글 조합 확인\n\n");
       expect(requests).toHaveLength(0);
     }
-    await input.fill("상담과 협업의 임시 작성 내용");
+    await input.fill("협업의 임시 작성 내용");
     await page.getByRole("button", { name: "협업 현황으로" }).click();
-    await room(page, title, consultation);
-    await expect(input).toHaveValue("상담과 협업의 임시 작성 내용");
+    await room(page, title);
+    await expect(input).toHaveValue("협업의 임시 작성 내용");
     await page.getByRole("button", { name: "메시지 보내기", exact: true }).click();
     await expect(page.locator(".chat-send-error")).toContainText("전송 결과 확인 필요");
     await expect(input).toBeDisabled();
@@ -87,7 +87,7 @@ test("상담과 협업의 줄바꿈·한글 조합·초안·실패 재시도가 
     await expect.poll(() => requests.length).toBe(2);
     expect(requests[1]).toEqual(requests[0]);
     await page.getByRole("button", { name: "협업 현황으로" }).click();
-    await room(page, title, consultation);
+    await room(page, title);
     await expect(input).toBeDisabled();
     await page.getByRole("button", { name: "다시 보내기" }).click();
     await expect.poll(() => requests.length).toBe(3);
@@ -172,11 +172,11 @@ test("대화 로딩이 끝나기 전에는 업무 버튼으로 다른 패널을 
   await expect(page.getByRole("dialog", { name: "협업 관리", exact: true })).toBeVisible();
 });
 
-test("상담 메시지는 한 번 저장되고 다시 열어도 보인다", async ({ page }, info) => {
+test("협업 메시지는 한 번 저장되고 다시 열어도 보인다", async ({ page }, info) => {
   await businessLogin(page);
-  await room(page, "QA 운영 의뢰 · 상담", true);
-  const text = `E2E 상담 전송 확인 · ${info.project.name}`;
-  const input = page.getByRole("textbox", { name: "상담 메시지 입력" });
+  await room(page, "QA 조건 협의 · 양측 승인");
+  const text = `E2E 협업 전송 확인 · ${info.project.name}`;
+  const input = page.getByRole("textbox", { name: "메시지 입력" });
   await input.fill(text);
   const keyboard = await page.evaluate(() => matchMedia("(pointer: fine)").matches);
   if (keyboard) await input.press("Enter");
@@ -192,7 +192,7 @@ test("과거 대화를 읽을 때 새 메시지는 스크롤을 이동시키지 
   await businessLogin(page);
   const original = await page.evaluate(async () => {
     const { offers } = await (await fetch("/api/business/offers/")).json();
-    const offer = offers.find((item: { campaign: { title: string } }) => item.campaign.title === "QA 조건 협의 · 양측 승인");
+    const offer = offers.find((item: { collaboration: { product_name: string } }) => item.collaboration.product_name === "QA 조건 협의 · 양측 승인");
     return (await (await fetch(`/api/business/offers/${offer.id}/room/`)).json()).room;
   });
   let arrived = false;
