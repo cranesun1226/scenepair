@@ -22,6 +22,7 @@ from company_research import CompanyResearch
 from research import APIError, details, execute, start_jobs
 from research_bundle import export_bundle
 from research_detector import suggestions
+from ppl_policy import POLICY_VERSION, REASONS as FILTER_REASONS, classify
 from research_store import Store, stamp, utcnow
 from youtube_client import build_client
 
@@ -55,14 +56,9 @@ class Remote:
     def post(self, operation, body):
         for attempt in range(3):
             try:
-                with httpx.Client(
-                    timeout=20, trust_env=False, follow_redirects=False
-                ) as client:
+                with httpx.Client(timeout=20, trust_env=False, follow_redirects=False) as client:
                     response = client.post(
-                        self.origin
-                        + "/internal/advertiser-research/v1/"
-                        + operation
-                        + "/",
+                        self.origin + "/internal/advertiser-research/v1/" + operation + "/",
                         json=body,
                         headers={"Authorization": "Bearer " + self.token},
                     )
@@ -80,9 +76,7 @@ class Remote:
 
 
 class Budget:
-    def __init__(
-        self, heartbeat, max_api=200, max_search=80, max_videos=1000, seconds=1800
-    ):
+    def __init__(self, heartbeat, max_api=200, max_search=80, max_videos=1000, seconds=1800):
         self.heartbeat = heartbeat
         self.max_api, self.max_search, self.max_videos = max_api, max_search, max_videos
         self.deadline = time.monotonic() + seconds
@@ -142,6 +136,10 @@ class LimitedClient:
 
 def collect(store, run, client, researcher, budget, emit, extraction=False):
     """페이지별 작업을 순환하며 완료 페이지를 즉시 전달한다."""
+    if not extraction:
+        return "FAILED", "extraction_not_approved"
+    if run.get("policy_version") != POLICY_VERSION:
+        return "FAILED", "policy_changed"
     run["complete"] = False
     candidates, proposed, logos = [], [], {}
     try:
@@ -152,8 +150,9 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
                 run["completed_at"] = stamp()
                 store.save_run(run)
                 return "COMPLETE", ""
-            stage = "channel" if run.get("last_stage") == "search" else "search"
-            choices = [row for row in jobs if row["stage"] == stage] or jobs
+            choices = [row for row in jobs if row["stage"] == "search"]
+            if not choices:
+                return "FAILED", "policy_changed"
             job = min(
                 choices,
                 key=lambda row: (
@@ -166,57 +165,24 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
             candidates, proposed, logos = [], [], {}
             budget.check()
             if job.get("pending_ids") is None:
-                if job["stage"] == "search":
-                    parameters = {
-                        "part": "snippet",
-                        "type": "video",
-                        "q": job["query"],
-                        "relevanceLanguage": "ko",
-                        "order": "date",
-                        "publishedAfter": job["since"],
-                        "publishedBefore": job["until"],
-                        "maxResults": 25,
-                    }
-                    if job["paid"]:
-                        parameters["videoPaidProductPlacement"] = "true"
-                    if job.get("page_token"):
-                        parameters["pageToken"] = job["page_token"]
-                    response = execute(client.search().list(**parameters))
-                    ids = [
-                        item.get("id", {}).get("videoId")
-                        for item in response.get("items", [])
-                    ]
-                else:
-                    if not job.get("playlist"):
-                        response = execute(
-                            client.channels().list(
-                                part="contentDetails", id=job["channel_id"]
-                            )
-                        )
-                        items = response.get("items", [])
-                        if not items:
-                            job["done"] = True
-                            store.save_job(run["id"], job)
-                            continue
-                        job["playlist"] = items[0]["contentDetails"][
-                            "relatedPlaylists"
-                        ]["uploads"]
-                    parameters = {
-                        "part": "contentDetails,snippet",
-                        "playlistId": job["playlist"],
-                        "maxResults": 25,
-                    }
-                    if job.get("page_token"):
-                        parameters["pageToken"] = job["page_token"]
-                    response = execute(client.playlistItems().list(**parameters))
-                    ids = [
-                        item.get("contentDetails", {}).get("videoId")
-                        for item in response.get("items", [])
-                    ]
+                parameters = {
+                    "part": "snippet",
+                    "type": "video",
+                    "q": job["query"],
+                    "relevanceLanguage": "ko",
+                    "order": "date",
+                    "publishedAfter": job["since"],
+                    "publishedBefore": job["until"],
+                    "maxResults": 25,
+                }
+                if job["paid"]:
+                    parameters["videoPaidProductPlacement"] = "true"
+                if job.get("page_token"):
+                    parameters["pageToken"] = job["page_token"]
+                response = execute(client.search().list(**parameters))
+                ids = [item.get("id", {}).get("videoId") for item in response.get("items", [])]
                 job["pending_ids"] = list(
-                    dict.fromkeys(
-                        i for i in ids if i and re.fullmatch(r"[A-Za-z0-9_-]{11}", i)
-                    )
+                    dict.fromkeys(i for i in ids if i and re.fullmatch(r"[A-Za-z0-9_-]{11}", i))
                 )
                 job["pending_token"] = response.get("nextPageToken")
                 store.save_job(run["id"], job)
@@ -229,15 +195,12 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
                     missing.append(video_id)
             if missing:
                 records.extend(details(client, missing, [job["key"]]))
-            candidates, proposed, logos, dated = [], [], {}, []
+            candidates, proposed, logos = [], [], {}
             for record in records:
                 if record.get("published_at"):
                     from datetime import datetime
 
-                    date = datetime.fromisoformat(
-                        record["published_at"].replace("Z", "+00:00")
-                    )
-                    dated.append(date)
+                    date = datetime.fromisoformat(record["published_at"].replace("Z", "+00:00"))
                     if (
                         not datetime.fromisoformat(run["since"])
                         <= date
@@ -246,11 +209,7 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
                         continue
                 old = store.video(record["video_id"])
                 record["discovery"] = sorted(
-                    set(
-                        record["discovery"]
-                        + [job["key"]]
-                        + (old or {}).get("discovery", [])
-                    )
+                    set(record["discovery"] + [job["key"]] + (old or {}).get("discovery", []))
                 )
                 record["discovery_details"] = [
                     {
@@ -266,14 +225,25 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
                         if k in job
                     }
                 ]
-                store.save_video(record)
-                detected = (
-                    suggestions(record, extraction) if record["available"] else []
-                )
+                decision = classify(record)
+                run.setdefault("screened", {})[record["video_id"]] = decision["reason"]
+                budget.stats["ppl_videos"] = sum(not reason for reason in run["screened"].values())
+                for reason in FILTER_REASONS:
+                    budget.stats["rejected_" + reason] = sum(
+                        value == reason for value in run["screened"].values()
+                    )
+                store.save_run(run)
+                detected = suggestions(record, extraction)
+                if not detected:
+                    store.forget_video(record["video_id"])
+                else:
+                    store.save_video(record)
                 # 채널 발견은 탐색용이다. 광고 단서가 없는 전체 영상을 등록하지 않는다.
                 if detected or (old or {}).get("candidate_exported"):
                     record["candidate_exported"] = True
-                    store.save_video(record)
+                    record["refresh_only"] = not bool(detected)
+                    if detected:
+                        store.save_video(record)
                     candidates.append(record)
                     for suggestion in detected:
                         # Preserve discovered brands even when supplementary research hits a limit.
@@ -284,38 +254,16 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
                         ).hexdigest()
                         cached = store.proposal(suggestion["id"], fingerprint)
                         result, logo = cached or researcher.investigate(suggestion)
-                        store.save_proposal(
-                            result, fingerprint, logo, record["fetched_at"]
-                        )
+                        store.save_proposal(result, fingerprint, logo, record["fetched_at"])
                         proposed[-1] = result
                         if logo:
                             logos[result["logo"]["file"]] = logo
-                channel = record.get("channel_id")
-                if channel and channel not in run["channels"]:
-                    run["channels"].append(channel)
-                    store.save_job(
-                        run["id"],
-                        {
-                            "key": "channel:" + channel,
-                            "stage": "channel",
-                            "channel_id": channel,
-                            "done": False,
-                        },
-                    )
             if candidates:
                 emit(export_bundle(store, run, candidates, proposed, logos))
             token = job.get("pending_token")
-            from datetime import datetime
-
-            older = (
-                job["stage"] == "channel"
-                and dated
-                and len(dated) == len(records)
-                and max(dated) < datetime.fromisoformat(run["since"])
-            )
             if token and token in job.get("seen_tokens", []):
                 raise APIError("api_error")
-            job["done"] = not token or bool(older)
+            job["done"] = not token
             if token and not job["done"]:
                 job.setdefault("seen_tokens", []).append(token)
                 job["page_token"] = token
@@ -345,7 +293,30 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
         ), ("network_error" if exc.reason == "temporary_api_error" else exc.reason)
 
 
+def capabilities():
+    return {
+        "policy_version": POLICY_VERSION,
+        "extraction_approved": os.getenv("YOUTUBE_EXTRACTION_APPROVED", "false").lower() == "true",
+    }
+
+
 def process(remote, job, directory, settings, client_factory=build_client):
+    if job["kind"] == "research" and (
+        job["options"].get("policy_version") != POLICY_VERSION
+        or not capabilities()["extraction_approved"]
+    ):
+        remote.post(
+            "finish",
+            {
+                "job_id": job["id"],
+                "lease_token": job["lease_token"],
+                "status": "FAILED",
+                "reason": "policy_changed"
+                if job["options"].get("policy_version") != POLICY_VERSION
+                else "extraction_not_approved",
+            },
+        )
+        return
     store = Store(Path(directory) / job["id"])
     credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
     checkpoint = job.get("checkpoint", {})
@@ -353,7 +324,8 @@ def process(remote, job, directory, settings, client_factory=build_client):
 
     def heartbeat(progress):
         response = remote.post(
-            "heartbeat", {**credentials, "checkpoint": checkpoint, "stats": progress}
+            "heartbeat",
+            {**credentials, **capabilities(), "checkpoint": checkpoint, "stats": progress},
         )
         Path("/tmp/collector-progress").write_text(str(time.time()))
         if response.get("stop"):
@@ -374,14 +346,13 @@ def process(remote, job, directory, settings, client_factory=build_client):
                     "batches",
                     {
                         **credentials,
+                        "policy_version": POLICY_VERSION,
                         "key": key,
                         "digest": digest,
                         "bundle": base64.b64encode(content).decode(),
                     },
                 )
-                store.connection.execute(
-                    "UPDATE outbox SET content=NULL WHERE id=?", (key,)
-                )
+                store.connection.execute("UPDATE outbox SET content=NULL WHERE id=?", (key,))
                 store.connection.commit()
 
         def emit(paths):
@@ -395,14 +366,29 @@ def process(remote, job, directory, settings, client_factory=build_client):
                         key,
                         content,
                         digest,
-                        json.loads(
-                            zipfile.ZipFile(io.BytesIO(content)).read("manifest.json")
-                        )["expires_at"],
+                        json.loads(zipfile.ZipFile(io.BytesIO(content)).read("manifest.json"))[
+                            "expires_at"
+                        ],
                     ),
                 )
             store.connection.commit()
             flush()
+            # 이번에 만든 전송용 ZIP은 성공 응답을 받은 뒤 제거한다.
+            for path in paths:
+                target = Path(path).resolve()
+                if target.is_relative_to(store.directory):
+                    target.unlink(missing_ok=True)
+                    store.connection.execute("DELETE FROM exports WHERE path=?", (str(target),))
+            store.connection.commit()
 
+        if job["kind"] == "research" and checkpoint:
+            try:
+                checkpoint_run = store.get_run(checkpoint["run_id"])
+            except ValueError:
+                checkpoint_run = None
+            if checkpoint_run and checkpoint_run.get("policy_version") != POLICY_VERSION:
+                remote.post("finish", {**credentials, "status": "FAILED", "reason": "policy_changed"})
+                return
         flush()
         budget = Budget(heartbeat)
         researcher = CompanyResearch(
@@ -410,8 +396,7 @@ def process(remote, job, directory, settings, client_factory=build_client):
             os.getenv("NAVER_SEARCH_CLIENT_SECRET", ""),
             os.getenv("RESEARCH_BROWSER", "false").lower() == "true",
             provider=os.getenv("NAVER_SEARCH_PROVIDER", "developers"),
-            search_approved=os.getenv("NAVER_SEARCH_APPROVED", "false").lower()
-            == "true",
+            search_approved=os.getenv("NAVER_SEARCH_APPROVED", "false").lower() == "true",
             before_api=lambda: budget.before("naver", {}),
             deadline=budget.deadline,
         )
@@ -437,9 +422,7 @@ def process(remote, job, directory, settings, client_factory=build_client):
                 candidates, proposed, logos = [], [], {}
                 for row in payload["suggestions"]:
                     budget.check()
-                    result, logo = researcher.investigate(
-                        row["suggestion"], row["website"]
-                    )
+                    result, logo = researcher.investigate(row["suggestion"], row["website"])
                     candidates.append(row["candidate"])
                     proposed.append(result)
                     if logo:
@@ -478,9 +461,7 @@ def purge(directory):
                 store.connection.execute(
                     "CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, content BLOB, digest TEXT, expires_at TEXT)"
                 )
-                store.connection.execute(
-                    "DELETE FROM outbox WHERE expires_at<=?", (stamp(),)
-                )
+                store.connection.execute("DELETE FROM outbox WHERE expires_at<=?", (stamp(),))
                 store.connection.commit()
         except RuntimeError:
             pass
@@ -490,9 +471,7 @@ def purge(directory):
 
 def main():
     settings = config.load_settings()
-    remote = Remote(
-        os.getenv("RESEARCH_API_ORIGIN", ""), os.getenv("RESEARCH_API_TOKEN", "")
-    )
+    remote = Remote(os.getenv("RESEARCH_API_ORIGIN", ""), os.getenv("RESEARCH_API_TOKEN", ""))
     directory = os.getenv("RESEARCH_DATA_DIR", "/state")
     purged = 0
     while True:
@@ -501,7 +480,7 @@ def main():
             if time.monotonic() - purged >= 3600:
                 purge(directory)
                 purged = time.monotonic()
-            job = remote.post("claim", {})
+            job = remote.post("claim", capabilities())
             Path("/tmp/collector-progress").write_text(str(time.time()))
             if job:
                 process(remote, job, directory, settings)

@@ -55,6 +55,7 @@ services:
     env_file:
       - path: ${ADVERTISER_COLLECTOR_ENV_FILE:-/etc/porturun/advertiser-collector.env}
         required: false
+    # 전용 승인 설정/판정 버전만 내부 API로 보고한다. 서비스 DB 환경은 공유하지 않는다.
     environment:
       RESEARCH_API_ORIGIN: http://${BACKEND_HOST}:8000
       RESEARCH_DATA_DIR: /state

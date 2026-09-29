@@ -13,7 +13,7 @@ from config.admin_test_utils import force_admin_login
 from matching.models import AdvertisingCandidate, CompanyAdvertisingEvidence, CompanyDirectoryEntry
 
 from .bundles import import_bundle, read_bundle
-from .collection import claim, control_job, start_job
+from .collection import claim, control_job, report_capabilities, start_job
 from .models import BrandSuggestion, CollectionBatch, CollectionJob
 from .services import review_brand
 from .tests import FIRST, ResearchTests, bundle_bytes
@@ -25,11 +25,15 @@ TOKEN = "synthetic-research-token-0123456789abcdef"
 class CollectionTests(TestCase):
     def setUp(self):
         ResearchTests.setUp(self)
+        report_capabilities({"policy_version": 2, "extraction_approved": True})
         self.machine = Client(enforce_csrf_checks=True)
         self.admin = Client(enforce_csrf_checks=True)
         force_admin_login(self.admin, self.operator)
 
     def post(self, operation, body=None, token=TOKEN):
+        body = body or {}
+        if operation in {"claim", "heartbeat"}:
+            body = {"policy_version": 2, "extraction_approved": True, **body}
         return self.machine.post(
             "/internal/advertiser-research/v1/" + operation + "/",
             json.dumps(body or {}),
@@ -43,11 +47,12 @@ class CollectionTests(TestCase):
         return job, {"job_id": owned["id"], "lease_token": owned["lease_token"]}
 
     def batch(self, credentials, raw=None, key=None):
-        raw = raw or bundle_bytes(brands=1)
+        raw = raw or bundle_bytes(brands=1, strict=True)
         return self.post(
             "batches",
             {
                 **credentials,
+                "policy_version": 2,
                 "key": str(key or uuid.uuid4()),
                 "digest": hashlib.sha256(raw).hexdigest(),
                 "bundle": base64.b64encode(raw).decode(),
@@ -83,7 +88,7 @@ class CollectionTests(TestCase):
 
     def test_batch_retry_has_one_receipt_and_preserves_review(self):
         _, credentials = self.active()
-        raw, key = bundle_bytes(brands=1), uuid.uuid4()
+        raw, key = bundle_bytes(brands=1, strict=True), uuid.uuid4()
         self.assertEqual(self.batch(credentials, raw, key).status_code, 200)
         review_brand(self.operator, FIRST, self.confirm_values())
         self.assertEqual(self.batch(credentials, raw, key).status_code, 200)
@@ -91,7 +96,7 @@ class CollectionTests(TestCase):
         self.assertEqual(BrandSuggestion.objects.get(pk=FIRST).status, "CONFIRMED")
         self.assertEqual(
             self.batch(
-                credentials, bundle_bytes(description="원문 변경", brands=1), key
+                credentials, bundle_bytes(description="원문 변경", brands=1, strict=True), key
             ).status_code,
             409,
         )
@@ -102,7 +107,7 @@ class CollectionTests(TestCase):
             import io
             import zipfile
 
-            raw = bundle_bytes(brands=1)
+            raw = bundle_bytes(brands=1, strict=True)
             content = read_bundle(raw)
             content["suggestions"][0]["status"] = "CONFIRMED"
             # Public ingestion validation rejects the state before service registration.
@@ -245,12 +250,18 @@ class CollectionTests(TestCase):
         url = reverse("admin:advertiser_research_brandsuggestion_add")
         self.admin.get(url)
         from django.conf import settings
+
         token = self.admin.cookies[settings.ADMIN_CSRF_COOKIE_NAME].value
-        response = self.admin.post(url, {
-            "csrfmiddlewaretoken": token,
-            "candidate": str(BrandSuggestion.objects.get(pk=FIRST).candidate_id),
-            "brand": "수동 입력 광고주", "status": "NEEDS_COMPANY", "kind": "UNKNOWN",
-        })
+        response = self.admin.post(
+            url,
+            {
+                "csrfmiddlewaretoken": token,
+                "candidate": str(BrandSuggestion.objects.get(pk=FIRST).candidate_id),
+                "brand": "수동 입력 광고주",
+                "status": "NEEDS_COMPANY",
+                "kind": "UNKNOWN",
+            },
+        )
         self.assertEqual(response.status_code, 302)
         row = BrandSuggestion.objects.get(brand="수동 입력 광고주")
         self.assertEqual(row.revision, 1)
@@ -261,3 +272,68 @@ class CollectionTests(TestCase):
         response = self.post("heartbeat", {**owned, "checkpoint": {"run_id": 123}})
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json(), {"error": "invalid_or_expired"})
+
+    def test_unapproved_stale_or_old_worker_blocks_start_and_resume(self):
+        from .collection import collector_readiness
+        from .models import CollectorState
+
+        for values in (
+            {"extraction_approved": False},
+            {"policy_version": 1},
+            {"seen_at": timezone.now() - timedelta(seconds=241)},
+        ):
+            CollectorState.objects.filter(pk=1).update(
+                policy_version=2,
+                extraction_approved=True,
+                seen_at=timezone.now(),
+                **{
+                    key: value
+                    for key, value in values.items()
+                    if key not in {"policy_version", "extraction_approved", "seen_at"}
+                },
+            )
+            CollectorState.objects.filter(pk=1).update(**values)
+            self.assertFalse(collector_readiness()[0])
+            with self.assertRaises(ValidationError):
+                start_job(self.operator)
+        old = CollectionJob.objects.create(
+            requested_by=self.operator,
+            active_key=None,
+            status="PARTIAL",
+            options={"days": 30, "terms": ["식품"]},
+        )
+        with self.assertRaisesMessage(ValidationError, "이전 수집 기준"):
+            control_job(self.operator, old.pk, "resume")
+
+    def test_rejects_old_batch_or_affiliate_even_with_paid_proposal(self):
+        _, credentials = self.active()
+        self.assertEqual(
+            self.post("batches", {**credentials, "policy_version": 1}).status_code, 409
+        )
+        raw = bundle_bytes(description="쿠팡파트너스 수수료", brands=1, strict=True)
+        self.assertEqual(self.batch(credentials, raw).status_code, 409)
+        self.assertFalse(AdvertisingCandidate.objects.exists())
+
+    def test_mismatched_disclosure_location_is_rejected(self):
+        job, _ = self.active()
+        data = read_bundle(bundle_bytes(brands=1, strict=True))
+        data["suggestions"][0]["evidence"]["source_field"] = "title"
+        with self.assertRaises(ValidationError):
+            import_bundle(self.operator, data, automatic=True, collection_job=job)
+        self.assertFalse(AdvertisingCandidate.objects.exists())
+
+    def test_readiness_claim_without_current_capabilities_rejected(self):
+        response = self.machine.post(
+            "/internal/advertiser-research/v1/claim/",
+            "{}",
+            content_type="application/json",
+            HTTP_AUTHORIZATION="Bearer " + TOKEN,
+        )
+        self.assertEqual(response.status_code, 409)
+
+    def test_workspace_shows_title_channel_and_disclosure(self):
+        import_bundle(self.operator, read_bundle(bundle_bytes(brands=1, strict=True)))
+        page = self.admin.get(reverse("admin:advertiser_discovery"))
+        self.assertContains(page, "게임 리뷰")
+        self.assertContains(page, "크리에이터")
+        self.assertContains(page, "브랜드A의 유료광고 포함")

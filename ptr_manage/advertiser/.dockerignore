@@ -12,3 +12,5 @@ application_default_credentials.json
 !research_terms.json
 research-data
 channels.txt
+
+!tests/ppl_samples.json

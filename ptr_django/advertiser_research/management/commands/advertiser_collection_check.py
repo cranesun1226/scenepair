@@ -7,6 +7,11 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--enabled", action="store_true")
+        parser.add_argument("--policy", action="store_true")
 
     def handle(self, *args, **options):
+        if options["policy"]:
+            from advertiser_research.ppl_policy import POLICY_VERSION
+            self.stdout.write(str(POLICY_VERSION))
+            return
         self.stdout.write(("enabled" if settings.ADVERTISER_RESEARCH_ENABLED else "disabled") if options["enabled"] else "advertiser-research-v1")
