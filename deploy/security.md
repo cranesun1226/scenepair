@@ -76,4 +76,3 @@ python3 deploy/ops/access.py /안전한/경로/access.json /안전한/새/경로
 운영자는 별도 사용자로 MFA 로그인한 뒤 콘솔의 **역할 전환**에서 필요한 역할을 선택한다. MFA 인증이 오래됐으면 사용자로 다시 로그인한다. 서울 CloudShell도 선택한 역할의 제한된 임시 권한으로 사용하며, 루트 세션의 인증 파일을 복사하지 않는다. 계정 비용 조회가 필요한 경우에만 별도 승인으로 Billing의 IAM 콘솔 접근 설정을 확인한다.
 
 AWS Organizations가 없는 계정은 Free Tier 적용 상태와 크레딧 영향을 확인한 뒤 조직용 IAM Identity Center 도입을 결정한다. 운영자 역할을 만들기 위해 새 조직을 자동 생성하지 않는다.
-
