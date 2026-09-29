@@ -135,15 +135,15 @@ def start_jobs(store, run, terms):
     index = 0
     while until > since:
         beginning = max(since, until - timedelta(days=30))
-        for term in terms:
-            for mode in ["paid", "유료광고", "협찬"]:
+        for mode in ["유료광고", "paid sponsorship"]:
+            for term in terms:
                 store.save_job(
                     run["id"],
                     {
                         "key": f"search:{index}",
                         "stage": "search",
-                        "query": term if mode == "paid" else term + " " + mode,
-                        "paid": mode == "paid",
+                        "query": term + " " + mode,
+                        "paid": False,
                         "since": beginning.isoformat(),
                         "until": until.isoformat(),
                         "done": False,
@@ -154,6 +154,11 @@ def start_jobs(store, run, terms):
 
 
 def perform(store, run, client, researcher, budget=80, extraction=False):
+    if not extraction:
+        raise ValueError("유료 PPL 고지 자동 판정이 미승인 상태입니다.")
+    from ppl_policy import POLICY_VERSION
+    if run.get("policy_version") != POLICY_VERSION:
+        raise ValueError("이전 수집 기준의 작업입니다. 새 수집을 시작해 주세요.")
     search_budget = [budget]
     fatal = False
     # 기존 API 사본과 재개 중 만료된 ID도 다시 조회해 삭제·비공개·설명 변경을 전달한다.
@@ -209,7 +214,6 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
                     "part": "snippet",
                     "type": "video",
                     "q": job["query"],
-                    "regionCode": "KR",
                     "relevanceLanguage": "ko",
                     "order": "date",
                     "publishedAfter": job["since"],
@@ -307,18 +311,6 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
                 store.save_video(record)
                 if record["video_id"] not in run["video_ids"]:
                     run["video_ids"].append(record["video_id"])
-                channel = record.get("channel_id")
-                if channel and channel not in run["channels"]:
-                    run["channels"].append(channel)
-                    store.save_job(
-                        run["id"],
-                        {
-                            "key": "channel:" + channel,
-                            "stage": "channel",
-                            "channel_id": channel,
-                            "done": False,
-                        },
-                    )
             token = response.get("nextPageToken")
             # uploads는 최신순이다. 날짜 미확인 항목이 있으면 조기에 종료하지 않는다.
             older = (
@@ -511,21 +503,6 @@ def main(args, settings):
                                 "done": False,
                             },
                         )
-                # 한 번 발견한 채널은 이후 증분 수집에도 유지한다.
-                for row in store.connection.execute("SELECT payload FROM runs"):
-                    for channel in json.loads(row[0]).get("channels", []):
-                        if channel not in run["channels"]:
-                            run["channels"].append(channel)
-                            store.save_job(
-                                run["id"],
-                                {
-                                    "key": "channel:" + channel,
-                                    "stage": "channel",
-                                    "channel_id": channel,
-                                    "done": False,
-                                },
-                            )
-                store.save_run(run)
             path = perform(
                 store,
                 run,

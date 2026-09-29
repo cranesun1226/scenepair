@@ -70,7 +70,9 @@ class Store:
         self.connection.commit()
 
     def new_run(self, since, until, output):
+        from ppl_policy import POLICY_VERSION
         run = {
+            "policy_version": POLICY_VERSION,
             "id": str(uuid.uuid4()),
             "since": since.isoformat(),
             "until": until.isoformat(),
@@ -108,6 +110,10 @@ class Store:
                 record["fetched_at"],
             ),
         )
+        self.connection.commit()
+
+    def forget_video(self, video_id):
+        self.connection.execute("DELETE FROM videos WHERE id=?", (video_id,))
         self.connection.commit()
 
     def video(self, video_id):

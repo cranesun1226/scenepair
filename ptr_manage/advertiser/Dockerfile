@@ -9,7 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY --from=ghcr.io/astral-sh/uv:0.10.9 /uv /uvx /bin/
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN useradd --create-home app && chown app:app /app
+RUN useradd --create-home app && mkdir /state && chown app:app /app /state
 
 FROM base AS test
 RUN uv sync --frozen

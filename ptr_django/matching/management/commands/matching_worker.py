@@ -2,6 +2,8 @@
 
 import time
 
+from django.core.cache import cache
+from django.core.management import call_command
 from django.core.management.base import BaseCommand
 
 from accounts.admin_alerts import dispatch_security_alerts
@@ -15,6 +17,15 @@ from matching.services import (
 from matching.slack import dispatch_slack_alerts
 
 
+def expire_research_records():
+    if cache.add("advertiser-research-expiration", True, timeout=3600):
+        try:
+            call_command("expire_advertiser_research", verbosity=0)
+        except Exception:
+            cache.delete("advertiser-research-expiration")
+            raise
+
+
 class Command(BaseCommand):
     help = "매칭 알림 발송·제안 만료·인증자료 보관 기간·공개 성과 집계를 처리한다"
 
@@ -24,6 +35,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         while True:
             housekeeping()
+            expire_research_records()
             dispatch_notifications()
             dispatch_slack_alerts()
             dispatch_security_alerts()

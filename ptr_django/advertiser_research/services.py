@@ -29,6 +29,8 @@ def review_brand(actor, suggestion_id, values, new_company=None):
     )
     candidate = AdvertisingCandidate.objects.select_for_update().get(pk=candidate_id)
     suggestion = BrandSuggestion.objects.select_for_update().get(pk=suggestion_id)
+    if "expected_revision" in values and suggestion.revision != values["expected_revision"]:
+        raise ValidationError("다른 검수 결과가 저장되었습니다. 화면을 새로 열어 확인해 주세요.")
     previous_company_id = suggestion.company_id
     for key in [
         "brand",
@@ -44,6 +46,8 @@ def review_brand(actor, suggestion_id, values, new_company=None):
         "legal_name",
         "business_contact",
         "company_products",
+        "company_verified_source",
+        "company_verified_excerpt",
     ]:
         if key in values:
             setattr(suggestion, key, values[key])
@@ -56,6 +60,20 @@ def review_brand(actor, suggestion_id, values, new_company=None):
         )
         suggestion.logo_usage_confirmed = bool(values.get("logo_usage_confirmed"))
     if suggestion.status == "CONFIRMED":
+        from .bundles import research_url
+
+        if suggestion.kind != BrandSuggestion.Kind.PAID:
+            raise ValidationError("유료 협찬 관계를 확인한 광고주만 확정할 수 있습니다.")
+        if (
+            not suggestion.company_verified_source
+            or not suggestion.company_verified_excerpt.strip()
+        ):
+            raise ValidationError("기업 확인 공식 출처와 기업 실체 확인 내용을 입력해 주세요.")
+        suggestion.company_verified_source = research_url(suggestion.company_verified_source)
+        target = new_company or suggestion.company
+        if not target or not target.website:
+            raise ValidationError("확정 기업의 공식 사이트를 확인해 주세요.")
+        research_url(target.website)
         if new_company:
             new_company.created_by = new_company.updated_by = actor
             new_company.full_clean()
@@ -127,6 +145,7 @@ def review_brand(actor, suggestion_id, values, new_company=None):
         suggestion.recheck_required = False
     else:
         suggestion.reviewed_by, suggestion.reviewed_at = actor, timezone.now()
+    suggestion.revision += 1
     suggestion.full_clean()
     suggestion.save()
     if previous_company_id and (

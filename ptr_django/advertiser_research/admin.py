@@ -13,16 +13,22 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
-from config.admin_mixins import ProtectedAdmin
+from config.admin_mixins import ProtectedAdmin, ReadOnlyAdmin
 from matching.directory_services import require_directory_manager
 from matching.models import CompanyDirectoryEntry
 
 from .bundles import import_bundle, read_bundle
-from .models import BrandSuggestion
+from .models import BrandSuggestion, CollectionJob
 from .services import review_brand
 
 
 class ReviewForm(forms.ModelForm):
+    expected_revision = forms.IntegerField(widget=forms.HiddenInput, required=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["expected_revision"].initial = self.instance.revision
+
     new_name = forms.CharField(label="새 기업 초안 이름", max_length=120, required=False)
     new_website = forms.URLField(label="새 기업 공식 사이트", max_length=1000, required=False)
     apply_company_details = forms.BooleanField(
@@ -49,10 +55,18 @@ class ReviewForm(forms.ModelForm):
             "legal_name",
             "business_contact",
             "company_products",
+            "company_verified_source",
+            "company_verified_excerpt",
         ]
 
     def clean(self):
         data = super().clean()
+        if (
+            not self.instance._state.adding
+            and self.is_bound
+            and data.get("expected_revision") is None
+        ):
+            raise ValidationError("검수 화면을 새로 열어 주세요.")
         if data.get("company") and data.get("new_name"):
             raise ValidationError("기존 기업 또는 새 기업 중 하나를 선택해 주세요.")
         if data.get("new_name"):
@@ -72,6 +86,21 @@ class ReviewForm(forms.ModelForm):
                 or not data.get("brand", "").strip()
             ):
                 raise ValidationError("확정 기업·브랜드·사람이 확인한 근거를 입력해 주세요.")
+        if data.get("status") == "CONFIRMED":
+            from .bundles import research_url
+
+            target = data.get("company") or data.get("new_entry")
+            if data.get("kind") != "PAID":
+                raise ValidationError("유료 협찬 관계를 확인한 광고주만 확정할 수 있습니다.")
+            if not target or not target.website:
+                raise ValidationError("확정 기업의 공식 사이트를 확인해 주세요.")
+            if (
+                not data.get("company_verified_source")
+                or not data.get("company_verified_excerpt", "").strip()
+            ):
+                raise ValidationError("기업 확인 공식 출처와 기업 실체 확인 내용을 입력해 주세요.")
+            research_url(target.website)
+            research_url(data["company_verified_source"])
         if data.get("status") == "IGNORED" and not data.get("review_note", "").strip():
             raise ValidationError("제외 사유를 입력해 주세요.")
         if data.get("timestamp_seconds") is not None and data["timestamp_seconds"] > 7 * 24 * 3600:
@@ -147,6 +176,9 @@ class BrandSuggestionAdmin(ProtectedAdmin):
         "legal_name",
         "business_contact",
         "company_products",
+        "company_verified_source",
+        "company_verified_excerpt",
+        "expected_revision",
         "apply_company_details",
         "review_note",
         "recheck_required",
@@ -274,6 +306,13 @@ class BrandSuggestionAdmin(ProtectedAdmin):
             or "일치 후보 없음"
         )
 
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        try:
+            return super().changeform_view(request, object_id, form_url, extra_context)
+        except ValidationError as exc:
+            self.message_user(request, " ".join(exc.messages), messages.ERROR)
+            return HttpResponseRedirect(request.path)
+
     @transaction.atomic
     def save_model(self, request, obj, form, change):
         require_directory_manager(request.user)
@@ -282,13 +321,21 @@ class BrandSuggestionAdmin(ProtectedAdmin):
             # 새 수동 후보도 기존 영상 검수 흐름으로 처리한다.
             obj.status = "NEW"
             obj.save()
+        values = dict(form.cleaned_data)
+        if not change:
+            values["expected_revision"] = obj.revision
         reviewed = review_brand(
-            request.user, obj.pk, form.cleaned_data, form.cleaned_data.get("new_entry")
+            request.user, obj.pk, values, form.cleaned_data.get("new_entry")
         )
         obj.__dict__.update(reviewed.__dict__)
 
     def get_urls(self):
+        from .workspace import workspace_view
+
         return [
+            path(
+                "discover/", self.admin_site.admin_view(workspace_view), name="advertiser_discovery"
+            ),
             path(
                 "import/",
                 self.admin_site.admin_view(self.import_view),
@@ -430,7 +477,15 @@ class BrandSuggestionAdmin(ProtectedAdmin):
             content_type="application/json",
         )
         from accounts.admin_security import audit
+
         audit("record_exported", request=request, resource=self.model._meta.label_lower)
         response["Content-Disposition"] = 'attachment; filename="advertiser-enrichment.json"'
         response["Cache-Control"] = "private, no-store"
         return response
+
+
+@admin.register(CollectionJob)
+class CollectionJobAdmin(ReadOnlyAdmin):
+    list_display = ["id", "kind", "status", "requested_by", "created_at", "updated_at"]
+    list_filter = ["status", "kind"]
+    exclude = ["lease_token"]

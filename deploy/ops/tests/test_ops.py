@@ -398,3 +398,28 @@ class AdminSecurityMonitorTests(unittest.TestCase):
         self.assertIn("admin_security_setup_incomplete", result)
         self.assertIn("admin_security_alerts_unconfigured", result)
         self.assertIn("admin_security_alert_delivery_failed", result)
+
+
+class RestoreReadinessTests(unittest.TestCase):
+    def test_socket_only_initialization_cannot_start_restore(self):
+        polls, tcp_ready = [], [False]
+        def probe(args, **kwargs):
+            if "pg_isready" in args:
+                polls.append(args)
+                # During init a socket is ready, but the final TCP server is not.
+                if "-h" not in args:
+                    return subprocess.CompletedProcess(args, 0)
+                if len(polls) == 1:
+                    return subprocess.CompletedProcess(args, 1)
+                tcp_ready[0] = True
+            return subprocess.CompletedProcess(args, 0)
+        def command(*args, **kwargs):
+            if "createuser" in args:
+                self.assertTrue(tcp_ready[0], "restore started during temporary initialization")
+            return b"1"
+        with tempfile.TemporaryDirectory() as directory:
+            dump = Path(directory) / "database.dump"
+            dump.write_bytes(b"synthetic-dump")
+            with patch("host.run", side_effect=command), patch("host.subprocess.run", side_effect=probe), patch("host.time.sleep"):
+                host.restore_check(dump)
+        self.assertEqual(len(polls), 2)

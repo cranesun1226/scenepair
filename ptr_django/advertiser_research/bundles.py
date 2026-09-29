@@ -22,6 +22,7 @@ from matching.logos import normalize_logo
 from matching.models import AdvertisingCandidate, OperationLog
 
 from .models import BrandSuggestion, EvidenceContext, VideoSnapshot
+from .ppl_policy import POLICY_VERSION, classify
 
 
 def invalid():
@@ -213,7 +214,7 @@ def read_bundle(content):
 
 
 @transaction.atomic
-def import_bundle(actor, data):
+def import_bundle(actor, data, *, automatic=False, collection_job=None):
     require_directory_manager(actor)
     if (
         not actor.has_perm("matching.add_advertisingcandidate")
@@ -225,10 +226,74 @@ def import_bundle(actor, data):
         raise PermissionDenied
     if datetime.fromisoformat(data["manifest"]["expires_at"]) <= timezone.now():
         raise invalid()
+    if automatic:
+        if not collection_job:
+            raise invalid()
+        if collection_job.kind == "research":
+            if collection_job.options.get("policy_version") != POLICY_VERSION:
+                raise invalid()
+            for row in data["candidates"]:
+                decision = classify(row)
+                proofs = decision["disclosures"]
+                related = [
+                    item for item in data["suggestions"] if item["video_id"] == row["video_id"]
+                ]
+                if not decision["allowed"]:
+                    if row.get("refresh_only") is not True or related:
+                        raise invalid()
+                    continue
+                if not related:
+                    raise invalid()
+                for item in related:
+                    evidence = item.get("evidence", {})
+                    if (
+                        item["kind"] != "PAID"
+                        or evidence.get("policy_version") != POLICY_VERSION
+                        or not any(
+                            item["brand"] == proof["brand"]
+                            and all(
+                                evidence.get(key) == proof[key]
+                                for key in ("excerpt", "offset", "source_field")
+                            )
+                            for proof in proofs
+                        )
+                    ):
+                        raise invalid()
+        else:
+            selected = BrandSuggestion.objects.get(pk=collection_job.options["suggestion_id"])
+            if any(
+                row["video_id"] != selected.candidate.video_id for row in data["candidates"]
+            ) or any(row["id"] != str(selected.pk) for row in data["suggestions"]):
+                raise invalid()
     counts = {"created": 0, "updated": 0, "preserved": 0}
     candidates = {}
     skipped = set()
+    fetched_by_id = {row["video_id"]: parsed_time(row["fetched_at"]) for row in data["candidates"]}
     for row in sorted(data["candidates"], key=lambda row: row["video_id"]):
+        if automatic and collection_job.kind == "research" and not classify(row)["allowed"]:
+            from .cleanup import candidate_protected
+
+            existing = (
+                AdvertisingCandidate.objects.select_for_update()
+                .filter(video_id=row["video_id"])
+                .first()
+            )
+            if existing:
+                snapshot = getattr(existing, "research_snapshot", None)
+                if snapshot and snapshot.fetched_at > parsed_time(row["fetched_at"]):
+                    skipped.add(row["video_id"])
+                    counts["preserved"] += 1
+                    continue
+            if not existing or not candidate_protected(existing):
+                if (
+                    existing
+                    and getattr(existing, "research_snapshot", None)
+                    and existing.research_snapshot.automatic_created
+                ):
+                    existing.delete()
+                skipped.add(row["video_id"])
+                counts["preserved"] += 1
+                continue
         candidate, created = AdvertisingCandidate.objects.get_or_create(
             video_id=row["video_id"], defaults={"url": row["url"], "imported_by": actor}
         )
@@ -260,16 +325,26 @@ def import_bundle(actor, data):
                 "available": row["available"],
                 "payload": row,
                 "changed": changed or bool(prior and prior.changed),
+                "automatic_created": (created and automatic)
+                or bool(automatic and prior and prior.automatic_created),
+                "collection_job": collection_job if automatic else None,
             },
         )
-        candidate.title = row.get("title", "")
-        candidate.channel_name = row.get("channel_name", "")
-        candidate.published_on = row.get("published_on") or None
+        for field in ("title", "channel_name", "published_on"):
+            actual = getattr(candidate, field)
+            actual = actual.isoformat() if field == "published_on" and actual else actual or ""
+            prior_value = (prior.payload.get(field) or "") if prior else ""
+            if automatic and not created and actual != prior_value:
+                continue
+            setattr(candidate, field, row.get(field) or (None if field == "published_on" else ""))
         candidate.collected_at = fetched
         candidate.full_clean()
         candidate.save()
         if changed or not row["available"]:
-            candidate.brand_suggestions.filter(status="CONFIRMED").update(recheck_required=True)
+            from django.db.models import F
+
+            candidate.brand_suggestions.update(revision=F("revision") + 1)
+            candidate.brand_suggestions.exclude(status="IGNORED").filter(reviewed_at__isnull=False).update(recheck_required=True)
             candidate.evidence.update(title="", channel_name="", published_on=None)
             if not row["available"]:
                 candidate.title, candidate.channel_name, candidate.published_on = "", "", None
@@ -294,11 +369,15 @@ def import_bundle(actor, data):
         candidate = candidates[row["video_id"]]
         fetched = candidate.research_snapshot.fetched_at
         existing = BrandSuggestion.objects.filter(pk=row["id"]).first()
+        if not existing:
+            existing = (
+                BrandSuggestion.objects.filter(candidate=candidate, brand__iexact=row["brand"])
+                .order_by("pk")
+                .first()
+            )
         if existing and existing.candidate_id != candidate.pk:
             raise invalid()
-        if existing and existing.fetched_at > parsed_time(
-            next(r["fetched_at"] for r in data["candidates"] if r["video_id"] == row["video_id"])
-        ):
+        if existing and existing.fetched_at > fetched_by_id[row["video_id"]]:
             continue
         logo_name = row.get("logo", {}).get("file")
         values = {
@@ -312,12 +391,14 @@ def import_bundle(actor, data):
             values.update(logo=data["logos"].get(logo_name), logo_source=row.get("logo", {}))
             values.update(brand=row["brand"], status=row["status"], kind=row["kind"])
         suggestion, created = BrandSuggestion.objects.update_or_create(
-            pk=row["id"], defaults=values
+            pk=existing.pk if existing else row["id"], defaults=values
         )
         if created:
             candidate.status = "NEW"
             candidate.save(update_fields=["status"])
     OperationLog.objects.create(
-        actor=actor, action=f"광고주 조사 묶음 가져오기: {counts['created']}건"
+        actor=actor,
+        action=("광고주 수집 결과 자동 등록" if automatic else "광고주 조사 묶음 가져오기")
+        + f": {counts['created']}건",
     )
     return counts
