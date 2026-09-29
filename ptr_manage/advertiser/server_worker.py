@@ -143,6 +143,7 @@ class LimitedClient:
 def collect(store, run, client, researcher, budget, emit, extraction=False):
     """페이지별 작업을 순환하며 완료 페이지를 즉시 전달한다."""
     run["complete"] = False
+    candidates, proposed, logos = [], [], {}
     try:
         while True:
             jobs = [job for job in store.jobs(run["id"]) if not job.get("done")]
@@ -153,12 +154,16 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
                 return "COMPLETE", ""
             stage = "channel" if run.get("last_stage") == "search" else "search"
             choices = [row for row in jobs if row["stage"] == stage] or jobs
-            job = min(choices, key=lambda row: (
-                row.get("turn", 0),
-                int(row["key"].split(":")[1]) if row["stage"] == "search" else 0,
-                row["key"],
-            ))
+            job = min(
+                choices,
+                key=lambda row: (
+                    row.get("turn", 0),
+                    int(row["key"].split(":")[1]) if row["stage"] == "search" else 0,
+                    row["key"],
+                ),
+            )
             run["last_stage"] = job["stage"]
+            candidates, proposed, logos = [], [], {}
             budget.check()
             if job.get("pending_ids") is None:
                 if job["stage"] == "search":
@@ -215,11 +220,15 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
                 )
                 job["pending_token"] = response.get("nextPageToken")
                 store.save_job(run["id"], job)
-            records = (
-                details(client, job["pending_ids"], [job["key"]])
-                if job["pending_ids"]
-                else []
-            )
+            records, missing = [], []
+            for video_id in job["pending_ids"]:
+                cached = store.video(video_id)
+                if cached:
+                    records.append(cached)
+                else:
+                    missing.append(video_id)
+            if missing:
+                records.extend(details(client, missing, [job["key"]]))
             candidates, proposed, logos, dated = [], [], {}, []
             for record in records:
                 if record.get("published_at"):
@@ -237,7 +246,11 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
                         continue
                 old = store.video(record["video_id"])
                 record["discovery"] = sorted(
-                    set(record["discovery"] + (old or {}).get("discovery", []))
+                    set(
+                        record["discovery"]
+                        + [job["key"]]
+                        + (old or {}).get("discovery", [])
+                    )
                 )
                 record["discovery_details"] = [
                     {
@@ -263,9 +276,18 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
                     store.save_video(record)
                     candidates.append(record)
                     for suggestion in detected:
+                        # Preserve discovered brands even when supplementary research hits a limit.
+                        proposed.append(suggestion)
                         budget.check()
-                        result, logo = researcher.investigate(suggestion)
-                        proposed.append(result)
+                        fingerprint = hashlib.sha256(
+                            json.dumps(suggestion, sort_keys=True).encode()
+                        ).hexdigest()
+                        cached = store.proposal(suggestion["id"], fingerprint)
+                        result, logo = cached or researcher.investigate(suggestion)
+                        store.save_proposal(
+                            result, fingerprint, logo, record["fetched_at"]
+                        )
+                        proposed[-1] = result
                         if logo:
                             logos[result["logo"]["file"]] = logo
                 channel = record.get("channel_id")
@@ -303,8 +325,12 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
             store.save_job(run["id"], job)
             store.save_run(run)
     except Stopped:
+        if candidates:
+            emit(export_bundle(store, run, candidates, proposed, logos))
         return "STOPPED", "operator_stopped"
     except APIError as exc:
+        if candidates:
+            emit(export_bundle(store, run, candidates, proposed, logos))
         return (
             "PARTIAL"
             if exc.reason
@@ -482,8 +508,15 @@ def main():
         except Exception as exc:
             if job and (not isinstance(exc, RemoteFailure) or exc.status is not None):
                 try:
-                    remote.post("finish", {"job_id": job["id"], "lease_token": job["lease_token"],
-                        "status": "FAILED", "reason": "worker_error"})
+                    remote.post(
+                        "finish",
+                        {
+                            "job_id": job["id"],
+                            "lease_token": job["lease_token"],
+                            "status": "FAILED",
+                            "reason": "worker_error",
+                        },
+                    )
                 except RemoteFailure:
                     pass
             # API 오류 객체·URL·인증값·영상 제목을 출력하지 않는다. 점유 만료 후 재개한다.
