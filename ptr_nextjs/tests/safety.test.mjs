@@ -89,7 +89,7 @@ test("보수는 브라우저가 원 단위로 정확하게 표현할 수 있는 
 
 
 test("광고주 신청은 필수 전화번호와 유효한 사이트를 필드별로 검증한다", () => {
-  const valid = { name: "광고주", representative: "담당자", website: "https://example.com", contact_phone: "010-1234-5678" };
+  const valid = { name: "광고주", representative: "담당자", website: "https://example.com", contact_phone: "010-1234-5678", registration_number: "6223301831", registered_representative: "등록상 대표자" };
   assert.deepEqual(applicationErrors(valid), {});
   assert.equal(Object.keys(applicationErrors({ ...valid, contact_phone: "" }))[0], "contact_phone");
   assert.ok(applicationErrors({ ...valid, contact_phone: "abc", website: "javascript:alert(1)" }).website);

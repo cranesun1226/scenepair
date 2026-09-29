@@ -90,6 +90,8 @@ test("payment retry reuses the saved order and cancellation leaves credits uncha
   await page.goto(`${businessUrl}/?tab=credits`);
   await page.getByRole("button", { name: "충전", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "크레딧 충전" });
+  await expect(dialog.getByRole("button", { name: "결제 수단 선택" })).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /상품 예시와 비용/ }).check();
   await dialog.getByRole("button", { name: "결제 수단 선택" }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
   await dialog.getByRole("button", { name: "결제 수단 선택" }).click();
@@ -132,25 +134,35 @@ test("approval revoked in Admin preserves access to existing credits and disable
   test.skip(process.env.QA_CREDIT_UI !== "1", "독립 과금 테스트 DB에서만 실행합니다.");
   await businessLogin(page);
   const session = await (await page.request.get(`${businessUrl}/api/business/auth/me/`)).json();
+  const legal = await (await page.request.get(`${businessUrl}/api/legal/`)).json();
   const saved = await page.request.post(`${businessUrl}/api/business/credits/orders/`, {
     headers: { "X-CSRFToken": session.csrf_token },
-    data: { quantity: 1, client_key: crypto.randomUUID() },
+    data: { quantity: 1, client_key: crypto.randomUUID(), purchase: { version: legal.documents.purchase.version, hash: legal.documents.purchase.hash, immediate_supply: true } },
   });
   expect(saved.status()).toBe(201);
   const operator = await page.context().newPage();
   await operatorLogin(operator, "qa-local-operator-manager");
   await operator.goto(`${djangoUrl}/vhxnfjsqnwkehlwk!/matching/businessaccount/?q=${encodeURIComponent(session.business.name)}`);
   await operator.locator("#result_list tbody tr").first().locator("a:visible").first().click();
+  const reviewUrl = operator.url();
   await operator.locator("#id_status").selectOption("NEEDS_INFO");
   await operator.locator("#id_review_note").fill("격리된 결제 회귀 검증");
   await operator.locator('input[name="_save"]').first().click();
   await expect(operator.locator(".messagelist")).toContainText("성공적으로");
-  await operator.close();
-  await page.goto(businessUrl);
-  await page.getByRole("button", { name: "기존 크레딧 내역·환불" }).click();
-  await expect(page.getByRole("heading", { name: "크레딧", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "충전", exact: true })).toBeDisabled();
-  await expect(page.getByText("충전·환불", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "광고주 확인으로 돌아가기" }).click();
-  await expect(page.getByRole("button", { name: "기존 크레딧 내역·환불" })).toBeVisible();
+  try {
+    await page.goto(businessUrl);
+    await page.getByRole("button", { name: "기존 크레딧 내역·환불" }).click();
+    await expect(page.getByRole("heading", { name: "크레딧", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "충전", exact: true })).toBeDisabled();
+    await expect(page.getByText("충전·환불", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "광고주 확인으로 돌아가기" }).click();
+    await expect(page.getByRole("button", { name: "기존 크레딧 내역·환불" })).toBeVisible();
+  } finally {
+    await operator.goto(reviewUrl);
+    await operator.locator("#id_status").selectOption(session.business.status);
+    await operator.locator("#id_review_note").fill("격리된 결제 회귀 검증 후 원상 복원");
+    await operator.locator('input[name="_save"]').first().click();
+    await expect(operator.locator(".messagelist")).toContainText("성공적으로");
+    await operator.close();
+  }
 });

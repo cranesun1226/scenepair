@@ -19,7 +19,7 @@ function sanitizeUrlProperty(value: unknown): unknown {
 
 /**
  * 전송 직전에 URL 쿼리를 치환한다. OAuth code가 이벤트에 남지 않는다.
- * UTM은 캡처 시점에 별도 속성($utm_*)으로 파싱되므로 유지된다.
+ * 입력·문서 제목·자동 요소·UTM과 임의 속성은 허용 목록 밖에서 버린다.
  */
 export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult | null {
   if (!event) return event;
@@ -37,17 +37,18 @@ export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult
     event.properties = safe;
     return event;
   }
-  properties.$current_url = sanitizeUrlProperty(properties.$current_url);
-  properties.$referrer = sanitizeUrlProperty(properties.$referrer);
-  const elements = properties.$elements;
-  if (Array.isArray(elements)) {
-    for (const element of elements) {
-      if (element && typeof element === "object" && "href" in element) {
-        const target = element as Record<string, unknown>;
-        target.href = sanitizeUrlProperty(target.href);
-      }
-    }
+  const safe: Record<string, unknown> = {};
+  for (const key of ["$current_url", "$referrer"]) if (typeof properties[key] === "string") safe[key] = sanitizeUrlProperty(properties[key]);
+  for (const key of ["distinct_id", "$anon_distinct_id"]) {
+    const value = properties[key];
+    if (typeof value === "string" && /^(u-[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(value)) safe[key] = value;
   }
+  for (const key of ["$browser", "$browser_version", "$os", "$os_version", "$device_type", "$lib", "$lib_version", "section", "entry", "source", "scope", "target_type", "action"]) {
+    const value = properties[key];
+    if (typeof value === "string" && /^[a-z0-9_. -]{1,64}$/i.test(value)) safe[key] = value;
+  }
+  for (const key of ["period", "$screen_height", "$screen_width", "$viewport_height", "$viewport_width"]) if (typeof properties[key] === "number" && Number.isFinite(properties[key])) safe[key] = properties[key];
+  event.properties = safe;
   return event;
 }
 
@@ -80,7 +81,9 @@ export function posthogClientOptions(env: PostHogClientEnv): Partial<PostHogConf
     capture_pageview: "history_change",
     person_profiles: "identified_only",
     capture_exceptions: false,
-    opt_out_capturing_by_default: false,
+    opt_out_capturing_by_default: true,
+    disable_session_recording: true,
+    autocapture: false,
     secure_cookie: env.secure ?? false,
     cross_subdomain_cookie: true,
     tracing_headers: env.hostname ? [env.hostname] : [],

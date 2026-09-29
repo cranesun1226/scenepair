@@ -65,7 +65,7 @@ test("OAuth 시작 폼은 계약·이중 제출 방지·동의를 유지한다",
   assert.match(kakao, /\/auth\/kakao\/start\//);
   assert.match(kakao, /name="next"/);
   assert.match(kakao, /LegalNotice/);
-  assert.match(kakao, /action-consent/);
+  assert.match(kakao, /LegalSignup/);
   const youtube = read("src/components/youtube-connect.tsx");
   assert.match(youtube, /\/api\/auth\/youtube\/start\//);
   assert.match(youtube, /name="mode"/);

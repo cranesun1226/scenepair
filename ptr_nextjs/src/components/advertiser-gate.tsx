@@ -16,7 +16,7 @@ export type WaitlistProfile = BusinessApplication & { contact_email: string };
 /** 심사와 승인 안내는 운영진이 필수 담당자 번호로 직접 진행한다. */
 export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onRefresh, onLogout }: { business: Business; csrf: string; busy: boolean; onSubmit: (profile: WaitlistProfile) => Promise<boolean>; onRefresh: (signal?: AbortSignal) => Promise<void>; onLogout: () => void }) {
   const [editing, setEditing] = useState(business.status !== "WAITLIST");
-  const [profile, setProfile] = useState<BusinessApplication>(business);
+  const [profile, setProfile] = useState<BusinessApplication>({ ...business, ...business.legal_verification });
   const [email, setEmail] = useState(business.contact_email || business.login_email);
   const [errors, setErrors] = useState<ApplicationErrors>({});
   const [checking, setChecking] = useState(false);

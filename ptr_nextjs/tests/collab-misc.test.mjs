@@ -51,10 +51,10 @@ test("콘솔 셸은 모바일 우선으로 쌓이고 토큰을 쓴다", () => {
 test("문서 페이지는 모바일 우선 타이포그래피를 쓴다", () => {
   assert.match(globalsCss, /\.document-page \{ max-width: 760px; padding-block: 32px 56px; \}/);
   assert.match(globalsCss, /@media \(min-width: 640px\) \{[\s\S]*?\.document-page h1 \{ font-size: 32px; \}/);
-  for (const file of ["src/app/privacy/page.tsx", "src/app/terms/page.tsx"]) {
+  for (const file of ["src/components/legal-document.tsx"]) {
     const source = read(file);
     assert.match(source, /className="button quiet" href="\/"/, `${file}에 돌아가기 버튼이 없다`);
-    assert.match(source, /generateMetadata/, `${file}에 메타데이터가 없다`);
+    for (const page of ["privacy", "terms"]) assert.match(read(`src/app/${page}/page.tsx`), /publicPageMetadata/, `${page}에 메타데이터가 없다`);
     assert.match(source, /rel="noreferrer"/, `${file}에 외부 링크 rel이 없다`);
   }
 });

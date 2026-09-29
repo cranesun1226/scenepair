@@ -1,4 +1,7 @@
 "use client";
+import { PurchaseNotice } from "./purchase-notice";
+import { SupplyHistory } from "./supply-history";
+import { purchaseConfirmation } from "@/lib/legal";
 
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -46,10 +49,11 @@ export function CreditWalletPanel({ csrf }: { csrf: string }) {
       {!wallet.enabled ? <p className="small-muted">크레딧 서비스를 준비 중입니다. 인플루언서는 무료로 이용합니다.</p> : !wallet.writes_enabled ? <p role="status">현재 신규 충전·해제를 이용할 수 없습니다. 기존 결제 내역은 아래에서 확인해 주세요.</p> : null}
       {wallet.review_required ? <p role="status">결제와 잔액을 확인 중입니다. 확인이 끝나면 충전·사용·환불을 다시 이용할 수 있습니다.</p> : null}
       <p className="small-muted">채널 하나를 해제하면 7일 동안 최신 분석을 보고 새 대화를 시작할 수 있습니다. 기간 중에는 다시 차감하지 않습니다. 기존 대화와 인플루언서가 먼저 보낸 문의의 응답은 무료입니다.</p>
-      <h3>충전·환불</h3><ul className="credit-history">{wallet.orders.map(order => <li key={order.id}><div><strong>{number(order.quantity)}크레딧 · {number(order.amount)}원</strong><small>{timestamp(order.created_at)} · {STATUS[order.status] || order.status}</small><small>미사용 {order.remaining}개{order.reserved ? ` · 환불 예약 ${order.reserved}개` : ""}{order.refunded_amount ? ` · 환불 ${number(order.refunded_amount)}원` : ""}</small></div>{order.status === "PAID" && order.remaining > 0 ? <button className="button quiet" disabled={wallet.review_required || !!order.reserved} onClick={() => { refundKey.current = crypto.randomUUID(); setRefund(order); setQty(order.remaining); }}>미사용 환불</button> : ["CREATED", "CONFIRMING"].includes(order.status) ? <button className="button quiet" onClick={() => void matchingApi(`business/credits/orders/${order.id}/recover/`, csrf, {}).then(reload).catch(e => setError(e.message))}>결과 확인</button> : null}</li>)}</ul>
+      <h3>충전·환불</h3><ul className="credit-history">{wallet.orders.map(order => <li key={order.id}><div><strong>{number(order.quantity)}크레딧 · {number(order.amount)}원</strong><small>{order.receipt_url ? <a href={order.receipt_url} target="_blank" rel="noreferrer">영수증 확인</a> : null} {timestamp(order.created_at)} · {STATUS[order.status] || order.status}</small><small>미사용 {order.remaining}개{order.reserved ? ` · 환불 예약 ${order.reserved}개` : ""}{order.refunded_amount ? ` · 환불 ${number(order.refunded_amount)}원` : ""}</small></div>{order.status === "PAID" && order.remaining > 0 ? <button className="button quiet" disabled={wallet.review_required || !!order.reserved} onClick={() => { refundKey.current = crypto.randomUUID(); setRefund(order); setQty(order.remaining); }}>미사용 환불</button> : ["CREATED", "CONFIRMING"].includes(order.status) ? <button className="button quiet" onClick={() => void matchingApi(`business/credits/orders/${order.id}/recover/`, csrf, {}).then(reload).catch(e => setError(e.message))}>결과 확인</button> : null}</li>)}</ul>
       {wallet.refunds.length ? <ul className="credit-history">{wallet.refunds.map(r => <li key={r.id}><span>{r.quantity}개 · {number(r.amount)}원 환불</span><span>{STATUS[r.status] || r.status}</span></li>)}</ul> : null}
       <h3>크레딧 내역</h3><ul className="credit-history">{wallet.entries.map(e => <li key={e.id}><span>{KINDS[e.kind] || e.kind}<small>{timestamp(e.created_at)}</small></span><span>{e.delta > 0 ? "+" : ""}{e.delta}개 · 잔액 {e.balance_after}개</span></li>)}</ul>
       <LegalNotice />
+      <SupplyHistory />
       {wallet.next_offset != null ? <button className="button quiet" disabled={busy} onClick={() => void loadHistory()}>이전 내역 더 보기</button> : null}
     </> : <p role="status">잔액을 불러오고 있습니다…</p>}
     {topup && wallet ? <TopupDialog csrf={csrf} wallet={wallet} onClose={() => setTopup(false)} /> : null}
@@ -59,6 +63,7 @@ export function CreditWalletPanel({ csrf }: { csrf: string }) {
 
 export function TopupDialog({ csrf, wallet, onClose }: { csrf: string; wallet: CreditWallet; onClose: () => void }) {
   const [qty, setQty] = useState(10);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [order, setOrder] = useState<CreditOrder>();
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -97,7 +102,7 @@ export function TopupDialog({ csrf, wallet, onClose }: { csrf: string; wallet: C
   async function start() {
     setBusy(true); setError("");
     if (orderRequest.current?.quantity !== qty) orderRequest.current = { quantity: qty, key: crypto.randomUUID() };
-    try { setOrder((await matchingApi<{ order: CreditOrder }>("business/credits/orders/", csrf, { quantity: qty, client_key: orderRequest.current.key })).order); }
+    try { setOrder((await matchingApi<{ order: CreditOrder }>("business/credits/orders/", csrf, { quantity: qty, client_key: orderRequest.current.key, purchase: purchaseConfirmation() })).order); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -117,7 +122,7 @@ export function TopupDialog({ csrf, wallet, onClose }: { csrf: string; wallet: C
   }
   return <Modal title="크레딧 충전" busy={busy} allowNavigation={redirecting} onClose={onClose}><div className="credit-checkout">
     {wallet.payment_mode === "test" ? <p className="notice">테스트 결제입니다. 실제 금액은 청구되지 않습니다.</p> : null}
-    {!order ? <><div className="credit-presets">{[1, 10, 50, 100].map(n => <button type="button" key={n} className={qty === n ? "chip active" : "chip"} aria-pressed={qty === n} onClick={() => setQty(n)}>{n}개</button>)}</div><label>직접 입력 · 1~1,000개<input type="number" min={1} max={1000} step={1} value={qty} onChange={e => setQty(Number(e.target.value))} /></label><p>충전 {number(qty)}개 · <strong>{number(qty * 1000)}원</strong> (부가세 포함)</p><p className="small-muted">미사용 크레딧은 원결제로 환불할 수 있습니다. 채널 해제로 사용한 크레딧은 환불 대상에서 제외됩니다.</p><button className="button primary" disabled={busy || !Number.isInteger(qty) || qty < 1 || qty > 1000 || !wallet.writes_enabled} onClick={() => void start()}>결제 수단 선택</button></> : <><p>{order.quantity}개 · {number(order.amount)}원</p><div id={`methods-${id}`} /><div id={`agreement-${id}`} /><button className="button primary" disabled={!ready || busy} onClick={() => void pay()}>{number(order.amount)}원 결제</button></>}
+    {!order ? <><div className="credit-presets">{[1, 10, 50, 100].map(n => <button type="button" key={n} className={qty === n ? "chip active" : "chip"} aria-pressed={qty === n} onClick={() => setQty(n)}>{n}개</button>)}</div><label>직접 입력 · 1~1,000개<input type="number" min={1} max={1000} step={1} value={qty} onChange={e => setQty(Number(e.target.value))} /></label><p>충전 {number(qty)}개 · <strong>{number(qty * 1000)}원</strong> (부가세 포함)</p><p className="small-muted">미사용 크레딧은 원화로 환불합니다. 공급된 이용권의 단순 변심 환불 제한은 법적 요건을 충족하는 범위에 적용하며, 미공급·중복결제 등 법정 반환 권리는 유지됩니다.</p><PurchaseNotice checked={acknowledged} onChange={setAcknowledged} /><button className="button primary" disabled={busy || !acknowledged || !Number.isInteger(qty) || qty < 1 || qty > 1000 || !wallet.writes_enabled} onClick={() => void start()}>결제 수단 선택</button></> : <><p>{order.quantity}개 · {number(order.amount)}원</p><div id={`methods-${id}`} /><div id={`agreement-${id}`} /><button className="button primary" disabled={!ready || busy} onClick={() => void pay()}>{number(order.amount)}원 결제</button></>}
     {error ? <><p role="alert">{error}</p>{order && !ready ? <button type="button" className="button quiet" disabled={busy} onClick={() => setWidgetRetry(value => value + 1)}>결제창 다시 불러오기</button> : null}</> : order && !ready ? <p role="status">결제 수단을 불러오고 있습니다…</p> : null}<LegalNotice />
   </div></Modal>;
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 
-test("SDK 지연·재시도 중에도 초기 이벤트와 identify/reset 순서를 보존한다", async () => {
+test("미동의·철회 수집을 차단하고 동의 후 SDK 재시도와 이벤트 순서를 보존한다", async () => {
   const previousKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
   const previousWindow = globalThis.window;
   const previousFrame = globalThis.requestAnimationFrame;
@@ -12,6 +12,7 @@ test("SDK 지연·재시도 중에도 초기 이벤트와 identify/reset 순서�
   const second = new Promise(resolve => { secondReady = resolve; });
   const client = {
     opt_in_capturing: () => calls.push("opt_in"),
+    opt_out_capturing: () => calls.push("opt_out"),
     identify: () => calls.push("identify"),
     reset: () => calls.push("reset"),
     capture: name => calls.push(name),
@@ -39,6 +40,22 @@ test("SDK 지연·재시도 중에도 초기 이벤트와 identify/reset 순서�
     globalThis.requestAnimationFrame = callback => frames.push(callback);
     const analytics = await import("../src/lib/analytics-client.ts");
     analytics.withAnalytics(loaded => loaded.identify());
+    analytics.capture("without-consent", {});
+    analytics.startAnalytics();
+    assert.equal(frames.length, 0);
+    assert.equal(attempts, 0);
+    assert.deepEqual(calls, []);
+    analytics.setAnalyticsConsent(true);
+    analytics.capture("withdrawn-during-import", {});
+    frames.shift()(0);
+    frames.shift()(0);
+    idle.shift()();
+    analytics.setAnalyticsConsent(false);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(attempts, 0);
+    assert.deepEqual(calls, []);
+    analytics.setAnalyticsConsent(true);
+    analytics.withAnalytics(loaded => loaded.identify());
     analytics.capture("console_panel_painted", { panel: "workspace" });
     analytics.withAnalytics(loaded => loaded.reset());
     analytics.capture("web_vital", { metric: "LCP", value: 100 });
@@ -65,6 +82,12 @@ test("SDK 지연·재시도 중에도 초기 이벤트와 identify/reset 순서�
     analytics.withAnalytics(loaded => loaded.identify());
     analytics.capture("web_vital", { metric: "LCP", value: 100 });
     assert.equal(calls.length, 6);
+    analytics.setAnalyticsConsent(false);
+    analytics.capture("after-withdrawal", {});
+    analytics.withAnalytics(loaded => loaded.identify());
+    assert.deepEqual(calls.slice(-2), ["opt_out", "reset"]);
+    assert.equal(calls.length, 8);
+    assert.equal(frames.length, 0);
   } finally {
     hook.deregister();
     if (previousKey === undefined) delete process.env.NEXT_PUBLIC_POSTHOG_KEY;

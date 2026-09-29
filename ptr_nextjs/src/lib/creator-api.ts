@@ -14,7 +14,7 @@ export type Channel = { eligible_for_pitch?: boolean;
 export type Video = { thumbnail?: string; youtube_id: string; title: string; published_at: string; duration: string; view_count: string | null; like_count: string | null; comment_count: string | null; collected_at: string };
 export type Dashboard = { channel: Channel; period: number; reports: Record<string, Report>; section?: string; top_videos?: Video[] };
 export type CreatorContact = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
-export type CreatorSession = { user: { name: string } | null; analytics_id?: string | null; verified: boolean; verified_channel_count: number; matching_onboarded: boolean; matching_setup: boolean; contact: CreatorContact; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
+export type CreatorSession = { legal_state?: import("./legal").LegalState; user: { name: string } | null; analytics_id?: string | null; verified: boolean; verified_channel_count: number; matching_onboarded: boolean; matching_setup: boolean; contact: CreatorContact; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
 
 /** 로그인했지만 연결된 채널이 없어 인증 퍼널을 보여야 하는 세션인지 확인한다. */
 export function needsCreatorVerification(session: CreatorSession) {
@@ -31,6 +31,8 @@ export function identityChannel(channels: Channel[]): Channel | undefined {
 }
 
 export const MESSAGES: Record<string, string> = {
+  LEGAL_REQUIRED: "가입 전 이용약관과 만 14세 이상 확인을 완료해 주세요.",
+  BUSINESS_NOT_READY: "사업자·상품 승인 확인을 진행 중입니다.",
   KAKAO_NOT_CONFIGURED: "카카오 로그인 설정을 준비하고 있습니다.",
   KAKAO_SIGNUP_NOT_CONFIGURED: "카카오 회원가입을 준비 중입니다. 기존 회원은 로그인할 수 있습니다.",
   KAKAO_TERMS_REQUIRED: "회원가입에 필요한 약관 동의를 확인하지 못했습니다. 카카오로 다시 시작해 주세요.",

@@ -35,7 +35,7 @@ export function TabPanel({ label, value, children, className }: { label: string;
 }
 
 export function LegalNotice() {
-  return <p className="legal-notice small-muted"><a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리 안내</a> · <a href="/terms" target="_blank" rel="noreferrer">이용 안내</a></p>;
+  return <p className="legal-notice small-muted"><a href="/privacy" target="_blank" rel="noreferrer">개인정보처리방침</a> · <a href="/terms" target="_blank" rel="noreferrer">이용약관</a> · <a href="/pricing" target="_blank" rel="noreferrer">상품·환불 안내</a> · <a href="mailto:leehaksun@porturun.com">고객지원</a></p>;
 }
 
 export function DisclosureCaret({ className = "disclosure-caret" }: { className?: string }) {

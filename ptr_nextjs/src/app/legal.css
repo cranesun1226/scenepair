@@ -1,0 +1,20 @@
+.business-identity { display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.site-footer .business-identity { flex-basis: 100%; }
+.enrollment .business-identity { margin-top: 20px; }
+.legal-signup label, .purchase-notice label, .legal-account label, .data-sharing label { display: flex; align-items: flex-start; gap: 8px; margin-block: 10px; }
+.matching-form.enrollment-form .enrollment-fieldset.legal-signup > label { flex-direction: row; }
+.legal-signup .check { flex: 0 0 auto; margin-top: 2px; }
+.purchase-notice { padding-block: 12px; }
+.purchase-notice details { margin-block: 10px; }
+.purchase-notice .business-identity { margin-top: 12px; }
+.oauth-form .action-consent { display: flex; align-items: flex-start; gap: 8px; }
+.legal-account { padding: 16px; margin-block: 12px; border-radius: 12px; background: var(--neutral-soft); }
+.legal-account .small-muted { max-width: 70ch; }
+.data-sharing { width: 100%; padding-block: 12px; }
+.data-sharing fieldset { border: 0; padding: 8px 0; margin: 0; }
+.data-sharing input[type=number] { max-width: 120px; }
+.document-page table { width: 100%; border-collapse: collapse; margin-block: 24px; }
+.document-page th, .document-page td { padding: 12px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.document-page th { width: 25%; }
+.document-page caption { text-align: left; margin-bottom: 12px; }
+@media (forced-colors: active) { .legal-account { outline: 1px solid CanvasText; } }

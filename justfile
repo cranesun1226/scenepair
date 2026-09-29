@@ -121,4 +121,7 @@ check-operations:
     {{ compose }} --profile tools build operations-check
     {{ compose }} --profile tools run --rm --no-deps operations-check
 
-check: config check-backend test-backend check-frontend check-manage check-operations
+check-legal:
+    python3 scripts/sync-legal-content --check
+
+check: check-legal config check-backend test-backend check-frontend check-manage check-operations

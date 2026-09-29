@@ -36,7 +36,7 @@ test("URL 쿼리를 흔적만 남기고 지운다", () => {
   );
 });
 
-test("전송 직전에 URL·리퍼러·요소 href 쿼리를 치환한다", () => {
+test("전송 직전에 쿼리를 지우고 자동 요소·자유 입력·순차 키를 버린다", () => {
   const event = sanitizePostHogEvent({
     uuid: "u",
     event: "$pageview",
@@ -44,12 +44,13 @@ test("전송 직전에 URL·리퍼러·요소 href 쿼리를 치환한다", () =
       $current_url: "https://app.example.com/connect/?code=secret",
       $referrer: "https://app.example.com/start/?code=secret",
       $elements: [{ tag_name: "a", href: "https://app.example.com/x/?token=t" }, { tag_name: "button" }],
+      email: "private@example.com", input: "private message", channel_id: 123, $title: "private name", $utm_campaign: "private campaign",
     },
   });
   assert.equal(event.properties.$current_url, "https://app.example.com/connect/?[REDACTED]");
   assert.equal(event.properties.$referrer, "https://app.example.com/start/?[REDACTED]");
-  assert.equal(event.properties.$elements[0].href, "https://app.example.com/x/?[REDACTED]");
-  assert.equal(event.properties.$elements[1].tag_name, "button");
+  assert.equal(event.properties.$elements, undefined);
+  assert.doesNotMatch(JSON.stringify(event), /private|channel_id|\$title/);
   assert.equal(sanitizePostHogEvent(null), null);
   const bare = sanitizePostHogEvent({ uuid: "u", event: "$pageview", properties: undefined });
   assert.deepEqual(bare.properties.$current_url, undefined);
@@ -79,11 +80,14 @@ test("클라이언트와 리라이트가 같은 프록시 경로를 쓴다", () 
   assert.ok(config.includes("posthogPath}/:path*"), "수집 리라이트가 없다");
 });
 
-test("PostHog 초기화가 수집을 항상 활성화한다", () => {
+test("PostHog는 동의 후에만 로드하고 철회 시 대기 이벤트를 비운다", () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const client = readFileSync(join(root, "src/lib/analytics-client.ts"), "utf8");
   assert.match(client, /loaded\.opt_in_capturing\(\)/);
   assert.match(client, /import\("posthog-js"\)/);
+  assert.match(client, /if \(!allowed \|\| started/);
+  assert.match(client, /opt_out_capturing\(\)/);
+  assert.match(client, /queue\.clear\(\)/);
 });
 
 test("클라이언트 옵션은 키가 없으면 null, 있으면 수집·예외·프록시를 고정한다", () => {
@@ -97,7 +101,9 @@ test("클라이언트 옵션은 키가 없으면 null, 있으면 수집·예외�
   });
   assert.equal(options.api_host, "/phx-relay");
   assert.equal(options.ui_host, "https://us.posthog.com");
-  assert.equal(options.opt_out_capturing_by_default, false);
+  assert.equal(options.opt_out_capturing_by_default, true);
+  assert.equal(options.disable_session_recording, true);
+  assert.equal(options.autocapture, false);
   assert.equal(options.capture_exceptions, false);
   assert.equal(options.person_profiles, "identified_only");
   assert.equal(options.secure_cookie, true);

@@ -150,8 +150,8 @@ export function validateScheduleInput(dates: Record<string, string>) {
 }
 
 
-export type BusinessApplication = { name: string; website: string; representative: string; contact_phone: string };
-export const EMPTY_APPLICATION: BusinessApplication = { name: "", website: "", representative: "", contact_phone: "" };
+export type BusinessApplication = { name: string; website: string; representative: string; contact_phone: string; registration_number?: string; registered_representative?: string };
+export const EMPTY_APPLICATION: BusinessApplication = { name: "", website: "", representative: "", contact_phone: "", registration_number: "", registered_representative: "" };
 export type ApplicationErrors = Partial<Record<keyof BusinessApplication, string>>;
 
 export function applicationErrors(value: BusinessApplication): ApplicationErrors {
@@ -160,6 +160,8 @@ export function applicationErrors(value: BusinessApplication): ApplicationErrors
   if (!value.representative.trim() || value.representative.trim().length > 80) errors.representative = "담당자 이름을 1~80자로 입력해 주세요.";
   if (!isHttpUrl(value.website) || value.website.length > 200) errors.website = "https://로 시작하는 광고주 사이트 주소를 입력해 주세요.";
   if (!normalizeWaitlistPhone(value.contact_phone)) errors.contact_phone = "연락 가능한 전화번호를 입력해 주세요. 예: 010-1234-5678";
+  if (!/^\d{3}-?\d{2}-?\d{5}$/.test(value.registration_number || "")) errors.registration_number = "사업자등록번호 10자리를 입력해 주세요.";
+  if (!value.registered_representative?.trim()) errors.registered_representative = "등록증의 대표자 이름을 입력해 주세요.";
   return errors;
 }
 
