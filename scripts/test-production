@@ -207,9 +207,9 @@ scripts/production rollback
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_FIXTURE_STAGE=assert "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertisers.py
 scripts/production verify
-docker compose --profile tools build operations-check
+COMPOSE_PROJECT_NAME="$DEPLOY_PROJECT-ops" docker compose --profile tools build operations-check
 docker run --rm --network none --user root \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -e OPS_SMOKE_PROJECT="$DEPLOY_PROJECT" \
-    "${COMPOSE_PROJECT_NAME:-porturun}-operations-check" python -m tests.integration
+    "$DEPLOY_PROJECT-ops-operations-check" python -m tests.integration
 echo '운영 스모크 통과: 확장·전환·제거·보존 지문·세 단계 백업 복원·호환 rollback·HTTPS·worker 단일 실행'
