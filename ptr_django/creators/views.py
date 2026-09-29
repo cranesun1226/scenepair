@@ -10,6 +10,7 @@ from functools import wraps
 
 from django.conf import settings
 from django.contrib.auth import logout
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
 from django.http import HttpResponseRedirect
@@ -64,6 +65,8 @@ def influencer_api(auth=True):
                 return error("LOGIN_REQUIRED", 401)
             try:
                 response = view(request, *args, **kwargs)
+            except ValidationError as exc:
+                response = JsonResponse({"error": "VALIDATION_ERROR", "detail": " ".join(exc.messages)}, status=400)
             except (ValueError, json.JSONDecodeError):
                 response = error("INVALID_REQUEST")
             except Channel.DoesNotExist:
@@ -106,6 +109,7 @@ def bounce(code=None, destination="/"):
 @require_GET
 @ensure_csrf_cookie
 def me(request):
+    from compliance.services import legal_state
     user = request.user
     authenticated = user.is_authenticated and CreatorProfile.objects.filter(user=user).exists()
     contact = {
@@ -155,6 +159,7 @@ def me(request):
             "analytics_id": (
                 current_analytics_id(user) if authenticated else None
             ),
+            "legal_state": legal_state(user) if authenticated else None,
             "verified": verified_count > 0,
             "verified_channel_count": verified_count,
             "matching_onboarded": matching_onboarded,
@@ -178,6 +183,13 @@ def start(request):
     mode = data.get("mode", "add")
     if mode not in ["add", "reconnect"]:
         return error("INVALID_REQUEST")
+    from compliance.content import DOCUMENTS
+    from compliance.models import LegalAcceptance
+    from compliance.services import require_member_legal
+    require_member_legal(request.user)
+    privacy = DOCUMENTS["privacy"]
+    if data.get("consent") != "yes" or data.get("privacy_version") != privacy["version"] or data.get("privacy_hash") != privacy["hash"]:
+        raise ValidationError("채널 읽기·수집 안내와 현재 개인정보처리방침을 확인해 주세요.")
     owner = request.user
     target = None
     if mode == "reconnect":
@@ -199,6 +211,7 @@ def start(request):
         target_channel=target,
         expires_at=timezone.now() + timedelta(minutes=10),
     )
+    LegalAcceptance.objects.create(user=owner, document="youtube", version=privacy["version"], content_hash=privacy["hash"], accepted=True)
     return HttpResponseRedirect(google.authorization_url(state, challenge, nonce))
 
 
@@ -303,6 +316,13 @@ def pending(request):
 @require_POST
 @sensitive_variables()
 def confirm_connection(request):
+    from compliance.content import DOCUMENTS
+    from compliance.services import latest_acceptance, require_member_legal
+    require_member_legal(request.user)
+    consent = latest_acceptance(request.user, "youtube")
+    privacy = DOCUMENTS["privacy"]
+    if not consent or not consent.accepted or consent.version != privacy["version"] or consent.content_hash != privacy["hash"]:
+        raise ValidationError("변경된 연동 안내를 확인한 뒤 다시 연결해 주세요.")
     selected = body(request).get("channel_ids")
     if (
         not isinstance(selected, list)

@@ -170,6 +170,9 @@ def business_signup(request):
     if not email_ready():
         return error("EMAIL_UNAVAILABLE", 503)
     data = body(request)
+    from compliance.content import REQUIRED
+    from compliance.services import save_acceptances, validate_acceptances
+    legal = validate_acceptances(data.get("legal_acceptances"), REQUIRED)
     email = normalize_email(data.get("email"))
     if limited(email, BusinessAuthAttempt.Kind.SEND):
         return error("RATE_LIMITED", 429)
@@ -191,6 +194,7 @@ def business_signup(request):
             user.save()
             business.user = user
             business.save()
+            save_acceptances(user, legal, REQUIRED)
     except IntegrityError:
         return error("EMAIL_TAKEN", 409)
     ContactPreference.objects.create(user=user, email=email)

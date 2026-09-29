@@ -20,6 +20,8 @@ def audit_wallet(wallet_id, actor=None):
     for order in wallet.orders.filter(status__in=[PaymentOrder.Status.PAID, PaymentOrder.Status.CANCELED, PaymentOrder.Status.REVIEW]):
         topups = order.creditentry_set.filter(kind=CreditEntry.Kind.TOPUP).aggregate(total=Sum("delta"))["total"] or 0
         spent = order.allocations.aggregate(total=Sum("quantity"))["total"] or 0
+        restored = order.creditentry_set.filter(kind=CreditEntry.Kind.COMPENSATION).aggregate(total=Sum("delta"))["total"] or 0
+        spent -= restored
         refunded = order.refunds.filter(status=Refund.Status.DONE).aggregate(total=Sum("quantity"))["total"] or 0
         held = order.refunds.filter(status__in=[Refund.Status.PENDING, Refund.Status.REVIEW]).aggregate(total=Sum("quantity"))["total"] or 0
         if topups and (topups != order.quantity or topups != order.remaining + order.reserved + spent + refunded):

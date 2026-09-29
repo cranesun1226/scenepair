@@ -54,6 +54,8 @@ TOKENS = {
 class CreatorTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username="creator-example")
+        from compliance.test_factories import member
+        member(self.user)
         CreatorProfile.objects.create(user=self.user, consented_at=timezone.now())
         self.client = Client(HTTP_HOST="localhost:3100")
 
@@ -63,7 +65,8 @@ class CreatorTests(TestCase):
 
     def begin(self, **extra):
         self.client.force_login(self.user)
-        response = self.client.post("/api/auth/youtube/start/", {"consent": "yes", **extra})
+        from compliance.test_factories import youtube_payload
+        response = self.client.post("/api/auth/youtube/start/", {**youtube_payload(), **extra})
         self.assertEqual(response.status_code, 302)
         params = parse_qs(urlsplit(response.url).query)
         return params
@@ -243,6 +246,10 @@ class CreatorTests(TestCase):
 
     def test_pending_confirmation_is_owned_expires_and_validates_selection(self):
         self.client.force_login(self.user)
+        from compliance.content import DOCUMENTS
+        from compliance.models import LegalAcceptance
+        doc = DOCUMENTS["privacy"]
+        LegalAcceptance.objects.create(user=self.user, document="youtube", version=doc["version"], content_hash=doc["hash"], accepted=True)
         pending = PendingConnection.objects.create(
             user=self.user,
             payload_encrypted=google.encrypt(
@@ -316,7 +323,7 @@ class CreatorTests(TestCase):
         client.force_login(self.user)
         self.assertEqual(
             client.post(
-                "/api/auth/youtube/start/", {"consent": "yes"}, HTTP_X_CSRFTOKEN=token
+                "/api/auth/youtube/start/", __import__("compliance.test_factories", fromlist=["youtube_payload"]).youtube_payload(), HTTP_X_CSRFTOKEN=token
             ).status_code,
             302,
         )

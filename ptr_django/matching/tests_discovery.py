@@ -21,7 +21,7 @@ PITCH_BODY = {
 
 
 def make_business(user, name, status="REVIEW_APPROVED"):
-    return BusinessAccount.objects.create(
+    business = BusinessAccount.objects.create(
         user=user,
         name=name,
         website="https://pitch.example.com",
@@ -32,6 +32,9 @@ def make_business(user, name, status="REVIEW_APPROVED"):
         status=status,
         consented_at=timezone.now(),
     )
+    from compliance.test_factories import verified
+    verified(business)
+    return business
 
 
 def make_channel(user, youtube_id, title, subscriber_count="12000", prices=None, **profile):

@@ -14,6 +14,7 @@ def health(request):
 
 
 urlpatterns = [
+    path("api/", include("compliance.views")),
     path("internal/advertiser-research/v1/<str:operation>/", internal_view),
     path("api/business/credits/", include("billing.urls")),
     path("api/payments/toss/webhook/", toss_webhook),

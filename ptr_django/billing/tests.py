@@ -12,6 +12,7 @@ from django.http import QueryDict
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
+from compliance.test_factories import member, purchase_payload, share, verified
 from creators.models import Channel, CreatorProfile, DiscoveryAudience, DiscoveryMetric
 from matching.models import BusinessAccount, CollaborationPrice, CollaborationProfile
 from matching.paid_discovery import representative_prices
@@ -20,6 +21,14 @@ from .errors import BillingError
 from .models import ChannelAccess, CreditEntry, PaymentOrder, Refund, Wallet
 from .services import apply_payment, confirm_order, create_order, finish_refund, reserve_refund
 from .unlocks import confirm_quote, make_quote
+
+# 정상 구매자 조건을 갖춘 기존 금융 회귀 검사. 실제 서비스에 우회 플래그를 두지 않는다.
+_create_order, _confirm_quote = create_order, confirm_quote
+def create_order(business, data):
+    return _create_order(business, {"purchase": purchase_payload(), **data})
+
+def confirm_quote(business, user, quote_id):
+    return _confirm_quote(business, user, quote_id, {"purchase": purchase_payload()})
 
 SETTINGS = {
     "ADVERTISER_MONETIZATION_ENABLED": True, "ADVERTISER_AUDIENCE_ENABLED": True,
@@ -34,6 +43,8 @@ def setup_account(test):
     test.user = User.objects.create_user(username="credit-brand")
     test.creator = User.objects.create_user(username="credit-creator")
     test.business = BusinessAccount.objects.create(user=test.user, name="크레딧 광고주", website="https://credits.example.com", status="REVIEW_APPROVED", consented_at=timezone.now())
+    verified(test.business)
+    member(test.creator)
     CreatorProfile.objects.create(user=test.creator, consented_at=timezone.now())
     test.wallet = Wallet.objects.create(business=test.business)
     test.channel = make_channel(test.creator, "첫 채널")
@@ -58,6 +69,7 @@ def make_channel(creator, title, fee=100000, views=10000):
         DiscoveryAudience(metric=metric, age_group=age, gender=gender, percentage=pct)
         for age, gender, pct in cells
     ])
+    share(channel)
     return channel
 
 

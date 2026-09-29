@@ -9,6 +9,7 @@ import "./console-loading.css";
 import "./proposal.css";
 import "./interaction.css";
 import "./credits.css";
+import "./legal.css";
 
 import { SITE_DESCRIPTION, SITE_NAME_KO, SITE_NAME_LATIN, SITE_ORIGIN } from "@/lib/site";
 import { PerformanceMetrics } from "@/components/performance-metrics";

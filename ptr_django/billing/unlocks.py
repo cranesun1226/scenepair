@@ -81,6 +81,8 @@ def make_quote(business, user, data):
         if old.filters != {"query": filters, "mode": mode} or not same_ids:
             raise ValidationError("같은 요청 키의 선택을 변경할 수 없습니다.")
         return old
+    from compliance.services import require_business_legal
+    require_business_legal(business)
     rows = selection(user, filters, mode, data.get("channel_ids"))
     accesses = access_map(business, [request_key(row["channel_id"]) for row in rows])
     now = timezone.now()
@@ -93,13 +95,18 @@ def make_quote(business, user, data):
 
 
 @transaction.atomic
-def confirm_quote(business, user, quote_id):
+def confirm_quote(business, user, quote_id, data=None):
     require_writes()
     quote = UnlockQuote.objects.get(pk=quote_id, wallet__business=business)
     wallet = locked_wallet_for(business)
     quote = UnlockQuote.objects.select_for_update().get(pk=quote.pk)
     if quote.consumed_at:
         return quote.result
+    from compliance.content import DOCUMENTS
+    from compliance.models import SupplyPurchase
+    from compliance.services import require_business_legal, validate_purchase
+    require_business_legal(business)
+    validate_purchase((data or {}).get("purchase"))
     available(wallet)
     now = timezone.now()
     if quote.expires_at <= now:
@@ -130,6 +137,8 @@ def confirm_quote(business, user, quote_id):
             raise BillingError("LEDGER_MISMATCH", "충전 내역과 잔액 확인이 필요합니다.", 503)
         debit = entry(wallet, CreditEntry.Kind.UNLOCK, -count, quote=quote)
         remaining = count
+        expires = now + timedelta(hours=168)
+        cursor = 0
         for lot in lots:
             take = min(remaining, lot.remaining)
             if not take:
@@ -137,8 +146,13 @@ def confirm_quote(business, user, quote_id):
             lot.remaining -= take
             lot.save(update_fields=["remaining"])
             CreditAllocation.objects.create(entry=debit, order=lot, quantity=take)
+            SupplyPurchase.objects.bulk_create([SupplyPurchase(quote=quote, order=lot, entry=debit,
+                channel_id=channel_id, starts_at=now, expires_at=expires,
+                document_version=DOCUMENTS["purchase"]["version"], content_hash=DOCUMENTS["purchase"]["hash"],
+                terms_version=DOCUMENTS["terms"]["version"], terms_hash=DOCUMENTS["terms"]["hash"])
+                for channel_id in debit_ids[cursor:cursor + take]])
+            cursor += take
             remaining -= take
-        expires = now + timedelta(days=7)
         ChannelAccess.objects.bulk_create([
             ChannelAccess(wallet=wallet, channel_id=channel_id, expires_at=expires)
             for channel_id in debit_ids

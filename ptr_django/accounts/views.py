@@ -166,6 +166,15 @@ def start(request):
     state, browser = secrets.token_urlsafe(48), secrets.token_urlsafe(48)
     request.session["kakao_browser"] = browser
     request.session["kakao_next"] = sanitize_next(request.POST.get("next", ""))
+    request.session.pop("kakao_legal", None)
+    if request.POST.get("legal_acceptances"):
+        from compliance.content import REQUIRED
+        from compliance.services import validate_acceptances
+        try:
+            consent = validate_acceptances(json.loads(request.POST["legal_acceptances"]), REQUIRED)
+        except (ValueError, ValidationError):
+            return bounce(side, "LEGAL_REQUIRED")
+        request.session["kakao_legal"] = {"state": digest(state), "documents": consent}
     KakaoAttempt.objects.create(
         state_hash=digest(state),
         browser_hash=digest(browser),
@@ -243,6 +252,15 @@ def callback(request):
                     existing.unlinked_at = None
                     existing.save(update_fields=["linked", "unlinked_at"])
             else:
+                from compliance.content import REQUIRED
+                from compliance.services import save_acceptances, validate_acceptances
+                legal = request.session.get("kakao_legal", {})
+                if legal.get("state") != attempt.state_hash:
+                    return bounce(side, "LEGAL_REQUIRED")
+                try:
+                    consent = validate_acceptances(legal.get("documents"), REQUIRED)
+                except ValidationError:
+                    return bounce(side, "LEGAL_REQUIRED")
                 terms = kakao.validate_signup_terms(identity.get("signup_terms"))
                 # 표시 이름은 최초 가입 때만 저장하고 이후 로그인에서 갱신하지 않는다.
                 user = get_user_model().objects.create_user(
@@ -252,6 +270,7 @@ def callback(request):
                 KakaoIdentity.objects.create(
                     user=user, subject_hash=identity["subject_hash"], signup_terms=terms
                 )
+                save_acceptances(user, consent, REQUIRED)
             if side == "creator":
                 CreatorProfile.objects.get_or_create(user=user)
             else:
@@ -275,6 +294,7 @@ def callback(request):
                 )
         login(request, user)
         request.session.pop("kakao_browser", None)
+        request.session.pop("kakao_legal", None)
         target = sanitize_next(request.session.pop("kakao_next", "")) or "/"
         distinct_id = identify_current(user)
         capture_event(

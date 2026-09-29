@@ -59,6 +59,9 @@ class AdvertiserTests(TestCase):
         ]:
             CollaborationPrice.objects.create(profile=profile, ppl_type=code, amount=amount)
         self.creator = Client(HTTP_HOST="localhost:3100")
+        from compliance.test_factories import member, share
+        member(self.user)
+        share(self.channel)
         self.creator.force_login(self.user)
         self.operator = get_user_model().objects.create_superuser(
             username="operator", password="synthetic-test-password"
@@ -109,6 +112,8 @@ class AdvertiserTests(TestCase):
         business = BusinessAccount.objects.create(
             user=user, name=self.entry.name, website=self.entry.website, status="REVIEW_APPROVED"
         )
+        from compliance.test_factories import verified
+        verified(business)
         transition_entries(
             self.operator,
             CompanyDirectoryEntry.objects.filter(pk=self.entry.pk),
@@ -216,7 +221,7 @@ class AdvertiserTests(TestCase):
                 self.assertEqual(data[str(old.pk)]["shared_fields"], ["summary"])
                 self.assertEqual(
                     set(data[str(old.pk)]["reports"]),
-                    {"summary_28", "summary_90"} if enabled else {"summary"},
+                    {"summary_28", "summary_90"} if enabled else set(),
                 )
         old.refresh_from_db()
         self.assertEqual(old.shared_fields, ["summary"])

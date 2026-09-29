@@ -85,4 +85,4 @@ class AdminRouteTests(TestCase):
             self.assertFalse(posthog_request_filter(factory.get(path)))
         for path in ["/vhxnfjsqnwkehlwk!public/", "/api/example/"]:
             self.assertFalse(is_admin_path(path))
-            self.assertTrue(posthog_request_filter(factory.get(path)))
+            self.assertFalse(posthog_request_filter(factory.get(path)))

@@ -1,6 +1,6 @@
 import { matchingApi } from "./matching-api";
 
-export type CreditOrder = { id: string; quantity: number; amount: number; status: string; remaining: number; reserved: number; refunded_amount: number; created_at: string };
+export type CreditOrder = { receipt_url?: string; purchase_version?: string; id: string; quantity: number; amount: number; status: string; remaining: number; reserved: number; refunded_amount: number; created_at: string };
 export type CreditWallet = { next_offset: number | null; balance: number; reserved: number; review_required: boolean; enabled: boolean; writes_enabled: boolean; payment_mode: string; client_key: string | null; customer_key: string; orders: CreditOrder[]; refunds: { id: string; quantity: number; amount: number; status: string; created_at: string }[]; entries: { id: string; kind: string; delta: number; reserved_delta: number; balance_after: number; created_at: string }[] };
 export type UnlockQuote = { id: string; expires_at: string; required_credits: number; unlock_amount: number; advertising_total: number; excluded_count: number; channels: { channel_id: string; title: string; ppl_type: string | null; price: number; eligible: boolean; reason: string | null; charged: boolean }[] };
 export type QuoteSelection = { mode: "single" | "selected" | "top10" | "top100" | "all"; channel_ids?: string[]; filters: Record<string, string[]> };

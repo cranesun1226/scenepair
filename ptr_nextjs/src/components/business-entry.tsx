@@ -5,6 +5,8 @@ import { ApiError } from "@/lib/creator-api";
 import { matchingApi, type BusinessSession } from "@/lib/matching-api";
 import { applicationErrors, EMPTY_APPLICATION, type ApplicationErrors } from "@/lib/safety";
 import { BusinessFields } from "./business-fields";
+import { LegalSignup } from "./legal-signup";
+import { signupAcceptances } from "@/lib/legal";
 import { EnrollmentLayout, EnrollmentLegal } from "./enrollment-layout";
 import { useUrlTab } from "./use-url-tab";
 import { useWorkspaceRefresh } from "./use-workspace-refresh";
@@ -89,7 +91,7 @@ export function BusinessEntry({ csrf, enrollment, notice }: { csrf: string; enro
         const result = await matchingApi<{ stamp_url: string }>("business/auth/login/", csrf, { email: email.trim(), password });
         window.location.assign(result.stamp_url);
       } else if (mode === "signup") {
-        await matchingApi("business/auth/signup/", csrf, { email: email.trim(), password, application });
+        await matchingApi("business/auth/signup/", csrf, { email: email.trim(), password, application, legal_acceptances: signupAcceptances() });
         setPending({ email: email.trim().toLowerCase(), email_verified: false });
         setMode("verify"); setCooldown(60);
       } else if (mode === "verify" && editingEmail) {
@@ -138,7 +140,7 @@ export function BusinessEntry({ csrf, enrollment, notice }: { csrf: string; enro
         {signup || mode === "login" || editingEmail ? <label htmlFor="business-password">비밀번호<div className="enrollment-password"><input id="business-password" aria-label="비밀번호" name="password" type={showPassword ? "text" : "password"} required autoComplete={signup ? "new-password" : "current-password"} minLength={signup ? 8 : undefined} maxLength={128} value={password} disabled={busy} onChange={e => setPassword(e.target.value)} aria-describedby={signup ? "business-password-hint" : undefined} /><button type="button" className="enrollment-link" aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 보기"} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? "숨기기" : "보기"}</button></div>{signup ? <small id="business-password-hint" className="field-hint">8자 이상, 흔한 조합을 피해 입력해 주세요.</small> : null}</label> : null}
         {mode === "login" ? <button type="button" className="enrollment-link enrollment-forgot" disabled={busy} onClick={() => switchMode("reset")}>비밀번호 찾기</button> : null}
       </fieldset>
-      {signup ? <><BusinessFields value={application} onChange={value => { setApplication(value); if (Object.keys(errors).length) setErrors(applicationErrors(value)); }} errors={errors} busy={busy} /><p className="field-hint">담당자 이메일은 가입 이메일을 사용합니다.</p><p className="action-consent">신청하면 계정 생성과 광고주 확인을 위한 광고주 정보·담당자 연락처 처리에 동의하는 것으로 처리됩니다.</p></> : null}
+      {signup ? <><BusinessFields value={application} onChange={value => { setApplication(value); if (Object.keys(errors).length) setErrors(applicationErrors(value)); }} errors={errors} busy={busy} /><p className="field-hint">담당자 이메일은 가입 이메일을 사용합니다.</p><LegalSignup /></> : null}
       <EnrollmentLegal />
       <button className="button primary enrollment-primary" disabled={busy || ((mode === "reset" || verify && !editingEmail) && cooldown > 0)} type="submit">{busy ? "처리 중…" : signup ? "가입 및 광고주 확인 신청" : mode === "login" ? "로그인" : editingEmail ? "주소 수정하고 인증 메일 보내기" : cooldown ? `${cooldown}초 후 다시 발송` : verify ? "인증 메일 다시 보내기" : "재설정 메일 보내기"}</button>
       {editingEmail ? <button type="button" className="enrollment-link" disabled={busy} onClick={() => { setEditingEmail(false); setEmail(pending?.email || email); setPassword(""); }}>취소</button> : null}

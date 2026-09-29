@@ -37,7 +37,7 @@ WAITLIST_PROFILE = {
     "name": "대기 광고주",
     "website": "https://waitlist.example.com",
     "representative": "대기 담당자",
-    "contact_phone": "010-1234-5678",
+    "contact_phone": "010-1234-5678", "registration_number": "6223301831", "registered_representative": "합성 대표자",
     "contact_email": "Manager@Waitlist.Example.com",
 }
 
@@ -112,6 +112,8 @@ class MatchingTests(TestCase):
         self.brand.cookies["porturun_business_session"] = self.brand.cookies[
             "porturun_influencer_session"
         ].value
+        from compliance.test_factories import member
+        member(self.creator_user)
         self.creator.force_login(self.creator_user)
 
     def post(self, client, path, data):
@@ -532,7 +534,7 @@ class MatchingTests(TestCase):
         self.assertEqual(self.respond("counter").status_code, 200)
         self.assertEqual(self.brand.get("/api/business/offers/").json()["offers"], [])
 
-    def test_only_chosen_fresh_statistics_are_shared(self):
+    def test_old_offer_fields_do_not_replace_current_private_sharing_consent(self):
         publish_offer(self.offer.pk, self.brand_user)
         self.respond()
         MetricSnapshot.objects.create(
@@ -550,7 +552,7 @@ class MatchingTests(TestCase):
             collected_at=timezone.now(),
         )
         data = self.brand.get("/api/business/offers/").json()["offers"][0]
-        self.assertEqual(set(data["reports"]), {"summary"})
+        self.assertEqual(data["reports"], {})
         self.channel.status = "PAUSED"
         self.channel.save()
         data = self.brand.get("/api/business/offers/").json()["offers"][0]

@@ -85,13 +85,13 @@ class CaptureTests(TestCase):
         fake = FakeClient()
         with patch.object(analytics, "_client", fake):
             request = request_with("localhost:3100")
-            self.assertTrue(capture_event(request, "offer_created"))
-            self.assertEqual([event for event, _ in fake.captures], ["offer_created"])
+            self.assertFalse(capture_event(request, "offer_created"))
+            self.assertEqual(fake.captures, [])
 
     def test_capture_merges_surface_role_and_jsonable_props(self):
         fake = FakeClient()
         user = get_user_model().objects.create_user(username="analytics-capture-test")
-        with patch.object(analytics, "_client", fake):
+        with patch.object(analytics, "_client", fake), patch("compliance.services.analytics_allowed", return_value=True):
             request = request_with("localhost:3200", user=user)
             offer_id = uuid.uuid4()
             self.assertTrue(
@@ -116,14 +116,14 @@ class CaptureTests(TestCase):
         self.assertEqual(kwargs["properties"]["amount"], 1000)
         self.assertEqual(kwargs["properties"]["ratio"], 1.5)
         self.assertNotIn("drop", kwargs["properties"])
-        self.assertFalse(kwargs["disable_geoip"])
+        self.assertTrue(kwargs["disable_geoip"])
 
     def test_explicit_distinct_id_wins(self):
         fake = FakeClient()
         with patch.object(analytics, "_client", fake):
             request = request_with("localhost:3100")
-            capture_event(request, "business_verified", distinct_id="u-explicit")
-        self.assertEqual(fake.captures[0][1]["distinct_id"], "u-explicit")
+            self.assertFalse(capture_event(request, "business_verified", distinct_id="u-explicit"))
+        self.assertEqual(fake.captures, [])
 
 
 class IdentifyTests(TestCase):
@@ -144,8 +144,8 @@ class FeatureFlagTests(TestCase):
         fake = Mock()
         fake.evaluate_flags.return_value = enabled
         with patch.object(analytics, "_client", fake):
-            self.assertTrue(feature_enabled("u-x", "some-flag"))
-            fake.evaluate_flags.assert_called_once_with("u-x")
+            self.assertFalse(feature_enabled("u-x", "some-flag"))
+            fake.evaluate_flags.assert_not_called()
         failing = Mock()
         failing.evaluate_flags.side_effect = TimeoutError("posthog down")
         with patch.object(analytics, "_client", failing):
@@ -158,7 +158,7 @@ class MiddlewareHookTests(TestCase):
         for path in ["/api/health/", "/vhxnfjsqnwkehlwk!/", "/static/app.js"]:
             request = factory.get(path, HTTP_HOST="localhost:3100")
             self.assertFalse(posthog_request_filter(request), path)
-        self.assertTrue(posthog_request_filter(request_with("localhost:3100")))
+        self.assertFalse(posthog_request_filter(request_with("localhost:3100")))
 
     def test_tag_map_removes_email_and_query(self):
         tags = posthog_tag_map(
@@ -244,7 +244,7 @@ class HookFiringTests(TestCase):
 
     def test_decline_fires_without_consent_cookie(self):
         fake = FakeClient()
-        with patch.object(analytics, "_client", fake):
+        with patch.object(analytics, "_client", fake), patch("compliance.services.analytics_allowed", return_value=True):
             response = self.creator.post(
                 f"/api/matching/offers/{self.offer.pk}/action/",
                 json.dumps({"action": "decline"}),
@@ -311,8 +311,8 @@ class AuthHookTests(TestCase):
             second = self.callback(second_browser, self.begin(second_browser))
             self.assertEqual(second.status_code, 302)
         names = [event for event, _ in fake.captures]
-        self.assertEqual(names, ["auth_signed_up", "auth_logged_in"])
+        self.assertEqual(names, [])
         for _, kwargs in fake.captures:
             self.assertEqual(kwargs["properties"]["method"], "kakao")
             self.assertEqual(kwargs["properties"]["surface"], "influencer")
-        self.assertEqual(fake.captures[0][1]["distinct_id"], fake.captures[1][1]["distinct_id"])
+        self.assertEqual(fake.captures, [])

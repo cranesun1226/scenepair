@@ -9,6 +9,8 @@ from .validation import clean_amount
 
 
 class BusinessForm(forms.ModelForm):
+    registration_number = forms.CharField(label="사업자등록번호", max_length=12)
+    registered_representative = forms.CharField(label="등록상 대표자", max_length=80)
     class Meta:
         model = BusinessAccount
         fields = ["name", "website", "representative", "contact_phone", "contact_email"]
@@ -17,6 +19,20 @@ class BusinessForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
             field.required = True
+
+    def clean_registration_number(self):
+        from compliance.services import registration_number
+        return registration_number(self.cleaned_data.get("registration_number"))
+
+    def save(self, commit=True):
+        business = super().save(commit=False)
+        business._legal_identity = {
+            "registration_number": self.cleaned_data["registration_number"],
+            "registered_representative": self.cleaned_data["registered_representative"],
+        }
+        if commit:
+            business.save()
+        return business
 
     def clean_contact_phone(self):
         """구분자를 제거하고 국가번호를 국내 형식으로 통일해 저장한다."""

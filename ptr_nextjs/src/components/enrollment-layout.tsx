@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { BusinessIdentity } from "./business-identity";
 
 const BUSINESS_STEPS = ["가입 신청", "이메일 확인", "전화 심사"];
 const CREATOR_STEPS = ["계정 로그인", "채널 연결", "조건 등록"];
@@ -18,7 +19,7 @@ export function EnrollmentLayout({ role, step, children, compact = false }: {
       {business ? <p className="enrollment-footnote">인플루언서 탐색부터 조건 협의까지.</p> : null}
     </div> : <span id={id} className="visually-hidden">{business ? "광고주 계정" : "인플루언서 계정"}</span>}
     <div className="enrollment-panel">{children}</div>
-  </section>;
+  <BusinessIdentity /></section>;
 }
 
 export function EnrollmentLegal() {

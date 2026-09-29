@@ -4,6 +4,8 @@ from .directory_services import ensure_business_advertiser
 
 
 def advertiser_for(business):
+    from compliance.test_factories import verified
+    verified(business)
     if not business.website:
         business.website = f"https://brand-{business.pk}.example.test"
         business.save(update_fields=["website"])

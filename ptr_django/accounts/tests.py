@@ -71,7 +71,8 @@ TERMS_RESPONSE = {"id": 456, "service_terms": IDENTITY["signup_terms"]}
 )
 class AccountTests(TestCase):
     def begin(self, client):
-        response = client.post("/api/auth/kakao/start/")
+        from compliance.test_factories import legal_payload
+        response = client.post("/api/auth/kakao/start/", {"legal_acceptances": json.dumps(legal_payload())})
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.url.startswith("https://kauth.kakao.com/oauth/authorize?"))
         params = parse_qs(urlsplit(response.url).query)
@@ -382,7 +383,7 @@ class AccountTests(TestCase):
 
     def test_login_returns_to_requested_path(self):
         browser = Client(HTTP_HOST="localhost:3100")
-        response = browser.post("/api/auth/kakao/start/", {"next": "/connect?tab=channel"})
+        response = browser.post("/api/auth/kakao/start/", {"next": "/connect?tab=channel", "legal_acceptances": json.dumps(__import__("compliance.test_factories", fromlist=["legal_payload"]).legal_payload())})
         state = parse_qs(urlsplit(response.url).query)["state"][0]
         callback = self.finish(browser, state)
         self.assert_login_stamp(callback, "/connect?tab=channel")
@@ -400,11 +401,11 @@ class AccountTests(TestCase):
         ]:
             with self.subTest(next_value=next_value):
                 browser = Client(HTTP_HOST="localhost:3100")
-                response = browser.post("/api/auth/kakao/start/", {"next": next_value})
+                response = browser.post("/api/auth/kakao/start/", {"next": next_value, "legal_acceptances": json.dumps(__import__("compliance.test_factories", fromlist=["legal_payload"]).legal_payload())})
                 state = parse_qs(urlsplit(response.url).query)["state"][0]
                 self.assert_login_stamp(self.finish(browser, state), expected)
         browser = Client(HTTP_HOST="localhost:3100")
-        response = browser.post("/api/auth/kakao/start/", {"next": "/connect"})
+        response = browser.post("/api/auth/kakao/start/", {"next": "/connect", "legal_acceptances": json.dumps(__import__("compliance.test_factories", fromlist=["legal_payload"]).legal_payload())})
         state = parse_qs(urlsplit(response.url).query)["state"][0]
         cancelled = browser.get(
             "/api/auth/kakao/callback/", {"state": state, "error": "access_denied"}
@@ -680,7 +681,8 @@ class AccountTests(TestCase):
 )
 class WithdrawalTests(TestCase):
     def begin(self, client):
-        response = client.post("/api/auth/kakao/start/")
+        from compliance.test_factories import legal_payload
+        response = client.post("/api/auth/kakao/start/", {"legal_acceptances": json.dumps(legal_payload())})
         params = parse_qs(urlsplit(response.url).query)
         return params["state"][0]
 

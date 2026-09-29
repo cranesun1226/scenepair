@@ -740,7 +740,7 @@ class SchedulePlan(models.Model):
 
 
 class Message(models.Model):
-    """협업 대화의 한 항목. 기록 보존을 위해 수정·삭제하지 않는다."""
+    """협업 대화의 한 항목. 일반 편집은 막고 개인정보 파기 절차로 삭제한다."""
 
     class Kind(models.TextChoices):
         TEXT = "TEXT", "메시지"
@@ -803,7 +803,7 @@ class Message(models.Model):
 
 
 class RoomFile(models.Model):
-    """협업 대화에 첨부된 자료. 방 참여자만 내려받을 수 있고 삭제하지 않는다."""
+    """방 참여자만 내려받는 첨부 자료. 목적·보존기간 종료 시 파기한다."""
 
     id = models.UUIDField("파일 ID", primary_key=True, default=uuid.uuid4, editable=False)
     offer = models.ForeignKey(
