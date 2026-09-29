@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""서비스와 독립 수집기의 순수 PPL 판정 모듈을 동일하게 유지한다."""
+"""Django의 PPL 판정 모듈 원본을 독립 수집기에 동일하게 복사한다."""
 
 import argparse
 from pathlib import Path
@@ -9,14 +9,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--check", action="store_true")
 args = parser.parse_args()
 targets = {
-    "ptr_shared/ppl_policy.py": (
-        "ptr_manage/advertiser/ppl_policy.py",
-        "ptr_django/advertiser_research/ppl_policy.py",
-    ),
-    "ptr_shared/ppl_samples.json": (
-        "ptr_manage/advertiser/tests/ppl_samples.json",
-        "ptr_django/advertiser_research/ppl_samples.json",
-    ),
+    "ptr_django/advertiser_research/ppl_policy.py": ("ptr_manage/advertiser/ppl_policy.py",),
+    "ptr_django/advertiser_research/ppl_samples.json": ("ptr_manage/advertiser/tests/ppl_samples.json",),
 }
 for src, destinations in targets.items():
     source = (root / src).read_bytes()

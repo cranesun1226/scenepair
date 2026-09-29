@@ -68,7 +68,7 @@ API HUB는 `https://naverapihub.apigw.ntruss.com/search/v1/webkr`와 `X-NCP-APIG
 유료 PPL 고지 없는 영상, 제품 제공·제휴 수수료·자체 홍보만 있는 영상은 등록하지 않는다.
 수수료/제품 제공이 함께 있으면 독립된 브랜드의 유료 관계 고지가 필요하다. 제품명·해시태그로 기업을 추론하지 않는다.
 영상 다운로드·자막 수집·YouTube DOM 수집은 하지 않고, 운영자가 정상 재생으로 브랜드·기업을 최종 확인한다.
-판정 원본은 `ptr_shared/ppl_policy.py`이며 `python3 scripts/sync-ppl-policy`로 두 런타임에 동기화한다.
+판정 원본은 `ptr_django/advertiser_research/ppl_policy.py`이며 `python3 scripts/sync-ppl-policy`로 수집기에 복사한다.
 `just check`는 모듈과 실제 검토 표본의 동일성을 검사한다.
 
 공식 기업 사이트는 HTTP HTML, JSON-LD, 회사·제품·문의·캠페인 페이지의 명시적 값만 조사한다.

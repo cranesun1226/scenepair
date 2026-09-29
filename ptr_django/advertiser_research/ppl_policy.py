@@ -1,6 +1,6 @@
 """엄격한 유료 PPL 고지 판정. 외부 연결·브랜드 추론 없이 원문만 검사한다.
 
-원본은 ptr_shared/ppl_policy.py. scripts/sync-ppl-policy로 두 런타임에 배포한다.
+원본은 ptr_django/advertiser_research/ppl_policy.py. scripts/sync-ppl-policy로 수집기에 복사한다.
 """
 
 import re
