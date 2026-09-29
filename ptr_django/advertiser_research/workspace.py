@@ -15,8 +15,9 @@ from django.utils import timezone
 
 from matching.models import AdvertisingCandidate, CompanyDirectoryEntry
 
-from .collection import TERMS, control_job, require_manager, start_job
+from .collection import TERMS, collector_readiness, control_job, require_manager, start_job
 from .models import BrandSuggestion, CollectionJob
+from .ppl_policy import POLICY_VERSION
 from .services import review_brand
 
 
@@ -165,6 +166,9 @@ def workspace_view(request):
     }
     for group in page.object_list:
         row = representatives[uuid.UUID(group["first"])]
+        group["video_title"] = row.candidate.title
+        group["channel_name"] = row.candidate.channel_name
+        group["disclosure"] = row.proposed.get("evidence", {}).get("excerpt", "")
         group["company_proposal"] = row.proposed.get("company", {}).get("legal_name", "")
         missing = []
         if not row.brand:
@@ -211,6 +215,15 @@ def workspace_view(request):
     confirmed_companies = (
         base.filter(status="CONFIRMED", company__isnull=False).values("company_id").distinct()
     )
+    ready, readiness_reason = collector_readiness()
+    jobs = list(CollectionJob.objects.all()[:5])
+    for job in jobs:
+        job.can_resume = job.kind != "research" or (
+            job.options.get("policy_version") == POLICY_VERSION and ready
+        )
+        job.legacy_policy = (
+            job.kind == "research" and job.options.get("policy_version") != POLICY_VERSION
+        )
     context = {
         **admin.site.each_context(request),
         "title": "광고주 발굴·검수",
@@ -224,7 +237,9 @@ def workspace_view(request):
         "queue": queue,
         "can_manage": can_manage,
         "enabled": settings.ADVERTISER_RESEARCH_ENABLED,
-        "jobs": CollectionJob.objects.all()[:5],
+        "jobs": jobs,
+        "collection_ready": ready,
+        "readiness_reason": readiness_reason,
         "stats": {
             "videos": AdvertisingCandidate.objects.count(),
             "pending": base.filter(

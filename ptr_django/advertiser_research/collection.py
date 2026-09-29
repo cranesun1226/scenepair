@@ -18,7 +18,9 @@ from matching.directory_services import require_directory_manager
 from matching.models import OperationLog
 
 from .bundles import import_bundle, read_bundle, research_url
-from .models import BrandSuggestion, CollectionBatch, CollectionJob
+from .models import BrandSuggestion, CollectionBatch, CollectionJob, CollectorState
+from .ppl_policy import POLICY_VERSION
+from .ppl_policy import REASONS as FILTER_REASONS
 
 TERMS = [
     "화장품",
@@ -52,6 +54,8 @@ REASONS = {
     "company_pending",
     "worker_error",
     "operator_stopped",
+    "policy_changed",
+    "extraction_not_approved",
 }
 
 
@@ -64,6 +68,31 @@ def require_manager(actor):
     ):
         if not actor.has_perm(permission):
             raise PermissionDenied
+
+
+def collector_readiness():
+    state = CollectorState.objects.filter(pk=1).first()
+    if not state or state.seen_at <= timezone.now() - timedelta(seconds=240):
+        return False, "수집기의 준비 상태를 확인할 수 없습니다. 잠시 후 다시 확인해 주세요."
+    if state.policy_version != POLICY_VERSION:
+        return False, "수집기를 새 유료 PPL 판정 버전으로 갱신해 주세요."
+    if not state.extraction_approved:
+        return False, "유료 PPL 고지 자동 판정이 미승인 상태입니다. 기존 승인 설정을 확인해 주세요."
+    return True, ""
+
+
+def report_capabilities(body):
+    version, approved = body.get("policy_version"), body.get("extraction_approved")
+    if type(version) is not int or not 0 <= version <= 10000 or type(approved) is not bool:
+        raise ValidationError("수집기 준비 상태를 확인해 주세요.")
+    CollectorState.objects.update_or_create(
+        pk=1,
+        defaults={
+            "policy_version": version,
+            "extraction_approved": approved,
+            "seen_at": timezone.now(),
+        },
+    )
 
 
 def start_job(actor, days=30, terms=None, suggestion=None):
@@ -79,7 +108,7 @@ def start_job(actor, days=30, terms=None, suggestion=None):
         or any(t not in TERMS for t in terms)
     ):
         raise ValidationError("기간과 업종을 확인해 주세요.")
-    options = {"days": days, "terms": list(dict.fromkeys(terms))}
+    options = {"days": days, "terms": list(dict.fromkeys(terms)), "policy_version": POLICY_VERSION}
     kind = "research"
     if suggestion:
         if not suggestion.research_website:
@@ -89,6 +118,10 @@ def start_job(actor, days=30, terms=None, suggestion=None):
         if not snapshot or snapshot.expires_at <= timezone.now():
             raise ValidationError("영상 원문을 먼저 갱신해 주세요.")
         kind, options = "enrich", {"suggestion_id": str(suggestion.pk)}
+    if kind == "research":
+        ready, reason = collector_readiness()
+        if not ready:
+            raise ValidationError(reason)
     try:
         with transaction.atomic():
             job = CollectionJob.objects.create(requested_by=actor, options=options, kind=kind)
@@ -119,6 +152,14 @@ def control_job(actor, job_id, action):
             "FAILED",
         }:
             raise ValidationError("이 작업은 이어갈 수 없습니다.")
+        if job.kind == "research":
+            if job.options.get("policy_version") != POLICY_VERSION:
+                raise ValidationError(
+                    "이전 수집 기준의 작업입니다. 새 유료 PPL 수집을 시작해 주세요."
+                )
+            ready, reason = collector_readiness()
+            if not ready:
+                raise ValidationError(reason)
         job.status, job.active_key = "QUEUED", 1
         job.stop_requested, job.reason = False, ""
         job.lease_token, job.lease_until = None, None
@@ -148,6 +189,13 @@ def claim():
     now = timezone.now()
     job = CollectionJob.objects.select_for_update(skip_locked=True).filter(active_key=1).first()
     if not job or job.status == "RUNNING" and job.lease_until and job.lease_until > now:
+        return None
+    if job.kind == "research" and job.options.get("policy_version") != POLICY_VERSION:
+        job.status, job.reason, job.active_key = "FAILED", "policy_changed", None
+        job.lease_token, job.lease_until = None, None
+        job.save()
+        return None
+    if job.kind == "research" and not collector_readiness()[0]:
         return None
     try:
         require_manager(job.requested_by)
@@ -223,6 +271,8 @@ def clean_stats(value):
         "jobs",
         "finished_jobs",
         "channels",
+        "ppl_videos",
+        *("rejected_" + reason for reason in FILTER_REASONS),
     }
     if not isinstance(value, dict) or any(
         k not in allowed or type(v) is not int or not 0 <= v <= 1000000 for k, v in value.items()
@@ -248,13 +298,17 @@ def internal_view(request, operation):
         if not isinstance(body, dict):
             raise ValidationError("형식을 확인해 주세요.")
         if operation == "ready":
+            if body:
+                report_capabilities(body)
             return JsonResponse({"ready": True})
         if operation == "claim":
+            report_capabilities(body)
             value = claim()
             return JsonResponse(value or {}, status=200 if value else 204)
         with transaction.atomic():
             job = owned_job(body)
             if operation == "heartbeat":
+                report_capabilities(body)
                 checkpoint = body.get("checkpoint", job.checkpoint)
                 if not isinstance(checkpoint, dict) or set(checkpoint) - {"run_id"}:
                     raise ValidationError("체크포인트 형식을 확인해 주세요.")
@@ -268,6 +322,12 @@ def internal_view(request, operation):
                 job.save()
                 return JsonResponse({"stop": job.stop_requested})
             if operation == "batches":
+                if job.kind == "research" and (
+                    job.options.get("policy_version") != POLICY_VERSION
+                    or body.get("policy_version") != POLICY_VERSION
+                    or not collector_readiness()[0]
+                ):
+                    raise ValidationError("수집 판정 버전이 다릅니다.")
                 key = uuid.UUID(body["key"])
                 raw = base64.b64decode(body["bundle"], validate=True)
                 digest = hashlib.sha256(raw).hexdigest()
@@ -279,7 +339,7 @@ def internal_view(request, operation):
                         raise ValidationError("같은 배치의 내용이 달라졌습니다.")
                     return JsonResponse(prior.counts)
                 data = read_bundle(raw)
-                counts = import_bundle(job.requested_by, data, automatic=True)
+                counts = import_bundle(job.requested_by, data, automatic=True, collection_job=job)
                 CollectionBatch.objects.create(job=job, key=key, digest=digest, counts=counts)
                 job.stats = {
                     **job.stats,

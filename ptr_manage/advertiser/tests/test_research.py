@@ -36,17 +36,17 @@ def record(description="", paid=None):
 @pytest.mark.parametrize(
     "description,paid,brands,kinds",
     [
-        ("", True, [""], ["UNKNOWN"]),
+        ("", True, [], []),
         ("유료광고배너 포함 #리니지M", None, [""], ["PAID"]),
         (
             "나이키의 유료광고 포함\n삼성전자 협찬",
             False,
-            ["나이키", "삼성전자"],
-            ["PAID", "UNKNOWN"],
+            ["나이키"],
+            ["PAID"],
         ),
-        ("나이키로부터 제품을 제공받음", None, ["나이키"], ["PRODUCT_GIFT"]),
-        ("sponsored by Nike\n제휴 링크 수수료를 받습니다", None, ["Nike"], ["PAID"]),
-        ("제휴 링크를 통해 수수료를 받습니다", None, [""], ["AFFILIATE"]),
+        ("나이키로부터 제품을 제공받음", None, [], []),
+        ("paid sponsorship with Nike\n제휴 링크 수수료를 받습니다", None, ["Nike"], ["PAID"]),
+        ("제휴 링크를 통해 수수료를 받습니다", None, [], []),
         ("내돈내산 리뷰. 유료광고 아닙니다. 광고 문의: test@example.com", None, [], []),
         ("제품과 정보 제공", None, [], []),
     ],
@@ -62,8 +62,7 @@ def test_disclosure_relations(description, paid, brands, kinds):
 
 def test_policy_gate_and_title_are_not_advertiser_evidence():
     item = record("GGPAY의 유료광고 포함", True)
-    assert suggestions(item)[0]["brand"] == ""
-    assert suggestions(item)[0]["evidence"]["excerpt"] == ""
+    assert suggestions(item) == []
     assert suggestions(item, True)[0]["brand"] == "GGPAY"
     assert suggestions(record("게임 리뷰"), True) == []
 
@@ -129,7 +128,7 @@ def test_windows_budget_duplicate_pages_and_resume(tmp_path):
     until = utcnow()
     run = store.new_run(until - timedelta(days=90), until, tmp_path / "exports")
     start_jobs(store, run, ["게임"])
-    assert len(store.jobs(run["id"])) == 9
+    assert len(store.jobs(run["id"])) == 6
     item = {
         "id": "ABCDEFGHIJK",
         "snippet": {
@@ -162,18 +161,18 @@ def test_windows_budget_duplicate_pages_and_resume(tmp_path):
 
     api = API(respond)
     with store.locked():
-        paths = perform(store, run, api, fake_researcher(), budget=1)
+        paths = perform(store, run, api, fake_researcher(), budget=1, extraction=True)
     assert not run["complete"]
     assert len([call for call in api.calls if call[0] == "search"]) == 1
-    assert any(name == "playlistItems" for name, _ in api.calls)
+    assert not any(name in {"channels", "playlistItems"} for name, _ in api.calls)
     with zipfile.ZipFile(paths[0]) as bundle:
         assert len(bundle.read("candidates.jsonl").decode().splitlines()) == 1
     with store.locked():
-        perform(store, run, api, fake_researcher(), budget=80)
+        perform(store, run, api, fake_researcher(), budget=80, extraction=True)
     assert run["complete"]
-    assert len([call for call in api.calls if call[0] == "search"]) == 9
+    assert len([call for call in api.calls if call[0] == "search"]) == 6
     assert all(
-        call[1]["type"] == "video" and call[1]["regionCode"] == "KR"
+        call[1]["type"] == "video" and "regionCode" not in call[1]
         for call in api.calls
         if call[0] == "search"
     )
@@ -204,10 +203,10 @@ def test_quota_resume_reuses_discovered_page(tmp_path):
         return {"items": []}  # 비공개/삭제 영상 tombstone
 
     api = API(respond)
-    perform(store, run, api, fake_researcher())
+    perform(store, run, api, fake_researcher(), extraction=True)
     assert run["errors"][0]["reason"] == "quotaExceeded"
     failed[0] = False
-    paths = perform(store, run, api, fake_researcher())
+    paths = perform(store, run, api, fake_researcher(), extraction=True)
     assert run["complete"]
     assert len([name for name, _ in api.calls if name == "search"]) == 1
     with zipfile.ZipFile(paths[0]) as bundle:

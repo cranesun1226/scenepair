@@ -12,10 +12,15 @@ from server_worker import (
     LimitedClient,
     RemoteFailure,
     Stopped,
-    collect,
+    collect as collect_real,
     process,
     purge,
 )
+
+
+def collect(*args, **kwargs):
+    kwargs.setdefault("extraction", True)
+    return collect_real(*args, **kwargs)
 
 
 class API:
@@ -28,11 +33,7 @@ class API:
             if name == "search":
                 body = {"items": [{"id": {"videoId": "ABCDEFGHIJK"}}]}
             elif name == "channels":
-                body = {
-                    "items": [
-                        {"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}
-                    ]
-                }
+                body = {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}]}
             elif name == "playlistItems":
                 body = {"items": [{"contentDetails": {"videoId": "LMNOPQRSTUV"}}]}
             elif params["part"] == "brandPartner":
@@ -44,13 +45,9 @@ class API:
                             "id": key,
                             "snippet": {
                                 "channelId": "UC-example",
-                                "title": "유료 광고 영상"
-                                if key == "ABCDEFGHIJK"
-                                else "일반 영상",
+                                "title": "유료 광고 영상" if key == "ABCDEFGHIJK" else "일반 영상",
                                 "description": "브랜드의 유료광고 포함",
-                                "publishedAt": (
-                                    utcnow() - timedelta(minutes=1)
-                                ).isoformat(),
+                                "publishedAt": (utcnow() - timedelta(minutes=1)).isoformat(),
                             },
                             "paidProductPlacementDetails": {
                                 "hasPaidProductPlacement": key == "ABCDEFGHIJK"
@@ -110,9 +107,7 @@ def test_streams_paid_candidate_and_skips_unmarked_channel_videos(tmp_path):
     store = Store(tmp_path)
     value, api, emitted = run(store), API(), []
     budget = Budget(lambda _: None)
-    result = collect(
-        store, value, LimitedClient(api, budget), researcher(), budget, emitted.extend
-    )
+    result = collect(store, value, LimitedClient(api, budget), researcher(), budget, emitted.extend)
     assert result == ("COMPLETE", "")
     import zipfile
     import json
@@ -121,11 +116,10 @@ def test_streams_paid_candidate_and_skips_unmarked_channel_videos(tmp_path):
     for path in emitted:
         with zipfile.ZipFile(path) as archive:
             candidates.extend(
-                json.loads(line)
-                for line in archive.read("candidates.jsonl").splitlines()
+                json.loads(line) for line in archive.read("candidates.jsonl").splitlines()
             )
     assert [row["video_id"] for row in candidates] == ["ABCDEFGHIJK"]
-    assert budget.stats["videos"] == 2
+    assert budget.stats["videos"] == 1
 
 
 @pytest.mark.parametrize(
@@ -177,10 +171,8 @@ def test_stopped_collection_preserves_jobs(tmp_path):
     assert not store.jobs(value["id"])[0]["done"]
 
 
-def test_outbox_replays_unacknowledged_batch_before_more_requests(
-    tmp_path, monkeypatch
-):
-    monkeypatch.delenv("YOUTUBE_EXTRACTION_APPROVED", raising=False)
+def test_outbox_replays_unacknowledged_batch_before_more_requests(tmp_path, monkeypatch):
+    monkeypatch.setenv("YOUTUBE_EXTRACTION_APPROVED", "true")
     monkeypatch.delenv("NAVER_SEARCH_CLIENT_ID", raising=False)
     monkeypatch.delenv("NAVER_SEARCH_CLIENT_SECRET", raising=False)
     import uuid
@@ -189,7 +181,7 @@ def test_outbox_replays_unacknowledged_batch_before_more_requests(
     job = {
         "id": str(uuid.uuid4()),
         "kind": "research",
-        "options": {"days": 30, "terms": ["식품"]},
+        "options": {"days": 30, "terms": ["식품"], "policy_version": 2},
         "lease_token": str(uuid.uuid4()),
         "checkpoint": {},
     }
@@ -202,9 +194,7 @@ def test_outbox_replays_unacknowledged_batch_before_more_requests(
             SimpleNamespace(youtube_api_key="synthetic"),
             lambda _: API(),
         )
-    checkpoint = [
-        payload["checkpoint"] for op, payload in remote.calls if op == "heartbeat"
-    ][-1]
+    checkpoint = [payload["checkpoint"] for op, payload in remote.calls if op == "heartbeat"][-1]
     original = [payload for op, payload in remote.calls if op == "batches"][0]
     job["checkpoint"] = checkpoint
     process(
@@ -219,6 +209,7 @@ def test_outbox_replays_unacknowledged_batch_before_more_requests(
     assert replay["digest"] == original["digest"]
     assert remote.calls[-1][0] == "finish"
     assert remote.calls[-1][1]["status"] == "COMPLETE"
+    assert not list((tmp_path / job["id"] / "exports").glob("*.zip"))
 
 
 def test_idle_purge_clears_expired_outbox_and_api_raw(tmp_path):
@@ -228,9 +219,7 @@ def test_idle_purge_clears_expired_outbox_and_api_raw(tmp_path):
         "CREATE TABLE outbox (id TEXT PRIMARY KEY, content BLOB, digest TEXT, expires_at TEXT)"
     )
     old = (utcnow() - timedelta(days=31)).isoformat()
-    store.connection.execute(
-        "INSERT INTO outbox VALUES ('batch', X'01','digest',?)", (old,)
-    )
+    store.connection.execute("INSERT INTO outbox VALUES ('batch', X'01','digest',?)", (old,))
     store.save_video({"video_id": "ABCDEFGHIJK", "fetched_at": old})
     store.connection.commit()
     store.connection.close()
@@ -252,9 +241,9 @@ def test_industries_and_channels_take_alternating_turns(tmp_path):
         store, value, LimitedClient(api, budget), researcher(), budget, lambda _: None
     ) == ("COMPLETE", "")
     queries = [params["q"] for name, params in api.calls if name == "search"]
-    assert queries[:3] == ["식품", "게임", "건강"]
+    assert queries[:3] == ["식품 유료광고", "게임 유료광고", "건강 유료광고"]
     stages = [name for name, _ in api.calls if name in {"search", "playlistItems"}]
-    assert stages[:3] == ["search", "playlistItems", "search"]
+    assert stages and set(stages) == {"search"}
 
 
 def test_company_search_shares_total_api_budget(monkeypatch):
@@ -324,4 +313,59 @@ def test_partial_supplementary_research_streams_discovered_brand_and_resumes(tmp
     ) == ("COMPLETE", "")
     assert len([name for name, _ in api.calls if name == "search"]) == 1
     # The fetched page survives the pause; only the newly found channel needs details.
-    assert len([name for name, _ in api.calls if name == "videos"]) == calls_before + 2
+    assert len([name for name, _ in api.calls if name == "videos"]) == calls_before
+
+
+def test_disabled_filter_makes_no_external_calls(tmp_path):
+    api = API()
+    store = Store(tmp_path)
+    value = run(store)
+    budget = Budget(lambda _: None)
+    assert collect_real(
+        store, value, LimitedClient(api, budget), researcher(), budget, lambda _: None, False
+    ) == ("FAILED", "extraction_not_approved")
+    assert api.calls == []
+
+
+def test_legacy_outbox_is_not_replayed(tmp_path, monkeypatch):
+    monkeypatch.setenv("YOUTUBE_EXTRACTION_APPROVED", "true")
+    import uuid
+
+    remote = Remote()
+    job = {
+        "id": str(uuid.uuid4()),
+        "lease_token": str(uuid.uuid4()),
+        "kind": "research",
+        "options": {"days": 30},
+        "checkpoint": {},
+    }
+    process(
+        remote,
+        job,
+        tmp_path,
+        SimpleNamespace(youtube_api_key="synthetic"),
+        lambda _: pytest.fail("구버전 작업에서 API를 호출하면 안 됩니다"),
+    )
+    assert [op for op, _ in remote.calls] == ["finish"]
+    assert remote.calls[0][1]["reason"] == "policy_changed"
+
+
+def test_old_checkpoint_cannot_flush_outbox_even_if_job_options_are_new(tmp_path, monkeypatch):
+    import uuid
+    monkeypatch.setenv("YOUTUBE_EXTRACTION_APPROVED", "true")
+    job_id = str(uuid.uuid4())
+    store = Store(tmp_path / job_id)
+    value = run(store)
+    value.pop("policy_version")
+    store.save_run(value)
+    store.connection.execute("CREATE TABLE outbox (id TEXT PRIMARY KEY, content BLOB, digest TEXT, expires_at TEXT)")
+    store.connection.execute("INSERT INTO outbox VALUES ('legacy',X'01','digest',?)", ((utcnow() + timedelta(days=1)).isoformat(),))
+    store.connection.commit()
+    store.connection.close()
+    remote = Remote()
+    job = {"id": job_id, "lease_token": str(uuid.uuid4()), "kind": "research", "options": {"policy_version": 2}, "checkpoint": {"run_id": value["id"]}}
+    process(remote, job, tmp_path, SimpleNamespace(youtube_api_key="synthetic"), lambda _: pytest.fail("구버전 API 호출"))
+    assert [op for op, _ in remote.calls] == ["finish"]
+    assert remote.calls[0][1]["reason"] == "policy_changed"
+    retained = Store(tmp_path / job_id)
+    assert retained.connection.execute("SELECT content FROM outbox WHERE id='legacy'").fetchone()[0] == b"\x01"

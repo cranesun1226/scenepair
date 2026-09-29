@@ -17,6 +17,10 @@ class VideoSnapshot(models.Model):
     available = models.BooleanField(default=True)
     payload = models.JSONField(default=dict)
     changed = models.BooleanField(default=False)
+    automatic_created = models.BooleanField(default=False, editable=False)
+    collection_job = models.ForeignKey(
+        "CollectionJob", on_delete=models.SET_NULL, null=True, blank=True, editable=False
+    )
 
     class Meta:
         verbose_name = "영상 원문"
@@ -159,3 +163,15 @@ class CollectionBatch(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["job", "key"], name="research_batch_once")]
         default_permissions = ("view",)
+
+
+class CollectorState(models.Model):
+    """비밀값 없이 내부 작업자의 판정 준비 상태만 기록한다."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    policy_version = models.PositiveSmallIntegerField(default=0)
+    extraction_approved = models.BooleanField(default=False)
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()

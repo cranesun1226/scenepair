@@ -43,8 +43,10 @@ FIRST = str(uuid.uuid5(uuid.NAMESPACE_URL, VIDEO_ID + ":brand-a"))
 SECOND = str(uuid.uuid5(uuid.NAMESPACE_URL, VIDEO_ID + ":brand-b"))
 
 
-def bundle_bytes(description="유료광고 포함", brands=2, fetched=None, available=True, logo=False):
+def bundle_bytes(description="유료광고 포함", brands=2, fetched=None, available=True, logo=False, strict=False):
     fetched = fetched or timezone.now()
+    if strict and description == "유료광고 포함":
+        description = "\n".join(brand + "의 유료광고 포함" for brand in ["브랜드A", "브랜드B"][:brands])
     candidate = {
         "video_id": VIDEO_ID,
         "url": URL,
@@ -82,6 +84,13 @@ def bundle_bytes(description="유료광고 포함", brands=2, fetched=None, avai
         }
         for key, brand in [(FIRST, "브랜드A"), (SECOND, "브랜드B")][:brands]
     ]
+    if strict:
+        from .ppl_policy import POLICY_VERSION, classify
+        for row in rows:
+            proof = next((p for p in classify(candidate)["disclosures"] if p["brand"] == row["brand"]), None)
+            row["evidence"].update(policy_version=POLICY_VERSION, source_field="description")
+            if proof:
+                row["evidence"].update({key: proof[key] for key in ("excerpt", "offset", "source_field")})
     content = {"candidates.jsonl": (json.dumps(candidate) + "\n").encode()}
     if logo:
         picture = io.BytesIO()
