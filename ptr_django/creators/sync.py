@@ -4,6 +4,7 @@ import logging
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
@@ -309,6 +310,14 @@ def collect(job):
                 partial = True
         else:
             store_report(job, generation, "previous_summary", period, previous, True)
+    if settings.ADVERTISER_MONETIZATION_ENABLED:
+        from matching.audience import audience_ready
+
+        from .discovery_metrics import collect_discovery, invalidate
+        if public_error or not audience_ready(channel):
+            invalidate(channel.pk)
+        else:
+            collect_discovery(job, generation, token, requested_end)
     enrich_top_videos(job, generation, token)
     if transient:
         raise google.ProviderError("TRANSIENT_ERROR")
@@ -323,6 +332,8 @@ def cleanup():
 
     ChannelAudienceSlice.objects.filter(collected_at__lte=threshold).delete()
     MetricSnapshot.objects.filter(collected_at__lte=threshold).delete()
+    from .models import DiscoveryMetric
+    DiscoveryMetric.objects.filter(collected_at__lte=threshold).delete()
     Video.objects.filter(fetched_at__lte=threshold).delete()
     Channel.objects.filter(metadata_at__lte=threshold).update(
         metadata={}, metadata_at=None, avg_views=None, avg_views_at=None
@@ -363,6 +374,8 @@ def invalidate_grant(grant_id, current_job=None):
     )
     Video.objects.filter(channel_id__in=affected).delete()
     MetricSnapshot.objects.filter(channel_id__in=affected).delete()
+    from .models import DiscoveryMetric
+    DiscoveryMetric.objects.filter(channel_id__in=affected).delete()
     from matching.models import ChannelAudienceSlice
 
     ChannelAudienceSlice.objects.filter(channel_id__in=affected).delete()

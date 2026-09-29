@@ -1,5 +1,7 @@
 """카카오 중심 계정과 로그인 시도 기록을 보존한다."""
 
+import uuid
+
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -65,3 +67,58 @@ class WithdrawalRecord(models.Model):
     class Meta:
         verbose_name = "회원 탈퇴 기록"
         verbose_name_plural = "회원 탈퇴 기록"
+
+
+class AdminCredential(models.Model):
+    """운영자 MFA. 비밀키는 전용 키로 암호화하고 복구/등록 코드는 해시만 보관한다."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    secret = models.TextField(blank=True)
+    confirmed_at = models.DateTimeField(null=True)
+    last_step = models.BigIntegerField(default=-1)
+    recovery_hashes = models.JSONField(default=list)
+    enrollment_hash = models.CharField(max_length=64, blank=True)
+    enrollment_expires_at = models.DateTimeField(null=True)
+    version = models.PositiveBigIntegerField(default=1)
+    emergency = models.BooleanField(default=False)
+
+    class Meta:
+        default_permissions = ()
+        permissions = [
+            ("force_withdraw_member", "미정산 회원 강제 탈퇴"),
+            ("manage_operator_access", "운영자 권한 관리"),
+        ]
+
+
+class AdminAuthLimit(models.Model):
+    """Redis 장애에도 유지되는 계정/IP별 인증 시도 예산."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    window_at = models.DateTimeField(default=timezone.now, db_index=True)
+    attempts = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        default_permissions = ()
+
+
+class AdminAuditEvent(models.Model):
+    """자유 입력·주소·IP·인증 값을 담지 않는 운영 보안 감사와 경보 아웃박스."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    actor_key = models.CharField(max_length=64, blank=True)
+    subject_key = models.CharField(max_length=64, blank=True)
+    ip_key = models.CharField(max_length=64, blank=True)
+    event = models.CharField(max_length=48)
+    reason = models.CharField(max_length=32, blank=True)
+    resource = models.CharField(max_length=120, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    alert_status = models.CharField(max_length=8, blank=True, db_index=True)
+    alert_attempts = models.PositiveSmallIntegerField(default=0)
+    alert_after = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        default_permissions = ("view",)
+        ordering = ("-created_at",)
+        verbose_name = "운영 보안 감사"
+        verbose_name_plural = "운영 보안 감사"

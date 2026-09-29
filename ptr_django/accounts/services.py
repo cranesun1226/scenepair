@@ -125,7 +125,7 @@ def apply_kakao_unlink(identity_id):
 
 def withdrawal_blocked(user):
     """정산 전 확정 협업이 있으면 탈퇴를 막는다."""
-    return (
+    return credit_withdrawal_blocked(user) or (
         MatchOffer.objects.filter(
             Q(channel__user=user) | Q(advertiser__linked_business__user=user),
             status="CONFIRMED",
@@ -135,12 +135,22 @@ def withdrawal_blocked(user):
     )
 
 
+def credit_withdrawal_blocked(user):
+    from billing.models import Wallet
+    return Wallet.objects.filter(business__user=user).filter(
+        Q(balance__gt=0) | Q(reserved__gt=0) | Q(review_required=True)
+        | Q(orders__status__in=["CREATED", "CONFIRMING", "REVIEW"])
+    ).exists()
+
+
 @transaction.atomic
 def withdraw_user(user_id, reason="", force=False):
     """회원 탈퇴를 즉시 확정한다. 같은 카카오의 재가입은 새 계정으로 시작한다."""
     user = get_user_model().objects.select_for_update().get(pk=user_id)
     if WithdrawalRecord.objects.filter(user=user).exists():
         raise ValidationError("이미 탈퇴한 계정입니다.")
+    if credit_withdrawal_blocked(user):
+        raise ValidationError("미사용 크레딧과 진행 중인 결제를 정리한 뒤 탈퇴해 주세요.")
     if not force and withdrawal_blocked(user):
         raise ValidationError(
             "진행 중인 협업이 있어 탈퇴할 수 없습니다. 정산까지 마친 뒤 다시 시도해 주세요."

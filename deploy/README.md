@@ -4,6 +4,57 @@
 
 ## 배포 전
 
+운영 센터의 접속 경로는 `/vhxnfjsqnwkehlwk!/`이며 마지막 `/`를 생략하면 같은 경로로 이동한다. 기존 `/admin` 및 하위 경로는 404로 응답하고 새 주소를 안내하지 않는다. 경로를 변경할 때는 Django의 `config/admin_route.py`, 세 Nginx 설정과 Next.js의 서버 리라이트를 같은 릴리스에 반영한다. 새 경로를 `robots.txt`에 나열하지 않으며 관리자 HTML의 `noindex, nofollow`를 유지한다. 경로 변경은 접근 제어를 대체하지 않는다. 운영자에게 새 북마크를 전달하고, rollback 대상에도 동일한 관리자 경로와 아래 인증 보호가 포함되어 있는지 확인한다.
+
+### 운영 센터 보안 초기 설정과 복구
+
+관리자 로그인은 비밀번호와 인증 앱(TOTP) 또는 일회용 복구 코드를 모두 요구한다. 모든 관리자 URL과 직접 POST에 동일하게 적용되며 일반 포털 세션으로 우회할 수 없다. 전용 host-only 쿠키는 관리자 경로로 제한되고 유휴 30분·절대 8시간에 만료된다. 위험 작업은 최근 5분 이내의 MFA 재인증과 선택형 처리 사유가 필요하다. 미정산 강제 탈퇴 권한은 일반 운영 관리자 그룹에 포함되지 않는다. 조회자는 변경 액션을 직접 POST해도 실행할 수 없다.
+
+1. 새 릴리스 전에 `/etc/porturun/production.env`에 별도의 `ADMIN_MFA_ENCRYPTION_KEY`를 추가한다. Fernet 키는 `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`로 안전한 관리 환경에서 생성하고 비밀 저장소에 보관한다. 개발용 키나 Django/YouTube 키를 재사용하지 않는다. 이 값은 백엔드 런타임에만 전달하며 프론트 빌드 인자로 넣지 않는다. Docker의 정적 파일 빌드에서는 일회용 키를 생성한다.
+2. `ADMIN_SECURITY_ALERTS_ENABLED=True`, `SLACK_SECURITY_CHANNEL_ID`, `SLACK_BOT_TOKEN`을 설정한다. 채널은 보안 담당자만 열람하도록 하고 봇의 메시지 권한을 준비한다. 기존 가입 알림 채널과 별도다. 운영자 생성·MFA 복구·역할 부여 명령은 운영에서 이 설정 없이 실행되지 않는다. 실제 전달 여부는 운영 준비 과정에서 채널 수신과 감사 상태 `SENT`를 함께 확인한다.
+3. 이 릴리스의 accounts `0007`은 인증·시도 제한·감사 테이블을 추가하는 확장 마이그레이션이다. 기존 회원과 권한 데이터를 삭제하지 않는다. 기존 staff도 서버의 `enroll` 절차를 거쳐야 하며 MFA를 생략할 수 없다.
+4. 운영 담당자마다 별도 계정을 만들고, 일상 업무 계정과 비상 계정을 분리한다. 현재 활성 슬롯 이름을 확인한 뒤 아래 명령의 컨테이너 이름을 맞춘다. 초기 비밀번호는 터미널의 비표시 입력으로만 받는다. `--actor`에는 내부 운영 식별자를, `--reason`에는 `support`, `incident`, `policy`, `offboarding`, `recovery` 중 하나를 쓴다. 비밀·연락처·자유 메모는 인자에 넣지 않는다.
+
+```bash
+# 일반 운영 관리자. 사용자 이름과 담당자 식별자는 실제 내부 식별자로 교체한다.
+docker exec -it porturun-production-blue-django-1 python manage.py admin_operator create --username ops-alice --role manager --actor ops-owner --reason policy
+# 읽기 전용 계정
+# 동일 명령에 --role viewer 사용
+# 별도 보관하는 비상 최고 관리자 계정
+# 동일 명령에 --role emergency 사용
+```
+
+명령이 한 번 표시하는 등록 코드는 30분 동안 유효하다. 비밀번호와 다른 안전한 경로로 담당자에게 전달하고 터미널 로그·메신저 공개 채널에 보관하지 않는다. 담당자는 비밀번호 확인 → 등록 코드 → 인증 앱 QR/직접 입력 → 첫 TOTP 검증을 완료한다. 복구 코드 10개는 이때 화면에 한 번만 표시되며 DB에는 해시만 저장된다. 복구 코드는 일회용이고, 사용하면 다른 관리자 세션도 폐기된다. 인증 앱은 서버 시간과 맞아야 하며 사용한 TOTP는 다음 코드로 바뀔 때까지 다시 사용할 수 없다.
+
+```bash
+# 기존 staff의 최초 등록 / 만료된 미등록 코드 재발급
+docker exec -it porturun-production-blue-django-1 python manage.py admin_operator enroll --username ops-alice --actor ops-owner --reason policy
+# 기기·복구 코드 분실: 별도 경로로 본인 확인 후 실행
+docker exec -it porturun-production-blue-django-1 python manage.py admin_operator recover --username ops-alice --actor ops-owner --reason recovery
+# 퇴사·사고 대응: 계정 비활성화와 세션 폐기
+docker exec -it porturun-production-blue-django-1 python manage.py admin_operator disable --username ops-alice --actor ops-owner --reason offboarding
+# 계정 활성 상태는 유지하고 모든 세션 폐기
+docker exec -it porturun-production-blue-django-1 python manage.py admin_operator revoke --username ops-alice --actor ops-owner --reason incident
+# 인증 실패 제한의 계정 버킷만 해제. IP 제한은 유지
+docker exec -it porturun-production-blue-django-1 python manage.py admin_operator unlock --username ops-alice --actor ops-owner --reason recovery
+# 표준 역할 재설정. 별도 승인된 담당자에게만 --allow-force-withdraw 추가
+docker exec -it porturun-production-blue-django-1 python manage.py admin_operator role --username ops-alice --role manager --actor ops-owner --reason policy
+# 운영자·비상 계정 MFA 등록과 경보 설정을 모두 마친 뒤 최종 준비 검사
+docker exec -it porturun-production-blue-django-1 python manage.py admin_security_check --gate
+```
+
+`recover`는 MFA 비밀·복구 코드·기존 세션을 폐기하고 새 등록 코드를 발급한다. 비밀번호를 생략하거나 계정을 자동으로 활성화하지 않는다. 비밀번호도 유출·분실했다면 같은 본인 확인 절차에서 Django의 대화형 `changepassword` 명령으로 함께 재설정한다. 비활성화된 계정 재활성화는 다른 최고 관리자가 최근 재인증·사유와 함께 수행한다. 비상 계정 접근도 보안 경보와 감사에 남는다.
+
+인증 시도는 계정 10회·IP 50회/15분 예산을 사용하며 비밀번호·MFA·재인증이 함께 소비한다. 성공하면 계정 예산만 초기화한다. IP는 신뢰된 Caddy가 설정한 주소만 사용하고 IPv6는 /64로 묶는다. 원본 앱·gateway 포트를 공개하면 이 전제가 깨지므로 게시하지 않는다. Redis 장애에서도 DB 제한과 MFA 사용 이력 잠금은 유지된다.
+
+보안 감사에는 이벤트 코드·선택 사유·운영자 참조·HMAC 식별자만 보관하고 URL 쿼리·실제 IP·인증 코드·자유 입력을 기록하지 않는다. 최고 관리자는 운영 센터의 보안 감사를 조회할 수 있다. 보관 기간은 365일이며 matching-worker가 정리하고 보안 경보를 발송한다. 발송은 UUID 기반 중복 억제와 최대 5회 재시도를 사용한다. Slack의 전달 보장 특성상 타임아웃 뒤 중복 수신 가능성은 있으며, 감사 UUID로 같은 사건을 구분한다. 실패·15분 이상 지연은 기존 host heartbeat/SNS 모니터에도 표시된다. 채널·자격 증명 장애를 복구한 뒤 `python manage.py admin_security_alerts <감사-UUID> --actor ops-owner --reason incident`로 실패한 경보 하나를 재시도한다. 같은 UUID를 유지하며 이미 성공한 경보는 재발송하지 않는다. 이번 릴리스와 함께 host 운영 도구와 Lambda 모니터 코드를 갱신해야 한다. 갱신 전후 `admin_security_check`와 host 상태의 `admin_security` 필드를 확인한다.
+
+DB 백업에는 암호화된 MFA 정보가 포함된다. 복원에는 당시의 `ADMIN_MFA_ENCRYPTION_KEY`와 HMAC용 `DJANGO_SECRET_KEY`가 필요하므로 키는 DB 백업과 다른 접근 경계의 비밀 저장소에서 별도 복구 가능하게 보관한다. MFA 키를 임의 변경하면 기존 인증 앱을 사용할 수 없다. 키 교체·유실 시 점검 시간에 새 키를 준비하고 개인별 `recover`와 재등록을 수행한다. 복원 후 `admin_operator revoke`로 계정별 세션을 폐기하고 등록/복구 코드 사용 이력이 복원 시점으로 돌아갔는지 검토한다. 오래된 백업의 복구 코드·TOTP 사용 이력을 그대로 신뢰하지 말고 `recover`로 재등록한다.
+
+`admin_security_check --compatible`은 `admin-security-v1`을 반환한다. 배포 스크립트는 이 보호를 제공하지 않는 이전 슬롯으로의 수동 rollback을 차단한다. 최초 보안 릴리스 전환 후에는 계정 개통 전에 두 슬롯을 모두 보호 버전으로 준비해 안전한 rollback 대상을 확보한다. 문제 발생 시 관리자 경계를 닫고 전진 수정하며 인증을 끄는 우회 설정을 만들지 않는다. 자동 배포 실패 복귀는 계정 개통 전 초기 전환에만 구형 슬롯을 사용할 수 있으므로, 준비되지 않은 초기 전환 중에는 운영 계정을 발급하지 않는다.
+
+로컬 브라우저 검사는 `scripts/test-e2e`가 외부 자격 증명이 없는 격리 DB와 매 실행 무작위 MFA 시드를 사용한다. `seed_local_qa`의 기존 DEBUG·계정 소유권 검사 뒤에만 테스트용 인증 기기를 만들며 운영에서 실행할 수 없다. 운영 모드의 별도 스모크 DB에서는 `deploy/smoke_admin.py`로 Secure 쿠키·CSRF·비밀번호 단독 접근 거부·MFA·복구를 확인한다.
+
 GitHub Actions가 아닌 로컬 Docker 환경에서 다음 검사를 모두 통과시킨다.
 
 ```bash
@@ -41,6 +92,24 @@ scripts/production deploy
 4. 제거 릴리스의 병합된 SHA에서 `scripts/production deploy contract`를 실행한다. 두 슬롯의 `advertiser-compatible-v1` 응답과 worker 이미지 일치를 확인한 후 `0040`을 적용한다. 남아 있는 legacy Django·worker 컨테이너는 퇴역한 뒤 제거해야 한다. 예전 캠페인·상담 데이터가 한 건이라도 있으면 삭제를 차단한다. 개별 협업 금액의 호환 트리거는 유지한다.
 
 모든 단계에서 저장소 밖의 백업, 실제 복원 검사와 보존 지문 비교를 수행한다. 단계별 명령은 적용한 스키마의 `post_migrate` 신호도 실행해 새 Admin 권한과 운영 그룹을 동기화하며 기존 그룹 회원은 보존한다. 기본 `deploy`는 전환 단계까지 적용하며, 제거 완료 DB에서는 과거 단계를 역으로 실행하지 않는다. `rollback`은 전환 후 데이터를 읽을 수 있는 이전 슬롯만 허용한다. DB 마이그레이션을 자동으로 되돌리지 않는다. `scripts/test-production`은 세 단계의 백업 복원·운영 권한과 전환·제거 뒤 호환 슬롯 rollback을 임시 프로젝트에서 검사한다.
+
+## 광고주 크레딧의 확장·테스트·운영 전환
+
+기본값은 `ADVERTISER_MONETIZATION_ENABLED=false`, `PAYMENTS_WRITE_ENABLED=false`, `TOSS_MODE=off`다. 유형별 분석 색인과 billing 테이블은 확장 단계에 적용되며 billing의 초기 의존성은 matching 0038이다. 제거 마이그레이션 0040은 실제 운영 협업 확인 전까지 계속 유예한다. 기존 동의 discovery-v1은 유료 분석 동의로 전환하지 않는다. 인플루언서가 새로운 discovery-v2 문구에 동의한 채널만 유형별 색인을 수집한다.
+
+샌드박스는 별도 DB·Redis·도메인에서 `ADVERTISER_AUDIENCE_ENABLED=true`, `ADVERTISER_MONETIZATION_ENABLED=true`, `PAYMENTS_WRITE_ENABLED=true`, `TOSS_MODE=test`와 같은 상점의 test 클라이언트·시크릿 키를 사용한다. `PAYMENT_TOKEN_ENCRYPTION_KEY`에는 YouTube 키와 별개인 Fernet 키를 설정하고 백업·복구 환경에도 동일하게 보존한다. 시크릿은 Django·worker에만 제공한다. Next.js 빌드 인자에는 결제 키를 넣지 않으며 공개 클라이언트 키는 인증된 지갑 응답에서 읽는다. 토스 결제위젯 DEFAULT 설정의 초기 결제수단은 국내 카드·간편결제만 활성화한다.
+
+토스의 PAYMENT_STATUS_CHANGED 웹훅 URL은 `https://<광고주 도메인>/api/payments/toss/webhook/`이다. 웹훅은 알려진 주문의 재조회를 예약하며 본문으로 적립하지 않는다. matching-worker가 승인·취소 상태를 조회해 복구한다. 테스트 승인, 결제창 취소, 부분 환불과 새로고침·모바일 복귀를 확인한다. 운영자 Admin의 충전 주문·환불 복구 동작은 최근 MFA 인증과 처리 사유를 요구하며 지갑 원장 점검과 함께 감사 이력을 남긴다. 자동 점검은 원장 합계·주문별 미사용 잔량·환불 예약을 비교하며 불일치 지갑의 신규 금융 쓰기를 차단한다.
+
+실제 과금 활성화 전 토스 계약·라이브 키, 인플루언서 재동의, YouTube 파생 지표 조건 수락 및 유료 분석·광고주 공유 허용 범위를 확인한다. 근거와 적용 범위를 운영에서 보관하고 `TOSS_CONTRACT_APPROVED`, `YOUTUBE_DERIVED_TERMS_ACCEPTED`, `YOUTUBE_PAID_SHARING_APPROVED`를 모두 true로 설정한 뒤에만 live 쓰기를 허용한다. 라이브/테스트 키 혼합은 시작 검사에서 거절한다. 신뢰 프록시 네트워크만 `DISCOVERY_TRUSTED_PROXY_CIDRS`에 지정하여 클라이언트가 전달한 IP를 임의로 신뢰하지 않도록 한다. 정밀 필터의 간접 추정은 완전히 제거할 수 없으며 보호 범위는 잠긴 원문 수치·캐시·권한 우회 차단이다.
+
+긴급 중지는 monetization을 유지한 채 `PAYMENTS_WRITE_ENABLED=false`로 재배포한다. `TOSS_MODE`와 기존 시크릿·암호화 키도 유지하여 이미 시작한 승인 복구와 미사용 환불을 계속 처리한다. 신규 충전·해제는 차단하고 유효한 열람·기존 대화는 유지한다. 원장 또는 승인 대기 주문이 생긴 후에는 `advertiser_schema --billing-compatible`가 billing-compatible-v1을 반환하는 슬롯으로만 rollback한다. 현재 금융 상태 조회가 실패하면 rollback을 중단한다. 과금 이전 코드나 DB 역마이그레이션으로 돌아가지 않는다. DB 백업과 결제 키 암호화 키를 함께 복원하고 토스의 실제 상태를 재조회한다.
+
+운영에서는 REVIEW 주문·지갑, 장시간 PENDING 환불, CONFIRMING 주문, 처리되지 않은 웹훅, 원장 불일치 감사 이력을 확인한다. 제공자 취소 결과가 불명확하면 예약을 유지한다. 확정 거절과 재조회에서 취소되지 않은 상태를 모두 검증한 환불은 FAILED로 기록하고 예약 크레딧을 복구한다. 외부 취소 불일치와 사용된 크레딧은 임의 적립·원장 수정으로 해결하지 않으며 원결제 상태와 사용 기록을 비교해 운영 검토한다. 제공자 조회·복구 및 원장 점검 외에 금융 상태를 직접 바꾸는 Admin 입력은 제공하지 않는다.
+
+광고주 승인 상태를 보완 필요·확인 중으로 바꾸더라도 기존 충전 내역과 미사용 환불은 로그인한 소유자에게 제공한다. 확인 화면의 **기존 크레딧 내역·환불**에서 이용하며 신규 충전·채널 해제는 승인 전까지 차단한다.
+
+공식 연동 근거: [토스 SDK v2](https://docs.tosspayments.com/guides/v2/payment-widget/integration), [YouTube 보고서](https://developers.google.com/youtube/analytics/channel_reports), [파생 지표 정책](https://developers.google.com/youtube/terms/derived-metrics-policy), [개발자 정책](https://developers.google.com/youtube/terms/developer-policies).
 
 ## 기업 수집·연락·가입 인계
 
@@ -198,6 +267,14 @@ Lightsail 실행 스크립트는 서비스의 초기화 코드에 합쳐져 `sh`
 승인된 쓰기 중지 시간 안에 최종 복원·IP 전환·검증을 끝내지 못하면 새 서버에서 쓰기를 열지 않고 기존 서버로 복귀한다. 검증 후 worker와 운영 timer는 새 호스트 한 곳에서만 켜고 공개 쓰기를 재개한다. 새 서버에 기록이 발생한 뒤에는 이전 DB로 단순 복귀하지 않는다. 최신 데이터를 보존할 방법을 먼저 결정한다. 종료한 Lightsail 서버도 삭제 전까지 과금되므로, 복귀용 보존 기간·백업 복원 확인·서버 삭제 시점을 함께 정한다.
 
 ## 구버전 앱으로 롤백할 때
+
+광고주 조사 테이블은 별도 `advertiser_research` 앱의 확장 마이그레이션으로 추가한다.
+`matching.0038`에 의존하므로 기존 확장·전환·제거 단계와 함께 적용되며 `0040` 제거를 앞당기지 않는다.
+수집기의 네이버·YouTube 인증값은 웹서비스 배포 환경에 추가하지 않는다.
+조사 ZIP 가져오기·검수·공개는 Admin의 표준 운영 관리자 권한을 사용한다.
+YouTube API 사본은 최소 일 단위 운영 점검에서 `python manage.py expire_advertiser_research`를 실행해 정리한다.
+외부 요청은 하지 않으며 독립 기업 자료·사람이 확인한 근거와 기업 공개 상태를 유지한다.
+수집기 작업 저장소·ZIP·보완 JSON의 만료 정리는 [수집기 운영 절차](../ptr_manage/advertiser/README.md)를 따른다.
 
 `scripts/production rollback`은 앱 경로와 worker를 이전 슬롯으로 돌릴 뿐 데이터베이스 마이그레이션을 역으로 실행하지 않는다.
 

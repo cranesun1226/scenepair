@@ -12,18 +12,19 @@ const SENSITIVE_HEADERS = new Set([
 ]);
 
 const SENSITIVE_PARAM_PATTERN =
-  "code|state|token|access_token|refresh_token|id_token|client_secret|password";
+  "code|state|token|access_token|refresh_token|id_token|client_secret|password|paymentKey|payment_key|orderId|client_key|secret_key";
 const SENSITIVE_PARAM_RE = new RegExp(`([?&#](?:${SENSITIVE_PARAM_PATTERN})=)[^&#\\s"']*`, "gi");
 const QUERY_RE = /\?[^#\s]*/;
+const PAYMENT_PATH_RE = /(api\.tosspayments\.com\/v1\/payments\/)(?!orders\/|confirm(?:[/?\s]|$))[^/?#\s]+/g;
 // `#section` 같은 앵커는 살리고 `#access_token=...` 같은 토큰 프래그먼트만 지운다.
 const FRAGMENT_TOKEN_RE = /#[^#\s]*=[^#\s]*/;
 
 export function stripQuery(value: string): string {
-  return value.replace(QUERY_RE, `?${SENTRY_REDACTED}`).replace(FRAGMENT_TOKEN_RE, `#${SENTRY_REDACTED}`);
+  return value.replace(PAYMENT_PATH_RE, `$1${SENTRY_REDACTED}`).replace(QUERY_RE, `?${SENTRY_REDACTED}`).replace(FRAGMENT_TOKEN_RE, `#${SENTRY_REDACTED}`);
 }
 
 export function redactSensitiveParams(value: string): string {
-  return value.replace(SENSITIVE_PARAM_RE, `$1${SENTRY_REDACTED}`);
+  return value.replace(PAYMENT_PATH_RE, `$1${SENTRY_REDACTED}`).replace(SENSITIVE_PARAM_RE, `$1${SENTRY_REDACTED}`);
 }
 
 /** @sentry/core의 TransactionEvent와 같은 구조. */
@@ -36,6 +37,7 @@ export function scrubSentryEvent<T extends SentryEvent>(event: T): T {
   if (request) {
     if (typeof request.url === "string") request.url = stripQuery(request.url);
     if (request.query_string) request.query_string = SENTRY_REDACTED;
+    if (request.data) request.data = SENTRY_REDACTED;
     if (request.headers) {
       for (const name of Object.keys(request.headers)) {
         if (SENSITIVE_HEADERS.has(name.toLowerCase())) request.headers[name] = SENTRY_REDACTED;
@@ -52,17 +54,17 @@ export function scrubSentryEvent<T extends SentryEvent>(event: T): T {
   }
   for (const crumb of event.breadcrumbs ?? []) {
     if (typeof crumb.message === "string") crumb.message = redactSensitiveParams(crumb.message);
-    if (crumb.data && typeof crumb.data.url === "string") {
-      crumb.data.url = stripQuery(crumb.data.url);
+    for (const key of ["url", "http.url", "url.full", "http.target"]) {
+      if (crumb.data && typeof crumb.data[key] === "string") crumb.data[key] = stripQuery(crumb.data[key]);
     }
   }
   if (event.user?.ip_address) delete event.user.ip_address;
   if (typeof event.transaction === "string") event.transaction = stripQuery(event.transaction);
   for (const span of event.spans ?? []) {
     if (typeof span.description === "string") span.description = stripQuery(span.description);
-    const spanUrl = (span.data as Record<string, unknown> | undefined)?.url;
-    if (typeof spanUrl === "string" && span.data) {
-      (span.data as Record<string, unknown>).url = stripQuery(spanUrl);
+    for (const key of ["url", "http.url", "url.full", "http.target"]) {
+      const spanUrl = (span.data as Record<string, unknown> | undefined)?.[key];
+      if (typeof spanUrl === "string" && span.data) (span.data as Record<string, unknown>)[key] = stripQuery(spanUrl);
     }
   }
   return event;

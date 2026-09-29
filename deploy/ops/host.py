@@ -59,6 +59,22 @@ def worker_progress(item):
     return {"completed_at": stamp, "created_at": created}
 
 
+def admin_security(item):
+    if not running(item):
+        return {}
+    try:
+        value = json.loads(run("docker", "exec", "--user", "app", item["Id"],
+                               "python", "manage.py", "admin_security_check", timeout=10))
+        keys = ("active_staff", "mfa_ready", "emergency_ready", "failed_alerts", "overdue_alerts")
+        if not all(type(value.get(key)) is int and value[key] >= 0 for key in keys):
+            return {}
+        if type(value.get("alerts_configured")) is not bool:
+            return {}
+        return {key: value[key] for key in (*keys, "alerts_configured")}
+    except (subprocess.SubprocessError, ValueError, AttributeError):
+        return {}
+
+
 def s3_client(region):
     return boto3.client("s3", region_name=region,
                         config=Config(connect_timeout=5, read_timeout=60,
@@ -211,6 +227,7 @@ def heartbeat(config, client):
     disk = shutil.disk_usage(config["state_dir"])
     put_json(client, config["bucket"], "status/host.json", {
         "at": int(time.time()), "services": checks, "worker_progress": progress,
+        "admin_security": admin_security(service(apps, "django")),
         "memory_available_pct": round(int(memory["MemAvailable"].split()[0]) * 100 /
                                       int(memory["MemTotal"].split()[0]), 1),
         "disk_free_pct": round(disk.free * 100 / disk.total, 1),

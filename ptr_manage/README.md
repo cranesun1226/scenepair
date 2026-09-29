@@ -12,7 +12,7 @@ just advertiser --help
 just advertiser --mode most_popular --dry-run
 ```
 
-`--help`는 외부 연결을 하지 않는다. `--dry-run`은 YouTube API를 호출하지만 Google Sheets에 연결하거나 기록하지 않는다. `--dry-run`을 생략하면 `advertiser/.env`에 지정한 시트에 기록한다. YouTube API 키·Google 인증 준비와 수집 옵션은 수집기 README를 따른다.
+`--help`는 외부 연결을 하지 않는다. 기존 시트 모드의 `--dry-run`은 YouTube API를 호출하지만 Google Sheets에 연결하거나 기록하지 않는다. 기존 모드에서 `--dry-run`을 생략하면 지정한 시트에 기록한다. `research`·`enrich`는 검수 ZIP만 출력하고, `purge`는 네트워크 없이 만료 파일을 정리한다. 인증·검수·보관 절차는 수집기 README를 따른다.
 
 웹서비스 루트 `.env`와 수집기 `advertiser/.env`는 각각 관리한다. `just setup-manage`와 `just advertiser`는 웹서비스 환경값을 제외하고 실행에 필요한 값만 `uv`에 전달한다. 수집기 설정의 환경변수 지정은 계속 지원한다. Google 인증 파일과 `.gcloud`는 Git과 Docker 빌드에서 제외한다. 인증 파일의 상대 경로는 `advertiser/` 기준으로 해석하며 절대 경로도 지원한다. 로컬 가상환경과 인증 파일을 다른 worktree에 자동 복사하지 않는다.
 

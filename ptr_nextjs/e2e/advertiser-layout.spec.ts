@@ -88,6 +88,6 @@ test("advertiser discovery keeps PPL types visible and labels accessible", async
   await expect(ppl).toHaveAttribute("aria-pressed", "true");
   await expect(directory.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".discovery-row")).toHaveCount(16);
   await search.locator(".filter-toggle").click();
-  await expect(directory.locator("#discovery-filter-panel").getByRole("spinbutton", { name: "희망 보수 최소", exact: true })).toBeVisible();
+  await expect(directory.locator("#discovery-filter-panel").getByRole("spinbutton", { name: "광고비 최소", exact: true })).toBeVisible();
   await expect(directory.locator("#discovery-filter-panel").getByRole("checkbox", { name: "진행 중 제외" })).toBeVisible();
 });

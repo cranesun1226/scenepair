@@ -22,10 +22,25 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--compatible", action="store_true")
+        parser.add_argument("--billing-compatible", action="store_true")
+        parser.add_argument("--billing-state", action="store_true")
         parser.add_argument("--migrate-stage", choices=STAGES)
         parser.add_argument("--check-legacy-empty", action="store_true")
 
     def handle(self, *args, **options):
+        if options["billing_state"]:
+            from billing.models import CreditEntry, PaymentOrder
+            required = CreditEntry.objects.exists() or PaymentOrder.objects.filter(
+                status__in=["CREATED", "CONFIRMING", "PAID", "REVIEW"]
+            ).exists()
+            self.stdout.write("required" if required else "empty")
+            return
+        if options["billing_compatible"]:
+            from billing.models import CreditEntry
+            if CreditEntry._meta.db_table != "billing_creditentry":
+                raise CommandError("크레딧 원장과 호환되지 않는 코드입니다.")
+            self.stdout.write("billing-compatible-v1")
+            return
         if options["compatible"]:
             from matching.models import MatchOffer
 

@@ -13,6 +13,10 @@ from creators.models import MetricSnapshot
 from .models import ChannelAudienceSlice
 
 CONSENT_VERSION = "discovery-v1"
+
+
+def current_consent_version():
+    return "discovery-v2" if settings.ADVERTISER_MONETIZATION_ENABLED else CONSENT_VERSION
 ADULT_AGES = ("age18-24", "age25-34", "age35-44", "age45-54", "age55-64", "age65-")
 GENDERS = ("all", "female", "male")
 FRESH_DAYS = 30
@@ -31,7 +35,7 @@ def audience_ready(channel):
     return bool(
         settings.ADVERTISER_AUDIENCE_ENABLED
         and profile
-        and profile.analytics_consent_version == CONSENT_VERSION
+        and profile.analytics_consent_version == current_consent_version()
         and profile.analytics_consented_at
         and channel.status == "CONNECTED"
     )

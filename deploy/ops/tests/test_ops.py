@@ -210,6 +210,7 @@ class MonitorTests(unittest.TestCase):
         services = dict.fromkeys(("caddy", "postgres", "redis", "django", "next", "gateway",
                                   "youtube-worker", "matching-worker"), True)
         return {"at": now, "services": services, "memory_available_pct": 60, "disk_free_pct": 70,
+                "admin_security": {"active_staff": 2, "mfa_ready": 2, "emergency_ready": 1, "alerts_configured": True, "failed_alerts": 0, "overdue_alerts": 0},
                 "worker_progress": {name: {"completed_at": now, "created_at": now - 3600}
                                     for name in ("youtube-worker", "matching-worker")}}
 
@@ -369,3 +370,31 @@ class OperatorScopeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdminSecurityMonitorTests(unittest.TestCase):
+    healthy = MonitorTests.healthy
+
+    def test_malformed_security_status_is_reported_without_breaking_monitor(self):
+        for value in (None, [], "unavailable"):
+            state = self.healthy(10000)
+            state["admin_security"] = value
+            with self.subTest(value=value):
+                self.assertIn("admin_security_status_missing", monitor.issues(
+                    state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000))
+
+    def test_no_operators_is_incomplete_setup(self):
+        state = self.healthy(10000)
+        state["admin_security"].update(active_staff=0, mfa_ready=0, emergency_ready=0)
+        result = monitor.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000)
+        self.assertIn("admin_security_setup_incomplete", result)
+
+    def test_missing_security_status_and_failed_delivery_alert(self):
+        state = self.healthy(10000)
+        del state["admin_security"]
+        self.assertIn("admin_security_status_missing", monitor.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000))
+        state["admin_security"] = {"active_staff": 2, "mfa_ready": 1, "emergency_ready": 0, "alerts_configured": False, "failed_alerts": 1}
+        result = monitor.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000)
+        self.assertIn("admin_security_setup_incomplete", result)
+        self.assertIn("admin_security_alerts_unconfigured", result)
+        self.assertIn("admin_security_alert_delivery_failed", result)

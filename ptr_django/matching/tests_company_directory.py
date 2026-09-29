@@ -17,6 +17,7 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER
+from config.admin_test_utils import force_admin_login
 from creators.models import CreatorProfile
 
 from .directory_services import transition_entries
@@ -43,7 +44,7 @@ class CompanyDirectoryTests(TestCase):
         self.creator = Client(HTTP_HOST="localhost:3100")
         self.creator.force_login(creator)
         self.admin = Client()
-        self.admin.force_login(self.manager)
+        force_admin_login(self.admin, self.manager)
         business_user = User.objects.create_user(username="directory-business")
         self.business = make_business(business_user, "가입 기업")
         self.entry = CompanyDirectoryEntry.objects.create(
@@ -163,7 +164,7 @@ class CompanyDirectoryTests(TestCase):
         self.admin.post(self.url("hide"), {"confirm_action": "directory_hide"})
         self.entry.refresh_from_db()
         self.assertEqual(self.entry.status, "PUBLISHED")
-        self.admin.force_login(self.viewer)
+        force_admin_login(self.admin, self.viewer)
         for action in ["publish", "hide", "link", "unlink"]:
             self.assertEqual(
                 self.admin.post(
@@ -187,7 +188,7 @@ class CompanyDirectoryTests(TestCase):
         with self.assertRaises(PermissionDenied):
             transition_entries(self.viewer, self.query(), "hide", "직접 호출")
         csrf = Client(enforce_csrf_checks=True)
-        csrf.force_login(self.manager)
+        force_admin_login(csrf, self.manager)
         self.assertEqual(
             csrf.post(
                 self.url("hide"), {"confirm_action": "directory_hide", "reason": "CSRF 우회"}

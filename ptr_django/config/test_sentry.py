@@ -15,6 +15,16 @@ from config.sentry import (
 
 
 class ScrubEventTests(SimpleTestCase):
+    def test_payment_keys_bodies_and_http_span_urls_are_redacted(self):
+        event = scrub_event({
+            "request": {"data": {"payment_key": "private-key"}},
+            "spans": [{"data": {"http.url": "https://api.tosspayments.com/v1/payments/private-key/cancel?token=private-token"}}],
+            "exception": {"values": [{"value": "GET https://api.tosspayments.com/v1/payments/private-key"}]},
+        })
+        self.assertNotIn("private-key", str(event))
+        self.assertNotIn("private-token", str(event))
+        self.assertNotIn("data", event["request"])
+
     def test_request_query_and_headers_are_redacted(self):
         event = scrub_event(
             {
@@ -208,3 +218,40 @@ class InitSentryTests(SimpleTestCase):
             SENTRY_TRACES_SAMPLE_RATE="0.5",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class AdminPrivacyTests(SimpleTestCase):
+    def test_optional_sdk_fields_tolerate_missing_or_malformed_shapes(self):
+        from config.admin_route import ADMIN_PATH
+        for event in (
+            {"request": None, "exception": {"values": None}},
+            {"request": {"url": None}, "exception": {"values": [None, {"stacktrace": None}]}},
+            {"transaction": ADMIN_PATH, "exception": {"values": [{"stacktrace": {"frames": [None]}}]}},
+        ):
+            self.assertIsInstance(scrub_event(event), dict)
+
+    def test_admin_event_keeps_only_error_location_and_never_private_fields(self):
+        from config.admin_route import ADMIN_PATH
+        secret = "private-canary"
+        event = {
+            "event_id": "event", "release": "release", "level": "error",
+            "request": {"url": f"https://host/{ADMIN_PATH}auth/user/123/change/?q={secret}",
+                        "method": "POST", "data": {"review_note": secret}, "headers": {"Authorization": secret}},
+            "extra": {"otp": secret}, "user": {"email": secret}, "tags": {"member": secret},
+            "exception": {"values": [{"type": "ValueError", "value": secret, "stacktrace": {"frames": [
+                {"filename": "admin.py", "function": "save_model", "lineno": 12, "vars": {"note": secret}, "context_line": secret},
+            ]}}]},
+            "breadcrumbs": {"values": [{"message": secret}]}, "spans": [{"description": secret}],
+        }
+        result = scrub_event(event)
+        self.assertNotIn(secret, str(result))
+        self.assertNotIn("123", str(result))
+        self.assertEqual(result["exception"]["values"][0]["stacktrace"]["frames"][0]["lineno"], 12)
+        self.assertEqual(result["transaction"], "admin")
+
+    def test_sdk_disables_bodies_and_locals_and_scrubber_removes_explicit_data(self):
+        options = build_options(dsn="https://key@example.invalid/1", environment="test", release="", traces_sample_rate=0)
+        self.assertFalse(options["include_local_variables"])
+        self.assertEqual(options["max_request_body_size"], "never")
+        event = scrub_event({"request": {"data": {"email": "private"}}, "exception": {"values": [{"stacktrace": {"frames": [{"vars": {"contact": "private"}}]}}]}})
+        self.assertNotIn("private", str(event))

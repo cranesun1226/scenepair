@@ -48,10 +48,10 @@ export function DisclosureSummary({ children }: { children: ReactNode }) {
 }
 
 /** Esc로 닫히는 공용 모달. 폼 유실을 막기 위해 오버레이 클릭으로는 닫지 않는다. */
-export function Modal({ title, onClose, children, variant = "center", busy = false, dirty, onSaveDraft }: { title: string; onClose: () => void; children: ReactNode; variant?: "center" | "sheet"; busy?: boolean; dirty?: boolean; onSaveDraft?: () => Promise<boolean> }) {
+export function Modal({ title, onClose, children, variant = "center", busy = false, dirty, allowNavigation = false, onSaveDraft }: { title: string; onClose: () => void; children: ReactNode; variant?: "center" | "sheet"; busy?: boolean; dirty?: boolean; allowNavigation?: boolean; onSaveDraft?: () => Promise<boolean> }) {
   const panel = useContext(PanelContext);
   const dialog = useDialog(!panel);
-  const protection = useFormProtection(title, busy, dirty, onSaveDraft);
+  const protection = useFormProtection(title, busy && !allowNavigation, allowNavigation ? false : dirty, onSaveDraft);
   const close = () => protection.request(onClose);
   useLayoutEffect(() => {
     if (!panel?.host) return;

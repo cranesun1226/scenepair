@@ -17,6 +17,7 @@ from django.utils import timezone
 from accounts.admin import KakaoIdentityAdmin, MemberAdmin
 from accounts.models import KakaoIdentity
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
+from config.admin_test_utils import force_admin_login, verified_admin_request
 from creators.admin import ChannelAdmin, OAuthGrantAdmin, SyncJobAdmin
 from creators.models import Channel, MetricSnapshot, OAuthGrant, SyncJob, Video
 from matching.admin import (
@@ -92,10 +93,10 @@ class AdminFixtureMixin:
         )
 
     def request(self, data=None):
-        request = RequestFactory().post("/admin/", data or {})
+        request = RequestFactory().post("/vhxnfjsqnwkehlwk!/", data or {})
         request.user = self.operator
         request._messages = CookieStorage(request)
-        return request
+        return verified_admin_request(request)
 
 
 class AdminCoverageTests(AdminFixtureMixin, TestCase):
@@ -145,7 +146,7 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
             and model._meta.label != "matching.Block"
         ]
         missing = [
-            model._meta.label for model in service_models if model not in admin.site._registry
+            model._meta.label for model in service_models if model not in admin.site._registry and model._meta.model_name not in {"admincredential", "adminauthlimit"}
         ]
         self.assertEqual(missing, [])
 
@@ -169,7 +170,7 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
         self.assertNotIn("access_encrypted", handler.fields)
         self.assertNotIn("refresh_encrypted", handler.fields)
         client = Client()
-        client.force_login(self.operator)
+        force_admin_login(client, self.operator)
         response = client.get(reverse("admin:creators_oauthgrant_change", args=[grant.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "secret-access-token")
@@ -239,6 +240,7 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
 
     def test_non_superuser_cannot_operate_on_another_staff_account(self):
         operator = get_user_model().objects.create_user(username="limited-operator", is_staff=True)
+        operator.groups.add(Group.objects.get(name=OPERATIONS_MANAGER))
         target = get_user_model().objects.create_user(username="other-operator", is_staff=True)
         identity = KakaoIdentity.objects.create(user=target, subject_hash="b" * 64)
         request = self.request({"confirm_action": "manual_unlink"})
@@ -271,7 +273,7 @@ class OperatorRoleTests(TestCase):
 class OperationsDashboardTests(AdminFixtureMixin, TestCase):
     def test_global_search_returns_cross_model_results(self):
         client = Client()
-        client.force_login(self.operator)
+        force_admin_login(client, self.operator)
         response = client.get(reverse("admin:operations_search"), {"q": "운영 테스트"})
         self.assertEqual(response.status_code, 200)
         kinds = {item["kind"] for item in response.context["results"]}
@@ -523,7 +525,7 @@ class CollaborationOperationsTests(AdminFixtureMixin, TestCase):
             size=14,
         )
         client = Client()
-        client.force_login(self.operator)
+        force_admin_login(client, self.operator)
         response = client.get(reverse("admin:matching_roomfile_download", args=[item.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(b"".join(response.streaming_content), b"%PDF-synthetic")

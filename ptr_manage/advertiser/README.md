@@ -1,11 +1,106 @@
-# Advertiser — 유튜브 유료광고 업체 수집기
+# Advertiser — 유튜브 협찬·PPL 광고주 조사
+
+## 독립 조사와 Admin 검수
+
+`research`와 `enrich`는 독립 SQLite 작업 저장소와 검수 ZIP만 사용한다.
+Google Sheets·웹서비스 DB·유료 AI에는 연결하지 않는다. 아래 기존 시트 모드는 계속 사용할 수 있다.
+
+```bash
+just setup-manage
+just advertiser --mode research --lookback-days 90 --output ptr_manage/advertiser/research-data/exports
+just advertiser --mode research --resume <작업ID>
+just advertiser --mode enrich --input <Admin에서_내려받은_JSON> --output ptr_manage/advertiser/research-data/exports
+just advertiser --mode purge
+```
+
+조사에는 수집기 `.env`의 `YOUTUBE_API_KEY`를 사용한다. 공식 사이트 발견에는 별도 네이버 애플리케이션의
+`NAVER_SEARCH_CLIENT_ID`·`NAVER_SEARCH_CLIENT_SECRET`이 필요하다. 웹서비스의 DB·배포 설정이나
+클라우드 계정의 메인 Access Key를 이 환경 파일에 넣지 않는다.
+
+2026-07-31부터 검색 API 신규 신청은 [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub)에서 한다.
+네이버 클라우드 콘솔 → NAVER API HUB → Application 등록에서 **웹문서**만 선택한다.
+서비스 이용 신청·약관 확인 후 발급되는 Application의 Client ID·Client Secret을 수집기 `.env`에 저장하고
+`NAVER_SEARCH_PROVIDER=api_hub`를 설정한다. 파일 권한은 600으로 유지하며 키를 로그·Git·결과 묶음에 넣지 않는다.
+API HUB는 `https://naverapihub.apigw.ntruss.com/search/v1/webkr`와 `X-NCP-APIGW-API-KEY-ID`·`X-NCP-APIGW-API-KEY`를 사용한다.
+기존 개발자센터 키는 `NAVER_SEARCH_PROVIDER=developers`로 지정해야 하며, provider 미지정 시 구형 동작을 유지한다.
+신·구 키는 서로 호환되지 않는다. [공식 이관 가이드](https://guide.ncloud-docs.com/docs/apihub-migration)
+
+**검색 데이터의 기업 조사 목적 이용 범위를 확인하기 전에는 `NAVER_SEARCH_APPROVED=false`를 유지한다.**
+인증값을 저장해도 자동 검색은 실행하지 않고 `naver_policy_review_required`를 보고한다.
+개발자센터의 [2026-09-07 검색 API 약관 개정](https://developers.naver.com/notice/article/33400)은 검색결과 제공 목적,
+가공·저장·AI 입력·수익 활용을 제한한다. API HUB에 적용되는 조건과 우리 조사 방식의 허용 여부를 별도로 확인한 뒤에만 true로 설정한다.
+검색 결과 원문은 기업 근거로 저장하지 않으며 실제 공식 페이지에서 확인한 값과 출처를 사용한다.
+키가 없으면 `naver_not_configured`로 기업 확인 대기 상태가 된다.
+운영자가 공식 사이트를 지정한 `enrich`는 이 검색 API와 승인 옵션 없이도 실행할 수 있다.
+
+`research_terms.json`의 14개 업종에 유료 프로모션 필터 검색과 `유료광고`·`협찬` 텍스트 검색을 적용한다.
+처음에는 90일을 30일 구간으로 순회하고, 다음 완료 작업부터는 7일을 겹쳐 수집한다.
+발견한 채널과 `channels.txt`의 채널은 업로드 재생목록으로 수집한다. 영상 상세는 50개씩 조회한다.
+검색 요청은 재시도를 포함해 실행당 기본 80회(`--search-call-budget 1~80`)로 제한한다.
+상한·할당량에 도달하면 부분 ZIP과 작업 ID를 출력하므로 다음 실행에서 `--resume`을 사용한다.
+브랜드 보조 필드 미반환·권한 오류는 영상 상세 수집을 막지 않는다. 누락된 프로모션 표시를 false로 바꾸지 않는다.
+
+**정책 확인 전에는 `YOUTUBE_EXTRACTION_APPROVED=false`를 유지한다.** 이때 검색 결과와 API의 유료 프로모션
+표시를 바탕으로 영상 확인 대기열을 만들고, 설명의 브랜드·고지 자동 분류·추출은 실행하지 않는다.
+API 원문의 자동 식별 범위를 확인한 뒤에만 true로 설정한다. 제목·제품명·해시태그만으로 광고주를 제안하지 않는다.
+브랜드가 없어도 영상을 보존하고, 영상 다운로드·자막 수집·YouTube DOM 수집은 하지 않는다.
+운영자가 정상 재생으로 배너·음성의 브랜드와 근거 시각을 기록한다.
+
+공식 기업 사이트는 HTTP HTML, JSON-LD, 회사·제품·문의·캠페인 페이지의 명시적 값만 조사한다.
+브랜드와 법인명, 업무 문의와 일반 문의는 분리한다. 검색 순위나 같은 도메인만으로 법인·기업을 합치지 않는다.
+기업당 HTML 10페이지·총 120초·요청 15초·응답 2MB, 로고 다운로드 3개까지 제한한다.
+robots 규칙, 공개 IP 확인, DNS 고정 연결과 리다이렉트 재검증을 사용한다. 로그인·폼 제출은 하지 않는다.
+JavaScript 사이트만 아래처럼 브라우저를 설치하고 `RESEARCH_BROWSER=true`로 설정할 수 있다.
+
+```bash
+uv run --frozen --project ptr_manage/advertiser playwright install chromium
+# Linux에서는 playwright install --with-deps chromium 사용
+# 컨테이너 선택 설치: docker build --target browser -t advertiser-browser ptr_manage/advertiser
+```
+
+브라우저 요청도 공개 주소 검사 HTTP를 통해 중계하며 POST·WebSocket은 차단한다.
+Chromium이 없거나 렌더링에 실패하면 기업 확인 대상으로 남긴다.
+PNG·JPEG·WebP는 크기·형식·메타데이터를 검증하고 WebP로 정규화한다.
+SVG는 출처 URL만 보존한다. 로고 사용 조건은 자동 승인하지 않는다.
+
+결과 폴더는 `RESEARCH_DATA_DIR`(기본 `ptr_manage/advertiser/research-data`) 안에 둔다.
+출력은 `<작업ID>-001.zip`이며 큰 결과는 여러 ZIP으로 분할한다. 각 묶음의 manifest에는 버전 1, 기간, 완료 여부,
+만료 시각, 분할 순서, 정제된 실패 사유와 파일 SHA-256을 기록한다.
+`candidates.jsonl`, `suggestions.jsonl`, `logos/`를 포함하며 영상·항목별 출처·확인 시각·원문 위치를 보존한다.
+작업 저장소 잠금으로 중복 실행을 막고 검색 페이지·영상·기업 조사 결과를 재개한다.
+
+로컬 Admin에 새 조사 테이블을 적용할 때는 `just manage migrate advertiser_research`를 사용한다.
+이 확장은 `matching.0038`에 의존하며 기존 `0040` 제거 단계를 앞당기지 않는다. 운영 적용은 배포 절차를 따른다.
+Django Admin의 **브랜드 조사 후보 → 조사 ZIP 가져오기**에서 미리보기 후 등록한다.
+브랜드마다 기존 기업을 선택하거나 새 초안을 만들고, 사람이 확인한 근거·영상 시각·제품·협찬 유형을 입력한다.
+법인명·업무 문의·기업 제품은 공식 출처와 대조해 검수 필드에 입력한다.
+`확인한 제품·업무 문의 정보를 기업에 반영`을 선택한 경우에만 해당 기업 값에 반영한다.
+로고는 `로고 공개 사용 조건 확인`을 선택해야 기업에 반영된다. 후속 조사 로고는 기존 검수 로고와 별도로 보존되며
+운영자가 `최신 로고 제안을 검수 로고로 선택`을 선택한 뒤 출처·사용 조건을 다시 확인한다.
+기업 공개는 기존 기업 Admin의 공개 검증·권한·감사 절차를 사용한다.
+모든 브랜드가 확정·제외되어야 영상 검수가 끝난다. 원문 변경·삭제 시 기존 검수값을 유지하고 재검수 표시를 남긴다.
+사이트가 불확실하면 `보완 조사할 공식 사이트`를 입력하고 목록의 보완 조사 파일 내려받기 → `enrich` → ZIP 가져오기로 보완한다.
+미리보기는 사용자별로 서명되며 최대 15분·원문 만료 시각까지만 유효하다.
+
+API 원문은 마지막 조회 후 30일 내 갱신·삭제해야 한다. 수집기 실행 시작과 `--mode purge`가 SQLite 원문·제안·만료 ZIP을
+정리한다. 수집을 쉬는 동안에도 최소 일 단위로 purge와 Django 만료 명령을 수행한다. 수집 예약은 만들지 않는다.
+관리 폴더 밖으로 내려받거나 복사한 ZIP·보완 JSON·백업 사본도 운영자가 같은 기한에 삭제한다.
+Admin에서 가져온 원문은 `python manage.py expire_advertiser_research`로 외부 요청 없이 삭제한다.
+공개 응답에서도 만료된 API 제목·채널명·게시일을 숨긴다. 운영자가 직접 확인한 근거와 독립 기업 공식 자료는 보존한다.
+이미 확정한 영상의 삭제·비공개를 확인하려면 `research` 갱신 ZIP을 다시 가져온다.
+
+실제 운영 시작 전에는 14개 업종에 걸친 영상 100건을 사람이 정상 재생으로 확인하고, 검색·채널 발견 경로별 누락,
+브랜드 제안 오판, 공식 사이트·법인·업무 문의·로고 확보율, 미확인 건수와 검수 소요 시간을 각각 기록한다.
+검색 기간·작업 완료 여부·부분 수집 범위를 함께 보고하고 전수 수집으로 표현하지 않는다.
+자동 테스트의 합성 표본은 이 실제 검증을 대신하지 않는다.
+
+## 기존 Google Sheets 수집
 
 조회 시점 기준 **한국 인기 동영상**(YouTube `chart=mostPopular`, `regionCode=KR`)의
 제목+설명란에서 유료광고 고지 문구를 찾아내고, 추정 광고주와 함께
 [Google Sheet](https://docs.google.com/spreadsheets/d/1f6Hqc44UwiM08FHVvGJA_hxDENVg_0rgpstAw6iNZl4/edit?gid=0#gid=0)에 자동 등록합니다.
 
-> YouTube Data API는 유료 프로모션 여부를 직접 제공하지 않습니다.
-> 크리에이터가 기재한 고지 문구(유료광고/협찬/제공 등) 기반 탐지이므로,
+> 기존 시트 모드는 크리에이터가 기재한 고지 문구(유료광고/협찬/제공 등)를 사용하므로,
 > 시트의 `추정광고주` 컬럼은 후보이며 검수가 필요할 수 있습니다.
 
 ## 1. 사전 준비

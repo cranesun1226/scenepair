@@ -1,7 +1,10 @@
+import base64
+import hashlib
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import environ
+from cryptography.fernet import Fernet
 from django.core.exceptions import ImproperlyConfigured
 
 from config.analytics import (
@@ -22,6 +25,32 @@ SECRET_KEY = env("DJANGO_SECRET_KEY", default="porturun-local-development-only")
 if not DEBUG and (len(SECRET_KEY) < 50 or "development" in SECRET_KEY):
     raise ImproperlyConfigured("Set a random DJANGO_SECRET_KEY of at least 50 characters.")
 
+# MFA 키는 DB 백업과 별도로 보관한다. 개발용 기본값은 운영에서 허용하지 않는다.
+ADMIN_MFA_ENCRYPTION_KEY = env("ADMIN_MFA_ENCRYPTION_KEY", default="").strip()
+LOCAL_ADMIN_MFA_KEY = base64.urlsafe_b64encode(
+    hashlib.sha256(b"porturun-local-admin-mfa-only").digest()
+).decode()
+if not ADMIN_MFA_ENCRYPTION_KEY and DEBUG:
+    ADMIN_MFA_ENCRYPTION_KEY = LOCAL_ADMIN_MFA_KEY
+if not DEBUG and ADMIN_MFA_ENCRYPTION_KEY == LOCAL_ADMIN_MFA_KEY:
+    raise ImproperlyConfigured("The local MFA key cannot be used in production.")
+try:
+    Fernet(ADMIN_MFA_ENCRYPTION_KEY.encode())
+except (ValueError, TypeError):
+    raise ImproperlyConfigured("Set a valid ADMIN_MFA_ENCRYPTION_KEY (Fernet key).") from None
+ADMIN_SESSION_COOKIE_NAME = "porturun_admin_session"
+ADMIN_CSRF_COOKIE_NAME = "porturun_admin_csrf"
+ADMIN_IDLE_SECONDS = 30 * 60
+ADMIN_ABSOLUTE_SECONDS = 8 * 60 * 60
+ADMIN_REAUTH_SECONDS = 5 * 60
+ADMIN_PENDING_SECONDS = 5 * 60
+ADMIN_AUTH_WINDOW_SECONDS = 15 * 60
+ADMIN_ACCOUNT_ATTEMPTS = 10
+ADMIN_IP_ATTEMPTS = 50
+ADMIN_AUDIT_RETENTION_DAYS = 365
+ADMIN_SECURITY_ALERTS_ENABLED = env.bool("ADMIN_SECURITY_ALERTS_ENABLED", default=not DEBUG)
+SLACK_SECURITY_CHANNEL_ID = env("SLACK_SECURITY_CHANNEL_ID", default="").strip()
+
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list(
     "CSRF_TRUSTED_ORIGINS",
@@ -39,6 +68,36 @@ KAKAO_SIGNUP_TERMS_TAGS = env.list("KAKAO_SIGNUP_TERMS_TAGS", default=[])
 GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")
 GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET", default="")
 YOUTUBE_TOKEN_ENCRYPTION_KEY = env("YOUTUBE_TOKEN_ENCRYPTION_KEY", default="")
+
+# 기본 배포는 과금 OFF. 테스트 키와 라이브 키를 환경에서 명시적으로 분리한다.
+ADVERTISER_MONETIZATION_ENABLED = env.bool("ADVERTISER_MONETIZATION_ENABLED", default=False)
+PAYMENTS_WRITE_ENABLED = env.bool("PAYMENTS_WRITE_ENABLED", default=False)
+TOSS_MODE = env("TOSS_MODE", default="off")
+TOSS_CLIENT_KEY = env("TOSS_CLIENT_KEY", default="")
+TOSS_SECRET_KEY = env("TOSS_SECRET_KEY", default="")
+PAYMENT_TOKEN_ENCRYPTION_KEY = env("PAYMENT_TOKEN_ENCRYPTION_KEY", default="")
+TOSS_CONTRACT_APPROVED = env.bool("TOSS_CONTRACT_APPROVED", default=False)
+YOUTUBE_DERIVED_TERMS_ACCEPTED = env.bool("YOUTUBE_DERIVED_TERMS_ACCEPTED", default=False)
+YOUTUBE_PAID_SHARING_APPROVED = env.bool("YOUTUBE_PAID_SHARING_APPROVED", default=False)
+DISCOVERY_ACCOUNT_RATE = env.int("DISCOVERY_ACCOUNT_RATE", default=60)
+DISCOVERY_IP_RATE = env.int("DISCOVERY_IP_RATE", default=240)
+DISCOVERY_REPEAT_RATE = env.int("DISCOVERY_REPEAT_RATE", default=20)
+DISCOVERY_TRUSTED_PROXY_CIDRS = env.list("DISCOVERY_TRUSTED_PROXY_CIDRS", default=[])
+if TOSS_MODE not in {"off", "test", "live"}:
+    raise ImproperlyConfigured("TOSS_MODE는 off, test, live 중 하나여야 합니다.")
+if TOSS_MODE != "off":
+    try:
+        Fernet(PAYMENT_TOKEN_ENCRYPTION_KEY.encode())
+    except (ValueError, TypeError):
+        raise ImproperlyConfigured("결제 키 암호화 키가 필요합니다.") from None
+    prefix = "test_" if TOSS_MODE == "test" else "live_"
+    if not TOSS_SECRET_KEY.startswith(prefix):
+        raise ImproperlyConfigured("결제 복구·환불에는 동일 환경의 토스 시크릿 키가 필요합니다.")
+if PAYMENTS_WRITE_ENABLED:
+    if not ADVERTISER_MONETIZATION_ENABLED or TOSS_MODE == "off" or not TOSS_CLIENT_KEY.startswith(prefix):
+        raise ImproperlyConfigured("과금 쓰기에는 동일 환경의 토스 클라이언트·시크릿 키가 필요합니다.")
+    if TOSS_MODE == "live" and not (TOSS_CONTRACT_APPROVED and YOUTUBE_DERIVED_TERMS_ACCEPTED and YOUTUBE_PAID_SHARING_APPROVED):
+        raise ImproperlyConfigured("라이브 과금에는 토스 계약, YouTube 파생 지표 조건 수락과 유료 공유 범위 승인이 필요합니다.")
 
 # 운영에서는 공개 포트가 없는 앱 앞의 신뢰된 프록시만 이 헤더를 설정한다.
 TRUST_PROXY = env.bool("TRUST_PROXY", default=False)
@@ -80,6 +139,8 @@ INSTALLED_APPS = [
     "accounts.apps.AccountsConfig",
     "creators.apps.CreatorsConfig",
     "matching.apps.MatchingConfig",
+    "billing.apps.BillingConfig",
+    "advertiser_research.apps.AdvertiserResearchConfig",
 ]
 
 MIDDLEWARE = [
@@ -90,11 +151,14 @@ MIDDLEWARE = [
     "matching.middleware.SurfaceCsrfMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "accounts.admin_security.AdminSecurityMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
+# Django LoginView는 운영 센터에서 사용한다. 잘못된 next도 실제 운영 홈으로 복귀한다.
+LOGIN_REDIRECT_URL = "admin:index"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -241,7 +305,9 @@ LOGGING = {
     "filters": {"remove_query": {"()": "creators.logging.RemoveQueryString"}},
     "handlers": {"safe_console": {"class": "logging.StreamHandler", "filters": ["remove_query"]}},
     "loggers": {
-        "django.server": {"handlers": ["safe_console"], "level": "INFO", "propagate": False}
+        "django.server": {"handlers": ["safe_console"], "level": "INFO", "propagate": False},
+        "django.request": {"handlers": ["safe_console"], "level": "WARNING", "propagate": False},
+        "django.security": {"handlers": ["safe_console"], "level": "WARNING", "propagate": False},
     },
 }
 

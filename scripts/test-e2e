@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 workspace=$(mktemp -d)
 export COMPOSE_PROJECT_NAME="porturun-e2e-$(date +%s)-$$"
 export QA_ACCOUNT_PASSWORD="$(openssl rand -hex 24)"
+export QA_ADMIN_TOTP_SECRET="$(openssl rand -hex 32)"
 export QA_CREATOR_URL="http://localhost:${QA_CREATOR_PORT:-3310}"
 export QA_BUSINESS_URL="http://localhost:${QA_BUSINESS_PORT:-3320}"
 export QA_DJANGO_URL="http://localhost:${QA_API_PORT:-18100}"
@@ -22,6 +23,6 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 "${compose[@]}" up -d --build --wait --wait-timeout 240 postgres redis django next gateway
-"${compose[@]}" exec -T -e QA_ACCOUNT_PASSWORD django python manage.py seed_local_qa
+"${compose[@]}" exec -T -e QA_ACCOUNT_PASSWORD -e QA_ADMIN_TOTP_SECRET django python manage.py seed_local_qa
 cd ptr_nextjs
 pnpm test:e2e "$@"

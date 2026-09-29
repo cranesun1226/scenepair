@@ -23,10 +23,11 @@ FROM base AS production
 RUN uv sync --frozen --no-dev
 COPY . .
 RUN DEBUG=False DJANGO_SECRET_KEY=build-only-placeholder-key-with-more-than-fifty-characters-0000 \
+    ADMIN_MFA_ENCRYPTION_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \
     PUBLIC_SITE_URL=https://build.invalid INFLUENCER_SITE_URL=https://influencer.build.invalid \
     ADVERTISER_SITE_URL=https://advertiser.build.invalid python manage.py collectstatic --noinput \
     && useradd --create-home app \
     && chown -R app:app /app
 USER app
 EXPOSE 8000
-CMD ["gunicorn", "config.asgi:application", "-k", "uvicorn.workers.UvicornWorker", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "60", "--graceful-timeout", "45", "--keep-alive", "5", "--max-requests", "2000", "--max-requests-jitter", "200", "--access-logfile", "-", "--access-logformat", "%(h)s %(m)s %(U)s %(s)s %(L)s"]
+CMD ["gunicorn", "config.asgi:application", "-k", "uvicorn.workers.UvicornWorker", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "60", "--graceful-timeout", "45", "--keep-alive", "5", "--max-requests", "2000", "--max-requests-jitter", "200", "--access-logfile", "-", "--access-logformat", "%(m)s %(s)s %(L)s"]

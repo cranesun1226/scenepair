@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.contrib.admin import helpers
 from django.contrib.admin.widgets import AdminSplitDateTime
+from django.core.exceptions import PermissionDenied
 from django.db import models
 from django.template.response import TemplateResponse
 from django.urls import reverse
@@ -34,7 +35,15 @@ class AccessibleAdminSplitDateTime(AdminSplitDateTime):
         self.widgets[1].attrs.setdefault("aria-label", "시각")
 
 
-class OperationsAdmin(admin.ModelAdmin):
+class SecureActionsMixin:
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        # 앞으로 추가되는 액션도 권한 표시를 빠뜨렸다고 조회자에게 열리지 않는다.
+        return {name: value for name, value in actions.items()
+                if hasattr(value[0], "allowed_permissions") or self.has_change_permission(request)}
+
+
+class OperationsAdmin(SecureActionsMixin, admin.ModelAdmin):
     """운영 화면 전반의 탐색성과 대용량 목록 기본값."""
 
     empty_value_display = "—"
@@ -89,8 +98,25 @@ class ConfirmActionMixin:
         danger=True,
         force_preview=False,
     ):
+        from accounts.admin_security import REASON_CODES, REASONS, audit, require_recent_auth
+
+        if not self.has_change_permission(request):
+            raise PermissionDenied
+        sensitive = danger or action_name == "force_logout"
+        reason = request.POST.get("operation_reason", "")
+        error = ""
         if request.POST.get("confirm_action") == action_name and not force_preview:
-            return None
+            if sensitive:
+                reauth = require_recent_auth(request, self.admin_site)
+                if reauth is not None:
+                    return reauth
+                if reason not in REASON_CODES:
+                    error = "처리 사유를 선택해 주세요."
+                else:
+                    audit("sensitive_action", request=request, reason=reason,
+                          resource=f"{self.model._meta.label_lower}.{action_name}")
+            if not error:
+                return None
         preview_limit = 50
         object_count = queryset.count()
         context = {
@@ -107,6 +133,9 @@ class ConfirmActionMixin:
             "select_across": request.POST.get("select_across", "0"),
             "opts": self.model._meta,
             "media": self.media,
+            "operation_reasons": REASONS if sensitive else (),
+            "operation_reason": reason,
+            "reason_error": error,
         }
         request.current_app = self.admin_site.name
         return TemplateResponse(request, self.confirmation_template, context)

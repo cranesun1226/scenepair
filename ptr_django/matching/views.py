@@ -44,6 +44,7 @@ from django.views.decorators.http import (
 
 from accounts import kakao
 from accounts import views as accounts
+from billing.errors import BillingError
 from config.analytics import capture_event, current_analytics_id
 from config.surfaces import host_matches_surface
 from creators import google
@@ -60,6 +61,7 @@ from . import rooms
 from .audience import (
     CONSENT_VERSION,
     audience_ready,
+    current_consent_version,
     fresh_average_views,
     parse_target,
     replace_audience_slices,
@@ -142,6 +144,8 @@ def surface_api(side, authenticated=True, cache_control="private, no-store"):
                 return error("LOGIN_REQUIRED", 401)
             try:
                 response = view(request, *args, **kwargs)
+            except BillingError as exc:
+                response = JsonResponse({"error": exc.code, "detail": exc.detail}, status=exc.status)
             except ValidationError as exc:
                 response = JsonResponse(
                     {
@@ -213,6 +217,8 @@ def require_console_access(user, side):
 
 
 def business_data(business):
+    from billing.models import PaymentOrder
+
     from .logos import logo_url
 
     entry = getattr(business, "directory_entry", None)
@@ -234,6 +240,7 @@ def business_data(business):
         "verified": business.verified,
         "review_note": business.review_note,
         "needs_onboarding": business.verified and business.started_at is None,
+        "has_credit_history": PaymentOrder.objects.filter(wallet__business=business).exists(),
     }
 
 
@@ -503,6 +510,9 @@ def own_proposals(advertiser, channels):
 @surface_api("business")
 @require_GET
 def creator_directory(request):
+    if settings.ADVERTISER_MONETIZATION_ENABLED:
+        from .paid_discovery import directory
+        return directory(request)
     from .inquiries import active_q, directory_contacts
     from .models import InquiryThread
 
@@ -655,6 +665,9 @@ def creator_directory(request):
 @surface_api("business")
 @require_GET
 def creator_channel_directory(request):
+    if settings.ADVERTISER_MONETIZATION_ENABLED:
+        from .paid_discovery import directory
+        return directory(request)
     """가격 행의 중복 없이 채널 단위로 정렬·페이지네이션한다."""
     require_verified_business(request.user)
     keyword = str(request.GET.get("keyword", "")).strip()[:120]
@@ -774,6 +787,9 @@ def creator_channel_directory(request):
 @surface_api("business")
 @require_GET
 def creator_directory_detail(request, channel_id):
+    if settings.ADVERTISER_MONETIZATION_ENABLED:
+        from .paid_discovery import directory
+        return directory(request, channel_id)
     require_verified_business(request.user)
     target_ages, target_gender = parse_target(request.GET)
     try:
@@ -864,6 +880,13 @@ def propose_creator(request):
     old = MatchOffer.objects.filter(open_offer_q(), advertiser=advertiser, channel=channel).first()
     if old:
         return JsonResponse({"offer": offer_data(old, "business", request.user), "existing": True})
+    from billing.access import require_access
+
+    from .inquiries import active_q
+    from .models import InquiryThread
+    # 기존 문의에서 협업으로 이어가는 흐름은 무료다.
+    if not InquiryThread.objects.filter(active_q(), advertiser=advertiser, channel=channel).exists():
+        require_access(business, channel.pk)
     fee_min, fee_max = clean_fee_range(data, "proposed_fee", "제안 보수")
     code = clean_ppl_type(data)
     if not channel.collaboration.prices.filter(ppl_type=code).exists():
@@ -975,7 +998,7 @@ def collaboration(request, channel_id):
                 "registered": registered,
                 "discovery_paused_at": None,
                 "prices": prices,
-                "analytics_consented": profile.analytics_consent_version == CONSENT_VERSION
+                "analytics_consented": profile.analytics_consent_version == current_consent_version()
                 and bool(profile.analytics_consented_at),
                 "analytics_enabled": settings.ADVERTISER_AUDIENCE_ENABLED,
             }
@@ -1024,17 +1047,22 @@ def save_collaboration(request, channel_id):
         settings.ADVERTISER_AUDIENCE_ENABLED
         and data.get("analytics_consent") is True
         and (
-            profile.analytics_consent_version != CONSENT_VERSION
+            profile.analytics_consent_version != current_consent_version()
             or profile.analytics_consented_at is None
         )
     )
     if new_analytics_consent:
-        profile.analytics_consent_version = CONSENT_VERSION
+        profile.analytics_consent_version = current_consent_version()
         profile.analytics_consented_at = timezone.now()
     if profile.onboarded_at is None:
         profile.onboarded_at = timezone.now()
     profile.save()
     if new_analytics_consent:
+        if settings.ADVERTISER_MONETIZATION_ENABLED:
+            from creators.discovery_metrics import invalidate
+            from creators.services import enqueue
+            invalidate(channel.pk)
+            enqueue(channel.pk, request.user)
         snapshot = MetricSnapshot.objects.filter(
             channel=channel,
             report="demographics",
@@ -1070,6 +1098,8 @@ def revoke_discovery_analytics(request, channel_id):
         update_fields=["analytics_consent_version", "analytics_consented_at", "updated_at"]
     )
     ChannelAudienceSlice.objects.filter(channel_id=channel_id).delete()
+    from creators.discovery_metrics import invalidate
+    invalidate(channel_id)
     return JsonResponse({"ok": True})
 
 
@@ -1162,8 +1192,17 @@ def offer_data(offer, side, user=None, ctx=None):
     )
     metadata = offer.channel.metadata if known else {}
     reports = {}
+    from billing.access import access_data, access_map, has_access
+    accesses = ctx.get("accesses")
+    if accesses is None and offer.business and side == "business":
+        accesses = access_map(offer.business, [offer.channel_id])
+    access = access_data(offer.channel_id, accesses or {}) if side == "business" else {"state": "FREE", "expires_at": None}
+    metrics_allowed = side != "business" or (offer.business and (
+        access["state"] in {"ACTIVE", "FREE"} if accesses is not None else has_access(offer.business, offer.channel_id)
+    ))
     if (
         side == "business"
+        and metrics_allowed
         and settings.ADVERTISER_AUDIENCE_ENABLED
         and offer.business is not None
         and offer.business.verified
@@ -1175,7 +1214,9 @@ def offer_data(offer, side, user=None, ctx=None):
             offer.channel,
             snapshots_map.get(offer.channel_id, []) if snapshots_map is not None else None,
         )
-    elif side == "business" and sharing:
+    elif side == "business" and sharing and metrics_allowed and (
+        not settings.ADVERTISER_MONETIZATION_ENABLED or audience_ready(offer.channel)
+    ):
         if snapshots_map is not None:
             snapshots = snapshots_map.get(offer.channel_id, [])
         else:
@@ -1263,6 +1304,7 @@ def offer_data(offer, side, user=None, ctx=None):
         "expires_at": offer.expires_at,
         "shared_fields": offer.shared_fields if sharing else [],
         "reports": reports,
+        "access": access,
         "final_terms": offer.final_terms,
         "terms_version": offer.terms_version,
         "business_approved_version": offer.business_approved_version,
@@ -1373,6 +1415,8 @@ def offers_view(side):
             else {},
         }
         if side == "business":
+            from billing.access import access_map
+            ctx["accesses"] = access_map(request.user.businessaccount, [c.pk for c in channels])
             for snapshot in MetricSnapshot.objects.filter(
                 channel_id__in=[channel.pk for channel in channels], period__in=[28, 90]
             ):

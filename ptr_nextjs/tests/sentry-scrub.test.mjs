@@ -7,6 +7,16 @@ import {
   resolveTracesSampleRate,
 } from "../src/lib/sentry.ts";
 
+test("payment keys are scrubbed from HTTP spans and request bodies", () => {
+  const event = scrubSentryEvent({
+    request: { data: { payment_key: "private-key" } },
+    spans: [{ data: { "http.url": "https://api.tosspayments.com/v1/payments/private-key/cancel?token=private-token" } }],
+    exception: { values: [{ value: "GET https://api.tosspayments.com/v1/payments/private-key" }] },
+  });
+  assert.equal(JSON.stringify(event).includes("private-key"), false);
+  assert.equal(JSON.stringify(event).includes("private-token"), false);
+});
+
 test("URL 쿼리와 민감 헤더·쿠키를 지운다", () => {
   assert.equal(
     stripQuery("https://app.example.com/connect/?code=secret&next=/"),

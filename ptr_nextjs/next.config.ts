@@ -18,7 +18,8 @@ const config: NextConfig = {
       : posthogApi;
     return [
       { source: "/api/:path*/", destination: `${api}/api/:path*/` },
-      { source: "/admin/:path*/", destination: `${api}/admin/:path*/` },
+      { source: "/vhxnfjsqnwkehlwk!", destination: `${api}/vhxnfjsqnwkehlwk!` },
+      { source: "/vhxnfjsqnwkehlwk!/:path*/", destination: `${api}/vhxnfjsqnwkehlwk!/:path*/` },
       { source: "/static/:path*", destination: `${api}/static/:path*` },
       { source: `${posthogPath}/static/:path*`, destination: `${posthogAssets}/static/:path*` },
       { source: `${posthogPath}/array/:path*`, destination: `${posthogAssets}/array/:path*` },
@@ -45,6 +46,13 @@ const config: NextConfig = {
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
       // 재설정 토큰이 주소에 실리므로 저장하지 않는다.
+      {
+        source: "/payments/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
       {
         source: "/reset-password",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],

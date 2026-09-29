@@ -83,7 +83,7 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
   const connected = channelStatus === "CONNECTED";
   const profileForm = <form className="matching-form" onSubmit={save}>
     <PplPriceRows value={prices} onChange={setPrices} disabled={busy || !connected} />
-    {analyticsEnabled && !analyticsConsented ? <label className="consent analytics-optin"><input type="checkbox" className="check" checked={consentChecked} onChange={event => setConsentChecked(event.target.checked)} /><span>협업 참여 중 인증된 광고주가 최근 성과와 90일 연령·성별·국가 집계를 탐색·제안에서 보는 데 동의합니다. 설정에서 철회할 수 있습니다.</span></label> : null}
+    {analyticsEnabled && !analyticsConsented ? <label className="consent analytics-optin"><input type="checkbox" className="check" checked={consentChecked} onChange={event => setConsentChecked(event.target.checked)} /><span>협업 참여 중 인증된 광고주에게 최근 성과와 90일 로그인 시청자의 연령·성별·국가 집계를 제공하는 데 동의합니다. 공식 콘텐츠 유형별 공개 영상 평균 조회수와 시청자 비중으로 포투런 CPV·타깃 CPV를 계산하며, 유료 채널 열람권을 가진 광고주의 탐색·제안에 제공할 수 있습니다. 구독자 연령 분포나 보장된 광고 성과가 아닙니다. 설정에서 철회하면 최신 분석 제공을 중단합니다. 인플루언서는 무료입니다.</span></label> : null}
     <div className={`form-actions${dirty || consentChecked ? " sticky-form-actions" : ""}`}>
       {dirty || consentChecked ? <button className="button quiet" type="button" disabled={busy} onClick={() => { setPrices({ ...savedPrices }); setConsentChecked(false); setError(""); }}>되돌리기</button> : null}
       <button className="button primary" type="submit" disabled={busy || !connected || (!dirty && registered && !consentChecked)}>{busy ? "저장 중…" : registered ? "변경사항 저장" : "조건 저장하기"}</button>

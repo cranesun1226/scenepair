@@ -307,7 +307,7 @@ class RoleSplitTests(TestCase):
         BusinessAccount.objects.create(user=off_user, login_email="off@brand.example.com")
         staff = self.make_user("operator")
         handler = BusinessAdmin(BusinessAccount, AdminSite())
-        request = RequestFactory().post("/admin/")
+        request = RequestFactory().post("/vhxnfjsqnwkehlwk!/")
         request.user = staff
         request._messages = CookieStorage(request)
         handler.send_password_setup(request, BusinessAccount.objects.all())
@@ -340,7 +340,7 @@ class RoleSplitTests(TestCase):
     def test_business_review_status_queues_operator_alert(self):
         _, business = self.dual()
         staff = self.make_user("review-operator")
-        request = RequestFactory().post("/admin/")
+        request = RequestFactory().post("/vhxnfjsqnwkehlwk!/")
         request.user = staff
         request._messages = CookieStorage(request)
         business.status = BusinessAccount.Status.NEEDS_INFO

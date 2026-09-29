@@ -20,6 +20,14 @@
     </ul>
     <form method="post">
       {% csrf_token %}
+  {% if operation_reasons %}
+    {% if reason_error %}<p class="errornote" role="alert">{{ reason_error }}</p>{% endif %}
+    <p><label for="operation_reason">처리 사유</label>
+    <select id="operation_reason" name="operation_reason" required>
+      <option value="">선택해 주세요</option>
+      {% for value, label in operation_reasons %}<option value="{{ value }}"{% if operation_reason == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></p>
+  {% endif %}
       {% block operation_fields %}{% endblock %}
       {% for value in selected %}<input type="hidden" name="{{ action_checkbox_name|default:'_selected_action' }}" value="{{ value }}">{% empty %}{% for object in queryset %}<input type="hidden" name="_selected_action" value="{{ object.pk }}">{% endfor %}{% endfor %}
       <input type="hidden" name="action" value="{{ action_name }}">

@@ -1,7 +1,7 @@
 """제목+설명란 텍스트에서 유료광고 여부를 판별하고 광고주 후보를 추출한다.
 
-YouTube Data API는 유료 프로모션 여부를 직접 알려주지 않으므로,
-크리에이터가 기재한 고지 문구(유료광고/협찬/제공 등)에 의존한다.
+기존 시트 모드는 크리에이터가 기재한 고지 문구를 사용한다.
+research 모드는 별도로 paidProductPlacementDetails와 추출 정책 설정을 확인한다.
 """
 from __future__ import annotations
 

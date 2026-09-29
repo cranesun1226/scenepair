@@ -1,3 +1,4 @@
+import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
@@ -33,11 +34,30 @@ export async function creatorLogin(page: Page, username = "qa-local-creator-main
 }
 
 export async function operatorLogin(page: Page, username: "qa-local-operator-manager" | "qa-local-operator-viewer") {
-  await page.goto(`${djangoUrl}/admin/login/`);
+  await page.goto(`${djangoUrl}/vhxnfjsqnwkehlwk!/login/`);
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
   await page.locator('input[type="submit"]').click();
-  await expect(page).toHaveURL(`${djangoUrl}/admin/`);
+  await expect(page).toHaveURL(`${djangoUrl}/vhxnfjsqnwkehlwk!/security/mfa/`);
+  const seed = process.env.QA_ADMIN_TOTP_SECRET;
+  if (!seed) throw new Error("Run scripts/test-e2e to use isolated administrator MFA fixtures.");
+  const key = createHash("sha256").update(seed + username).digest();
+  function token() {
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+    const hash = createHmac("sha1", key).update(counter).digest();
+    const offset = hash[hash.length - 1] & 15;
+    return String((hash.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(6, "0");
+  }
+  await page.getByLabel("인증 코드 또는 복구 코드", { exact: true }).fill(token());
+  await page.locator('input[type="submit"]').click();
+  if (page.url().includes("/security/mfa/")) {
+    // 앞선 테스트가 사용한 TOTP를 재사용하지 않고 다음 코드로 로그인한다.
+    await page.waitForTimeout(30100 - Date.now() % 30000);
+    await page.getByLabel("인증 코드 또는 복구 코드", { exact: true }).fill(token());
+    await page.locator('input[type="submit"]').click();
+  }
+  await expect(page).toHaveURL(`${djangoUrl}/vhxnfjsqnwkehlwk!/`);
 }
 
 export async function openChat(page: Page, title: string) {

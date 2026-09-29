@@ -14,7 +14,7 @@ test("탐색·협업 설정·영상의 지연 응답은 빈 상태 대신 입력
     await page.setViewportSize({ width, height: 900 });
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
-    await page.route("**/api/business/creators/?**", async route => { await gate; await route.continue(); });
+    await page.route("**/api/business/creator-channels/?**", async route => { await gate; await route.continue(); });
     try {
       await page.goto(`${businessUrl}/?tab=creators`);
       await expect(page.getByRole("search", { name: "검색 조건" })).toBeVisible();

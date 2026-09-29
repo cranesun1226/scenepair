@@ -33,7 +33,7 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 `just qa-seed`는 `qa-local-*` 사용자 여덟 명과 역할별 시나리오를 준비한다. 채널 연결 후 첫 협업 조건을 등록하는 인플루언서 계정도 포함한다. 처음 실행하면 저장소 루트의 `.qa-password`에 전용 비밀번호가 생성된다. 로컬 터미널에서만 확인하고 채팅이나 화면 캡처에 붙여 넣지 않는다.
 
-시드를 다시 실행하면 QA 계정의 데이터가 초기화되며 일반 로컬 사용자와 데이터는 유지된다. `scripts/test-e2e`도 실행 전후에 QA 시드를 재설정한다. 외부 OAuth·메일 제공자 확인은 [스테이징 안내](deploy/README.md#스테이징-외부-연동-확인)를 따른다.
+시드를 다시 실행하면 QA 계정의 데이터가 초기화되며 일반 로컬 사용자와 데이터는 유지된다. 크레딧 지갑을 만든 QA 계정은 금융 기록 보호를 위해 재시드를 거절하므로 새 임시 DB를 사용한다. `scripts/test-e2e`는 독립 환경에 QA 시드를 생성한다. 외부 OAuth·메일 제공자 확인은 [스테이징 안내](deploy/README.md#스테이징-외부-연동-확인)를 따른다.
 
 브라우저 검사는 로컬 Chrome과 Playwright Firefox·WebKit을 사용한다. 최초 실행 전 `ptr_nextjs`에서 `pnpm install --frozen-lockfile`과 `pnpm exec playwright install firefox webkit`을 실행한다. 채팅 시각 기준은 macOS Chrome의 `e2e/chat-visual.spec.ts-snapshots`에 보관하며, 의도한 디자인 변경 시 `scripts/test-e2e chat-visual.spec.ts --update-snapshots`로 갱신한 뒤 이미지를 검토한다.
 

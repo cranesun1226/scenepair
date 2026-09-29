@@ -17,8 +17,29 @@ class OperationsAdminSite(AdminSite):
     enable_nav_sidebar = True
     empty_value_display = "—"
 
+    def has_permission(self, request):
+        return super().has_permission(request) and getattr(request, "admin_verified", False)
+
+    def login(self, request, extra_context=None):
+        from accounts.admin_auth_views import login_view
+        return login_view(request)
+
+    def password_change(self, request, extra_context=None):
+        from accounts.admin_security import audit, require_recent_auth
+        reauth = require_recent_auth(request, self)
+        if reauth is not None:
+            return reauth
+        response = super().password_change(request, extra_context)
+        if request.method == "POST" and response.status_code == 302:
+            audit("password_changed", request=request, subject=request.user.pk)
+        return response
+
     def get_urls(self):
+        from accounts.admin_auth_views import logout_view, mfa_view, reauth_view
         return [
+            path("security/mfa/", mfa_view, name="security_mfa"),
+            path("security/reauth/", reauth_view, name="security_reauth"),
+            path("logout/", logout_view, name="logout"),
             path(
                 "operations/search/",
                 self.admin_view(self.search_view),

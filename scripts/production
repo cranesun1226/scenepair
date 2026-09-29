@@ -295,6 +295,7 @@ deploy() {
         "${release[@]}" --profile workers ps --status running --services | grep -qx "$service"
     done
     verify_release "$new_slot" "$RELEASE_TAG"
+    docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py admin_security_check --compatible | grep -qx admin-security-v1
     printf '%s\n' "$old_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/previous-slot'
     printf '%s\n' "$new_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/active-slot'
     cutover_started=0
@@ -307,11 +308,23 @@ rollback() {
     [[ "$old_slot" = blue || "$old_slot" = green ]] || { echo '되돌릴 활성 슬롯이 없습니다.' >&2; exit 1; }
     new_slot=$("${base[@]}" exec -T caddy cat /data/previous-slot)
     [[ "$new_slot" = legacy || "$new_slot" = blue || "$new_slot" = green ]] || { echo '이전 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
+    # 관리자 MFA·권한 보호 이전의 코드는 주소·세션 경계도 되돌리므로 차단한다.
+    [[ "$new_slot" = blue || "$new_slot" = green ]] || { echo '관리자 보안 이전 legacy 슬롯으로 rollback할 수 없습니다.' >&2; exit 1; }
+    docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py admin_security_check --compatible | grep -qx admin-security-v1
     # 새로운 제안이 생긴 뒤 구 캠페인 코드로 복귀하지 않는다.
     local db_stage
     db_stage=$(docker exec "$DEPLOY_PROJECT-$old_slot-django-1" python manage.py advertiser_schema | python3 -c 'import json,sys; print(json.load(sys.stdin)["stage"])')
     if [[ "$db_stage" = transition || "$db_stage" = contract ]]; then
         require_compatible_slot "$new_slot"
+    fi
+    # 원장·승인 대기 주문이 있으면 과금 권한을 이해하는 이전 코드로만 복귀한다.
+    local billing_state
+    billing_state=$(docker exec "$DEPLOY_PROJECT-$old_slot-django-1" python manage.py advertiser_schema --billing-state)
+    [[ "$billing_state" = required || "$billing_state" = empty ]] || { echo '과금 호환 상태를 확인할 수 없습니다.' >&2; exit 1; }
+    if [[ "$billing_state" = required ]]; then
+        docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_schema --billing-compatible | grep -qx billing-compatible-v1 || {
+            echo '과금 기록이 있어 과금 호환 버전으로만 rollback할 수 있습니다.' >&2; exit 1;
+        }
     fi
     old_upstream="gateway-$old_slot"
     local previous_upstream=gateway service name

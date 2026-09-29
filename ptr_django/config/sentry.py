@@ -7,6 +7,9 @@ Sentry 전송 직전에 URL·헤더·예외 메시지를 정제한다.
 
 import logging
 import re
+from urllib.parse import unquote, urlsplit
+
+from config.admin_route import ADMIN_PATH, is_admin_path
 
 REDACTED = "[REDACTED]"
 
@@ -28,12 +31,14 @@ _SENSITIVE_PARAMS = (
     "id_token",
     "client_secret",
     "password",
+    "paymentKey", "payment_key", "orderId", "client_key", "secret_key",
 )
 _SENSITIVE_PARAM_RE = re.compile(
     r"([?&#](?:" + "|".join(_SENSITIVE_PARAMS) + r")=)[^&#\s\"']*",
     re.IGNORECASE,
 )
 _QUERY_RE = re.compile(r"\?[^#\s]*")
+_PAYMENT_PATH_RE = re.compile(r"(api\.tosspayments\.com/v1/payments/)(?!orders/|confirm(?:[/?\s]|$))[^/?#\s]+")
 # `#section` 같은 앵커는 살리고 `#access_token=...` 같은 토큰 프래그먼트만 지운다.
 _FRAGMENT_TOKEN_RE = re.compile(r"#[^#\s]*=[^#\s]*")
 
@@ -42,7 +47,8 @@ def strip_query(value):
     """URL에서 쿼리 문자열을 떼고 흔적만 남긴다."""
     if not isinstance(value, str):
         return value
-    stripped = _QUERY_RE.sub("?%s" % REDACTED, value, count=1)
+    stripped = _PAYMENT_PATH_RE.sub(r"\1" + REDACTED, value)
+    stripped = _QUERY_RE.sub("?%s" % REDACTED, stripped, count=1)
     return _FRAGMENT_TOKEN_RE.sub("#%s" % REDACTED, stripped, count=1)
 
 
@@ -50,7 +56,15 @@ def redact_sensitive_params(value):
     """예외 메시지 등에 섞인 민감 쿼리 파라미터 값을 지운다."""
     if not isinstance(value, str):
         return value
+    value = _PAYMENT_PATH_RE.sub(r"\1" + REDACTED, value)
     return _SENSITIVE_PARAM_RE.sub(r"\1%s" % REDACTED, value)
+
+
+def _scrub_url_data(data):
+    if isinstance(data, dict):
+        for key in ("url", "http.url", "url.full", "http.target"):
+            if isinstance(data.get(key), str):
+                data[key] = strip_query(data[key])
 
 
 def _scrub_headers(headers):
@@ -73,6 +87,7 @@ def _scrub_request(request):
         request["headers"] = _scrub_headers(request["headers"])
     if "cookies" in request:
         request["cookies"] = REDACTED
+    request.pop("data", None)
 
 
 def _scrub_exception_values(event):
@@ -100,8 +115,7 @@ def _scrub_breadcrumbs(event):
         if "message" in crumb:
             crumb["message"] = redact_sensitive_params(crumb["message"])
         data = crumb.get("data")
-        if isinstance(data, dict) and "url" in data:
-            data["url"] = strip_query(data["url"])
+        _scrub_url_data(data)
 
 
 def resolve_environment(raw, debug):
@@ -135,14 +149,46 @@ def _scrub_transaction(event):
         if isinstance(span.get("description"), str):
             span["description"] = strip_query(span["description"])
         data = span.get("data")
-        if isinstance(data, dict) and isinstance(data.get("url"), str):
-            data["url"] = strip_query(data["url"])
+        _scrub_url_data(data)
 
 
 def scrub_event(event, hint=None):
     """Sentry 전송 직전에 민감 정보를 제거한다. hint는 훅 시그니처용으로 무시한다."""
     if not isinstance(event, dict):
         return event
+    request = event.get("request")
+    request = request if isinstance(request, dict) else {}
+    url = request.get("url")
+    url = url if isinstance(url, str) else ""
+    exception = event.get("exception")
+    exception = exception if isinstance(exception, dict) else {}
+    values = exception.get("values")
+    values = [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+    def frames_of(item):
+        stacktrace = item.get("stacktrace")
+        frames = stacktrace.get("frames") if isinstance(stacktrace, dict) else []
+        return [frame for frame in frames if isinstance(frame, dict)] if isinstance(frames, list) else []
+
+    admin_event = is_admin_path(unquote(urlsplit(url).path)) or ADMIN_PATH.rstrip("/") in unquote(str(event.get("transaction", "")))
+    if admin_event:
+        # 관리자 폼·메모·OTP·객체 식별자·SQL을 전송하지 않고 오류 위치만 남긴다.
+        safe = {key: event[key] for key in ("event_id", "timestamp", "level", "platform", "release", "environment", "type") if key in event}
+        safe["transaction"] = "admin"
+        safe["request"] = {"url": "/[admin]", "method": request.get("method", "")} if isinstance(request, dict) else {}
+        safe_values = []
+        for item in values:
+            frames = [{key: frame[key] for key in ("filename", "module", "function", "lineno", "in_app") if key in frame}
+                      for frame in frames_of(item)]
+            safe_values.append({"type": item.get("type", "Error"), "value": "Admin request failed", "stacktrace": {"frames": frames}})
+        if safe_values:
+            safe["exception"] = {"values": safe_values}
+        return safe
+    for item in values:
+        for frame in frames_of(item):
+            frame.pop("vars", None)
+    for frame in frames_of(event):
+        frame.pop("vars", None)
     _scrub_request(event.get("request"))
     _scrub_exception_values(event)
     _scrub_breadcrumbs(event)
@@ -166,6 +212,8 @@ def build_options(*, dsn, environment, release, traces_sample_rate):
         release=release or None,
         traces_sample_rate=traces_sample_rate,
         send_default_pii=False,
+        include_local_variables=False,
+        max_request_body_size="never",
         before_send=scrub_event,
         before_send_transaction=scrub_event,
         integrations=[

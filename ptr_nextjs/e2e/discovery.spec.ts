@@ -168,7 +168,7 @@ test("channel discovery retains four PPL types, prices, CPV and audience filters
   for (const name of ["브랜디드 PPL", "기획 PPL", "단순 PPL", "쇼츠 PPL"]) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
   await expect(page.locator(".creator-row").first()).toContainText("원");
   await page.getByRole("button", { name: /^필터/ }).click();
-  await expect(page.getByRole("spinbutton", { name: "희망 보수 최소", exact: true })).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: "광고비 최소", exact: true })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "진행 중 제외" })).toBeVisible();
   await expect(page.locator(".campaign-picker")).toHaveCount(0);
 });

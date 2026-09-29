@@ -3,6 +3,8 @@ from django.http import JsonResponse
 from django.urls import include, path
 
 from accounts.qa_views import local_qa_login
+from billing.views import webhook as toss_webhook
+from config.admin_route import ADMIN_PATH
 
 
 def health(request):
@@ -10,11 +12,13 @@ def health(request):
 
 
 urlpatterns = [
+    path("api/business/credits/", include("billing.urls")),
+    path("api/payments/toss/webhook/", toss_webhook),
     path("api/qa/login/", local_qa_login, name="local_qa_login"),
     path("api/", include("accounts.urls")),
     path("api/business/", include("matching.business_urls")),
     path("api/matching/", include("matching.urls")),
     path("api/", include("creators.views")),
-    path("admin/", admin.site.urls),
+    path(ADMIN_PATH, admin.site.urls),
     path("api/health/", health, name="health"),
 ]

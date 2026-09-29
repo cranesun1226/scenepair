@@ -27,6 +27,7 @@ class ProductionSettingsTests(SimpleTestCase):
             **os.environ,
             "DEBUG": "False",
             "DJANGO_SECRET_KEY": "a-production-test-key-" + "x" * 64,
+            "ADMIN_MFA_ENCRYPTION_KEY": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
             "PUBLIC_SITE_URL": "https://app.example.com",
             "INFLUENCER_SITE_URL": "https://influencer.app.example.com",
             "ADVERTISER_SITE_URL": "https://advertiser.app.example.com",
@@ -59,18 +60,29 @@ class ProductionSettingsTests(SimpleTestCase):
             {"PUBLIC_SITE_URL": "http://app.example.com"},
             {"ALLOWED_HOSTS": "*"},
             {"DJANGO_SECRET_KEY": "short"},
+            {"ADMIN_MFA_ENCRYPTION_KEY": ""},
         ]:
             with self.subTest(override=override):
                 self.assertNotEqual(self.settings_process(**override).returncode, 0)
+
+    def test_payment_recovery_requires_keys_when_new_payments_are_paused(self):
+        paused = {"TOSS_MODE": "test", "PAYMENTS_WRITE_ENABLED": "False",
+                  "PAYMENT_TOKEN_ENCRYPTION_KEY": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+                  "TOSS_SECRET_KEY": "test_sk_synthetic"}
+        result = self.settings_process(**paused)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for key in ("PAYMENT_TOKEN_ENCRYPTION_KEY", "TOSS_SECRET_KEY"):
+            with self.subTest(key=key):
+                self.assertNotEqual(self.settings_process(**{**paused, key: ""}).returncode, 0)
 
     @override_settings(
         SECURE_SSL_REDIRECT=True,
         SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"),
     )
     def test_https_proxy_does_not_redirect_loop(self):
-        response = self.client.get("/admin/login/", HTTP_X_FORWARDED_PROTO="https")
+        response = self.client.get("/vhxnfjsqnwkehlwk!/login/", HTTP_X_FORWARDED_PROTO="https")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.client.get("/admin/login/").status_code, 301)
+        self.assertEqual(self.client.get("/vhxnfjsqnwkehlwk!/login/").status_code, 301)
 
 
 class DebugStaticServingTests(SimpleTestCase):
