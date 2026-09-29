@@ -64,7 +64,7 @@ scripts/test-production
 
 `just check`는 백엔드 검사·테스트와 프론트엔드 타입체크·단위 테스트·production build, 네트워크와 인증 파일이 없는 보조 도구·운영 백업 테스트를 실행한다. `scripts/test-production`은 실제 배포 명령으로 HTTPS, 백업 복원, 슬롯 전환, rollback을 격리된 Docker 환경에서 검사한다. 새 운영 백업 도구도 해당 테스트 DB를 dump하고, 네트워크가 없는 임시 PostgreSQL에 복원한 뒤 암호화·다운로드 검증·복호화 후 재복원을 확인한다. merge commit으로 병합한 `main`의 전체 SHA만 배포한다.
 
-`ptr_manage`는 웹서비스의 운영 Compose와 배포 슬롯에 포함하지 않는다. 보조 도구 실행은 [별도 안내](../ptr_manage/README.md)를 따르고, 웹서비스 환경 파일이나 DB·배포 자격 증명을 재사용하지 않는다. 정기 실행을 추가할 때는 단일 실행 보장과 실패 관측을 별도로 검증한다.
+`ptr_manage`의 수동 보조 도구는 웹서비스 운영 환경을 공유하지 않는다. Admin 요청용 광고주 수집기만 전용 환경 파일·공유 작업 볼륨을 가진 별도 서비스로 슬롯 전환에 연동한다. 보조 도구 실행은 [별도 안내](../ptr_manage/README.md)를 따르고, 웹서비스 환경 파일이나 DB·배포 자격 증명을 재사용하지 않는다. 정기 실행을 추가할 때는 단일 실행 보장과 실패 관측을 별도로 검증한다.
 
 검증한 작업 브랜치를 push하고 `main`을 대상으로 PR을 만든다. PR에는 변경 내용, 검사 결과, 마이그레이션과 환경 설정 영향을 기록한다. 병합 직전에 원격 `main`과 PR head를 다시 확인하고, 검사한 head를 `--match-head-commit`으로 지정해 `gh pr merge <PR 번호> --merge --match-head-commit <검사한 전체 SHA>`로 병합한다. squash·rebase 병합은 사용하지 않는다. 병합 후 `git fetch origin`으로 받은 `origin/main`의 전체 SHA를 배포 대상으로 고정한다.
 
@@ -378,3 +378,49 @@ API의 `Server-Timing`은 전체 처리(`app`), DB 실행(`db`), JSON 직렬화(
 대표 데이터 측정은 외부 자격 증명이 없는 별도 PostgreSQL 17 프로젝트와 Django 테스트 DB에서 `PERFORMANCE_BENCHMARK=1 python manage.py test matching.tests_workspace_benchmark.WorkspaceBenchmark.test_representative_data`로 실행한다. `PERFORMANCE_REPORT_PATH`를 지정하면 화면명·건수·처리 시간·SQL 수·메시지 객체 적재량·Python peak 메모리·응답 크기만 JSON으로 저장한다. 운영 DB에 테스트 자료를 넣지 않는다.
 
 배포 직후와 24시간·72시간에 같은 라우트·기기·대표 표본으로 API p95, 오류율, DB 풀 대기, CPU·메모리, worker 처리 상태를 비교한다. 주요 조회 p95 200ms·탐색 300ms, 탭 피드백 100ms·재사용 목록 300ms, 모바일·PC p75 LCP 2.5초·INP 200ms·CLS 0.1을 기준으로 삼는다. 운영 표본이 적으면 실험실 결과와 구분한다. 권한·계약 회귀, 비교 가능한 p95의 20% 이상 악화 또는 오류율 증가가 확인되면 위의 호환 슬롯 rollback 절차를 따른다. 증설은 개선 후에도 지속되는 자원 포화와 지연의 상관관계가 확인될 때 판단한다.
+
+## Admin 광고주 발굴 수집기
+
+`ADVERTISER_RESEARCH_ENABLED=False` 상태로 확장 스키마·검수 화면·내부 API를 먼저 배포한다.
+`ADVERTISER_RESEARCH_TOKEN`에는 새 수집 전용 무작위 인증값(32자 이상)을 설정한다. DB·관리자 비밀번호를 재사용하지 않는다.
+`/etc/porturun/advertiser-collector.env`를 권한 600으로 만들고 별도의 YouTube 수집 키, 기존 정책 승인 옵션과
+동일한 수집 전용 인증값 `RESEARCH_API_TOKEN`을 저장한다. 웹서비스 production.env를 수집기에 전달하지 않는다.
+배포 환경의 `ADVERTISER_COLLECTOR_ENV_FILE`은 이 파일의 절대 경로로 지정한다. 토큰·API 키는 로그·Git·채팅에 출력하지 않는다.
+
+검수 기능은 기존 관리자 MFA·운영 관리자 그룹을 사용한다. 기능 비활성 상태에서도 기존 후보 검수는 가능하다.
+내부 API `/internal/advertiser-research/v1/`은 전용 토큰을 요구하고 모든 공개 Nginx 경로에서 404로 차단된다.
+수집기는 해당 릴리스의 Django 내부 주소만 사용하며 기계 토큰으로 확정·제외·기업 공개를 실행할 수 없다.
+
+격리 검사 후 병합된 main의 전체 SHA로 배포한다. 설정과 공식 API 승인 범위를 확인한 뒤 기능을 true로 설정하고 같은 배포 절차를 실행한다.
+배포 스크립트는 이전 수집기를 중지한 후 새 슬롯의 전용 이미지와 내부 API 인증을 확인하고 시작한다.
+rollback은 복귀 슬롯의 유료 PPL 판정 버전이 2일 때만 해당 수집기를 복원한다. 판정 기능이 없는 구버전으로 복귀하면 수집기를 중지한다.
+공유 이름의 `${DEPLOY_PROJECT}-advertiser-research` 볼륨은 슬롯 교체·rollback 중 삭제하지 않는다.
+`ADVERTISER_RESEARCH_ENABLED=False`로 다시 배포하면 새 수집을 끄고 기존 후보·검수 결과는 보존한다.
+
+수집기는 내부 claim/heartbeat에 판정 버전과 기존 `YOUTUBE_EXTRACTION_APPROVED` 상태를 보고한다.
+최근 240초 내 준비 보고·판정 버전 2·승인 true가 모두 확인되어야 새 수집/이어하기가 가능하다.
+기존 정책 승인 설정을 임의 변경하지 않는다. 구버전 작업·배치는 차단하고 새 작업만 수동 시작한다.
+상세 조회 수와 고지를 통과한 PPL 영상 수, 검수 후보 수, 확정 기업 수를 따로 확인한다.
+
+기존 자동 수집의 미검수 후보는 백업 후 아래 명령으로 먼저 사전 점검한다. 구버전의 `--legacy-job`은 자동 배치 수신 기록,
+요청자·생성 기간·수집 경로와 수동 가져오기 부재로 출처를 확인한다. 사람이 검수/수정했거나 기업·광고 근거에 연결된 자료와
+출처 불명 자료는 보호한다. 동일 점검 지문으로만 적용하며 후보·제안 잠금 후 상태를 다시 확인한다.
+
+```bash
+python manage.py clean_unreviewed_ppl --actor <운영자명> --legacy-job <기존-작업-UUID>
+python manage.py clean_unreviewed_ppl --actor <운영자명> --legacy-job <기존-작업-UUID> --apply --expected-digest <사전점검-digest>
+```
+
+삭제는 부적합 미검수 후보와 연결 원문·제안에 한정한다. 기업·사람의 기록·작업 체크포인트는 삭제하지 않는다.
+구버전 수집기 임시 자료는 기존 30일 만료를 유지하며 해당 작업을 재개하거나 배치를 재전송하지 않는다.
+
+운영자는 Admin에서 새 수집을 실행해 ZIP 없이 결과가 쌓이는지 확인한다. 부분 완료·중단은 자동 재실행하지 않고 이어하기를 누른다.
+운영에서 새 영상 100건을 실제 재생·검수하고 브랜드 식별률, 공식 기업 확인률, 제외 사유, 영상당 검수 시간,
+확정 광고주 기업 수를 기록한다. 자동 테스트 표본은 이 사람 검수를 대체하지 않는다.
+matching-worker는 수집을 쉬는 동안에도 시간 단위로 Django API 사본을 만료 처리하고, 별도 수집기는 로컬 원문·ZIP·전송 대기 자료를 정리한다.
+수집기 밖으로 복사한 자료는 기존 보관 절차에 따라 기한 내 정리한다.
+
+100건 검수 기록은 서로 다른 새 영상 100개를 기준으로 한다. 영상마다 브랜드 식별 여부, 공식 기업 확인 여부,
+확정·제외·보류, 제외 사유, 검수에 실제 사용한 초를 기록한다. 복수 광고주는 관계별로 기록하고 영상 수는 중복 집계하지 않는다.
+브랜드 식별률과 기업 확인률의 분모는 100개 영상으로 고정하고, 기업 확인된 후보 수와 최종 확정 기업 UUID의 고유 개수도 별도로 보고한다.
+자동 제안은 사람 확인 성공으로 계산하지 않는다. 검수 시간이 긴 영상은 보류 사유와 함께 남긴다.

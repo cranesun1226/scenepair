@@ -14,6 +14,8 @@ x-backend: &backend
     target: production
   env_file: ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE이 필요합니다}
   environment:
+    ADVERTISER_RESEARCH_ENABLED: ${ADVERTISER_RESEARCH_ENABLED:-False}
+    ADVERTISER_RESEARCH_TOKEN: ${ADVERTISER_RESEARCH_TOKEN:-}
     DEBUG: "False"
     TRUST_PROXY: "True"
     PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://${SITE_HOST:?SITE_HOST가 필요합니다}}
@@ -46,6 +48,28 @@ x-backend: &backend
   networks: [production]
 
 services:
+  advertiser-collector:
+    <<: *runtime
+    image: porturun-advertiser:${RELEASE_TAG}
+    build: {context: ./ptr_manage/advertiser, target: runtime}
+    profiles: [research]
+    entrypoint: [python, server_worker.py]
+    env_file:
+      - path: ${ADVERTISER_COLLECTOR_ENV_FILE:-/etc/porturun/advertiser-collector.env}
+        required: false
+    # 전용 승인 설정/판정 버전만 내부 API로 보고한다. 서비스 DB 환경은 공유하지 않는다.
+    environment:
+      RESEARCH_API_ORIGIN: http://${BACKEND_HOST}:8000
+      RESEARCH_DATA_DIR: /state
+    volumes: [advertiser_research_data:/state]
+    networks: [production]
+    healthcheck:
+      test: [CMD, python, -c, "import pathlib,time; assert time.time()-float(pathlib.Path('/tmp/collector-progress').read_text())<240"]
+      interval: 30s
+      start_period: 30s
+      retries: 4
+    stop_grace_period: 30s
+
   django:
     <<: *backend
     networks:
@@ -144,3 +168,8 @@ networks:
   production:
     external: true
     name: ${PRODUCTION_NETWORK:?PRODUCTION_NETWORK가 필요합니다}
+
+volumes:
+  advertiser_research_data:
+    external: true
+    name: ${DEPLOY_PROJECT:-porturun-production}-advertiser-research

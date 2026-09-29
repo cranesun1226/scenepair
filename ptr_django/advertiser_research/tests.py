@@ -43,8 +43,10 @@ FIRST = str(uuid.uuid5(uuid.NAMESPACE_URL, VIDEO_ID + ":brand-a"))
 SECOND = str(uuid.uuid5(uuid.NAMESPACE_URL, VIDEO_ID + ":brand-b"))
 
 
-def bundle_bytes(description="유료광고 포함", brands=2, fetched=None, available=True, logo=False):
+def bundle_bytes(description="유료광고 포함", brands=2, fetched=None, available=True, logo=False, strict=False):
     fetched = fetched or timezone.now()
+    if strict and description == "유료광고 포함":
+        description = "\n".join(brand + "의 유료광고 포함" for brand in ["브랜드A", "브랜드B"][:brands])
     candidate = {
         "video_id": VIDEO_ID,
         "url": URL,
@@ -82,6 +84,13 @@ def bundle_bytes(description="유료광고 포함", brands=2, fetched=None, avai
         }
         for key, brand in [(FIRST, "브랜드A"), (SECOND, "브랜드B")][:brands]
     ]
+    if strict:
+        from .ppl_policy import POLICY_VERSION, classify
+        for row in rows:
+            proof = next((p for p in classify(candidate)["disclosures"] if p["brand"] == row["brand"]), None)
+            row["evidence"].update(policy_version=POLICY_VERSION, source_field="description")
+            if proof:
+                row["evidence"].update({key: proof[key] for key in ("excerpt", "offset", "source_field")})
     content = {"candidates.jsonl": (json.dumps(candidate) + "\n").encode()}
     if logo:
         picture = io.BytesIO()
@@ -135,6 +144,9 @@ class ResearchTests(TestCase):
             key,
             {
                 "status": "CONFIRMED",
+                "kind": "PAID",
+                "company_verified_source": "https://brand.example/about",
+                "company_verified_excerpt": "공식 회사 정보에서 운영 기업을 확인",
                 "company": self.entry,
                 "brand": "운영자 확인 브랜드",
                 "evidence_excerpt": "영상 09:36 GGPAY 배너를 정상 재생으로 확인",
@@ -258,6 +270,8 @@ class ResearchTests(TestCase):
             {
                 "status": "CONFIRMED",
                 "brand": "새 브랜드",
+                "company_verified_source": "https://new.example/about",
+                "company_verified_excerpt": "공식 사업자 정보를 확인",
                 "evidence_excerpt": "직접 확인한 협찬",
                 "business_contact": "https://new.example/partnership",
                 "company_products": "검수한 제품",

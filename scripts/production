@@ -134,6 +134,10 @@ verify_release() {
         fi
         [[ "$(docker inspect -f '{{.Config.Image}}' "$name")" = "$image" ]] || { echo "이미지 태그 불일치: $name" >&2; return 1; }
     done
+    if [[ "$(docker exec "$DEPLOY_PROJECT-$slot-django-1" python manage.py advertiser_collection_check --enabled 2>/dev/null || true)" = enabled && "$(docker exec "$DEPLOY_PROJECT-$slot-django-1" python manage.py advertiser_collection_check --policy 2>/dev/null || true)" = 2 ]]; then
+        name="$DEPLOY_PROJECT-$slot-advertiser-collector-1"
+        [[ "$(docker inspect -f '{{.State.Running}}' "$name")" = true && "$(docker inspect -f '{{.Config.Image}}' "$name")" = "porturun-advertiser:$tag" ]] || { echo '수집기 슬롯·이미지 불일치' >&2; return 1; }
+    fi
     : "${BACKUP_DIR:?BACKUP_DIR 절대 경로가 필요합니다}"
     for candidate in "$BACKUP_DIR"/*-"$tag"-*; do
         if [[ -f "$candidate/COMPLETE" && -s "$candidate/database.dump" && "$(cat "$candidate/release.txt" 2>/dev/null)" = "$tag" ]]; then
@@ -161,10 +165,32 @@ new_worker_name() {
     fi
 }
 
+
+start_research_collector() {
+    local slot="$1" enabled name="$DEPLOY_PROJECT-$1-advertiser-collector-1"
+    enabled=$(docker exec "$DEPLOY_PROJECT-$slot-django-1" python manage.py advertiser_collection_check --enabled 2>/dev/null || true)
+    if [[ "$enabled" != enabled || "$(docker exec "$DEPLOY_PROJECT-$slot-django-1" python manage.py advertiser_collection_check --policy 2>/dev/null || true)" != 2 ]]; then
+        if docker container inspect "$name" >/dev/null 2>&1; then docker stop "$name" >/dev/null; fi
+        return
+    fi
+    select_slot "$slot"
+    local collector_env collector_mode
+    # Compose resolves env_file by default; read the configured path without resolving it.
+    collector_env=$("${release[@]}" --profile research config --no-env-resolution --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["advertiser-collector"]["env_file"][0]["path"])')
+    [[ -f "$collector_env" ]] || { echo '수집 전용 환경 파일이 없습니다.' >&2; return 1; }
+    collector_mode=$(stat -c %a "$collector_env" 2>/dev/null || stat -f %Lp "$collector_env")
+    (( (8#$collector_mode & 077) == 0 )) || { echo '수집 환경 파일 권한을 600 이하로 제한하세요.' >&2; return 1; }
+    docker volume create "$DEPLOY_PROJECT-advertiser-research" >/dev/null
+    "${release[@]}" --profile research run --rm --no-deps --entrypoint python advertiser-collector -c 'import pathlib,os; p=pathlib.Path("/state"); p.mkdir(exist_ok=True); assert os.access(p,os.W_OK)'
+    "${release[@]}" --profile research run --rm --no-deps --entrypoint python advertiser-collector -c 'import os; from server_worker import Remote, capabilities; assert Remote(os.environ["RESEARCH_API_ORIGIN"],os.environ["RESEARCH_API_TOKEN"]).post("ready",capabilities()) == {"ready": True}'
+    "${release[@]}" --profile research up -d --wait advertiser-collector
+    [[ "$(docker inspect -f '{{.Config.Image}}' "$name")" = "porturun-advertiser:$RELEASE_TAG" ]]
+}
+
 stop_old_workers() {
     local service name
     old_workers_stopped=1
-    for service in youtube-worker matching-worker; do
+    for service in youtube-worker matching-worker advertiser-collector; do
         name=$(old_worker_name "$service")
         if docker container inspect "$name" >/dev/null 2>&1; then
             docker stop "$name" >/dev/null
@@ -174,8 +200,9 @@ stop_old_workers() {
 
 restore_old_workers() {
     local service name
-    for service in youtube-worker matching-worker; do
+    for service in youtube-worker matching-worker advertiser-collector; do
         name=$(old_worker_name "$service")
+        if [[ "$service" = advertiser-collector ]] && { [[ "$(docker exec "$DEPLOY_PROJECT-$old_slot-django-1" python manage.py advertiser_collection_check --enabled 2>/dev/null || true)" != enabled ]] || [[ "$(docker exec "$DEPLOY_PROJECT-$old_slot-django-1" python manage.py advertiser_collection_check --policy 2>/dev/null || true)" != 2 ]]; }; then continue; fi
         if docker container inspect "$name" >/dev/null 2>&1; then
             docker start "$name" >/dev/null
         fi
@@ -204,7 +231,7 @@ rollback_on_error() {
         fi
         if [[ "${old_workers_stopped:-0}" = 1 ]]; then
             local service name
-            for service in youtube-worker matching-worker; do
+            for service in youtube-worker matching-worker advertiser-collector; do
                 name=$(new_worker_name "$service")
                 if docker container inspect "$name" >/dev/null 2>&1; then docker stop "$name" >/dev/null || true; fi
             done
@@ -262,6 +289,7 @@ deploy() {
     select_slot "$new_slot"
     "${release[@]}" config --quiet
     "${release[@]}" build django next
+    "${release[@]}" --profile research build advertiser-collector
     "${release[@]}" run --rm --no-deps gateway nginx -t
     "${release[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
     backup
@@ -292,6 +320,7 @@ deploy() {
     public_check
     stop_old_workers
     "${release[@]}" --profile workers up -d youtube-worker matching-worker
+    start_research_collector "$new_slot"
     for service in youtube-worker matching-worker; do
         "${release[@]}" --profile workers ps --status running --services | grep -qx "$service"
     done
@@ -349,6 +378,11 @@ rollback() {
     for service in youtube-worker matching-worker; do
         docker start "$(new_worker_name "$service")" >/dev/null
     done
+    # Rollback starts only the collector built for the restored slot; older slots keep it stopped.
+    local restored_collector="$DEPLOY_PROJECT-$new_slot-advertiser-collector-1"
+    if docker container inspect "$restored_collector" >/dev/null 2>&1 && [[ "$(docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_collection_check --enabled 2>/dev/null || true)" = enabled && "$(docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_collection_check --policy 2>/dev/null || true)" = 2 ]]; then
+        docker start "$restored_collector" >/dev/null
+    fi
     printf '%s\n' "$old_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/previous-slot'
     printf '%s\n' "$new_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/active-slot'
     cutover_started=0
