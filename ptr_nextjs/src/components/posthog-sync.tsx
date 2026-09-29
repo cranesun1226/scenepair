@@ -1,6 +1,6 @@
 "use client";
 
-import { withAnalytics, setAnalyticsConsent } from "@/lib/analytics-client";
+import { withAnalytics } from "@/lib/analytics-client";
 import { useEffect } from "react";
 
 import { identifyTransition } from "@/lib/posthog";
@@ -25,14 +25,12 @@ function markIdentified(identified: boolean): void {
   }
 }
 
-export function PostHogSync({ analyticsId, surface, role, analyticsAllowed = false }: {
+export function PostHogSync({ analyticsId, surface, role }: {
   analyticsId: string | null;
   surface: "main" | "influencer" | "advertiser";
   role: "creator" | "business" | null;
-  analyticsAllowed?: boolean;
 }) {
   useEffect(() => {
-    setAnalyticsConsent(analyticsAllowed && !!analyticsId);
     withAnalytics(posthog => {
     const id = typeof analyticsId === "string" && analyticsId ? analyticsId : null;
     const transition = identifyTransition(id, wasIdentified(), posthog.get_distinct_id());
@@ -52,6 +50,6 @@ export function PostHogSync({ analyticsId, surface, role, analyticsAllowed = fal
         : {}),
     });
     });
-  }, [analyticsId, surface, role, analyticsAllowed]);
+  }, [analyticsId, surface, role]);
   return null;
 }
