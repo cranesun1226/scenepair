@@ -215,7 +215,7 @@ def list_view(side):
             .values("n")
         )
         query = (
-            visible(request.user, side)
+            visible(request.user, side, summary=True)
             .exclude(status="LINKED")
             .annotate(
                 _last_text=Subquery(latest.values("text")[:1]),

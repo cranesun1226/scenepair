@@ -881,7 +881,7 @@ ROOM_PAGE_SIZE = 50
 ROOM_CATCHUP_PAGE_SIZE = 200
 
 
-def room_state(offer, user, side, after=0, before=0):
+def room_state(offer, user, side, after=0, before=0, *, include_context=True):
     """대화방 화면에 필요한 진행 객체·메시지·읽음 정보를 한 번에 돌려준다."""
     if before:
         messages = list(offer.messages.filter(id__lt=before).order_by("-id")[:ROOM_PAGE_SIZE])[::-1]
@@ -902,14 +902,13 @@ def room_state(offer, user, side, after=0, before=0):
     )
     peer = RoomReadCursor.objects.filter(offer=offer, user_id=peer_id).first()
     blocked = send_block_reason(offer, side)
-    # 채팅 자체는 무료로 이어가되 최신 분석은 응답 직렬화 직전에 마스킹한다.
-    publication = publication_data(getattr(offer, "publication", None))
-    if publication and side == "business":
-        from billing.access import has_access
-        if not offer.business or not has_access(offer.business, offer.channel_id):
-            publication["metrics"] = {}
-            publication["metrics_at"] = None
-    return {
+    from billing.access import access_data, access_map
+
+    metrics_access = access_data(
+        offer.channel_id,
+        access_map(offer.business, [offer.channel_id]) if side == "business" and offer.business else {},
+    ) if side == "business" else {"state": "FREE", "expires_at": None}
+    result = {
         "last_read": cursor.last_read_id if cursor else 0,
         "peer_last_read": peer.last_read_id if peer else 0,
         "has_more": has_more,
@@ -919,9 +918,20 @@ def room_state(offer, user, side, after=0, before=0):
         "progress": offer.progress,
         "progress_label": offer.get_progress_display(),
         "messages": [message_data(message, user) for message in messages],
-        "last_id": offer.messages.order_by("-id").values_list("id", flat=True).first() or 0,
+        "last_id": (messages[-1].id if messages else after) if after and not include_context else offer.messages.order_by("-id").values_list("id", flat=True).first() or 0,
+        "has_newer": bool(after and len(messages) == ROOM_CATCHUP_PAGE_SIZE and offer.messages.filter(id__gt=messages[-1].id).exists()),
         "unread": unread_count(offer, user),
         "actions": available_actions(offer, side),
+        "metrics_access": metrics_access,
+    }
+    if not include_context:
+        return result
+    # 채팅 자체는 무료로 이어가되 최신 분석은 응답 직렬화 직전에 마스킹한다.
+    publication = publication_data(getattr(offer, "publication", None))
+    if publication and metrics_access["state"] in {"LOCKED", "EXPIRED"}:
+        publication["metrics"] = {}
+        publication["metrics_at"] = None
+    result.update({
         "brief": brief_data(latest_brief(offer)),
         "briefs": [brief_data(brief) for brief in offer.briefs.order_by("-version")],
         "submissions": [
@@ -932,4 +942,5 @@ def room_state(offer, user, side, after=0, before=0):
         ],
         "publication": publication,
         "settlement": settlement_data(getattr(offer, "settlement", None)),
-    }
+    })
+    return result
