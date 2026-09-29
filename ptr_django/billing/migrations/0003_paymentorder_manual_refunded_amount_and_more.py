@@ -13,37 +13,37 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='paymentorder',
             name='manual_refunded_amount',
-            field=models.PositiveIntegerField(default=0),
+            field=models.PositiveIntegerField(default=0, db_default=0),
         ),
         migrations.AddField(
             model_name='paymentorder',
             name='purchase_hash',
-            field=models.CharField(blank=True, max_length=64),
+            field=models.CharField(blank=True, max_length=64, db_default=""),
         ),
         migrations.AddField(
             model_name='paymentorder',
             name='purchase_version',
-            field=models.CharField(blank=True, max_length=32),
+            field=models.CharField(blank=True, max_length=32, db_default=""),
         ),
         migrations.AddField(
             model_name='paymentorder',
             name='terms_hash',
-            field=models.CharField(blank=True, max_length=64),
+            field=models.CharField(blank=True, max_length=64, db_default=""),
         ),
         migrations.AddField(
             model_name='paymentorder',
             name='terms_version',
-            field=models.CharField(blank=True, max_length=32),
+            field=models.CharField(blank=True, max_length=32, db_default=""),
         ),
         migrations.AddField(
             model_name='refund',
             name='manual',
-            field=models.BooleanField(default=False),
+            field=models.BooleanField(default=False, db_default=False),
         ),
         migrations.AddField(
             model_name='refund',
             name='manual_reference',
-            field=models.CharField(blank=True, max_length=120),
+            field=models.CharField(blank=True, max_length=120, db_default=""),
         ),
         migrations.AlterField(
             model_name='creditentry',

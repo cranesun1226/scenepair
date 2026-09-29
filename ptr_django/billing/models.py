@@ -38,11 +38,11 @@ class PaymentOrder(models.Model):
     remaining = models.PositiveIntegerField(default=0)
     reserved = models.PositiveIntegerField(default=0)
     refunded_amount = models.PositiveIntegerField(default=0)
-    manual_refunded_amount = models.PositiveIntegerField(default=0)
-    purchase_version = models.CharField(max_length=32, blank=True)
-    purchase_hash = models.CharField(max_length=64, blank=True)
-    terms_version = models.CharField(max_length=32, blank=True)
-    terms_hash = models.CharField(max_length=64, blank=True)
+    manual_refunded_amount = models.PositiveIntegerField(default=0, db_default=0)
+    purchase_version = models.CharField(max_length=32, blank=True, db_default="")
+    purchase_hash = models.CharField(max_length=64, blank=True, db_default="")
+    terms_version = models.CharField(max_length=32, blank=True, db_default="")
+    terms_hash = models.CharField(max_length=64, blank=True, db_default="")
     status = models.CharField(max_length=16, choices=Status, default=Status.CREATED)
     # 제공자 키는 API 응답·Admin·로그에 포함하지 않는다.
     payment_key_encrypted = models.TextField(blank=True, editable=False)
@@ -122,8 +122,8 @@ class Refund(models.Model):
     completed_at = models.DateTimeField(null=True, blank=True)
     next_check_at = models.DateTimeField(null=True, blank=True, db_index=True)
     attempts = models.PositiveIntegerField(default=0)
-    manual = models.BooleanField(default=False)
-    manual_reference = models.CharField(max_length=120, blank=True)
+    manual = models.BooleanField(default=False, db_default=False)
+    manual_reference = models.CharField(max_length=120, blank=True, db_default="")
     manual_source = models.OneToOneField("self", null=True, blank=True, on_delete=models.PROTECT,
         related_name="manual_replacement")
 
