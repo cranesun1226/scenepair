@@ -175,3 +175,11 @@ def test_quota_error_finishes_partial_and_keeps_unfinished_search(tmp_path):
     assert collect(store, value, LimitedClient(api, budget), researcher(), budget, lambda _: None) == ("PARTIAL", "quotaExceeded")
     assert not store.jobs(value["id"])[0]["done"]
     assert budget.stats["search_calls"] == 1
+
+
+def test_search_budget_is_shared_with_company_search():
+    budget = Budget(lambda _: None, max_search=1)
+    budget.before("search", {})
+    with pytest.raises(APIError, match="budget_exhausted"):
+        budget.before("naver", {})
+    assert budget.stats["search_calls"] == 1

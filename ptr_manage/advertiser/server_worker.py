@@ -103,13 +103,13 @@ class Budget:
         )
         if (
             self.stats["api_calls"] >= self.max_api
-            or resource == "search"
+            or resource in {"search", "naver"}
             and self.stats["search_calls"] >= self.max_search
             or len(self.ids | ids) > self.max_videos
         ):
             raise APIError("budget_exhausted")
         self.stats["api_calls"] += 1
-        if resource == "search":
+        if resource in {"search", "naver"}:
             self.stats["search_calls"] += 1
         self.ids |= ids
         self.stats["videos"] = len(self.ids)
