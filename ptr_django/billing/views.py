@@ -22,7 +22,8 @@ def order_data(order):
     return {"id": str(order.pk), "quantity": order.quantity, "amount": order.amount,
         "currency": "KRW", "status": order.status, "remaining": order.remaining,
         "reserved": order.reserved, "refunded_amount": order.refunded_amount,
-        "created_at": order.created_at, "paid_at": order.paid_at}
+        "created_at": order.created_at, "paid_at": order.paid_at, "receipt_url": order.receipt_url,
+        "purchase_version": order.purchase_version}
 
 
 def refund_data(refund):
@@ -41,6 +42,9 @@ def billing_owner(user):
 @require_GET
 def wallet_view(request):
     business = billing_owner(request.user)
+    from compliance.services import business_verified, legal_state, readiness_issues
+    ready = settings.TOSS_MODE != "live" or not readiness_issues()
+    can_purchase = settings.PAYMENTS_WRITE_ENABLED and ready and business_verified(business) and not legal_state(request.user)["required"]
     wallet = wallet_for(business)
     from matching.discovery import parse_optional_int
     offset = parse_optional_int(request.GET.get("offset"), "내역 시작 위치") or 0
@@ -53,9 +57,9 @@ def wallet_view(request):
         "customer_key": str(wallet.pk),
         "review_required": wallet.review_required,
         "enabled": settings.ADVERTISER_MONETIZATION_ENABLED,
-        "writes_enabled": settings.PAYMENTS_WRITE_ENABLED and business.verified,
+        "writes_enabled": can_purchase,
         "payment_mode": settings.TOSS_MODE,
-        "client_key": settings.TOSS_CLIENT_KEY if settings.PAYMENTS_WRITE_ENABLED and business.verified else None,
+        "client_key": settings.TOSS_CLIENT_KEY if can_purchase else None,
         "credit_price": 1000, "access_hours": 168,
         "next_offset": offset + 100 if max(len(orders), len(refunds), len(entries)) > 100 else None,
         "orders": [order_data(o) for o in orders[:100]],
@@ -112,7 +116,7 @@ def quote_view(request):
 @surface_api("business")
 @require_POST
 def unlock_view(request, quote_id):
-    return JsonResponse(confirm_quote(require_verified_business(request.user), request.user, quote_id))
+    return JsonResponse(confirm_quote(require_verified_business(request.user), request.user, quote_id, body(request)))
 
 
 @surface_api("business")

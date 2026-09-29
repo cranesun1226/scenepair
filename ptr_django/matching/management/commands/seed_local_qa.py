@@ -70,6 +70,8 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if not settings.DEBUG:
             raise CommandError("로컬 QA 시드는 DEBUG 환경에서만 실행할 수 있습니다.")
+        if settings.TOSS_MODE == "live":
+            raise CommandError("실결제 환경에는 합성 사업자·동의 증빙을 만들 수 없습니다.")
         password = os.environ.get("QA_ACCOUNT_PASSWORD", "")
         if not password or len(password) < 12:
             raise CommandError("QA_ACCOUNT_PASSWORD 환경 변수에 12자 이상 비밀번호를 설정하세요.")
@@ -91,6 +93,12 @@ class Command(BaseCommand):
             business = self._business(users["business"], "QA 승인 광고주", True, now)
             self._business(users["business_pending"], "QA 심사 대기 광고주", False, now)
             channel = self._creator(users["creator"], now)
+            from compliance.test_factories import member, share, verified
+            for role, user in users.items():
+                if role not in {"operator", "viewer"}:
+                    member(user)
+            verified(business)
+            share(channel)
             CreatorProfile.objects.create(user=users["creator_empty"], consented_at=now)
             for role in (
                 "creator_onboarding_chrome",

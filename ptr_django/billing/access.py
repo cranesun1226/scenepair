@@ -37,6 +37,8 @@ def require_access(business, channel_id):
 def require_writes():
     if not enabled() or not settings.PAYMENTS_WRITE_ENABLED:
         raise BillingError("BILLING_UNAVAILABLE", "현재 충전·채널 해제를 준비 중입니다.", 503)
+    from compliance.services import require_live_readiness
+    require_live_readiness()
 
 
 def wallet_for(business):

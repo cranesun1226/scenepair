@@ -218,6 +218,7 @@ def require_console_access(user, side):
 
 def business_data(business):
     from billing.models import PaymentOrder
+    from compliance.services import business_verification_data
 
     from .logos import logo_url
 
@@ -238,6 +239,7 @@ def business_data(business):
         "status": business.status,
         "status_label": business.get_status_display(),
         "verified": business.verified,
+        "legal_verification": business_verification_data(business),
         "review_note": business.review_note,
         "needs_onboarding": business.verified and business.started_at is None,
         "has_credit_history": PaymentOrder.objects.filter(wallet__business=business).exists(),
@@ -248,6 +250,8 @@ def business_data(business):
 @require_GET
 @ensure_csrf_cookie
 def business_me(request):
+    from compliance.services import legal_state
+
     from .business_enrollment import email_is_verified, pending_business
 
     business = (
@@ -262,6 +266,7 @@ def business_me(request):
             "user": {"name": request.user.first_name or "광고주 담당자"} if business else None,
             "analytics_id": (current_analytics_id(request.user) if business else None),
             "business": business_data(business) if business else None,
+            "legal_state": legal_state(request.user) if business else None,
             "pending_enrollment": {
                 "email": pending.login_email,
                 "email_verified": email_is_verified(pending),
@@ -545,6 +550,8 @@ def creator_directory(request):
     ages, gender = parse_target(request.GET)
     if settings.ADVERTISER_AUDIENCE_ENABLED and ages:
         share = target_share_subquery(ages, gender, "profile__channel_id")
+        from compliance.sharing import private_channels
+        query = query.filter(profile__channel_id__in=private_channels(request.user, "target_metrics"))
         query = query.annotate(
             _target_share=Case(
                 When(
@@ -806,7 +813,7 @@ def creator_directory_detail(request, channel_id):
     )
     avg = channel.avg_views
     share = None
-    if audience_ready(channel) and target_ages:
+    if audience_ready(channel, request.user, "target_metrics") and target_ages:
         slices = ChannelAudienceSlice.objects.filter(
             channel=channel,
             age_group__in=target_ages,
@@ -815,7 +822,7 @@ def creator_directory_detail(request, channel_id):
         if target_gender != "all":
             slices = slices.filter(gender=target_gender)
         share = slices.aggregate(total=Sum("percentage"))["total"]
-    reports = report_payloads(channel)
+    reports = report_payloads(channel, user=request.user)
     return JsonResponse(
         {
             "creator": {
@@ -1092,6 +1099,8 @@ def revoke_discovery_analytics(request, channel_id):
     profile = CollaborationProfile.objects.select_for_update().get(
         channel_id=channel_id, channel__user=request.user
     )
+    from compliance.models import SharingGrant
+    SharingGrant.objects.filter(channel_id=channel_id, revoked_at__isnull=True).update(revoked_at=timezone.now())
     profile.analytics_consent_version = ""
     profile.analytics_consented_at = None
     profile.save(
@@ -1185,6 +1194,14 @@ def offer_data(offer, side, user=None, ctx=None):
     reputations = ctx.get("reputations", {})
     snapshots_map = ctx.get("snapshots")
     contacts_map = ctx.get("contacts")
+    if side == "business":
+        from compliance.sharing import allowed_scope_map
+        scopes_map = ctx.get("private_scopes")
+        if scopes_map is None:
+            scopes_map = allowed_scope_map(user, [offer.channel_id])
+        private_scopes = scopes_map.get(offer.channel_id, set())
+    else:
+        private_scopes = set()
     effective_schedule, pending_schedule = schedule_state(offer, side)
     if participating is not None:
         participating_now = offer.channel_id in participating
@@ -1226,10 +1243,10 @@ def offer_data(offer, side, user=None, ctx=None):
         reports = report_payloads(
             offer.channel,
             snapshots_map.get(offer.channel_id, []) if snapshots_map is not None else None,
+            user=user,
+            allowed_scopes=private_scopes,
         )
-    elif side == "business" and sharing and metrics_allowed and (
-        not settings.ADVERTISER_MONETIZATION_ENABLED or audience_ready(offer.channel)
-    ):
+    elif side == "business" and sharing and metrics_allowed and audience_ready(offer.channel):
         if snapshots_map is not None:
             snapshots = snapshots_map.get(offer.channel_id, [])
         else:
@@ -1242,10 +1259,10 @@ def offer_data(offer, side, user=None, ctx=None):
                 or snapshot.collected_at <= timezone.now() - timedelta(days=30)
             ):
                 continue
-            if (snapshot.report == "summary" and "summary" in offer.shared_fields) or (
-                snapshot.report in ["demographics", "countries"]
-                and "audience" in offer.shared_fields
-            ):
+            scope = {"summary": "summary", "demographics": "audience", "countries": "countries"}.get(snapshot.report)
+            if scope in private_scopes and ((snapshot.report == "summary" and "summary" in offer.shared_fields) or (
+                snapshot.report in ["demographics", "countries"] and "audience" in offer.shared_fields
+            )):
                 reports[snapshot.report] = {
                     **snapshot.payload,
                     "collected_at": snapshot.collected_at,
@@ -1429,6 +1446,8 @@ def offers_view(side):
         }
         if side == "business":
             from billing.access import access_map
+            from compliance.sharing import allowed_scope_map
+            ctx["private_scopes"] = allowed_scope_map(request.user, [c.pk for c in channels])
             ctx["accesses"] = access_map(request.user.businessaccount, [c.pk for c in channels])
             for snapshot in MetricSnapshot.objects.filter(
                 channel_id__in=[channel.pk for channel in channels], period__in=[28, 90]
@@ -1645,6 +1664,10 @@ def offer_action_view(side):
             label = "새 최종 조건을 확인해 주세요."
         elif action == "approve_terms":
             require_collaboration_member(offer)
+            from compliance.services import require_business_legal, require_member_legal
+            require_member_legal(request.user)
+            if offer.business:
+                require_business_legal(offer.business)
             if (
                 offer.status != "SELECTED"
                 or not offer.final_terms

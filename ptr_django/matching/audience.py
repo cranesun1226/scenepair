@@ -30,15 +30,19 @@ def parse_target(query):
     return ages, gender
 
 
-def audience_ready(channel):
+def audience_ready(channel, user=None, scope="audience"):
     profile = getattr(channel, "collaboration", None)
-    return bool(
+    ready = bool(
         settings.ADVERTISER_AUDIENCE_ENABLED
         and profile
         and profile.analytics_consent_version == current_consent_version()
         and profile.analytics_consented_at
         and channel.status == "CONNECTED"
     )
+    if ready and user is not None:
+        from compliance.sharing import sharing_allowed
+        return sharing_allowed(channel, user, scope)
+    return ready
 
 
 def target_share_subquery(ages, gender, channel_field="pk"):
@@ -66,7 +70,7 @@ def fresh_average_views(channel):
     return channel.avg_views
 
 
-def report_payloads(channel, snapshots=None):
+def report_payloads(channel, snapshots=None, user=None, allowed_scopes=None):
     if not audience_ready(channel):
         return {}
     wanted = {("summary", 28), ("summary", 90), ("demographics", 90), ("countries", 90)}
@@ -74,10 +78,17 @@ def report_payloads(channel, snapshots=None):
         channel=channel, report__in={name for name, _ in wanted}, period__in={period for _, period in wanted},
         collected_at__gt=timezone.now() - timedelta(days=FRESH_DAYS),
     )
+    if allowed_scopes is None and user is not None:
+        from compliance.sharing import allowed_scope_map
+        allowed_scopes = allowed_scope_map(user, [channel.pk]).get(channel.pk, set())
+        if channel.user_id == user.pk:
+            allowed_scopes = {"summary", "audience", "countries"}
+    permitted = {name for name, scope in (("summary", "summary"), ("demographics", "audience"), ("countries", "countries"))
+        if allowed_scopes is None or scope in allowed_scopes}
     return {
         f"{row.report}_{row.period}": {**row.payload, "collected_at": row.collected_at}
         for row in rows
-        if (row.report, row.period) in wanted
+        if row.report in permitted and (row.report, row.period) in wanted
         and row.collected_at > timezone.now() - timedelta(days=FRESH_DAYS)
         and row.payload.get("status") == "AVAILABLE"
     }

@@ -140,6 +140,7 @@ INSTALLED_APPS = [
     "creators.apps.CreatorsConfig",
     "matching.apps.MatchingConfig",
     "billing.apps.BillingConfig",
+    "compliance.apps.ComplianceConfig",
     "advertiser_research.apps.AdvertiserResearchConfig",
 ]
 
@@ -296,6 +297,7 @@ SENTRY_TRACES_SAMPLE_RATE = parse_traces_sample_rate(
     env("SENTRY_TRACES_SAMPLE_RATE", default=""), DEBUG
 )
 POSTHOG_PROJECT_API_KEY = env("POSTHOG_PROJECT_API_KEY", default="").strip()
+PRODUCT_ANALYTICS_ENABLED = env.bool("PRODUCT_ANALYTICS_ENABLED", default=False)
 POSTHOG_HOST = env("POSTHOG_HOST", default="").strip() or "https://us.i.posthog.com"
 POSTHOG_ID_SALT = env("POSTHOG_ID_SALT", default="").strip() or SECRET_KEY
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024

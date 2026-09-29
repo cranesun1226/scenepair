@@ -48,8 +48,19 @@ def create_order(business, data):
     wallet = locked_wallet_for(business)
     available(wallet)
     qty, key = quantity(data.get("quantity")), request_key(data.get("client_key"))
+    old = PaymentOrder.objects.filter(wallet=wallet, client_key=key).first()
+    if old:
+        if old.quantity != qty:
+            raise ValidationError("같은 요청 키의 수량을 변경할 수 없습니다.")
+        return old
+    from compliance.content import DOCUMENTS
+    from compliance.services import require_business_legal, validate_purchase
+    require_business_legal(business)
+    validate_purchase(data.get("purchase"))
     order, created = PaymentOrder.objects.get_or_create(wallet=wallet, client_key=key,
-        defaults={"quantity": qty, "amount": qty * 1000, "next_check_at": timezone.now() + timedelta(minutes=1)})
+        defaults={"quantity": qty, "amount": qty * 1000, "next_check_at": timezone.now() + timedelta(minutes=1),
+            "purchase_version": DOCUMENTS["purchase"]["version"], "purchase_hash": DOCUMENTS["purchase"]["hash"],
+            "terms_version": DOCUMENTS["terms"]["version"], "terms_hash": DOCUMENTS["terms"]["hash"]})
     if not created and order.quantity != qty:
         raise ValidationError("같은 요청 키의 수량을 변경할 수 없습니다.")
     return order
@@ -78,8 +89,12 @@ def apply_payment(order_id, data, *, observed_refunded_amount=None):
         return order
     paid = CreditEntry.objects.filter(order=order, kind=CreditEntry.Kind.TOPUP).exists()
     if paid:
+        receipt = toss.safe_receipt_url(data)
+        if receipt and order.receipt_url != receipt:
+            order.receipt_url = receipt
+            order.save(update_fields=["receipt_url"])
         pending = Refund.objects.filter(order=order, status=Refund.Status.PENDING).first()
-        expected = order.refunded_amount
+        expected = order.refunded_amount - order.manual_refunded_amount
         if (observed_refunded_amount is not None and observed_refunded_amount < expected
                 and canceled < expected):
             # 외부 조회 중 다른 요청이 환불을 확정할 수 있다. 더 오래된
@@ -112,6 +127,8 @@ def apply_payment(order_id, data, *, observed_refunded_amount=None):
         return order
     order.payment_key_encrypted, order.payment_key_hash = toss.encrypt(key), hashed
     order.status, order.remaining, order.paid_at = PaymentOrder.Status.PAID, order.quantity, timezone.now()
+    from .toss import safe_receipt_url
+    order.receipt_url = safe_receipt_url(data)
     order.next_check_at, order.error_code = timezone.now() + timedelta(days=1), ""
     order.save()
     entry(wallet, CreditEntry.Kind.TOPUP, order.quantity, order=order)
@@ -134,7 +151,7 @@ def confirm_order(business, order_id, key, amount):
         order.payment_key_encrypted, order.payment_key_hash = toss.encrypt(key), toss.key_hash(key)
         order.status, order.next_check_at = PaymentOrder.Status.CONFIRMING, timezone.now() + timedelta(minutes=1)
         order.save()
-        observed_refunded_amount = order.refunded_amount
+        observed_refunded_amount = order.refunded_amount - order.manual_refunded_amount
     try:
         response = toss.confirm(order, key)
     except toss.ProviderFailure:
@@ -160,7 +177,7 @@ def recover_order(order_id):
                 order.status = PaymentOrder.Status.FAILED
             order.save(update_fields=["attempts", "error_code", "next_check_at", "status"])
         return order
-    recovered = apply_payment(order.pk, data, observed_refunded_amount=order.refunded_amount)
+    recovered = apply_payment(order.pk, data, observed_refunded_amount=order.refunded_amount - order.manual_refunded_amount)
     WebhookNotice.objects.filter(order=recovered, processed_at__isnull=True).update(processed_at=timezone.now())
     return recovered
 
@@ -182,6 +199,8 @@ def reserve_refund(business, order_id, data):
     available(wallet)
     if order.status != PaymentOrder.Status.PAID or order.remaining < qty or wallet.balance < qty:
         raise BillingError("REFUND_UNAVAILABLE", "이 주문의 미사용 크레딧만 환불할 수 있습니다.")
+    if order.refunded_amount + (order.reserved + qty) * 1000 > order.amount:
+        raise BillingError("REFUND_UNAVAILABLE", "원결제 금액을 초과할 수 없습니다.")
     if Refund.objects.filter(order=order, status=Refund.Status.PENDING).exists():
         raise BillingError("REFUND_PENDING", "진행 중인 환불이 있습니다.")
     refund = Refund.objects.create(order=order, client_key=key, quantity=qty, amount=qty * 1000,
@@ -199,7 +218,7 @@ def finish_refund(refund_id, data, *, failure_code=""):
     wallet = Wallet.objects.select_for_update().get(pk=refund.order.wallet_id)
     order = PaymentOrder.objects.select_for_update().get(pk=refund.order_id)
     refund = Refund.objects.select_for_update().get(pk=refund_id)
-    if refund.status != Refund.Status.PENDING:
+    if refund.status != Refund.Status.PENDING or refund.manual:
         return refund
     try:
         _, canceled = toss.validate(order, data)
@@ -212,15 +231,16 @@ def finish_refund(refund_id, data, *, failure_code=""):
         refund.status, refund.error_code = Refund.Status.REVIEW, exc.code
         refund.save(update_fields=["status", "error_code"])
         return refund
-    if canceled == order.refunded_amount + refund.amount and data.get("status") in {"CANCELED", "PARTIAL_CANCELED"}:
+    expected = order.refunded_amount - order.manual_refunded_amount
+    if canceled == expected + refund.amount and data.get("status") in {"CANCELED", "PARTIAL_CANCELED"}:
         order.reserved -= refund.quantity
-        order.refunded_amount = canceled
-        order.status = PaymentOrder.Status.CANCELED if canceled == order.amount else PaymentOrder.Status.PAID
+        order.refunded_amount = canceled + order.manual_refunded_amount
+        order.status = PaymentOrder.Status.CANCELED if order.refunded_amount == order.amount else PaymentOrder.Status.PAID
         order.save(update_fields=["reserved", "refunded_amount", "status"])
         entry(wallet, CreditEntry.Kind.REFUND_DONE, reserved_delta=-refund.quantity, order=order, refund=refund)
         refund.status, refund.completed_at, refund.next_check_at = Refund.Status.DONE, timezone.now(), None
         refund.save()
-    elif (failure_code in toss.REFUND_REJECTIONS and canceled == order.refunded_amount
+    elif (failure_code in toss.REFUND_REJECTIONS and canceled == expected
             and data.get("status") in {"DONE", "PARTIAL_CANCELED"}):
         # 취소의 확정 거절 뒤 서버 조회까지 같은 취소 금액을 확인했을 때만
         # 예약을 해제한다. 타임아웃·불확실한 응답에서는 이 경로를 호출하지 않는다.
@@ -231,7 +251,7 @@ def finish_refund(refund_id, data, *, failure_code=""):
               order=order, refund=refund)
         refund.status, refund.error_code, refund.next_check_at = Refund.Status.FAILED, failure_code, None
         refund.save(update_fields=["status", "error_code", "next_check_at"])
-    elif canceled != order.refunded_amount:
+    elif canceled != expected:
         review(wallet, order, "EXTERNAL_CANCEL_MISMATCH")
         refund.status, refund.error_code = Refund.Status.REVIEW, "EXTERNAL_CANCEL_MISMATCH"
         refund.save(update_fields=["status", "error_code"])
@@ -240,13 +260,13 @@ def finish_refund(refund_id, data, *, failure_code=""):
 
 def process_refund(refund_id):
     refund = Refund.objects.select_related("order").get(pk=refund_id)
-    if refund.status != Refund.Status.PENDING:
+    if refund.status != Refund.Status.PENDING or refund.manual:
         return refund
     try:
         # 복구 시 먼저 조회하여 취소 응답이 유실된 경우 재취소하지 않는다.
         data = toss.lookup(refund.order)
         _, canceled = toss.validate(refund.order, data)
-        if canceled == refund.order.refunded_amount:
+        if canceled == refund.order.refunded_amount - refund.order.manual_refunded_amount:
             try:
                 data = toss.cancel(refund.order, refund)
             except toss.ProviderFailure as exc:

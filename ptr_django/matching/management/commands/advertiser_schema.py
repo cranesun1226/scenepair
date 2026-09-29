@@ -39,7 +39,7 @@ class Command(BaseCommand):
             from billing.models import CreditEntry
             if CreditEntry._meta.db_table != "billing_creditentry":
                 raise CommandError("크레딧 원장과 호환되지 않는 코드입니다.")
-            self.stdout.write("billing-compatible-v1")
+            self.stdout.write("billing-compatible-v2")
             return
         if options["compatible"]:
             from matching.models import MatchOffer

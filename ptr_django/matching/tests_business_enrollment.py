@@ -17,6 +17,7 @@ SessionStore = import_module(settings.SESSION_ENGINE).SessionStore
 APPLICATION = {
     "name": "테스트 광고주", "website": "https://example.com", "representative": "테스트 담당자",
     "contact_phone": "010-1234-5678",
+    "registration_number": "622-33-01831", "registered_representative": "합성 대표자",
 }
 
 

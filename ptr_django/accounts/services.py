@@ -157,6 +157,9 @@ def withdraw_user(user_id, reason="", force=False):
         )
     identity = KakaoIdentity.objects.select_for_update().filter(user=user).first()
     original_hash = identity.subject_hash if identity else ""
+    from compliance.retention import retain_identity, withdraw_privacy
+    retain_identity(user)
+    withdraw_privacy(user)
     unlink_cleanup(user, withdrawing=True)
     anonymize_for_withdrawal(user)
     from matching.models import CompanyDirectoryEntry

@@ -33,7 +33,7 @@ def response(data, status=200):
 class KakaoProviderFlowTests(TestCase):
     def test_callback_uses_provider_http_and_rejects_state_replay(self):
         browser = Client(HTTP_HOST="localhost:3100")
-        start = browser.post("/api/auth/kakao/start/")
+        start = browser.post("/api/auth/kakao/start/", {"legal_acceptances": json.dumps(__import__("compliance.test_factories", fromlist=["legal_payload"]).legal_payload())})
         self.assertEqual(start.status_code, 302)
         state = parse_qs(urlsplit(start.url).query)["state"][0]
         calls = []
@@ -74,7 +74,9 @@ class YouTubeProviderFlowTests(TestCase):
         CreatorProfile.objects.create(user=user, consented_at=timezone.now())
         browser = Client(HTTP_HOST="localhost:3100")
         browser.force_login(user)
-        start = browser.post("/api/auth/youtube/start/", {"consent": "yes"})
+        from compliance.test_factories import member, youtube_payload
+        member(user)
+        start = browser.post("/api/auth/youtube/start/", youtube_payload())
         self.assertEqual(start.status_code, 302)
         state = parse_qs(urlsplit(start.url).query)["state"][0]
         nonce = OAuthAttempt.objects.get().nonce
@@ -182,7 +184,7 @@ class BusinessSMTPFlowTests(TestCase):
             with override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
                                    EMAIL_HOST="127.0.0.1", EMAIL_PORT=server.server_address[1],
                                    EMAIL_USE_TLS=False, EMAIL_USE_SSL=False, EMAIL_HOST_USER="", EMAIL_HOST_PASSWORD=""):
-                signup = browser.post("/api/business/auth/signup/", json.dumps({"email": "integration@example.test",
+                signup = browser.post("/api/business/auth/signup/", json.dumps({"legal_acceptances": __import__("compliance.test_factories", fromlist=["legal_payload"]).legal_payload(), "email": "integration@example.test",
                                                                                  "password": "v9Kq#tR4mBn2wXz8"}),
                                       content_type="application/json")
                 self.assertEqual(signup.status_code, 201)

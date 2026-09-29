@@ -38,6 +38,11 @@ class PaymentOrder(models.Model):
     remaining = models.PositiveIntegerField(default=0)
     reserved = models.PositiveIntegerField(default=0)
     refunded_amount = models.PositiveIntegerField(default=0)
+    manual_refunded_amount = models.PositiveIntegerField(default=0)
+    purchase_version = models.CharField(max_length=32, blank=True)
+    purchase_hash = models.CharField(max_length=64, blank=True)
+    terms_version = models.CharField(max_length=32, blank=True)
+    terms_hash = models.CharField(max_length=64, blank=True)
     status = models.CharField(max_length=16, choices=Status, default=Status.CREATED)
     # 제공자 키는 API 응답·Admin·로그에 포함하지 않는다.
     payment_key_encrypted = models.TextField(blank=True, editable=False)
@@ -59,6 +64,7 @@ class PaymentOrder(models.Model):
             models.CheckConstraint(condition=Q(amount=F("quantity") * 1000), name="credit_order_amount"),
             models.CheckConstraint(condition=Q(remaining__lte=F("quantity") - F("reserved")), name="credit_order_remaining"),
             models.CheckConstraint(condition=Q(refunded_amount__lte=F("amount")), name="credit_order_refunded"),
+            models.CheckConstraint(condition=Q(manual_refunded_amount__lte=F("refunded_amount")), name="credit_manual_refunded"),
         ]
         indexes = [models.Index(fields=["wallet", "paid_at", "id"], name="credit_order_fifo")]
 
@@ -116,6 +122,10 @@ class Refund(models.Model):
     completed_at = models.DateTimeField(null=True, blank=True)
     next_check_at = models.DateTimeField(null=True, blank=True, db_index=True)
     attempts = models.PositiveIntegerField(default=0)
+    manual = models.BooleanField(default=False)
+    manual_reference = models.CharField(max_length=120, blank=True)
+    manual_source = models.OneToOneField("self", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="manual_replacement")
 
     class Meta:
         verbose_name = "미사용 크레딧 환불"
@@ -125,6 +135,7 @@ class Refund(models.Model):
             models.UniqueConstraint(fields=["order"], condition=Q(status="PENDING"), name="credit_pending_refund"),
             models.CheckConstraint(condition=Q(quantity__gte=1), name="credit_refund_quantity"),
             models.CheckConstraint(condition=Q(amount=F("quantity") * 1000), name="credit_refund_amount"),
+            models.UniqueConstraint(fields=["manual_reference"], condition=~Q(manual_reference=""), name="credit_manual_reference"),
         ]
 
 
@@ -143,6 +154,7 @@ class CreditEntry(models.Model):
         REFUND_HOLD = "REFUND_HOLD", "환불 예약"
         REFUND_DONE = "REFUND_DONE", "환불 완료"
         REFUND_RELEASE = "REFUND_RELEASE", "환불 예약 해제"
+        COMPENSATION = "COMPENSATION", "법정·예외 반환 보상"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     wallet = models.ForeignKey(Wallet, on_delete=models.PROTECT, related_name="entries")

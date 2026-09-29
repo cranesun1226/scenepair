@@ -378,6 +378,8 @@ def refresh_publications():
 
 def housekeeping():
     from accounts.models import KakaoAttempt, WithdrawalRecord
+    from compliance.retention import purge_expired
+    purge_expired()
 
     now = timezone.now()
     KakaoAttempt.objects.filter(expires_at__lt=now).delete()

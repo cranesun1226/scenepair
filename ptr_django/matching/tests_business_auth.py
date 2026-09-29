@@ -20,6 +20,9 @@ class BusinessAuthTests(TestCase):
         self.brand = Client(HTTP_HOST="localhost:3200")
 
     def post(self, path, data):
+        if path == "/api/business/auth/signup/":
+            from compliance.test_factories import legal_payload
+            data = {"legal_acceptances": legal_payload(), **data}
         return self.brand.post(path, json.dumps(data), content_type="application/json")
 
     def link_params(self, path_fragment):

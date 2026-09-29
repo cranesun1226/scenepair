@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import re
+from urllib.parse import urlsplit
 
 import requests
 from cryptography.fernet import Fernet, InvalidToken
@@ -11,6 +12,21 @@ from django.views.decorators.debug import sensitive_variables
 from .errors import BillingError
 
 BASE = "https://api.tosspayments.com/v1/payments"
+
+
+def safe_receipt_url(data):
+    value = (data.get("receipt") or {}).get("url") if isinstance(data.get("receipt"), dict) else ""
+    if not value and isinstance(data.get("cashReceipt"), dict):
+        value = data["cashReceipt"].get("receiptUrl")
+    if not isinstance(value, str) or len(value) > 1000:
+        return ""
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme == "https" and not parsed.username and not parsed.password and parsed.port in (None, 443) and (parsed.hostname == "tosspayments.com" or (parsed.hostname or "").endswith(".tosspayments.com")):
+            return value
+    except ValueError:
+        pass
+    return ""
 # 명시적인 취소 거절만 예약 해제 후보로 삼는다. 중복 처리 중·미확인
 # 제공자 오류는 HTTP 4xx여도 기존 취소가 실행 중일 수 있다.
 REFUND_REJECTIONS = frozenset({

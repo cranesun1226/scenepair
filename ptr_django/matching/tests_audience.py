@@ -26,6 +26,8 @@ class AudienceDiscoveryTests(TestCase):
         self.channel = make_channel(
             creator, "audience-channel", "시청자 테스트 채널", prices={"PLANNED": 100000}
         )
+        from compliance.test_factories import share
+        share(self.channel, self.account)
         self.channel.avg_views = 10000
         self.channel.avg_views_at = timezone.now()
         self.channel.save(update_fields=["avg_views", "avg_views_at"])
@@ -163,6 +165,8 @@ class AudienceDiscoveryTests(TestCase):
             channel = make_channel(
                 user, f"audience-channel-{index}", f"다른 채널 {index}", prices={"PLANNED": 100000}
             )
+            from compliance.test_factories import share as grant_share
+            grant_share(channel, self.account)
             channel.avg_views = 10000
             channel.avg_views_at = timezone.now()
             channel.save(update_fields=["avg_views", "avg_views_at"])
@@ -221,7 +225,7 @@ class AudienceDiscoveryTests(TestCase):
         self.assertEqual(pending.get("/api/business/creator-channels/").status_code, 403)
         self.assertEqual(pending.get(f"/api/business/creators/{self.channel.pk}/").status_code, 403)
 
-    def test_offer_uses_same_opted_in_reports_and_revocation_restores_old_scope(self):
+    def test_offer_uses_same_opted_in_reports_and_revocation_hides_old_scope(self):
         CollaborationProfile.objects.filter(channel=self.channel).update(
             analytics_consent_version=CONSENT_VERSION, analytics_consented_at=timezone.now()
         )
@@ -261,4 +265,4 @@ class AudienceDiscoveryTests(TestCase):
         CollaborationProfile.objects.filter(channel=self.channel).update(
             analytics_consent_version="", analytics_consented_at=None
         )
-        self.assertEqual(set(reports()), {"summary"})
+        self.assertEqual(reports(), {})

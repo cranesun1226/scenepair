@@ -80,6 +80,8 @@ class DirectSafetyTests(TestCase):
         self.brand.cookies["porturun_business_session"] = self.brand.cookies[
             "porturun_influencer_session"
         ].value
+        from compliance.test_factories import member
+        member(self.creator_user)
         self.creator.force_login(self.creator_user)
         self.stranger.force_login(self.other)
 
@@ -241,6 +243,8 @@ class DirectNegotiationTests(TestCase):
         self.brand.cookies["porturun_business_session"] = self.brand.cookies[
             "porturun_influencer_session"
         ].value
+        from compliance.test_factories import member
+        member(self.creator_user)
         self.creator.force_login(self.creator_user)
 
     def post(self, client, path, data):
@@ -568,6 +572,8 @@ class DirectTrustTests(TestCase):
         self.brand.cookies["porturun_business_session"] = self.brand.cookies[
             "porturun_influencer_session"
         ].value
+        from compliance.test_factories import member
+        member(self.creator_user)
         self.creator.force_login(self.creator_user)
 
     def post(self, client, path, data):

@@ -23,14 +23,21 @@ from .models import ChannelAccess, CreditEntry, PaymentOrder, WebhookNotice
 from .services import (
     apply_payment,
     confirm_order,
-    create_order,
     finish_refund,
     process_refund,
     recover_order,
     reserve_refund,
 )
-from .tests import SETTINGS, fund, make_channel, payment, quote, setup_account
-from .unlocks import confirm_quote
+from .tests import (
+    SETTINGS,
+    confirm_quote,
+    create_order,
+    fund,
+    make_channel,
+    payment,
+    quote,
+    setup_account,
+)
 
 
 @override_settings(**SETTINGS)
@@ -299,6 +306,8 @@ class ReviewRegressionTests(TestCase):
 
         order = fund(self, 10)
         other_business = BusinessAccount.objects.create(user=self.creator, status="REVIEW_APPROVED")
+        from compliance.test_factories import verified
+        verified(other_business)
         foreign_order = create_order(other_business, {"quantity": 1, "client_key": str(uuid.uuid4())})
         self.business.status = "NEEDS_INFO"
         self.business.save(update_fields=["status"])
