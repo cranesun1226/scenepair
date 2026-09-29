@@ -157,7 +157,7 @@ def _scrub_transaction(event):
             span["description"] = "DB query"
             span["data"] = {}
         elif isinstance(span.get("description"), str):
-            span["description"] = performance_route(span["description"]) if event.get("type") == "transaction" else strip_query(span["description"])
+            span["description"] = str(span.get("op") or "operation") if event.get("type") == "transaction" else strip_query(span["description"])
         data = span.get("data")
         _scrub_url_data(data)
 

@@ -64,7 +64,7 @@ export function scrubSentryEvent<T extends SentryEvent>(event: T): T {
   if (typeof event.transaction === "string") event.transaction = stripQuery(event.transaction);
   for (const span of event.spans ?? []) {
     if (span.op?.startsWith("db")) { span.description = "DB query"; span.data = {}; }
-    else if (typeof span.description === "string") span.description = event.type === "transaction" ? performanceRoute(span.description) : stripQuery(span.description);
+    else if (typeof span.description === "string") span.description = event.type === "transaction" ? span.op || "operation" : stripQuery(span.description);
     for (const key of ["url", "http.url", "url.full", "http.target"]) {
       const spanUrl = (span.data as Record<string, unknown> | undefined)?.[key];
       if (typeof spanUrl === "string" && span.data) (span.data as Record<string, unknown>)[key] = stripQuery(spanUrl);
@@ -75,7 +75,7 @@ export function scrubSentryEvent<T extends SentryEvent>(event: T): T {
     if (event.transaction) event.transaction = performanceRoute(event.transaction);
     if (event.request) event.request = { url: performanceRoute(event.request.url || ""), method: event.request.method };
     event.spans = event.spans?.map(span => {
-      return { ...span, data: {} };
+      return { span_id: span.span_id, parent_span_id: span.parent_span_id, trace_id: span.trace_id, op: span.op, description: span.description, start_timestamp: span.start_timestamp, timestamp: span.timestamp, status: span.status, data: {} };
     });
     const trace = event.contexts?.trace;
     event.contexts = trace ? { trace: { trace_id: trace.trace_id, span_id: trace.span_id, parent_span_id: trace.parent_span_id, op: trace.op, status: trace.status } } : undefined;
