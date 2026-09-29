@@ -28,7 +28,6 @@ from django.db.models import (
 from django.http import (
     HttpResponse,
     HttpResponseNotAllowed,
-    JsonResponse,
     StreamingHttpResponse,
 )
 from django.middleware.csrf import get_token
@@ -46,6 +45,7 @@ from accounts import kakao
 from accounts import views as accounts
 from billing.errors import BillingError
 from config.analytics import capture_event, current_analytics_id
+from config.performance import JsonResponse
 from config.surfaces import host_matches_surface
 from creators import google
 from creators.models import Channel, CreatorProfile, MetricSnapshot
@@ -1132,6 +1132,19 @@ def get_offer(request, offer_id, side, lock=False):
 
 def room_summary(offer, user):
     """방 목록 카드에 표시할 읽지 않은 수와 마지막 메시지. 목록 조회 시 미리 가져온다."""
+    if hasattr(offer, "_workspace_room"):
+        return offer._workspace_room
+    if "messages" not in getattr(offer, "_prefetched_objects_cache", {}):
+        from .workspace_api import message_annotations
+        row = MatchOffer.objects.filter(pk=offer.pk).annotate(
+            **message_annotations(user, "offer")
+        ).values("_preview", "_last_at", "_unread", "_has_text").get()
+        return {
+            "open": rooms.room_open(offer), "progress": offer.progress,
+            "progress_label": offer.get_progress_display(), "unread": row["_unread"],
+            "last_text": row["_preview"], "last_at": row["_last_at"],
+            "has_text_message": row["_has_text"],
+        }
     messages = list(offer.messages.all())
     cursor = next((item for item in offer.read_cursors.all() if item.user_id == user.pk), None)
     last_read = cursor.last_read_id if cursor else 0
@@ -1761,8 +1774,8 @@ def room_view(side):
         return JsonResponse(
             {
                 # 증분 조회는 대화 상태만 보내고 제안 정보는 첫 로드에만 담는다.
-                "offer": (None if (after or before) else offer_data(offer, side, request.user)),
-                "room": rooms.room_state(offer, request.user, side, after, before),
+                "offer": (None if (after or before or request.GET.get("include_context") == "0") else offer_data(offer, side, request.user)),
+                "room": rooms.room_state(offer, request.user, side, after, before, include_context=request.GET.get("include_context") != "0"),
             }
         )
 

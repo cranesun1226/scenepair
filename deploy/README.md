@@ -299,6 +299,18 @@ ORDER BY total_exec_time DESC
 LIMIT 20;
 ```
 
+## 콘솔 성능 확인과 복구
+
+앱 PostgreSQL 연결은 `DB_JIT=False`를 기본으로 짧은 조회의 JIT 컴파일 비용을 피한다. 기존 연결 옵션·statement timeout·풀 설정은 함께 유지한다. 복구가 필요하면 운영 환경 파일에 `DB_JIT=True`를 설정하고 정상 배포로 Django와 worker 연결을 교체한다. DB 전체의 JIT 설정이나 다른 클라이언트의 연결은 바꾸지 않는다.
+
+API의 `Server-Timing`은 전체 처리(`app`), DB 실행(`db`), JSON 직렬화(`serialize`)를 밀리초로 구분한다. SSR 세션 확인은 HTML 응답의 `auth`로 확인한다. Sentry 트레이스에는 라우트 템플릿·시간·쿼리 수·상태·응답 크기만 남기며 SQL·바인딩·사용자·본문을 제거한다. 브라우저의 `console_panel_painted`, `console_panel_ready`, `web_vital`은 고정 화면명과 시간·LCP·INP·CLS·기기 구분만 익명 집계한다. URL 쿼리와 개인·채널 식별자는 성능 이벤트에 넣지 않는다. PostHog SDK는 첫 페인트 뒤에 준비하고 식별·리셋·초기 이벤트의 순서를 유지한다.
+
+신규 `/api/{business|matching}/workspace/`는 요약·필터·커서 페이지를 제공한다. 구 목록 API와 파라미터 없는 대화방·대시보드 응답은 이전 클라이언트와 rollback을 위해 유지한다. 대화 목록은 가시적인 채팅 화면에서 30초마다, 활성 문의방은 5초마다 확인한다. 숨겨진 탭은 조회·SSE를 중단하고 복귀 시 증분 조회한다. 재사용 자료는 현재 세션의 메모리에만 두며 로그아웃·권한 오류·동의 철회·열람 만료 시 보호된 상태를 폐기한다.
+
+대표 데이터 측정은 외부 자격 증명이 없는 별도 PostgreSQL 17 프로젝트와 Django 테스트 DB에서 `PERFORMANCE_BENCHMARK=1 python manage.py test matching.tests_workspace_benchmark.WorkspaceBenchmark.test_representative_data`로 실행한다. `PERFORMANCE_REPORT_PATH`를 지정하면 화면명·건수·처리 시간·SQL 수·메시지 객체 적재량·Python peak 메모리·응답 크기만 JSON으로 저장한다. 운영 DB에 테스트 자료를 넣지 않는다.
+
+배포 직후와 24시간·72시간에 같은 라우트·기기·대표 표본으로 API p95, 오류율, DB 풀 대기, CPU·메모리, worker 처리 상태를 비교한다. 주요 조회 p95 200ms·탐색 300ms, 탭 피드백 100ms·재사용 목록 300ms, 모바일·PC p75 LCP 2.5초·INP 200ms·CLS 0.1을 기준으로 삼는다. 운영 표본이 적으면 실험실 결과와 구분한다. 권한·계약 회귀, 비교 가능한 p95의 20% 이상 악화 또는 오류율 증가가 확인되면 위의 호환 슬롯 rollback 절차를 따른다. 증설은 개선 후에도 지속되는 자원 포화와 지연의 상관관계가 확인될 때 판단한다.
+
 ## Admin 광고주 발굴 수집기
 
 `ADVERTISER_RESEARCH_ENABLED=False` 상태로 확장 스키마·검수 화면·내부 API를 먼저 배포한다.

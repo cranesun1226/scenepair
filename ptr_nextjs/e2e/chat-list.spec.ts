@@ -1,12 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: "ignoreErrors" }); });
+
 
 test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한다", async ({ page }) => {
   // 앞선 브라우저 검사가 실제 읽음 상태를 바꿔도 필터 자체는 같은 자료로 확인한다.
-  await page.route("**/api/business/offers/", async route => {
-    const response = await route.fetch();
+  await page.route("**/api/business/workspace/**", async route => {
+    const url = new URL(route.request().url());
+    url.searchParams.delete("unread");
+    const response = await route.fetch({ url: url.href });
     const data = await response.json();
-    data.offers = data.offers.map((offer: { room: object }) => ({ ...offer, room: { ...offer.room, unread: 1 } }));
+    for (const group of Object.values(data.groups || {}) as { items: { unread: number }[] }[]) {
+      group.items = group.items.map(item => ({ ...item, unread: 1 }));
+    }
     await route.fulfill({ response, json: data });
   });
   await businessLogin(page);

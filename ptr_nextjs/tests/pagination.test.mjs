@@ -19,7 +19,7 @@ test("양쪽 탐색의 페이지 이동은 목록 상단으로 스크롤하고 �
 test("목록 갱신 중에는 기존 목록을 흐리게 유지하고 busy를 알린다", () => {
   for (const file of ["src/components/company-list.tsx", "src/components/creator-channel-list.tsx"]) {
     const source = readFileSync(join(root, file), "utf8");
-    assert.match(source, /aria-busy=\{loading\}/);
+    assert.match(source, /aria-busy=\{loading(?: \|\| waiting)?\}/);
     assert.match(source, /role="status"/);
     assert.match(source, /불러오는 중/);
   }
@@ -29,9 +29,10 @@ test("목록 갱신 중에는 기존 목록을 흐리게 유지하고 busy를 �
 
 test("채팅 목록은 섹션별로 끊어 보여주고 제한 밖 선택은 펼친다", () => {
   const source = readFileSync(join(root, "src/components/collaboration-workspace.tsx"), "utf8");
-  assert.match(source, /SECTION_PAGE_SIZE = 30/);
+  assert.match(source, /SECTION_PAGE_SIZE = 20/);
   assert.match(source, /items\.slice\(0, limit\)/);
-  assert.match(source, /더 보기 \(\{\w+\.\w+\}\/\{\w+\.\w+\}\)/);
+  assert.match(source, /hasMore/);
+  assert.match(source, /workspace\.load\("sidebar", section as WorkspaceGroup, true\)/);
   assert.match(source, /index \+ 1/);
 });
 

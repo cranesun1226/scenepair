@@ -1,9 +1,17 @@
-import { ApiError, message, redirectHomeIfLoginRequired, responseErrorCode, type Report } from "./creator-api";
+import { ApiError, message, redirectHomeIfLoginRequired, resetProtectedState, responseErrorCode, type Report } from "./creator-api";
+import { readApi } from "./api-read.ts";
 
 export type Business = { advertiser_id?: string | null; description?: string; products?: string; logo_url?: string | null; name: string; website: string; pending_website: string; representative: string; login_email: string; contact_phone: string; contact_email: string; waitlist_requested_at: string | null; status: string; status_label: string; verified: boolean; review_note: string; needs_onboarding?: boolean; has_credit_history?: boolean };
 export type ContactInfo = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
 export type BusinessSession = { user: { name: string } | null; analytics_id?: string | null; business: Business | null; pending_enrollment?: { email: string; email_verified: boolean } | null; csrf_token: string; oauth_configured: boolean; password_auth: boolean; email_verified: boolean; needs_password_setup: boolean; contact: ContactInfo };
 export type NextAction = { label: string; actor: "business" | "creator" | "operator" | "none"; due_at: string | null; key: string };
+export type ThreadSummary = {
+  id: string; kind: "offer" | "inquiry"; section: "active" | "before" | "history";
+  title: string; subtitle: string; image: string | null; company: boolean;
+  status: string; stage: string; stage_tone: "info" | "warn" | "success" | "neutral";
+  result: string; mine: boolean; due_at: string | null; last_text: string;
+  last_at: string | null; unread: number; next_action: NextAction; pinned: boolean;
+};
 export type RoomFile = { id: string; filename: string; size: number };
 export type RoomMessage = { id: number; kind: "TEXT" | "SYSTEM" | "CARD"; side: string; text: string; payload: Record<string, unknown>; mine: boolean; created_at: string };
 export type ReviewComment = { id: number; seconds: number | null; kind: string; text: string; side: string; resolved: boolean; created_at: string };
@@ -11,10 +19,10 @@ export type Submission = { id: number; kind: string; version: number; url: strin
 export type Brief = { id: number; version: number; key_points: string; required: string; forbidden: string; notes: string; created_by_side: string; acknowledged_at: string | null; created_at: string };
 export type Publication = { url: string; video_id: string; metrics: Record<string, number>; metrics_at: string | null; published_at: string | null; checks: Record<string, boolean>; confirmed_at: string | null };
 export type Settlement = { status: string; status_label: string; amount: number | null; note: string; reported_at: string | null; confirmed_at: string | null };
-export type Room = { open: boolean; can_send?: boolean; send_block_reason?: string; progress: string; progress_label: string; messages: RoomMessage[]; last_id: number; last_read: number; peer_last_read: number; has_more: boolean; unread: number; actions: string[]; brief: Brief | null; briefs?: Brief[]; submissions: Submission[]; publication: Publication | null; settlement: Settlement | null };
+export type Room = { open: boolean; can_send?: boolean; send_block_reason?: string; progress: string; progress_label: string; messages: RoomMessage[]; last_id: number; last_read: number; peer_last_read: number; has_more: boolean; has_newer?: boolean; metrics_access?: ChannelAccess; unread: number; actions: string[]; brief: Brief | null; briefs?: Brief[]; submissions: Submission[]; publication: Publication | null; settlement: Settlement | null };
 export type RoomSummary = { open: boolean; progress: string; progress_label: string; unread: number; last_text: string; last_at: string | null; has_text_message: boolean };
 export type SchedulePlan = { version: number; confirmed: boolean; business_approved: boolean; creator_approved: boolean; mine_approved: boolean; note: string; created_at: string; brief_due_at: string | null; plan_due_at: string | null; plan_review_due_at: string | null; draft_due_at: string | null; draft_review_due_at: string | null; publication_due_at: string | null; settlement_due_at: string | null };
-export type Offer = { company_logo_url?: string | null; company_website?: string; channel_thumbnail?: string | null; id: string; updated_at: string; advertiser: Advertiser; collaboration: CollaborationTerms; available_ppl_types: string[]; member_ready: boolean; delivery_status: "RECEIVED" | "DELIVERED" | "RESPONDED" | "NEGOTIATING"; delivered_at: string | null; responded_at: string | null; closed_at: string | null; company_name: string; channel_title: string; channel_youtube_id: string | null; status: string; status_label: string; source: string; source_label: string; creator_reputation: CreatorReputation | null; proposed_fee_min: number; proposed_fee_max: number | null; creator_fee: number | null; ppl_type: string | null; ppl_type_label: string | null; idea: string; available_schedule: string; operator_note: string; business_note: string; expires_at: string | null; shared_fields: string[]; reports: Record<string, Report>; final_terms: string; terms_version: number; business_approved_version: number; creator_approved_version: number; contact_consent: boolean; contacts: { business: string; creator: string } | null; room: RoomSummary | null; next_action: NextAction; schedule_effective: SchedulePlan | null; schedule_pending: SchedulePlan | null };
+export type Offer = { access?: ChannelAccess; company_logo_url?: string | null; company_website?: string; channel_thumbnail?: string | null; id: string; updated_at: string; advertiser: Advertiser; collaboration: CollaborationTerms; available_ppl_types: string[]; member_ready: boolean; delivery_status: "RECEIVED" | "DELIVERED" | "RESPONDED" | "NEGOTIATING"; delivered_at: string | null; responded_at: string | null; closed_at: string | null; company_name: string; channel_title: string; channel_youtube_id: string | null; status: string; status_label: string; source: string; source_label: string; creator_reputation: CreatorReputation | null; proposed_fee_min: number; proposed_fee_max: number | null; creator_fee: number | null; ppl_type: string | null; ppl_type_label: string | null; idea: string; available_schedule: string; operator_note: string; business_note: string; expires_at: string | null; shared_fields: string[]; reports: Record<string, Report>; final_terms: string; terms_version: number; business_approved_version: number; creator_approved_version: number; contact_consent: boolean; contacts: { business: string; creator: string } | null; room: RoomSummary | null; next_action: NextAction; schedule_effective: SchedulePlan | null; schedule_pending: SchedulePlan | null };
 export type CreatorReputation = { completed_collabs: number; active_collabs: number };
 export type CreatorProposal = { offer_id: string; status: string; status_label: string; source: string; expires_at: string };
 export type BusinessCreator = { eligible?: boolean; listed?: boolean; contact_thread?: ContactThread | null; target_share?: number | null; target_cpv?: number | null; channel_id: string; title: string; youtube_id: string; thumbnail: string; country: string; subscriber_count: number | string | null; video_count: number | string | null; view_count: number | string | null; ppl_type: string; ppl_type_label: string; price: number | null; avg_views: number | null; cpv: number | null; reputation: CreatorReputation; my_proposal: CreatorProposal | null };
@@ -31,19 +39,21 @@ export type Collaboration = { available: boolean; eligible: boolean; registered:
 
 export async function matchingApi<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   const form = data instanceof FormData;
-  const response = await fetch(`/api/${path}`, {
+  const response = csrf ? await fetch(`/api/${path}`, {
     method: csrf ? "POST" : "GET", credentials: "same-origin", cache: "no-store", signal,
     headers: csrf ? { "X-CSRFToken": csrf, ...(form ? {} : { "Content-Type": "application/json" }) } : undefined,
     body: csrf ? (form ? data : JSON.stringify(data || {})) : undefined,
-  });
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok || !payload || typeof payload !== "object") {
+  }) : undefined;
+  const result = response ? { response, payload: await response.json().catch(() => null) } : await readApi(`/api/${path}`, signal);
+  const payload: unknown = result.payload;
+  if (!result.response.ok || !payload || typeof payload !== "object") {
     const code = responseErrorCode(payload);
     redirectHomeIfLoginRequired(code);
-    if (payload === null) throw new ApiError(code, "서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    if (payload === null) throw new ApiError(code, "서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.", undefined, result.response);
     const detail = (payload as { detail?: unknown }).detail;
-    throw new ApiError(code, typeof detail === "string" && detail ? detail : message(code), (payload as { field_errors?: unknown }).field_errors);
+    throw new ApiError(code, typeof detail === "string" && detail ? detail : message(code), (payload as { field_errors?: unknown }).field_errors, result.response);
   }
+  if (csrf && ["business/auth/logout/", "business/account/withdraw/", "account/withdraw/"].includes(path)) resetProtectedState();
   return payload as T;
 }
 

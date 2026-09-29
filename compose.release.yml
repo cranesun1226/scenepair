@@ -28,6 +28,7 @@ x-backend: &backend
     ADMIN_SECURITY_ALERTS_ENABLED: ${ADMIN_SECURITY_ALERTS_ENABLED:-True}
     SLACK_SECURITY_CHANNEL_ID: ${SLACK_SECURITY_CHANNEL_ID:-}
     DATABASE_URL: postgres://porturun:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD가 필요합니다}@postgres:5432/porturun
+    DB_JIT: ${DB_JIT:-False}
     REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     # 결제 비밀값은 backend env_file에서만 읽는다. next 빌드 인자로 전달하지 않는다.
     ADVERTISER_MONETIZATION_ENABLED: ${ADVERTISER_MONETIZATION_ENABLED:-False}

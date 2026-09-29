@@ -25,6 +25,18 @@ export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult
   if (!event) return event;
   if (!event.properties) event.properties = {};
   const properties = event.properties as Record<string, unknown>;
+  if (["web_vital", "console_panel_ready", "console_panel_painted"].includes(event.event)) {
+    const safe: Record<string, unknown> = { distinct_id: "porturun.performance", $process_person_profile: false };
+    const classifications: Record<string, readonly string[]> = {
+      metric: ["LCP", "INP", "CLS"], surface: ["advertiser", "influencer"],
+      panel: ["workspace", "company", "creators", "market", "discovery", "channel", "overview", "audience", "videos", "profile", "manage", "settings", "credits"],
+      phase: ["initial", "navigation"], device: ["mobile", "desktop"],
+    };
+    for (const [key, allowed] of Object.entries(classifications)) if (typeof properties[key] === "string" && allowed.includes(properties[key] as string)) safe[key] = properties[key];
+    for (const key of ["value", "duration_ms"]) if (typeof properties[key] === "number" && Number.isFinite(properties[key])) safe[key] = properties[key];
+    event.properties = safe;
+    return event;
+  }
   properties.$current_url = sanitizeUrlProperty(properties.$current_url);
   properties.$referrer = sanitizeUrlProperty(properties.$referrer);
   const elements = properties.$elements;

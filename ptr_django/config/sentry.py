@@ -41,6 +41,11 @@ _QUERY_RE = re.compile(r"\?[^#\s]*")
 _PAYMENT_PATH_RE = re.compile(r"(api\.tosspayments\.com/v1/payments/)(?!orders/|confirm(?:[/?\s]|$))[^/?#\s]+")
 # `#section` 같은 앵커는 살리고 `#access_token=...` 같은 토큰 프래그먼트만 지운다.
 _FRAGMENT_TOKEN_RE = re.compile(r"#[^#\s]*=[^#\s]*")
+_OBJECT_PATH_RE = re.compile(r"(?<=/)(?:[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|\d+)(?=/|[?\s]|$)")
+
+
+def performance_route(value):
+    return _OBJECT_PATH_RE.sub(":id", strip_query(value)).split("?")[0]
 
 
 def strip_query(value):
@@ -112,6 +117,8 @@ def _scrub_breadcrumbs(event):
     for crumb in values:
         if not isinstance(crumb, dict):
             continue
+        if str(crumb.get("category", "")).startswith(("query", "db")):
+            crumb["message"], crumb["data"] = "DB query", {}
         if "message" in crumb:
             crumb["message"] = redact_sensitive_params(crumb["message"])
         data = crumb.get("data")
@@ -146,8 +153,11 @@ def _scrub_transaction(event):
     for span in spans:
         if not isinstance(span, dict):
             continue
-        if isinstance(span.get("description"), str):
-            span["description"] = strip_query(span["description"])
+        if str(span.get("op", "")).startswith("db"):
+            span["description"] = "DB query"
+            span["data"] = {}
+        elif isinstance(span.get("description"), str):
+            span["description"] = str(span.get("op") or "operation") if event.get("type") == "transaction" else strip_query(span["description"])
         data = span.get("data")
         _scrub_url_data(data)
 
@@ -193,6 +203,18 @@ def scrub_event(event, hint=None):
     _scrub_exception_values(event)
     _scrub_breadcrumbs(event)
     _scrub_transaction(event)
+    if event.get("type") == "transaction":
+        # 성능 기록은 라우트 템플릿·수치·상태만 남긴다. 오류 수집은 기존 경계를 유지한다.
+        safe = {key: event[key] for key in ("event_id", "type", "start_timestamp", "timestamp", "platform", "release", "environment", "measurements") if key in event}
+        safe["transaction"] = performance_route(str(event.get("transaction", "request")))
+        safe["request"] = {"url": performance_route(request.get("url", "")), "method": request.get("method", "")}
+        safe["spans"] = [{key: span[key] for key in ("span_id", "parent_span_id", "trace_id", "op", "description", "start_timestamp", "timestamp", "status") if key in span} for span in event.get("spans", []) if isinstance(span, dict)]
+        trace = event.get("contexts", {}).get("trace", {}) if isinstance(event.get("contexts"), dict) else {}
+        safe["contexts"] = {"trace": {key: trace[key] for key in ("trace_id", "span_id", "parent_span_id", "op", "status") if key in trace}} if isinstance(trace, dict) else {}
+        status = event.get("tags", {}).get("http.status_code") if isinstance(event.get("tags"), dict) else None
+        if status is not None:
+            safe["tags"] = {"http.status_code": status}
+        return safe
     user = event.get("user")
     if isinstance(user, dict):
         user.pop("ip_address", None)

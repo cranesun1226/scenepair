@@ -14,6 +14,7 @@ import { ChatComposer } from "./chat-composer";
 import { ChatBubble, MessageTime, UnreadDivider, messageDate } from "./chat-message";
 import { ExternalResourceLink } from "./external-resource-link";
 import { guardNavigation } from "./use-unsaved-changes";
+import { startVisibleRefresh } from "@/lib/refresh-loop";
 import { ChatIcon } from "./chat-icon";
 
 const STEPS = [
@@ -46,7 +47,7 @@ export type CollabRoomActions = { openAction: (key: string) => boolean; closeDet
 type ContextPanel = { title: string; content: ReactNode };
 
 export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, notice, contextPanel, onCloseContext, onOpenContext, draft, onDraft, onReady }: {
-  offer: Offer; side: "business" | "creator"; csrf: string; onChanged?: () => Promise<void>; actionRef?: Ref<CollabRoomActions>;
+  offer: Offer; side: "business" | "creator"; csrf: string; onChanged?: (thread?: string) => Promise<void>; actionRef?: Ref<CollabRoomActions>;
   intro?: ReactNode; notice?: ReactNode; contextPanel?: ContextPanel; onCloseContext?: () => void; onOpenContext?: () => void; draft?: RoomDraft; onDraft?: (draft: RoomDraft) => void; onReady?: (id: string) => void;
 }) {
   const [room, setRoom] = useState<Room>();
@@ -75,61 +76,105 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
   const draftRef = useRef(onDraft);
   const onOpenContextRef = useRef(onOpenContext);
   const activeRef = useRef(true);
-  const loadingRef = useRef(false);
+  const refreshRef = useRef<(() => Promise<void>) | undefined>(undefined);
+  const olderRequest = useRef<AbortController | undefined>(undefined);
   const mutationVersion = useRef(0);
   const currentDraft = useRef<RoomDraft>({ text, files, pending });
   const prefix = side === "business" ? "business" : "matching";
   const endpoint = prefix + "/offers/" + offer.id + "/room/";
   useEffect(() => { roomRef.current = room; changedRef.current = onChanged; draftRef.current = onDraft; onOpenContextRef.current = onOpenContext; });
   useEffect(() => { activeRef.current = true; return () => { activeRef.current = false; }; }, []);
+  useEffect(() => {
+    const hidden = () => { if (document.visibilityState !== "visible") olderRequest.current?.abort(); };
+    document.addEventListener("visibilitychange", hidden);
+    return () => { olderRequest.current?.abort(); document.removeEventListener("visibilitychange", hidden); };
+  }, []);
+  const metricsAccess = side === "business" ? room?.metrics_access || offer.access : undefined;
+  useEffect(() => {
+    if (!metricsAccess) return;
+    const erase = () => {
+      const previous = roomRef.current;
+      if (!previous?.publication) return;
+      const next = { ...previous, publication: { ...previous.publication, metrics: {}, metrics_at: null } };
+      roomRef.current = next; setRoom(next);
+    };
+    if (["LOCKED", "EXPIRED"].includes(metricsAccess.state)) { erase(); return; }
+    if (metricsAccess.state !== "ACTIVE" || !metricsAccess.expires_at) return;
+    const timer = setTimeout(erase, Math.min(2147483647, Math.max(0, Date.parse(metricsAccess.expires_at) - Date.now())));
+    return () => clearTimeout(timer);
+  }, [metricsAccess?.state, metricsAccess?.expires_at, room?.publication?.metrics_at]);
   useEffect(() => { currentDraft.current = { text, files, pending }; draftRef.current?.(currentDraft.current); }, [text, files, pending]);
   useEffect(() => {
     onReady?.(room ? offer.id : "");
     return () => onReady?.("");
   }, [room !== undefined, offer.id, onReady]);
 
-  const load = useCallback(async () => {
-    if (!activeRef.current || loadingRef.current || actingRef.current || sendingRef.current) return;
+  const load = useCallback(async (signal: AbortSignal) => {
+    if (!activeRef.current || actingRef.current || sendingRef.current) return;
     const version = mutationVersion.current;
-    loadingRef.current = true;
-    try {
-      let cursor = roomRef.current?.messages.at(-1)?.id || 0;
-      for (;;) {
-        const data = await matchingApi<{ room: Room }>(endpoint + (cursor ? "?after=" + cursor : ""));
-        if (!activeRef.current || version !== mutationVersion.current) return;
-        if (!roomRef.current) { lastReadRef.current = data.room.last_read; markedRef.current = data.room.last_read; }
-        const previous = roomRef.current;
-        const messages = previous ? Array.from(new Map([...previous.messages, ...data.room.messages].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id) : data.room.messages;
-        const next = { ...data.room, messages, has_more: previous?.has_more ?? data.room.has_more };
-        roomRef.current = next;
-        setRoom(next);
-        const fetched = data.room.messages.at(-1)?.id || 0;
-        if (!cursor || !fetched || fetched >= data.room.last_id) return;
-        cursor = fetched;
-      }
-    } finally { loadingRef.current = false; }
-  }, [endpoint]);
+    let cursor = roomRef.current?.messages.at(-1)?.id || 0;
+    let contextChanged = false;
+    let summaryChanged = false;
+    for (;;) {
+      const previous = roomRef.current;
+      const params = new URLSearchParams();
+      if (cursor) params.set("after", String(cursor));
+      if (previous) params.set("include_context", "0");
+      const data = await matchingApi<{ room: Room }>(`${endpoint}?${params}`, undefined, undefined, signal);
+      if (!activeRef.current || signal.aborted || version !== mutationVersion.current) return;
+      if (!previous) { lastReadRef.current = data.room.last_read; markedRef.current = data.room.last_read; }
+      const fresh = data.room.messages.filter(message => !previous?.messages.some(old => old.id === message.id));
+      summaryChanged ||= !!fresh.length || !!previous && previous.unread !== data.room.unread;
+      contextChanged ||= !!previous && (fresh.some(message => message.kind !== "TEXT") || previous.progress !== data.room.progress || previous.open !== data.room.open || JSON.stringify(previous.actions) !== JSON.stringify(data.room.actions));
+      const messages = previous ? Array.from(new Map([...previous.messages, ...data.room.messages].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id) : data.room.messages;
+      const next = { ...previous, ...data.room, messages, has_more: previous?.has_more ?? data.room.has_more };
+      roomRef.current = next; setRoom(next); setError("");
+      const fetched = data.room.messages.at(-1)?.id || 0;
+      if (!cursor || !fetched || !(data.room.has_newer ?? fetched < data.room.last_id)) break;
+      cursor = fetched;
+    }
+    if (contextChanged) {
+      const data = await matchingApi<{ room: Room }>(`${endpoint}?after=${roomRef.current?.messages.at(-1)?.id || 0}`, undefined, undefined, signal);
+      if (signal.aborted || version !== mutationVersion.current || !activeRef.current) return;
+      const previous = roomRef.current!;
+      const messages = [...new Map([...previous.messages, ...data.room.messages].map(message => [message.id, message])).values()].sort((a, b) => a.id - b.id);
+      const next = { ...previous, ...data.room, messages, has_more: previous.has_more };
+      roomRef.current = next; setRoom(next);
+      await changedRef.current?.();
+    } else if (summaryChanged) await changedRef.current?.(`offer:${offer.id}`);
+  }, [endpoint, offer.id]);
 
   useEffect(() => {
-    void load().catch(e => { if (activeRef.current) setError(e.message); });
-  }, [load]);
+    const loop = startVisibleRefresh(load, { interval: 15000, onSuccess: () => setLive(true), onError: error => {
+      if (!activeRef.current) return;
+      setLive(false); setError((error as Error).message);
+      if (error instanceof ApiError && ["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "NOT_FOUND", "ACCESS_DENIED"].includes(error.code)) { roomRef.current = undefined; setRoom(undefined); void changedRef.current?.(`offer:${offer.id}`).catch(() => {}); }
+    } });
+    refreshRef.current = loop.request;
+    return () => { refreshRef.current = undefined; loop.stop(); };
+  }, [load, offer.id]);
 
-  // SSE가 상태 갱신 신호를 보내고, 증분 API가 순서·누락·중복을 정리한다.
+  // SSE는 변경 신호만 전달하고 같은 조정기가 증분·읽음·재연결 조회를 정리한다.
   useEffect(() => {
     if (!room) return;
-    const source = new EventSource("/api/" + endpoint + "events/?after=" + (roomRef.current?.messages.at(-1)?.id || 0));
-    const refresh = () => {
-      if (document.visibilityState === "visible") void load().catch(() => setLive(false));
+    let source: EventSource | undefined;
+    let reconnect: ReturnType<typeof setTimeout> | undefined;
+    const connect = () => {
+      clearTimeout(reconnect); source?.close(); source = undefined;
+      if (document.visibilityState !== "visible") return;
+      source = new EventSource("/api/" + endpoint + "events/?after=" + (roomRef.current?.messages.at(-1)?.id || 0));
+      source.onopen = () => { setLive(true); void refreshRef.current?.(); };
+      source.onmessage = event => {
+        try { if (Number(JSON.parse(event.data).id) <= (roomRef.current?.messages.at(-1)?.id || 0)) return; } catch {}
+        void refreshRef.current?.();
+      };
+      source.onerror = () => setLive(false);
+      source.addEventListener("close", () => { source?.close(); setLive(false); reconnect = setTimeout(connect, 1000); });
     };
-    source.onopen = () => { setLive(true); refresh(); };
-    source.onmessage = () => { refresh(); void changedRef.current?.().catch(() => {}); };
-    source.onerror = () => setLive(false);
-    // 읽음·비메시지 변경도 갱신하고 SSE 연결 유실을 복구한다.
-    // SSE가 살아 있으면 폴링을 건너뛰어 중복 요청을 없앤다.
-    const timer = setInterval(() => { if (source.readyState !== EventSource.OPEN) refresh(); }, 15000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => { source.close(); clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
-  }, [room !== undefined, endpoint, load]);
+    connect();
+    document.addEventListener("visibilitychange", connect);
+    return () => { clearTimeout(reconnect); source?.close(); document.removeEventListener("visibilitychange", connect); };
+  }, [room !== undefined, endpoint]);
 
   const markVisibleRead = useCallback(() => {
     const host = scrollRef.current;
@@ -145,9 +190,9 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
     readBusy.current = true;
     void matchingApi(endpoint + "read/", csrf, { last_read_id: last }).then(() => {
       markedRef.current = Math.max(markedRef.current, last);
-      void changedRef.current?.().catch(() => {});
+      void changedRef.current?.(`offer:${offer.id}`).catch(() => {});
     }).catch(() => {}).finally(() => { readBusy.current = false; });
-  }, [endpoint, csrf]);
+  }, [endpoint, csrf, offer.id]);
 
   useLayoutEffect(() => {
     const node = scrollRef.current;
@@ -230,14 +275,13 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
       }
       setText(""); setFiles([]); setPending(null);
       draftRef.current?.({ text: "", files: [], pending: null });
-      void load().catch(() => {});
-      void changedRef.current?.().catch(() => {});
+      void changedRef.current?.(`offer:${offer.id}`).catch(() => {});
     } catch (e) {
       // 명시적인 입력 거절만 편집을 허용한다. 응답 유실은 같은 키로 결과를 확인한다.
       if (e instanceof ApiError && ["VALIDATION_ERROR", "INVALID_REQUEST", "CSRF_EXPIRED"].includes(e.code)) setPending(null);
       setSendError((e as Error).message);
     }
-    finally { sendingRef.current = false; setSending(false); void load().catch(() => {}); }
+    finally { sendingRef.current = false; setSending(false); void refreshRef.current?.(); }
   }
   async function uploadFile(upload: File) {
     if (!upload || files.length >= 5 || uploading || pending) return;
@@ -256,19 +300,22 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
     const first = roomRef.current?.messages[0];
     const node = scrollRef.current;
     if (!first || !node || busy) return;
+    const controller = new AbortController();
+    olderRequest.current?.abort(); olderRequest.current = controller;
     setBusy(true); setError("");
     try {
-      const data = await matchingApi<{ room: Room }>(endpoint + "?before=" + first.id);
+      const data = await matchingApi<{ room: Room }>(endpoint + "?include_context=0&before=" + first.id, undefined, undefined, controller.signal);
+      if (controller.signal.aborted || !activeRef.current || !roomRef.current) return;
       olderAnchor.current = { height: node.scrollHeight, top: node.scrollTop };
       const previous = roomRef.current!;
       const messages = Array.from(new Map([...data.room.messages, ...previous.messages].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id);
       const next = { ...previous, messages, has_more: data.room.has_more };
       roomRef.current = next; setRoom(next);
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    } catch (e) { if (!controller.signal.aborted) setError((e as Error).message); }
+    finally { if (olderRequest.current === controller) olderRequest.current = undefined; if (activeRef.current) setBusy(false); }
   }
   const fileHref = (id: string) => "/api/" + endpoint + "files/" + id + "/";
-  if (!room) return <section className="collab-room chat-room" aria-label="채팅방"><div className="chat-conversation">{notice}<div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void load().catch(e => setError(e.message)); }}>다시 불러오기</button></div> : <ChatRoomLoading />}</div></div></section>;
+  if (!room) return <section className="collab-room chat-room" aria-label="채팅방"><div className="chat-conversation">{notice}<div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void refreshRef.current?.(); }}>다시 불러오기</button></div> : <ChatRoomLoading />}</div></div></section>;
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
   const blocked = room.can_send === false || !room.open;
   const showIntro = !room.has_more && Boolean(intro);

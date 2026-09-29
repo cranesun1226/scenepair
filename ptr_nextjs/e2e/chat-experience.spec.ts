@@ -161,7 +161,7 @@ test("대화 로딩이 끝나기 전에는 업무 버튼으로 다른 패널을 
   await creatorLogin(page);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route(/\/api\/matching\/offers\/[^/]+\/room\/$/, async route => { await gate; await route.continue(); });
+  await page.route(/\/api\/matching\/offers\/[^/]+\/room\/(?:\?.*)?$/, async route => { await gate; await route.continue(); });
   await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill("QA 가이드 전달 · 인플루언서 확인");
   await page.locator(".chat-overview-card-main:visible").filter({ hasText: "QA 가이드 전달 · 인플루언서 확인" }).click();
   const action = page.getByRole("button", { name: "제작 가이드 확인", exact: true });

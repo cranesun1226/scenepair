@@ -150,6 +150,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "config.performance.PerformanceMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "matching.middleware.SurfaceSessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -188,7 +189,10 @@ if "postgresql" in DATABASES["default"].get("ENGINE", ""):
     DATABASES["default"]["CONN_HEALTH_CHECKS"] = env.bool("DB_CONN_HEALTH_CHECKS", default=False)
     db_options = dict(DATABASES["default"].get("OPTIONS", {}))
     db_options.setdefault("connect_timeout", env.int("DB_CONNECT_TIMEOUT", default=5))
-    statement_timeout = f"-c statement_timeout={env.int('DB_STATEMENT_TIMEOUT_MS', default=30000)}"
+    statement_timeout = (
+        f"-c statement_timeout={env.int('DB_STATEMENT_TIMEOUT_MS', default=30000)} "
+        f"-c jit={'on' if env.bool('DB_JIT', default=False) else 'off'}"
+    )
     if db_options.get("options"):
         db_options["options"] = f"{db_options['options']} {statement_timeout}"
     else:

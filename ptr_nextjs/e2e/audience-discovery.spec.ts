@@ -93,7 +93,7 @@ test("creator channel handles narrow screens and missing analytics", async ({ pa
   await page.getByRole("dialog", { name: "채널 관리" }).screenshot({ path: "/private/tmp/porturun-creator-manage-narrow.png" });
   await page.getByRole("dialog", { name: "채널 관리" }).getByRole("button", { name: "닫기" }).click();
 
-  await page.route("**/api/channels/*/dashboard/?period=28", async route => {
+  await page.route("**/api/channels/*/dashboard/?period=28&section=overview", async route => {
     const original = await (await route.fetch()).json();
     const summary = original.reports.summary;
     original.reports.summary = { ...summary, status: "EMPTY_OR_LIMITED", rows: [] };
@@ -103,7 +103,7 @@ test("creator channel handles narrow screens and missing analytics", async ({ pa
   await page.reload();
   await expect(page.getByText("해당 기간의 데이터가 없거나 개인정보 보호로 제공이 제한될 수 있습니다.")).toBeVisible();
   await page.screenshot({ path: "/private/tmp/porturun-creator-empty-mobile.png", fullPage: true });
-  await page.unroute("**/api/channels/*/dashboard/?period=28");
+  await page.unroute("**/api/channels/*/dashboard/?period=28&section=overview");
 
   await page.route("**/api/channels/*/sync/status/", async route => {
     const original = await (await route.fetch()).json();
@@ -119,7 +119,7 @@ test("creator channel handles narrow screens and missing analytics", async ({ pa
     original.channels[0] = { ...original.channels[0], status: "PAUSED", metadata: {}, metadata_at: null, has_offers: true };
     await route.fulfill({ json: original });
   });
-  await page.route("**/api/channels/*/dashboard/?period=28", async route => {
+  await page.route("**/api/channels/*/dashboard/?period=28&section=overview", async route => {
     const original = await (await route.fetch()).json();
     original.channel = { ...original.channel, status: "PAUSED", metadata: {}, metadata_at: null, has_offers: true };
     await route.fulfill({ json: original });

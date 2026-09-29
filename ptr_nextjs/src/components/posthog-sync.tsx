@@ -1,6 +1,6 @@
 "use client";
 
-import posthog from "posthog-js";
+import { withAnalytics } from "@/lib/analytics-client";
 import { useEffect } from "react";
 
 import { identifyTransition } from "@/lib/posthog";
@@ -31,14 +31,13 @@ export function PostHogSync({ analyticsId, surface, role }: {
   role: "creator" | "business" | null;
 }) {
   useEffect(() => {
-    if (!posthog.__loaded) return;
+    withAnalytics(posthog => {
     const id = typeof analyticsId === "string" && analyticsId ? analyticsId : null;
     const transition = identifyTransition(id, wasIdentified(), posthog.get_distinct_id());
     if (transition === "identify" && id) {
       posthog.identify(id, role ? { role } : {}, { initial_surface: surface });
       markIdentified(true);
     } else if (transition === "reset") {
-      // reset() 뒤에도 수집은 항상 활성 상태로 유지한다.
       posthog.reset();
       posthog.opt_in_capturing();
       markIdentified(false);
@@ -49,6 +48,7 @@ export function PostHogSync({ analyticsId, surface, role }: {
       ...(process.env.NEXT_PUBLIC_SENTRY_RELEASE
         ? { app_version: process.env.NEXT_PUBLIC_SENTRY_RELEASE }
         : {}),
+    });
     });
   }, [analyticsId, surface, role]);
   return null;

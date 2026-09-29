@@ -3,8 +3,11 @@ from django.urls import path
 from accounts import views as accounts
 
 from . import advertisers, business_auth, inquiries, logos, views
+from .workspace_api import offer_detail_view, workspace_view
 
 urlpatterns = [
+    path("workspace/", workspace_view("business")),
+    path("offers/<uuid:offer_id>/", offer_detail_view("business")),
     path("advertisers/<uuid:advertiser_id>/logo/", advertisers.logo_view("business")),
     path("inquiries/", inquiries.list_view("business")),
     path("inquiries/resolve/", inquiries.resolve_view("business")),

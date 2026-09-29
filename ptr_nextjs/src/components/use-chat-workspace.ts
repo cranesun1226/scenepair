@@ -1,0 +1,216 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { matchingApi, type ThreadSummary } from "@/lib/matching-api";
+import { recentFirst, summaryItem, type RoomItem } from "@/lib/chat-summary";
+import { startWorkspaceRefresh } from "@/lib/workspace-refresh";
+import { readPinnedThreads, PINNED_THREADS_KEY } from "@/lib/chat-pins";
+
+export type WorkspaceMode = "overview" | "sidebar";
+export type WorkspaceGroup = "pinned" | "active" | "before" | "history";
+export type WorkspaceFilters = { q?: string; mine?: boolean; unread?: boolean };
+type WirePage = { items: ThreadSummary[]; count: number; next_cursor: string | null };
+type WireView = { groups: Partial<Record<WorkspaceGroup, WirePage>>; counts: Record<string, number>; unread: number };
+type Page = { items: RoomItem[]; count: number; next_cursor: string | null };
+export type WorkspaceView = { groups: Partial<Record<WorkspaceGroup, Page>>; counts: Record<string, number>; unread: number; loading: boolean; ready: boolean; error: string };
+const empty = (): WorkspaceView => ({ groups: {}, counts: {}, unread: 0, loading: false, ready: false, error: "" });
+
+export function useChatWorkspace(side: "business" | "creator", csrf: string, active: boolean) {
+  const prefix = side === "business" ? "business" : "matching";
+  const [views, setViews] = useState<Record<WorkspaceMode, WorkspaceView>>({ overview: empty(), sidebar: empty() });
+  const [extras, setExtras] = useState<Record<string, RoomItem>>({});
+  const extraState = useRef(extras); extraState.current = extras;
+  const [pinError, setPinError] = useState("");
+  const overviewControls = { query: useState(""), mine: useState(false), unread: useState(false), section: useState<"active" | "before" | "history">("active"), limits: useState({ active: 20, before: 20, history: 20 }) };
+  const overviewScroll = useRef(0);
+  const state = useRef(views); state.current = views;
+  const filters = useRef<Partial<Record<WorkspaceMode, WorkspaceFilters>>>({});
+  const remembered = useRef<Partial<Record<WorkspaceMode, WorkspaceFilters>>>({});
+  const loadedAt = useRef<Partial<Record<WorkspaceMode, number>>>({});
+  const pending = useRef(new Map<string, { controller: AbortController; promise: Promise<void>; dirty?: boolean }>());
+  const pinning = useRef(new Set<string>());
+  const lifetime = useRef(0);
+
+  const load = useCallback((mode: WorkspaceMode, group?: WorkspaceGroup, more = false, outerSignal?: AbortSignal): Promise<void> => {
+    if (!csrf) return Promise.resolve();
+    const values = filters.current[mode] || {};
+    const params = new URLSearchParams({ view: mode });
+    const limit = more ? 20 : Math.min(50, Math.max(20, ...Object.values(state.current[mode].groups).map(page => page?.items.length || 0)));
+    params.set("limit", String(limit));
+    if (values.q) params.set("q", values.q);
+    if (values.mine) params.set("mine", "1");
+    if (values.unread) params.set("unread", "1");
+    if (group) {
+      params.set("group", group);
+      const cursor = state.current[mode].groups[group]?.next_cursor;
+      if (more && cursor) params.set("cursor", cursor);
+    }
+    const key = `${mode}:${group || "head"}`;
+    const identity = params.toString();
+    const existing = pending.current.get(key);
+    if (existing) return existing.promise;
+    const controller = new AbortController(); const generation = lifetime.current;
+    const abort = () => controller.abort();
+    if (outerSignal?.aborted) return Promise.resolve();
+    outerSignal?.addEventListener("abort", abort, { once: true });
+    setViews(current => ({ ...current, [mode]: { ...current[mode], loading: true, error: "" } }));
+    const promise = matchingApi<WireView>(`${prefix}/workspace/?${identity}`, undefined, undefined, controller.signal).then(data => {
+      if (controller.signal.aborted || generation !== lifetime.current) return;
+      const ids = new Set(Object.values(data.groups).flatMap(page => page?.items.map(item => item.id) || []));
+      setExtras(current => Object.fromEntries(Object.entries(current).filter(([id]) => !ids.has(id))));
+      setViews(current => {
+        const groups = { ...current[mode].groups };
+        const incomingIds = new Set(Object.values(data.groups).flatMap(page => page?.items.map(item => item.id) || []));
+        for (const [key, page] of Object.entries(data.groups)) {
+          if (!page) continue;
+          const groupKey = key as WorkspaceGroup;
+          const incoming = page.items.map(summaryItem);
+          const old = current[mode].groups[groupKey];
+          const tail = !more && page.next_cursor ? (old?.items.slice(limit) || []).filter(item => !incomingIds.has(item.id)) : [];
+          groups[groupKey] = { ...page, next_cursor: tail.length ? old!.next_cursor : page.next_cursor, items: [...new Map([...(more ? old?.items || [] : []), ...incoming, ...tail].map(item => [item.id, item])).values()].sort(recentFirst) };
+        }
+        loadedAt.current[mode] = Date.now();
+        return { ...current, [mode]: { groups, counts: data.counts, unread: data.unread, loading: false, ready: true, error: "" } };
+      });
+    }).catch(error => {
+      if (controller.signal.aborted || generation !== lifetime.current) return;
+      setViews(current => ({ ...current, [mode]: { ...current[mode], loading: false, error: error.message, ...(error.code === "VERIFICATION_REQUIRED" || error.code === "NOT_FOUND" || error.code === "LOGIN_REQUIRED" ? { groups: {}, counts: {}, ready: false } : {}) } }));
+      throw error;
+    }).finally(() => { outerSignal?.removeEventListener("abort", abort); if (pending.current.get(key)?.controller === controller) pending.current.delete(key); });
+    pending.current.set(key, { controller, promise });
+    return promise;
+  }, [prefix, csrf]);
+
+  const watch = useCallback((mode: WorkspaceMode, values: WorkspaceFilters) => {
+    const old = JSON.stringify(remembered.current[mode]);
+    filters.current[mode] = values;
+    remembered.current[mode] = values;
+    if (old !== JSON.stringify(values)) {
+      for (const [key, request] of pending.current) if (key.startsWith(`${mode}:`)) { request.controller.abort(); pending.current.delete(key); }
+      setViews(current => ({ ...current, [mode]: empty() }));
+      loadedAt.current[mode] = 0;
+    }
+    if (csrf && (!state.current[mode].ready || Date.now() - (loadedAt.current[mode] || 0) >= 30000 || old !== JSON.stringify(values))) void load(mode).catch(() => {});
+    return () => { delete filters.current[mode]; for (const [key, request] of pending.current) if (key.startsWith(`${mode}:`)) { request.controller.abort(); pending.current.delete(key); } setViews(current => ({ ...current, [mode]: { ...current[mode], loading: false } })); };
+  }, [load, csrf]);
+
+  const refresh = useCallback(async (thread?: string, replacedThread?: string) => {
+    const selected = thread || (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("thread") || "");
+    if (!csrf) return;
+    if (replacedThread && replacedThread !== selected && /^(offer|inquiry):[0-9a-f-]{36}$/.test(replacedThread)) {
+      // 전환된 문의는 다음 페이지에 남아 있어도 즉시 제거한다.
+      for (const [key, request] of pending.current) if (key === `thread:${replacedThread}` || !key.startsWith("thread:")) { request.controller.abort(); pending.current.delete(key); }
+      setExtras(current => { const next = { ...current }; delete next[replacedThread]; return next; });
+      setViews(current => Object.fromEntries(Object.entries(current).map(([mode, view]) => [mode, { ...view, groups: Object.fromEntries(Object.entries(view.groups).map(([key, page]) => [key, page ? { ...page, items: page.items.filter(item => item.id !== replacedThread) } : page])) }])) as Record<WorkspaceMode, WorkspaceView>);
+    }
+    if (/^(offer|inquiry):[0-9a-f-]{36}$/.test(selected)) {
+      const key = `thread:${selected}`;
+      const existing = pending.current.get(key); if (existing) { existing.dirty = true; return existing.promise; }
+      const controller = new AbortController(); const generation = lifetime.current;
+      const promise = matchingApi<{ items: ThreadSummary[] }>(`${prefix}/workspace/?thread=${encodeURIComponent(selected)}`, undefined, undefined, controller.signal).then(data => {
+        if (controller.signal.aborted || generation !== lifetime.current) return;
+        const item = summaryItem(data.items[0]);
+        const previous = Object.values(state.current.overview.groups).flatMap(page => page?.items || []).find(row => row.id === item.id) || Object.values(state.current.sidebar.groups).flatMap(page => page?.items || []).find(row => row.id === item.id) || extraState.current[item.id];
+        setExtras(current => ({ ...current, [item.id]: item }));
+        setViews(current => {
+          const result = { ...current };
+          for (const mode of ["overview", "sidebar"] as const) {
+            const groups = { ...current[mode].groups };
+            for (const key of Object.keys(groups) as WorkspaceGroup[]) {
+              const page = groups[key]!;
+              if (page.items.some(row => row.id === item.id)) groups[key] = { ...page, items: page.items.map(row => row.id === item.id ? item : row).sort(recentFirst) };
+            }
+            result[mode] = { ...current[mode], groups, unread: Math.max(0, current[mode].unread + (previous ? item.unread - previous.unread : 0)) };
+          }
+          return result;
+        });
+        // 필터·단계·고정 변경은 해당 뷰의 서버 분류를 다시 적용한다.
+        for (const mode of Object.keys(filters.current) as WorkspaceMode[]) {
+          const values = filters.current[mode];
+          const previous = Object.values(state.current[mode].groups).flatMap(page => page?.items || []).find(row => row.id === item.id) || extraState.current[item.id];
+          const searchChanged = values?.q && previous && [previous.title, previous.subtitle, previous.stage, previous.action.label].join("\n") !== [item.title, item.subtitle, item.stage, item.action.label].join("\n");
+          if (replacedThread || !previous || previous.section !== item.section || previous.pinned !== item.pinned || searchChanged
+            || values?.mine && previous.mine !== item.mine || values?.unread && !!previous.unread !== !!item.unread) void load(mode).catch(() => {});
+        }
+      }).catch(error => {
+        if (controller.signal.aborted || generation !== lifetime.current) return;
+        if (["NOT_FOUND", "VERIFICATION_REQUIRED", "LOGIN_REQUIRED"].includes(error.code)) {
+          setExtras(current => { const next = { ...current }; delete next[selected]; return next; });
+          setViews({ overview: empty(), sidebar: empty() });
+        }
+        throw error;
+      }).finally(() => {
+        const request = pending.current.get(key);
+        if (request?.controller !== controller) return;
+        pending.current.delete(key);
+        if (request.dirty && !controller.signal.aborted && generation === lifetime.current) void refresh(selected).catch(() => {});
+      });
+      pending.current.set(key, { controller, promise });
+      return promise;
+    }
+    await Promise.all((Object.keys(filters.current) as WorkspaceMode[]).map(mode => load(mode)));
+  }, [prefix, csrf, load]);
+
+  useLayoutEffect(() => {
+    lifetime.current++;
+    remembered.current = {}; loadedAt.current = {};
+    setViews({ overview: empty(), sidebar: empty() }); setExtras({}); setPinError("");
+    overviewControls.query[1](""); overviewControls.mine[1](false); overviewControls.unread[1](false); overviewControls.section[1]("active"); overviewControls.limits[1]({ active: 20, before: 20, history: 20 }); overviewScroll.current = 0;
+    return () => { lifetime.current++; for (const request of pending.current.values()) request.controller.abort(); pending.current.clear(); };
+  }, [csrf, side]);
+
+  useEffect(() => {
+    if (!csrf) return;
+    return startWorkspaceRefresh(async signal => {
+      if (active) await Promise.all((Object.keys(filters.current) as WorkspaceMode[]).flatMap(mode => [load(mode, undefined, false, signal), ...(mode === "sidebar" && state.current.sidebar.groups.history ? [load(mode, "history", false, signal)] : [])]));
+      else await matchingApi(`${prefix}/workspace/?counts_only=1`, undefined, undefined, signal);
+    });
+  }, [active, csrf, prefix, load]);
+
+  useEffect(() => {
+    const clear = () => { lifetime.current++; for (const request of pending.current.values()) request.controller.abort(); pending.current.clear(); setViews({ overview: empty(), sidebar: empty() }); setExtras({}); loadedAt.current = {}; };
+    const hidden = () => { if (document.visibilityState !== "visible") { for (const request of pending.current.values()) request.controller.abort(); pending.current.clear(); setViews(current => ({ overview: { ...current.overview, loading: false }, sidebar: { ...current.sidebar, loading: false } })); } };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("porturun:access-reset", clear);
+    return () => { document.removeEventListener("visibilitychange", hidden); window.removeEventListener("porturun:access-reset", clear); };
+  }, []);
+
+  // 기존 로컬 고정을 권한 검사하는 POST로 이전한다. 실패하면 다음 진입에 재시도한다.
+  useEffect(() => {
+    if (!csrf) return;
+    const controller = new AbortController();
+    const migrate = async () => {
+      const legacy = readPinnedThreads(window.localStorage);
+      if (!legacy.length) return;
+      for (const thread of legacy) {
+        try { await matchingApi(`${prefix}/chat-pins/`, csrf, { thread, pinned: true }, controller.signal); }
+        catch (error) { if (controller.signal.aborted || !(error instanceof Error) || !["NOT_FOUND", "VALIDATION_ERROR"].includes((error as { code?: string }).code || "")) return; }
+      }
+      if (controller.signal.aborted) return;
+      try { window.localStorage.removeItem(PINNED_THREADS_KEY); } catch {}
+      await Promise.all((Object.keys(filters.current) as WorkspaceMode[]).map(mode => load(mode)));
+    };
+    void migrate().catch(() => {});
+    return () => controller.abort();
+  }, [csrf, prefix, load]);
+
+  const items = useMemo(() => [...new Map([...Object.values(views).flatMap(view => Object.values(view.groups).flatMap(page => page?.items || [])), ...Object.values(extras)].map(item => [item.id, item])).values()], [views, extras]);
+  const togglePin = useCallback(async (id: string) => {
+    if (pinning.current.has(id)) return;
+    pinning.current.add(id); setPinError("");
+    try {
+      await matchingApi(`${prefix}/chat-pins/`, csrf, { thread: id, pinned: !items.find(row => row.id === id)?.pinned });
+      await refresh(id);
+    } catch (error) { setPinError((error as Error).message); }
+    finally { pinning.current.delete(id); }
+  }, [csrf, prefix, items, refresh]);
+  return { items, views, overviewControls, overviewScroll, pinnedIds: items.filter(item => item.pinned).map(item => item.id), pinError, togglePin, watch, load, refresh };
+}
+
+export type ChatWorkspace = ReturnType<typeof useChatWorkspace>;
+export function useWorkspaceView(workspace: ChatWorkspace, mode: WorkspaceMode, q = "", mine = false, unread = false, enabled = true) {
+  const [term, setTerm] = useState(q);
+  useEffect(() => { const timer = setTimeout(() => setTerm(q), 300); return () => clearTimeout(timer); }, [q]);
+  useEffect(() => enabled ? workspace.watch(mode, { q: term, mine, unread }) : undefined, [workspace.watch, mode, term, mine, unread, enabled]);
+  return workspace.views[mode];
+}

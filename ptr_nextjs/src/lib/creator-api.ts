@@ -1,3 +1,5 @@
+import { clearApiReads, readApi, retryAfter } from "./api-read.ts";
+
 export type Row = Record<string, string | number | null>;
 export type Report = {
   status: string; error_code?: string; rows: Row[]; source: string; scope: string;
@@ -5,12 +7,12 @@ export type Report = {
   actual_start: string | null; actual_end: string | null; collected_at: string; last_attempt_at?: string;
   comparison?: { start: string; end: string; row: Row };
 };
-export type Channel = {
+export type Channel = { eligible_for_pitch?: boolean;
   id: string; youtube_id: string | null; status: string; metadata_at: string | null; last_synced_at: string | null; has_offers: boolean;
   metadata: { title?: string; description?: string; thumbnail?: string; country?: string; subscriber_count?: string | null; video_count?: string | null; view_count?: string | null };
 };
 export type Video = { thumbnail?: string; youtube_id: string; title: string; published_at: string; duration: string; view_count: string | null; like_count: string | null; comment_count: string | null; collected_at: string };
-export type Dashboard = { channel: Channel; period: number; reports: Record<string, Report> };
+export type Dashboard = { channel: Channel; period: number; reports: Record<string, Report>; section?: string; top_videos?: Video[] };
 export type CreatorContact = { email: string; email_enabled: boolean; email_verified: boolean; email_available: boolean };
 export type CreatorSession = { user: { name: string } | null; analytics_id?: string | null; verified: boolean; verified_channel_count: number; matching_onboarded: boolean; matching_setup: boolean; contact: CreatorContact; csrf_token: string; oauth_configured: boolean; kakao_configured: boolean };
 
@@ -82,15 +84,23 @@ export function message(code: string) { return MESSAGES[code] || "요청을 처�
 export class ApiError extends Error {
   code: string;
   fieldErrors: Record<string, string[]>;
-  constructor(code: string, message?: string, fields?: unknown) {
+  retryAfterMs?: number;
+  status?: number;
+  constructor(code: string, message?: string, fields?: unknown, response?: Response) {
     super(message ?? code);
     this.name = "ApiError";
     this.code = code;
+    this.retryAfterMs = response ? retryAfter(response) : undefined;
+    this.status = response?.status;
     this.fieldErrors = fields && typeof fields === "object" ? Object.fromEntries(Object.entries(fields).filter((entry): entry is [string, string[]] => Array.isArray(entry[1]) && entry[1].every(value => typeof value === "string"))) : {};
   }
 }
 export function isLoginRequired(error: unknown): boolean {
   return error instanceof ApiError && error.code === "LOGIN_REQUIRED";
+}
+export function resetProtectedState(reason = "SESSION_CHANGED") {
+  clearApiReads();
+  if (typeof window !== "undefined" && window.dispatchEvent) window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: reason }));
 }
 /** 손상된 응답 본문에서도 안전하게 서버 에러 코드를 읽는다. */
 export function responseErrorCode(payload: unknown): string {
@@ -101,20 +111,23 @@ export function responseErrorCode(payload: unknown): string {
 }
 /** 무효 세션의 401은 어느 화면에서든 로그인 화면으로 돌려보낸다. */
 export function redirectHomeIfLoginRequired(code: string): void {
+  if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "ACCESS_DENIED"].includes(code)) resetProtectedState(code);
   if (code === "LOGIN_REQUIRED" && typeof window !== "undefined") window.location.assign("/");
 }
 export async function api<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/${path}`, {
+  const response = csrf ? await fetch(`/api/${path}`, {
     method: csrf ? "POST" : "GET", credentials: "same-origin", cache: "no-store", signal,
     headers: csrf ? { "Content-Type": "application/json", "X-CSRFToken": csrf } : undefined,
     body: csrf ? JSON.stringify(data || {}) : undefined,
-  });
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok || !payload || typeof payload !== "object") {
+  }) : undefined;
+  const result = response ? { response, payload: await response.json().catch(() => null) } : await readApi(`/api/${path}`, signal);
+  const payload: unknown = result.payload;
+  if (!result.response.ok || !payload || typeof payload !== "object") {
     const code = responseErrorCode(payload);
     redirectHomeIfLoginRequired(code);
-    throw new ApiError(code);
+    throw new ApiError(code, undefined, undefined, result.response);
   }
+  if (csrf && ["auth/logout/", "account/withdraw/"].includes(path)) resetProtectedState();
   return payload as T;
 }
 export function number(value: string | number | null | undefined, digits = 0) {

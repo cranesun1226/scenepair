@@ -1,5 +1,6 @@
 "use client";
 
+import { startVisibleRefresh } from "@/lib/refresh-loop";
 import { ChatRoomLoading } from "./console-loading";
 import { createResizeObserver } from "./resize-observer";
 
@@ -20,7 +21,7 @@ import { DisclosureSummary, Select } from "./ui";
 import { ProposalForm } from "./proposal-form";
 import type { RoomDraft } from "./collab-room";
 
-type Props = { side: "business" | "creator"; csrf: string; inquiryId?: string; target?: DiscoveryTarget; channels?: Channel[]; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; onBack: () => void; draft?: RoomDraft; onDraft: (draft: RoomDraft) => void };
+type Props = { side: "business" | "creator"; csrf: string; inquiryId?: string; target?: DiscoveryTarget; channels?: Channel[]; onChanged: (thread?: string, replacedThread?: string) => Promise<void>; onOpenThread: (id: string) => void; onBack: () => void; draft?: RoomDraft; onDraft: (draft: RoomDraft) => void };
 
 export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onChanged, onOpenThread, onBack, draft, onDraft }: Props) {
   const [context, setContext] = useState<InquiryContext | null>(null);
@@ -43,6 +44,8 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
   const roomRef = useRef<InquiryRoom | null>(null);
   const active = useRef(true);
   const loading = useRef(false);
+  const refreshRef = useRef<(() => Promise<void>) | undefined>(undefined);
+  const olderRequest = useRef<AbortController | undefined>(undefined);
   const sendingRef = useRef(false);
   const nearBottom = useRef(true);
   const olderAnchor = useRef<{ height: number; top: number } | null>(null);
@@ -55,7 +58,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
   const endpoint = `${prefix}/inquiries/${inquiryId}/room/`;
   const targetKey = JSON.stringify(selectedTarget || {});
   useEffect(() => { callbacks.current = { onChanged, onOpenThread, onDraft }; pendingRef.current = pending; });
-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  useEffect(() => { active.current = true; return () => { active.current = false; olderRequest.current?.abort(); }; }, []);
   useEffect(() => { callbacks.current.onDraft({ text, files, pending }); }, [text, files, pending]);
 
   useEffect(() => {
@@ -72,15 +75,20 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
     return () => controller.abort();
   }, [inquiryId, targetKey, prefix, retry]);
 
-  const load = useCallback(async (before = 0) => {
+  const load = useCallback(async (before = 0, signal?: AbortSignal) => {
     if (!inquiryId || !active.current || loading.current || sendingRef.current) return;
     loading.current = true;
     try {
       let cursor = before ? 0 : roomRef.current?.messages.at(-1)?.id || 0;
       for (;;) {
-        const result = await matchingApi<{ inquiry: Inquiry; room: InquiryRoom | null; thread: ContactThread }>(endpoint + (before ? `?before=${before}` : cursor ? `?after=${cursor}` : ""));
-        if (!active.current) return;
-        if (result.thread.kind === "offer") { await callbacks.current.onChanged(); callbacks.current.onOpenThread(`offer:${result.thread.id}`); return; }
+        const result = await matchingApi<{ inquiry: Inquiry; room: InquiryRoom | null; thread: ContactThread }>(endpoint + (before ? `?before=${before}` : cursor ? `?after=${cursor}` : ""), undefined, undefined, signal);
+        if (!active.current || signal?.aborted) return;
+        if (result.thread.kind === "offer") {
+          const thread = `offer:${result.thread.id}`;
+          await callbacks.current.onChanged(thread, `inquiry:${inquiryId}`).catch(() => {});
+          if (active.current && !signal?.aborted) callbacks.current.onOpenThread(thread);
+          return;
+        }
         const nextRoom = result.room!;
         const previous = roomRef.current;
         if (!previous) { initialRead.current = nextRoom.last_read; marked.current = nextRoom.last_read; }
@@ -88,7 +96,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
         const messages = previous ? Array.from(new Map([...previous.messages, ...nextRoom.messages].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id) : nextRoom.messages;
         const next = { ...nextRoom, messages, has_more: before ? nextRoom.has_more : previous?.has_more ?? nextRoom.has_more };
         roomRef.current = next; setRoom(next); setContext(result.inquiry); setInquiry(result.inquiry); setError("");
-        if (previous?.last_id !== next.last_id) void callbacks.current.onChanged().catch(() => {});
+        if (previous?.last_id !== next.last_id) void callbacks.current.onChanged(`inquiry:${inquiryId}`).catch(() => {});
         const fetched = nextRoom.messages.at(-1)?.id || 0;
         if (before || !cursor || !fetched || fetched >= nextRoom.last_id) return;
         cursor = fetched;
@@ -97,12 +105,20 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
   }, [inquiryId, endpoint]);
   useEffect(() => {
     if (!inquiryId) return;
-    const refresh = () => { if (document.visibilityState === "visible") void load().catch(e => { if (active.current) setError(e.message); }); };
-    refresh();
-    const timer = setInterval(refresh, 5000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+    const loop = startVisibleRefresh(signal => load(0, signal), { interval: 5000, onError: error => {
+      if (!active.current) return;
+      setError((error as Error).message);
+      if (error instanceof ApiError && ["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "NOT_FOUND", "ACCESS_DENIED"].includes(error.code)) { roomRef.current = null; setRoom(null); setContext(null); void callbacks.current.onChanged(`inquiry:${inquiryId}`).catch(() => {}); }
+    } });
+    refreshRef.current = loop.request;
+    return () => { refreshRef.current = undefined; loop.stop(); olderRequest.current?.abort(); };
   }, [inquiryId, load, retry]);
+  async function loadOlder(before: number) {
+    olderRequest.current?.abort();
+    const controller = new AbortController(); olderRequest.current = controller;
+    try { await load(before, controller.signal); }
+    catch (error) { if (!controller.signal.aborted && active.current) setError((error as Error).message); }
+  }
 
   const markRead = useCallback(() => {
     const host = scroll.current;
@@ -113,7 +129,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
     host.querySelectorAll<HTMLElement>("[data-message-id]").forEach(node => { const rect = node.getBoundingClientRect(); if (rect.bottom > bounds.top && rect.bottom <= bounds.bottom + 1) last = Math.max(last, Number(node.dataset.messageId)); });
     if (last <= marked.current) return;
     marking.current = true;
-    void matchingApi(endpoint + "read/", csrf, { last_read_id: last }).then(() => { marked.current = Math.max(marked.current, last); void callbacks.current.onChanged().catch(() => {}); }).catch(() => {}).finally(() => { marking.current = false; });
+    void matchingApi(endpoint + "read/", csrf, { last_read_id: last }).then(() => { marked.current = Math.max(marked.current, last); void callbacks.current.onChanged(`inquiry:${inquiryId}`).catch(() => {}); }).catch(() => {}).finally(() => { marking.current = false; });
   }, [inquiryId, endpoint, csrf]);
   useLayoutEffect(() => {
     const node = scroll.current;
@@ -147,13 +163,13 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
         const next = { ...previous, messages: Array.from(new Map([...previous.messages, result.message].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id), last_id: Math.max(previous.last_id, result.message.id) };
         roomRef.current = next; setRoom(next);
       }
-      await callbacks.current.onChanged().catch(() => {});
+      await callbacks.current.onChanged(`${result.thread.kind}:${result.thread.id}`, inquiryId && result.thread.kind === "offer" ? `inquiry:${inquiryId}` : undefined).catch(() => {});
       if (!inquiryId || result.thread.kind === "offer") afterFormSaved(() => callbacks.current.onOpenThread(`${result.thread.kind}:${result.thread.id}`));
     } catch (e) {
       if (!active.current) return;
       if (e instanceof ApiError && ["VALIDATION_ERROR", "INVALID_REQUEST", "CSRF_EXPIRED"].includes(e.code)) setPending(null);
       setSendError((e as Error).message);
-    } finally { sendingRef.current = false; if (active.current) { setSending(false); void load().catch(() => {}); } }
+    } finally { sendingRef.current = false; if (active.current) { setSending(false); void refreshRef.current?.(); } }
   }
   async function upload(file: File) {
     if (uploading || pending || files.length >= 5) return;
@@ -166,7 +182,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
   async function closeInquiry() {
     if (sending) return;
     setSending(true);
-    try { await matchingApi(endpoint + "close/", csrf, {}); await onChanged(); setPanel(false); await load(); }
+    try { await matchingApi(endpoint + "close/", csrf, {}); await onChanged(`inquiry:${inquiryId}`); setPanel(false); await refreshRef.current?.(); }
     catch (e) { setError((e as Error).message); }
     finally { setSending(false); }
   }
@@ -180,7 +196,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
     <section className="collab-room chat-room inquiry-room" aria-label="채팅방"><div className="chat-conversation">
       {error ? <p className="notice chat-error" role="alert">{error}<button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button></p> : null}
       <div className="room-messages ph-no-capture" ref={scroll} aria-label="대화 내역" onScroll={() => { if (scroll.current) nearBottom.current = isNearBottom(scroll.current); if (nearBottom.current) setHasNew(false); markRead(); }}>
-        {room?.has_more ? <button className="room-older" type="button" onClick={() => void load(room.messages[0].id).catch(e => setError(e.message))}>이전 메시지 더 보기</button> : <section className="inquiry-context"><span className="discovery-type">{context.ppl_type_label || "협업 문의"}</span><h3>{"가볍게 대화를 시작하세요"}</h3>{context.reference_price != null ? <p>공개 확정가 {feeWonLabel(context.reference_price)} · 협의 참고용</p> : null}<p>궁금한 점과 원하는 협업을 이야기해 보세요. 조건은 대화하며 정리할 수 있어요.</p>{!inquiryId && side === "creator" && channels.filter(item => item.status === "CONNECTED").length > 1 ? <Select id="inquiry-channel" label="문의 채널" value={selectedTarget?.channel_id || ""} disabled={sending || !!pending} onChange={channel_id => setSelectedTarget(previous => previous && { ...previous, channel_id })} options={channels.filter(item => item.status === "CONNECTED").map(item => ({ value: item.id, label: channelTitle(item) }))} /> : null}</section>}
+        {room?.has_more ? <button className="room-older" type="button" onClick={() => void loadOlder(room.messages[0].id)}>이전 메시지 더 보기</button> : <section className="inquiry-context"><span className="discovery-type">{context.ppl_type_label || "협업 문의"}</span><h3>{"가볍게 대화를 시작하세요"}</h3>{context.reference_price != null ? <p>공개 확정가 {feeWonLabel(context.reference_price)} · 협의 참고용</p> : null}<p>궁금한 점과 원하는 협업을 이야기해 보세요. 조건은 대화하며 정리할 수 있어요.</p>{!inquiryId && side === "creator" && channels.filter(item => item.status === "CONNECTED").length > 1 ? <Select id="inquiry-channel" label="문의 채널" value={selectedTarget?.channel_id || ""} disabled={sending || !!pending} onChange={channel_id => setSelectedTarget(previous => previous && { ...previous, channel_id })} options={channels.filter(item => item.status === "CONNECTED").map(item => ({ value: item.id, label: channelTitle(item) }))} /> : null}</section>}
         {room?.messages.map((message, index) => <div className="chat-entry" key={message.id} data-message-id={message.id}>{!index || messageDate(message.created_at) !== messageDate(room.messages[index - 1].created_at) ? <p className="chat-date">{messageDate(message.created_at)}</p> : null}{firstUnread === message.id ? <UnreadDivider /> : null}<ChatBubble message={message} unread={message.mine && message.id > room.peer_last_read} files={Array.isArray(message.payload.files) ? message.payload.files as RoomFile[] : []} fileHref={id => `/api/${endpoint}files/${id}/`} /></div>)}
       </div>
       {hasNew ? <button className="chat-new-message" onClick={() => { nearBottom.current = true; scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); setHasNew(false); }}><ChatIcon name="down" />새 메시지</button> : null}
@@ -194,6 +210,6 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
   </>;
 }
 
-function InquiryTerms({ inquiry, side, csrf, onChanged, onOpenThread }: { inquiry: Inquiry; side: "business" | "creator"; csrf: string; onChanged: () => Promise<void>; onOpenThread: (id: string) => void }) {
+function InquiryTerms({ inquiry, side, csrf, onChanged, onOpenThread }: { inquiry: Inquiry; side: "business" | "creator"; csrf: string; onChanged: (thread?: string, replacedThread?: string) => Promise<void>; onOpenThread: (id: string) => void }) {
   return <ProposalForm side={side} csrf={csrf} channelId={inquiry.channel_id} advertiserId={inquiry.advertiser_id} inquiryId={inquiry.id} initialType={inquiry.ppl_type} onChanged={onChanged} onOpenThread={onOpenThread} />;
 }

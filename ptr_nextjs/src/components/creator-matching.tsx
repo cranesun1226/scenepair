@@ -36,7 +36,6 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
       const values = Object.fromEntries(Object.entries(conditions.profile.prices || {}).map(([code, amount]) => [code, String(amount)]));
       setPrices(values); setSavedPrices(values);
     }
-    await onChanged();
   }
   useEffect(() => {
     const controller = new AbortController();
@@ -61,6 +60,7 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
       await matchingApi(`matching/channels/${channelId}/profile/save/`, csrf, { prices: payload, analytics_consent: analyticsEnabled && consentChecked });
       setSavedPrices({ ...prices }); setConsentChecked(false);
       await reload();
+      await onChanged();
       setSuccess("협업 조건을 저장했습니다.");
     } catch (e) {
       setError((e as Error).message);
@@ -75,6 +75,7 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
     try {
       await matchingApi(`matching/channels/${channelId}/profile/analytics-consent/revoke/`, csrf, {});
       await reload();
+      await onChanged();
       setSuccess("시청자 통계 제공을 중단했습니다.");
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }

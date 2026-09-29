@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
-import { BusinessApp } from "@/components/business-app";
-import { CreatorApp } from "@/components/creator-app";
+import { BusinessConsole, CreatorConsole } from "@/components/console-entry";
 import { MainFooter } from "@/components/main-footer";
 import { PostHogSync } from "@/components/posthog-sync";
 import { getBusinessSession, getCreatorSession } from "@/lib/server-session";
@@ -16,12 +15,12 @@ export async function generateMetadata(): Promise<Metadata> {
   return publicPageMetadata("포투런 | 인플루언서와 광고주의 협업", SITE_DESCRIPTION, "/");
 }
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ notice?: string; select?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ notice?: string; select?: string; tab?: string; channelTab?: string }> }) {
   const surface = await currentSurface();
   if (surface === "unknown") notFound();
   const params = await searchParams;
-  if (surface === "influencer") return <CreatorApp mainHomeUrl={SURFACE_URLS.main} initialSession={(await getCreatorSession()) || undefined} notice={params.notice} />;
-  if (surface === "advertiser") return <BusinessApp mainHomeUrl={SURFACE_URLS.main} initialSession={(await getBusinessSession()) || undefined} notice={params.notice} />;
+  if (surface === "influencer") return <CreatorConsole initialTab={params.tab} initialChannelTab={params.channelTab} mainHomeUrl={SURFACE_URLS.main} initialSession={(await getCreatorSession()) || undefined} notice={params.notice} />;
+  if (surface === "advertiser") return <BusinessConsole initialTab={params.tab} mainHomeUrl={SURFACE_URLS.main} initialSession={(await getBusinessSession()) || undefined} notice={params.notice} />;
   // 단일 역할 힌트만 자동 이동한다. 겸업·없음·손상은 선택 화면이 기본이다.
   if (!params.select) {
     const roles = parseStampRoles((await cookies()).get(STAMP_COOKIE)?.value);

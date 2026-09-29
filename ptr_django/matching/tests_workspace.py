@@ -1,0 +1,311 @@
+import json
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.core.serializers.json import DjangoJSONEncoder
+from django.db import connection
+from django.db.models import F
+from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
+
+from . import tests_perf
+from .models import (
+    Brief,
+    ChatPin,
+    InquiryThread,
+    MatchOffer,
+    Message,
+    Publication,
+    RoomReadCursor,
+    SchedulePlan,
+    Settlement,
+    Submission,
+)
+from .workspace import offer_next_action, schedule_state
+from .workspace_api import queries as workspace_queries
+
+
+class WorkspaceTests(tests_perf.ListQueryBudgetTests):
+    @override_settings(ADVERTISER_MONETIZATION_ENABLED=True)
+    def test_incremental_room_exposes_current_metric_permission(self):
+        from billing.models import ChannelAccess, Wallet
+
+        offer = self.offers[0]
+        Publication.objects.create(offer=offer, url="https://youtu.be/ABCDEFGHIJK", metrics={"views": 1234})
+        wallet = Wallet.objects.create(business=self.business)
+        access = ChannelAccess.objects.create(wallet=wallet, channel=offer.channel, expires_at=timezone.now() + timedelta(hours=1))
+        path = f"/api/business/offers/{offer.pk}/room/"
+        full = self.business_client.get(path).json()["room"]
+        self.assertEqual(full["publication"]["metrics"], {"views": 1234})
+        self.assertEqual(full["metrics_access"]["state"], "ACTIVE")
+        access.expires_at = timezone.now() - timedelta(seconds=1)
+        access.save()
+        partial = self.business_client.get(path + "?include_context=0&after=1").json()["room"]
+        self.assertEqual(partial["metrics_access"]["state"], "EXPIRED")
+        self.assertNotIn("publication", partial)
+        self.assertEqual(self.business_client.get(path).json()["room"]["publication"]["metrics"], {})
+        creator = self.creator_client.get(f"/api/matching/offers/{offer.pk}/room/?include_context=0").json()["room"]
+        self.assertEqual(creator["metrics_access"]["state"], "FREE")
+
+    @override_settings(
+        SESSION_ENGINE="django.contrib.sessions.backends.cached_db",
+        CACHES={"default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": "redis://127.0.0.1:9/0",
+            "OPTIONS": {"IGNORE_EXCEPTIONS": True, "SOCKET_CONNECT_TIMEOUT": 0.01, "SOCKET_TIMEOUT": 0.01},
+        }},
+    )
+    def test_redis_failure_keeps_db_session_and_rechecks_permissions(self):
+        self.business_client.force_login(self.buser)
+        self.business_client.cookies["porturun_business_session"] = self.business_client.cookies["porturun_influencer_session"].value
+        self.assertEqual(self.page()["counts"]["active"], 1)
+        self.buser.is_active = False
+        self.buser.save(update_fields=["is_active"])
+        self.assertEqual(self.business_client.get("/api/business/workspace/").status_code, 401)
+
+    def test_linked_inquiry_does_not_duplicate_offer_summary(self):
+        offer = self.offers[0]
+        InquiryThread.objects.create(advertiser=self.entry, channel=offer.channel, status="LINKED", ppl_type="PLANNED", offer=offer)
+        page = self.page()
+        self.assertEqual(page["counts"]["active"], 1)
+        self.assertEqual([item["id"] for item in page["groups"]["active"]["items"]], [f"offer:{offer.pk}"])
+
+    def test_existing_directory_does_not_lock_account(self):
+        from .directory_services import ensure_business_advertiser
+
+        with patch.object(type(self.business).objects, "select_for_update", side_effect=AssertionError("기존 계정 잠금")):
+            self.assertEqual(ensure_business_advertiser(self.business).pk, self.entry.pk)
+
+    def page(self, client=None, suffix=""):
+        response = (client or self.business_client).get("/api/business/workspace/" + suffix)
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def test_summary_reads_no_message_objects_with_large_history(self):
+        offer = self.offers[0]
+        Message.objects.bulk_create(
+            [
+                Message(offer=offer, author=self.cuser, side="creator", text="지난 메시지")
+                for _ in range(5000)
+            ]
+        )
+        with patch.object(
+            Message, "from_db", side_effect=AssertionError("과거 메시지 객체를 읽음")
+        ):
+            with CaptureQueriesContext(connection) as queries:
+                data = self.page()
+        row = data["groups"]["active"]["items"][0]
+        self.assertEqual(row["unread"], 5001)
+        self.assertEqual(row["last_text"], "지난 메시지")
+        self.assertNotIn("reports", row)
+        self.assertNotIn("offer", row)
+        self.assertLess(len(queries), 24)
+
+    def test_page_search_pins_and_cursor_scope(self):
+        for index in range(1, 25):
+            self.add_offer(index)
+        first = self.page(suffix="?group=active&limit=7")
+        page = first["groups"]["active"]
+        self.assertEqual(page["count"], 25)
+        self.assertEqual(len(page["items"]), 7)
+        second = self.page(suffix="?group=active&limit=7&cursor=" + page["next_cursor"])["groups"][
+            "active"
+        ]
+        self.assertFalse({r["id"] for r in page["items"]} & {r["id"] for r in second["items"]})
+        wrong = self.business_client.get(
+            "/api/business/workspace/?group=history&cursor=" + page["next_cursor"]
+        )
+        self.assertEqual(wrong.status_code, 400)
+        target = self.offers[0]
+        ChatPin.objects.create(user=self.buser, offer=target)
+        sidebar = self.page(suffix="?view=sidebar")
+        self.assertEqual(sidebar["counts"]["pinned"], 1)
+        self.assertEqual(sidebar["counts"]["active"], 24)
+        self.assertNotIn("history", sidebar["groups"])
+        found = self.page(suffix="?q=" + "목록 채널 0")
+        self.assertEqual(found["counts"]["active"], 1)
+
+    def test_individual_and_counts_only_are_light_and_authorized(self):
+        ref = "offer:" + str(self.offers[0].pk)
+        self.assertEqual(self.page(suffix="?thread=" + ref)["items"][0]["id"], ref)
+        counts = self.page(suffix="?counts_only=1")
+        self.assertNotIn("groups", counts)
+        self.assertEqual(counts["unread"], 1)
+        self.assertEqual(self.business_client.get("/api/matching/workspace/").status_code, 404)
+        self.assertIn(
+            "db;dur=", self.business_client.get("/api/business/workspace/")["Server-Timing"]
+        )
+
+    def test_detail_uses_scalar_message_summary(self):
+        offer = self.offers[0]
+        with patch.object(Message, "from_db", side_effect=AssertionError("전체 메시지 적재")):
+            response = self.business_client.get(f"/api/business/offers/{offer.pk}/")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["offer"]["room"]["unread"], 1)
+
+    def assert_action_parity(self):
+        for side, user, client, prefix in [
+            ("business", self.buser, self.business_client, "business"),
+            ("creator", self.cuser, self.creator_client, "matching"),
+        ]:
+            offer = MatchOffer.objects.select_related(
+                "advertiser", "publication", "settlement"
+            ).get(pk=self.offers[0].pk)
+            expected = offer_next_action(offer, side, *schedule_state(offer, side))
+            query, _ = workspace_queries(user, side, {})
+            sql = query.annotate(actor=F("_actor"), label=F("_action_label")).get(pk=offer.pk)
+            self.assertEqual((sql.actor, sql.label), (expected["actor"], expected["label"]))
+            response = client.get(f"/api/{prefix}/workspace/", {"thread": f"offer:{offer.pk}"})
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(
+                response.json()["items"][0]["next_action"],
+                json.loads(json.dumps(expected, cls=DjangoJSONEncoder)),
+            )
+            mine = client.get(f"/api/{prefix}/workspace/?mine=1").json()
+            actual = [item["id"] for page in mine["groups"].values() for item in page["items"]]
+            self.assertEqual(
+                f"offer:{offer.pk}" in actual, expected["actor"] == side and not offer.closed_at
+            )
+
+    def test_actor_filter_matches_every_workflow_step(self):
+        offer = self.offers[0]
+        for status in ["APPLIED", "SENT", "COUNTER", "INTERESTED", "SELECTED"]:
+            with self.subTest(status=status):
+                MatchOffer.objects.filter(pk=offer.pk).update(
+                    status=status,
+                    source="BUSINESS_SOURCED"
+                    if status in ["SENT", "COUNTER"]
+                    else "CREATOR_PITCHED",
+                )
+                self.assert_action_parity()
+        MatchOffer.objects.filter(pk=offer.pk).update(
+            final_terms="확정 조건", terms_version=1, business_approved_version=1
+        )
+        self.assert_action_parity()
+        MatchOffer.objects.filter(pk=offer.pk).update(creator_approved_version=1)
+        self.assert_action_parity()
+        MatchOffer.objects.filter(pk=offer.pk).update(status="CONFIRMED")
+        self.assert_action_parity()
+        plan = SchedulePlan.objects.create(
+            offer=offer, version=1, brief_due_at=timezone.now() + timedelta(days=1)
+        )
+        self.assert_action_parity()
+        plan.business_approved_at = timezone.now()
+        plan.save()
+        self.assert_action_parity()
+        plan.creator_approved_at = timezone.now()
+        plan.save()
+        self.assert_action_parity()
+        brief = Brief.objects.create(offer=offer, version=1, created_by_side="business")
+        self.assert_action_parity()
+        brief.acknowledged_at = timezone.now()
+        brief.save()
+        self.assert_action_parity()
+        for kind in ["PLAN", "DRAFT"]:
+            submission = Submission.objects.create(offer=offer, kind=kind, version=1)
+            self.assert_action_parity()
+            submission.status = "CHANGES_REQUESTED"
+            submission.save()
+            self.assert_action_parity()
+            submission.status = "APPROVED"
+            submission.save()
+            self.assert_action_parity()
+        publication = Publication.objects.create(offer=offer, url="https://youtu.be/ABCDEFGHIJK")
+        self.assert_action_parity()
+        publication.confirmed_at = timezone.now()
+        publication.save()
+        self.assert_action_parity()
+        settlement = Settlement.objects.create(offer=offer, status="PAID")
+        self.assert_action_parity()
+        settlement.status = "CONFIRMED"
+        settlement.save()
+        self.assert_action_parity()
+        MatchOffer.objects.filter(pk=offer.pk).update(closed_at=timezone.now())
+        self.assert_action_parity()
+
+    def test_tie_pagination_covers_both_kinds_and_searches_unloaded_history(self):
+        offer = self.offers[0]
+        at = timezone.now()
+        Message.objects.all().delete()
+        MatchOffer.objects.filter(pk=offer.pk).update(updated_at=at, closed_at=at)
+        inquiries = InquiryThread.objects.bulk_create(
+            [
+                InquiryThread(
+                    advertiser=self.entry,
+                    channel=offer.channel,
+                    status="CLOSED",
+                    ppl_type="PLANNED",
+                )
+                for _ in range(25)
+            ]
+        )
+        InquiryThread.objects.filter(pk__in=[row.pk for row in inquiries]).update(updated_at=at)
+        seen = []
+        cursor = ""
+        for _ in range(8):
+            page = self.page(
+                suffix="?group=history&limit=5" + ("&cursor=" + cursor if cursor else "")
+            )["groups"]["history"]
+            seen.extend(row["id"] for row in page["items"])
+            cursor = page["next_cursor"]
+            if not cursor:
+                break
+        self.assertEqual(len(set(seen)), 26)
+        self.assertEqual(len(seen), 26)
+        found = self.page(suffix="?view=sidebar&q=문의 종료")
+        self.assertEqual(found["counts"]["history"], 25)
+        self.assertIn("history", found["groups"])
+        self.assertEqual(self.page(suffix="?q=중단")["counts"]["history"], 1)
+
+    def test_read_cursor_and_authorization_recheck(self):
+        offer = self.offers[0]
+        message = Message.objects.get(offer=offer)
+        RoomReadCursor.objects.create(offer=offer, user=self.buser, last_read_id=message.pk)
+        self.assertEqual(self.page(suffix="?unread=1")["counts"]["active"], 0)
+        offer.share_consented_at = None
+        offer.save(update_fields=["share_consented_at"])
+        self.assertEqual(self.page()["counts"]["active"], 0)
+        self.assertEqual(
+            self.business_client.get(f"/api/business/offers/{offer.pk}/").status_code, 404
+        )
+        self.assertEqual(
+            self.business_client.get(
+                "/api/business/workspace/", {"thread": f"offer:{offer.pk}"}
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.creator_client.get("/api/matching/workspace/").json()["counts"]["active"], 1
+        )
+
+    def test_incremental_room_omits_context_and_catches_up_without_gaps(self):
+        offer = self.offers[0]
+        partial = self.business_client.get(f"/api/business/offers/{offer.pk}/room/?include_context=0").json()
+        self.assertIsNone(partial["offer"])
+        self.assertNotIn("briefs", partial["room"])
+        first = Message.objects.get(offer=offer).pk
+        Message.objects.bulk_create(
+            [
+                Message(offer=offer, author=self.cuser, side="creator", text="증분")
+                for _ in range(450)
+            ]
+        )
+        cursor, received = first, []
+        for _ in range(3):
+            data = self.business_client.get(
+                f"/api/business/offers/{offer.pk}/room/", {"after": cursor, "include_context": "0"}
+            ).json()["room"]
+            self.assertNotIn("briefs", data)
+            self.assertNotIn("submissions", data)
+            self.assertNotIn("publication", data)
+            received.extend(row["id"] for row in data["messages"])
+            cursor = data["last_id"]
+            if not data["has_newer"]:
+                break
+        self.assertEqual(len(received), 450)
+        self.assertEqual(len(set(received)), 450)
+        self.assertIn(
+            "submissions",
+            self.business_client.get(f"/api/business/offers/{offer.pk}/room/").json()["room"],
+        )

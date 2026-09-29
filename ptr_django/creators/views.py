@@ -12,7 +12,7 @@ from django.conf import settings
 from django.contrib.auth import logout
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import HttpResponseRedirect
 from django.middleware.csrf import get_token
 from django.urls import path
 from django.utils import timezone
@@ -23,6 +23,7 @@ from django.views.decorators.http import require_GET, require_POST
 from accounts import kakao
 from accounts import views as accounts
 from config.analytics import capture_event, current_analytics_id
+from config.performance import JsonResponse
 from config.surfaces import host_matches_surface
 
 from . import google
@@ -351,6 +352,7 @@ def serialize_channel(channel):
         "metadata": channel.metadata,
         "metadata_at": channel.metadata_at,
         "last_synced_at": channel.last_synced_at,
+        **({"eligible_for_pitch": channel._eligible_for_pitch} if hasattr(channel, "_eligible_for_pitch") else {}),
         "has_offers": getattr(channel, "_has_offers", None)
         if getattr(channel, "_has_offers", None) is not None
         else channel.match_offers.exists(),
@@ -360,14 +362,19 @@ def serialize_channel(channel):
 @influencer_api()
 @require_GET
 def channels(request):
-    from matching.models import MatchOffer
+    from matching.models import CollaborationProfile, MatchOffer
 
     return JsonResponse(
         {
             "channels": [
                 serialize_channel(c)
                 for c in Channel.objects.filter(user=request.user).annotate(
-                    _has_offers=Exists(MatchOffer.objects.filter(channel_id=OuterRef("pk")))
+                    _has_offers=Exists(MatchOffer.objects.filter(channel_id=OuterRef("pk"))),
+                    _eligible_for_pitch=Exists(CollaborationProfile.objects.filter(
+                        channel_id=OuterRef("pk"), channel__status="CONNECTED",
+                        channel__user__is_active=True, onboarded_at__isnull=False,
+                        consented_at__isnull=False, prices__isnull=False,
+                    )),
                 ).order_by("created_at")
             ]
         }
@@ -387,11 +394,21 @@ def dashboard(request, channel_id):
     require_verified_creator(request.user)
     channel = Channel.objects.get(pk=channel_id, user=request.user)
     period = period_from(request)
+    section = request.GET.get("section", "")
+    sections = {
+        "overview": ["summary", "previous_summary", "daily", "top_videos", "content", "traffic"],
+        "audience": ["summary", "demographics", "countries", "devices"],
+    }
+    if section and section not in sections:
+        raise ValueError
+    snapshots = channel.snapshots.filter(
+        period=period, collected_at__gt=timezone.now() - timedelta(days=30)
+    )
+    if section:
+        snapshots = snapshots.filter(report__in=sections[section])
     reports = {
         s.report: {**s.payload, "collected_at": s.collected_at}
-        for s in channel.snapshots.filter(
-            period=period, collected_at__gt=timezone.now() - timedelta(days=30)
-        )
+        for s in snapshots
     }
     previous = reports.pop("previous_summary", None)
     summary = reports.get("summary")
@@ -406,11 +423,21 @@ def dashboard(request, channel_id):
             "end": previous["requested_end"],
             "row": previous["rows"][0],
         }
+    if section == "overview" and "top_videos" in reports:
+        reports["top_videos"]["rows"] = reports["top_videos"]["rows"][:5]
     return JsonResponse(
         {
             "channel": serialize_channel(channel),
             "period": period,
+            **({"section": section} if section else {}),
             "reports": reports,
+            **({"top_videos": [
+                {"youtube_id": video.youtube_id, "collected_at": video.fetched_at.isoformat(), **video.metadata}
+                for video in channel.videos.filter(
+                    youtube_id__in=[str(row.get("video", "")) for row in reports.get("top_videos", {}).get("rows", [])[:5]],
+                    fetched_at__gt=timezone.now() - timedelta(days=30),
+                )
+            ]} if section == "overview" else {}),
         }
     )
 

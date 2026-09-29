@@ -7,7 +7,7 @@ function environment(t) {
   doc.visibilityState = "visible";
   globalThis.document = doc;
   globalThis.window = globalThis;
-  t.mock.timers.enable({ apis: ["setInterval"] });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
 
   return doc;
 }
@@ -18,7 +18,7 @@ test("background refresh pauses while hidden and resumes immediately when visibl
   const stop = startWorkspaceRefresh(async () => { calls++; });
   t.after(() => { stop(); delete globalThis.document; delete globalThis.window; });
   t.mock.timers.tick(30000);
-  await Promise.resolve();
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls, 1);
   doc.visibilityState = "hidden";
   doc.dispatchEvent(new Event("visibilitychange"));
@@ -46,7 +46,7 @@ test("slow refreshes never overlap and cleanup aborts the in-flight request", as
   t.after(() => { delete globalThis.document; delete globalThis.window; });
   assert.equal(signal.aborted, true);
   complete();
-  await Promise.resolve();
+  await new Promise(resolve => setImmediate(resolve));
   doc.dispatchEvent(new Event("visibilitychange"));
   t.mock.timers.tick(30000);
   assert.equal(calls, 1);
@@ -58,7 +58,7 @@ test("failed refreshes retry without dropping existing content or leaking reject
   const stop = startWorkspaceRefresh(async () => { calls++; throw new Error("offline"); });
   t.after(() => { stop(); delete globalThis.document; delete globalThis.window; });
   t.mock.timers.tick(30000);
-  await Promise.resolve();
+  await new Promise(resolve => setImmediate(resolve));
   t.mock.timers.tick(30000);
   assert.equal(calls, 2);
 });

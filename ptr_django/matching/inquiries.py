@@ -8,12 +8,13 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.http import content_disposition_header
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
+from config.performance import JsonResponse
 from creators.models import Channel, CreatorProfile
 from creators.views import body
 
@@ -43,10 +44,23 @@ def active_q():
     )
 
 
-def visible(user, side):
-    query = InquiryThread.objects.select_related(
+def visible(user, side, *, summary=False):
+    relations = ("advertiser__linked_business", "advertiser__logo", "channel") if summary else (
         "advertiser__linked_business__user", "advertiser__logo", "channel__user", "offer"
-    ).defer("advertiser__logo__content")
+    )
+    query = InquiryThread.objects.select_related(*relations)
+    if summary:
+        query = query.only(
+            "id", "advertiser_id", "channel_id", "offer_id", "ppl_type", "reference_price",
+            "status", "replied_at", "expires_at", "updated_at",
+            "advertiser__id", "advertiser__name", "advertiser__website",
+            "advertiser__logo__id", "advertiser__logo__version",
+            "advertiser__linked_business_id", "advertiser__linked_business__id",
+            "advertiser__linked_business__user_id", "channel__id", "channel__youtube_id",
+            "channel__metadata",
+        )
+    else:
+        query = query.defer("advertiser__logo__content")
     return query.filter(
         **{"advertiser__linked_business__user" if side == "business" else "channel__user": user}
     )
@@ -201,7 +215,7 @@ def list_view(side):
             .values("n")
         )
         query = (
-            visible(request.user, side)
+            visible(request.user, side, summary=True)
             .exclude(status="LINKED")
             .annotate(
                 _last_text=Subquery(latest.values("text")[:1]),

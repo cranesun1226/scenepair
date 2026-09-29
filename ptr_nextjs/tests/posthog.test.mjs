@@ -12,6 +12,14 @@ import {
   stripPostHogQuery,
 } from "../src/lib/posthog.ts";
 
+test("성능 이벤트는 식별자·URL·입력을 버리고 수치와 고정 화면 분류만 보낸다", () => {
+  const event = sanitizePostHogEvent({ event: "web_vital", properties: { distinct_id: "private-user", $session_id: "private-session", $current_url: "/?thread=private", channel_id: "private-channel", input: "private-message", metric: "LCP", value: 123, device: "mobile" } });
+  assert.deepEqual(event.properties, { distinct_id: "porturun.performance", $process_person_profile: false, metric: "LCP", value: 123, device: "mobile" });
+  assert.doesNotMatch(JSON.stringify(event), /private/);
+  const canary = sanitizePostHogEvent({ event: "console_panel_ready", properties: { panel: "private-channel", surface: "private-user", phase: "private-input", device: "private-device", metric: "private-message", value: Number.NaN, duration_ms: Infinity } });
+  assert.deepEqual(canary.properties, { distinct_id: "porturun.performance", $process_person_profile: false });
+});
+
 test("URL 쿼리를 흔적만 남기고 지운다", () => {
   assert.equal(
     stripPostHogQuery("https://app.example.com/connect/?code=secret&next=/"),
@@ -73,8 +81,9 @@ test("클라이언트와 리라이트가 같은 프록시 경로를 쓴다", () 
 
 test("PostHog 초기화가 수집을 항상 활성화한다", () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-  const instrumentation = readFileSync(join(root, "src/instrumentation-client.ts"), "utf8");
-  assert.ok(instrumentation.includes("loaded: (client) => client.opt_in_capturing()"));
+  const client = readFileSync(join(root, "src/lib/analytics-client.ts"), "utf8");
+  assert.match(client, /loaded\.opt_in_capturing\(\)/);
+  assert.match(client, /import\("posthog-js"\)/);
 });
 
 test("클라이언트 옵션은 키가 없으면 null, 있으면 수집·예외·프록시를 고정한다", () => {
@@ -116,8 +125,8 @@ test("식별·리셋 전이를 상태 조합대로 정한다", () => {
 test("탐색 링크·행동 이벤트는 고정 분류만 보낸다", () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const source = readFileSync(join(root, "src/lib/directory-analytics.ts"), "utf8");
-  assert.match(source, /posthog\.capture\("directory_external_opened", \{ target_type: targetType \}\)/);
-  assert.match(source, /posthog\.capture\("directory_action_started", \{ action \}\)/);
+  assert.match(source, /capture\("directory_external_opened", \{ target_type: targetType \}\)/);
+  assert.match(source, /capture\("directory_action_started", \{ action \}\)/);
   assert.match(source, /targetType: "creator" \| "business"/);
   assert.match(source, /action: "propose" \| "apply" \| "pitch"/);
 });
