@@ -10,6 +10,7 @@ from django.db.models import (
     Case,
     Count,
     F,
+    FilteredRelation,
     FloatField,
     OuterRef,
     Q,
@@ -26,7 +27,7 @@ from django.utils import timezone
 
 from billing.access import access_data, access_map, mask_metrics
 from billing.limits import check_search_limit
-from creators.models import DiscoveryAudience, DiscoveryMetric
+from creators.models import DiscoveryAudience
 
 from .audience import (
     ADULT_AGES,
@@ -105,24 +106,25 @@ def build_prices(user, query, channel_ids=None):
         inquiries = InquiryThread.objects.filter(active_q(), advertiser__linked_business__user=user).values("channel_id")
         prices = prices.exclude(profile__channel_id__in=offers).exclude(profile__channel_id__in=inquiries)
     fresh = timezone.now() - timedelta(days=30)
-    metrics = DiscoveryMetric.objects.filter(
-        channel_id=OuterRef("profile__channel_id"), content_type=OuterRef("_content_type"),
-        generation=OuterRef("profile__channel__data_generation"), collected_at__gt=fresh,
-        sample_count__gt=0,
-        channel__status="CONNECTED", channel__collaboration__consented_at__isnull=False,
-        channel__collaboration__analytics_consent_version=current_consent_version(),
-        channel__collaboration__analytics_consented_at__isnull=False,
-    )
-    prices = prices.annotate(
-        _content_type=Case(When(ppl_type="SHORTS", then=Value("SHORTS")), default=Value("VIDEO_ON_DEMAND")),
-    ).annotate(
-        _metric_id=Subquery(metrics.values("pk")[:1]),
-        _view_sum=Subquery(metrics.values("view_sum")[:1]),
-        _sample_count=Subquery(metrics.values("sample_count")[:1]),
-        _collected_at=Subquery(metrics.values("collected_at")[:1]),
-    )
     allowed = Q(profile__channel__status="CONNECTED", profile__consented_at__isnull=False,
         profile__analytics_consent_version=current_consent_version(), profile__analytics_consented_at__isnull=False)
+    prices = prices.annotate(
+        _content_type=Case(When(ppl_type="SHORTS", then=Value("SHORTS")), default=Value("VIDEO_ON_DEMAND")),
+        # (채널, 콘텐츠 유형) 유일성을 사용해 최신 지표를 한 번만 연결한다.
+        # 각 지표와 타깃 수식에 같은 상관 서브쿼리를 반복 삽입하지 않는다.
+    ).annotate(
+        _metric_row=FilteredRelation("profile__channel__discovery_metrics", condition=Q(
+            profile__channel__discovery_metrics__content_type=F("_content_type"),
+            profile__channel__discovery_metrics__generation=F("profile__channel__data_generation"),
+            profile__channel__discovery_metrics__collected_at__gt=fresh,
+            profile__channel__discovery_metrics__sample_count__gt=0,
+        )),
+    ).annotate(
+        _metric_id=Case(When(allowed, then=F("_metric_row__pk"))),
+        _view_sum=Case(When(allowed, then=F("_metric_row__view_sum"))),
+        _sample_count=Case(When(allowed, then=F("_metric_row__sample_count"))),
+        _collected_at=Case(When(allowed, then=F("_metric_row__collected_at"))),
+    )
     prices = prices.annotate(_cpv=Case(
         When(allowed & Q(_view_sum__gt=0), then=F("amount") * 1.0 * F("_sample_count") / F("_view_sum")),
         default=None, output_field=FloatField(),
@@ -147,8 +149,9 @@ def build_prices(user, query, channel_ids=None):
     ) if target else Value(None, output_field=FloatField()))
     # 요청한 셀이 빠진 경우는 미제공이다. 명시적인 0% 행과 구분한다.
     if target:
-        ready = metrics.filter(audience_available=True, audience_at__gt=fresh)
-        prices = prices.annotate(_audience_ready=Subquery(ready.values("pk")[:1])).annotate(
+        prices = prices.annotate(_audience_ready=Case(When(
+            allowed & Q(_metric_row__audience_available=True, _metric_row__audience_at__gt=fresh), then=F("_metric_row__pk")
+        ))).annotate(
             _target_share=Case(When(_audience_ready__isnull=False, then=F("_target_share")), default=None, output_field=FloatField())
         )
     prices = prices.annotate(_target_cpv=Case(

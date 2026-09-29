@@ -16,6 +16,10 @@ from .models import (
 @transaction.atomic
 def ensure_business_advertiser(business):
     """승인 계정의 공개 프로필. 조사 기업의 계정 소유권은 자동 추정하지 않는다."""
+    entry = CompanyDirectoryEntry.objects.filter(linked_business=business).first()
+    if entry:
+        return entry
+    # 기존 항목 조회는 GET에서도 사용한다. 최초 생성만 계정별로 직렬화한다.
     business = BusinessAccount.objects.select_for_update().get(pk=business.pk)
     entry = CompanyDirectoryEntry.objects.filter(linked_business=business).first()
     if entry:

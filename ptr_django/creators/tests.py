@@ -851,6 +851,47 @@ class CreatorTests(TestCase):
         self.assertNotIn("synthetic-access", result.content.decode())
         self.assertNotIn("grant", result.json()["channel"])
 
+    def test_dashboard_sections_are_bounded_and_keep_legacy_response(self):
+        channel = self.connect()
+        self.client.force_login(self.user)
+        from .models import MetricSnapshot, Video
+        for report in ["summary", "daily", "top_videos", "demographics", "devices"]:
+            MetricSnapshot.objects.update_or_create(channel=channel, period=28, report=report, defaults={"collected_at": timezone.now(), "payload": {"status": "AVAILABLE", "rows": [{"video": f"video-{i}"} for i in range(10)]}})
+        Video.objects.bulk_create([Video(channel=channel, youtube_id=f"video-{i}", fetched_at=timezone.now(), metadata={"title": "제목"}) for i in range(10)])
+        legacy = self.client.get(f"/api/channels/{channel.pk}/dashboard/").json()
+        self.assertIn("demographics", legacy["reports"])
+        overview = self.client.get(f"/api/channels/{channel.pk}/dashboard/?section=overview").json()
+        self.assertNotIn("demographics", overview["reports"])
+        self.assertEqual(len(overview["reports"]["top_videos"]["rows"]), 5)
+        self.assertEqual(len(overview["top_videos"]), 5)
+        audience = self.client.get(f"/api/channels/{channel.pk}/dashboard/?section=audience").json()
+        self.assertNotIn("top_videos", audience["reports"])
+        self.assertNotIn("top_videos", audience)
+        self.assertEqual(self.client.get(f"/api/channels/{channel.pk}/dashboard/?section=invalid").status_code, 400)
+
+    def test_owned_channel_eligibility_is_computed_together(self):
+        from matching.models import CollaborationPrice, CollaborationProfile
+
+        channel = self.connect()
+        self.client.force_login(self.user)
+        profile = CollaborationProfile.objects.create(channel=channel, consented_at=timezone.now())
+        price = CollaborationPrice.objects.create(profile=profile, ppl_type="PLANNED", amount=500000)
+        CollaborationProfile.objects.filter(pk=profile.pk).update(onboarded_at=None)
+
+        def eligible():
+            return self.client.get("/api/channels/").json()["channels"][0]["eligible_for_pitch"]
+        self.assertFalse(eligible())
+        profile.onboarded_at = timezone.now()
+        profile.save()
+        self.assertTrue(eligible())
+        profile.consented_at = None
+        profile.save()
+        self.assertFalse(eligible())
+        profile.consented_at = timezone.now()
+        profile.save()
+        price.delete()
+        self.assertFalse(eligible())
+
     def test_sync_status_exposes_server_retry_time(self):
         channel = self.connect()
         channel.last_requested_at = timezone.now()

@@ -1,4 +1,4 @@
-import posthog from "posthog-js";
+import { capture } from "./analytics-client";
 
 export type ChannelEventProperties = {
   channel_section_viewed: {
@@ -14,5 +14,5 @@ export function channelEvent<Name extends keyof ChannelEventProperties>(
   name: Name,
   properties: ChannelEventProperties[Name],
 ) {
-  if (posthog.__loaded) posthog.capture(name, properties);
+  capture(name, properties);
 }

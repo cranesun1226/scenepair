@@ -20,7 +20,7 @@ test("OAuth 시작 폼은 이중 제출을 막는다", () => {
 });
 
 test("설정은 로그아웃과 회원 탈퇴만 병기한다", () => {
-  const shell = read("src/components/app-shell.tsx");
+  const shell = read("src/components/settings-groups.tsx");
   assert.doesNotMatch(shell, /모든 기기에서 로그아웃/);
   assert.match(shell, /회원 탈퇴/);
   for (const file of ["src/components/creator-app.tsx", "src/components/business-app.tsx"]) {

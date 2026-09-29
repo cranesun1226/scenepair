@@ -1,7 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
-import posthog from "posthog-js";
-
-import { posthogClientOptions } from "./lib/posthog";
+import { startAnalytics } from "./lib/analytics-client";
 import { sentryBaseOptions } from "./lib/sentry";
 
 Sentry.init({
@@ -15,16 +13,4 @@ Sentry.init({
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
 
-// 키가 있으면 PostHog 수집을 항상 활성화한다.
-const posthogOptions = posthogClientOptions({
-  key: process.env.NEXT_PUBLIC_POSTHOG_KEY,
-  uiHost: process.env.NEXT_PUBLIC_POSTHOG_UI_HOST,
-  hostname: typeof window === "undefined" ? undefined : window.location.hostname,
-  secure: typeof window !== "undefined" && window.location.protocol === "https:",
-});
-if (posthogOptions && process.env.NEXT_PUBLIC_POSTHOG_KEY) {
-  posthog.init(process.env.NEXT_PUBLIC_POSTHOG_KEY, {
-    ...posthogOptions,
-    loaded: (client) => client.opt_in_capturing(),
-  });
-}
+startAnalytics();

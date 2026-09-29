@@ -1,6 +1,6 @@
 "use client";
 
-import posthog from "posthog-js";
+import { withAnalytics, setAnalyticsConsent } from "@/lib/analytics-client";
 import { useEffect } from "react";
 
 import { identifyTransition } from "@/lib/posthog";
@@ -25,20 +25,21 @@ function markIdentified(identified: boolean): void {
   }
 }
 
-export function PostHogSync({ analyticsId, surface, role }: {
+export function PostHogSync({ analyticsId, surface, role, analyticsAllowed = false }: {
   analyticsId: string | null;
   surface: "main" | "influencer" | "advertiser";
   role: "creator" | "business" | null;
+  analyticsAllowed?: boolean;
 }) {
   useEffect(() => {
-    if (!posthog.__loaded) return;
+    setAnalyticsConsent(analyticsAllowed && !!analyticsId);
+    withAnalytics(posthog => {
     const id = typeof analyticsId === "string" && analyticsId ? analyticsId : null;
     const transition = identifyTransition(id, wasIdentified(), posthog.get_distinct_id());
     if (transition === "identify" && id) {
       posthog.identify(id, role ? { role } : {}, { initial_surface: surface });
       markIdentified(true);
     } else if (transition === "reset") {
-      // reset() 뒤에도 수집은 항상 활성 상태로 유지한다.
       posthog.reset();
       posthog.opt_in_capturing();
       markIdentified(false);
@@ -50,6 +51,7 @@ export function PostHogSync({ analyticsId, surface, role }: {
         ? { app_version: process.env.NEXT_PUBLIC_SENTRY_RELEASE }
         : {}),
     });
-  }, [analyticsId, surface, role]);
+    });
+  }, [analyticsId, surface, role, analyticsAllowed]);
   return null;
 }
