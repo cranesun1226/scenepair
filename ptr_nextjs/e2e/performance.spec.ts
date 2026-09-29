@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { dirname, join } from "node:path";
 import { businessLogin, businessUrl, creatorLogin, openChat } from "./qa";
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: "ignoreErrors" }); });
 
@@ -179,4 +180,58 @@ test("첫 화면의 모바일 4G·CPU 감속 실험실 지표를 기록한다", 
   const report = { sample: "lab_single_navigation", viewport: info.project.name, cpu_rate: 4, network: "4G", ...result };
   console.log("PERF " + JSON.stringify(report));
   await info.attach("performance-lab.json", { body: JSON.stringify(report, null, 2), contentType: "application/json" });
+});
+
+
+test("데스크톱 반복 탭 이동의 피드백·재사용 표시·INP를 측정한다", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "모바일 첫 진입은 별도 4G 검사로 측정한다");
+  await creatorLogin(page);
+  await navigate(page, "creator", "채널");
+  await expect(page.locator(".metric-grid .metric strong").first()).toBeVisible();
+  await page.getByRole("tab", { name: "시청자", exact: true }).click();
+  await expect(page.locator(".audience-composition strong").first()).toBeVisible();
+  await page.getByRole("tab", { name: "성과", exact: true }).click();
+  await expect(page.locator(".metric-grid .metric strong").first()).toBeVisible();
+  await page.addScriptTag({ path: join(dirname(require.resolve("web-vitals")), "web-vitals.iife.js") });
+  await page.evaluate(() => {
+    const state = { inp_ms: null as number | null, samples: [] as { feedback_ms: number; ready_ms: number }[] };
+    Object.assign(window, { __tabLab: state });
+    (window as unknown as { webVitals: { onINP: (callback: (metric: { value: number }) => void, options: { reportAllChanges: boolean }) => void } }).webVitals.onINP(metric => { state.inp_ms = metric.value; }, { reportAllChanges: true });
+  });
+  const dashboards: string[] = [];
+  page.on("request", request => { if (request.url().includes("/dashboard/")) dashboards.push(request.url()); });
+  const labels = ["시청자", "성과", "시청자", "성과", "시청자", "성과"];
+  for (const [index, label] of labels.entries()) {
+    await page.evaluate(label => {
+      const state = (window as unknown as { __tabLab: { samples: { feedback_ms: number; ready_ms: number }[] } }).__tabLab;
+      const tab = Array.from(document.querySelectorAll<HTMLElement>('[role="tab"]')).find(node => node.textContent?.trim() === label)!;
+      tab.addEventListener("pointerdown", () => {
+        const start = performance.now(); let feedback = 0;
+        const check = () => {
+          const selected = tab.getAttribute("aria-selected") === "true";
+          if (selected && !feedback) feedback = performance.now() - start;
+          const panel = document.getElementById(tab.getAttribute("aria-controls")!);
+          const marker = panel?.querySelector(label === "성과" ? ".metric-grid .metric strong" : ".audience-composition strong");
+          if (selected && marker && marker.getClientRects().length) requestAnimationFrame(() => state.samples.push({ feedback_ms: feedback, ready_ms: performance.now() - start }));
+          else requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      }, { once: true });
+    }, label);
+    await page.getByRole("tab", { name: label, exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __tabLab: { samples: unknown[] } }).__tabLab.samples.length)).toBe(index + 1);
+  }
+  await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" }); document.dispatchEvent(new Event("visibilitychange")); });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __tabLab: { inp_ms: number | null } }).__tabLab.inp_ms)).not.toBeNull();
+  const data = await page.evaluate(() => (window as unknown as { __tabLab: { inp_ms: number; samples: { feedback_ms: number; ready_ms: number }[] } }).__tabLab);
+  expect(data.samples).toHaveLength(6);
+  expect(dashboards).toHaveLength(0);
+  const feedback = Math.max(...data.samples.map(row => row.feedback_ms));
+  const ready = Math.max(...data.samples.map(row => row.ready_ms));
+  expect(feedback).toBeLessThanOrEqual(100);
+  expect(ready).toBeLessThanOrEqual(300);
+  expect(data.inp_ms).toBeLessThanOrEqual(200);
+  const report = { sample: "lab_six_cached_tab_moves", viewport: "desktop", feedback_max_ms: feedback, ready_max_ms: ready, inp_ms: data.inp_ms, dashboard_requests: dashboards.length };
+  console.log("PERF " + JSON.stringify(report));
+  await info.attach("performance-tabs.json", { body: JSON.stringify(report, null, 2), contentType: "application/json" });
 });
