@@ -152,7 +152,7 @@ def posthog_request_filter(request):
     from config.admin_route import is_admin_path
 
     path = request.path
-    if is_admin_path(path) or path.startswith(("/api/health/", "/admin/", "/static/")):
+    if is_admin_path(path) or path.startswith(("/api/health/", "/admin/", "/static/", "/internal/")):
         return False
     return True
 

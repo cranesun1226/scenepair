@@ -73,6 +73,9 @@ class BrandSuggestion(models.Model):
     )
     logo_usage_confirmed = models.BooleanField("로고 공개 사용 조건 확인", default=False)
     fetched_at = models.DateTimeField()
+    company_verified_source = models.URLField("기업 확인 공식 출처", max_length=1000, blank=True)
+    company_verified_excerpt = models.TextField("기업 실체 확인 내용", blank=True)
+    revision = models.PositiveIntegerField(default=0, editable=False)
 
     def clean(self):
         from .bundles import research_url
@@ -113,3 +116,46 @@ class EvidenceContext(models.Model):
                 fields=["candidate", "company"], name="research_one_video_company"
             )
         ]
+
+
+class CollectionJob(models.Model):
+    class Status(models.TextChoices):
+        QUEUED = "QUEUED", "수집 대기"
+        RUNNING = "RUNNING", "수집 중"
+        PARTIAL = "PARTIAL", "부분 완료"
+        COMPLETE = "COMPLETE", "완료"
+        STOPPED = "STOPPED", "중단"
+        FAILED = "FAILED", "실패"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, default="research")
+    options = models.JSONField(default=dict)
+    status = models.CharField(max_length=12, choices=Status, default=Status.QUEUED)
+    # NULL은 비활성. UNIQUE로 전체 수집·보완 작업을 하나만 점유한다.
+    active_key = models.PositiveSmallIntegerField(null=True, unique=True, default=1)
+    lease_token = models.UUIDField(null=True, editable=False)
+    lease_until = models.DateTimeField(null=True)
+    checkpoint = models.JSONField(default=dict)
+    stats = models.JSONField(default=dict)
+    stop_requested = models.BooleanField(default=False)
+    reason = models.CharField(max_length=48, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "광고주 수집 작업"
+        verbose_name_plural = "광고주 수집 작업"
+
+
+class CollectionBatch(models.Model):
+    job = models.ForeignKey(CollectionJob, on_delete=models.CASCADE)
+    key = models.UUIDField()
+    digest = models.CharField(max_length=64)
+    counts = models.JSONField(default=dict)
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["job", "key"], name="research_batch_once")]
+        default_permissions = ("view",)

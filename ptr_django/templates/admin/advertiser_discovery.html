@@ -1,0 +1,33 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/advertiser-discovery.css' %}">{% endblock %}
+{% block content %}
+<p>유료 협찬을 집행한 광고주 기업을 찾습니다. 영상을 확인한 뒤 기업을 연결하고 확정하세요. 기업 공개는 별도입니다.</p>
+{% if error %}<p class="errornote" role="alert">{{ error }}</p>{% endif %}
+<div class="discovery-metrics" aria-label="발굴 현황"><span>수집 영상 <strong>{{ stats.videos }}</strong></span><span>검수 대기 후보 <strong>{{ stats.pending }}</strong></span><span>확정 광고주 기업 <strong>{{ stats.confirmed }}</strong></span><span>공개 기업 <strong>{{ stats.published }}</strong></span></div>
+<section class="discovery-section"><h2>수집</h2>
+{% if can_manage and enabled %}<details><summary>새 수집 시작</summary><form method="post">{% csrf_token %}{{ start_form.as_p }}<button type="submit" name="action" value="start">수집 시작</button></form></details>{% elif not enabled %}<p>수집 기능이 비활성 상태입니다. 등록된 후보는 계속 검수할 수 있습니다.</p>{% endif %}
+{% for job in jobs %}<div class="discovery-job"><span>{{ job.get_status_display }} · {{ job.created_at|date:"m/d H:i" }} · {{ job.stats.videos|default:0 }}개 상세 조회 · 신규 등록 {{ job.stats.created|default:0 }}개 영상 · 검색 {{ job.stats.search_calls|default:0 }}회{% if job.reason %} · {{ job.reason }}{% endif %}{% if job.stop_requested %} · 중단 요청됨{% endif %}</span>
+{% if can_manage %}<form method="post">{% csrf_token %}<input type="hidden" name="job" value="{{ job.pk }}">{% if job.status == 'QUEUED' or job.status == 'RUNNING' %}<button name="action" value="stop"{% if job.stop_requested %} disabled{% endif %}>중단</button>{% elif enabled and job.status != 'COMPLETE' %}<button name="action" value="resume">이어하기</button>{% endif %}</form>{% endif %}</div>{% empty %}<p>아직 시작한 수집 작업이 없습니다.</p>{% endfor %}
+</section>
+<nav class="discovery-tabs" aria-label="검수 목록"><a href="?queue=pending"{% if queue == 'pending' %} aria-current="page"{% endif %}>검수 대기</a><a href="?queue=unknown"{% if queue == 'unknown' %} aria-current="page"{% endif %}>브랜드 미확인</a><a href="?queue=confirmed"{% if queue == 'confirmed' %} aria-current="page"{% endif %}>확정</a><a href="?queue=ignored"{% if queue == 'ignored' %} aria-current="page"{% endif %}>제외</a></nav>
+<div class="discovery-layout">
+<section id="candidate-list" class="discovery-list" aria-label="광고주 후보 목록">
+{% for row in page %}<a class="discovery-candidate" href="?queue={{ queue }}&amp;page={{ page.number }}&amp;candidate={{ row.first }}#review-detail"{% if row.selected %} aria-current="true"{% endif %}><strong>{{ row.brand|default:'브랜드 미확인' }}</strong><span>{% if row.company_name %}{{ row.company_name }}{% elif row.company_proposal %}기업 제안: {{ row.company_proposal }}{% else %}기업 확인 필요{% endif %}</span><span>영상 {{ row.videos }}개 · {{ row.recent|date:'Y-m-d'|default:'게시일 미확인' }}</span>{% if row.missing %}<span class="discovery-missing">확인 필요: {{ row.missing }}</span>{% endif %}</a>{% empty %}<p>이 목록에 후보가 없습니다.</p>{% endfor %}
+<p>{% if page.has_previous %}<a href="?queue={{ queue }}&amp;page={{ page.previous_page_number }}">이전</a>{% endif %} {{ page.number }} / {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?queue={{ queue }}&amp;page={{ page.next_page_number }}">다음</a>{% endif %}</p>
+</section>
+<section id="review-detail" class="discovery-detail" aria-label="선택한 광고주 검수">
+{% if selected %}<a class="discovery-back" href="#candidate-list">후보 목록으로</a><h2>{{ selected.brand|default:'브랜드 미확인' }} · {{ selected.get_status_display }}</h2>
+{% if selected.recheck_required %}<p class="errornote">영상 원문이 변경되거나 만료되었습니다. 다시 확인해 주세요.</p>{% endif %}
+<p>{{ details.video_link }}</p><h3>{{ selected.candidate.title|default:'영상 제목 갱신 필요' }}</h3>{{ details.video_details }}
+<details><summary>공식 기업 자료와 로고 제안</summary>{{ details.sources }}<p>{{ details.sites }}</p>{{ details.logo }}<p>{{ details.logo_source }}</p></details>
+<p>확정에는 유료 광고 관계의 근거, 공식 사이트가 있는 기업 연결, 기업 확인 공식 출처와 확인 내용이 필요합니다. 제품 제공·제휴 링크만 있는 관계는 제외하거나 추가 확인하세요.</p>
+{% if can_manage %}<form method="post">{% csrf_token %}{{ form.non_field_errors }}
+{% for field in form %}{% if field.is_hidden %}{{ field }}{% elif field.name == 'brand' or field.name == 'kind' or field.name == 'company' or field.name == 'new_name' or field.name == 'new_website' or field.name == 'evidence_excerpt' or field.name == 'timestamp_seconds' or field.name == 'company_verified_source' or field.name == 'company_verified_excerpt' or field.name == 'research_website' or field.name == 'review_note' %}<div class="discovery-field">{{ field.errors }}{{ field.label_tag }}{{ field }}</div>{% endif %}{% endfor %}
+<details><summary>제품·문의·법인명·로고 보완 정보</summary>{% for field in form %}{% if field.name == 'product' or field.name == 'legal_name' or field.name == 'business_contact' or field.name == 'company_products' or field.name == 'apply_company_details' or field.name == 'adopt_logo_candidate' or field.name == 'logo_usage_confirmed' %}<div class="discovery-field">{{ field.errors }}{{ field.label_tag }}{{ field }}</div>{% endif %}{% endfor %}</details>
+<div class="discovery-actions"><button type="submit" name="action" value="confirm">확정하고 다음</button><button type="submit" name="action" value="ignore">제외하고 다음</button><button type="submit" name="action" value="pending">확인 필요로 저장</button>{% if enabled %}<button type="submit" name="action" value="enrich">공식 사이트 보완 조사</button>{% endif %}</div></form>
+<details><summary>이 영상의 다른 광고주 추가</summary><form method="post">{% csrf_token %}<label for="new-brand">브랜드명</label><input id="new-brand" name="new_brand" maxlength="120" required><button name="action" value="add_brand">후보 추가</button></form></details>{% endif %}
+{% if related %}<h3>관련 영상·후보</h3><p>같은 브랜드 표기는 탐색을 위한 묶음입니다. 기업·광고 관계는 각각 확인합니다.</p><ul>{% for row in related %}<li><a href="?candidate={{ row.pk }}">{{ row.candidate.title|default:row.candidate.video_id }}</a> · {{ row.get_status_display }}</li>{% endfor %}</ul>{% endif %}
+{% else %}<p>새 수집을 시작하거나 목록에서 후보를 선택하세요.</p>{% endif %}
+</section></div>
+{% endblock %}

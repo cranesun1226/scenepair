@@ -135,6 +135,9 @@ class ResearchTests(TestCase):
             key,
             {
                 "status": "CONFIRMED",
+                "kind": "PAID",
+                "company_verified_source": "https://brand.example/about",
+                "company_verified_excerpt": "공식 회사 정보에서 운영 기업을 확인",
                 "company": self.entry,
                 "brand": "운영자 확인 브랜드",
                 "evidence_excerpt": "영상 09:36 GGPAY 배너를 정상 재생으로 확인",
@@ -258,6 +261,8 @@ class ResearchTests(TestCase):
             {
                 "status": "CONFIRMED",
                 "brand": "새 브랜드",
+                "company_verified_source": "https://new.example/about",
+                "company_verified_excerpt": "공식 사업자 정보를 확인",
                 "evidence_excerpt": "직접 확인한 협찬",
                 "business_contact": "https://new.example/partnership",
                 "company_products": "검수한 제품",
