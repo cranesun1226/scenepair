@@ -28,7 +28,6 @@ from django.db.models import (
 from django.http import (
     HttpResponse,
     HttpResponseNotAllowed,
-    JsonResponse,
     StreamingHttpResponse,
 )
 from django.middleware.csrf import get_token
@@ -46,6 +45,7 @@ from accounts import kakao
 from accounts import views as accounts
 from billing.errors import BillingError
 from config.analytics import capture_event, current_analytics_id
+from config.performance import JsonResponse
 from config.surfaces import host_matches_surface
 from creators import google
 from creators.models import Channel, CreatorProfile, MetricSnapshot

@@ -18,6 +18,8 @@ const QUERY_RE = /\?[^#\s]*/;
 const PAYMENT_PATH_RE = /(api\.tosspayments\.com\/v1\/payments\/)(?!orders\/|confirm(?:[/?\s]|$))[^/?#\s]+/g;
 // `#section` 같은 앵커는 살리고 `#access_token=...` 같은 토큰 프래그먼트만 지운다.
 const FRAGMENT_TOKEN_RE = /#[^#\s]*=[^#\s]*/;
+const OBJECT_PATH_RE = /(?<=\/)(?:[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|\d+)(?=\/|[?\s]|$)/g;
+const performanceRoute = (value: string) => stripQuery(value).replace(OBJECT_PATH_RE, ":id").split("?")[0];
 
 export function stripQuery(value: string): string {
   return value.replace(PAYMENT_PATH_RE, `$1${SENTRY_REDACTED}`).replace(QUERY_RE, `?${SENTRY_REDACTED}`).replace(FRAGMENT_TOKEN_RE, `#${SENTRY_REDACTED}`);
@@ -61,11 +63,22 @@ export function scrubSentryEvent<T extends SentryEvent>(event: T): T {
   if (event.user?.ip_address) delete event.user.ip_address;
   if (typeof event.transaction === "string") event.transaction = stripQuery(event.transaction);
   for (const span of event.spans ?? []) {
-    if (typeof span.description === "string") span.description = stripQuery(span.description);
+    if (span.op?.startsWith("db")) { span.description = "DB query"; span.data = {}; }
+    else if (typeof span.description === "string") span.description = event.type === "transaction" ? performanceRoute(span.description) : stripQuery(span.description);
     for (const key of ["url", "http.url", "url.full", "http.target"]) {
       const spanUrl = (span.data as Record<string, unknown> | undefined)?.[key];
       if (typeof spanUrl === "string" && span.data) (span.data as Record<string, unknown>)[key] = stripQuery(spanUrl);
     }
+  }
+  if (event.type === "transaction") {
+    delete event.user; delete event.breadcrumbs; delete event.extra; delete event.tags;
+    if (event.transaction) event.transaction = performanceRoute(event.transaction);
+    if (event.request) event.request = { url: performanceRoute(event.request.url || ""), method: event.request.method };
+    event.spans = event.spans?.map(span => {
+      return { ...span, data: {} };
+    });
+    const trace = event.contexts?.trace;
+    event.contexts = trace ? { trace: { trace_id: trace.trace_id, span_id: trace.span_id, parent_span_id: trace.parent_span_id, op: trace.op, status: trace.status } } : undefined;
   }
   return event;
 }

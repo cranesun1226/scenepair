@@ -12,7 +12,7 @@ from django.conf import settings
 from django.contrib.auth import logout
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import HttpResponseRedirect
 from django.middleware.csrf import get_token
 from django.urls import path
 from django.utils import timezone
@@ -23,6 +23,7 @@ from django.views.decorators.http import require_GET, require_POST
 from accounts import kakao
 from accounts import views as accounts
 from config.analytics import capture_event, current_analytics_id
+from config.performance import JsonResponse
 from config.surfaces import host_matches_surface
 
 from . import google

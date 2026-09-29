@@ -33,19 +33,21 @@ export async function proxy(request: NextRequest) {
   if (!endpoint || !host) return next();
 
   const apiOrigin = (process.env.API_ORIGIN || "http://127.0.0.1:8100").replace(/\/$/, "");
+  const started = performance.now();
+  const timed = (response: NextResponse) => { response.headers.append("Server-Timing", `auth;dur=${(performance.now() - started).toFixed(2)}`); return response; };
   try {
     const upstream = await fetchUpstreamSession(
       new URL(`${apiOrigin}/api/${endpoint}`), host, request.headers.get("cookie") || "",
     );
-    if (!upstream) return next();
+    if (!upstream) return timed(next());
     headers.set(SESSION_HEADER, encodeSessionHeader(upstream.session));
     const response = NextResponse.next({ request: { headers } });
     for (const line of upstream.setCookies) {
       const parsed = parseSetCookie(line);
       if (parsed) response.cookies.set(parsed.name, parsed.value, parsed.options);
     }
-    return response;
+    return timed(response);
   } catch {
-    return next();
+    return timed(next());
   }
 }
