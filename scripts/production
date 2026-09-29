@@ -270,6 +270,7 @@ deploy() {
     quiesce_legacy_writer
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --check-legacy-empty
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --migrate-stage "$stage" --check-legacy-empty
+    "${release[@]}" run --rm --no-deps django python manage.py business_readiness_check --gate-if-live --record-advertising
     "${release[@]}" up -d --wait --wait-timeout 180 django next gateway
     "${release[@]}" exec -T gateway wget -q -O - http://127.0.0.1:8080/api/health/ | python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status":"ok"}'
 
@@ -322,7 +323,7 @@ rollback() {
     billing_state=$(docker exec "$DEPLOY_PROJECT-$old_slot-django-1" python manage.py advertiser_schema --billing-state)
     [[ "$billing_state" = required || "$billing_state" = empty ]] || { echo '과금 호환 상태를 확인할 수 없습니다.' >&2; exit 1; }
     if [[ "$billing_state" = required ]]; then
-        docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_schema --billing-compatible | grep -qx billing-compatible-v1 || {
+        docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_schema --billing-compatible | grep -qx billing-compatible-v2 || {
             echo '과금 기록이 있어 과금 호환 버전으로만 rollback할 수 있습니다.' >&2; exit 1;
         }
     fi
