@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { guardNavigation } from "./use-unsaved-changes";
 import { pruneSelectionsForTab, type ConsoleRole } from "@/lib/console-nav";
+import { markPanelNavigation } from "@/lib/panel-performance";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -32,8 +33,8 @@ function readParameter(parameter: string, allowed: readonly string[], fallback: 
 
 // 채팅 등 다른 URL 상태를 보존하면서 탭을 새로고침·뒤로가기와 동기화한다.
 // 첫 렌더는 서버와 같은 fallback으로 맞추고 페인트 전에 URL 값으로 확정해 탭 깜빡임을 막는다.
-export function useUrlTab(parameter: string, allowed: readonly string[], fallback: string, options?: { pruneSelections?: ConsoleRole; preserveScroll?: boolean }) {
-  const [value, setValue] = useState(fallback);
+export function useUrlTab(parameter: string, allowed: readonly string[], fallback: string, options?: { pruneSelections?: ConsoleRole; preserveScroll?: boolean; initial?: string }) {
+  const [value, setValue] = useState(options?.initial && allowed.includes(options.initial) ? options.initial : fallback);
   const choices = allowed.join(",");
   useIsomorphicLayoutEffect(() => {
     const sync = () => setValue(readParameter(parameter, choices.split(","), fallback));
@@ -50,6 +51,7 @@ export function useUrlTab(parameter: string, allowed: readonly string[], fallbac
     // 탭이 실제로 바뀔 때만 다른 탭의 선택을 정리한다. 같은 탭 클릭은 손대지 않는다.
     if (changed && options?.pruneSelections) pruneSelectionsForTab(url, options.pruneSelections, next);
     if (changed) {
+      markPanelNavigation(parameter, next);
       window.history.pushState(null, "", url);
       // 선택 정리가 스레드를 지웠을 수 있으므로 패널·메인 구독자에게도 알린다.
       notifyThreadChange();
@@ -65,4 +67,15 @@ export function useUrlTab(parameter: string, allowed: readonly string[], fallbac
     setValue(next);
   }
   return [value, select, replace] as const;
+}
+
+export function useThreadId() {
+  const [threadId, setThreadId] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("thread") || "");
+  useEffect(() => {
+    const sync = () => setThreadId(new URLSearchParams(window.location.search).get("thread") || "");
+    window.addEventListener("popstate", sync);
+    window.addEventListener(THREAD_EVENT, sync);
+    return () => { window.removeEventListener("popstate", sync); window.removeEventListener(THREAD_EVENT, sync); };
+  }, []);
+  return threadId;
 }

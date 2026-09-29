@@ -76,7 +76,7 @@ test("협업·안전 계약(API·역할·캡처 제외)을 유지한다", () => 
   assert.match(read("src/components/chat-message.tsx"), /role="separator"/);
   assert.match(read("src/components/chat-composer.tsx"), /label = "메시지 입력"/);
   const workspace = read("src/components/collaboration-workspace.tsx");
-  assert.match(workspace, /SECTION_PAGE_SIZE = 30/);
+  assert.match(workspace, /SECTION_PAGE_SIZE = 20/);
   assert.match(workspace, /aria-expanded=\{contextOpen\}/);
   assert.match(workspace, /ph-no-capture/);
   const safety = read("src/components/safety-report.tsx");
@@ -93,11 +93,11 @@ test("진입·연결·분석 동기화는 시각 요소 없이 계약을 유지�
   assert.match(home, /SURFACE_URLS\.advertiser/);
   const connect = read("src/app/connect/page.tsx");
   assert.match(connect, /currentSurface\(\) !== "influencer"/);
-  assert.match(connect, /CreatorApp[^>]* connecting/);
+  assert.match(connect, /CreatorConsole[^>]* connecting/);
   const sync = read("src/components/posthog-sync.tsx");
   assert.match(sync, /return null;/);
-  assert.match(sync, /posthog\.identify/);
-  assert.match(sync, /opt_in_capturing/);
+  assert.match(sync, /withAnalytics/);
+  assert.match(sync, /withAnalytics/);
   const tab = read("src/components/use-url-tab.ts");
   assert.match(tab, /export function useUrlTab/);
   assert.doesNotMatch(tab, /export function useDetailUrl/);

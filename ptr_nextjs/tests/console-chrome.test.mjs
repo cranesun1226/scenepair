@@ -61,11 +61,11 @@ test("콘솔 셸은 상단바 없이 패널+메인 2영역으로 둔다", () => 
   const workspace = read("src/components/collaboration-workspace.tsx");
   assert.match(workspace, /export function ChatPanelList/);
   assert.match(workspace, /export function ChatMain/);
-  assert.match(workspace, /export function useThreadId/);
+  assert.match(read("src/components/use-url-tab.ts"), /export function useThreadId/);
   assert.match(workspace, /chat-panel ph-no-capture/);
   assert.match(workspace, /chat-main ph-no-capture/);
   assert.ok(workspace.includes("고정됨"), "고정 섹션이 없다");
-  assert.ok(workspace.includes("@/lib/chat-pins"), "핀 저장 헬퍼 연결이 없다");
+  assert.ok(read("src/components/use-chat-workspace.ts").includes("@/lib/chat-pins"), "핀 저장 헬퍼 연결이 없다");
   for (const file of ["src/components/business-app.tsx", "src/components/creator-app.tsx"]) {
     const source = read(file);
     assert.ok(source.includes("ChatPanelList"), `${file}이 패널을 내리지 않는다`);

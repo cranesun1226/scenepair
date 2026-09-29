@@ -8,7 +8,6 @@ import { CONSOLE_NAV, consoleAllowedKeys, consoleTabMeta, type ConsoleRole } fro
 import { isKeyboardActivation } from "@/lib/focus-origin";
 import { consumeNoticeParam } from "@/lib/url-notice";
 import { MENU_OPEN_EVENT, THREAD_EVENT } from "./use-url-tab";
-import { ConfirmDialog, LegalNotice, SectionHeader } from "./ui";
 import { AnchoredPopover } from "./anchored-popover";
 
 export const APP_TAB_KEYS: Record<ConsoleRole, string[]> = {
@@ -47,6 +46,7 @@ type AppChrome = {
   /** 정체성 아바타 사진 URL. 없으면 이니셜 폴백을 쓴다. */
   avatarUrl?: string;
   busy: boolean;
+  ready?: boolean;
   onLogout: () => void;
   navigation?: { value: string; onChange: (key: string) => void };
 };
@@ -78,7 +78,7 @@ function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTri
       {navigation ? <button ref={firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" onClick={event => { onMenuOpenChange(false); if (isKeyboardActivation(event.detail)) accountButtonRef.current?.focus(); onSelect("settings", event.detail); }}>설정</button> : null}
       <button ref={navigation ? undefined : firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" disabled={chrome.busy} onClick={() => guardNavigation(chrome.onLogout)}>로그아웃</button>
     </div></AnchoredPopover> : null}
-    <button ref={accountButtonRef} type="button" className="console-account-trigger" aria-haspopup="menu" aria-expanded={menuOpen} onClick={event => { onMenuTriggerDetail(event.detail); onMenuOpenChange(!menuOpen); }}>
+    <button ref={accountButtonRef} type="button" className="console-account-trigger" disabled={chrome.ready === false} aria-haspopup="menu" aria-expanded={menuOpen} onClick={event => { onMenuTriggerDetail(event.detail); onMenuOpenChange(!menuOpen); }}>
       <IdentityAvatar className="console-identity-avatar" src={chrome.avatarUrl} name={identity} company={chrome.role === "business"} />
       <span className="console-user-name">{identity}<small>{detail}</small></span>
       <svg className="console-account-chevron" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 5-5 5 5" /></svg>
@@ -127,6 +127,8 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
   children: ReactNode;
 }) {
   useGuardedHistory();
+  const [interactive, setInteractive] = useState(false);
+  useEffect(() => { setInteractive(true); }, []);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -294,7 +296,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
           <h2 className="visually-hidden">{section.label}</h2>
           {section.items.map((item, itemIndex) => {
             const active = navigation.value === item.key;
-            return <button key={item.key} ref={section.id === "collab" && itemIndex === 0 ? firstNavButtonRef : undefined} type="button" className="console-nav-item" aria-current={active ? "page" : undefined} onClick={event => select(item.key, event.detail)}>
+            return <button key={item.key} ref={section.id === "collab" && itemIndex === 0 ? firstNavButtonRef : undefined} type="button" disabled={!interactive || chrome.ready === false} className="console-nav-item" aria-current={active ? "page" : undefined} onClick={event => select(item.key, event.detail)}>
               <NavIcon tabKey={item.key} />
               <span>{item.label}</span>
             </button>;
@@ -302,13 +304,13 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
         </div>)}
       </nav> : null}
       {panel ? <div className="console-panel-scroll">{panel}</div> : null}
-      <AccountMenu chrome={chrome} navigation={navigation} menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} onMenuTriggerDetail={detail => { menuViaKeyboard.current = isKeyboardActivation(detail); }} accountRef={accountRef} accountMenuRef={accountMenuRef} accountButtonRef={accountButtonRef} firstMenuItemRef={firstMenuItemRef} onSelect={select} />
+      <AccountMenu chrome={interactive ? chrome : { ...chrome, ready: false }} navigation={navigation} menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} onMenuTriggerDetail={detail => { menuViaKeyboard.current = isKeyboardActivation(detail); }} accountRef={accountRef} accountMenuRef={accountMenuRef} accountButtonRef={accountButtonRef} firstMenuItemRef={firstMenuItemRef} onSelect={select} />
     </aside>
     {sidebarOpen ? <button ref={scrimRef} type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(false); }} /> : null}
     <main id="main" className="console-main" inert={sidebarOpen}>
       <h1 className="visually-hidden">Porturun {ROLE_LABEL[chrome.role]} 콘솔</h1>
       {mobileHeader === undefined ? <div className="console-mininav">
-        <button type="button" ref={menuButtonRef} className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(true); }}>
+        <button type="button" disabled={!interactive} ref={menuButtonRef} className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(true); }}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" /></svg>
         </button>
         {meta ? <span className="console-mininav-title">{meta.label}</span> : null}
@@ -323,24 +325,3 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
 }
 
 /** 계정 요약, 알림과 계정 관리를 같은 순서로 제공한다. */
-export function SettingsGroups({ side, contact, userName, busy, onToggleEmail, onLogout, onWithdraw }: {
-  side: "business" | "creator"; csrf: string; contact: { email: string; email_verified: boolean; email_enabled: boolean }; userName: string; busy: boolean;
-  onToggleEmail: (enabled: boolean) => void; onLogout: () => void; onWithdraw: () => void;
-}) {
-  const [leaving, setLeaving] = useState(false);
-  const creator = side === "creator";
-  return <div className="settings-groups"><SectionHeader title="설정" />
-    <section className="settings-group"><h3>계정</h3><div><strong>{userName}</strong><p className="small-muted">{creator ? "카카오 계정" : "이메일 계정"}으로 로그인 중입니다.</p></div></section>
-    <section className="settings-group"><h3>알림</h3><div>
-      {contact.email_verified && contact.email ? <div className="switch-field">
-        <button type="button" role="switch" aria-checked={contact.email_enabled} aria-label="이메일 알림" disabled={busy} className={contact.email_enabled ? "switch active" : "switch"} onClick={() => onToggleEmail(!contact.email_enabled)}><span className="switch-knob" aria-hidden="true" /></button>
-        <span className="switch-text">진행 안내를 {creator ? "카카오 계정 이메일로도 받기" : "이메일로도 받기"}<small>{contact.email}</small><small role="status">{busy ? "변경 처리 중…" : contact.email_enabled ? "이메일 알림 켜짐" : "이메일 알림 꺼짐"}</small></span>
-      </div> : <p className="small-muted">{creator ? "카카오 계정에 확인된 이메일이 없어" : "확인된 이메일이 없어"} 이메일 알림을 사용할 수 없습니다. 진행 안내는 채팅에서 확인할 수 있습니다.</p>}
-    </div></section>
-    <section className="settings-group"><h3>계정 관리</h3><div>
-      <div className="form-actions"><button className="button quiet" disabled={busy} onClick={() => guardNavigation(onLogout)}>로그아웃</button><button className="button danger" disabled={busy} onClick={() => setLeaving(true)}>회원 탈퇴</button></div>
-      <ConfirmDialog open={leaving} danger busy={busy} title="탈퇴할까요?" description="탈퇴는 즉시 확정됩니다. 연락처·알림·연결 정보는 바로 삭제되고, 제안·거래 기록은 5년간 보관됩니다. 진행 중인 협업은 정산을 마친 뒤 탈퇴할 수 있습니다." confirmLabel="탈퇴하기" onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); onWithdraw(); }} />
-      <LegalNotice />
-    </div></section>
-  </div>;
-}

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { usePanelPerformance } from "./use-panel-performance";
 import { number, timestamp } from "@/lib/creator-api";
 import { walletApi, type CreditWallet, type QuoteSelection } from "@/lib/credits";
 import { matchingApi, type BusinessCreator, type ChannelAccess, type CreatorPrice } from "@/lib/matching-api";
@@ -34,11 +35,16 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
   const countRef = useRef<HTMLParagraphElement>(null);
   const pageTurn = useRef(false);
   const target = !!filters.ages.length || filters.gender !== "all";
-  const params = discoveryParams(filters, "business");
+  const numericKey = JSON.stringify({ min: filters.min, max: filters.max, ranges: filters.ranges });
+  const [numbers, setNumbers] = useState(numericKey);
+  useEffect(() => { const timer = setTimeout(() => setNumbers(numericKey), 300); return () => clearTimeout(timer); }, [numericKey]);
+  const waiting = numbers !== numericKey;
+  const params = discoveryParams({ ...filters, ...JSON.parse(numbers) }, "business");
   const legacy = typeof window === "undefined" ? "" : new URLSearchParams(location.search).get("creator");
   if (legacy) params.set("channel_id", legacy.split(":")[0]);
   const query = params.toString();
-  const quoteFilters = Object.fromEntries([...new Set([...params.keys()])].filter(key => !["limit", "offset"].includes(key)).map(key => [key, params.getAll(key)]));
+  const quoteParams = discoveryParams(filters, "business");
+  const quoteFilters = Object.fromEntries([...new Set([...quoteParams.keys()])].filter(key => !["limit", "offset"].includes(key)).map(key => [key, quoteParams.getAll(key)]));
   const selectionKey = JSON.stringify(quoteFilters);
   const previousKey = useRef(selectionKey);
   const restored = useRef(false);
@@ -65,7 +71,8 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [query, retry]);
-  useDiscoveryPosition(loading, setExpanded);
+  useDiscoveryPosition(loading || waiting, setExpanded);
+  usePanelPerformance("advertiser", "discovery", !loading && !waiting && !error);
   useEffect(() => {
     const expiries = rows.filter(r => r.access?.state === "ACTIVE" && r.access.expires_at).map(r => Date.parse(r.access!.expires_at!));
     if (!expiries.length) return;
@@ -90,14 +97,14 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
   function toggle(id: string, checked: boolean) { setSelected(values => checked ? [...new Set([...values, id])] : values.filter(value => value !== id)); }
   return <section ref={sectionRef} className="creator-market discovery" aria-label="탐색">
     <SectionHeader title="인플루언서 탐색" />
-    {wallet?.enabled ? <div className="credit-selection-tools ph-no-capture"><span>잔액 <strong>{number(wallet.balance)}크레딧</strong></span><a href="/?tab=credits">충전·내역</a><button className="button quiet" disabled={loading || !!error || !rows.length} onClick={() => setSelected([...new Set([...selected, ...rows.map(r => r.channel_id)])])}>현재 페이지 선택</button><button className="button quiet" disabled={!selected.length || loading || !wallet.writes_enabled} onClick={() => requestUnlock("selected", selected)}>선택 {selected.length}개 해제</button><button className="button quiet" disabled={loading || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("top10")}>상위 10개</button><button className="button quiet" disabled={loading || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("top100")}>상위 100개</button><button className="button quiet" disabled={loading || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("all")}>검색 결과 전체</button>{selected.length ? <button className="button quiet" onClick={() => setSelected([])}>선택 해제</button> : null}</div> : null}
+    {wallet?.enabled ? <div className="credit-selection-tools ph-no-capture"><span>잔액 <strong>{number(wallet.balance)}크레딧</strong></span><a href="/?tab=credits">충전·내역</a><button className="button quiet" disabled={loading || waiting || !!error || !rows.length} onClick={() => setSelected([...new Set([...selected, ...rows.map(r => r.channel_id)])])}>현재 페이지 선택</button><button className="button quiet" disabled={!selected.length || loading || waiting || !wallet.writes_enabled} onClick={() => requestUnlock("selected", selected)}>선택 {selected.length}개 해제</button><button className="button quiet" disabled={loading || waiting || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("top10")}>상위 10개</button><button className="button quiet" disabled={loading || waiting || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("top100")}>상위 100개</button><button className="button quiet" disabled={loading || waiting || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("all")}>검색 결과 전체</button>{selected.length ? <button className="button quiet" onClick={() => setSelected([])}>선택 해제</button> : null}</div> : null}
     <form className="discovery-toolbar" role="search" aria-label="검색 조건" onSubmit={e => { e.preventDefault(); update({ keyword }); }}>
       <div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">검색</span><input maxLength={120} value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="채널명 검색" /></label><button className="button quiet">검색</button></div>
       <Select id="discovery-ordering" label="정렬" hideLabel value={filters.ordering} onChange={ordering => update({ ordering })} options={ORDERINGS.filter(item => (target || !item.value.startsWith("target_")) && (wallet?.enabled || item.value !== "target_cpv_desc"))} />
       <button className="button quiet filter-toggle" type="button" aria-expanded={filtersOpen} aria-controls="discovery-filter-panel" onClick={() => setFiltersOpen(v => !v)}><span className="disclosure-label">필터</span><DisclosureCaret /></button>
     </form>
     {filtersOpen ? <div id="discovery-filter-panel" className="discovery-filter-panel"><div className="discovery-filter-body">
-      <FeeRangePicker label="광고비" value={{ min: filters.min, max: filters.max }} resetLabel="전체" onChange={range => update(range)} />
+      <FeeRangePicker label="광고비" live value={{ min: filters.min, max: filters.max }} resetLabel="전체" onChange={range => update(range)} />
       {analytics ? <div className="discovery-target"><span className="chip-label">타깃 연령 · 18세 이상</span><Chips label="목표 연령" options={AUDIENCE_AGE_OPTIONS} values={filters.ages} onChange={ages => updateTarget(ages, filters.gender)} /><Select id="discovery-target-gender" label="목표 성별" value={filters.gender} onChange={gender => updateTarget(filters.ages, gender)} options={[{ value: "all", label: "전체" }, { value: "female", label: "여성" }, { value: "male", label: "남성" }]} /></div> : null}
       {wallet?.enabled ? <div className="discovery-numeric-filters">{[["cpv", "CPV · 원"], ["target_cpv", "타깃 CPV · 원"], ["target_share", "타깃 비중 · %"], ["subscriber", "구독자 · 명"]].map(([prefix, label]) => <fieldset key={prefix}><legend>{label}</legend>{["min", "max"].map(edge => <label key={edge}><span>{edge === "min" ? "최소" : "최대"}</span><input type="number" min={0} max={prefix === "target_share" ? 100 : undefined} step={prefix === "subscriber" ? 1 : "any"} value={filters.ranges?.[`${prefix}_${edge}`] || ""} disabled={prefix.startsWith("target_") && !target} onChange={e => update({ ranges: { ...filters.ranges, [`${prefix}_${edge}`]: e.target.value } })} /></label>)}</fieldset>)}</div> : null}
       <label className="consent"><input className="check" type="checkbox" checked={filters.hideContacted} onChange={e => update({ hideContacted: e.target.checked })} /><span>진행 중 제외</span></label>
@@ -106,7 +113,7 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
     <DiscoveryFilterSummary filters={filters} onReset={reset} />
     <div className="discovery-list-heading"><p className="discovery-count" ref={countRef} tabIndex={-1}>채널 {loading && !rows.length ? "—" : number(total)}개{loading ? <span className="sr-only" role="status"> · 불러오는 중…</span> : null}</p><span className="metric-definition">CPV <InfoTip label="CPV 정의">확정가 ÷ 같은 콘텐츠 유형의 최근 공개 영상 최대 50개 평균 누적 조회수. 쇼츠와 일반 영상을 섞지 않습니다.</InfoTip>{analytics ? <>타깃 CPV <InfoTip label="타깃 CPV 정의">평균 조회수에 같은 영상 표본의 최근 90일 로그인 시청자 비중을 반영한 비교용 추정치입니다. 구독자 연령 분포나 보장된 광고 성과가 아닙니다. 성별만 선택하면 성인 전체 연령을 대상으로 합니다.</InfoTip></> : null}</span></div>
     {error ? <p className="notice" role="alert">{error} <button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button></p> : null}
-    <div className="discovery-list" aria-label="협업 가능 인플루언서 목록" role="group" aria-busy={loading}>
+    <div className="discovery-list" aria-label="협업 가능 인플루언서 목록" role="group" aria-busy={loading || waiting}>
       {loading && !rows.length && !error ? <CreatorPlaceholderRows /> : null}
       {rows.map(row => {
         const locked = row.access?.state === "LOCKED" || row.access?.state === "EXPIRED";
@@ -119,13 +126,13 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
           <div className="discovery-row-main">{wallet?.enabled ? <label className="credit-row-select"><input className="check" type="checkbox" checked={selected.includes(row.channel_id)} onChange={e => toggle(row.channel_id, e.target.checked)} /><span className="sr-only">{row.title} 선택</span></label> : null}<DiscoveryIdentity name={row.title} image={row.thumbnail} href={youtubeChannelUrl(row.youtube_id)} subtitle={<>구독자 <span className="discovery-subscriber-count">{row.subscriber_count == null ? "비공개" : `${number(row.subscriber_count)}명`}</span></>} /><p className="discovery-description">평균 조회 {locked ? "해제 후 확인" : row.avg_views == null ? "미제공" : `${number(row.avg_views)}회`}{row.sample_count != null ? ` · 표본 ${row.sample_count}개` : ""}</p></div>
           <div className="discovery-price"><span className="discovery-type">{row.ppl_type_label || PPL_TYPES.find(p => p.value === code)?.label || "보수 협의"}</span><DiscoveryAmount label={feeWonLabel(row.price ?? primary?.price) || "보수 협의"} /><small>대표 확정가</small></div>
           <div className="discovery-metric"><span>{target ? "타깃 CPV" : "CPV"}</span><strong>{locked ? <span className="credit-metric-placeholder" aria-label="해제 후 확인">— —</span> : cpv == null ? "미제공" : cpvLabel(cpv)}</strong>{target ? <small>타깃 비중 {locked ? "해제 후 확인" : row.target_share == null ? "미제공" : `${number(row.target_share, 1)}%`}</small> : null}{row.access?.state === "ACTIVE" ? <small>{timestamp(row.access.expires_at)}까지</small> : null}</div>
-          <div className="discovery-actions"><button className="button quiet" type="button" aria-expanded={open} aria-controls={`channel-${row.channel_id}`} onClick={() => locked ? requestUnlock("single", [row.channel_id]) : setExpanded(open ? "" : row.channel_id)}>{locked ? "1크레딧 해제" : open ? "성과 접기" : "성과 보기"}</button><button className="button primary" disabled={loading || !!error || (row.eligible === false && !contact)} onClick={() => locked && !contact ? requestUnlock("single", [row.channel_id]) : openDiscoveryChat({ channel_id: row.channel_id, ppl_type: code }, contact, onOpenThread, expanded)}>{contact ? "대화 이어가기" : row.eligible === false ? "재연결 대기" : "제안하기"}</button></div>
+          <div className="discovery-actions"><button className="button quiet" type="button" aria-expanded={open} aria-controls={`channel-${row.channel_id}`} onClick={() => locked ? requestUnlock("single", [row.channel_id]) : setExpanded(open ? "" : row.channel_id)}>{locked ? "1크레딧 해제" : open ? "성과 접기" : "성과 보기"}</button><button className="button primary" disabled={loading || waiting || !!error || (row.eligible === false && !contact)} onClick={() => locked && !contact ? requestUnlock("single", [row.channel_id]) : openDiscoveryChat({ channel_id: row.channel_id, ppl_type: code }, contact, onOpenThread, expanded)}>{contact ? "대화 이어가기" : row.eligible === false ? "재연결 대기" : "제안하기"}</button></div>
           {open && !locked ? <div id={`channel-${row.channel_id}`} className="discovery-expanded"><ChannelDetail channelId={row.channel_id} ages={filters.ages} gender={filters.gender} analytics={analytics} pplType={code} /></div> : null}
         </DiscoveryRow>;
       })}
       {!loading && !error && !rows.length ? <EmptyState title="조건에 맞는 인플루언서가 없습니다" actions={<button className="button quiet" onClick={reset}>검색 조건 초기화</button>} /> : null}
     </div>
-    <DiscoveryPagination page={filters.page} total={total} loading={loading} onPage={goPage} />
+    <DiscoveryPagination page={filters.page} total={total} loading={loading || waiting} onPage={goPage} />
     {unlock ? <UnlockDialog csrf={csrf} selection={unlock} onClose={() => setUnlock(undefined)} onUnlocked={() => { setUnlock(undefined); setRetry(v => v + 1); void walletApi().then(setWallet).catch(() => {}); }} /> : null}
   </section>;
 }
