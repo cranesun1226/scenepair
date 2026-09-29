@@ -1,5 +1,11 @@
 # Advertiser — 유튜브 협찬·PPL 광고주 조사
 
+이 문서는 조사·검수 담당자의 실행 절차다. 개발 경계와 실행 모드 선택은 [보조 도구 안내](../README.md), 서버 설치는 [운영 배포](../../deploy/README.md#admin-광고주-발굴-수집기)를 따른다.
+
+- 평소 운영: [Admin 발굴](#운영-admin에서-광고주-발굴)
+- 수동 조사·복구: [독립 조사와 검수](#독립-조사와-admin-검수)
+- 별도 시트 작업: [기존 Google Sheets 수집](sheets.md)
+
 ## 운영 Admin에서 광고주 발굴
 
 운영 Admin의 **광고주 발굴·검수**에서 기간(기본 30일)·업종(기본 14개 전체)을 선택하고 수집을 시작한다.
@@ -36,6 +42,8 @@ just advertiser --mode enrich --input <Admin에서_내려받은_JSON> --output p
 just advertiser --mode purge
 ```
 
+### API 설정과 이용 범위
+
 조사에는 수집기 `.env`의 `YOUTUBE_API_KEY`를 사용한다. 공식 사이트 발견에는 별도 네이버 애플리케이션의
 `NAVER_SEARCH_CLIENT_ID`·`NAVER_SEARCH_CLIENT_SECRET`이 필요하다. 웹서비스의 DB·배포 설정이나
 클라우드 계정의 메인 Access Key를 이 환경 파일에 넣지 않는다.
@@ -56,6 +64,8 @@ API HUB는 `https://naverapihub.apigw.ntruss.com/search/v1/webkr`와 `X-NCP-APIG
 키가 없으면 `naver_not_configured`로 기업 확인 대기 상태가 된다.
 운영자가 공식 사이트를 지정한 `enrich`는 이 검색 API와 승인 옵션 없이도 실행할 수 있다.
 
+### 수집과 공식 기업 확인
+
 `research_terms.json`의 14개 업종에 유료 프로모션 필터 검색과 `유료광고`·`협찬` 텍스트 검색을 적용한다.
 처음에는 90일을 30일 구간으로 순회하고, 다음 완료 작업부터는 7일을 겹쳐 수집한다.
 채널 전체 업로드 자동 확장은 하지 않는다. 수동 CLI의 명시적 채널 입력만 별도로 지원한다. 영상 상세는 50개씩 조회한다.
@@ -68,7 +78,7 @@ API HUB는 `https://naverapihub.apigw.ntruss.com/search/v1/webkr`와 `X-NCP-APIG
 유료 PPL 고지 없는 영상, 제품 제공·제휴 수수료·자체 홍보만 있는 영상은 등록하지 않는다.
 수수료/제품 제공이 함께 있으면 독립된 브랜드의 유료 관계 고지가 필요하다. 제품명·해시태그로 기업을 추론하지 않는다.
 영상 다운로드·자막 수집·YouTube DOM 수집은 하지 않고, 운영자가 정상 재생으로 브랜드·기업을 최종 확인한다.
-판정 원본은 `ptr_shared/ppl_policy.py`이며 `python3 scripts/sync-ppl-policy`로 두 런타임에 동기화한다.
+판정 원본은 `ptr_django/advertiser_research/ppl_policy.py`이며 `python3 scripts/sync-ppl-policy`로 수집기에 복사한다.
 `just check`는 모듈과 실제 검토 표본의 동일성을 검사한다.
 
 공식 기업 사이트는 HTTP HTML, JSON-LD, 회사·제품·문의·캠페인 페이지의 명시적 값만 조사한다.
@@ -87,6 +97,8 @@ uv run --frozen --project ptr_manage/advertiser playwright install chromium
 Chromium이 없거나 렌더링에 실패하면 기업 확인 대상으로 남긴다.
 PNG·JPEG·WebP는 크기·형식·메타데이터를 검증하고 WebP로 정규화한다.
 SVG는 출처 URL만 보존한다. 로고 사용 조건은 자동 승인하지 않는다.
+
+### ZIP 가져오기와 검수
 
 결과 폴더는 `RESEARCH_DATA_DIR`(기본 `ptr_manage/advertiser/research-data`) 안에 둔다.
 출력은 `<작업ID>-001.zip`이며 큰 결과는 여러 ZIP으로 분할한다. 각 묶음의 manifest에는 버전 1, 기간, 완료 여부,
@@ -107,6 +119,8 @@ Django Admin의 **브랜드 조사 후보 → 조사 ZIP 가져오기**에서 �
 사이트가 불확실하면 `보완 조사할 공식 사이트`를 입력하고 목록의 보완 조사 파일 내려받기 → `enrich` → ZIP 가져오기로 보완한다.
 미리보기는 사용자별로 서명되며 최대 15분·원문 만료 시각까지만 유효하다.
 
+### 만료 정리와 품질 확인
+
 API 원문은 마지막 조회 후 30일 내 갱신·삭제해야 한다. 수집기 실행 시작과 `--mode purge`가 SQLite 원문·제안·만료 ZIP을
 정리한다. 수집을 쉬는 동안에도 최소 일 단위로 purge와 Django 만료 명령을 수행한다. 수집 예약은 만들지 않는다.
 관리 폴더 밖으로 내려받거나 복사한 ZIP·보완 JSON·백업 사본도 운영자가 같은 기한에 삭제한다.
@@ -121,125 +135,9 @@ Admin에서 가져온 원문은 `python manage.py expire_advertiser_research`로
 
 ## 기존 Google Sheets 수집
 
-조회 시점 기준 **한국 인기 동영상**(YouTube `chart=mostPopular`, `regionCode=KR`)의
-제목+설명란에서 유료광고 고지 문구를 찾아내고, 추정 광고주와 함께
-[Google Sheet](https://docs.google.com/spreadsheets/d/1f6Hqc44UwiM08FHVvGJA_hxDENVg_0rgpstAw6iNZl4/edit?gid=0#gid=0)에 자동 등록합니다.
+별도 [시트 수집·인증 절차](sheets.md)를 사용한다. 이 모드는 설정한 시트에 실제 기록하며 서버 조사와 별도다.
 
-> 기존 시트 모드는 크리에이터가 기재한 고지 문구(유료광고/협찬/제공 등)를 사용하므로,
-> 시트의 `추정광고주` 컬럼은 후보이며 검수가 필요할 수 있습니다.
-
-## 1. 사전 준비
-
-1. **YouTube Data API v3 키 발급**: Google Cloud Console → API 사용 설정
-   (YouTube Data API v3) → 사용자 인증 정보 → API 키 생성
-2. **서비스계정 인증**: 같은 프로젝트에서 서비스계정을 생성합니다.
-   조직에서 JSON 키 발급을 차단한 경우 아래의 키 없는 위임 인증을 사용합니다.
-   키 발급이 허용된 환경에서는 JSON을 `ptr_manage/advertiser/service-account.json`으로
-   저장할 수 있습니다. 인증 파일은 Git에 커밋하지 않습니다.
-3. **시트 공유**: 위 구글 시트에 서비스계정 이메일(`xxx@xxx.iam.gserviceaccount.com`)을
-   **편집자**로 초대 (gid=0 첫 번째 탭에 기록됨)
-
-### JSON 키가 차단된 조직의 인증
-
-[Google 공식 위임 인증 절차](https://docs.cloud.google.com/docs/authentication/use-service-account-impersonation)를
-사용합니다. 서비스계정에는 프로젝트 역할을 부여하지 않아도 됩니다.
-사용자에게 해당 서비스계정 리소스의 **서비스 계정 토큰 생성자**
-(`roles/iam.serviceAccountTokenCreator`) 역할을 부여하고 프로젝트의
-**IAM Service Account Credentials API**를 사용 설정해야 합니다.
-이 권한은 해당 서비스계정으로 단기 토큰을 발급할 수 있게 하므로
-서비스계정의 시트 공유 범위를 제한하세요.
-
-Google Cloud CLI 설치 후 저장소의 `ptr_manage/advertiser/`에서 실행합니다.
-
-```bash
-mkdir -p .gcloud
-chmod 700 .gcloud
-CLOUDSDK_CONFIG="$PWD/.gcloud" gcloud auth application-default login \
-  --impersonate-service-account=advertiser-collector@porturun-youtube.iam.gserviceaccount.com \
-  --project=porturun-youtube --disable-quota-project \
-  --scopes=https://www.googleapis.com/auth/cloud-platform
-```
-
-이 Mac에 설치한 CLI 경로는
-`~/.local/share/advertiser-tools/google-cloud-sdk/bin/gcloud`입니다.
-`gcloud`가 PATH에 없으면 위 명령의 `gcloud`를 해당 경로로 바꾸고
-`CLOUDSDK_PYTHON="$PWD/.venv/bin/python"`도 명령 앞에 지정하세요.
-
-로그인을 완료한 뒤 `.env`에 다음 값을 설정합니다.
-
-```dotenv
-GOOGLE_CREDENTIALS_JSON=./.gcloud/application_default_credentials.json
-```
-
-`GOOGLE_CREDENTIALS_JSON`은 기존 `GOOGLE_SERVICE_ACCOUNT_JSON`보다
-우선하며, 서비스계정 키와 Google Cloud CLI 위임 인증 파일을 모두 지원합니다.
-위임 인증 파일에도 사용자 갱신 토큰이 들어 있으므로 `.gcloud/`는
-Git에서 제외되며 다른 사람과 공유하면 안 됩니다.
-인증 파일을 저장한 뒤 `chmod 600 .gcloud/application_default_credentials.json`으로
-파일 권한을 제한하세요. 로그인 만료나 철회로 갱신이 실패하면 위 로그인
-명령으로 다시 인증합니다.
-
-## 2. 설치
-
-Python 3.12와 `uv.lock`을 기준으로 실행합니다. 저장소 루트에서 준비하면
-전용 `.venv`를 생성하고 `.env`가 없을 때만 예시 파일을 복사합니다.
-
-```bash
-just setup-manage
-```
-
-`ptr_manage/advertiser/.env`에 API 키와 인증 경로를 설정합니다.
-기존 환경 파일을 예시 파일로 덮어쓰지 않습니다. 이 도구는 루트 Git 저장소에서
-관리하며 웹서비스와 의존성·환경 파일을 공유하지 않습니다.
-
-## 3. 실행
-
-```bash
-just advertiser --help
-just advertiser --mode most_popular --dry-run          # YouTube 조회만, 시트 연결 없음
-just advertiser --mode most_popular --max-results 50    # 지정한 시트에 기록
-just advertiser --mode search --query 프로틴 --order viewCount
-just advertiser --mode channels --channels-file channels.txt
-```
-
-`channels.txt`는 `channels.txt.example`을 복사해 채널 ID를 한 줄에 하나씩 적습니다.
-
-`--max-results`는 1~50이며, 생략하면 `.env`의 `MAX_RESULTS`(기본 50)를
-사용합니다. 채널 모드에서는 각 채널의 조회 개수에 적용됩니다.
-`--max-pages`는 인기 영상 모드의 페이지 수이며 1 이상이어야 합니다.
-검색 모드에는 비어 있지 않은 `--query`가 필요합니다.
-
-`.env`의 `SHEET_NAME`을 비워 두면 첫 번째 탭에 기록합니다.
-현재 연결 검증 결과는 `API 연결 테스트` 탭에 있으며, 이 탭으로 실행하려면
-다음처럼 이름을 지정할 수 있습니다.
-
-```bash
-SHEET_NAME="API 연결 테스트" uv run --frozen --project ptr_manage/advertiser python ptr_manage/advertiser/main.py --max-results 50
-```
-
-### 판별과 기록 방식
-
-- 영문 키워드는 단어 경계를 확인하므로 `Apple`을 `PPL`로 감지하지 않습니다.
-- `유료광고가 아닙니다`, `협찬을 받지 않았습니다`, `#광고아님` 등의
-  부정 표현은 제외하고, 다른 문장의 실제 광고 고지는 유지합니다.
-- `광고/협찬 문의` 같은 연락 안내는 광고 집행 고지로 취급하지 않습니다.
-- 광고주 후보는 `[나이키] 광고`, `삼성전자에서 협찬`, `sponsored by Nike`
-  등의 문구에서 브랜드와 광고·협찬 관계가 명시된 경우에만 추출합니다.
-  해시태그는 광고 고지와 같은 줄에 있어도 광고주의 근거로 사용하지 않습니다.
-- 후보는 대소문자를 구분하지 않고 중복을 제거합니다. 규칙 기반 추정이므로
-  후보 검수는 필요합니다. 광고 고지가 있지만 브랜드를 확인할 수 없으면
-  `추정광고주`는 빈칸으로 기록하고 콘솔에 미확인 건수를 표시합니다.
-  광고 고지와 근거는 계속 기록하므로 수동 검수 대상을 놓치지 않습니다.
-- 실제 검수한 불도그 영상(`OAr4oTwtL8A`)의 광고 브랜드는 영상 배너에만
-  표시되어 있습니다. 텍스트의 `#리니지클래식 #리니지m #불도그`는 광고주로
-  추정하지 않습니다. 배너 분석은 현재 자동 수집기의 지원 범위에 포함되지 않습니다.
-- 영상 ID로 한 번의 수집 안에서 중복을 제거하며, 시트에 이미 있는 영상도
-  다시 추가하거나 수정하지 않습니다. 따라서 수동으로 검수한 광고주와 근거는
-  재실행 시 덮어쓰지 않습니다. ID가 없는 영상은 제외합니다.
-- 기존 영상 ID 조회에 실패하면 헤더 수정과 행 추가를 중단합니다.
-  `--dry-run`에서는 시트에 연결하지 않습니다.
-
-## 4. 테스트
+## 개발 검증
 
 ```bash
 just check-manage
@@ -249,14 +147,3 @@ just check-manage
 광고 판별 회귀 테스트와 함께 모의 YouTube API·워크시트로 인기 영상,
 검색, 채널 수집부터 시트 기록까지 검증합니다. 동일 데이터 재실행,
 수집·기존 ID 조회 실패, dry-run, CLI 입력값 검증도 포함합니다.
-
-## 파일 구성
-
-| 파일 | 역할 |
-| --- | --- |
-| `main.py` | 수집→판별→시트 기록 오케스트레이션 |
-| `config.py` | `.env` 설정 로딩/검증 |
-| `youtube_client.py` | 인기/검색/채널 영상 수집 |
-| `ad_detector.py` | 고지 문구 판별 + 광고주 후보 추출 |
-| `sheets_client.py` | 시트 헤더/중복제거/추가 |
-| `tests/` | 판별 회귀 테스트 및 모의 API 통합 테스트 |
