@@ -21,7 +21,7 @@ import { DisclosureSummary, Select } from "./ui";
 import { ProposalForm } from "./proposal-form";
 import type { RoomDraft } from "./collab-room";
 
-type Props = { side: "business" | "creator"; csrf: string; inquiryId?: string; target?: DiscoveryTarget; channels?: Channel[]; onChanged: (thread?: string) => Promise<void>; onOpenThread: (id: string) => void; onBack: () => void; draft?: RoomDraft; onDraft: (draft: RoomDraft) => void };
+type Props = { side: "business" | "creator"; csrf: string; inquiryId?: string; target?: DiscoveryTarget; channels?: Channel[]; onChanged: (thread?: string, replacedThread?: string) => Promise<void>; onOpenThread: (id: string) => void; onBack: () => void; draft?: RoomDraft; onDraft: (draft: RoomDraft) => void };
 
 export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onChanged, onOpenThread, onBack, draft, onDraft }: Props) {
   const [context, setContext] = useState<InquiryContext | null>(null);
@@ -83,7 +83,12 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
       for (;;) {
         const result = await matchingApi<{ inquiry: Inquiry; room: InquiryRoom | null; thread: ContactThread }>(endpoint + (before ? `?before=${before}` : cursor ? `?after=${cursor}` : ""), undefined, undefined, signal);
         if (!active.current || signal?.aborted) return;
-        if (result.thread.kind === "offer") { await callbacks.current.onChanged(); callbacks.current.onOpenThread(`offer:${result.thread.id}`); return; }
+        if (result.thread.kind === "offer") {
+          const thread = `offer:${result.thread.id}`;
+          await callbacks.current.onChanged(thread, `inquiry:${inquiryId}`).catch(() => {});
+          if (active.current && !signal?.aborted) callbacks.current.onOpenThread(thread);
+          return;
+        }
         const nextRoom = result.room!;
         const previous = roomRef.current;
         if (!previous) { initialRead.current = nextRoom.last_read; marked.current = nextRoom.last_read; }
@@ -158,7 +163,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
         const next = { ...previous, messages: Array.from(new Map([...previous.messages, result.message].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id), last_id: Math.max(previous.last_id, result.message.id) };
         roomRef.current = next; setRoom(next);
       }
-      await callbacks.current.onChanged(inquiryId && result.thread.kind === "inquiry" ? `inquiry:${inquiryId}` : undefined).catch(() => {});
+      await callbacks.current.onChanged(`${result.thread.kind}:${result.thread.id}`, inquiryId && result.thread.kind === "offer" ? `inquiry:${inquiryId}` : undefined).catch(() => {});
       if (!inquiryId || result.thread.kind === "offer") afterFormSaved(() => callbacks.current.onOpenThread(`${result.thread.kind}:${result.thread.id}`));
     } catch (e) {
       if (!active.current) return;
@@ -205,6 +210,6 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
   </>;
 }
 
-function InquiryTerms({ inquiry, side, csrf, onChanged, onOpenThread }: { inquiry: Inquiry; side: "business" | "creator"; csrf: string; onChanged: (thread?: string) => Promise<void>; onOpenThread: (id: string) => void }) {
+function InquiryTerms({ inquiry, side, csrf, onChanged, onOpenThread }: { inquiry: Inquiry; side: "business" | "creator"; csrf: string; onChanged: (thread?: string, replacedThread?: string) => Promise<void>; onOpenThread: (id: string) => void }) {
   return <ProposalForm side={side} csrf={csrf} channelId={inquiry.channel_id} advertiserId={inquiry.advertiser_id} inquiryId={inquiry.id} initialType={inquiry.ppl_type} onChanged={onChanged} onOpenThread={onOpenThread} />;
 }

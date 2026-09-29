@@ -209,7 +209,7 @@ function ChatOverview({ workspace, hidden, onOpenThread, onNew, onProfile, onDis
 }
 
 /** 메인 영역의 채팅방: URL ?thread가 없으면 현황 보드를 보여준다. */
-export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOpenThread, onNew, onProfile, onDiscover, onMarket }: { side: Side; workspace: ChatWorkspace; channels?: Channel[]; csrf: string; onChanged: (thread?: string) => Promise<void>; onOpenThread: (id: string) => void; onNew?: () => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void; onOpenRequest?: (id: string, action?: boolean) => void }) {
+export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOpenThread, onNew, onProfile, onDiscover, onMarket }: { side: Side; workspace: ChatWorkspace; channels?: Channel[]; csrf: string; onChanged: (thread?: string, replacedThread?: string) => Promise<void>; onOpenThread: (id: string) => void; onNew?: () => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void; onOpenRequest?: (id: string, action?: boolean) => void }) {
   const threadId = useThreadId();
   const offerId = /^offer:[a-f0-9-]{36}$/i.test(threadId) ? threadId.slice(6) : "";
   const [offerDetail, setOfferDetail] = useState<Offer>();

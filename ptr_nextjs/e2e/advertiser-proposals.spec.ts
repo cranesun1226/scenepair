@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
-import type { Advertiser, Inquiry, Offer } from "../src/lib/matching-api";
+import type { Advertiser, Offer } from "../src/lib/matching-api";
 
 async function preparePitch(page: Page) {
   await creatorLogin(page);
@@ -180,19 +180,15 @@ test("문의에서 역제안으로 전환할 때도 전달 동의와 빈 공유 
   await dialog.getByRole("button", { name: "닫기", exact: true }).click();
   const { advertisers } = await (await page.request.get(`${creatorUrl}/api/matching/advertisers/`)).json() as { advertisers: Advertiser[] };
   const advertiser = advertisers.find(item => item.name === "QA 조사 브랜드")!;
-  const { offers } = await (await page.request.get(`${creatorUrl}/api/matching/offers/`)).json() as { offers: Offer[] };
-  const previous = offers.find(item => item.advertiser.id === advertiser.id)!;
-  const id = crypto.randomUUID();
-  const inquiry: Inquiry = {
-    id, channel_id: channelId, advertiser_id: advertiser.id, company_name: advertiser.name, company_website: advertiser.website,
-    channel_title: "QA 라이프 채널", channel_youtube_id: "", ppl_type: "PLANNED", ppl_type_label: "기획 PPL", reference_price: 800000,
-    status: "OPEN", open: true, replied: true, expires_at: null, updated_at: previous.updated_at,
-    thread: { kind: "inquiry", id }, room: { unread: 0, last_text: "제품 소개 협업을 문의합니다", last_at: previous.updated_at },
-  };
-  // 전환 폼의 요청 계약은 각 브라우저에서, 실제 DB 전환·보존은 InquiryTests에서 검사한다.
-  await page.route("**/api/matching/inquiries/", route => route.fulfill({ json: { inquiries: [inquiry] } }));
-  await page.route(`**/api/matching/inquiries/${id}/room/**`, route => route.fulfill({ json: { inquiry, thread: inquiry.thread, room: { open: true, can_send: true, send_block_reason: "", messages: [], last_id: 0, last_read: 0, peer_last_read: 0, has_more: false, unread: 0 } } }));
-  await page.route(`**/api/matching/inquiries/${id}/convert/`, route => route.fulfill({ json: { thread: { kind: "offer", id: previous.id } } }));
+  const session = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
+  const started = await page.request.post(`${creatorUrl}/api/matching/inquiries/start/`, {
+    headers: { "X-CSRFToken": session.csrf_token },
+    data: { channel_id: channelId, advertiser_id: advertiser.id, ppl_type: "PLANNED", text: "제품 소개 협업을 문의합니다", client_key: crypto.randomUUID() },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { thread } = await started.json();
+  expect(thread.kind).toBe("inquiry");
+  const id = thread.id as string;
   await page.goto(`${creatorUrl}/?tab=workspace&thread=inquiry:${id}`);
   await page.getByRole("button", { name: "협업 조건 정리", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
@@ -201,10 +197,19 @@ test("문의에서 역제안으로 전환할 때도 전달 동의와 빈 공유 
   await expect(send).toHaveAttribute("aria-disabled", "true");
   await expect(panel.getByText("기업 확인 후 공유할 분석 자료")).toHaveCount(0);
   await fillPitch(page);
+  const requests: URL[] = [];
+  page.on("request", request => { if (request.method() === "GET" && request.url().includes("/api/")) requests.push(new URL(request.url())); });
   const sent = page.waitForRequest(`**/api/matching/inquiries/${id}/convert/`);
   await send.click();
   expect((await sent).postDataJSON()).toMatchObject({ shared_fields: [], delivery_consent: true });
   await expect(page).toHaveURL(/thread=offer%3A/);
+  await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeEnabled();
+  const selected = new URL(page.url()).searchParams.get("thread");
+  expect(requests.some(url => url.pathname.endsWith("/workspace/") && url.searchParams.get("thread") === selected)).toBe(true);
+  expect(requests.filter(url => url.pathname.endsWith("/auth/me/") || url.pathname.endsWith("/workspace/") && url.searchParams.get("thread") === `inquiry:${id}`)).toHaveLength(0);
+  const oldSummary = await page.request.get(`${creatorUrl}/api/matching/workspace/?thread=inquiry:${id}`);
+  expect(oldSummary.status()).toBe(404);
+
 });
 
 test("역제안 폼은 실제 너비에 따라 2열·1열로 배치한다", async ({ page }, info) => {

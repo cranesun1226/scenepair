@@ -94,9 +94,15 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
     return () => { delete filters.current[mode]; for (const [key, request] of pending.current) if (key.startsWith(`${mode}:`)) { request.controller.abort(); pending.current.delete(key); } setViews(current => ({ ...current, [mode]: { ...current[mode], loading: false } })); };
   }, [load, csrf]);
 
-  const refresh = useCallback(async (thread?: string) => {
+  const refresh = useCallback(async (thread?: string, replacedThread?: string) => {
     const selected = thread || (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("thread") || "");
     if (!csrf) return;
+    if (replacedThread && replacedThread !== selected && /^(offer|inquiry):[0-9a-f-]{36}$/.test(replacedThread)) {
+      // 전환된 문의는 다음 페이지에 남아 있어도 즉시 제거한다.
+      for (const [key, request] of pending.current) if (key === `thread:${replacedThread}` || !key.startsWith("thread:")) { request.controller.abort(); pending.current.delete(key); }
+      setExtras(current => { const next = { ...current }; delete next[replacedThread]; return next; });
+      setViews(current => Object.fromEntries(Object.entries(current).map(([mode, view]) => [mode, { ...view, groups: Object.fromEntries(Object.entries(view.groups).map(([key, page]) => [key, page ? { ...page, items: page.items.filter(item => item.id !== replacedThread) } : page])) }])) as Record<WorkspaceMode, WorkspaceView>);
+    }
     if (/^(offer|inquiry):[0-9a-f-]{36}$/.test(selected)) {
       const key = `thread:${selected}`;
       const existing = pending.current.get(key); if (existing) { existing.dirty = true; return existing.promise; }
@@ -123,7 +129,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
           const values = filters.current[mode];
           const previous = Object.values(state.current[mode].groups).flatMap(page => page?.items || []).find(row => row.id === item.id) || extraState.current[item.id];
           const searchChanged = values?.q && previous && [previous.title, previous.subtitle, previous.stage, previous.action.label].join("\n") !== [item.title, item.subtitle, item.stage, item.action.label].join("\n");
-          if (!previous || previous.section !== item.section || previous.pinned !== item.pinned || searchChanged
+          if (replacedThread || !previous || previous.section !== item.section || previous.pinned !== item.pinned || searchChanged
             || values?.mine && previous.mine !== item.mine || values?.unread && !!previous.unread !== !!item.unread) void load(mode).catch(() => {});
         }
       }).catch(error => {

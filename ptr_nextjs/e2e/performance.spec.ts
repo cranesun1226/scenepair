@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { dirname, join } from "node:path";
-import { businessLogin, businessUrl, creatorLogin, openChat } from "./qa";
+import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "./qa";
+import type { Inquiry, Offer, ThreadSummary } from "../src/lib/matching-api";
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: "ignoreErrors" }); });
 
 
@@ -235,3 +236,50 @@ test("데스크톱 반복 탭 이동의 피드백·재사용 표시·INP를 측�
   console.log("PERF " + JSON.stringify(report));
   await info.attach("performance-tabs.json", { body: JSON.stringify(report, null, 2), contentType: "application/json" });
 });
+
+for (const role of ["business", "creator"] as const) {
+  test(`${role}: 상대방이 문의를 전환하면 새 제안 요약으로 대화가 열린다`, async ({ page }) => {
+    const prefix = role === "business" ? "business" : "matching";
+    const base = role === "business" ? businessUrl : creatorUrl;
+    await (role === "business" ? businessLogin(page) : creatorLogin(page));
+    const { offers } = await (await page.request.get(`${base}/api/${prefix}/offers/`)).json() as { offers: Offer[] };
+    const offer = offers.find(item => item.collaboration.product_name === "QA 조건 협의 · 양측 승인")!;
+    const workspace = await (await page.request.get(`${base}/api/${prefix}/workspace/`)).json();
+    const previous = workspace.groups.active.items.find((item: ThreadSummary) => item.id === `offer:${offer.id}`) as ThreadSummary;
+    const id = crypto.randomUUID();
+    const inquiry: Inquiry = {
+      id, channel_id: "", advertiser_id: offer.advertiser.id, company_name: offer.company_name, company_website: offer.company_website || "",
+      channel_title: offer.channel_title, channel_youtube_id: offer.channel_youtube_id || "", ppl_type: "PLANNED", ppl_type_label: "기획 PPL", reference_price: 800000,
+      status: "OPEN", open: true, replied: true, expires_at: null, updated_at: offer.updated_at,
+      thread: { kind: "inquiry", id }, room: { unread: 0, last_text: "조건 협의 중", last_at: offer.updated_at },
+    };
+    const summary: ThreadSummary = { ...previous, id: `inquiry:${id}`, kind: "inquiry", section: "before", status: "OPEN", stage: "문의 중", mine: false, unread: 0, pinned: false };
+    let converted = false;
+    await page.route(`**/api/${prefix}/workspace/**`, async route => {
+      if (new URL(route.request().url()).searchParams.get("thread") === summary.id) {
+        await route.fulfill({ status: converted ? 404 : 200, json: converted ? { error: "NOT_FOUND" } : { items: [summary] } });
+        return;
+      }
+      const response = await route.fetch();
+      const data = await response.json();
+      if (!converted && data.groups?.before) { data.groups.before.items.push(summary); data.groups.before.count++; data.counts.before++; }
+      await route.fulfill({ response, json: data });
+    });
+    await page.route(new RegExp(`/api/${prefix}/inquiries/${id}/room/(?:\\?.*)?$`), route => route.fulfill({ json: converted
+      ? { inquiry: { ...inquiry, status: "LINKED" }, thread: { kind: "offer", id: offer.id }, room: null }
+      : { inquiry, thread: inquiry.thread, room: { open: true, can_send: true, messages: [], last_id: 0, last_read: 0, peer_last_read: 0, has_more: false, unread: 0 } } }));
+    const initialSummary = page.waitForResponse(response => new URL(response.url()).searchParams.get("thread") === summary.id);
+    await page.goto(`${base}/?tab=workspace&thread=${encodeURIComponent(summary.id)}`);
+    await initialSummary;
+    await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeEnabled();
+    const requests: URL[] = [];
+    page.on("request", request => { if (request.method() === "GET" && request.url().includes("/api/")) requests.push(new URL(request.url())); });
+    converted = true;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(() => new URL(page.url()).searchParams.get("thread")).toBe(`offer:${offer.id}`);
+    await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeEnabled();
+    expect(requests.some(url => url.pathname.endsWith("/workspace/") && url.searchParams.get("thread") === `offer:${offer.id}`)).toBe(true);
+    expect(requests.filter(url => url.pathname.endsWith("/auth/me/") || url.pathname.endsWith("/workspace/") && url.searchParams.get("thread") === summary.id)).toHaveLength(0);
+    await expect(page.locator(`.workspace-room-item[data-thread-id="${summary.id}"]`)).toHaveCount(0);
+  });
+}

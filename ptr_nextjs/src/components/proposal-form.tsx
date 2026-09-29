@@ -10,7 +10,7 @@ import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
 import { Select } from "./ui";
 
-type Props = { side: "business" | "creator"; csrf: string; channelId: string; advertiserId?: string; inquiryId?: string; initialType?: string | null; onChanged: () => Promise<void>; onOpenThread: (id: string) => void };
+type Props = { side: "business" | "creator"; csrf: string; channelId: string; advertiserId?: string; inquiryId?: string; initialType?: string | null; onChanged: (thread?: string, replacedThread?: string) => Promise<void>; onOpenThread: (id: string) => void };
 export function ProposalForm({ side, csrf, channelId, advertiserId, inquiryId, initialType, onChanged, onOpenThread }: Props) {
   const [prices, setPrices] = useState<Record<string, number> | null>(null);
   const [ppl, setPpl] = useState(initialType || "");
@@ -65,8 +65,8 @@ export function ProposalForm({ side, csrf, channelId, advertiserId, inquiryId, i
     try {
       const path = inquiryId ? `${side === "business" ? "business" : "matching"}/inquiries/${inquiryId}/convert/` : side === "creator" ? `matching/advertisers/${advertiserId}/pitch/` : "business/offers/propose/";
       const result = await matchingApi<{ offer?: Offer; thread?: ContactThread }>(path, csrf, payload);
-      await onChanged().catch(() => {});
       const thread = result.thread || { kind: "offer", id: result.offer!.id };
+      await onChanged(`${thread.kind}:${thread.id}`, inquiryId ? `inquiry:${inquiryId}` : undefined).catch(() => {});
       afterFormSaved(() => onOpenThread(`${thread.kind}:${thread.id}`));
     } catch (e) {
       setError((e as Error).message);
