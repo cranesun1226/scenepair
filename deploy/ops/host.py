@@ -114,7 +114,9 @@ def restore_check(dump):
             "--label", "porturun.restore-test=true", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
             "postgres:17")
         for _ in range(45):
-            ready = subprocess.run(["docker", "exec", name, "pg_isready", "-U", "postgres"],
+            # The image's initialization server accepts only Unix sockets. Wait
+            # for TCP so createuser cannot race its shutdown and final startup.
+            ready = subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
             if ready.returncode == 0:
                 break

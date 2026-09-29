@@ -213,7 +213,7 @@ def read_bundle(content):
 
 
 @transaction.atomic
-def import_bundle(actor, data):
+def import_bundle(actor, data, *, automatic=False):
     require_directory_manager(actor)
     if (
         not actor.has_perm("matching.add_advertisingcandidate")
@@ -228,6 +228,7 @@ def import_bundle(actor, data):
     counts = {"created": 0, "updated": 0, "preserved": 0}
     candidates = {}
     skipped = set()
+    fetched_by_id = {row["video_id"]: parsed_time(row["fetched_at"]) for row in data["candidates"]}
     for row in sorted(data["candidates"], key=lambda row: row["video_id"]):
         candidate, created = AdvertisingCandidate.objects.get_or_create(
             video_id=row["video_id"], defaults={"url": row["url"], "imported_by": actor}
@@ -269,6 +270,8 @@ def import_bundle(actor, data):
         candidate.full_clean()
         candidate.save()
         if changed or not row["available"]:
+            from django.db.models import F
+            candidate.brand_suggestions.update(revision=F("revision") + 1)
             candidate.brand_suggestions.filter(status="CONFIRMED").update(recheck_required=True)
             candidate.evidence.update(title="", channel_name="", published_on=None)
             if not row["available"]:
@@ -296,9 +299,7 @@ def import_bundle(actor, data):
         existing = BrandSuggestion.objects.filter(pk=row["id"]).first()
         if existing and existing.candidate_id != candidate.pk:
             raise invalid()
-        if existing and existing.fetched_at > parsed_time(
-            next(r["fetched_at"] for r in data["candidates"] if r["video_id"] == row["video_id"])
-        ):
+        if existing and existing.fetched_at > fetched_by_id[row["video_id"]]:
             continue
         logo_name = row.get("logo", {}).get("file")
         values = {
@@ -318,6 +319,6 @@ def import_bundle(actor, data):
             candidate.status = "NEW"
             candidate.save(update_fields=["status"])
     OperationLog.objects.create(
-        actor=actor, action=f"광고주 조사 묶음 가져오기: {counts['created']}건"
+        actor=actor, action=("광고주 수집 결과 자동 등록" if automatic else "광고주 조사 묶음 가져오기") + f": {counts['created']}건"
     )
     return counts

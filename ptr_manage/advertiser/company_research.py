@@ -188,13 +188,14 @@ def raster_logo(body):
 class CompanyResearch:
     def __init__(
         self, client_id="", client_secret="", browser=False, http=None,
-        provider="developers", search_approved=False,
+        provider="developers", search_approved=False, before_api=None, deadline=None,
     ):
         if provider not in {"developers", "api_hub"}:
             raise ValueError("NAVER_SEARCH_PROVIDER는 developers 또는 api_hub로 지정해 주세요.")
         self.client_id, self.client_secret = client_id, client_secret
         self.provider, self.search_approved = provider, search_approved
         self.browser, self.http = browser, http or PublicHTTP()
+        self.before_api, self.deadline = before_api, deadline
         self.search_calls = 0
         self.errors = []
         self.search_disabled_reason = ""
@@ -237,6 +238,8 @@ class CompanyResearch:
                         if self.search_calls >= 1000:
                             self.errors.append("naver_budget_exhausted")
                             return list(dict.fromkeys(urls))
+                        if self.before_api:
+                            self.before_api()
                         self.search_calls += 1
                         try:
                             response = client.get(
@@ -298,7 +301,7 @@ class CompanyResearch:
     def investigate(self, suggestion, website=""):
         result = json.loads(json.dumps(suggestion))
         self.errors = []
-        self.http.deadline = time.monotonic() + 120
+        self.http.deadline = min(time.monotonic() + 120, self.deadline or float("inf"))
         if not result.get("brand"):
             return result, None
         candidates = [website] if website else self.search(result["brand"])

@@ -1,6 +1,8 @@
 name: porturun
 
 x-django-environment: &django-environment
+  ADVERTISER_RESEARCH_ENABLED: ${ADVERTISER_RESEARCH_ENABLED:-False}
+  ADVERTISER_RESEARCH_TOKEN: ${ADVERTISER_RESEARCH_TOKEN:-}
   DEBUG: "True"
   DJANGO_SECRET_KEY: porturun-local-development-only
   ADMIN_MFA_ENCRYPTION_KEY: ${ADMIN_MFA_ENCRYPTION_KEY:-}
@@ -98,6 +100,20 @@ x-next-container: &next-container
   init: true
 
 services:
+  advertiser-collector:
+    build: {context: ./ptr_manage/advertiser, target: runtime}
+    profiles: [research]
+    entrypoint: [python, server_worker.py]
+    env_file:
+      - path: ${ADVERTISER_COLLECTOR_ENV_FILE:-./ptr_manage/advertiser/.env}
+        required: false
+    environment:
+      RESEARCH_API_ORIGIN: http://django:8000
+      RESEARCH_DATA_DIR: /state
+    volumes: [advertiser_research_data:/state]
+    init: true
+    restart: unless-stopped
+
   postgres:
     image: postgres:17
     init: true
@@ -224,6 +240,7 @@ services:
         condition: service_healthy
 
 volumes:
+  advertiser_research_data:
   pgdata:
   redisdata:
   next_node_modules:

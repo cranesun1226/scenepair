@@ -135,8 +135,8 @@ def start_jobs(store, run, terms):
     index = 0
     while until > since:
         beginning = max(since, until - timedelta(days=30))
-        for term in terms:
-            for mode in ["paid", "유료광고", "협찬"]:
+        for mode in ["paid", "유료광고", "협찬"]:
+            for term in terms:
                 store.save_job(
                     run["id"],
                     {

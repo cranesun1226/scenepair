@@ -61,9 +61,9 @@ class OperationsAdminSite(AdminSite):
         return f"{url}?{urlencode(params)}" if params else url
 
     def _dashboard_context(self, request):
+        from advertiser_research.models import BrandSuggestion
         from creators.models import Channel, OAuthGrant, SyncJob
         from matching.models import (
-            AdvertisingCandidate,
             BusinessAccount,
             CompanyDirectoryEntry,
             MatchOffer,
@@ -99,7 +99,7 @@ class OperationsAdminSite(AdminSite):
             "신청 정보를 검토하고 승인 또는 보완 안내",
             "warning",
         )
-        add("matching.view_advertisingcandidate", "영상 검수 대기", AdvertisingCandidate.objects.filter(status="NEW").count(), self._list_url(AdvertisingCandidate, status__exact="NEW"), "추정 광고주와 영상 근거 검수", "primary")
+        add("advertiser_research.view_brandsuggestion", "광고주 발굴·검수", BrandSuggestion.objects.filter(Q(status__in=["NEW", "NEEDS_VIDEO", "NEEDS_COMPANY"]) | Q(recheck_required=True)).count(), reverse("admin:advertiser_discovery"), "유료 광고 관계와 공식 기업 확인", "primary")
         add("matching.view_matchoffer", "기업 전달 대기", MatchOffer.objects.filter(closed_at=None, source="CREATOR_PITCHED", delivered_at=None).count(), self._list_url(MatchOffer, delivered_at__isempty="1"), "동의한 제안과 공개 채널 정보 전달", "primary")
         add("matching.view_matchoffer", "후속 연락 시점 경과", MatchOffer.objects.filter(closed_at=None, next_update_at__lt=now).count(), self._list_url(MatchOffer, next_update_at__lt=now.isoformat()), "약속한 후속 연락 진행", "danger")
         add(
