@@ -212,7 +212,10 @@ def start(request):
         expires_at=timezone.now() + timedelta(minutes=10),
     )
     LegalAcceptance.objects.create(user=owner, document="youtube", version=privacy["version"], content_hash=privacy["hash"], accepted=True)
-    return HttpResponseRedirect(google.authorization_url(state, challenge, nonce))
+    authorization_url = google.authorization_url(state, challenge, nonce)
+    if request.headers.get("Accept") == "application/json":
+        return JsonResponse({"authorization_url": authorization_url})
+    return HttpResponseRedirect(authorization_url)
 
 
 @influencer_api(auth=False)

@@ -67,7 +67,7 @@ export function useFormProtection(key: string, busy = false, explicitDirty?: boo
   const root = useRef<HTMLDivElement>(null);
   const initial = useRef("");
   const interacted = useRef(false);
-  const snapshot = () => JSON.stringify(Array.from(root.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>("input,textarea,select,[role=combobox],[role=radio],button[aria-pressed]") || []).filter(node => !node.closest("[data-form-autosave]")).map(node => [node.getAttribute("name") || node.getAttribute("aria-label") || node.id, node instanceof HTMLInputElement && ["checkbox", "radio"].includes(node.type) ? node.checked : "value" in node && !node.hasAttribute("role") ? node.value : node.getAttribute("aria-checked") ?? node.getAttribute("aria-pressed") ?? node.textContent]));
+  const snapshot = () => JSON.stringify(Array.from(root.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>("input,textarea,select,[role=combobox],[role=radio],button[aria-pressed]") || []).filter(node => !node.closest("[data-form-autosave],[data-form-navigation]")).map(node => [node.getAttribute("name") || node.getAttribute("aria-label") || node.id, node instanceof HTMLInputElement && ["checkbox", "radio"].includes(node.type) ? node.checked : "value" in node && !node.hasAttribute("role") ? node.value : node.getAttribute("aria-checked") ?? node.getAttribute("aria-pressed") ?? node.textContent]));
   useLayoutEffect(() => { interacted.current = false; initial.current = snapshot(); }, [key]);
   useLayoutEffect(() => { if (!interacted.current) initial.current = snapshot(); });
   useEffect(() => {
@@ -75,7 +75,7 @@ export function useFormProtection(key: string, busy = false, explicitDirty?: boo
     if (!node) return;
     const change = (event: Event) => {
       const target = event.target as HTMLElement;
-      if (target.closest("[data-form-autosave]")) return;
+      if (target.closest("[data-form-autosave],[data-form-navigation]")) return;
       if (event.type === "click" && !target.closest('[role=option],[role=radio],button[aria-pressed]')) return;
       interacted.current = true;
       // 네이티브 input 중 재렌더하면 React의 change 처리 전 값이 되돌아간다.

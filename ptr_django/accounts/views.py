@@ -239,6 +239,18 @@ def callback(request):
             )
             if attempt.user_id and (not existing or existing.user_id != attempt.user_id):
                 return bounce(side, "KAKAO_ACCOUNT_MISMATCH")
+            from compliance.content import REQUIRED
+            from compliance.services import save_acceptances, validate_acceptances
+
+            legal = request.session.get("kakao_legal", {})
+            consent = None
+            if not existing or legal:
+                if legal.get("state") != attempt.state_hash:
+                    return bounce(side, "LEGAL_REQUIRED")
+                try:
+                    consent = validate_acceptances(legal.get("documents"), REQUIRED)
+                except ValidationError:
+                    return bounce(side, "LEGAL_REQUIRED")
             if existing:
                 user = existing.user
                 if not user.is_active:
@@ -252,15 +264,6 @@ def callback(request):
                     existing.unlinked_at = None
                     existing.save(update_fields=["linked", "unlinked_at"])
             else:
-                from compliance.content import REQUIRED
-                from compliance.services import save_acceptances, validate_acceptances
-                legal = request.session.get("kakao_legal", {})
-                if legal.get("state") != attempt.state_hash:
-                    return bounce(side, "LEGAL_REQUIRED")
-                try:
-                    consent = validate_acceptances(legal.get("documents"), REQUIRED)
-                except ValidationError:
-                    return bounce(side, "LEGAL_REQUIRED")
                 terms = kakao.validate_signup_terms(identity.get("signup_terms"))
                 # 표시 이름은 최초 가입 때만 저장하고 이후 로그인에서 갱신하지 않는다.
                 user = get_user_model().objects.create_user(
@@ -270,6 +273,8 @@ def callback(request):
                 KakaoIdentity.objects.create(
                     user=user, subject_hash=identity["subject_hash"], signup_terms=terms
                 )
+            # 기존 회원도 이 로그인 요청에서 명시적으로 수락한 문서만 저장한다.
+            if consent is not None:
                 save_acceptances(user, consent, REQUIRED)
             if side == "creator":
                 CreatorProfile.objects.get_or_create(user=user)

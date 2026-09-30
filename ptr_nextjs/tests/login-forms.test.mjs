@@ -13,10 +13,8 @@ test("카카오 시작 폼은 로그인 복귀 경로를 함께 보낸다", () =
   assert.match(source, /window\.location\.pathname \+ window\.location\.search/);
 });
 
-test("OAuth 시작 폼은 이중 제출을 막는다", () => {
-  for (const file of ["src/components/kakao-login.tsx", "src/components/youtube-connect.tsx"]) {
-    assert.match(read(file), /querySelector\("button\[type=submit\]"\)\?\.setAttribute\("disabled", ""\)/);
-  }
+test("네이티브 카카오 시작 폼은 이중 제출을 막는다", () => {
+  assert.match(read("src/components/kakao-login.tsx"), /querySelector\("button\[type=submit\]"\)\?\.setAttribute\("disabled", ""\)/);
 });
 
 test("설정은 로그아웃과 회원 탈퇴만 병기한다", () => {
