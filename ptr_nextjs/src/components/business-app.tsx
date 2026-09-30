@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, isLoginRequired, message } from "@/lib/creator-api";
 import { matchingApi, type BusinessSession } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
@@ -62,6 +62,8 @@ export function BusinessApp(props: BusinessAppProps) {
 }
 
 function BusinessAccount({ notice, initialSession, initialTab, mainHomeUrl, onSessionScope }: BusinessAppProps & { onSessionScope: (session: BusinessSession) => void }) {
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
   const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business, { pruneSelections: "business", initial: initialTab });
   /** 이전 의뢰 링크는 채팅 목록으로 연결한다. */
@@ -87,7 +89,7 @@ function BusinessAccount({ notice, initialSession, initialTab, mainHomeUrl, onSe
 
   async function reload(signal?: AbortSignal, knownSession?: BusinessSession) {
     const me = knownSession || await matchingApi<BusinessSession>("business/auth/me/", undefined, undefined, signal);
-    if (signal?.aborted) return;
+    if (signal?.aborted || !mounted.current) return;
     if (me.business?.status !== session?.business?.status) { setError(""); setSuccess(""); }
     if (!knownSession) { setSession(me); onSessionScope(me); }
   }

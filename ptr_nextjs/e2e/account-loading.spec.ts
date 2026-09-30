@@ -41,6 +41,35 @@ test("계정 변경은 광고주 초안·편집 보호창을 폐기하고 새 �
   }
 });
 
+test("이전 광고주 편집기의 늦은 세션 조회는 새 계정 경계를 되돌리지 않는다", async ({ page }) => {
+  await businessLogin(page);
+  await page.goto(`${businessUrl}/?tab=company`);
+  await expect(page.locator(".company-info-summary:visible")).toBeVisible();
+  const original = await (await page.request.get(`${businessUrl}/api/business/auth/me/`)).json();
+  const next = { ...original, csrf_token: "synthetic-business-b", business: { ...original.business, name: "Synthetic business B" } };
+  let release!: () => void, requested!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const started = new Promise<void>(resolve => { requested = resolve; });
+  let reads = 0;
+  await page.route("**/api/business/auth/me/", async route => {
+    if (++reads === 1) { requested(); await gate; await route.fulfill({ json: original }); }
+    else await route.fulfill({ json: next });
+  });
+  await page.route("**/api/business/profile/", route => route.fulfill({ json: { business: original.business } }));
+  await page.getByRole("button", { name: "정보 수정", exact: true }).click();
+  await page.getByRole("button", { name: "변경 저장", exact: true }).click();
+  await started;
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: "SESSION_CHANGED" })));
+  await expect(page.getByRole("heading", { name: "Synthetic business B", exact: true })).toBeVisible();
+  // Start listening after B's completed read so this barrier observes the old reply.
+  const oldFinished = page.waitForEvent("requestfinished", request => request.url().includes("/business/auth/me/"));
+  release(); await oldFinished;
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.getByRole("heading", { name: "Synthetic business B", exact: true })).toBeVisible();
+  await expect(page.locator(".profile-form")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 for (const section of ["overview", "videos"] as const) {
   test(`${section} 동기화 갱신 중 권한 초기화하면 늦은 응답이 보고서를 복원하지 않는다`, async ({ page }) => {
     await creatorLogin(page);
