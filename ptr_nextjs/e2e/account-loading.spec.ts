@@ -26,7 +26,7 @@ test("계정 변경은 광고주 초안·편집 보호창을 폐기하고 새 �
     await expect(page.getByRole("heading", { name: "Synthetic business B", exact: true })).toBeVisible();
     await expect(page.locator(".profile-form")).toHaveCount(0);
     await page.getByRole("button", { name: "정보 수정", exact: true }).click();
-    for (const [label, value] of [["광고주명", next.business.name], ["광고주 사이트", next.business.website], ["담당자 이름", next.business.representative], ["담당자 전화번호", next.business.contact_phone], ["담당자 이메일", next.business.contact_email], ["기업 소개", next.business.description], ["주요 사업·제품", next.business.products], ["사업자등록번호", next.business.legal_verification.registration_number], ["등록상 대표자", next.business.legal_verification.registered_representative]]) await expect(page.getByLabel(label, { exact: false })).toHaveValue(value);
+    for (const [label, value] of [["광고주명", next.business.name], ["광고주 사이트", next.business.website], ["담당자 이름", next.business.representative], ["담당자 전화번호", next.business.contact_phone], ["담당자 이메일", next.business.contact_email], ["기업 소개", next.business.description], ["주요 사업·제품", next.business.products], ["사업자등록번호", next.business.legal_verification.registration_number], ["등록상 대표자", next.business.legal_verification.registered_representative]]) await expect(page.locator(".profile-form").getByLabel(label, { exact: false })).toHaveValue(value);
     let sent: { body: Record<string, unknown>; csrf: string } | undefined;
     await page.route("**/api/business/profile/", async route => {
       sent = { body: route.request().postDataJSON(), csrf: route.request().headers()["x-csrftoken"] };
@@ -73,7 +73,7 @@ for (const section of ["overview", "videos"] as const) {
     denied = true; release(); await requestSettled;
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     if (section === "videos") {
-      await page.getByRole("button", { name: "← 성과로 돌아가기", exact: true }).click();
+      await page.getByRole("tab", { name: "성과", exact: true }).click();
       await page.getByRole("button", { name: "공개 영상 목록", exact: true }).click();
       await expect(page.locator(".console-main:visible").getByRole("alert").first()).toBeVisible();
     }
