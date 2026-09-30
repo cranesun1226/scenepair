@@ -1,6 +1,32 @@
 import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 
+test("proposal returns to discovery with filters after opening or reloading a draft", async ({ page }) => {
+  await businessLogin(page);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${businessUrl}/?tab=creators&q=QA&min=100000`);
+    const row = page.locator(".creator-row").filter({ has: page.getByRole("button", { name: "제안하기", exact: true }) }).first();
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "제안하기", exact: true }).click();
+    await expect(page.getByRole("button", { name: "탐색으로 돌아가기", exact: true })).toBeVisible();
+    if (width === 1440) await page.reload();
+    if (width === 390) await page.getByRole("textbox", { name: "제안 메시지", exact: true }).fill("복귀 동선 회귀 확인");
+    await page.getByRole("button", { name: "탐색으로 돌아가기", exact: true }).click();
+    if (width === 390) {
+      await expect(page.getByRole("dialog", { name: "저장하지 않은 변경사항" })).toBeVisible();
+      await page.getByRole("button", { name: "변경 버리기", exact: true }).click();
+    }
+    await expect(page.getByRole("heading", { name: "인플루언서 탐색", exact: true })).toBeVisible();
+    const returned = new URL(page.url());
+    expect(returned.searchParams.get("tab")).toBe("creators");
+    expect(returned.searchParams.get("q")).toBe("QA");
+    expect(returned.searchParams.get("min")).toBe("100000");
+    expect(returned.searchParams.has("thread")).toBe(false);
+    await expect(row).toBeVisible();
+  }
+});
+
 for (const role of ["business", "creator"] as const) {
   test(`${role} discovery fits desktop, tablet and small phones with inline details`, async ({ page }, info) => {
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
