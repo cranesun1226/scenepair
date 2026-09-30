@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.db.models import Case, DateField, Exists, F, OuterRef, Prefetch, Q, Value, When
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.utils.http import quote_etag
@@ -23,7 +23,29 @@ from .services import channel_participating, log
 from .views import clean_application_pitch, offer_data, surface_api
 
 
-def visible_advertisers():
+def visible_advertisers(*, summary=False):
+    evidence = CompanyAdvertisingEvidence.objects.select_related("research_context", "candidate")
+    if summary:
+        # 목록은 최근 PPL 링크 하나만 사용한다. 상세는 모든 근거를 보존한다.
+        now = timezone.now()
+        evidence = evidence.filter(
+            source="YOUTUBE", url__iregex=r"^https?://[^/?#@\s]+(?:[/?#]|$)"
+        ).alias(
+            _visible_published=Case(
+                When(
+                    Q(research_context__api_metadata_expires_at__lte=now)
+                    | Q(candidate__collected_at__lte=now - timedelta(days=30)),
+                    then=Value(None),
+                ),
+                default=F("published_on"), output_field=DateField(),
+            )
+        ).order_by(
+            F("_visible_published").desc(nulls_last=True), "-checked_on", "-pk"
+        ).only(
+            "entry_id", "source", "url", "title", "channel_name", "published_on", "checked_on",
+            "candidate_id", "candidate__collected_at", "research_context__evidence_id",
+            "research_context__timestamp_seconds", "research_context__api_metadata_expires_at",
+        )[:1]
     return (
         CompanyDirectoryEntry.objects.filter(status="PUBLISHED")
         .filter(Q(linked_business=None) | Q(linked_business__user__is_active=True))
@@ -33,9 +55,8 @@ def visible_advertisers():
         .prefetch_related(
             Prefetch(
                 "evidence",
-                queryset=CompanyAdvertisingEvidence.objects.select_related(
-                    "research_context", "candidate"
-                ),
+                queryset=evidence,
+                to_attr="list_evidence" if summary else None,
             )
         )
     )
@@ -91,7 +112,9 @@ def advertiser_data(entry, side="creator"):
         "products": entry.products,
         "logo_url": logo_url(entry, side),
         "eligible": not entry.linked_business_id or bool(approved_business(entry)),
-        "evidence": [evidence_data(evidence) for evidence in entry.evidence.all()],
+        "evidence": [evidence_data(evidence) for evidence in (
+            entry.list_evidence if hasattr(entry, "list_evidence") else entry.evidence.all()
+        )],
     }
 
 
@@ -121,7 +144,7 @@ def mine_for(user, entries, channel_id=None):
 def list_view(request):
     require_verified_creator(request.user)
     limit, offset = parse_page(request.GET)
-    query = visible_advertisers().exclude(linked_business__user=request.user)
+    query = visible_advertisers(summary=True).exclude(linked_business__user=request.user)
     keyword = str(request.GET.get("keyword", "")).strip()[:120]
     if keyword:
         query = query.filter(

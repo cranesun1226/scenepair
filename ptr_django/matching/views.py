@@ -2151,24 +2151,38 @@ def room_events_view(side):
             last_id = 0
 
         async def stream():
+            from .room_events import RoomEventChecks, room_version
+
             last, tick = last_id, 0
+            checks = RoomEventChecks()
             deadline = time.monotonic() + 300
             session_key = request.session.session_key
             try:
                 while time.monotonic() < deadline:
-                    rows = await sync_to_async(_room_updates)(
-                        offer.pk, last, user.pk, side, session_key
-                    )
+                    current = await sync_to_async(room_version)(offer.pk)
+                    changed = current is not None and checks.version is not None and current != checks.version
+                    rows = []
+                    if checks.due(current, time.monotonic()):
+                        rows = await sync_to_async(_room_updates)(
+                            offer.pk, last, user.pk, side, session_key
+                        )
+                        checks.checked(current, rows, time.monotonic())
                     if rows is None:
                         break
+                    if tick == 0 and not rows:
+                        # 유휴 방도 헤더를 바로 보내 보조 폴링을 정상 연결 간격으로 전환한다.
+                        yield ": connected\n\n"
+                    if changed and not rows:
+                        # 읽음·상태 변경도 권한 검사 뒤에만 브라우저 갱신을 깨운다.
+                        yield "event: refresh\ndata: {}\n\n"
                     for row in rows:
                         last = row["id"]
                         yield "id: {}\ndata: {}\n\n".format(
                             row["id"], json.dumps(row, ensure_ascii=False)
                         )
                     tick += 1
-                    if tick % 8 == 0:
-                        yield ": ping\n\n"
+                    if tick % 4 == 0:
+                        yield "event: heartbeat\ndata: {}\n\n"
                     await asyncio.sleep(2)
                     await sync_to_async(close_old_connections)()
                 yield "event: close\ndata: {}\n\n"

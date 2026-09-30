@@ -26,3 +26,23 @@ test("오류 간격은 최대 30초로 늘리되 서버 Retry-After를 우선한
   assert.equal(retryDelay(new Error("offline"), 7, 5000), 30000);
   assert.equal(retryDelay({ retryAfterMs: 60000 }, 7, 5000), 60000);
 });
+
+test("SSE 연결 상태가 바뀌면 다음 보조 조회 간격을 다시 계산한다", async t => {
+  const document = new EventTarget(); document.visibilityState = "visible";
+  globalThis.document = document;
+  const originalTimeout = globalThis.setTimeout;
+  const originalClear = globalThis.clearTimeout;
+  const delays = [];
+  globalThis.setTimeout = (_callback, delay) => { delays.push(delay); return 1; };
+  globalThis.clearTimeout = () => {};
+  let connected = false;
+  const loop = startVisibleRefresh(async () => {}, { interval: () => connected ? 60000 : 15000, initial: false });
+  t.after(() => { loop.stop(); globalThis.setTimeout = originalTimeout; globalThis.clearTimeout = originalClear; delete globalThis.document; });
+  assert.equal(delays.at(-1), 15000);
+  connected = true;
+  await loop.request();
+  assert.equal(delays.at(-1), 60000);
+  connected = false;
+  await loop.request();
+  assert.equal(delays.at(-1), 15000);
+});

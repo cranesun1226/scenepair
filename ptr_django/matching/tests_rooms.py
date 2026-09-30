@@ -4,7 +4,7 @@ import asyncio
 import base64
 import json
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import sync_to_async
 from django.contrib.auth import get_user_model
@@ -851,6 +851,57 @@ class RoomEventTests(TransactionTestCase):
                 self.assertIn("data:", text)
             finally:
                 await stream.aclose()
+
+        asyncio.run(scenario())
+
+    def test_shared_signal_skips_idle_database_reads_and_cache_miss_falls_back(self):
+        Message.objects.create(offer=self.offer, side="operator", text="first message")
+        sync = Client(HTTP_HOST="testserver")
+        sync.force_login(self.creator_user)
+
+        async def scenario(version, expected_calls):
+            client = AsyncClient()
+            client.cookies.update(sync.cookies)
+            response = await client.get(f"/api/matching/offers/{self.offer.pk}/room/events/")
+            self.assertEqual(response.status_code, 200)
+            stream = response.streaming_content.__aiter__()
+            with (
+                patch("matching.room_events.room_version", return_value=version),
+                patch("matching.views._room_updates", wraps=_room_updates) as reads,
+                patch("matching.views.asyncio.sleep", new_callable=AsyncMock),
+            ):
+                try:
+                    first = await stream.__anext__()
+                    self.assertIn(b"first message", first)
+                    ping = await stream.__anext__()
+                    self.assertEqual(ping, b"event: heartbeat\ndata: {}\n\n")
+                    self.assertEqual(reads.call_count, expected_calls)
+                finally:
+                    await stream.aclose()
+
+        asyncio.run(scenario("unchanged", 1))
+        asyncio.run(scenario(None, 4))
+
+    def test_read_or_state_signal_refreshes_client_without_replaying_messages(self):
+        Message.objects.create(offer=self.offer, side="operator", text="first message")
+        sync = Client(HTTP_HOST="testserver")
+        sync.force_login(self.creator_user)
+
+        async def scenario():
+            client = AsyncClient()
+            client.cookies.update(sync.cookies)
+            response = await client.get(f"/api/matching/offers/{self.offer.pk}/room/events/")
+            stream = response.streaming_content.__aiter__()
+            with (
+                patch("matching.room_events.room_version", side_effect=["initial", "changed"]),
+                patch("matching.views.asyncio.sleep", new_callable=AsyncMock),
+            ):
+                try:
+                    first = await stream.__anext__()
+                    self.assertIn(b"first message", first)
+                    self.assertEqual(await stream.__anext__(), b"event: refresh\ndata: {}\n\n")
+                finally:
+                    await stream.aclose()
 
         asyncio.run(scenario())
 

@@ -784,7 +784,11 @@ def mark_read(offer, user, last_read_id):
     cursor, _ = RoomReadCursor.objects.get_or_create(**room_parent(offer), user=user)
     # 오래된 탭·느린 응답이 이미 읽은 위치를 되돌리지 않게 원자적으로 증가시킨다.
     target = min(requested, last_id)
-    RoomReadCursor.objects.filter(pk=cursor.pk, last_read_id__lt=target).update(last_read_id=target)
+    changed = RoomReadCursor.objects.filter(pk=cursor.pk, last_read_id__lt=target).update(last_read_id=target)
+    if changed and not isinstance(offer, InquiryThread):
+        from .room_events import signal_after_commit
+
+        signal_after_commit(offer.pk)
     cursor.refresh_from_db()
     return cursor
 

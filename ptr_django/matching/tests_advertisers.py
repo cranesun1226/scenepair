@@ -128,6 +128,59 @@ class AdvertiserTests(TestCase):
         ].value
         return business, client
 
+    def test_list_bounds_evidence_and_detail_preserves_all_sources(self):
+        first = self.creator.get("/api/matching/advertisers/")
+        CompanyAdvertisingEvidence.objects.bulk_create([
+            CompanyAdvertisingEvidence(
+                entry=self.entry, source="YOUTUBE", url="https://youtu.be/ABCDEFGHIJK",
+                title="old evidence", published_on=timezone.localdate() - timedelta(days=60),
+            ) for _ in range(100)
+        ])
+        CompanyAdvertisingEvidence.objects.create(
+            entry=self.entry, source="YOUTUBE", url="https://user:secret@example.com",
+            published_on=timezone.localdate(),
+        )
+        CompanyAdvertisingEvidence.objects.create(
+            entry=self.entry, source="OTHER", url="https://example.com",
+            published_on=timezone.localdate(),
+        )
+        response = self.creator.get("/api/matching/advertisers/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, first.content)
+        self.assertEqual(len(response.json()["advertisers"][0]["evidence"]), 1)
+        detail = self.creator.get(f"/api/matching/advertisers/{self.entry.pk}/")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(len(detail.json()["advertiser"]["evidence"]), 103)
+
+    def test_list_latest_evidence_preserves_expiry_and_video_timestamp(self):
+        from advertiser_research.models import EvidenceContext
+
+        candidate = AdvertisingCandidate.objects.create(
+            video_id="ABCDEFGHIJK", url="https://youtu.be/ABCDEFGHIJK",
+        )
+        evidence = CompanyAdvertisingEvidence.objects.create(
+            entry=self.entry, source="YOUTUBE", url="https://youtu.be/ABCDEFGHIJK?t=1",
+            title="expired metadata", channel_name="expired channel",
+            published_on=timezone.localdate(), candidate=candidate,
+        )
+        EvidenceContext.objects.create(
+            evidence=evidence, candidate=candidate, company=self.entry,
+            reviewed_at=timezone.now(), timestamp_seconds=45,
+            api_metadata_expires_at=timezone.now() - timedelta(seconds=1),
+        )
+        # 만료 후 숨겨진 게시일보다 제공 가능한 기존 게시일을 우선한다.
+        response = self.creator.get("/api/matching/advertisers/")
+        self.assertEqual(response.json()["advertisers"][0]["evidence"][0]["title"], "제품 사용기")
+        self.entry.evidence.exclude(pk=evidence.pk).update(published_on=None)
+        response = self.creator.get("/api/matching/advertisers/")
+        self.assertEqual(response.status_code, 200)
+        latest = response.json()["advertisers"][0]["evidence"]
+        self.assertEqual(len(latest), 1)
+        self.assertEqual(latest[0]["title"], "")
+        self.assertEqual(latest[0]["channel_name"], "")
+        self.assertIsNone(latest[0]["published_on"])
+        self.assertIn("t=45s", latest[0]["url"])
+
     def test_unified_public_response_and_filters(self):
         response = self.creator.get("/api/matching/advertisers/?keyword=주력")
         self.assertEqual(response.status_code, 200)
