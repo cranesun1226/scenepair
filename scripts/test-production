@@ -39,6 +39,7 @@ ACME_EMAIL=smoke@example.com
 DJANGO_SECRET_KEY=$(openssl rand -hex 48)
 ADMIN_MFA_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr "+/" "-_")
 ADMIN_SECURITY_ALERTS_ENABLED=False
+SLACK_PROPOSAL_NOTIFICATIONS_ENABLED=False
 POSTGRES_PASSWORD=$(openssl rand -hex 32)
 ADVERTISER_RESEARCH_ENABLED=True
 ADVERTISER_RESEARCH_TOKEN=$research_token
@@ -110,6 +111,7 @@ restore_stage() {
 }
 restore_stage expansion
 scripts/production deploy transition
+docker exec -i "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_proposal_schema.py
 # 운영 프록시에서 새 경로, 이전 경로 차단과 보안 헤더를 세 호스트 모두 검증한다.
 python3 - <<'PY'
 import os
@@ -177,6 +179,7 @@ postgres_id=$("${base[@]}" ps -q postgres)
 [[ "$caddy_id" != "$legacy_caddy_id" ]]
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
 scripts/production deploy transition
+docker exec -i "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_proposal_schema.py
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
 scripts/production verify
 [[ "$("${base[@]}" ps -q caddy)" = "$caddy_id" ]]
@@ -201,6 +204,7 @@ done
 scripts/production deploy contract
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
 restore_stage contract
+docker exec -i "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_proposal_schema.py
 preserve_contract=$(docker exec "$DEPLOY_PROJECT-green-django-1" python manage.py advertiser_schema)
 python3 -c 'import json,sys; assert json.loads(sys.argv[1])["preserve"] == json.loads(sys.argv[2])["preserve"]' "$preserve_expansion" "$preserve_contract"
 scripts/production rollback

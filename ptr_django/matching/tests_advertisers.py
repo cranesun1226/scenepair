@@ -29,6 +29,7 @@ from .models import (
     MatchOffer,
     Message,
     OperationLog,
+    OperatorAlert,
     OutreachRecord,
     RoomFile,
     RoomReadCursor,
@@ -213,6 +214,33 @@ class AdvertiserTests(TestCase):
         self.assertEqual(legacy.status_code, 200, legacy.content)
         self.assertEqual(legacy.json()["advertiser"]["id"], str(self.entry.pk))
 
+    def test_account_link_disclosure_without_private_business_identity(self):
+        detail = self.creator.get(f"/api/matching/advertisers/{self.entry.pk}/")
+        self.assertIs(detail.json()["advertiser"]["account_linked"], False)
+        self.assertIs(self.creator.get("/api/matching/advertisers/").json()["advertisers"][0]["account_linked"], False)
+        self.member()
+        detail = self.creator.get(f"/api/matching/advertisers/{self.entry.pk}/")
+        self.assertIs(detail.json()["advertiser"]["account_linked"], True)
+        self.assertNotIn("linked_business", detail.content.decode())
+
+    def test_member_pitch_is_delivered_without_unlinked_alert(self):
+        self.member()
+        response = self.pitch()
+        self.assertEqual(response.status_code, 201, response.content)
+        offer = MatchOffer.objects.get()
+        self.assertIsNotNone(offer.delivered_at)
+        self.assertFalse(OperatorAlert.objects.filter(kind="UNLINKED_PITCH").exists())
+
+    def test_outbox_failure_rolls_back_proposal_and_activity(self):
+        from unittest.mock import patch
+        before = OperationLog.objects.count()
+        with patch("matching.advertisers.log", side_effect=RuntimeError("synthetic rollback")):
+            response = self.pitch()
+            self.assertEqual(response.status_code, 503)
+        self.assertFalse(MatchOffer.objects.exists())
+        self.assertFalse(OperatorAlert.objects.exists())
+        self.assertEqual(OperationLog.objects.count(), before)
+
     def test_pitch_external_receipt_idempotency_and_price_preservation(self):
         first = self.pitch()
         self.assertEqual(first.status_code, 201, first.content)
@@ -225,6 +253,8 @@ class AdvertiserTests(TestCase):
             self.pitch(client_key=str(uuid.uuid4())).json()["offer"]["id"], str(offer.pk)
         )
         self.assertEqual(MatchOffer.objects.count(), 1)
+        self.assertEqual(OperatorAlert.objects.filter(offer=offer).count(), 1)
+        self.assertEqual(offer.operator_alerts.get().status, "BLOCKED")
         self.assertEqual(self.channel.collaboration.prices.get(ppl_type="SIMPLE").amount, 500000)
         housekeeping()
         offer.refresh_from_db()
@@ -585,6 +615,7 @@ class AdvertiserConcurrencyTests(TransactionTestCase):
         self.assertEqual(sorted(result[0] for result in results), [200, 201], results)
         self.assertEqual(results[0][1], results[1][1])
         self.assertEqual(MatchOffer.objects.count(), 1)
+        self.assertEqual(OperatorAlert.objects.filter(kind="UNLINKED_PITCH").count(), 1)
         self.assertEqual(AdvertisingCandidate.objects.count(), 1)
         self.assertEqual(sum(result[2]["created"] for result in results), 1)
         self.assertEqual(sum(result[2]["duplicate"] for result in results), 1)

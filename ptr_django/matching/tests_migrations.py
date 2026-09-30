@@ -60,8 +60,12 @@ class AdvertiserSchemaPermissionTests(IsolatedMigrationTests):
                 self.assertTrue(viewer.permissions.filter(pk=contact.pk).exists())
                 self.assertTrue(manager.permissions.filter(codename="add_outreachrecord").exists())
                 self.assertFalse(viewer.permissions.exclude(codename__startswith="view_").exists())
-                self.assertFalse(manager.permissions.filter(codename__startswith="delete_").exists())
-                self.assertFalse(manager.permissions.filter(content_type__model="campaign").exists())
+                self.assertFalse(
+                    manager.permissions.filter(codename__startswith="delete_").exists()
+                )
+                self.assertFalse(
+                    manager.permissions.filter(content_type__model="campaign").exists()
+                )
                 if user is None:
                     user = get_user_model().objects.create(username="stage-operator")
                     user.groups.add(manager)
@@ -441,3 +445,83 @@ class AdvertiserSchemaTests(IsolatedMigrationTests):
             )
         offer = final.get_model("matching", "MatchOffer").objects.get(pk=offer.pk)
         self.assertEqual((offer.proposed_fee_min, offer.proposed_fee_max), (900000, 900000))
+
+
+@skipUnless(connection.vendor == "postgresql", "운영 PostgreSQL 단계별 확장 검증")
+class ProposalAlertMigrationTests(IsolatedMigrationTests):
+    def assert_alert_expansion(self):
+        from django.db.migrations.recorder import MigrationRecorder
+
+        from matching.models import OperatorAlert
+
+        self.assertTrue(
+            MigrationRecorder(connection)
+            .migration_qs.filter(
+                app="matching",
+                name="0041_unlinked_pitch_alerts",
+            )
+            .exists()
+        )
+        with connection.cursor() as cursor:
+            columns = {
+                column.name
+                for column in connection.introspection.get_table_description(
+                    cursor,
+                    "matching_operatoralert",
+                )
+            }
+        self.assertIn("offer_id", columns)
+        # The real worker ORM projection must work at this deployment stage.
+        self.assertEqual(list(OperatorAlert.objects.select_related("business")), [])
+
+    def test_fresh_transition_expands_alerts_without_legacy_contract(self):
+        from django.db.migrations.recorder import MigrationRecorder
+
+        call_command("advertiser_schema", migrate_stage="transition", stdout=StringIO())
+        self.assert_alert_expansion()
+        self.assertIn("matching_campaign", connection.introspection.table_names())
+        self.assertFalse(
+            MigrationRecorder(connection)
+            .migration_qs.filter(
+                app="matching",
+                name="0040_advertiser_contract",
+            )
+            .exists()
+        )
+        call_command("advertiser_schema", migrate_stage="contract", stdout=StringIO())
+        self.assertNotIn("matching_campaign", connection.introspection.table_names())
+        self.assert_alert_expansion()
+
+    def test_existing_contract_default_transition_preserves_signup_event(self):
+        from django.db.migrations.recorder import MigrationRecorder
+
+        from matching.models import OperatorAlert
+
+        apps = self.migrate("0040_advertiser_contract")
+        User = apps.get_model("auth", "User")
+        Business = apps.get_model("matching", "BusinessAccount")
+        Alert = apps.get_model("matching", "OperatorAlert")
+        user = User.objects.create(username="synthetic-existing-member")
+        business = Business.objects.create(user=user, name="synthetic business")
+        old = Alert.objects.create(
+            event_key="existing-signup",
+            thread_key="existing-signup",
+            kind="BUSINESS_WAITLIST",
+            business=business,
+            occurred_at=timezone.now(),
+        )
+        for _ in range(2):
+            call_command("advertiser_schema", migrate_stage="transition", stdout=StringIO())
+        self.assertTrue(
+            MigrationRecorder(connection)
+            .migration_qs.filter(
+                app="matching",
+                name="0042_operator_alert_merge",
+            )
+            .exists()
+        )
+        alert = OperatorAlert.objects.get(pk=old.pk)
+        self.assertEqual(alert.business_id, business.pk)
+        self.assertIsNone(alert.offer_id)
+        self.assertEqual(alert.status, "PENDING")
+        self.assertEqual(OperatorAlert.objects.count(), 1)

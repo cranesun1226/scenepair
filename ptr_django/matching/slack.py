@@ -41,12 +41,46 @@ def slack_enabled():
     return settings.SLACK_NOTIFICATIONS_ENABLED
 
 
-def slack_ready():
-    return bool(
-        slack_enabled()
-        and settings.SLACK_BOT_TOKEN
-        and settings.SLACK_SIGNUP_CHANNEL_ID
+def slack_ready(kind=None):
+    if kind == OperatorAlert.Kind.UNLINKED_PITCH:
+        return bool(
+            settings.SLACK_PROPOSAL_NOTIFICATIONS_ENABLED
+            and settings.SLACK_BOT_TOKEN
+            and settings.SLACK_PROPOSAL_CHANNEL_ID
+        )
+    return bool(slack_enabled() and settings.SLACK_BOT_TOKEN and settings.SLACK_SIGNUP_CHANNEL_ID)
+
+
+def alert_channel(alert):
+    if alert.kind == OperatorAlert.Kind.UNLINKED_PITCH:
+        return settings.SLACK_PROPOSAL_CHANNEL_ID
+    return settings.SLACK_SIGNUP_CHANNEL_ID
+
+
+def queue_unlinked_pitch_alert(offer):
+    """원본 접수와 같은 트랜잭션에 보존. 외부 발송 설정이 없어도 운영 대기함에 남긴다."""
+    if (
+        offer.source != "CREATOR_PITCHED"
+        or offer.advertiser.linked_business_id
+        or offer.delivered_at
+        or offer.closed_at
+    ):
+        return None
+    alert, _ = OperatorAlert.objects.get_or_create(
+        event_key=f"unlinked-pitch:{offer.pk}",
+        defaults={
+            "thread_key": f"offer:{offer.pk}",
+            "kind": OperatorAlert.Kind.UNLINKED_PITCH,
+            "offer": offer,
+            "occurred_at": offer.created_at,
+            "status": (
+                OperatorAlert.Status.PENDING
+                if slack_ready(OperatorAlert.Kind.UNLINKED_PITCH)
+                else OperatorAlert.Status.BLOCKED
+            ),
+        },
     )
+    return alert
 
 
 def queue_business_alert(business, kind, occurred_at):
@@ -68,6 +102,10 @@ def queue_business_alert(business, kind, occurred_at):
 
 def _message_content(alert):
     messages = {
+        OperatorAlert.Kind.UNLINKED_PITCH: (
+            "📥 미연결 기업 역제안 접수",
+            "Porturun이 제안을 접수했습니다. 담당자를 정하고 기업 연결을 검토하세요. 아직 기업에 전달된 것은 아닙니다.",
+        ),
         OperatorAlert.Kind.BUSINESS_WAITLIST: (
             "🟠 광고주 심사 대기",
             "이메일 확인이 완료된 신규 신청입니다. 담당자 전화 심사가 필요합니다.",
@@ -93,7 +131,11 @@ def _message_content(alert):
 
 
 def _admin_url(alert):
-    path = reverse("admin:matching_businessaccount_change", args=[alert.business_id])
+    path = (
+        reverse("admin:matching_matchoffer_change", args=[alert.offer_id])
+        if alert.kind == OperatorAlert.Kind.UNLINKED_PITCH
+        else reverse("admin:matching_businessaccount_change", args=[alert.business_id])
+    )
     return settings.PUBLIC_SITE_URL.rstrip("/") + path
 
 
@@ -101,7 +143,7 @@ def _payload(alert, thread_ts):
     title, body = _message_content(alert)
     occurred = timezone.localtime(alert.occurred_at).strftime("%Y-%m-%d %H:%M KST")
     payload = {
-        "channel": settings.SLACK_SIGNUP_CHANNEL_ID,
+        "channel": alert_channel(alert),
         "client_msg_id": str(alert.pk),
         "text": f"{title}. {body} 발생 시각 {occurred}.",
         "blocks": [
@@ -152,9 +194,7 @@ def _post_message(alert, thread_ts):
         raise SlackDeliveryError("network_error", retryable=True) from exc
 
     if response.status_code == 429:
-        raise SlackDeliveryError(
-            "ratelimited", retryable=True, retry_after=_retry_after(response)
-        )
+        raise SlackDeliveryError("ratelimited", retryable=True, retry_after=_retry_after(response))
     if response.status_code >= 500:
         raise SlackDeliveryError(f"http_{response.status_code}", retryable=True)
     if response.status_code >= 400:
@@ -180,8 +220,12 @@ def _capture_terminal_failure(alert):
 
 
 def dispatch_slack_alerts():
-    if not slack_ready():
+    ready_kinds = [kind for kind in OperatorAlert.Kind if slack_ready(kind)]
+    if not ready_kinds:
         return 0
+    OperatorAlert.objects.filter(status=OperatorAlert.Status.BLOCKED, kind__in=ready_kinds).update(
+        status=OperatorAlert.Status.PENDING,
+    )
     processed = 0
     for _ in range(SEND_BATCH_SIZE):
         with transaction.atomic():
@@ -191,9 +235,9 @@ def dispatch_slack_alerts():
                 created_at__lt=OuterRef("created_at"),
             )
             alert = (
-                OperatorAlert.objects.select_for_update(skip_locked=True)
+                OperatorAlert.objects.select_for_update(of=("self",), skip_locked=True)
                 .select_related("business")
-                .filter(status=OperatorAlert.Status.PENDING)
+                .filter(status=OperatorAlert.Status.PENDING, kind__in=ready_kinds)
                 .filter(Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=timezone.now()))
                 .annotate(has_earlier_unsent=Exists(earlier_unsent))
                 .filter(has_earlier_unsent=False)
@@ -249,7 +293,7 @@ def dispatch_slack_alerts():
                 _capture_terminal_failure(alert)
             else:
                 alert.status = OperatorAlert.Status.SENT
-                alert.channel_id = str(result.get("channel") or settings.SLACK_SIGNUP_CHANNEL_ID)
+                alert.channel_id = str(result.get("channel") or alert_channel(alert))
                 alert.slack_ts = str(result["ts"])
                 alert.sent_at = timezone.now()
                 alert.next_attempt_at = None

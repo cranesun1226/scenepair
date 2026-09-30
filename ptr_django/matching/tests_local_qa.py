@@ -25,6 +25,51 @@ class LocalQaTests(TestCase):
         with patch.dict("os.environ", {"QA_ACCOUNT_PASSWORD": self.password}):
             call_command("seed_local_qa", stdout=io.StringIO())
 
+    def test_seed_clears_only_alerts_for_qa_owned_offers(self):
+        from django.utils import timezone
+
+        from matching.models import OperatorAlert
+
+        self.seed()
+        qa_offer = MatchOffer.objects.filter(
+            channel__user__username="qa-local-creator-main"
+        ).first()
+        qa_alert = OperatorAlert.objects.create(
+            kind="UNLINKED_PITCH",
+            offer=qa_offer,
+            event_key="qa-pitch",
+            thread_key="qa-pitch",
+            occurred_at=timezone.now(),
+            status="BLOCKED",
+        )
+        user = get_user_model().objects.create_user(username="unrelated-creator")
+        channel = Channel.objects.create(
+            user=user, youtube_id="unrelated-channel", next_sync_at=timezone.now()
+        )
+        entry = CompanyDirectoryEntry.objects.create(
+            name="unrelated", website="https://unrelated.example"
+        )
+        offer = MatchOffer.objects.create(
+            advertiser=entry,
+            channel=channel,
+            source="CREATOR_PITCHED",
+            status="APPLIED",
+            creator_fee=500000,
+            ppl_type="SIMPLE",
+        )
+        unrelated = OperatorAlert.objects.create(
+            kind="UNLINKED_PITCH",
+            offer=offer,
+            event_key="unrelated-pitch",
+            thread_key="unrelated-pitch",
+            occurred_at=timezone.now(),
+            status="BLOCKED",
+        )
+        self.seed()
+        self.assertFalse(OperatorAlert.objects.filter(pk=qa_alert.pk).exists())
+        self.assertTrue(OperatorAlert.objects.filter(pk=unrelated.pk, offer=offer).exists())
+        self.assertTrue(MatchOffer.objects.filter(pk=offer.pk).exists())
+
     def test_seed_is_repeatable_and_keeps_unrelated_data(self):
         unrelated = get_user_model().objects.create_user(username="unrelated")
         self.seed()
@@ -101,7 +146,9 @@ class LocalQaTests(TestCase):
         self.assertEqual(business.get("/api/business/offers/").status_code, 200)
 
         operator = Client(HTTP_HOST="localhost:8100")
-        force_admin_login(operator, get_user_model().objects.get(username="qa-local-operator-manager"))
+        force_admin_login(
+            operator, get_user_model().objects.get(username="qa-local-operator-manager")
+        )
         self.assertEqual(operator.get("/vhxnfjsqnwkehlwk!/").status_code, 200)
 
     def test_onboarding_creators_stay_verified_without_registered_prices_after_reseed(self):

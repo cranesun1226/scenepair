@@ -1796,6 +1796,8 @@ class OperatorAlertAdmin(ProtectedAdmin):
     list_display = [
         "kind",
         "business_link",
+        "offer_link",
+        "delivery_configuration",
         "status_display",
         "attempts",
         "last_error_code",
@@ -1803,20 +1805,29 @@ class OperatorAlertAdmin(ProtectedAdmin):
         "created_at",
     ]
     list_filter = ["kind", "status", "created_at"]
-    search_fields = ["event_key", "thread_key", "last_error_code", "business__name"]
+    search_fields = ["event_key", "thread_key", "last_error_code", "business__name", "offer__advertiser__name"]
     date_hierarchy = "created_at"
-    readonly_fields = [field.name for field in OperatorAlert._meta.fields]
+    readonly_fields = [field.name for field in OperatorAlert._meta.fields] + ["delivery_configuration"]
     actions = ["retry_failed"]
 
     def has_add_permission(self, request):
         return False
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("business")
+        return super().get_queryset(request).select_related("business", "offer__advertiser")
 
     @admin.display(description="광고주")
     def business_link(self, obj):
         return admin_change_link(obj.business)
+
+    @admin.display(description="원본 역제안")
+    def offer_link(self, obj):
+        return admin_change_link(obj.offer)
+
+    @admin.display(description="발송 설정")
+    def delivery_configuration(self, obj):
+        from .slack import slack_ready
+        return "설정 완료" if slack_ready(obj.kind) else "설정 대기 · 활성화/토큰/승인 채널 필요"
 
     @admin.display(description="발송", ordering="status")
     def status_display(self, obj):

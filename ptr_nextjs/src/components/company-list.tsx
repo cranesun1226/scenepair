@@ -9,6 +9,7 @@ import { latestPplVideo, safeExternalUrl } from "@/lib/external-links";
 import { directoryExternalOpened } from "@/lib/directory-analytics";
 import { EmptyState, InfoTip, Modal, Select } from "./ui";
 import { DiscoveryIdentity, DiscoveryPagination, saveDiscoveryPosition, useDiscoveryPosition } from "./discovery-shared";
+import { UnlinkedCompanyNotice } from "./unlinked-company-notice";
 import { ProposalForm } from "./proposal-form";
 import { guardNavigation } from "./use-unsaved-changes";
 import { AdvertiserPlaceholderRows } from "./advertiser-discovery-loading";
@@ -78,6 +79,7 @@ export function CompanyList({ channels, selectedChannel, csrf, onChanged, onOpen
       return <article key={company.id} className="discovery-row company-row advertiser-row" data-market-key={company.id}>
         <div className="discovery-row-main">
           <DiscoveryIdentity name={company.name} image={company.logo_url} company />
+          <UnlinkedCompanyNotice accountLinked={company.account_linked} />
           {description ? <p className="discovery-description" title={description}>{description}</p> : null}
         </div>
         <div className="advertiser-links">
@@ -88,6 +90,6 @@ export function CompanyList({ channels, selectedChannel, csrf, onChanged, onOpen
       </article>;
     })}{!loading && !error && !companies.length ? <EmptyState title="조건에 맞는 광고주가 없습니다" actions={<button className="button quiet" onClick={() => { setKeyword(""); update({ keyword: "", hideContacted: false }); }}>검색 조건 초기화</button>} /> : null}</div>
     <DiscoveryPagination page={filters.page} total={total} loading={loading} onPage={goPage} />
-    {pitch ? <Modal title={`${pitch.name}에 역제안`} onClose={() => guardNavigation(() => setPitch(null))}><ProposalForm side="creator" csrf={csrf} channelId={activeChannel} advertiserId={pitch.id} onChanged={onChanged} onOpenThread={id => { setPitch(null); open(id); }} /></Modal> : null}
+    {pitch ? <Modal title={`${pitch.name}에 역제안`} onClose={() => guardNavigation(() => setPitch(null))}><ProposalForm side="creator" csrf={csrf} channelId={activeChannel} advertiserId={pitch.id} accountLinked={pitch.account_linked} onChanged={onChanged} onOpenThread={id => { setPitch(null); open(id); }} /></Modal> : null}
   </section>;
 }
