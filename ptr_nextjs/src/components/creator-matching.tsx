@@ -17,6 +17,8 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
   const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -29,7 +31,7 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
       ? await matchingApi(`matching/channels/${channelId}/profile/`, undefined, undefined, signal)
       : null;
     if (conditions && !signal?.aborted) {
-      setRegistered(conditions.profile.registered);
+      setLoaded(true); setRegistered(conditions.profile.registered);
       setAnalyticsConsented(conditions.profile.analytics_consented);
       setAnalyticsEnabled(conditions.profile.analytics_enabled);
       setConsentChecked(false);
@@ -39,12 +41,12 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
   }
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setRegistered(false); setPrices({}); setSavedPrices({}); setAnalyticsConsented(false); setConsentChecked(false); setError(""); setSuccess("");
+    setLoading(true); setLoaded(false); setRegistered(false); setPrices({}); setSavedPrices({}); setAnalyticsConsented(false); setConsentChecked(false); setError(""); setSuccess("");
     void reload(controller.signal)
       .catch(e => { if (!controller.signal.aborted) setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [channelId]);
+  }, [channelId, csrf, retry]);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
@@ -92,7 +94,7 @@ export function CreatorMatching({ channelId, csrf, channelStatus, onChanged, onD
     </div>
   </form>;
 
-  return <section className="creator-matching ph-no-capture">{error ? <div role="alert" className="notice">{error}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <CollaborationSettingsLoading /> : channelId ? <>
+  return <section className="creator-matching ph-no-capture">{error ? <div role="alert" className="notice">{error}{!loaded ? <button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button> : null}</div> : null}{success ? <div role="status" className="success-notice">{success}</div> : null}{loading ? <CollaborationSettingsLoading /> : channelId && !loaded ? null : channelId ? <>
     <SectionHeader title="협업 설정" description="제공할 유형을 선택하고 확정가를 입력하세요." />
     <div className="collaboration-editor">
     {profileForm}

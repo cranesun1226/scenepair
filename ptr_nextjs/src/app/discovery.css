@@ -32,7 +32,6 @@
 .directory-evidence span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .discovery-list-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .discovery-list { border-top: 1px solid var(--line-strong); min-width: 0; }
-.discovery-list[aria-busy="true"] { opacity: .55; }
 /* Reserve the same columns in every row, including rows with an existing chat. */
 .discovery-list { --discovery-action-width: 176px; --discovery-chat-width: 100px; }
 .discovery-row { --discovery-price-track: 1; display: grid; grid-template-columns: minmax(0, 1fr) 224px var(--discovery-action-width); align-items: center; gap: 12px 24px; padding: 18px 4px; border-bottom: 1px solid var(--line); min-width: 0; position: relative; overflow-wrap: anywhere; }
@@ -174,7 +173,7 @@
   .advertiser-discovery .discovery-actions .button.primary { width: 100%; }
 }
 /* 슬롯을 실제 행과 공유해 로딩 후 시작선·열 배치가 바뀌지 않는다. */
-.advertiser-placeholder { display: block; background: var(--neutral-soft); border-radius: var(--radius-sm); animation: skeleton-pulse 1.6s ease-in-out infinite; }
+.advertiser-placeholder { display: block; background: var(--neutral-soft); border-radius: var(--radius-sm); }
 .advertiser-placeholder-name { height: 18px; width: min(112px, 100%); }
 .advertiser-placeholder-description { height: 18px; width: min(180px, 100%); }
 .advertiser-placeholder-link { height: 14px; width: 56px; margin-block: 15px; }

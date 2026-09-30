@@ -6,7 +6,7 @@ import { walletApi, type CreditWallet, type QuoteSelection } from "@/lib/credits
 import { matchingApi, type BusinessCreator, type ChannelAccess, type CreatorPrice } from "@/lib/matching-api";
 import { AUDIENCE_AGE_OPTIONS, PPL_TYPES, cpvLabel, feeWonLabel } from "@/lib/matching-options";
 import { youtubeChannelUrl } from "@/lib/external-links";
-import { CreatorPlaceholderRows } from "./console-loading";
+import { CreditSelectionToolsLoading, CreatorPlaceholderRows } from "./console-loading";
 import { FeeRangePicker } from "./fee-range";
 import { Chips, DisclosureCaret, EmptyState, InfoTip, SectionHeader, Select } from "./ui";
 import { DiscoveryAmount, DiscoveryFilterSummary, DiscoveryIdentity, DiscoveryPagination, DiscoveryRow, discoveryParams, openDiscoveryChat, useDiscoveryFilters, useDiscoveryPosition } from "./discovery-shared";
@@ -24,7 +24,11 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
   const [analytics, setAnalytics] = useState(false);
+  const [walletReady, setWalletReady] = useState(false);
+  const [walletError, setWalletError] = useState("");
+  const [walletRetry, setWalletRetry] = useState(0);
   const [wallet, setWallet] = useState<CreditWallet>();
+  const [resultQuery, setResultQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -43,6 +47,7 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
   const legacy = typeof window === "undefined" ? "" : new URLSearchParams(location.search).get("creator");
   if (legacy) params.set("channel_id", legacy.split(":")[0]);
   const query = params.toString();
+  const currentResults = resultQuery === query;
   const quoteParams = discoveryParams(filters, "business");
   const quoteFilters = Object.fromEntries([...new Set([...quoteParams.keys()])].filter(key => !["limit", "offset"].includes(key)).map(key => [key, quoteParams.getAll(key)]));
   const selectionKey = JSON.stringify(quoteFilters);
@@ -53,24 +58,28 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
       restored.current = true;
       try {
         const saved = JSON.parse(sessionStorage.getItem(STORAGE) || "null");
-        if (saved?.filters === selectionKey && Array.isArray(saved.ids)) setSelected(saved.ids.filter((id: unknown): id is string => typeof id === "string"));
+        if (saved?.accountScope === csrf && saved?.filters === selectionKey && Array.isArray(saved.ids)) setSelected(saved.ids.filter((id: unknown): id is string => typeof id === "string"));
       } catch {}
     }
-    void walletApi().then(setWallet).catch(() => {});
-  }, []);
+    const controller = new AbortController(); setWalletError("");
+    void walletApi(0, controller.signal).then(value => { if (!controller.signal.aborted) setWallet(value); }).catch(e => { if (!controller.signal.aborted) setWalletError(e.message); }).finally(() => { if (!controller.signal.aborted) setWalletReady(true); });
+    return () => controller.abort();
+  }, [csrf, walletRetry]);
   useEffect(() => {
     if (previousKey.current !== selectionKey) { previousKey.current = selectionKey; setSelected([]); }
-    try { sessionStorage.setItem(STORAGE, JSON.stringify({ filters: selectionKey, ids: selected, returnUrl: location.pathname + location.search })); } catch {}
-  }, [selectionKey, selected]);
+    try { sessionStorage.setItem(STORAGE, JSON.stringify({ accountScope: csrf, filters: selectionKey, ids: selected, returnUrl: location.pathname + location.search })); } catch {}
+  }, [selectionKey, selected, csrf]);
   useEffect(() => setKeyword(filters.keyword), [filters.keyword]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError("");
     void matchingApi<{ creators: Row[]; total: number; analytics_enabled: boolean }>(`business/creator-channels/?${query}`, undefined, undefined, controller.signal).then(result => {
-      if (!controller.signal.aborted) { setRows(result.creators); setTotal(result.total); setAnalytics(result.analytics_enabled); }
+      if (!controller.signal.aborted) { setRows(result.creators); setTotal(result.total); setResultQuery(query); setAnalytics(result.analytics_enabled); }
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [query, retry]);
+    const clear = () => { controller.abort(); setRows([]); setSelected([]); setWallet(undefined); setUnlock(undefined); setResultQuery(""); setLoading(false); setError("접근 권한을 확인한 뒤 다시 불러와 주세요."); };
+    window.addEventListener("porturun:access-reset", clear);
+    return () => { controller.abort(); window.removeEventListener("porturun:access-reset", clear); };
+  }, [query, retry, csrf]);
   useDiscoveryPosition(loading || waiting, setExpanded);
   usePanelPerformance("advertiser", "discovery", !loading && !waiting && !error);
   useEffect(() => {
@@ -97,6 +106,8 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
   function toggle(id: string, checked: boolean) { setSelected(values => checked ? [...new Set([...values, id])] : values.filter(value => value !== id)); }
   return <section ref={sectionRef} className="creator-market discovery" aria-label="탐색">
     <SectionHeader title="인플루언서 탐색" />
+    {!walletReady ? <CreditSelectionToolsLoading /> : null}
+    {walletError ? <p className="notice" role="alert">{walletError} <button className="inline-action" onClick={() => setWalletRetry(v => v + 1)}>다시 불러오기</button></p> : null}
     {wallet?.enabled ? <div className="credit-selection-tools ph-no-capture"><span>잔액 <strong>{number(wallet.balance)}크레딧</strong></span><a href="/?tab=credits">충전·내역</a><button className="button quiet" disabled={loading || waiting || !!error || !rows.length} onClick={() => setSelected([...new Set([...selected, ...rows.map(r => r.channel_id)])])}>현재 페이지 선택</button><button className="button quiet" disabled={!selected.length || loading || waiting || !wallet.writes_enabled} onClick={() => requestUnlock("selected", selected)}>선택 {selected.length}개 해제</button><button className="button quiet" disabled={loading || waiting || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("top10")}>상위 10개</button><button className="button quiet" disabled={loading || waiting || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("top100")}>상위 100개</button><button className="button quiet" disabled={loading || waiting || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("all")}>검색 결과 전체</button>{selected.length ? <button className="button quiet" onClick={() => setSelected([])}>선택 해제</button> : null}</div> : null}
     <form className="discovery-toolbar" role="search" aria-label="검색 조건" onSubmit={e => { e.preventDefault(); update({ keyword }); }}>
       <div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">검색</span><input maxLength={120} value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="채널명 검색" /></label><button className="button quiet">검색</button></div>
@@ -111,11 +122,11 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
     </div></div> : null}
     <div className="discovery-heading-tools"><div className="discovery-types"><button className={filters.ppl.length ? "chip" : "chip active"} type="button" aria-pressed={!filters.ppl.length} onClick={() => update({ ppl: [] })}>전체</button><Chips label="PPL 유형" options={PPL_TYPES} values={filters.ppl} onChange={ppl => update({ ppl })} /></div></div>
     <DiscoveryFilterSummary filters={filters} onReset={reset} />
-    <div className="discovery-list-heading"><p className="discovery-count" ref={countRef} tabIndex={-1}>채널 {loading && !rows.length ? "—" : number(total)}개{loading ? <span className="sr-only" role="status"> · 불러오는 중…</span> : null}</p><span className="metric-definition">CPV <InfoTip label="CPV 정의">확정가 ÷ 같은 콘텐츠 유형의 최근 공개 영상 최대 50개 평균 누적 조회수. 쇼츠와 일반 영상을 섞지 않습니다.</InfoTip>{analytics ? <>타깃 CPV <InfoTip label="타깃 CPV 정의">평균 조회수에 같은 영상 표본의 최근 90일 로그인 시청자 비중을 반영한 비교용 추정치입니다. 구독자 연령 분포나 보장된 광고 성과가 아닙니다. 성별만 선택하면 성인 전체 연령을 대상으로 합니다.</InfoTip></> : null}</span></div>
+    <div className="discovery-list-heading"><p className="discovery-count" ref={countRef} tabIndex={-1}>채널 {!currentResults || loading && !rows.length ? "—" : number(total)}개{loading ? <span className="sr-only" role="status"> · 불러오는 중…</span> : null}</p><span className="metric-definition">CPV <InfoTip label="CPV 정의">확정가 ÷ 같은 콘텐츠 유형의 최근 공개 영상 최대 50개 평균 누적 조회수. 쇼츠와 일반 영상을 섞지 않습니다.</InfoTip>{analytics ? <>타깃 CPV <InfoTip label="타깃 CPV 정의">평균 조회수에 같은 영상 표본의 최근 90일 로그인 시청자 비중을 반영한 비교용 추정치입니다. 구독자 연령 분포나 보장된 광고 성과가 아닙니다. 성별만 선택하면 성인 전체 연령을 대상으로 합니다.</InfoTip></> : null}</span></div>
     {error ? <p className="notice" role="alert">{error} <button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button></p> : null}
-    <div className="discovery-list" aria-label="협업 가능 인플루언서 목록" role="group" aria-busy={loading || waiting}>
-      {loading && !rows.length && !error ? <CreatorPlaceholderRows /> : null}
-      {rows.map(row => {
+    <div className="discovery-list" aria-label="협업 가능 인플루언서 목록" role="group" aria-busy={loading || waiting || !currentResults}>
+      {(loading && !rows.length || !currentResults) && !error ? <CreatorPlaceholderRows credits={!walletReady || wallet?.enabled} /> : null}
+      {(currentResults ? rows : []).map(row => {
         const locked = row.access?.state === "LOCKED" || row.access?.state === "EXPIRED";
         const contact = row.contact_thread || (row.my_proposal ? { kind: "offer" as const, id: row.my_proposal.offer_id } : undefined);
         const open = expanded === row.channel_id;
@@ -130,7 +141,7 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
           {open && !locked ? <div id={`channel-${row.channel_id}`} className="discovery-expanded"><ChannelDetail channelId={row.channel_id} ages={filters.ages} gender={filters.gender} analytics={analytics} pplType={code} /></div> : null}
         </DiscoveryRow>;
       })}
-      {!loading && !error && !rows.length ? <EmptyState title="조건에 맞는 인플루언서가 없습니다" actions={<button className="button quiet" onClick={reset}>검색 조건 초기화</button>} /> : null}
+      {currentResults && !loading && !error && !rows.length ? <EmptyState title="조건에 맞는 인플루언서가 없습니다" actions={<button className="button quiet" onClick={reset}>검색 조건 초기화</button>} /> : null}
     </div>
     <DiscoveryPagination page={filters.page} total={total} loading={loading || waiting} onPage={goPage} />
     {unlock ? <UnlockDialog csrf={csrf} selection={unlock} onClose={() => setUnlock(undefined)} onUnlocked={() => { setUnlock(undefined); setRetry(v => v + 1); void walletApi().then(setWallet).catch(() => {}); }} /> : null}

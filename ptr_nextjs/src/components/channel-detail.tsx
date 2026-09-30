@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { number, timestamp } from "@/lib/creator-api";
 import { ageGroupLabel, genderLabel, countryLabel } from "@/lib/creator-labels";
+import { ChannelDetailLoading } from "./console-loading";
 import { matchingApi, type CreatorChannel } from "@/lib/matching-api";
 export function ChannelDetail({ channelId, ages, gender, analytics, pplType }: { channelId: string; ages: string[]; gender: string; analytics: boolean; pplType?: string | null }) {
   const [channel, setChannel] = useState<(CreatorChannel & { type_audience_at?: string; type_audience?: { ageGroup: string; gender: string; viewerPercentage: number }[] }) | null>(null);
@@ -19,7 +20,7 @@ export function ChannelDetail({ channelId, ages, gender, analytics, pplType }: {
     return () => controller.abort();
   }, [channelId, query, retry]);
   if (error) return <p role="alert">{error} <button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button></p>;
-  if (!channel) return <p role="status">채널 정보를 불러오고 있습니다…</p>;
+  if (!channel) return <ChannelDetailLoading />;
   const reports = channel.reports || {};
   const matrix = [...(channel.type_audience || reports.demographics_90?.rows || [])].sort((a, b) => String(a.ageGroup).localeCompare(String(b.ageGroup)) || String(a.gender).localeCompare(String(b.gender)));
   return <div className="discovery-channel-detail">

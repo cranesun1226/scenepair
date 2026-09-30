@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { number, timestamp } from "@/lib/creator-api";
 import { matchingApi } from "@/lib/matching-api";
 import { quoteApi, walletApi, type CreditWallet, type QuoteSelection, type UnlockQuote } from "@/lib/credits";
+import { LoadingState, Placeholder, PlaceholderLines } from "./loading-state";
 import { Modal } from "./ui";
 import { TopupDialog } from "./credit-wallet";
 import { PurchaseNotice } from "./purchase-notice";
@@ -13,15 +14,16 @@ export function UnlockDialog({ csrf, selection, onClose, onUnlocked }: { csrf: s
   const [wallet, setWallet] = useState<CreditWallet>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [topup, setTopup] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [acknowledged, setAcknowledged] = useState(false);
   useEffect(() => {
     let canceled = false;
-    setBusy(true); setError(""); setQuote(undefined);
+    setLoading(true); setError(""); setQuote(undefined);
     void Promise.all([quoteApi(csrf, selection), walletApi()]).then(([result, value]) => {
       if (!canceled) { setQuote(result.quote); setWallet(value); }
-    }).catch(e => { if (!canceled) setError(e.message); }).finally(() => { if (!canceled) setBusy(false); });
+    }).catch(e => { if (!canceled) setError(e.message); }).finally(() => { if (!canceled) setLoading(false); });
     return () => { canceled = true; };
   }, [csrf, selection, refresh]);
   async function confirm() {
@@ -33,7 +35,7 @@ export function UnlockDialog({ csrf, selection, onClose, onUnlocked }: { csrf: s
   }
   if (topup && wallet) return <TopupDialog csrf={csrf} wallet={wallet} onClose={() => { setTopup(false); setRefresh(v => v + 1); }} />;
   const insufficient = !!quote && !!wallet && quote.required_credits > wallet.balance;
-  return <Modal title="채널 해제 확인" busy={busy} onClose={onClose}><div className="credit-quote">
+  return <Modal title="채널 해제 확인" busy={busy} onClose={onClose}><div className="credit-quote" aria-busy={busy || loading}>
     {quote ? <>
       <p>선택 {quote.channels.length}개 · 해제 가능 {quote.channels.length - quote.excluded_count}개{quote.excluded_count ? ` · 제외 ${quote.excluded_count}개` : ""}</p>
       <dl><div><dt>광고 집행 예상 보수</dt><dd>{quote.channels.some(row => row.eligible && !row.price) ? "보수 협의 필요" : `${number(quote.advertising_total)}원`}</dd></div><div><dt>채널 해제 비용</dt><dd>{number(quote.required_credits)}크레딧 · {number(quote.unlock_amount)}원</dd></div><div><dt>현재 잔액</dt><dd>{number(wallet?.balance || 0)}크레딧</dd></div></dl>
@@ -43,8 +45,8 @@ export function UnlockDialog({ csrf, selection, onClose, onUnlocked }: { csrf: s
       <p className="small-muted">견적 유효 {timestamp(quote.expires_at)} · 미산정으로 제외된 채널은 하위 순위로 보충하지 않습니다.</p>
       {insufficient ? <p role="status">잔액이 부족합니다. 선택은 유지됩니다. 충전 후 새 견적을 확인해 주세요.</p> : null}
       <PurchaseNotice checked={acknowledged} onChange={setAcknowledged} />
-      <div className="credit-presets"><button className="button primary" disabled={busy || !acknowledged || insufficient || !quote.channels.some(r => r.eligible)} onClick={() => void confirm()}>{quote.required_credits ? `${quote.required_credits}크레딧 사용하고 해제` : "해제 상태 확인"}</button><button className="button quiet" disabled={busy || !wallet?.writes_enabled} onClick={() => setTopup(true)}>충전</button><button className="button quiet" disabled={busy} onClick={() => setRefresh(v => v + 1)}>새 견적 확인</button></div>
-    </> : busy ? <p role="status">전체 후보에서 해제 견적을 계산하고 있습니다…</p> : null}
-    {error ? <p role="alert">{error}</p> : null}
+      <div className="credit-presets"><button className="button primary" disabled={busy || loading || !acknowledged || insufficient || !quote.channels.some(r => r.eligible)} onClick={() => void confirm()}>{quote.required_credits ? `${quote.required_credits}크레딧 사용하고 해제` : "해제 상태 확인"}</button><button className="button quiet" disabled={busy || loading || !wallet?.writes_enabled} onClick={() => setTopup(true)}>충전</button><button className="button quiet" disabled={busy || loading} onClick={() => setRefresh(v => v + 1)}>새 견적 확인</button></div>
+    </> : loading && !error ? <LoadingState label="전체 후보에서 해제 견적을 계산하고 있습니다…"><p><Placeholder /></p><dl>{["광고 집행 예상 보수", "채널 해제 비용", "현재 잔액"].map(label => <div key={label}><dt>{label}</dt><dd><Placeholder /></dd></div>)}</dl><PlaceholderLines count={4} /><Placeholder className="skeleton-button" /></LoadingState> : null}
+    {error ? <p role="alert">{error}{!quote ? <button className="inline-action" disabled={busy || loading} onClick={() => setRefresh(v => v + 1)}>다시 불러오기</button> : null}</p> : null}
   </div></Modal>;
 }
