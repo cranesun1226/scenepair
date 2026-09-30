@@ -4,11 +4,20 @@ from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 
 
+@receiver(post_save, sender="matching.Message")
+def signal_committed_message(sender, instance, **kwargs):
+    from .room_events import signal_after_commit
+
+    signal_after_commit(instance.offer_id, using=kwargs.get("using"))
+
+
 @receiver(post_save, sender="matching.MatchOffer")
 @receiver(post_delete, sender="matching.MatchOffer")
 def invalidate_offer_reputation(sender, instance, **kwargs):
+    from .room_events import signal_after_commit
     from .services import invalidate_creator_reputation
 
+    signal_after_commit(instance.pk, using=kwargs.get("using"))
     invalidate_creator_reputation(instance.channel_id)
     from .models import CompanyDirectoryEntry
     from .services import invalidate_business_reputation
