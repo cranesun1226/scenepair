@@ -1,5 +1,11 @@
 .business-identity { display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.site-footer .business-identity { flex-basis: 100%; }
+.site-footer .business-identity { grid-column: 1 / -1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 24px; }
+.site-footer .business-identity > span { grid-column: 1; }
+.site-footer .business-identity .business-identity-contact { grid-column: 2; grid-row: 1 / span 2; text-align: right; align-self: center; }
+@media (max-width: 640px) {
+  .site-footer .business-identity { grid-template-columns: minmax(0, 1fr); }
+  .site-footer .business-identity .business-identity-contact { grid-column: 1; grid-row: auto; }
+}
 .enrollment .business-identity { margin-top: 20px; }
 .legal-signup label, .purchase-notice label, .legal-account label, .data-sharing label { display: flex; align-items: flex-start; gap: 8px; margin-block: 10px; }
 .matching-form.enrollment-form .enrollment-fieldset.legal-signup > label { flex-direction: row; }
@@ -10,6 +16,12 @@
 .oauth-form .action-consent { display: flex; align-items: flex-start; gap: 8px; }
 .legal-account { padding: 16px; margin-block: 12px; border-radius: 12px; background: var(--neutral-soft); }
 .legal-account .small-muted { max-width: 70ch; }
+.legal-account-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.legal-account summary { min-height: 44px; }
+.legal-account-content { padding-top: 12px; }
+.legal-account-content h4 { margin: 0 0 8px; }
+.legal-account-required + .legal-account-analytics { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+.legal-account--compact { padding: 8px 16px; }
 .data-sharing { width: 100%; padding-block: 12px; }
 .data-sharing fieldset { border: 0; padding: 8px 0; margin: 0; }
 .data-sharing input[type=number] { max-width: 120px; }
