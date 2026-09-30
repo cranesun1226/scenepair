@@ -1,14 +1,17 @@
 "use client";
 
-import { lazy, Suspense } from "react";
+import { createContext, useContext, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import type { BusinessSession } from "@/lib/matching-api";
 import type { CreatorSession } from "@/lib/creator-api";
 import { CONSOLE_DEFAULT_TAB, consoleAllowedKeys, type ConsoleRole } from "@/lib/console-nav";
 import { AppShell, SessionLoading } from "./app-shell";
 import { ChatSidebarLoading, ConsolePanelLoading } from "./console-loading";
 
-const Business = lazy(() => import("./business-app").then(m => ({ default: m.BusinessApp })));
-const Creator = lazy(() => import("./creator-app").then(m => ({ default: m.CreatorApp })));
+const ConsoleLoadingContext = createContext<ReactNode>(null);
+function ConsoleLoading() { return useContext(ConsoleLoadingContext); }
+const Business = dynamic(() => import("./business-app").then(m => m.BusinessApp), { loading: ConsoleLoading });
+const Creator = dynamic(() => import("./creator-app").then(m => m.CreatorApp), { loading: ConsoleLoading });
 
 /** Only a verified server session may expose the console shell while its code loads. */
 function ConsoleStartupLoading({ role, tab, sub, userName, identityName, mainHomeUrl }: { role: ConsoleRole; tab?: string; sub?: string; userName: string; identityName?: string; mainHomeUrl: string }) {
@@ -21,7 +24,7 @@ export function BusinessConsole(props: { initialSession?: BusinessSession; initi
   const fallback = session?.user && session.business?.verified && !session.business.needs_onboarding
     ? <ConsoleStartupLoading role="business" tab={props.initialTab} userName={session.user.name} identityName={session.business.name} mainHomeUrl={props.mainHomeUrl} />
     : <SessionLoading label="광고주 콘솔을 불러오고 있습니다…" />;
-  return <Suspense fallback={fallback}><Business key={session?.csrf_token || "session-pending"} {...props} /></Suspense>;
+  return <ConsoleLoadingContext.Provider value={fallback}><Business key={session?.csrf_token || "session-pending"} {...props} /></ConsoleLoadingContext.Provider>;
 }
 
 export function CreatorConsole(props: { initialSession?: CreatorSession; initialTab?: string; initialChannelTab?: string; notice?: string; mainHomeUrl: string; connecting?: boolean }) {
@@ -29,5 +32,5 @@ export function CreatorConsole(props: { initialSession?: CreatorSession; initial
   const fallback = session?.user && session.verified && session.matching_onboarded && session.matching_setup && !props.connecting
     ? <ConsoleStartupLoading role="creator" tab={props.initialTab} sub={props.initialChannelTab} userName={session.user.name} mainHomeUrl={props.mainHomeUrl} />
     : <SessionLoading label="인플루언서 콘솔을 불러오고 있습니다…" />;
-  return <Suspense fallback={fallback}><Creator key={session?.csrf_token || "session-pending"} {...props} /></Suspense>;
+  return <ConsoleLoadingContext.Provider value={fallback}><Creator key={session?.csrf_token || "session-pending"} {...props} /></ConsoleLoadingContext.Provider>;
 }
