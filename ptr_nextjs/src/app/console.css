@@ -555,11 +555,11 @@
 
 /* 콘솔 안의 공용 요소 톤 정리. */
 .console .button.primary {
-  background: var(--console-accent);
+  background: var(--brand);
 }
 
 .console .button.primary:hover:not(:disabled) {
-  background: var(--console-accent-strong);
+  background: var(--brand-hover);
 }
 
 .console .notice,

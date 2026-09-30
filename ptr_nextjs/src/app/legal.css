@@ -22,6 +22,9 @@
 .legal-account-content h4 { margin: 0 0 8px; }
 .legal-account-required + .legal-account-analytics { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
 .legal-account--compact { padding: 8px 16px; }
+.legal-required-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 16px; margin-block: 12px; border-radius: var(--radius-md); background: var(--neutral-soft); font-size: var(--text-sm); color: var(--muted); }
+.legal-required-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
+.legal-required-form .legal-signup { margin: 0; }
 .data-sharing { width: 100%; padding-block: 12px; }
 .data-sharing fieldset { border: 0; padding: 8px 0; margin: 0; }
 .data-sharing input[type=number] { max-width: 120px; }

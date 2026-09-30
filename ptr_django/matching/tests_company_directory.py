@@ -21,10 +21,12 @@ from config.admin_test_utils import force_admin_login
 from creators.models import CreatorProfile
 
 from .directory_services import transition_entries
+from .logo_candidates import transition_logo_candidates
 from .models import (
     CompanyAdvertisingEvidence,
     CompanyDirectoryEntry,
     CompanyDirectoryLogo,
+    CompanyLogoCandidate,
     OperationLog,
 )
 from .tests_discovery import make_business, make_channel
@@ -225,11 +227,23 @@ class CompanyDirectoryTests(TestCase):
         data["logo_upload"] = SimpleUploadedFile(
             "logo.png", output.getvalue(), content_type="image/png"
         )
+        data["logo_source_url"] = "https://external.example.test/logo.png"
+        data["logo_source_page"] = self.entry.website
         response = self.admin.post(
             reverse("admin:matching_companydirectoryentry_change", args=[self.entry.pk]), data
         )
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(CompanyDirectoryLogo.objects.filter(entry=self.entry).exists())
+        self.assertFalse(CompanyDirectoryLogo.objects.filter(entry=self.entry).exists())
+        candidate = CompanyLogoCandidate.objects.get(entry=self.entry)
+        self.assertEqual(candidate.status, "PENDING")
+        self.assertEqual(candidate.rights_status, "UNKNOWN")
+        candidate.rights_status = "REVIEWED"
+        candidate.rights_basis = "격리 테스트의 사용 범위 검토 근거"
+        candidate.save()
+        candidates = CompanyLogoCandidate.objects.filter(pk=candidate.pk)
+        transition_logo_candidates(self.manager, candidates, "approve")
+        self.assertFalse(CompanyDirectoryLogo.objects.filter(entry=self.entry).exists())
+        transition_logo_candidates(self.manager, candidates, "apply")
         admin_logo = reverse("admin:matching_companydirectoryentry_logo", args=[self.entry.pk])
         self.assertEqual(self.admin.get(admin_logo).status_code, 200)
         public_logo = f"/api/matching/company-directory/{self.entry.pk}/logo/"

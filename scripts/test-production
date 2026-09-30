@@ -100,6 +100,9 @@ restore_stage() {
     "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM auth_group g JOIN auth_group_permissions gp ON gp.group_id=g.id JOIN auth_permission p ON p.id=gp.permission_id WHERE g.name='포투런 운영 조회자' AND p.codename NOT LIKE 'view_%'" | grep -qx 0
     "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) FROM matching_collaborationprice' | grep -qx 4
     if [[ "$stage" != expansion ]]; then
+        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM auth_group g JOIN auth_group_permissions gp ON gp.group_id=g.id JOIN auth_permission p ON p.id=gp.permission_id WHERE g.name IN ('포투런 운영 관리자','포투런 운영 조회자') AND p.codename='view_companylogocandidate'" | grep -qx 2
+        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM auth_group g JOIN auth_group_permissions gp ON gp.group_id=g.id JOIN auth_permission p ON p.id=gp.permission_id WHERE g.name='포투런 운영 관리자' AND p.codename='change_companylogocandidate'" | grep -qx 1
+        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM auth_group g JOIN auth_group_permissions gp ON gp.group_id=g.id JOIN auth_permission p ON p.id=gp.permission_id WHERE g.name IN ('포투런 운영 관리자','포투런 운영 조회자') AND p.codename='view_companylogoreview'" | grep -qx 2
         "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) FROM matching_matchoffer' | grep -qx 1
         "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) FROM matching_roomfile' | grep -qx 1
     fi
