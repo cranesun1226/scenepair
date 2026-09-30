@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, isLoginRequired, message } from "@/lib/creator-api";
+import { clearApiReads } from "@/lib/api-read";
 import { matchingApi, type BusinessSession } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
@@ -17,12 +18,12 @@ import { BusinessLogoEditor } from "./business-logo-editor";
 import { APP_TAB_KEYS, AppShell, SessionLoading, useBfcacheReload, useConsumeNotice } from "./app-shell";
 import dynamic from "next/dynamic";
 import { useChatWorkspace } from "./use-chat-workspace";
-const ChatMain = dynamic(() => import("./collaboration-workspace").then(m => m.ChatMain), { loading: ChatRoomLoading });
-const ChatPanelList = dynamic(() => import("./collaboration-workspace").then(m => m.ChatPanelList));
+const ChatMain = dynamic(() => import("./collaboration-workspace").then(m => m.ChatMain), { loading: ChatMainLoading });
+const ChatPanelList = dynamic(() => import("./collaboration-workspace").then(m => m.ChatPanelList), { loading: ChatSidebarLoading });
 // 기본 탭이 아닌 무거운 패널·모달은 별도 청크로 나눠 초기 JS를 줄인다.
 const CreatorChannelList = dynamic(() => import("./creator-channel-list").then(module => module.CreatorChannelList), { loading: CreatorDiscoveryLoading });
-const CreditWalletPanel = dynamic(() => import("./credit-wallet").then(module => module.CreditWalletPanel));
-import { ChatRoomLoading, ConsolePanelLoading, CreatorDiscoveryLoading } from "./console-loading";
+const CreditWalletPanel = dynamic(() => import("./credit-wallet").then(module => module.CreditWalletPanel), { loading: CreditWalletLoading });
+import { ChatMainLoading, ChatSidebarLoading, CreditWalletLoading, SettingsLoading, ConsolePanelLoading, CreatorDiscoveryLoading } from "./console-loading";
 import { Badge, LoadingBlock, LegalNotice, SectionHeader } from "./ui";
 
 import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "./use-url-tab";
@@ -30,9 +31,41 @@ import { PostHogSync } from "./posthog-sync";
 import { RequiredLegalNotice } from "./legal-required";
 import { pruneSelectionsForTab } from "@/lib/console-nav";
 
-const SettingsGroups = dynamic(() => import("./settings-groups").then(m => m.SettingsGroups));
+const SettingsGroups = dynamic(() => import("./settings-groups").then(m => m.SettingsGroups), { loading: SettingsLoading });
 
-export function BusinessApp({ notice, initialSession, initialTab, mainHomeUrl }: { notice?: string; initialSession?: BusinessSession; initialTab?: string; mainHomeUrl: string }) {
+type BusinessAppProps = { notice?: string; initialSession?: BusinessSession; initialTab?: string; mainHomeUrl: string };
+
+/** Account changes unmount every draft, dialog and pending account-local state. */
+export function BusinessApp(props: BusinessAppProps) {
+  const [activeSession, setActiveSession] = useState(props.initialSession);
+  const [rechecking, setRechecking] = useState(false);
+  const [sessionError, setSessionError] = useState("");
+  useEffect(() => {
+    let controller: AbortController | undefined;
+    const verify = (event: Event) => {
+      const reason = (event as CustomEvent).detail;
+      if (!["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SESSION_CHANGED"].includes(reason)) return;
+      clearApiReads();
+      controller?.abort(); setActiveSession(undefined); setSessionError("");
+      if (reason === "LOGIN_REQUIRED") { setRechecking(false); setSessionError(message(reason)); return; }
+      controller = new AbortController(); const request = controller;
+      setRechecking(true);
+      void matchingApi<BusinessSession>("business/auth/me/", undefined, undefined, request.signal)
+        .then(me => { if (!request.signal.aborted) setActiveSession(me); })
+        .catch(e => { if (!request.signal.aborted) setSessionError(e.message); })
+        .finally(() => { if (!request.signal.aborted) setRechecking(false); });
+    };
+    window.addEventListener("porturun:access-reset", verify);
+    return () => { controller?.abort(); window.removeEventListener("porturun:access-reset", verify); };
+  }, []);
+  if (rechecking || sessionError) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={sessionError || undefined} label="로그인 상태를 확인하고 있습니다…" /></>;
+  const onSessionScope = (next: BusinessSession) => setActiveSession(previous => previous?.csrf_token === next.csrf_token ? previous : next);
+  return <BusinessAccount key={activeSession?.csrf_token || "session-pending"} {...props} initialSession={activeSession} onSessionScope={onSessionScope} />;
+}
+
+function BusinessAccount({ notice, initialSession, initialTab, mainHomeUrl, onSessionScope }: BusinessAppProps & { onSessionScope: (session: BusinessSession) => void }) {
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
   const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business, { pruneSelections: "business", initial: initialTab });
   /** 이전 의뢰 링크는 채팅 목록으로 연결한다. */
@@ -58,9 +91,9 @@ export function BusinessApp({ notice, initialSession, initialTab, mainHomeUrl }:
 
   async function reload(signal?: AbortSignal, knownSession?: BusinessSession) {
     const me = knownSession || await matchingApi<BusinessSession>("business/auth/me/", undefined, undefined, signal);
-    if (signal?.aborted) return;
+    if (signal?.aborted || !mounted.current) return;
     if (me.business?.status !== session?.business?.status) { setError(""); setSuccess(""); }
-    if (!knownSession) setSession(me);
+    if (!knownSession) { setSession(me); onSessionScope(me); }
   }
 
   useEffect(() => {
@@ -148,15 +181,6 @@ export function BusinessApp({ notice, initialSession, initialTab, mainHomeUrl }:
 
   const threadId = useThreadId();
   const chatWorkspace = useChatWorkspace("business", session?.user && session.business?.verified ? session.csrf_token : "", displayTab === "workspace");
-  useEffect(() => {
-    const verify = (event: Event) => {
-      const reason = (event as CustomEvent).detail;
-      if (reason === "LOGIN_REQUIRED") setSession(undefined);
-      if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED"].includes(reason)) void reload().catch(() => {});
-    };
-    window.addEventListener("porturun:access-reset", verify);
-    return () => window.removeEventListener("porturun:access-reset", verify);
-  }, []);
   const loadWorkspace = chatWorkspace.refresh;
   usePanelPerformance("advertiser", displayTab, !loading, "painted");
 
@@ -209,7 +233,7 @@ export function BusinessApp({ notice, initialSession, initialTab, mainHomeUrl }:
 
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
   const gatedContent = business && (displayTab === "credits" && business.has_credit_history ? <>
-    <CreditWalletPanel csrf={session.csrf_token} />
+    <CreditWalletPanel key={session.csrf_token} csrf={session.csrf_token} />
     <button className="button quiet" onClick={() => selectNavigation("company")}>광고주 확인으로 돌아가기</button>
   </> : <>
     <AdvertiserWaitlistGate key={business.status} business={business} csrf={session.csrf_token} busy={busy} onSubmit={submitWaitlist} onRefresh={reload} onLogout={() => { void logout(); }} />
@@ -224,8 +248,8 @@ export function BusinessApp({ notice, initialSession, initialTab, mainHomeUrl }:
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} analyticsAllowed={session.legal_state?.analytics_allowed} />
     {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? business?.verified ? <ConsolePanelLoading side="business" tab={displayTab} /> : <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? gatedContent : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
       {displayTab === "workspace" ? <ChatMain side="business" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={loadWorkspace} onOpenThread={openThread} onProfile={() => setTab("company")} onDiscover={() => setTab("creators")} /> : null}
-      {displayTab === "creators" ? <CreatorChannelList csrf={session.csrf_token} onChanged={loadWorkspace} onOpenThread={openThread} /> : null}
-      {displayTab === "credits" ? <CreditWalletPanel csrf={session.csrf_token} /> : null}
+      {displayTab === "creators" ? <CreatorChannelList key={session.csrf_token} csrf={session.csrf_token} onChanged={loadWorkspace} onOpenThread={openThread} /> : null}
+      {displayTab === "credits" ? <CreditWalletPanel key={session.csrf_token} csrf={session.csrf_token} /> : null}
       {displayTab === "company" && business ? <div className="business-channel-view">
         <section className="channel-summary business-summary">
           <div className="identity-summary"><IdentityAvatar src={business.logo_url} name={business.name} company /><div><h2>{business.name}</h2><p className="channel-meta"><Badge tone="success">{business.status_label}</Badge></p></div></div>
@@ -243,7 +267,7 @@ export function BusinessApp({ notice, initialSession, initialTab, mainHomeUrl }:
             </section>
           </div>
       </div> : null}
-      {displayTab === "settings" ? <SettingsGroups side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy || emailBusy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onWithdraw={() => void withdraw()} /> : null}
+      {displayTab === "settings" ? <SettingsGroups key={session.csrf_token} side="business" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy || emailBusy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => { void logout(); }} onWithdraw={() => void withdraw()} /> : null}
       {infoProtection.dialog}
     </>}
   </AppShell>;

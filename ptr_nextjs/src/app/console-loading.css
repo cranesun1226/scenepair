@@ -1,11 +1,11 @@
 /* 스켈레톤은 최종 화면의 구조선·그리드를 사용한다. */
 .console-skeleton { width: 100%; min-width: 0; }
-.skeleton-block { display: block; width: min(100%, 140px); height: 12px; border-radius: 5px; background: var(--line); animation: skeleton-pulse 1.6s ease-in-out infinite; }
+.skeleton-block { display: block; width: min(100%, 140px); height: 12px; border-radius: 5px; background: var(--line); }
 .skeleton-title { width: min(100%, 180px); height: 18px; }
 .skeleton-short { width: min(100%, 72px); }
-.skeleton-number { height: 32px; margin-top: 20px; }
+.skeleton-number { height: 32px; }
 .skeleton-button { width: 116px; height: 44px; flex: none; }
-.skeleton-chart { width: 100%; height: 280px; margin-block: 16px; }
+.skeleton-chart { width: 100%; height: 210px; }
 .skeleton-lines { display: grid; gap: 20px; padding-block: 16px; min-width: 0; }
 .skeleton-lines .skeleton-block { width: 100%; }
 .creator-skeleton .discovery-identity { width: 100%; }
@@ -13,7 +13,7 @@
 .creator-skeleton .discovery-name { flex: 1; }
 .creator-skeleton .discovery-actions .skeleton-button:first-child { width: 90px; }
 .creator-skeleton .discovery-description { margin-top: 7px; }
-.console-skeleton .chat-overview-placeholder-main { min-height: 134px; padding: 12px; gap: 8px; }
+.console-skeleton .chat-overview-placeholder-main { min-height: 134px; padding: 12px; gap: 4px; }
 .console-skeleton .identity-avatar.skeleton-avatar { width: var(--avatar-size); height: var(--avatar-size); border-radius: 50%; }
 .console-skeleton .identity-avatar.company { border-radius: 10px; }
 .console-skeleton .check:checked { background: var(--line); border-color: var(--line); }
@@ -35,3 +35,24 @@
 }
 @media (prefers-reduced-motion: reduce) { .skeleton-block { animation: none; } }
 @media (forced-colors: active) { .skeleton-block { background: GrayText; opacity: .3; animation: none; } }
+
+.loading-state { width: 100%; min-width: 0; }
+.skeleton-chat-avatar { width: 28px; height: 28px; flex: 0 0 28px; border-radius: 50%; }
+.skeleton-switch { width: 42px; height: 26px; flex: 0 0 42px; border-radius: var(--radius-pill); }
+.chat-sidebar-skeleton .workspace-room-row { display: flex; align-items: center; gap: 8px; padding: 12px; }
+.chat-sidebar-skeleton .skeleton-lines { flex: 1; gap: 8px; padding: 0; }
+.console-skeleton .metric-comparison .skeleton-block { height: 18px; }
+.console-skeleton .metric-detail .skeleton-block { height: 16px; }
+.console-skeleton .top-videos-list .video-thumbnail { height: 45px; }
+.console-skeleton .chart-readout { min-height: 21px; }
+.console-skeleton .top-video-meta { min-height: 21px; }
+.console-skeleton .audience-summary .skeleton-block { height: 21px; }
+.console-skeleton .audience-composition-row .skeleton-block { width: 100%; }
+.console-skeleton .credit-balance .skeleton-number { display: inline-block; width: 130px; vertical-align: middle; }
+
+.skeleton-inline { display: inline-block; vertical-align: middle; }
+
+.console-skeleton .audience-summary dd { width: 140px; max-width: 55%; }
+.credit-quote .console-skeleton dd, .console-skeleton .schedule-rows dd { width: 140px; max-width: 50%; }
+
+.chat-room-skeleton > .loading-state { display: flex; flex: 1; }

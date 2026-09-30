@@ -10,6 +10,7 @@ import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
 import { UnlinkedCompanyNotice } from "./unlinked-company-notice";
 import { proposalDeliveryConsent } from "@/lib/proposal-routing";
+import { LoadingState, Placeholder } from "./loading-state";
 import { Select } from "./ui";
 
 type Props = { side: "business" | "creator"; csrf: string; channelId: string; advertiserId?: string; accountLinked?: boolean; inquiryId?: string; initialType?: string | null; onChanged: (thread?: string, replacedThread?: string) => Promise<void>; onOpenThread: (id: string) => void };
@@ -33,7 +34,7 @@ export function ProposalForm({ side, csrf, channelId, advertiserId, accountLinke
   const protection = useFormProtection(`${side}:${channelId}:${advertiserId || inquiryId || ""}`, busy);
   useEffect(() => {
     const controller = new AbortController();
-    setPrices(null);
+    setPrices(null); setError("");
     const fetchPrices = side === "creator"
       ? matchingApi<{ profile: Collaboration }>(`matching/channels/${channelId}/profile/`, undefined, undefined, controller.signal).then(r => r.profile.prices)
       : matchingApi<{ creator: CreatorChannel }>(`business/creators/${channelId}/`, undefined, undefined, controller.signal).then(r => Object.fromEntries(r.creator.prices.map(p => [p.ppl_type, p.price])));
@@ -45,7 +46,7 @@ export function ProposalForm({ side, csrf, channelId, advertiserId, accountLinke
       setRange({ min: values[code] ? String(values[code]) : "", max: values[code] ? String(values[code]) : "" });
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
-  }, [side, channelId, initialType, retry]);
+  }, [side, channelId, initialType, retry, csrf]);
   function choose(code: string) { setPpl(code); setFee(String(prices?.[code] || "")); }
   function requestConsent() {
     setConsentNotice("위의 전달 동의에 체크해 주세요.");
@@ -83,6 +84,7 @@ export function ProposalForm({ side, csrf, channelId, advertiserId, accountLinke
     <form className="matching-form ph-no-capture" noValidate={side === "creator" && !consent} onSubmit={submit}>
       {error ? <p className="notice" role="alert">{error}{!prices ? <button className="inline-action" type="button" onClick={() => { setError(""); setRetry(v => v + 1); }}>다시 불러오기</button> : null}</p> : null}
       <fieldset disabled={busy || !!pending || !prices} className="form-section">
+        {!prices && !error ? <LoadingState label="협업 조건을 불러오고 있습니다…"><Placeholder className="skeleton-title" /></LoadingState> : null}
         <Select id={`proposal-type-${channelId}`} label="PPL 유형" value={ppl} onChange={choose} options={PPL_TYPES.filter(type => prices?.[type.value])} />
         {side === "creator" ? <ExactFeeInput id={`proposal-fee-${channelId}`} label="희망 보수" value={fee} onChange={setFee} hint="희망 보수를 원 단위로 입력해 주세요." /> : <FeeRangePicker label="제안 보수" value={range} onChange={setRange} />}
         <label className="proposal-full-width">{side === "creator" ? "콘텐츠 아이디어" : "제안 메시지"}<textarea aria-label={side === "creator" ? "콘텐츠 아이디어" : "제안 메시지"} required maxLength={5000} value={idea} onChange={e => setIdea(e.target.value)} /></label>
