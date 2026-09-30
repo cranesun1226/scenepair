@@ -226,9 +226,9 @@ h1, h2, h3, h4, strong { font-weight: 600; }
   margin-inline: auto;
   padding-block: 24px;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: 16px 24px;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, .8fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 32px;
   color: var(--muted);
   border-top: 1px solid var(--line);
   font-size: 13px;
@@ -292,10 +292,13 @@ button, a, select, input { -webkit-tap-highlight-color: transparent; }
 /* tabindex="-1"은 프로그램 포커스 전용이므로 링을 그리지 않는다(다이얼로그 패널 등). */
 [tabindex="-1"]:focus { outline: none; }
 button:disabled { opacity: .48; cursor: not-allowed; }
-.site-footer > span { white-space: nowrap; }
-.site-footer nav { display: flex; justify-content: flex-end; gap: 8px 20px; flex-wrap: wrap; }
+.site-footer-company, .site-footer-support, .site-footer nav { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.site-footer-heading { display: block; margin-bottom: 12px; color: var(--ink); font-size: 13px; font-weight: 600; }
+.site-footer-copyright { margin-top: 16px; font-size: 12px; }
+.site-footer nav { gap: 0; }
 .site-footer nav a { white-space: nowrap; }
-.site-footer a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.site-footer a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
+.site-footer-support .business-identity-contact { display: flex; flex-direction: column; align-items: flex-start; font-size: 12px; }
 .entry-page, .document-page { width: calc(100% - 32px); margin-inline: auto; flex: 1; }
 .entry-page { display: grid; align-content: center; padding-block: 48px 64px; }
 .entry-message { width: min(760px, 100%); margin-inline: auto; text-align: center; }
@@ -492,12 +495,11 @@ td a { text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
   .document-page h1 { font-size: 32px; }
   .document-page h2 { font-size: 22px; margin-top: 36px; }
 }
-.loading-block { min-height: 320px; margin: 0; padding: 24px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); background: var(--surface-tint); border-radius: var(--radius-md); animation: skeleton-pulse 1.6s ease-in-out infinite; }
+.loading-block { min-height: 320px; margin: 0; padding: 24px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); background: var(--surface-tint); border-radius: var(--radius-md); }
 .loading-block--tall { min-height: 522px; flex: 1; }
 @media (min-width: 701px) {
   .loading-block--tall { min-height: 560px; }
 }
-.is-updating { opacity: .55; }
 @keyframes skeleton-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) {
   .loading-block { animation: none; }
@@ -508,7 +510,7 @@ td a { text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
   .tabs--pill::-webkit-scrollbar { display: none; }
   .tabs--pill button { font-size: 13px; padding: 6px 12px; min-height: 32px; }
   .site-footer { width: calc(100% - 32px); grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .site-footer nav { justify-content: space-between; gap: 8px 12px; font-size: 12px; }
+  .site-footer nav { align-items: flex-start; font-size: 12px; }
   .notice, .setup-notice, .reconnect-notice { padding: 14px 16px; }
 }
 .channel-identity { display: flex; gap: 16px; align-items: center; }
@@ -1132,3 +1134,5 @@ dialog::backdrop { background: transparent; }
 .console[data-console-role="creator"] .creator-market > .section-header,
 .console[data-console-role="business"] .creator-market.directory > .section-header { margin-bottom: 24px; }
 .console[data-console-role="creator"] .creator-channel-view .channel-summary { margin-bottom: 24px; padding-bottom: 0; }
+
+.site-footer-support .business-contact-separator { display: none; }

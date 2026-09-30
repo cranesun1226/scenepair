@@ -1,47 +1,58 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { PPL_TYPES } from "@/lib/matching-options";
 import { PplPriceRows } from "./fee-exact";
 import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
 import { DisclosureCaret, InfoTip, SectionHeader, Select } from "./ui";
+import { useThreadId } from "./use-url-tab";
 import { ChatIcon } from "./chat-icon";
+import { LoadingState as Skeleton, Placeholder, PlaceholderLines as SkeletonLines } from "./loading-state";
 
-function Placeholder({ className = "" }: { className?: string }) {
-  return <span className={`skeleton-block ${className}`.trim()} />;
-}
-
-/** 최종 컴포넌트의 구조를 재사용하고, 로딩 중 컨트롤은 탐색·입력에서 제외한다. */
-function Skeleton({ label, children }: { label: string; children: ReactNode }) {
-  return <><span className="sr-only" role="status">{label}</span><div className="console-skeleton" aria-hidden="true" inert>{children}</div></>;
-}
-
-export function CreatorPlaceholderRows() {
+export function CreatorPlaceholderRows({ credits = false }: { credits?: boolean }) {
   return Array.from({ length: 4 }, (_, index) => <div className="discovery-row creator-skeleton" aria-hidden="true" key={index}>
-    <div className="discovery-row-main"><div className="discovery-identity"><Placeholder className="discovery-avatar" /><div className="discovery-name"><Placeholder className="skeleton-title" /><Placeholder /></div></div><p className="discovery-description"><Placeholder /></p></div>
+    <div className="discovery-row-main">{credits ? <label className="credit-row-select"><input className="check" type="checkbox" disabled /></label> : null}<div className="discovery-identity"><Placeholder className="discovery-avatar" /><div className="discovery-name"><Placeholder className="skeleton-title" /><Placeholder /></div></div><p className="discovery-description"><Placeholder /></p></div>
     <div className="discovery-price"><Placeholder className="skeleton-short" /><Placeholder className="skeleton-title" /><Placeholder className="skeleton-short" /></div>
     <div className="discovery-metric"><Placeholder className="skeleton-short" /><Placeholder className="skeleton-short" /></div>
     <div className="discovery-actions"><Placeholder className="skeleton-button" /><Placeholder className="skeleton-button" /></div>
   </div>);
 }
 
+export function CreditSelectionToolsLoading() {
+  return <div className="credit-selection-tools console-skeleton" aria-hidden="true" inert><span>잔액 <Placeholder className="skeleton-short skeleton-inline" /></span><a aria-disabled="true">충전·내역</a>{["현재 페이지 선택", "선택 —개 해제", "상위 10개", "상위 100개", "검색 결과 전체"].map(label => <button className="button quiet" disabled key={label}>{label}</button>)}</div>;
+}
+
 export function CreatorDiscoveryLoading() {
   return <Skeleton label="탐색을 불러오고 있습니다…"><section className="creator-market discovery">
     <SectionHeader title="인플루언서 탐색" />
-    <div className="discovery-toolbar"><div className="market-keyword-search"><label className="filter-keyword"><input disabled placeholder="채널명 검색" /></label><button className="button quiet" disabled>검색</button></div><Select label="정렬" hideLabel value="updated" options={[{ value: "updated", label: "최신 조건 순" }]} onChange={() => {}} disabled /><button className="button quiet filter-toggle" disabled><span className="disclosure-label">필터</span><DisclosureCaret /></button></div>
+    <CreditSelectionToolsLoading />
+    <div className="discovery-toolbar"><div className="market-keyword-search"><label className="filter-keyword"><input disabled placeholder="채널명 검색" /></label><button className="button quiet" disabled>검색</button></div><Select label="정렬" hideLabel value="cpv_asc" options={[{ value: "cpv_asc", label: "CPV 낮은 순" }]} onChange={() => {}} disabled /><button className="button quiet filter-toggle" disabled><span className="disclosure-label">필터</span><DisclosureCaret /></button></div>
     <div className="discovery-heading-tools"><div className="discovery-types">{["전체", ...PPL_TYPES.map(type => type.label)].map(label => <button className="chip" disabled key={label}>{label}</button>)}</div></div>
-    <div className="discovery-list-heading"><p className="discovery-count">PPL —개</p><span className="metric-definition">참고 CPV <InfoTip label="참고 CPV 정의">확정가 ÷ 최근 공개 영상 평균 조회수.</InfoTip></span></div>
-    <div className="discovery-list"><CreatorPlaceholderRows /></div>
+    <div className="discovery-list-heading"><p className="discovery-count">채널 —개</p><span className="metric-definition">CPV <InfoTip label="CPV 정의">확정가 ÷ 최근 공개 영상 평균 조회수.</InfoTip></span></div>
+    <div className="discovery-list"><CreatorPlaceholderRows credits /></div>
   </section></Skeleton>;
 }
 
+export function ChatBoardLoading({ selected = 0 }: { selected?: number }) {
+  return <Skeleton label="채팅 목록을 불러오고 있습니다…"><div className="chat-overview-mobile-stages">{["협업 진행 중", "대화 시작 전", "지난 대화"].map(title => <button disabled key={title}>{title} <span>—</span></button>)}</div>
+    <div className="chat-overview-board">{["협업 진행 중", "대화 시작 전", "지난 대화"].map((title, index) => <section className={`chat-overview-column${index === selected ? " mobile-selected" : ""}`} key={title}><h2>{title} <span>—</span></h2><div className="chat-overview-column-body">{[0, 1].map(key => <div className="chat-overview-placeholder" key={key}><div className="chat-overview-placeholder-main"><div className="chat-overview-card-top"><Placeholder className="skeleton-chat-avatar" /><Placeholder className="skeleton-title" /></div><div className="chat-overview-card-partner"><Placeholder /></div><div className="chat-overview-card-meta"><Placeholder className="skeleton-short" /></div><Placeholder /></div></div>)}</div></section>)}</div>
+  </Skeleton>;
+}
+
+export function ChatMainLoading() {
+  const thread = useThreadId();
+  return thread ? <ChatRoomLoading /> : <ChatOverviewLoading />;
+}
+
 export function ChatOverviewLoading() {
-  return <Skeleton label="채팅 목록을 불러오고 있습니다…"><section className="chat-overview">
-    <SectionHeader title="협업 현황" />
-    <div className="chat-overview-toolbar"><div className="chat-overview-tools"><label className="chat-overview-search"><ChatIcon name="search" /><input type="search" disabled placeholder="기업·채널명 검색" /></label><button className="chat-overview-filter" disabled>내 할 일</button><button className="chat-overview-filter" disabled>읽지 않음</button></div></div>
-    <div className="chat-overview-mobile-stages">{["협업 진행 중", "대화 시작 전", "지난 대화"].map(title => <button disabled key={title}>{title} <span>—</span></button>)}</div>
-    <div className="chat-overview-board">{["협업 진행 중", "대화 시작 전", "지난 대화"].map((title, index) => <section className={`chat-overview-column${index === 0 ? " mobile-selected" : ""}`} key={title}><h2>{title} <span>—</span></h2><div className="chat-overview-column-body">{[0, 1].map(key => <div className="chat-overview-placeholder" key={key}><div className="chat-overview-placeholder-main"><Placeholder className="skeleton-title" /><Placeholder /><Placeholder className="skeleton-short" /><Placeholder /></div></div>)}</div></section>)}</div>
-  </section></Skeleton>;
+  return <section className="chat-overview"><SectionHeader title="협업 현황" /><div className="chat-overview-toolbar"><div className="chat-overview-tools"><label className="chat-overview-search"><ChatIcon name="search" /><input type="search" disabled placeholder="기업·채널명 검색" /></label><button className="chat-overview-filter" disabled>내 할 일</button><button className="chat-overview-filter" disabled>읽지 않음</button></div></div><ChatBoardLoading /></section>;
+}
+
+export function ChatSidebarRowsLoading() {
+  return <Skeleton label="채팅 목록을 불러오고 있습니다…"><div className="chat-sidebar-skeleton">{["협업 진행 중", "대화 시작 전"].map(title => <section key={title}><h3 className="workspace-section-title">{title}</h3>{[0, 1].map(key => <div className="workspace-room-row" key={key}><Placeholder className="skeleton-chat-avatar" /><SkeletonLines count={2} /></div>)}</section>)}</div></Skeleton>;
+}
+
+export function ChatSidebarLoading() {
+  return <section className="chat-panel"><div className="chat-search"><input type="search" disabled placeholder="채팅 검색" /></div><ChatSidebarRowsLoading /></section>;
 }
 
 export function CollaborationSettingsLoading() {
@@ -49,11 +60,11 @@ export function CollaborationSettingsLoading() {
 }
 
 export function ChannelReportsLoading({ audience = false }: { audience?: boolean }) {
-  return <Skeleton label="분석 데이터를 불러오고 있습니다…">{audience ? <><dl className="audience-summary">{["주요 연령", "주요 성별", "주요 국가"].map(label => <div key={label}><dt>{label}</dt><dd><Placeholder /></dd></div>)}</dl><div className="audience-report-grid">{["시청자 연령·성별", "국가별 조회수"].map(title => <section className="report-section" key={title}><SectionHeader title={title} /><SkeletonLines /></section>)}</div></> : <><div className="metric-grid">{["조회수", "총 시청시간", "평균 시청시간", "순증 구독자"].map(label => <div className="metric" key={label}><span>{label}</span><Placeholder className="skeleton-number" /></div>)}</div><div className="performance-main-grid"><section className="report-section"><SectionHeader title="일별 추이" description="차트에서 날짜별 수치를 확인하세요." /><Placeholder className="skeleton-chart" /></section><section className="report-section top-videos-section"><SectionHeader title="이 기간 상위 영상" /><SkeletonLines /></section></div></>}</Skeleton>;
+  return <Skeleton label="분석 데이터를 불러오고 있습니다…">{audience ? <><dl className="audience-summary">{["주요 연령", "주요 성별", "주요 국가"].map(label => <div key={label}><dt>{label}</dt><dd><Placeholder /></dd></div>)}</dl><p className="small-muted"><Placeholder /></p><div className="audience-report-grid"><section className="report-section"><SectionHeader title="시청자 연령·성별" description="YouTube 로그인 시청자 기준" /><div className="audience-composition">{["연령", "성별"].map(title => <div key={title}><h3>{title}</h3>{[0, 1, 2].map(key => <div className="audience-composition-row" key={key}><Placeholder /><Placeholder /><Placeholder className="skeleton-short" /></div>)}</div>)}</div></section><section className="report-section"><SectionHeader title="국가별 조회수" description="조회 발생 국가 기준" /><PlaceholderTable headings={["국가", "조회수"]} /></section></div><section className="report-section"><SectionHeader title="기기별 조회수" /><PlaceholderTable headings={["기기", "조회수"]} /></section></> : <><p className="comparison-period">이전 같은 기간 대비</p><div className="metric-grid">{["조회수", "총 시청시간", "평균 시청시간", "순증 구독자"].map(label => <div className="metric" key={label}><span>{label}</span><strong><Placeholder className="skeleton-number" /></strong><span className="metric-comparison"><Placeholder /></span>{label === "순증 구독자" ? <span className="metric-detail"><Placeholder /></span> : null}</div>)}</div><div className="performance-main-grid"><section className="report-section daily-chart-section"><SectionHeader title="일별 추이" description="차트에서 날짜별 수치를 확인하세요." /><div className="segmented"><span>추이 지표</span><div className="segmented-options">{["조회수", "시청시간", "유효 조회수", "순증 구독자"].map(label => <button className="segmented-option" disabled key={label}>{label}</button>)}</div></div><p className="chart-readout"><Placeholder /></p><Placeholder className="trend-chart skeleton-chart" /></section><section className="report-section top-videos-section"><SectionHeader title="이 기간 상위 영상" description="조회수 상위 5개" actions={<button className="button quiet" disabled>공개 영상 목록</button>} /><ul className="top-videos-list">{[0, 1, 2, 3, 4].map(key => <li key={key}><Placeholder className="video-thumbnail" /><div><Placeholder className="skeleton-title" /><span className="top-video-meta"><Placeholder /></span></div></li>)}</ul></section></div><section className="report-section response-section"><SectionHeader title="시청과 반응" /><dl className="secondary-metrics">{["유효 조회수", "평균 시청 비율", "좋아요", "댓글", "공유"].map(label => <div key={label}><dt>{label}</dt><dd><Placeholder /></dd></div>)}</dl></section><div className="performance-breakdown-grid">{["콘텐츠 유형별 성과", "유입 경로별 조회수"].map(title => <section className="report-section" key={title}><SectionHeader title={title} /><PlaceholderTable headings={["유형", "조회수"]} /></section>)}</div></>}</Skeleton>;
 }
 
-function SkeletonLines() {
-  return <div className="skeleton-lines">{[0, 1, 2, 3].map(key => <Placeholder key={key} />)}</div>;
+function PlaceholderTable({ headings }: { headings: string[] }) {
+  return <div className="table-scroll"><table><thead><tr>{headings.map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{[0, 1, 2].map(key => <tr key={key}>{headings.map(label => <td key={label}><Placeholder /></td>)}</tr>)}</tbody></table></div>;
 }
 
 export function VideoPlaceholderRows() {
@@ -68,15 +79,44 @@ export function ChatRoomLoading() {
   return <div className="chat-room-skeleton"><Skeleton label="채팅방을 불러오고 있습니다…"><div className="skeleton-messages">{[0, 1, 2].map(key => <Placeholder key={key} className={`skeleton-bubble${key === 1 ? " mine" : ""}`} />)}</div><Placeholder className="skeleton-composer" /></Skeleton></div>;
 }
 
+export function OfferContextLoading() {
+  return <Skeleton label="협업 관리 정보를 불러오고 있습니다…"><div className="management-context"><section className="management-section"><h3>협업 요약</h3><div className="workspace-context-section"><dl className="schedule-rows">{["상대", "PPL 유형", "제안 보수"].map(label => <div key={label}><dt>{label}</dt><dd><Placeholder /></dd></div>)}</dl></div></section>{["협업 조건", "일정", "제안 내용"].map(label => <section className="management-section" key={label}><h3>{label}</h3></section>)}</div></Skeleton>;
+}
+
+export function PublicVideosLoading() {
+  return <Skeleton label="공개 영상을 불러오고 있습니다…"><section className="report-section public-videos"><SectionHeader title="공개 영상 목록" actions={<button className="button quiet" disabled>← 성과</button>} /><p className="small-muted video-list-scope">최근 수집한 최대 50개 영상의 누적 통계</p><div className="video-list-controls"><label>목록 내 제목 검색<input disabled placeholder="수집한 영상에서 검색" /></label><label>정렬<select disabled><option>최신순</option></select></label></div><p className="small-muted">공개 영상을 불러오고 있습니다…</p><VideoPlaceholderRows /></section></Skeleton>;
+}
+
+export function SettingsLoading() {
+  return <Skeleton label="설정 정보를 불러오고 있습니다…"><div className="settings-groups"><SectionHeader title="설정" /><section className="settings-group"><h3>계정</h3><div><Placeholder className="skeleton-title" /><p className="small-muted"><Placeholder /></p></div></section><section className="settings-group"><h3>알림</h3><div className="switch-field"><Placeholder className="skeleton-switch" /><SkeletonLines /></div></section><div className="legal-account"><strong>약관·이용 분석</strong><SkeletonLines count={4} /></div><section className="settings-group"><h3>계정 관리</h3><div><div className="form-actions"><button className="button quiet" disabled>로그아웃</button><button className="button danger" disabled>회원 탈퇴</button></div><p className="legal-notice"><Placeholder /></p></div></section></div></Skeleton>;
+}
+
+export function CreditWalletContentLoading() {
+  return <Skeleton label="잔액과 크레딧 내역을 불러오고 있습니다…"><div className="credit-balance"><p>사용 가능 <strong><Placeholder className="skeleton-number" /></strong></p><button className="button primary" disabled>충전</button></div><p className="small-muted"><Placeholder /></p>{["충전·환불", "크레딧 내역"].map(title => <section key={title}><h3>{title}</h3><ul className="credit-history">{[0, 1].map(key => <li key={key}><SkeletonLines count={2} /><Placeholder className="skeleton-short" /></li>)}</ul></section>)}</Skeleton>;
+}
+
+export function CreditWalletLoading() {
+  return <section className="credit-wallet"><SectionHeader title="크레딧" description="1크레딧 1,000원 · 부가세 포함 · 크레딧 유효기간 없음" /><CreditWalletContentLoading /></section>;
+}
+
+export function ChannelDetailLoading() {
+  return <Skeleton label="채널 정보를 불러오고 있습니다…"><div className="discovery-channel-detail"><p className="small-muted"><Placeholder /></p><section><h4>최근 공개 영상</h4><ul className="discovery-videos">{[0, 1, 2].map(key => <li key={key}><Placeholder className="skeleton-title" /><Placeholder className="skeleton-short" /></li>)}</ul></section></div></Skeleton>;
+}
+
+export function ChannelManagementLoading() {
+  return <Skeleton label="채널 관리 정보를 불러오고 있습니다…"><section className="channel-manage-panel"><div className="channel-manage-primary"><div className="channel-identity"><Placeholder className="identity-avatar skeleton-avatar" /><SkeletonLines count={2} /></div><dl>{["채널 전체 누적 조회수", "공개 통계"].map(label => <div key={label}><dt>{label}</dt><dd><Placeholder /></dd></div>)}</dl><Placeholder className="skeleton-button" /></div><div className="channel-manage-add"><Placeholder className="skeleton-button" /></div></section></Skeleton>;
+}
+
 export function ConsolePanelLoading({ side, tab, sub = "overview" }: { side: "creator" | "business"; tab: string; sub?: string }) {
   if (tab === "workspace" || tab === "requests") return <ChatOverviewLoading />;
   if (tab === "market") return <AdvertiserDiscoveryLoading />;
   if (tab === "creators") return <CreatorDiscoveryLoading />;
-  if (tab === "settings") return <Skeleton label="설정 정보를 불러오고 있습니다…"><div className="settings-groups"><SectionHeader title="설정" />{["계정", "알림", "계정 관리"].map(title => <section className="settings-group" key={title}><h3>{title}</h3><SkeletonLines /></section>)}</div></Skeleton>;
+  if (tab === "settings") return <SettingsLoading />;
+  if (tab === "credits") return <CreditWalletLoading />;
   if (side === "creator") return <Skeleton label="채널 정보를 불러오고 있습니다…"><div className="creator-channel-view">
     <section className="channel-summary"><div><div className="channel-identity"><Placeholder className="identity-avatar skeleton-avatar" /><h2><Placeholder className="skeleton-title" /></h2></div><p className="channel-meta"><Placeholder /></p></div><div className="channel-header-actions"><button className="button quiet" disabled>채널 관리</button></div></section>
-    <div className="channel-navigation"><div className="tabs">{["성과", "시청자", "협업 설정"].map(label => <button disabled key={label}>{label}</button>)}</div></div>
-    {sub === "profile" ? <CollaborationSettingsLoading /> : sub === "videos" ? <section className="report-section public-videos"><SectionHeader title="공개 영상 목록" /><VideoPlaceholderRows /></section> : <ChannelReportsLoading audience={sub === "audience"} />}
+    <div className="channel-navigation"><div className="tabs tabs--pill">{["성과", "시청자", "협업 설정"].map(label => <button disabled key={label}>{label}</button>)}</div><Select label="채널" hideLabel value="" options={[]} onChange={() => {}} disabled /></div>
+    {sub === "profile" ? <CollaborationSettingsLoading /> : sub === "manage" ? <ChannelManagementLoading /> : sub === "videos" ? <PublicVideosLoading /> : <><div className="dashboard-toolbar"><div className="dashboard-controls"><span>분석 기간</span>{["28일", "90일", "1년"].map(label => <button className="segmented-option" disabled key={label}>{label}</button>)}<span className="analysis-timezone">미국 태평양 시간</span></div><div className="sync-line"><Placeholder /></div></div><ChannelReportsLoading audience={sub === "audience"} /></>}
   </div></Skeleton>;
-  return <Skeleton label="광고주 정보를 불러오고 있습니다…"><div className="business-channel-view"><section className="channel-summary business-summary"><div className="identity-summary"><Placeholder className="identity-avatar company skeleton-avatar" /><div><h2><Placeholder className="skeleton-title" /></h2><p className="channel-meta"><Placeholder className="skeleton-short" /></p></div></div><Placeholder className="skeleton-button" /></section><div className="settings-groups"><section className="report-section settings"><SectionHeader title="기본 정보" actions={<button className="button quiet" disabled>정보 수정</button>} /><dl className="detail-list">{["광고주명", "공개 사이트", "담당자", "전화번호", "이메일"].map(label => <div key={label}><dt>{label}</dt><dd><Placeholder /></dd></div>)}</dl></section></div></div></Skeleton>;
+  return <Skeleton label="광고주 정보를 불러오고 있습니다…"><div className="business-channel-view"><section className="channel-summary business-summary"><div className="identity-summary"><Placeholder className="identity-avatar company skeleton-avatar" /><div><h2><Placeholder className="skeleton-title" /></h2><p className="channel-meta"><Placeholder className="skeleton-short" /></p></div></div><Placeholder className="skeleton-button" /></section><div className="settings-groups"><section className="report-section settings"><SectionHeader title="기본 정보" actions={<button className="button quiet" disabled>정보 수정</button>} /><p className="small-muted business-verification-note">승인은 거래 이행이나 지급 능력을 보증하지 않습니다.</p><dl className="detail-list company-info-summary">{["기업 소개", "주요 사업·제품", "광고주명", "공개 사이트", "담당자", "전화번호", "이메일"].map(label => <div key={label}><dt>{label}</dt><dd><Placeholder /></dd></div>)}</dl></section></div></div></Skeleton>;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { message } from "@/lib/creator-api";
 import { matchingApi, type ThreadSummary } from "@/lib/matching-api";
 import { recentFirst, summaryItem, type RoomItem } from "@/lib/chat-summary";
 import { startWorkspaceRefresh } from "@/lib/workspace-refresh";
@@ -168,7 +169,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
   }, [active, csrf, prefix, load]);
 
   useEffect(() => {
-    const clear = () => { lifetime.current++; for (const request of pending.current.values()) request.controller.abort(); pending.current.clear(); setViews({ overview: empty(), sidebar: empty() }); setExtras({}); loadedAt.current = {}; };
+    const clear = (event: Event) => { lifetime.current++; for (const request of pending.current.values()) request.controller.abort(); pending.current.clear(); const error = (event as CustomEvent).detail === "ACCESS_DENIED" ? message("ACCESS_DENIED") : ""; setViews({ overview: { ...empty(), error }, sidebar: { ...empty(), error } }); setExtras({}); loadedAt.current = {}; };
     const hidden = () => { if (document.visibilityState !== "visible") { for (const request of pending.current.values()) request.controller.abort(); pending.current.clear(); setViews(current => ({ overview: { ...current.overview, loading: false }, sidebar: { ...current.sidebar, loading: false } })); } };
     document.addEventListener("visibilitychange", hidden);
     window.addEventListener("porturun:access-reset", clear);

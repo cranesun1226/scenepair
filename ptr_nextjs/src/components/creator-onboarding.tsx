@@ -6,6 +6,7 @@ import { channelTitle, type Channel } from "@/lib/creator-api";
 import { onboardingProfileReady } from "@/lib/creator-onboarding";
 import { matchingApi, type Collaboration } from "@/lib/matching-api";
 import { validatePplPrices } from "@/lib/safety";
+import { LoadingState } from "./loading-state";
 import { PplPriceRows } from "./fee-exact";
 import { EnrollmentLayout } from "./enrollment-layout";
 import { GateAccountActions } from "./gate-account";
@@ -57,7 +58,7 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
       .catch(e => { if (!controller.signal.aborted) setError((e as Error).message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [channelId, profileRetry]);
+  }, [channelId, profileRetry, csrf]);
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -85,7 +86,7 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
         {options.length > 1 ? <Select id="onboarding-channel" label="조건을 등록할 채널" value={channelId} disabled={saving} onChange={onChannelChange} options={options} /> : null}
         {error && profileReady ? <div role="alert" className="notice">{error}</div> : null}
         {!channelId ? <div className="failure-state" role="alert"><p>연결된 채널을 확인하지 못했습니다.</p><div className="empty-actions"><button type="button" className="button primary" onClick={() => window.location.reload()}>다시 불러오기</button></div></div>
-          : loading || (!profileReady && !error) ? <p role="status">조건을 불러오고 있습니다…</p>
+          : loading || (!profileReady && !error) ? <LoadingState label="협업 조건을 불러오고 있습니다…"><div className="enrollment-form"><PplPriceRows value={{}} onChange={() => {}} disabled /><button className="button primary enrollment-primary" disabled>조건 저장하고 광고주 둘러보기</button></div></LoadingState>
           : !profileReady ? <div className="failure-state" role="alert"><p>현재 채널의 조건을 불러오지 못했습니다. {error} 다시 시도해 주세요.</p><div className="empty-actions"><button type="button" className="button primary" onClick={() => setProfileRetry(value => value + 1)}>다시 불러오기</button></div></div>
           : <form className="matching-form enrollment-form" onSubmit={save}>
             <PplPriceRows value={prices} onChange={setPrices} disabled={saving} />

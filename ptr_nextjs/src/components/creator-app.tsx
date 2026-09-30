@@ -1,22 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { api, channelTitle, dateLabel, identityChannel, isLoginRequired, message, needsCreatorVerification, number, type Channel, type CreatorSession, type Dashboard, type Video } from "@/lib/creator-api";
 import { matchingApi } from "@/lib/matching-api";
-const AudienceReports = dynamic(() => import("./creator-reports").then(m => m.AudienceReports));
-const PerformanceReports = dynamic(() => import("./creator-channel-performance").then(m => m.PerformanceReports));
-const PublicVideos = dynamic(() => import("./creator-channel-videos").then(m => m.PublicVideos));
+const AudienceReports = dynamic(() => import("./creator-reports").then(m => m.AudienceReports), { loading: () => <ChannelReportsLoading audience /> });
+const PerformanceReports = dynamic(() => import("./creator-channel-performance").then(m => m.PerformanceReports), { loading: () => <ChannelReportsLoading /> });
+const PublicVideos = dynamic(() => import("./creator-channel-videos").then(m => m.PublicVideos), { loading: PublicVideosLoading });
 import { CreatorOnboarding } from "./creator-onboarding";
 import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
-import { ChatRoomLoading, ChannelReportsLoading, CollaborationSettingsLoading, ConsolePanelLoading } from "./console-loading";
+import { ChatMainLoading, ChatSidebarLoading, PublicVideosLoading, SettingsLoading, ChannelReportsLoading, CollaborationSettingsLoading, ConsolePanelLoading } from "./console-loading";
 // 기본 탭이 아닌 무거운 패널은 별도 청크로 나눠 초기 JS를 줄인다.
 const CompanyList = dynamic(() => import("./company-list").then(module => module.CompanyList), { loading: AdvertiserDiscoveryLoading });
 const CreatorMatching = dynamic(() => import("./creator-matching").then(module => module.CreatorMatching), { loading: CollaborationSettingsLoading });
 import { EnrollmentLayout } from "./enrollment-layout";
 import { useChatWorkspace } from "./use-chat-workspace";
-const ChatMain = dynamic(() => import("./collaboration-workspace").then(m => m.ChatMain), { loading: ChatRoomLoading });
-const ChatPanelList = dynamic(() => import("./collaboration-workspace").then(m => m.ChatPanelList));
+const ChatMain = dynamic(() => import("./collaboration-workspace").then(m => m.ChatMain), { loading: ChatMainLoading });
+const ChatPanelList = dynamic(() => import("./collaboration-workspace").then(m => m.ChatPanelList), { loading: ChatSidebarLoading });
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { needsMatchingOnboarding, onboardingChannelId } from "@/lib/creator-onboarding";
 import { parseCreatorPeriod, readCreatorChannel } from "@/lib/creator-preferences";
@@ -32,7 +32,7 @@ import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "./use-u
 import { IdentityAvatar } from "./identity-avatar";
 import { PostHogSync } from "./posthog-sync";
 import { RequiredLegalNotice } from "./legal-required";
-const DataSharing = dynamic(() => import("./data-sharing").then(m => m.DataSharing));
+import { DataSharing } from "./data-sharing";
 import { pruneSelectionsForTab } from "@/lib/console-nav";
 import { channelEvent, type ChannelEventProperties } from "@/lib/channel-analytics";
 import { startVisibleRefresh } from "@/lib/refresh-loop";
@@ -52,7 +52,7 @@ function analyticsChannelSection(next: string): ChannelSection | null {
   }
 }
 
-const SettingsGroups = dynamic(() => import("./settings-groups").then(m => m.SettingsGroups));
+const SettingsGroups = dynamic(() => import("./settings-groups").then(m => m.SettingsGroups), { loading: SettingsLoading });
 
 export function CreatorApp({ notice, connecting = false, initialSession, initialTab, initialChannelTab, mainHomeUrl }: { notice?: string; connecting?: boolean; initialSession?: Session; initialTab?: string; initialChannelTab?: string; mainHomeUrl: string }) {
   const [session, setSession] = useState<Session | undefined>(initialSession);
@@ -75,12 +75,8 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
   const dashboards = useRef(new Map<string, { data: Dashboard; at: number }>());
   const videoCache = useRef(new Map<string, { videos: Video[]; hasMore: boolean; at: number }>());
   const activeDashboard = dashboard?.channel.id === selected && dashboard.period === period && (!dashboard.section || dashboard.section === sub) ? dashboard : undefined;
-  useEffect(() => {
-    const clear = () => { dashboards.current.clear(); videoCache.current.clear(); setDashboard(undefined); setVideos([]); };
-    clear(); window.addEventListener("porturun:access-reset", clear);
-    return () => window.removeEventListener("porturun:access-reset", clear);
-  }, [initialSession?.csrf_token]);
   const [videos, setVideos] = useState<Video[]>([]);
+  const [videoChannel, setVideoChannel] = useState("");
   const [videosReady, setVideosReady] = useState(false);
   const [videosHasMore, setVideosHasMore] = useState(false);
   const [videosLoadingMore, setVideosLoadingMore] = useState(false);
@@ -92,32 +88,48 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
   const [emailBusy, setEmailBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [ready, setReady] = useState(!!initialSession);
+  const accountGeneration = useRef(0);
+  const accountScope = useRef(session?.csrf_token);
+  useLayoutEffect(() => {
+    const clear = (event?: Event) => {
+      accountGeneration.current++;
+      dashboards.current.clear(); videoCache.current.clear(); setDashboard(undefined);
+      setVideos([]); setVideoChannel(""); setVideosReady(false); setVideosHasMore(false); setVideosLoadingMore(false);
+      setSync({ status: "IDLE", error_code: "" });
+      if (!event || (event as CustomEvent).detail !== "ACCESS_DENIED") { setChannels([]); setSelected(""); setChannelsReady(false); }
+      setDataError(event && (event as CustomEvent).detail === "ACCESS_DENIED" ? message("ACCESS_DENIED") : "");
+    };
+    if (accountScope.current !== session?.csrf_token) { accountScope.current = session?.csrf_token; clear(); }
+    window.addEventListener("porturun:access-reset", clear);
+    return () => { accountGeneration.current++; window.removeEventListener("porturun:access-reset", clear); };
+  }, [session?.csrf_token]);
   useBfcacheReload();
   useConsumeNotice(notice);
 
   async function loadMoreVideos() {
     const last = videos[videos.length - 1];
     if (!last || !videosHasMore || videosLoadingMore) return;
-    const channelId = selected;
+    const channelId = selected; const generation = accountGeneration.current;
     setVideosLoadingMore(true); setDataError("");
     try {
       const page = await api<{ videos: Video[]; has_more: boolean }>(`channels/${channelId}/videos/?before=${encodeURIComponent(last.youtube_id)}`);
-      if (selectedRef.current !== channelId) return;
+      if (selectedRef.current !== channelId || generation !== accountGeneration.current) return;
       setVideos(previous => {
         const merged = [...previous, ...page.videos.filter(item => !previous.some(known => known.youtube_id === item.youtube_id))];
         videoCache.current.set(channelId, { videos: merged, hasMore: page.has_more, at: Date.now() });
         return merged;
       });
       setVideosHasMore(page.has_more);
-    } catch (e) { if (selectedRef.current === channelId) setDataError(message((e as Error).message)); }
-    finally { setVideosLoadingMore(false); }
+    } catch (e) { if (selectedRef.current === channelId && generation === accountGeneration.current) setDataError(message((e as Error).message)); }
+    finally { if (generation === accountGeneration.current) setVideosLoadingMore(false); }
   }
 
   useEffect(() => {
     const controller = new AbortController();
     async function initialize() {
       try {
-        const me = initialSession || await api<Session>("auth/me/", undefined, undefined, controller.signal);
+        const me = (channelRetry === 0 ? initialSession : session) || await api<Session>("auth/me/", undefined, undefined, controller.signal);
+        if (controller.signal.aborted) return;
         if (!initialSession) setSession(me);
         setReady(true); setChannelError("");
         if (me.user) {
@@ -168,59 +180,69 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
 
   useEffect(() => {
     if (!selected || connecting || tab !== "channel" || !["overview", "audience"].includes(sub)) { setLoading(false); return; }
-    const controller = new AbortController();
+    const controller = new AbortController(); const generation = accountGeneration.current;
     const key = `${selected}:${period}:${sub}`;
     const cached = dashboards.current.get(key);
-    setDashboard(cached?.data); setLoading(!cached); setDataError("");
-    if (cached && Date.now() - cached.at < 30000) return () => controller.abort();
+    setDashboard(cached?.data); setLoading(true); setDataError("");
+    if (cached && Date.now() - cached.at < 30000 && dataRetry === 0) { setLoading(false); return () => controller.abort(); }
     void api<Dashboard>(`channels/${selected}/dashboard/?period=${period}&section=${sub}`, undefined, undefined, controller.signal).then(data => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || generation !== accountGeneration.current) return;
       dashboards.current.set(key, { data, at: Date.now() }); setDashboard(data);
       setChannels(previous => previous.map(c => c.id === data.channel.id ? { ...c, ...data.channel } : c));
-    }).catch(error => { if (!controller.signal.aborted) { dashboards.current.delete(key); setDashboard(undefined); setDataError(message(error.message)); } }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    }).catch(error => { if (!controller.signal.aborted && generation === accountGeneration.current) { if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "ACCESS_DENIED", "NOT_FOUND"].includes(error.code)) { dashboards.current.delete(key); setDashboard(undefined); } setDataError(message(error.message)); } }).finally(() => { if (!controller.signal.aborted && generation === accountGeneration.current) setLoading(false); });
     return () => controller.abort();
-  }, [selected, period, connecting, tab, sub, dataRetry]);
+  }, [selected, period, connecting, tab, sub, dataRetry, session?.csrf_token]);
 
   useEffect(() => {
     if (!selected || connecting || tab !== "channel" || sub !== "videos") return;
-    const controller = new AbortController();
+    const controller = new AbortController(); const generation = accountGeneration.current;
     const cached = videoCache.current.get(selected);
-    setDataError(""); setVideos(cached?.videos || []); setVideosHasMore(cached?.hasMore || false); setVideosReady(!!cached);
-    if (cached && Date.now() - cached.at < 30000) return () => controller.abort();
+    setDataError(""); setVideoChannel(selected); setVideos(cached?.videos || []); setVideosHasMore(cached?.hasMore || false); setVideosReady(!!cached);
+    if (cached && Date.now() - cached.at < 30000 && dataRetry === 0) return () => controller.abort();
     void api<{ videos: Video[]; has_more: boolean }>(`channels/${selected}/videos/`, undefined, undefined, controller.signal).then(result => {
-      if (!controller.signal.aborted) { videoCache.current.set(selected, { videos: result.videos, hasMore: result.has_more, at: Date.now() }); setVideos(result.videos); setVideosHasMore(result.has_more); }
-    }).catch(error => { if (!controller.signal.aborted) { videoCache.current.delete(selected); setVideos([]); setDataError(message(error.message)); } }).finally(() => { if (!controller.signal.aborted) setVideosReady(true); });
+      if (!controller.signal.aborted && generation === accountGeneration.current) { videoCache.current.set(selected, { videos: result.videos, hasMore: result.has_more, at: Date.now() }); setVideos(result.videos); setVideosHasMore(result.has_more); setVideosReady(true); }
+    }).catch(error => { if (!controller.signal.aborted && generation === accountGeneration.current) { if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "ACCESS_DENIED", "NOT_FOUND"].includes(error.code)) { videoCache.current.delete(selected); setVideos([]); setVideosReady(false); } setDataError(message(error.message)); } });
     return () => controller.abort();
-  }, [selected, connecting, tab, sub, dataRetry]);
+  }, [selected, connecting, tab, sub, dataRetry, session?.csrf_token]);
 
   useEffect(() => {
     if (!selected || connecting || tab !== "channel" || sub === "profile") return;
+    const generation = accountGeneration.current;
+    const current = (signal: AbortSignal) => !signal.aborted && generation === accountGeneration.current;
     let finished: string | null | undefined;
     let interval = 30000;
     const loop = startVisibleRefresh(async signal => {
         const status = await api<SyncStatus>(`channels/${selected}/sync/status/`, undefined, undefined, signal);
-        if (signal.aborted) return;
+        if (!current(signal)) return;
         setSync(status);
         if (finished !== undefined && status.finished_at && status.finished_at !== finished) {
           dashboards.current.clear(); videoCache.current.delete(selected);
           if (["overview", "audience"].includes(sub)) {
             const data = await api<Dashboard>(`channels/${selected}/dashboard/?period=${period}&section=${sub}`, undefined, undefined, signal);
-            if (!signal.aborted) { dashboards.current.set(`${selected}:${period}:${sub}`, { data, at: Date.now() }); setDashboard(data); setChannels(previous => previous.map(c => c.id === data.channel.id ? { ...c, ...data.channel } : c)); }
+            if (current(signal)) { dashboards.current.set(`${selected}:${period}:${sub}`, { data, at: Date.now() }); setDashboard(data); setChannels(previous => previous.map(c => c.id === data.channel.id ? { ...c, ...data.channel } : c)); }
           } else if (sub === "videos") {
             const result = await api<{ videos: Video[]; has_more: boolean }>(`channels/${selected}/videos/`, undefined, undefined, signal);
-            if (!signal.aborted) { setVideos(result.videos); setVideosHasMore(result.has_more); videoCache.current.set(selected, { videos: result.videos, hasMore: result.has_more, at: Date.now() }); }
+            if (current(signal)) { setVideoChannel(selected); setVideosReady(true); setVideos(result.videos); setVideosHasMore(result.has_more); videoCache.current.set(selected, { videos: result.videos, hasMore: result.has_more, at: Date.now() }); }
           } else {
             const list = await api<{ channels: Channel[] }>("channels/", undefined, undefined, signal);
-            if (!signal.aborted) setChannels(list.channels);
+            if (current(signal)) setChannels(list.channels);
           }
         }
+        if (!current(signal)) return;
         finished = status.finished_at || null;
         interval = ["PENDING", "RUNNING"].includes(status.status) ? 5000 : 30000;
-    }, { interval: () => interval, onError: error => setError(message((error as Error).message)) });
+    }, { interval: () => interval, onError: error => {
+      if (generation !== accountGeneration.current) return;
+      if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "ACCESS_DENIED", "NOT_FOUND"].includes((error as { code?: string }).code || "")) {
+        dashboards.current.clear(); videoCache.current.delete(selected); setDashboard(undefined); setVideos([]); setVideosReady(false); setDataError(message((error as Error).message));
+      } else setError(message((error as Error).message));
+    } });
     const resume = () => { void loop.request(); };
+    const reset = () => loop.stop();
     window.addEventListener("focus", resume);
-    return () => { loop.stop(); window.removeEventListener("focus", resume); };
-  }, [selected, period, connecting, tab, sub]);
+    window.addEventListener("porturun:access-reset", reset);
+    return () => { loop.stop(); window.removeEventListener("focus", resume); window.removeEventListener("porturun:access-reset", reset); };
+  }, [selected, period, connecting, tab, sub, dataRetry, session?.csrf_token]);
 
   async function act(path: string, data?: unknown, reload = false) {
     if (!session) return;
@@ -239,8 +261,8 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
   useEffect(() => {
     const verify = (event: Event) => {
       const reason = (event as CustomEvent).detail;
-      if (reason === "LOGIN_REQUIRED") { setSession(undefined); setChannels([]); }
-      if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED"].includes(reason)) void api<Session>("auth/me/").then(setSession).catch(() => {});
+      if (["LOGIN_REQUIRED", "SESSION_CHANGED"].includes(reason)) { setSession(undefined); setChannels([]); setReady(false); }
+      if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SESSION_CHANGED"].includes(reason)) void api<Session>("auth/me/").then(me => { setSession(me); setReady(true); setChannelRetry(v => v + 1); }).catch(e => { setError(message(e.message)); setReady(true); });
     };
     window.addEventListener("porturun:access-reset", verify);
     return () => window.removeEventListener("porturun:access-reset", verify);
@@ -333,7 +355,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
   const showOnboarding = needsMatchingOnboarding(session, { ready: ready && channelsReady, connecting });
   function manageActions(c: Channel) {
     return <div className="channel-manage-actions">
-      <DataSharing channelId={c.id} csrf={session!.csrf_token} />
+      <DataSharing key={`${session!.csrf_token}:${c.id}`} channelId={c.id} csrf={session!.csrf_token} />
       {c.status !== "CONNECTED" ? <OAuthForm csrf={session!.csrf_token} configured={session!.oauth_configured} mode="reconnect" channelId={c.id} label="다시 연결" compact /> : null}
     </div>;
   }
@@ -351,7 +373,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
         <button className="button primary enrollment-primary" disabled={busy || !checked.length} onClick={() => void act("channels/connection/confirm/", { channel_ids: checked }, true)}>{busy ? "연결 중…" : "선택한 채널 연결"}</button><div className="enrollment-secondary"><a className="enrollment-link" href="/">연결 취소하고 돌아가기</a></div>
       </div></EnrollmentLayout> : <>
         {tab === "workspace" ? (<ChatMain channels={channels} side="creator" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={loadWorkspace} onOpenThread={openThread} onProfile={() => { setTab("channel"); replaceSub("profile"); }} onMarket={() => setTab("market")} />) : null}
-        {tab === "market" ? <CompanyList channels={channels} selectedChannel={selected} csrf={session.csrf_token} onChanged={loadWorkspace} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); replaceSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); replaceSub("profile"); }} /> : null}
+        {tab === "market" ? <CompanyList key={session.csrf_token} channels={channels} selectedChannel={selected} csrf={session.csrf_token} onChanged={loadWorkspace} onOpenThread={openThread} onConnectChannel={() => { setTab("channel"); replaceSub("manage"); }} onConfigureChannel={channelId => { setSelected(channelId); setTab("channel"); replaceSub("profile"); }} /> : null}
 
         {tab === "channel" ? <div className="creator-channel-view">
           {channel ? <section className="channel-summary">
@@ -375,7 +397,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
             <Tabs label="채널 메뉴" value={sub === "videos" || sub === "manage" ? "overview" : sub} onChange={openSection} items={[{ key: "overview", label: "성과" }, { key: "audience", label: "시청자" }, { key: "profile", label: "협업 설정" }]} />
           </div>
           <TabPanel label="채널 메뉴" value={sub === "videos" || sub === "manage" ? "overview" : sub}>
-        {sub === "profile" ? channel ? <CreatorMatching channelId={selected} csrf={session.csrf_token} channelStatus={channel.status} onChanged={async () => { const list = await api<{ channels: Channel[] }>("channels/"); setChannels(list.channels); dashboards.current.clear(); videoCache.current.clear(); await loadWorkspace(); }} /> : <EmptyState title="채널 연결" description="YouTube 채널을 연결하면 조건을 등록할 수 있습니다." actions={<OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" />} /> : null}
+        {sub === "profile" ? channel ? <CreatorMatching key={`${session.csrf_token}:${selected}`} channelId={selected} csrf={session.csrf_token} channelStatus={channel.status} onChanged={async () => { const list = await api<{ channels: Channel[] }>("channels/"); setChannels(list.channels); dashboards.current.clear(); videoCache.current.clear(); await loadWorkspace(); }} /> : <EmptyState title="채널 연결" description="YouTube 채널을 연결하면 조건을 등록할 수 있습니다." actions={<OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" />} /> : null}
           {sub === "manage" ? <Modal title="채널 관리" variant="sheet" onClose={() => replaceSub(detailReturn.current)}>
           <section className="channel-manage-panel">
             {channel ? <div className="channel-manage-primary">
@@ -393,7 +415,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
           </Modal> : null}
         {!["profile", "manage"].includes(sub) ? !channel ? <EmptyState title="채널 연결" description="YouTube 채널을 연결하면 성과와 시청자를 확인할 수 있습니다." actions={<OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} label="YouTube 채널 연결" />} /> : <>
           {channel.status !== "CONNECTED" ? <div className="reconnect-notice"><p>{channel.status === "PAUSED" ? "저장된 YouTube 데이터를 삭제하고 수집을 중단했습니다. 다시 분석하려면 채널을 연결해 주세요." : message("REAUTH_REQUIRED")}</p><OAuthForm csrf={session.csrf_token} configured={session.oauth_configured} mode="reconnect" channelId={channel.id} label="채널 다시 연결" /></div> : null}
-          {sub === "videos" ? <>{dataError ? <div className="notice" role="alert">{dataError}<button className="inline-action" onClick={() => setDataRetry(v => v + 1)}>다시 불러오기</button></div> : null}<PublicVideos loading={!videosReady} collectedAt={channel.last_synced_at} videos={videos} hasMore={videosHasMore} loadingMore={videosLoadingMore} onLoadMore={() => void loadMoreVideos()} onBack={() => replaceSub(detailReturn.current)} /></> : <>
+          {sub === "videos" ? <>{dataError ? <div className="notice" role="alert">{dataError}<button className="inline-action" onClick={() => setDataRetry(v => v + 1)}>다시 불러오기</button></div> : null}{!dataError || videosReady && videoChannel === selected ? <PublicVideos key={selected} loading={videoChannel !== selected || !videosReady} collectedAt={channel.last_synced_at} videos={videoChannel === selected ? videos : []} hasMore={videoChannel === selected && videosHasMore} loadingMore={videosLoadingMore} onLoadMore={() => void loadMoreVideos()} onBack={() => replaceSub(detailReturn.current)} /> : null}</> : <>
             <div className="dashboard-toolbar"><div className="dashboard-controls"><Segmented label="분석 기간" value={period} onChange={next => { setPeriod(next); channelEvent("channel_period_changed", { period: next }); }} options={[{ value: 28, label: "28일" }, { value: 90, label: "90일" }, { value: 365, label: "1년" }]} /><span className="analysis-timezone">미국 태평양 시간</span></div>
             <div className="sync-line">
               <div className="sync-line-meta" role="status">
@@ -403,12 +425,12 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
             </div></div>
             {sync.error_code ? <div className="notice">{message(sync.error_code)}</div> : null}
             {dataError ? <div className="notice" role="alert">{dataError}<button className="inline-action" onClick={() => setDataRetry(v => v + 1)}>다시 불러오기</button></div> : null}
-            {!activeDashboard && loading ? <ChannelReportsLoading audience={sub === "audience"} /> : <div className={loading ? "is-updating" : undefined} aria-busy={loading || undefined}>{sub === "overview" ? <PerformanceReports reports={reports} videos={activeDashboard?.top_videos || []} onOpenVideos={() => openSection("videos")} /> : <AudienceReports reports={reports} />}</div>}
+            {!activeDashboard && !dataError ? <ChannelReportsLoading audience={sub === "audience"} /> : !activeDashboard ? null : <div aria-busy={loading || undefined}>{sub === "overview" ? <PerformanceReports reports={reports} videos={activeDashboard?.top_videos || []} onOpenVideos={() => openSection("videos")} /> : <AudienceReports reports={reports} />}</div>}
           </>}
         </> : null}
           </TabPanel>
         </div> : null}
-        {tab === "settings" ? <SettingsGroups side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy || emailBusy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} onWithdraw={() => void withdraw()} /> : null}
+        {tab === "settings" ? <SettingsGroups key={session.csrf_token} side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy || emailBusy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} onWithdraw={() => void withdraw()} /> : null}
       </>}
     </>}
   </AppShell>;

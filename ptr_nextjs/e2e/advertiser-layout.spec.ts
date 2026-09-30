@@ -2,14 +2,14 @@ import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl, openChat } from "./qa";
 
 async function expectAlignedWithContent(page: Page, selector: string) {
-  const positions = await page.evaluate(target => {
-    const element = document.querySelector(target)?.getBoundingClientRect();
-    return element?.left;
-  }, selector);
-  expect(positions).toBeDefined();
+  await expect(page.locator(".console-main:visible .console-skeleton:visible")).toHaveCount(0);
+  const target = selector.endsWith(":visible") ? selector : `${selector}:visible`;
+  const positions = await page.locator(target).first().evaluate(element => {
+    const content = element.closest(".console-content")!;
+    return { actual: element.getBoundingClientRect().left, expected: content.getBoundingClientRect().left + parseFloat(getComputedStyle(content).paddingLeft) };
+  });
   // 본문 자체에는 반응형 좌우 padding이 있으므로 첫 요소끼리 정렬을 비교한다.
-  const expected = await page.locator(".console-content").evaluate(element => element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft));
-  expect(Math.abs(positions! - expected)).toBeLessThanOrEqual(1);
+  expect(Math.abs(positions.actual - positions.expected)).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 }
 
@@ -32,12 +32,12 @@ test("advertiser tabs and chat share the same responsive frame", async ({ page }
     await expect(page.getByRole("heading", { name: "QA 승인 광고주", exact: true })).toBeVisible();
     await expectAlignedWithContent(page, ".business-summary");
 
-    const companyInset = await page.locator(".console-content").evaluate(element => getComputedStyle(element).paddingLeft);
+    const companyInset = await page.locator(".console-content:visible").evaluate(element => getComputedStyle(element).paddingLeft);
     await page.goto(`${businessUrl}/?tab=settings`);
-    await expect(page.locator(".settings-groups > .section-header")).toBeVisible();
-    await expectAlignedWithContent(page, ".settings-groups > .section-header");
-    await expect(page.locator(".console-content")).toHaveCSS("padding-left", companyInset);
-    await expect(page.locator(".console-content")).toHaveCSS("padding-top", width >= 921 ? "40px" : width >= 768 ? "24px" : "16px");
+    await expect(page.locator(".settings-groups > .section-header:visible")).toBeVisible();
+    await expectAlignedWithContent(page, ".settings-groups > .section-header:visible");
+    await expect(page.locator(".console-content:visible")).toHaveCSS("padding-left", companyInset);
+    await expect(page.locator(".console-content:visible")).toHaveCSS("padding-top", width >= 921 ? "40px" : width >= 768 ? "24px" : "16px");
 
   }
 });
