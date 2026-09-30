@@ -12,6 +12,12 @@ from accounts.admin_security import digest
 SALT = "porturun.logo-application.v1"
 
 
+def require_application_deadline(issued):
+    """인증·잠금 대기 후에도 최초 확인의 기한을 늘리지 않는다."""
+    if not 0 <= time.time() - issued < settings.ADMIN_REAUTH_SECONDS:
+        raise PermissionDenied("로고 적용 확인의 5분 유효 시간이 지났습니다. 목록에서 로고를 다시 선택해 주세요.")
+
+
 def sign_application(request, snapshot, reason="", *, issued=None):
     return signing.dumps({
         "actor": request.user.pk,
@@ -28,9 +34,9 @@ def read_application(request, token):
         data = signing.loads(token, salt=SALT, max_age=settings.ADMIN_REAUTH_SECONDS)
     except signing.BadSignature as exc:
         raise PermissionDenied("로고 적용 확인이 만료되었거나 유효하지 않습니다. 목록에서 다시 확인해 주세요.") from exc
+    require_application_deadline(data["issued"])
     if (
         not getattr(request, "admin_verified", False)
-        or not 0 <= time.time() - data["issued"] < settings.ADMIN_REAUTH_SECONDS
         or data["actor"] != request.user.pk
         or data["version"] != request.session["admin_auth"]["version"]
         or not constant_time_compare(data["session"], digest("logo-session", request.session.session_key))

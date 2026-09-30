@@ -506,6 +506,67 @@ class LogoCandidateTests(TestCase):
             self.assertEqual(self.admin.post(self.apply_url, {**data, **self.factor_data()}).status_code, 403)
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
 
+    def test_authentication_crossing_original_deadline_cannot_apply(self):
+        from accounts.admin_auth_views import verify_reauthentication
+
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        issued = int(time.time())
+        with patch("time.time", return_value=issued):
+            data = self.application(candidate)
+            self.age_auth()
+            data["application_token"] = self.admin.post(self.apply_url, data).context["application_token"]
+        clock = [issued + settings.ADMIN_REAUTH_SECONDS - 0.1]
+        credential = AdminCredential.objects.get(user=self.manager)
+        factor = {"password": self.password, "token": pyotp.TOTP(decrypt_secret(credential.secret)).at(clock[0])}
+
+        def authenticate_then_delay(request, form):
+            result = verify_reauthentication(request, form)
+            clock[0] = issued + settings.ADMIN_REAUTH_SECONDS + 0.4
+            return result
+
+        with patch("time.time", side_effect=lambda: clock[0]), patch("matching.directory_admin.verify_reauthentication", side_effect=authenticate_then_delay):
+            response = self.admin.post(self.apply_url, {**data, **factor})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(AdminAuditEvent.objects.filter(event="reauth_succeeded").count(), 1)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
+        self.assertFalse(OperationLog.objects.filter(action="검수 로고 적용").exists())
+
+    def test_lock_wait_crossing_original_deadline_cannot_replace_logo(self):
+        from django.db.models.query import QuerySet
+
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        current = CompanyDirectoryLogo.objects.create(entry=self.entry, content=normalize_logo(self.image()))
+        original_version = current.version
+        original_fetch = QuerySet._fetch_all
+        for locked_model in (AdminCredential, CompanyDirectoryEntry, CompanyLogoCandidate, CompanyDirectoryLogo):
+            with self.subTest(lock=locked_model.__name__):
+                issued = int(time.time())
+                with patch("time.time", return_value=issued):
+                    data = self.application(candidate)
+                clock = [issued + settings.ADMIN_REAUTH_SECONDS - 0.1]
+                waited = []
+
+                def fetch_after_wait(queryset):
+                    result = original_fetch(queryset)
+                    if queryset.model is locked_model and queryset.query.select_for_update and not waited:
+                        waited.append(True)
+                        clock[0] = issued + settings.ADMIN_REAUTH_SECONDS + 0.4
+                    return result
+
+                with patch("time.time", side_effect=lambda: clock[0]):
+                    self.age_auth(seconds=10)  # MFA는 유효하며, 확인 기한만 잠금 대기 중 지난다.
+                    with patch.object(QuerySet, "_fetch_all", fetch_after_wait):
+                        response = self.admin.post(self.apply_url, data)
+                self.assertTrue(waited)
+                self.assertEqual(response.status_code, 403)
+                current.refresh_from_db()
+                self.assertEqual(current.version, original_version)
+        self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
+        self.assertFalse(OperationLog.objects.filter(action="검수 로고 적용").exists())
+
     def test_logo_endpoint_requires_post_and_csrf(self):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
@@ -564,10 +625,18 @@ class LogoCandidateTests(TestCase):
 
 class LogoApplicationConcurrencyTests(TransactionTestCase):
     def test_simultaneous_final_posts_apply_and_audit_exactly_once(self):
+        self.concurrent_application(stale=False)
+
+    def test_simultaneous_stale_auth_final_posts_consume_factor_and_apply_once(self):
+        self.concurrent_application(stale=True)
+
+    def concurrent_application(self, *, stale):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
 
         from django.db import close_old_connections
+
+        from accounts.admin_auth_views import verify_reauthentication
 
         manager = get_user_model().objects.create_superuser("parallel-logo-manager", "", "synthetic-password")
         entry = CompanyDirectoryEntry.objects.create(name="동시 적용 기업", website="https://brand.example.test")
@@ -581,7 +650,23 @@ class LogoApplicationConcurrencyTests(TransactionTestCase):
         force_admin_login(browser, manager)
         response = browser.post(reverse("admin:matching_companylogocandidate_changelist"), {"action": "apply_candidates", "_selected_action": str(candidate.pk)})
         data = {"action": "apply_candidates", "confirm_action": "apply_candidates", "_selected_action": str(candidate.pk), "operation_reason": "support", "application_token": response.context["application_token"]}
+        if stale:
+            store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+            marker = store["admin_auth"]
+            marker["reauth"] -= settings.ADMIN_REAUTH_SECONDS + 1
+            store["admin_auth"] = marker
+            store.save()
+            response = browser.post(reverse("admin:matching_companylogocandidate_apply_confirm"), data)
+            data["application_token"] = response.context["application_token"]
+            credential = AdminCredential.objects.get(user=manager)
+            data.update(password="synthetic-password", token=pyotp.TOTP(decrypt_secret(credential.secret)).now())
         barrier = Barrier(2)
+        auth_barrier = Barrier(2)
+
+        def authenticate_together(request, form):
+            # 두 요청 모두 같은 로그인에 묶인 확인을 읽은 뒤 MFA 잠금에서 경쟁한다.
+            auth_barrier.wait(timeout=10)
+            return verify_reauthentication(request, form)
 
         def submit():
             close_old_connections()
@@ -593,9 +678,15 @@ class LogoApplicationConcurrencyTests(TransactionTestCase):
             finally:
                 close_old_connections()
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with patch("matching.directory_admin.verify_reauthentication", side_effect=authenticate_together), ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda _: submit(), range(2)))
-        self.assertEqual(sorted(results), [302, 403])
+        if stale:
+            self.assertEqual(results.count(302), 1, results)
+            self.assertTrue(all(status in (200, 302, 400, 403) for status in results), results)
+            self.assertEqual(AdminAuditEvent.objects.filter(event="reauth_succeeded").count(), 1)
+            self.assertEqual(AdminAuditEvent.objects.filter(event="reauth_failed").count(), 1)
+        else:
+            self.assertEqual(sorted(results), [302, 403])
         self.assertEqual(CompanyDirectoryLogo.objects.count(), 1)
         self.assertEqual(OperationLog.objects.filter(action="검수 로고 적용").count(), 1)
         self.assertEqual(AdminAuditEvent.objects.filter(event="sensitive_action").count(), 1)

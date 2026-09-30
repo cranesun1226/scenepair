@@ -660,7 +660,7 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
                 if not actor.has_perm("matching.change_companylogocandidate"):
                     raise PermissionDenied
                 # 후보 잠금 안에서 동일한 검수 지문을 재검증한다. APPLIED는 재실행을 거부한다.
-                count = transition_logo_candidates(actor, queryset, "apply", expected_snapshot=data["snapshot"])
+                count = transition_logo_candidates(actor, queryset, "apply", expected_snapshot=data["snapshot"], confirmation_issued=data["issued"])
                 audit("sensitive_action", request=request, reason=reason, resource="matching.companylogocandidate.apply_candidates")
         except ValidationError as exc:
             raise PermissionDenied(" ".join(exc.messages)) from exc
