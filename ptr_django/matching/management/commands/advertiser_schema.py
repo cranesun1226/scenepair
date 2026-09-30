@@ -53,13 +53,13 @@ class Command(BaseCommand):
             target = STAGES[options["migrate_stage"]]
             executor = MigrationExecutor(connection)
             applied = executor.loader.applied_migrations
-            # Alert expansion branches from transition: it must not force the
+            # Compatible expansions branch from transition: they must not force the
             # legacy contract on fresh transition installs. Already contracted
             # installs join both histories without reverting either branch.
             if target == STAGES["contract"] or ("matching", STAGES["contract"]) in applied:
-                target = "0042_operator_alert_merge"
+                target = "0044_logo_candidate_merge"
             elif target == STAGES["transition"]:
-                target = "0041_unlinked_pitch_alerts"
+                target = "0043_company_logo_candidates"
             targets = [node for node in executor.loader.graph.leaf_nodes() if node[0] != "matching"]
             if ("matching", target) not in applied:
                 targets.append(("matching", target))

@@ -11,7 +11,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('matching', '0042_operator_alert_merge'),
+        ('matching', '0041_unlinked_pitch_alerts'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
@@ -41,6 +41,33 @@ class Migration(migrations.Migration):
                 'verbose_name_plural': '기업 로고 후보',
                 'ordering': ['-created_at', 'id'],
                 'default_permissions': ('add', 'change', 'view'),
+            },
+        ),
+        migrations.AddField(
+            model_name='companylogocandidate',
+            name='approved_review',
+            field=models.UUIDField(blank=True, editable=False, null=True, verbose_name='현재 승인 검수 기록'),
+        ),
+        migrations.CreateModel(
+            name='CompanyLogoReview',
+            fields=[
+                ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                ('content', models.BinaryField(verbose_name='승인 당시 정규화 이미지')),
+                ('content_sha256', models.CharField(max_length=64, verbose_name='이미지 SHA256')),
+                ('source_url', models.URLField(max_length=1000, verbose_name='승인 당시 원본 이미지 URL')),
+                ('source_page_url', models.URLField(max_length=1000, verbose_name='승인 당시 공식 출처 페이지')),
+                ('usage_conditions', models.TextField(blank=True, max_length=2000, verbose_name='승인 당시 사용 조건·제한')),
+                ('rights_status', models.CharField(choices=[('UNKNOWN', '사용 조건 미확인'), ('RESTRICTED', '승낙·권리 검토 대기'), ('REVIEWED', '사용 범위 검토 기록 있음')], max_length=16, verbose_name='승인 당시 사용 범위 상태')),
+                ('rights_basis', models.TextField(max_length=2000, verbose_name='승인 당시 사용 범위 판단 근거')),
+                ('reviewed_at', models.DateTimeField(default=django.utils.timezone.now)),
+                ('candidate', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='reviews', to='matching.companylogocandidate')),
+                ('reviewed_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='logo_review_records', to=settings.AUTH_USER_MODEL)),
+            ],
+            options={
+                'verbose_name': '로고 후보 검수 기록',
+                'verbose_name_plural': '로고 후보 검수 기록',
+                'ordering': ['-reviewed_at', 'id'],
+                'default_permissions': ('view',),
             },
         ),
     ]

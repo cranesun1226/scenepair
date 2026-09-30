@@ -66,6 +66,11 @@ class AdvertiserSchemaPermissionTests(IsolatedMigrationTests):
                 self.assertFalse(
                     manager.permissions.filter(content_type__model="campaign").exists()
                 )
+                if stage != "expansion":
+                    self.assertTrue(manager.permissions.filter(codename="change_companylogocandidate").exists())
+                    self.assertTrue(viewer.permissions.filter(codename="view_companylogocandidate").exists())
+                    self.assertTrue(viewer.permissions.filter(codename="view_companylogoreview").exists())
+                    self.assertFalse(manager.permissions.filter(codename="change_companylogoreview").exists())
                 if user is None:
                     user = get_user_model().objects.create(username="stage-operator")
                     user.groups.add(manager)
@@ -452,7 +457,7 @@ class ProposalAlertMigrationTests(IsolatedMigrationTests):
     def assert_alert_expansion(self):
         from django.db.migrations.recorder import MigrationRecorder
 
-        from matching.models import OperatorAlert
+        from matching.models import CompanyLogoCandidate, CompanyLogoReview, OperatorAlert
 
         self.assertTrue(
             MigrationRecorder(connection)
@@ -473,6 +478,9 @@ class ProposalAlertMigrationTests(IsolatedMigrationTests):
         self.assertIn("offer_id", columns)
         # The real worker ORM projection must work at this deployment stage.
         self.assertEqual(list(OperatorAlert.objects.select_related("business")), [])
+        self.assertEqual(list(CompanyLogoCandidate.objects.select_related("entry")), [])
+        self.assertEqual(list(CompanyLogoReview.objects.select_related("candidate")), [])
+        self.assertTrue(MigrationRecorder(connection).migration_qs.filter(app="matching", name="0043_company_logo_candidates").exists())
 
     def test_fresh_transition_expands_alerts_without_legacy_contract(self):
         from django.db.migrations.recorder import MigrationRecorder
@@ -491,6 +499,34 @@ class ProposalAlertMigrationTests(IsolatedMigrationTests):
         call_command("advertiser_schema", migrate_stage="contract", stdout=StringIO())
         self.assertNotIn("matching_campaign", connection.introspection.table_names())
         self.assert_alert_expansion()
+
+    def test_existing_transition_adds_logo_candidates_without_contract_or_backfill(self):
+        from django.db.migrations.recorder import MigrationRecorder
+
+        from matching.models import BusinessAccount, CompanyDirectoryLogo, CompanyLogoCandidate
+
+        apps = self.migrate("0041_unlinked_pitch_alerts")
+        User = apps.get_model("auth", "User")
+        Business = apps.get_model("matching", "BusinessAccount")
+        Entry = apps.get_model("matching", "CompanyDirectoryEntry")
+        Logo = apps.get_model("matching", "CompanyDirectoryLogo")
+        user = User.objects.create(username="existing-transition-member")
+        accepted_at = timezone.now()
+        business = Business.objects.create(user=user, name="기존 승인 기업", consented_at=accepted_at)
+        entry = Entry.objects.create(name="기존 기업", website="https://existing.example.test", status="PUBLISHED")
+        logo = Logo.objects.create(entry=entry, content=b"existing-logo-fixture")
+        self.assertNotIn("matching_companylogocandidate", connection.introspection.table_names())
+        for _ in range(2):
+            call_command("advertiser_schema", migrate_stage="transition", stdout=StringIO())
+        applied = MigrationRecorder(connection).applied_migrations()
+        self.assertIn(("matching", "0043_company_logo_candidates"), applied)
+        for name in ("0040_advertiser_contract", "0042_operator_alert_merge", "0044_logo_candidate_merge"):
+            self.assertNotIn(("matching", name), applied)
+        self.assertIn("matching_campaign", connection.introspection.table_names())
+        self.assertFalse(CompanyLogoCandidate.objects.exists())
+        saved_logo = CompanyDirectoryLogo.objects.get(entry_id=entry.pk)
+        self.assertEqual((bytes(saved_logo.content), saved_logo.version), (b"existing-logo-fixture", logo.version))
+        self.assertEqual(BusinessAccount.objects.get(pk=business.pk).consented_at, accepted_at)
 
     def test_existing_contract_default_transition_preserves_signup_event(self):
         from django.db.migrations.recorder import MigrationRecorder
