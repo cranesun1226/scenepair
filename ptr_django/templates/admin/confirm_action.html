@@ -18,7 +18,7 @@
     <ul>
       {% for object in queryset %}<li>{{ object }}</li>{% endfor %}
     </ul>
-    <form method="post">
+    <form method="post" action="{{ confirmation_url|default:'' }}" class="{% if auth_form %}ph-no-capture{% endif %}">
       {% csrf_token %}
   {% if operation_reasons %}
     {% if reason_error %}<p class="errornote" role="alert">{{ reason_error }}</p>{% endif %}

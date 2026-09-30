@@ -56,6 +56,32 @@ class AdminSecurityTests(TestCase):
         self.assertFalse(AdminAuditEvent.objects.filter(event="password_failed").exists())
         self.assertTrue(AdminAuditEvent.objects.filter(event="login_succeeded").exists())
 
+    def test_recent_login_skips_reauth_form_and_does_not_consume_factor_again(self):
+        self.password_login()
+        self.factor()
+        credential = AdminCredential.objects.get(user=self.user)
+        last_step = credential.last_step
+        destination = reverse("admin:auth_user_changelist")
+        url = reverse("admin:security_reauth")
+        self.assertRedirects(self.client.get(url, {"next": destination}), destination, fetch_redirect_response=False)
+        self.assertRedirects(self.client.post(url, {"next": destination}), destination, fetch_redirect_response=False)
+        credential.refresh_from_db()
+        self.assertEqual(credential.last_step, last_step)
+        self.assertFalse(AdminAuditEvent.objects.filter(event="reauth_succeeded").exists())
+        self.assertRedirects(self.client.get(url, {"next": "https://evil.invalid"}), self.index)
+
+    def test_stale_login_still_requires_reauth_form(self):
+        self.password_login()
+        self.factor()
+        store = self.admin_session()
+        marker = store["admin_auth"]
+        marker["reauth"] -= settings.ADMIN_REAUTH_SECONDS + 1
+        store["admin_auth"] = marker
+        store.save()
+        response = self.client.get(reverse("admin:security_reauth"))
+        self.assertContains(response, "현재 비밀번호")
+        self.assertContains(response, "인증 코드 또는 복구 코드")
+
     def test_staff_portal_cookie_cannot_authenticate_admin(self):
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(self.index).status_code, 302)
