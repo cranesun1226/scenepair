@@ -114,6 +114,52 @@ for (const section of ["overview", "videos"] as const) {
   });
 }
 
+for (const section of ["overview", "videos"] as const) {
+  test(`${section} 같은 패널 재시도 성공 후 동기화 감시와 새 완료 데이터가 복구된다`, async ({ page }) => {
+    await creatorLogin(page);
+    let finished = "2026-09-01T00:00:00Z", statuses = 0, reads = 0;
+    let denied = false, background = false;
+    await page.route("**/api/channels/*/sync/status/", route => { statuses++; return route.fulfill({ json: { status: "IDLE", error_code: "", finished_at: finished } }); });
+    await page.route(`**/api/channels/*/${section === "overview" ? "dashboard/**" : "videos/"}`, async route => {
+      reads++;
+      if (denied) { await route.fulfill({ status: 403, json: { error: "ACCESS_DENIED" } }); return; }
+      const response = await route.fetch();
+      const payload = await response.json();
+      if (background) {
+        if (section === "overview") payload.channel.metadata.title = "SYNTHETIC_BACKGROUND_CHANNEL";
+        else payload.videos[0].title = "SYNTHETIC_BACKGROUND_VIDEO";
+      }
+      await route.fulfill({ response, json: payload });
+    });
+    await page.goto(`${creatorUrl}/?tab=channel&channelTab=${section}`);
+    const data = page.locator(section === "overview" ? ".metric-grid:visible" : ".video-identity[href]:visible");
+    const alert = page.locator(".console-main:visible").getByRole("alert").first();
+    await expect(data.first()).toBeVisible();
+    await expect.poll(() => statuses).toBeGreaterThan(0);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(() => statuses).toBeGreaterThan(1);
+    const url = page.url();
+    denied = true; finished = "2026-09-02T00:00:00Z";
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(alert).toBeVisible();
+    await expect(data).toHaveCount(0);
+    const suspendedStatuses = statuses;
+    denied = false;
+    await alert.getByRole("button", { name: "다시 불러오기", exact: true }).click();
+    await expect(data.first()).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await expect(page).toHaveURL(url);
+    await expect.poll(() => statuses, { timeout: 3000 }).toBeGreaterThan(suspendedStatuses);
+    const recoveredReads = reads;
+    background = true; finished = "2026-09-03T00:00:00Z";
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(() => reads).toBeGreaterThan(recoveredReads);
+    await expect(page.locator(section === "overview" ? ".channel-title-link:visible" : ".video-identity:visible").filter({ hasText: section === "overview" ? "SYNTHETIC_BACKGROUND_CHANNEL" : "SYNTHETIC_BACKGROUND_VIDEO" })).toBeVisible();
+    await expect(page).toHaveURL(url);
+    await page.unrouteAll({ behavior: "wait" });
+  });
+}
+
 test("양쪽 콘솔의 진입·분할 패널 청크는 누락 preload 없이 로드된다", async ({ page }) => {
   const missing: string[] = [];
   page.on("response", response => { if (response.url().includes("/_next/static/") && response.status() >= 400) missing.push(response.url()); });

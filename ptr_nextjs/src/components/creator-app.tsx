@@ -242,7 +242,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
     window.addEventListener("focus", resume);
     window.addEventListener("porturun:access-reset", reset);
     return () => { loop.stop(); window.removeEventListener("focus", resume); window.removeEventListener("porturun:access-reset", reset); };
-  }, [selected, period, connecting, tab, sub, session?.csrf_token]);
+  }, [selected, period, connecting, tab, sub, dataRetry, session?.csrf_token]);
 
   async function act(path: string, data?: unknown, reload = false) {
     if (!session) return;
