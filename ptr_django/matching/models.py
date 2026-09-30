@@ -254,6 +254,61 @@ class CompanyDirectoryLogo(models.Model):
         verbose_name_plural = "미가입 기업 로고"
 
 
+class CompanyLogoCandidate(models.Model):
+    """출처와 검토 기록을 갖춘 로고 후보. 파일 등록은 공개 적용이 아니다."""
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "검토 대기"
+        APPROVED = "APPROVED", "적용 승인 · 미적용"
+        APPLIED = "APPLIED", "적용 기록"
+        REJECTED = "REJECTED", "제외"
+
+    class Rights(models.TextChoices):
+        UNKNOWN = "UNKNOWN", "사용 조건 미확인"
+        RESTRICTED = "RESTRICTED", "승낙·권리 검토 대기"
+        REVIEWED = "REVIEWED", "사용 범위 검토 기록 있음"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    entry = models.ForeignKey(CompanyDirectoryEntry, on_delete=models.CASCADE, related_name="logo_candidates", verbose_name="기업")
+    content = models.BinaryField("정규화된 후보 이미지", null=True, blank=True)
+    source_url = models.URLField("원본 이미지 URL", max_length=1000)
+    source_page_url = models.URLField("공식 출처 페이지", max_length=1000)
+    usage_conditions = models.TextField("확인한 사용 조건·제한", max_length=2000, blank=True)
+    rights_status = models.CharField("사용 범위 검토 상태", max_length=16, choices=Rights, default=Rights.UNKNOWN)
+    rights_basis = models.TextField("사용 범위 판단 근거·승낙 참조", max_length=2000, blank=True)
+    status = models.CharField("후보 상태", max_length=16, choices=Status, default=Status.PENDING, editable=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="logo_candidates_created")
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="logo_candidates_reviewed")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+    applied_version = models.UUIDField(null=True, blank=True, editable=False)
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "기업 로고 후보"
+        verbose_name_plural = "기업 로고 후보"
+        ordering = ["-created_at", "id"]
+        default_permissions = ("add", "change", "view")
+
+    def __str__(self):
+        return f"{self.entry} · {self.get_status_display()}"
+
+    def clean(self):
+        from urllib.parse import urlsplit
+
+        for key in ("source_url", "source_page_url"):
+            try:
+                url = urlsplit(getattr(self, key))
+                valid = url.scheme in {"http", "https"} and url.hostname and not url.username and not url.password
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValidationError({key: "인증 정보가 없는 HTTP·HTTPS 출처 URL을 입력해 주세요."})
+        if self.rights_status == self.Rights.REVIEWED and not self.rights_basis.strip():
+            raise ValidationError({"rights_basis": "검토한 사용 범위와 판단 근거를 기록해 주세요."})
+
+
 class AdvertisingCandidate(models.Model):
     """CSV 수집 후보. 검수 전 기업이나 공개 근거로 사용하지 않는다."""
 
