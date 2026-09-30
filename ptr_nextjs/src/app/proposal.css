@@ -14,6 +14,9 @@
 .creator-proposal .proposal-consent-notice { min-height: 1.7em; margin: 0; font-size: 12px; line-height: 1.7; }
 .creator-proposal .proposal-actions > .button { width: 100%; margin-top: 8px; }
 .creator-proposal .button.primary[aria-disabled="true"] { background: var(--neutral-soft); color: var(--muted); cursor: not-allowed; }
+.proposal-actions .unlinked-company-notice { padding: 12px; background: var(--neutral-soft); border-radius: var(--radius-md); font-size: var(--text-sm); line-height: 1.6; }
+.proposal-actions .unlinked-company-notice p { margin: 0; }
+.proposal-actions .unlinked-company-notice p + p { margin-top: 4px; }
 @container creator-proposal (min-width: 600px) {
   .creator-proposal .form-section { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .creator-proposal .proposal-actions > .button { width: 168px; align-self: flex-end; }

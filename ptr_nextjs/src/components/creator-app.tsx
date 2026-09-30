@@ -31,7 +31,7 @@ import { EmptyState, LoadingBlock, Modal, Segmented, Select, Tabs, TabPanel } fr
 import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "./use-url-tab";
 import { IdentityAvatar } from "./identity-avatar";
 import { PostHogSync } from "./posthog-sync";
-import { LegalAccount } from "./legal-account";
+import { RequiredLegalNotice } from "./legal-required";
 const DataSharing = dynamic(() => import("./data-sharing").then(m => m.DataSharing));
 import { pruneSelectionsForTab } from "@/lib/console-nav";
 import { channelEvent, type ChannelEventProperties } from "@/lib/channel-analytics";
@@ -343,7 +343,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
     navigation: connecting ? undefined : { value: tab, onChange: selectNavigation },
   } : undefined} panel={session.user && !gated && !showOnboarding && !connecting && tab === "workspace" ? <ChatPanelList workspace={chatWorkspace} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="influencer" role={session.user ? "creator" : null} analyticsAllowed={session.legal_state?.analytics_allowed} />
-    {session.user && session.legal_state?.required.length ? <LegalAccount compact csrf={session.csrf_token} initial={session.legal_state} onChanged={() => void refreshSession()} /> : null}
+    {session.user && session.legal_state?.required.length ? <RequiredLegalNotice csrf={session.csrf_token} state={session.legal_state} onChanged={async () => { setSession(await api<Session>("auth/me/")); }} /> : null}
     {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? session.verified && !connecting ? <ConsolePanelLoading side="creator" tab={tab} sub={sub} /> : <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : !channelsReady && (["channel", "market"].includes(tab) || connecting || needsMatchingOnboarding(session, { ready, connecting })) ? channelError ? <div className="notice" role="alert">{channelError}<button className="inline-action" onClick={() => { setChannelError(""); setChannelRetry(v => v + 1); }}>다시 불러오기</button></div> : <ConsolePanelLoading side="creator" tab={tab} sub={sub} /> : showOnboarding ? <CreatorOnboarding channels={channels} channelId={onboardingChannelId(channels, selected)} csrf={session.csrf_token} busy={busy} onChannelChange={changeChannel} onSaved={refreshSession} onLogout={() => void act("auth/logout/", {}, true)} /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
       {!session.oauth_configured && tab === "channel" && sub === "manage" ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
       {connecting ? <EnrollmentLayout role="creator" step={1}><div className="ph-no-capture"><h1>연결할 채널을 확인해 주세요</h1><p className="enrollment-description">선택한 채널의 데이터를 읽기 전용으로 연결합니다. 다른 채널은 나중에 추가할 수 있어요.</p>

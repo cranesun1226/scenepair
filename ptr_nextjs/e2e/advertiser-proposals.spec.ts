@@ -259,8 +259,9 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   const original = advertisers.find(item => item.name === "QA 조사 브랜드")!;
   const video = original.evidence[0];
   const longTitle = "제품 사용기를 비교하는 긴 PPL 영상 제목 ".repeat(15).trim();
+  const description = "운동과 일상의 회복을 돕는 제품을 만드는 브랜드입니다. 실제 제품의 사용 경험과 생활 속 변화를 구체적으로 보여주는 콘텐츠로 인플루언서와의 협업 가능성을 살펴볼 수 있습니다. 제품 특징과 사용 대상을 확인하고 내 채널에 맞는 아이디어를 제안해 보세요.";
   const rows: Advertiser[] = [
-    { ...original, evidence: [
+    { ...original, description, products: "건강·생활 제품", logo_url: `${creatorUrl}/missing-test-logo.webp`, evidence: [
       { ...video, source: "TRANSPARENCY", title: "영상이 아닌 광고 근거", published_on: "2026-09-28" },
       { ...video, title: "오래된 영상", published_on: "2026-08-01", checked_on: "2026-09-28" },
       { ...video, title: longTitle, published_on: "2026-09-01", checked_on: "2026-09-02" },
@@ -271,14 +272,21 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
     { ...original, id: "22222222-2222-4222-8222-222222222222", name: "사이트만 있는 기업", evidence: [] },
     { ...original, id: "33333333-3333-4333-8333-333333333333", name: "유효한 링크 없는 기업", website: "javascript:alert(1)", evidence: [{ ...video, url: "https://user:secret@example.test" }] },
   ];
+  await page.route("**/missing-test-logo.webp", route => route.fulfill({ status: 404, body: "" }));
   await page.route(/\/api\/matching\/advertisers\/\?/, route => route.fulfill({ json: { advertisers: rows, total: rows.length } }));
   await page.goto(`${creatorUrl}/?tab=market`);
   const latest = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
   await expect(latest.getByRole("link", { name: `최근 PPL: ${longTitle}`, exact: true })).toBeVisible();
   await expect(latest.getByRole("link")).toHaveCount(2);
+  await expect(latest.locator(".discovery-description")).toHaveText(description);
+  await expect(latest.locator(".discovery-description")).toHaveCSS("-webkit-line-clamp", "3");
+  await expect(latest.locator(".advertiser-products")).toHaveText("건강·생활 제품");
+  await expect(latest.locator('.discovery-avatar[data-image-state="fallback"]')).toContainText("로고 없음");
+  await expect(page.locator(".advertiser-directory-notice")).toHaveCount(1);
+  await expect(latest).not.toContainText("현재 협업 의사는 확인되지");
   const missing = page.locator(".advertiser-row").filter({ hasText: "게시일·제목 없는 기업" });
   await expect(missing.getByRole("link", { name: "PPL 영상: YouTube 영상", exact: true })).toBeVisible();
-  await expect(missing.locator(".advertiser-video-title")).toHaveText("PPL 영상");
+  await expect(missing.getByRole("link", { name: "PPL 영상: YouTube 영상", exact: true })).toHaveText("PPL 사례↗");
   await expect(missing.getByRole("link")).toHaveCount(1);
   await expect(page.locator(".advertiser-row").filter({ hasText: "사이트만 있는 기업" }).getByRole("link")).toHaveCount(1);
   await expect(page.locator(".advertiser-row").filter({ hasText: "유효한 링크 없는 기업" }).getByRole("link")).toHaveCount(0);
@@ -287,14 +295,14 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     const action = (await latest.getByRole("button").boundingBox())!;
     const name = (await latest.locator(".discovery-name").boundingBox())!;
-    expect(action.x).toBeGreaterThanOrEqual(name.x + name.width);
+    expect(action.y).toBeGreaterThan(name.y + name.height);
     const website = (await latest.getByRole("link", { name: "공식 사이트" }).boundingBox())!;
     const ppl = (await latest.getByRole("link", { name: `최근 PPL: ${longTitle}`, exact: true }).boundingBox())!;
-    expect(Math.abs(website.y - ppl.y)).toBeLessThanOrEqual(1);
+    expect(ppl.y).toBeGreaterThanOrEqual(website.y);
     expect(ppl.x + ppl.width).toBeLessThanOrEqual((await latest.boundingBox())!.x + (await latest.boundingBox())!.width);
     if ((await page.locator(".advertiser-discovery").boundingBox())!.width < 600) {
-      await expect(latest.locator(".advertiser-video-compact")).toBeVisible();
-      expect((await page.locator(".advertiser-row").filter({ hasText: "유효한 링크 없는 기업" }).boundingBox())!.height).toBeLessThanOrEqual(100);
+      expect(action.width).toBeGreaterThan(180);
+      expect(action.y).toBeGreaterThan(ppl.y + ppl.height);
     }
     await page.screenshot({ path: info.outputPath(`advertiser-links-${width}.png`), fullPage: true });
   }
@@ -328,4 +336,52 @@ test("대화에서 돌아오면 탐색 검색·페이지·스크롤을 복원한
   await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - top)).toBeLessThanOrEqual(2);
   await page.goBack();
   await expect.poll(() => new URL(page.url()).searchParams.has("page")).toBe(false);
+});
+
+
+test("기본 확인은 필요한 문서만 명시적으로 저장하고 현재 탐색 위치로 돌아온다", async ({ page }) => {
+  await creatorLogin(page);
+  const session = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
+  const terms = session.legal_state.documents.terms;
+  const endpoint = `${creatorUrl}/api/account/legal-acceptances/`;
+  const headers = { "X-CSRFToken": session.csrf_token };
+  // 이 테스트는 scripts/test-e2e의 합성 계정과 독립 DB에서만 실행한다.
+  const pending = await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: false } } } });
+  expect(pending.ok()).toBeTruthy();
+  try {
+    const submitted: Record<string, unknown>[] = [];
+    page.on("request", request => { if (request.url() === endpoint && request.method() === "POST") submitted.push(request.postDataJSON()); });
+    await page.goto(`${creatorUrl}/?tab=market&q=QA`);
+    await expect(page.getByRole("heading", { name: "광고주 탐색" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "가입 확인 마무리" })).toBeVisible();
+    expect((await (await page.request.get(endpoint)).json()).required).toEqual(["terms"]);
+    await page.getByRole("button", { name: "가입 확인 마무리" }).click();
+    const dialog = page.getByRole("dialog", { name: "가입 확인", exact: true });
+    await expect(dialog.getByRole("checkbox")).toHaveCount(1);
+    await expect(dialog.getByRole("checkbox")).not.toBeChecked();
+    expect(submitted).toHaveLength(0);
+    await dialog.getByRole("button", { name: "확인하고 계속하기" }).click();
+    expect(submitted).toHaveLength(0);
+    await dialog.getByRole("checkbox").check();
+    await dialog.getByRole("button", { name: "확인하고 계속하기" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "가입 확인 마무리" })).toHaveCount(0);
+    expect(submitted).toEqual([{ documents: { terms: { ...terms, accepted: true } } }]);
+    expect(new URL(page.url()).searchParams.get("q")).toBe("QA");
+    expect(new URL(page.url()).searchParams.get("tab")).toBe("market");
+  } finally {
+    await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: true } } } });
+  }
+});
+
+test("기존 회원 로그인 경로는 가입 체크를 반복하지 않는다", async ({ page }) => {
+  await page.goto(creatorUrl);
+  await expect(page.locator('input[name="age_confirmed"]')).toHaveCount(1);
+  await expect(page.locator('input[name="terms_accepted"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "기존 회원 로그인" }).click();
+  await expect(page.locator('input[name="age_confirmed"],input[name="terms_accepted"],input[name="legal_acceptances"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "카카오로 로그인", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "가입하기", exact: true }).click();
+  await expect(page.locator('input[name="age_confirmed"]')).not.toBeChecked();
+  await expect(page.locator('input[name="terms_accepted"]')).not.toBeChecked();
 });

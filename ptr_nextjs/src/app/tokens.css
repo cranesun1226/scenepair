@@ -16,7 +16,7 @@
   /* 주 동작과 선택: 무채색. 상태 색은 안내가 필요할 때만 쓴다. */
   --action: #171717;
   --action-hover: #333333;
-  --selection: #f0f0f0;
+  --selection: var(--brand-soft);
   --success: #1c6a3c;
   --success-soft: #e9f4ec;
   --danger: #a03d35;
@@ -28,6 +28,9 @@
 
   /* 색: 브랜드 */
   --brand: #d4f884;
+  --brand-hover: #c6ec75;
+  --brand-soft: #f3fae6;
+  --on-brand: #171717;
   --chat-own: #f0f7e5;
   --chat-selected: #f4f7ef;
   --chat-radius: 16px;
