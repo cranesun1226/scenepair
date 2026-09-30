@@ -1,6 +1,7 @@
 """외부 연결·DB 없이 검수 근거의 표시와 원문 만료 경계를 확인한다."""
 
 from datetime import timedelta
+from datetime import timezone as datetime_timezone
 
 from django.contrib.admin.sites import AdminSite
 from django.test import SimpleTestCase
@@ -82,3 +83,17 @@ class ReviewEvidenceDisplayTests(SimpleTestCase):
         html = self.admin.video_details(self.suggestion)
         self.assertIn(str(self.candidate.pk), html)
         self.assertIn("영상 원문 갱신 필요", html)
+
+    def test_timezone_offset_and_zero_position_are_preserved(self):
+        self.snapshot.fetched_at = self.snapshot.fetched_at.astimezone(
+            datetime_timezone(timedelta(hours=9))
+        )
+        self.suggestion.proposed["evidence"]["offset"] = 0
+        html = self.admin.video_details(self.suggestion)
+        self.assertIn(self.snapshot.fetched_at.isoformat(), html)
+        self.assertIn("+09:00", html)
+        self.assertIn("문자 위치(0부터): 0", html)
+
+    def test_no_object_or_candidate_is_safe(self):
+        self.assertEqual(self.admin.video_details(None), "—")
+        self.assertEqual(self.admin.video_details(BrandSuggestion()), "—")
