@@ -79,6 +79,10 @@ export function ChatRoomLoading() {
   return <div className="chat-room-skeleton"><Skeleton label="채팅방을 불러오고 있습니다…"><div className="skeleton-messages">{[0, 1, 2].map(key => <Placeholder key={key} className={`skeleton-bubble${key === 1 ? " mine" : ""}`} />)}</div><Placeholder className="skeleton-composer" /></Skeleton></div>;
 }
 
+export function OfferContextLoading() {
+  return <Skeleton label="협업 관리 정보를 불러오고 있습니다…"><div className="management-context"><section className="management-section"><h3>협업 요약</h3><div className="workspace-context-section"><dl className="schedule-rows">{["상대", "PPL 유형", "제안 보수"].map(label => <div key={label}><dt>{label}</dt><dd><Placeholder /></dd></div>)}</dl></div></section>{["협업 조건", "일정", "제안 내용"].map(label => <section className="management-section" key={label}><h3>{label}</h3></section>)}</div></Skeleton>;
+}
+
 export function PublicVideosLoading() {
   return <Skeleton label="공개 영상을 불러오고 있습니다…"><section className="report-section public-videos"><SectionHeader title="공개 영상 목록" actions={<button className="button quiet" disabled>← 성과</button>} /><p className="small-muted video-list-scope">최근 수집한 최대 50개 영상의 누적 통계</p><div className="video-list-controls"><label>목록 내 제목 검색<input disabled placeholder="수집한 영상에서 검색" /></label><label>정렬<select disabled><option>최신순</option></select></label></div><p className="small-muted">공개 영상을 불러오고 있습니다…</p><VideoPlaceholderRows /></section></Skeleton>;
 }

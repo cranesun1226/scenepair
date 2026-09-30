@@ -32,7 +32,7 @@ import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "./use-u
 import { IdentityAvatar } from "./identity-avatar";
 import { PostHogSync } from "./posthog-sync";
 import { RequiredLegalNotice } from "./legal-required";
-const DataSharing = dynamic(() => import("./data-sharing").then(m => m.DataSharing));
+import { DataSharing } from "./data-sharing";
 import { pruneSelectionsForTab } from "@/lib/console-nav";
 import { channelEvent, type ChannelEventProperties } from "@/lib/channel-analytics";
 import { startVisibleRefresh } from "@/lib/refresh-loop";
@@ -89,6 +89,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
   const [loading, setLoading] = useState(false);
   const [ready, setReady] = useState(!!initialSession);
   const accountGeneration = useRef(0);
+  const accountScope = useRef(session?.csrf_token);
   useLayoutEffect(() => {
     const clear = (event?: Event) => {
       accountGeneration.current++;
@@ -97,7 +98,8 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
       if (!event || (event as CustomEvent).detail !== "ACCESS_DENIED") { setChannels([]); setSelected(""); setChannelsReady(false); }
       setDataError(event && (event as CustomEvent).detail === "ACCESS_DENIED" ? message("ACCESS_DENIED") : "");
     };
-    clear(); window.addEventListener("porturun:access-reset", clear);
+    if (accountScope.current !== session?.csrf_token) { accountScope.current = session?.csrf_token; clear(); }
+    window.addEventListener("porturun:access-reset", clear);
     return () => { accountGeneration.current++; window.removeEventListener("porturun:access-reset", clear); };
   }, [session?.csrf_token]);
   useBfcacheReload();

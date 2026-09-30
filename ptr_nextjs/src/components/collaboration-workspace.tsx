@@ -7,7 +7,7 @@ import { matchingApi, type DiscoveryTarget, type NextAction, type Offer } from "
 import { feeRangeLabel } from "@/lib/matching-options";
 import { timeAgo, type ChatSectionKey } from "@/lib/thread-format";
 import type { CollabRoomActions, RoomDraft } from "./collab-room";
-const OfferContextPanel = dynamic(() => import("./offer-context-panel").then(m => m.OfferContextPanel));
+const OfferContextPanel = dynamic(() => import("./offer-context-panel").then(m => m.OfferContextPanel), { loading: OfferContextLoading });
 const CollabRoom = dynamic(() => import("./collab-room").then(m => m.CollabRoom), { loading: ChatRoomLoading });
 import type { RoomItem } from "@/lib/chat-summary";
 import { useWorkspaceView, type ChatWorkspace, type WorkspaceGroup } from "./use-chat-workspace";
@@ -16,7 +16,7 @@ import { EmptyState, SectionHeader } from "./ui";
 import { IdentityAvatar } from "./identity-avatar";
 import { guardNavigation } from "./use-unsaved-changes";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
-import { ChatRoomLoading, ChatBoardLoading, ChatSidebarRowsLoading } from "./console-loading";
+import { ChatRoomLoading, ChatBoardLoading, ChatSidebarRowsLoading, OfferContextLoading } from "./console-loading";
 import { ChatIcon } from "./chat-icon";
 import { ChatMenu } from "./chat-menu";
 import { usePanelPerformance } from "./use-panel-performance";
