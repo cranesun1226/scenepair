@@ -105,9 +105,10 @@ for (const role of ["business", "creator"] as const) {
       await page.setViewportSize(size);
       for (const [query, ready] of paths) {
         await page.goto(`${role === "business" ? businessUrl : creatorUrl}/?${query}`);
-        await expect(page.locator(ready).first()).toBeVisible();
+        await expect(page.locator(`${ready}:visible`).first()).toBeVisible();
+        await expect(page.locator(".console-main:visible .console-skeleton:visible")).toHaveCount(0);
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-        const issues = await page.locator(".console-main").evaluate(main => [...main.querySelectorAll<HTMLElement>("button, summary, input, textarea, select")].flatMap(element => {
+        const issues = await page.locator(".console-main:visible").evaluate(main => [...main.querySelectorAll<HTMLElement>("button, summary, input, textarea, select")].flatMap(element => {
           const rect = element.getBoundingClientRect();
           if (!rect.width || !rect.height || getComputedStyle(element).visibility === "hidden") return [];
           const label = element.getAttribute("aria-label") || element.textContent?.trim() || element.getAttribute("placeholder");
