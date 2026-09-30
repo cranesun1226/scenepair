@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl, openChat } from "./qa";
 
 async function expectAlignedWithContent(page: Page, selector: string) {
+  await expect(page.locator(".console-main:visible .console-skeleton:visible")).toHaveCount(0);
   const target = selector.endsWith(":visible") ? selector : `${selector}:visible`;
   const positions = await page.locator(target).first().evaluate(element => {
     const content = element.closest(".console-content")!;
