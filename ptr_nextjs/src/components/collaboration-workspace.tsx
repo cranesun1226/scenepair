@@ -344,7 +344,17 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
         if (["share_brief", "acknowledge_brief", "submit_work", "submit_plan", "submit_draft", "review", "report_live", "verify_live", "report_settlement", "confirm_settlement"].includes(current.action.key)) return;
         openContext(current.action.key === "approve_schedule" ? "schedule" : "terms");
       }} /> : null;
-  const inquiryContent = draftTarget || inquiryId ? <InquiryChat key={threadId} side={side} csrf={csrf} target={draftTarget} inquiryId={inquiryId} channels={channels} onChanged={onChanged} onOpenThread={onOpenThread} draft={drafts.current[threadId]} onDraft={draft => { drafts.current[threadId] = draft; }} onBack={() => { if (window.history.state?.discoveryOrigin) window.history.back(); else showOverview(); }} /> : null;
+  function returnFromInquiry() {
+    guardNavigation(() => {
+      // 새 제안은 히스토리 표시나 이전 엔트리에 의존하지 않고 탐색으로
+      // 이동한다. 미저장 확인 뒤에도 같은 동기적 이동을 사용한다.
+      if (draftTarget && side === "business" && onDiscover) onDiscover();
+      else if (draftTarget && side === "creator" && onMarket) onMarket();
+      else if (window.history.state?.discoveryOrigin) window.history.back();
+      else showOverviewUnchecked();
+    });
+  }
+  const inquiryContent = draftTarget || inquiryId ? <InquiryChat key={threadId} side={side} csrf={csrf} target={draftTarget} inquiryId={inquiryId} channels={channels} onChanged={onChanged} onOpenThread={onOpenThread} draft={drafts.current[threadId]} onDraft={draft => { drafts.current[threadId] = draft; }} onBack={returnFromInquiry} /> : null;
   return <section ref={workspaceRef} className={`collaboration-workspace chat-main ph-no-capture${current ? "" : " overview-mode"}`} aria-label="채팅">
     <div ref={mainRef} className="workspace-main" onScroll={event => { if (!threadId) overviewScroll.current = event.currentTarget.scrollTop; }}>{error ? <div role="alert" className="notice">{error} <button className="inline-action" onClick={() => void Promise.all([loadDetail(), workspace.refresh(threadId)]).catch(e => setError(e.message))}>다시 불러오기</button></div> : null}{inquiryContent ? inquiryContent : offerId && (!current?.offer || detailLoading) ? <ChatRoomLoading /> : current ? <>
       <div className="chat-main-header">

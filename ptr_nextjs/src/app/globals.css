@@ -207,7 +207,6 @@ h1, h2, h3, h4, strong { font-weight: 600; }
   transform: translateY(0);
 }
 
-.site-footer,
 .pivot-page {
   width: min(1120px, calc(100% - 48px));
   margin-inline: auto;
@@ -223,9 +222,13 @@ h1, h2, h3, h4, strong { font-weight: 600; }
 .eyebrow { margin: 0 0 12px; color: var(--muted); font-size: 13px; font-weight: 500; letter-spacing: 0; }
 
 .site-footer {
-  min-height: 80px;
-  display: flex;
-  align-items: center;
+  width: min(1120px, calc(100% - 48px));
+  margin-inline: auto;
+  padding-block: 24px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 16px 24px;
   color: var(--muted);
   border-top: 1px solid var(--line);
   font-size: 13px;
@@ -264,7 +267,6 @@ h1, h2, h3, h4, strong { font-weight: 600; }
 }
 
 @media (max-width: 640px) {
-  .site-footer,
   .pivot-page {
     width: min(100% - 32px, 1120px);
   }
@@ -290,9 +292,10 @@ button, a, select, input { -webkit-tap-highlight-color: transparent; }
 /* tabindex="-1"은 프로그램 포커스 전용이므로 링을 그리지 않는다(다이얼로그 패널 등). */
 [tabindex="-1"]:focus { outline: none; }
 button:disabled { opacity: .48; cursor: not-allowed; }
-.site-footer { justify-content: space-between; gap: 24px; }
-.site-footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
-.site-footer a { text-decoration: none; }
+.site-footer > span { white-space: nowrap; }
+.site-footer nav { display: flex; justify-content: flex-end; gap: 8px 20px; flex-wrap: wrap; }
+.site-footer nav a { white-space: nowrap; }
+.site-footer a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
 .entry-page, .document-page { width: calc(100% - 32px); margin-inline: auto; flex: 1; }
 .entry-page { display: grid; align-content: center; padding-block: 48px 64px; }
 .entry-message { width: min(760px, 100%); margin-inline: auto; text-align: center; }
@@ -504,8 +507,8 @@ td a { text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
   .tabs--pill { max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .tabs--pill::-webkit-scrollbar { display: none; }
   .tabs--pill button { font-size: 13px; padding: 6px 12px; min-height: 32px; }
-  .site-footer { flex-direction: column; align-items: start; padding-block: 24px; gap: 18px; }
-  .site-footer nav { gap: 16px; font-size: 12px; }
+  .site-footer { width: calc(100% - 32px); grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .site-footer nav { justify-content: space-between; gap: 8px 12px; font-size: 12px; }
   .notice, .setup-notice, .reconnect-notice { padding: 14px 16px; }
 }
 .channel-identity { display: flex; gap: 16px; align-items: center; }
