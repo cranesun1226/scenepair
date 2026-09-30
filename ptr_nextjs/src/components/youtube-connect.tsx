@@ -1,7 +1,9 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { legalContent } from "@/lib/legal";
+import { startYouTubeConnection } from "@/lib/youtube-connect";
+import { message } from "@/lib/creator-api";
 import { LegalNotice } from "./ui";
 
 export function YouTubeIcon() {
@@ -12,13 +14,26 @@ export function YouTubeIcon() {
 export function OAuthForm({ csrf, configured, mode = "add", channelId, label = "채널 연결", compact = false }: { csrf: string; configured: boolean; mode?: string; channelId?: string; label?: string; compact?: boolean }) {
   const consentId = useId();
   const [accepted, setAccepted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submitting = useRef(false);
   const privacy = legalContent.documents.privacy;
-  return <form method="post" action="/api/auth/youtube/start/" className="oauth-form" onSubmit={e => { e.currentTarget.querySelector("button[type=submit]")?.setAttribute("disabled", ""); }}>
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current || !accepted || !configured || !csrf) return;
+    submitting.current = true;
+    const data = new FormData(event.currentTarget);
+    setBusy(true); setError("");
+    try { window.location.assign(await startYouTubeConnection(data, csrf)); }
+    catch (e) { setError(e instanceof Error ? e.message : message("REQUEST_FAILED")); submitting.current = false; setBusy(false); }
+  }
+  return <form method="post" action="/api/auth/youtube/start/" className="oauth-form" data-form-navigation onSubmit={submit}>
     <input type="hidden" name="csrfmiddlewaretoken" value={csrf} /><input type="hidden" name="mode" value={mode} />
     <input type="hidden" name="privacy_version" value={privacy.version} /><input type="hidden" name="privacy_hash" value={privacy.hash} />
     {channelId ? <input type="hidden" name="channel_id" value={channelId} /> : null}
     <label id={consentId} className="action-consent"><input type="checkbox" className="check" name="consent" value="yes" checked={accepted} onChange={e => setAccepted(e.target.checked)} required /> <span><a href="/privacy" target="_blank" rel="noreferrer">연동 정보 처리 안내</a>와 <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube 이용약관</a>을 확인했습니다. 채널·영상과 조회·성과·시청자 집계를 읽기 전용으로 수집하여 내 분석 화면을 제공하는 데 동의합니다. 광고주 제공은 별도로 선택합니다.</span></label>
     {!compact ? <LegalNotice /> : null}
-    <button className="button youtube-button" disabled={!configured || !csrf || !accepted} aria-describedby={consentId} type="submit"><YouTubeIcon />{label}</button>
+    {error ? <p role="alert">{error}</p> : null}
+    <button className="button youtube-button" disabled={!configured || !csrf || !accepted || busy} aria-describedby={consentId} type="submit"><YouTubeIcon />{busy ? "연결 중…" : label}</button>
   </form>;
 }

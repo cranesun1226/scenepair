@@ -101,6 +101,32 @@ class CreatorTests(TestCase):
         self.finish(self.begin()["state"][0])
         self.assertEqual(get_user_model().objects.count(), 1)
 
+    def test_json_youtube_start_keeps_pkce_and_browser_bound_callback(self):
+        from compliance.test_factories import youtube_payload
+
+        self.client.force_login(self.user)
+        response = self.client.post("/api/auth/youtube/start/", youtube_payload(), HTTP_ACCEPT="application/json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        url = response.json()["authorization_url"]
+        self.assertEqual(urlsplit(url).netloc, "accounts.google.com")
+        params = parse_qs(urlsplit(url).query)
+        self.assertEqual(params["code_challenge_method"], ["S256"])
+        self.assertEqual(set(params["scope"][0].split()), set(google.SCOPES))
+        self.assertEqual(self.finish(params["state"][0]).status_code, 302)
+        self.assertTrue(PendingConnection.objects.filter(user=self.user).exists())
+
+    def test_json_youtube_start_rejects_missing_legal_without_creating_attempt(self):
+        from compliance.models import LegalAcceptance
+        from compliance.test_factories import youtube_payload
+
+        self.client.force_login(self.user)
+        LegalAcceptance.objects.filter(user=self.user, document="terms").delete()
+        response = self.client.post("/api/auth/youtube/start/", youtube_payload(), HTTP_ACCEPT="application/json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "VALIDATION_ERROR")
+        self.assertFalse(OAuthAttempt.objects.exists())
+
     def test_videos_list_is_capped(self):
         channel = self.connect()
         self.client.force_login(self.user)

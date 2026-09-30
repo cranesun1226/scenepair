@@ -71,7 +71,5 @@ test("OAuth 시작 폼은 계약·이중 제출 방지·동의를 유지한다",
   assert.match(youtube, /name="mode"/);
   assert.match(youtube, /name="channel_id"/);
   assert.match(youtube, /aria-describedby/);
-  for (const source of [kakao, youtube]) {
-    assert.match(source, /querySelector\("button\[type=submit\]"\)\?\.setAttribute\("disabled", ""\)/);
-  }
+  assert.match(kakao, /querySelector\("button\[type=submit\]"\)\?\.setAttribute\("disabled", ""\)/);
 });
