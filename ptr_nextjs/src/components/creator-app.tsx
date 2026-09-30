@@ -95,6 +95,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
       accountGeneration.current++;
       dashboards.current.clear(); videoCache.current.clear(); setDashboard(undefined);
       setVideos([]); setVideoChannel(""); setVideosReady(false); setVideosHasMore(false); setVideosLoadingMore(false);
+      setSync({ status: "IDLE", error_code: "" });
       if (!event || (event as CustomEvent).detail !== "ACCESS_DENIED") { setChannels([]); setSelected(""); setChannelsReady(false); }
       setDataError(event && (event as CustomEvent).detail === "ACCESS_DENIED" ? message("ACCESS_DENIED") : "");
     };
@@ -206,32 +207,42 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
 
   useEffect(() => {
     if (!selected || connecting || tab !== "channel" || sub === "profile") return;
+    const generation = accountGeneration.current;
+    const current = (signal: AbortSignal) => !signal.aborted && generation === accountGeneration.current;
     let finished: string | null | undefined;
     let interval = 30000;
     const loop = startVisibleRefresh(async signal => {
         const status = await api<SyncStatus>(`channels/${selected}/sync/status/`, undefined, undefined, signal);
-        if (signal.aborted) return;
+        if (!current(signal)) return;
         setSync(status);
         if (finished !== undefined && status.finished_at && status.finished_at !== finished) {
           dashboards.current.clear(); videoCache.current.delete(selected);
           if (["overview", "audience"].includes(sub)) {
             const data = await api<Dashboard>(`channels/${selected}/dashboard/?period=${period}&section=${sub}`, undefined, undefined, signal);
-            if (!signal.aborted) { dashboards.current.set(`${selected}:${period}:${sub}`, { data, at: Date.now() }); setDashboard(data); setChannels(previous => previous.map(c => c.id === data.channel.id ? { ...c, ...data.channel } : c)); }
+            if (current(signal)) { dashboards.current.set(`${selected}:${period}:${sub}`, { data, at: Date.now() }); setDashboard(data); setChannels(previous => previous.map(c => c.id === data.channel.id ? { ...c, ...data.channel } : c)); }
           } else if (sub === "videos") {
             const result = await api<{ videos: Video[]; has_more: boolean }>(`channels/${selected}/videos/`, undefined, undefined, signal);
-            if (!signal.aborted) { setVideos(result.videos); setVideosHasMore(result.has_more); videoCache.current.set(selected, { videos: result.videos, hasMore: result.has_more, at: Date.now() }); }
+            if (current(signal)) { setVideoChannel(selected); setVideosReady(true); setVideos(result.videos); setVideosHasMore(result.has_more); videoCache.current.set(selected, { videos: result.videos, hasMore: result.has_more, at: Date.now() }); }
           } else {
             const list = await api<{ channels: Channel[] }>("channels/", undefined, undefined, signal);
-            if (!signal.aborted) setChannels(list.channels);
+            if (current(signal)) setChannels(list.channels);
           }
         }
+        if (!current(signal)) return;
         finished = status.finished_at || null;
         interval = ["PENDING", "RUNNING"].includes(status.status) ? 5000 : 30000;
-    }, { interval: () => interval, onError: error => setError(message((error as Error).message)) });
+    }, { interval: () => interval, onError: error => {
+      if (generation !== accountGeneration.current) return;
+      if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "ACCESS_DENIED", "NOT_FOUND"].includes((error as { code?: string }).code || "")) {
+        dashboards.current.clear(); videoCache.current.delete(selected); setDashboard(undefined); setVideos([]); setVideosReady(false); setDataError(message((error as Error).message));
+      } else setError(message((error as Error).message));
+    } });
     const resume = () => { void loop.request(); };
+    const reset = () => loop.stop();
     window.addEventListener("focus", resume);
-    return () => { loop.stop(); window.removeEventListener("focus", resume); };
-  }, [selected, period, connecting, tab, sub]);
+    window.addEventListener("porturun:access-reset", reset);
+    return () => { loop.stop(); window.removeEventListener("focus", resume); window.removeEventListener("porturun:access-reset", reset); };
+  }, [selected, period, connecting, tab, sub, session?.csrf_token]);
 
   async function act(path: string, data?: unknown, reload = false) {
     if (!session) return;

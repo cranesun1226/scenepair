@@ -1,0 +1,94 @@
+import { expect, test } from "@playwright/test";
+import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
+
+test("계정 변경은 광고주 초안·편집 보호창을 폐기하고 새 계정 값만 전송한다", async ({ page }) => {
+  await businessLogin(page);
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(`${businessUrl}/?tab=company`);
+    await expect(page.locator(".company-info-summary:visible")).toBeVisible();
+    const original = await (await page.request.get(`${businessUrl}/api/business/auth/me/`)).json();
+    const next = { ...original, csrf_token: "synthetic-business-b", user: { name: "Synthetic B user" }, contact: { ...original.contact, email: "b@example.test" }, business: { ...original.business, name: "Synthetic business B", website: "https://b.example.test", pending_website: "", representative: "Synthetic B contact", contact_phone: "010-2222-3333", contact_email: "b@example.test", description: "Synthetic B description", products: "Synthetic B products", legal_verification: { ...original.business.legal_verification, registration_number: "2222222222", registered_representative: "Synthetic B representative" } } };
+    await page.getByRole("button", { name: "정보 수정", exact: true }).click();
+    await page.getByLabel("광고주명", { exact: true }).fill("SYNTHETIC_A_PRIVATE_DRAFT");
+    await page.getByLabel("기업 소개", { exact: false }).fill("SYNTHETIC_A_PRIVATE_DESCRIPTION");
+    if (width < 921) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
+    await page.getByRole("button", { name: "탐색", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "저장하지 않은 변경사항" })).toBeVisible();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/business/auth/me/", async route => { await gate; await route.fulfill({ json: next }); });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: "SESSION_CHANGED" })));
+    await expect(page.locator(".session-loading:visible")).toBeVisible();
+    await expect(page.locator(".profile-form:visible")).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "저장하지 않은 변경사항" })).toHaveCount(0);
+    release();
+    await expect(page.getByRole("heading", { name: "Synthetic business B", exact: true })).toBeVisible();
+    await expect(page.locator(".profile-form")).toHaveCount(0);
+    await page.getByRole("button", { name: "정보 수정", exact: true }).click();
+    for (const [label, value] of [["광고주명", next.business.name], ["광고주 사이트", next.business.website], ["담당자 이름", next.business.representative], ["담당자 전화번호", next.business.contact_phone], ["담당자 이메일", next.business.contact_email], ["기업 소개", next.business.description], ["주요 사업·제품", next.business.products], ["사업자등록번호", next.business.legal_verification.registration_number], ["등록상 대표자", next.business.legal_verification.registered_representative]]) await expect(page.getByLabel(label, { exact: false })).toHaveValue(value);
+    let sent: { body: Record<string, unknown>; csrf: string } | undefined;
+    await page.route("**/api/business/profile/", async route => {
+      sent = { body: route.request().postDataJSON(), csrf: route.request().headers()["x-csrftoken"] };
+      await route.fulfill({ status: 400, json: { error: "SYNTHETIC_TEST_DONE" } });
+    });
+    await page.getByRole("button", { name: "변경 저장", exact: true }).click();
+    await expect.poll(() => !!sent).toBe(true);
+    expect(sent!.csrf).toBe("synthetic-business-b");
+    expect(JSON.stringify(sent!.body)).not.toContain("SYNTHETIC_A_PRIVATE");
+    expect(sent!.body).toMatchObject({ name: next.business.name, registration_number: "2222222222", contact_email: "b@example.test" });
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
+for (const section of ["overview", "videos"] as const) {
+  test(`${section} 동기화 갱신 중 권한 초기화하면 늦은 응답이 보고서를 복원하지 않는다`, async ({ page }) => {
+    await creatorLogin(page);
+    let finished = "2026-09-01T00:00:00Z", statuses = 0;
+    await page.route("**/api/channels/*/sync/status/", route => { statuses++; return route.fulfill({ json: { status: "IDLE", error_code: "", finished_at: finished } }); });
+    await page.goto(`${creatorUrl}/?tab=channel&channelTab=${section}`);
+    const data = page.locator(section === "overview" ? ".metric-grid:visible" : ".video-identity[href]:visible");
+    await expect(data.first()).toBeVisible();
+    await expect.poll(() => statuses).toBeGreaterThan(0);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(() => statuses).toBeGreaterThan(1);
+    let release!: () => void, requested!: () => void, settled!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const requestStarted = new Promise<void>(resolve => { requested = resolve; });
+    const requestSettled = new Promise<void>(resolve => { settled = resolve; });
+    let denied = false;
+    const endpoint = section === "overview" ? "/dashboard/" : "/videos/";
+    page.on("requestfinished", request => { if (request.url().includes(endpoint)) settled(); });
+    page.on("requestfailed", request => { if (request.url().includes(endpoint)) settled(); });
+    await page.route(`**/api/channels/*/${section === "overview" ? "dashboard/**" : "videos/"}`, async route => {
+      if (denied) { await route.fulfill({ status: 403, json: { error: "ACCESS_DENIED" } }); return; }
+      const response = await route.fetch(); requested(); await gate;
+      await route.fulfill({ response }).catch(() => {});
+    });
+    finished = "2026-09-02T00:00:00Z";
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await requestStarted;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: "ACCESS_DENIED" })));
+    await expect(data).toHaveCount(0);
+    denied = true; release(); await requestSettled;
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    if (section === "videos") {
+      await page.getByRole("button", { name: "← 성과로 돌아가기", exact: true }).click();
+      await page.getByRole("button", { name: "공개 영상 목록", exact: true }).click();
+      await expect(page.locator(".console-main:visible").getByRole("alert").first()).toBeVisible();
+    }
+    await expect(data).toHaveCount(0);
+    await expect(page.locator(".console-main:visible").getByRole("alert").first()).toBeVisible();
+    await page.unrouteAll({ behavior: "wait" });
+  });
+}
+
+test("양쪽 콘솔의 진입·분할 패널 청크는 누락 preload 없이 로드된다", async ({ page }) => {
+  const missing: string[] = [];
+  page.on("response", response => { if (response.url().includes("/_next/static/") && response.status() >= 400) missing.push(response.url()); });
+  await businessLogin(page);
+  for (const [query, ready] of [["tab=creators", ".creator-row:visible"], ["tab=credits", ".credit-balance:visible"], ["tab=settings", ".settings-groups:visible"]]) { await page.goto(`${businessUrl}/?${query}`); await expect(page.locator(ready).first()).toBeVisible(); await expect(page.locator(".console-main:visible .console-skeleton:visible")).toHaveCount(0); }
+  await creatorLogin(page);
+  for (const [query, ready] of [["tab=market", ".advertiser-row:visible"], ["tab=channel", ".metric-grid:visible"], ["tab=channel&channelTab=profile", ".creator-matching form:visible"]]) { await page.goto(`${creatorUrl}/?${query}`); await expect(page.locator(ready).first()).toBeVisible(); await expect(page.locator(".console-main:visible .console-skeleton:visible")).toHaveCount(0); }
+  expect(missing).toEqual([]);
+});

@@ -32,7 +32,36 @@ import { pruneSelectionsForTab } from "@/lib/console-nav";
 
 const SettingsGroups = dynamic(() => import("./settings-groups").then(m => m.SettingsGroups), { loading: SettingsLoading });
 
-export function BusinessApp({ notice, initialSession, initialTab, mainHomeUrl }: { notice?: string; initialSession?: BusinessSession; initialTab?: string; mainHomeUrl: string }) {
+type BusinessAppProps = { notice?: string; initialSession?: BusinessSession; initialTab?: string; mainHomeUrl: string };
+
+/** Account changes unmount every draft, dialog and pending account-local state. */
+export function BusinessApp(props: BusinessAppProps) {
+  const [activeSession, setActiveSession] = useState(props.initialSession);
+  const [rechecking, setRechecking] = useState(false);
+  const [sessionError, setSessionError] = useState("");
+  useEffect(() => {
+    let controller: AbortController | undefined;
+    const verify = (event: Event) => {
+      const reason = (event as CustomEvent).detail;
+      if (!["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SESSION_CHANGED"].includes(reason)) return;
+      controller?.abort(); setActiveSession(undefined); setSessionError("");
+      if (reason === "LOGIN_REQUIRED") { setRechecking(false); setSessionError(message(reason)); return; }
+      controller = new AbortController(); const request = controller;
+      setRechecking(true);
+      void matchingApi<BusinessSession>("business/auth/me/", undefined, undefined, request.signal)
+        .then(me => { if (!request.signal.aborted) setActiveSession(me); })
+        .catch(e => { if (!request.signal.aborted) setSessionError(e.message); })
+        .finally(() => { if (!request.signal.aborted) setRechecking(false); });
+    };
+    window.addEventListener("porturun:access-reset", verify);
+    return () => { controller?.abort(); window.removeEventListener("porturun:access-reset", verify); };
+  }, []);
+  if (rechecking || sessionError) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={sessionError || undefined} label="로그인 상태를 확인하고 있습니다…" /></>;
+  const onSessionScope = (next: BusinessSession) => setActiveSession(previous => previous?.csrf_token === next.csrf_token ? previous : next);
+  return <BusinessAccount key={activeSession?.csrf_token || "session-pending"} {...props} initialSession={activeSession} onSessionScope={onSessionScope} />;
+}
+
+function BusinessAccount({ notice, initialSession, initialTab, mainHomeUrl, onSessionScope }: BusinessAppProps & { onSessionScope: (session: BusinessSession) => void }) {
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
   const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business, { pruneSelections: "business", initial: initialTab });
   /** 이전 의뢰 링크는 채팅 목록으로 연결한다. */
@@ -60,7 +89,7 @@ export function BusinessApp({ notice, initialSession, initialTab, mainHomeUrl }:
     const me = knownSession || await matchingApi<BusinessSession>("business/auth/me/", undefined, undefined, signal);
     if (signal?.aborted) return;
     if (me.business?.status !== session?.business?.status) { setError(""); setSuccess(""); }
-    if (!knownSession) setSession(me);
+    if (!knownSession) { setSession(me); onSessionScope(me); }
   }
 
   useEffect(() => {
@@ -148,15 +177,6 @@ export function BusinessApp({ notice, initialSession, initialTab, mainHomeUrl }:
 
   const threadId = useThreadId();
   const chatWorkspace = useChatWorkspace("business", session?.user && session.business?.verified ? session.csrf_token : "", displayTab === "workspace");
-  useEffect(() => {
-    const verify = (event: Event) => {
-      const reason = (event as CustomEvent).detail;
-      if (["LOGIN_REQUIRED", "SESSION_CHANGED"].includes(reason)) { setSession(undefined); setLoading(true); }
-      if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SESSION_CHANGED"].includes(reason)) void reload().catch(e => setError(e.message)).finally(() => setLoading(false));
-    };
-    window.addEventListener("porturun:access-reset", verify);
-    return () => window.removeEventListener("porturun:access-reset", verify);
-  }, []);
   const loadWorkspace = chatWorkspace.refresh;
   usePanelPerformance("advertiser", displayTab, !loading, "painted");
 
