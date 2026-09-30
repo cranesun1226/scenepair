@@ -1,5 +1,6 @@
 """로고 후보를 명시적인 운영 검수·적용으로만 공개 이미지에 반영한다."""
 
+import hashlib
 import uuid
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -9,7 +10,15 @@ from django.utils import timezone
 
 from .directory_services import require_directory_manager
 from .logos import normalize_logo
-from .models import CompanyDirectoryEntry, CompanyDirectoryLogo, CompanyLogoCandidate, OperationLog
+from .models import (
+    CompanyDirectoryEntry,
+    CompanyDirectoryLogo,
+    CompanyLogoCandidate,
+    CompanyLogoReview,
+    OperationLog,
+)
+
+REVIEW_FIELDS = ("source_url", "source_page_url", "usage_conditions", "rights_status", "rights_basis")
 
 
 def validate_review(candidate):
@@ -39,13 +48,30 @@ def transition_logo_candidates(actor, queryset, action):
         if action == "approve":
             if candidate.status != CompanyLogoCandidate.Status.PENDING:
                 raise ValidationError("검토 대기 후보를 선택해 주세요.")
-            validate_review(candidate)
+            content = validate_review(candidate)
             candidate.status = CompanyLogoCandidate.Status.APPROVED
             candidate.reviewed_by, candidate.reviewed_at = actor, timezone.now()
+            review = CompanyLogoReview.objects.create(
+                candidate=candidate, content=content, content_sha256=hashlib.sha256(content).hexdigest(),
+                reviewed_by=actor, reviewed_at=candidate.reviewed_at,
+                **{key: getattr(candidate, key) for key in REVIEW_FIELDS},
+            )
+            candidate.approved_review = review.pk
         elif action == "apply":
             if candidate.status != CompanyLogoCandidate.Status.APPROVED or not candidate.reviewed_by_id or not candidate.reviewed_at:
                 raise ValidationError("운영 검수에서 적용 승인된 후보만 적용할 수 있습니다.")
             content = validate_review(candidate)
+            review = candidate.reviews.filter(pk=candidate.approved_review).first()
+            matches_review = (
+                review is not None
+                and bytes(review.content) == content
+                and review.content_sha256 == hashlib.sha256(content).hexdigest()
+                and all(getattr(review, key) == getattr(candidate, key) for key in REVIEW_FIELDS)
+                and (review.reviewed_by_id, review.reviewed_at)
+                == (candidate.reviewed_by_id, candidate.reviewed_at)
+            )
+            if not matches_review:
+                raise ValidationError("현재 후보가 승인 당시 검수 기록과 다릅니다. 다시 검수해 주세요.")
             version = uuid.uuid4()
             CompanyDirectoryLogo.objects.update_or_create(entry_id=candidate.entry_id, defaults={"content": content, "version": version})
             candidate.status = CompanyLogoCandidate.Status.APPLIED
@@ -53,6 +79,7 @@ def transition_logo_candidates(actor, queryset, action):
         else:
             candidate.status = CompanyLogoCandidate.Status.REJECTED
             candidate.reviewed_by, candidate.reviewed_at = actor, timezone.now()
+            candidate.approved_review = None
         candidate.save()
-        OperationLog.objects.create(actor=actor, directory_entry_id=candidate.entry_id, action={"approve": "로고 후보 적용 승인", "apply": "검수 로고 적용", "reject": "로고 후보 제외"}[action], reason=str(candidate.pk))
+        OperationLog.objects.create(actor=actor, directory_entry_id=candidate.entry_id, action={"approve": "로고 후보 적용 승인", "apply": "검수 로고 적용", "reject": "로고 후보 제외"}[action], reason=f"후보 {candidate.pk} · 검수 {candidate.approved_review or '—'}")
     return len(candidates)

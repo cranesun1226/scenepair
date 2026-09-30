@@ -1,8 +1,11 @@
 """후보 수집은 공개 반영과 구분하며 출처·검수·적용 경계를 검증한다."""
 
 import io
+import time
+from importlib import import_module
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -19,7 +22,13 @@ from creators.models import CreatorProfile
 from .directory_admin import DirectoryEntryForm, LogoCandidateForm
 from .logo_candidates import transition_logo_candidates
 from .logos import normalize_logo
-from .models import CompanyDirectoryEntry, CompanyDirectoryLogo, CompanyLogoCandidate, OperationLog
+from .models import (
+    CompanyDirectoryEntry,
+    CompanyDirectoryLogo,
+    CompanyLogoCandidate,
+    CompanyLogoReview,
+    OperationLog,
+)
 from .tests_discovery import make_channel
 
 
@@ -42,9 +51,9 @@ class LogoCandidateTests(TestCase):
         self.creator = Client(HTTP_HOST="localhost:3100")
         self.creator.force_login(creator)
 
-    def image(self):
+    def image(self, color=(0, 0, 0, 255)):
         output = io.BytesIO()
-        Image.new("RGBA", (601, 68), (0, 0, 0, 255)).save(output, format="PNG")
+        Image.new("RGBA", (601, 68), color).save(output, format="PNG")
         return SimpleUploadedFile("wordmark.png", output.getvalue(), content_type="image/png")
 
     def candidate(self, **kwargs):
@@ -161,6 +170,74 @@ class LogoCandidateTests(TestCase):
         with self.assertRaises(ValidationError):
             self.transition(candidate, "apply")
 
+    def test_approve_edit_reapprove_preserves_original_review_evidence(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        first = CompanyLogoReview.objects.get(candidate=candidate)
+        original = (bytes(first.content), first.source_url, first.source_page_url, first.usage_conditions, first.rights_basis, first.reviewed_by_id, first.reviewed_at)
+        data = {**self.form_data(candidate), "source_url": "https://brand.example.test/new.png", "rights_basis": "변경 파일의 별도 검토 근거", "image_file": self.image((0, 0, 255, 255))}
+        self.assertEqual(self.admin.post(reverse("admin:matching_companylogocandidate_change", args=[candidate.pk]), data).status_code, 302)
+        candidate.refresh_from_db()
+        self.assertIsNone(candidate.approved_review)
+        with self.assertRaises(ValidationError):
+            self.transition(candidate, "apply")
+        self.transition(candidate, "approve")
+        first.refresh_from_db()
+        self.assertEqual((bytes(first.content), first.source_url, first.source_page_url, first.usage_conditions, first.rights_basis, first.reviewed_by_id, first.reviewed_at), original)
+        self.assertEqual(candidate.reviews.count(), 2)
+        second = candidate.reviews.exclude(pk=first.pk).get()
+        self.assertNotEqual(bytes(second.content), original[0])
+        self.assertEqual(second.source_url, data["source_url"])
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.approved_review, second.pk)
+        with self.assertRaises(ValidationError):
+            first.save()
+        self.assertEqual(self.admin.post(reverse("admin:matching_companylogoreview_change", args=[first.pk]), {"rights_basis": "변조"}).status_code, 403)
+        preview = reverse("admin:matching_companylogoreview_preview", args=[first.pk])
+        self.assertEqual(Client().get(preview).status_code, 302)
+        self.assertEqual(bytes(self.viewer_client.get(preview).content), original[0])
+
+    def test_changed_provenance_cannot_apply_against_an_old_review(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        CompanyLogoCandidate.objects.filter(pk=candidate.pk).update(source_url="https://brand.example.test/replaced.png")
+        with self.assertRaisesMessage(ValidationError, "승인 당시 검수 기록과 다릅니다"):
+            self.transition(candidate, "apply")
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
+    def test_sequential_logo_replacement_preserves_both_applied_records(self):
+        first, second = self.reviewed(), self.reviewed()
+        second.content = normalize_logo(self.image((0, 0, 255, 255)))
+        second.save()
+        for candidate in (first, second):
+            self.transition(candidate, "approve")
+            self.transition(candidate, "apply")
+        first.refresh_from_db()
+        second.refresh_from_db()
+        logo = CompanyDirectoryLogo.objects.get(entry=self.entry)
+        self.assertEqual(logo.version, second.applied_version)
+        self.assertNotEqual(first.applied_version, second.applied_version)
+        self.assertEqual((first.status, second.status), ("APPLIED", "APPLIED"))
+        self.assertEqual(bytes(logo.content), bytes(second.reviews.get().content))
+        self.assertNotEqual(bytes(first.reviews.get().content), bytes(logo.content))
+        response = self.admin.get(reverse("admin:matching_companydirectorylogo_change", args=[logo.pk]))
+        self.assertContains(response, reverse("admin:matching_companylogocandidate_change", args=[second.pk]))
+        self.assertNotContains(response, reverse("admin:matching_companylogocandidate_change", args=[first.pk]))
+
+    def test_expired_reauthentication_cannot_apply_an_approved_candidate(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=self.admin.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+        marker = store["admin_auth"]
+        marker["reauth"] = time.time() - settings.ADMIN_REAUTH_SECONDS - 1
+        store["admin_auth"] = marker
+        store.save()
+        response = self.admin.post(self.changelist, {"action": "apply_candidates", "_selected_action": str(candidate.pk), "confirm_action": "apply_candidates", "operation_reason": "support"})
+        self.assertContains(response, "본인 확인이 필요합니다", status_code=403)
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.status, "APPROVED")
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
     def test_applied_record_cannot_be_edited_rejected_or_deleted(self):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
@@ -200,6 +277,7 @@ class LogoCandidateTests(TestCase):
             transition_logo_candidates(self.manager, CompanyLogoCandidate.objects.filter(pk__in=[first.pk, second.pk]), "approve")
         self.assertFalse(CompanyLogoCandidate.objects.exclude(status="PENDING").exists())
         self.assertFalse(OperationLog.objects.exists())
+        self.assertFalse(CompanyLogoReview.objects.exists())
 
     def test_rejected_candidate_preserves_source_and_existing_logo(self):
         logo = CompanyDirectoryLogo.objects.create(entry=self.entry, content=normalize_logo(self.image()))

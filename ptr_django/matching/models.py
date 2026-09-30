@@ -282,6 +282,7 @@ class CompanyLogoCandidate(models.Model):
     reviewed_at = models.DateTimeField(null=True, blank=True)
     applied_at = models.DateTimeField(null=True, blank=True)
     applied_version = models.UUIDField(null=True, blank=True, editable=False)
+    approved_review = models.UUIDField("현재 승인 검수 기록", null=True, blank=True, editable=False)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -307,6 +308,36 @@ class CompanyLogoCandidate(models.Model):
                 raise ValidationError({key: "인증 정보가 없는 HTTP·HTTPS 출처 URL을 입력해 주세요."})
         if self.rights_status == self.Rights.REVIEWED and not self.rights_basis.strip():
             raise ValidationError({"rights_basis": "검토한 사용 범위와 판단 근거를 기록해 주세요."})
+
+
+class CompanyLogoReview(models.Model):
+    """승인 당시 파일·출처·판단 근거를 이후 후보 편집과 분리해 보존한다."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    candidate = models.ForeignKey(CompanyLogoCandidate, on_delete=models.PROTECT, related_name="reviews")
+    content = models.BinaryField("승인 당시 정규화 이미지")
+    content_sha256 = models.CharField("이미지 SHA256", max_length=64)
+    source_url = models.URLField("승인 당시 원본 이미지 URL", max_length=1000)
+    source_page_url = models.URLField("승인 당시 공식 출처 페이지", max_length=1000)
+    usage_conditions = models.TextField("승인 당시 사용 조건·제한", max_length=2000, blank=True)
+    rights_status = models.CharField("승인 당시 사용 범위 상태", max_length=16, choices=CompanyLogoCandidate.Rights)
+    rights_basis = models.TextField("승인 당시 사용 범위 판단 근거", max_length=2000)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="logo_review_records")
+    reviewed_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "로고 후보 검수 기록"
+        verbose_name_plural = "로고 후보 검수 기록"
+        ordering = ["-reviewed_at", "id"]
+        default_permissions = ("view",)
+
+    def __str__(self):
+        return f"{self.candidate.entry} · {self.reviewed_at}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("승인 당시 검수 기록은 수정하지 않습니다. 새 검수를 기록해 주세요.")
+        return super().save(*args, **kwargs)
 
 
 class AdvertisingCandidate(models.Model):

@@ -33,6 +33,7 @@ from .models import (
     CompanyDirectoryEntry,
     CompanyDirectoryLogo,
     CompanyLogoCandidate,
+    CompanyLogoReview,
     OperationLog,
 )
 
@@ -545,13 +546,19 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
     list_filter = ["status", "rights_status"]
     search_fields = ["entry__name", "source_url", "source_page_url"]
     list_select_related = ["entry", "created_by", "reviewed_by"]
-    readonly_fields = ["preview", "status", "created_by", "created_at", "reviewed_by", "reviewed_at", "applied_at", "applied_version"]
+    readonly_fields = ["preview", "status", "created_by", "created_at", "reviewed_by", "reviewed_at", "approved_review", "review_history", "applied_at", "applied_version"]
     fields = ["entry", "preview", "image_file", "source_url", "source_page_url", "usage_conditions", "rights_status", "rights_basis", *readonly_fields[1:]]
     actions = ["approve_candidates", "apply_candidates", "reject_candidates"]
 
     @admin.display(description="기업")
     def entry_link(self, obj):
         return admin_change_link(obj.entry)
+
+    @admin.display(description="승인 당시 검수 기록")
+    def review_history(self, obj):
+        if not obj.pk:
+            return "—"
+        return format_html_join(" · ", "{}", ((admin_change_link(review),) for review in obj.reviews.all())) or "—"
 
     def has_change_permission(self, request, obj=None):
         return super().has_change_permission(request, obj) and (obj is None or obj.status != CompanyLogoCandidate.Status.APPLIED)
@@ -600,6 +607,7 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
         if form.has_changed():
             obj.status = CompanyLogoCandidate.Status.PENDING
             obj.reviewed_by, obj.reviewed_at = None, None
+            obj.approved_review = None
         super().save_model(request, obj, form, change)
         OperationLog.objects.create(actor=request.user, directory_entry=obj.entry, action="로고 후보 수정" if change else "로고 후보 등록", reason=str(obj.pk))
 
@@ -624,3 +632,32 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
     @admin.action(description="선택한 후보 제외", permissions=["change"])
     def reject_candidates(self, request, queryset):
         return self.transition(request, queryset, "reject", "reject_candidates", "로고 후보 제외", "후보와 출처 기록은 보존합니다. 현재 공개 로고는 바뀌지 않습니다.", "후보 제외")
+
+
+@admin.register(CompanyLogoReview)
+class LogoReviewAdmin(ReadOnlyAdmin):
+    list_display = ["candidate_link", "reviewed_by", "reviewed_at", "content_sha256"]
+    list_select_related = ["candidate__entry", "reviewed_by"]
+    fields = ["candidate_link", "preview", "content_sha256", "source_url", "source_page_url", "usage_conditions", "rights_status", "rights_basis", "reviewed_by", "reviewed_at"]
+    readonly_fields = fields
+
+    @admin.display(description="후보")
+    def candidate_link(self, obj):
+        return admin_change_link(obj.candidate)
+
+    @admin.display(description="승인 당시 이미지")
+    def preview(self, obj):
+        return format_html('<img src="{}" alt="승인 당시 로고 후보" width="300" height="120" style="object-fit:contain;background:#eee;padding:12px">', reverse("admin:matching_companylogoreview_preview", args=[obj.pk]))
+
+    def get_urls(self):
+        return [path("<uuid:object_id>/preview/", self.admin_site.admin_view(self.preview_view), name="matching_companylogoreview_preview")] + super().get_urls()
+
+    @method_decorator(require_GET)
+    def preview_view(self, request, object_id):
+        review = get_object_or_404(CompanyLogoReview, pk=object_id)
+        if not self.has_view_permission(request, review):
+            raise PermissionDenied
+        response = HttpResponse(bytes(review.content), content_type="image/webp")
+        response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
