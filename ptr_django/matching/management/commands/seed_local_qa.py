@@ -40,6 +40,7 @@ from matching.models import (
     Message,
     Notification,
     OperationLog,
+    OperatorAlert,
     OutreachRecord,
     Publication,
     QuickPhrase,
@@ -199,6 +200,7 @@ class Command(BaseCommand):
         InquiryThread.objects.filter(
             Q(advertiser__in=entries) | Q(channel__user__in=creator_users)
         ).delete()
+        OperatorAlert.objects.filter(offer__in=offers).delete()
         offers.delete()
         entries.delete()
         Channel.objects.filter(user__in=creator_users).delete()

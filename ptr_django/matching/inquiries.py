@@ -130,6 +130,7 @@ def context_data(advertiser, channel, code, price, side="creator"):
     return {
         "advertiser_id": str(advertiser.pk),
         "company_name": advertiser.name,
+        "company_account_linked": bool(advertiser.linked_business_id),
         "company_website": advertiser.website,
         "company_logo_url": logo_url(advertiser, side),
         "channel_thumbnail": channel.metadata.get("thumbnail"),

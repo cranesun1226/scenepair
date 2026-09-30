@@ -1187,8 +1187,10 @@ class OperatorAlert(models.Model):
         BUSINESS_RESUBMITTED = "BUSINESS_RESUBMITTED", "광고주 보완 재제출"
         BUSINESS_APPROVED = "BUSINESS_APPROVED", "광고주 승인 완료"
         BUSINESS_STARTED = "BUSINESS_STARTED", "광고주 첫 이용 시작"
+        UNLINKED_PITCH = "UNLINKED_PITCH", "미연결 기업 역제안 접수"
 
     class Status(models.TextChoices):
+        BLOCKED = "BLOCKED", "발송 설정 대기"
         PENDING = "PENDING", "발송 대기"
         SENT = "SENT", "발송 완료"
         FAILED = "FAILED", "발송 실패"
@@ -1202,6 +1204,12 @@ class OperatorAlert(models.Model):
         verbose_name="광고주",
         on_delete=models.CASCADE,
         related_name="operator_alerts",
+        null=True,
+        blank=True,
+    )
+    offer = models.ForeignKey(
+        MatchOffer, verbose_name="원본 역제안", on_delete=models.PROTECT,
+        related_name="operator_alerts", null=True, blank=True,
     )
     occurred_at = models.DateTimeField("발생 시각")
     status = models.CharField("발송 상태", max_length=16, choices=Status, default=Status.PENDING)
@@ -1220,6 +1228,13 @@ class OperatorAlert(models.Model):
         verbose_name = "Slack 운영 알림"
         verbose_name_plural = "Slack 운영 알림"
         indexes = [models.Index(fields=["status", "next_attempt_at", "created_at"])]
+        constraints = [models.CheckConstraint(
+            name="operator_alert_event_target",
+            condition=(
+                models.Q(kind="UNLINKED_PITCH", offer__isnull=False, business__isnull=True)
+                | (~models.Q(kind="UNLINKED_PITCH") & models.Q(offer__isnull=True, business__isnull=False))
+            ),
+        )]
 
 
 class OperationLog(models.Model):

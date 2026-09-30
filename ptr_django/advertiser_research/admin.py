@@ -215,16 +215,41 @@ class BrandSuggestionAdmin(ProtectedAdmin):
     def video_details(self, obj):
         if not obj or not obj.candidate_id:
             return "—"
+        identity = format_html(
+            "<details><summary>검수 식별 정보</summary>"
+            "<p>영상 후보 ID: {}<br>브랜드 후보 ID: {}<br>검수 버전: {}<br>영상 ID: {}</p>"
+            "</details>",
+            obj.candidate_id,
+            obj.pk,
+            obj.revision,
+            obj.candidate.video_id,
+        )
         snapshot = getattr(obj.candidate, "research_snapshot", None)
-        if not snapshot or snapshot.expires_at <= timezone.now():
-            return "영상 원문 갱신 필요"
+        if not snapshot:
+            return format_html("{}<p>영상 원문 갱신 필요</p>", identity)
+        metadata = format_html(
+            "<p>원문 조회: {} · 보관 만료: {}</p>",
+            snapshot.fetched_at.isoformat(),
+            snapshot.expires_at.isoformat(),
+        )
+        if snapshot.expires_at <= timezone.now():
+            return format_html("{}{}<p>영상 원문 갱신 필요</p>", identity, metadata)
         proof = obj.proposed.get("evidence", {})
+        source = {"title": "영상 제목", "description": "영상 설명"}.get(
+            proof.get("source_field"), "출처 미확인"
+        )
         return format_html(
-            "<p>유료 프로모션: {} · 조회: {} · 근거 위치: {}</p><p>{}</p><details><summary>영상 설명 원문</summary><pre>{}</pre></details><details><summary>발견 경로</summary>{}</details>",
+            "{}{}<p>API 유료 프로모션 표시: {}</p>"
+            "<p>표시 없음·미확인은 유료 광고가 아니라는 뜻이 아닙니다. 영상과 고지 원문을 확인하세요.</p>"
+            "<p>자동 고지 근거: {} · 문자 위치(0부터): {} · 영상 재생 시각과 다릅니다.</p>"
+            "<p>{}</p><details><summary>영상 설명 원문</summary><pre>{}</pre></details>"
+            "<details><summary>발견 경로</summary>{}</details>",
+            identity,
+            metadata,
             "미확인"
             if snapshot.paid_promotion is None
             else ("표시 있음" if snapshot.paid_promotion else "표시 없음"),
-            snapshot.fetched_at,
+            source,
             proof.get("offset", "미확인"),
             proof.get("excerpt", ""),
             snapshot.payload.get("description", ""),

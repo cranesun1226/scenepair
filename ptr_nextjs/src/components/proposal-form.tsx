@@ -8,10 +8,12 @@ import { validateApplicationInput, validateProposalInput } from "@/lib/safety";
 import { afterFormSaved, useFormProtection } from "./use-unsaved-changes";
 import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
+import { UnlinkedCompanyNotice } from "./unlinked-company-notice";
+import { proposalDeliveryConsent } from "@/lib/proposal-routing";
 import { Select } from "./ui";
 
-type Props = { side: "business" | "creator"; csrf: string; channelId: string; advertiserId?: string; inquiryId?: string; initialType?: string | null; onChanged: (thread?: string, replacedThread?: string) => Promise<void>; onOpenThread: (id: string) => void };
-export function ProposalForm({ side, csrf, channelId, advertiserId, inquiryId, initialType, onChanged, onOpenThread }: Props) {
+type Props = { side: "business" | "creator"; csrf: string; channelId: string; advertiserId?: string; accountLinked?: boolean; inquiryId?: string; initialType?: string | null; onChanged: (thread?: string, replacedThread?: string) => Promise<void>; onOpenThread: (id: string) => void };
+export function ProposalForm({ side, csrf, channelId, advertiserId, accountLinked, inquiryId, initialType, onChanged, onOpenThread }: Props) {
   const [prices, setPrices] = useState<Record<string, number> | null>(null);
   const [ppl, setPpl] = useState(initialType || "");
   const [fee, setFee] = useState("");
@@ -78,6 +80,7 @@ export function ProposalForm({ side, csrf, channelId, advertiserId, inquiryId, i
   }}>{busy ? "접수 중…" : pending ? "전송 결과 다시 확인" : side === "creator" ? "역제안 보내기" : "제안 보내기"}</button>;
   return <div ref={protection.root} className={side === "creator" ? "creator-proposal" : undefined}>
     {protection.dialog}
+    {side === "creator" ? <UnlinkedCompanyNotice accountLinked={accountLinked} proposal /> : null}
     <form className="matching-form ph-no-capture" noValidate={side === "creator" && !consent} onSubmit={submit}>
       {error ? <p className="notice" role="alert">{error}{!prices ? <button className="inline-action" type="button" onClick={() => { setError(""); setRetry(v => v + 1); }}>다시 불러오기</button> : null}</p> : null}
       <fieldset disabled={busy || !!pending || !prices} className="form-section">
@@ -87,7 +90,7 @@ export function ProposalForm({ side, csrf, channelId, advertiserId, inquiryId, i
         {side === "creator" ? <label className="proposal-full-width">가능 일정<input required maxLength={300} value={schedule} onChange={e => setSchedule(e.target.value)} /></label> : null}
       </fieldset>
       {side === "creator" ? <div className="proposal-actions">
-        <label className="consent"><input ref={consentInput} className="check" type="checkbox" required disabled={busy || !!pending || !prices} checked={consent} aria-describedby={consentNoticeId} onChange={e => { setConsent(e.target.checked); setConsentNotice(""); }} /><span>제안 내용과 공개 채널 정보를 이 기업에 전달하는 데 동의합니다.</span></label>
+        <label className="consent"><input ref={consentInput} className="check" type="checkbox" required disabled={busy || !!pending || !prices} checked={consent} aria-describedby={consentNoticeId} onChange={e => { setConsent(e.target.checked); setConsentNotice(""); }} /><span>{proposalDeliveryConsent(accountLinked)}</span></label>
         <p id={consentNoticeId} className="proposal-consent-notice small-muted" role="status" aria-live="polite">{consentNotice || (pending && !busy ? "전송 결과를 확인하지 못했습니다. 같은 제안으로 다시 확인합니다." : "")}</p>
         {sendButton}
       </div> : <>{pending && !busy ? <p className="small-muted">전송 결과를 확인하지 못했습니다. 같은 제안으로 다시 확인합니다.</p> : null}{sendButton}</>}

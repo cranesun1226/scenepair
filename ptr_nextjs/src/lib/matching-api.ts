@@ -60,9 +60,9 @@ export async function matchingApi<T>(path: string, csrf?: string, data?: unknown
 
 export type ContactThread = { kind: "offer" | "inquiry"; id: string };
 export type DiscoveryTarget = { channel_id: string; advertiser_id?: string; ppl_type?: string | null };
-export type InquiryContext = DiscoveryTarget & { company_logo_url?: string | null; channel_thumbnail?: string | null; advertiser_id: string; company_name: string; company_website: string; channel_title: string; channel_youtube_id: string; ppl_type_label: string | null; reference_price: number | null };
+export type InquiryContext = DiscoveryTarget & { company_logo_url?: string | null; channel_thumbnail?: string | null; advertiser_id: string; company_name: string; company_account_linked?: boolean; company_website: string; channel_title: string; channel_youtube_id: string; ppl_type_label: string | null; reference_price: number | null };
 export type Inquiry = InquiryContext & { id: string; status: "OPEN" | "CLOSED" | "LINKED"; open: boolean; replied: boolean; expires_at: string | null; updated_at: string; thread: ContactThread; room: { unread: number; last_text: string; last_at: string | null } };
 export type InquiryRoom = Pick<Room, "open" | "can_send" | "send_block_reason" | "messages" | "last_id" | "last_read" | "peer_last_read" | "has_more" | "unread">;
 
-export type Advertiser = { id: string; name: string; website: string; description: string; products: string; logo_url: string | null; eligible: boolean; evidence: AdvertisingEvidence[]; my_pitch?: DirectoryPitch | null; contact_thread?: ContactThread | null };
+export type Advertiser = { id: string; name: string; website: string; description: string; products: string; logo_url: string | null; account_linked?: boolean; eligible: boolean; evidence: AdvertisingEvidence[]; my_pitch?: DirectoryPitch | null; contact_thread?: ContactThread | null };
 export type CollaborationTerms = { product_name: string; product_url: string; deliverables: string; rights: string; revisions: number };

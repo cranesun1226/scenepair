@@ -111,6 +111,7 @@ def advertiser_data(entry, side="creator"):
         "description": entry.description,
         "products": entry.products,
         "logo_url": logo_url(entry, side),
+        "account_linked": bool(entry.linked_business_id),
         "eligible": not entry.linked_business_id or bool(approved_business(entry)),
         "evidence": [evidence_data(evidence) for evidence in (
             entry.list_evidence if hasattr(entry, "list_evidence") else entry.evidence.all()
@@ -295,6 +296,9 @@ def pitch_view(request, advertiser_id):
 
     link_open_inquiry(offer)
     deliver_to_member(offer)
+    from .slack import queue_unlinked_pitch_alert
+
+    queue_unlinked_pitch_alert(offer)
     log(request.user, "인플루언서 역제안 접수", offer=offer)
     from config.analytics import capture_event
 
