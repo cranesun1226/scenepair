@@ -52,18 +52,20 @@ test("이전 광고주 편집기의 늦은 세션 조회는 새 계정 경계를
   const started = new Promise<void>(resolve => { requested = resolve; });
   let reads = 0;
   await page.route("**/api/business/auth/me/", async route => {
-    if (++reads === 1) { requested(); await gate; await route.fulfill({ json: original }); }
+    if (++reads === 1) { requested(); await gate; await route.fulfill({ json: original }).catch(() => {}); }
     else await route.fulfill({ json: next });
   });
   await page.route("**/api/business/profile/", route => route.fulfill({ json: { business: original.business } }));
   await page.getByRole("button", { name: "정보 수정", exact: true }).click();
   await page.getByRole("button", { name: "변경 저장", exact: true }).click();
   await started;
+  const oldRequest = Promise.race([
+    page.waitForEvent("requestfinished", request => request.url().includes("/business/auth/me/")),
+    page.waitForEvent("requestfailed", request => request.url().includes("/business/auth/me/")),
+  ]);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: "SESSION_CHANGED" })));
   await expect(page.getByRole("heading", { name: "Synthetic business B", exact: true })).toBeVisible();
-  // Start listening after B's completed read so this barrier observes the old reply.
-  const oldFinished = page.waitForEvent("requestfinished", request => request.url().includes("/business/auth/me/"));
-  release(); await oldFinished;
+  release(); await oldRequest;
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(page.getByRole("heading", { name: "Synthetic business B", exact: true })).toBeVisible();
   await expect(page.locator(".profile-form")).toHaveCount(0);

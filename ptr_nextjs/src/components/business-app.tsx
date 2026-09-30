@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, isLoginRequired, message } from "@/lib/creator-api";
+import { clearApiReads } from "@/lib/api-read";
 import { matchingApi, type BusinessSession } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
@@ -44,6 +45,7 @@ export function BusinessApp(props: BusinessAppProps) {
     const verify = (event: Event) => {
       const reason = (event as CustomEvent).detail;
       if (!["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SESSION_CHANGED"].includes(reason)) return;
+      clearApiReads();
       controller?.abort(); setActiveSession(undefined); setSessionError("");
       if (reason === "LOGIN_REQUIRED") { setRechecking(false); setSessionError(message(reason)); return; }
       controller = new AbortController(); const request = controller;
