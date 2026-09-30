@@ -180,6 +180,43 @@ class AccountTests(TestCase):
             self.assertEqual(get_user_model().objects.count(), 2)
             self.assertEqual(KakaoIdentity.objects.get(subject_hash="new-subject").signup_terms, [])
 
+    def test_existing_login_saves_explicit_current_legal_acceptance(self):
+        from compliance.content import REQUIRED
+        from compliance.services import accepted
+
+        user = get_user_model().objects.create_user(username="existing-creator")
+        KakaoIdentity.objects.create(user=user, subject_hash=IDENTITY["subject_hash"])
+        browser = Client(HTTP_HOST="localhost:3100")
+        response = self.finish(browser, self.begin(browser))
+        self.assert_login_stamp(response)
+        self.assertTrue(all(accepted(user, key) for key in REQUIRED))
+        self.assertEqual(get_user_model().objects.count(), 1)
+
+    def test_existing_login_without_legal_input_does_not_infer_consent(self):
+        from compliance.models import LegalAcceptance
+
+        user = get_user_model().objects.create_user(username="existing-creator")
+        KakaoIdentity.objects.create(user=user, subject_hash=IDENTITY["subject_hash"])
+        browser = Client(HTTP_HOST="localhost:3100")
+        response = browser.post("/api/auth/kakao/start/")
+        state = parse_qs(urlsplit(response.url).query)["state"][0]
+        self.assert_login_stamp(self.finish(browser, state))
+        self.assertFalse(LegalAcceptance.objects.filter(user=user).exists())
+
+    def test_existing_login_rejects_legal_acceptance_from_other_attempt(self):
+        from compliance.models import LegalAcceptance
+
+        user = get_user_model().objects.create_user(username="existing-creator")
+        KakaoIdentity.objects.create(user=user, subject_hash=IDENTITY["subject_hash"])
+        browser = Client(HTTP_HOST="localhost:3100")
+        state = self.begin(browser)
+        session = browser.session
+        session["kakao_legal"] = {**session["kakao_legal"], "state": "other-attempt"}
+        session.save()
+        self.assertIn("LEGAL_REQUIRED", self.finish(browser, state).url)
+        self.assertFalse(LegalAcceptance.objects.filter(user=user).exists())
+        self.assertNotIn("_auth_user_id", browser.session)
+
     def test_provider_terms_are_bound_to_kakao_user_and_fail_closed(self):
         for terms in [{**TERMS_RESPONSE, "id": 999}, {"id": 456, "service_terms": []}]:
             with patch(
