@@ -15,6 +15,7 @@ import { ChatBubble, MessageTime, UnreadDivider, messageDate } from "./chat-mess
 import { ExternalResourceLink } from "./external-resource-link";
 import { guardNavigation } from "./use-unsaved-changes";
 import { startVisibleRefresh } from "@/lib/refresh-loop";
+import { startStreamWatchdog } from "@/lib/stream-watchdog";
 import { ChatIcon } from "./chat-icon";
 
 const STEPS = [
@@ -160,22 +161,35 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
     if (!room) return;
     let source: EventSource | undefined;
     let reconnect: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const recover = () => {
+      watchdog.clear(); source?.close(); source = undefined;
+      streamLive.current = false; setLive(false);
+      void refreshRef.current?.();
+      clearTimeout(reconnect); reconnect = setTimeout(connect, Math.min(30000, 1000 * 2 ** Math.min(failures++, 5)));
+    };
+    const watchdog = startStreamWatchdog(recover);
     const connect = () => {
-      clearTimeout(reconnect); source?.close(); source = undefined; streamLive.current = false;
+      clearTimeout(reconnect); watchdog.clear(); source?.close(); source = undefined; streamLive.current = false;
       if (document.visibilityState !== "visible") return;
       source = new EventSource("/api/" + endpoint + "events/?after=" + (roomRef.current?.messages.at(-1)?.id || 0));
-      source.onopen = () => { streamLive.current = true; setLive(true); void refreshRef.current?.(); };
+      const connection = source;
+      const heartbeat = () => { if (source === connection) { failures = 0; watchdog.touch(); streamLive.current = true; } };
+      source.onopen = () => { if (source !== connection) return; heartbeat(); setLive(true); void refreshRef.current?.(); };
       source.onmessage = event => {
+        if (source !== connection) return;
+        heartbeat();
         try { if (Number(JSON.parse(event.data).id) <= (roomRef.current?.messages.at(-1)?.id || 0)) return; } catch {}
         void refreshRef.current?.();
       };
-      source.addEventListener("refresh", () => { void refreshRef.current?.(); });
-      source.onerror = () => { streamLive.current = false; setLive(false); void refreshRef.current?.(); };
-      source.addEventListener("close", () => { source?.close(); streamLive.current = false; setLive(false); reconnect = setTimeout(connect, 1000); });
+      source.addEventListener("heartbeat", heartbeat);
+      source.addEventListener("refresh", () => { if (source === connection) { heartbeat(); void refreshRef.current?.(); } });
+      source.onerror = () => { if (source === connection) recover(); };
+      source.addEventListener("close", () => { if (source === connection) recover(); });
     };
     connect();
     document.addEventListener("visibilitychange", connect);
-    return () => { clearTimeout(reconnect); source?.close(); streamLive.current = false; document.removeEventListener("visibilitychange", connect); };
+    return () => { watchdog.stop(); clearTimeout(reconnect); source?.close(); source = undefined; streamLive.current = false; document.removeEventListener("visibilitychange", connect); };
   }, [room !== undefined, endpoint]);
 
   const markVisibleRead = useCallback(() => {

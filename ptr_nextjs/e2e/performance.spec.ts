@@ -154,6 +154,34 @@ test("SSE 중복 신호와 읽음은 전체 세션·목록 갱신을 만들지 �
   expect(requests.filter(url => url.pathname.endsWith("/auth/me/") || url.pathname.endsWith("/workspace/") && !url.searchParams.has("thread"))).toHaveLength(0);
 });
 
+test("SSE 종료 시 보조 조회를 기다리지 않고 권한을 다시 확인한다", async ({ page }) => {
+  await page.addInitScript(() => {
+    class SignalSource extends EventTarget {
+      static sources: SignalSource[] = [];
+      onopen: (() => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() { super(); SignalSource.sources.push(this); setTimeout(() => this.onopen?.(), 0); }
+      close() {}
+    }
+    Object.assign(window, { EventSource: SignalSource, __signalSources: SignalSource.sources });
+  });
+  await businessLogin(page);
+  await openChat(page, "QA 조건 협의 · 양측 승인");
+  await page.waitForTimeout(300);
+  let checks = 0;
+  await page.route(/\/api\/business\/offers\/[^/]+\/room\/(?:\?.*)?$/, async route => {
+    checks++;
+    await route.fulfill({ status: 403, json: { error: "ACCESS_DENIED" } });
+  });
+  await page.evaluate(() => {
+    const sources = (window as unknown as { __signalSources: EventTarget[] }).__signalSources;
+    sources.at(-1)?.dispatchEvent(new Event("close"));
+  });
+  await expect.poll(() => checks, { timeout: 3000 }).toBeGreaterThan(0);
+  await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toHaveCount(0);
+});
+
 test("첫 화면의 모바일 4G·CPU 감속 실험실 지표를 기록한다", async ({ page, context }, info) => {
   await businessLogin(page);
   const session = await context.newCDPSession(page);

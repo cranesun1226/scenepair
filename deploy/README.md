@@ -183,7 +183,7 @@ YouTube API 사본은 최소 일 단위 운영 점검에서 `python manage.py ex
 
 - Redis는 `compose.production.yml`의 고정 서비스다. 세션(`cached_db`), 읽기 전용 집계, 협업방 변경 신호가 사용하며 장애 시 DB로 폴백하므로 앱은 유지된다. 운영 환경 파일에 `REDIS_URL`을 두지 않으면 기본 주소(`redis://redis:6379/0`)를 사용한다.
   - 협업방 SSE는 2초마다 변경 신호를 확인하고, 변경이 없으면 6초마다 DB 권한·메시지를 재검사한다. 변경 신호는 트랜잭션 커밋 후에만 기록하며 본문·권한을 캐시하지 않는다. Redis 장애·미설정 시 기존 2초 DB 조회로 돌아간다. 구 슬롯의 직접 기록·일괄 기록도 6초 재검사로 회수한다.
-  - 브라우저 보조 조회는 SSE 연결 중 60초, 연결 실패 시 15초이며 읽음·협업 상태 변경도 SSE로 갱신한다. 구 슬롯이 읽음 변경 신호를 기록하지 않는 전환 기간에는 읽음 표시 갱신이 최대 60초 걸릴 수 있다.
+  - 브라우저 보조 조회는 SSE 연결 중 60초, 연결 실패 시 15초이며 읽음·협업 상태 변경도 SSE로 갱신한다. 서버는 8초마다 heartbeat를 보내며 브라우저는 15초 동안 신호가 없거나 연결이 종료되면 즉시 권한·증분 조회 후 재접속한다. heartbeat가 없는 구 슬롯도 이 복구 조회로 호환한다.
 - Django는 ASGI에서 영속 연결 대신 psycopg 풀(`DB_POOL`, 기본 켜짐)을 사용한다. 프로세스당 `DB_POOL_MAX_SIZE`(기본 10) 연결까지만 열며, 워커 증설 때는 합이 PostgreSQL `max_connections`를 넘지 않게 조절한다. 문장 타임아웃(`DB_STATEMENT_TIMEOUT_MS`, 기본 30000)은 장시간 마이그레이션 전에만 높인다.
 - 쿼리별 통계는 `pg_stat_statements`로 모은다. 마이그레이션 0029가 확장을 켜지만 `shared_preload_libraries` 변경은 DB 재시작 후 적용되므로 점검 시간에 `compose.production.yml`의 postgres를 재시작한다. 느린 SQL은 다음 쿼리로 확인한다.
 

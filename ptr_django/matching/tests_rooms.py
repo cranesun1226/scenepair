@@ -874,13 +874,13 @@ class RoomEventTests(TransactionTestCase):
                     first = await stream.__anext__()
                     self.assertIn(b"first message", first)
                     ping = await stream.__anext__()
-                    self.assertEqual(ping, b": ping\n\n")
+                    self.assertEqual(ping, b"event: heartbeat\ndata: {}\n\n")
                     self.assertEqual(reads.call_count, expected_calls)
                 finally:
                     await stream.aclose()
 
         asyncio.run(scenario("unchanged", 1))
-        asyncio.run(scenario(None, 8))
+        asyncio.run(scenario(None, 4))
 
     def test_read_or_state_signal_refreshes_client_without_replaying_messages(self):
         Message.objects.create(offer=self.offer, side="operator", text="first message")

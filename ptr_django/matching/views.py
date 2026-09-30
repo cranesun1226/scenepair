@@ -2181,8 +2181,8 @@ def room_events_view(side):
                             row["id"], json.dumps(row, ensure_ascii=False)
                         )
                     tick += 1
-                    if tick % 8 == 0:
-                        yield ": ping\n\n"
+                    if tick % 4 == 0:
+                        yield "event: heartbeat\ndata: {}\n\n"
                     await asyncio.sleep(2)
                     await sync_to_async(close_old_connections)()
                 yield "event: close\ndata: {}\n\n"
