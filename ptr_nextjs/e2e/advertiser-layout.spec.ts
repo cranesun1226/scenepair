@@ -2,10 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl, openChat } from "./qa";
 
 async function expectAlignedWithContent(page: Page, selector: string) {
-  const positions = await page.evaluate(target => {
-    const element = document.querySelector(target)?.getBoundingClientRect();
-    return element?.left;
-  }, selector);
+  const target = selector.endsWith(":visible") ? selector : `${selector}:visible`;
+  const positions = await page.locator(target).first().evaluate(element => element.getBoundingClientRect().left);
   expect(positions).toBeDefined();
   // 본문 자체에는 반응형 좌우 padding이 있으므로 첫 요소끼리 정렬을 비교한다.
   const expected = await page.locator(".console-content").evaluate(element => element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft));
@@ -34,8 +32,8 @@ test("advertiser tabs and chat share the same responsive frame", async ({ page }
 
     const companyInset = await page.locator(".console-content").evaluate(element => getComputedStyle(element).paddingLeft);
     await page.goto(`${businessUrl}/?tab=settings`);
-    await expect(page.locator(".settings-groups > .section-header")).toBeVisible();
-    await expectAlignedWithContent(page, ".settings-groups > .section-header");
+    await expect(page.locator(".settings-groups > .section-header:visible")).toBeVisible();
+    await expectAlignedWithContent(page, ".settings-groups > .section-header:visible");
     await expect(page.locator(".console-content")).toHaveCSS("padding-left", companyInset);
     await expect(page.locator(".console-content")).toHaveCSS("padding-top", width >= 921 ? "40px" : width >= 768 ? "24px" : "16px");
 

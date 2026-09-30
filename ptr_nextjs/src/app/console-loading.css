@@ -53,5 +53,6 @@
 .skeleton-inline { display: inline-block; vertical-align: middle; }
 
 .console-skeleton .audience-summary dd { width: 140px; max-width: 55%; }
+.credit-quote .console-skeleton dd, .console-skeleton .schedule-rows dd { width: 140px; max-width: 50%; }
 
 .chat-room-skeleton > .loading-state { display: flex; flex: 1; }
