@@ -32,22 +32,79 @@ for (const role of ["creator", "business"] as const) {
   test(`${role} chat stages use shapes while waiting and counts after response`, async ({ page }) => {
     mkdirSync(output, { recursive: true });
     await (role === "creator" ? creatorLogin(page) : businessLogin(page));
+    const url = `${role === "creator" ? creatorUrl : businessUrl}/?tab=workspace`;
+    const pattern = role === "creator" ? "**/api/matching/workspace/**" : "**/api/business/workspace/**";
     for (const width of [375, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       let release!: () => void;
-      const gate = new Promise<void>(resolve => { release = resolve; });
-      await page.route("**/api/matching/workspace/**", async route => { await gate; await route.continue(); });
-      await page.goto(`${role === "creator" ? creatorUrl : businessUrl}/?tab=workspace`);
-      const heading = page.locator(width < 640 ? ".chat-overview:visible .chat-overview-mobile-stages button" : ".chat-overview:visible .chat-overview-column:visible h2").first();
-      await expect(heading).toBeVisible();
+      let gate = new Promise<void>(resolve => { release = resolve; });
+      let outcome = "initial";
+      let intercepted = 0;
+      await page.route(pattern, async route => {
+        // Hold the real overview read, not an unrelated role or sidebar request.
+        if (new URL(route.request().url()).searchParams.get("view") !== "overview") { await route.continue(); return; }
+        intercepted++;
+        const current = outcome;
+        if (current === "error") { await route.fulfill({ status: 503, json: { error: "SERVICE_UNAVAILABLE" } }); return; }
+        const response = await route.fetch();
+        const payload = await response.json();
+        const counts = current === "zero" ? { active: 0, before: 0, history: 0 } : { active: current === "refresh" ? 9 : 7, before: 0, history: 2 };
+        const groups = Object.fromEntries(Object.entries(payload.groups).map(([key, value]) => [key, { ...(value as object), ...(current === "zero" || key === "before" ? { items: [], next_cursor: null } : {}), count: counts[key as keyof typeof counts] || 0 }]));
+        if (current === "initial" || current === "refresh") await gate;
+        await route.fulfill({ response, json: { ...payload, counts, groups } });
+      });
+      await page.goto(url);
+      const chat = page.locator(".chat-overview:visible");
+      const headings = chat.locator(width < 640 ? ".chat-overview-mobile-stages button" : ".chat-overview-column h2");
+      const badges = headings.locator(":scope > span");
+      await expect.poll(() => intercepted).toBeGreaterThan(0);
+      await expect(headings.first().locator(".loading-count")).toBeVisible();
       await page.screenshot({ path: `${output}/${phase}-${role}-chat-count-loading-${width}.png` });
       if (phase === "after") {
-        await expect(heading).not.toContainText("—");
-        await expect(heading.locator(".loading-count")).toBeVisible();
-        expect(await heading.locator(".skeleton-block").evaluate(el => getComputedStyle(el).animationName)).toBe("none");
+        await expect(headings).not.toContainText(["—", "—", "—"]);
+        expect(await headings.first().locator(".skeleton-block").evaluate(el => getComputedStyle(el).animationName)).toBe("none");
       }
       release();
-      await expect(page.locator(".chat-overview:visible .loading-state")).toHaveCount(0);
+      await expect(badges).toHaveText(["7", "0", "2"]);
+      await expect(chat.locator(".loading-count")).toHaveCount(0);
+      await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
+      if (phase === "after") {
+        outcome = "refresh";
+        gate = new Promise<void>(resolve => { release = resolve; });
+        const beforeRefresh = intercepted;
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await expect.poll(() => intercepted).toBeGreaterThan(beforeRefresh);
+        await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "true");
+        await expect(badges).toHaveText(["7", "0", "2"]);
+        await expect(chat.locator(".loading-count")).toHaveCount(0);
+        release();
+        await expect(badges).toHaveText(["9", "0", "2"]);
+        await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
+        outcome = "error";
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await expect(chat.getByRole("alert")).toBeVisible();
+        await expect(badges).toHaveText(["9", "0", "2"]);
+        await expect(chat.locator(".loading-count")).toHaveCount(0);
+        await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
+        outcome = "loaded";
+        await chat.getByRole("button", { name: "다시 불러오기", exact: true }).click();
+        await expect(badges).toHaveText(["7", "0", "2"]);
+        await expect(chat.getByRole("alert")).toHaveCount(0);
+        outcome = "zero";
+        await page.reload();
+        await expect(chat.getByRole("heading", { name: "아직 시작된 대화가 없어요", exact: true })).toBeVisible();
+        await expect(chat.locator(".loading-count")).toHaveCount(0);
+        await expect(chat.locator(".chat-overview-board")).toHaveCount(0);
+        outcome = "error";
+        await page.reload();
+        await expect(chat.getByRole("alert")).toBeVisible();
+        await expect(chat.getByRole("heading", { name: "아직 시작된 대화가 없어요", exact: true })).toHaveCount(0);
+        await expect(chat.locator(".loading-count")).toHaveCount(0);
+        await expect(chat.locator(".chat-overview-board")).toHaveCount(0);
+        outcome = "loaded";
+        await chat.getByRole("button", { name: "다시 불러오기", exact: true }).click();
+        await expect(badges).toHaveText(["7", "0", "2"]);
+      }
       await page.unrouteAll({ behavior: "wait" });
     }
   });
