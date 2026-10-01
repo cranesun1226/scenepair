@@ -61,6 +61,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
   const [error, setError] = useState("");
   const [sendError, setSendError] = useState(draft?.pending ? "전송 결과를 확인하지 못했습니다. 같은 메시지를 다시 보내 확인해 주세요." : "");
   const [form, setForm] = useState("");
+  const detailOrigin = useRef<HTMLElement | null>(null);
   const [target, setTarget] = useState<number | null>(null);
   const [live, setLive] = useState(true);
   const streamLive = useRef(false);
@@ -241,9 +242,13 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
     return () => { cancelAnimationFrame(frame); clearInterval(timer); document.removeEventListener("visibilitychange", mark); window.removeEventListener("focus", mark); };
   }, [markVisibleRead, form, contextPanel]);
 
-  function openDetail(key: string, id: number | null = null) { guardNavigation(() => openDetailUnchecked(key, id)); }
-  function openDetailUnchecked(key: string, id: number | null) {
+  function openDetail(key: string, id: number | null = null) {
+    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    guardNavigation(() => openDetailUnchecked(key, id, origin));
+  }
+  function openDetailUnchecked(key: string, id: number | null, origin: HTMLElement | null) {
     if (actingRef.current) return;
+    detailOrigin.current = origin;
     onOpenContextRef.current?.(); setTarget(id); setForm(key === "manage" || key === "overview" ? "" : key); setError("");
   }
   useImperativeHandle(actionRef, () => ({
@@ -331,7 +336,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
     finally { if (olderRequest.current === controller) olderRequest.current = undefined; if (activeRef.current) setBusy(false); }
   }
   const fileHref = (id: string) => "/api/" + endpoint + "files/" + id + "/";
-  if (!room) return <section className="collab-room chat-room" aria-label="채팅방"><div className="chat-conversation">{header}{notice}<div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void refreshRef.current?.(); }}>다시 불러오기</button></div> : <ChatRoomLoading />}</div></div></section>;
+  if (!room) return <><ChatDetailPanel open={contextOpen} title="협업 관리" onClose={() => onCloseContext?.()} autosave><section className="management-section"><h3>{error ? "대화를 불러오지 못했습니다" : "대화 정보 확인 중"}</h3><p className="small-muted">{error ? "다시 불러오기를 눌러 현재 대화를 확인해 주세요." : "현재 대화와 협업 조건을 확인하고 있습니다."}</p></section></ChatDetailPanel><section className="collab-room chat-room" aria-label="채팅방"><div className="chat-conversation">{header}{notice}<div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void refreshRef.current?.(); }}>다시 불러오기</button></div> : <ChatRoomLoading />}</div></div></section></>;
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
   const blocked = room.can_send === false || !room.open;
   const showIntro = !room.has_more && Boolean(intro);
@@ -363,7 +368,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
         sending={sending} pending={!!pending} uploading={uploading} error={sendError} onClearError={() => setSendError("")}
         files={files} onAttach={file => void uploadFile(file)} onRemove={id => setFiles(previous => previous.filter(file => file.id !== id))} />
     </div>
-    {form || contextPanel ? <ChatDetailPanel open={!!form || contextOpen} busy={busy} title="협업 관리" formKey={`${offer.id}:${form}:${target ?? ""}`} onClose={() => { if (!busy) { setForm(""); setError(""); onCloseContext?.(); } }}>
+    {form || contextPanel ? <ChatDetailPanel returnFocus={form ? detailOrigin.current : undefined} open={!!form || contextOpen} busy={busy} title="협업 관리" formKey={`${offer.id}:${form}:${target ?? ""}`} onClose={() => { if (!busy) { setForm(""); setError(""); onCloseContext?.(); } }}>
       {form ? <div className="management-subheading"><button className="button quiet" type="button" disabled={busy} onClick={() => guardNavigation(() => { setForm(""); setError(""); })}>← 전체 현황</button><h3>{ACTION_LABELS[form] || "협업 상세"}</h3></div> : null}
       {error ? <div role="alert" className="notice">{error}</div> : null}
       {form === "share_brief" ? <BriefForm busy={busy} onSubmit={data => void act("share_brief", data)} /> : null}

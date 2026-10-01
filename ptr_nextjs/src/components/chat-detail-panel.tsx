@@ -11,7 +11,7 @@ import { ChatIcon } from "./chat-icon";
 import { useDialog } from "./use-dialog";
 
 /** 넓은 화면에서는 대화와 나란히, 좁은 화면에서는 포커스를 제한하는 전체 시트. */
-export function ContextPanel({ title, onClose, children, busy = false, formKey = title, autosave = false, open = true }: { title: string; onClose: () => void; children: ReactNode; busy?: boolean; formKey?: string; autosave?: boolean; open?: boolean }) {
+export function ContextPanel({ title, onClose, children, busy = false, formKey = title, autosave = false, open = true, returnFocus }: { title: string; onClose: () => void; children: ReactNode; busy?: boolean; formKey?: string; autosave?: boolean; open?: boolean; returnFocus?: HTMLElement | null }) {
   const rail = useContext(ConsoleContextHost);
   // 저장·화면 전환으로 폼이 바뀔 때만 초기화한다. 크기 변경은 작성 상태를 유지한다.
   const protection = useFormProtection(formKey, busy, autosave ? false : undefined);
@@ -29,9 +29,11 @@ export function ContextPanel({ title, onClose, children, busy = false, formKey =
   }, [visible, wide]);
   const panel = useDialog(wide === false && (open || carryMobile), true, false);
   const close = () => guardNavigation(() => {
+    const origin = returnFocus || trigger.current;
     setCarryMobile(false); onClose();
     if (wide === false) requestAnimationFrame(() => {
-      if (trigger.current?.isConnected && !document.querySelector('dialog:modal[aria-label="저장하지 않은 변경사항"]')) trigger.current.focus({ preventScroll: true });
+      const target = origin?.isConnected ? origin : trigger.current;
+      if (target?.isConnected && !document.querySelector('dialog:modal[aria-label="저장하지 않은 변경사항"]')) target.focus({ preventScroll: true });
     });
   });
   const mode = useRef<boolean | null>(null);

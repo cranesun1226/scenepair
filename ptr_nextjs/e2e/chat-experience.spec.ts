@@ -134,7 +134,7 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
   const active = page.getByRole("tab", { name: /협업 진행 중/ });
   if (await active.isVisible()) await active.click();
   await room(page, "QA 초안 수정 · 의견 반영");
-  const action = page.getByRole("button", { name: "초안 제출", exact: true });
+  const action = page.getByRole("region", { name: "채팅방", exact: true }).getByRole("button", { name: "초안 제출", exact: true });
   await action.click();
   const dialog = page.getByRole("dialog", { name: "협업 관리", exact: true });
   const note = dialog.getByLabel("설명 (선택)");
@@ -147,7 +147,7 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
   await expect(note).toHaveValue("작성 중인 제작 설명");
   await dialog.press("Escape");
   await page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true }).getByRole("button", { name: "변경 버리기" }).click();
-  await expect(dialog).toHaveCount(0);
+  await expect(dialog).not.toBeVisible();
   await expect(action).toBeFocused();
   await page.getByRole("button", { name: "대화 더보기" }).click();
   await page.getByRole("menuitem", { name: "전체 메뉴" }).click();
@@ -165,7 +165,7 @@ test("대화 로딩이 끝나기 전에는 업무 버튼으로 다른 패널을 
   await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill("QA 가이드 전달 · 인플루언서 확인");
   await page.locator(".chat-overview-card-main:visible").filter({ hasText: "QA 가이드 전달 · 인플루언서 확인" }).click();
   const action = page.getByRole("button", { name: "제작 가이드 확인", exact: true });
-  try { await expect(action).toBeDisabled(); await expect(page.getByRole("dialog")).toHaveCount(0); }
+  try { await expect(action).toBeDisabled(); await expect(page.locator(".chat-detail-panel .room-form")).toHaveCount(0); await expect(page.locator(".chat-detail-panel .management-context")).toHaveCount(0); }
   finally { release(); }
   await expect(action).toBeEnabled();
   await action.click();
