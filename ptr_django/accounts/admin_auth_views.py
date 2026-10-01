@@ -33,6 +33,7 @@ from .admin_security import (
     mark_verified,
     matching_step,
     new_recovery_codes,
+    recent_auth,
     reserve_auth_attempt,
 )
 from .models import AdminCredential
@@ -225,31 +226,47 @@ def mfa_view(request):
 def reauth_view(request):
     if not getattr(request, "admin_verified", False):
         return HttpResponseRedirect(reverse("admin:login"))
+    if recent_auth(request):
+        return HttpResponseRedirect(safe_next(request, request.POST.get("next", request.GET.get("next", ""))))
     form = ReauthForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
-        user = request.user
-        blocked = limited(request, user.get_username(), form, "민감 작업 본인 확인", "reauth")
-        if blocked:
-            return blocked
-        with transaction.atomic():
-            credential = AdminCredential.objects.select_for_update().get(user=user)
-            valid_generation = credential.version == request.session["admin_auth"]["version"]
-            factor = consume_factor(credential, form.cleaned_data["token"]) if valid_generation and user.check_password(form.cleaned_data["password"]) else None
-            if factor:
-                if factor == "recovery":
-                    credential.version += 1
-                    credential.save(update_fields=["version"])
-                    audit("recovery_used", request=request)
-                state = request.session["admin_auth"]
-                state["reauth"], state["version"] = time.time(), credential.version
-                request.session["admin_auth"] = state
-                request.session.cycle_key()
-                clear_account_limit(user.get_username())
-                audit("reauth_succeeded", request=request)
-                return HttpResponseRedirect(safe_next(request, request.POST.get("next", "")))
-            audit("reauth_failed", request=request)
-        form.add_error(None, "비밀번호와 인증 코드를 확인해 주세요.")
+        succeeded, retry = verify_reauthentication(request, form)
+        if succeeded:
+            return HttpResponseRedirect(safe_next(request, request.POST.get("next", "")))
+        if retry:
+            response = page(request, form, "민감 작업 본인 확인", stage="reauth", status=429)
+            response["Retry-After"] = str(retry)
+            return response
     return page(request, form, "민감 작업 본인 확인", stage="reauth")
+
+
+@sensitive_variables()
+def verify_reauthentication(request, form):
+    """일반 재인증과 로고 최종 제출이 동일한 시도 제한·코드 소비 경계를 사용한다."""
+    user = request.user
+    retry = reserve_auth_attempt(request, user.get_username())
+    if retry:
+        form.add_error(None, "인증 시도가 많습니다. 잠시 후 다시 시도해 주세요.")
+        return False, retry
+    with transaction.atomic():
+        credential = AdminCredential.objects.select_for_update().get(user=user)
+        valid_generation = credential.version == request.session["admin_auth"]["version"]
+        factor = consume_factor(credential, form.cleaned_data["token"]) if valid_generation and user.check_password(form.cleaned_data["password"]) else None
+        if factor:
+            if factor == "recovery":
+                credential.version += 1
+                credential.save(update_fields=["version"])
+                audit("recovery_used", request=request)
+            state = request.session["admin_auth"]
+            state["reauth"], state["version"] = time.time(), credential.version
+            request.session["admin_auth"] = state
+            request.session.cycle_key()
+            clear_account_limit(user.get_username())
+            audit("reauth_succeeded", request=request)
+            return True, 0
+        audit("reauth_failed", request=request)
+    form.add_error(None, "비밀번호와 인증 코드를 확인해 주세요.")
+    return False, 0
 
 
 @never_cache

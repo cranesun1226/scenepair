@@ -5,16 +5,19 @@ import time
 from importlib import import_module
 from unittest.mock import patch
 
+import pyotp
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client, TestCase
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
+from accounts.admin_security import decrypt_secret, revoke_sessions
+from accounts.models import AdminAuditEvent, AdminCredential
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER
 from config.admin_test_utils import force_admin_login
 from creators.models import CreatorProfile
@@ -35,7 +38,8 @@ from .tests_discovery import make_channel
 class LogoCandidateTests(TestCase):
     def setUp(self):
         User = get_user_model()
-        self.manager = User.objects.create_user(username="logo-review-manager", is_staff=True)
+        self.password = "synthetic-logo-workflow-password-987"
+        self.manager = User.objects.create_user(username="logo-review-manager", is_staff=True, password=self.password)
         self.manager.groups.add(Group.objects.get(name=OPERATIONS_MANAGER))
         self.viewer = User.objects.create_user(username="logo-review-viewer", is_staff=True)
         self.viewer.groups.add(Group.objects.get(name=OPERATIONS_VIEWER))
@@ -45,6 +49,7 @@ class LogoCandidateTests(TestCase):
         self.viewer_client = Client()
         force_admin_login(self.viewer_client, self.viewer)
         self.changelist = reverse("admin:matching_companylogocandidate_changelist")
+        self.apply_url = reverse("admin:matching_companylogocandidate_apply_confirm")
         creator = User.objects.create_user(username="logo-review-creator")
         CreatorProfile.objects.create(user=creator, consented_at=timezone.now())
         make_channel(creator, "logo-review-channel", "로고 검수 채널")
@@ -67,6 +72,24 @@ class LogoCandidateTests(TestCase):
 
     def form_data(self, candidate=None):
         return {"entry": str(self.entry.pk), "source_url": "https://brand.example.test/logo.png", "source_page_url": self.entry.website, "rights_status": candidate.rights_status if candidate else "UNKNOWN", "rights_basis": candidate.rights_basis if candidate else "", "usage_conditions": "공개 재사용 허락 미확인"}
+
+    def application(self, candidate):
+        response = self.admin.post(self.changelist, {"action": "apply_candidates", "_selected_action": str(candidate.pk)})
+        self.assertContains(response, "검수 후보를 로고에 적용")
+        return {"action": "apply_candidates", "confirm_action": "apply_candidates", "_selected_action": str(candidate.pk),
+                "application_token": response.context["application_token"], "operation_reason": "support"}
+
+    def age_auth(self, field="reauth", seconds=None, client=None):
+        browser = client or self.admin
+        store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+        marker = store["admin_auth"]
+        marker[field] = time.time() - (seconds or settings.ADMIN_REAUTH_SECONDS + 1)
+        store["admin_auth"] = marker
+        store.save()
+
+    def factor_data(self):
+        credential = AdminCredential.objects.get(user=self.manager)
+        return {"password": self.password, "token": pyotp.TOTP(decrypt_secret(credential.secret)).now()}
 
     def test_url_only_intake_never_fetches_or_publishes(self):
         with patch("requests.get") as fetch:
@@ -232,8 +255,8 @@ class LogoCandidateTests(TestCase):
         marker["reauth"] = time.time() - settings.ADMIN_REAUTH_SECONDS - 1
         store["admin_auth"] = marker
         store.save()
-        response = self.admin.post(self.changelist, {"action": "apply_candidates", "_selected_action": str(candidate.pk), "confirm_action": "apply_candidates", "operation_reason": "support"})
-        self.assertContains(response, "본인 확인이 필요합니다", status_code=403)
+        response = self.admin.post(self.apply_url, self.application(candidate))
+        self.assertContains(response, "본인 확인 후 로고 적용")
         candidate.refresh_from_db()
         self.assertEqual(candidate.status, "APPROVED")
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
@@ -256,12 +279,340 @@ class LogoCandidateTests(TestCase):
         self.assertEqual(self.admin.post(self.changelist, {**data, "confirm_action": "approve_candidates"}).status_code, 302)
         data["action"] = "apply_candidates"
         self.assertContains(self.admin.post(self.changelist, data), "검수 후보를 로고에 적용")
-        response = self.admin.post(self.changelist, {**data, "confirm_action": "apply_candidates"})
+        data = self.application(candidate)
+        response = self.admin.post(self.apply_url, {**data, "operation_reason": ""})
         self.assertContains(response, "처리 사유를 선택해 주세요.")
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
-        response = self.admin.post(self.changelist, {**data, "confirm_action": "apply_candidates", "operation_reason": "support"})
+        response = self.admin.post(self.apply_url, data)
         self.assertEqual(response.status_code, 302)
         self.assertTrue(CompanyDirectoryLogo.objects.exists())
+
+    def test_recent_login_applies_exact_selection_without_another_factor(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        # 실제 HTTP 비밀번호·MFA 로그인으로 최근 인증이 로고 적용에 인정되는지 확인한다.
+        self.admin.post(reverse("admin:logout"))
+        self.admin.post(reverse("admin:login"), {"username": self.manager.username, "password": self.password})
+        self.assertEqual(self.admin.post(reverse("admin:security_mfa"), {"token": self.factor_data()["token"]}).status_code, 302)
+        response = self.admin.post(self.apply_url, self.application(candidate))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(AdminAuditEvent.objects.filter(event="reauth_succeeded").count(), 0)
+        self.assertEqual(AdminAuditEvent.objects.filter(event="sensitive_action", reason="support").count(), 1)
+
+    def test_stale_authentication_and_application_finish_in_the_same_post(self):
+        first = self.reviewed()
+        self.transition(first, "approve")
+        second = self.reviewed()
+        self.transition(second, "approve")
+        data = self.application(first)
+        self.age_auth()
+        response = self.admin.post(self.apply_url, data)
+        self.assertContains(response, "선택한 로고와 처리 사유를 유지했습니다")
+        self.assertContains(response, "회원 요청 처리")
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        data["application_token"] = response.context["application_token"]
+        response = self.admin.post(self.apply_url, {**data, **self.factor_data()})
+        self.assertEqual(response.status_code, 302)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.status, second.status), ("APPLIED", "APPROVED"))
+        self.assertEqual(AdminAuditEvent.objects.filter(event="reauth_succeeded").count(), 1)
+        self.assertEqual(AdminAuditEvent.objects.filter(event="sensitive_action", reason="support").count(), 1)
+        self.assertEqual(OperationLog.objects.filter(action="검수 로고 적용").count(), 1)
+
+    def test_replay_and_duplicate_submit_do_not_apply_or_audit_again(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        data = self.application(candidate)
+        self.assertEqual(self.admin.post(self.apply_url, data).status_code, 302)
+        original = CompanyDirectoryLogo.objects.get().version
+        for _ in range(2):
+            self.assertEqual(self.admin.post(self.apply_url, data).status_code, 403)
+        self.assertEqual(CompanyDirectoryLogo.objects.get().version, original)
+        self.assertEqual(OperationLog.objects.filter(action="검수 로고 적용").count(), 1)
+        self.assertEqual(AdminAuditEvent.objects.filter(event="sensitive_action").count(), 1)
+
+    def test_signed_intent_rejects_target_reason_action_and_signature_tampering(self):
+        first, second = self.reviewed(), self.reviewed()
+        for candidate in (first, second):
+            self.transition(candidate, "approve")
+        data = self.application(first)
+        self.age_auth()
+        response = self.admin.post(self.apply_url, data)
+        data["application_token"] = response.context["application_token"]
+        for update in (
+            {"_selected_action": str(second.pk)}, {"select_across": "1"},
+            {"operation_reason": "incident"}, {"action": "withdraw_member"},
+            {"application_token": data["application_token"] + "broken"},
+        ):
+            with self.subTest(update=list(update)):
+                self.assertEqual(self.admin.post(self.apply_url, {**data, **update, **self.factor_data()}).status_code, 403)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        self.assertFalse(AdminAuditEvent.objects.filter(event="reauth_succeeded").exists())
+
+    def test_changed_candidate_review_or_hash_cannot_use_the_old_confirmation(self):
+        for field, value in (("source_url", "https://brand.example.test/new.png"), ("content", b"changed"), ("approved_review", None)):
+            with self.subTest(field=field):
+                candidate = self.reviewed()
+                self.transition(candidate, "approve")
+                data = self.application(candidate)
+                CompanyLogoCandidate.objects.filter(pk=candidate.pk).update(**{field: value})
+                self.assertEqual(self.admin.post(self.apply_url, data).status_code, 403)
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        data = self.application(candidate)
+        candidate.reviews.update(content_sha256="0" * 64)
+        self.assertEqual(self.admin.post(self.apply_url, data).status_code, 403)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
+    def test_candidate_change_during_factor_is_rechecked_under_the_application_lock(self):
+        from accounts.admin_auth_views import verify_reauthentication
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        data = self.application(candidate)
+        self.age_auth()
+        data["application_token"] = self.admin.post(self.apply_url, data).context["application_token"]
+
+        def authenticate_then_change(request, form):
+            result = verify_reauthentication(request, form)
+            CompanyLogoCandidate.objects.filter(pk=candidate.pk).update(source_page_url="https://changed.example.test")
+            return result
+
+        with patch("matching.directory_admin.verify_reauthentication", side_effect=authenticate_then_change):
+            self.assertEqual(self.admin.post(self.apply_url, {**data, **self.factor_data()}).status_code, 403)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
+
+    def test_confirmation_is_bound_to_operator_and_that_login_session(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        data = self.application(candidate)
+        other = get_user_model().objects.create_user(username="another-logo-manager", is_staff=True)
+        other.groups.add(Group.objects.get(name=OPERATIONS_MANAGER))
+        browser = Client()
+        force_admin_login(browser, other)
+        self.assertEqual(browser.post(self.apply_url, data).status_code, 403)
+        force_admin_login(browser, self.manager)
+        self.assertEqual(browser.post(self.apply_url, data).status_code, 403)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
+    def test_expired_idle_absolute_or_revoked_session_cannot_apply(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        for field, seconds in (("seen", settings.ADMIN_IDLE_SECONDS + 1), ("started", settings.ADMIN_ABSOLUTE_SECONDS + 1)):
+            force_admin_login(self.admin, self.manager)
+            data = self.application(candidate)
+            self.age_auth(field, seconds)
+            self.assertEqual(self.admin.post(self.apply_url, data).status_code, 302)
+            self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        force_admin_login(self.admin, self.manager)
+        data = self.application(candidate)
+        revoke_sessions(self.manager, reason="incident")
+        self.assertEqual(self.admin.post(self.apply_url, data).status_code, 302)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
+    def test_expired_intent_and_removed_permission_cannot_apply(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        data = self.application(candidate)
+        with patch("time.time", return_value=time.time() + settings.ADMIN_REAUTH_SECONDS + 1):
+            self.assertEqual(self.admin.post(self.apply_url, data).status_code, 403)
+        self.manager.groups.clear()
+        self.assertEqual(self.admin.post(self.apply_url, data).status_code, 403)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
+    def test_wrong_factor_recovery_and_rate_limits_use_normal_authentication(self):
+        from accounts.admin_security import new_recovery_codes
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        data = self.application(candidate)
+        self.age_auth()
+        data["application_token"] = self.admin.post(self.apply_url, data).context["application_token"]
+        response = self.admin.post(self.apply_url, {**data, **self.factor_data(), "password": "wrong-synthetic-password"})
+        self.assertContains(response, "비밀번호와 인증 코드를 확인해 주세요.")
+        self.assertNotContains(response, "wrong-synthetic-password")
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=self.admin.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+        self.assertNotIn("password", store)
+        self.assertNotIn("token", store)
+        codes, hashes = new_recovery_codes()
+        credential = AdminCredential.objects.get(user=self.manager)
+        credential.recovery_hashes = hashes
+        credential.save(update_fields=["recovery_hashes"])
+        response = self.admin.post(self.apply_url, {**data, "password": self.password, "token": codes[0]})
+        self.assertEqual(response.status_code, 302)
+        credential.refresh_from_db()
+        self.assertNotIn(hashes[0], credential.recovery_hashes)
+        self.assertEqual(self.admin.post(self.apply_url, data).status_code, 403)
+
+    @override_settings(ADMIN_ACCOUNT_ATTEMPTS=2, ADMIN_IP_ATTEMPTS=20)
+    def test_logo_factor_cannot_bypass_shared_rate_limit(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        data = self.application(candidate)
+        self.age_auth()
+        data["application_token"] = self.admin.post(self.apply_url, data).context["application_token"]
+        payload = {**data, **self.factor_data(), "password": "wrong"}
+        for _ in range(2):
+            self.assertEqual(self.admin.post(self.apply_url, payload).status_code, 200)
+        response = self.admin.post(self.apply_url, payload)
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("Retry-After", response)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
+    def test_used_login_totp_cannot_be_reused_for_logo_authentication(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        factor = self.factor_data()
+        self.admin.post(reverse("admin:logout"))
+        self.admin.post(reverse("admin:login"), {"username": self.manager.username, "password": self.password})
+        self.admin.post(reverse("admin:security_mfa"), {"token": factor["token"]})
+        data = self.application(candidate)
+        self.age_auth()
+        data["application_token"] = self.admin.post(self.apply_url, data).context["application_token"]
+        response = self.admin.post(self.apply_url, {**data, **factor})
+        self.assertContains(response, "비밀번호와 인증 코드를 확인해 주세요.")
+        self.assertNotContains(response, factor["token"])
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
+    def test_revocation_during_factor_prevents_final_application(self):
+        from accounts.admin_auth_views import verify_reauthentication
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        data = self.application(candidate)
+        self.age_auth()
+        data["application_token"] = self.admin.post(self.apply_url, data).context["application_token"]
+
+        def authenticate_then_revoke(request, form):
+            result = verify_reauthentication(request, form)
+            revoke_sessions(self.manager, reason="incident")
+            return result
+
+        with patch("matching.directory_admin.verify_reauthentication", side_effect=authenticate_then_revoke):
+            # 삭제된 세션의 동시 저장도 Django SessionInterrupted(400)로 거부할 수 있다.
+            self.assertIn(self.admin.post(self.apply_url, {**data, **self.factor_data()}).status_code, (400, 403))
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
+    def test_authentication_step_does_not_extend_the_confirmation_expiry(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        data = self.application(candidate)
+        self.age_auth()
+        issued = time.time()
+        with patch("time.time", return_value=issued + settings.ADMIN_REAUTH_SECONDS - 10):
+            response = self.admin.post(self.apply_url, data)
+        data["application_token"] = response.context["application_token"]
+        with patch("time.time", return_value=issued + settings.ADMIN_REAUTH_SECONDS + 1):
+            self.assertEqual(self.admin.post(self.apply_url, {**data, **self.factor_data()}).status_code, 403)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
+    def test_authentication_crossing_original_deadline_cannot_apply(self):
+        from accounts.admin_auth_views import verify_reauthentication
+
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        issued = int(time.time())
+        with patch("time.time", return_value=issued):
+            data = self.application(candidate)
+            self.age_auth()
+            data["application_token"] = self.admin.post(self.apply_url, data).context["application_token"]
+        clock = [issued + settings.ADMIN_REAUTH_SECONDS - 0.1]
+        credential = AdminCredential.objects.get(user=self.manager)
+        factor = {"password": self.password, "token": pyotp.TOTP(decrypt_secret(credential.secret)).at(clock[0])}
+
+        def authenticate_then_delay(request, form):
+            result = verify_reauthentication(request, form)
+            clock[0] = issued + settings.ADMIN_REAUTH_SECONDS + 0.4
+            return result
+
+        with patch("time.time", side_effect=lambda: clock[0]), patch("matching.directory_admin.verify_reauthentication", side_effect=authenticate_then_delay):
+            response = self.admin.post(self.apply_url, {**data, **factor})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(AdminAuditEvent.objects.filter(event="reauth_succeeded").count(), 1)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
+        self.assertFalse(OperationLog.objects.filter(action="검수 로고 적용").exists())
+
+    def test_lock_wait_crossing_original_deadline_cannot_replace_logo(self):
+        from django.db.models.query import QuerySet
+
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        current = CompanyDirectoryLogo.objects.create(entry=self.entry, content=normalize_logo(self.image()))
+        original_version = current.version
+        original_fetch = QuerySet._fetch_all
+        for locked_model in (AdminCredential, CompanyDirectoryEntry, CompanyLogoCandidate, CompanyDirectoryLogo):
+            with self.subTest(lock=locked_model.__name__):
+                issued = int(time.time())
+                with patch("time.time", return_value=issued):
+                    data = self.application(candidate)
+                clock = [issued + settings.ADMIN_REAUTH_SECONDS - 0.1]
+                waited = []
+
+                def fetch_after_wait(queryset):
+                    result = original_fetch(queryset)
+                    if queryset.model is locked_model and queryset.query.select_for_update and not waited:
+                        waited.append(True)
+                        clock[0] = issued + settings.ADMIN_REAUTH_SECONDS + 0.4
+                    return result
+
+                with patch("time.time", side_effect=lambda: clock[0]):
+                    self.age_auth(seconds=10)  # MFA는 유효하며, 확인 기한만 잠금 대기 중 지난다.
+                    with patch.object(QuerySet, "_fetch_all", fetch_after_wait):
+                        response = self.admin.post(self.apply_url, data)
+                self.assertTrue(waited)
+                self.assertEqual(response.status_code, 403)
+                current.refresh_from_db()
+                self.assertEqual(current.version, original_version)
+        self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
+        self.assertFalse(OperationLog.objects.filter(action="검수 로고 적용").exists())
+
+    def test_absent_logo_insert_crossing_deadline_rolls_back_tentative_write(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        issued = int(time.time())
+        with patch("time.time", return_value=issued):
+            data = self.application(candidate)
+        clock = [issued + settings.ADMIN_REAUTH_SECONDS - 0.1]
+        original_write = CompanyDirectoryLogo.objects.update_or_create
+        writes = []
+
+        def insert_then_delay(*args, **kwargs):
+            self.assertFalse(CompanyDirectoryLogo.objects.exists())
+            result = original_write(*args, **kwargs)
+            self.assertTrue(result[1])
+            self.assertTrue(CompanyDirectoryLogo.objects.exists())
+            writes.append(result[0].pk)
+            clock[0] = issued + settings.ADMIN_REAUTH_SECONDS + 0.4
+            return result
+
+        with patch("time.time", side_effect=lambda: clock[0]):
+            self.age_auth(seconds=10)
+            with patch.object(CompanyDirectoryLogo.objects, "update_or_create", side_effect=insert_then_delay):
+                response = self.admin.post(self.apply_url, data)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(len(writes), 1)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.status, "APPROVED")
+        self.assertIsNone(candidate.applied_at)
+        self.assertIsNone(candidate.applied_version)
+        self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
+        self.assertFalse(OperationLog.objects.filter(action="검수 로고 적용").exists())
+
+    def test_logo_endpoint_requires_post_and_csrf(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        browser = Client(enforce_csrf_checks=True)
+        force_admin_login(browser, self.manager)
+        browser.get(self.changelist)
+        csrf = browser.cookies[settings.ADMIN_CSRF_COOKIE_NAME].value
+        response = browser.post(self.changelist, {"action": "apply_candidates", "_selected_action": str(candidate.pk), "csrfmiddlewaretoken": csrf})
+        data = {"action": "apply_candidates", "confirm_action": "apply_candidates", "_selected_action": str(candidate.pk), "operation_reason": "support", "application_token": response.context["application_token"]}
+        self.assertEqual(browser.get(self.apply_url).status_code, 405)
+        self.assertEqual(browser.post(self.apply_url, data).status_code, 403)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        self.assertEqual(browser.post(self.apply_url, {**data, "csrfmiddlewaretoken": csrf}).status_code, 302)
 
     def test_multiple_candidates_for_same_entry_cannot_apply_as_batch(self):
         first, second = self.reviewed(), self.reviewed()
@@ -303,3 +654,157 @@ class LogoCandidateTests(TestCase):
         form = DirectoryEntryForm(data={"name": self.entry.name, "website": self.entry.website, "logo_source_url": "https://secret:password@brand.example.test/logo.png", "logo_source_page": self.entry.website}, files={"logo_upload": self.image()})
         self.assertFalse(form.is_valid())
         self.assertTrue(form.non_field_errors())
+
+
+class LogoApplicationConcurrencyTests(TransactionTestCase):
+    def test_absent_logo_postgres_insert_wait_crossing_deadline_rolls_back(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        from django.db import close_old_connections, connection
+
+        if connection.vendor != "postgresql":
+            self.skipTest("실제 INSERT 잠금 대기는 PostgreSQL에서 검증한다.")
+        manager = get_user_model().objects.create_superuser("insert-wait-logo-manager", "", "synthetic-password")
+        entry = CompanyDirectoryEntry.objects.create(name="생성 대기 기업", website="https://brand.example.test")
+        candidate = CompanyLogoCandidate.objects.create(
+            entry=entry, content=normalize_logo(LogoCandidateTests.image(self)),
+            source_url="https://brand.example.test/logo.png", source_page_url=entry.website,
+            created_by=manager, rights_status="REVIEWED", rights_basis="테스트 검수 근거",
+        )
+        transition_logo_candidates(manager, CompanyLogoCandidate.objects.filter(pk=candidate.pk), "approve")
+        browser = Client()
+        force_admin_login(browser, manager)
+        issued = int(time.time())
+        with patch("time.time", return_value=issued):
+            response = browser.post(reverse("admin:matching_companylogocandidate_changelist"), {"action": "apply_candidates", "_selected_action": str(candidate.pk)})
+        data = {"action": "apply_candidates", "confirm_action": "apply_candidates", "_selected_action": str(candidate.pk), "operation_reason": "support", "application_token": response.context["application_token"]}
+        store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+        marker = store["admin_auth"]
+        marker["reauth"] = issued + settings.ADMIN_REAUTH_SECONDS - 10
+        store["admin_auth"] = marker
+        store.save()
+        clock = [issued + settings.ADMIN_REAUTH_SECONDS - 0.1]
+        worker_ready = Event()
+        worker_pid = []
+        lock_key = 327497201
+
+        def submit():
+            close_old_connections()
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT pg_backend_pid()")
+                    worker_pid.append(cursor.fetchone()[0])
+                worker_ready.set()
+                client = Client()
+                client.cookies = browser.cookies.copy()
+                return client.post(reverse("admin:matching_companylogocandidate_apply_confirm"), data).status_code
+            finally:
+                close_old_connections()
+
+        # 테스트 DB의 BEFORE INSERT 훅으로 사전 기한 검사 후 실제 DB 대기를 만든다.
+        with connection.cursor() as cursor:
+            cursor.execute("""CREATE FUNCTION test_logo_insert_wait() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN PERFORM pg_advisory_xact_lock(327497201); RETURN NEW; END; $$""")
+            cursor.execute("CREATE TRIGGER test_logo_insert_wait BEFORE INSERT ON matching_companydirectorylogo FOR EACH ROW EXECUTE FUNCTION test_logo_insert_wait()")
+            cursor.execute("SELECT pg_advisory_lock(%s)", [lock_key])
+        waited = False
+        try:
+            with patch("time.time", side_effect=lambda: clock[0]), ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(submit)
+                try:
+                    self.assertTrue(worker_ready.wait(timeout=5))
+                    wait_until = time.monotonic() + 5
+                    while time.monotonic() < wait_until:
+                        with connection.cursor() as cursor:
+                            cursor.execute("SELECT wait_event_type, wait_event FROM pg_stat_activity WHERE pid = %s", [worker_pid[0]])
+                            waited = cursor.fetchone() == ("Lock", "advisory")
+                        if waited:
+                            break
+                        time.sleep(0.01)
+                    self.assertFalse(CompanyDirectoryLogo.objects.exists())
+                    clock[0] = issued + settings.ADMIN_REAUTH_SECONDS + 0.4
+                finally:
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT pg_advisory_unlock(%s)", [lock_key])
+                result = future.result(timeout=10)
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute("DROP TRIGGER test_logo_insert_wait ON matching_companydirectorylogo")
+                cursor.execute("DROP FUNCTION test_logo_insert_wait()")
+        self.assertTrue(waited, "INSERT 안에서 실제 PostgreSQL 잠금 대기를 관찰해야 한다.")
+        self.assertEqual(result, 403)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.status, "APPROVED")
+        self.assertIsNone(candidate.applied_at)
+        self.assertIsNone(candidate.applied_version)
+        self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
+        self.assertFalse(OperationLog.objects.filter(action="검수 로고 적용").exists())
+
+    def test_simultaneous_final_posts_apply_and_audit_exactly_once(self):
+        self.concurrent_application(stale=False)
+
+    def test_simultaneous_stale_auth_final_posts_consume_factor_and_apply_once(self):
+        self.concurrent_application(stale=True)
+
+    def concurrent_application(self, *, stale):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        from django.db import close_old_connections
+
+        from accounts.admin_auth_views import verify_reauthentication
+
+        manager = get_user_model().objects.create_superuser("parallel-logo-manager", "", "synthetic-password")
+        entry = CompanyDirectoryEntry.objects.create(name="동시 적용 기업", website="https://brand.example.test")
+        candidate = CompanyLogoCandidate.objects.create(
+            entry=entry, content=normalize_logo(LogoCandidateTests.image(self)),
+            source_url="https://brand.example.test/logo.png", source_page_url=entry.website,
+            created_by=manager, rights_status="REVIEWED", rights_basis="테스트 검수 근거",
+        )
+        transition_logo_candidates(manager, CompanyLogoCandidate.objects.filter(pk=candidate.pk), "approve")
+        browser = Client()
+        force_admin_login(browser, manager)
+        response = browser.post(reverse("admin:matching_companylogocandidate_changelist"), {"action": "apply_candidates", "_selected_action": str(candidate.pk)})
+        data = {"action": "apply_candidates", "confirm_action": "apply_candidates", "_selected_action": str(candidate.pk), "operation_reason": "support", "application_token": response.context["application_token"]}
+        if stale:
+            store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+            marker = store["admin_auth"]
+            marker["reauth"] -= settings.ADMIN_REAUTH_SECONDS + 1
+            store["admin_auth"] = marker
+            store.save()
+            response = browser.post(reverse("admin:matching_companylogocandidate_apply_confirm"), data)
+            data["application_token"] = response.context["application_token"]
+            credential = AdminCredential.objects.get(user=manager)
+            data.update(password="synthetic-password", token=pyotp.TOTP(decrypt_secret(credential.secret)).now())
+        barrier = Barrier(2)
+        auth_barrier = Barrier(2)
+
+        def authenticate_together(request, form):
+            # 두 요청 모두 같은 로그인에 묶인 확인을 읽은 뒤 MFA 잠금에서 경쟁한다.
+            auth_barrier.wait(timeout=10)
+            return verify_reauthentication(request, form)
+
+        def submit():
+            close_old_connections()
+            try:
+                client = Client()
+                client.cookies = browser.cookies.copy()
+                barrier.wait(timeout=10)
+                return client.post(reverse("admin:matching_companylogocandidate_apply_confirm"), data).status_code
+            finally:
+                close_old_connections()
+
+        with patch("matching.directory_admin.verify_reauthentication", side_effect=authenticate_together), ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: submit(), range(2)))
+        if stale:
+            self.assertEqual(results.count(302), 1, results)
+            self.assertTrue(all(status in (200, 302, 400, 403) for status in results), results)
+            self.assertEqual(AdminAuditEvent.objects.filter(event="reauth_succeeded").count(), 1)
+            self.assertEqual(AdminAuditEvent.objects.filter(event="reauth_failed").count(), 1)
+        else:
+            self.assertEqual(sorted(results), [302, 403])
+        self.assertEqual(CompanyDirectoryLogo.objects.count(), 1)
+        self.assertEqual(OperationLog.objects.filter(action="검수 로고 적용").count(), 1)
+        self.assertEqual(AdminAuditEvent.objects.filter(event="sensitive_action").count(), 1)

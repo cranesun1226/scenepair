@@ -1,6 +1,7 @@
 """로고 후보를 명시적인 운영 검수·적용으로만 공개 이미지에 반영한다."""
 
 import hashlib
+import json
 import uuid
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -9,6 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .directory_services import require_directory_manager
+from .logo_application import require_application_deadline
 from .logos import normalize_logo
 from .models import (
     CompanyDirectoryEntry,
@@ -21,6 +23,34 @@ from .models import (
 REVIEW_FIELDS = ("source_url", "source_page_url", "usage_conditions", "rights_status", "rights_basis")
 
 
+def application_snapshot(candidates):
+    """확인한 후보·승인·실제 이미지와 검수 내용의 불변 지문. 인증정보는 포함하지 않는다."""
+    snapshot = []
+    for candidate in sorted(candidates, key=lambda item: str(item.pk)):
+        review = candidate.reviews.filter(pk=candidate.approved_review).first()
+        if candidate.status != CompanyLogoCandidate.Status.APPROVED or review is None:
+            raise ValidationError("운영 검수에서 적용 승인된 후보만 적용할 수 있습니다.")
+        values = {
+            "candidate": {key: getattr(candidate, key) for key in REVIEW_FIELDS},
+            "review": {key: getattr(review, key) for key in REVIEW_FIELDS},
+            "reviewer": str(candidate.reviewed_by_id),
+            "reviewed_at": str(candidate.reviewed_at),
+            "review_reviewer": str(review.reviewed_by_id),
+            "review_reviewed_at": str(review.reviewed_at),
+            "review_content": hashlib.sha256(bytes(review.content)).hexdigest(),
+        }
+        snapshot.append({
+            "candidate": str(candidate.pk), "entry": str(candidate.entry_id),
+            "review": str(review.pk),
+            "image_sha256": hashlib.sha256(bytes(candidate.content or b"")).hexdigest(),
+            "review_sha256": review.content_sha256,
+            "evidence_sha256": hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest(),
+        })
+    if not snapshot:
+        raise ValidationError("적용할 후보를 선택해 주세요.")
+    return snapshot
+
+
 def validate_review(candidate):
     candidate.full_clean()
     if not candidate.content:
@@ -31,7 +61,7 @@ def validate_review(candidate):
 
 
 @transaction.atomic
-def transition_logo_candidates(actor, queryset, action):
+def transition_logo_candidates(actor, queryset, action, *, expected_snapshot=None, confirmation_issued=None):
     require_directory_manager(actor)
     if not actor.has_perm("matching.change_companylogocandidate"):
         raise PermissionDenied
@@ -42,6 +72,10 @@ def transition_logo_candidates(actor, queryset, action):
         raise ValidationError("기업마다 적용할 후보 하나만 선택해 주세요.")
     list(CompanyDirectoryEntry.objects.select_for_update().filter(pk__in=[entry for _, entry in selected]).order_by("pk"))
     candidates = list(CompanyLogoCandidate.objects.select_for_update().filter(pk__in=[pk for pk, _ in selected]).order_by("pk"))
+    if expected_snapshot is not None and (
+        action != "apply" or application_snapshot(candidates) != expected_snapshot
+    ):
+        raise ValidationError("확인한 로고 후보가 변경되었습니다. 목록에서 다시 확인해 주세요.")
     for candidate in candidates:
         if candidate.status == CompanyLogoCandidate.Status.APPLIED:
             raise ValidationError("이미 적용한 후보의 기록은 변경하지 않습니다. 새 후보를 등록해 주세요.")
@@ -73,7 +107,14 @@ def transition_logo_candidates(actor, queryset, action):
             if not matches_review:
                 raise ValidationError("현재 후보가 승인 당시 검수 기록과 다릅니다. 다시 검수해 주세요.")
             version = uuid.uuid4()
+            if confirmation_issued is not None:
+                # 현재 로고 행의 대기도 먼저 끝낸 뒤 실제 교체 바로 앞에서 확인한다.
+                CompanyDirectoryLogo.objects.select_for_update().filter(entry_id=candidate.entry_id).first()
+                require_application_deadline(confirmation_issued)
             CompanyDirectoryLogo.objects.update_or_create(entry_id=candidate.entry_id, defaults={"content": content, "version": version})
+            if confirmation_issued is not None:
+                # 행이 없던 경우 생성/충돌 대기도 확인한다. 만료하면 임시 쓰기까지 함께 롤백한다.
+                require_application_deadline(confirmation_issued)
             candidate.status = CompanyLogoCandidate.Status.APPLIED
             candidate.applied_at, candidate.applied_version = timezone.now(), version
         else:
