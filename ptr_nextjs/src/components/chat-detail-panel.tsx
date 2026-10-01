@@ -16,7 +16,7 @@ export function ContextPanel({ title, onClose, children, busy = false, formKey =
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [editing, setEditing] = useState(false);
   const [wide, setWide] = useState<boolean | null>(null);
-  const panel = useDialog(wide === false, true);
+  const panel = useDialog(wide === false, true, false);
   const trigger = useRef<HTMLElement | null>(null);
   const mode = useRef<boolean | null>(null);
   const resizeFocus = useRef<HTMLElement | null>(null);
@@ -33,18 +33,19 @@ export function ContextPanel({ title, onClose, children, busy = false, formKey =
     const observer = createResizeObserver(update); if (node) observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!wide) return;
     const dialog = panel.current;
     dialog?.show();
     if (!resizeFocus.current) dialog?.focus({ preventScroll: true });
     return () => { dialog?.close(); };
   }, [wide, panel]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const focused = resizeFocus.current;
     if (!focused) return;
-    const frame = requestAnimationFrame(() => { if (focused.isConnected && panel.current?.contains(focused)) focused.focus({ preventScroll: true }); resizeFocus.current = null; });
-    return () => cancelAnimationFrame(frame);
+    // Finish the mode change and focus together; delayed close callbacks must not steal it.
+    if (focused.isConnected && panel.current?.contains(focused)) focused.focus({ preventScroll: true });
+    resizeFocus.current = null;
   }, [wide, panel]);
   useEffect(() => () => {
     // React가 dialog를 제거한 후에도 키보드 사용자가 원래 동작으로 돌아간다.
