@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { number, timestamp } from "@/lib/creator-api";
 import { matchingApi } from "@/lib/matching-api";
 import { quoteApi, walletApi, type CreditWallet, type QuoteSelection, type UnlockQuote } from "@/lib/credits";
@@ -18,6 +18,7 @@ export function UnlockDialog({ csrf, selection, onClose, onUnlocked }: { csrf: s
   const [topup, setTopup] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [acknowledged, setAcknowledged] = useState(false);
+  const confirming = useRef(false);
   useEffect(() => {
     let canceled = false;
     setLoading(true); setError(""); setQuote(undefined);
@@ -27,11 +28,12 @@ export function UnlockDialog({ csrf, selection, onClose, onUnlocked }: { csrf: s
     return () => { canceled = true; };
   }, [csrf, selection, refresh]);
   async function confirm() {
-    if (!quote) return;
+    if (!quote || confirming.current) return;
+    confirming.current = true;
     setBusy(true); setError("");
     try { await matchingApi(`business/credits/unlock-quotes/${quote.id}/confirm/`, csrf, { purchase: purchaseConfirmation() }); onUnlocked(); }
     catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    finally { confirming.current = false; setBusy(false); }
   }
   if (topup && wallet) return <TopupDialog csrf={csrf} wallet={wallet} onClose={() => { setTopup(false); setRefresh(v => v + 1); }} />;
   const insufficient = !!quote && !!wallet && quote.required_credits > wallet.balance;

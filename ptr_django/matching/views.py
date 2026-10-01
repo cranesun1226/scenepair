@@ -1001,6 +1001,7 @@ def collaboration(request, channel_id):
                 # 구 클라이언트 호환용 파생값. 등록 후 탈퇴 전까지 공개한다.
                 "available": exposed,
                 "eligible": channel_discoverable(channel),
+                "eligible_for_pitch": channel.status == "CONNECTED" and channel_participating(channel),
                 "listed": exposed,
                 "registered": registered,
                 "discovery_paused_at": None,

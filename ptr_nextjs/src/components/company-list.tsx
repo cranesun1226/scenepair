@@ -11,6 +11,7 @@ import { EmptyState, InfoTip, Modal, Select } from "./ui";
 import { DiscoveryIdentity, DiscoveryPagination, saveDiscoveryPosition, useDiscoveryPosition } from "./discovery-shared";
 import { AdvertiserDirectoryNotice } from "./unlinked-company-notice";
 import { ProposalForm } from "./proposal-form";
+import { creatorProposalAction } from "@/lib/proposal-routing";
 import { guardNavigation } from "./use-unsaved-changes";
 import { LoadingCount } from "./loading-state";
 import { AdvertiserPlaceholderRows } from "./advertiser-discovery-loading";
@@ -25,14 +26,15 @@ export function CompanyList({ channels, selectedChannel, csrf, onChanged, onOpen
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [pitch, setPitch] = useState<Advertiser | null>(null);
+  const [pitch, setPitch] = useState<{ company: Advertiser; channelId: string; channelName: string } | null>(null);
   const eligible = channels.filter(c => c.status === "CONNECTED" && c.eligible_for_pitch).map(c => c.id);
   const [sender, setSender] = useState(selectedChannel || "");
   const [legacyNotice, setLegacyNotice] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const countRef = useRef<HTMLParagraphElement>(null);
   const pageTurn = useRef(false);
-  const activeChannel = eligible.includes(sender) ? sender : eligible[0] || "";
+  const activeChannel = eligible.includes(sender) ? sender : "";
+  useEffect(() => { setSender(selectedChannel || ""); }, [selectedChannel]);
   useEffect(() => {
     const sync = () => { const next = readAdvertiserParams(new URLSearchParams(window.location.search)); setFilters(next); setKeyword(next.keyword); };
     const initial = new URLSearchParams(window.location.search);
@@ -73,8 +75,8 @@ export function CompanyList({ channels, selectedChannel, csrf, onChanged, onOpen
     <div className="section-header advertiser-heading"><h2>광고주 탐색</h2><p className="discovery-count" ref={countRef} tabIndex={-1}><span className="sr-only">광고주 </span>{currentResults ? `${number(total)}곳` : error ? "집계 불가" : <LoadingCount />}{loading ? <span className="sr-only" role="status">불러오는 중…</span> : null}</p></div>
     {legacyNotice ? <p className="small-muted" role="status">캠페인 탐색이 광고주 탐색으로 변경되었습니다.</p> : null}
     <AdvertiserDirectoryNotice />
-    <form className="discovery-toolbar" role="search" onSubmit={e => { e.preventDefault(); update({ keyword }); }}><div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">기업 검색</span><input value={keyword} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="기업명·사업·제품 검색" /></label><button className="button quiet" type="submit">검색</button></div><div className="advertiser-contact-filter"><label className="consent"><input className="check" type="checkbox" checked={filters.hideContacted} onChange={e => update({ hideContacted: e.target.checked })} /><span>진행 중 제외</span></label><InfoTip label="진행 중 제외 안내">내 계정의 모든 채널에서 문의·제안·협업이 진행 중인 기업을 숨깁니다.</InfoTip></div>{eligible.length > 1 ? <Select id="advertiser-channel" label="제안 채널" hideLabel inlineLabel="제안 채널" value={activeChannel} onChange={setSender} options={channels.filter(c => eligible.includes(c.id)).map(c => ({ value: c.id, label: channelTitle(c) }))} /> : null}</form>
-    {!activeChannel ? <p className="setup-notice">{channels.some(c => c.status === "CONNECTED") ? <button className="inline-action" onClick={() => onConfigureChannel(channels.find(c => c.status === "CONNECTED")!.id)}>역제안할 채널의 협업 조건 등록</button> : <button className="inline-action" onClick={onConnectChannel}>YouTube 채널 연결</button>}</p> : null}
+    <form className="discovery-toolbar" role="search" onSubmit={e => { e.preventDefault(); update({ keyword }); }}><div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">기업 검색</span><input value={keyword} maxLength={120} onChange={e => setKeyword(e.target.value)} placeholder="기업명·사업·제품 검색" /></label><button className="button quiet" type="submit">검색</button></div><div className="advertiser-contact-filter"><label className="consent"><input className="check" type="checkbox" checked={filters.hideContacted} onChange={e => update({ hideContacted: e.target.checked })} /><span>진행 중 제외</span></label><InfoTip label="진행 중 제외 안내">내 계정의 모든 채널에서 문의·제안·협업이 진행 중인 기업을 숨깁니다.</InfoTip></div>{eligible.length > 1 || (!activeChannel && eligible.length) ? <Select id="advertiser-channel" label="제안 채널" hideLabel inlineLabel="제안 채널" value={activeChannel} placeholder="제안할 채널 선택" onChange={value => guardNavigation(() => setSender(value))} options={channels.filter(c => eligible.includes(c.id)).map(c => ({ value: c.id, label: channelTitle(c) }))} /> : null}</form>
+    {!activeChannel ? <p className="setup-notice">{eligible.length ? "현재 선택한 채널로는 제안할 수 없습니다. 제안할 채널을 직접 선택해 주세요." : channels.some(c => c.status === "CONNECTED") ? <button className="inline-action" onClick={() => onConfigureChannel(channels.find(c => c.status === "CONNECTED")!.id)}>역제안할 채널의 협업 조건 등록</button> : <button className="inline-action" onClick={onConnectChannel}>YouTube 채널 연결</button>}</p> : null}
     {error ? <p className="notice" role="alert">{error} <button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button></p> : null}
     <div className="discovery-list" role="group" aria-label="광고주 목록" aria-busy={!error && (loading || !currentResults)}>{(loading && !companies.length || !currentResults) && !error ? <AdvertiserPlaceholderRows /> : null}{(currentResults ? companies : []).map(company => {
       const website = safeExternalUrl(company.website);
@@ -93,10 +95,14 @@ export function CompanyList({ channels, selectedChannel, csrf, onChanged, onOpen
           {latest ? <a className="button quiet advertiser-video" href={safeExternalUrl(latest.url)!} target="_blank" rel="noopener noreferrer" aria-label={videoLabel} title={videoLabel} onClick={() => directoryExternalOpened("business")}><span>{latest.published_on ? "최근 PPL 사례" : "PPL 사례"}</span><span aria-hidden="true">↗</span></a> : null}
           {latest?.title.trim() ? <span className="advertiser-video-title" title={videoLabel}>{latest.title.trim()}</span> : null}
         </div>
-        <div className="discovery-actions"><button className="button primary" disabled={loading || !!error || !activeChannel || !company.eligible} onClick={() => company.contact_thread ? open(`${company.contact_thread.kind}:${company.contact_thread.id}`) : setPitch(company)}>{company.contact_thread ? "대화 이어가기" : company.eligible ? "역제안" : "확인 중"}</button></div>
+        <div className="discovery-actions"><button className="button primary" disabled={loading || !!error || (!company.contact_thread && (!activeChannel || !company.eligible))} onClick={() => {
+          if (company.contact_thread) { open(`${company.contact_thread.kind}:${company.contact_thread.id}`); return; }
+          const channel = channels.find(c => c.id === activeChannel);
+          if (channel) setPitch({ company, channelId: channel.id, channelName: channelTitle(channel) });
+        }}>{company.contact_thread ? "대화 이어가기" : company.eligible ? creatorProposalAction(company.delivery_available) : "확인 중"}</button></div>
       </article>;
     })}{currentResults && !loading && !error && !companies.length ? <EmptyState title="조건에 맞는 광고주가 없습니다" actions={<button className="button quiet" onClick={() => { setKeyword(""); update({ keyword: "", hideContacted: false }); }}>검색 조건 초기화</button>} /> : null}</div>
     <DiscoveryPagination page={filters.page} total={total} ready={currentResults} loading={loading} onPage={goPage} />
-    {pitch ? <Modal title={`${pitch.name}에 역제안`} onClose={() => guardNavigation(() => setPitch(null))}><ProposalForm side="creator" csrf={csrf} channelId={activeChannel} advertiserId={pitch.id} accountLinked={pitch.account_linked} onChanged={onChanged} onOpenThread={id => { setPitch(null); open(id); }} /></Modal> : null}
+    {pitch ? <Modal title={`${pitch.company.name}에 역제안`} onClose={() => guardNavigation(() => setPitch(null))}><ProposalForm key={`${pitch.company.id}:${pitch.channelId}`} side="creator" csrf={csrf} channelId={pitch.channelId} channelName={pitch.channelName} channelEligible={eligible.includes(pitch.channelId)} advertiserId={pitch.company.id} accountLinked={pitch.company.account_linked} deliveryAvailable={pitch.company.delivery_available} onChanged={onChanged} onOpenThread={id => { setPitch(null); open(id); }} /></Modal> : null}
   </section>;
 }

@@ -403,6 +403,7 @@ class MatchingTests(TestCase):
             {
                 "available": True,
                 "eligible": True,
+                "eligible_for_pitch": True,
                 "listed": True,
                 "registered": True,
                 "discovery_paused_at": None,
