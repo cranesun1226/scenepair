@@ -1,14 +1,17 @@
 import hashlib
 import io
 import json
+import time
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import timedelta
+from importlib import import_module
 from threading import Event
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -356,6 +359,30 @@ class ResearchTests(TestCase):
                 },
             )
             self.assertFalse(form.is_valid())
+
+    def test_old_mfa_session_reviews_and_registers_company_draft_without_stepup(self):
+        self.load(brands=1)
+        row = BrandSuggestion.objects.get(pk=FIRST)
+        browser = Client()
+        force_admin_login(browser, self.operator)
+        store = import_module(settings.SESSION_ENGINE).SessionStore(browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+        store["admin_auth"]["reauth"] = time.time() - settings.ADMIN_REAUTH_SECONDS - 1
+        store.save()
+        url = reverse("admin:advertiser_discovery") + "?candidate=" + str(row.pk)
+        data = {"action": "confirm", "expected_revision": row.revision, "brand": "격리 검수 기업", "kind": "PAID",
+                "new_name": "격리 검수 기업", "new_website": "https://brand.example",
+                "company_verified_source": "https://brand.example/about", "company_verified_excerpt": "격리 테스트 공식 기업 근거",
+                "evidence_excerpt": "격리 테스트 영상 검수 근거", "timestamp_seconds": 0}
+        preview = browser.get(url)
+        self.assertNotContains(preview, "현재 비밀번호")
+        self.assertNotContains(preview, "인증 코드")
+        response = browser.post(url, data)
+        self.assertEqual(response.status_code, 302, response.content)
+        row.refresh_from_db()
+        self.assertEqual(row.status, "CONFIRMED")
+        self.assertEqual(row.company.name, "격리 검수 기업")
+        self.assertEqual(row.company.status, "DRAFT")
+        self.assertTrue(OperationLog.objects.filter(action="브랜드 조사 검수", actor=self.operator).exists())
 
     def test_admin_preview_confirmation_csrf_and_viewer(self):
         client = Client()
