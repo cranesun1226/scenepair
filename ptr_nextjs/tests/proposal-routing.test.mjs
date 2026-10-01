@@ -28,7 +28,7 @@ const hook = registerHooks({
 });
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
-const { UnlinkedCompanyNotice, UnlinkedCompanyBadge, AdvertiserDirectoryNotice } = await import("../src/components/unlinked-company-notice.tsx");
+const { UnlinkedCompanyNotice, AdvertiserDirectoryNotice } = await import("../src/components/unlinked-company-notice.tsx");
 const { ProposalForm } = await import("../src/components/proposal-form.tsx");
 const { LegalSignup } = await import("../src/components/legal-signup.tsx");
 const { RequiredLegalForm, RequiredLegalNotice } = await import("../src/components/legal-required.tsx");
@@ -64,16 +64,12 @@ test("실제 역제안 폼은 운영 접수 동의와 버튼을 표시하고 가
 });
 test.after(() => hook.deregister());
 
-// 목록에 고지를 반복하지 않아도 미연결 상태와 제안 직전의 안내는 유지된다.
-test("카드는 짧은 운영 표지를 쓰고 공통 설명에 접수와 연결 의미를 남긴다", () => {
-  const badge = renderToStaticMarkup(createElement(UnlinkedCompanyBadge, { accountLinked: false }));
-  assert.match(badge, /운영팀 등록/);
-  assert.match(badge, /계정 미연결/);
-  assert.doesNotMatch(badge, /협업 의사|접수·검토/);
+test("목록 공통 안내에 미연결 기업의 협업 의사와 운영 접수 흐름을 남긴다", () => {
   const notice = renderToStaticMarkup(createElement(AdvertiserDirectoryNotice));
+  assert.match(notice, /운영팀 등록 기업도 함께/);
+  assert.match(notice, /가입 계정이 미연결된 기업/);
   assert.match(notice, /현재 협업 의사는 확인되지/);
   assert.match(notice, /Porturun이 접수·검토하고 기업 연결/);
-  for (const accountLinked of [true, undefined]) assert.equal(renderToStaticMarkup(createElement(UnlinkedCompanyBadge, { accountLinked })), "");
 });
 
 test("약관만 갱신된 기존 계정은 연령·선택 동의를 다시 수락하지 않는다", () => {

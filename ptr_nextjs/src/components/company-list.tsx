@@ -9,7 +9,7 @@ import { latestPplVideo, safeExternalUrl } from "@/lib/external-links";
 import { directoryExternalOpened } from "@/lib/directory-analytics";
 import { EmptyState, InfoTip, Modal, Select } from "./ui";
 import { DiscoveryIdentity, DiscoveryPagination, saveDiscoveryPosition, useDiscoveryPosition } from "./discovery-shared";
-import { AdvertiserDirectoryNotice, UnlinkedCompanyBadge } from "./unlinked-company-notice";
+import { AdvertiserDirectoryNotice } from "./unlinked-company-notice";
 import { ProposalForm } from "./proposal-form";
 import { guardNavigation } from "./use-unsaved-changes";
 import { LoadingCount } from "./loading-state";
@@ -85,7 +85,6 @@ export function CompanyList({ channels, selectedChannel, csrf, onChanged, onOpen
       return <article key={company.id} className="discovery-row company-row advertiser-row" data-market-key={company.id}>
         <div className="discovery-row-main">
           <DiscoveryIdentity name={company.name} image={company.logo_url} company />
-          <UnlinkedCompanyBadge accountLinked={company.account_linked} />
           {products && products !== description ? <p className="advertiser-products" title={products}>{products}</p> : null}
           {description ? <p className="discovery-description" title={description}>{description}</p> : null}
         </div>

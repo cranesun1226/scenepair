@@ -138,13 +138,12 @@
 .advertiser-discovery .discovery-row-main { grid-column: 1 / -1; display: grid; grid-template-columns: 56px minmax(0, 1fr); align-content: start; gap: 6px 12px; }
 .advertiser-discovery .discovery-identity { display: contents; }
 .advertiser-discovery .discovery-identity:hover strong { text-decoration: none; }
-.advertiser-discovery .discovery-avatar { grid-column: 1; grid-row: 1 / span 3; align-self: start; width: 56px; height: 56px; flex-basis: 56px; font-size: var(--text-lg); border-radius: var(--radius-lg); }
+.advertiser-discovery .discovery-avatar { grid-column: 1; grid-row: 1 / span 2; align-self: start; width: 56px; height: 56px; flex-basis: 56px; font-size: var(--text-lg); border-radius: var(--radius-lg); }
 .identity-avatar-fallback { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .identity-avatar-fallback small { font-size: 10px; font-weight: 400; color: var(--muted); }
-.advertiser-discovery .discovery-name, .advertiser-products, .advertiser-operations-badge { grid-column: 2; }
+.advertiser-discovery .discovery-name, .advertiser-products { grid-column: 2; }
 .advertiser-discovery .discovery-name strong { font-size: var(--text-lg); }
 .advertiser-products { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.advertiser-operations-badge { width: fit-content; padding: 3px 7px; border-radius: var(--radius-sm); background: var(--neutral-soft); color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
 .advertiser-discovery .discovery-description { grid-column: 1 / -1; margin: 10px 0 0; font-size: var(--text-md); line-height: 1.65; color: var(--body); -webkit-line-clamp: 3; }
 .advertiser-links { grid-column: 1; grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .advertiser-links .button { gap: 5px; min-height: var(--control-height); min-width: 0; max-width: 100%; padding: 9px 12px; font-size: var(--text-sm); border-color: var(--line-strong); }
