@@ -125,6 +125,9 @@ def bundle_bytes(description="유료광고 포함", brands=2, fetched=None, avai
 @override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
 class ResearchTests(TestCase):
     def setUp(self):
+        from compliance.test_factories import advertiser_derivation
+
+        advertiser_derivation(self)
         sync_operator_roles()
         self.operator = get_user_model().objects.create_user(
             username="research-operator", is_staff=True
@@ -427,6 +430,11 @@ class ResearchTests(TestCase):
 
 
 class ConcurrentImportTests(TransactionTestCase):
+    def setUp(self):
+        from compliance.test_factories import advertiser_derivation
+
+        advertiser_derivation(self)
+
     def test_expiration_waiting_for_import_does_not_erase_refreshed_metadata(self):
         if connection.vendor != "postgresql":
             self.skipTest("행 잠금은 PostgreSQL 통합 검사에서 검증합니다.")

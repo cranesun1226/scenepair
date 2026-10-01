@@ -128,8 +128,8 @@ class Command(BaseCommand):
             )
             CompanyAdvertisingEvidence.objects.create(
                 entry=entry,
-                source="YOUTUBE",
-                url="https://www.youtube.com/watch?v=ABCDEFGHIJK",
+                source="OTHER",
+                url="https://example.test/synthetic-qa-campaign",
                 title="QA 제품 사용기",
                 channel_name="QA 광고 채널",
                 published_on=(now - timedelta(days=30)).date(),

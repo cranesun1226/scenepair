@@ -8,6 +8,8 @@ from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
+from compliance.advertiser_policy import advertiser_write
+
 from .constants import PPL_TYPES
 
 
@@ -177,9 +179,20 @@ class CompanyDirectoryEntry(models.Model):
         if self.status == self.Status.PUBLISHED and not self.website:
             raise ValidationError({"website": "공개 기업의 공식 사이트를 등록해 주세요."})
 
+    @advertiser_write()
     def save(self, *args, **kwargs):
         from .directory_validation import company_dedup_key
 
+        if self.status == self.Status.PUBLISHED and not self._state.adding:
+            previous_status = type(self).objects.select_for_update().filter(pk=self.pk).values_list("status", flat=True).first()
+            if previous_status != self.Status.PUBLISHED:
+                from compliance.advertiser_policy import (
+                    api_derived_entry,
+                    require_advertiser_derivation,
+                )
+
+                if api_derived_entry(self):
+                    require_advertiser_derivation()
         self.name = self.name.strip()
         self.dedup_key = company_dedup_key(self.name, self.website)
         if kwargs.get("update_fields") is not None:
@@ -195,6 +208,19 @@ class CompanyDirectoryEntry(models.Model):
 
 
 class CompanyAdvertisingEvidence(models.Model):
+    @advertiser_write()
+    def save(self, *args, **kwargs):
+        from compliance.advertiser_policy import require_evidence_write
+
+        require_evidence_write(self)
+        from compliance.advertiser_policy import remember_youtube_origin, youtube_evidence
+
+        previous = type(self).objects.filter(pk=self.pk).first() if self.pk else None
+        origins = {item.entry_id for item in (self, previous) if item and youtube_evidence(item)}
+        for entry_id in sorted(origins):
+            remember_youtube_origin(entry_id, using=kwargs.get("using") or self._state.db or "default")
+        return super().save(*args, **kwargs)
+
     class Source(models.TextChoices):
         YOUTUBE = "YOUTUBE", "YouTube 영상"
         TRANSPARENCY = "TRANSPARENCY", "광고 투명성 센터"

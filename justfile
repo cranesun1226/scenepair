@@ -118,6 +118,7 @@ check-manage:
     {{ compose }} --profile tools run --rm --no-deps advertiser-check
 
 check-operations:
+    python3 scripts/test-production-routing.py
     {{ compose }} --profile tools build operations-check
     {{ compose }} --profile tools run --rm --no-deps operations-check
 
