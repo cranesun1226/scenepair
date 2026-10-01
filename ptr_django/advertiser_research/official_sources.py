@@ -9,10 +9,15 @@ from datetime import date, timedelta
 from urllib.parse import urlsplit
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import connection, transaction
+from django.db import connection
 from django.db.models import F
 from django.utils import timezone
 
+from compliance.advertiser_policy import (
+    advertiser_write,
+    api_derived_entry,
+    require_advertiser_derivation,
+)
 from matching.directory_services import require_directory_manager
 from matching.directory_validation import normalized_url
 from matching.logos import normalize_logo
@@ -203,7 +208,7 @@ def record(candidate, actor, action, reason, holds):
     return review
 
 
-@transaction.atomic
+@advertiser_write()
 def save_candidate(actor, payload, *, expected_revision, upload=None, reason="공식 자료 수동 접수"):
     require_manager(actor)
     validate_payload(payload)
@@ -213,6 +218,8 @@ def save_candidate(actor, payload, *, expected_revision, upload=None, reason="�
     current = OfficialSourceCandidate.objects.filter(pk=payload["candidate_id"]).first()
     if current and current.company_id:
         CompanyDirectoryEntry.objects.select_for_update().get(pk=current.company_id)
+    if current and current.company_id and api_derived_entry(current.company):
+        require_advertiser_derivation()
     if current is None and not actor.has_perm("advertiser_research.add_officialsourcecandidate"):
         raise PermissionDenied
     candidate, created = OfficialSourceCandidate.objects.select_for_update().get_or_create(
@@ -240,12 +247,14 @@ def save_candidate(actor, payload, *, expected_revision, upload=None, reason="�
     return candidate, True
 
 
-@transaction.atomic
+@advertiser_write()
 def review_candidate(actor, candidate_id, *, expected_revision, approve, reason):
     require_manager(actor)
     if not reason.strip() or len(reason) > 2000:
         raise ValidationError("검수 사유를 2000자 이내로 입력해 주세요.")
     candidate = lock_candidate(candidate_id)
+    if candidate.company_id and api_derived_entry(candidate.company):
+        require_advertiser_derivation()
     if candidate.revision != expected_revision:
         raise ValidationError("후보 상태가 바뀌었습니다. 새로 열어 주세요.")
     holds = hold_reasons(candidate.payload, logo=candidate.logo) + duplicate_holds(candidate.payload, candidate.pk)
@@ -261,12 +270,14 @@ def review_candidate(actor, candidate_id, *, expected_revision, approve, reason)
     return candidate
 
 
-@transaction.atomic
+@advertiser_write()
 def register_draft(actor, candidate_id, *, expected_revision):
     require_manager(actor)
     if not all(actor.has_perm(permission) for permission in ["matching.add_companydirectoryentry", "matching.add_companyadvertisingevidence", "matching.add_companylogocandidate"]):
         raise PermissionDenied
     candidate = lock_candidate(candidate_id)
+    if candidate.company_id and api_derived_entry(candidate.company):
+        require_advertiser_derivation()
     if candidate.revision != expected_revision:
         raise ValidationError("후보가 변경되었습니다. 다시 검수해 주세요.")
     if candidate.company_id and candidate.status == "REGISTERED":
@@ -300,23 +311,8 @@ def validate_official_publication(entry):
     candidate = OfficialSourceCandidate.objects.filter(company=entry).select_related("approved_review").first()
     if not candidate:
         return
-    # Main predates PR146. Until that capability is integrated, mixed origin is
-    # fail-closed. Once present, retain its predicate and purpose approval exactly.
-    try:
-        from compliance.advertiser_policy import api_derived_entry, require_advertiser_derivation
-    except ImportError:
-        from .models import BrandSuggestion
-
-        known_video = any(item.candidate_id or item.source == "YOUTUBE" or
-            any((urlsplit(item.url).hostname or "").lower().rstrip(".") == domain or
-                (urlsplit(item.url).hostname or "").lower().rstrip(".").endswith("." + domain)
-                for domain in ("youtube.com", "youtu.be", "youtube-nocookie.com"))
-            for item in entry.evidence.all())
-        if known_video or BrandSuggestion.objects.filter(company=entry).exclude(status="IGNORED").exists() or entry.operation_logs.filter(action__in=["수집 영상 검수", "브랜드 조사 검수", "YouTube 광고 근거 출처 보존"]).exists():
-            raise ValidationError("혼합 API 출처는 PR146 목적별 승인 관문 통합 전 공개할 수 없습니다.")
-    else:
-        if api_derived_entry(entry):
-            require_advertiser_derivation()
+    if api_derived_entry(entry):
+        require_advertiser_derivation()
     review = candidate.approved_review
     if not review or review.digest != fingerprint(candidate.payload, candidate.logo) or hold_reasons(review.payload, logo=review.logo):
         raise ValidationError("공식 자료 검수 기록을 다시 확인해 주세요.")

@@ -67,6 +67,31 @@ require_purpose_protected() {
     purpose_protected "$1" || { echo '목적별 광고주 관문을 지원하지 않는 슬롯입니다. 일반 배포/rollback 대상으로 사용할 수 없습니다.' >&2; return 1; }
 }
 
+# Both are code contracts, not owner permission or provider approval. A purpose-only
+# predecessor cannot enforce official snapshots, so use the existing restricted
+# recovery boundary until both deployment slots support this floor.
+official_protected() {
+    local slot="$1" name="$DEPLOY_PROJECT-$1-django-1"
+    [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
+    [[ "$(docker exec "$name" python manage.py official_source_check --compatible 2>/dev/null || true)" = official-review-v1 ]]
+}
+
+protected_slot() {
+    purpose_protected "$1" && official_protected "$1" && require_official_schema "$1"
+}
+
+require_protected_slot() {
+    require_purpose_protected "$1" || return 1
+    official_protected "$1" || { echo '공식 자료 검수 관문을 지원하지 않는 슬롯입니다. 일반 배포/rollback 대상으로 사용할 수 없습니다.' >&2; return 1; }
+    require_official_schema "$1" || return 1
+}
+
+require_official_schema() {
+    local slot="$1" name="$DEPLOY_PROJECT-$1-django-1"
+    [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
+    [[ "$(docker exec "$name" python manage.py official_source_check --schema-compatible 2>/dev/null || true)" = official-review-schema-v1 ]] || { echo '공식 검수 스키마를 확인할 수 없습니다.' >&2; return 1; }
+}
+
 publish_route() {
     local route="$1" mode="$2" services
     [[ "$mode" != read-only ]] || mode=restricted
@@ -88,7 +113,7 @@ write_route() {
     if [[ "$mode" = protected ]]; then
         local slot="${upstream#gateway-}"
         [[ "$upstream" != gateway ]] || slot=legacy
-        require_purpose_protected "$slot" || return 1
+        require_protected_slot "$slot" || return 1
         route=$(printf 'reverse_proxy %s:8080\n' "$upstream") || return 1
     else
         local slot="${upstream#gateway-}" name admin_path
@@ -204,6 +229,7 @@ bootstrap_read_only() {
     write_route "$old_upstream" restricted || return 1
     reload_caddy || return 1
     stop_old_workers || return 1
+    stop_slot_workers "$new_slot" || return 1
     drain_slot_http "$old_slot" || return 1
     echo '첫 관문 전환: 기존 슬롯은 제한 복구 상태입니다. Admin/일반 HTTP 쓰기와 모든 worker가 중지됩니다.' >&2
 }
@@ -311,7 +337,7 @@ verify_release() {
     local slot="$1" tag="$2" service name image candidate backup_found=0
     [[ "$slot" = blue || "$slot" = green ]] || { echo '검증할 활성 슬롯이 없습니다.' >&2; return 1; }
     [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || { echo '릴리스 태그가 전체 SHA가 아닙니다.' >&2; return 1; }
-    require_purpose_protected "$slot"
+    require_protected_slot "$slot"
     [[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = protected ]]
     "${base[@]}" ps --status running --services | grep -qx caddy
     "${base[@]}" ps --status running --services | grep -qx postgres
@@ -366,9 +392,21 @@ new_worker_name() {
 start_research_collector() {
     local slot="$1" enabled name="$DEPLOY_PROJECT-$1-advertiser-collector-1"
     enabled=$(docker exec "$DEPLOY_PROJECT-$slot-django-1" python manage.py advertiser_collection_check --enabled 2>/dev/null || true)
-    require_purpose_protected "$slot" || return 1
+    require_protected_slot "$slot" || return 1
     if [[ "$enabled" != enabled || "$(docker exec "$DEPLOY_PROJECT-$slot-django-1" python manage.py advertiser_collection_check --policy 2>/dev/null || true)" != 2 ]]; then
         stop_container_if_present "$name" || return 1
+        # Retire only this stopped stale container; the shared research volume stays.
+        # Otherwise an OFF collector from a previous image would poison the baseline.
+        if container_present "$name"; then
+            local image
+            image=$(docker inspect -f '{{.Config.Image}}' "$name") || return 1
+            if [[ "$image" != "porturun-advertiser:$RELEASE_TAG" ]]; then
+                docker rm "$name" >/dev/null || return 1
+            fi
+        else
+            local status=$?
+            [[ "$status" = 1 ]] || return 1
+        fi
         return
     fi
     select_slot "$slot"
@@ -391,7 +429,9 @@ stop_old_workers() {
 }
 
 restore_old_workers() {
-    require_purpose_protected "$old_slot" || return 1
+    require_protected_slot "$old_slot" || return 1
+    require_compatible_slot "$old_slot" || return 1
+    require_collector_image "$old_slot" || return 1
     local service name
     for service in youtube-worker matching-worker advertiser-collector; do
         name=$(old_worker_name "$service")
@@ -412,7 +452,7 @@ rollback_on_error() {
             exit "$result"
         fi
         local recovery_mode=protected
-        if [[ "${old_route_mode:-unknown}" != protected ]] || ! purpose_protected "$old_slot"; then
+        if [[ "${old_route_mode:-unknown}" != protected ]] || ! protected_slot "$old_slot"; then
             recovery_mode=restricted
             stop_slot_workers "$old_slot" || { fail_closed_recovery || true; exit "$result"; }
             stop_slot_workers "$new_slot" || { fail_closed_recovery || true; exit "$result"; }
@@ -462,25 +502,39 @@ require_compatible_slot() {
     done
 }
 
+require_collector_image() {
+    local slot="$1" name="$DEPLOY_PROJECT-$1-advertiser-collector-1" image tag status
+    if container_present "$name"; then
+        image=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1") || return 1
+        tag="${image#porturun-django:}"
+        [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || return 1
+        [[ "$(docker inspect -f '{{.Config.Image}}' "$name")" = "porturun-advertiser:$tag" ]] || { echo '수집기 이미지가 보호 backend SHA와 다릅니다.' >&2; return 1; }
+    else
+        status=$?
+        [[ "$status" = 1 ]] || return 1
+    fi
+}
+
 purpose_baseline() {
     local slot image tag
     [[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = protected ]] || { echo '읽기 전용/점검 복구는 보호된 baseline 완료가 아닙니다.' >&2; return 1; }
     for slot in blue green; do
         require_compatible_slot "$slot" || return 1
-        require_purpose_protected "$slot" || return 1
+        require_protected_slot "$slot" || return 1
+        require_collector_image "$slot" || return 1
         docker exec "$DEPLOY_PROJECT-$slot-gateway-1" wget -q -O /dev/null http://127.0.0.1:8080/api/health/ || return 1
         image=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1") || return 1
         tag="${image#porturun-django:}"
         [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || return 1
-        echo "보호 baseline: $slot $tag advertiser-purpose-guard-v1"
+        echo "보호 baseline: $slot $tag advertiser-purpose-guard-v1 official-review-v1 official-review-schema-v1"
     done
 }
 
 contract_preflight() {
     require_compatible_slot blue || return 1
     require_compatible_slot green || return 1
-    require_purpose_protected blue || return 1
-    require_purpose_protected green || return 1
+    require_protected_slot blue || return 1
+    require_protected_slot green || return 1
     local service
     for service in django youtube-worker matching-worker; do
         if container_present "$DEPLOY_PROJECT-$service-1"; then
@@ -516,12 +570,12 @@ deploy() {
     [[ "$old_slot" = legacy || "$old_slot" = blue || "$old_slot" = green ]] || { echo '활성 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
     old_upstream=gateway
     [[ "$old_slot" = legacy ]] || old_upstream="gateway-$old_slot"
-    if ! purpose_protected "$old_slot"; then
+    if ! protected_slot "$old_slot"; then
         local old_app="$DEPLOY_PROJECT-$old_slot-django-1"
         [[ "$old_slot" != legacy ]] || old_app="$DEPLOY_PROJECT-django-1"
         if container_present "$old_app"; then
             if [[ "$bootstrap" != --bootstrap-restricted ]]; then
-                echo '기존 슬롯에 목적별 관문이 없습니다. 첫 전환의 제한 복구를 승인한 경우에만 deploy transition --bootstrap-restricted를 사용하세요.' >&2
+                echo '기존 슬롯에 목적별/공식 검수 관문이 모두 있지 않습니다. 첫 전환의 제한 복구를 승인한 경우에만 deploy transition --bootstrap-restricted를 사용하세요.' >&2
                 return 1
             fi
         else
@@ -539,13 +593,15 @@ deploy() {
     "${release[@]}" run --rm --no-deps gateway nginx -t
     "${release[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_collection_check --purpose-guard | grep -qx advertiser-purpose-guard-v1
+    "${release[@]}" run --rm --no-deps django python manage.py official_source_check --compatible | grep -qx official-review-v1
     backup
     old_workers_stopped=0
     legacy_app_stopped=0
-    if ! purpose_protected "$old_slot"; then bootstrap_read_only; fi
+    if ! protected_slot "$old_slot"; then bootstrap_read_only; fi
     quiesce_legacy_writer
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --check-legacy-empty
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --migrate-stage "$stage" --check-legacy-empty
+    "${release[@]}" run --rm --no-deps django python manage.py official_source_check --schema-compatible | grep -qx official-review-schema-v1
     "${release[@]}" run --rm --no-deps django python manage.py business_readiness_check --gate-if-live --record-advertising
     "${release[@]}" up -d --wait --wait-timeout 180 django next gateway
     "${release[@]}" exec -T gateway wget -q -O - http://127.0.0.1:8080/api/health/ | python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status":"ok"}'
@@ -592,7 +648,10 @@ rollback() {
     [[ "$new_slot" = legacy || "$new_slot" = blue || "$new_slot" = green ]] || { echo '이전 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
     # 관리자 MFA·권한 보호 이전의 코드는 주소·세션 경계도 되돌리므로 차단한다.
     [[ "$new_slot" = blue || "$new_slot" = green ]] || { echo '관리자 보안 이전 legacy 슬롯으로 rollback할 수 없습니다.' >&2; exit 1; }
-    if [[ "$recovery" != --restricted ]]; then require_purpose_protected "$new_slot"; fi
+    if [[ "$recovery" != --restricted ]]; then
+        require_protected_slot "$new_slot"
+        require_collector_image "$new_slot"
+    fi
     docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py admin_security_check --compatible | grep -qx admin-security-v1
     # 새로운 제안이 생긴 뒤 구 캠페인 코드로 복귀하지 않는다.
     local db_stage
@@ -660,9 +719,9 @@ case "${1:-help}" in
     backup) "${base[@]}" up -d --wait postgres; backup ;;
     check) "${base[@]}" config --quiet; select_slot blue; "${release[@]}" config --quiet ;;
     status) "${base[@]}" ps; slot=$(active_slot); if [[ "$slot" = blue || "$slot" = green ]]; then select_slot "$slot"; "${release[@]}" --profile workers ps; fi ;;
-    purpose-baseline) purpose_baseline ;;
+    purpose-baseline|official-baseline) purpose_baseline ;;
     verify) slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 슬롯이 없습니다.' >&2; exit 1; }; tag=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1"); tag="${tag#porturun-django:}"; verify_release "$slot" "$tag"; host_values=$("${base[@]}" config --format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["services"]["caddy"]["environment"]; print("\t".join((e["SITE_HOST"], e["INFLUENCER_HOST"], e["ADVERTISER_HOST"])))'); IFS=$'\t' read -r site_host influencer_host advertiser_host <<< "$host_values"; RELEASE_TAG="$tag" public_check ;;
     logs) shift; if [[ "${1:-}" = caddy || "${1:-}" = postgres ]]; then "${base[@]}" logs --tail=100 "$@"; else slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" --profile workers logs --tail=100 "$@"; fi ;;
     manage) shift; slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" exec django python manage.py "$@" ;;
-    *) echo '사용법: scripts/production {expand|deploy [transition|contract] [--bootstrap-restricted]|rollback [--restricted]|purpose-baseline|backup|check|status|verify|logs [서비스]|manage 명령}' >&2; exit 1 ;;
+    *) echo '사용법: scripts/production {expand|deploy [transition|contract] [--bootstrap-restricted]|rollback [--restricted]|purpose-baseline|official-baseline|backup|check|status|verify|logs [서비스]|manage 명령}' >&2; exit 1 ;;
 esac

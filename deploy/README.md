@@ -364,6 +364,44 @@ baseline으로 확보한 뒤 후속 릴리스를 전환하면 서로 다른 보�
 검토한 병합 main을 정방향으로 다시 배포하고 verify가 성공할 때까지 제한된다. 점검 설치 실패로
 Caddy/backend가 중지됐다면 운영자가 경로·컨테이너 상태를 확인해 점검 경로를 복원한 뒤 전진한다.
 
+### 공식 출처 검수 보호 기준 추가
+
+PR146의 목적별 보호 baseline `9dbcb7df7a0c2c30fd734a3a37a7a7d66286dab2`에는
+공식 출처 승인 스냅샷 검증이 없다. 위의 제한 복구 구현을 재사용하되 보호된 슬롯은 이제
+`advertiser-purpose-guard-v1`과 `official-review-v1` 코드 계약, `official-review-schema-v1`
+확장 스키마를 모두 지원해야 한다. 수집 비활성·YouTube 승인 OFF에서도 이 기준은 생략하지 않는다.
+`official_source_check --compatible`은 마이그레이션 전 코드 계약이고,
+`--schema-compatible`은 `advertiser_research.0004` 이력 및 두 검수 테이블/컬럼을 읽기 전용 검사한다.
+어느 표식도 제공자·권리자 승인 또는 후보 공개 허가를 뜻하지 않는다.
+
+배포·정상 rollback·protected 경로·worker 재개·verify·contract 검사는 같은 기준을 사용한다.
+현재 목적별 관문만 있는 슬롯에서의 첫 배포는 기본 명령으로 build/worker 중지 전에 거부한다.
+부모가 제한 전환을 승인한 출시에서만 `deploy transition --bootstrap-restricted`를 실행한다.
+제한 경로 설치 뒤 **양쪽 슬롯의 모든 worker** 중지를 확인하고 기존 HTTP를 drain/restart한 뒤
+마이그레이션한다. 실패 시 capability 또는 스키마가 부족한 이전 슬롯의 쓰기를 재개하지 않는다.
+PR146의 인증된 계정 callback 예외·503/연결 차단·worker 중지 실패 처리도 그대로 유지한다.
+
+첫 성공 뒤에도 목적별 관문만 있는 이전 슬롯으로 정상 rollback할 수 없다.
+동일하게 검토된 병합 main을 `deploy transition`으로 다시 준비해 두 슬롯을 확보하고
+`scripts/production official-baseline`으로 protected 경로, 실제 두 backend의 코드/스키마,
+전체 SHA와 worker 이미지 일치, gateway 건강 상태를 확인한다. 존재하는 수집기 컨테이너도
+backend SHA의 별도 수집기 이미지와 일치해야 한다. 비활성 수집기의 중지된 구 이미지
+컨테이너는 새 슬롯 배포에서만 퇴역하며 공유 연구 볼륨은 보존한다. 실패 복귀의 worker
+재개도 backend/worker 이미지 일치를 먼저 검사한다.
+기존 `purpose-baseline`도 같은 강화된 검사를 실행한다. 이전 슬롯이 부족하면 부모가
+명시적으로 선택한 `rollback --restricted`만 가능하며, 일반 기능/검수/worker는 복원되지 않는다.
+
+검수 후보에 연결된 혼합 API 출처의 갱신·승인·초안 인계는 기업 잠금 후 PR146 목적별 관문을
+호출하고 `advertiser_write()`로 commit 시 승인 철회까지 검사한다. 순수 공식 경로에는 API
+승인이 필요하지 않는다. 실제 후보는 보류 자료로 유지하며 후보별 검수와 부모 출시 조율 전
+운영 등록·로고 적용·공개하지 않는다.
+
+격리 스모크는 원본 `a22ac8c`(목적 관문 없음)와 `9dbcb7df`(목적 관문만 지원)를 각각 실제
+backend/worker 이미지로 검사한다. 원본 코드 지문·첫 전환 거부·일반 rollback 거부·명시적
+제한 복구·TLS 실패 후 제한 유지와 worker 미재개·두 슬롯 공식 baseline을 확인한다.
+API/수집 OFF인 별도 합성 공식 검수 시나리오도 검사하며 실제 후보 또는 권리자 승인으로
+계산하지 않는다. 이 작업은 운영 배포를 자동 승인하지 않는다.
+
 진행 중인 creator OAuth의 정확한 GET callback은 전달하며 기존 검증은 우회하지 않는다.
 만료·소비된 state/code가 재사용 가능한 것은 아니다. 새 로그인/연결 시작은 제한되며,
 Google callback이 저장한 PendingConnection의 최종 연결 POST도 보호 릴리스 복귀까지 제한된다. drain 이전에 전달된 요청의 일부 처리는

@@ -19,8 +19,10 @@
 python manage.py official_source_pilot ../docs/research/official-source-pilot-2026-10-01.jsonl
 # 명시적으로 검증한 운영 관리자만 HELD 후보를 접수한다. 승인/인계/공개 안 함.
 python manage.py official_source_pilot <jsonl> --import-held --actor-id <운영관리자ID>
-# 배포 이미지 코드의 지원 여부만 증명한다. 운영 허가·rollback 보호를 의미하지 않는다.
+# 마이그레이션 전 코드 계약. 운영/권리자 승인이 아니다.
 python manage.py official_source_check --compatible
+# 확장 이력과 검수 테이블/컬럼의 읽기 전용 확인
+python manage.py official_source_check --schema-compatible
 ```
 
 최대 10개/500KB 입력만 처리한다. 같은 UUID와 지문 재실행은 새 revision/감사 기록을 쓰지 않는다. 다른 내용으로 기존 UUID를 덮는 batch는 거부하며 Admin의 관찰한 revision으로만 수정한다. 전체 import는 atomic이다. 파일은 이번 경로에서 네트워크로 가져오지 않으며 접근 차단·정책 제한·로그인 요청이 있으면 해당 자료를 보류한다.
@@ -29,7 +31,9 @@ Admin의 **공식 자료 광고주 후보**에서 JSON과 원본 출처 로고 �
 
 `REVIEWED`는 기존 경로와 같은 **사용 범위 검토 기록**이며 권리자 허락·라이선스 확보를 의미하지 않는다. 운영자의 기업 식별용 표시 결정, 미확인 허락, 발견한 제한, 원형 유지 범위를 사실대로 남긴다. 기존 듀릭서/하트퍼센트 준비 기록도 허락 미확인과 하트퍼센트 제22조 제한을 보존했다. 그 두 브랜드에 대한 이전 결정은 새 브랜드에 대한 승낙이 아니며, 새 명시 금지를 해소했다고 적을 수 없다. 이 경로는 새로운 5분 추가 인증을 도입하지 않고 기존 MFA 로그인·권한·CSRF·감사 흐름을 재사용한다. 현재 main의 로고 적용은 전용 서명 확인 페이지와 로그인 세션 검증을 사용하여 generic danger 추가 인증 분기를 타지 않는다. 공개 처리도 기존 전용 확인 흐름을 그대로 사용한다.
 
-## 10개 신규 묶음 결과
+## 초기 10개 신규 묶음 결과
+
+아래는 변경 없이 보존한 최초 조사 스냅샷이다. 이후 로컬 보완 조사에서 9개 국내/사이트 운영사와 8개 정확한 게시일, 기아 원본 로고 픽셀을 확인했지만 운영 접수·등록·공개하지 않았다. 추가 인프런·채널톡·모트모트 3개는 별도 로컬 비교군이며 기존 10개의 DB 상태/전환율에 합산하지 않는다. 현재 10+3은 모두 HELD다. 일반 협업 안내·과거 캠페인·로컬 정규화 성공을 현재 PPL 수요·가입·권리자 승인으로 표시하지 않는다.
 
 모든 링크는 이번 조사에서 공식 페이지를 직접 열어 확인했다. 기존 API 후보/영상/Sheets에서 가져오지 않았다. 아래는 발견된 캠페인 근거이며 Porturun 가입이나 현재 모집 확인이 아니다. 로고 파일은 내려받거나 생성하지 않았다. 따라서 **10개 모두 HELD, 내용 승인 0, 운영 인계/공개 0**이다.
 
@@ -58,12 +62,10 @@ Admin의 **공식 자료 광고주 후보**에서 JSON과 원본 출처 로고 �
 
 ## 출시·rollback 차단 조건
 
-이 PR의 base는 운영 main `fa848e7118ee6f23d952b1552d6650f87effddc6`이다. PR146은 별도이며 목적별 승인·출처 보존·commit 경계 보호를 약화하지 않는다. PR146 통합 코드가 있으면 해당 `api_derived_entry`와 `require_advertiser_derivation`을 그대로 호출한다. 없으면 공식 후보에 알려진 YouTube/API 출처가 섞인 공개는 거부한다. 영상 URL/후보 연결/브랜드 조사 기록을 공식 원문으로 다시 표시하지 않는다. 신규 공식 기업의 영상 근거 삭제에도 원문 없는 정적 출처 감사 표식을 보존한다.
+PR146 보호 main `9dbcb7df7a0c2c30fd734a3a37a7a7d66286dab2`를 정상 통합하며 목적별 승인·출처 보존·commit 경계를 재사용한다. `api_derived_entry`와 `require_advertiser_derivation`을 그대로 호출한다. 연결된 혼합 후보의 갱신·승인·초안 인계도 기업 잠금 후 목적 관문을 거치며 `advertiser_write()`가 commit 시 철회를 검사한다. 영상 URL/후보 연결/브랜드 조사 기록을 공식 원문으로 다시 표시하지 않으며 원문 없는 정적 출처 표식도 유지한다.
 
-**확장 테이블 호환은 공개 정책 호환이 아니다.** `official-review-v1` 표식은 새 검사 코드가 있다는 정보만 제공한다. `fa848e7` 및 official-review를 모르는 PR146 슬롯은 이 새 snapshot 관문을 강제하지 못한다. 운영 후보 접수·인계·공개 전에 부모가 PR146 출시와 함께 실제 양 슬롯의 official-review 지원, 혼합 출처의 두 관문, 구버전 정상 rollback 거부 및 제한 복구의 쓰기/worker freeze를 검증하고 enforce해야 한다. 이 운영 capability floor 연동은 이 draft의 남은 출시 blocker이며 현재 배포 스크립트가 이를 이미 enforce한다고 주장하지 않는다. 첫 배포 승인이나 YouTube provider approval을 이번 조사 결과로 대신하지 않는다.
+**확장 테이블 호환은 공개 정책 호환이 아니다.** 배포 스크립트는 이제 purpose 코드·official 코드·official 확장 스키마를 모두 지원하는 슬롯만 protected 경로/일반 rollback/worker 복원/verify/contract 대상으로 허용한다. `official_source_check --compatible`은 코드 계약이고 `--schema-compatible`은 마이그레이션 이력과 실제 두 테이블/컬럼 검사다. 이 표식은 권리자·제공자 승인이나 후보 공개 승인이 아니다.
 
-0038 expansion에만 의존하는 새 migration은 expansion에서0039/0040을 당겨 적용하지 않는다. transition에서0043 및 공식 테이블이 준비되고0040은 미적용이며, 이후 contract0044도 정방향으로 확인한다. 역마이그레이션은 하지 않는다.
+목적 관문만 있는 현재9db에서 최초 전환은 기본 deploy로 build 전에 거부된다. 부모가 제한 전환을 승인한 경우에만 기존 `--bootstrap-restricted` 경로로 양쪽 worker 중지·기존 HTTP drain을 거친다. 첫 성공 뒤에도 목적 관문만 있는 이전 슬롯으로 일반 rollback할 수 없으며, 새 보호 main을 두 슬롯에 준비해 `official-baseline`(`purpose-baseline`도 같은 검사)을 통과해야 한다. 실패 복귀도 backend/worker/존재하는 수집기 이미지 SHA가 맞아야 재개한다. 부족한 슬롯은 명시적 제한 복구로만 사용한다. 세부 절차와 인증 callback 예외는 [운영 보호 기준](../deploy/README.md#공식-출처-검수-보호-기준-추가)을 따른다.
 
-## 화면 검사·증거 전달
-
-신규 격리 QA 화면만 로컬 `output/playwright` 원본 PNG/JPEG에 저장하고 구현자와 독립 검토자가 직접 픽셀을 연다. 자동 E2E는 격리 브라우저, 직접 UX는 기존 Google 로그인 Chrome 프로필을 사용한다. 실제 후보는 HELD만 접수하며 공개 흐름은 명확히 이름을 붙인 합성 QA 브랜드로 확인한다. 부모 Library의 materialization403을 복사·재업로드·대체 URL로 우회하지 않는다. 사진·실제 브랜드 로고는 QA 증거에 새로 materialize하지 않는다. 실제 외부 후보 권리·픽셀 검수는 현재 미완료다.
+실제 병합 main 배포·양 슬롯 baseline·후보별 검수·로고 적용/공개는 부모의 출시 조율 사항이다. 격리 스모크/합성 승인/원본 이미지 연구가 운영 허가를 대신하지 않는다.

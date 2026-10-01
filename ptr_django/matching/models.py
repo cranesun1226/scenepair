@@ -263,10 +263,6 @@ class CompanyAdvertisingEvidence(models.Model):
         if self.checked_on and self.checked_on > timezone.localdate():
             raise ValidationError({"checked_on": "미래 날짜를 확인일로 입력할 수 없습니다."})
 
-    @transaction.atomic
-    def save(self, *args, **kwargs):
-        return super().save(*args, **kwargs)
-
     def __str__(self):
         return f"{self.get_source_display()} · {self.checked_on}"
 
