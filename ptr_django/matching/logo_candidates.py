@@ -112,6 +112,9 @@ def transition_logo_candidates(actor, queryset, action, *, expected_snapshot=Non
                 CompanyDirectoryLogo.objects.select_for_update().filter(entry_id=candidate.entry_id).first()
                 require_application_deadline(confirmation_issued)
             CompanyDirectoryLogo.objects.update_or_create(entry_id=candidate.entry_id, defaults={"content": content, "version": version})
+            if confirmation_issued is not None:
+                # 행이 없던 경우 생성/충돌 대기도 확인한다. 만료하면 임시 쓰기까지 함께 롤백한다.
+                require_application_deadline(confirmation_issued)
             candidate.status = CompanyLogoCandidate.Status.APPLIED
             candidate.applied_at, candidate.applied_version = timezone.now(), version
         else:

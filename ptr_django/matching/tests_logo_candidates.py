@@ -567,6 +567,39 @@ class LogoCandidateTests(TestCase):
         self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
         self.assertFalse(OperationLog.objects.filter(action="검수 로고 적용").exists())
 
+    def test_absent_logo_insert_crossing_deadline_rolls_back_tentative_write(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        issued = int(time.time())
+        with patch("time.time", return_value=issued):
+            data = self.application(candidate)
+        clock = [issued + settings.ADMIN_REAUTH_SECONDS - 0.1]
+        original_write = CompanyDirectoryLogo.objects.update_or_create
+        writes = []
+
+        def insert_then_delay(*args, **kwargs):
+            self.assertFalse(CompanyDirectoryLogo.objects.exists())
+            result = original_write(*args, **kwargs)
+            self.assertTrue(result[1])
+            self.assertTrue(CompanyDirectoryLogo.objects.exists())
+            writes.append(result[0].pk)
+            clock[0] = issued + settings.ADMIN_REAUTH_SECONDS + 0.4
+            return result
+
+        with patch("time.time", side_effect=lambda: clock[0]):
+            self.age_auth(seconds=10)
+            with patch.object(CompanyDirectoryLogo.objects, "update_or_create", side_effect=insert_then_delay):
+                response = self.admin.post(self.apply_url, data)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(len(writes), 1)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.status, "APPROVED")
+        self.assertIsNone(candidate.applied_at)
+        self.assertIsNone(candidate.applied_version)
+        self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
+        self.assertFalse(OperationLog.objects.filter(action="검수 로고 적용").exists())
+
     def test_logo_endpoint_requires_post_and_csrf(self):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
@@ -624,6 +657,91 @@ class LogoCandidateTests(TestCase):
 
 
 class LogoApplicationConcurrencyTests(TransactionTestCase):
+    def test_absent_logo_postgres_insert_wait_crossing_deadline_rolls_back(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        from django.db import close_old_connections, connection
+
+        if connection.vendor != "postgresql":
+            self.skipTest("실제 INSERT 잠금 대기는 PostgreSQL에서 검증한다.")
+        manager = get_user_model().objects.create_superuser("insert-wait-logo-manager", "", "synthetic-password")
+        entry = CompanyDirectoryEntry.objects.create(name="생성 대기 기업", website="https://brand.example.test")
+        candidate = CompanyLogoCandidate.objects.create(
+            entry=entry, content=normalize_logo(LogoCandidateTests.image(self)),
+            source_url="https://brand.example.test/logo.png", source_page_url=entry.website,
+            created_by=manager, rights_status="REVIEWED", rights_basis="테스트 검수 근거",
+        )
+        transition_logo_candidates(manager, CompanyLogoCandidate.objects.filter(pk=candidate.pk), "approve")
+        browser = Client()
+        force_admin_login(browser, manager)
+        issued = int(time.time())
+        with patch("time.time", return_value=issued):
+            response = browser.post(reverse("admin:matching_companylogocandidate_changelist"), {"action": "apply_candidates", "_selected_action": str(candidate.pk)})
+        data = {"action": "apply_candidates", "confirm_action": "apply_candidates", "_selected_action": str(candidate.pk), "operation_reason": "support", "application_token": response.context["application_token"]}
+        store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+        marker = store["admin_auth"]
+        marker["reauth"] = issued + settings.ADMIN_REAUTH_SECONDS - 10
+        store["admin_auth"] = marker
+        store.save()
+        clock = [issued + settings.ADMIN_REAUTH_SECONDS - 0.1]
+        worker_ready = Event()
+        worker_pid = []
+        lock_key = 327497201
+
+        def submit():
+            close_old_connections()
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT pg_backend_pid()")
+                    worker_pid.append(cursor.fetchone()[0])
+                worker_ready.set()
+                client = Client()
+                client.cookies = browser.cookies.copy()
+                return client.post(reverse("admin:matching_companylogocandidate_apply_confirm"), data).status_code
+            finally:
+                close_old_connections()
+
+        # 테스트 DB의 BEFORE INSERT 훅으로 사전 기한 검사 후 실제 DB 대기를 만든다.
+        with connection.cursor() as cursor:
+            cursor.execute("""CREATE FUNCTION test_logo_insert_wait() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN PERFORM pg_advisory_xact_lock(327497201); RETURN NEW; END; $$""")
+            cursor.execute("CREATE TRIGGER test_logo_insert_wait BEFORE INSERT ON matching_companydirectorylogo FOR EACH ROW EXECUTE FUNCTION test_logo_insert_wait()")
+            cursor.execute("SELECT pg_advisory_lock(%s)", [lock_key])
+        waited = False
+        try:
+            with patch("time.time", side_effect=lambda: clock[0]), ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(submit)
+                try:
+                    self.assertTrue(worker_ready.wait(timeout=5))
+                    wait_until = time.monotonic() + 5
+                    while time.monotonic() < wait_until:
+                        with connection.cursor() as cursor:
+                            cursor.execute("SELECT wait_event_type, wait_event FROM pg_stat_activity WHERE pid = %s", [worker_pid[0]])
+                            waited = cursor.fetchone() == ("Lock", "advisory")
+                        if waited:
+                            break
+                        time.sleep(0.01)
+                    self.assertFalse(CompanyDirectoryLogo.objects.exists())
+                    clock[0] = issued + settings.ADMIN_REAUTH_SECONDS + 0.4
+                finally:
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT pg_advisory_unlock(%s)", [lock_key])
+                result = future.result(timeout=10)
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute("DROP TRIGGER test_logo_insert_wait ON matching_companydirectorylogo")
+                cursor.execute("DROP FUNCTION test_logo_insert_wait()")
+        self.assertTrue(waited, "INSERT 안에서 실제 PostgreSQL 잠금 대기를 관찰해야 한다.")
+        self.assertEqual(result, 403)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.status, "APPROVED")
+        self.assertIsNone(candidate.applied_at)
+        self.assertIsNone(candidate.applied_version)
+        self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
+        self.assertFalse(OperationLog.objects.filter(action="검수 로고 적용").exists())
+
     def test_simultaneous_final_posts_apply_and_audit_exactly_once(self):
         self.concurrent_application(stale=False)
 
