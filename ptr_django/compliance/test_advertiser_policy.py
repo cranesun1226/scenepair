@@ -236,6 +236,42 @@ class AdvertiserPolicyTests(TestCase):
                 entry.refresh_from_db()
                 self.assertEqual(entry.status, "DRAFT")
 
+    def test_normal_audit_expiry_preserves_only_non_content_origin_for_extant_entry(self):
+        from matching.models import OperationLog
+        from matching.services import housekeeping
+
+        from .advertiser_policy import YOUTUBE_ORIGIN_ACTION, api_derived_entry
+
+        entry = CompanyDirectoryEntry.objects.create(name="오래된 직접 근거", website="https://expiry.example.test")
+        CompanyAdvertisingEvidence.objects.bulk_create([
+            CompanyAdvertisingEvidence(entry=entry, source="YOUTUBE", url=self.candidate.url),
+        ])
+        CompanyAdvertisingEvidence.objects.filter(entry=entry).delete()
+        marker = OperationLog.objects.get(directory_entry=entry)
+        personal = OperationLog.objects.create(
+            directory_entry=entry, actor=self.operator, action=YOUTUBE_ORIGIN_ACTION, reason="일반 감사 사유",
+        )
+        ordinary = OperationLog.objects.create(directory_entry=entry, actor=self.operator, action="광고주 기업 수정")
+        detached = OperationLog.objects.create(action=YOUTUBE_ORIGIN_ACTION)
+        OperationLog.objects.filter(pk__in=[marker.pk, personal.pk, ordinary.pk, detached.pk]).update(
+            created_at=timezone.now() - timedelta(days=365 * 3 + 1),
+        )
+        entry.linked_business = BusinessAccount.objects.create(
+            user=self.viewer, name=entry.name, website=entry.website, status="REVIEW_APPROVED",
+        )
+        entry.save()
+        housekeeping()
+        self.assertEqual(list(OperationLog.objects.filter(pk__in=[marker.pk, personal.pk, ordinary.pk, detached.pk])
+                              .values_list("pk", flat=True)), [marker.pk])
+        self.assertTrue(api_derived_entry(entry))
+        self.assertFalse(BrandSuggestion.objects.filter(company=entry).exists())
+        self.assertFalse(entry.evidence.exists())
+        with self.assertRaises(ValidationError):
+            transition_entries(self.operator, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
+        entry.status = "PUBLISHED"
+        with self.assertRaises(ValidationError):
+            entry.save()
+
     def test_existing_seven_and_independent_company_facts_are_preserved(self):
         query = CompanyDirectoryEntry.objects.filter(pk__in=self.historical)
         self.assertEqual(transition_entries(self.operator, query, "publish"), 0)

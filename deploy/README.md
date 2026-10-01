@@ -222,7 +222,7 @@ API의 `Server-Timing`은 전체 처리(`app`), DB 실행(`db`), JSON 직렬화(
 
 격리 검사 후 병합된 main의 전체 SHA로 배포한다. 설정과 공식 API 승인 범위를 확인한 뒤 기능을 true로 설정하고 같은 배포 절차를 실행한다.
 배포 스크립트는 이전 수집기를 중지한 후 새 슬롯의 전용 이미지와 내부 API 인증을 확인하고 시작한다.
-일반 rollback은 복귀 슬롯의 `advertiser-purpose-guard-v1` 지원을 먼저 검사한다. 수집기의 enabled/PPL 버전 2만으로 목적별 관문을 보장하지 않는다. 관문 없는 구버전은 일반 rollback에서 거부하며 아래의 명시적 읽기 전용 복구만 가능하다.
+일반 rollback은 복귀 슬롯의 `advertiser-purpose-guard-v1` 지원을 먼저 검사한다. 수집기의 enabled/PPL 버전 2만으로 목적별 관문을 보장하지 않는다. 관문 없는 구버전은 일반 rollback에서 거부하며 아래의 명시적 제한 복구만 가능하다.
 공유 이름의 `${DEPLOY_PROJECT}-advertiser-research` 볼륨은 슬롯 교체·rollback 중 삭제하지 않는다.
 `ADVERTISER_RESEARCH_ENABLED=False`로 다시 배포하면 새 수집을 끄고 기존 후보·검수 결과는 보존한다.
 
@@ -302,27 +302,32 @@ PR144의 검토 묶음 기능은 포함하지 않으며, 나중에 통합할 때
 새 이미지의 사전 검사, 실제 슬롯의 경로 전환/검증, 일반 rollback, worker 복원에서 검사한다.
 표식은 검토된 구현 계약이다. 관문을 제거/약화한 릴리스에서 같은 표식을 유지하면 안 된다.
 
-현재 운영 fa848e7과 이전 78b0b8dd에는 이 관문이 없다. 운영자의 첫 전환 복구 제한 승인이 없는 기본 deploy는
+현재 운영 a22ac8c와 이전 fa848e7/78b0b8dd에는 이 관문이 없다. 운영자의 첫 전환 복구 제한 승인이 없는 기본 deploy는
 기존 비보호 슬롯을 발견하면 build·전환·worker 중지 전에 거부한다. 첫 관문 배포에 한해
-`scripts/production deploy transition --bootstrap-read-only`를 사용한다. 이 옵션 선택은
-단기 기능 제한과 실패 시 읽기 전용 복구를 승인하는 운영 결정이며 실제 사용 전 별도 확인한다.
+`scripts/production deploy transition --bootstrap-restricted`를 사용한다. 이 옵션 선택은
+단기 기능 제한과 실패 시 제한 복구를 승인하는 운영 결정이며 실제 사용 전 별도 확인한다.
 Caddy에서 Admin/내부 경로·GET/HEAD/OPTIONS 외 요청·protocol upgrade를 먼저 차단하고,
 기존 worker를 중지하고 기존 HTTP 요청을 drain/restart한 뒤 새 슬롯을 준비·전환한다.
 첫 전환 중 새 슬롯이 실패하면 비보호 기존 슬롯에는 이 경로 제한을 유지하며 모든 worker를
 중지한 채 제한된 조회를 복원한다. API는 확인한 읽기 경로만 허용한다:
 health, 법적 문서, creator/business 로그인 상태 조회, creator 광고주 목록/상세와 광고주 로고 조회.
 페이지·정적 파일 GET/HEAD는 전달하지만 협업방/콘솔·광고주의 크리에이터 검색·지갑 등 나머지
-API GET도 503이다. 기존 로그인 상태 조회의 권한 검사는 유지한다. 계정/동의 변경을 하는
-카카오·Google callback, 카카오 연결 해제 webhook, 광고주 이메일 인증 GET과 새 미허용 API는
-전달하지 않는다. POST/PUT/PATCH/DELETE 등은 역할에 관계없이 차단하고 protocol upgrade도
-차단한다. 이 모드는 DB 권한 변경이 아니며 일반 GET의 세션/로그/캐시 처리까지 DB read-only라고
-주장하지 않는다. Admin export/검수와 내부 광고주 작업은 전달하지 않는다.
+API GET도 503이다. 기존 로그인 상태 조회의 권한 검사는 유지한다. 정확한 `/api/auth/kakao/unlink/`, `/api/webhooks/kakao/unlink/`의 GET/POST는 기존
+KakaoAK·app_id·subject 인증과 로컬 세션/연락처/채널 정리를 그대로 실행한다.
+정확한 `/api/auth/kakao/callback/`, `/api/auth/google/callback/`의 GET도 기존 state·브라우저·
+사용자·만료·PKCE·권한 검증을 거쳐 진행 중인 로그인/연결을 완료할 수 있다. 시작 POST,
+채널 연결 최종 확정 POST, 광고주 이메일 인증과 새 미허용 API는 차단한다. 이 네 경로는
+기존 계정 데이터를 변경하는 명시적 예외다. 그 외 POST/PUT/PATCH/DELETE와 protocol upgrade는
+차단한다. 이 모드는 DB 권한 변경이나 모든 DB 쓰기 중지가 아니다. Admin export/검수와 내부 광고주 작업은 전달하지 않는다.
 복구 슬롯에서 실제 Admin 경로를 읽어 차단 경로를 구성한다. 경로를 확인할 수 없거나
 복구 backend/경로 검증이 실패하면 점검 503을 설치한다. 경로 파일·모드 파일 쓰기와 validate/reload는
-조건문 안에서도 각 실패를 명시적으로 전파한다. 점검 경로 설치까지 실패하면 Caddy와 두 backend,
-두 슬롯의 worker를 중지하여 이전 제한 없는 경로를 재개하지 않는다. 이때 503 대신 연결 실패가
+조건문 안에서도 각 실패를 명시적으로 전파한다. worker 부재는 성공한 Docker 목록으로만 판정하고, stop 이후 실행 상태가 False인지 확인한다.
+목록/inspect/stop 오류 또는 실행 지속은 중지 확인 실패다. HTTP drain/restart 직전에도 다시 확인한다.
+worker 중지가 확인되지 않으면 점검 503 설치에 성공해도 Caddy와 두 backend를 중지한다.
+수집기의 내부 backend 직접 쓰기는 Caddy만으로 막을 수 없기 때문이다. 점검 경로 설치 실패도
+Caddy와 두 backend, 두 슬롯의 worker를 중지하여 이전 제한 없는 경로를 재개하지 않는다. 이때 503 대신 연결 실패가
 발생할 수 있다. Docker 제어 자체가 실패하면 중지를 보장할 수 없으므로 즉시 운영자 확인이 필요하다.
-이전 경로가 이미 읽기 전용/점검
+이전 경로가 이미 제한 복구/점검
 상태였다면 코드 표식이 있어도 전환 실패 때 HTTP 쓰기/worker를 재개하지 않는다. 약관·승인·기존 자료를 수정하지 않는다.
 
 첫 배포 성공만으로 보호된 rollback 준비 완료가 아니다. 이전 슬롯에 관문이 없으면 일반
@@ -332,17 +337,17 @@ rollback은 계속 거부한다. 관문 릴리스를 한 번 더 `deploy transit
 baseline으로 확보한 뒤 후속 릴리스를 전환하면 서로 다른 보호 SHA로 복귀할 수 있다.
 실제 main 병합/릴리스 순서와 보호 baseline SHA는 부모의 출시 결정 사항이다.
 
-가용성 복구에 관문 없는 이전 슬롯이 필요하면 `scripts/production rollback --read-only`를
+가용성 복구에 관문 없는 이전 슬롯이 필요하면 `scripts/production rollback --restricted`를
 명시적으로 선택할 수 있다. 기존 MFA/스키마/금융 호환 검사는 그대로 적용하며 모든 worker와
-HTTP 쓰기/운영 센터가 중지된다. 신규 연락·로그인 POST·결제/환불 요청 등 쓰기 기능도 복구되지
+일반 HTTP 쓰기/운영 센터가 중지된다. 위의 인증된 계정 callback 예외는 유지한다. 신규 연락·로그인 POST·결제/환불 요청 등 쓰기 기능도 복구되지
 않는다. 이 상태는 보호된 전체 서비스 롤백이 아니며 `verify`/`purpose-baseline`은 성공하지 않는다.
 복귀 후 관문 릴리스를 전진 배포하여 기능을 복원한다. 상태 파일은 `/data/advertiser-route-mode`의
-`protected`, `read-only`, `maintenance`이며 지원 판단은 실제 코드 표식으로 다시 검사한다.
+`protected`, `restricted`, `maintenance`이며 (`--read-only`·`--bootstrap-read-only`는 과거 인자의 호환 별칭) 지원 판단은 실제 코드 표식으로 다시 검사한다.
 
-스모크는 실제 Git fa848e7 backend/worker image(원본 파일 지문 확인)에서 enabled/PPL 2는
+스모크는 실제 Git a22ac8c backend/worker image(원본 파일 지문 확인)에서 enabled/PPL 2는
 통과하고 purpose 표식은 없는 상태를 만든다. 일반 rollback/무옵션 첫 deploy 거부, 명시적
-읽기 전용 HTTPS 복구, 첫 cutover 후 실제 TLS 검사 실패와 worker 미재개, 보호 baseline 확보를
-검사한다. 읽기 전용 복구 중 실패의 원래 보호 worker 복원과, 보호 코드의 기존 읽기 전용
+제한 HTTPS 복구, 첫 cutover 후 실제 TLS 검사 실패와 worker 미재개, 보호 baseline 확보를
+검사한다. 제한 복구 중 실패의 원래 보호 worker 복원과, 보호 코드의 기존 제한 복구
 상태가 재전환 실패 후 유지되는지도 검사한다. 동일 새 SHA 두 슬롯 스모크만으로 구버전 rollback 보호를 주장하지 않는다.
 
 제한 시작은 이미지 build·사전 검사·백업 이후이며, 제한을 설치한 뒤 기존 Django를 drain/restart한다.
@@ -352,13 +357,14 @@ HTTP 쓰기/운영 센터가 중지된다. 신규 연락·로그인 POST·결제
 검토한 병합 main을 정방향으로 다시 배포하고 verify가 성공할 때까지 제한된다. 점검 설치 실패로
 Caddy/backend가 중지됐다면 운영자가 경로·컨테이너 상태를 확인해 점검 경로를 복원한 뒤 전진한다.
 
-진행 중인 OAuth callback도 503으로 거절한다. 그 요청은 callback 함수를 실행하지 않으므로
-토큰 교환·계정/동의 생성·PendingConnection 저장을 하지 않는다. 복구 후 남은 state/code가 유효하다는
-보장은 없으며 새 로그인/채널 연결을 시작해야 할 수 있다. drain 이전에 전달된 요청의 일부 처리는
+진행 중인 creator OAuth의 정확한 GET callback은 전달하며 기존 검증은 우회하지 않는다.
+만료·소비된 state/code가 재사용 가능한 것은 아니다. 새 로그인/연결 시작은 제한되며,
+Google callback이 저장한 PendingConnection의 최종 연결 POST도 보호 릴리스 복귀까지 제한된다. drain 이전에 전달된 요청의 일부 처리는
 이미 완료됐을 수 있다. 이메일 인증 링크도 차단되며 복구 후 유효하면 재시도, 만료됐다면 재발급한다.
-카카오 연결 해제와 결제 webhook은 제한 중 접수·저장·처리하지 않는다. 별도 대기열이나 자동 재전달
-보장을 추가하지 않았으며 제공자 재전달 여부와 누락 처리는 별도 확인한다. 연결 해제 통지가 누락되면
-기존 연결 상태가 남을 수 있고 결제 확인·환불 복구가 지연될 수 있다.
+인증된 카카오 연결 해제 GET/POST는 정상 처리하며 로컬 세션 무효화·수집 데이터/연락처 정리를
+즉시 수행한다. Google token 네트워크 철회는 기존 revoke_pending 상태로 보존되고 youtube-worker
+재개 후 재시도하므로 제한 기간에는 지연된다. 새 webhook 큐나 제공자 재전달 보장은 만들지 않는다.
+결제 webhook은 계속 제한되므로 결제 확인·환불 복구 지연과 재전달 여부는 별도 확인한다.
 
 youtube-worker·matching-worker·advertiser-collector가 중지되므로 동기화, 알림(보안 알림 포함),
 정리/보존 기한 처리, 제안 만료 처리, 결제 재조정도 지연된다. 저장된 절대 만료 시간은 멈추지 않으며
@@ -366,3 +372,9 @@ youtube-worker·matching-worker·advertiser-collector가 중지되므로 동기�
 서비스 제한과 재시도·누락 확인 부담을 포함해야 한다. 운영 env/security flag 수정은 필요하지 않다.
 새 목적별 승인 플래그는 미설정 시 False이며 활성화·승인/약관 기록 생성 없이 이 보호 코드를 배포한다.
 실제 변경되는 것은 배포 슬롯/컨테이너와 Caddy route/mode 운영 상태다.
+
+출처 삭제 후 알려진 API 출처를 나타내는 정적 표식은 기존 OperationLog 저장소를 사용하되
+일반 개인 감사와 보존 규칙을 분리한다. 기업 참조·고정 action·생성 시각만 있고 actor/business/offer/
+reason이 빈 표식만 기업이 존재하는 동안 3년 감사 정리에서 제외한다. 같은 action에 개인/사유가
+있는 감사와 그 외 감사는 기존 3년 후 삭제된다. 원문·영상 ID·개인 로그 전체 보존 기간을 늘리거나
+과거 자료를 재수집·일괄 보정하지 않는다.

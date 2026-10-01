@@ -93,7 +93,7 @@ def api_derived_entry(entry):
 
 
 def remember_youtube_origin(entry_id, *, using="default"):
-    """원문·영상 ID·관계 추론을 복사하지 않는 출처 감사 표시. 정리도 허용한다."""
+    """기업에 연결된 내용 없는 출처 표식. 개인 감사/원문 보존 기간과 분리한다."""
     from matching.models import CompanyDirectoryEntry, OperationLog
 
     # 신규 공개와 삭제를 같은 기업 행으로 직렬화한다.
@@ -101,4 +101,5 @@ def remember_youtube_origin(entry_id, *, using="default"):
     if entry:
         OperationLog.objects.using(using).get_or_create(
             directory_entry=entry, action=YOUTUBE_ORIGIN_ACTION,
+            actor=None, business=None, offer=None, reason="",
         )

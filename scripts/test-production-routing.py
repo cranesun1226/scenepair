@@ -8,7 +8,8 @@ import unittest
 
 PRODUCTION = Path(__file__).with_name("production")
 FUNCTIONS = (
-    "publish_route", "write_route", "stop_slot_workers", "drain_slot_http",
+    "publish_route", "write_route", "container_present", "stop_container_if_present",
+    "stop_slot_workers", "drain_slot_http", "bootstrap_read_only",
     "write_maintenance", "fail_closed_recovery", "reload_caddy", "rollback_on_error",
 )
 
@@ -18,7 +19,7 @@ base=(synthetic_base)
 old_slot=blue
 new_slot=green
 old_upstream=gateway-blue
-old_route_mode=read-only
+old_route_mode=restricted
 cutover_started=1
 old_workers_stopped=1
 legacy_app_stopped=0
@@ -72,8 +73,24 @@ synthetic_base() {
 docker() {
     printf 'docker %s\n' "$*" >> "$CASE_ROOT/trace"
     if [[ "$1" = exec ]]; then printf '/synthetic-admin\n'; return 0; fi
-    if [[ "$1" = container && "$2" = inspect ]]; then return 0; fi
-    if [[ "$1" = inspect ]]; then printf 'healthy\n'; return 0; fi
+    if [[ "$1" = container && "$2" = ls ]]; then
+        synthetic_fail list && return 42
+        for slot in blue green; do
+            for service in youtube-worker matching-worker advertiser-collector django gateway; do
+                [[ "$FAIL_POINT" != absent || "$service" != advertiser-collector ]] || continue
+                printf 'synthetic-%s-%s-1\n' "$slot" "$service"
+            done
+        done
+        printf 'synthetic-caddy-1\n'
+        return 0
+    fi
+    if [[ "$1" = inspect ]]; then
+        if [[ "$*" = *State.Running* ]]; then
+            [[ "$*" != *advertiser-collector* ]] || { synthetic_fail inspect && return 42; }
+            if synthetic_fail still_running; then printf 'true\n'; else printf 'false\n'; fi
+        else printf 'healthy\n'; fi
+        return 0
+    fi
     if [[ "$1" = stop ]]; then synthetic_fail stop && return 42; return 0; fi
     if [[ "$1" = start ]]; then return 0; fi
     return 1
@@ -81,6 +98,7 @@ docker() {
 purpose_protected() { return 1; }
 require_purpose_protected() { return 0; }
 restore_old_workers() { printf 'restore_old_workers\n' >> "$CASE_ROOT/trace"; }
+stop_old_workers() { stop_slot_workers "$old_slot"; }
 '''
 
 
@@ -119,7 +137,7 @@ class RecoveryRoutingTests(unittest.TestCase):
                            "route.caddy.move", "advertiser-route-mode.move"):
                 with self.subTest(running=running, target=target):
                     result, files = self.run_case(
-                        "if write_route gateway-blue read-only; then exit 99; fi",
+                        "if write_route gateway-blue restricted; then exit 99; fi",
                         running=running, filesystem=target,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
@@ -132,7 +150,7 @@ class RecoveryRoutingTests(unittest.TestCase):
             for point in ("route", "mode", "ps"):
                 with self.subTest(running=running, point=point):
                     result, files = self.run_case(
-                        "if write_route gateway-blue read-only; then exit 99; fi", point,
+                        "if write_route gateway-blue restricted; then exit 99; fi", point,
                         running=running,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
@@ -143,10 +161,15 @@ class RecoveryRoutingTests(unittest.TestCase):
 
     def test_route_success_has_matching_mode(self):
         for running in (True, False):
-            result, files = self.run_case("write_route gateway-blue read-only", running=running)
+            result, files = self.run_case("write_route gateway-blue restricted", running=running)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(files["published-mode"], "read-only\n")
+            self.assertEqual(files["published-mode"], "restricted\n")
             self.assertIn("@recovery_api_read", files["published-route"])
+
+    def test_historical_mode_alias_publishes_accurate_restricted_mode(self):
+        result, files = self.run_case("write_route gateway-blue read-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(files["published-mode"], "restricted\n")
 
     def test_maintenance_failures_propagate_in_condition(self):
         for point in ("route", "mode", "ps", "validate", "reload"):
@@ -197,6 +220,39 @@ class RecoveryRoutingTests(unittest.TestCase):
         result, files = self.run_case("if drain_slot_http blue; then exit 99; fi", "stop")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("docker start ", files["trace"])
+
+    def test_lookup_and_verification_failures_never_certify_worker_quiescence(self):
+        for point in ("list", "inspect", "still_running"):
+            for command in ("stop_slot_workers blue", "drain_slot_http blue", "bootstrap_read_only"):
+                with self.subTest(point=point, command=command):
+                    result, files = self.run_case(f"if {command}; then exit 99; fi", point)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("docker start ", files["trace"])
+                    if point != "list":
+                        self.assertIn("docker stop synthetic-blue-advertiser-collector-1", files["trace"])
+
+    def test_successful_inventory_proves_absence_without_swallowing_control_errors(self):
+        result, files = self.run_case("stop_slot_workers blue", "absent")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("docker stop synthetic-blue-advertiser-collector-1", files["trace"])
+        self.assertIn("docker stop synthetic-blue-youtube-worker-1", files["trace"])
+
+    def test_unknown_writer_state_stops_backends_even_when_maintenance_succeeds(self):
+        for point in ("list", "inspect", "still_running", "stop"):
+            with self.subTest(point=point):
+                result, files = self.run_case("if fail_closed_recovery; then exit 99; fi", point)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(files["published-mode"], "maintenance\n")
+                for slot in ("blue", "green"):
+                    self.assertIn(f"docker stop synthetic-{slot}-django-1", files["trace"])
+                self.assertNotIn("docker start ", files["trace"])
+
+    def test_drain_rechecks_every_writer_before_backend_restart(self):
+        result, files = self.run_case("drain_slot_http blue")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        trace = files["trace"]
+        last_worker = trace.index("docker inspect -f {{.State.Running}} synthetic-blue-advertiser-collector-1")
+        self.assertLess(last_worker, trace.index("docker start synthetic-blue-django-1"))
 
 
 if __name__ == "__main__":
