@@ -1,5 +1,7 @@
 """네트워크·DB 비밀값이 없는 버전 1 교환 묶음."""
 
+import advertiser_policy
+
 import hashlib
 import json
 import os
@@ -9,6 +11,7 @@ from pathlib import Path
 
 
 def export_bundle(store, run, candidates, suggestions, logos=None):
+    advertiser_policy.require_server_approval()
     output = Path(run["output"]).resolve()
     if not output.is_relative_to(store.directory):
         raise ValueError(
@@ -52,6 +55,7 @@ def export_bundle(store, run, candidates, suggestions, logos=None):
 
 
 def write_part(store, run, output, candidates, suggestions, logos, part, parts):
+    advertiser_policy.require_server_approval()
     content = {
         name: "".join(
             json.dumps(row, ensure_ascii=False) + "\n" for row in records

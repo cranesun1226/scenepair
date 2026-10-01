@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+import advertiser_policy
+
 import argparse
 from datetime import datetime, timezone
 from pathlib import Path
@@ -115,6 +117,10 @@ def main() -> None:
         except Exception:
             raise SystemExit("조사 작업 설정 또는 잠금을 확인해 주세요. 원본 오류는 비밀값 보호를 위해 출력하지 않습니다.") from None
         return
+    try:
+        advertiser_policy.require_server_approval()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     config.validate_for_collect(s)
     videos = collect(args, s)
     print(f"[수집] 영상 {len(videos)}개 조회")

@@ -13,6 +13,7 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
+from compliance.advertiser_policy import require_advertiser_derivation
 from config.admin_mixins import ProtectedAdmin, ReadOnlyAdmin
 from matching.directory_services import require_directory_manager
 from matching.models import CompanyDirectoryEntry
@@ -341,6 +342,7 @@ class BrandSuggestionAdmin(ProtectedAdmin):
     @transaction.atomic
     def save_model(self, request, obj, form, change):
         require_directory_manager(request.user)
+        require_advertiser_derivation()
         if not change:
             obj.fetched_at = timezone.now()
             # 새 수동 후보도 기존 영상 검수 흐름으로 처리한다.
@@ -456,6 +458,11 @@ class BrandSuggestionAdmin(ProtectedAdmin):
     @admin.action(description="선택한 후보의 보완 조사 파일 내려받기", permissions=["view"])
     def export_enrichment(self, request, queryset):
         require_directory_manager(request.user)
+        try:
+            require_advertiser_derivation()
+        except ValidationError as exc:
+            self.message_user(request, " ".join(exc.messages), messages.ERROR)
+            return None
         rows = []
         size = 100
         for obj in queryset.select_related("candidate", "candidate__research_snapshot")[:500]:

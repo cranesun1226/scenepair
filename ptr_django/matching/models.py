@@ -180,6 +180,16 @@ class CompanyDirectoryEntry(models.Model):
     def save(self, *args, **kwargs):
         from .directory_validation import company_dedup_key
 
+        if self.status == self.Status.PUBLISHED and not self._state.adding:
+            previous_status = type(self).objects.filter(pk=self.pk).values_list("status", flat=True).first()
+            if previous_status != self.Status.PUBLISHED:
+                from compliance.advertiser_policy import (
+                    api_derived_entry,
+                    require_advertiser_derivation,
+                )
+
+                if api_derived_entry(self):
+                    require_advertiser_derivation()
         self.name = self.name.strip()
         self.dedup_key = company_dedup_key(self.name, self.website)
         if kwargs.get("update_fields") is not None:
@@ -195,6 +205,12 @@ class CompanyDirectoryEntry(models.Model):
 
 
 class CompanyAdvertisingEvidence(models.Model):
+    def save(self, *args, **kwargs):
+        from compliance.advertiser_policy import require_evidence_write
+
+        require_evidence_write(self)
+        return super().save(*args, **kwargs)
+
     class Source(models.TextChoices):
         YOUTUBE = "YOUTUBE", "YouTube 영상"
         TRANSPARENCY = "TRANSPARENCY", "광고 투명성 센터"

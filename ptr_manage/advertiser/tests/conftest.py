@@ -21,3 +21,13 @@ def bulldog_video():
             "#리니지클래식 #리니지m #불도그"
         ),
     }
+
+
+@pytest.fixture(autouse=True)
+def synthetic_derivation_approval(request, monkeypatch):
+    # Existing feature tests contain only synthetic APIs/Sheets. Gate tests exercise OFF.
+    if request.module.__name__.endswith("test_policy_gate"):
+        return
+    import advertiser_policy
+
+    monkeypatch.setattr(advertiser_policy, "require_server_approval", lambda remote=None: None)

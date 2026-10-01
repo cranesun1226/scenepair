@@ -81,6 +81,11 @@ class EvidenceFormSet(BaseInlineFormSet):
         super().clean()
         if any(self.errors):
             return
+        from compliance.advertiser_policy import require_evidence_write
+
+        for form in self.forms:
+            if form.cleaned_data and form.has_changed() and not form.cleaned_data.get("DELETE"):
+                require_evidence_write(form.instance)
         if self.instance.status == "PUBLISHED" and not self.instance.linked_business_id:
             valid = [
                 form

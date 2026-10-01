@@ -12,6 +12,7 @@ from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
 
+from compliance.advertiser_policy import require_advertiser_derivation
 from config.admin_mixins import ProtectedAdmin
 
 from .advertiser_services import record_outreach, validate_outreach
@@ -151,6 +152,7 @@ class AdvertisingCandidateAdmin(ProtectedAdmin):
     @transaction.atomic
     def save_model(self, request, obj, form, change):
         require_directory_manager(request.user)
+        require_advertiser_derivation()
         entry = form.cleaned_data.get("advertiser") or form.cleaned_data.get("new_entry")
         if entry:
             if entry._state.adding:

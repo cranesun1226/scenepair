@@ -18,6 +18,15 @@ if os.environ["SMOKE_RESEARCH_STAGE"] == "actor":
     actor.groups.add(Group.objects.get(name=OPERATIONS_MANAGER))
 elif os.environ["SMOKE_RESEARCH_STAGE"] == "seed":
     actor = get_user_model().objects.get(username="smoke-research")
+    from compliance.models import ReleaseApproval
+    from compliance.content import POLICY_HASH
+    from compliance.advertiser_policy import ADVERTISER_SCOPE
+    from django.utils import timezone
+
+    ReleaseApproval.objects.update_or_create(kind="YOUTUBE", defaults={
+        "decision": "SATISFIED", "policy_hash": POLICY_HASH, "evidence_reference": "synthetic-smoke-only",
+        "scope": ADVERTISER_SCOPE, "approved_at": timezone.now(), "reviewed_by": actor,
+    })
     report_capabilities({"policy_version": 2, "extraction_approved": False})
     try:
         start_job(actor)

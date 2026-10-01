@@ -14,6 +14,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
+from compliance.advertiser_policy import require_advertiser_derivation
 from matching.directory_services import require_directory_manager
 from matching.models import OperationLog
 
@@ -71,6 +72,10 @@ def require_manager(actor):
 
 
 def collector_readiness():
+    from compliance.advertiser_policy import HOLD_REASON, advertiser_derivation_allowed
+
+    if not advertiser_derivation_allowed():
+        return False, HOLD_REASON
     state = CollectorState.objects.filter(pk=1).first()
     if not state or state.seen_at <= timezone.now() - timedelta(seconds=240):
         return False, "수집기의 준비 상태를 확인할 수 없습니다. 잠시 후 다시 확인해 주세요."
@@ -99,6 +104,7 @@ def start_job(actor, days=30, terms=None, suggestion=None):
     require_manager(actor)
     if not settings.ADVERTISER_RESEARCH_ENABLED:
         raise ValidationError("운영 수집 기능이 비활성 상태입니다.")
+    require_advertiser_derivation()
     terms = TERMS if terms is None else terms
     if (
         type(days) is not int
@@ -146,6 +152,7 @@ def control_job(actor, job_id, action):
         else:
             raise ValidationError("진행 중인 작업만 중단할 수 있습니다.")
     elif action == "resume":
+        require_advertiser_derivation()
         if not settings.ADVERTISER_RESEARCH_ENABLED or job.status not in {
             "PARTIAL",
             "STOPPED",
@@ -186,6 +193,10 @@ def public_job(job):
 
 @transaction.atomic
 def claim():
+    from compliance.advertiser_policy import advertiser_derivation_allowed
+
+    if not advertiser_derivation_allowed():
+        return None
     now = timezone.now()
     job = CollectionJob.objects.select_for_update(skip_locked=True).filter(active_key=1).first()
     if not job or job.status == "RUNNING" and job.lease_until and job.lease_until > now:
@@ -300,7 +311,11 @@ def internal_view(request, operation):
         if operation == "ready":
             if body:
                 report_capabilities(body)
-            return JsonResponse({"ready": True})
+            from compliance.advertiser_policy import ADVERTISER_SCOPE, advertiser_derivation_allowed
+
+            return JsonResponse({"ready": True, "advertiser_derivation": {
+                "approved": advertiser_derivation_allowed(), "scope": ADVERTISER_SCOPE,
+            }})
         if operation == "claim":
             report_capabilities(body)
             value = claim()
@@ -318,10 +333,12 @@ def internal_view(request, operation):
                     uuid.UUID(checkpoint["run_id"])
                 job.checkpoint = checkpoint
                 job.stats = {**job.stats, **clean_stats(body.get("stats", {}))}
+                require_advertiser_derivation()
                 job.lease_until = timezone.now() + timedelta(seconds=LEASE_SECONDS)
                 job.save()
                 return JsonResponse({"stop": job.stop_requested})
             if operation == "batches":
+                require_advertiser_derivation()
                 if job.kind == "research" and (
                     job.options.get("policy_version") != POLICY_VERSION
                     or body.get("policy_version") != POLICY_VERSION
