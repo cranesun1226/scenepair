@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
-import { businessLogin, creatorLogin } from "./qa";
+import { businessLogin, creatorLogin, creatorUrl } from "./qa";
 
 async function bounds(page: Page) {
   return page.evaluate(() => {
@@ -79,4 +79,33 @@ test("협업방은 중앙 대화와 셸 우측 조건·일정을 기본 표시�
   await page.getByRole("button", { name: "협업 관리", exact: true }).click();
   await expect(panel).toBeVisible();
   await page.screenshot({ path: "../output/playwright/rail-chat-390.png" });
+});
+
+
+test("새 제안의 지연된 상대 응답은 권한 초기화 뒤 레일과 폼을 다시 채우지 않는다", async ({ page }) => {
+  await creatorLogin(page);
+  const { channels } = await (await page.request.get(`${creatorUrl}/api/channels/`)).json();
+  const channel = channels.find((item: { status: string }) => item.status === "CONNECTED");
+  const { offers } = await (await page.request.get(`${creatorUrl}/api/matching/offers/`)).json();
+  const offer = offers[0];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/matching/inquiries/resolve/?*", async route => {
+    await held;
+    await route.fulfill({ json: { thread: null, context: {
+      channel_id: channel.id, advertiser_id: offer.advertiser.id,
+      company_name: "권한 초기화 후 보이면 안 되는 합성 상대", channel_title: channel.metadata.title,
+      channel_youtube_id: channel.youtube_id, company_website: "", ppl_type: offer.ppl_type,
+    } } });
+  });
+  const target = { channel_id: channel.id, advertiser_id: offer.advertiser.id, ppl_type: offer.ppl_type };
+  const url = new URL(creatorUrl);
+  url.searchParams.set("thread", `draft:${encodeURIComponent(JSON.stringify(target))}`);
+  await page.goto(url.href);
+  await expect(page.locator(".chat-detail-panel")).toContainText("협업 정보 확인 중");
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: "ACCESS_DENIED" })));
+  release();
+  await expect(page.locator(".chat-detail-panel")).toContainText("협업 정보를 불러오지 못했습니다");
+  await expect(page.getByText("권한 초기화 후 보이면 안 되는 합성 상대", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "제안 메시지", exact: true })).toHaveCount(0);
 });

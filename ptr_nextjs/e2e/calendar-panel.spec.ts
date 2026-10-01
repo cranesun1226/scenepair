@@ -31,7 +31,7 @@ async function setup(page: Page, width: number) {
 async function openPanel(page: Page) {
   const panel = page.locator(".chat-detail-panel");
   // The lazy panel may still be mounting after the header's auto-open state changes.
-  if (page.viewportSize()?.width !== 1440 && !await panel.isVisible()) await page.locator(".chat-main-header").getByRole("button", { name: "협업 관리", exact: true }).click();
+  if ((page.viewportSize()?.width || 0) <= 920 && !await panel.isVisible()) await page.locator(".chat-main-header").getByRole("button", { name: "협업 관리", exact: true }).click();
   await expect(panel).toBeVisible();
   return panel;
 }
@@ -45,7 +45,7 @@ for (const width of [320, 390, 768, 1280, 1440]) {
   test(`${width}px: 기본 열림·헤더·확정/경과 타임라인·달력·입력 복귀`, async ({ page }) => {
     await setup(page, width);
     const panel = page.locator(".chat-detail-panel");
-    if (width === 1440) await expect(panel).toBeVisible();
+    if (width >= 921) await expect(panel).toBeVisible();
     else await expect(panel).not.toBeVisible();
     const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
     await input.fill("보존할 미전송 초안\n두 번째 줄");
@@ -53,12 +53,14 @@ for (const width of [320, 390, 768, 1280, 1440]) {
     await expect(panel.getByText("확정 일정 v1", { exact: true })).toBeVisible();
     await expect(panel.locator(".schedule-event--overdue")).toHaveCount(1);
     await noOverflow(page);
-    if (width === 1440) {
-      const left = await page.locator(".chat-main-header").boundingBox();
-      const right = await page.locator(".chat-detail-heading").first().boundingBox();
-      expect(Math.abs(left!.y - right!.y)).toBeLessThanOrEqual(1);
-      expect(Math.abs(left!.height - right!.height)).toBeLessThanOrEqual(1);
-      expect((await page.locator(".chat-conversation").boundingBox())!.width).toBeGreaterThan(540);
+    if (width >= 921) {
+      const left = (await page.locator(".console-sidebar").boundingBox())!;
+      const right = (await page.locator(".console-context-rail").boundingBox())!;
+      expect(right.y).toBe(left.y);
+      expect(right.height).toBe(left.height);
+      expect(right.width).toBe(left.width);
+      expect(right.x + right.width).toBe(width);
+      expect((await page.locator(".chat-conversation").boundingBox())!.width).toBeGreaterThan(700);
     }
     await page.screenshot({ path: `${screenshots}/panel-${width}-timeline.png` });
     await panel.getByRole("button", { name: "월 달력", exact: true }).click();
@@ -69,14 +71,21 @@ for (const width of [320, 390, 768, 1280, 1440]) {
     await expect(panel.getByText("2026년 11월", { exact: true })).toBeVisible();
     await panel.getByRole("button", { name: "이전 달", exact: true }).click();
     await page.screenshot({ path: `${screenshots}/panel-${width}-calendar.png` });
-    await panel.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
+    if (width <= 920) {
+      await panel.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
+      await expect(input).toHaveValue("보존할 미전송 초안\n두 번째 줄");
+      await page.getByRole("button", { name: "협업 관리", exact: true }).click();
+      await page.keyboard.press("Escape");
+      await expect(panel).not.toBeVisible();
+      await expect(page.getByRole("button", { name: "협업 관리", exact: true })).toBeFocused();
+    } else {
+      await expect(panel.getByRole("button", { name: "협업 관리 닫기", exact: true })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeVisible();
+    }
     await expect(input).toHaveValue("보존할 미전송 초안\n두 번째 줄");
-    await page.getByRole("button", { name: "협업 관리", exact: true }).click();
-    await page.keyboard.press("Escape");
-    await expect(panel).not.toBeVisible();
-    await expect(page.getByRole("button", { name: "협업 관리", exact: true })).toBeFocused();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(panel).not.toBeVisible();
+    await expect(panel).toBeVisible();
   });
 }
 
@@ -209,7 +218,8 @@ test("권한 초기화는 열린 일정 폼과 보호된 협업 정보를 제거
   await panel.getByRole("button", { name: "새 일정안 제안", exact: true }).click();
   await page.getByRole("textbox", { name: /변경 사유/ }).fill("권한 확인 중 초안");
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: "ACCESS_DENIED" })));
-  await expect(panel).not.toBeVisible();
+  await expect(panel.locator(".management-context")).toHaveCount(0);
+  await expect(panel.locator(".schedule-effective")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "새 일정안 제안", exact: true })).not.toBeVisible();
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).not.toBeVisible();
 });
@@ -226,4 +236,28 @@ test("완료 기록은 경과 기한보다 우선하고 달력의 월·연도 �
   await expect(panel.getByText("2027년 01월", { exact: true })).toBeVisible();
   await panel.getByRole("button", { name: "오늘", exact: true }).click();
   await expect(panel.getByText("2026년 10월", { exact: true })).toBeVisible();
+});
+
+test("처음 열린 PC 미저장 확인창은 첫 모바일 전환에도 초안·선택·포커스를 보존한다", async ({ page }) => {
+  await setup(page, 1440);
+  const panel = await openPanel(page);
+  await panel.getByRole("button", { name: "새 일정안 제안", exact: true }).click();
+  const note = page.getByRole("textbox", { name: /변경 사유/ });
+  await note.fill("선택 영역을 보존할 초안");
+  await note.evaluate(node => (node as HTMLInputElement).setSelectionRange(2, 7));
+  await page.keyboard.press("Escape");
+  const prompt = page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true });
+  await expect(prompt).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => prompt.evaluate(node => node.contains(document.activeElement))).toBe(true);
+  await page.getByRole("button", { name: "계속 작성", exact: true }).click();
+  await expect(note).toBeVisible();
+  await expect(note).toBeFocused();
+  await expect(note).toHaveValue("선택 영역을 보존할 초안");
+  expect(await note.evaluate(node => [(node as HTMLInputElement).selectionStart, (node as HTMLInputElement).selectionEnd])).toEqual([2, 7]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "변경 버리기", exact: true }).click();
+  await panel.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
+  await expect(panel).not.toBeVisible();
+  await expect(page.getByRole("button", { name: "협업 관리", exact: true })).toBeFocused();
 });

@@ -17,6 +17,7 @@ export function ContextPanel({ title, onClose, children, busy = false, formKey =
   const protection = useFormProtection(formKey, busy, autosave ? false : undefined);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [editing, setEditing] = useState(false);
+  const editingRef = useRef(editing); editingRef.current = editing;
   const [wide, setWide] = useState<boolean | null>(null);
   const [carryMobile, setCarryMobile] = useState(false);
   const trigger = useRef<HTMLElement | null>(null);
@@ -27,7 +28,12 @@ export function ContextPanel({ title, onClose, children, busy = false, formKey =
     wasVisible.current = visible;
   }, [visible, wide]);
   const panel = useDialog(wide === false && (open || carryMobile), true, false);
-  const close = () => guardNavigation(() => { setCarryMobile(false); onClose(); });
+  const close = () => guardNavigation(() => {
+    setCarryMobile(false); onClose();
+    if (wide === false) requestAnimationFrame(() => {
+      if (trigger.current?.isConnected && !document.querySelector('dialog:modal[aria-label="저장하지 않은 변경사항"]')) trigger.current.focus({ preventScroll: true });
+    });
+  });
   const mode = useRef<boolean | null>(null);
   const resizeFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -37,8 +43,8 @@ export function ContextPanel({ title, onClose, children, busy = false, formKey =
     const update = () => {
       const next = (node?.getBoundingClientRect().width || 0) >= (rail ? 921 : 960);
       if (mode.current === next) return;
-      if (mode.current !== null && panel.current?.contains(document.activeElement)) {
-        resizeFocus.current = document.activeElement as HTMLElement;
+      if (mode.current !== null && (panel.current?.contains(document.activeElement) || editingRef.current)) {
+        if (panel.current?.contains(document.activeElement)) resizeFocus.current = document.activeElement as HTMLElement;
         if (!next) { setCarryMobile(true); trigger.current = document.querySelector<HTMLElement>(".context-panel-trigger"); }
       }
       mode.current = next; setWide(next);

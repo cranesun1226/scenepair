@@ -376,6 +376,6 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
         </section> : undefined}
       /></div> : null}
     </> : null}<ChatOverview key="overview" workspace={workspace} hidden={!!threadId} onOpenThread={onOpenThread} onNew={onNew} onProfile={onProfile} onDiscover={onDiscover} onMarket={onMarket} side={side} /></div>
-    {!threadId ? <ContextPanel title="협업 관리" open={false} onClose={() => {}} autosave><section className="management-section"><h3>협업 조건과 일정</h3><p className="small-muted">대화를 선택하면 현재 단계, 합의한 조건과 일정을 여기서 확인할 수 있습니다.</p></section></ContextPanel> : null}
+    {!inquiryContent && (!current?.offer || detailLoading) ? <ContextPanel title="협업 관리" open={false} onClose={() => {}} autosave><section className="management-section"><h3>{offerId ? "협업 정보 확인 중" : "협업 조건과 일정"}</h3><p className="small-muted">{offerId ? "현재 단계와 합의한 조건을 확인하고 있습니다." : "대화를 선택하면 현재 단계, 합의한 조건과 일정을 여기서 확인할 수 있습니다."}</p></section></ContextPanel> : null}
   </section>;
 }
