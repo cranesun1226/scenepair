@@ -18,7 +18,7 @@ export default defineConfig({
     { name: "console-firefox", testMatch: /(console-polish|ui-refactor|advertiser-proposals|popover-layout)\.spec\.ts/, use: { browserName: "firefox", viewport: { width: 1440, height: 900 } } },
     { name: "console-webkit", testMatch: /(console-polish|ui-refactor|advertiser-proposals|mobile-console|popover-layout)\.spec\.ts/, use: { browserName: "webkit", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
     { name: "desktop", testIgnore: /mobile(?:-console)?\.spec\.ts/, use: { channel: "chrome", viewport: { width: 1440, height: 900 } } },
-    { name: "mobile-390", testMatch: /(mobile|mobile-console|advertiser-proposals|chat-experience|chat-visual|ui-refactor|popover-layout|performance)\.spec\.ts/, use: { channel: "chrome", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    { name: "mobile-390", testMatch: /(mobile|mobile-console|advertiser-proposals|proposal-actions|chat-experience|chat-visual|ui-refactor|popover-layout|performance)\.spec\.ts/, use: { channel: "chrome", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
     { name: "mobile-768", testMatch: /(mobile|advertiser-proposals)\.spec\.ts/, use: { channel: "chrome", viewport: { width: 768, height: 1024 }, isMobile: true, hasTouch: true } },
     { name: "chat-firefox", testMatch: /chat-experience\.spec\.ts/, use: { browserName: "firefox", viewport: { width: 1440, height: 900 } } },
     { name: "chat-webkit", testMatch: /chat-experience\.spec\.ts/, use: { browserName: "webkit", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },

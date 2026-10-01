@@ -104,6 +104,7 @@ def evidence_data(evidence):
 
 
 def advertiser_data(entry, side="creator"):
+    delivery_available = bool(approved_business(entry))
     return {
         "id": str(entry.pk),
         "name": entry.name,
@@ -112,7 +113,8 @@ def advertiser_data(entry, side="creator"):
         "products": entry.products,
         "logo_url": logo_url(entry, side),
         "account_linked": bool(entry.linked_business_id),
-        "eligible": not entry.linked_business_id or bool(approved_business(entry)),
+        "delivery_available": delivery_available,
+        "eligible": not entry.linked_business_id or delivery_available,
         "evidence": [evidence_data(evidence) for evidence in (
             entry.list_evidence if hasattr(entry, "list_evidence") else entry.evidence.all()
         )],
@@ -260,6 +262,14 @@ def pitch_view(request, advertiser_id):
         if old.advertiser_id != entry.pk or old.source != "CREATOR_PITCHED":
             raise ValidationError("다른 제안에서 사용한 요청 키입니다.")
         return JsonResponse({"offer": offer_data(old, "creator", request.user)})
+    if "expected_delivery_available" in data and (
+        type(data["expected_delivery_available"]) is not bool
+        or data["expected_delivery_available"] != bool(approved_business(entry))
+    ):
+        return JsonResponse({
+            "error": "PROPOSAL_ROUTE_CHANGED",
+            "detail": "제안 접수 경로가 변경되었습니다. 경로를 다시 확인하고 전달에 동의해 주세요.",
+        }, status=409)
     expire_pending(entry, channel)
     old = MatchOffer.objects.filter(open_offer_q(), advertiser=entry, channel=channel).first()
     if old:
