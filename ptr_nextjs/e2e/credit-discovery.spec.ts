@@ -30,23 +30,34 @@ test("locked metrics, bulk quote and keyboard selection fit advertiser screens",
   await expect(quote).toContainText("잔액이 부족합니다");
   await expect(quote.getByRole("button", { name: "1크레딧 사용하고 해제" })).toBeDisabled();
   await quote.getByRole("button", { name: "닫기" }).click();
+  await expect(page.getByRole("button", { name: "상위 10개", exact: true })).toBeFocused();
   await expect(selection).toBeChecked();
   await page.reload();
   await expect(selection).toBeChecked();
-  await page.locator(".filter-toggle").click();
+  await expect(page.getByRole("group", { name: "채널 탐색 결과" })).toHaveAttribute("aria-busy", "false");
+  const filter = page.getByRole("button", { name: "필터", exact: true });
+  const panel = page.locator(".chat-detail-panel");
+  await filter.click();
   await page.getByRole("button", { name: "25~34세", exact: true }).click();
   await page.locator("#discovery-target-gender").click();
   await page.getByRole("option", { name: "여성", exact: true }).click();
   await expect(row).toContainText("타깃 CPV");
+  await panel.getByRole("button", { name: "필터 닫기", exact: true }).click();
   await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(row.getByRole("checkbox", { name: "QA 라이프 채널 선택" })).toBeVisible();
+    await filter.click();
+    await expect(panel).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await panel.getByRole("button", { name: "필터 닫기", exact: true }).click();
+    await expect(filter).toBeFocused();
   }
   await page.locator("#discovery-ordering").click();
   await page.getByRole("option", { name: "타깃 CPV 낮은 순", exact: true }).click();
-  const targetRange = page.locator("fieldset").filter({ has: page.locator("legend", { hasText: "타깃 CPV · 원" }) });
+  await filter.click();
+  const targetRange = panel.locator("fieldset").filter({ has: page.locator("legend", { hasText: "타깃 CPV · 원" }) });
   await targetRange.getByRole("spinbutton").last().fill("9999");
   await expect(page.getByLabel("적용한 검색 조건")).toContainText("타깃 CPV 0~9,999원");
   await page.getByRole("button", { name: "25~34세", exact: true }).click();
@@ -54,6 +65,8 @@ test("locked metrics, bulk quote and keyboard selection fit advertiser screens",
   await page.getByRole("option", { name: "전체", exact: true }).click();
   await expect(page.locator("#discovery-ordering")).toContainText("CPV 낮은 순");
   await expect(targetRange.getByRole("spinbutton").last()).toHaveValue("");
+  await panel.getByRole("button", { name: "필터 닫기", exact: true }).click();
+  await expect(filter).toBeFocused();
   await expect(page.locator(".creator-market").getByRole("alert")).toHaveCount(0);
   await expect(row).toContainText("해제 후 확인");
 });
