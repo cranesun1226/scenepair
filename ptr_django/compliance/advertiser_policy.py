@@ -15,6 +15,7 @@ PURPOSE_GUARD_CAPABILITY = "advertiser-purpose-guard-v1"
 ADVERTISER_SCOPE = "advertiser-relationships:v1"
 HOLD_REASON = "YouTube 광고주 관계 추출·출력·공개에 대한 제공자 승인 범위가 확인되지 않았습니다."
 YOUTUBE_ORIGIN_ACTION = "YouTube 광고 근거 출처 보존"
+YOUTUBE_ORIGIN_ACTIONS = ("수집 영상 검수", "브랜드 조사 검수", YOUTUBE_ORIGIN_ACTION)
 _write_state = ContextVar("advertiser_derivation_write", default=None)
 
 
@@ -88,7 +89,7 @@ def api_derived_entry(entry):
     return (
         BrandSuggestion.objects.filter(company=entry).exclude(status="IGNORED").exists()
         or OperationLog.objects.filter(directory_entry=entry,
-            action__in=["수집 영상 검수", "브랜드 조사 검수", YOUTUBE_ORIGIN_ACTION]).exists()
+            action__in=YOUTUBE_ORIGIN_ACTIONS).exists()
     )
 
 

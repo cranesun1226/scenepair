@@ -272,6 +272,31 @@ class AdvertiserPolicyTests(TestCase):
         with self.assertRaises(ValidationError):
             entry.save()
 
+    def test_expiring_known_source_audit_keeps_only_static_origin_without_personal_content(self):
+        from matching.models import OperationLog
+        from matching.services import housekeeping
+
+        from .advertiser_policy import YOUTUBE_ORIGIN_ACTION, api_derived_entry
+
+        entry = CompanyDirectoryEntry.objects.create(name="정리 대상 출처 감사", website="https://audit-expiry.example.test")
+        CompanyAdvertisingEvidence.objects.create(entry=entry, source="OTHER", url=entry.website)
+        audit = OperationLog.objects.create(actor=self.operator, directory_entry=entry,
+            action="수집 영상 검수", reason="보존하면 안 되는 일반 감사 내용")
+        OperationLog.objects.filter(pk=audit.pk).update(created_at=timezone.now() - timedelta(days=365 * 3 + 1))
+        self.assertTrue(api_derived_entry(entry))
+        housekeeping()
+        self.assertFalse(OperationLog.objects.filter(pk=audit.pk).exists())
+        marker = OperationLog.objects.get(directory_entry=entry)
+        self.assertEqual(marker.action, YOUTUBE_ORIGIN_ACTION)
+        self.assertEqual(marker.reason, "")
+        self.assertIsNone(marker.actor_id)
+        self.assertIsNone(marker.business_id)
+        self.assertIsNone(marker.offer_id)
+        self.assertTrue(api_derived_entry(entry))
+        entry.status = "PUBLISHED"
+        with self.assertRaises(ValidationError):
+            entry.save()
+
     def test_existing_seven_and_independent_company_facts_are_preserved(self):
         query = CompanyDirectoryEntry.objects.filter(pk__in=self.historical)
         self.assertEqual(transition_entries(self.operator, query, "publish"), 0)
