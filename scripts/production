@@ -24,7 +24,37 @@ select_slot() {
 }
 
 active_slot() {
-    "${base[@]}" exec -T caddy cat /data/active-slot 2>/dev/null || printf 'legacy\n'
+    local slot names name running files
+    if slot=$("${base[@]}" exec -T caddy cat /data/active-slot 2>/dev/null); then
+        case "$slot" in blue|green|legacy) printf '%s\n' "$slot"; return 0 ;; esac
+        echo '활성 슬롯 기록이 잘못되었습니다. 변경 전에 상태를 확인하세요.' >&2
+        return 1
+    fi
+    names=$(docker container ls -a --format '{{.Names}}') || return 1
+    while IFS= read -r name; do
+        case "$name" in
+            "$DEPLOY_PROJECT"-blue-*|"$DEPLOY_PROJECT"-green-*)
+                echo '기존 릴리스 컨테이너의 활성 슬롯을 확인할 수 없습니다. 변경 전에 기록을 복원하세요.' >&2
+                return 1 ;;
+        esac
+    done <<< "$names"
+    if grep -Fxq -- "$DEPLOY_PROJECT-caddy-1" <<< "$names"; then
+        running=$(docker inspect -f '{{.State.Running}}' "$DEPLOY_PROJECT-caddy-1") || return 1
+        case "$running" in
+            true)
+                # Distinguish a confirmed absent file from unreadable/control errors.
+                files=$("${base[@]}" exec -T caddy ls -1A /data) || return 1
+                if grep -Fxq active-slot <<< "$files"; then
+                    echo '활성 슬롯 파일이 있지만 읽을 수 없습니다. 변경 전에 상태를 확인하세요.' >&2
+                    return 1
+                fi ;;
+            false) : ;;
+            *) return 1 ;;
+        esac
+    fi
+    # Successful inventory proves no release-slot topology; no active Caddy or a
+    # confirmed missing slot file permits genuine fresh/legacy bootstrap only.
+    printf 'legacy\n'
 }
 
 purpose_protected() {
@@ -424,8 +454,8 @@ rollback_on_error() {
 require_compatible_slot() {
     local slot="$1" service image name
     [[ "$slot" = blue || "$slot" = green ]] || { echo '광고주 전환 이후 legacy 슬롯으로 롤백할 수 없습니다.' >&2; return 1; }
-    docker exec "$DEPLOY_PROJECT-$slot-django-1" python manage.py advertiser_schema --compatible | grep -qx advertiser-compatible-v1
-    image=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1")
+    docker exec "$DEPLOY_PROJECT-$slot-django-1" python manage.py advertiser_schema --compatible | grep -qx advertiser-compatible-v1 || return 1
+    image=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1") || return 1
     for service in youtube-worker matching-worker; do
         name="$DEPLOY_PROJECT-$slot-$service-1"
         [[ "$(docker inspect -f '{{.Config.Image}}' "$name")" = "$image" ]] || { echo '이전 worker 이미지가 남아 있습니다.' >&2; return 1; }
@@ -436,10 +466,10 @@ purpose_baseline() {
     local slot image tag
     [[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = protected ]] || { echo '읽기 전용/점검 복구는 보호된 baseline 완료가 아닙니다.' >&2; return 1; }
     for slot in blue green; do
-        require_compatible_slot "$slot"
-        require_purpose_protected "$slot"
-        docker exec "$DEPLOY_PROJECT-$slot-gateway-1" wget -q -O /dev/null http://127.0.0.1:8080/api/health/
-        image=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1")
+        require_compatible_slot "$slot" || return 1
+        require_purpose_protected "$slot" || return 1
+        docker exec "$DEPLOY_PROJECT-$slot-gateway-1" wget -q -O /dev/null http://127.0.0.1:8080/api/health/ || return 1
+        image=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1") || return 1
         tag="${image#porturun-django:}"
         [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || return 1
         echo "보호 baseline: $slot $tag advertiser-purpose-guard-v1"
@@ -447,15 +477,18 @@ purpose_baseline() {
 }
 
 contract_preflight() {
-    require_compatible_slot blue
-    require_compatible_slot green
-    require_purpose_protected blue
-    require_purpose_protected green
+    require_compatible_slot blue || return 1
+    require_compatible_slot green || return 1
+    require_purpose_protected blue || return 1
+    require_purpose_protected green || return 1
     local service
     for service in django youtube-worker matching-worker; do
-        if docker container inspect "$DEPLOY_PROJECT-$service-1" >/dev/null 2>&1; then
+        if container_present "$DEPLOY_PROJECT-$service-1"; then
             echo '기존 legacy 앱·worker 컨테이너를 퇴역한 뒤 제거 단계를 실행하세요.' >&2
             return 1
+        else
+            local status=$?
+            [[ "$status" = 1 ]] || return 1
         fi
     done
 }
@@ -477,8 +510,8 @@ deploy() {
     [[ -z "$bootstrap" || "$stage" = transition ]] || { echo '첫 관문 전환은 transition 단계에서만 실행하세요.' >&2; return 1; }
     [[ "$stage" = transition || "$stage" = contract ]] || { echo "배포 단계는 transition 또는 contract입니다." >&2; return 1; }
     check_prerequisites
-    [[ "$stage" != contract ]] || contract_preflight
-    old_slot=$(active_slot)
+    old_slot=$(active_slot) || return 1
+    [[ "$stage" != contract ]] || contract_preflight || return 1
     old_route_mode=$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode 2>/dev/null || printf 'unknown\n')
     [[ "$old_slot" = legacy || "$old_slot" = blue || "$old_slot" = green ]] || { echo '활성 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
     old_upstream=gateway
@@ -552,7 +585,7 @@ rollback() {
     local recovery="${1:-}"
     [[ "$recovery" != --read-only ]] || recovery=--restricted
     [[ -z "$recovery" || "$recovery" = --restricted ]] || { echo '복구 옵션은 --restricted입니다.' >&2; return 1; }
-    old_slot=$(active_slot)
+    old_slot=$(active_slot) || return 1
     old_route_mode=$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode 2>/dev/null || printf 'unknown\n')
     [[ "$old_slot" = blue || "$old_slot" = green ]] || { echo '되돌릴 활성 슬롯이 없습니다.' >&2; exit 1; }
     new_slot=$("${base[@]}" exec -T caddy cat /data/previous-slot)

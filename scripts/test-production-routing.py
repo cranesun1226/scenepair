@@ -8,6 +8,7 @@ import unittest
 
 PRODUCTION = Path(__file__).with_name("production")
 FUNCTIONS = (
+    "active_slot", "deploy", "select_slot", "contract_preflight", "require_compatible_slot",
     "publish_route", "write_route", "container_present", "stop_container_if_present",
     "stop_slot_workers", "drain_slot_http", "bootstrap_read_only",
     "write_maintenance", "fail_closed_recovery", "reload_caddy", "rollback_on_error",
@@ -33,6 +34,17 @@ synthetic_fail() {
 }
 synthetic_base() {
     printf 'base %s\n' "$*" >> "$CASE_ROOT/trace"
+    if [[ "$*" = 'exec -T caddy cat /data/active-slot' ]]; then
+        synthetic_fail slot_read && return 42
+        [[ "$SLOT_RECORD" != missing ]] || return 1
+        printf '%s\n' "$SLOT_RECORD"
+        return 0
+    fi
+    if [[ "$*" = 'exec -T caddy ls -1A /data' ]]; then
+        synthetic_fail slot_directory && return 42
+        [[ "$SLOT_RECORD" = missing ]] || printf 'active-slot\n'
+        return 0
+    fi
     if [[ "$1" = ps ]]; then
         synthetic_fail ps && return 42
         [[ "$CADDY_RUNNING" != 1 ]] || printf 'caddy\n'
@@ -72,20 +84,34 @@ synthetic_base() {
 }
 docker() {
     printf 'docker %s\n' "$*" >> "$CASE_ROOT/trace"
-    if [[ "$1" = exec ]]; then printf '/synthetic-admin\n'; return 0; fi
+    if [[ "$1" = exec ]]; then
+        if [[ "$*" = *'advertiser_schema --compatible'* ]]; then
+            synthetic_fail schema && return 42
+            printf 'advertiser-compatible-v1\n'
+        else printf '/synthetic-admin\n'; fi
+        return 0
+    fi
     if [[ "$1" = container && "$2" = ls ]]; then
         synthetic_fail list && return 42
-        for slot in blue green; do
-            for service in youtube-worker matching-worker advertiser-collector django gateway; do
-                [[ "$FAIL_POINT" != absent || "$service" != advertiser-collector ]] || continue
-                printf 'synthetic-%s-%s-1\n' "$slot" "$service"
+        if [[ "$TOPOLOGY" = release ]]; then
+            for slot in blue green; do
+                for service in youtube-worker matching-worker advertiser-collector django gateway; do
+                    [[ "$FAIL_POINT" != absent || "$service" != advertiser-collector ]] || continue
+                    printf 'synthetic-%s-%s-1\n' "$slot" "$service"
+                done
             done
-        done
-        printf 'synthetic-caddy-1\n'
+        elif [[ "$TOPOLOGY" = legacy ]]; then
+            for service in django youtube-worker matching-worker; do printf 'synthetic-%s-1\n' "$service"; done
+        fi
+        [[ "$CADDY_PRESENT" != 1 ]] || printf 'synthetic-caddy-1\n'
         return 0
     fi
     if [[ "$1" = inspect ]]; then
-        if [[ "$*" = *State.Running* ]]; then
+        if [[ "$*" = *State.Running* && "$*" = *synthetic-caddy-1* ]]; then
+            synthetic_fail slot_inspect && return 42
+            if [[ "$CADDY_RUNNING" = 1 ]]; then printf 'true\n'; else printf 'false\n'; fi
+        elif [[ "$*" = *Config.Image* ]]; then printf 'porturun-django:synthetic\n'
+        elif [[ "$*" = *State.Running* ]]; then
             [[ "$*" != *advertiser-collector* ]] || { synthetic_fail inspect && return 42; }
             if synthetic_fail still_running; then printf 'true\n'; else printf 'false\n'; fi
         else printf 'healthy\n'; fi
@@ -96,9 +122,10 @@ docker() {
     return 1
 }
 purpose_protected() { return 1; }
-require_purpose_protected() { return 0; }
+require_purpose_protected() { synthetic_fail purpose && return 42; return 0; }
 restore_old_workers() { printf 'restore_old_workers\n' >> "$CASE_ROOT/trace"; }
 stop_old_workers() { stop_slot_workers "$old_slot"; }
+check_prerequisites() { printf 'check_prerequisites\n' >> "$CASE_ROOT/trace"; }
 '''
 
 
@@ -111,11 +138,13 @@ def actual_functions():
 
 
 class RecoveryRoutingTests(unittest.TestCase):
-    def run_case(self, command, failure="none", once=False, running=True, filesystem=None):
+    def run_case(self, command, failure="none", once=False, running=True, filesystem=None,
+                 topology="release", slot_record="missing", caddy_present=True):
         with tempfile.TemporaryDirectory() as work:
             env = dict(os.environ, CASE_ROOT=work, FAIL_POINT=failure,
                        FAIL_ONCE=str(int(once)), CADDY_RUNNING=str(int(running)),
-                       REAL_FILESYSTEM=str(int(filesystem is not None)))
+                       REAL_FILESYSTEM=str(int(filesystem is not None)), TOPOLOGY=topology,
+                       SLOT_RECORD=slot_record, CADDY_PRESENT=str(int(caddy_present)))
             if filesystem and filesystem.endswith(".move"):
                 binary = Path(work) / "bin"
                 binary.mkdir()
@@ -253,6 +282,65 @@ class RecoveryRoutingTests(unittest.TestCase):
         trace = files["trace"]
         last_worker = trace.index("docker inspect -f {{.State.Running}} synthetic-blue-advertiser-collector-1")
         self.assertLess(last_worker, trace.index("docker start synthetic-blue-django-1"))
+
+    def test_unreadable_active_slot_with_release_topology_aborts_before_deploy_mutation(self):
+        for running, present in ((True, True), (False, True), (False, False)):
+            for bootstrap in ("", "--bootstrap-restricted"):
+                with self.subTest(running=running, present=present, bootstrap=bootstrap):
+                    result, files = self.run_case(
+                        f"if deploy transition {bootstrap}; then exit 99; fi", "slot_read",
+                        running=running, caddy_present=present, slot_record="blue",
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    trace = files["trace"]
+                    self.assertNotIn("base up", trace)
+                    self.assertNotIn("docker compose", trace)
+                    self.assertNotIn("docker stop", trace)
+                    self.assertNotIn("docker start", trace)
+
+    def test_missing_slot_file_with_any_existing_release_topology_is_unknown(self):
+        result, files = self.run_case("if active_slot; then exit 99; fi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertNotIn("caddy ls", files["trace"])
+
+    def test_valid_active_slot_record_is_preserved_and_invalid_record_rejected(self):
+        for record in ("blue", "green", "legacy"):
+            result, _ = self.run_case("active_slot", slot_record=record)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, record + "\n")
+        for record in ("", "corrupt", "blue\ngreen"):
+            result, _ = self.run_case("if active_slot; then exit 99; fi", slot_record=record)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "")
+
+    def test_verified_fresh_and_legacy_topology_keep_initial_bootstrap(self):
+        for topology in ("fresh", "legacy"):
+            for running, present in ((True, True), (False, True), (False, False)):
+                with self.subTest(topology=topology, running=running, present=present):
+                    result, _ = self.run_case("active_slot", topology=topology,
+                        running=running, caddy_present=present)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, "legacy\n")
+        result, files = self.run_case("if deploy transition; then exit 99; fi", topology="legacy")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("base up", files["trace"])
+
+    def test_fresh_topology_control_errors_and_unreadable_existing_file_fail_closed(self):
+        for point in ("list", "slot_inspect", "slot_directory", "slot_read"):
+            with self.subTest(point=point):
+                result, files = self.run_case("if deploy transition; then exit 99; fi", point,
+                    topology="fresh", slot_record="blue" if point == "slot_read" else "missing")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("base up", files["trace"])
+                self.assertNotIn("docker compose", files["trace"])
+
+    def test_contract_preflight_schema_or_inventory_error_propagates_inside_condition(self):
+        for point in ("schema", "purpose", "list"):
+            result, files = self.run_case("if contract_preflight; then exit 99; fi", point)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            if point == "schema":
+                self.assertNotIn("docker inspect", files["trace"])
 
 
 if __name__ == "__main__":
