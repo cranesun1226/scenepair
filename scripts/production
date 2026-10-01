@@ -27,18 +27,92 @@ active_slot() {
     "${base[@]}" exec -T caddy cat /data/active-slot 2>/dev/null || printf 'legacy\n'
 }
 
+purpose_protected() {
+    local slot="$1" name="$DEPLOY_PROJECT-$1-django-1"
+    [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
+    [[ "$(docker exec "$name" python manage.py advertiser_collection_check --purpose-guard 2>/dev/null || true)" = advertiser-purpose-guard-v1 ]]
+}
+
+require_purpose_protected() {
+    purpose_protected "$1" || { echo '목적별 광고주 관문을 지원하지 않는 슬롯입니다. 일반 배포/rollback 대상으로 사용할 수 없습니다.' >&2; return 1; }
+}
+
 write_route() {
-    local upstream="$1"
-    local route
-    route=$(printf 'reverse_proxy %s:8080\n' "$upstream")
+    local upstream="$1" mode="${2:-protected}" route
+    [[ "$mode" = protected || "$mode" = read-only ]] || return 1
+    if [[ "$mode" = protected ]]; then
+        local slot="${upstream#gateway-}"
+        [[ "$upstream" != gateway ]] || slot=legacy
+        require_purpose_protected "$slot" || return 1
+        route=$(printf 'reverse_proxy %s:8080\n' "$upstream")
+    else
+        route=$(cat <<CADDY
+@recovery_write not method GET HEAD OPTIONS
+@recovery_admin path /vhxnfjsqnwkehlwk! /vhxnfjsqnwkehlwk!/* /admin /admin/* /internal /internal/*
+@recovery_upgrade header Upgrade *
+handle @recovery_write {
+    respond "읽기 전용 복구 중입니다. 쓰기 기능은 잠시 중지됩니다." 503
+}
+handle @recovery_admin {
+    respond "읽기 전용 복구 중입니다. 운영 센터는 잠시 중지됩니다." 503
+}
+handle @recovery_upgrade {
+    respond "읽기 전용 복구 중입니다." 503
+}
+handle {
+    reverse_proxy $upstream:8080
+}
+CADDY
+)
+    fi
     if "${base[@]}" ps --status running --services | grep -qx caddy; then
         printf '%s\n' "$route" | "${base[@]}" exec -T caddy sh -c 'cat > /data/route.caddy.tmp && mv /data/route.caddy.tmp /data/route.caddy'
+        printf '%s\n' "$mode" | "${base[@]}" exec -T caddy sh -c 'cat > /data/advertiser-route-mode'
     else
         printf '%s\n' "$route" | "${base[@]}" run --rm --no-deps -T --entrypoint sh caddy -c 'cat > /data/route.caddy.tmp && mv /data/route.caddy.tmp /data/route.caddy'
+        printf '%s\n' "$mode" | "${base[@]}" run --rm --no-deps -T --entrypoint sh caddy -c 'cat > /data/advertiser-route-mode'
     fi
 }
 
+stop_slot_workers() {
+    local slot="$1" service name
+    for service in youtube-worker matching-worker advertiser-collector; do
+        name="$DEPLOY_PROJECT-$slot-$service-1"
+        [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-$service-1"
+        if docker container inspect "$name" >/dev/null 2>&1; then docker stop "$name" >/dev/null; fi
+    done
+}
+
+drain_slot_http() {
+    local slot="$1" name="$DEPLOY_PROJECT-$1-django-1" attempt
+    [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
+    # Caddy 읽기 전용 경로 설치 후 이미 전달된 HTTP 쓰기를 종료한다.
+    docker stop "$name" >/dev/null
+    docker start "$name" >/dev/null
+    for attempt in {1..45}; do
+        if [[ "$(docker inspect -f '{{.State.Health.Status}}' "$name")" = healthy ]]; then return; fi
+        sleep 2
+    done
+    echo '읽기 전용 복구 backend가 건강 상태에 도달하지 않았습니다.' >&2
+    return 1
+}
+
+bootstrap_read_only() {
+    # 기존 이미지에서 진행 중이던 HTTP/worker 쓰기까지 종료한 뒤 복구 경계를 확정한다.
+    local name="$DEPLOY_PROJECT-$old_slot-django-1"
+    [[ "$old_slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
+    if ! docker container inspect "$name" >/dev/null 2>&1; then return; fi
+    cutover_started=1
+    trap rollback_on_error EXIT
+    write_route "$old_upstream" read-only
+    reload_caddy
+    stop_old_workers
+    drain_slot_http "$old_slot"
+    echo '첫 관문 전환: 기존 슬롯은 읽기 전용 복구 상태입니다. Admin/HTTP 쓰기와 모든 worker가 중지됩니다.' >&2
+}
+
 write_maintenance() {
+    printf '%s\n' maintenance | "${base[@]}" exec -T caddy sh -c 'cat > /data/advertiser-route-mode'
     printf '%s\n' 'respond "서비스 업데이트 중입니다. 잠시 후 다시 시도해 주세요." 503' | "${base[@]}" exec -T caddy sh -c 'cat > /data/route.caddy.tmp && mv /data/route.caddy.tmp /data/route.caddy'
     reload_caddy
 }
@@ -116,6 +190,8 @@ verify_release() {
     local slot="$1" tag="$2" service name image candidate backup_found=0
     [[ "$slot" = blue || "$slot" = green ]] || { echo '검증할 활성 슬롯이 없습니다.' >&2; return 1; }
     [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || { echo '릴리스 태그가 전체 SHA가 아닙니다.' >&2; return 1; }
+    require_purpose_protected "$slot"
+    [[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = protected ]]
     "${base[@]}" ps --status running --services | grep -qx caddy
     "${base[@]}" ps --status running --services | grep -qx postgres
     "${base[@]}" ps --status running --services | grep -qx redis
@@ -169,6 +245,7 @@ new_worker_name() {
 start_research_collector() {
     local slot="$1" enabled name="$DEPLOY_PROJECT-$1-advertiser-collector-1"
     enabled=$(docker exec "$DEPLOY_PROJECT-$slot-django-1" python manage.py advertiser_collection_check --enabled 2>/dev/null || true)
+    require_purpose_protected "$slot" || return 1
     if [[ "$enabled" != enabled || "$(docker exec "$DEPLOY_PROJECT-$slot-django-1" python manage.py advertiser_collection_check --policy 2>/dev/null || true)" != 2 ]]; then
         if docker container inspect "$name" >/dev/null 2>&1; then docker stop "$name" >/dev/null; fi
         return
@@ -199,6 +276,7 @@ stop_old_workers() {
 }
 
 restore_old_workers() {
+    require_purpose_protected "$old_slot" || return 1
     local service name
     for service in youtube-worker matching-worker advertiser-collector; do
         name=$(old_worker_name "$service")
@@ -219,15 +297,28 @@ rollback_on_error() {
             exit "$result"
         fi
         [[ "${legacy_app_stopped:-0}" != 1 ]] || docker start "$legacy_app_name" >/dev/null
-        echo '전환 중 실패: 이전 경로를 복원합니다.' >&2
-        if write_route "$old_upstream"; then
+        local recovery_mode=protected
+        if ! purpose_protected "$old_slot"; then
+            recovery_mode=read-only
+            stop_slot_workers "$old_slot" || { write_maintenance || true; exit "$result"; }
+            stop_slot_workers "$new_slot" || { write_maintenance || true; exit "$result"; }
+            echo '전환 실패: 보호되지 않은 기존 슬롯으로 읽기 전용 복구합니다. 쓰기/운영 센터/worker는 재개하지 않습니다.' >&2
+        else
+            echo '전환 중 실패: 보호된 이전 경로를 복원합니다.' >&2
+        fi
+        if write_route "$old_upstream" "$recovery_mode"; then
             if "${base[@]}" ps --status running --services | grep -qx caddy; then
-                reload_caddy || echo '자동 경로 복원 실패: Caddy 상태를 즉시 확인하세요.' >&2
+                reload_caddy || { write_maintenance || true; echo '자동 경로 복원 실패: Caddy 상태를 즉시 확인하세요.' >&2; exit "$result"; }
             else
-                "${base[@]}" up -d --wait caddy || echo 'Caddy 재시작 실패: 상태를 즉시 확인하세요.' >&2
+                "${base[@]}" up -d --wait caddy || { echo 'Caddy 재시작 실패: 상태를 즉시 확인하세요.' >&2; exit "$result"; }
             fi
         else
-            echo '자동 경로 복원 실패: Caddy 상태를 즉시 확인하세요.' >&2
+            write_maintenance || true
+            echo '자동 경로 복원 실패: 점검 상태를 유지합니다.' >&2
+            exit "$result"
+        fi
+        if [[ "$recovery_mode" = read-only ]]; then
+            drain_slot_http "$old_slot" || { write_maintenance || true; exit "$result"; }
         fi
         if [[ "${old_workers_stopped:-0}" = 1 ]]; then
             local service name
@@ -235,7 +326,7 @@ rollback_on_error() {
                 name=$(new_worker_name "$service")
                 if docker container inspect "$name" >/dev/null 2>&1; then docker stop "$name" >/dev/null || true; fi
             done
-            restore_old_workers || echo '이전 worker 재시작 실패: 상태를 확인하세요.' >&2
+            if [[ "$recovery_mode" = protected ]]; then restore_old_workers || echo '이전 worker 재시작 실패: 상태를 확인하세요.' >&2; fi
         fi
     fi
     exit "$result"
@@ -252,9 +343,25 @@ require_compatible_slot() {
     done
 }
 
+purpose_baseline() {
+    local slot image tag
+    [[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = protected ]] || { echo '읽기 전용/점검 복구는 보호된 baseline 완료가 아닙니다.' >&2; return 1; }
+    for slot in blue green; do
+        require_compatible_slot "$slot"
+        require_purpose_protected "$slot"
+        docker exec "$DEPLOY_PROJECT-$slot-gateway-1" wget -q -O /dev/null http://127.0.0.1:8080/api/health/
+        image=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1")
+        tag="${image#porturun-django:}"
+        [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || return 1
+        echo "보호 baseline: $slot $tag advertiser-purpose-guard-v1"
+    done
+}
+
 contract_preflight() {
     require_compatible_slot blue
     require_compatible_slot green
+    require_purpose_protected blue
+    require_purpose_protected green
     local service
     for service in django youtube-worker matching-worker; do
         if docker container inspect "$DEPLOY_PROJECT-$service-1" >/dev/null 2>&1; then
@@ -275,15 +382,25 @@ expand() {
 }
 
 deploy() {
-    local stage="${1:-transition}"
+    local stage="${1:-transition}" bootstrap="${2:-}"
+    [[ -z "$bootstrap" || "$bootstrap" = --bootstrap-read-only ]] || { echo '첫 전환 옵션은 --bootstrap-read-only입니다.' >&2; return 1; }
+    [[ -z "$bootstrap" || "$stage" = transition ]] || { echo '첫 관문 전환은 transition 단계에서만 실행하세요.' >&2; return 1; }
     [[ "$stage" = transition || "$stage" = contract ]] || { echo "배포 단계는 transition 또는 contract입니다." >&2; return 1; }
     check_prerequisites
-    "${base[@]}" up -d --wait postgres redis
     [[ "$stage" != contract ]] || contract_preflight
     old_slot=$(active_slot)
     [[ "$old_slot" = legacy || "$old_slot" = blue || "$old_slot" = green ]] || { echo '활성 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
     old_upstream=gateway
     [[ "$old_slot" = legacy ]] || old_upstream="gateway-$old_slot"
+    if ! purpose_protected "$old_slot"; then
+        local old_app="$DEPLOY_PROJECT-$old_slot-django-1"
+        [[ "$old_slot" != legacy ]] || old_app="$DEPLOY_PROJECT-django-1"
+        if docker container inspect "$old_app" >/dev/null 2>&1 && [[ "$bootstrap" != --bootstrap-read-only ]]; then
+            echo '기존 슬롯에 목적별 관문이 없습니다. 첫 전환의 읽기 전용 복구를 승인한 경우에만 deploy transition --bootstrap-read-only를 사용하세요.' >&2
+            return 1
+        fi
+    fi
+    "${base[@]}" up -d --wait postgres redis
     new_slot=blue
     [[ "$old_slot" = blue ]] && new_slot=green
     select_slot "$new_slot"
@@ -292,9 +409,11 @@ deploy() {
     "${release[@]}" --profile research build advertiser-collector
     "${release[@]}" run --rm --no-deps gateway nginx -t
     "${release[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
+    "${release[@]}" run --rm --no-deps django python manage.py advertiser_collection_check --purpose-guard | grep -qx advertiser-purpose-guard-v1
     backup
     old_workers_stopped=0
     legacy_app_stopped=0
+    if ! purpose_protected "$old_slot"; then bootstrap_read_only; fi
     quiesce_legacy_writer
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --check-legacy-empty
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --migrate-stage "$stage" --check-legacy-empty
@@ -334,12 +453,15 @@ deploy() {
 }
 
 rollback() {
+    local recovery="${1:-}"
+    [[ -z "$recovery" || "$recovery" = --read-only ]] || { echo '복구 옵션은 --read-only입니다.' >&2; return 1; }
     old_slot=$(active_slot)
     [[ "$old_slot" = blue || "$old_slot" = green ]] || { echo '되돌릴 활성 슬롯이 없습니다.' >&2; exit 1; }
     new_slot=$("${base[@]}" exec -T caddy cat /data/previous-slot)
     [[ "$new_slot" = legacy || "$new_slot" = blue || "$new_slot" = green ]] || { echo '이전 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
     # 관리자 MFA·권한 보호 이전의 코드는 주소·세션 경계도 되돌리므로 차단한다.
     [[ "$new_slot" = blue || "$new_slot" = green ]] || { echo '관리자 보안 이전 legacy 슬롯으로 rollback할 수 없습니다.' >&2; exit 1; }
+    if [[ "$recovery" != --read-only ]]; then require_purpose_protected "$new_slot"; fi
     docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py admin_security_check --compatible | grep -qx admin-security-v1
     # 새로운 제안이 생긴 뒤 구 캠페인 코드로 복귀하지 않는다.
     local db_stage
@@ -369,36 +491,46 @@ rollback() {
     cutover_started=1
     old_workers_stopped=0
     trap rollback_on_error EXIT
-    write_route "$previous_upstream"
+    if [[ "$recovery" = --read-only ]]; then
+        stop_slot_workers "$old_slot"
+        stop_slot_workers "$new_slot"
+        write_route "$previous_upstream" read-only
+    else
+        write_route "$previous_upstream"
+    fi
     reload_caddy
+    if [[ "$recovery" = --read-only ]]; then drain_slot_http "$new_slot"; fi
     host_values=$("${base[@]}" config --format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["services"]["caddy"]["environment"]; print("\t".join((e["SITE_HOST"], e["INFLUENCER_HOST"], e["ADVERTISER_HOST"])))')
     IFS=$'\t' read -r site_host influencer_host advertiser_host <<< "$host_values"
     SKIP_RELEASE_HEADER=1 public_check
     stop_old_workers
-    for service in youtube-worker matching-worker; do
-        docker start "$(new_worker_name "$service")" >/dev/null
-    done
-    # Rollback starts only the collector built for the restored slot; older slots keep it stopped.
-    local restored_collector="$DEPLOY_PROJECT-$new_slot-advertiser-collector-1"
-    if docker container inspect "$restored_collector" >/dev/null 2>&1 && [[ "$(docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_collection_check --enabled 2>/dev/null || true)" = enabled && "$(docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_collection_check --policy 2>/dev/null || true)" = 2 ]]; then
-        docker start "$restored_collector" >/dev/null
+    if [[ "$recovery" != --read-only ]]; then
+        for service in youtube-worker matching-worker; do
+            docker start "$(new_worker_name "$service")" >/dev/null
+        done
+        # 목적별 관문을 검사한 슬롯의 worker만 재개한다.
+        local restored_collector="$DEPLOY_PROJECT-$new_slot-advertiser-collector-1"
+        if docker container inspect "$restored_collector" >/dev/null 2>&1 && [[ "$(docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_collection_check --enabled 2>/dev/null || true)" = enabled && "$(docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_collection_check --policy 2>/dev/null || true)" = 2 ]]; then
+            docker start "$restored_collector" >/dev/null
+        fi
     fi
     printf '%s\n' "$old_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/previous-slot'
     printf '%s\n' "$new_slot" | "${base[@]}" exec -T caddy sh -c 'cat > /data/active-slot'
     cutover_started=0
     trap - EXIT
-    echo "이전 슬롯으로 복귀: $old_slot → $new_slot"
+    echo "이전 슬롯으로 복귀 ($recovery): $old_slot → $new_slot"
 }
 
 case "${1:-help}" in
     expand) expand ;;
-    deploy) deploy "${2:-transition}" ;;
-    rollback) rollback ;;
+    deploy) deploy "${2:-transition}" "${3:-}" ;;
+    rollback) rollback "${2:-}" ;;
     backup) "${base[@]}" up -d --wait postgres; backup ;;
     check) "${base[@]}" config --quiet; select_slot blue; "${release[@]}" config --quiet ;;
     status) "${base[@]}" ps; slot=$(active_slot); if [[ "$slot" = blue || "$slot" = green ]]; then select_slot "$slot"; "${release[@]}" --profile workers ps; fi ;;
+    purpose-baseline) purpose_baseline ;;
     verify) slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 슬롯이 없습니다.' >&2; exit 1; }; tag=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1"); tag="${tag#porturun-django:}"; verify_release "$slot" "$tag"; host_values=$("${base[@]}" config --format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["services"]["caddy"]["environment"]; print("\t".join((e["SITE_HOST"], e["INFLUENCER_HOST"], e["ADVERTISER_HOST"])))'); IFS=$'\t' read -r site_host influencer_host advertiser_host <<< "$host_values"; RELEASE_TAG="$tag" public_check ;;
     logs) shift; if [[ "${1:-}" = caddy || "${1:-}" = postgres ]]; then "${base[@]}" logs --tail=100 "$@"; else slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" --profile workers logs --tail=100 "$@"; fi ;;
     manage) shift; slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" exec django python manage.py "$@" ;;
-    *) echo '사용법: scripts/production {expand|deploy [transition|contract]|rollback|backup|check|status|verify|logs [서비스]|manage 명령}' >&2; exit 1 ;;
+    *) echo '사용법: scripts/production {expand|deploy [transition|contract] [--bootstrap-read-only]|rollback [--read-only]|purpose-baseline|backup|check|status|verify|logs [서비스]|manage 명령}' >&2; exit 1 ;;
 esac

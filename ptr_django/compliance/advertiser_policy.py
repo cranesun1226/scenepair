@@ -11,6 +11,7 @@ from django.db import transaction
 from .models import ReleaseApproval
 from .services import approval_valid
 
+PURPOSE_GUARD_CAPABILITY = "advertiser-purpose-guard-v1"
 ADVERTISER_SCOPE = "advertiser-relationships:v1"
 HOLD_REASON = "YouTube 광고주 관계 추출·출력·공개에 대한 제공자 승인 범위가 확인되지 않았습니다."
 YOUTUBE_ORIGIN_ACTION = "YouTube 광고 근거 출처 보존"

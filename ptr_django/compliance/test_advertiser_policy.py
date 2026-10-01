@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import io
 import json
 import uuid
 from datetime import timedelta
@@ -75,6 +76,14 @@ class AdvertiserPolicyTests(TestCase):
             f"/internal/advertiser-research/v1/{operation}/", json.dumps(body),
             content_type="application/json", HTTP_AUTHORIZATION="Bearer " + TOKEN,
         )
+
+    def test_deployment_capability_does_not_activate_approval(self):
+        from .advertiser_policy import PURPOSE_GUARD_CAPABILITY
+
+        result = io.StringIO()
+        call_command("advertiser_collection_check", "--purpose-guard", stdout=result)
+        self.assertEqual(result.getvalue().strip(), PURPOSE_GUARD_CAPABILITY)
+        self.assertFalse(advertiser_derivation_allowed())
 
     def test_flags_terms_and_generic_approval_cannot_enable_use(self):
         self.assertFalse(advertiser_derivation_allowed())

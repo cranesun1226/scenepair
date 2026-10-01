@@ -222,7 +222,7 @@ API의 `Server-Timing`은 전체 처리(`app`), DB 실행(`db`), JSON 직렬화(
 
 격리 검사 후 병합된 main의 전체 SHA로 배포한다. 설정과 공식 API 승인 범위를 확인한 뒤 기능을 true로 설정하고 같은 배포 절차를 실행한다.
 배포 스크립트는 이전 수집기를 중지한 후 새 슬롯의 전용 이미지와 내부 API 인증을 확인하고 시작한다.
-rollback은 복귀 슬롯의 유료 PPL 판정 버전이 2일 때만 해당 수집기를 복원한다. 판정 기능이 없는 구버전으로 복귀하면 수집기를 중지한다.
+일반 rollback은 복귀 슬롯의 `advertiser-purpose-guard-v1` 지원을 먼저 검사한다. 수집기의 enabled/PPL 버전 2만으로 목적별 관문을 보장하지 않는다. 관문 없는 구버전은 일반 rollback에서 거부하며 아래의 명시적 읽기 전용 복구만 가능하다.
 공유 이름의 `${DEPLOY_PROJECT}-advertiser-research` 볼륨은 슬롯 교체·rollback 중 삭제하지 않는다.
 `ADVERTISER_RESEARCH_ENABLED=False`로 다시 배포하면 새 수집을 끄고 기존 후보·검수 결과는 보존한다.
 
@@ -292,3 +292,42 @@ YouTube 근거 저장, 보완 조사 export, worker 시작/재개/claim/heartbea
 필드·export·Sheet·백업의 실제 정리는 출처와 삭제 영향을 검토하고 별도 승인한 후 수행한다.
 PR144의 검토 묶음 기능은 포함하지 않으며, 나중에 통합할 때 묶음 쓰기·출력·공개도 같은
 관문에 연결해 추가 검증해야 한다. 결제 상품·크레딧 만료·환불·기존 전달 자격은 바꾸지 않는다.
+
+
+### 목적별 관문의 첫 전환과 보호된 rollback baseline
+
+`advertiser_collection_check --purpose-guard`의 `advertiser-purpose-guard-v1`은 이 코드의
+목적별 파생 저장/출력/신규 공개 관문, 출처 감사 보존, 승인 commit 검사 지원 표식이다.
+제공자 승인이나 승인 플래그의 활성화 표식이 아니다. 기존 `--enabled`/`--policy`와 별도로
+새 이미지의 사전 검사, 실제 슬롯의 경로 전환/검증, 일반 rollback, worker 복원에서 검사한다.
+표식은 검토된 구현 계약이다. 관문을 제거/약화한 릴리스에서 같은 표식을 유지하면 안 된다.
+
+기존 78b0b8dd에는 이 관문이 없다. 운영자의 첫 전환 복구 제한 승인이 없는 기본 deploy는
+기존 비보호 슬롯을 발견하면 build·전환·worker 중지 전에 거부한다. 첫 관문 배포에 한해
+`scripts/production deploy transition --bootstrap-read-only`를 사용한다. 이 옵션 선택은
+단기 기능 제한과 실패 시 읽기 전용 복구를 승인하는 운영 결정이며 실제 사용 전 별도 확인한다.
+Caddy에서 Admin/내부 경로·GET/HEAD/OPTIONS 외 요청·protocol upgrade를 먼저 차단하고,
+기존 worker를 중지하고 기존 HTTP 요청을 drain/restart한 뒤 새 슬롯을 준비·전환한다.
+첫 전환 중 새 슬롯이 실패하면 비보호 기존 슬롯에는 이 경로 제한을 유지하며 모든 worker를
+중지한 채 공개 조회를 복원한다. 읽기 전용 모드는 DB 권한 변경이 아니며 일반 GET의 세션/로그
+처리까지 DB read-only라고 주장하지 않는다. Admin export/검수와 내부 광고주 작업은 전달하지 않는다.
+복구 backend나 경로 검증이 실패하면 점검 503을 유지한다. 약관·승인·기존 자료를 수정하지 않는다.
+
+첫 배포 성공만으로 보호된 rollback 준비 완료가 아니다. 이전 슬롯이 78b0b8dd이면 일반
+rollback은 계속 거부한다. 관문 릴리스를 한 번 더 `deploy transition`하여 두 슬롯을 준비하고
+`scripts/production purpose-baseline`에서 두 backend/worker 이미지 전체 SHA·스키마 호환과
+목적별 표식·gateway 건강 상태·protected 경로를 확인한다. 이 관문만 포함한 병합 main을
+baseline으로 확보한 뒤 별도 PR147의 UI 릴리스를 전환하면 서로 다른 보호 SHA로 복귀할 수 있다.
+실제 main 병합/릴리스 순서와 보호 baseline SHA는 부모의 출시 결정 사항이다.
+
+가용성 복구에 관문 없는 이전 슬롯이 필요하면 `scripts/production rollback --read-only`를
+명시적으로 선택할 수 있다. 기존 MFA/스키마/금융 호환 검사는 그대로 적용하며 모든 worker와
+HTTP 쓰기/운영 센터가 중지된다. 신규 연락·로그인 POST·결제/환불 요청 등 쓰기 기능도 복구되지
+않는다. 이 상태는 보호된 전체 서비스 롤백이 아니며 `verify`/`purpose-baseline`은 성공하지 않는다.
+복귀 후 관문 릴리스를 전진 배포하여 기능을 복원한다. 상태 파일은 `/data/advertiser-route-mode`의
+`protected`, `read-only`, `maintenance`이며 지원 판단은 실제 코드 표식으로 다시 검사한다.
+
+스모크는 실제 Git 78b0b8dd backend/worker image(원본 파일 지문 확인)에서 enabled/PPL 2는
+통과하고 purpose 표식은 없는 상태를 만든다. 일반 rollback/무옵션 첫 deploy 거부, 명시적
+읽기 전용 HTTPS 복구, 첫 cutover 후 실제 TLS 검사 실패와 worker 미재개, 보호 baseline 확보를
+검사한다. 동일 새 SHA 두 슬롯 스모크만으로 구버전 rollback 보호를 주장하지 않는다.
