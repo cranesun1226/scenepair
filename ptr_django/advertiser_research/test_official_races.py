@@ -45,10 +45,13 @@ class OfficialRaceTests(TransactionTestCase):
                 lock_pipeline()
                 save_candidate(self.actor, payload, expected_revision=0)
                 waiting = pool.submit(second)
-                until = monotonic() + 5
+                until = monotonic() + 15
                 saw_lock = False
                 while monotonic() < until:
                     with connection.cursor() as cursor:
+                        # This transaction caches pg_stat_activity's first snapshot.
+                        # Refresh it so workers arriving after the first poll are visible.
+                        cursor.execute("SELECT pg_stat_clear_snapshot()")
                         cursor.execute("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='official-source-race' AND wait_event='advisory')")
                         saw_lock = cursor.fetchone()[0]
                     if saw_lock:

@@ -27,6 +27,8 @@ python manage.py official_source_check --compatible
 
 Admin의 **공식 자료 광고주 후보**에서 JSON과 원본 출처 로고 파일을 확인하고 사유를 남겨 저장/보류/내용 승인/초안 인계를 선택한다. 필수 값은 `legal_name`, `website`, `description`(300자), `products`이며 각각 `{value, source_url, checked_on, basis}`를 갖는다. 모르는 값은 `null`이다. JSON 구조는 파일럿 JSONL을 따른다. 로고 `rights_status=REVIEWED`와 판단 근거·사용 조건·픽셀 검토는 운영자가 실제로 확인한 경우만 입력한다. 기술 검증은 사람이 복사한 사실 문자열의 실제 출처를 자동 증명할 수 없으므로 원문 대조가 여전히 필수다.
 
+`REVIEWED`는 기존 경로와 같은 **사용 범위 검토 기록**이며 권리자 허락·라이선스 확보를 의미하지 않는다. 운영자의 기업 식별용 표시 결정, 미확인 허락, 발견한 제한, 원형 유지 범위를 사실대로 남긴다. 기존 듀릭서/하트퍼센트 준비 기록도 허락 미확인과 하트퍼센트 제22조 제한을 보존했다. 그 두 브랜드에 대한 이전 결정은 새 브랜드에 대한 승낙이 아니며, 새 명시 금지를 해소했다고 적을 수 없다. 이 경로는 새로운 5분 추가 인증을 도입하지 않고 기존 MFA 로그인·권한·CSRF·감사 흐름을 재사용한다. 현재 main의 로고 적용은 전용 서명 확인 페이지와 로그인 세션 검증을 사용하여 generic danger 추가 인증 분기를 타지 않는다. 공개 처리도 기존 전용 확인 흐름을 그대로 사용한다.
+
 ## 10개 신규 묶음 결과
 
 모든 링크는 이번 조사에서 공식 페이지를 직접 열어 확인했다. 기존 API 후보/영상/Sheets에서 가져오지 않았다. 아래는 발견된 캠페인 근거이며 Porturun 가입이나 현재 모집 확인이 아니다. 로고 파일은 내려받거나 생성하지 않았다. 따라서 **10개 모두 HELD, 내용 승인 0, 운영 인계/공개 0**이다.
@@ -49,6 +51,10 @@ Admin의 **공식 자료 광고주 후보**에서 JSON과 원본 출처 로고 �
 [기아 로고 원본 페이지](https://worldwide.kia.com/ko/brand/our-brand/brand-elements/brand-logo-story), [농심 CI](https://www.nongshim.com/introduce/ci), [농심 운영정책](https://www.nongshim.com/newsroom/policy/operation)을 보존했다. [CJ Media Library](https://newsroom.cj.net/medialibrary/albums)는 언론 목적 전용·상업 이용 금지를 명시하고, [bibigo Legal](https://www.bibigo.com/kr/en/legal)은 개인 목적 이용을 설명하므로 로고 디렉터리 적용 근거로 간주하지 않았다. 기억 속 `lgnewsroom.com`은 이번 접근에서 무관한 내용이어서 제외하고 `lge.co.kr`로 확인했다. 정책·접근 오류를 다른 URL/복제 이미지로 우회하지 않았다.
 
 후보별 순수 조사 시간은 코드·리뷰·자료 탐색을 교차 진행하여 측정하지 못했다. JSON `effort`는 추정 수치를 넣지 않고 `null`과 측정 한계를 기록한다. 이번 실용 지표는 10개 발견, 10개 공식 원문 관계 확인, 확정 날짜 7개, 법인 표기 6개, 로고 권리/픽셀 통과 0개, 현재 모집 0개, 인계 완료 0개다. 등록 처리 속도는 실제 권리 검토 처리량을 대변하지 않는다. 다음 회차는 후보별 discovery/verification stopwatch를 분리하고 이 파일의 `research_only` 항목만 보완한다.
+
+병목을 하나의 권리 실패로 합산하지 않는다. CJ 3개는 **확인한 Media Library 자산의 상업 사용 제한**이 있고, 다른 원본 브랜드킷까지 금지됐다고 단정하지 않는다. 나머지 7개는 적합한 사용 범위 검토가 미완료다. 원본 파일 위치는 ZIP 2개 발견/8개 미발견, 실제 원본 확보 0개, 픽셀 검수 미수행 10개다. 미발견·미검수는 금지 판정이 아니다.
+
+선택 편향 대조군도 읽기만 조사했다. [GitHub 공식 브랜드킷](https://brand.github.com/foundations/logo)은 링크·뉴스 소개 등 용도를 명시하면서 서면 허락 조항도 함께 둔다. [Python 공식 상표 정책](https://www.python.org/psf/trademarks/)은 변형하지 않은 로고의 특정 지칭 용도에 상업/비상업 사전 승인 불필요를 명시하지만, 일반 광고주 등록 허용으로 확대하지 않는다. [Shopify 공식 모집](https://www.shopify.com/affiliates)은 현재 크리에이터 제휴 지원을 명시하고, [브랜드킷](https://www.shopify.com/brand-assets)은 원본과 규격을 제공하되 서면 승인을 요구한다. 이들은 기존 10개의 통과율에 섞지 않은 추가 전망 후보이며 법인·정확한 게시일·디렉터리 사용 범위·픽셀 미확인으로 등록하지 않았다. 다운로드·지원·약관 수락·연락도 하지 않았다. 명시적 조건부 허용 자료가 존재하므로 10개 HELD만으로 모든 브랜드의 표시가 불가능하다고 결론낼 수 없다.
 
 ## 출시·rollback 차단 조건
 
