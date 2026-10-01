@@ -378,6 +378,11 @@ def refresh_publications():
 
 def housekeeping():
     from accounts.models import KakaoAttempt, WithdrawalRecord
+    from compliance.advertiser_policy import (
+        YOUTUBE_ORIGIN_ACTION,
+        YOUTUBE_ORIGIN_ACTIONS,
+        remember_youtube_origin,
+    )
     from compliance.retention import purge_expired
     purge_expired()
 
@@ -385,7 +390,20 @@ def housekeeping():
     KakaoAttempt.objects.filter(expires_at__lt=now).delete()
     Notification.objects.filter(created_at__lt=now - timedelta(days=90)).delete()
     WithdrawalRecord.objects.filter(created_at__lt=now - timedelta(days=365)).delete()
-    OperationLog.objects.filter(created_at__lt=now - timedelta(days=365 * 3)).delete()
+    # Only the static, non-personal source tombstone survives while its entry exists.
+    # Ordinary audit rows (including same-action rows with actor/content) still expire.
+    static_origin = Q(action=YOUTUBE_ORIGIN_ACTION, directory_entry__isnull=False,
+        actor__isnull=True, business__isnull=True, offer__isnull=True, reason="",
+    )
+    expired = OperationLog.objects.filter(created_at__lt=now - timedelta(days=365 * 3))
+    # Existing review audits already prove origin. At their normal expiry, preserve
+    # only that fact before deleting the personal audit; do not copy its contents.
+    for entry_id in expired.filter(action__in=YOUTUBE_ORIGIN_ACTIONS, directory_entry__isnull=False).exclude(
+        static_origin,
+    ).order_by("directory_entry_id").values_list("directory_entry_id", flat=True).distinct():
+        with transaction.atomic():
+            remember_youtube_origin(entry_id)
+    expired.exclude(static_origin).delete()
     ids = MatchOffer.objects.filter(
         closed_at=None, status__in=["APPLIED", "SENT", "COUNTER", "INTERESTED"], expires_at__lte=now
     ).values_list("pk", flat=True)

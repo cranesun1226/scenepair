@@ -38,6 +38,9 @@ from .tests_discovery import make_business, make_channel
 @override_settings(MATCHING_EMAIL_ENABLED=False)
 class CompanyDirectoryTests(TestCase):
     def setUp(self):
+        from compliance.test_factories import advertiser_derivation
+
+        advertiser_derivation(self)
         User = get_user_model()
         self.manager = User.objects.create_user(username="directory-manager", is_staff=True)
         self.manager.groups.add(Group.objects.get(name=OPERATIONS_MANAGER))
@@ -108,7 +111,7 @@ class CompanyDirectoryTests(TestCase):
         self.assertNotIn("budget_min", item)
         transition_entries(self.manager, self.query(), "hide", "기업 요청")
         self.assertEqual(self.creator.get(path).json()["total"], 0)
-        self.assertEqual(OperationLog.objects.filter(directory_entry=self.entry).count(), 2)
+        self.assertEqual(OperationLog.objects.filter(directory_entry=self.entry, action__in=["미가입 기업 공개", "미가입 기업 비공개"]).count(), 2)
 
     def test_bulk_publish_is_atomic_and_idempotent(self):
         missing = CompanyDirectoryEntry.objects.create(

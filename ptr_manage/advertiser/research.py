@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import advertiser_policy
+
 import json
 import hashlib
 import os
@@ -154,6 +156,7 @@ def start_jobs(store, run, terms):
 
 
 def perform(store, run, client, researcher, budget=80, extraction=False):
+    advertiser_policy.require_server_approval()
     if not extraction:
         raise ValueError("유료 PPL 고지 자동 판정이 미승인 상태입니다.")
     from ppl_policy import POLICY_VERSION
@@ -409,6 +412,8 @@ def main(args, settings):
     directory = Path(
         os.getenv("RESEARCH_DATA_DIR") or Path(__file__).parent / "research-data"
     )
+    if args.mode != "purge":
+        advertiser_policy.require_server_approval()
     store = Store(directory)
     extraction = os.getenv("YOUTUBE_EXTRACTION_APPROVED", "false").lower() == "true"
     browser = os.getenv("RESEARCH_BROWSER", "false").lower() == "true"
