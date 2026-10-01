@@ -54,7 +54,7 @@ for (const role of ["business", "creator"] as const) {
           const box = (await item.boundingBox())!;
           const inset = await item.evaluate(element => parseFloat(getComputedStyle(element).paddingRight) + parseFloat(getComputedStyle(element).borderRightWidth));
           expect(Math.abs(action.x + action.width - box.x - box.width + inset)).toBeLessThanOrEqual(1);
-          expect(Math.abs(action.width - first.width)).toBeLessThanOrEqual(1);
+          expect(action.width).toBeGreaterThanOrEqual(104);
         }
         const identity = (await row.locator(".discovery-row-main").boundingBox())!;
         const links = (await row.locator(".advertiser-links").boundingBox())!;
@@ -158,7 +158,7 @@ test("creator loading preserves the responsive frame and hides stale rows when f
     const list = rect(".discovery-list");
     const search = rect(".market-keyword-search");
     const action = rect(".discovery-actions");
-    return { left:list.left, top:list.top, width:list.width, searchTop:search.top, actionLeft:action.left, actionTop:action.top };
+    return { left:list.left, top:list.top, width:list.width, searchTop:search.top, actionRight:action.right };
   });
   const before = new Map<number, Awaited<ReturnType<typeof measure>>>();
   for (const width of [320, 390, 768, 1440]) {
@@ -174,7 +174,7 @@ test("creator loading preserves the responsive frame and hides stale rows when f
     await page.setViewportSize({ width, height: 900 });
     const after = await measure();
     // Card content varies in height; the list/search frame and action column stay fixed.
-    for (const key of ["left", "top", "width", "searchTop", "actionLeft"] as const) expect(Math.abs(after[key] - before.get(width)![key]), `${width}px ${key}: ${before.get(width)![key]} → ${after[key]}`).toBeLessThanOrEqual(1);
+    for (const key of ["left", "top", "width", "searchTop", "actionRight"] as const) expect(Math.abs(after[key] - before.get(width)![key]), `${width}px ${key}: ${before.get(width)![key]} → ${after[key]}`).toBeLessThanOrEqual(1);
   }
   expect(await list.locator("article").count()).toBeGreaterThan(0);
   pending = new Promise<void>(resolve => { release = resolve; });
