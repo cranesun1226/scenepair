@@ -59,6 +59,9 @@ def validate_publication(entry):
         if not entry.linked_business.user.is_active:
             raise ValidationError("탈퇴한 광고주는 공개할 수 없습니다.")
         return
+    from advertiser_research.reviewed_batches import validate_batch_publication
+
+    validate_batch_publication(entry)
     evidence = list(entry.evidence.all())
     if not evidence:
         raise ValidationError(f"{entry}: 광고 근거를 최소 한 개 등록해 주세요.")
@@ -91,6 +94,18 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
         )
         if not business:
             raise ValidationError("활성 상태의 승인 완료 광고주를 선택해 주세요.")
+    if action == "publish":
+        # 묶음 저장·원문 갱신과 같은 순서로 잠근다. 공개 검사 도중 원문이
+        # 변경되는 경쟁을 막으며 entry → candidate 역순 잠금을 피한다.
+        from advertiser_research.models import BrandSuggestion, ReviewedBatchItem
+
+        from .models import AdvertisingCandidate
+
+        reviews = ReviewedBatchItem.objects.filter(entry_id__in=queryset.order_by().values("pk"))
+        list(AdvertisingCandidate.objects.filter(pk__in=reviews.values("suggestion__candidate_id"))
+             .select_for_update().order_by("video_id"))
+        list(BrandSuggestion.objects.filter(pk__in=reviews.values("suggestion_id"))
+             .select_for_update().order_by("pk"))
     # Admin 목록에는 집계와 nullable JOIN이 있어 그 쿼리 자체는 잠글 수 없다.
     entries = list(
         CompanyDirectoryEntry.objects.filter(pk__in=queryset.order_by().values("pk"))

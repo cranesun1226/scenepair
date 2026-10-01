@@ -4,6 +4,7 @@
 
 - 평소 운영: [Admin 발굴](#운영-admin에서-광고주-발굴)
 - 수동 조사·복구: [독립 조사와 검수](#독립-조사와-admin-검수)
+- 검토를 마친 여러 기업 초안 저장: [검토 묶음 정책·파일 형식·도입 관문](../../docs/reviewed-advertiser-batches.md)
 - 별도 시트 작업: [기존 Google Sheets 수집](sheets.md)
 
 ## 운영 Admin에서 광고주 발굴

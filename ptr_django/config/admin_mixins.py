@@ -126,6 +126,7 @@ class ConfirmActionMixin:
             "confirm_label": confirm_label,
             "danger": danger,
             "action_name": action_name,
+            "admin_action_name": action_name,
             "queryset": queryset[:preview_limit],
             "object_count": object_count,
             "preview_limit": preview_limit,

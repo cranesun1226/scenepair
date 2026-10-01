@@ -480,7 +480,8 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
             force_preview=True,
         )
         response.context_data.update(
-            {"operation_form": form, "directory_targets": queryset[:50], "detail": detail}
+            {"operation_form": form, "directory_targets": queryset[:50], "detail": detail,
+             "admin_action_name": {"publish": "publish_entries", "hide": "hide_entries"}.get(action, name)}
         )
         return response
 

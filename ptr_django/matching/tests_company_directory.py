@@ -231,11 +231,32 @@ class CompanyDirectoryTests(TestCase):
     def test_admin_bulk_action_uses_confirmation_and_locks_without_aggregate(self):
         url = reverse("admin:matching_companydirectoryentry_changelist")
         data = {"action": "publish_entries", "_selected_action": str(self.entry.pk)}
-        self.assertContains(self.admin.post(url, data), "기업 공개")
-        data["confirm_action"] = "directory_publish"
+        preview = self.admin.post(url, data)
+        self.assertContains(preview, "기업 공개")
+        # Submit the rendered hidden inputs, rather than retaining the first POST's action.
+        from html.parser import HTMLParser
+
+        class Inputs(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == "input" and attrs.get("type") == "hidden" and attrs.get("name"):
+                    data[attrs["name"]] = attrs.get("value", "")
+
+        Inputs().feed(preview.content.decode())
+        self.assertEqual(data["action"], "publish_entries")
+        self.assertEqual(data["confirm_action"], "directory_publish")
         self.assertEqual(self.admin.post(url, data).status_code, 302)
         self.entry.refresh_from_db()
         self.assertEqual(self.entry.status, "PUBLISHED")
+        data = {"action": "hide_entries", "_selected_action": str(self.entry.pk)}
+        preview = self.admin.post(url, data)
+        Inputs().feed(preview.content.decode())
+        self.assertEqual(data["action"], "hide_entries")
+        self.assertEqual(data["confirm_action"], "directory_hide")
+        data["reason"] = "합성 테스트의 숨김 사유"
+        self.assertEqual(self.admin.post(url, data).status_code, 302)
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.status, "HIDDEN")
 
     def test_admin_logo_upload_and_nonpublic_logo_access(self):
         output = io.BytesIO()

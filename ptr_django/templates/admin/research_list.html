@@ -1,5 +1,6 @@
 {% extends "admin/change_list.html" %}
 {% block object-tools-items %}
+{% if perms.matching.add_companydirectoryentry and perms.matching.change_companydirectoryentry %}<li><a href="{% url 'admin:advertiser_reviewed_batch' %}">검토 묶음 초안 저장</a></li>{% endif %}
 <li><a href="{% url 'admin:advertiser_discovery' %}">광고주 발굴·검수</a></li>
 {% if perms.matching.add_advertisingcandidate and perms.matching.change_companydirectoryentry %}<li><a href="{% url 'admin:advertiser_research_import' %}">조사 ZIP 가져오기</a></li>{% endif %}
 {{ block.super }}

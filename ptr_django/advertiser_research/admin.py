@@ -361,6 +361,8 @@ class BrandSuggestionAdmin(ProtectedAdmin):
             path(
                 "discover/", self.admin_site.admin_view(workspace_view), name="advertiser_discovery"
             ),
+            path("reviewed-batch/", self.admin_site.admin_view(self.reviewed_batch_view),
+                 name="advertiser_reviewed_batch"),
             path(
                 "import/",
                 self.admin_site.admin_view(self.import_view),
@@ -372,6 +374,11 @@ class BrandSuggestionAdmin(ProtectedAdmin):
                 name="advertiser_research_logo",
             ),
         ] + super().get_urls()
+
+    def reviewed_batch_view(self, request):
+        from .reviewed_batch_admin import reviewed_batch_view
+
+        return reviewed_batch_view(self, request)
 
     def logo_view(self, request, object_id):
         if not self.has_view_permission(request):

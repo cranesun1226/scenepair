@@ -4,6 +4,34 @@ from django.conf import settings
 from django.db import models
 
 
+class ReviewedBatchReceipt(models.Model):
+    """운영자가 승인한 초안 묶음의 재전송 방지. 원문·이미지는 보관하지 않는다."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    digest = models.CharField(max_length=64)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    results = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class ReviewedBatchItem(models.Model):
+    """각 저장 당시의 검수 지문. API 원문·로고 바이트는 중복 보관하지 않는다."""
+
+    receipt = models.ForeignKey(ReviewedBatchReceipt, on_delete=models.CASCADE, related_name="items")
+    entry = models.ForeignKey("matching.CompanyDirectoryEntry", on_delete=models.CASCADE, related_name="batch_reviews")
+    suggestion = models.ForeignKey("BrandSuggestion", on_delete=models.PROTECT)
+    logo_candidate_id = models.UUIDField()
+    checks = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ("view",)
+        constraints = [models.UniqueConstraint(fields=["receipt", "entry"], name="reviewed_batch_entry_once")]
+
+
 class VideoSnapshot(models.Model):
     """기존 후보 스키마와 분리한 확장 데이터. 원문은 갱신·만료 대상이다."""
 
