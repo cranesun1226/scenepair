@@ -55,23 +55,33 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
   const quoteFilters = Object.fromEntries([...new Set([...quoteParams.keys()])].filter(key => !["limit", "offset"].includes(key)).map(key => [key, quoteParams.getAll(key)]));
   const selectionKey = JSON.stringify(quoteFilters);
   const previousKey = useRef(selectionKey);
-  const restored = useRef(false);
+  const restoredScope = useRef("");
+  const currentSelectionKey = useRef(selectionKey);
+  currentSelectionKey.current = selectionKey;
   useEffect(() => {
-    if (!restored.current) {
-      restored.current = true;
-      try {
-        const saved = JSON.parse(sessionStorage.getItem(STORAGE) || "null");
-        if (saved?.accountScope === csrf && saved?.filters === selectionKey && Array.isArray(saved.ids)) setSelected(saved.ids.filter((id: unknown): id is string => typeof id === "string"));
-      } catch {}
-    }
     const controller = new AbortController(); setWalletError("");
-    void walletApi(0, controller.signal).then(value => { if (!controller.signal.aborted) setWallet(value); }).catch(e => { if (!controller.signal.aborted) setWalletError(e.message); }).finally(() => { if (!controller.signal.aborted) setWalletReady(true); });
-    return () => controller.abort();
+    void walletApi(0, controller.signal).then(value => {
+      if (controller.signal.aborted) return;
+      // CSRF masks change on fresh page loads; the authenticated wallet is the stable account scope.
+      if (restoredScope.current !== value.customer_key) {
+        restoredScope.current = value.customer_key;
+        setSelected([]);
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(STORAGE) || "null");
+          if (saved?.accountScope === value.customer_key && saved?.filters === currentSelectionKey.current && Array.isArray(saved.ids)) setSelected(saved.ids.filter((id: unknown): id is string => typeof id === "string"));
+        } catch {}
+      }
+      setWallet(value);
+    }).catch(e => { if (!controller.signal.aborted) setWalletError(e.message); }).finally(() => { if (!controller.signal.aborted) setWalletReady(true); });
+    const clear = () => { controller.abort(); restoredScope.current = ""; setWallet(undefined); setWalletReady(true); };
+    window.addEventListener("porturun:access-reset", clear);
+    return () => { controller.abort(); window.removeEventListener("porturun:access-reset", clear); };
   }, [csrf, walletRetry]);
   useEffect(() => {
-    if (previousKey.current !== selectionKey) { previousKey.current = selectionKey; setSelected([]); }
-    try { sessionStorage.setItem(STORAGE, JSON.stringify({ accountScope: csrf, filters: selectionKey, ids: selected, returnUrl: location.pathname + location.search })); } catch {}
-  }, [selectionKey, selected, csrf]);
+    if (previousKey.current !== selectionKey) { previousKey.current = selectionKey; setSelected([]); return; }
+    if (!wallet) return;
+    try { sessionStorage.setItem(STORAGE, JSON.stringify({ accountScope: wallet.customer_key, filters: selectionKey, ids: selected, returnUrl: location.pathname + location.search })); } catch {}
+  }, [selectionKey, selected, wallet]);
   useEffect(() => setKeyword(filters.keyword), [filters.keyword]);
   useEffect(() => {
     const controller = new AbortController();
@@ -79,7 +89,7 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
     void matchingApi<{ creators: Row[]; total: number; analytics_enabled: boolean }>(`business/creator-channels/?${query}`, undefined, undefined, controller.signal).then(result => {
       if (!controller.signal.aborted) { setRows(result.creators); setTotal(result.total); setResultQuery(query); setAnalytics(result.analytics_enabled); }
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    const clear = () => { controller.abort(); setRows([]); setSelected([]); setWallet(undefined); setUnlock(undefined); setResultQuery(""); setLoading(false); setError("접근 권한을 확인한 뒤 다시 불러와 주세요."); };
+    const clear = () => { controller.abort(); try { sessionStorage.removeItem(STORAGE); } catch {} setRows([]); setSelected([]); setWallet(undefined); setUnlock(undefined); setResultQuery(""); setLoading(false); setError("접근 권한을 확인한 뒤 다시 불러와 주세요."); };
     window.addEventListener("porturun:access-reset", clear);
     return () => { controller.abort(); window.removeEventListener("porturun:access-reset", clear); };
   }, [query, retry, csrf]);
@@ -151,6 +161,6 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
       <label className="consent"><input className="check" type="checkbox" checked={filters.hideContacted} onChange={e => update({ hideContacted: e.target.checked })} /><span>진행 중 제외</span></label>
     </div></div><DiscoveryFilterSummary filters={filters} onReset={reset} /><button type="button" className="button quiet" onClick={reset}>검색 조건 초기화</button></ContextPanel> : null}
     </div>
-    {unlock ? <UnlockDialog csrf={csrf} selection={unlock} onClose={closeUnlock} onUnlocked={() => { setUnlock(undefined); setRetry(v => v + 1); void walletApi().then(setWallet).catch(() => {}); }} /> : null}
+    {unlock ? <UnlockDialog csrf={csrf} selection={unlock} onClose={closeUnlock} onUnlocked={() => { setUnlock(undefined); setRetry(v => v + 1); setWalletRetry(v => v + 1); }} /> : null}
   </section>;
 }
