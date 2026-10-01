@@ -175,7 +175,7 @@ test("대화 로딩이 끝나기 전에는 업무 버튼으로 다른 패널을 
 test("협업 메시지는 한 번 저장되고 다시 열어도 보인다", async ({ page }, info) => {
   await businessLogin(page);
   await room(page, "QA 조건 협의 · 양측 승인");
-  const text = `E2E 협업 전송 확인 · ${info.project.name}`;
+  const text = `E2E 협업 전송 확인 · ${info.project.name} · ${Date.now()}`;
   const input = page.getByRole("textbox", { name: "메시지 입력" });
   await input.fill(text);
   const keyboard = await page.evaluate(() => matchMedia("(pointer: fine)").matches);

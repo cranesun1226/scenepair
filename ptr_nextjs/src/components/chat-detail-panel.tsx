@@ -2,7 +2,7 @@
 
 import { createResizeObserver } from "./resize-observer";
 
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ConsoleContextHost } from "./console-context-host";
 import { PanelContext } from "./panel-context";
@@ -72,10 +72,6 @@ export function ContextPanel({ title, onClose, children, busy = false, formKey =
     if (focused.isConnected && panel.current?.contains(focused)) focused.focus({ preventScroll: true });
     resizeFocus.current = null;
   }, [wide, panel]);
-  useEffect(() => () => {
-    // React가 dialog를 제거한 후에도 키보드 사용자가 원래 동작으로 돌아간다.
-    if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
-  }, []);
   useLayoutEffect(() => {
     if (visible || !trigger.current?.isConnected || !panel.current?.contains(document.activeElement)) return;
     trigger.current.focus({ preventScroll: true });
