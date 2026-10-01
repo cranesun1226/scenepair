@@ -19,7 +19,7 @@ test("양쪽 탐색의 페이지 이동은 목록 상단으로 스크롤하고 �
 test("현재 검색 조건의 목록을 유지하며 새 결과 대기 상태를 알린다", () => {
   for (const file of ["src/components/company-list.tsx", "src/components/creator-channel-list.tsx"]) {
     const source = readFileSync(join(root, file), "utf8");
-    assert.match(source, /aria-busy=\{loading(?: \|\| waiting)? \|\| !currentResults\}/);
+    assert.match(source, /aria-busy=\{!error && \(loading(?: \|\| waiting)? \|\| !currentResults\)\}/);
     assert.match(source, /role="status"/);
     assert.match(source, /불러오는 중/);
   }

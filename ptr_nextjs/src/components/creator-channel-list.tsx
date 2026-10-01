@@ -6,6 +6,7 @@ import { walletApi, type CreditWallet, type QuoteSelection } from "@/lib/credits
 import { matchingApi, type BusinessCreator, type ChannelAccess, type CreatorPrice } from "@/lib/matching-api";
 import { AUDIENCE_AGE_OPTIONS, PPL_TYPES, cpvLabel, feeWonLabel } from "@/lib/matching-options";
 import { youtubeChannelUrl } from "@/lib/external-links";
+import { LoadingCount } from "./loading-state";
 import { CreditSelectionToolsLoading, CreatorPlaceholderRows } from "./console-loading";
 import { FeeRangePicker } from "./fee-range";
 import { Chips, DisclosureCaret, EmptyState, InfoTip, SectionHeader, Select } from "./ui";
@@ -122,9 +123,9 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
     </div></div> : null}
     <div className="discovery-heading-tools"><div className="discovery-types"><button className={filters.ppl.length ? "chip" : "chip active"} type="button" aria-pressed={!filters.ppl.length} onClick={() => update({ ppl: [] })}>전체</button><Chips label="PPL 유형" options={PPL_TYPES} values={filters.ppl} onChange={ppl => update({ ppl })} /></div></div>
     <DiscoveryFilterSummary filters={filters} onReset={reset} />
-    <div className="discovery-list-heading"><p className="discovery-count" ref={countRef} tabIndex={-1}>채널 {!currentResults || loading && !rows.length ? "—" : number(total)}개{loading ? <span className="sr-only" role="status"> · 불러오는 중…</span> : null}</p><span className="metric-definition">CPV <InfoTip label="CPV 정의">확정가 ÷ 같은 콘텐츠 유형의 최근 공개 영상 최대 50개 평균 누적 조회수. 쇼츠와 일반 영상을 섞지 않습니다.</InfoTip>{analytics ? <>타깃 CPV <InfoTip label="타깃 CPV 정의">평균 조회수에 같은 영상 표본의 최근 90일 로그인 시청자 비중을 반영한 비교용 추정치입니다. 구독자 연령 분포나 보장된 광고 성과가 아닙니다. 성별만 선택하면 성인 전체 연령을 대상으로 합니다.</InfoTip></> : null}</span></div>
+    <div className="discovery-list-heading"><p className="discovery-count" ref={countRef} tabIndex={-1}>{currentResults ? <>채널 {number(total)}개</> : error ? "채널 집계 불가" : <>채널 <LoadingCount />개</>}{loading ? <span className="sr-only" role="status"> · 불러오는 중…</span> : null}</p><span className="metric-definition">CPV <InfoTip label="CPV 정의">확정가 ÷ 같은 콘텐츠 유형의 최근 공개 영상 최대 50개 평균 누적 조회수. 쇼츠와 일반 영상을 섞지 않습니다.</InfoTip>{analytics ? <>타깃 CPV <InfoTip label="타깃 CPV 정의">평균 조회수에 같은 영상 표본의 최근 90일 로그인 시청자 비중을 반영한 비교용 추정치입니다. 구독자 연령 분포나 보장된 광고 성과가 아닙니다. 성별만 선택하면 성인 전체 연령을 대상으로 합니다.</InfoTip></> : null}</span></div>
     {error ? <p className="notice" role="alert">{error} <button className="inline-action" onClick={() => setRetry(v => v + 1)}>다시 불러오기</button></p> : null}
-    <div className="discovery-list" aria-label="협업 가능 인플루언서 목록" role="group" aria-busy={loading || waiting || !currentResults}>
+    <div className="discovery-list" aria-label="협업 가능 인플루언서 목록" role="group" aria-busy={!error && (loading || waiting || !currentResults)}>
       {(loading && !rows.length || !currentResults) && !error ? <CreatorPlaceholderRows credits={!walletReady || wallet?.enabled} /> : null}
       {(currentResults ? rows : []).map(row => {
         const locked = row.access?.state === "LOCKED" || row.access?.state === "EXPIRED";
@@ -143,7 +144,7 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
       })}
       {currentResults && !loading && !error && !rows.length ? <EmptyState title="조건에 맞는 인플루언서가 없습니다" actions={<button className="button quiet" onClick={reset}>검색 조건 초기화</button>} /> : null}
     </div>
-    <DiscoveryPagination page={filters.page} total={total} loading={loading || waiting} onPage={goPage} />
+    <DiscoveryPagination page={filters.page} total={total} ready={currentResults} loading={loading || waiting} onPage={goPage} />
     {unlock ? <UnlockDialog csrf={csrf} selection={unlock} onClose={() => setUnlock(undefined)} onUnlocked={() => { setUnlock(undefined); setRetry(v => v + 1); void walletApi().then(setWallet).catch(() => {}); }} /> : null}
   </section>;
 }

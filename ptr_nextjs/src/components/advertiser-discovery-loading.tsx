@@ -1,3 +1,4 @@
+import { LoadingCount } from "./loading-state";
 import { InfoTip, Select } from "./ui";
 import { AdvertiserDirectoryNotice } from "./unlinked-company-notice";
 
@@ -12,7 +13,7 @@ export function AdvertiserPlaceholderRows() {
 
 export function AdvertiserDiscoveryLoading() {
   return <section className="creator-market discovery advertiser-discovery" aria-label="탐색" aria-busy="true">
-    <div className="section-header advertiser-heading"><h2>광고주 탐색</h2><p className="discovery-count"><span role="status" className="sr-only">탐색을 불러오고 있습니다…</span><span aria-hidden="true">—</span></p></div>
+    <div className="section-header advertiser-heading"><h2>광고주 탐색</h2><p className="discovery-count"><span role="status" className="sr-only">탐색을 불러오고 있습니다…</span><LoadingCount /></p></div>
     <AdvertiserDirectoryNotice />
     <div className="discovery-toolbar" aria-hidden="true" inert>
       <div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">기업 검색</span><input disabled placeholder="기업명·사업·제품 검색" /></label><button className="button quiet" type="button" disabled>검색</button></div>

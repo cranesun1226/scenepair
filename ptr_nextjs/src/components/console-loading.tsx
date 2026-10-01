@@ -6,7 +6,7 @@ import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
 import { DisclosureCaret, InfoTip, SectionHeader, Select } from "./ui";
 import { useThreadId } from "./use-url-tab";
 import { ChatIcon } from "./chat-icon";
-import { LoadingState as Skeleton, Placeholder, PlaceholderLines as SkeletonLines } from "./loading-state";
+import { LoadingState as Skeleton, LoadingCount, Placeholder, PlaceholderLines as SkeletonLines } from "./loading-state";
 
 export function CreatorPlaceholderRows({ credits = false }: { credits?: boolean }) {
   return Array.from({ length: 4 }, (_, index) => <div className="discovery-row creator-skeleton" aria-hidden="true" key={index}>
@@ -18,7 +18,7 @@ export function CreatorPlaceholderRows({ credits = false }: { credits?: boolean 
 }
 
 export function CreditSelectionToolsLoading() {
-  return <div className="credit-selection-tools console-skeleton" aria-hidden="true" inert><span>잔액 <Placeholder className="skeleton-short skeleton-inline" /></span><a aria-disabled="true">충전·내역</a>{["현재 페이지 선택", "선택 —개 해제", "상위 10개", "상위 100개", "검색 결과 전체"].map(label => <button className="button quiet" disabled key={label}>{label}</button>)}</div>;
+  return <div className="credit-selection-tools console-skeleton" aria-hidden="true" inert><span>잔액 <Placeholder className="skeleton-short skeleton-inline" /></span><a aria-disabled="true">충전·내역</a>{["현재 페이지 선택", <>선택 <LoadingCount />개 해제</>, "상위 10개", "상위 100개", "검색 결과 전체"].map((label, index) => <button className="button quiet" disabled key={index}>{label}</button>)}</div>;
 }
 
 export function CreatorDiscoveryLoading() {
@@ -27,14 +27,14 @@ export function CreatorDiscoveryLoading() {
     <CreditSelectionToolsLoading />
     <div className="discovery-toolbar"><div className="market-keyword-search"><label className="filter-keyword"><input disabled placeholder="채널명 검색" /></label><button className="button quiet" disabled>검색</button></div><Select label="정렬" hideLabel value="cpv_asc" options={[{ value: "cpv_asc", label: "CPV 낮은 순" }]} onChange={() => {}} disabled /><button className="button quiet filter-toggle" disabled><span className="disclosure-label">필터</span><DisclosureCaret /></button></div>
     <div className="discovery-heading-tools"><div className="discovery-types">{["전체", ...PPL_TYPES.map(type => type.label)].map(label => <button className="chip" disabled key={label}>{label}</button>)}</div></div>
-    <div className="discovery-list-heading"><p className="discovery-count">채널 —개</p><span className="metric-definition">CPV <InfoTip label="CPV 정의">확정가 ÷ 최근 공개 영상 평균 조회수.</InfoTip></span></div>
+    <div className="discovery-list-heading"><p className="discovery-count">채널 <LoadingCount />개</p><span className="metric-definition">CPV <InfoTip label="CPV 정의">확정가 ÷ 최근 공개 영상 평균 조회수.</InfoTip></span></div>
     <div className="discovery-list"><CreatorPlaceholderRows credits /></div>
   </section></Skeleton>;
 }
 
 export function ChatBoardLoading({ selected = 0 }: { selected?: number }) {
-  return <Skeleton label="채팅 목록을 불러오고 있습니다…"><div className="chat-overview-mobile-stages">{["협업 진행 중", "대화 시작 전", "지난 대화"].map(title => <button disabled key={title}>{title} <span>—</span></button>)}</div>
-    <div className="chat-overview-board">{["협업 진행 중", "대화 시작 전", "지난 대화"].map((title, index) => <section className={`chat-overview-column${index === selected ? " mobile-selected" : ""}`} key={title}><h2>{title} <span>—</span></h2><div className="chat-overview-column-body">{[0, 1].map(key => <div className="chat-overview-placeholder" key={key}><div className="chat-overview-placeholder-main"><div className="chat-overview-card-top"><Placeholder className="skeleton-chat-avatar" /><Placeholder className="skeleton-title" /></div><div className="chat-overview-card-partner"><Placeholder /></div><div className="chat-overview-card-meta"><Placeholder className="skeleton-short" /></div><Placeholder /></div></div>)}</div></section>)}</div>
+  return <Skeleton label="채팅 목록을 불러오고 있습니다…"><div className="chat-overview-mobile-stages">{["협업 진행 중", "대화 시작 전", "지난 대화"].map(title => <button disabled key={title}>{title} <LoadingCount /></button>)}</div>
+    <div className="chat-overview-board">{["협업 진행 중", "대화 시작 전", "지난 대화"].map((title, index) => <section className={`chat-overview-column${index === selected ? " mobile-selected" : ""}`} key={title}><h2>{title} <LoadingCount /></h2><div className="chat-overview-column-body">{[0, 1].map(key => <div className="chat-overview-placeholder" key={key}><div className="chat-overview-placeholder-main"><div className="chat-overview-card-top"><Placeholder className="skeleton-chat-avatar" /><Placeholder className="skeleton-title" /></div><div className="chat-overview-card-partner"><Placeholder /></div><div className="chat-overview-card-meta"><Placeholder className="skeleton-short" /></div><Placeholder /></div></div>)}</div></section>)}</div>
   </Skeleton>;
 }
 

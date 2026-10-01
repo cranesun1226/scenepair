@@ -54,6 +54,11 @@
 .console-skeleton .credit-balance .skeleton-number { display: inline-block; width: 130px; vertical-align: middle; }
 
 .skeleton-inline { display: inline-block; vertical-align: middle; }
+.loading-count { display: inline-flex; width: 3ch; height: 1em; vertical-align: middle; }
+.loading-count .skeleton-block { width: 100%; height: .65em; align-self: center; }
+.chat-overview-column h2 .loading-count, .chat-overview-mobile-stages .loading-count { width: 22px; }
+.chat-overview-column h2 .loading-count .skeleton-block,
+.chat-overview-mobile-stages .loading-count .skeleton-block { min-width: 0; height: .65em; padding: 0; border-radius: 3px; background: var(--line); }
 
 .console-skeleton .audience-summary dd { width: 140px; max-width: 55%; }
 .credit-quote .console-skeleton dd, .console-skeleton .schedule-rows dd { width: 140px; max-width: 50%; }
