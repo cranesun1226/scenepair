@@ -184,7 +184,10 @@ test("경합으로 버전이 바뀌면 초안을 보존하고 이전 버전의 �
     return route.fulfill({ status: 400, json: { error: "VALIDATION_ERROR" } });
   });
   await form.getByRole("button", { name: "일정안 제안", exact: true }).click();
-  await expect(form).toContainText("일정 버전이 변경되었습니다");
+  const conflict = form.getByRole("alert");
+  await expect(conflict).toHaveCount(1);
+  await expect(conflict).toContainText("일정 버전이 변경되었습니다");
+  await expect(conflict).toBeInViewport();
   await expect(note).toHaveValue("동시 변경 중 작성한 초안");
   await expect(form.getByRole("button", { name: "일정안 제안", exact: true })).toBeDisabled();
   expect(writes).toBe(1);

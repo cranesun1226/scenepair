@@ -310,7 +310,7 @@ test("이전 문의 주소의 채널 선택과 두 역할 제안·문의 패널�
       await page.getByRole("button", { name: "조건 미정 문의하기", exact: true }).click();
       if (side === "creator") await inspectSelect(page, page.locator("#inquiry-channel"));
       await page.goto(`${origin}/?thread=inquiry:${id}`);
-      const manage = page.getByRole("button", { name: "협업 관리", exact: true });
+      const manage = page.locator(".chat-main-header").getByRole("button", { name: "협업 관리", exact: true });
       if (await manage.getAttribute("aria-expanded") !== "true") await manage.click();
       const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
       const summary = panel.locator("summary");
@@ -334,7 +334,7 @@ for (const side of ["creator", "business"] as const) {
       await page.setViewportSize(size);
       await page.goto(origin);
       await openChat(page, "QA 조건 협의 · 양측 승인");
-      const manage = page.getByRole("button", { name: "협업 관리", exact: true });
+      const manage = page.locator(".chat-main-header").getByRole("button", { name: "협업 관리", exact: true });
       if (await manage.getAttribute("aria-expanded") !== "true") await manage.click();
       const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
       await panel.locator(".management-context > details").first().locator("summary").first().click();
