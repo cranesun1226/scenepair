@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import advertiser_policy
+
 import base64
 import hashlib
 import json
@@ -136,6 +138,7 @@ class LimitedClient:
 
 def collect(store, run, client, researcher, budget, emit, extraction=False):
     """페이지별 작업을 순환하며 완료 페이지를 즉시 전달한다."""
+    advertiser_policy.require_server_approval()
     if not extraction:
         return "FAILED", "extraction_not_approved"
     if run.get("policy_version") != POLICY_VERSION:
@@ -301,6 +304,7 @@ def capabilities():
 
 
 def process(remote, job, directory, settings, client_factory=build_client):
+    advertiser_policy.require_server_approval(remote)
     if job["kind"] == "research" and (
         job["options"].get("policy_version") != POLICY_VERSION
         or not capabilities()["extraction_approved"]

@@ -4,6 +4,8 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from compliance.advertiser_policy import advertiser_write
+
 from .models import (
     BusinessAccount,
     BusinessLogo,
@@ -52,6 +54,10 @@ def require_directory_manager(actor):
 
 
 def validate_publication(entry):
+    from compliance.advertiser_policy import api_derived_entry, require_advertiser_derivation
+
+    if api_derived_entry(entry):
+        require_advertiser_derivation()
     entry.full_clean()
     from advertiser_research.official_sources import validate_official_publication
 
@@ -70,6 +76,7 @@ def validate_publication(entry):
 
 
 @transaction.atomic
+@advertiser_write()
 def transition_entries(actor, queryset, action, reason="", business_id=None):
     require_directory_manager(actor)
     if action not in {"publish", "hide", "link", "unlink"}:
@@ -115,7 +122,8 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
     # 선택한 모든 기업을 먼저 검증한다. 한 곳이 무효해도 부분 공개하지 않는다.
     if action == "publish":
         for entry in entries:
-            validate_publication(entry)
+            if entry.status != "PUBLISHED":
+                validate_publication(entry)
     changed = 0
     labels = {
         "publish": "미가입 기업 공개",

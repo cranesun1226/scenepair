@@ -1,6 +1,8 @@
 """Google Sheets 기록 클라이언트 (Google 인증 파일 + gspread)."""
 from __future__ import annotations
 
+import advertiser_policy
+
 import json
 import re
 from typing import Any, Sequence
@@ -67,6 +69,7 @@ def open_worksheet(
 
 
 def ensure_headers(ws) -> None:
+    advertiser_policy.require_server_approval()
     current = ws.row_values(1)
     if current != HEADERS:
         if not current:
@@ -85,5 +88,6 @@ def append_rows(ws, rows: Sequence[Sequence[Any]]) -> int:
     rows = list(rows)
     if not rows:
         return 0
+    advertiser_policy.require_server_approval()
     ws.append_rows(rows, value_input_option="USER_ENTERED")
     return len(rows)

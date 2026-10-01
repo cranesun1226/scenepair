@@ -19,6 +19,7 @@ from django.views.decorators.http import require_GET, require_http_methods
 
 from accounts.admin_security import REASON_CODES, audit
 from accounts.models import AdminCredential
+from compliance.advertiser_policy import advertiser_write
 from config.admin_mixins import (
     ConfirmActionMixin,
     ProtectedAdmin,
@@ -81,6 +82,11 @@ class EvidenceFormSet(BaseInlineFormSet):
         super().clean()
         if any(self.errors):
             return
+        from compliance.advertiser_policy import require_evidence_write
+
+        for form in self.forms:
+            if form.cleaned_data and form.has_changed() and not form.cleaned_data.get("DELETE"):
+                require_evidence_write(form.instance)
         if self.instance.status == "PUBLISHED" and not self.instance.linked_business_id:
             valid = [
                 form
@@ -275,6 +281,14 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
             )
             for title, options in self.fieldsets
         ]
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        try:
+            with advertiser_write():
+                return super().changeform_view(request, object_id, form_url, extra_context)
+        except ValidationError as exc:
+            self.message_user(request, " ".join(exc.messages), messages.ERROR)
+            return HttpResponseRedirect(request.path)
 
     def get_object(self, request, object_id, from_field=None):
         obj = super().get_object(request, object_id, from_field)

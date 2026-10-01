@@ -16,6 +16,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
 from django.utils import timezone
 
+from compliance.advertiser_policy import advertiser_write, require_advertiser_derivation
 from matching.directory_services import require_directory_manager
 from matching.directory_validation import checked_url
 from matching.logos import normalize_logo
@@ -214,6 +215,7 @@ def read_bundle(content):
 
 
 @transaction.atomic
+@advertiser_write()
 def import_bundle(actor, data, *, automatic=False, collection_job=None):
     require_directory_manager(actor)
     if (
@@ -224,6 +226,7 @@ def import_bundle(actor, data, *, automatic=False, collection_job=None):
         from django.core.exceptions import PermissionDenied
 
         raise PermissionDenied
+    require_advertiser_derivation()
     if datetime.fromisoformat(data["manifest"]["expires_at"]) <= timezone.now():
         raise invalid()
     if automatic:

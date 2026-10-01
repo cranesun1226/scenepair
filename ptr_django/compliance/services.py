@@ -87,10 +87,13 @@ def save_acceptances(user, data, required=()):
             content_hash=value["hash"], accepted=value["accepted"])
     return legal_state(user)
 
-def approval_valid(kind):
-    return ReleaseApproval.objects.filter(kind=kind, decision=ReleaseApproval.Decision.SATISFIED, policy_hash=POLICY_HASH,
+def approval_valid(kind, *, scope_token=None):
+    approvals = ReleaseApproval.objects.filter(kind=kind, decision=ReleaseApproval.Decision.SATISFIED, policy_hash=POLICY_HASH,
         approved_at__lte=timezone.now(), revoked_at__isnull=True, reviewed_by__isnull=False,
-        evidence_reference__regex=r"\S", scope__regex=r"\S").exclude(expires_at__lte=timezone.now()).exists()
+        evidence_reference__regex=r"\S", scope__regex=r"\S").exclude(expires_at__lte=timezone.now())
+    if scope_token:
+        approvals = approvals.filter(scope__regex=r"(^|\n)[ \t]*" + re.escape(scope_token) + r"[ \t]*(\n|$)")
+    return approvals.exists()
 
 def analytics_allowed(user):
     return bool(settings.PRODUCT_ANALYTICS_ENABLED and accepted(user, "analytics")
