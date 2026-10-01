@@ -9,6 +9,7 @@ import { isKeyboardActivation } from "@/lib/focus-origin";
 import { consumeNoticeParam } from "@/lib/url-notice";
 import { MENU_OPEN_EVENT, THREAD_EVENT } from "./use-url-tab";
 import { AnchoredPopover } from "./anchored-popover";
+import { ConsoleContextHost } from "./console-context-host";
 
 export const APP_TAB_KEYS: Record<ConsoleRole, string[]> = {
   creator: consoleAllowedKeys("creator"),
@@ -114,7 +115,7 @@ export function SessionLoading({ error, label }: { error?: string; label: string
   </main>;
 }
 
-/** 좌측 패널 + 메인 2영역 셸. 상단바 없이 패널에 기능·채팅·계정을 둔다. */
+/** 좌측 내비·중앙 본문·우측 업무 레일. 다른 탭은 기존 2영역 셸을 유지한다. */
 export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, mobileHeader }: {
   mainHomeUrl: string;
   /** undefined는 기본 메뉴 헤더, false는 본문의 헤더를 사용한다. */
@@ -148,6 +149,8 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
   const sections = role ? CONSOLE_NAV[role].filter(section => section.id !== "settings") : [];
   const meta = role && navigation ? consoleTabMeta(role, navigation.value) : undefined;
   const searchFocusPending = useRef(false);
+  const [contextHost, setContextHost] = useState<HTMLElement | null>(null);
+  const contextRoute = ["workspace", "market", "creators"].includes(navigation?.value || "");
 
   function focusChatSearch() {
     searchFocusPending.current = true;
@@ -284,7 +287,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
     navigation?.onChange(key);
   }
 
-  return <div className="console" data-console-role={chrome.role}>
+  return <ConsoleContextHost value={contextHost}><div className={`console${contextRoute ? " console--with-context" : ""}`} data-console-role={chrome.role}>
     <aside ref={sidebarRef} className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
       <div className="console-brand-row">
         <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
@@ -321,7 +324,8 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
         {children}
       </div>
     </main>
-  </div>;
+    <aside className="console-context-rail" aria-label="우측 업무 패널" inert={sidebarOpen} ref={setContextHost} />
+  </div></ConsoleContextHost>;
 }
 
 /** 계정 요약, 알림과 계정 관리를 같은 순서로 제공한다. */

@@ -17,6 +17,7 @@ import { IdentityAvatar } from "./identity-avatar";
 import { guardNavigation } from "./use-unsaved-changes";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
 import { ChatRoomLoading, ChatBoardLoading, ChatSidebarRowsLoading, OfferContextLoading } from "./console-loading";
+import { ContextPanel } from "./chat-detail-panel";
 import { ChatIcon } from "./chat-icon";
 import { ChatMenu } from "./chat-menu";
 import { usePanelPerformance } from "./use-panel-performance";
@@ -76,7 +77,7 @@ function OfferRoomHeader({ offer, side, stage, contextOpen, onToggleContext }: {
   return <div className="workspace-room-header">
     <IdentityAvatar src={side === "business" ? offer.channel_thumbnail : offer.company_logo_url} name={name} company={side === "creator"} />
     <span className="workspace-room-identity"><strong>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{name} ↗</a> : name}</strong><small>{side === "creator" ? `${offer.channel_title} · ` : ""}{offer.ppl_type_label || "협업 제안"} · {stage}</small></span>
-    <button type="button" className="button quiet chat-info-button" aria-label="협업 관리" aria-expanded={contextOpen} onClick={event => { event.currentTarget.focus({ preventScroll: true }); onToggleContext(); }}><ChatIcon name="info" /><span>협업 관리</span></button>
+    <button type="button" className="button quiet chat-info-button context-panel-trigger context-mobile-only" aria-label="협업 관리" aria-expanded={contextOpen} onClick={event => { event.currentTarget.focus({ preventScroll: true }); onToggleContext(); }}><ChatIcon name="info" /><span>협업 관리</span></button>
   </div>;
 }
 
@@ -265,8 +266,7 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
   const [error, setError] = useState("");
   const [cleared, setCleared] = useState("");
   const [contextOpen, setContextOpen] = useState(false);
-  const contextChoices = useRef<Record<string, boolean>>({});
-  function chooseContext(open: boolean) { contextChoices.current[threadId] = open; setContextOpen(open); }
+  function chooseContext(open: boolean) { setContextOpen(open); }
   const [contextTab, setContextTab] = useState("summary");
   const [contextRequest, setContextRequest] = useState(0);
   const roomActions = useRef<CollabRoomActions>(null);
@@ -315,16 +315,7 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
     if (!threadId && mainRef.current) mainRef.current.scrollTop = overviewScroll.current;
   }, [threadId]);
 
-  // 충분한 대화 폭이 있는 방의 첫 진입에서만 열고, 사용자의 접힘 선택은 유지한다.
-  const defaultPanelThread = useRef("");
-  useEffect(() => { setError(""); setContextOpen(false); setContextTab("summary"); defaultPanelThread.current = ""; }, [threadId]);
-  useEffect(() => {
-    if (!current?.offer || defaultPanelThread.current === threadId) return;
-    const node = workspaceRef.current;
-    if (!node) return;
-    defaultPanelThread.current = threadId;
-    if (node.getBoundingClientRect().width >= 960 && contextChoices.current[threadId] !== false) setContextOpen(true);
-  }, [threadId, current?.offer?.id]);
+  useEffect(() => { setError(""); setContextOpen(false); setContextTab("summary"); }, [threadId]);
   // 존재하지 않거나 권한 없는 값이면 목록으로 돌리고 안내한다. replace 정규화라 알리지 않는다.
   useEffect(() => {
     if (!threadId || current || offerId || draftTarget || inquiryId || threadId === cleared) return;
@@ -375,14 +366,16 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
       </div>} onReady={setReadyThread} actionRef={roomActions} notice={nextAction} key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={changed}
         draft={drafts.current[current.id]} onDraft={draft => { drafts.current[current.id] = draft; }}
         onCloseContext={() => chooseContext(false)} onOpenContext={() => chooseContext(true)}
-        contextPanel={contextOpen ? { title: "협업 관리", content: (room: Room) => <>{error ? <div role="alert" className="notice">{error}</div> : null}<OfferContextPanel key={current.id} item={current} side={side} csrf={csrf} onChanged={changed} setError={setError} initialTab={contextTab} request={contextRequest} room={room} /></> } : undefined}
+        contextOpen={contextOpen}
+        contextPanel={{ title: "협업 관리", content: (room: Room) => <>{error ? <div role="alert" className="notice">{error}</div> : null}<OfferContextPanel key={current.id} item={current} side={side} csrf={csrf} onChanged={changed} setError={setError} initialTab={contextTab} request={contextRequest} room={room} /></> }}
         intro={current.offer.status !== "CONFIRMED" ? <section className="chat-offer-summary">
           <span className="chat-card-kind">{current.offer.source_label} · {current.offer.status_label}</span>
           <SectionHeader title={current.title} />
           <p className="chat-offer-facts">{feeRangeLabel(current.offer.proposed_fee_min, current.offer.proposed_fee_max) || "보수 협의"}{current.offer.ppl_type_label ? ` · ${current.offer.ppl_type_label}` : ""}</p>
-          <button type="button" className="button quiet" onClick={event => { event.currentTarget.focus({ preventScroll: true }); openContext("terms"); }}>제안·조건 보기</button>
+          <button type="button" className="button quiet context-mobile-only" onClick={event => { event.currentTarget.focus({ preventScroll: true }); openContext("terms"); }}>제안·조건 보기</button>
         </section> : undefined}
       /></div> : null}
     </> : null}<ChatOverview key="overview" workspace={workspace} hidden={!!threadId} onOpenThread={onOpenThread} onNew={onNew} onProfile={onProfile} onDiscover={onDiscover} onMarket={onMarket} side={side} /></div>
+    {!inquiryContent && (!current?.offer || detailLoading) ? <ContextPanel title="협업 관리" open={false} onClose={() => {}} autosave><section className="management-section"><h3>{offerId ? "협업 정보 확인 중" : "협업 조건과 일정"}</h3><p className="small-muted">{offerId ? "현재 단계와 합의한 조건을 확인하고 있습니다." : "대화를 선택하면 현재 단계, 합의한 조건과 일정을 여기서 확인할 수 있습니다."}</p></section></ContextPanel> : null}
   </section>;
 }

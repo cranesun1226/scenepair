@@ -77,13 +77,15 @@ for (const role of ["business", "creator"] as const) {
         expect(links.y).toBeGreaterThanOrEqual(identity.y + identity.height);
         expect(Math.abs(links.x - identity.x)).toBeLessThanOrEqual(1);
         const search = (await market.locator(".market-keyword-search").boundingBox())!;
-        const filter = (await market.getByRole("button", { name: "필터", exact: true }).boundingBox())!;
+        const filter = width <= 920 ? (await market.getByRole("button", { name: "필터", exact: true }).boundingBox())! : null;
         const channel = (await market.getByRole("combobox", {name:/제안 채널/}).boundingBox())!;
         if (marketBox.width < 860) {
           expect(Math.abs(search.width - marketBox.width)).toBeLessThanOrEqual(1);
-          expect(filter.y).toBeGreaterThanOrEqual(search.y + search.height);
-          expect(Math.abs(channel.y - filter.y)).toBeLessThanOrEqual(1);
-          expect(filter.x + filter.width).toBeLessThanOrEqual(channel.x);
+          expect(channel.y).toBeGreaterThanOrEqual(search.y + search.height);
+          if (width <= 920) {
+            expect(Math.abs(channel.y - filter!.y)).toBeLessThanOrEqual(1);
+            expect(filter!.x + filter!.width).toBeLessThanOrEqual(channel.x);
+          }
         } else {
           expect(Math.abs(channel.y - search.y)).toBeLessThanOrEqual(1);
           expect(search.width).toBeLessThanOrEqual(420);
@@ -178,9 +180,9 @@ test("creator loading preserves the responsive frame and hides stale rows when f
   }
   expect(await list.locator("article").count()).toBeGreaterThan(0);
   pending = new Promise<void>(resolve => { release = resolve; });
-  await market.getByRole("button", { name: "필터", exact: true }).click();
-  await market.getByRole("checkbox", { name: "진행 중 제외" }).check();
-  await market.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
+  if ((page.viewportSize()?.width || 0) <= 920) await market.getByRole("button", { name: "필터", exact: true }).click();
+  await page.getByRole("checkbox", { name: "진행 중 제외" }).check();
+  if ((page.viewportSize()?.width || 0) <= 920) await page.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
   await expect(list).toHaveAttribute("aria-busy", "true");
   await expect(list.locator(".advertiser-skeleton")).toHaveCount(4);
   await expect(list.locator("article")).toHaveCount(0);
@@ -194,7 +196,7 @@ test("channel discovery retains four PPL types, prices, CPV and audience filters
   await page.goto(`${businessUrl}/?tab=creators`);
   for (const name of ["브랜디드 PPL", "기획 PPL", "단순 PPL", "쇼츠 PPL"]) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
   await expect(page.locator(".creator-row").first()).toContainText("원");
-  await page.getByRole("button", { name: /^필터/ }).click();
+  if ((page.viewportSize()?.width || 0) <= 920) await page.getByRole("button", { name: /^필터/ }).click();
   await expect(page.getByRole("spinbutton", { name: "광고비 최소", exact: true })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "진행 중 제외" })).toBeVisible();
   await expect(page.locator(".campaign-picker")).toHaveCount(0);
