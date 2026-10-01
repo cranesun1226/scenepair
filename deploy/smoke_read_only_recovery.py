@@ -1,6 +1,7 @@
 """제한 복구의 공개 조회와 인증된 개인정보 정리 예외를 실제 HTTPS로 확인한다."""
 import os
 import ssl
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlencode
@@ -50,6 +51,8 @@ for host in ("localhost", "influencer.localhost", "advertiser.localhost"):
         ("PATCH", "/api/health/", 503), ("DELETE", "/api/health/", 503),
         ("POST", "/vhxnfjsqnwkehlwk!/matching/companydirectoryentry/", 503),
     ):
+        # Respect the real nginx 10r/s limit; never disable or bypass its controls.
+        time.sleep(0.12)
         request = urllib.request.Request(
             f"https://localhost:{port}{path}", method=method,
             headers={"Host": f"{host}:{port}"},
@@ -80,6 +83,7 @@ for host in ("localhost", "influencer.localhost", "advertiser.localhost"):
                     ({"app_id": "synthetic-recovery-app", "user_id": subject}, 200),
                     ({"app_id": "synthetic-recovery-app", "user_id": subject}, 200),
                 ):
+                    time.sleep(0.12)
                     encoded = urlencode(params).encode()
                     request = urllib.request.Request(
                         f"https://localhost:{port}{path}" + ("?" + encoded.decode() if method == "GET" else ""),

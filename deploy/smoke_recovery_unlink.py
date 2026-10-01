@@ -47,10 +47,13 @@ for subject in (701, 702):
         PendingConnection.objects.create(user=user, payload_encrypted="synthetic-encrypted", expires_at=timezone.now())
         ContactPreference.objects.create(user=user, email="synthetic@example.test", phone="synthetic",
             email_verified=True, email_enabled=True)
-        store = store_class(session_key=key)
+        store = store_class()
         store["_auth_user_id"] = str(user.pk)
+        store._session_key = key
         store.save(must_create=True)
         cache.set(store.cache_key, dict(store.items()), timeout=600)
+        assert Session.objects.filter(session_key=key).exists()
+        assert cache.get(store.cache_key)["_auth_user_id"] == str(user.pk)
     elif stage == "check":
         user = get_user_model().objects.get(username=username)
         identity = KakaoIdentity.objects.get(user=user)
