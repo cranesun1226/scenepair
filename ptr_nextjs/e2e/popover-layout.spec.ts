@@ -60,6 +60,9 @@ async function popupFits(page: Page, popup: Locator, trigger: Locator, margin = 
 }
 
 async function inspectSelect(page: Page, trigger: Locator) {
+  // Disabled loading controls can move when their data arrives; measure the
+  // interactive control after hydration, before opening its anchored popup.
+  await expect(trigger).toBeEnabled();
   await page.evaluate(() => document.fonts.ready);
   await settle(page);
   await trigger.scrollIntoViewIfNeeded();
@@ -146,12 +149,13 @@ test("탐색의 모든 안내와 필터·정렬은 화면 끝에서도 겹치거
   for (const size of sizes) {
     await page.setViewportSize(size);
     await page.goto(`${businessUrl}/?tab=creators`);
+    await expect(page.getByRole("group", { name: "협업 가능 인플루언서 목록", exact: true })).toHaveAttribute("aria-busy", "false");
     const filter = page.getByRole("button", { name: /^필터/ });
     await filter.click();
     await centered(filter, ":scope > .disclosure-label");
     await expect(filter.locator(".disclosure-caret")).toHaveCSS("transition-duration", "0s");
     const tips = page.locator(".info-tip > button");
-    await expect(tips).toHaveCount(3);
+    await expect(page.getByRole("button", { name: "CPV 정의", exact: true })).toHaveCount(1);
     for (const tip of await tips.all()) {
       await tip.scrollIntoViewIfNeeded();
       const before = await tip.boundingBox();
@@ -182,7 +186,8 @@ test("탐색의 모든 안내와 필터·정렬은 화면 끝에서도 겹치거
 test("하단·오른쪽 툴팁은 회전·작은 가시 영역·긴 설명에도 트리거를 덮지 않는다", async ({ page }) => {
   await businessLogin(page);
   await page.goto(`${businessUrl}/?tab=creators`);
-  const tip = page.getByRole("button", { name: "참고 CPV 정의" });
+  await expect(page.getByRole("group", { name: "협업 가능 인플루언서 목록", exact: true })).toHaveAttribute("aria-busy", "false");
+  const tip = page.getByRole("button", { name: "CPV 정의", exact: true });
   await tip.locator("..").evaluate(element => { Object.assign((element as HTMLElement).style, { position: "fixed", bottom: "24px", right: "8px", zIndex: "10" }); });
   await tip.click();
   for (const size of [sizes[0], sizes[1], { width: 844, height: 390 }, { width: 320, height: 240 }]) {
@@ -228,13 +233,13 @@ test("채널·역제안·첫 조건 등록의 모든 선택 목록은 긴 채널
   for (const size of sizes) {
     await page.setViewportSize(size);
     await page.goto(`${creatorUrl}/?tab=channel`);
-    await expect(page.locator(".metric-grid")).toBeVisible();
+    await expect(page.locator(".metric-grid:not(.console-skeleton .metric-grid)")).toBeVisible();
     await inspectSelect(page, page.locator("#channel-picker"));
     await page.goto(`${creatorUrl}/?tab=market`);
-    await expect(page.locator(".discovery-list")).toHaveAttribute("aria-busy", "false");
+    await expect(page.getByRole("group", { name: "광고주 목록", exact: true })).toHaveAttribute("aria-busy", "false");
     await inspectSelect(page, page.locator("#advertiser-channel"));
     const row = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
-    await row.getByRole("button", { name: "역제안", exact: true }).click();
+    await row.getByRole("button", { name: "포투런에 제안 접수", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: /역제안/ });
     const type = dialog.getByRole("combobox");
     await inspectSelect(page, type);
@@ -285,10 +290,11 @@ test("이전 문의 주소의 채널 선택과 두 역할 제안·문의 패널�
     const inquiry: Inquiry = { ...context, id, status: "OPEN", open: true, replied: false, expires_at: null, updated_at: "2026-09-28T00:00:00Z", thread: { kind: "inquiry", id }, room: { unread: 0, last_text: "", last_at: null } };
     await page.route(`**/api/${prefix}/inquiries/`, route => route.fulfill({ json: { inquiries: [inquiry] } }));
     await page.route(`**/api/${prefix}/inquiries/${id}/room/**`, route => route.fulfill({ json: { inquiry, thread: inquiry.thread, room: { open: true, can_send: true, send_block_reason: "", messages: [], last_id: 0, last_read: 0, peer_last_read: 0, has_more: false, unread: 0 } } }));
-    for (const size of [sizes[0], sizes[3]]) {
+    for (const size of sizes) {
       await page.setViewportSize(size);
       await page.goto(draft.href);
       await inspectSelect(page, page.locator(".inquiry-chat [role=combobox]"));
+      await fits(page);
       await page.getByRole("button", { name: "조건 미정 문의하기", exact: true }).click();
       if (side === "creator") await inspectSelect(page, page.locator("#inquiry-channel"));
       await page.goto(`${origin}/?thread=inquiry:${id}`);
@@ -299,6 +305,9 @@ test("이전 문의 주소의 채널 선택과 두 역할 제안·문의 패널�
       await summary.click();
       await inspectSelect(page, panel.getByRole("combobox", { name: /PPL 유형/ }));
       await fits(page);
+      const screenshot = test.info().outputPath(`${side}-inquiry-panel-${size.width}.png`);
+      await page.screenshot({ path: screenshot });
+      await test.info().attach(`${side}-inquiry-panel-${size.width}`, { path: screenshot, contentType: "image/png" });
     }
   }
 });
@@ -345,7 +354,7 @@ for (const side of ["creator", "business"] as const) {
       await page.setViewportSize(size);
       await page.goto(origin);
       if (size.width <= 920) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
-      const account = page.locator(".console-account-trigger");
+      const account = page.locator(".console-account-trigger:enabled");
       await account.click();
       const menu = page.getByRole("menu", { name: "계정 메뉴" });
       await popupFits(page, menu, account, 8);

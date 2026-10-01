@@ -223,6 +223,47 @@ class AdvertiserTests(TestCase):
         self.assertIs(detail.json()["advertiser"]["account_linked"], True)
         self.assertNotIn("linked_business", detail.content.decode())
 
+    def test_delivery_capability_requires_approved_active_business(self):
+        endpoint = f"/api/matching/advertisers/{self.entry.pk}/"
+        self.assertIs(self.creator.get(endpoint).json()["advertiser"]["delivery_available"], False)
+        business, _ = self.member()
+        self.assertIs(self.creator.get(endpoint).json()["advertiser"]["delivery_available"], True)
+        business.status = "WAITLIST"
+        business.save(update_fields=["status"])
+        payload = self.creator.get(endpoint).json()["advertiser"]
+        self.assertIs(payload["account_linked"], True)
+        self.assertIs(payload["delivery_available"], False)
+        self.assertIs(payload["eligible"], False)
+        business.user.is_active = False
+        business.user.save(update_fields=["is_active"])
+        self.assertEqual(self.creator.get(endpoint).status_code, 404)
+
+    def test_stale_delivery_route_does_not_create_offer_or_repeat_received_pitch(self):
+        response = self.pitch(expected_delivery_available=True)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"], "PROPOSAL_ROUTE_CHANGED")
+        self.assertFalse(MatchOffer.objects.exists())
+        received = self.pitch(expected_delivery_available=False)
+        self.assertEqual(received.status_code, 201, received.content)
+        self.member()
+        repeated = self.pitch(expected_delivery_available=False)
+        self.assertEqual(repeated.status_code, 200, repeated.content)
+        self.assertEqual(repeated.json()["offer"]["id"], received.json()["offer"]["id"])
+        self.assertEqual(MatchOffer.objects.count(), 1)
+
+    def test_pitch_eligibility_matches_creation_for_legacy_and_disconnected_channels(self):
+        CollaborationProfile.objects.filter(channel=self.channel).update(onboarded_at=None)
+        endpoint = f"/api/matching/channels/{self.channel.pk}/profile/"
+        profile = self.creator.get(endpoint).json()["profile"]
+        # Existing participating channels need not have the newer directory onboarding stamp.
+        self.assertIs(profile["registered"], False)
+        self.assertIs(profile["eligible_for_pitch"], True)
+        self.channel.status = "PAUSED"
+        self.channel.save(update_fields=["status"])
+        # The account still passes the existing connected-channel verification gate.
+        Channel.objects.create(user=self.user, youtube_id="other-connected", status="CONNECTED", next_sync_at=timezone.now() + timedelta(days=100))
+        self.assertIs(self.creator.get(endpoint).json()["profile"]["eligible_for_pitch"], False)
+
     def test_member_pitch_is_delivered_without_unlinked_alert(self):
         self.member()
         response = self.pitch()

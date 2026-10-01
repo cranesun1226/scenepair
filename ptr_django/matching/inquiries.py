@@ -45,7 +45,7 @@ def active_q():
 
 
 def visible(user, side, *, summary=False):
-    relations = ("advertiser__linked_business", "advertiser__logo", "channel") if summary else (
+    relations = ("advertiser__linked_business__user", "advertiser__logo", "channel") if summary else (
         "advertiser__linked_business__user", "advertiser__logo", "channel__user", "offer"
     )
     query = InquiryThread.objects.select_related(*relations)
@@ -56,7 +56,9 @@ def visible(user, side, *, summary=False):
             "advertiser__id", "advertiser__name", "advertiser__website",
             "advertiser__logo__id", "advertiser__logo__version",
             "advertiser__linked_business_id", "advertiser__linked_business__id",
-            "advertiser__linked_business__user_id", "channel__id", "channel__youtube_id",
+            "advertiser__linked_business__user_id", "advertiser__linked_business__status",
+            "advertiser__linked_business__user__id", "advertiser__linked_business__user__is_active",
+            "channel__id", "channel__youtube_id",
             "channel__metadata",
         )
     else:
@@ -125,12 +127,14 @@ def existing_thread(advertiser, channel, user, side):
 
 
 def context_data(advertiser, channel, code, price, side="creator"):
+    from .advertiser_services import approved_business
     from .advertisers import logo_url
 
     return {
         "advertiser_id": str(advertiser.pk),
         "company_name": advertiser.name,
         "company_account_linked": bool(advertiser.linked_business_id),
+        "company_delivery_available": bool(approved_business(advertiser)),
         "company_website": advertiser.website,
         "company_logo_url": logo_url(advertiser, side),
         "channel_thumbnail": channel.metadata.get("thumbnail"),
