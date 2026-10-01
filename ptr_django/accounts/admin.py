@@ -10,7 +10,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 
 from config.admin_mixins import (
     ConfirmActionMixin,
@@ -196,9 +196,7 @@ class MemberAdmin(SecureActionsMixin, ConfirmActionMixin, BaseUserAdmin):
             labels.append(("인플루언서", "neutral"))
         if not labels:
             labels.append(("일반 회원", "neutral"))
-        return format_html(
-            "{}", format_html(" ").join(status_badge(label, tone) for label, tone in labels)
-        )
+        return format_html_join(" ", "{}", ((status_badge(label, tone),) for label, tone in labels))
 
     @admin.display(description="카카오 연결", boolean=True)
     def kakao_linked(self, obj):

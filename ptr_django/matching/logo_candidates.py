@@ -10,7 +10,6 @@ from django.db import transaction
 from django.utils import timezone
 
 from .directory_services import require_directory_manager
-from .logo_application import require_application_deadline
 from .logos import normalize_logo
 from .models import (
     CompanyDirectoryEntry,
@@ -61,7 +60,7 @@ def validate_review(candidate):
 
 
 @transaction.atomic
-def transition_logo_candidates(actor, queryset, action, *, expected_snapshot=None, confirmation_issued=None):
+def transition_logo_candidates(actor, queryset, action, *, expected_snapshot=None, session_guard=None):
     require_directory_manager(actor)
     if not actor.has_perm("matching.change_companylogocandidate"):
         raise PermissionDenied
@@ -107,14 +106,14 @@ def transition_logo_candidates(actor, queryset, action, *, expected_snapshot=Non
             if not matches_review:
                 raise ValidationError("현재 후보가 승인 당시 검수 기록과 다릅니다. 다시 검수해 주세요.")
             version = uuid.uuid4()
-            if confirmation_issued is not None:
-                # 현재 로고 행의 대기도 먼저 끝낸 뒤 실제 교체 바로 앞에서 확인한다.
+            if session_guard is not None:
+                # 현재 로고 행의 대기도 먼저 끝낸 뒤 실제 교체 바로 앞에서 MFA 세션을 확인한다.
                 CompanyDirectoryLogo.objects.select_for_update().filter(entry_id=candidate.entry_id).first()
-                require_application_deadline(confirmation_issued)
+                session_guard()
             CompanyDirectoryLogo.objects.update_or_create(entry_id=candidate.entry_id, defaults={"content": content, "version": version})
-            if confirmation_issued is not None:
-                # 행이 없던 경우 생성/충돌 대기도 확인한다. 만료하면 임시 쓰기까지 함께 롤백한다.
-                require_application_deadline(confirmation_issued)
+            if session_guard is not None:
+                # 행이 없던 경우 생성/충돌 대기도 확인한다. 세션이 만료하면 임시 쓰기까지 함께 롤백한다.
+                session_guard()
             candidate.status = CompanyLogoCandidate.Status.APPLIED
             candidate.applied_at, candidate.applied_version = timezone.now(), version
         else:

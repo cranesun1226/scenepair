@@ -15,10 +15,9 @@ from django.urls import path, reverse
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html, format_html_join
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods
 
-from accounts.admin_auth_views import ReauthForm, verify_reauthentication
-from accounts.admin_security import REASON_CODES, REASONS, audit, recent_auth
+from accounts.admin_security import REASON_CODES, audit
 from accounts.models import AdminCredential
 from config.admin_mixins import (
     ConfirmActionMixin,
@@ -29,7 +28,7 @@ from config.admin_mixins import (
 )
 
 from .directory_services import require_directory_manager, transition_entries
-from .logo_application import read_application, sign_application
+from .logo_application import read_application, require_application_session, sign_application
 from .logo_candidates import application_snapshot, transition_logo_candidates
 from .logos import normalize_logo
 from .models import (
@@ -544,12 +543,6 @@ class LogoCandidateForm(forms.ModelForm):
         return normalize_logo(upload) if upload else None
 
 
-class LogoReauthForm(ReauthForm):
-    # 실패 응답에도 사용한 인증 코드가 HTML 값으로 다시 노출되지 않는다.
-    token = forms.CharField(label="인증 코드 또는 복구 코드", max_length=64,
-                           widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code", "autofocus": True}))
-
-
 @admin.register(CompanyLogoCandidate)
 class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
     form = LogoCandidateForm
@@ -592,31 +585,40 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
             path("<uuid:object_id>/preview/", self.admin_site.admin_view(self.preview_view), name="matching_companylogocandidate_preview"),
         ] + super().get_urls()
 
-    def application_page(self, request, queryset, token, *, auth_form=None, reason="", status=200):
+    def application_page(self, request, queryset, token):
         response = self.confirm_action(
             request, queryset, action_name="apply_candidates", title="검수 후보를 로고에 적용",
             message="확인한 후보를 적용하면 기존 기업 로고가 교체됩니다. 기업의 공개 상태·계정 연결·협업 의사는 바뀌지 않습니다.",
-            confirm_label="본인 확인 후 로고 적용" if auth_form else "검수 로고 적용", force_preview=True,
+            confirm_label="검수 로고 적용", force_preview=True,
         )
         response.template_name = "admin/logo_application.html"
-        response.status_code = status
         response.context_data.update({
             "confirmation_url": reverse("admin:matching_companylogocandidate_apply_confirm"),
-            "application_token": token, "auth_form": auth_form,
+            "application_token": token,
             "selected": [str(item.pk) for item in queryset], "select_across": "0",
-            "reason_label": dict(REASONS).get(reason, ""),
         })
-        if auth_form:
-            response.context_data["operation_reasons"] = ()
         return response
 
-    @method_decorator(require_POST)
+    @method_decorator(require_http_methods(["GET", "POST"]))
     @method_decorator(sensitive_post_parameters())
     @method_decorator(sensitive_variables())
     def apply_confirmation_view(self, request):
         require_directory_manager(request.user)
         if not self.has_change_permission(request):
             raise PermissionDenied
+        if request.method == "GET":
+            self.message_user(request, "로고 후보 목록에서 대상과 검수 내용을 다시 확인해 주세요. 이전 요청은 자동으로 적용되지 않습니다.", level=messages.WARNING)
+            return HttpResponseRedirect(reverse("admin:matching_companylogocandidate_changelist"))
+        try:
+            return self.apply_confirmed_selection(request)
+        except PermissionDenied:
+            return TemplateResponse(request, "admin/logo_application_recovery.html", {
+                **self.admin_site.each_context(request),
+                "opts": self.model._meta,
+                "title": "로고 적용을 완료하지 못했습니다",
+            }, status=403)
+
+    def apply_confirmed_selection(self, request):
         data = read_application(request, request.POST.get("application_token", ""))
         if request.POST.get("action") != "apply_candidates" or request.POST.get("confirm_action") != "apply_candidates":
             raise PermissionDenied
@@ -636,31 +638,26 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
             response = self.application_page(request, queryset, request.POST["application_token"])
             response.context_data["reason_error"] = "처리 사유를 선택해 주세요."
             return response
-        if not recent_auth(request):
-            form = LogoReauthForm(request.POST if data["reason"] else None)
-            retry = 0
-            if not data["reason"] or not form.is_valid():
-                succeeded = False
-            else:
-                succeeded, retry = verify_reauthentication(request, form)
-            if not succeeded:
-                # 새 인증이 아니라 같은 확인을 이어 간다. 최초 서명 시각은 연장하지 않는다.
-                token = request.POST["application_token"] if data["reason"] else sign_application(request, data["snapshot"], reason, issued=data["issued"])
-                response = self.application_page(request, queryset, token, auth_form=form, reason=reason, status=429 if retry else 200)
-                if retry:
-                    response["Retry-After"] = str(retry)
-                return response
         try:
             with transaction.atomic():
                 credential = AdminCredential.objects.select_for_update().filter(user=request.user).first()
-                if credential is None or credential.confirmed_at is None or credential.version != request.session["admin_auth"]["version"] or not recent_auth(request):
+                if credential is None:
                     raise PermissionDenied
+                require_application_session(request, credential)
                 actor = credential.user
-                require_directory_manager(actor)
-                if not actor.has_perm("matching.change_companylogocandidate"):
-                    raise PermissionDenied
+
+                def check_session():
+                    actor.refresh_from_db(fields=["is_active", "is_staff", "is_superuser"])
+                    for cache_name in ("_perm_cache", "_user_perm_cache", "_group_perm_cache"):
+                        actor.__dict__.pop(cache_name, None)
+                    require_application_session(request, credential)
+                    require_directory_manager(actor)
+                    if not actor.has_perm("matching.change_companylogocandidate"):
+                        raise PermissionDenied
+
+                check_session()
                 # 후보 잠금 안에서 동일한 검수 지문을 재검증한다. APPLIED는 재실행을 거부한다.
-                count = transition_logo_candidates(actor, queryset, "apply", expected_snapshot=data["snapshot"], confirmation_issued=data["issued"])
+                count = transition_logo_candidates(actor, queryset, "apply", expected_snapshot=data["snapshot"], session_guard=check_session)
                 audit("sensitive_action", request=request, reason=reason, resource="matching.companylogocandidate.apply_candidates")
         except ValidationError as exc:
             raise PermissionDenied(" ".join(exc.messages)) from exc
