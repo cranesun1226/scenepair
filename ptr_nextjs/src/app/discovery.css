@@ -62,6 +62,10 @@
 .discovery-actions { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
 .discovery-actions .button { flex: 0 0 70px; min-height: 44px; font-size: 12px; padding: 9px 12px; white-space: nowrap; }
 .discovery-actions .button.primary { flex-basis: var(--discovery-chat-width); }
+.creator-row .discovery-actions:has(> small) { flex-direction: column; align-items: stretch; }
+.creator-row .discovery-actions:has(> small) .button { flex-basis: auto; }
+.creator-row .discovery-actions > small { color: var(--muted); font-size: 11px; text-align: center; }
+.creator-row .discovery-actions .button { white-space: normal; overflow-wrap: normal; }
 .discovery-expanded { grid-column: 1 / -1; padding: 16px; border-radius: var(--radius-md); background: var(--neutral-soft); }
 .discovery-expanded .detail-list { margin: 0; }
 .discovery-expanded .detail-list div { padding-block: 9px; }

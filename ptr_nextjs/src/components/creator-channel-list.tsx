@@ -36,6 +36,7 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
   const [expanded, setExpanded] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [unlock, setUnlock] = useState<QuoteSelection>();
+  const unlockOrigin = useRef<HTMLElement | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const countRef = useRef<HTMLParagraphElement>(null);
   const pageTurn = useRef(false);
@@ -84,7 +85,7 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
   useDiscoveryPosition(loading || waiting, setExpanded);
   usePanelPerformance("advertiser", "discovery", !loading && !waiting && !error);
   useEffect(() => {
-    const expiries = rows.filter(r => r.access?.state === "ACTIVE" && r.access.expires_at).map(r => Date.parse(r.access!.expires_at!));
+    const expiries = rows.filter(r => r.access?.state === "ACTIVE" && r.access.expires_at).map(r => Date.parse(r.access!.expires_at!)).filter(expiry => expiry > Date.now());
     if (!expiries.length) return;
     const timer = setTimeout(() => {
       setRows(current => current.map(row => row.access?.state === "ACTIVE" && Date.parse(row.access.expires_at!) <= Date.now()
@@ -102,7 +103,8 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
       ordering: filters.ordering.startsWith("target_") ? "cpv_asc" : filters.ordering,
     } : {}) });
   }
-  function requestUnlock(mode: QuoteSelection["mode"], ids?: string[]) { setUnlock({ mode, channel_ids: ids, filters: quoteFilters }); }
+  function requestUnlock(mode: QuoteSelection["mode"], ids?: string[]) { unlockOrigin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setUnlock({ mode, channel_ids: ids, filters: quoteFilters }); }
+  function closeUnlock() { setUnlock(undefined); requestAnimationFrame(() => { if (unlockOrigin.current?.isConnected) unlockOrigin.current.focus({ preventScroll: true }); }); }
   function goPage(page: number) { setExpanded(""); pageTurn.current = true; update({ page }, true); sectionRef.current?.scrollIntoView({ block: "start" }); }
   function toggle(id: string, checked: boolean) { setSelected(values => checked ? [...new Set([...values, id])] : values.filter(value => value !== id)); }
   return <section ref={sectionRef} className="creator-market discovery" aria-label="탐색">
@@ -128,7 +130,7 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
     <div className="discovery-list" aria-label="협업 가능 인플루언서 목록" role="group" aria-busy={!error && (loading || waiting || !currentResults)}>
       {(loading && !rows.length || !currentResults) && !error ? <CreatorPlaceholderRows credits={!walletReady || wallet?.enabled} /> : null}
       {(currentResults ? rows : []).map(row => {
-        const locked = row.access?.state === "LOCKED" || row.access?.state === "EXPIRED";
+        const locked = row.access?.state === "LOCKED" || row.access?.state === "EXPIRED" || (row.access?.state === "ACTIVE" && !!row.access.expires_at && Date.parse(row.access.expires_at) <= Date.now());
         const contact = row.contact_thread || (row.my_proposal ? { kind: "offer" as const, id: row.my_proposal.offer_id } : undefined);
         const open = expanded === row.channel_id;
         const code = row.primary_ppl_type || row.ppl_type;
@@ -137,14 +139,14 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
         return <DiscoveryRow key={row.channel_id} itemKey={row.channel_id} className={`discovery-row creator-row${open ? " expanded" : ""}${selected.includes(row.channel_id) ? " credit-selected" : ""}`}>
           <div className="discovery-row-main">{wallet?.enabled ? <label className="credit-row-select"><input className="check" type="checkbox" checked={selected.includes(row.channel_id)} onChange={e => toggle(row.channel_id, e.target.checked)} /><span className="sr-only">{row.title} 선택</span></label> : null}<DiscoveryIdentity name={row.title} image={row.thumbnail} href={youtubeChannelUrl(row.youtube_id)} subtitle={<>구독자 <span className="discovery-subscriber-count">{row.subscriber_count == null ? "비공개" : `${number(row.subscriber_count)}명`}</span></>} /><p className="discovery-description">평균 조회 {locked ? "해제 후 확인" : row.avg_views == null ? "미제공" : `${number(row.avg_views)}회`}{row.sample_count != null ? ` · 표본 ${row.sample_count}개` : ""}</p></div>
           <div className="discovery-price"><span className="discovery-type">{row.ppl_type_label || PPL_TYPES.find(p => p.value === code)?.label || "보수 협의"}</span><DiscoveryAmount label={feeWonLabel(row.price ?? primary?.price) || "보수 협의"} /><small>대표 확정가</small></div>
-          <div className="discovery-metric"><span>{target ? "타깃 CPV" : "CPV"}</span><strong>{locked ? <span className="credit-metric-placeholder" aria-label="해제 후 확인">— —</span> : cpv == null ? "미제공" : cpvLabel(cpv)}</strong>{target ? <small>타깃 비중 {locked ? "해제 후 확인" : row.target_share == null ? "미제공" : `${number(row.target_share, 1)}%`}</small> : null}{row.access?.state === "ACTIVE" ? <small>{timestamp(row.access.expires_at)}까지</small> : null}</div>
-          <div className="discovery-actions"><button className="button quiet" type="button" aria-expanded={open} aria-controls={`channel-${row.channel_id}`} onClick={() => locked ? requestUnlock("single", [row.channel_id]) : setExpanded(open ? "" : row.channel_id)}>{locked ? "1크레딧 해제" : open ? "성과 접기" : "성과 보기"}</button><button className="button primary" disabled={loading || waiting || !!error || (row.eligible === false && !contact)} onClick={() => locked && !contact ? requestUnlock("single", [row.channel_id]) : openDiscoveryChat({ channel_id: row.channel_id, ppl_type: code }, contact, onOpenThread, expanded)}>{contact ? "대화 이어가기" : row.eligible === false ? "재연결 대기" : "제안하기"}</button></div>
+          <div className="discovery-metric"><span>{target ? "타깃 CPV" : "CPV"}</span><strong>{locked ? <span className="credit-metric-placeholder" aria-label="해제 후 확인">— —</span> : cpv == null ? "미제공" : cpvLabel(cpv)}</strong>{target ? <small>타깃 비중 {locked ? "해제 후 확인" : row.target_share == null ? "미제공" : `${number(row.target_share, 1)}%`}</small> : null}{row.access?.state === "ACTIVE" && !locked ? <small>{timestamp(row.access.expires_at)}까지</small> : null}</div>
+          <div className="discovery-actions">{!locked || contact ? <button className="button quiet" type="button" aria-expanded={locked ? undefined : open} aria-controls={locked ? undefined : `channel-${row.channel_id}`} onClick={() => locked ? requestUnlock("single", [row.channel_id]) : setExpanded(open ? "" : row.channel_id)}>{locked ? "분석 이용권 확인" : open ? "성과 접기" : "성과 보기"}</button> : null}<button className="button primary" disabled={loading || waiting || !!error || (row.eligible === false && !contact)} onClick={() => locked && !contact ? requestUnlock("single", [row.channel_id]) : openDiscoveryChat({ channel_id: row.channel_id, ppl_type: code }, contact, onOpenThread, expanded)}>{contact ? "대화 이어가기" : row.eligible === false ? "재연결 대기" : locked ? "이용권·비용 확인" : "제안하기"}</button>{locked && !contact ? <small>채널당 1크레딧 · 168시간</small> : null}</div>
           {open && !locked ? <div id={`channel-${row.channel_id}`} className="discovery-expanded"><ChannelDetail channelId={row.channel_id} ages={filters.ages} gender={filters.gender} analytics={analytics} pplType={code} /></div> : null}
         </DiscoveryRow>;
       })}
       {currentResults && !loading && !error && !rows.length ? <EmptyState title="조건에 맞는 인플루언서가 없습니다" actions={<button className="button quiet" onClick={reset}>검색 조건 초기화</button>} /> : null}
     </div>
     <DiscoveryPagination page={filters.page} total={total} ready={currentResults} loading={loading || waiting} onPage={goPage} />
-    {unlock ? <UnlockDialog csrf={csrf} selection={unlock} onClose={() => setUnlock(undefined)} onUnlocked={() => { setUnlock(undefined); setRetry(v => v + 1); void walletApi().then(setWallet).catch(() => {}); }} /> : null}
+    {unlock ? <UnlockDialog csrf={csrf} selection={unlock} onClose={closeUnlock} onUnlocked={() => { setUnlock(undefined); setRetry(v => v + 1); void walletApi().then(setWallet).catch(() => {}); }} /> : null}
   </section>;
 }

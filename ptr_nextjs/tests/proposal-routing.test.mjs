@@ -47,20 +47,21 @@ test("미연결 기업의 조사 출처와 Porturun 접수·연결 흐름을 렌
 });
 
 test("실제 역제안 폼은 운영 접수 동의와 버튼을 표시하고 가입 회사 동작을 보존한다", () => {
-  const base = { side: "creator", csrf: "synthetic", channelId: "synthetic", onChanged: async () => {}, onOpenThread: () => {} };
-  const external = renderToStaticMarkup(createElement(ProposalForm, { ...base, accountLinked: false }));
+  const base = { side: "creator", csrf: "synthetic", channelId: "synthetic", channelName: "QA 제안 채널", onChanged: async () => {}, onOpenThread: () => {} };
+  const external = renderToStaticMarkup(createElement(ProposalForm, { ...base, accountLinked: false, deliveryAvailable: false }));
   assert.match(external, /가입 계정 미연결/);
   assert.match(external, /Porturun이 제안 내용과 공개 채널 정보를 검토/);
-  assert.match(external, /역제안 보내기/);
+  assert.match(external, /포투런에 제안 접수/);
+  assert.match(external, /제안 채널.*QA 제안 채널/);
   assert.match(external, /type="checkbox"/);
-  const member = renderToStaticMarkup(createElement(ProposalForm, { ...base, accountLinked: true }));
+  const member = renderToStaticMarkup(createElement(ProposalForm, { ...base, accountLinked: true, deliveryAvailable: true }));
   assert.doesNotMatch(member, /가입 계정 미연결/);
   assert.match(member, /제안 내용과 공개 채널 정보를 이 기업에 전달하는 데 동의합니다/);
   assert.match(member, /역제안 보내기/);
   const business = renderToStaticMarkup(createElement(ProposalForm, { ...base, side: "business", accountLinked: false }));
   assert.doesNotMatch(business, /가입 계정 미연결/);
   assert.match(business, /제안 보내기/);
-  assert.equal(proposalDeliveryConsent(undefined), proposalDeliveryConsent(true));
+  assert.equal(proposalDeliveryConsent(undefined), proposalDeliveryConsent(false));
 });
 test.after(() => hook.deregister());
 
