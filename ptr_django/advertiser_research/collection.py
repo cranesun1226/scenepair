@@ -14,7 +14,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from compliance.advertiser_policy import require_advertiser_derivation
+from compliance.advertiser_policy import advertiser_write, require_advertiser_derivation
 from matching.directory_services import require_directory_manager
 from matching.models import OperationLog
 
@@ -100,6 +100,7 @@ def report_capabilities(body):
     )
 
 
+@advertiser_write()
 def start_job(actor, days=30, terms=None, suggestion=None):
     require_manager(actor)
     if not settings.ADVERTISER_RESEARCH_ENABLED:
@@ -141,6 +142,7 @@ def start_job(actor, days=30, terms=None, suggestion=None):
 
 
 @transaction.atomic
+@advertiser_write()
 def control_job(actor, job_id, action):
     require_manager(actor)
     job = CollectionJob.objects.select_for_update().get(pk=job_id)
@@ -192,6 +194,7 @@ def public_job(job):
 
 
 @transaction.atomic
+@advertiser_write()
 def claim():
     from compliance.advertiser_policy import advertiser_derivation_allowed
 
@@ -218,6 +221,7 @@ def claim():
         job.status, job.active_key, job.reason = "STOPPED", None, "operator_stopped"
         job.save()
         return None
+    require_advertiser_derivation()
     job.status, job.lease_token = "RUNNING", uuid.uuid4()
     job.lease_until = now + timedelta(seconds=LEASE_SECONDS)
     job.save()
@@ -324,7 +328,7 @@ def internal_view(request, operation):
             report_capabilities(body)
             value = claim()
             return JsonResponse(value or {}, status=200 if value else 204)
-        with transaction.atomic():
+        with advertiser_write():
             job = owned_job(body)
             if operation == "heartbeat":
                 report_capabilities(body)

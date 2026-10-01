@@ -123,6 +123,7 @@ def main() -> None:
         raise SystemExit(str(exc)) from None
     config.validate_for_collect(s)
     videos = collect(args, s)
+    advertiser_policy.require_server_approval()
     print(f"[수집] 영상 {len(videos)}개 조회")
 
     now = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S")
@@ -132,6 +133,7 @@ def main() -> None:
         video_id = (v.get("videoId") or "").strip()
         if not video_id or video_id in seen_video_ids:
             continue
+        advertiser_policy.require_server_approval()
         ok, keywords = is_paid_ad(v.get("title", ""), v.get("description", ""))
         if not ok:
             continue
@@ -152,8 +154,10 @@ def main() -> None:
             ]
         )
 
+    advertiser_policy.require_server_approval()
     print(f"[판별] 유료광고 의심 {len(rows)}건")
     for r in rows:
+        advertiser_policy.require_server_approval()
         print(f"  - {r[2]} | {r[3][:60]} | 광고주 후보: {r[7] or '(미확인·검수 필요)'}")
     unidentified = sum(not row[7] for row in rows)
     if unidentified:

@@ -13,7 +13,7 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils import timezone
 
-from compliance.advertiser_policy import require_advertiser_derivation
+from compliance.advertiser_policy import advertiser_write, require_advertiser_derivation
 from matching.models import AdvertisingCandidate, CompanyDirectoryEntry
 
 from .collection import TERMS, collector_readiness, control_job, require_manager, start_job
@@ -71,68 +71,69 @@ def workspace_view(request):
         require_manager(request.user)
         action = request.POST.get("action")
         try:
-            if action == "start":
-                start_form = StartForm(request.POST)
-                if start_form.is_valid():
-                    start_job(request.user, **start_form.cleaned_data)
+            with advertiser_write():
+                if action == "start":
+                    start_form = StartForm(request.POST)
+                    if start_form.is_valid():
+                        start_job(request.user, **start_form.cleaned_data)
+                        return HttpResponseRedirect(reverse("admin:advertiser_discovery"))
+                elif action in {"stop", "resume"}:
+                    control_job(request.user, request.POST.get("job"), action)
                     return HttpResponseRedirect(reverse("admin:advertiser_discovery"))
-            elif action in {"stop", "resume"}:
-                control_job(request.user, request.POST.get("job"), action)
-                return HttpResponseRedirect(reverse("admin:advertiser_discovery"))
-            elif selected and action == "add_brand":
-                require_advertiser_derivation()
-                brand = request.POST.get("new_brand", "").strip()
-                if not brand or len(brand) > 120:
-                    raise ValidationError("추가할 브랜드명을 입력해 주세요.")
-                if base.filter(candidate=selected.candidate, brand__iexact=brand).exists():
-                    raise ValidationError("같은 영상에 이 브랜드 후보가 이미 있습니다.")
-                extra = BrandSuggestion.objects.create(
-                    candidate=selected.candidate,
-                    brand=brand,
-                    status="NEW",
-                    fetched_at=selected.fetched_at,
-                    proposed={},
-                    reviewed_at=timezone.now(),
-                    reviewed_by=request.user,
-                )
-                selected.candidate.status = "NEW"
-                selected.candidate.save(update_fields=["status"])
-                return HttpResponseRedirect(
-                    reverse("admin:advertiser_discovery") + "?candidate=" + str(extra.pk)
-                )
-            elif selected and action in {"confirm", "ignore", "pending", "enrich"}:
-                data = request.POST.copy()
-                data["candidate"] = str(selected.candidate_id)
-                data["status"] = {
-                    "confirm": "CONFIRMED",
-                    "ignore": "IGNORED",
-                    "pending": "NEEDS_COMPANY" if data.get("brand", "").strip() else "NEEDS_VIDEO",
-                    "enrich": selected.status,
-                }[action]
-                form = ReviewForm(data, instance=selected)
-                if form.is_valid():
-                    from django.db import transaction
-
-                    with transaction.atomic():
-                        reviewed = review_brand(
-                            request.user,
-                            selected.pk,
-                            form.cleaned_data,
-                            form.cleaned_data.get("new_entry"),
-                        )
-                        if action == "enrich":
-                            start_job(request.user, suggestion=reviewed)
-                    if action in {"confirm", "ignore"}:
-                        following = qs.exclude(pk=selected.pk).order_by("-fetched_at", "pk").first()
-                        return HttpResponseRedirect(
-                            reverse("admin:advertiser_discovery")
-                            + ("?candidate=" + str(following.pk) if following else "")
-                        )
-                    return HttpResponseRedirect(
-                        reverse("admin:advertiser_discovery") + "?candidate=" + str(selected.pk)
+                elif selected and action == "add_brand":
+                    require_advertiser_derivation()
+                    brand = request.POST.get("new_brand", "").strip()
+                    if not brand or len(brand) > 120:
+                        raise ValidationError("추가할 브랜드명을 입력해 주세요.")
+                    if base.filter(candidate=selected.candidate, brand__iexact=brand).exists():
+                        raise ValidationError("같은 영상에 이 브랜드 후보가 이미 있습니다.")
+                    extra = BrandSuggestion.objects.create(
+                        candidate=selected.candidate,
+                        brand=brand,
+                        status="NEW",
+                        fetched_at=selected.fetched_at,
+                        proposed={},
+                        reviewed_at=timezone.now(),
+                        reviewed_by=request.user,
                     )
-            else:
-                raise ValidationError("검수할 후보와 동작을 확인해 주세요.")
+                    selected.candidate.status = "NEW"
+                    selected.candidate.save(update_fields=["status"])
+                    return HttpResponseRedirect(
+                        reverse("admin:advertiser_discovery") + "?candidate=" + str(extra.pk)
+                    )
+                elif selected and action in {"confirm", "ignore", "pending", "enrich"}:
+                    data = request.POST.copy()
+                    data["candidate"] = str(selected.candidate_id)
+                    data["status"] = {
+                        "confirm": "CONFIRMED",
+                        "ignore": "IGNORED",
+                        "pending": "NEEDS_COMPANY" if data.get("brand", "").strip() else "NEEDS_VIDEO",
+                        "enrich": selected.status,
+                    }[action]
+                    form = ReviewForm(data, instance=selected)
+                    if form.is_valid():
+                        from django.db import transaction
+
+                        with transaction.atomic():
+                            reviewed = review_brand(
+                                request.user,
+                                selected.pk,
+                                form.cleaned_data,
+                                form.cleaned_data.get("new_entry"),
+                            )
+                            if action == "enrich":
+                                start_job(request.user, suggestion=reviewed)
+                        if action in {"confirm", "ignore"}:
+                            following = qs.exclude(pk=selected.pk).order_by("-fetched_at", "pk").first()
+                            return HttpResponseRedirect(
+                                reverse("admin:advertiser_discovery")
+                                + ("?candidate=" + str(following.pk) if following else "")
+                            )
+                        return HttpResponseRedirect(
+                            reverse("admin:advertiser_discovery") + "?candidate=" + str(selected.pk)
+                        )
+                else:
+                    raise ValidationError("검수할 후보와 동작을 확인해 주세요.")
         except (ValidationError, ValueError, CollectionJob.DoesNotExist) as exc:
             error = (
                 " ".join(exc.messages)

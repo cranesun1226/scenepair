@@ -111,7 +111,7 @@ class CompanyDirectoryTests(TestCase):
         self.assertNotIn("budget_min", item)
         transition_entries(self.manager, self.query(), "hide", "기업 요청")
         self.assertEqual(self.creator.get(path).json()["total"], 0)
-        self.assertEqual(OperationLog.objects.filter(directory_entry=self.entry).count(), 2)
+        self.assertEqual(OperationLog.objects.filter(directory_entry=self.entry, action__in=["미가입 기업 공개", "미가입 기업 비공개"]).count(), 2)
 
     def test_bulk_publish_is_atomic_and_idempotent(self):
         missing = CompanyDirectoryEntry.objects.create(

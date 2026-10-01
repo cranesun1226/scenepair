@@ -83,3 +83,37 @@ def test_purge_and_raw_record_conversion_remain_available(tmp_path, monkeypatch)
     research.main(SimpleNamespace(mode="purge", dry_run=False), SimpleNamespace())
     record = research.video_record({"id": "TEST0000000", "snippet": {"title": "synthetic raw title"}}, {})
     assert record["title"] == "synthetic raw title"
+
+
+@pytest.mark.parametrize("revoke_during", ["collect", "extract"])
+def test_legacy_revocation_during_work_blocks_derivation_or_output(monkeypatch, capsys, revoke_during):
+    approved = {"value": True}
+
+    def require():
+        if not approved["value"]:
+            raise ValueError("목적별 승인 철회")
+
+    def collect(*args):
+        if revoke_during == "collect":
+            approved["value"] = False
+        return [{"videoId": "RACE0000001", "title": "합성 유료광고", "description": "합성 유료광고"}]
+
+    def extract(*args):
+        approved["value"] = False
+        return ["노출되면 안 되는 파생 브랜드"]
+
+    monkeypatch.setattr(main, "parse_args", lambda: SimpleNamespace(mode="search", dry_run=True))
+    monkeypatch.setattr(main.config, "load_settings", lambda: SimpleNamespace())
+    monkeypatch.setattr(main.config, "validate_for_collect", lambda _: None)
+    monkeypatch.setattr(main.advertiser_policy, "require_server_approval", require)
+    monkeypatch.setattr(main, "collect", collect)
+    monkeypatch.setattr(main, "is_paid_ad", lambda *args: (True, ["유료광고"]))
+    detector = Mock(side_effect=extract)
+    monkeypatch.setattr(main, "extract_advertisers", detector)
+    with pytest.raises(ValueError, match="승인 철회"):
+        main.main()
+    output = capsys.readouterr().out
+    assert "파생 브랜드" not in output
+    assert "[판별]" not in output
+    if revoke_during == "collect":
+        detector.assert_not_called()

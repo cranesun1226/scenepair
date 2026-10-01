@@ -157,6 +157,7 @@ class AdvertiserPolicyTests(TestCase):
         for source, url, candidate in (
             ("YOUTUBE", self.candidate.url, None),
             ("OTHER", self.candidate.url, None),
+            ("OTHER", "https://www.youtube.com./watch?v=example", None),
             ("OTHER", "https://brand.example.test/facts", self.candidate),
         ):
             with self.assertRaises(ValidationError):
@@ -187,6 +188,44 @@ class AdvertiserPolicyTests(TestCase):
         self.entry.save()
         with self.assertRaises(ValidationError):
             transition_entries(self.operator, CompanyDirectoryEntry.objects.filter(pk=self.entry.pk), "publish")
+
+    def test_deleted_direct_inline_evidence_preserves_origin_without_research_history(self):
+        from matching.models import OperationLog
+
+        from .advertiser_policy import YOUTUBE_ORIGIN_ACTION
+
+        for linked in (False, True):
+            with self.subTest(linked=linked):
+                entry = CompanyDirectoryEntry.objects.create(
+                    name=f"직접 입력 합성 기업 {linked}", website="https://direct.example.test",
+                )
+                # 이전 버전의 직접 inline 저장을 재현한다. 새 save 감사는 없는 fixture다.
+                CompanyAdvertisingEvidence.objects.bulk_create([
+                    CompanyAdvertisingEvidence(entry=entry, source="YOUTUBE", url=self.candidate.url),
+                ])
+                self.assertFalse(BrandSuggestion.objects.filter(company=entry).exists())
+                self.assertFalse(OperationLog.objects.filter(directory_entry=entry).exists())
+                CompanyAdvertisingEvidence.objects.filter(entry=entry).delete()
+                marker = OperationLog.objects.get(directory_entry=entry)
+                self.assertEqual(marker.action, YOUTUBE_ORIGIN_ACTION)
+                self.assertEqual(marker.reason, "")
+                self.assertIsNone(marker.actor_id)
+                if linked:
+                    entry.linked_business = BusinessAccount.objects.create(
+                        user=self.viewer, name=entry.name, website=entry.website, status="REVIEW_APPROVED",
+                    )
+                    entry.save()
+                else:
+                    CompanyAdvertisingEvidence.objects.create(
+                        entry=entry, source="OTHER", url=entry.website + "/campaign",
+                    )
+                with self.assertRaises(ValidationError):
+                    transition_entries(self.operator, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
+                entry.status = "PUBLISHED"
+                with self.assertRaises(ValidationError):
+                    entry.save()
+                entry.refresh_from_db()
+                self.assertEqual(entry.status, "DRAFT")
 
     def test_existing_seven_and_independent_company_facts_are_preserved(self):
         query = CompanyDirectoryEntry.objects.filter(pk__in=self.historical)

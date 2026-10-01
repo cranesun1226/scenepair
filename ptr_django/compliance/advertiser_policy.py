@@ -1,15 +1,41 @@
 """광고주 관계의 API 파생 사용은 제공자의 목적별 승인 전까지 중지한다."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.db import transaction
 
 from .models import ReleaseApproval
 from .services import approval_valid
 
 ADVERTISER_SCOPE = "advertiser-relationships:v1"
 HOLD_REASON = "YouTube 광고주 관계 추출·출력·공개에 대한 제공자 승인 범위가 확인되지 않았습니다."
+YOUTUBE_ORIGIN_ACTION = "YouTube 광고 근거 출처 보존"
+_write_state = ContextVar("advertiser_derivation_write", default=None)
+
+
+@contextmanager
+def advertiser_write():
+    """자원 잠금 대기 후 승인과 commit을 직렬화한다. 중첩 쓰기는 한 번 검증한다."""
+    if _write_state.get() is not None:
+        yield
+        return
+    state = {"required": False}
+    with transaction.atomic():
+        token = _write_state.set(state)
+        try:
+            yield
+            if state["required"]:
+                # 최초 판정에서 이 행을 잠그면 자원 잠금 -> 승인 취소 순서와
+                # 교착할 수 있다. 모든 자원 잠금/쓰기가 끝난 뒤 최종 검증한다.
+                ReleaseApproval.objects.select_for_update().filter(kind=ReleaseApproval.Kind.YOUTUBE).first()
+                if not advertiser_derivation_allowed():
+                    raise ValidationError(HOLD_REASON)
+        finally:
+            _write_state.reset(token)
 
 
 def advertiser_derivation_allowed():
@@ -25,10 +51,13 @@ def advertiser_derivation_allowed():
 def require_advertiser_derivation():
     if not advertiser_derivation_allowed():
         raise ValidationError(HOLD_REASON)
+    state = _write_state.get()
+    if state is not None:
+        state["required"] = True
 
 
 def youtube_evidence(item):
-    host = (urlsplit(item.url).hostname or "").lower()
+    host = (urlsplit(item.url).hostname or "").lower().rstrip(".")
     return bool(
         item.candidate_id
         or item.source == "YOUTUBE"
@@ -58,5 +87,17 @@ def api_derived_entry(entry):
     return (
         BrandSuggestion.objects.filter(company=entry).exclude(status="IGNORED").exists()
         or OperationLog.objects.filter(directory_entry=entry,
-            action__in=["수집 영상 검수", "브랜드 조사 검수"]).exists()
+            action__in=["수집 영상 검수", "브랜드 조사 검수", YOUTUBE_ORIGIN_ACTION]).exists()
     )
+
+
+def remember_youtube_origin(entry_id, *, using="default"):
+    """원문·영상 ID·관계 추론을 복사하지 않는 출처 감사 표시. 정리도 허용한다."""
+    from matching.models import CompanyDirectoryEntry, OperationLog
+
+    # 신규 공개와 삭제를 같은 기업 행으로 직렬화한다.
+    entry = CompanyDirectoryEntry.objects.using(using).select_for_update().filter(pk=entry_id).first()
+    if entry:
+        OperationLog.objects.using(using).get_or_create(
+            directory_entry=entry, action=YOUTUBE_ORIGIN_ACTION,
+        )

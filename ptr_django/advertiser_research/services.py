@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from compliance.advertiser_policy import require_advertiser_derivation
+from compliance.advertiser_policy import advertiser_write, require_advertiser_derivation
 from matching.directory_services import require_directory_manager
 from matching.models import (
     CompanyAdvertisingEvidence,
@@ -17,6 +17,7 @@ from .models import BrandSuggestion, EvidenceContext
 
 
 @transaction.atomic
+@advertiser_write()
 def review_brand(actor, suggestion_id, values, new_company=None):
     require_directory_manager(actor)
     from django.core.exceptions import PermissionDenied

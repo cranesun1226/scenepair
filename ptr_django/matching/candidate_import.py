@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from compliance.advertiser_policy import require_advertiser_derivation
+from compliance.advertiser_policy import advertiser_write, require_advertiser_derivation
 
 from .models import AdvertisingCandidate
 from .rooms import youtube_video_id
@@ -102,6 +102,7 @@ def candidate_from_row(row):
 
 
 @transaction.atomic
+@advertiser_write()
 def import_rows(actor, rows):
     from .directory_services import require_directory_manager
 

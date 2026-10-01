@@ -13,7 +13,7 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
-from compliance.advertiser_policy import require_advertiser_derivation
+from compliance.advertiser_policy import advertiser_write, require_advertiser_derivation
 from config.admin_mixins import ProtectedAdmin, ReadOnlyAdmin
 from matching.directory_services import require_directory_manager
 from matching.models import CompanyDirectoryEntry
@@ -334,12 +334,14 @@ class BrandSuggestionAdmin(ProtectedAdmin):
 
     def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
         try:
-            return super().changeform_view(request, object_id, form_url, extra_context)
+            with advertiser_write():
+                return super().changeform_view(request, object_id, form_url, extra_context)
         except ValidationError as exc:
             self.message_user(request, " ".join(exc.messages), messages.ERROR)
             return HttpResponseRedirect(request.path)
 
     @transaction.atomic
+    @advertiser_write()
     def save_model(self, request, obj, form, change):
         require_directory_manager(request.user)
         require_advertiser_derivation()
@@ -459,10 +461,14 @@ class BrandSuggestionAdmin(ProtectedAdmin):
     def export_enrichment(self, request, queryset):
         require_directory_manager(request.user)
         try:
-            require_advertiser_derivation()
+            with advertiser_write():
+                return self.enrichment_response(request, queryset)
         except ValidationError as exc:
             self.message_user(request, " ".join(exc.messages), messages.ERROR)
             return None
+
+    def enrichment_response(self, request, queryset):
+        require_advertiser_derivation()
         rows = []
         size = 100
         for obj in queryset.select_related("candidate", "candidate__research_snapshot")[:500]:

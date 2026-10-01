@@ -4,6 +4,8 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from compliance.advertiser_policy import advertiser_write
+
 from .models import (
     BusinessAccount,
     BusinessLogo,
@@ -71,6 +73,7 @@ def validate_publication(entry):
 
 
 @transaction.atomic
+@advertiser_write()
 def transition_entries(actor, queryset, action, reason="", business_id=None):
     require_directory_manager(actor)
     if action not in {"publish", "hide", "link", "unlink"}:
