@@ -331,6 +331,18 @@ def propose_schedule_plan(offer, user, side, data):
     dates = parse_schedule_datetimes(data)
     validate_schedule_plan(offer, dates, note)
     last = offer.schedule_plans.order_by("-version").first()
+    # New clients bind a draft to the observed plan; older clients retain their contract.
+    if "base_version" in data:
+        current = current_schedule_plans(offer).order_by("-version").first()
+        raw_version = data["base_version"]
+        if type(raw_version) is int and raw_version >= 0:
+            base_version = raw_version
+        elif isinstance(raw_version, str) and len(raw_version) <= 10 and raw_version.isascii() and raw_version.isdigit():
+            base_version = int(raw_version)
+        else:
+            raise ValidationError("일정안 버전을 확인해 주세요.")
+        if base_version != (current.version if current else 0):
+            raise ValidationError("최신 일정안을 다시 확인해 주세요.")
     try:
         with transaction.atomic():
             plan = SchedulePlan.objects.create(

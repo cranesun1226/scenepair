@@ -98,6 +98,7 @@ test("인증·첫 조건 등록·광고주 대기의 하단 계정과 펼침 제
         await gatePage.goto(gate === "waitlist" ? businessUrl : creatorUrl);
         const summary = gatePage.getByRole("button", { name: "계정 관리", exact: true });
         await expect(summary).toBeVisible();
+        await expect(summary).toBeEnabled();
         if (gate === "onboarding") await expect(gatePage.locator(".matching-form")).toBeVisible();
         await gatePage.evaluate(() => document.fonts.ready);
         await summary.scrollIntoViewIfNeeded();
@@ -151,10 +152,10 @@ test("탐색의 모든 안내와 필터·정렬은 화면 끝에서도 겹치거
     await page.goto(`${businessUrl}/?tab=creators`);
     await expect(page.getByRole("group", { name: "협업 가능 인플루언서 목록", exact: true })).toHaveAttribute("aria-busy", "false");
     const filter = page.getByRole("button", { name: /^필터/ });
-    await filter.click();
     await centered(filter, ":scope > .disclosure-label");
     await expect(filter.locator(".disclosure-caret")).toHaveCSS("transition-duration", "0s");
-    const tips = page.locator(".info-tip > button");
+    const results = page.locator(".discovery-panel-results");
+    const tips = results.locator(".info-tip > button");
     await expect(page.getByRole("button", { name: "CPV 정의", exact: true })).toHaveCount(1);
     for (const tip of await tips.all()) {
       await tip.scrollIntoViewIfNeeded();
@@ -165,7 +166,18 @@ test("탐색의 모든 안내와 필터·정렬은 화면 끝에서도 겹치거
       await expect(page.getByRole("tooltip")).toHaveCount(0);
       stable(before!, (await tip.boundingBox())!);
     }
-    for (const select of await page.locator(".discovery [role=combobox]").all()) await inspectSelect(page, select);
+    for (const select of await results.locator("[role=combobox]").all()) await inspectSelect(page, select);
+    await filter.click();
+    const panel = page.getByRole("dialog", { name: "탐색 조건", exact: true });
+    await expect(panel).toBeVisible();
+    for (const tip of await panel.locator(".info-tip > button").all()) {
+      await tip.scrollIntoViewIfNeeded();
+      await tip.click();
+      await popupFits(page, page.getByRole("tooltip"), tip);
+      await tip.press("Escape");
+    }
+    for (const select of await panel.locator("[role=combobox]").all()) await inspectSelect(page, select);
+    await panel.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
     await tips.first().focus();
     await tips.first().press("Enter");
     await tips.first().press("Tab");
@@ -298,7 +310,8 @@ test("이전 문의 주소의 채널 선택과 두 역할 제안·문의 패널�
       await page.getByRole("button", { name: "조건 미정 문의하기", exact: true }).click();
       if (side === "creator") await inspectSelect(page, page.locator("#inquiry-channel"));
       await page.goto(`${origin}/?thread=inquiry:${id}`);
-      await page.getByRole("button", { name: "협업 관리", exact: true }).click();
+      const manage = page.locator(".chat-main-header").getByRole("button", { name: "협업 관리", exact: true });
+      if (await manage.getAttribute("aria-expanded") !== "true") await manage.click();
       const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
       const summary = panel.locator("summary");
       await centered(summary);
@@ -321,7 +334,8 @@ for (const side of ["creator", "business"] as const) {
       await page.setViewportSize(size);
       await page.goto(origin);
       await openChat(page, "QA 조건 협의 · 양측 승인");
-      await page.getByRole("button", { name: "협업 관리", exact: true }).click();
+      const manage = page.locator(".chat-main-header").getByRole("button", { name: "협업 관리", exact: true });
+      if (await manage.getAttribute("aria-expanded") !== "true") await manage.click();
       const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
       await panel.locator(".management-context > details").first().locator("summary").first().click();
       for (const summary of await panel.locator("summary:visible").all()) await centered(summary);

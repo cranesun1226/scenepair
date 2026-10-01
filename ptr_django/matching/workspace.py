@@ -125,7 +125,7 @@ def offer_next_action(offer, side, effective=None, pending=None):
     if not brief:
         return action("제작 가이드 전달", "business", due.get("brief_due_at"), "share_brief")
     if not brief.acknowledged_at:
-        return action("제작 가이드 확인", "creator", due.get("brief_due_at"), "acknowledge_brief")
+        return action("제작 가이드 확인", "creator", key="acknowledge_brief")
     for kind, submit_field, review_field, label in (
         (Submission.Kind.PLAN, "plan_due_at", "plan_review_due_at", "기획안"),
         (Submission.Kind.DRAFT, "draft_due_at", "draft_review_due_at", "초안"),
