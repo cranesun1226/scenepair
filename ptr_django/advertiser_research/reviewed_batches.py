@@ -6,6 +6,7 @@ import io
 import json
 import uuid
 from datetime import date as calendar_date
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -79,12 +80,29 @@ def host(url):
     return (urlsplit(url).hostname or "").lower().removeprefix("www.")
 
 
+def parse_uuid(value):
+    if not isinstance(value, str):
+        raise ValueError("UUID 값은 문자열이어야 합니다.")
+    return uuid.UUID(value)
+
+
+def require_confirmation_deadline(prepared):
+    try:
+        deadline = datetime.fromisoformat(prepared["confirmation_expires_at"])
+        if timezone.is_naive(deadline) or deadline <= timezone.now():
+            raise ValueError
+    except (KeyError, ValueError, TypeError):
+        raise ValidationError(
+            "미리보기 확인 시간이 만료되었습니다. 현재 원문으로 다시 검토해 주세요."
+        ) from None
+
+
 def read_manifest(content):
     if len(content) > MAX_UPLOAD:
         raise ValidationError("10MB 이하의 검토 JSON을 선택해 주세요.")
     try:
         data = json.loads(content)
-        batch_id = str(uuid.UUID(data["batch_id"]))
+        batch_id = str(parse_uuid(data["batch_id"]))
         rows = data["companies"]
         if (
             type(data.get("version")) is not int
@@ -189,8 +207,8 @@ def prepare_row(row):
     key = company_dedup_key(fields["brand"], fields["website"])
     existing = CompanyDirectoryEntry.objects.filter(dedup_key=key).first()
     requested = row.get("entry_id")
-    if requested:
-        existing = CompanyDirectoryEntry.objects.get(pk=uuid.UUID(requested))
+    if requested is not None:
+        existing = CompanyDirectoryEntry.objects.get(pk=parse_uuid(requested))
         if existing.dedup_key != key:
             raise ValidationError("선택 기업의 브랜드·공식 사이트가 묶음과 다릅니다.")
     if existing:
@@ -273,6 +291,10 @@ def preview_manifest(actor, manifest):
         "companies": prepared,
         "held": held,
         "actor_id": actor.pk,
+        "confirmation_expires_at": min(
+            [timezone.now() + timedelta(minutes=15)]
+            + [datetime.fromisoformat(row["expires_at"]) for row in prepared]
+        ).isoformat(),
     }
 
 
@@ -281,10 +303,12 @@ def save_batch(actor, prepared):
     require_batch_manager(actor)
     if prepared["actor_id"] != actor.pk or not 1 <= len(prepared["companies"]) <= MAX_ROWS:
         raise ValidationError("검토한 운영자와 저장 대상을 확인해 주세요.")
+    require_confirmation_deadline(prepared)
     receipt, _ = ReviewedBatchReceipt.objects.get_or_create(
         pk=prepared["batch_id"], defaults={"actor": actor, "digest": prepared["digest"]}
     )
     receipt = ReviewedBatchReceipt.objects.select_for_update().get(pk=receipt.pk)
+    require_confirmation_deadline(prepared)
     if receipt.actor_id != actor.pk or receipt.digest != prepared["digest"]:
         raise ValidationError("이미 사용한 묶음 ID입니다. 다른 내용은 새 묶음으로 검토해 주세요.")
     if receipt.results:
@@ -292,6 +316,7 @@ def save_batch(actor, prepared):
     # Same lock order as import/expiry/review: candidate, suggestion, then snapshot/entry.
     ids = sorted({row["candidate_id"] for row in prepared["companies"]})
     list(AdvertisingCandidate.objects.filter(pk__in=ids).select_for_update().order_by("video_id"))
+    require_confirmation_deadline(prepared)
     list(
         BrandSuggestion.objects.filter(
             pk__in=[row["suggestion_id"] for row in prepared["companies"]]
@@ -306,8 +331,10 @@ def save_batch(actor, prepared):
         .select_for_update()
         .order_by("pk")
     )
+    require_confirmation_deadline(prepared)
     results = []
     for row in prepared["companies"]:
+        require_confirmation_deadline(prepared)
         suggestion = BrandSuggestion.objects.get(pk=row["suggestion_id"])
         snapshot = VideoSnapshot.objects.get(candidate_id=row["candidate_id"])
         digest = hashlib.sha256(json.dumps(snapshot.payload, sort_keys=True).encode()).hexdigest()
@@ -340,6 +367,7 @@ def save_batch(actor, prepared):
             entry = CompanyDirectoryEntry(
                 name=row["brand"], website=row["website"], created_by=actor
             )
+        require_confirmation_deadline(prepared)
         entry.description, entry.products, entry.updated_by = (
             row["description"],
             row["products"],
@@ -450,8 +478,10 @@ def save_batch(actor, prepared):
                 "status": "DRAFT",
             }
         )
+    require_confirmation_deadline(prepared)
     receipt.results = results
     receipt.save(update_fields=["results"])
+    require_confirmation_deadline(prepared)
     return results
 
 

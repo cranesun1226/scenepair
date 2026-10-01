@@ -43,6 +43,10 @@ def reviewed_batch_view(model_admin, request):
                     raise ValidationError(
                         "미리보기가 만료되었습니다. 현재 원문으로 다시 검토해 주세요."
                     )
+                if payload.get("deadline") != prepared.get("confirmation_expires_at"):
+                    raise ValidationError(
+                        "미리보기 확인 정보가 변경되었습니다. 다시 검토해 주세요."
+                    )
                 if request.POST.get("confirm") != "yes":
                     raise ValidationError("보류 항목을 제외한 초안 저장 대상을 확인해 주세요.")
                 results = save_batch(request.user, prepared)
@@ -59,12 +63,10 @@ def reviewed_batch_view(model_admin, request):
                     ttl = min(
                         900,
                         int(
-                            min(
-                                (
-                                    datetime.fromisoformat(row["expires_at"]) - timezone.now()
-                                ).total_seconds()
-                                for row in prepared["companies"]
-                            )
+                            (
+                                datetime.fromisoformat(prepared["confirmation_expires_at"])
+                                - timezone.now()
+                            ).total_seconds()
                         ),
                     )
                     if ttl <= 0:
@@ -77,6 +79,7 @@ def reviewed_batch_view(model_admin, request):
                             "id": preview_id,
                             "actor": str(request.user.pk),
                             "session": session_binding(request),
+                            "deadline": prepared["confirmation_expires_at"],
                         },
                         salt=SALT,
                     )

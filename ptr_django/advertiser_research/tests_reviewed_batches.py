@@ -4,6 +4,7 @@ import base64
 import copy
 import io
 import json
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -381,6 +382,51 @@ class ReviewedBatchTests(BatchFixtures, TestCase):
             with self.assertRaises(ValidationError):
                 validate_publication(entry)
 
+    def test_non_string_uuid_values_return_errors_or_held_rows(self):
+        for value in (123, 0, True, False, [], {}, ""):
+            with self.subTest(value=value):
+                manifest = copy.deepcopy(self.manifest)
+                manifest["batch_id"] = value
+                with self.assertRaises(ValidationError):
+                    read_manifest(json.dumps(manifest).encode())
+                manifest = copy.deepcopy(self.manifest)
+                manifest["companies"][0]["entry_id"] = value
+                self.assertEqual(len(self.preview(manifest)["held"]), 1)
+                response = self.upload(self.manifest | {"batch_id": value})
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "검토 묶음")
+        self.assertFalse(CompanyDirectoryEntry.objects.exists())
+
+    def test_deadline_bound_to_source_and_rechecked_after_final_write(self):
+        prepared = self.preview()
+        self.assertLessEqual(
+            timezone.datetime.fromisoformat(prepared["confirmation_expires_at"]),
+            timezone.now() + timedelta(minutes=15),
+        )
+        prepared["confirmation_expires_at"] = (timezone.now() - timedelta(seconds=1)).isoformat()
+        with self.assertRaisesMessage(ValidationError, "확인 시간이 만료"):
+            save_batch(self.actor, prepared)
+        self.assertFalse(ReviewedBatchReceipt.objects.exists())
+        prepared = self.preview()
+        original_create = OperationLog.objects.create
+
+        def late_write(**kwargs):
+            result = original_create(**kwargs)
+            prepared["confirmation_expires_at"] = (
+                timezone.now() - timedelta(seconds=1)
+            ).isoformat()
+            return result
+
+        with patch(
+            "advertiser_research.reviewed_batches.OperationLog.objects.create",
+            side_effect=late_write,
+        ):
+            with self.assertRaisesMessage(ValidationError, "확인 시간이 만료"):
+                save_batch(self.actor, prepared)
+        self.assertFalse(CompanyDirectoryEntry.objects.exists())
+        self.assertFalse(ReviewedBatchReceipt.objects.exists())
+        self.assertFalse(OperationLog.objects.exists())
+
     def test_manifest_limits_and_ten_synthetic_rows(self):
         for rows in ([], [{}] * 21):
             with self.assertRaises(ValidationError):
@@ -459,3 +505,50 @@ class ReviewedBatchConcurrencyTests(BatchFixtures, TransactionTestCase):
             self.assertEqual(future.result(timeout=10), 1)
         entry.refresh_from_db()
         self.assertEqual(entry.status, "PUBLISHED")
+
+    def test_confirmation_expiry_while_waiting_for_source_lock_rolls_back(self):
+        prepared = self.preview()
+        real_now = timezone.now
+        expired = Event()
+
+        def clock():
+            return real_now() + (timedelta(minutes=16) if expired.is_set() else timedelta())
+
+        def worker():
+            close_old_connections()
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("SET application_name = 'task11_batch_expiry_worker'")
+                actor = get_user_model().objects.get(pk=self.actor.pk)
+                return save_batch(actor, prepared)
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with patch("advertiser_research.reviewed_batches.timezone.now", side_effect=clock):
+                with transaction.atomic():
+                    AdvertisingCandidate.objects.select_for_update().get(
+                        pk=prepared["companies"][0]["candidate_id"]
+                    )
+                    future = pool.submit(worker)
+                    waiting = False
+                    until = time.monotonic() + 10
+                    while time.monotonic() < until:
+                        with connection.cursor() as cursor:
+                            # pg_stat_activity caches within this observer transaction.
+                            cursor.execute("SELECT pg_stat_clear_snapshot()")
+                            cursor.execute(
+                                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'task11_batch_expiry_worker' AND wait_event_type = 'Lock' AND query LIKE '%%matching_advertisingcandidate%%')"
+                            )
+                            waiting = cursor.fetchone()[0]
+                        if waiting:
+                            break
+                        time.sleep(0.02)
+                    self.assertTrue(waiting, "실제 PostgreSQL 원문 행 잠금 대기를 확인해야 합니다.")
+                    expired.set()
+                with self.assertRaisesMessage(ValidationError, "확인 시간이 만료"):
+                    future.result(timeout=10)
+        self.assertFalse(ReviewedBatchReceipt.objects.exists())
+        self.assertFalse(CompanyDirectoryEntry.objects.exists())
+        self.assertFalse(CompanyLogoCandidate.objects.exists())
+        self.assertFalse(OperationLog.objects.exists())
