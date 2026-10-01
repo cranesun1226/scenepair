@@ -10,6 +10,7 @@ test("approved advertiser compares opted-in audience on desktop and mobile", asy
   await page.getByRole("button", { name: "25~34세" }).click();
   await page.locator("#discovery-target-gender").click();
   await page.getByRole("option", { name: "여성" }).click();
+  await page.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
 
   const row = page.getByRole("group", { name: "협업 가능 인플루언서 목록" })
     .locator(".discovery-row").filter({ hasText: "QA 라이프 채널" }).first();

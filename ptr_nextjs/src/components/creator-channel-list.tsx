@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { ContextPanel } from "./chat-detail-panel";
 import { usePanelPerformance } from "./use-panel-performance";
 import { number, timestamp } from "@/lib/creator-api";
 import { walletApi, type CreditWallet, type QuoteSelection } from "@/lib/credits";
@@ -107,6 +108,7 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
   function toggle(id: string, checked: boolean) { setSelected(values => checked ? [...new Set([...values, id])] : values.filter(value => value !== id)); }
   return <section ref={sectionRef} className="creator-market discovery" aria-label="탐색">
     <SectionHeader title="인플루언서 탐색" />
+    <div className="discovery-panel-layout"><div className="discovery-panel-results">
     {!walletReady ? <CreditSelectionToolsLoading /> : null}
     {walletError ? <p className="notice" role="alert">{walletError} <button className="inline-action" onClick={() => setWalletRetry(v => v + 1)}>다시 불러오기</button></p> : null}
     {wallet?.enabled ? <div className="credit-selection-tools ph-no-capture"><span>잔액 <strong>{number(wallet.balance)}크레딧</strong></span><a href="/?tab=credits">충전·내역</a><button className="button quiet" disabled={loading || waiting || !!error || !rows.length} onClick={() => setSelected([...new Set([...selected, ...rows.map(r => r.channel_id)])])}>현재 페이지 선택</button><button className="button quiet" disabled={!selected.length || loading || waiting || !wallet.writes_enabled} onClick={() => requestUnlock("selected", selected)}>선택 {selected.length}개 해제</button><button className="button quiet" disabled={loading || waiting || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("top10")}>상위 10개</button><button className="button quiet" disabled={loading || waiting || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("top100")}>상위 100개</button><button className="button quiet" disabled={loading || waiting || !!error || !wallet.writes_enabled} onClick={() => requestUnlock("all")}>검색 결과 전체</button>{selected.length ? <button className="button quiet" onClick={() => setSelected([])}>선택 해제</button> : null}</div> : null}
@@ -115,12 +117,6 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
       <Select id="discovery-ordering" label="정렬" hideLabel value={filters.ordering} onChange={ordering => update({ ordering })} options={ORDERINGS.filter(item => (target || !item.value.startsWith("target_")) && (wallet?.enabled || item.value !== "target_cpv_desc"))} />
       <button className="button quiet filter-toggle" type="button" aria-expanded={filtersOpen} aria-controls="discovery-filter-panel" onClick={() => setFiltersOpen(v => !v)}><span className="disclosure-label">필터</span><DisclosureCaret /></button>
     </form>
-    {filtersOpen ? <div id="discovery-filter-panel" className="discovery-filter-panel"><div className="discovery-filter-body">
-      <FeeRangePicker label="광고비" live value={{ min: filters.min, max: filters.max }} resetLabel="전체" onChange={range => update(range)} />
-      {analytics ? <div className="discovery-target"><span className="chip-label">타깃 연령 · 18세 이상</span><Chips label="목표 연령" options={AUDIENCE_AGE_OPTIONS} values={filters.ages} onChange={ages => updateTarget(ages, filters.gender)} /><Select id="discovery-target-gender" label="목표 성별" value={filters.gender} onChange={gender => updateTarget(filters.ages, gender)} options={[{ value: "all", label: "전체" }, { value: "female", label: "여성" }, { value: "male", label: "남성" }]} /></div> : null}
-      {wallet?.enabled ? <div className="discovery-numeric-filters">{[["cpv", "CPV · 원"], ["target_cpv", "타깃 CPV · 원"], ["target_share", "타깃 비중 · %"], ["subscriber", "구독자 · 명"]].map(([prefix, label]) => <fieldset key={prefix}><legend>{label}</legend>{["min", "max"].map(edge => <label key={edge}><span>{edge === "min" ? "최소" : "최대"}</span><input type="number" min={0} max={prefix === "target_share" ? 100 : undefined} step={prefix === "subscriber" ? 1 : "any"} value={filters.ranges?.[`${prefix}_${edge}`] || ""} disabled={prefix.startsWith("target_") && !target} onChange={e => update({ ranges: { ...filters.ranges, [`${prefix}_${edge}`]: e.target.value } })} /></label>)}</fieldset>)}</div> : null}
-      <label className="consent"><input className="check" type="checkbox" checked={filters.hideContacted} onChange={e => update({ hideContacted: e.target.checked })} /><span>진행 중 제외</span></label>
-    </div></div> : null}
     <div className="discovery-heading-tools"><div className="discovery-types"><button className={filters.ppl.length ? "chip" : "chip active"} type="button" aria-pressed={!filters.ppl.length} onClick={() => update({ ppl: [] })}>전체</button><Chips label="PPL 유형" options={PPL_TYPES} values={filters.ppl} onChange={ppl => update({ ppl })} /></div></div>
     <DiscoveryFilterSummary filters={filters} onReset={reset} />
     <div className="discovery-list-heading"><p className="discovery-count" ref={countRef} tabIndex={-1}>{currentResults ? <>채널 {number(total)}개</> : error ? "채널 집계 불가" : <>채널 <LoadingCount />개</>}{loading ? <span className="sr-only" role="status"> · 불러오는 중…</span> : null}</p><span className="metric-definition">CPV <InfoTip label="CPV 정의">확정가 ÷ 같은 콘텐츠 유형의 최근 공개 영상 최대 50개 평균 누적 조회수. 쇼츠와 일반 영상을 섞지 않습니다.</InfoTip>{analytics ? <>타깃 CPV <InfoTip label="타깃 CPV 정의">평균 조회수에 같은 영상 표본의 최근 90일 로그인 시청자 비중을 반영한 비교용 추정치입니다. 구독자 연령 분포나 보장된 광고 성과가 아닙니다. 성별만 선택하면 성인 전체 연령을 대상으로 합니다.</InfoTip></> : null}</span></div>
@@ -145,6 +141,14 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
       {currentResults && !loading && !error && !rows.length ? <EmptyState title="조건에 맞는 인플루언서가 없습니다" actions={<button className="button quiet" onClick={reset}>검색 조건 초기화</button>} /> : null}
     </div>
     <DiscoveryPagination page={filters.page} total={total} ready={currentResults} loading={loading || waiting} onPage={goPage} />
+    </div>
+    {filtersOpen ? <ContextPanel title="탐색 조건" onClose={() => setFiltersOpen(false)} autosave><div id="discovery-filter-panel" className="discovery-filter-panel"><div className="discovery-filter-body">
+      <FeeRangePicker label="광고비" live value={{ min: filters.min, max: filters.max }} resetLabel="전체" onChange={range => update(range)} />
+      {analytics ? <div className="discovery-target"><span className="chip-label">타깃 연령 · 18세 이상</span><Chips label="목표 연령" options={AUDIENCE_AGE_OPTIONS} values={filters.ages} onChange={ages => updateTarget(ages, filters.gender)} /><Select id="discovery-target-gender" label="목표 성별" value={filters.gender} onChange={gender => updateTarget(filters.ages, gender)} options={[{ value: "all", label: "전체" }, { value: "female", label: "여성" }, { value: "male", label: "남성" }]} /></div> : null}
+      {wallet?.enabled ? <div className="discovery-numeric-filters">{[["cpv", "CPV · 원"], ["target_cpv", "타깃 CPV · 원"], ["target_share", "타깃 비중 · %"], ["subscriber", "구독자 · 명"]].map(([prefix, label]) => <fieldset key={prefix}><legend>{label}</legend>{["min", "max"].map(edge => <label key={edge}><span>{edge === "min" ? "최소" : "최대"}</span><input type="number" min={0} max={prefix === "target_share" ? 100 : undefined} step={prefix === "subscriber" ? 1 : "any"} value={filters.ranges?.[`${prefix}_${edge}`] || ""} disabled={prefix.startsWith("target_") && !target} onChange={e => update({ ranges: { ...filters.ranges, [`${prefix}_${edge}`]: e.target.value } })} /></label>)}</fieldset>)}</div> : null}
+      <label className="consent"><input className="check" type="checkbox" checked={filters.hideContacted} onChange={e => update({ hideContacted: e.target.checked })} /><span>진행 중 제외</span></label>
+    </div></div><DiscoveryFilterSummary filters={filters} onReset={reset} /><button type="button" className="button quiet" onClick={reset}>검색 조건 초기화</button></ContextPanel> : null}
+    </div>
     {unlock ? <UnlockDialog csrf={csrf} selection={unlock} onClose={() => setUnlock(undefined)} onUnlocked={() => { setUnlock(undefined); setRetry(v => v + 1); void walletApi().then(setWallet).catch(() => {}); }} /> : null}
   </section>;
 }

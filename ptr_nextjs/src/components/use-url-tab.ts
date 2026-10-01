@@ -70,9 +70,10 @@ export function useUrlTab(parameter: string, allowed: readonly string[], fallbac
 }
 
 export function useThreadId() {
-  const [threadId, setThreadId] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("thread") || "");
-  useEffect(() => {
+  const [threadId, setThreadId] = useState("");
+  useIsomorphicLayoutEffect(() => {
     const sync = () => setThreadId(new URLSearchParams(window.location.search).get("thread") || "");
+    sync();
     window.addEventListener("popstate", sync);
     window.addEventListener(THREAD_EVENT, sync);
     return () => { window.removeEventListener("popstate", sync); window.removeEventListener(THREAD_EVENT, sync); };
