@@ -1,8 +1,8 @@
 import { legalContent } from "@/lib/legal";
 
-export function BusinessContact() {
+export function BusinessContact({ label = true }: { label?: boolean }) {
   const info = legalContent.operator;
-  return <span className="business-identity-contact"><span>고객지원</span> <a href={`tel:${info.phone}`}>{info.phone}</a><span className="business-contact-separator"> · </span><a href={`mailto:${info.email}`}>{info.email}</a></span>;
+  return <span className="business-identity-contact">{label ? <span>고객지원</span> : null} <a href={`tel:${info.phone}`}>{info.phone}</a><span className="business-contact-separator"> · </span><a href={`mailto:${info.email}`}>{info.email}</a></span>;
 }
 
 export function BusinessIdentity({ contact = true }: { contact?: boolean }) {

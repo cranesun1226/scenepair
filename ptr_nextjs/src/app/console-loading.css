@@ -41,18 +41,31 @@
 .skeleton-switch { width: 42px; height: 26px; flex: 0 0 42px; border-radius: var(--radius-pill); }
 .chat-sidebar-skeleton .workspace-room-row { display: flex; align-items: center; gap: 8px; padding: 12px; }
 .chat-sidebar-skeleton .skeleton-lines { flex: 1; gap: 8px; padding: 0; }
-.console-skeleton .metric-comparison .skeleton-block { height: 18px; }
-.console-skeleton .metric-detail .skeleton-block { height: 16px; }
+/* Reserve the same responsive line boxes as the completed metric text. */
+.console-skeleton .metric .skeleton-number,
+.console-skeleton .metric-comparison .skeleton-block,
+.console-skeleton .metric-detail .skeleton-block { height: 1lh; }
 .console-skeleton .top-videos-list .video-thumbnail { height: 45px; }
 .console-skeleton .chart-readout { min-height: 21px; }
+.console-skeleton .chart-readout .skeleton-block { font-size: 16px; height: 1lh; }
 .console-skeleton .top-video-meta { min-height: 21px; }
 .console-skeleton .audience-summary .skeleton-block { height: 21px; }
 .console-skeleton .audience-composition-row .skeleton-block { width: 100%; }
 .console-skeleton .credit-balance .skeleton-number { display: inline-block; width: 130px; vertical-align: middle; }
 
 .skeleton-inline { display: inline-block; vertical-align: middle; }
+.loading-count { display: inline-flex; width: 3ch; height: 1em; vertical-align: middle; }
+.loading-count .skeleton-block { width: 100%; height: .65em; align-self: center; }
+.chat-overview-column h2 .loading-count, .chat-overview-mobile-stages .loading-count { width: 22px; }
+.chat-overview-column h2 .loading-count .skeleton-block,
+.chat-overview-mobile-stages .loading-count .skeleton-block { min-width: 0; height: .65em; padding: 0; border-radius: 3px; background: var(--line); }
 
 .console-skeleton .audience-summary dd { width: 140px; max-width: 55%; }
 .credit-quote .console-skeleton dd, .console-skeleton .schedule-rows dd { width: 140px; max-width: 50%; }
 
 .chat-room-skeleton > .loading-state { display: flex; flex: 1; }
+
+/* Comparison labels commonly wrap on narrow two-column metric grids. */
+@container creator-channel (max-width: 360px) {
+  .creator-channel-view .metric-comparison { min-height: 2lh; }
+}

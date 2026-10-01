@@ -226,9 +226,9 @@ h1, h2, h3, h4, strong { font-weight: 600; }
   margin-inline: auto;
   padding-block: 24px;
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, .8fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: start;
-  gap: 32px;
+  gap: 16px 32px;
   color: var(--muted);
   border-top: 1px solid var(--line);
   font-size: 13px;
@@ -293,12 +293,19 @@ button, a, select, input { -webkit-tap-highlight-color: transparent; }
 [tabindex="-1"]:focus { outline: none; }
 button:disabled { opacity: .48; cursor: not-allowed; }
 .site-footer-company, .site-footer-support, .site-footer nav { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-.site-footer-heading { display: block; margin-bottom: 12px; color: var(--ink); font-size: 13px; font-weight: 600; }
-.site-footer-copyright { margin-top: 16px; font-size: 12px; }
+.site-footer-heading { display: block; margin-bottom: 4px; color: var(--ink); font-size: 13px; font-weight: 600; }
+.site-footer-company .site-footer-heading { margin-bottom: 8px; }
+.site-footer-copyright { grid-column: 1 / -1; font-size: 12px; }
 .site-footer nav { gap: 0; }
+.site-footer-links { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .site-footer nav a { white-space: nowrap; }
 .site-footer a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
-.site-footer-support .business-identity-contact { display: flex; flex-direction: column; align-items: flex-start; font-size: 12px; }
+.site-footer-support .business-identity-contact { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; font-size: 13px; }
+@media (min-width: 641px) and (max-width: 959px) {
+  .site-footer { grid-template-columns: minmax(0, 1fr) auto; }
+  .site-footer nav, .site-footer-support { grid-column: 2; }
+  .site-footer-copyright { grid-column: 1; grid-row: 2; align-self: end; }
+}
 .entry-page, .document-page { width: calc(100% - 32px); margin-inline: auto; flex: 1; }
 .entry-page { display: grid; align-content: center; padding-block: 48px 64px; }
 .entry-message { width: min(760px, 100%); margin-inline: auto; text-align: center; }

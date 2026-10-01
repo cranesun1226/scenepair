@@ -1,6 +1,7 @@
 "use client";
 
 import { createResizeObserver } from "./resize-observer";
+import { LoadingCount } from "./loading-state";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { readMarketParams, writeMarketParams, type MarketUrlState } from "@/lib/market-params";
@@ -118,8 +119,8 @@ export function openDiscoveryChat(target: DiscoveryTarget, contact: ContactThrea
   onOpen(contact ? `${contact.kind}:${contact.id}` : `draft:${encodeURIComponent(JSON.stringify(target))}`);
   window.history.replaceState({ ...window.history.state, discoveryOrigin: true }, "", window.location.href);
 }
-export function DiscoveryPagination({ page, total, loading, onPage }: { page: number; total: number; loading: boolean; onPage: (page: number) => void }) {
-  return <nav className="market-pagination" aria-label="탐색 페이지"><button className="button quiet" disabled={loading || page <= 1} onClick={() => onPage(page - 1)}>이전</button><span>{page} / {Math.max(1, Math.ceil(total / 20))}</span><button className="button quiet" disabled={loading || page * 20 >= total} onClick={() => onPage(page + 1)}>다음</button></nav>;
+export function DiscoveryPagination({ page, total, loading, ready = true, onPage }: { page: number; total: number; loading: boolean; ready?: boolean; onPage: (page: number) => void }) {
+  return <nav className="market-pagination" aria-label="탐색 페이지"><button className="button quiet" disabled={loading || !ready || page <= 1} onClick={() => onPage(page - 1)}>이전</button><span>{ready ? `${page} / ${Math.max(1, Math.ceil(total / 20))}` : loading ? <LoadingCount /> : "페이지 집계 불가"}</span><button className="button quiet" disabled={loading || !ready || page * 20 >= total} onClick={() => onPage(page + 1)}>다음</button></nav>;
 }
 export function DiscoveryFilterSummary({ filters, onReset }: { filters: DiscoveryFilters; onReset: () => void }) {
   const ranges = [["cpv", "CPV", "원"], ["target_cpv", "타깃 CPV", "원"], ["target_share", "타깃 비중", "%"], ["subscriber", "구독자", "명"]].filter(([key]) => filters.ranges?.[`${key}_min`] || filters.ranges?.[`${key}_max`]);
