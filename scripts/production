@@ -46,9 +46,15 @@ write_route() {
         require_purpose_protected "$slot" || return 1
         route=$(printf 'reverse_proxy %s:8080\n' "$upstream")
     else
+        local slot="${upstream#gateway-}" name admin_path
+        [[ "$upstream" != gateway ]] || slot=legacy
+        name="$DEPLOY_PROJECT-$slot-django-1"
+        [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
+        admin_path=$(docker exec "$name" python -c 'from config.admin_route import ADMIN_PATH; print("/" + ADMIN_PATH.strip("/"))' 2>/dev/null) || return 1
+        [[ "$admin_path" =~ ^/[a-zA-Z0-9_!-]+$ ]] || { echo '복구 슬롯의 운영 센터 차단 경로를 확인할 수 없습니다.' >&2; return 1; }
         route=$(cat <<CADDY
 @recovery_write not method GET HEAD OPTIONS
-@recovery_admin path /vhxnfjsqnwkehlwk! /vhxnfjsqnwkehlwk!/* /admin /admin/* /internal /internal/*
+@recovery_admin path $admin_path $admin_path/* /admin /admin/* /internal /internal/*
 @recovery_upgrade header Upgrade *
 handle @recovery_write {
     respond "읽기 전용 복구 중입니다. 쓰기 기능은 잠시 중지됩니다." 503
@@ -298,11 +304,11 @@ rollback_on_error() {
         fi
         [[ "${legacy_app_stopped:-0}" != 1 ]] || docker start "$legacy_app_name" >/dev/null
         local recovery_mode=protected
-        if ! purpose_protected "$old_slot"; then
+        if [[ "${old_route_mode:-unknown}" != protected ]] || ! purpose_protected "$old_slot"; then
             recovery_mode=read-only
             stop_slot_workers "$old_slot" || { write_maintenance || true; exit "$result"; }
             stop_slot_workers "$new_slot" || { write_maintenance || true; exit "$result"; }
-            echo '전환 실패: 보호되지 않은 기존 슬롯으로 읽기 전용 복구합니다. 쓰기/운영 센터/worker는 재개하지 않습니다.' >&2
+            echo '전환 실패: 기존 제한을 유지해 읽기 전용 복구합니다. 쓰기/운영 센터/worker는 재개하지 않습니다.' >&2
         else
             echo '전환 중 실패: 보호된 이전 경로를 복원합니다.' >&2
         fi
@@ -389,6 +395,7 @@ deploy() {
     check_prerequisites
     [[ "$stage" != contract ]] || contract_preflight
     old_slot=$(active_slot)
+    old_route_mode=$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode 2>/dev/null || printf 'unknown\n')
     [[ "$old_slot" = legacy || "$old_slot" = blue || "$old_slot" = green ]] || { echo '활성 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
     old_upstream=gateway
     [[ "$old_slot" = legacy ]] || old_upstream="gateway-$old_slot"
@@ -456,6 +463,7 @@ rollback() {
     local recovery="${1:-}"
     [[ -z "$recovery" || "$recovery" = --read-only ]] || { echo '복구 옵션은 --read-only입니다.' >&2; return 1; }
     old_slot=$(active_slot)
+    old_route_mode=$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode 2>/dev/null || printf 'unknown\n')
     [[ "$old_slot" = blue || "$old_slot" = green ]] || { echo '되돌릴 활성 슬롯이 없습니다.' >&2; exit 1; }
     new_slot=$("${base[@]}" exec -T caddy cat /data/previous-slot)
     [[ "$new_slot" = legacy || "$new_slot" = blue || "$new_slot" = green ]] || { echo '이전 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
@@ -492,6 +500,7 @@ rollback() {
     old_workers_stopped=0
     trap rollback_on_error EXIT
     if [[ "$recovery" = --read-only ]]; then
+        old_workers_stopped=1
         stop_slot_workers "$old_slot"
         stop_slot_workers "$new_slot"
         write_route "$previous_upstream" read-only

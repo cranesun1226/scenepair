@@ -217,6 +217,14 @@ echo "옛 backend 원본 지문 확인: $old_sha $actual_old_check"
 ! docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --purpose-guard >/dev/null 2>&1
 if scripts/production rollback; then echo '실패: 옛 backend로 일반 rollback이 허용됨' >&2; exit 1; fi
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
+# 읽기 전용 복구 자체가 실패하면 원래 보호 슬롯의 worker까지 복원해야 한다.
+if SMOKE_INSECURE_TLS=0 scripts/production rollback --read-only; then
+    echo '실패: 복구 중 의도한 HTTPS 신뢰 오류가 발생하지 않음' >&2; exit 1
+fi
+[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
+[[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = protected ]]
+scripts/production verify
+echo '읽기 전용 복구 실패 후 원래 보호 슬롯/worker 복원 통과'
 scripts/production rollback --read-only
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
 [[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = read-only ]]
@@ -248,6 +256,23 @@ scripts/production purpose-baseline
 scripts/production rollback
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
 echo '두 슬롯 보호 baseline 확보 후 정상 rollback 통과'
+# 보호 코드라도 이전 경로가 읽기 전용이면 실패 복귀 때 쓰기를 다시 열지 않는다.
+scripts/production rollback --read-only
+[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
+if SMOKE_INSECURE_TLS=0 scripts/production deploy transition; then
+    echo '실패: 제한 상태에서 의도한 HTTPS 신뢰 오류가 발생하지 않음' >&2; exit 1
+fi
+[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
+[[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = read-only ]]
+python3 deploy/smoke_read_only_recovery.py
+for slot in blue green; do
+    for service in youtube-worker matching-worker advertiser-collector; do
+        [[ "$(docker inspect -f '{{.State.Running}}' "$DEPLOY_PROJECT-$slot-$service-1")" = false ]]
+    done
+done
+echo '보호 슬롯의 이전 읽기 전용 상태 유지/worker 미재개 통과'
+scripts/production deploy transition
+scripts/production purpose-baseline
 scripts/production rollback
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
 scripts/production verify

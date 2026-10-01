@@ -311,7 +311,9 @@ Caddy에서 Admin/내부 경로·GET/HEAD/OPTIONS 외 요청·protocol upgrade�
 첫 전환 중 새 슬롯이 실패하면 비보호 기존 슬롯에는 이 경로 제한을 유지하며 모든 worker를
 중지한 채 공개 조회를 복원한다. 읽기 전용 모드는 DB 권한 변경이 아니며 일반 GET의 세션/로그
 처리까지 DB read-only라고 주장하지 않는다. Admin export/검수와 내부 광고주 작업은 전달하지 않는다.
-복구 backend나 경로 검증이 실패하면 점검 503을 유지한다. 약관·승인·기존 자료를 수정하지 않는다.
+복구 슬롯에서 실제 Admin 경로를 읽어 차단 경로를 구성한다. 경로를 확인할 수 없거나
+복구 backend/경로 검증이 실패하면 점검 503을 유지한다. 이전 경로가 이미 읽기 전용/점검
+상태였다면 코드 표식이 있어도 전환 실패 때 HTTP 쓰기/worker를 재개하지 않는다. 약관·승인·기존 자료를 수정하지 않는다.
 
 첫 배포 성공만으로 보호된 rollback 준비 완료가 아니다. 이전 슬롯이 78b0b8dd이면 일반
 rollback은 계속 거부한다. 관문 릴리스를 한 번 더 `deploy transition`하여 두 슬롯을 준비하고
@@ -330,4 +332,5 @@ HTTP 쓰기/운영 센터가 중지된다. 신규 연락·로그인 POST·결제
 스모크는 실제 Git 78b0b8dd backend/worker image(원본 파일 지문 확인)에서 enabled/PPL 2는
 통과하고 purpose 표식은 없는 상태를 만든다. 일반 rollback/무옵션 첫 deploy 거부, 명시적
 읽기 전용 HTTPS 복구, 첫 cutover 후 실제 TLS 검사 실패와 worker 미재개, 보호 baseline 확보를
-검사한다. 동일 새 SHA 두 슬롯 스모크만으로 구버전 rollback 보호를 주장하지 않는다.
+검사한다. 읽기 전용 복구 중 실패의 원래 보호 worker 복원과, 보호 코드의 기존 읽기 전용
+상태가 재전환 실패 후 유지되는지도 검사한다. 동일 새 SHA 두 슬롯 스모크만으로 구버전 rollback 보호를 주장하지 않는다.
