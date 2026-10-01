@@ -1,11 +1,14 @@
 """운영 입력, 공개 전이, 통합 목록과 가입 계정 연결을 검증한다."""
 
 import io
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from importlib import import_module
 from threading import Event
 from unittest import skipUnless
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -210,6 +213,20 @@ class CompanyDirectoryTests(TestCase):
         self.assertContains(response, "공개 중인 기업은")
         self.entry.refresh_from_db()
         self.assertTrue(self.entry.website)
+
+    def test_old_mfa_session_can_save_company_and_publish_without_stepup(self):
+        store = import_module(settings.SESSION_ENGINE).SessionStore(self.admin.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+        store["admin_auth"]["reauth"] = time.time() - settings.ADMIN_REAUTH_SECONDS - 1
+        store.save()
+        url = reverse("admin:matching_companydirectoryentry_change", args=[self.entry.pk])
+        self.assertEqual(self.admin.post(url, self.form_data()).status_code, 302)
+        preview = self.admin.get(self.url("publish"))
+        self.assertNotContains(preview, "비밀번호")
+        self.assertNotContains(preview, "인증 코드")
+        self.assertEqual(self.admin.post(self.url("publish"), {"confirm_action": "directory_publish"}).status_code, 302)
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.status, "PUBLISHED")
+        self.assertTrue(OperationLog.objects.filter(directory_entry=self.entry, action="광고주 기업 수정").exists())
 
     def test_admin_bulk_action_uses_confirmation_and_locks_without_aggregate(self):
         url = reverse("admin:matching_companydirectoryentry_changelist")
