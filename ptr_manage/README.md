@@ -48,7 +48,7 @@ uv run --frozen --project ptr_manage/advertiser python -m pytest ptr_manage/adve
 ### 광고주 파생 사용 승인 확인
 
 CLI의 기존 인기/검색/채널 모드(콘솔만 출력하는 `--dry-run` 포함), research/enrich,
-직접 연구 실행/ZIP 작성, Sheet 헤더/행 기록은 내부 서버의 목적별 승인 응답을 확인한다.
+직접 연구 실행/후보 생성/로컬 제안 저장/ZIP 작성, Sheet 헤더/행 기록은 내부 서버의 목적별 승인 응답을 확인한다.
 전용 환경 파일의 `RESEARCH_API_ORIGIN`/`RESEARCH_API_TOKEN`을 사용한다. 도구에는 서비스 DB,
 Admin 또는 웹 비밀값을 전달하지 않는다. `/internal/advertiser-research/v1/approval/` 응답에서
 `advertiser_derivation.approved === true`이고 범위가 `advertiser-relationships:v1`이어야 한다.

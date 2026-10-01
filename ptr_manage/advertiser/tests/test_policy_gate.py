@@ -7,6 +7,8 @@ import advertiser_policy
 import main
 import research
 import research_bundle
+import research_detector
+from research_store import Store
 import server_worker
 import sheets_client
 
@@ -45,6 +47,8 @@ def test_valid_server_scope_and_unavailability_are_distinguished():
     lambda: server_worker.collect(None, None, None, None, None, None, extraction=True),
     lambda: research_bundle.export_bundle(None, None, [], []),
     lambda: research_bundle.write_part(None, None, None, [], [], {}, 1, 1),
+    lambda: research_detector.suggestions({}, enabled=True),
+    lambda: Store.save_proposal(None, {}, "", None, ""),
 ])
 def test_direct_derivation_and_export_calls_fail_before_side_effects(entrypoint):
     with pytest.raises(ValueError, match="내부 API"):
