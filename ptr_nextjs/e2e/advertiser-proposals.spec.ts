@@ -246,6 +246,7 @@ test("이전 기업 링크는 기업명 검색과 기본 외부 링크로 이어
   const advertiser = advertisers.find(item => item.name === "QA 승인 광고주")!;
   await page.route("**/api/matching/companies/42/", route => route.fulfill({ json: { advertiser } }));
   await page.goto(`${creatorUrl}/?tab=market&opportunity=company:42`);
+  await expect(page.getByRole("group", { name: "광고주 목록", exact: true })).toHaveAttribute("aria-busy", "false");
   await expect(page.getByLabel("기업 검색")).toHaveValue("QA 승인 광고주");
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 승인 광고주" });
   await expect(row.getByRole("link", { name: "공식 사이트" })).toBeVisible();
