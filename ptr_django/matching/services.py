@@ -378,7 +378,11 @@ def refresh_publications():
 
 def housekeeping():
     from accounts.models import KakaoAttempt, WithdrawalRecord
-    from compliance.advertiser_policy import YOUTUBE_ORIGIN_ACTION, YOUTUBE_ORIGIN_ACTIONS, remember_youtube_origin
+    from compliance.advertiser_policy import (
+        YOUTUBE_ORIGIN_ACTION,
+        YOUTUBE_ORIGIN_ACTIONS,
+        remember_youtube_origin,
+    )
     from compliance.retention import purge_expired
     purge_expired()
 
