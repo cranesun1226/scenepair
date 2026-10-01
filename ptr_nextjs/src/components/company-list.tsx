@@ -81,6 +81,7 @@ export function CompanyList({ channels, selectedChannel, csrf, onChanged, onOpen
     <div className="discovery-list" role="group" aria-label="광고주 목록" aria-busy={!error && (loading || !currentResults)}>{(loading && !companies.length || !currentResults) && !error ? <AdvertiserPlaceholderRows /> : null}{(currentResults ? companies : []).map(company => {
       const website = safeExternalUrl(company.website);
       const latest = latestPplVideo(company.evidence);
+      const official = company.evidence.find(item => item.source === "OTHER" && item.source_label.startsWith("브랜드 공식") && safeExternalUrl(item.url));
       const videoLabel = latest ? `${latest.published_on ? "최근 PPL" : "PPL 영상"}: ${latest.title.trim() || "YouTube 영상"}` : "";
       const products = company.products.trim();
       const description = company.description.trim();
@@ -93,6 +94,8 @@ export function CompanyList({ channels, selectedChannel, csrf, onChanged, onOpen
         <div className="advertiser-links">
           {website ? <a className="button quiet" href={website} target="_blank" rel="noopener noreferrer" aria-label="공식 사이트" onClick={() => directoryExternalOpened("business")}><span>공식 사이트</span><span aria-hidden="true">↗</span></a> : null}
           {latest ? <a className="button quiet advertiser-video" href={safeExternalUrl(latest.url)!} target="_blank" rel="noopener noreferrer" aria-label={videoLabel} title={videoLabel} onClick={() => directoryExternalOpened("business")}><span>{latest.published_on ? "최근 PPL 사례" : "PPL 사례"}</span><span aria-hidden="true">↗</span></a> : null}
+          {official ? <a className="button quiet advertiser-video" href={safeExternalUrl(official.url)!} target="_blank" rel="noopener noreferrer" aria-label={official.source_label} title={official.title} onClick={() => directoryExternalOpened("business")}><span>{official.source_label}</span><span aria-hidden="true">↗</span></a> : null}
+          {official ? <span className="advertiser-video-title">현재 협업 모집·가입 여부는 별도 확인</span> : null}
           {latest?.title.trim() ? <span className="advertiser-video-title" title={videoLabel}>{latest.title.trim()}</span> : null}
         </div>
         <div className="discovery-actions"><button className="button primary" disabled={loading || !!error || (!company.contact_thread && (!activeChannel || !company.eligible))} onClick={() => {

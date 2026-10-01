@@ -17,6 +17,7 @@ from config.admin_mixins import ProtectedAdmin, ReadOnlyAdmin
 from matching.directory_services import require_directory_manager
 from matching.models import CompanyDirectoryEntry
 
+from . import official_admin  # noqa: F401
 from .bundles import import_bundle, read_bundle
 from .models import BrandSuggestion, CollectionJob
 from .services import review_brand

@@ -4,7 +4,7 @@ import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
@@ -177,11 +177,16 @@ class CompanyDirectoryEntry(models.Model):
         if self.status == self.Status.PUBLISHED and not self.website:
             raise ValidationError({"website": "공개 기업의 공식 사이트를 등록해 주세요."})
 
+    @transaction.atomic
     def save(self, *args, **kwargs):
         from .directory_validation import company_dedup_key
 
         self.name = self.name.strip()
         self.dedup_key = company_dedup_key(self.name, self.website)
+        if self.status == self.Status.PUBLISHED and (self._state.adding or type(self).objects.filter(pk=self.pk).exclude(status=self.Status.PUBLISHED).exists()):
+            from advertiser_research.official_sources import validate_official_publication
+
+            validate_official_publication(self)
         if kwargs.get("update_fields") is not None:
             kwargs["update_fields"] = set(kwargs["update_fields"]) | {"dedup_key"}
         return super().save(*args, **kwargs)
@@ -233,6 +238,10 @@ class CompanyAdvertisingEvidence(models.Model):
         if self.checked_on and self.checked_on > timezone.localdate():
             raise ValidationError({"checked_on": "미래 날짜를 확인일로 입력할 수 없습니다."})
 
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        return super().save(*args, **kwargs)
+
     def __str__(self):
         return f"{self.get_source_display()} · {self.checked_on}"
 
@@ -248,6 +257,10 @@ class CompanyDirectoryLogo(models.Model):
     )
     content = models.BinaryField("로고 이미지")
     version = models.UUIDField(default=uuid.uuid4, editable=False)
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        return super().save(*args, **kwargs)
 
     class Meta:
         verbose_name = "미가입 기업 로고"
