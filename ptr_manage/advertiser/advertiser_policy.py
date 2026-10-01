@@ -14,7 +14,7 @@ def require_server_approval(remote=None):
         except ValueError:
             raise ValueError("광고주 파생 사용 승인 확인을 위한 내부 API 설정이 필요합니다.") from None
     try:
-        state = remote.post("ready", {}).get("advertiser_derivation", {})
+        state = remote.post("approval", {}).get("advertiser_derivation", {})
     except Exception:
         raise ValueError("광고주 파생 사용의 서버 승인 상태를 확인할 수 없습니다.") from None
     if state.get("approved") is not True or state.get("scope") != ADVERTISER_SCOPE:

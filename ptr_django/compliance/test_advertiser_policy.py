@@ -150,7 +150,8 @@ class AdvertiserPolicyTests(TestCase):
         })
         self.assertEqual(response.status_code, 409)
         self.assertFalse(CollectionBatch.objects.exists())
-        self.assertIs(self.post("ready", {}).json()["advertiser_derivation"]["approved"], False)
+        self.assertEqual(self.post("ready", {}).json(), {"ready": True})
+        self.assertIs(self.post("approval", {}).json()["advertiser_derivation"]["approved"], False)
 
     def test_new_publication_and_relabelled_evidence_are_held(self):
         for source, url, candidate in (

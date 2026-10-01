@@ -311,9 +311,13 @@ def internal_view(request, operation):
         if operation == "ready":
             if body:
                 report_capabilities(body)
+            return JsonResponse({"ready": True})
+        if operation == "approval":
+            if body:
+                raise ValidationError("승인 조회는 빈 요청으로 보내 주세요.")
             from compliance.advertiser_policy import ADVERTISER_SCOPE, advertiser_derivation_allowed
 
-            return JsonResponse({"ready": True, "advertiser_derivation": {
+            return JsonResponse({"advertiser_derivation": {
                 "approved": advertiser_derivation_allowed(), "scope": ADVERTISER_SCOPE,
             }})
         if operation == "claim":

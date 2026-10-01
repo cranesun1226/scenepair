@@ -27,7 +27,7 @@ def test_generic_worker_flag_or_wrong_server_scope_never_approves(state):
     remote.post.return_value = {"ready": True, "advertiser_derivation": state}
     with pytest.raises(ValueError):
         advertiser_policy.require_server_approval(remote)
-    remote.post.assert_called_once_with("ready", {})
+    remote.post.assert_called_once_with("approval", {})
 
 
 def test_valid_server_scope_and_unavailability_are_distinguished():
