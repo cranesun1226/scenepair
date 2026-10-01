@@ -283,6 +283,9 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   await expect(latest.locator(".advertiser-products")).toHaveText("건강·생활 제품");
   await expect(latest.locator('.discovery-avatar[data-image-state="fallback"]')).toContainText("로고 없음");
   await expect(page.locator(".advertiser-directory-notice")).toHaveCount(1);
+  await expect(page.locator(".advertiser-directory-notice")).toContainText("가입 계정이 미연결된 기업의 현재 협업 의사는 확인되지");
+  await expect(latest).not.toContainText("운영팀 등록");
+  await expect(latest).not.toContainText("계정 미연결");
   await expect(latest).not.toContainText("현재 협업 의사는 확인되지");
   const missing = page.locator(".advertiser-row").filter({ hasText: "게시일·제목 없는 기업" });
   await expect(missing.getByRole("link", { name: "PPL 영상: YouTube 영상", exact: true })).toBeVisible();
