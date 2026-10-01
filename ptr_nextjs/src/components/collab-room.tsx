@@ -45,11 +45,11 @@ function messageFiles(message: RoomMessage): RoomFile[] {
 }
 export type RoomDraft = { text: string; files: RoomFile[]; pending: PendingMessage | null };
 export type CollabRoomActions = { openAction: (key: string) => boolean; closeDetails: () => void };
-type ContextPanel = { title: string; content: ReactNode };
+type ContextPanel = { title: string; content: ReactNode | ((room: Room) => ReactNode) };
 
-export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, notice, contextPanel, onCloseContext, onOpenContext, draft, onDraft, onReady }: {
+export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, intro, notice, contextPanel, onCloseContext, onOpenContext, draft, onDraft, onReady }: {
   offer: Offer; side: "business" | "creator"; csrf: string; onChanged?: (thread?: string) => Promise<void>; actionRef?: Ref<CollabRoomActions>;
-  intro?: ReactNode; notice?: ReactNode; contextPanel?: ContextPanel; onCloseContext?: () => void; onOpenContext?: () => void; draft?: RoomDraft; onDraft?: (draft: RoomDraft) => void; onReady?: (id: string) => void;
+  header?: ReactNode; intro?: ReactNode; notice?: ReactNode; contextPanel?: ContextPanel; onCloseContext?: () => void; onOpenContext?: () => void; draft?: RoomDraft; onDraft?: (draft: RoomDraft) => void; onReady?: (id: string) => void;
 }) {
   const [room, setRoom] = useState<Room>();
   const [text, setText] = useState(draft?.text || "");
@@ -331,7 +331,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
     finally { if (olderRequest.current === controller) olderRequest.current = undefined; if (activeRef.current) setBusy(false); }
   }
   const fileHref = (id: string) => "/api/" + endpoint + "files/" + id + "/";
-  if (!room) return <section className="collab-room chat-room" aria-label="채팅방"><div className="chat-conversation">{notice}<div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void refreshRef.current?.(); }}>다시 불러오기</button></div> : <ChatRoomLoading />}</div></div></section>;
+  if (!room) return <section className="collab-room chat-room" aria-label="채팅방"><div className="chat-conversation">{header}{notice}<div className="chat-room-loading">{error ? <div role="alert" className="notice"><p>{error}</p><button className="button quiet" onClick={() => { setError(""); void refreshRef.current?.(); }}>다시 불러오기</button></div> : <ChatRoomLoading />}</div></div></section>;
   const firstUnread = room.messages.find(item => !item.mine && item.id > lastReadRef.current)?.id;
   const blocked = room.can_send === false || !room.open;
   const showIntro = !room.has_more && Boolean(intro);
@@ -342,6 +342,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
     : target && ["review", "submission"].includes(form) ? { ...room, brief: null, submissions: room.submissions.filter(item => item.id === target), publication: null, settlement: null } : room;
   return <section className="collab-room chat-room" aria-label="채팅방">
     <div className="chat-conversation">
+      {header}
       {notice}
       {!live ? <p className="chat-connection" role="status">연결을 복구하고 있습니다. 대화는 자동으로 다시 불러옵니다.</p> : null}
       {error && !form ? <div role="alert" className="notice chat-error">{error}</div> : null}
@@ -378,7 +379,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, intro, not
         {form === "overview" && !room.brief && !room.submissions.length && !room.publication && !room.settlement ? <EmptyState title="협업 기록이 쌓이는 공간이에요" description="최종 조건을 확정하면 가이드 전달과 제작을 시작할 수 있습니다." /> : null}
       </> : null}
       {!form ? <>
-        {contextPanel?.content}
+        {typeof contextPanel?.content === "function" ? contextPanel.content(room) : contextPanel?.content}
         <section className="management-section"><h3>제작·진행</h3>
           <ol className="stepper" aria-label="진행 단계">{STEPS.map((step, index) => <li key={step.key} className={index < stepIndex ? "done" : index === stepIndex ? "current" : ""} aria-current={index === stepIndex ? "step" : undefined}>{step.label}</li>)}</ol>
           <div className="chat-tool-actions">{room.actions.filter(action => ACTION_LABELS[action]).map(action => <button type="button" className="button quiet" key={action} disabled={busy} onClick={() => openDetail(action, action === "review" ? reviewTarget(room)?.id ?? null : null)}>{ACTION_LABELS[action]}</button>)}</div>
