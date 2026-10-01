@@ -47,9 +47,9 @@ export type RoomDraft = { text: string; files: RoomFile[]; pending: PendingMessa
 export type CollabRoomActions = { openAction: (key: string) => boolean; closeDetails: () => void };
 type ContextPanel = { title: string; content: ReactNode | ((room: Room) => ReactNode) };
 
-export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, intro, notice, contextPanel, onCloseContext, onOpenContext, draft, onDraft, onReady }: {
+export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, intro, notice, contextPanel, contextOpen = false, onCloseContext, onOpenContext, draft, onDraft, onReady }: {
   offer: Offer; side: "business" | "creator"; csrf: string; onChanged?: (thread?: string) => Promise<void>; actionRef?: Ref<CollabRoomActions>;
-  header?: ReactNode; intro?: ReactNode; notice?: ReactNode; contextPanel?: ContextPanel; onCloseContext?: () => void; onOpenContext?: () => void; draft?: RoomDraft; onDraft?: (draft: RoomDraft) => void; onReady?: (id: string) => void;
+  header?: ReactNode; intro?: ReactNode; notice?: ReactNode; contextPanel?: ContextPanel; contextOpen?: boolean; onCloseContext?: () => void; onOpenContext?: () => void; draft?: RoomDraft; onDraft?: (draft: RoomDraft) => void; onReady?: (id: string) => void;
 }) {
   const [room, setRoom] = useState<Room>();
   const [text, setText] = useState(draft?.text || "");
@@ -363,7 +363,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
         sending={sending} pending={!!pending} uploading={uploading} error={sendError} onClearError={() => setSendError("")}
         files={files} onAttach={file => void uploadFile(file)} onRemove={id => setFiles(previous => previous.filter(file => file.id !== id))} />
     </div>
-    {form || contextPanel ? <ChatDetailPanel busy={busy} title="협업 관리" formKey={`${offer.id}:${form}:${target ?? ""}`} onClose={() => { if (!busy) { setForm(""); setError(""); onCloseContext?.(); } }}>
+    {form || contextPanel ? <ChatDetailPanel open={!!form || contextOpen} busy={busy} title="협업 관리" formKey={`${offer.id}:${form}:${target ?? ""}`} onClose={() => { if (!busy) { setForm(""); setError(""); onCloseContext?.(); } }}>
       {form ? <div className="management-subheading"><button className="button quiet" type="button" disabled={busy} onClick={() => guardNavigation(() => { setForm(""); setError(""); })}>← 전체 현황</button><h3>{ACTION_LABELS[form] || "협업 상세"}</h3></div> : null}
       {error ? <div role="alert" className="notice">{error}</div> : null}
       {form === "share_brief" ? <BriefForm busy={busy} onSubmit={data => void act("share_brief", data)} /> : null}

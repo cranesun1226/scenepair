@@ -62,3 +62,22 @@
 @media (max-width: 640px) { .chat-detail-panel--modal { width: 100%; } .schedule-form { display: flex; flex-direction: column; } }
 @media (prefers-reduced-motion: no-preference) { .chat-detail-panel--modal[open] { animation: context-panel-enter .18s ease-out; } @keyframes context-panel-enter { from { transform: translateX(20px); opacity: .5; } to { transform: translateX(0); opacity: 1; } } }
 @media (forced-colors: active) { .schedule-day[aria-pressed="true"], .schedule-view-toggle button[aria-pressed="true"] { outline: 1px solid Highlight; } .schedule-event-dot, .schedule-day-markers i { background: Canvas; border: 1px solid CanvasText; } }
+
+/* 좌측 navigation와 같은 앱 셸의 오른쪽 레일. 내부 목록/card 너비와 분리한다. */
+.console-context-rail { min-width: 0; }
+.console-context-rail .chat-detail-panel--rail:not(.chat-detail-panel--modal) { width: 100%; max-width: none; height: 100dvh; margin: 0; border: 0; }
+.console-context-rail .chat-detail-heading { min-height: 70px; padding: 18px 14px 8px; }
+.console-context-rail .chat-detail-heading h2 { padding-inline: 4px; }
+.console-context-rail .chat-tool-body { min-height: 0; flex: 1; padding: 14px 14px max(14px, env(safe-area-inset-bottom)); }
+.console-context-rail .chat-detail-panel--modal .chat-detail-heading { min-height: 76px; padding: 12px 16px; }
+.discovery-panel-layout { display: block; }
+@media (min-width: 921px) {
+  .console--with-context { grid-template-columns: 248px minmax(0, 1fr) 248px; height: 100dvh; overflow: hidden; }
+  .console--with-context .console-main { height: 100dvh; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .console--with-context .console-content { max-width: none; padding: 18px 24px 32px; }
+  .console--with-context .console-content:has(> .chat-main) { padding-bottom: 0; }
+  .console--with-context .console-context-rail { position: sticky; top: 0; height: 100dvh; background: var(--console-sidebar-bg); border-left: 1px solid var(--console-line); overflow: hidden; }
+  .console:not(.console--with-context) .console-context-rail { display: none; }
+  .console .context-mobile-only, .console .chat-main-header .context-mobile-only { display: none; }
+}
+@media (max-width: 920px) { .console-context-rail { width: 0; height: 0; } }

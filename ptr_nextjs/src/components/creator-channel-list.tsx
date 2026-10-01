@@ -127,7 +127,7 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
     <form className="discovery-toolbar" role="search" aria-label="검색 조건" onSubmit={e => { e.preventDefault(); update({ keyword }); }}>
       <div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">검색</span><input maxLength={120} value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="채널명 검색" /></label><button className="button quiet">검색</button></div>
       <Select id="discovery-ordering" label="정렬" hideLabel value={filters.ordering} onChange={ordering => update({ ordering })} options={ORDERINGS.filter(item => (target || !item.value.startsWith("target_")) && (wallet?.enabled || item.value !== "target_cpv_desc"))} />
-      <button className="button quiet filter-toggle" type="button" aria-expanded={filtersOpen} aria-controls="discovery-filter-panel" onClick={() => setFiltersOpen(v => !v)}><span className="disclosure-label">필터</span><DisclosureCaret /></button>
+      <button className="button quiet filter-toggle context-panel-trigger context-mobile-only" type="button" aria-expanded={filtersOpen} aria-controls="discovery-filter-panel" onClick={() => setFiltersOpen(v => !v)}><span className="disclosure-label">필터</span><DisclosureCaret /></button>
     </form>
     <div className="discovery-heading-tools"><div className="discovery-types"><button className={filters.ppl.length ? "chip" : "chip active"} type="button" aria-pressed={!filters.ppl.length} onClick={() => update({ ppl: [] })}>전체</button><Chips label="PPL 유형" options={PPL_TYPES} values={filters.ppl} onChange={ppl => update({ ppl })} /></div></div>
     <DiscoveryFilterSummary filters={filters} onReset={reset} />
@@ -154,12 +154,12 @@ export function CreatorChannelList({ csrf, onOpenThread }: { csrf: string; onCha
     </div>
     <DiscoveryPagination page={filters.page} total={total} ready={currentResults} loading={loading || waiting} onPage={goPage} />
     </div>
-    {filtersOpen ? <ContextPanel title="탐색 조건" onClose={() => setFiltersOpen(false)} autosave><div id="discovery-filter-panel" className="discovery-filter-panel"><div className="discovery-filter-body">
+    {<ContextPanel open={filtersOpen} title="탐색 조건" onClose={() => setFiltersOpen(false)} autosave><div id="discovery-filter-panel" className="discovery-filter-panel"><div className="discovery-filter-body">
       <FeeRangePicker label="광고비" live value={{ min: filters.min, max: filters.max }} resetLabel="전체" onChange={range => update(range)} />
       {analytics ? <div className="discovery-target"><span className="chip-label">타깃 연령 · 18세 이상</span><Chips label="목표 연령" options={AUDIENCE_AGE_OPTIONS} values={filters.ages} onChange={ages => updateTarget(ages, filters.gender)} /><Select id="discovery-target-gender" label="목표 성별" value={filters.gender} onChange={gender => updateTarget(filters.ages, gender)} options={[{ value: "all", label: "전체" }, { value: "female", label: "여성" }, { value: "male", label: "남성" }]} /></div> : null}
       {wallet?.enabled ? <div className="discovery-numeric-filters">{[["cpv", "CPV · 원"], ["target_cpv", "타깃 CPV · 원"], ["target_share", "타깃 비중 · %"], ["subscriber", "구독자 · 명"]].map(([prefix, label]) => <fieldset key={prefix}><legend>{label}</legend>{["min", "max"].map(edge => <label key={edge}><span>{edge === "min" ? "최소" : "최대"}</span><input type="number" min={0} max={prefix === "target_share" ? 100 : undefined} step={prefix === "subscriber" ? 1 : "any"} value={filters.ranges?.[`${prefix}_${edge}`] || ""} disabled={prefix.startsWith("target_") && !target} onChange={e => update({ ranges: { ...filters.ranges, [`${prefix}_${edge}`]: e.target.value } })} /></label>)}</fieldset>)}</div> : null}
       <label className="consent"><input className="check" type="checkbox" checked={filters.hideContacted} onChange={e => update({ hideContacted: e.target.checked })} /><span>진행 중 제외</span></label>
-    </div></div><DiscoveryFilterSummary filters={filters} onReset={reset} /><button type="button" className="button quiet" onClick={reset}>검색 조건 초기화</button></ContextPanel> : null}
+    </div></div><DiscoveryFilterSummary filters={filters} onReset={reset} /><button type="button" className="button quiet" onClick={reset}>검색 조건 초기화</button></ContextPanel>}
     </div>
     {unlock ? <UnlockDialog csrf={csrf} selection={unlock} onClose={closeUnlock} onUnlocked={() => { setUnlock(undefined); setRetry(v => v + 1); setWalletRetry(v => v + 1); }} /> : null}
   </section>;
