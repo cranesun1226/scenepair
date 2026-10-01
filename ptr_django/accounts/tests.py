@@ -15,7 +15,9 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.utils import timezone
+from django.utils.safestring import SafeData
 
+from config.admin_mixins import status_badge
 from config.admin_test_utils import verified_admin_request
 from creators.models import Channel, CreatorProfile, OAuthGrant, PendingConnection
 from creators.tests import TEST_KEY
@@ -58,6 +60,27 @@ IDENTITY = {
     ],
 }
 TERMS_RESPONSE = {"id": 456, "service_terms": IDENTITY["signup_terms"]}
+
+
+class MemberRoleRenderingTests(TestCase):
+    def test_multiple_roles_render_as_badges_without_literal_html(self):
+        member = get_user_model().objects.create_user(username="synthetic-role-render", is_staff=True)
+        BusinessAccount.objects.create(user=member, name="합성 표시 테스트")
+        CreatorProfile.objects.create(user=member)
+        output = MemberAdmin(get_user_model(), AdminSite()).role_summary(member)
+        self.assertIsInstance(output, SafeData)
+        self.assertEqual(output.count('<span class="ops-badge'), 3)
+        self.assertNotIn("&lt;span", output)
+        for label in ("운영자", "광고주", "인플루언서"):
+            self.assertIn(label, output)
+
+    def test_badge_join_preserves_escaping_of_label_content(self):
+        member = get_user_model()(is_superuser=True)
+        with patch("accounts.admin.status_badge", side_effect=lambda label, tone: status_badge("<script>alert(1)</script>", tone)):
+            output = MemberAdmin(get_user_model(), AdminSite()).role_summary(member)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", output)
+        self.assertNotIn("<script>", output)
+        self.assertNotIn("&amp;lt;", output)
 
 
 @override_settings(

@@ -15,7 +15,7 @@ from django.urls import path, reverse
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html, format_html_join
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods
 
 from accounts.admin_security import REASON_CODES, audit
 from accounts.models import AdminCredential
@@ -599,13 +599,26 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
         })
         return response
 
-    @method_decorator(require_POST)
+    @method_decorator(require_http_methods(["GET", "POST"]))
     @method_decorator(sensitive_post_parameters())
     @method_decorator(sensitive_variables())
     def apply_confirmation_view(self, request):
         require_directory_manager(request.user)
         if not self.has_change_permission(request):
             raise PermissionDenied
+        if request.method == "GET":
+            self.message_user(request, "로고 후보 목록에서 대상과 검수 내용을 다시 확인해 주세요. 이전 요청은 자동으로 적용되지 않습니다.", level=messages.WARNING)
+            return HttpResponseRedirect(reverse("admin:matching_companylogocandidate_changelist"))
+        try:
+            return self.apply_confirmed_selection(request)
+        except PermissionDenied:
+            return TemplateResponse(request, "admin/logo_application_recovery.html", {
+                **self.admin_site.each_context(request),
+                "opts": self.model._meta,
+                "title": "로고 적용을 완료하지 못했습니다",
+            }, status=403)
+
+    def apply_confirmed_selection(self, request):
         data = read_application(request, request.POST.get("application_token", ""))
         if request.POST.get("action") != "apply_candidates" or request.POST.get("confirm_action") != "apply_candidates":
             raise PermissionDenied

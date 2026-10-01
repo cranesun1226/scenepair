@@ -386,6 +386,47 @@ class LogoCandidateTests(TestCase):
         self.assertEqual(self.admin.post(self.apply_url, data).status_code, 302)
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
 
+    def test_expired_confirmation_returns_after_password_and_mfa_to_safe_selection(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        data = self.application(candidate)
+        self.age_auth("seen", settings.ADMIN_IDLE_SECONDS + 1)
+        expired = self.admin.post(self.apply_url, data)
+        self.assertEqual(expired.status_code, 302)
+        self.assertContains(self.admin.get(expired.url), "운영 센터 로그인")
+        self.admin.post(reverse("admin:login"), {
+            "username": self.manager.username, "password": self.password, "next": self.apply_url,
+        })
+        resumed = self.admin.post(reverse("admin:security_mfa"), {"token": self.factor_data()["token"]}, follow=True)
+        self.assertEqual(resumed.redirect_chain, [(self.apply_url, 302), (self.changelist, 302)])
+        self.assertContains(resumed, "이전 요청은 자동으로 적용되지 않습니다.")
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.status, "APPROVED")
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
+        # 재로그인으로 세션이 바뀌었으므로 이전 서명은 다시 사용하지 못한다.
+        self.assertEqual(self.admin.post(self.apply_url, data).status_code, 403)
+        self.assertEqual(self.admin.post(self.apply_url, self.application(candidate)).status_code, 302)
+
+    def test_invalid_confirmation_has_safe_navigation_without_post_or_candidate_details(self):
+        candidate = self.reviewed()
+        self.transition(candidate, "approve")
+        data = self.application(candidate)
+        for update in ({"application_token": data["application_token"] + "broken"}, {"action": "other"}):
+            with self.subTest(update=list(update)):
+                response = self.admin.post(self.apply_url, {**data, **update})
+                self.assertContains(response, "이 요청으로 적용된 로고는 없습니다.", status_code=403)
+                self.assertContains(response, f'href="{self.changelist}"', status_code=403)
+                self.assertContains(response, "로고 후보 목록으로 돌아가기", status_code=403)
+                self.assertNotContains(response, '<form method="post"', status_code=403)
+                self.assertNotContains(response, data["application_token"], status_code=403)
+                self.assertContains(self.admin.get(self.changelist), self.entry.name)
+        CompanyLogoCandidate.objects.filter(pk=candidate.pk).update(source_url="https://changed.example.test/logo.png")
+        stale = self.admin.post(self.apply_url, data)
+        self.assertContains(stale, "로고 후보 목록으로 돌아가기", status_code=403)
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+        self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
+
     def test_confirmation_older_than_five_minutes_works_but_removed_permission_does_not(self):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
@@ -525,7 +566,7 @@ class LogoCandidateTests(TestCase):
                 self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
                 self.assertFalse(OperationLog.objects.filter(action="검수 로고 적용").exists())
 
-    def test_logo_endpoint_requires_post_and_csrf(self):
+    def test_logo_mutation_requires_post_and_csrf_but_get_recovers_navigation(self):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
         browser = Client(enforce_csrf_checks=True)
@@ -534,7 +575,10 @@ class LogoCandidateTests(TestCase):
         csrf = browser.cookies[settings.ADMIN_CSRF_COOKIE_NAME].value
         response = browser.post(self.changelist, {"action": "apply_candidates", "_selected_action": str(candidate.pk), "csrfmiddlewaretoken": csrf})
         data = {"action": "apply_candidates", "confirm_action": "apply_candidates", "_selected_action": str(candidate.pk), "operation_reason": "support", "application_token": response.context["application_token"]}
-        self.assertEqual(browser.get(self.apply_url).status_code, 405)
+        self.assertRedirects(browser.get(self.apply_url), self.changelist)
+        self.assertRedirects(browser.get(self.apply_url, data), self.changelist)
+        self.assertEqual(browser.put(self.apply_url, data, HTTP_X_CSRFTOKEN=csrf).status_code, 405)
+        self.assertEqual(self.viewer_client.get(self.apply_url).status_code, 403)
         self.assertEqual(browser.post(self.apply_url, data).status_code, 403)
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
         self.assertEqual(browser.post(self.apply_url, {**data, "csrfmiddlewaretoken": csrf}).status_code, 302)
