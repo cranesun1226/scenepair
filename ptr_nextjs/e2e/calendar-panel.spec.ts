@@ -83,9 +83,19 @@ for (const width of [320, 390, 768, 1280, 1440]) {
 test("중첩 일정 폼은 크기 변경·ESC·뒤로가기에 초안·포커스를 보존한다", async ({ page }) => {
   await setup(page, 1440);
   const panel = await openPanel(page);
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const input = document.querySelector<HTMLInputElement>('[role="region"][aria-label="새 일정안 제안"] input[placeholder="일정을 조정하는 이유"]');
+      if (input) { input.focus(); input.dataset.earlyFocus = "true"; observer.disconnect(); }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
   await panel.getByRole("button", { name: "새 일정안 제안", exact: true }).click();
   const form = page.getByRole("region", { name: "새 일정안 제안", exact: true });
   const note = form.getByRole("textbox", { name: /변경 사유/ });
+  await expect(note).toHaveAttribute("data-early-focus", "true");
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(note).toBeFocused();
   await note.fill("조정 사유를 입력 중입니다");
   await note.focus();
   await page.setViewportSize({ width: 390, height: 844 });
