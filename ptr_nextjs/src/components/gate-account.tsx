@@ -8,6 +8,8 @@ import { DisclosureCaret, ConfirmDialog } from "./ui";
 
 /** 인증 퍼널 하단의 최소 계정 탈출구. 양 역할 게이트가 공유한다. */
 export function GateAccountActions({ csrf, busy, onLogout }: { csrf: string; busy: boolean; onLogout: () => void }) {
+  const [interactive, setInteractive] = useState(false);
+  useEffect(() => { setInteractive(true); }, []);
   const [leaving, setLeaving] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [error, setError] = useState("");
@@ -38,7 +40,7 @@ export function GateAccountActions({ csrf, busy, onLogout }: { csrf: string; bus
   return <div className="gate-account">
     {error ? <div role="alert" className="notice">{error}</div> : null}
     <div className="enrollment-secondary">
-      <button type="button" className="enrollment-link" disabled={busy} onClick={onLogout}>로그아웃</button>
+      <button type="button" className="enrollment-link" disabled={busy || !interactive} onClick={onLogout}>로그아웃</button>
       <div ref={anchor} className="gate-account-control" onKeyDown={event => {
         if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
           event.preventDefault(); viaKeyboard.current = true;
@@ -46,7 +48,7 @@ export function GateAccountActions({ csrf, busy, onLogout }: { csrf: string; bus
         }
         if (event.key === "Tab" && open) { setOpen(false); trigger.current?.focus({ preventScroll: true }); }
       }}>
-        <button ref={trigger} id={id} type="button" className="gate-account-trigger" disabled={busy || withdrawing} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? `${id}-menu` : undefined} onClick={event => { viaKeyboard.current = isKeyboardActivation(event.detail); setOpen(previous => !previous); }}><span className="disclosure-label">계정 관리</span><DisclosureCaret /></button>
+        <button ref={trigger} id={id} type="button" className="gate-account-trigger" disabled={busy || withdrawing || !interactive} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? `${id}-menu` : undefined} onClick={event => { viaKeyboard.current = isKeyboardActivation(event.detail); setOpen(previous => !previous); }}><span className="disclosure-label">계정 관리</span><DisclosureCaret /></button>
         {open ? <AnchoredPopover anchor={anchor} width={160} role="menu" id={`${id}-menu`} labelledBy={id} className="gate-account-menu" onDismiss={() => setOpen(false)}><button ref={item} type="button" role="menuitem" disabled={busy || withdrawing} onClick={() => { trigger.current?.focus({ preventScroll: true }); setOpen(false); setLeaving(true); }}>탈퇴하기</button></AnchoredPopover> : null}
       </div>
     </div>

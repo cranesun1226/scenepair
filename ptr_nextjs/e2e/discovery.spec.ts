@@ -52,15 +52,18 @@ for (const role of ["business", "creator"] as const) {
         for (const item of await market.locator("article.advertiser-row").all()) {
           const action = (await item.getByRole("button").boundingBox())!;
           const box = (await item.boundingBox())!;
-          expect(Math.abs(action.x + action.width - box.x - box.width)).toBeLessThanOrEqual(1);
-          expect(Math.abs(action.width - first.width)).toBeLessThanOrEqual(1);
+          const inset = await item.evaluate(element => parseFloat(getComputedStyle(element).paddingRight) + parseFloat(getComputedStyle(element).borderRightWidth));
+          expect(Math.abs(action.x + action.width - box.x - box.width + inset)).toBeLessThanOrEqual(1);
+          expect(action.width).toBeGreaterThanOrEqual(104);
         }
         const identity = (await row.locator(".discovery-row-main").boundingBox())!;
         const links = (await row.locator(".advertiser-links").boundingBox())!;
-        // The action stays beside the company, including on the smallest phone.
-        expect(first.x).toBeGreaterThanOrEqual(identity.x + identity.width);
-        expect(first.y).toBeLessThan(identity.y + identity.height);
-        expect(first.y + first.height).toBeGreaterThan(identity.y);
+        if (marketBox.width < 600) {
+          expect(first.y).toBeGreaterThanOrEqual(links.y + links.height);
+        } else {
+          expect(first.x).toBeGreaterThanOrEqual(links.x + links.width);
+          expect(first.y).toBeLessThan(links.y + links.height);
+        }
         const heading = (await market.getByRole("heading", { name: "광고주 탐색" }).boundingBox())!;
         const count = (await market.locator(".discovery-count").boundingBox())!;
         expect(count.x).toBeGreaterThan(heading.x + heading.width);
@@ -71,15 +74,10 @@ for (const role of ["business", "creator"] as const) {
           expect(box.height).toBeGreaterThanOrEqual(44);
           expect(Math.abs(box.y - links.y)).toBeLessThanOrEqual(1);
         }
-        if (marketBox.width < 600 || marketBox.width >= 900) {
-          expect(links.y).toBeGreaterThanOrEqual(identity.y + identity.height);
-          expect(Math.abs(links.x - (await row.locator(".discovery-name").boundingBox())!.x)).toBeLessThanOrEqual(1);
-        } else {
-          expect(links.x).toBeGreaterThanOrEqual(identity.x + identity.width);
-          expect(first.x - (links.x + links.width)).toBeLessThanOrEqual(16);
-        }
+        expect(links.y).toBeGreaterThanOrEqual(identity.y + identity.height);
+        expect(Math.abs(links.x - identity.x)).toBeLessThanOrEqual(1);
         const search = (await market.locator(".market-keyword-search").boundingBox())!;
-        const filter = (await market.locator(".advertiser-contact-filter").boundingBox())!;
+        const filter = (await market.getByRole("button", { name: "필터", exact: true }).boundingBox())!;
         const channel = (await market.getByRole("combobox", {name:/제안 채널/}).boundingBox())!;
         if (marketBox.width < 860) {
           expect(Math.abs(search.width - marketBox.width)).toBeLessThanOrEqual(1);
@@ -140,7 +138,7 @@ test("creator chunk loading and API loading keep the same responsive frame", asy
   await expect(market.getByRole("group", { name: "광고주 목록" })).toHaveAttribute("aria-busy", "false");
 });
 
-test("creator loading preserves the responsive frame and keeps existing rows during refresh", async ({ page }, info) => {
+test("creator loading preserves the responsive frame and hides stale rows when filters change", async ({ page }, info) => {
   await creatorLogin(page);
   let release = () => {};
   let pending = new Promise<void>(resolve => { release = resolve; });
@@ -160,7 +158,7 @@ test("creator loading preserves the responsive frame and keeps existing rows dur
     const list = rect(".discovery-list");
     const search = rect(".market-keyword-search");
     const action = rect(".discovery-actions");
-    return { left:list.left, top:list.top, width:list.width, searchTop:search.top, actionLeft:action.left, actionTop:action.top };
+    return { left:list.left, top:list.top, width:list.width, searchTop:search.top, actionRight:action.right };
   });
   const before = new Map<number, Awaited<ReturnType<typeof measure>>>();
   for (const width of [320, 390, 768, 1440]) {
@@ -175,15 +173,18 @@ test("creator loading preserves the responsive frame and keeps existing rows dur
   for (const width of before.keys()) {
     await page.setViewportSize({ width, height: 900 });
     const after = await measure();
-    for (const key of Object.keys(after) as (keyof typeof after)[]) expect(Math.abs(after[key] - before.get(width)![key])).toBeLessThanOrEqual(1);
+    // Card content varies in height; the list/search frame and action column stay fixed.
+    for (const key of ["left", "top", "width", "searchTop", "actionRight"] as const) expect(Math.abs(after[key] - before.get(width)![key]), `${width}px ${key}: ${before.get(width)![key]} → ${after[key]}`).toBeLessThanOrEqual(1);
   }
-  const originalRows = await list.locator("article").count();
+  expect(await list.locator("article").count()).toBeGreaterThan(0);
   pending = new Promise<void>(resolve => { release = resolve; });
+  await market.getByRole("button", { name: "필터", exact: true }).click();
   await market.getByRole("checkbox", { name: "진행 중 제외" }).check();
+  await market.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
   await expect(list).toHaveAttribute("aria-busy", "true");
-  await expect(list.locator(".advertiser-skeleton")).toHaveCount(0);
-  await expect(list.locator("article")).toHaveCount(originalRows);
-  for (const button of await list.getByRole("button").all()) await expect(button).toBeDisabled();
+  await expect(list.locator(".advertiser-skeleton")).toHaveCount(4);
+  await expect(list.locator("article")).toHaveCount(0);
+  await expect(list.getByRole("button")).toHaveCount(0);
   release();
   await expect(list).toHaveAttribute("aria-busy", "false");
 });

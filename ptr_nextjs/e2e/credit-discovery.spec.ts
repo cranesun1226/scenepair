@@ -30,32 +30,59 @@ test("locked metrics, bulk quote and keyboard selection fit advertiser screens",
   await expect(quote).toContainText("잔액이 부족합니다");
   await expect(quote.getByRole("button", { name: "1크레딧 사용하고 해제" })).toBeDisabled();
   await quote.getByRole("button", { name: "닫기" }).click();
+  await expect(page.getByRole("button", { name: "상위 10개", exact: true })).toBeFocused();
   await expect(selection).toBeChecked();
   await page.reload();
   await expect(selection).toBeChecked();
-  await page.locator(".filter-toggle").click();
+  await expect(page.getByRole("group", { name: "협업 가능 인플루언서 목록" })).toHaveAttribute("aria-busy", "false");
+  const filter = page.getByRole("button", { name: "필터", exact: true });
+  const panel = page.locator(".chat-detail-panel");
+  await filter.click();
   await page.getByRole("button", { name: "25~34세", exact: true }).click();
   await page.locator("#discovery-target-gender").click();
   await page.getByRole("option", { name: "여성", exact: true }).click();
   await expect(row).toContainText("타깃 CPV");
+  await panel.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
   await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(row.getByRole("checkbox", { name: "QA 라이프 채널 선택" })).toBeVisible();
+    await filter.click();
+    await expect(panel).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await panel.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
+    await expect(filter).toBeFocused();
   }
   await page.locator("#discovery-ordering").click();
   await page.getByRole("option", { name: "타깃 CPV 낮은 순", exact: true }).click();
-  const targetRange = page.locator("fieldset").filter({ has: page.locator("legend", { hasText: "타깃 CPV · 원" }) });
+  await filter.click();
+  const targetRange = panel.locator("fieldset").filter({ has: page.locator("legend", { hasText: "타깃 CPV · 원" }) });
   await targetRange.getByRole("spinbutton").last().fill("9999");
-  await expect(page.getByLabel("적용한 검색 조건")).toContainText("타깃 CPV 0~9,999원");
+  await expect(panel.getByLabel("적용한 검색 조건")).toContainText("타깃 CPV 0~9,999원");
   await page.getByRole("button", { name: "25~34세", exact: true }).click();
   await page.locator("#discovery-target-gender").click();
   await page.getByRole("option", { name: "전체", exact: true }).click();
   await expect(page.locator("#discovery-ordering")).toContainText("CPV 낮은 순");
   await expect(targetRange.getByRole("spinbutton").last()).toHaveValue("");
+  await panel.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
+  await expect(filter).toBeFocused();
   await expect(page.locator(".creator-market").getByRole("alert")).toHaveCount(0);
   await expect(row).toContainText("해제 후 확인");
+  // A cached selection from a different account must not be restored.
+  await selection.check();
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("porturun.credit-selection") || "null")?.ids.length)).toBe(1);
+  await page.evaluate(() => {
+    const key = "porturun.credit-selection";
+    const saved = JSON.parse(sessionStorage.getItem(key)!);
+    sessionStorage.setItem(key, JSON.stringify({ ...saved, accountScope: "synthetic-other-account" }));
+  });
+  await page.reload();
+  await expect(selection).not.toBeChecked();
+  await selection.check();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: "ACCESS_DENIED" })));
+  await expect(selection).not.toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("porturun.credit-selection"))).toBeNull();
 });
 
 test("payment retry reuses the saved order and cancellation leaves credits unchanged", async ({ page }) => {
@@ -165,4 +192,32 @@ test("approval revoked in Admin preserves access to existing credits and disable
     await expect(operator.locator(".messagelist")).toContainText("성공적으로");
     await operator.close();
   }
+});
+
+
+test("late wallet response cannot restore protected selection after access reset", async ({ page }) => {
+  test.skip(process.env.QA_CREDIT_UI !== "1", "독립 과금 테스트 DB에서만 실행합니다.");
+  await businessLogin(page);
+  let arrived = () => {};
+  const started = new Promise<void>(resolve => { arrived = resolve; });
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let completed = () => {};
+  const finished = new Promise<void>(resolve => { completed = resolve; });
+  await page.route("**/api/business/credits/wallet/**", async route => {
+    const response = await route.fetch();
+    arrived();
+    await held;
+    try { await route.fulfill({ response }); } catch { /* The reset may already have aborted the browser request. */ }
+    finally { completed(); }
+  });
+  await page.goto(`${businessUrl}/?tab=creators`);
+  await started;
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: "ACCESS_DENIED" })));
+  release();
+  await finished;
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.getByRole("checkbox", { name: "QA 라이프 채널 선택" })).not.toBeVisible();
+  await expect(page.locator(".credit-selection-tools")).not.toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("porturun.credit-selection"))).toBeNull();
 });

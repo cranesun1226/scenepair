@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { type Channel } from "@/lib/creator-api";
-import { matchingApi, type DiscoveryTarget, type NextAction, type Offer } from "@/lib/matching-api";
+import { matchingApi, type DiscoveryTarget, type NextAction, type Offer, type Room } from "@/lib/matching-api";
 import { feeRangeLabel } from "@/lib/matching-options";
 import { timeAgo, type ChatSectionKey } from "@/lib/thread-format";
 import type { CollabRoomActions, RoomDraft } from "./collab-room";
@@ -265,6 +265,8 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
   const [error, setError] = useState("");
   const [cleared, setCleared] = useState("");
   const [contextOpen, setContextOpen] = useState(false);
+  const contextChoices = useRef<Record<string, boolean>>({});
+  function chooseContext(open: boolean) { contextChoices.current[threadId] = open; setContextOpen(open); }
   const [contextTab, setContextTab] = useState("summary");
   const [contextRequest, setContextRequest] = useState(0);
   const roomActions = useRef<CollabRoomActions>(null);
@@ -313,8 +315,16 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
     if (!threadId && mainRef.current) mainRef.current.scrollTop = overviewScroll.current;
   }, [threadId]);
 
-  // 스레드가 바뀌면 방별 UI 상태를 초기화한다.
-  useEffect(() => { setError(""); setContextOpen(false); setContextTab("summary"); }, [threadId]);
+  // 충분한 대화 폭이 있는 방의 첫 진입에서만 열고, 사용자의 접힘 선택은 유지한다.
+  const defaultPanelThread = useRef("");
+  useEffect(() => { setError(""); setContextOpen(false); setContextTab("summary"); defaultPanelThread.current = ""; }, [threadId]);
+  useEffect(() => {
+    if (!current?.offer || defaultPanelThread.current === threadId) return;
+    const node = workspaceRef.current;
+    if (!node) return;
+    defaultPanelThread.current = threadId;
+    if (node.getBoundingClientRect().width >= 960 && contextChoices.current[threadId] !== false) setContextOpen(true);
+  }, [threadId, current?.offer?.id]);
   // 존재하지 않거나 권한 없는 값이면 목록으로 돌리고 안내한다. replace 정규화라 알리지 않는다.
   useEffect(() => {
     if (!threadId || current || offerId || draftTarget || inquiryId || threadId === cleared) return;
@@ -337,7 +347,7 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
     roomActions.current?.closeDetails();
     setContextTab(tab);
     setContextRequest(previous => previous + 1);
-    setContextOpen(true);
+    chooseContext(true);
   }
   const nextAction = current ? <NextActionCard action={current.action} side={side} disabled={!!current.offer && readyThread !== current.offer.id} onOpen={() => {
         if (readyThread !== current.offer?.id) return;
@@ -358,15 +368,14 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
   const inquiryContent = draftTarget || inquiryId ? <InquiryChat key={threadId} side={side} csrf={csrf} target={draftTarget} inquiryId={inquiryId} channels={channels} onChanged={onChanged} onOpenThread={onOpenThread} draft={drafts.current[threadId]} onDraft={draft => { drafts.current[threadId] = draft; }} onBack={returnFromInquiry} /> : null;
   return <section ref={workspaceRef} className={`collaboration-workspace chat-main ph-no-capture${current ? "" : " overview-mode"}`} aria-label="채팅">
     <div ref={mainRef} className="workspace-main" onScroll={event => { if (!threadId) overviewScroll.current = event.currentTarget.scrollTop; }}>{error ? <div role="alert" className="notice">{error} <button className="inline-action" onClick={() => void Promise.all([loadDetail(), workspace.refresh(threadId)]).catch(e => setError(e.message))}>다시 불러오기</button></div> : null}{inquiryContent ? inquiryContent : offerId && (!current?.offer || detailLoading) ? <ChatRoomLoading /> : current ? <>
-      <div className="chat-main-header">
+      {current.offer ? <div className="workspace-offer-room"><CollabRoom header={<div className="chat-main-header">
         <button type="button" className="button quiet chat-overview-return" onClick={() => window.history.state?.discoveryOrigin ? window.history.back() : showOverview()} aria-label={window.history.state?.discoveryOrigin ? "탐색으로 돌아가기" : "협업 현황으로"}><ChatIcon name="back" /><span>{window.history.state?.discoveryOrigin ? "탐색으로" : "협업 현황"}</span></button>
-        {current.offer ? <OfferRoomHeader offer={current.offer} side={side} stage={current.stage} contextOpen={contextOpen} onToggleContext={() => guardNavigation(() => contextOpen ? (roomActions.current?.closeDetails(), setContextOpen(false)) : openContext())} /> : null}
+        {current.offer ? <OfferRoomHeader offer={current.offer} side={side} stage={current.stage} contextOpen={contextOpen} onToggleContext={() => guardNavigation(() => contextOpen ? (roomActions.current?.closeDetails(), chooseContext(false)) : openContext())} /> : null}
         <ChatMenu key={current.id} />
-      </div>
-      {current.offer ? <div className="workspace-offer-room"><CollabRoom onReady={setReadyThread} actionRef={roomActions} notice={nextAction} key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={changed}
+      </div>} onReady={setReadyThread} actionRef={roomActions} notice={nextAction} key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={changed}
         draft={drafts.current[current.id]} onDraft={draft => { drafts.current[current.id] = draft; }}
-        onCloseContext={() => setContextOpen(false)} onOpenContext={() => setContextOpen(true)}
-        contextPanel={contextOpen ? { title: "협업 관리", content: <>{error ? <div role="alert" className="notice">{error}</div> : null}<OfferContextPanel key={current.id} item={current} side={side} csrf={csrf} onChanged={changed} setError={setError} initialTab={contextTab} request={contextRequest} /></> } : undefined}
+        onCloseContext={() => chooseContext(false)} onOpenContext={() => chooseContext(true)}
+        contextPanel={contextOpen ? { title: "협업 관리", content: (room: Room) => <>{error ? <div role="alert" className="notice">{error}</div> : null}<OfferContextPanel key={current.id} item={current} side={side} csrf={csrf} onChanged={changed} setError={setError} initialTab={contextTab} request={contextRequest} room={room} /></> } : undefined}
         intro={current.offer.status !== "CONFIRMED" ? <section className="chat-offer-summary">
           <span className="chat-card-kind">{current.offer.source_label} · {current.offer.status_label}</span>
           <SectionHeader title={current.title} />

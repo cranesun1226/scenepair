@@ -56,7 +56,12 @@ export function Modal({ title, onClose, children, variant = "center", busy = fal
   useLayoutEffect(() => {
     if (!panel?.host) return;
     const origin = document.activeElement as HTMLElement | null;
-    const frame = requestAnimationFrame(() => panel.host?.querySelector<HTMLElement>(".panel-subview button")?.focus({ preventScroll: true }));
+    const host = panel.host;
+    const frame = requestAnimationFrame(() => {
+      const subview = host.querySelector<HTMLElement>(".panel-subview");
+      // Keep deliberate input focus if the user enters the form before the first paint.
+      if (subview && !subview.contains(document.activeElement)) subview.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    });
     return () => { cancelAnimationFrame(frame); requestAnimationFrame(() => { if (origin?.isConnected) origin.focus({ preventScroll: true }); }); };
   }, [panel?.host]);
   // Remove inert before the next paint, so restoring focus also works in Firefox.
