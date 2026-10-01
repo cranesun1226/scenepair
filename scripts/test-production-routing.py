@@ -1,0 +1,203 @@
+"""Exercise actual Bash recovery functions in conditional contexts, without Docker/DB."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+PRODUCTION = Path(__file__).with_name("production")
+FUNCTIONS = (
+    "publish_route", "write_route", "stop_slot_workers", "drain_slot_http",
+    "write_maintenance", "fail_closed_recovery", "reload_caddy", "rollback_on_error",
+)
+
+MOCKS = r'''
+DEPLOY_PROJECT=synthetic
+base=(synthetic_base)
+old_slot=blue
+new_slot=green
+old_upstream=gateway-blue
+old_route_mode=read-only
+cutover_started=1
+old_workers_stopped=1
+legacy_app_stopped=0
+synthetic_fail() {
+    [[ "$FAIL_POINT" = "$1" ]] || return 1
+    if [[ "$FAIL_ONCE" = 1 ]]; then
+        [[ ! -f "$CASE_ROOT/failed" ]] || return 1
+        touch "$CASE_ROOT/failed"
+    fi
+    return 0
+}
+synthetic_base() {
+    printf 'base %s\n' "$*" >> "$CASE_ROOT/trace"
+    if [[ "$1" = ps ]]; then
+        synthetic_fail ps && return 42
+        [[ "$CADDY_RUNNING" != 1 ]] || printf 'caddy\n'
+        return 0
+    fi
+    if [[ "$*" = *route.caddy.tmp* ]]; then
+        if [[ "$REAL_FILESYSTEM" = 1 ]]; then
+            local command="${@: -1}"
+            sh -c "${command//\/data/$CASE_ROOT}"
+            return $?
+        fi
+        cat > "$CASE_ROOT/route-request"
+        synthetic_fail route && return 42
+        cp "$CASE_ROOT/route-request" "$CASE_ROOT/published-route"
+        return 0
+    fi
+    if [[ "$*" = *advertiser-route-mode.tmp* ]]; then
+        if [[ "$REAL_FILESYSTEM" = 1 ]]; then
+            local command="${@: -1}"
+            sh -c "${command//\/data/$CASE_ROOT}"
+            return $?
+        fi
+        cat > "$CASE_ROOT/mode-request"
+        synthetic_fail mode && return 42
+        cp "$CASE_ROOT/mode-request" "$CASE_ROOT/published-mode"
+        return 0
+    fi
+    if [[ "$*" = *'caddy validate'* ]]; then
+        synthetic_fail validate && return 42
+        return 0
+    fi
+    if [[ "$*" = *'caddy reload'* ]]; then
+        synthetic_fail reload && return 42
+        return 0
+    fi
+    return 1
+}
+docker() {
+    printf 'docker %s\n' "$*" >> "$CASE_ROOT/trace"
+    if [[ "$1" = exec ]]; then printf '/synthetic-admin\n'; return 0; fi
+    if [[ "$1" = container && "$2" = inspect ]]; then return 0; fi
+    if [[ "$1" = inspect ]]; then printf 'healthy\n'; return 0; fi
+    if [[ "$1" = stop ]]; then synthetic_fail stop && return 42; return 0; fi
+    if [[ "$1" = start ]]; then return 0; fi
+    return 1
+}
+purpose_protected() { return 1; }
+require_purpose_protected() { return 0; }
+restore_old_workers() { printf 'restore_old_workers\n' >> "$CASE_ROOT/trace"; }
+'''
+
+
+def actual_functions():
+    source = PRODUCTION.read_text()
+    return "\n\n".join(
+        re.search(rf"^{name}\(\) \{{\n.*?(?=^[a-z_]+\(\) \{{|\Z)", source, re.M | re.S).group(0)
+        for name in FUNCTIONS
+    )
+
+
+class RecoveryRoutingTests(unittest.TestCase):
+    def run_case(self, command, failure="none", once=False, running=True, filesystem=None):
+        with tempfile.TemporaryDirectory() as work:
+            env = dict(os.environ, CASE_ROOT=work, FAIL_POINT=failure,
+                       FAIL_ONCE=str(int(once)), CADDY_RUNNING=str(int(running)),
+                       REAL_FILESYSTEM=str(int(filesystem is not None)))
+            if filesystem and filesystem.endswith(".move"):
+                binary = Path(work) / "bin"
+                binary.mkdir()
+                mv = binary / "mv"
+                mv.write_text('#!/bin/sh\ncase "$2" in */"$FAIL_MV_DEST") exit 42;; esac\nexec /bin/mv "$@"\n')
+                mv.chmod(0o700)
+                env.update(PATH=str(binary) + os.pathsep + env["PATH"], FAIL_MV_DEST=filesystem[:-5])
+            elif filesystem:
+                (Path(work) / filesystem).mkdir()
+            script = "set -euo pipefail\n" + actual_functions() + "\n" + MOCKS + "\n" + command
+            result = subprocess.run(["bash", "-c", script], env=env, text=True,
+                                    capture_output=True, timeout=10)
+            files = {p.name: p.read_text() for p in Path(work).iterdir() if p.is_file()}
+            return result, files
+
+    def test_actual_temp_file_creation_failure_cannot_report_route_success(self):
+        for running in (True, False):
+            for target in ("route.caddy.tmp", "advertiser-route-mode.tmp",
+                           "route.caddy.move", "advertiser-route-mode.move"):
+                with self.subTest(running=running, target=target):
+                    result, files = self.run_case(
+                        "if write_route gateway-blue read-only; then exit 99; fi",
+                        running=running, filesystem=target,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("advertiser-route-mode", files)
+                    if target.endswith(".tmp"):
+                        self.assertTrue(result.stderr)
+
+    def test_route_and_mode_failures_propagate_inside_if_running_and_stopped(self):
+        for running in (True, False):
+            for point in ("route", "mode", "ps"):
+                with self.subTest(running=running, point=point):
+                    result, files = self.run_case(
+                        "if write_route gateway-blue read-only; then exit 99; fi", point,
+                        running=running,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("published-mode", files)
+                    if point == "route":
+                        self.assertNotIn("mode-request", files)
+                    self.assertNotIn("caddy reload", files.get("trace", ""))
+
+    def test_route_success_has_matching_mode(self):
+        for running in (True, False):
+            result, files = self.run_case("write_route gateway-blue read-only", running=running)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(files["published-mode"], "read-only\n")
+            self.assertIn("@recovery_api_read", files["published-route"])
+
+    def test_maintenance_failures_propagate_in_condition(self):
+        for point in ("route", "mode", "ps", "validate", "reload"):
+            with self.subTest(point=point):
+                result, files = self.run_case("if write_maintenance; then exit 99; fi", point)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if point == "validate":
+                    self.assertNotIn("caddy reload", files["trace"])
+                if point in ("route", "mode", "ps"):
+                    self.assertNotIn("caddy validate", files["trace"])
+
+    def test_reload_validation_failure_does_not_reload(self):
+        result, files = self.run_case("if reload_caddy; then exit 99; fi", "validate")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("caddy reload", files["trace"])
+
+    def test_recovery_transient_route_and_mode_failure_installs_maintenance_without_restart(self):
+        for point in ("route", "mode", "validate", "reload", "ps"):
+            with self.subTest(point=point):
+                result, files = self.run_case("set +e; (exit 7); rollback_on_error", point, once=True)
+                self.assertEqual(result.returncode, 7, result.stderr)
+                self.assertEqual(files["published-mode"], "maintenance\n")
+                self.assertIn('respond "서비스 업데이트 중입니다.', files["published-route"])
+                self.assertNotIn("docker start ", files["trace"])
+                self.assertNotIn("restore_old_workers", files["trace"])
+                for slot in ("blue", "green"):
+                    for worker in ("youtube-worker", "matching-worker", "advertiser-collector"):
+                        self.assertIn(f"docker stop synthetic-{slot}-{worker}-1", files["trace"])
+
+    def test_persistent_route_mode_and_reload_errors_stop_ingress_and_backends(self):
+        for point in ("route", "mode", "validate", "reload", "ps"):
+            with self.subTest(point=point):
+                result, files = self.run_case("set +e; (exit 7); rollback_on_error", point)
+                self.assertEqual(result.returncode, 7, result.stderr)
+                self.assertIn("docker stop synthetic-caddy-1", files["trace"])
+                for slot in ("blue", "green"):
+                    self.assertIn(f"docker stop synthetic-{slot}-django-1", files["trace"])
+                self.assertNotIn("docker start ", files["trace"])
+                self.assertNotIn("restore_old_workers", files["trace"])
+
+    def test_worker_stop_failure_attempts_all_workers(self):
+        result, files = self.run_case("if stop_slot_workers blue; then exit 99; fi", "stop")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for worker in ("youtube-worker", "matching-worker", "advertiser-collector"):
+            self.assertIn(f"docker stop synthetic-blue-{worker}-1", files["trace"])
+
+    def test_failed_backend_stop_does_not_restart_it(self):
+        result, files = self.run_case("if drain_slot_http blue; then exit 99; fi", "stop")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("docker start ", files["trace"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

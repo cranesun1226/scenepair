@@ -18,6 +18,22 @@ for host in ("localhost", "influencer.localhost", "advertiser.localhost"):
     for method, path, status in (
         ("GET", "/", 200), ("GET", "/api/health/", 200),
         ("HEAD", "/api/health/", 200),
+        ("GET", "/api/legal/", 200),
+        ("GET", "/api/auth/kakao/callback/?state=synthetic&code=synthetic", 503),
+        ("GET", "/api/auth/google/callback/?state=synthetic&code=synthetic", 503),
+        ("GET", "/api/auth/kakao/unlink/?user_id=1", 503),
+        ("GET", "/api/webhooks/kakao/unlink/?user_id=1", 503),
+        ("GET", "/api/business/auth/kakao/callback/", 503),
+        ("GET", "/api/business/auth/verify-email/?uid=synthetic&token=synthetic", 503),
+        ("HEAD", "/api/auth/google/callback/", 503),
+        ("OPTIONS", "/api/auth/kakao/unlink/", 503),
+        ("GET", "/api/auth/%6bakao/callback/", 503),
+        ("GET", "//api/auth/google/callback/", 503),
+        ("GET", "/api/health/../auth/kakao/callback/", 503),
+        ("GET", "/api/business/credits/wallet/", 503),
+        ("GET", "/api/business/creator-channels/", 503),
+        ("GET", "/api/matching/inquiries/", 503),
+        ("GET", "/api/future-state-changing-read/", 503),
         ("GET", "/vhxnfjsqnwkehlwk!/login/", 503),
         ("GET", "/vhxnfjsqnwkehlwk!/advertiser_research/brandsuggestion/discover/", 503),
         ("GET", "/%76hxnfjsqnwkehlwk%21/login/", 503),
@@ -38,6 +54,8 @@ for host in ("localhost", "influencer.localhost", "advertiser.localhost"):
             response = exc
         with response:
             assert response.code == status, (host, method, path, response.code)
+            if status == 503 and method == "GET" and path.startswith("/api/") and "/../" not in path:
+                assert "이 API는 잠시 중지됩니다." in response.read().decode(), (host, path)
     request = urllib.request.Request(
         f"https://localhost:{port}/", headers={"Host": f"{host}:{port}", "Upgrade": "websocket"},
     )
@@ -47,4 +65,4 @@ for host in ("localhost", "influencer.localhost", "advertiser.localhost"):
         assert exc.code == 503
     else:
         raise AssertionError("복구 경로에서 protocol upgrade가 허용됨")
-print("읽기 전용 HTTPS 복구 통과: 세 호스트 공개 GET/HEAD 유지, Admin/내부/쓰기/upgrade 503")
+print("제한 HTTPS 복구 통과: 세 호스트 페이지/health/법적 문서 GET 유지, 변이·미허용 API GET/HEAD/OPTIONS·Admin/내부/쓰기/upgrade 503")
