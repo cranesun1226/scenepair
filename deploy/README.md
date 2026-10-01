@@ -302,7 +302,7 @@ PR144의 검토 묶음 기능은 포함하지 않으며, 나중에 통합할 때
 새 이미지의 사전 검사, 실제 슬롯의 경로 전환/검증, 일반 rollback, worker 복원에서 검사한다.
 표식은 검토된 구현 계약이다. 관문을 제거/약화한 릴리스에서 같은 표식을 유지하면 안 된다.
 
-기존 78b0b8dd에는 이 관문이 없다. 운영자의 첫 전환 복구 제한 승인이 없는 기본 deploy는
+현재 운영 fa848e7과 이전 78b0b8dd에는 이 관문이 없다. 운영자의 첫 전환 복구 제한 승인이 없는 기본 deploy는
 기존 비보호 슬롯을 발견하면 build·전환·worker 중지 전에 거부한다. 첫 관문 배포에 한해
 `scripts/production deploy transition --bootstrap-read-only`를 사용한다. 이 옵션 선택은
 단기 기능 제한과 실패 시 읽기 전용 복구를 승인하는 운영 결정이며 실제 사용 전 별도 확인한다.
@@ -315,11 +315,11 @@ Caddy에서 Admin/내부 경로·GET/HEAD/OPTIONS 외 요청·protocol upgrade�
 복구 backend/경로 검증이 실패하면 점검 503을 유지한다. 이전 경로가 이미 읽기 전용/점검
 상태였다면 코드 표식이 있어도 전환 실패 때 HTTP 쓰기/worker를 재개하지 않는다. 약관·승인·기존 자료를 수정하지 않는다.
 
-첫 배포 성공만으로 보호된 rollback 준비 완료가 아니다. 이전 슬롯이 78b0b8dd이면 일반
+첫 배포 성공만으로 보호된 rollback 준비 완료가 아니다. 이전 슬롯에 관문이 없으면 일반
 rollback은 계속 거부한다. 관문 릴리스를 한 번 더 `deploy transition`하여 두 슬롯을 준비하고
 `scripts/production purpose-baseline`에서 두 backend/worker 이미지 전체 SHA·스키마 호환과
-목적별 표식·gateway 건강 상태·protected 경로를 확인한다. 이 관문만 포함한 병합 main을
-baseline으로 확보한 뒤 별도 PR147의 UI 릴리스를 전환하면 서로 다른 보호 SHA로 복귀할 수 있다.
+목적별 표식·gateway 건강 상태·protected 경로를 확인한다. 현재 PR147을 포함한 운영 main에 이 관문을 통합한 병합 main을
+baseline으로 확보한 뒤 후속 릴리스를 전환하면 서로 다른 보호 SHA로 복귀할 수 있다.
 실제 main 병합/릴리스 순서와 보호 baseline SHA는 부모의 출시 결정 사항이다.
 
 가용성 복구에 관문 없는 이전 슬롯이 필요하면 `scripts/production rollback --read-only`를
@@ -329,7 +329,7 @@ HTTP 쓰기/운영 센터가 중지된다. 신규 연락·로그인 POST·결제
 복귀 후 관문 릴리스를 전진 배포하여 기능을 복원한다. 상태 파일은 `/data/advertiser-route-mode`의
 `protected`, `read-only`, `maintenance`이며 지원 판단은 실제 코드 표식으로 다시 검사한다.
 
-스모크는 실제 Git 78b0b8dd backend/worker image(원본 파일 지문 확인)에서 enabled/PPL 2는
+스모크는 실제 Git fa848e7 backend/worker image(원본 파일 지문 확인)에서 enabled/PPL 2는
 통과하고 purpose 표식은 없는 상태를 만든다. 일반 rollback/무옵션 첫 deploy 거부, 명시적
 읽기 전용 HTTPS 복구, 첫 cutover 후 실제 TLS 검사 실패와 worker 미재개, 보호 baseline 확보를
 검사한다. 읽기 전용 복구 중 실패의 원래 보호 worker 복원과, 보호 코드의 기존 읽기 전용

@@ -197,9 +197,9 @@ for service in youtube-worker matching-worker advertiser-collector; do
     ! docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-blue-$service-1"
     docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-green-$service-1"
 done
-# 실제 guard 없는 78b0b8dd backend/worker image로 첫 전환과 실패 복구를 검사한다.
+# 현재 guard 없는 fa848e7 backend/worker image로 첫 전환과 실패 복구를 검사한다.
 # 프론트/gateway와 합성 데이터는 유지한다. 옛 backend를 새 태그로 위장하지 않는다.
-old_sha=78b0b8dd954192da51d68f2e54962a0551109977
+old_sha=fa848e7118ee6f23d952b1552d6650f87effddc6
 mkdir -p "$mount_workspace/old-source"
 git archive "$old_sha" ptr_django | tar -x -C "$mount_workspace/old-source"
 docker build --target production -t "porturun-django:$old_sha" "$mount_workspace/old-source/ptr_django"
