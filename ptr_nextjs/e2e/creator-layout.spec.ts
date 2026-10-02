@@ -49,7 +49,7 @@ test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화�
     const settings = await geometry(page, ".settings-groups > .section-header");
 
     await page.goto(`${creatorUrl}/?tab=workspace`);
-    if (width < 640) await page.getByRole("button", { name: /^진행 전/ }).click();
+    if (await page.locator(".chat-overview-mobile-stages").isVisible()) await page.getByRole("tab", { name: /^진행 전/ }).click();
     await page.locator(".chat-overview-card-main:visible").filter({ hasText: "QA 조건 협의 · 양측 승인" }).click();
     await expect(page.locator(".chat-main-header")).toBeVisible();
     await expect(page.locator(".room-composer")).toBeVisible();

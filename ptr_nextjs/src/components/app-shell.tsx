@@ -80,7 +80,7 @@ function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTri
       <button ref={navigation ? undefined : firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" disabled={chrome.busy} onClick={() => guardNavigation(chrome.onLogout)}>로그아웃</button>
     </div></AnchoredPopover> : null}
     <button ref={accountButtonRef} type="button" className="console-account-trigger" disabled={chrome.ready === false} aria-haspopup="menu" aria-expanded={menuOpen} onClick={event => { onMenuTriggerDetail(event.detail); onMenuOpenChange(!menuOpen); }}>
-      <IdentityAvatar className="console-identity-avatar" src={chrome.avatarUrl} name={identity} company={chrome.role === "business"} />
+      <IdentityAvatar variant="compact" className="console-identity-avatar" src={chrome.avatarUrl} name={identity} company={chrome.role === "business"} />
       <span className="console-user-name">{identity}<small>{detail}</small></span>
       <svg className="console-account-chevron" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 5-5 5 5" /></svg>
     </button>

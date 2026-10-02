@@ -143,8 +143,9 @@
 .advertiser-discovery .discovery-identity { display: contents; }
 .advertiser-discovery .discovery-identity:hover strong { text-decoration: none; }
 .advertiser-discovery .discovery-avatar { grid-column: 1; grid-row: 1 / span 2; align-self: start; width: 56px; height: 56px; flex-basis: 56px; font-size: var(--text-lg); border-radius: var(--radius-lg); }
-.identity-avatar-fallback { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.identity-avatar-fallback small { font-size: 10px; font-weight: 400; color: var(--muted); }
+.identity-avatar-fallback { display: flex; flex-direction: column; align-items: center; justify-content: center; max-width: 100%; padding-block: 2px; gap: clamp(1px, calc(var(--avatar-size) * .04), 2px); font-size: clamp(11px, calc(var(--avatar-size) * .3), 14px); line-height: 1.1; }
+.identity-avatar-fallback small { max-width: 100%; white-space: nowrap; font-size: clamp(6px, calc(var(--avatar-size) * .21), 10px); line-height: 1.1; font-weight: 400; color: var(--muted); }
+.identity-avatar--compact .identity-avatar-fallback { font-size: clamp(11px, calc(var(--avatar-size) * .4), 12px); gap: 1px; }
 .advertiser-discovery .discovery-name, .advertiser-products { grid-column: 2; }
 .advertiser-discovery .discovery-name strong { font-size: var(--text-lg); }
 .advertiser-products { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

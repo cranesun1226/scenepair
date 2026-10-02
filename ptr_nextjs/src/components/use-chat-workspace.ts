@@ -163,7 +163,8 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
   useEffect(() => {
     if (!csrf) return;
     return startWorkspaceRefresh(async signal => {
-      if (active) await Promise.all((Object.keys(filters.current) as WorkspaceMode[]).flatMap(mode => [load(mode, undefined, false, signal), ...(mode === "sidebar" && state.current.sidebar.groups.history ? [load(mode, "history", false, signal)] : [])]));
+      const modes = (Object.keys(filters.current) as WorkspaceMode[]).filter(mode => active || mode === "sidebar");
+      if (modes.length) await Promise.all(modes.flatMap(mode => [load(mode, undefined, false, signal), ...(mode === "sidebar" && state.current.sidebar.groups.history ? [load(mode, "history", false, signal)] : [])]));
       else await matchingApi(`${prefix}/workspace/?counts_only=1`, undefined, undefined, signal);
     });
   }, [active, csrf, prefix, load]);

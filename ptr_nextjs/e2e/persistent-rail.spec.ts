@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { businessLogin, creatorLogin, creatorUrl, openChat } from "./qa";
 
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: "wait" }); });
+
 async function bounds(page: Page) {
   return page.evaluate(() => {
     const rect = (selector: string) => {

@@ -266,13 +266,13 @@ for (const role of ["business", "creator"] as const) {
       });
     });
     await page.goto(`${origin}/?tab=${role === "business" ? "creators" : "market"}`);
-    await expect(page.locator(".discovery-list")).toHaveAttribute("aria-busy", "true");
+    await expect(page.locator(".discovery-list[role=group]:visible")).toHaveAttribute("aria-busy", "true");
     release();
     const retry = page.getByRole("button", { name: "다시 불러오기", exact: true });
     await expect(retry).toBeVisible();
     fail = false;
     await retry.tap();
-    await expect(page.locator(".discovery-list")).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator(".discovery-list[role=group]:visible")).toHaveAttribute("aria-busy", "false");
     await expect(retry).toHaveCount(0);
     await expect(page.locator(".discovery .empty-state")).toBeVisible();
     if (role === "creator") return;

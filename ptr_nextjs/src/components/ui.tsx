@@ -65,7 +65,15 @@ export function Modal({ title, onClose, children, variant = "center", busy = fal
     });
     return () => { cancelAnimationFrame(frame); requestAnimationFrame(() => {
       const target = focusTarget.current?.() || origin;
-      if (target?.isConnected && !target.closest("[inert]") && !document.querySelector('dialog:modal[aria-label="저장하지 않은 변경사항"]')) target.focus({ preventScroll: true });
+      const restore = () => {
+        if (target?.isConnected && !target.closest("[inert]") && !document.querySelector('dialog:modal[aria-label="저장하지 않은 변경사항"]')) target.focus({ preventScroll: true });
+      };
+      restore();
+      // WebKit can finish native nested-dialog focus restoration after this frame.
+      // Only correct a return to the parent itself; keep deliberate control focus.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body || document.activeElement === target?.closest("dialog")) restore();
+      });
     }); };
   }, [panel?.host]);
   // Remove inert before the next paint, so restoring focus also works in Firefox.
@@ -166,7 +174,7 @@ export function Select({ id, label, hideLabel = false, inlineLabel, value, optio
       <DisclosureCaret className="select-caret" />
     </button>
     {open ? <AnchoredPopover anchor={root} onDismiss={() => setOpen(false)}><ul className="select-list" role="listbox" aria-labelledby={labelledBy} id={listId} tabIndex={-1}>
-      {options.map((option, index) => <li key={option.value} id={`${listId}-${index}`} role="option" aria-selected={option.value === value} className={`select-option${index === active ? " active" : ""}${option.value === value ? " selected" : ""}`} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}>
+      {options.map((option, index) => <li key={option.value} id={`${listId}-${index}`} role="option" aria-selected={option.value === value} className={`select-option${index === active ? " active" : ""}${option.value === value ? " selected" : ""}`} onPointerMove={event => { if (event.pointerType === "mouse") setActive(index); }} onClick={() => choose(option)}>
         <span>{option.label}</span>{option.hint ? <small>{option.hint}</small> : null}
       </li>)}
     </ul></AnchoredPopover> : null}

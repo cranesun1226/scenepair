@@ -12,7 +12,7 @@ const CollabRoom = dynamic(() => import("./collab-room").then(m => m.CollabRoom)
 import type { RoomItem } from "@/lib/chat-summary";
 import { useWorkspaceView, type ChatWorkspace, type WorkspaceGroup } from "./use-chat-workspace";
 export { useChatWorkspace } from "./use-chat-workspace";
-import { EmptyState, SectionHeader } from "./ui";
+import { SectionHeader } from "./ui";
 import { IdentityAvatar } from "./identity-avatar";
 import { guardNavigation } from "./use-unsaved-changes";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
@@ -39,7 +39,7 @@ function NextActionCard({ action, side, onOpen, disabled }: { action: NextAction
 function RoomRow({ item, selected, pinned, onOpen, onTogglePin }: { item: RoomItem; selected: boolean; pinned: boolean; onOpen: (item: RoomItem) => void; onTogglePin: (id: string) => void }) {
   return <div className={`workspace-room-row${selected ? " selected" : ""}`}>
     <button type="button" className="workspace-room-item" data-thread-id={item.id} aria-current={selected || undefined} aria-label={`${item.subtitle} · ${item.title} 대화 열기`} onClick={() => onOpen(item)}>
-      <IdentityAvatar src={item.image} name={item.title} company={item.company} /><span className="workspace-room-copy">
+      <IdentityAvatar variant="compact" src={item.image} name={item.title} company={item.company} /><span className="workspace-room-copy">
         <strong className="workspace-room-title">{item.subtitle}</strong>
         <span className="workspace-room-partner"><span>{item.title}</span><time dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span>
         <small className="workspace-room-preview">{item.lastText}</small>
@@ -166,7 +166,7 @@ const OVERVIEW_PAGE_SIZE = 10;
 function OverviewCard({ item, pinned, onOpen, onTogglePin }: { item: RoomItem; pinned: boolean; onOpen: (id: string) => void; onTogglePin: (id: string) => void }) {
   return <div className="chat-overview-card">
     <button type="button" className="chat-overview-card-main" onClick={() => onOpen(item.id)} aria-label={`${item.subtitle} · ${item.title} 대화 열기`}>
-      <span className="chat-overview-card-top"><IdentityAvatar src={item.image} name={item.title} company={item.company} /><strong>{item.subtitle}</strong></span>
+      <span className="chat-overview-card-top"><IdentityAvatar variant="compact" src={item.image} name={item.title} company={item.company} /><strong>{item.subtitle}</strong></span>
       <span className="chat-overview-card-partner"><span>{item.title}{item.offer?.source === "CREATOR_PITCHED" ? " · 역제안" : ""}</span><time className="chat-overview-card-time" dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span>
       <span className="chat-overview-card-meta"><span className="chat-overview-stage">{item.section === "history" ? item.result || "종료" : SECTION_TITLES[item.section]}</span>{item.dDayLabel ? <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>{item.dDayLabel}</span> : null}{item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>읽지 않음 {item.unread > 99 ? "99+" : item.unread}</b> : null}</span>
       {item.mine && item.action.label ? <span className="chat-overview-action">내 할 일 · {item.action.label}</span> : <span className="chat-overview-preview">{item.lastText === item.stage ? "대화 내용을 확인해 주세요" : item.lastText}</span>}
@@ -175,7 +175,7 @@ function OverviewCard({ item, pinned, onOpen, onTogglePin }: { item: RoomItem; p
   </div>;
 }
 
-function ChatOverview({ workspace, hidden, onOpenThread, onNew, onProfile, onDiscover, onMarket, side }: { workspace: ChatWorkspace; hidden: boolean; onOpenThread: (id: string) => void; onNew?: () => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void; side: Side }) {
+function ChatOverview({ workspace, hidden, onOpenThread, onDiscover, onMarket, side }: { workspace: ChatWorkspace; hidden: boolean; onOpenThread: (id: string) => void; onNew?: () => void; onProfile: () => void; onDiscover?: () => void; onMarket?: () => void; side: Side }) {
   const { pinnedIds, pinError, togglePin } = workspace;
   const interactive = useInteractive();
   const [query, setQuery] = workspace.overviewControls.query;
@@ -194,9 +194,9 @@ function ChatOverview({ workspace, hidden, onOpenThread, onNew, onProfile, onDis
     initialSectionChosen.current = true;
     setMobileSection(current => view.counts[current] ? current : BOARD_SECTIONS.find(key => view.counts[key]) || current);
   }, [query, mineOnly, unreadOnly, view.loading, view.ready, view.counts]);
-  const filtered = Object.values(sections).flat();
   const total = Object.values(view.counts).reduce((sum, count) => sum + count, 0);
-  const emptyActions = side === "business" ? <>{onDiscover ? <button className="button primary" onClick={onDiscover}>인플루언서 탐색하기</button> : null}{onNew ? <button className="button quiet" onClick={onNew}>광고주 정보</button> : null}</> : <>{onMarket ? <button className="button primary" onClick={onMarket}>광고주 탐색하기</button> : null}<button className="button quiet" onClick={onProfile}>협업 조건 등록하기</button></>;
+  const filteredEmpty = !total && !!(query.trim() || mineOnly || unreadOnly);
+  const discover = side === "business" ? onDiscover : onMarket;
   function more(key: ChatSectionKey) { if (limits[key] >= sections[key].length) void workspace.load("overview", key, true).catch(() => {}); setLimits(previous => ({ ...previous, [key]: previous[key] + OVERVIEW_PAGE_SIZE })); }
   return <section className="chat-overview" aria-label="협업 현황" hidden={hidden}>
     <SectionHeader title="협업 현황" />
@@ -206,9 +206,12 @@ function ChatOverview({ workspace, hidden, onOpenThread, onNew, onProfile, onDis
     {view.ready && view.loading ? <span className="sr-only" role="status">협업 현황을 새로 불러오고 있습니다…</span> : null}
     {pinError ? <p role="alert" className="workspace-list-error">{pinError}</p> : null}
     {view.error ? <p role="alert">{view.error} <button className="inline-action" onClick={() => void workspace.load("overview").catch(() => {})}>다시 불러오기</button></p> : null}
-    {!view.ready && !view.error ? <ChatBoardLoading selected={BOARD_SECTIONS.indexOf(mobileSection)} /> : !view.ready ? null : !total ? <div className="chat-overview-empty"><EmptyState title={query.trim() || mineOnly || unreadOnly ? "조건에 맞는 대화가 없어요" : "아직 시작된 대화가 없어요"} description={query.trim() || mineOnly || unreadOnly ? "검색어와 필터를 바꿔 다시 확인해 주세요." : side === "business" ? "인플루언서에게 제안하면 여기서 현황을 볼 수 있습니다." : "광고주에게 역제안하거나 제안을 받으면 여기서 현황을 볼 수 있습니다."} actions={emptyActions} /></div> : <>
+    {!view.ready && !view.error ? <ChatBoardLoading selected={BOARD_SECTIONS.indexOf(mobileSection)} /> : !view.ready ? null : <>
       <div className="chat-overview-mobile-stages" role="tablist" aria-label="대화 단계">{BOARD_SECTIONS.map(key => <button type="button" role="tab" key={key} id={`board-stage-${key}`} aria-controls={`board-section-${key}`} tabIndex={mobileSection === key ? 0 : -1} aria-selected={mobileSection === key} onClick={() => setMobileSection(key)} onKeyDown={event => { if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return; event.preventDefault(); const index = BOARD_SECTIONS.indexOf(key); const next = event.key === "Home" ? 0 : event.key === "End" ? BOARD_SECTIONS.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + BOARD_SECTIONS.length) % BOARD_SECTIONS.length; setMobileSection(BOARD_SECTIONS[next]); document.getElementById(`board-stage-${BOARD_SECTIONS[next]}`)?.focus(); }}>{SECTION_TITLES[key]} <span>{view.counts[key] || 0}</span></button>)}</div>
-      <div className="chat-overview-board" aria-busy={view.loading}>{BOARD_SECTIONS.map(key => <section key={key} id={`board-section-${key}`} className={`chat-overview-column${mobileSection === key ? " mobile-selected" : ""}`} aria-label={SECTION_TITLES[key]}><h2>{SECTION_TITLES[key]} <span>{view.counts[key] || 0}</span></h2><div className="chat-overview-column-body">{sections[key].length ? sections[key].slice(0, limits[key]).map(item => <OverviewCard key={item.id} item={item} pinned={pinnedSet.has(item.id)} onOpen={onOpenThread} onTogglePin={togglePin} />) : <p className="chat-overview-no-results">{filtered.length ? "이 단계의 대화가 없습니다." : "표시할 대화가 없습니다."}</p>}</div>{(sections[key].length > limits[key] || view.groups[key]?.next_cursor) ? <button type="button" className="chat-overview-more" onClick={() => more(key)}>더 보기 ({Math.max(0, (view.counts[key] || 0) - Math.min(limits[key], sections[key].length))}개 남음)</button> : null}</section>)}</div>
+      <div className="chat-overview-board" aria-busy={view.loading}>{BOARD_SECTIONS.map(key => <section key={key} id={`board-section-${key}`} className={`chat-overview-column${mobileSection === key ? " mobile-selected" : ""}`} aria-label={SECTION_TITLES[key]}><h2>{SECTION_TITLES[key]} <span>{view.counts[key] || 0}</span></h2><div className="chat-overview-column-body">{sections[key].length ? sections[key].slice(0, limits[key]).map(item => <OverviewCard key={item.id} item={item} pinned={pinnedSet.has(item.id)} onOpen={onOpenThread} onTogglePin={togglePin} />) : <p className="chat-overview-no-results">이 단계의 대화가 없습니다.</p>}</div>{(sections[key].length > limits[key] || view.groups[key]?.next_cursor) ? <button type="button" className="chat-overview-more" onClick={() => more(key)}>더 보기 ({Math.max(0, (view.counts[key] || 0) - Math.min(limits[key], sections[key].length))}개 남음)</button> : null}</section>)}</div>
+      {!total ? <div className="chat-overview-empty">
+        {filteredEmpty ? <><p role="status">조건에 맞는 대화가 없어요.</p><button className="button quiet" onClick={() => { setQuery(""); setMineOnly(false); setUnreadOnly(false); }}>검색·필터 초기화</button></> : <><p>탐색에서 협업할 상대를 찾아 대화를 시작해 보세요.</p>{discover ? <button className="button primary" onClick={discover}>{side === "business" ? "인플루언서 탐색하기" : "광고주 탐색하기"}</button> : null}</>}
+      </div> : null}
     </>}
   </section>;
 }
