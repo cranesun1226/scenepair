@@ -201,7 +201,7 @@ for (const role of ["business", "creator"] as const) {
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
     const origin = role === "business" ? businessUrl : creatorUrl;
     async function menu() {
-      await expect(page.locator(".chat-overview-card").first()).toBeVisible();
+      await expect(page.locator(".chat-overview-card:visible").first()).toBeVisible();
       await page.getByRole("button", { name: "메뉴 열기", exact: true }).tap();
       for (const fold of await page.locator('.workspace-fold-toggle[aria-expanded="false"]').all()) await fold.tap();
     }

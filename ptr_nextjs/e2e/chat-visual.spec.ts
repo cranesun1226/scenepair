@@ -46,7 +46,7 @@ test("협업 현황·대화·입력 오류·상세의 시각 기준", async ({ p
     return route.fulfill({ json: { offer: offers.find(offer => offer.id === id) } });
   });
   await page.reload();
-  await expect(page.locator(".chat-overview-card").first()).toBeVisible();
+  await expect(page.locator(".chat-overview-card:visible").first()).toBeVisible();
   await expect(page).toHaveScreenshot("collaboration-overview.png", { animations: "disabled", maxDiffPixelRatio: .002 });
   const card = page.locator(".chat-overview-card:visible").first();
   await page.keyboard.press("Tab");
