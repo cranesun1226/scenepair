@@ -58,6 +58,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [attachmentError, setAttachmentError] = useState("");
   const [error, setError] = useState("");
   const [sendError, setSendError] = useState(draft?.pending ? "전송 결과를 확인하지 못했습니다. 같은 메시지를 다시 보내 확인해 주세요." : "");
   const [form, setForm] = useState("");
@@ -294,7 +295,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
         const next = { ...previous, messages, last_id: Math.max(previous.last_id, result.message.id) };
         nearBottomRef.current = true; roomRef.current = next; setRoom(next);
       }
-      setText(""); setFiles([]); setPending(null);
+      setText(""); setFiles([]); setPending(null); setAttachmentError("");
       draftRef.current?.({ text: "", files: [], pending: null });
       void changedRef.current?.(`offer:${offer.id}`).catch(() => {});
     } catch (e) {
@@ -306,15 +307,15 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
   }
   async function uploadFile(upload: File) {
     if (!upload || files.length >= 5 || uploading || pending) return;
-    if (upload.size > 10 * 1024 * 1024) { setError("10MB 이하의 파일을 첨부해 주세요."); return; }
-    setUploading(true); setError("");
+    if (upload.size > 10 * 1024 * 1024) { setAttachmentError("10MB 이하의 파일을 첨부해 주세요."); return; }
+    setUploading(true); setAttachmentError("");
     try {
       const data = new FormData(); data.append("file", upload);
       const result = await matchingApi<{ file: RoomFile }>(endpoint + "files/", csrf, data);
       const nextDraft = { ...currentDraft.current, files: [...currentDraft.current.files, result.file] };
       currentDraft.current = nextDraft; draftRef.current?.(nextDraft);
       setFiles(previous => [...previous, result.file]);
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setAttachmentError((e as Error).message); }
     finally { setUploading(false); }
   }
   async function loadOlder() {
@@ -366,7 +367,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
       </div>
       {hasNew ? <button type="button" className="chat-new-message" onClick={() => { nearBottomRef.current = true; scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }); setHasNew(false); }}><ChatIcon name="down" />새 메시지</button> : null}
       <ChatComposer text={text} onTextChange={setText} onSend={() => void send()} open={room.open} blocked={blocked} reason={room.send_block_reason}
-        sending={sending} pending={!!pending} uploading={uploading} error={sendError} onClearError={() => setSendError("")}
+        sending={sending} pending={!!pending} uploading={uploading} attachmentError={attachmentError} error={sendError} onClearError={() => setSendError("")}
         files={files} onAttach={file => void uploadFile(file)} onRemove={id => setFiles(previous => previous.filter(file => file.id !== id))} />
     </div>
     {form || contextPanel ? <ChatDetailPanel returnFocus={form ? detailOrigin.current : undefined} open={!!form || contextOpen} busy={busy} title="협업 관리" formKey={`${offer.id}:${form}:${target ?? ""}`} onClose={() => { if (!busy) { setForm(""); setError(""); onCloseContext?.(); } }}>
