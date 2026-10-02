@@ -64,6 +64,7 @@ test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한�
   await expect(page).not.toHaveURL(/thread=/);
 
   await page.goto(`${businessUrl}/?tab=workspace&chatView=list`);
+  await expect(overviewSearch).toBeVisible();
   await expect(overview.locator(".chat-overview-board")).toBeVisible();
   await expect(page).not.toHaveURL(/chatView=/);
 });

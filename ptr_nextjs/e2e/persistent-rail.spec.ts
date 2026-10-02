@@ -107,6 +107,7 @@ test("협업방은 중앙 대화와 셸 우측 조건·일정을 기본 표시�
     writeFileSync(`../output/playwright/rail-chat-${width}-bounds.json`, JSON.stringify(b, null, 2));
     await page.screenshot({ path: `../output/playwright/rail-chat-${width}.png` });
   }
+  await page.getByRole("textbox", { name: "메시지 입력", exact: true }).focus();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(panel).not.toBeVisible();
   await page.screenshot({ path: "../output/playwright/rail-chat-390-default.png" });
@@ -150,10 +151,8 @@ for (const role of ["business", "creator"] as const) {
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
     let release!: () => void;
     const ready = new Promise<void>(resolve => { release = resolve; });
-    let held = false;
-    await page.route(/\/offers\/[^/]+\/room\/$/, async route => {
-      if (route.request().method() !== "GET" || held) return route.continue();
-      held = true;
+    await page.route(/\/offers\/[^/]+\/room\/(?:\?.*)?$/, async route => {
+      if (route.request().method() !== "GET") return route.continue();
       const response = await route.fetch();
       await ready;
       await route.fulfill({ response });

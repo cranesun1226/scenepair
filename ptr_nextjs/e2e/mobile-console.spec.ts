@@ -246,7 +246,7 @@ for (const role of ["business", "creator"] as const) {
     await page.setViewportSize(phones[0]);
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
     const origin = role === "business" ? businessUrl : creatorUrl;
-    const endpoint = role === "business" ? "/api/business/creators/" : "/api/matching/advertisers/";
+    const endpoint = role === "business" ? "/api/business/creator-channels/" : "/api/matching/advertisers/";
     let fail = true;
     let release: () => void = () => {};
     const gate = new Promise<void>(resolve => { release = resolve; });

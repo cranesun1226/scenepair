@@ -82,7 +82,7 @@ test("mobile creator discovery stays on the advertiser list", async ({ page }) =
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
   await expect(row).toBeVisible();
   await expect(row.getByRole("link", { name: "공식 사이트" })).toBeVisible();
-  await expect(row).toContainText("QA 제품 사용기");
+  await expect(row.getByRole("link", { name: "최근 PPL 영상" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 
 });

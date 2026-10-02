@@ -58,7 +58,11 @@ for (const side of ["creator", "business"] as const) {
       }
       const inputs = page.locator(".fee-range input");
       const min = await inputs.nth(0).boundingBox(), max = await inputs.nth(1).boundingBox();
-      expect(Math.abs(min!.y - max!.y)).toBeLessThanOrEqual(1);
+      if (width <= 920) expect(Math.abs(min!.y - max!.y)).toBeLessThanOrEqual(1);
+      else {
+        expect(Math.abs(min!.x - max!.x)).toBeLessThanOrEqual(1);
+        expect(max!.y).toBeGreaterThanOrEqual(min!.y + min!.height);
+      }
       expect(min!.height).toBeGreaterThanOrEqual(44);
       await expect(page.getByRole("checkbox", { name: "직접 입력" })).toHaveCount(0);
       if (width === 320) {
@@ -128,7 +132,7 @@ test("자동 수집 완료 때만 분석 내용을 갱신하고 현재 화면을
   await page.route("**/api/channels/*/dashboard/**", async route => { dashboards++; await route.continue(); });
   await page.route("**/api/channels/*/videos/**", async route => { videos++; await route.continue(); });
   await page.goto(`${creatorUrl}/?tab=channel&sub=overview`);
-  await expect(page.locator(".metric-grid")).toBeVisible();
+  await expect(page.locator(".metric-grid").first()).toBeVisible();
   await expect.poll(() => statuses).toBeGreaterThan(0);
   const initial = dashboards, initialVideos = videos;
   const stableStatuses = statuses;
@@ -139,6 +143,6 @@ test("자동 수집 완료 때만 분석 내용을 갱신하고 현재 화면을
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => dashboards).toBe(initial + 1);
   expect(videos).toBe(initialVideos);
-  await expect(page.locator(".metric-grid")).toBeVisible();
+  await expect(page.locator(".metric-grid").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /새로고침/ })).toHaveCount(0);
 });
