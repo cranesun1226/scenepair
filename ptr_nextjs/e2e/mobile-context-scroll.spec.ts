@@ -17,9 +17,22 @@ for (const role of ["creator", "business"] as const) {
       await page.evaluate(() => scrollTo(0, 80));
       await expect.poll(() => page.evaluate(() => scrollY)).toBe(80);
       const trigger = page.locator(".context-panel-trigger");
-      await trigger.tap();
+      if (width === 390) await trigger.press("Enter");
+      else await trigger.tap();
       const panel = page.getByRole("dialog", { name: "탐색 조건", exact: true });
       await expect(panel).toBeVisible();
+      const heading = panel.getByRole("heading", { name: "탐색 조건", exact: true });
+      await expect(heading.locator("button")).toHaveCount(0);
+      await expect(heading).toHaveCSS("box-shadow", "none");
+      if (role === "creator") {
+        const row = (await panel.locator(".advertiser-contact-filter").boundingBox())!;
+        const helper = (await panel.locator(".discovery-filter-body > .small-muted").boundingBox())!;
+        const reset = (await panel.getByRole("button", { name: "검색 조건 초기화", exact: true }).boundingBox())!;
+        expect(Math.abs(row.x - helper.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(row.x - reset.x)).toBeLessThanOrEqual(1);
+        expect(helper.y - row.y - row.height).toBeLessThanOrEqual(24);
+        expect(reset.y - helper.y - helper.height).toBeLessThanOrEqual(24);
+      }
       const body = panel.locator(".chat-tool-body");
       // A long sheet must scroll internally while the discovery page keeps its position.
       await body.evaluate(node => {
@@ -70,6 +83,9 @@ for (const role of ["creator", "business"] as const) {
     await trigger.tap();
     const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
     await expect(panel.getByRole("button", { name: "월 달력", exact: true })).toBeVisible();
+    const heading = panel.getByRole("heading", { name: "협업 관리", exact: true });
+    await expect(heading.locator("button")).toHaveCount(0);
+    await expect(heading).toHaveCSS("box-shadow", "none");
     for (const height of [360, 620, 844]) {
       await page.setViewportSize({ width: 390, height });
       await expect.poll(() => panel.evaluate(node => getComputedStyle(node).position)).toBe("fixed");

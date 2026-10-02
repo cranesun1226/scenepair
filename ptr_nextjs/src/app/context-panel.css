@@ -106,3 +106,8 @@
 }
 
 .console-context-rail .discovery-filter-body > .consent { align-self: stretch; justify-content: flex-start; }
+
+/* 모바일 시트의 필터는 본문 시작선에 맞추고 짧은 안내를 한 그룹으로 읽게 한다. */
+.chat-detail-panel--modal .discovery-filter-body { align-items: stretch; gap: 12px; }
+.chat-detail-panel--modal .discovery-filter-body > .small-muted { margin: 0; }
+.chat-detail-panel--modal .discovery-filter-body > .button { margin-top: 4px; }
