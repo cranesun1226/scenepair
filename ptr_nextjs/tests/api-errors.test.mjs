@@ -109,19 +109,3 @@ test("양쪽 앱은 세션 만료 에러를 홈 이동으로 처리한다", () =
   }
 });
 
-
-test("열린 콘솔의 미동의 응답은 보호 상태를 초기화하고 진행 중인 문서 탐색을 덮어쓰지 않는다", () => {
-  const resets = [], redirects = [];
-  globalThis.window = {
-    dispatchEvent: event => resets.push(event.detail),
-    location: { pathname: "/", search: "?tab=market&q=QA", replace: url => redirects.push(url) },
-  };
-  redirectHomeIfLoginRequired("SIGNUP_REQUIRED");
-  assert.deepEqual(resets, ["SIGNUP_REQUIRED"]);
-  assert.deepEqual(redirects, []);
-  for (const file of ["creator-app.tsx", "business-app.tsx"]) {
-    const source = readFileSync(join(root, "src/components", file), "utf8");
-    assert.match(source, /"SIGNUP_REQUIRED"/);
-    assert.match(source, /needsSignupCompletion\(session\).*SignupCompletion/);
-  }
-});

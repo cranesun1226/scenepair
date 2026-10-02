@@ -452,3 +452,30 @@ for (const role of ["creator", "business"] as const) {
     }
   });
 }
+
+test("creator: 동의 재확인 실패는 이전 콘솔을 숨기고 실제 문서 조회를 재시도한다", async ({ page }, info) => {
+  await creatorLogin(page);
+  const session = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
+  const terms = session.legal_state.documents.terms;
+  const endpoint = `${creatorUrl}/api/account/legal-acceptances/`;
+  const headers = { "X-CSRFToken": session.csrf_token };
+  const sessionEndpoint = `${creatorUrl}/api/auth/me/`;
+  await page.route(sessionEndpoint, route => route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } }));
+  expect((await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: false } } } })).ok()).toBeTruthy();
+  try {
+    await expect(page.getByRole("heading", { name: "가입 확인 마무리" })).toBeVisible({ timeout: 35000 });
+    await expect(page.getByRole("button", { name: "다시 확인하기", exact: true })).toBeVisible();
+    await expect(page.locator(".chat-panel,.console-sidebar")).toHaveCount(0);
+    await expect(page.locator(".legal-required-form")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("creator-consent-recheck-failure.png"), fullPage: true });
+    await page.unroute(sessionEndpoint);
+    await page.getByRole("button", { name: "다시 확인하기", exact: true }).click();
+    const form = page.locator(".legal-required-form");
+    await expect(form.getByRole("checkbox")).toHaveCount(1);
+    await expect(form.getByRole("checkbox")).not.toBeChecked();
+    await expect(page.locator(".chat-panel,.console-sidebar")).toHaveCount(0);
+  } finally {
+    await page.unroute(sessionEndpoint);
+    await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: true } } } });
+  }
+});
