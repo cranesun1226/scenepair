@@ -28,7 +28,7 @@ export function BusinessLogoEditor({ business, csrf, onChanged }: { business: Bu
   return <div className="business-logo-editor" aria-label="기업 로고">
     <DiscoveryAvatar company name={business.name} src={business.logo_url} />
     <input ref={input} className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" tabIndex={-1} aria-label="기업 로고 파일" onChange={event => { const file = event.target.files?.[0]; if (file) void update(file); }} />
-    <label><input type="checkbox" checked={authority} disabled={busy} onChange={event => setAuthority(event.target.checked)} /> 기업 로고를 표시할 권한이 있습니다.</label>
+    <label className="consent"><input className="check" type="checkbox" checked={authority} disabled={busy} onChange={event => setAuthority(event.target.checked)} /><span>기업 로고를 표시할 권한이 있습니다.</span></label>
     <button className="button quiet" type="button" disabled={busy || !authority} onClick={() => input.current?.click()}>{busy ? "처리 중…" : business.logo_url ? "로고 변경" : "로고 등록"}</button>
     <p>사용 권한이 있는 기업 로고 필수 · PNG, JPEG, WebP · 최대 2MB · 삭제 대신 교체</p>
     {error ? <p className="notice" role="alert">{error}</p> : null}
