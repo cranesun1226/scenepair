@@ -61,6 +61,7 @@ test("협업방은 중앙 대화와 셸 우측 조건·일정을 기본 표시�
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
   const panel = page.locator(".chat-detail-panel");
   await expect(panel.getByRole("button", { name: "월 달력", exact: true })).not.toBeVisible();
+  await page.screenshot({ path: "../output/playwright/rail-chat-1440-default.png" });
   await panel.locator("summary").filter({ hasText: /^일정$/ }).click();
   await expect(panel.getByRole("button", { name: "월 달력", exact: true })).toBeVisible();
   for (const width of [1440, 1280]) {
