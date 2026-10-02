@@ -60,6 +60,14 @@ SNS 확인 이메일의 **Confirm subscription**을 계정 소유자가 눌러�
 
 확인 메일이 없으면 SNS 구독의 이메일 주소와 `PendingConfirmation` 여부부터 확인하고, 스팸·휴지통을 포함해 `AWS Notification - Subscription Confirmation`을 검색한다. 같은 구독의 확인 메일을 재요청한 API 성공은 수신 완료를 뜻하지 않는다. 실제 구독 확인과 테스트 메일 수신 전에는 알림 설치 완료로 기록하지 않는다. 구독 미확인 상태에서는 백업과 상태 점검이 실행되어도 이메일 경보가 전달되지 않는다.
 
+### 금융 상태 경보
+
+워커 완료 시각이 정상이어도 개별 승인·환불이 지연될 수 있다. host는 활성 Django 슬롯에서 읽기 전용 `billing_health_check`를 10초 제한으로 실행하고, `billing-health-v1`의 고정된 음수가 아닌 정수 건수만 `status/host.json`의 `billing_health`로 전달한다. 사용자·주문 식별자, 금액, 결제 키, 오류 원문은 포함하지 않는다. 시간 기준과 제외 상태는 [과금 운영](commerce.md#광고주-크레딧의-확장테스트운영-전환)을 따른다.
+
+검토 필요, 승인 지연, 자동/수동 환불 지연, 예정된 재조회 지연, 웹훅 처리 지연은 각각 `billing_review_required`, `billing_confirmation_delayed`, `billing_refund_delayed`, `billing_manual_refund_delayed`, `billing_reconciliation_delayed`, `billing_webhook_delayed`로 구분한다. 조회 실패·시간 초과·누락·잘못된 버전/형식은 0건으로 바꾸지 않고 `billing_status_missing`으로 알린다. 기존 5분 모니터의 연속 두 표본 확인·복구 알림·12시간 재알림과 기존 SNS 수신자를 사용하며, 금융 상태를 자동 변경하거나 제공자 요청·재발송을 하지 않는다. 이는 운영자가 확인할 경보이며 새로운 출시 차단 조건은 아니다. 과금 OFF이고 확인할 금융 기록도 없으면 모든 건수가 0으로 유지된다. 남은 승인·환불은 과금을 중지했더라도 감시한다.
+
+처음 적용할 때는 명령이 포함된 앱 릴리스, host 운영 도구, Lambda 순서로 갱신한다. Lambda를 먼저 갱신하면 구형 host의 누락된 `billing_health`가 경보가 된다. host 갱신 후 명령의 정상 JSON과 heartbeat 필드를 확인하고 Lambda를 갱신한다. 앱을 해당 명령이 없는 구버전으로 rollback하면 상태 조회 불가 경보가 유지되므로 원결제·환불을 사람이 확인한다. 격리 환경의 합성 지연·잘못된 집계·조회 실패·복구 테스트를 사용하며, 운영 결제를 만들거나 환불을 지연시켜 시험하지 않는다.
+
 ## 호스트 장애 복구와 서버 축소
 
 복구 운영자는 S3 객체 읽기와 해당 KMS 키 복호화 권한을 가진 임시 자격 증명으로 암호화 백업을 내려받는다. SHA-256을 성공 상태 및 객체 메타데이터와 비교한다. 설치된 `deploy/ops`의 별도 Python 환경에서 다음 명령을 실행한다. 출력 폴더는 새 경로여야 한다.

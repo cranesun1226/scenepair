@@ -46,6 +46,22 @@ def fresh(value, name, now, maximum):
     return type(stamp) in (int, float) and math.isfinite(stamp) and stamp > 0 and 0 <= now - stamp <= maximum
 
 
+def billing_issues(value):
+    groups = {
+        "billing_review_required": ("review_wallets", "review_orders", "review_refunds"),
+        "billing_confirmation_delayed": ("old_confirming_orders",),
+        "billing_refund_delayed": ("old_pending_refunds",),
+        "billing_manual_refund_delayed": ("old_manual_refunds",),
+        "billing_reconciliation_delayed": ("overdue_order_checks", "overdue_refund_checks"),
+        "billing_webhook_delayed": ("old_webhooks",),
+    }
+    if not isinstance(value, dict) or value.get("policy") != "billing-health-v1" or not all(
+            type(value.get(key)) is int and value[key] >= 0
+            for keys in groups.values() for key in keys):
+        return ["billing_status_missing"]
+    return [code for code, keys in groups.items() if any(value[key] for key in keys)]
+
+
 def issues(host, backup, results, now):
     found = []
     for index, good in enumerate(results):
@@ -75,6 +91,7 @@ def issues(host, backup, results, now):
                 found.append("admin_security_alerts_unconfigured")
         if security.get("failed_alerts", 0) or security.get("overdue_alerts", 0):
             found.append("admin_security_alert_delivery_failed")
+        found.extend(billing_issues(host.get("billing_health")))
         if host.get("memory_available_pct", 0) < 10:
             found.append("memory_low")
         if host.get("disk_free_pct", 0) < 15:
