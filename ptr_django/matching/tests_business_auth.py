@@ -59,6 +59,7 @@ class BusinessAuthTests(TestCase):
 
     def test_signup_missing_logo_or_declaration_is_atomic(self):
         from compliance.test_factories import legal_payload
+
         from .models import BusinessLogo, OperationLog
         from .tests_required_logos import image_upload
         data = {"legal_acceptances": legal_payload(), "email": EMAIL,

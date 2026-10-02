@@ -1,9 +1,9 @@
 """Commit-time logo boundaries; no real brands, assets or production writes."""
 import io
 import json
-from unittest import skipUnless
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from unittest import skipUnless
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
