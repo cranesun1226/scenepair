@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { businessLogin } from "./qa";
 import fixture from "./fixtures/chat-visual.json";
+import { chatSectionKey, offerStage } from "../src/lib/thread-format";
+import type { Offer, ThreadSummary } from "../src/lib/matching-api";
 
 test.use({ timezoneId: "Asia/Seoul", locale: "ko-KR" });
 
@@ -20,6 +22,29 @@ test("협업 현황·대화·입력 오류·상세의 시각 기준", async ({ p
   await page.route("**/api/business/offers/", route => route.fulfill({ json: { offers: fixture.offers } }));
   await page.route("**/api/business/inquiries/", route => route.fulfill({ json: { inquiries: [] } }));
   await page.route("**/api/business/chat-pins/**", route => route.fulfill({ json: { pins: [] } }));
+  // 목록과 개별 조회도 고정해 다른 테스트의 로컬 DB 변경이 시각 기준에 섞이지 않게 한다.
+  const offers = fixture.offers as unknown as Offer[];
+  const rows: ThreadSummary[] = offers.map(offer => {
+    const section = chatSectionKey(offer, new Date("2026-09-26T01:00:00Z").getTime());
+    const result = section !== "history" ? "" : offer.status === "CONFIRMED" ? offer.room?.progress === "SETTLED" ? "완료" : "중단" : (({ DECLINED: "거절", WITHDRAWN: "제안 종료", EXPIRED: "응답 기한 만료" } as Record<string, string>)[offer.status] || "제안 종료");
+    const stage = offerStage(offer.status);
+    return { id: `offer:${offer.id}`, kind: "offer", section, title: offer.channel_title, subtitle: offer.collaboration.product_name, image: offer.channel_thumbnail || null, company: false, status: offer.status, stage: result || (offer.status === "CONFIRMED" ? offer.room?.progress_label || "진행 중" : stage?.label || offer.status_label), stage_tone: section === "history" ? "neutral" : stage?.tone || "neutral", result, mine: section !== "history" && offer.next_action.actor === "business", due_at: section === "history" ? null : offer.next_action.due_at, last_text: offer.room?.last_text || "", last_at: offer.room?.last_at || offer.updated_at, unread: offer.room?.unread || 0, next_action: offer.next_action, pinned: false };
+  });
+  await page.route("**/api/business/workspace/**", route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has("thread")) return route.fulfill({ json: { items: rows.filter(row => row.id === params.get("thread")) } });
+    const q = params.get("q") || "";
+    const filtered = rows.filter(row => [row.title, row.subtitle, row.stage, row.next_action.label].join(" ").includes(q) && (!params.has("mine") || row.mine) && (!params.has("unread") || row.unread));
+    const counts = { pinned: 0, before: 0, active: 0, history: 0 };
+    for (const row of filtered) counts[row.section]++;
+    const keys = params.has("group") ? [params.get("group")!] : params.get("view") === "sidebar" ? ["pinned", "active", "before"] : ["before", "active", "history"];
+    const groups = Object.fromEntries(keys.map(key => [key, { items: filtered.filter(row => row.section === key), count: counts[key as keyof typeof counts], next_cursor: null }]));
+    return route.fulfill({ json: { groups, counts, unread: filtered.reduce((sum, row) => sum + row.unread, 0) } });
+  });
+  await page.route(/\/api\/business\/offers\/[^/]+\/(?:\?.*)?$/, route => {
+    const id = new URL(route.request().url()).pathname.split("/").filter(Boolean).at(-1);
+    return route.fulfill({ json: { offer: offers.find(offer => offer.id === id) } });
+  });
   await page.reload();
   await expect(page.locator(".chat-overview-card").first()).toBeVisible();
   await expect(page).toHaveScreenshot("collaboration-overview.png", { animations: "disabled", maxDiffPixelRatio: .002 });
