@@ -22,6 +22,8 @@ from accounts.services import invalidate_sessions
 from creators import google
 from creators.models import Channel, CreatorProfile, OAuthGrant, Video
 
+from compliance.test_factories import member
+
 from . import rooms
 from .models import (
     BusinessAccount,
@@ -54,7 +56,9 @@ class RoomTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="room-business-test")
         self.creator_user = get_user_model().objects.create_user(username="room-creator-test")
+        member(self.creator_user)
         self.other = get_user_model().objects.create_user(username="room-other-test")
+        member(self.other)
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
             name="검증광고주",
@@ -813,6 +817,7 @@ class RoomEventTests(TransactionTestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="sse-business-test")
         self.creator_user = get_user_model().objects.create_user(username="sse-creator-test")
+        member(self.creator_user)
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
             name="검증광고주",

@@ -23,6 +23,8 @@ from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER
 from config.admin_test_utils import force_admin_login
 from creators.models import CreatorProfile
 
+from compliance.test_factories import member
+
 from .directory_services import transition_entries
 from .logo_candidates import transition_logo_candidates
 from .models import (
@@ -47,6 +49,7 @@ class CompanyDirectoryTests(TestCase):
         self.viewer = User.objects.create_user(username="directory-viewer", is_staff=True)
         self.viewer.groups.add(Group.objects.get(name=OPERATIONS_VIEWER))
         creator = User.objects.create_user(username="directory-creator")
+        member(creator)
         CreatorProfile.objects.create(user=creator, consented_at=timezone.now())
         self.channel = make_channel(creator, "directory-test-channel", "테스트 채널")
         self.creator = Client(HTTP_HOST="localhost:3100")

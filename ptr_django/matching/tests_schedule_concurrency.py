@@ -15,6 +15,8 @@ from django.utils import timezone
 
 from creators.models import Channel, CreatorProfile
 
+from compliance.test_factories import member
+
 from . import views
 from .models import BusinessAccount, MatchOffer, Message, SchedulePlan
 from .test_factories import advertiser_for
@@ -32,6 +34,7 @@ class ScheduleFixture:
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="schedule-business")
         self.creator_user = get_user_model().objects.create_user(username="schedule-creator")
+        member(self.creator_user)
         self.business = BusinessAccount.objects.create(
             user=self.brand_user, name="격리 일정 기업", website="https://schedule.example.test",
             representative="격리 담당자", status="REVIEW_APPROVED",

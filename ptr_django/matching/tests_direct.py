@@ -14,6 +14,8 @@ from django.utils import timezone
 
 from creators.models import Channel, CreatorProfile
 
+from compliance.test_factories import member
+
 from .admin import ReportAdmin, SchedulePlanAdminForm
 from .models import (
     Block,
@@ -35,6 +37,7 @@ class DirectSafetyTests(TestCase):
         self.brand_user = get_user_model().objects.create_user(username="direct-business-test")
         self.creator_user = get_user_model().objects.create_user(username="direct-creator-test")
         self.other = get_user_model().objects.create_user(username="direct-other-test")
+        member(self.other)
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
             name="검증광고주",
@@ -80,7 +83,6 @@ class DirectSafetyTests(TestCase):
         self.brand.cookies["porturun_business_session"] = self.brand.cookies[
             "porturun_influencer_session"
         ].value
-        from compliance.test_factories import member
         member(self.creator_user)
         self.creator.force_login(self.creator_user)
         self.stranger.force_login(self.other)
@@ -243,7 +245,6 @@ class DirectNegotiationTests(TestCase):
         self.brand.cookies["porturun_business_session"] = self.brand.cookies[
             "porturun_influencer_session"
         ].value
-        from compliance.test_factories import member
         member(self.creator_user)
         self.creator.force_login(self.creator_user)
 
@@ -590,7 +591,6 @@ class DirectTrustTests(TestCase):
         self.brand.cookies["porturun_business_session"] = self.brand.cookies[
             "porturun_influencer_session"
         ].value
-        from compliance.test_factories import member
         member(self.creator_user)
         self.creator.force_login(self.creator_user)
 

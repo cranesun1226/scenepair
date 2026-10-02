@@ -10,6 +10,8 @@ from django.utils import timezone
 
 from creators.models import CreatorProfile
 
+from compliance.test_factories import member
+
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffer, Message
 from .services import business_reputation, creator_reputation
 from .test_factories import advertiser_for
@@ -25,6 +27,7 @@ class ListQueryBudgetTests(TestCase):
         User = get_user_model()
         self.buser = User.objects.create_user(username="list-business")
         self.cuser = User.objects.create_user(username="list-creator")
+        member(self.cuser)
         self.business = make_business(self.buser, "목록 광고주")
         self.entry = advertiser_for(self.business)
         CreatorProfile.objects.create(user=self.cuser, consented_at=timezone.now())

@@ -9,6 +9,8 @@ from django.utils import timezone
 
 from creators.models import Channel, CreatorProfile
 
+from compliance.test_factories import member
+
 from .models import BusinessAccount, ChatPin, MatchOffer, Message
 from .test_factories import advertiser_for
 from .views import _room_updates
@@ -20,7 +22,9 @@ class ChatPinTests(TestCase):
         user_model = get_user_model()
         self.business_user = user_model.objects.create_user(username="pin-business")
         self.creator_user = user_model.objects.create_user(username="pin-creator")
+        member(self.creator_user)
         self.other_user = user_model.objects.create_user(username="pin-other")
+        member(self.other_user)
         self.business = BusinessAccount.objects.create(
             user=self.business_user, name="고정 광고주", status="REVIEW_APPROVED"
         )

@@ -22,6 +22,8 @@ from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER
 from config.admin_test_utils import force_admin_login
 from creators.models import CreatorProfile
 
+from compliance.test_factories import member
+
 from .directory_admin import DirectoryEntryForm, LogoCandidateForm
 from .logo_candidates import transition_logo_candidates
 from .logos import normalize_logo
@@ -51,6 +53,7 @@ class LogoCandidateTests(TestCase):
         self.changelist = reverse("admin:matching_companylogocandidate_changelist")
         self.apply_url = reverse("admin:matching_companylogocandidate_apply_confirm")
         creator = User.objects.create_user(username="logo-review-creator")
+        member(creator)
         CreatorProfile.objects.create(user=creator, consented_at=timezone.now())
         make_channel(creator, "logo-review-channel", "로고 검수 채널")
         self.creator = Client(HTTP_HOST="localhost:3100")

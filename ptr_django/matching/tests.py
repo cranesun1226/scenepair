@@ -14,6 +14,8 @@ from django.utils import timezone
 from config import analytics
 from creators.models import Channel, CreatorProfile, MetricSnapshot
 
+from compliance.test_factories import member
+
 from .admin import OfferAdminForm
 from .models import (
     BusinessAccount,
@@ -61,6 +63,7 @@ class MatchingTests(TestCase):
         self.brand_user = get_user_model().objects.create_user(username="matching-business-test")
         self.creator_user = get_user_model().objects.create_user(username="matching-creator-test")
         self.other = get_user_model().objects.create_user(username="matching-other-test")
+        member(self.other)
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
             name="검증광고주",
@@ -112,7 +115,6 @@ class MatchingTests(TestCase):
         self.brand.cookies["porturun_business_session"] = self.brand.cookies[
             "porturun_influencer_session"
         ].value
-        from compliance.test_factories import member
         member(self.creator_user)
         self.creator.force_login(self.creator_user)
 

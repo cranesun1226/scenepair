@@ -11,6 +11,8 @@ from django.utils import timezone
 from accounts.services import unlink_cleanup, withdraw_user
 from creators.models import Channel, CreatorProfile
 
+from compliance.test_factories import member
+
 from .models import Block, BusinessAccount, CollaborationPrice, CollaborationProfile
 from .test_factories import advertiser_for
 
@@ -20,6 +22,7 @@ class DirectoryPolicyTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.creator_user = User.objects.create_user(username="directory-policy-creator")
+        member(self.creator_user)
         self.business_user = User.objects.create_user(username="directory-policy-business")
         CreatorProfile.objects.create(user=self.creator_user, consented_at=timezone.now())
         self.channel = Channel.objects.create(

@@ -9,6 +9,8 @@ from django.utils import timezone
 
 from creators.models import CreatorProfile, MetricSnapshot
 
+from compliance.test_factories import member
+
 from .audience import CONSENT_VERSION, replace_audience_slices, target_cpv
 from .models import ChannelAudienceSlice, CollaborationPrice, CollaborationProfile, MatchOffer
 from .test_factories import advertiser_for
@@ -21,6 +23,7 @@ class AudienceDiscoveryTests(TestCase):
         user_model = get_user_model()
         advertiser = user_model.objects.create_user(username="audience-advertiser")
         creator = user_model.objects.create_user(username="audience-creator")
+        member(creator)
         self.account = make_business(advertiser, "시청자 테스트 광고주")
         CreatorProfile.objects.create(user=creator, consented_at=timezone.now())
         self.channel = make_channel(
