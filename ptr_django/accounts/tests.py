@@ -223,7 +223,7 @@ class AccountTests(TestCase):
         browser = Client(HTTP_HOST="localhost:3100")
         response = browser.post("/api/auth/kakao/start/")
         state = parse_qs(urlsplit(response.url).query)["state"][0]
-        self.assert_login_stamp(self.finish(browser, state))
+        self.assert_login_stamp(self.finish(browser, state), "/signup/complete?next=%2F")
         self.assertFalse(LegalAcceptance.objects.filter(user=user).exists())
 
     def test_existing_login_rejects_legal_acceptance_from_other_attempt(self):

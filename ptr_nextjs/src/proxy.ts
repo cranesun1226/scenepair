@@ -17,7 +17,7 @@ const SURFACE_URLS: Record<Surface, string> = {
   advertiser: process.env.ADVERTISER_SITE_URL || "http://localhost:3200",
 };
 
-export const config = { matcher: ["/", "/connect"] };
+export const config = { matcher: ["/", "/connect", "/signup/complete"] };
 
 /**
  * 역할 진입점의 첫 화면을 SSR로 완성하기 위해 세션을 미리 조회한다.

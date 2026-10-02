@@ -98,6 +98,8 @@ def sanitize_next(value):
     value = value.strip()
     if not value or len(value) > 500:
         return ""
+    if "\\" in value or re.search(r"%(?:5c|0a|0d)", value, re.IGNORECASE):
+        return ""
     if not re.fullmatch(r"/(?!/)[^\r\n]*", value):
         return ""
     parts = urlsplit(value)
@@ -133,7 +135,7 @@ def account_api(auth=True):
         def wrapped(request, *args, **kwargs):
             if not surface(request):
                 return JsonResponse({"error": "WRONG_SURFACE"}, status=404)
-            if auth and (not request.user.is_authenticated or not request.user.is_active):
+            if auth and not has_surface_role(request.user, surface(request)):
                 return JsonResponse({"error": "LOGIN_REQUIRED"}, status=401)
             try:
                 response = view(request, *args, **kwargs)
@@ -308,7 +310,8 @@ def callback(request):
             {"method": "kakao"},
             distinct_id=distinct_id,
         )
-        return stamped(side, "set", target)
+        from .signup import member_destination
+        return stamped(side, "set", member_destination(user, target))
     except IntegrityError:
         return bounce(side, "CONNECTION_CONFLICT")
     except kakao.ProviderError as exc:

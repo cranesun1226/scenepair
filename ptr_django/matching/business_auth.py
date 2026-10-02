@@ -20,6 +20,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.models import KakaoIdentity
+from accounts.signup import member_destination
 from accounts.views import bounce, stamp_url, stamped
 from config.analytics import capture_event, identify_current
 from config.surfaces import host_matches_surface
@@ -247,7 +248,7 @@ def business_verify_email(request):
         ):
             login(request, user)
             request.session.pop(PENDING_KEY, None)
-            return stamped("business", "set")
+            return stamped("business", "set", member_destination(user))
     return bounce("business", "EMAIL_VERIFIED")
 
 
@@ -262,7 +263,7 @@ def business_enrollment_continue(request):
         return error("INVALID_REQUEST", 409)
     login(request, business.user)
     request.session.pop(PENDING_KEY, None)
-    return JsonResponse({"stamp_url": stamp_url("business", "set")})
+    return JsonResponse({"stamp_url": stamp_url("business", "set", member_destination(business.user))})
 
 
 @surface_api("business", authenticated=False)
@@ -393,7 +394,7 @@ def business_login(request):
         distinct_id=identify_current(user),
         role="business",
     )
-    return JsonResponse({"ok": True, "stamp_url": stamp_url("business", "set")})
+    return JsonResponse({"ok": True, "stamp_url": stamp_url("business", "set", member_destination(user))})
 
 
 @surface_api("business", authenticated=False)

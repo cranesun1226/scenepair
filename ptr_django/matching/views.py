@@ -140,6 +140,7 @@ def surface_api(side, authenticated=True, cache_control="private, no-store"):
             model = BusinessAccount if side == "business" else CreatorProfile
             if authenticated and (
                 not request.user.is_authenticated
+                or not request.user.is_active
                 or not model.objects.filter(user=request.user).exists()
             ):
                 return error("LOGIN_REQUIRED", 401)
@@ -257,7 +258,7 @@ def business_me(request):
 
     business = (
         BusinessAccount.objects.filter(user=request.user).first()
-        if request.user.is_authenticated
+        if request.user.is_authenticated and request.user.is_active
         else None
     )
     preference = ContactPreference.objects.filter(user=request.user).first() if business else None

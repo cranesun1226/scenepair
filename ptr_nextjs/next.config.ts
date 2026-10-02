@@ -45,6 +45,10 @@ const config: NextConfig = {
         source: "/connect",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
+      {
+        source: "/signup/:path*",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }],
+      },
       // 재설정 토큰이 주소에 실리므로 저장하지 않는다.
       {
         source: "/payments/:path*",

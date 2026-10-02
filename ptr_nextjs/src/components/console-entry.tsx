@@ -4,6 +4,8 @@ import { createContext, useContext, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import type { BusinessSession } from "@/lib/matching-api";
 import type { CreatorSession } from "@/lib/creator-api";
+import { needsSignupCompletion } from "@/lib/signup-routing";
+import { SignupRedirect } from "./signup-completion";
 import { CONSOLE_DEFAULT_TAB, consoleAllowedKeys, type ConsoleRole } from "@/lib/console-nav";
 import { AppShell, SessionLoading } from "./app-shell";
 import { ChatSidebarLoading, ConsolePanelLoading } from "./console-loading";
@@ -21,6 +23,7 @@ function ConsoleStartupLoading({ role, tab, sub, userName, identityName, mainHom
 
 export function BusinessConsole(props: { initialSession?: BusinessSession; initialTab?: string; notice?: string; mainHomeUrl: string }) {
   const session = props.initialSession;
+  if (needsSignupCompletion(session)) return <SignupRedirect />;
   const fallback = session?.user && session.business?.verified && !session.business.needs_onboarding
     ? <ConsoleStartupLoading role="business" tab={props.initialTab} userName={session.user.name} identityName={session.business.name} mainHomeUrl={props.mainHomeUrl} />
     : <SessionLoading label="광고주 콘솔을 불러오고 있습니다…" />;
@@ -29,6 +32,7 @@ export function BusinessConsole(props: { initialSession?: BusinessSession; initi
 
 export function CreatorConsole(props: { initialSession?: CreatorSession; initialTab?: string; initialChannelTab?: string; notice?: string; mainHomeUrl: string; connecting?: boolean }) {
   const session = props.initialSession;
+  if (needsSignupCompletion(session)) return <SignupRedirect />;
   const fallback = session?.user && session.verified && session.matching_onboarded && session.matching_setup && !props.connecting
     ? <ConsoleStartupLoading role="creator" tab={props.initialTab} sub={props.initialChannelTab} userName={session.user.name} mainHomeUrl={props.mainHomeUrl} />
     : <SessionLoading label="인플루언서 콘솔을 불러오고 있습니다…" />;
