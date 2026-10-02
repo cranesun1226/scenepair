@@ -13,6 +13,37 @@ async function bounds(page: Page) {
   });
 }
 
+test("새 탐색·새로고침의 기본 레일은 포커스를 가져오지 않고 모바일 진입을 유지한다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=market`);
+  const panel = page.locator(".chat-detail-panel");
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(page.locator(".advertiser-row").first()).toBeVisible();
+    await expect(panel).toBeVisible();
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest(".chat-detail-panel"))).toBe(false);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel).toHaveAttribute("aria-modal", "true");
+  await expect(panel).not.toHaveAttribute("open", "");
+  const trigger = page.getByRole("button", { name: "필터", exact: true });
+  await trigger.click();
+  await expect(panel).toBeVisible();
+  await expect.poll(() => panel.evaluate(node => node.matches(":modal"))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await expect(panel).not.toHaveAttribute("open", "");
+  // 사용자가 레일에 둔 포커스는 축소 후에도 같은 입력에서 이어진다.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(panel).toHaveAttribute("aria-modal", "false");
+  const checkbox = panel.getByRole("checkbox", { name: "진행 중 제외", exact: true });
+  await checkbox.focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => panel.evaluate(node => node.matches(":modal"))).toBe(true);
+  await expect(checkbox).toBeFocused();
+});
+
 for (const role of ["business", "creator"] as const) {
   test(`${role}: 앱 셸 좌우 고정 레일·기본 필터·모바일 복귀`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });

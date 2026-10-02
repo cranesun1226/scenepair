@@ -189,7 +189,7 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
         (
             "공개 기업 정보",
             {
-                "description": "새 기업은 초안으로 저장됩니다. 공개 중인 기업은 저장 즉시 수정 내용이 반영됩니다. 사이트와 광고 근거는 공개에 필수입니다.",
+                "description": "새 기업은 초안으로 저장됩니다. 공개 중인 기업은 저장 즉시 수정 내용이 반영됩니다. 공식 자료 인계 기업은 승인 내용·근거·로고가 바뀌면 초안으로 돌아가 재공개 검수가 필요합니다. 사이트와 광고 근거는 공개에 필수입니다.",
                 "fields": [
                     "name",
                     "website",
@@ -388,6 +388,12 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
             directory_entry=obj,
             action="광고주 기업 수정" if change else "광고주 기업 등록",
         )
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        current = CompanyDirectoryEntry.objects.get(pk=form.instance.pk)
+        if current.status == "DRAFT" and hasattr(current, "official_source_candidate"):
+            self.message_user(request, "공식 자료 승인 묶음과 현재 내용을 확인한 뒤 별도로 공개해 주세요. 초안은 탐색에 노출되지 않습니다.", messages.WARNING)
 
     def get_urls(self):
         return [
@@ -602,7 +608,7 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
     def application_page(self, request, queryset, token):
         response = self.confirm_action(
             request, queryset, action_name="apply_candidates", title="검수 후보를 로고에 적용",
-            message="확인한 후보를 적용하면 기존 기업 로고가 교체됩니다. 기업의 공개 상태·계정 연결·협업 의사는 바뀌지 않습니다.",
+            message="확인한 후보를 적용하면 기존 기업 로고가 교체됩니다. 공식 자료 인계 기업의 승인 묶음과 달라진 로고는 재공개 검수가 필요합니다. 계정 연결·협업 의사는 별도로 확인합니다.",
             confirm_label="검수 로고 적용", force_preview=True,
         )
         response.template_name = "admin/logo_application.html"
@@ -737,7 +743,7 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
 
     @admin.action(description="승인된 후보를 기업 로고에 적용", permissions=["change"])
     def apply_candidates(self, request, queryset):
-        return self.transition(request, queryset, "apply", "apply_candidates", "검수 후보를 로고에 적용", "기업마다 한 후보를 선택하세요. 적용하면 기존 기업 로고가 교체됩니다. 기업의 공개 상태·계정 연결·협업 의사는 바뀌지 않습니다.", "검수 로고 적용")
+        return self.transition(request, queryset, "apply", "apply_candidates", "검수 후보를 로고에 적용", "기업마다 한 후보를 선택하세요. 적용하면 기존 기업 로고가 교체됩니다. 공식 자료 인계 기업의 승인 묶음과 달라진 로고는 재공개 검수가 필요합니다. 계정 연결·협업 의사는 별도로 확인합니다.", "검수 로고 적용")
 
     @admin.action(description="선택한 후보 제외", permissions=["change"])
     def reject_candidates(self, request, queryset):

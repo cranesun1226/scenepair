@@ -59,6 +59,9 @@ def validate_publication(entry):
     if api_derived_entry(entry):
         require_advertiser_derivation()
     entry.full_clean()
+    from advertiser_research.official_sources import validate_official_publication
+
+    validate_official_publication(entry)
     if not entry.website:
         raise ValidationError(f"{entry}: 공식 사이트를 등록해 주세요.")
     if entry.linked_business_id:

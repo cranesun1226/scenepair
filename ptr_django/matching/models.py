@@ -4,7 +4,7 @@ import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
@@ -195,6 +195,10 @@ class CompanyDirectoryEntry(models.Model):
                     require_advertiser_derivation()
         self.name = self.name.strip()
         self.dedup_key = company_dedup_key(self.name, self.website)
+        if self.status == self.Status.PUBLISHED and (self._state.adding or type(self).objects.filter(pk=self.pk).exclude(status=self.Status.PUBLISHED).exists()):
+            from advertiser_research.official_sources import validate_official_publication
+
+            validate_official_publication(self)
         if kwargs.get("update_fields") is not None:
             kwargs["update_fields"] = set(kwargs["update_fields"]) | {"dedup_key"}
         return super().save(*args, **kwargs)
@@ -274,6 +278,10 @@ class CompanyDirectoryLogo(models.Model):
     )
     content = models.BinaryField("로고 이미지")
     version = models.UUIDField(default=uuid.uuid4, editable=False)
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        return super().save(*args, **kwargs)
 
     class Meta:
         verbose_name = "미가입 기업 로고"

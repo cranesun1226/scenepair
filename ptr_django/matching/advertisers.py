@@ -6,6 +6,8 @@ from datetime import timedelta
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, DateField, Exists, F, OuterRef, Prefetch, Q, Value, When
+from django.db.models.fields.json import KT
+from django.db.models.functions import Cast, Substr
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.utils.http import quote_etag
@@ -25,8 +27,10 @@ from .views import clean_application_pitch, offer_data, surface_api
 
 def visible_advertisers(*, summary=False):
     evidence = CompanyAdvertisingEvidence.objects.select_related("research_context", "candidate")
+    if not summary:
+        evidence = evidence.select_related("entry__official_source_candidate__approved_review")
     if summary:
-        # 목록은 최근 PPL 링크 하나만 사용한다. 상세는 모든 근거를 보존한다.
+        # 영상 요약과 공식 발표 요약을 별도로 한 개씩 보존한다.
         now = timezone.now()
         evidence = evidence.filter(
             source="YOUTUBE", url__iregex=r"^https?://[^/?#@\s]+(?:[/?#]|$)"
@@ -57,7 +61,19 @@ def visible_advertisers(*, summary=False):
                 "evidence",
                 queryset=evidence,
                 to_attr="list_evidence" if summary else None,
-            )
+            ),
+            *([Prefetch("evidence", queryset=CompanyAdvertisingEvidence.objects.alias(
+                _official_payload=F("entry__official_source_candidate__approved_review__payload"),
+            ).filter(
+                source="OTHER", candidate=None,
+                entry__official_source_candidate__approved_review__isnull=False,
+                url=KT("_official_payload__campaign__source_url"),
+                title=Substr(KT("_official_payload__campaign__summary"), 1, 300),
+                checked_on=Cast(KT("_official_payload__campaign__checked_on"), DateField()),
+            ).filter(
+                Q(published_on=Cast(KT("_official_payload__campaign__published_on"), DateField()))
+                | Q(published_on__isnull=True, _official_payload__campaign__kind="BUSINESS_PROFILE", _official_payload__campaign__published_on=None),
+            ).select_related("entry__official_source_candidate__approved_review").defer("entry__official_source_candidate__logo", "entry__official_source_candidate__approved_review__logo").order_by("-published_on", "-checked_on", "-pk")[:1], to_attr="official_evidence")] if summary else []),
         )
     )
 
@@ -92,9 +108,17 @@ def evidence_data(evidence):
         query = [(key, value) for key, value in parse_qsl(parsed.query) if key != "t"]
         query.append(("t", str(context.timestamp_seconds) + "s"))
         url = urlunsplit(parsed._replace(query=urlencode(query)))
+    source_label = evidence.get_source_display()
+    official = getattr(evidence.entry, "official_source_candidate", None) if evidence.source == "OTHER" else None
+    if evidence.source == "OTHER" and official and official.approved_review:
+        payload = official.approved_review.payload
+        if evidence.url == payload["campaign"]["source_url"] and evidence.candidate_id is None:
+            from advertiser_research.official_sources import campaign_label
+
+            source_label = campaign_label(payload)
     return {
         "source": evidence.source,
-        "source_label": evidence.get_source_display(),
+        "source_label": source_label,
         "url": url,
         "title": "" if expired else evidence.title,
         "channel_name": "" if expired else evidence.channel_name,
@@ -116,7 +140,7 @@ def advertiser_data(entry, side="creator"):
         "delivery_available": delivery_available,
         "eligible": not entry.linked_business_id or delivery_available,
         "evidence": [evidence_data(evidence) for evidence in (
-            entry.list_evidence if hasattr(entry, "list_evidence") else entry.evidence.all()
+            entry.list_evidence + entry.official_evidence if hasattr(entry, "list_evidence") else entry.evidence.all()
         )],
     }
 
