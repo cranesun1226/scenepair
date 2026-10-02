@@ -61,12 +61,12 @@ test("협업 가격은 탭 전환·브라우저 뒤로가기를 보호하고 되
   const price = page.locator(".ppl-price-input input").first();
   await expect(price).toBeEnabled();
   const original = await price.inputValue();
-  await price.fill("1234567");
+  await price.fill(String(Number(original.replaceAll(",", "")) + 10000));
   await page.getByRole("tab", { name: "성과", exact: true }).click();
   const prompt = page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true });
   await expect(prompt).toBeVisible();
   await prompt.getByRole("button", { name: "계속 작성" }).click();
-  await expect(price).toHaveValue("1,234,567");
+  await expect(price).toHaveValue((Number(original.replaceAll(",", "")) + 10000).toLocaleString("en-US"));
   await page.evaluate(() => history.back());
   await expect(prompt).toBeVisible();
   await prompt.getByRole("button", { name: "계속 작성" }).click();
@@ -77,7 +77,7 @@ test("협업 가격은 탭 전환·브라우저 뒤로가기를 보호하고 되
   await expect(page.getByRole("tab", { name: "성과", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "협업 설정", exact: true }).click();
   await expect(price).toHaveValue(original);
-  await price.fill("1234567");
+  await price.fill(String(Number(original.replaceAll(",", "")) + 10000));
   await page.getByRole("button", { name: "되돌리기", exact: true }).click();
   await expect(price).toHaveValue(original);
 });
@@ -116,7 +116,7 @@ test("양쪽 콘솔의 모든 주요 화면은 작은 폰부터 PC까지 넘치�
         await page.goto(`${role === "business" ? businessUrl : creatorUrl}/?${path}`);
         await expect(page.locator(".console-main")).toBeVisible();
         await expect(page.locator(".console-main .loading-block")).toHaveCount(0);
-        const content = path.includes("workspace") ? ".chat-overview-card" : path.includes("settings") ? ".settings-groups" : path.includes("companyTab=info") ? ".company-info-summary" : path.includes("channelTab=overview") ? ".metric-grid" : path.includes("channelTab=audience") ? ".audience-summary" : path.includes("channelTab=profile") ? ".ppl-price-input" : path.includes("channelTab=videos") ? ".public-videos" : path.includes("creators") ? ".creator-row" : ".advertiser-row";
+        const content = path.includes("workspace") ? ".chat-overview-card:visible" : path.includes("settings") ? ".settings-groups" : path.includes("companyTab=info") ? ".company-info-summary" : path.includes("channelTab=overview") ? ".metric-grid" : path.includes("channelTab=audience") ? ".audience-summary" : path.includes("channelTab=profile") ? ".ppl-price-input" : path.includes("channelTab=videos") ? ".public-videos" : path.includes("creators") ? ".creator-row" : ".advertiser-row";
         await expect(page.locator(content).first()).toBeVisible();
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth), { message: `${role} ${path} ${width}` }).toBeLessThanOrEqual(1);
       }

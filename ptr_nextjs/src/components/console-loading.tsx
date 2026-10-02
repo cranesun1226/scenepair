@@ -24,8 +24,8 @@ export function CreditSelectionToolsLoading() {
 export function CreatorDiscoveryLoading() {
   return <Skeleton label="탐색을 불러오고 있습니다…"><section className="creator-market discovery">
     <SectionHeader title="인플루언서 탐색" />
-    <CreditSelectionToolsLoading />
     <div className="discovery-toolbar"><div className="market-keyword-search"><label className="filter-keyword"><input disabled placeholder="채널명 검색" /></label><button className="button quiet" disabled>검색</button></div><Select label="정렬" hideLabel value="cpv_asc" options={[{ value: "cpv_asc", label: "CPV 낮은 순" }]} onChange={() => {}} disabled /><button className="button quiet filter-toggle" disabled><span className="disclosure-label">필터</span><DisclosureCaret /></button></div>
+    <CreditSelectionToolsLoading />
     <div className="discovery-heading-tools"><div className="discovery-types">{["전체", ...PPL_TYPES.map(type => type.label)].map(label => <button className="chip" disabled key={label}>{label}</button>)}</div></div>
     <div className="discovery-list-heading"><p className="discovery-count">채널 <LoadingCount />개</p><span className="metric-definition">CPV <InfoTip label="CPV 정의">확정가 ÷ 최근 공개 영상 평균 조회수.</InfoTip></span></div>
     <div className="discovery-list"><CreatorPlaceholderRows credits /></div>

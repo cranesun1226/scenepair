@@ -61,6 +61,11 @@ export async function operatorLogin(page: Page, username: "qa-local-operator-man
 }
 
 export async function openChat(page: Page, title: string) {
+  if (!await page.locator(".chat-panel input[aria-label='채팅 검색']").count()) {
+    const chat = page.getByRole("navigation").getByRole("button", { name: "채팅", exact: true });
+    if (!await chat.isVisible()) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
+    await chat.click();
+  }
   await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
   if (!await page.getByRole("searchbox", { name: "채팅 검색" }).isVisible()) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
   await page.getByRole("searchbox", { name: "채팅 검색" }).fill(title);

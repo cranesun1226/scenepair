@@ -27,7 +27,10 @@ test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한�
   await expect(overview.locator(".chat-overview-column").nth(1)).toContainText("진행 중");
   await expect(overview.locator(".chat-overview-column").nth(2)).toContainText("완료·종료");
   const active = overview.locator(".chat-overview-column").nth(1);
-  const activeCount = Number(await active.locator("h2 span").textContent());
+  await expect(overview.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
+  const count = active.locator("h2 > span");
+  await expect(count).toHaveText(/^\d+$/);
+  const activeCount = Number(await count.textContent());
   await expect(active.locator(".chat-overview-card")).toHaveCount(Math.min(activeCount, 10));
   if (activeCount > 10) {
     await active.getByRole("button", { name: /더 보기/ }).click();

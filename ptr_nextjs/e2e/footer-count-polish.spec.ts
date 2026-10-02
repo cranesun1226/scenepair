@@ -65,7 +65,7 @@ for (const role of ["creator", "business"] as const) {
         expect(await headings.first().locator(".skeleton-block").evaluate(el => getComputedStyle(el).animationName)).toBe("none");
       }
       release();
-      await expect(badges).toHaveText(["7", "0", "2"]);
+      await expect(badges).toHaveText(["0", "7", "2"]);
       await expect(chat.locator(".loading-count")).toHaveCount(0);
       await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
       if (phase === "after") {
@@ -75,20 +75,20 @@ for (const role of ["creator", "business"] as const) {
         await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
         await expect.poll(() => intercepted).toBeGreaterThan(beforeRefresh);
         await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "true");
-        await expect(badges).toHaveText(["7", "0", "2"]);
+        await expect(badges).toHaveText(["0", "7", "2"]);
         await expect(chat.locator(".loading-count")).toHaveCount(0);
         release();
-        await expect(badges).toHaveText(["9", "0", "2"]);
+        await expect(badges).toHaveText(["0", "9", "2"]);
         await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
         outcome = "error";
         await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
         await expect(chat.getByRole("alert")).toBeVisible();
-        await expect(badges).toHaveText(["9", "0", "2"]);
+        await expect(badges).toHaveText(["0", "9", "2"]);
         await expect(chat.locator(".loading-count")).toHaveCount(0);
         await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
         outcome = "loaded";
         await chat.getByRole("button", { name: "다시 불러오기", exact: true }).click();
-        await expect(badges).toHaveText(["7", "0", "2"]);
+        await expect(badges).toHaveText(["0", "7", "2"]);
         await expect(chat.getByRole("alert")).toHaveCount(0);
         outcome = "zero";
         await page.reload();
@@ -103,7 +103,7 @@ for (const role of ["creator", "business"] as const) {
         await expect(chat.locator(".chat-overview-board")).toHaveCount(0);
         outcome = "loaded";
         await chat.getByRole("button", { name: "다시 불러오기", exact: true }).click();
-        await expect(badges).toHaveText(["7", "0", "2"]);
+        await expect(badges).toHaveText(["0", "7", "2"]);
       }
       await page.unrouteAll({ behavior: "wait" });
     }

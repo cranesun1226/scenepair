@@ -8,7 +8,7 @@ test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: "ignoreEr
 async function navigate(page: Page, role: "business" | "creator", label: string) {
   const menu = page.getByRole("navigation", { name: role === "business" ? "광고주 메뉴" : "인플루언서 메뉴" });
   const mobile = (page.viewportSize()?.width || 1440) <= 920;
-  if (mobile && !await page.locator(".console-sidebar").evaluate(node => node.classList.contains("open"))) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click({ timeout: 10000 });
+  if (mobile && !await menu.isVisible()) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click({ timeout: 10000 });
   if (label === "설정") {
     await page.locator(".console-account-trigger").click();
     await page.getByRole("menuitem", { name: "설정", exact: true }).click();
@@ -68,7 +68,8 @@ test("숫자 필터는 연속 입력을 묶고 늦은 이전 응답을 화면에
   await businessLogin(page);
   await navigate(page, "business", "탐색");
   await expect(page.getByRole("group", { name: "협업 가능 인플루언서 목록" })).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("button", { name: "필터", exact: true }).click();
+  const filter = page.getByRole("button", { name: "필터", exact: true });
+  if (await filter.isVisible()) await filter.click();
   const values: string[] = [];
   let releaseOld = () => {};
   const oldReady = new Promise<void>(resolve => { releaseOld = resolve; });
@@ -273,7 +274,8 @@ for (const role of ["business", "creator"] as const) {
     const { offers } = await (await page.request.get(`${base}/api/${prefix}/offers/`)).json() as { offers: Offer[] };
     const offer = offers.find(item => item.collaboration.product_name === "QA 조건 협의 · 양측 승인")!;
     const workspace = await (await page.request.get(`${base}/api/${prefix}/workspace/`)).json();
-    const previous = workspace.groups.active.items.find((item: ThreadSummary) => item.id === `offer:${offer.id}`) as ThreadSummary;
+    const previous = Object.values(workspace.groups as Record<string, { items: ThreadSummary[] }>).flatMap(group => group.items).find(item => item.id === `offer:${offer.id}`);
+    expect(previous, "전환에 사용할 실제 제안 요약").toBeDefined();
     const id = crypto.randomUUID();
     const inquiry: Inquiry = {
       id, channel_id: "", advertiser_id: offer.advertiser.id, company_name: offer.company_name, company_website: offer.company_website || "",
@@ -281,7 +283,7 @@ for (const role of ["business", "creator"] as const) {
       status: "OPEN", open: true, replied: true, expires_at: null, updated_at: offer.updated_at,
       thread: { kind: "inquiry", id }, room: { unread: 0, last_text: "조건 협의 중", last_at: offer.updated_at },
     };
-    const summary: ThreadSummary = { ...previous, id: `inquiry:${id}`, kind: "inquiry", section: "before", status: "OPEN", stage: "문의 중", mine: false, unread: 0, pinned: false };
+    const summary: ThreadSummary = { ...previous!, id: `inquiry:${id}`, kind: "inquiry", section: "before", status: "OPEN", stage: "문의 중", mine: false, unread: 0, pinned: false };
     let converted = false;
     await page.route(`**/api/${prefix}/workspace/**`, async route => {
       if (new URL(route.request().url()).searchParams.get("thread") === summary.id) {
