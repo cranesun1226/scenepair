@@ -1,4 +1,5 @@
 import { clearApiReads, readApi, retryAfter } from "./api-read.ts";
+import { signupCompletionUrl } from "./signup-routing.ts";
 
 export type Row = Record<string, string | number | null>;
 export type Report = {
@@ -113,8 +114,9 @@ export function responseErrorCode(payload: unknown): string {
 }
 /** 무효 세션의 401은 어느 화면에서든 로그인 화면으로 돌려보낸다. */
 export function redirectHomeIfLoginRequired(code: string): void {
-  if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "ACCESS_DENIED"].includes(code)) resetProtectedState(code);
+  if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "ACCESS_DENIED", "SIGNUP_REQUIRED"].includes(code)) resetProtectedState(code);
   if (code === "LOGIN_REQUIRED" && typeof window !== "undefined") window.location.assign("/");
+  if (code === "SIGNUP_REQUIRED" && typeof window !== "undefined") window.location.replace(signupCompletionUrl(window.location.pathname + window.location.search));
 }
 export async function api<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   const response = csrf ? await fetch(`/api/${path}`, {

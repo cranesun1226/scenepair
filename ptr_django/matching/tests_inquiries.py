@@ -18,6 +18,7 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
+from compliance.test_factories import member
 from creators.models import CreatorProfile
 
 from .admin import BusinessLogoAdmin, InquiryThreadAdmin
@@ -41,7 +42,9 @@ class InquiryTests(TestCase):
     def setUp(self):
         self.buser = get_user_model().objects.create_user(username="inquiry-business")
         self.cuser = get_user_model().objects.create_user(username="inquiry-creator")
+        member(self.cuser)
         self.stranger = get_user_model().objects.create_user(username="inquiry-stranger")
+        member(self.stranger)
         self.company = make_business(self.buser, "문의 광고주")
         make_business(self.stranger, "다른 광고주")
         CreatorProfile.objects.create(user=self.cuser, consented_at=timezone.now())

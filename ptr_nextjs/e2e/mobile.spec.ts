@@ -26,8 +26,8 @@ test("mobile chat list, detail, composer, and drawer navigation", async ({ page 
   await businessLogin(page);
   const overview = page.locator(".chat-overview");
   await expect(overview.getByRole("searchbox", { name: "협업 현황 검색" })).toBeVisible();
-  await overview.getByRole("tab", { name: /대화 시작 전/ }).click();
-  await expect(overview.locator(".chat-overview-column.mobile-selected")).toContainText("대화 시작 전");
+  await overview.getByRole("tab", { name: /진행 전/ }).click();
+  await expect(overview.locator(".chat-overview-column.mobile-selected")).toContainText("진행 전");
   await expectNoHorizontalOverflow(page);
   await expect(page.getByRole("button", { name: "메뉴 열기" })).toBeVisible();
   await openMenu(page);
@@ -82,7 +82,7 @@ test("mobile creator discovery stays on the advertiser list", async ({ page }) =
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
   await expect(row).toBeVisible();
   await expect(row.getByRole("link", { name: "공식 사이트" })).toBeVisible();
-  await expect(row).toContainText("QA 제품 사용기");
+  await expect(row.getByRole("link", { name: "최근 PPL 영상" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 
 });

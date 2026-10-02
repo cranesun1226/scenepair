@@ -69,6 +69,7 @@ from .audience import (
     target_cpv,
     target_share_subquery,
 )
+from .collaboration_state import is_closed_offer
 from .constants import (
     APPLICATION_REVIEW_DAYS,
     MAX_BUSINESS_PROPOSALS_PER_DAY,
@@ -139,6 +140,7 @@ def surface_api(side, authenticated=True, cache_control="private, no-store"):
             model = BusinessAccount if side == "business" else CreatorProfile
             if authenticated and (
                 not request.user.is_authenticated
+                or not request.user.is_active
                 or not model.objects.filter(user=request.user).exists()
             ):
                 return error("LOGIN_REQUIRED", 401)
@@ -256,7 +258,7 @@ def business_me(request):
 
     business = (
         BusinessAccount.objects.filter(user=request.user).first()
-        if request.user.is_authenticated
+        if request.user.is_authenticated and request.user.is_active
         else None
     )
     preference = ContactPreference.objects.filter(user=request.user).first() if business else None
@@ -978,17 +980,16 @@ def clean_application_pitch(data):
     fee = clean_exact_fee(data, "희망 보수")
     ppl_type = clean_ppl_type(data)
     idea = str(data.get("idea", "")).strip()
-    schedule = str(data.get("available_schedule", "")).strip()
+    schedule = str(data.get("available_schedule", "") or "").strip()
     fields = data.get("shared_fields", [])
     if (
         not idea
         or len(idea) > 5000
-        or not schedule
         or len(schedule) > 300
         or not isinstance(fields, list)
         or not set(fields).issubset(SHARED_FIELDS)
     ):
-        raise ValidationError("희망 보수·유형·아이디어·일정과 올바른 공유 항목을 입력해 주세요.")
+        raise ValidationError("희망 보수·유형·아이디어와 올바른 공유 항목을 입력해 주세요.")
     return fee, ppl_type, idea, schedule, fields
 
 
@@ -1739,7 +1740,7 @@ def schedule_propose_view(side):
         offer = get_offer(request, offer_id, side, lock=True)
         if offer.status not in (MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED):
             raise ValidationError("협의 중인 협업에만 일정안을 제안할 수 있습니다.")
-        if offer.closed_at:
+        if is_closed_offer(offer):
             raise ValidationError("종료된 협업의 일정은 변경할 수 없습니다.")
         from .advertiser_services import require_collaboration_member
 
@@ -1759,7 +1760,7 @@ def schedule_ack_view(side):
         offer = get_offer(request, offer_id, side, lock=True)
         if offer.status not in (MatchOffer.Status.SELECTED, MatchOffer.Status.CONFIRMED):
             raise ValidationError("협의 중인 협업의 일정만 확인할 수 있습니다.")
-        if offer.closed_at:
+        if is_closed_offer(offer):
             raise ValidationError("종료된 협업의 일정은 변경할 수 없습니다.")
         from .advertiser_services import require_collaboration_member
 

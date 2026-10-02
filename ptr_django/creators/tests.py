@@ -15,6 +15,8 @@ from django.db import IntegrityError, close_old_connections, transaction
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
+from compliance.test_factories import member
+
 from . import google, sync
 from .models import (
     Channel,
@@ -54,7 +56,6 @@ TOKENS = {
 class CreatorTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username="creator-example")
-        from compliance.test_factories import member
         member(self.user)
         CreatorProfile.objects.create(user=self.user, consented_at=timezone.now())
         self.client = Client(HTTP_HOST="localhost:3100")
@@ -123,8 +124,8 @@ class CreatorTests(TestCase):
         self.client.force_login(self.user)
         LegalAcceptance.objects.filter(user=self.user, document="terms").delete()
         response = self.client.post("/api/auth/youtube/start/", youtube_payload(), HTTP_ACCEPT="application/json")
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], "VALIDATION_ERROR")
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["error"], "SIGNUP_REQUIRED")
         self.assertFalse(OAuthAttempt.objects.exists())
 
     def test_videos_list_is_capped(self):
@@ -321,6 +322,7 @@ class CreatorTests(TestCase):
     def test_channel_apis_reject_other_owner(self):
         channel = self.connect()
         outsider = get_user_model().objects.create_user(username="outsider")
+        member(outsider)
         CreatorProfile.objects.create(user=outsider, consented_at=timezone.now())
         Channel.objects.create(
             user=outsider,

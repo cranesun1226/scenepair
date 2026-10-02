@@ -221,3 +221,23 @@ test("late wallet response cannot restore protected selection after access reset
   await expect(page.locator(".credit-selection-tools")).not.toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("porturun.credit-selection"))).toBeNull();
 });
+
+
+test("구매 확인이 없는 구형 주문의 반환 화면은 새 승인을 반복하지 않고 새 충전 경로를 안내한다", async ({ page }) => {
+  await businessLogin(page);
+  const orderId = "00000000-0000-0000-0000-000000000123";
+  let confirmations = 0;
+  await page.route(`**/api/business/credits/orders/${orderId}/confirm/`, route => {
+    confirmations++;
+    return route.fulfill({ status: 403, json: { error: "PURCHASE_CONFIRMATION_REQUIRED" } });
+  });
+  await page.goto(`${businessUrl}/payments/return?orderId=${orderId}&paymentKey=synthetic-unconfirmed&amount=1000`);
+  await expect(page.getByRole("status")).toContainText("새 승인을 진행하지 않았습니다");
+  await expect(page.getByRole("status")).toContainText("가입·구매 확인 후 새 충전 주문");
+  await expect(page.getByRole("link", { name: "가입 확인·새 충전으로 진행", exact: true })).toHaveAttribute("href", "/?tab=credits");
+  await expect(page).toHaveURL(`${businessUrl}/payments/return`);
+  await page.getByRole("link", { name: "가입 확인·새 충전으로 진행", exact: true }).click();
+  await expect(page).toHaveURL(`${businessUrl}/?tab=credits`);
+  await expect(page.getByRole("heading", { name: "크레딧", exact: true })).toBeVisible();
+  expect(confirmations).toBe(1);
+});

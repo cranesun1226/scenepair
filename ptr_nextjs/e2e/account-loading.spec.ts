@@ -81,7 +81,11 @@ for (const section of ["overview", "videos"] as const) {
     const data = page.locator(section === "overview" ? ".metric-grid:visible" : ".video-identity[href]:visible");
     await expect(data.first()).toBeVisible();
     await expect.poll(() => statuses).toBeGreaterThan(0);
+    const baselineResponse = page.waitForResponse(response => /\/sync\/status\/$/.test(new URL(response.url()).pathname));
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await (await baselineResponse).finished();
+    // 서버 수신 횟수가 아니라 응답 처리와 다음 렌더까지 baseline을 고정한다.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect.poll(() => statuses).toBeGreaterThan(1);
     let release!: () => void, requested!: () => void, settled!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
@@ -136,7 +140,11 @@ for (const section of ["overview", "videos"] as const) {
     const alert = page.locator(".console-main:visible").getByRole("alert").first();
     await expect(data.first()).toBeVisible();
     await expect.poll(() => statuses).toBeGreaterThan(0);
+    const baselineResponse = page.waitForResponse(response => /\/sync\/status\/$/.test(new URL(response.url()).pathname));
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await (await baselineResponse).finished();
+    // 서버 수신 횟수가 아니라 응답 처리와 다음 렌더까지 baseline을 고정한다.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect.poll(() => statuses).toBeGreaterThan(1);
     const url = page.url();
     denied = true; finished = "2026-09-02T00:00:00Z";

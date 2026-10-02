@@ -135,6 +135,23 @@ def apply_payment(order_id, data, *, observed_refunded_amount=None):
     return order
 
 
+def has_purchase_evidence(order):
+    """주문 생성 때 기록한 구매·약관 문서가 현재 또는 보존된 공개본과 일치한다."""
+    from compliance.content import DOCUMENTS
+    from compliance.models import LegalDocumentRevision
+
+    for document in ("purchase", "terms"):
+        version, content_hash = getattr(order, document + "_version"), getattr(order, document + "_hash")
+        if not version or not content_hash:
+            return False
+        current = DOCUMENTS[document]
+        if version == current["version"] and content_hash == current["hash"]:
+            continue
+        if not LegalDocumentRevision.objects.filter(document=document, version=version, content_hash=content_hash).exists():
+            return False
+    return True
+
+
 def confirm_order(business, order_id, key, amount):
     order = PaymentOrder.objects.get(pk=order_id, wallet__business=business)
     if type(amount) is not int or amount != order.amount or not toss.valid_key(key):
@@ -147,11 +164,21 @@ def confirm_order(business, order_id, key, amount):
         if CreditEntry.objects.filter(order=order, kind=CreditEntry.Kind.TOPUP).exists():
             return order
         available(wallet)
-        # 결제 직후 긴급 중지가 발생했어도 이미 만들어진 주문의 승인 복구는 계속한다.
-        order.payment_key_encrypted, order.payment_key_hash = toss.encrypt(key), toss.key_hash(key)
-        order.status, order.next_check_at = PaymentOrder.Status.CONFIRMING, timezone.now() + timedelta(minutes=1)
-        order.save()
+        recovery_only = not has_purchase_evidence(order)
+        if recovery_only:
+            if not (order.payment_key_hash or order.payment_key_encrypted or order.paid_at
+                    or order.status in {PaymentOrder.Status.PAID, PaymentOrder.Status.CANCELED}):
+                raise BillingError("PURCHASE_CONFIRMATION_REQUIRED", "가입과 구매 확인 후 새 주문으로 진행해 주세요.", 403)
+            # 구형 주문의 승인 시도·결제 기록은 조회로만 복구한다. 새 키를
+            # 저장하거나 POST 승인을 재시도해 빠진 구매 확인을 대신하지 않는다.
+        else:
+            # 실제 구매 확인을 거친 주문은 가입 보완·긴급 중지 중에도 마무리한다.
+            order.payment_key_encrypted, order.payment_key_hash = toss.encrypt(key), toss.key_hash(key)
+            order.status, order.next_check_at = PaymentOrder.Status.CONFIRMING, timezone.now() + timedelta(minutes=1)
+            order.save()
         observed_refunded_amount = order.refunded_amount - order.manual_refunded_amount
+    if recovery_only:
+        return recover_order(order.pk)
     try:
         response = toss.confirm(order, key)
     except toss.ProviderFailure:

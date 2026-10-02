@@ -18,7 +18,7 @@ test("admin route is proxied on both portals and retired paths stay hidden", asy
   }
 });
 
-test("CSV preview preserves unknown advertisers and reviewed candidates without auto-publishing", async ({ page }) => {
+test("CSV preview validates rows and blocks import without provider approval", async ({ page }) => {
   await operatorLogin(page, "qa-local-operator-manager");
   const csv = Buffer.from("\ufeffvideoId,영상URL,영상제목,추정광고주,게시일\nCSVTEST0001,https://youtu.be/CSVTEST0001,CSV 검수 영상,,2026-09-01\nINVALID,https://example.test/video,잘못된 행,가 / 나,bad\n");
   async function preview() {
@@ -30,21 +30,11 @@ test("CSV preview preserves unknown advertisers and reviewed candidates without 
   }
   await preview();
   await page.getByRole("button", { name: "오류 없는 행 가져오기" }).click();
-  await expect(page.locator(".messagelist")).toContainText("등록 1건");
+  await expect(page.locator("#content")).toContainText("제공자 승인 범위가 확인되지 않았습니다");
   await page.goto(`${djangoUrl}/vhxnfjsqnwkehlwk!/matching/advertisingcandidate/?q=CSVTEST0001`);
-  await page.locator("#result_list tbody tr a").first().click();
-  await page.getByLabel("검수 상태", { exact: false }).selectOption("REVIEWED");
-  await page.getByLabel("새 기업 초안 이름").fill("CSV 검수 기업");
-  await page.getByLabel("새 기업 공식 사이트").fill("https://csv-review.example.test");
-  await page.locator('input[name="_save"]').first().click();
+  await expect(page.locator("#result_list tbody tr")).toHaveCount(0);
   await page.goto(`${djangoUrl}/vhxnfjsqnwkehlwk!/matching/companydirectoryentry/?q=CSV%20검수%20기업`);
-  await expect(page.locator("#result_list")).toContainText("초안");
-  await preview();
-  await expect(page.locator("#content table")).toContainText("중복 · 기존 검수 보존");
-  await page.getByRole("button", { name: "오류 없는 행 가져오기" }).click();
-  await expect(page.locator(".messagelist")).toContainText("중복 1건");
-  await page.goto(`${djangoUrl}/vhxnfjsqnwkehlwk!/matching/advertisingcandidate/?q=CSVTEST0001`);
-  await expect(page.locator("#result_list")).toContainText("검수 완료");
+  await expect(page.locator("#result_list tbody tr")).toHaveCount(0);
 });
 
 for (const [role, username] of [

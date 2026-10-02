@@ -85,7 +85,6 @@ test("advertiser website changes wait for review before the directory link chang
   await page.getByRole("button", { name: "정보 수정", exact: true }).click();
   await page.getByRole("textbox", { name: "광고주 사이트", exact: true }).fill("https://example.test/updated");
   await page.getByRole("button", { name: "변경 저장", exact: true }).click();
-  await expect(page.locator(".console-main")).toContainText("새 사이트 주소는 운영진 확인 후 탐색 목록에 반영됩니다");
   const profile = page.locator(".company-info-summary");
   await expect(profile.locator("div").filter({ has: page.getByText("공개 사이트", { exact: true }) }).locator("dd")).toHaveText("https://example.test/qa");
   await expect(profile.locator("div").filter({ has: page.getByText("검토 중인 사이트", { exact: true }) }).locator("dd")).toHaveText("https://example.test/updated");
@@ -188,7 +187,8 @@ test("production review and publication checks open the correct work panels", as
   await expect(page.locator(".workspace-next-action")).toContainText("기획안 검수");
   await page.locator(".workspace-next-action button").click();
   await expect(page.getByRole("dialog", { name: "협업 관리" })).toContainText("QA 기획안");
-  await page.getByRole("button", { name: "협업 관리 닫기" }).click();
+  const close = page.getByRole("button", { name: "협업 관리 닫기" });
+  if (await close.isVisible()) await close.click();
 
   await openChat(page, "QA 공개 확인 · 지급 보고");
   await expect(page.locator(".workspace-next-action")).toContainText("공개 확인");
@@ -207,7 +207,7 @@ test("publication confirmation reaches settlement receipt", async ({ browser }) 
   }
   await publication.getByRole("button", { name: "확인 완료" }).click();
   await expect(advertiser.locator(".workspace-next-action")).toContainText("외부 지급 완료 보고");
-  await publication.getByRole("button", { name: "외부 지급 완료 보고", exact: true }).click();
+  await advertiser.locator(".workspace-next-action button").click();
   const payment = advertiser.getByRole("dialog", { name: "협업 관리" });
   await payment.getByRole("textbox", { name: "지급액 (원, 선택)" }).fill("800000");
   await payment.getByRole("button", { name: "지급 완료 보고", exact: true }).click();

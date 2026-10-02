@@ -125,6 +125,16 @@ test("creator chunk loading and API loading keep the same responsive frame", asy
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     before.set(width, await measure());
+    const panel = page.getByRole("dialog", { name: "탐색 조건", exact: true });
+    if (width >= 921) {
+      await expect(panel).toBeVisible();
+      await expect(panel.getByRole("heading", { name: "탐색 조건", exact: true })).toBeVisible();
+      await expect(panel.getByText("진행 중 제외", { exact: true })).toBeVisible();
+      await expect(market.locator(".filter-toggle")).toBeHidden();
+    } else {
+      await expect(market.locator(".filter-toggle")).toBeVisible();
+      await expect(panel).toBeHidden();
+    }
     await page.screenshot({ path: info.outputPath(`advertiser-chunk-${width}.png`), fullPage: true });
   }
   releaseChunk();

@@ -91,7 +91,10 @@ class ComplianceBoundaryTests(TestCase):
             self.assertEqual(response.status_code, 302)
             self.assertTrue(LegalAcceptance.objects.filter(user=self.creator, document="youtube", accepted=True).exists())
             save_acceptances(self.creator, {"age": {**legal_payload()["age"], "accepted": False}})
-            self.assertEqual(browser.post("/api/auth/youtube/start/", youtube_payload()).status_code, 400)
+            blocked = browser.post("/api/auth/youtube/start/", youtube_payload(), HTTP_ACCEPT="application/json")
+            self.assertEqual(blocked.status_code, 403)
+            self.assertEqual(blocked.json()["error"], "SIGNUP_REQUIRED")
+            self.assertIn("/signup/complete", browser.post("/api/auth/youtube/start/", youtube_payload()).url)
 
     def test_positive_analytics_needs_inventory_approval_and_live_consent_and_withdraws_immediately(self):
         doc = DOCUMENTS["analytics"]

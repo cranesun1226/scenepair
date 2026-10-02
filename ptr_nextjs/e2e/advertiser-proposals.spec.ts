@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
-import type { Advertiser, Offer } from "../src/lib/matching-api";
+import type { Advertiser, Inquiry, Offer } from "../src/lib/matching-api";
 
 async function preparePitch(page: Page) {
   await creatorLogin(page);
@@ -8,6 +8,11 @@ async function preparePitch(page: Page) {
   const { offers } = await (await page.request.get(`${creatorUrl}/api/matching/offers/`)).json() as { offers: Offer[] };
   for (const offer of offers.filter(o => o.advertiser.name === "QA 조사 브랜드" && !o.closed_at)) {
     const response = await page.request.post(`${creatorUrl}/api/matching/offers/${offer.id}/action/`, { headers: { "X-CSRFToken": session.csrf_token }, data: { action: "withdraw" } });
+    expect(response.ok()).toBeTruthy();
+  }
+  const { inquiries } = await (await page.request.get(`${creatorUrl}/api/matching/inquiries/`)).json() as { inquiries: Inquiry[] };
+  for (const inquiry of inquiries.filter(item => item.company_name === "QA 조사 브랜드" && item.open)) {
+    const response = await page.request.post(`${creatorUrl}/api/matching/inquiries/${inquiry.id}/room/close/`, { headers: { "X-CSRFToken": session.csrf_token }, data: {} });
     expect(response.ok()).toBeTruthy();
   }
   await page.goto(`${creatorUrl}/?tab=market`);
@@ -19,10 +24,10 @@ async function preparePitch(page: Page) {
 
 async function fillPitch(page: Page) {
   await page.getByLabel("콘텐츠 아이디어", { exact: true }).fill("제품 사용 장면을 소개하는 콘텐츠");
-  await page.getByLabel("가능 일정", { exact: true }).fill("다음 달 촬영 가능");
+  await page.getByLabel("가능 일정 (선택)", { exact: true }).fill("다음 달 촬영 가능");
   await page.getByRole("checkbox", { name: /제안 내용과 공개 채널/ }).check();
   await expect(page.getByLabel("콘텐츠 아이디어", { exact: true })).toHaveValue("제품 사용 장면을 소개하는 콘텐츠");
-  await expect(page.getByLabel("가능 일정", { exact: true })).toHaveValue("다음 달 촬영 가능");
+  await expect(page.getByLabel("가능 일정 (선택)", { exact: true })).toHaveValue("다음 달 촬영 가능");
 }
 
 test("advertiser discovery shows external links without company expansion", async ({ page }) => {
@@ -34,10 +39,11 @@ test("advertiser discovery shows external links without company expansion", asyn
   await expect.poll(() => new URL(page.url()).searchParams.has("budget_min")).toBe(false);
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
   await expect(row.getByRole("button", { name: /기업 보기|기업 접기/ })).toHaveCount(0);
-  await expect(row).toContainText("QA 제품 사용기");
   await expect(row.getByRole("link", { name: /공식 사이트/ })).toHaveAttribute("target", "_blank");
-  await expect(row.getByRole("link", { name: /최근 PPL: QA 제품 사용기/ })).toHaveAttribute("href", "https://www.youtube.com/watch?v=ABCDEFGHIJK");
-  await expect(row.getByRole("link", { name: /최근 PPL/ })).toHaveAttribute("rel", "noopener noreferrer");
+  // 격리 QA의 YouTube 목적별 공개 승인은 기본 off다. 공식 사이트는 보이고 PPL 링크는 숨긴다.
+  await expect(row.getByRole("link", { name: /최근 PPL/ })).toHaveCount(0);
+  const filter = page.getByRole("button", { name: "필터", exact: true });
+  if (await filter.isVisible()) await filter.click();
   await page.getByRole("button", { name: "진행 중 제외 안내" }).click();
   await expect(page.getByRole("tooltip")).toContainText("내 계정의 모든 채널");
 });
@@ -51,7 +57,7 @@ test("reverse pitch receives without claiming delivery and leaves channel prices
   await fillPitch(page);
   await dialog.getByRole("button", { name: "포투런에 제안 접수" }).click();
   await expect(page).toHaveURL(/thread=offer%3A/);
-  await expect(page.locator(".chat-main-header")).toContainText("제안 접수");
+  await expect(page.locator(".chat-main-header")).toContainText("진행 전");
   const { offers } = await (await page.request.get(`${creatorUrl}/api/matching/offers/`)).json() as { offers: Offer[] };
   const offer = offers.find(item => item.advertiser.id === advertiser.id && !item.closed_at)!;
   expect(offer.creator_fee).toBe(1234567);
@@ -122,9 +128,7 @@ test("advertiser rows remain readable with keyboard, reduced motion and high con
   const website = row.getByRole("link", { name: "공식 사이트" });
   await website.focus();
   await expect(website).toBeFocused();
-  const video = row.getByRole("link", { name: /PPL/ });
-  await video.focus();
-  await expect(video).toBeFocused();
+  await expect(row.getByRole("link", { name: /PPL/ })).toHaveCount(0);
   await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
   await expect(action).toBeFocused();
   const border = await row.evaluate(element => parseFloat(getComputedStyle(element).borderBottomWidth));
@@ -190,8 +194,13 @@ test("문의에서 역제안으로 전환할 때도 전달 동의와 빈 공유 
   expect(thread.kind).toBe("inquiry");
   const id = thread.id as string;
   await page.goto(`${creatorUrl}/?tab=workspace&thread=inquiry:${id}`);
-  await page.getByRole("button", { name: "협업 조건 정리", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
+  const openTerms = page.getByRole("button", { name: "협업 조건 정리", exact: true });
+  if ((page.viewportSize()?.width || 0) <= 920) await openTerms.click();
   const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
+  await expect(panel).toBeVisible();
+  const terms = panel.locator("details.management-section").filter({ has: page.locator("summary").filter({ hasText: /^협업 조건 정리$/ }) });
+  if (!await terms.evaluate(node => (node as HTMLDetailsElement).open)) await terms.locator(":scope > summary").click();
   await expect(panel.locator(".creator-proposal")).toBeVisible();
   const send = panel.getByRole("button", { name: "포투런에 제안 접수" });
   await expect(send).toHaveAttribute("aria-disabled", "true");
@@ -258,7 +267,7 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   await creatorLogin(page);
   const { advertisers } = await (await page.request.get(`${creatorUrl}/api/matching/advertisers/`)).json() as { advertisers: Advertiser[] };
   const original = advertisers.find(item => item.name === "QA 조사 브랜드")!;
-  const video = original.evidence[0];
+  const video = { source: "YOUTUBE", source_label: "YouTube", url: "https://www.youtube.com/watch?v=ABCDEFGHIJK", title: "합성 PPL 영상", channel_name: "합성 QA 채널", published_on: "2026-09-01", checked_on: "2026-09-02" };
   const longTitle = "제품 사용기를 비교하는 긴 PPL 영상 제목 ".repeat(15).trim();
   const description = "운동과 일상의 회복을 돕는 제품을 만드는 브랜드입니다. 실제 제품의 사용 경험과 생활 속 변화를 구체적으로 보여주는 콘텐츠로 인플루언서와의 협업 가능성을 살펴볼 수 있습니다. 제품 특징과 사용 대상을 확인하고 내 채널에 맞는 아이디어를 제안해 보세요.";
   const rows: Advertiser[] = [
@@ -326,55 +335,70 @@ test("대화에서 돌아오면 탐색 검색·페이지·스크롤을 복원한
   await expect(page.locator(".advertiser-row")).toHaveCount(20);
   await page.getByRole("button", { name: "다음", exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("2");
+  await expect(page.getByRole("group", { name: "광고주 목록", exact: true })).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator(".advertiser-row").nth(18)).toContainText("QA 목록 39");
   const chat = page.locator(".advertiser-row").last().getByRole("button", { name: "대화 이어가기" });
   await chat.scrollIntoViewIfNeeded();
-  const top = await page.evaluate(() => window.scrollY);
+  const scrollTop = () => page.evaluate(() => {
+    const main = document.querySelector<HTMLElement>(".console--with-context .console-main");
+    return main && ["auto", "scroll"].includes(getComputedStyle(main).overflowY) ? main.scrollTop : window.scrollY;
+  });
+  const top = await scrollTop();
   expect(top).toBeGreaterThan(0);
   await chat.click();
   await expect(page).toHaveURL(/tab=workspace/);
   await page.goBack();
   await expect(page.locator(".advertiser-row")).toHaveCount(20);
   await expect(page.getByLabel("기업 검색")).toHaveValue("QA");
+  await expect.poll(async () => Math.abs(await scrollTop() - top)).toBeLessThanOrEqual(2);
+  const filter = page.getByRole("button", { name: "필터", exact: true });
+  if (await filter.isVisible()) await filter.click();
   await expect(page.getByRole("checkbox", { name: "진행 중 제외", exact: true })).toBeChecked();
+  if (await filter.isVisible()) await page.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("2");
-  await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - top)).toBeLessThanOrEqual(2);
   await page.goBack();
   await expect.poll(() => new URL(page.url()).searchParams.has("page")).toBe(false);
 });
 
 
 test("기본 확인은 필요한 문서만 명시적으로 저장하고 현재 탐색 위치로 돌아온다", async ({ page }) => {
-  await creatorLogin(page);
-  const session = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
-  const terms = session.legal_state.documents.terms;
-  const endpoint = `${creatorUrl}/api/account/legal-acceptances/`;
-  const headers = { "X-CSRFToken": session.csrf_token };
-  // 이 테스트는 scripts/test-e2e의 합성 계정과 독립 DB에서만 실행한다.
-  const pending = await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: false } } } });
-  expect(pending.ok()).toBeTruthy();
-  try {
-    const submitted: Record<string, unknown>[] = [];
-    page.on("request", request => { if (request.url() === endpoint && request.method() === "POST") submitted.push(request.postDataJSON()); });
-    await page.goto(`${creatorUrl}/?tab=market&q=QA`);
-    await expect(page.getByRole("heading", { name: "광고주 탐색" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "가입 확인 마무리" })).toBeVisible();
-    expect((await (await page.request.get(endpoint)).json()).required).toEqual(["terms"]);
-    await page.getByRole("button", { name: "가입 확인 마무리" }).click();
-    const dialog = page.getByRole("dialog", { name: "가입 확인", exact: true });
-    await expect(dialog.getByRole("checkbox")).toHaveCount(1);
-    await expect(dialog.getByRole("checkbox")).not.toBeChecked();
-    expect(submitted).toHaveLength(0);
-    await dialog.getByRole("button", { name: "확인하고 계속하기" }).click();
-    expect(submitted).toHaveLength(0);
-    await dialog.getByRole("checkbox").check();
-    await dialog.getByRole("button", { name: "확인하고 계속하기" }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "가입 확인 마무리" })).toHaveCount(0);
-    expect(submitted).toEqual([{ documents: { terms: { ...terms, accepted: true } } }]);
-    expect(new URL(page.url()).searchParams.get("q")).toBe("QA");
-    expect(new URL(page.url()).searchParams.get("tab")).toBe("market");
-  } finally {
-    await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: true } } } });
+  for (const role of ["creator", "business"] as const) {
+    await (role === "creator" ? creatorLogin(page) : businessLogin(page));
+    const origin = role === "creator" ? creatorUrl : businessUrl;
+    const tab = role === "creator" ? "market" : "creators";
+    const heading = role === "creator" ? "광고주 탐색" : "인플루언서 탐색";
+    const session = await (await page.request.get(`${origin}/api/${role === "creator" ? "auth/me/" : "business/auth/me/"}`)).json();
+    const terms = session.legal_state.documents.terms;
+    const endpoint = `${origin}/api/account/legal-acceptances/`;
+    const headers = { "X-CSRFToken": session.csrf_token };
+    // 이 테스트는 scripts/test-e2e의 합성 계정과 독립 DB에서만 실행한다.
+    const pending = await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: false } } } });
+    expect(pending.ok()).toBeTruthy();
+    try {
+      const submitted: Record<string, unknown>[] = [];
+      page.on("request", request => { if (request.url() === endpoint && request.method() === "POST") submitted.push(request.postDataJSON()); });
+      await page.goto(`${origin}/?tab=${tab}&q=QA`);
+      await expect(page).toHaveURL(/\/signup\/complete\?/);
+      await expect(page.getByRole("heading", { name: heading })).toHaveCount(0);
+      await expect(page.locator(".chat-panel")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "가입 확인 마무리" })).toBeVisible();
+      expect((await (await page.request.get(endpoint)).json()).required).toEqual(["terms"]);
+      const form = page.locator(".legal-required-form");
+      await expect(form.getByRole("checkbox")).toHaveCount(1);
+      await expect(form.getByRole("checkbox")).not.toBeChecked();
+      expect(submitted).toHaveLength(0);
+      await form.getByRole("button", { name: "확인하고 계속하기" }).click();
+      expect(submitted).toHaveLength(0);
+      await form.getByRole("checkbox").check();
+      await form.getByRole("button", { name: "확인하고 계속하기" }).click();
+      await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+      await expect(page.locator(".legal-required-form")).toHaveCount(0);
+      expect(submitted).toEqual([{ documents: { terms: { ...terms, accepted: true } } }]);
+      expect(new URL(page.url()).searchParams.get("q")).toBe("QA");
+      expect(new URL(page.url()).searchParams.get("tab")).toBe(tab);
+    } finally {
+      await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: true } } } });
+    }
   }
 });
 

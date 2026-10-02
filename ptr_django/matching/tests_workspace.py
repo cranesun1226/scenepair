@@ -27,6 +27,104 @@ from .workspace_api import queries as workspace_queries
 
 
 class WorkspaceTests(tests_perf.ListQueryBudgetTests):
+    def test_broad_groups_require_confirmed_terms_even_after_text(self):
+        offer = self.offers[0]
+        Message.objects.create(offer=offer, author=self.cuser, side="creator", text="조건을 이야기하고 있습니다.")
+        for status in ("APPLIED", "SENT", "COUNTER", "INTERESTED", "SELECTED", "CONFIRMED"):
+            offer.status = status
+            offer.save(update_fields=["status"])
+            offers, _ = workspace_queries(self.cuser, "creator", {})
+            expected = "active" if status == "CONFIRMED" else "before"
+            self.assertEqual(offers.get(pk=offer.pk)._group, expected)
+            offer.refresh_from_db()
+            self.assertEqual(offer.status, status)
+        offer.closed_at = timezone.now()
+        offer.save(update_fields=["closed_at"])
+        offers, _ = workspace_queries(self.cuser, "creator", {})
+        self.assertEqual(offers.get(pk=offer.pk)._group, "history")
+
+    def test_open_replied_inquiry_stays_before_and_closed_goes_to_history(self):
+        inquiry = InquiryThread.objects.create(
+            advertiser=self.entry, channel=self.offers[0].channel,
+            status="OPEN", ppl_type="PLANNED", replied_at=timezone.now(),
+        )
+        _, inquiries = workspace_queries(self.cuser, "creator", {})
+        self.assertEqual(inquiries.get(pk=inquiry.pk)._group, "before")
+        inquiry.status = "CLOSED"
+        inquiry.save(update_fields=["status"])
+        _, inquiries = workspace_queries(self.cuser, "creator", {})
+        self.assertEqual(inquiries.get(pk=inquiry.pk)._group, "history")
+
+    def test_before_mixed_offer_inquiry_pagination_keeps_counts_and_unique_rows(self):
+        for index in range(1, 11):
+            self.add_offer(index)
+            offer = self.offers[-1]
+            offer.status = "APPLIED"
+            offer.save(update_fields=["status"])
+            InquiryThread.objects.create(advertiser=self.entry, channel=offer.channel, status="OPEN")
+        path = "/api/matching/workspace/?group=before&limit=7"
+        first_response = self.creator_client.get(path)
+        self.assertEqual(first_response.status_code, 200)
+        first = first_response.json()["groups"]["before"]
+        self.assertEqual(first["count"], 20)
+        self.assertEqual(len(first["items"]), 7)
+        second_response = self.creator_client.get(path + "&cursor=" + first["next_cursor"])
+        self.assertEqual(second_response.status_code, 200)
+        second = second_response.json()["groups"]["before"]
+        self.assertEqual(second["count"], 20)
+        self.assertFalse({row["id"] for row in first["items"]} & {row["id"] for row in second["items"]})
+        self.assertTrue(all(row["section"] == "before" for row in first["items"] + second["items"]))
+        third_response = self.creator_client.get(path + "&cursor=" + second["next_cursor"])
+        self.assertEqual(third_response.status_code, 200)
+        third = third_response.json()["groups"]["before"]
+        rows = first["items"] + second["items"] + third["items"]
+        self.assertEqual(len(rows), 20)
+        self.assertEqual(len({row["id"] for row in rows}), 20)
+        self.assertFalse(third["next_cursor"])
+        self.assertTrue(all(row["section"] == "before" for row in rows))
+
+    def test_unconfirmed_messages_and_replies_stay_before_confirmation(self):
+        offer = self.offers[0]
+        for status in ("SENT", "INTERESTED", "SELECTED"):
+            MatchOffer.objects.filter(pk=offer.pk).update(status=status, source="BUSINESS_SOURCED")
+            page = self.page()
+            self.assertEqual(page["counts"]["active"], 0)
+            self.assertEqual(page["groups"]["before"]["items"][0]["id"], f"offer:{offer.pk}")
+        inquiry = InquiryThread.objects.create(advertiser=self.entry, channel=offer.channel, ppl_type="PLANNED")
+        Message.objects.create(inquiry=inquiry, author=self.buser, side="business", text="첫 문의")
+        self.assertEqual(self.page()["counts"]["before"], 2)
+        inquiry.replied_at = timezone.now()
+        inquiry.save()
+        self.assertEqual(self.page()["counts"]["before"], 2)
+        MatchOffer.objects.filter(pk=offer.pk).update(status="CONFIRMED")
+        self.assertEqual(self.page()["counts"]["active"], 1)
+
+    def test_legacy_terminal_rows_use_same_query_object_and_history_labels(self):
+        from .collaboration_state import history_label, offer_group, offer_group_expression
+
+        offer = self.offers[0]
+        now = timezone.now()
+        for status, progress, closed_at, expires_at in (
+            ("DECLINED", "NONE", None, None),
+            ("WITHDRAWN", "NONE", None, None),
+            ("EXPIRED", "NONE", None, None),
+            ("SENT", "NONE", None, now - timedelta(seconds=1)),
+            ("CONFIRMED", "LIVE", now, None),
+            ("CONFIRMED", "SETTLED", None, None),
+        ):
+            with self.subTest(status=status, progress=progress):
+                MatchOffer.objects.filter(pk=offer.pk).update(status=status, source="BUSINESS_SOURCED", progress=progress, closed_at=closed_at, expires_at=expires_at)
+                offer.refresh_from_db()
+                query_group = MatchOffer.objects.filter(pk=offer.pk).annotate(group=offer_group_expression(now)).values_list("group", flat=True).get()
+                self.assertEqual(query_group, offer_group(offer, now))
+                page = self.page()
+                self.assertEqual(page["counts"]["active"], 0)
+                row = page["groups"]["history"]["items"][0]
+                self.assertEqual(row["stage"], history_label(offer))
+                self.assertEqual(row["status"], status)
+                self.assertEqual(self.page(suffix="?q=" + history_label(offer))["counts"]["history"], 1)
+                self.assert_action_parity()
+
     @override_settings(ADVERTISER_MONETIZATION_ENABLED=True)
     def test_incremental_room_exposes_current_metric_permission(self):
         from billing.models import ChannelAccess, Wallet

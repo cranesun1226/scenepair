@@ -6,6 +6,7 @@ import { BusinessConsole, CreatorConsole } from "@/components/console-entry";
 import { MainFooter } from "@/components/main-footer";
 import { PostHogSync } from "@/components/posthog-sync";
 import { getBusinessSession, getCreatorSession } from "@/lib/server-session";
+import { needsSignupCompletion, signupCompletionUrl } from "@/lib/signup-routing";
 import { STAMP_COOKIE, parseStampRoles } from "@/lib/stamp";
 import { currentSurface, SURFACE_URLS } from "@/lib/surface";
 import { publicPageMetadata, SITE_DESCRIPTION } from "@/lib/site";
@@ -19,6 +20,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
   const surface = await currentSurface();
   if (surface === "unknown") notFound();
   const params = await searchParams;
+  if (surface === "influencer" || surface === "advertiser") {
+    const session = surface === "influencer" ? await getCreatorSession() : await getBusinessSession();
+    if (needsSignupCompletion(session)) redirect(signupCompletionUrl("/?" + new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === "string")).toString()));
+  }
   if (surface === "influencer") return <CreatorConsole initialTab={params.tab} initialChannelTab={params.channelTab} mainHomeUrl={SURFACE_URLS.main} initialSession={(await getCreatorSession()) || undefined} notice={params.notice} />;
   if (surface === "advertiser") return <BusinessConsole initialTab={params.tab} mainHomeUrl={SURFACE_URLS.main} initialSession={(await getBusinessSession()) || undefined} notice={params.notice} />;
   // 단일 역할 힌트만 자동 이동한다. 겸업·없음·손상은 선택 화면이 기본이다.

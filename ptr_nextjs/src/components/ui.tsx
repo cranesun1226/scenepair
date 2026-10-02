@@ -48,8 +48,9 @@ export function DisclosureSummary({ children }: { children: ReactNode }) {
 }
 
 /** Esc로 닫히는 공용 모달. 폼 유실을 막기 위해 오버레이 클릭으로는 닫지 않는다. */
-export function Modal({ title, onClose, children, variant = "center", busy = false, dirty, allowNavigation = false, onSaveDraft }: { title: string; onClose: () => void; children: ReactNode; variant?: "center" | "sheet"; busy?: boolean; dirty?: boolean; allowNavigation?: boolean; onSaveDraft?: () => Promise<boolean> }) {
+export function Modal({ title, onClose, children, variant = "center", busy = false, dirty, allowNavigation = false, onSaveDraft, returnFocus }: { title: string; onClose: () => void; children: ReactNode; variant?: "center" | "sheet"; busy?: boolean; dirty?: boolean; allowNavigation?: boolean; onSaveDraft?: () => Promise<boolean>; returnFocus?: () => HTMLElement | null }) {
   const panel = useContext(PanelContext);
+  const focusTarget = useRef(returnFocus); focusTarget.current = returnFocus;
   const dialog = useDialog(!panel);
   const protection = useFormProtection(title, busy && !allowNavigation, allowNavigation ? false : dirty, onSaveDraft);
   const close = () => protection.request(onClose);
@@ -62,7 +63,18 @@ export function Modal({ title, onClose, children, variant = "center", busy = fal
       // Keep deliberate input focus if the user enters the form before the first paint.
       if (subview && !subview.contains(document.activeElement)) subview.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
     });
-    return () => { cancelAnimationFrame(frame); requestAnimationFrame(() => { if (origin?.isConnected) origin.focus({ preventScroll: true }); }); };
+    return () => { cancelAnimationFrame(frame); requestAnimationFrame(() => {
+      const target = focusTarget.current?.() || origin;
+      const restore = () => {
+        if (target?.isConnected && !target.closest("[inert]") && !document.querySelector('dialog:modal[aria-label="저장하지 않은 변경사항"]')) target.focus({ preventScroll: true });
+      };
+      restore();
+      // WebKit can finish native nested-dialog focus restoration after this frame.
+      // Only correct a return to the parent itself; keep deliberate control focus.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body || document.activeElement === target?.closest("dialog")) restore();
+      });
+    }); };
   }, [panel?.host]);
   // Remove inert before the next paint, so restoring focus also works in Firefox.
   useLayoutEffect(() => { if (!panel) return; panel.setEditing(true); return () => panel.setEditing(false); }, [panel?.setEditing]);
@@ -162,7 +174,7 @@ export function Select({ id, label, hideLabel = false, inlineLabel, value, optio
       <DisclosureCaret className="select-caret" />
     </button>
     {open ? <AnchoredPopover anchor={root} onDismiss={() => setOpen(false)}><ul className="select-list" role="listbox" aria-labelledby={labelledBy} id={listId} tabIndex={-1}>
-      {options.map((option, index) => <li key={option.value} id={`${listId}-${index}`} role="option" aria-selected={option.value === value} className={`select-option${index === active ? " active" : ""}${option.value === value ? " selected" : ""}`} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}>
+      {options.map((option, index) => <li key={option.value} id={`${listId}-${index}`} role="option" aria-selected={option.value === value} className={`select-option${index === active ? " active" : ""}${option.value === value ? " selected" : ""}`} onPointerMove={event => { if (event.pointerType === "mouse") setActive(index); }} onClick={() => choose(option)}>
         <span>{option.label}</span>{option.hint ? <small>{option.hint}</small> : null}
       </li>)}
     </ul></AnchoredPopover> : null}

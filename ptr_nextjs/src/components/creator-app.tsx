@@ -8,6 +8,7 @@ const AudienceReports = dynamic(() => import("./creator-reports").then(m => m.Au
 const PerformanceReports = dynamic(() => import("./creator-channel-performance").then(m => m.PerformanceReports), { loading: () => <ChannelReportsLoading /> });
 const PublicVideos = dynamic(() => import("./creator-channel-videos").then(m => m.PublicVideos), { loading: PublicVideosLoading });
 import { CreatorOnboarding } from "./creator-onboarding";
+import { ConsoleLoadingContext } from "./console-loading-context";
 import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
 import { ChatMainLoading, ChatSidebarLoading, PublicVideosLoading, SettingsLoading, ChannelReportsLoading, CollaborationSettingsLoading, ConsolePanelLoading } from "./console-loading";
 // 기본 탭이 아닌 무거운 패널은 별도 청크로 나눠 초기 JS를 줄인다.
@@ -31,7 +32,8 @@ import { EmptyState, LoadingBlock, Modal, Segmented, Select, Tabs, TabPanel } fr
 import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "./use-url-tab";
 import { IdentityAvatar } from "./identity-avatar";
 import { PostHogSync } from "./posthog-sync";
-import { RequiredLegalNotice } from "./legal-required";
+import { needsSignupCompletion } from "@/lib/signup-routing";
+import { SignupRedirect } from "./signup-completion";
 import { DataSharing } from "./data-sharing";
 import { pruneSelectionsForTab } from "@/lib/console-nav";
 import { channelEvent, type ChannelEventProperties } from "@/lib/channel-analytics";
@@ -128,10 +130,11 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
     const controller = new AbortController();
     async function initialize() {
       try {
-        const me = (channelRetry === 0 ? initialSession : session) || await api<Session>("auth/me/", undefined, undefined, controller.signal);
+        const me = session || initialSession || await api<Session>("auth/me/", undefined, undefined, controller.signal);
         if (controller.signal.aborted) return;
         if (!initialSession) setSession(me);
         setReady(true); setChannelError("");
+        if (needsSignupCompletion(me)) return;
         if (me.user) {
           await Promise.all([
             api<{ channels: Channel[] }>("channels/", undefined, undefined, controller.signal).then(list => {
@@ -150,7 +153,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
     }
     void initialize();
     return () => controller.abort();
-  }, [connecting, initialSession, channelRetry]);
+  }, [connecting, initialSession, channelRetry, session?.csrf_token]);
 
   // 브라우저 뒤로·앞으로 이동으로 복원된 선호를 UI에도 반영한다.
   useEffect(() => {
@@ -257,7 +260,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
   }
 
   const threadId = useThreadId();
-  const chatWorkspace = useChatWorkspace("creator", session?.user && session.verified ? session.csrf_token : "", tab === "workspace");
+  const chatWorkspace = useChatWorkspace("creator", session?.user && !needsSignupCompletion(session) && session.verified ? session.csrf_token : "", tab === "workspace");
   useEffect(() => {
     const verify = (event: Event) => {
       const reason = (event as CustomEvent).detail;
@@ -350,6 +353,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
     afterFormSaved(() => setTab("market"));
   }
 
+  if (needsSignupCompletion(session)) return <SignupRedirect />;
   if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" /></>;
   const gated = needsCreatorVerification(session);
   const showOnboarding = needsMatchingOnboarding(session, { ready: ready && channelsReady, connecting });
@@ -359,14 +363,15 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
       {c.status !== "CONNECTED" ? <OAuthForm csrf={session!.csrf_token} configured={session!.oauth_configured} mode="reconnect" channelId={c.id} label="다시 연결" compact /> : null}
     </div>;
   }
-  return <AppShell mobileHeader={tab === "workspace" && threadId ? false : undefined} mainHomeUrl={mainHomeUrl} alert={error} chrome={session.user && !gated && !showOnboarding && !connecting ? {
+  const pitchChannels = channels.filter(c => c.status === "CONNECTED" && c.eligible_for_pitch);
+  const proposalChannelPicker = pitchChannels.length > 1 || (pitchChannels.length > 0 && !pitchChannels.some(c => c.id === selected));
+  return <ConsoleLoadingContext value={{ proposalChannelPicker }}><AppShell mobileHeader={tab === "workspace" && threadId ? false : undefined} mainHomeUrl={mainHomeUrl} alert={error} chrome={session.user && !gated && !showOnboarding && !connecting ? {
     role: "creator", ready, userName: session.user.name, identityName: identity ? channelTitle(identity) : undefined, avatarUrl: identity?.metadata.thumbnail || undefined, busy,
     onLogout: () => void act("auth/logout/", {}, true),
     navigation: connecting ? undefined : { value: tab, onChange: selectNavigation },
-  } : undefined} panel={session.user && !gated && !showOnboarding && !connecting && tab === "workspace" ? <ChatPanelList workspace={chatWorkspace} currentId={threadId} onOpenThread={openThread} /> : undefined}>
+  } : undefined} panel={session.user && !gated && !showOnboarding && !connecting ? <ChatPanelList workspace={chatWorkspace} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="influencer" role={session.user ? "creator" : null} analyticsAllowed={session.legal_state?.analytics_allowed} />
-    {session.user && session.legal_state?.required.length ? <RequiredLegalNotice csrf={session.csrf_token} state={session.legal_state} onChanged={async () => { setSession(await api<Session>("auth/me/")); }} /> : null}
-    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? session.verified && !connecting ? <ConsolePanelLoading side="creator" tab={tab} sub={sub} /> : <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : !channelsReady && (["channel", "market"].includes(tab) || connecting || needsMatchingOnboarding(session, { ready, connecting })) ? channelError ? <div className="notice" role="alert">{channelError}<button className="inline-action" onClick={() => { setChannelError(""); setChannelRetry(v => v + 1); }}>다시 불러오기</button></div> : <ConsolePanelLoading side="creator" tab={tab} sub={sub} /> : showOnboarding ? <CreatorOnboarding channels={channels} channelId={onboardingChannelId(channels, selected)} csrf={session.csrf_token} busy={busy} onChannelChange={changeChannel} onSaved={refreshSession} onLogout={() => void act("auth/logout/", {}, true)} /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
+    {!session.user ? <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} /> : !ready ? session.verified && !connecting ? <ConsolePanelLoading side="creator" tab={tab} sub={sub} channelCount={channels.length} onCloseManage={() => replaceSub(detailReturn.current)} /> : <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : !channelsReady && (["channel", "market"].includes(tab) || connecting || needsMatchingOnboarding(session, { ready, connecting })) ? channelError ? <div className="notice" role="alert">{channelError}<button className="inline-action" onClick={() => { setChannelError(""); setChannelRetry(v => v + 1); }}>다시 불러오기</button></div> : <ConsolePanelLoading side="creator" tab={tab} sub={sub} channelCount={channels.length} onCloseManage={() => replaceSub(detailReturn.current)} /> : showOnboarding ? <CreatorOnboarding channels={channels} channelId={onboardingChannelId(channels, selected)} csrf={session.csrf_token} busy={busy} onChannelChange={changeChannel} onSaved={refreshSession} onLogout={() => void act("auth/logout/", {}, true)} /> : gated && !connecting ? <CreatorVerificationGate csrf={session.csrf_token} configured={session.oauth_configured} reconnectOnly={channels.length > 0} busy={busy} onLogout={() => void act("auth/logout/", {}, true)} /> : <>
       {!session.oauth_configured && tab === "channel" && sub === "manage" ? <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div> : null}
       {connecting ? <EnrollmentLayout role="creator" step={1}><div className="ph-no-capture"><h1>연결할 채널을 확인해 주세요</h1><p className="enrollment-description">선택한 채널의 데이터를 읽기 전용으로 연결합니다. 다른 채널은 나중에 추가할 수 있어요.</p>
         {pending.map(c => <label className="channel-choice" key={c.youtube_id}><input type="checkbox" className="check" disabled={busy} checked={checked.includes(c.youtube_id)} onChange={e => setChecked(previous => e.target.checked ? [...previous, c.youtube_id] : previous.filter(id => id !== c.youtube_id))} /><IdentityAvatar src={c.thumbnail} name={c.title} /><span><strong>{c.title}</strong></span></label>)}
@@ -433,5 +438,5 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
         {tab === "settings" ? <SettingsGroups key={session.csrf_token} side="creator" csrf={session.csrf_token} contact={session.contact} userName={session.user.name} busy={busy || emailBusy} onToggleEmail={enabled => void toggleEmail(enabled)} onLogout={() => void act("auth/logout/", {}, true)} onWithdraw={() => void withdraw()} /> : null}
       </>}
     </>}
-  </AppShell>;
+  </AppShell></ConsoleLoadingContext>;
 }

@@ -60,6 +60,7 @@ def influencer_api(auth=True):
                 return error("WRONG_SURFACE", 404)
             if auth and (
                 not request.user.is_authenticated
+                or not request.user.is_active
                 or not CreatorProfile.objects.filter(user=request.user).exists()
             ):
                 return error("LOGIN_REQUIRED", 401)
@@ -111,7 +112,7 @@ def bounce(code=None, destination="/"):
 def me(request):
     from compliance.services import legal_state
     user = request.user
-    authenticated = user.is_authenticated and CreatorProfile.objects.filter(user=user).exists()
+    authenticated = user.is_authenticated and user.is_active and CreatorProfile.objects.filter(user=user).exists()
     contact = {
         "email": "",
         "email_enabled": False,

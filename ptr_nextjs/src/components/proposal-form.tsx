@@ -116,7 +116,7 @@ export function ProposalForm({ side, csrf, channelId, channelName, channelEligib
         <Select id={`proposal-type-${channelId}`} label="PPL 유형" value={ppl} onChange={choose} options={PPL_TYPES.filter(type => prices?.[type.value])} />
         {side === "creator" ? <ExactFeeInput id={`proposal-fee-${channelId}`} label="희망 보수" value={fee} onChange={setFee} hint="희망 보수를 원 단위로 입력해 주세요." /> : <FeeRangePicker label="제안 보수" value={range} onChange={setRange} />}
         <label className="proposal-full-width">{side === "creator" ? "콘텐츠 아이디어" : "제안 메시지"}<textarea aria-label={side === "creator" ? "콘텐츠 아이디어" : "제안 메시지"} required maxLength={5000} value={idea} onChange={e => setIdea(e.target.value)} /></label>
-        {side === "creator" ? <label className="proposal-full-width">가능 일정<input required maxLength={300} value={schedule} onChange={e => setSchedule(e.target.value)} /></label> : null}
+        {side === "creator" ? <label className="proposal-full-width">가능 일정 (선택)<input maxLength={300} value={schedule} onChange={e => setSchedule(e.target.value)} /></label> : null}
       </fieldset>
       {side === "creator" ? <div className="proposal-actions">
         <UnlinkedCompanyNotice accountLinked={routing.account_linked} proposal />

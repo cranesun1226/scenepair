@@ -3,13 +3,13 @@
 import { useLayoutEffect, useRef } from "react";
 import { type Offer, type Room } from "@/lib/matching-api";
 import type { RoomItem } from "@/lib/chat-summary";
-import { feeRangeLabel } from "@/lib/matching-options";
+import { feeRangeLabel, feeWonLabel } from "@/lib/matching-options";
 import { EXPIRING_OFFER_STATUSES, dDay } from "@/lib/thread-format";
 import { OfferCard, creatorFeeSummary } from "./matching-shared";
 import { DisclosureSummary } from "./ui";
 
 import { SchedulePanel } from "./schedule-panel";
-import { SCHEDULE_ACTORS, scheduleDateLabel } from "@/lib/schedule-display";
+
 
 type Side = "business" | "creator";
 const EXPIRING_OFFER = EXPIRING_OFFER_STATUSES;
@@ -34,10 +34,10 @@ function OfferDetailBody({ offer, side }: { offer: Offer; side: Side }) {
   </div>;
 }
 
-function ContextSummary({ offer, room }: { offer: Offer; room?: Room }) {
+function ContextSummary({ offer, item }: { offer: Offer; item: RoomItem }) {
   const due = EXPIRING_OFFER.includes(offer.status) ? dDay(offer.expires_at) : null;
   return <div className="workspace-context-section">
-    <div className="collaboration-phase"><span className="workspace-next-caption">현재 단계</span><strong>{room?.progress_label || offer.room?.progress_label || offer.status_label}</strong><p>{offer.next_action.label}</p><small>{SCHEDULE_ACTORS[offer.next_action.actor]}{offer.next_action.due_at ? ` · ${scheduleDateLabel(offer.next_action.due_at)}` : " · 기한 미정"}</small></div>
+    <div className="collaboration-phase"><span className="workspace-next-caption">현재 단계</span><strong>{item.section === "history" ? item.result || "종료" : item.section === "active" ? "진행 중" : "진행 전"}</strong><p>{offer.status === "CONFIRMED" && offer.creator_fee != null ? `합의 보수 ${feeWonLabel(offer.creator_fee)}` : feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max) ? `제안 보수 ${feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max)}` : "보수 협의"}</p><small>{item.section === "history" ? "대화와 협업 기록을 확인할 수 있습니다." : offer.status === "CONFIRMED" ? "양측이 최종 조건을 확인했습니다." : "대화하며 협업 조건을 정해 보세요."}</small></div>
     {due ? <p className="small-muted">응답 기한 · {due.label}</p> : null}
   </div>;
 }
@@ -56,9 +56,9 @@ export function OfferContextPanel({ item, side, csrf, onChanged, setError, initi
   const offer = item.offer;
   if (!offer) return null;
   return <div className="management-context">
-    <section className="management-section"><h3>협업 요약</h3><ContextSummary offer={offer} room={room} /></section>
-    <details ref={schedule} className="management-section" open={initialTab !== "terms"}><DisclosureSummary>일정</DisclosureSummary><SchedulePanel offer={offer} side={side} room={room} csrf={csrf} onChanged={onChanged} onError={setError} /></details>
-    <details ref={terms} className="management-section" open={initialTab === "terms" || initialTab === "summary"}><DisclosureSummary>협업 조건</DisclosureSummary><ContextTerms offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} /></details>
+    <section className="management-section"><h3>협업 요약</h3><ContextSummary offer={offer} item={item} /></section>
+    <details ref={schedule} className="management-section" open={initialTab === "schedule"}><DisclosureSummary>일정</DisclosureSummary><SchedulePanel offer={offer} side={side} room={room} csrf={csrf} onChanged={onChanged} onError={setError} /></details>
+    <details ref={terms} className="management-section" open={initialTab === "terms"}><DisclosureSummary>협업 조건</DisclosureSummary><ContextTerms offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} /></details>
     <details className="management-section"><DisclosureSummary>{"제안 내용"}</DisclosureSummary><OfferDetailBody offer={offer} side={side} /></details>
   </div>;
 }

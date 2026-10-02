@@ -10,13 +10,13 @@ import { fileSize } from "./chat-message";
 type Props = {
   text: string; onTextChange: (text: string) => void; onSend: () => void;
   open: boolean; blocked?: boolean; reason?: string; sending: boolean; pending: boolean;
-  error?: string; onClearError: () => void; uploading?: boolean;
+  error?: string; onClearError: () => void; uploading?: boolean; attachmentError?: string;
   files?: RoomFile[]; onAttach?: (file: File) => void; onRemove?: (id: string) => void;
   label?: string; placeholder?: string;
 };
 
 /** 두 채팅의 입력·키보드·첨부 표현은 공유하고 전송 계약은 각 방에서 관리한다. */
-export function ChatComposer({ text, onTextChange, onSend, open, blocked = false, reason, sending, pending, error, onClearError, uploading = false, files = [], onAttach, onRemove, label = "메시지 입력", placeholder = "메시지를 입력하세요" }: Props) {
+export function ChatComposer({ text, onTextChange, onSend, open, blocked = false, reason, sending, pending, error, onClearError, uploading = false, attachmentError, files = [], onAttach, onRemove, label = "메시지 입력", placeholder = "메시지를 입력하세요" }: Props) {
   const input = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const focusAfterSend = useRef(false);
@@ -53,6 +53,7 @@ export function ChatComposer({ text, onTextChange, onSend, open, blocked = false
   return <div className="chat-composer-dock ph-no-capture">
     {!open && !pending ? <p className="chat-closed" role="status"><ChatIcon name="check" />{reason || "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."}</p> : <>
       {error ? <div className="chat-send-error" role="alert"><div><strong>{pending ? "전송 결과 확인 필요" : "전송 실패"}</strong><span>{error}</span></div><button type="button" className="button quiet" disabled={sending || uploading || (blocked && !pending)} onClick={onSend}>다시 보내기</button>{!pending ? <button type="button" className="button quiet" onClick={() => { onClearError(); input.current?.focus(); }}>수정하기</button> : <small>같은 메시지로 다시 확인하며, 중복 전송하지 않습니다.</small>}</div> : null}
+      {attachmentError ? <div className="chat-send-error chat-attachment-error" role="alert"><div><strong>첨부 실패</strong><span>{attachmentError}</span></div>{onAttach ? <button type="button" className="button quiet" disabled={disabled || uploading || files.length >= 5} onClick={() => fileInput.current?.click()}>다시 첨부</button> : null}</div> : null}
       {blocked ? <p id={hintId} className="chat-send-hint" role="status">{reason || "현재 대화를 보낼 수 없습니다."}</p> : null}
       {files.length ? <ul className="composer-files" aria-label="첨부 파일">{files.map(file => <li key={file.id}><ChatIcon name="file" /><span title={file.filename}>{file.filename}<small>{fileSize(file.size)}</small></span><button type="button" className="chat-icon-button" disabled={pending || sending} aria-label={`${file.filename} 첨부 취소`} onClick={() => onRemove?.(file.id)}><ChatIcon name="close" /></button></li>)}</ul> : null}
       <form className={`room-composer${onAttach ? "" : " room-composer--text"}`} onSubmit={event => { event.preventDefault(); if (!sending && !uploading && !disabled && (text.trim() || files.length)) { focusAfterSend.current = document.activeElement === input.current; onSend(); } }}>

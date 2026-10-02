@@ -12,6 +12,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
+from compliance.test_factories import member
 from config import analytics
 from config.analytics import (
     analytics_id_for,
@@ -178,6 +179,7 @@ class SessionAnalyticsIdTests(TestCase):
         from creators.models import CreatorProfile
 
         user = get_user_model().objects.create_user(username="analytics-me-test", first_name="측정")
+        member(user)
         CreatorProfile.objects.create(user=user)
         client = Client(HTTP_HOST="localhost:3100")
         client.force_login(user)
@@ -197,6 +199,7 @@ class SessionAnalyticsIdTests(TestCase):
         from matching.models import BusinessAccount
 
         user = get_user_model().objects.create_user(username="analytics-bme-test")
+        member(user)
         BusinessAccount.objects.create(user=user)
         client = Client(HTTP_HOST="localhost:3200")
         client.force_login(user)
@@ -215,6 +218,7 @@ class HookFiringTests(TestCase):
 
         self.brand_user = get_user_model().objects.create_user(username="analytics-hook-business")
         self.creator_user = get_user_model().objects.create_user(username="analytics-hook-creator")
+        member(self.creator_user)
         self.business = BusinessAccount.objects.create(
             user=self.brand_user, name="검증 기업", status="REVIEW_APPROVED"
         )

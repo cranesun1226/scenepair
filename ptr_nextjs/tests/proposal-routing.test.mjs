@@ -31,7 +31,7 @@ const { renderToStaticMarkup } = await import("react-dom/server");
 const { UnlinkedCompanyNotice, AdvertiserDirectoryNotice } = await import("../src/components/unlinked-company-notice.tsx");
 const { ProposalForm } = await import("../src/components/proposal-form.tsx");
 const { LegalSignup } = await import("../src/components/legal-signup.tsx");
-const { RequiredLegalForm, RequiredLegalNotice } = await import("../src/components/legal-required.tsx");
+const { RequiredLegalForm } = await import("../src/components/legal-required.tsx");
 const { missingSignupDocuments, signupAcceptances } = await import("../src/lib/legal.ts");
 
 test("미연결 기업의 조사 출처와 Porturun 접수·연결 흐름을 렌더링한다", () => {
@@ -86,6 +86,5 @@ test("약관만 갱신된 기존 계정은 연령·선택 동의를 다시 수�
   assert.match(signup, /age_confirmed/);
   assert.match(signup, /terms_accepted/);
   assert.doesNotMatch(signup, /checked=""/);
-  const complete = renderToStaticMarkup(createElement(RequiredLegalNotice, { csrf: "synthetic", state: { ...state, required: [] }, onChanged() {} }));
-  assert.equal(complete, "");
+
 });
