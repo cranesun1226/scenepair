@@ -33,8 +33,9 @@ export function CreatorDiscoveryLoading() {
 }
 
 export function ChatBoardLoading({ selected = 0 }: { selected?: number }) {
-  return <Skeleton label="채팅 목록을 불러오고 있습니다…"><div className="chat-overview-mobile-stages">{["협업 진행 중", "대화 시작 전", "지난 대화"].map(title => <button disabled key={title}>{title} <LoadingCount /></button>)}</div>
-    <div className="chat-overview-board">{["협업 진행 중", "대화 시작 전", "지난 대화"].map((title, index) => <section className={`chat-overview-column${index === selected ? " mobile-selected" : ""}`} key={title}><h2>{title} <LoadingCount /></h2><div className="chat-overview-column-body">{[0, 1].map(key => <div className="chat-overview-placeholder" key={key}><div className="chat-overview-placeholder-main"><div className="chat-overview-card-top"><Placeholder className="skeleton-chat-avatar" /><Placeholder className="skeleton-title" /></div><div className="chat-overview-card-partner"><Placeholder /></div><div className="chat-overview-card-meta"><Placeholder className="skeleton-short" /></div><Placeholder /></div></div>)}</div></section>)}</div>
+  const titles = ["진행 전", "진행 중", "완료·종료"];
+  return <Skeleton label="채팅 목록을 불러오고 있습니다…"><div className="chat-overview-mobile-stages">{titles.map(title => <button disabled key={title}>{title} <LoadingCount /></button>)}</div>
+    <div className="chat-overview-board">{titles.map((title, index) => <section className={`chat-overview-column${index === selected ? " mobile-selected" : ""}`} key={title}><h2>{title} <LoadingCount /></h2><div className="chat-overview-column-body">{[0, 1].map(key => <div className="chat-overview-placeholder" key={key}><div className="chat-overview-placeholder-main"><div className="chat-overview-card-top"><Placeholder className="skeleton-chat-avatar" /><Placeholder className="skeleton-title" /></div><div className="chat-overview-card-partner"><Placeholder /></div><div className="chat-overview-card-meta"><Placeholder className="skeleton-short" /></div><Placeholder /></div></div>)}</div></section>)}</div>
   </Skeleton>;
 }
 
