@@ -9,6 +9,7 @@ import unittest
 PRODUCTION = Path(__file__).with_name("production")
 FUNCTIONS = (
     "active_slot", "deploy", "select_slot", "contract_preflight", "require_compatible_slot",
+    "protected_slot", "require_protected_slot", "require_collector_image", "old_worker_name",
     "publish_route", "write_route", "container_present", "stop_container_if_present",
     "stop_slot_workers", "drain_slot_http", "bootstrap_read_only",
     "write_maintenance", "fail_closed_recovery", "reload_caddy", "rollback_on_error",
@@ -122,6 +123,8 @@ docker() {
     return 1
 }
 purpose_protected() { return 1; }
+official_protected() { synthetic_fail official && return 42; return 0; }
+require_official_schema() { synthetic_fail official_schema && return 42; return 0; }
 require_purpose_protected() { synthetic_fail purpose && return 42; return 0; }
 restore_old_workers() { printf 'restore_old_workers\n' >> "$CASE_ROOT/trace"; }
 stop_old_workers() { stop_slot_workers "$old_slot"; }
@@ -336,11 +339,78 @@ class RecoveryRoutingTests(unittest.TestCase):
                 self.assertNotIn("docker compose", files["trace"])
 
     def test_contract_preflight_schema_or_inventory_error_propagates_inside_condition(self):
-        for point in ("schema", "purpose", "list"):
+        for point in ("schema", "purpose", "official", "official_schema", "list"):
             result, files = self.run_case("if contract_preflight; then exit 99; fi", point)
             self.assertEqual(result.returncode, 0, result.stderr)
             if point == "schema":
                 self.assertNotIn("docker inspect", files["trace"])
+
+    def test_combined_floor_rejects_purpose_only_before_route_or_build(self):
+        for command in (
+            'if write_route gateway-blue protected; then exit 99; fi',
+            'purpose_protected() { return 0; }; if deploy transition; then exit 99; fi',
+        ):
+            result, files = self.run_case(command, 'official', slot_record='blue')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn('published-route', files)
+            self.assertNotIn('base up', files.get('trace', ''))
+            self.assertNotIn('docker compose', files.get('trace', ''))
+            self.assertNotIn('docker stop', files.get('trace', ''))
+
+    def test_combined_predicate_requires_both_capabilities(self):
+        for purpose, official, expected in ((0,0,0),(0,1,1),(1,0,1),(1,1,1)):
+            command = f'purpose_protected() {{ return {purpose}; }}; official_protected() {{ return {official}; }}; protected_slot blue'
+            result, _ = self.run_case(command)
+            self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_bootstrap_stops_both_slot_workers_before_http_drain(self):
+        result, files = self.run_case('bootstrap_read_only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        trace = files['trace']
+        drain = trace.index('docker stop synthetic-blue-django-1')
+        for slot in ('blue', 'green'):
+            for worker in ('youtube-worker', 'matching-worker', 'advertiser-collector'):
+                self.assertLess(trace.index(f'docker stop synthetic-{slot}-{worker}-1'), drain)
+
+    def test_failure_restore_checks_worker_and_optional_collector_images_before_any_start(self):
+        restore = re.search(r"^restore_old_workers\(\) \{\n.*?(?=^[a-z_]+\(\) \{)", PRODUCTION.read_text(), re.M | re.S).group(0)
+        mocks = r'''
+docker() {
+    printf 'docker %s\n' "$*" >> "$CASE_ROOT/trace"
+    if [[ "$1" = exec ]]; then
+        case "$*" in
+            *'--compatible'*) printf 'advertiser-compatible-v1\n' ;;
+            *'--enabled'*) printf 'enabled\n' ;;
+            *'--policy'*) printf '2\n' ;;
+        esac
+        return 0
+    fi
+    if [[ "$1" = container ]]; then
+        synthetic_fail inventory && return 42
+        printf 'synthetic-blue-advertiser-collector-1\n'
+        return 0
+    fi
+    if [[ "$1" = inspect ]]; then
+        if [[ "$*" = *advertiser-collector* ]]; then
+            if synthetic_fail collector_image; then printf 'porturun-advertiser:wrong\n'
+            else printf 'porturun-advertiser:%040d\n' 1; fi
+        elif [[ "$*" = *matching-worker* ]] && synthetic_fail worker_image; then
+            printf 'porturun-django:wrong\n'
+        else printf 'porturun-django:%040d\n' 1; fi
+        return 0
+    fi
+    [[ "$1" = start ]]
+}
+'''
+        for point in ('none', 'worker_image', 'collector_image', 'inventory'):
+            result, files = self.run_case(restore + mocks + '\nrestore_old_workers', point)
+            if point == 'none':
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for worker in ('youtube-worker', 'matching-worker', 'advertiser-collector'):
+                    self.assertIn(f'docker start synthetic-blue-{worker}-1', files['trace'])
+            else:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn('docker start', files['trace'])
 
 
 if __name__ == "__main__":

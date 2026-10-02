@@ -1,5 +1,7 @@
 # 로컬 개발과 검증
 
+독립 공식 캠페인 출처의 광고주 후보는 [공식 자료 후보 절차](official-advertiser-pipeline.md)를 따른다.
+
 명령은 저장소 루트에서 실행한다. 배포 절차는 [운영 안내](../deploy/README.md), 보조 도구 환경은 [별도 안내](../ptr_manage/README.md)를 사용한다.
 
 ## 로컬 개발

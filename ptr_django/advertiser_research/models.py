@@ -175,3 +175,71 @@ class CollectorState(models.Model):
 
     class Meta:
         default_permissions = ()
+
+
+class OfficialSourceCandidate(models.Model):
+    """Brand-owned manual research, never a VideoSnapshot or collection result."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    brand = models.CharField("브랜드", max_length=120)
+    payload = models.JSONField("항목별 공식 출처 묶음", default=dict)
+    digest = models.CharField(max_length=64, editable=False)
+    identity_key = models.CharField(max_length=64, null=True, unique=True, editable=False)
+    revision = models.PositiveIntegerField(default=0, editable=False)
+    logo = models.BinaryField(null=True, blank=True, editable=False)
+    status = models.CharField("처리 상태", max_length=16, default="HELD", editable=False)
+    approved_review = models.ForeignKey(
+        "OfficialSourceReview", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="approved_candidates", editable=False,
+    )
+    company = models.OneToOneField(
+        "matching.CompanyDirectoryEntry", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="official_source_candidate", editable=False,
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "공식 자료 광고주 후보"
+        verbose_name_plural = "공식 자료 광고주 후보"
+        default_permissions = ("add", "change", "view")
+        ordering = ["brand", "id"]
+
+    def __str__(self):
+        return self.brand
+
+    def clean(self):
+        from .official_sources import validate_payload
+
+        validate_payload(self.payload)
+
+
+class OfficialSourceReview(models.Model):
+    """Append-only intake/review snapshots; a changed proposal cannot rewrite approval."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    candidate = models.ForeignKey(OfficialSourceCandidate, on_delete=models.PROTECT, related_name="reviews")
+    revision = models.PositiveIntegerField()
+    action = models.CharField(max_length=16)
+    payload = models.JSONField()
+    digest = models.CharField(max_length=64)
+    logo = models.BinaryField(null=True, blank=True)
+    holds = models.JSONField(default=list)
+    reason = models.TextField(max_length=2000)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "공식 자료 검수 기록"
+        verbose_name_plural = "공식 자료 검수 기록"
+        default_permissions = ("view",)
+        ordering = ["-created_at", "id"]
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+
+        if not self._state.adding:
+            raise ValidationError("검수 당시 기록은 수정할 수 없습니다.")
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.candidate} · {self.action} · v{self.revision}"
