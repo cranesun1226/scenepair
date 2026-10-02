@@ -85,7 +85,7 @@ export function CompanyList({ channels, selectedChannel, csrf, onChanged, onOpen
     <div className="discovery-list" role="group" aria-label="광고주 목록" aria-busy={!error && (loading || !currentResults)}>{(loading && !companies.length || !currentResults) && !error ? <AdvertiserPlaceholderRows /> : null}{(currentResults ? companies : []).map(company => {
       const website = safeExternalUrl(company.website);
       const latest = latestPplVideo(company.evidence);
-      const official = company.evidence.find(item => item.source === "OTHER" && item.source_label.startsWith("브랜드 공식") && safeExternalUrl(item.url));
+      const official = company.evidence.find(item => item.source === "OTHER" && (item.source_label.startsWith("브랜드 공식") || item.source_label === "공식 기업 정보 · 협업 의사 미확인") && safeExternalUrl(item.url));
       const videoLabel = latest ? `${latest.published_on ? "최근 PPL" : "PPL 영상"}: ${latest.title.trim() || "YouTube 영상"}` : "";
       const products = company.products.trim();
       const description = company.description.trim();
