@@ -12,9 +12,8 @@ from django.forms import modelform_factory
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from creators.models import Channel, CreatorProfile
-
 from compliance.test_factories import member
+from creators.models import Channel, CreatorProfile
 
 from .admin import ReportAdmin, SchedulePlanAdminForm
 from .models import (

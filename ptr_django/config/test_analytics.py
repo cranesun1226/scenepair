@@ -12,6 +12,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
+from compliance.test_factories import member
 from config import analytics
 from config.analytics import (
     analytics_id_for,
@@ -26,7 +27,6 @@ from config.analytics import (
     surface_for_request,
 )
 from matching.test_factories import advertiser_for
-from compliance.test_factories import member
 
 
 class FakeClient:

@@ -11,10 +11,9 @@ from django.forms import modelform_factory
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
+from compliance.test_factories import member
 from config import analytics
 from creators.models import Channel, CreatorProfile, MetricSnapshot
-
-from compliance.test_factories import member
 
 from .admin import OfferAdminForm
 from .models import (

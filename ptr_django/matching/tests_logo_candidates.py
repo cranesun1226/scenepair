@@ -19,10 +19,9 @@ from PIL import Image
 from accounts.admin_security import decrypt_secret, revoke_sessions
 from accounts.models import AdminAuditEvent, AdminCredential
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER
+from compliance.test_factories import member
 from config.admin_test_utils import force_admin_login
 from creators.models import CreatorProfile
-
-from compliance.test_factories import member
 
 from .directory_admin import DirectoryEntryForm, LogoCandidateForm
 from .logo_candidates import transition_logo_candidates

@@ -7,9 +7,8 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from creators.models import Channel, CreatorProfile
-
 from compliance.test_factories import member
+from creators.models import Channel, CreatorProfile
 
 from .models import BusinessAccount, ChatPin, MatchOffer, Message
 from .test_factories import advertiser_for

@@ -8,9 +8,8 @@ from django.test import Client, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from creators.models import CreatorProfile
-
 from compliance.test_factories import member
+from creators.models import CreatorProfile
 
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffer, Message
 from .services import business_reputation, creator_reputation

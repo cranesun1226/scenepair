@@ -20,10 +20,9 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER
+from compliance.test_factories import member
 from config.admin_test_utils import force_admin_login
 from creators.models import CreatorProfile
-
-from compliance.test_factories import member
 
 from .directory_services import transition_entries
 from .logo_candidates import transition_logo_candidates

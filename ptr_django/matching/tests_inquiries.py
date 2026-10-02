@@ -18,9 +18,8 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
-from creators.models import CreatorProfile
-
 from compliance.test_factories import member
+from creators.models import CreatorProfile
 
 from .admin import BusinessLogoAdmin, InquiryThreadAdmin
 from .models import (

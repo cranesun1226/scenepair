@@ -13,9 +13,8 @@ from django.db import close_old_connections, connection
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from creators.models import Channel, CreatorProfile
-
 from compliance.test_factories import member
+from creators.models import Channel, CreatorProfile
 
 from . import views
 from .models import BusinessAccount, MatchOffer, Message, SchedulePlan

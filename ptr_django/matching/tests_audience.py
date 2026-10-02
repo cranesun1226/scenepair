@@ -7,9 +7,8 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from creators.models import CreatorProfile, MetricSnapshot
-
 from compliance.test_factories import member
+from creators.models import CreatorProfile, MetricSnapshot
 
 from .audience import CONSENT_VERSION, replace_audience_slices, target_cpv
 from .models import ChannelAudienceSlice, CollaborationPrice, CollaborationProfile, MatchOffer

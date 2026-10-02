@@ -19,10 +19,9 @@ from django.test import (
 from django.utils import timezone
 
 from accounts.services import invalidate_sessions
+from compliance.test_factories import member
 from creators import google
 from creators.models import Channel, CreatorProfile, OAuthGrant, Video
-
-from compliance.test_factories import member
 
 from . import rooms
 from .models import (

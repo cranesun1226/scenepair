@@ -9,9 +9,8 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from accounts.services import unlink_cleanup, withdraw_user
-from creators.models import Channel, CreatorProfile
-
 from compliance.test_factories import member
+from creators.models import Channel, CreatorProfile
 
 from .models import Block, BusinessAccount, CollaborationPrice, CollaborationProfile
 from .test_factories import advertiser_for
