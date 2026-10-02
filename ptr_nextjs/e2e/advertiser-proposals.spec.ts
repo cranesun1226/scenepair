@@ -417,6 +417,8 @@ test("기존 회원 로그인 경로는 가입 체크를 반복하지 않는다"
 for (const role of ["creator", "business"] as const) {
   test(`${role}: 열린 콘솔의 동의 철회는 현재 문서에서 차단하고 새로고침 후에도 명시적 동의만 저장한다`, async ({ page }, info) => {
     await (role === "creator" ? creatorLogin(page) : businessLogin(page));
+    // 이미 열린 콘솔의 복귀 위치를 검사하므로 초기 채널 URL 설정까지 기다린다.
+    await page.waitForLoadState("networkidle");
     const origin = role === "creator" ? creatorUrl : businessUrl;
     const session = await (await page.request.get(`${origin}/api/${role === "creator" ? "auth/me/" : "business/auth/me/"}`)).json();
     const terms = session.legal_state.documents.terms;
