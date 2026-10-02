@@ -16,6 +16,8 @@
 
 운영에서는 REVIEW 주문·지갑, 장시간 PENDING 환불, CONFIRMING 주문, 처리되지 않은 웹훅, 원장 불일치 감사 이력을 확인한다. 제공자 취소 결과가 불명확하면 예약을 유지한다. 확정 거절과 재조회에서 취소되지 않은 상태를 모두 검증한 환불은 FAILED로 기록하고 예약 크레딧을 복구한다. 외부 취소 불일치와 사용된 크레딧은 임의 적립·원장 수정으로 해결하지 않으며 원결제 상태와 사용 기록을 비교해 운영 검토한다. 제공자 조회·복구 및 원장 점검 외에 금융 상태를 직접 바꾸는 Admin 입력은 제공하지 않는다.
 
+`python manage.py billing_health_check`는 검토·지연 건수만 JSON으로 조회한다. 제공자 호출·원장 점검에 따른 동결·복구·환불 처리는 하지 않는다. REVIEW 지갑·주문·환불, 생성 후 30분을 넘긴 CONFIRMING 주문과 자동 PENDING 환불, 생성 후 24시간을 넘긴 수동 PENDING 환불, 예정 시각을 15분 넘긴 승인 중/충전 완료 주문·자동 환불 재조회, 30분 넘게 미처리된 웹훅을 구분한다. 주문 생성 시각은 승인 시작·PG 승인 시각과 다르며, 이 기준은 운영 확인을 위한 경보 기준이지 처리 기한이나 법정 환급 기한이 아니다. 결제창 이탈로 CREATED에 남은 주문과 완료·실패 건은 지연 경보에서 제외한다. 신규 과금 OFF나 긴급 중지 뒤에도 이미 진행 중인 승인·환불의 지연은 계속 표시한다. 호스트 heartbeat·기존 SNS 경보 연결과 설치 순서는 [금융 상태 경보](recovery.md#금융-상태-경보)를 따른다.
+
 광고주 승인 상태를 보완 필요·확인 중으로 바꾸더라도 기존 충전 내역과 미사용 환불은 로그인한 소유자에게 제공한다. 확인 화면의 **기존 크레딧 내역·환불**에서 이용하며 신규 충전·채널 해제는 승인 전까지 차단한다.
 
 공식 연동 근거: [토스 SDK v2](https://docs.tosspayments.com/guides/v2/payment-widget/integration), [YouTube 보고서](https://developers.google.com/youtube/analytics/channel_reports), [파생 지표 정책](https://developers.google.com/youtube/terms/derived-metrics-policy), [개발자 정책](https://developers.google.com/youtube/terms/developer-policies).
