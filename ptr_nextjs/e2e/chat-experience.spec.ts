@@ -267,4 +267,13 @@ test("대화에서 협업 현황으로 돌아오면 검색과 목록 위치를 �
   await page.getByRole("button", { name: "협업 현황으로" }).click();
   await expect(page.getByRole("searchbox", { name: "협업 현황 검색" })).toHaveValue("QA");
   await expect.poll(async () => Math.abs(await main.evaluate(element => element.scrollTop) - position)).toBeLessThanOrEqual(1);
+  // 보드 카드뿐 아니라 PC 왼쪽 목록으로 연 대화에서도 복귀 위치를 보존한다.
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.locator(".chat-overview-card-main:visible").nth(4).scrollIntoViewIfNeeded();
+  const railPosition = await main.evaluate(element => element.scrollTop);
+  expect(railPosition).toBeGreaterThan(0);
+  await page.locator(".workspace-room-item:visible").first().click();
+  await expect(page.locator(".chat-main-header")).toBeVisible();
+  await page.getByRole("button", { name: "협업 현황으로" }).click();
+  await expect.poll(async () => Math.abs(await main.evaluate(element => element.scrollTop) - railPosition)).toBeLessThanOrEqual(1);
 });

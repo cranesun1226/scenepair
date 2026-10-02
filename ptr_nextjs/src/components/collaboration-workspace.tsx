@@ -276,6 +276,8 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
   const [readyThread, setReadyThread] = useState("");
   const mainRef = useRef<HTMLDivElement>(null);
   const overviewScroll = workspace.overviewScroll;
+  const pendingOverviewScroll = useRef<number | null>(overviewScroll.current);
+  const previousThreadId = useRef(threadId);
   const workspaceRef = useRef<HTMLElement>(null);
   // 본문·첨부·재시도 키는 브라우저 영구 저장소에 남기지 않는다.
   const drafts = useRef<Record<string, RoomDraft>>({});
@@ -315,8 +317,25 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
   const inquiryId = /^inquiry:[a-f0-9-]{36}$/i.test(threadId) ? threadId.slice(8) : undefined;
 
   useLayoutEffect(() => {
-    if (!threadId && mainRef.current) mainRef.current.scrollTop = overviewScroll.current;
-  }, [threadId]);
+    const main = mainRef.current;
+    const view = workspace.views.overview;
+    if (previousThreadId.current && !threadId && pendingOverviewScroll.current === null) pendingOverviewScroll.current = overviewScroll.current;
+    previousThreadId.current = threadId;
+    if (threadId || !main || pendingOverviewScroll.current === null) return;
+    const position = pendingOverviewScroll.current;
+    let frame = 0;
+    const cancel = () => { cancelAnimationFrame(frame); pendingOverviewScroll.current = null; overviewScroll.current = main.scrollTop; };
+    // 검색 결과 로딩과 대화 제거 후 높이 보정이 끝난 위치에 복원한다.
+    if (view.ready && !view.loading) {
+      main.scrollTop = position;
+      frame = requestAnimationFrame(() => {
+        main.scrollTop = position;
+        frame = requestAnimationFrame(() => { main.scrollTop = position; pendingOverviewScroll.current = null; overviewScroll.current = main.scrollTop; });
+      });
+    }
+    for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) main.addEventListener(event, cancel, { passive: true });
+    return () => { cancelAnimationFrame(frame); for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) main.removeEventListener(event, cancel); };
+  }, [threadId, workspace.views.overview.ready, workspace.views.overview.loading]);
 
   useEffect(() => { setError(""); setContextOpen(false); setContextTab("summary"); }, [threadId]);
   // 존재하지 않거나 권한 없는 값이면 목록으로 돌리고 안내한다. replace 정규화라 알리지 않는다.
@@ -331,7 +350,7 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
   }, [threadId, current, cleared, !!draftTarget, inquiryId, offerId]);
   function showOverview() { guardNavigation(showOverviewUnchecked); }
   function openOverviewThread(id: string) {
-    if (mainRef.current) overviewScroll.current = mainRef.current.scrollTop;
+    if (mainRef.current) pendingOverviewScroll.current = overviewScroll.current = mainRef.current.scrollTop;
     onOpenThread(id);
   }
   function showOverviewUnchecked() {
@@ -365,7 +384,7 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
   }
   const inquiryContent = draftTarget || inquiryId ? <InquiryChat key={threadId} side={side} csrf={csrf} target={draftTarget} inquiryId={inquiryId} channels={channels} onChanged={onChanged} onOpenThread={onOpenThread} draft={drafts.current[threadId]} onDraft={draft => { drafts.current[threadId] = draft; }} onBack={returnFromInquiry} /> : null;
   return <section ref={workspaceRef} className={`collaboration-workspace chat-main ph-no-capture${current ? "" : " overview-mode"}`} aria-label="채팅">
-    <div ref={mainRef} className="workspace-main" onScroll={event => { if (!threadId) overviewScroll.current = event.currentTarget.scrollTop; }}>{error ? <div role="alert" className="notice">{error} <button className="inline-action" onClick={() => void Promise.all([loadDetail(), workspace.refresh(threadId)]).catch(e => setError(e.message))}>다시 불러오기</button></div> : null}{inquiryContent ? inquiryContent : offerId && (!current?.offer || detailLoading) ? <ChatRoomLoading /> : current ? <>
+    <div ref={mainRef} className="workspace-main" onScroll={event => { if (!threadId && pendingOverviewScroll.current === null) overviewScroll.current = event.currentTarget.scrollTop; }}>{error ? <div role="alert" className="notice">{error} <button className="inline-action" onClick={() => void Promise.all([loadDetail(), workspace.refresh(threadId)]).catch(e => setError(e.message))}>다시 불러오기</button></div> : null}{inquiryContent ? inquiryContent : offerId && (!current?.offer || detailLoading) ? <ChatRoomLoading /> : current ? <>
       {current.offer ? <div className="workspace-offer-room"><CollabRoom header={<div className="chat-main-header">
         <button type="button" className="button quiet chat-overview-return" onClick={() => window.history.state?.discoveryOrigin ? window.history.back() : showOverview()} aria-label={window.history.state?.discoveryOrigin ? "탐색으로 돌아가기" : "협업 현황으로"}><ChatIcon name="back" /><span>{window.history.state?.discoveryOrigin ? "탐색으로" : "협업 현황"}</span></button>
         {current.offer ? <OfferRoomHeader offer={current.offer} side={side} stage={current.section === "history" ? current.result || "종료" : SECTION_TITLES[current.section]} contextOpen={contextOpen} onToggleContext={() => guardNavigation(() => contextOpen ? (roomActions.current?.closeDetails(), chooseContext(false)) : openContext())} /> : null}
