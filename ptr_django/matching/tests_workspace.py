@@ -74,6 +74,47 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
         self.assertEqual(second["count"], 20)
         self.assertFalse({row["id"] for row in first["items"]} & {row["id"] for row in second["items"]})
         self.assertTrue(all(row["section"] == "before" for row in first["items"] + second["items"]))
+    def test_unconfirmed_messages_and_replies_stay_before_confirmation(self):
+        offer = self.offers[0]
+        for status in ("SENT", "INTERESTED", "SELECTED"):
+            MatchOffer.objects.filter(pk=offer.pk).update(status=status, source="BUSINESS_SOURCED")
+            page = self.page()
+            self.assertEqual(page["counts"]["active"], 0)
+            self.assertEqual(page["groups"]["before"]["items"][0]["id"], f"offer:{offer.pk}")
+        inquiry = InquiryThread.objects.create(advertiser=self.entry, channel=offer.channel, ppl_type="PLANNED")
+        Message.objects.create(inquiry=inquiry, author=self.buser, side="business", text="첫 문의")
+        self.assertEqual(self.page()["counts"]["before"], 2)
+        inquiry.replied_at = timezone.now()
+        inquiry.save()
+        self.assertEqual(self.page()["counts"]["before"], 2)
+        MatchOffer.objects.filter(pk=offer.pk).update(status="CONFIRMED")
+        self.assertEqual(self.page()["counts"]["active"], 1)
+
+    def test_legacy_terminal_rows_use_same_query_object_and_history_labels(self):
+        from .collaboration_state import history_label, offer_group, offer_group_expression
+
+        offer = self.offers[0]
+        now = timezone.now()
+        for status, progress, closed_at, expires_at in (
+            ("DECLINED", "NONE", None, None),
+            ("WITHDRAWN", "NONE", None, None),
+            ("EXPIRED", "NONE", None, None),
+            ("SENT", "NONE", None, now - timedelta(seconds=1)),
+            ("CONFIRMED", "LIVE", now, None),
+            ("CONFIRMED", "SETTLED", None, None),
+        ):
+            with self.subTest(status=status, progress=progress):
+                MatchOffer.objects.filter(pk=offer.pk).update(status=status, source="BUSINESS_SOURCED", progress=progress, closed_at=closed_at, expires_at=expires_at)
+                offer.refresh_from_db()
+                query_group = MatchOffer.objects.filter(pk=offer.pk).annotate(group=offer_group_expression(now)).values_list("group", flat=True).get()
+                self.assertEqual(query_group, offer_group(offer, now))
+                page = self.page()
+                self.assertEqual(page["counts"]["active"], 0)
+                row = page["groups"]["history"]["items"][0]
+                self.assertEqual(row["stage"], history_label(offer))
+                self.assertEqual(row["status"], status)
+                self.assertEqual(self.page(suffix="?q=" + history_label(offer))["counts"]["history"], 1)
+                self.assert_action_parity()
 
     @override_settings(ADVERTISER_MONETIZATION_ENABLED=True)
     def test_incremental_room_exposes_current_metric_permission(self):

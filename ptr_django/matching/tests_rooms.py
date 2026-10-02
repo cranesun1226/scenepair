@@ -249,6 +249,18 @@ class RoomTests(TestCase):
             )
             self.assertEqual(self.message(self.brand, "협의합시다.").status_code, 201)
 
+    def test_settled_legacy_offer_without_closed_at_remains_read_only(self):
+        MatchOffer.objects.filter(pk=self.offer.pk).update(progress="SETTLED", closed_at=None)
+        room = self.room(self.creator, business=False).json()["room"]
+        self.assertFalse(room["open"])
+        self.assertFalse(room["can_send"])
+        self.assertEqual(room["actions"], [])
+        self.assertEqual(self.message(self.creator, "종료 후 메시지", business=False).status_code, 400)
+        path = f"/api/business/offers/{self.offer.pk}/schedule/propose/"
+        response = self.brand.post(path, json.dumps({"brief_due_at": (timezone.now() + timedelta(days=1)).isoformat()}), content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(self.offer.schedule_plans.exists())
+
     def test_closed_offer_room_is_read_only(self):
         self.offer.status = "DECLINED"
         self.offer.save(update_fields=["status"])

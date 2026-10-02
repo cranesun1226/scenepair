@@ -27,8 +27,14 @@ from django.views.decorators.http import require_GET
 
 from config.performance import JsonResponse
 
+from .collaboration_state import (
+    EXPIRING_OFFER_STATUSES,
+    closed_offer_q,
+    history_label,
+    history_label_expression,
+    offer_group_expression,
+)
 from .constants import PPL_TYPES
-from .discovery import CLOSED_OFFER_STATUSES, EXPIRING_OFFER_STATUSES
 from .models import (
     Brief,
     ChatPin,
@@ -162,9 +168,7 @@ def offer_annotations(user, side):
 
 def action_rules():
     """필터용 주체·라벨. 응답은 공통 offer_next_action으로 계산해 회귀 검사로 대조한다."""
-    ended = Q(closed_at__isnull=False) | Q(
-        status__in=EXPIRING_OFFER_STATUSES, expires_at__lte=timezone.now()
-    )
+    ended = closed_offer_q()
     return [
         (ended, "none", "진행 기록 확인"),
         (Q(advertiser__linked_business__isnull=True), "operator", "기업 연락 진행"),
@@ -218,17 +222,8 @@ def queries(user, side, params):
         if side == "business"
         else Q(channel__user=user) & ~Q(status="DRAFT")
     ).annotate(**offer_annotations(user, side))
-    ended = (
-        Q(closed_at__isnull=False)
-        | Q(status__in=CLOSED_OFFER_STATUSES)
-        | Q(status__in=EXPIRING_OFFER_STATUSES, expires_at__lte=timezone.now())
-    )
     offers = offers.annotate(
-        _group=Case(
-            When(ended, then=Value("history")),
-            When(Q(status="CONFIRMED"), then=Value("active")),
-            default=Value("before"),
-        ),
+        _group=offer_group_expression(),
         _activity=Coalesce("_last_at", "updated_at"),
     )
     offers = offers.alias(
@@ -280,11 +275,7 @@ def queries(user, side, params):
         common = (
             Q(advertiser__name__icontains=term) if side == "creator" else Q(_title__icontains=term)
         )
-        result = Case(
-            When(status="CONFIRMED", progress="SETTLED", then=Value("완료")),
-            When(status="CONFIRMED", then=Value("중단")),
-            default=Value("무산"),
-        )
+        result = history_label_expression()
         stages = [When(_group="history", then=result)]
         if side == "creator":
             stages += [
@@ -415,11 +406,7 @@ def summaries(candidates, user, side):
             item for item in candidates if item["_kind"] == "offer" and item["pk"] == offer.pk
         )
         section = candidate["_group"]
-        result = (
-            ("완료" if offer.progress == "SETTLED" else "중단")
-            if offer.status == "CONFIRMED"
-            else "무산"
-        )
+        result = history_label(offer)
         stage, tone = STAGES.get(offer.status, (offer.get_status_display(), "neutral"))
         if section == "history":
             stage, tone = result, "neutral"
