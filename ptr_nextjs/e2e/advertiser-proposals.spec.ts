@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
-import type { Advertiser, Offer } from "../src/lib/matching-api";
+import type { Advertiser, Inquiry, Offer } from "../src/lib/matching-api";
 
 async function preparePitch(page: Page) {
   await creatorLogin(page);
@@ -8,6 +8,11 @@ async function preparePitch(page: Page) {
   const { offers } = await (await page.request.get(`${creatorUrl}/api/matching/offers/`)).json() as { offers: Offer[] };
   for (const offer of offers.filter(o => o.advertiser.name === "QA 조사 브랜드" && !o.closed_at)) {
     const response = await page.request.post(`${creatorUrl}/api/matching/offers/${offer.id}/action/`, { headers: { "X-CSRFToken": session.csrf_token }, data: { action: "withdraw" } });
+    expect(response.ok()).toBeTruthy();
+  }
+  const { inquiries } = await (await page.request.get(`${creatorUrl}/api/matching/inquiries/`)).json() as { inquiries: Inquiry[] };
+  for (const inquiry of inquiries.filter(item => item.company_name === "QA 조사 브랜드" && item.open)) {
+    const response = await page.request.post(`${creatorUrl}/api/matching/inquiries/${inquiry.id}/room/close/`, { headers: { "X-CSRFToken": session.csrf_token }, data: {} });
     expect(response.ok()).toBeTruthy();
   }
   await page.goto(`${creatorUrl}/?tab=market`);
@@ -37,6 +42,8 @@ test("advertiser discovery shows external links without company expansion", asyn
   await expect(row.getByRole("link", { name: /공식 사이트/ })).toHaveAttribute("target", "_blank");
   // 격리 QA의 YouTube 목적별 공개 승인은 기본 off다. 공식 사이트는 보이고 PPL 링크는 숨긴다.
   await expect(row.getByRole("link", { name: /최근 PPL/ })).toHaveCount(0);
+  const filter = page.getByRole("button", { name: "필터", exact: true });
+  if (await filter.isVisible()) await filter.click();
   await page.getByRole("button", { name: "진행 중 제외 안내" }).click();
   await expect(page.getByRole("tooltip")).toContainText("내 계정의 모든 채널");
 });
@@ -187,8 +194,12 @@ test("문의에서 역제안으로 전환할 때도 전달 동의와 빈 공유 
   expect(thread.kind).toBe("inquiry");
   const id = thread.id as string;
   await page.goto(`${creatorUrl}/?tab=workspace&thread=inquiry:${id}`);
-  await page.getByRole("button", { name: "협업 조건 정리", exact: true }).click();
+  const openTerms = page.getByRole("button", { name: "협업 조건 정리", exact: true });
+  if (await openTerms.isVisible()) await openTerms.click();
   const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
+  await expect(panel).toBeVisible();
+  const terms = panel.locator("details.management-section").filter({ has: panel.locator("summary").filter({ hasText: /^협업 조건 정리$/ }) });
+  if (!await terms.evaluate(node => (node as HTMLDetailsElement).open)) await terms.locator("summary").click();
   await expect(panel.locator(".creator-proposal")).toBeVisible();
   const send = panel.getByRole("button", { name: "포투런에 제안 접수" });
   await expect(send).toHaveAttribute("aria-disabled", "true");
@@ -255,7 +266,7 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   await creatorLogin(page);
   const { advertisers } = await (await page.request.get(`${creatorUrl}/api/matching/advertisers/`)).json() as { advertisers: Advertiser[] };
   const original = advertisers.find(item => item.name === "QA 조사 브랜드")!;
-  const video = original.evidence[0];
+  const video = { source: "YOUTUBE", source_label: "YouTube", url: "https://www.youtube.com/watch?v=ABCDEFGHIJK", title: "합성 PPL 영상", channel_name: "합성 QA 채널", published_on: "2026-09-01", checked_on: "2026-09-02" };
   const longTitle = "제품 사용기를 비교하는 긴 PPL 영상 제목 ".repeat(15).trim();
   const description = "운동과 일상의 회복을 돕는 제품을 만드는 브랜드입니다. 실제 제품의 사용 경험과 생활 속 변화를 구체적으로 보여주는 콘텐츠로 인플루언서와의 협업 가능성을 살펴볼 수 있습니다. 제품 특징과 사용 대상을 확인하고 내 채널에 맞는 아이디어를 제안해 보세요.";
   const rows: Advertiser[] = [
@@ -323,6 +334,8 @@ test("대화에서 돌아오면 탐색 검색·페이지·스크롤을 복원한
   await expect(page.locator(".advertiser-row")).toHaveCount(20);
   await page.getByRole("button", { name: "다음", exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("2");
+  await expect(page.getByRole("group", { name: "광고주 목록", exact: true })).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator(".advertiser-row").nth(18)).toContainText("QA 목록 39");
   const chat = page.locator(".advertiser-row").last().getByRole("button", { name: "대화 이어가기" });
   await chat.scrollIntoViewIfNeeded();
   const top = await page.evaluate(() => window.scrollY);
