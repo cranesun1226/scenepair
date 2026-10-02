@@ -59,7 +59,8 @@ export function ContextPanel({ title, onClose, children, busy = false, formKey =
     if (!wide) return;
     const dialog = panel.current;
     const origin = document.activeElement as HTMLElement | null;
-    dialog?.show();
+    // show()는 body에서 기본 체크박스로 포커스를 옮긴다. 고정 레일은 표시만 한다.
+    if (dialog) { if (rail) dialog.open = true; else dialog.show(); }
     // 기본 표시하는 PC 레일은 중앙 입력의 포커스를 가져오지 않는다.
     if (!rail && !resizeFocus.current) dialog?.focus({ preventScroll: true });
     else if (rail && !resizeFocus.current && origin?.isConnected) origin.focus({ preventScroll: true });
