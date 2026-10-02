@@ -193,7 +193,11 @@ docker exec -i "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-impo
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
 scripts/production verify
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_official_sources.py
+preserve_before_logo_smoke=$(docker exec "$DEPLOY_PROJECT-green-django-1" python manage.py advertiser_schema)
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_required_logos.py
+preserve_after_logo_smoke=$(docker exec "$DEPLOY_PROJECT-green-django-1" python manage.py advertiser_schema)
+python3 -c 'import json,sys; assert json.loads(sys.argv[1])["preserve"] == json.loads(sys.argv[2])["preserve"], "Logo smoke changed preserved fixture rows"' "$preserve_before_logo_smoke" "$preserve_after_logo_smoke"
+echo '로고 경계 smoke 합성 행 정리·기존 보존 지문 동일 확인'
 [[ "$("${base[@]}" ps -q caddy)" = "$caddy_id" ]]
 [[ "$("${base[@]}" ps -q postgres)" = "$postgres_id" ]]
 for service in django next gateway; do

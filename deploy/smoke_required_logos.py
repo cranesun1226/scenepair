@@ -44,4 +44,10 @@ with transaction.atomic():
     CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(status="DRAFT")
     CompanyDirectoryLogo.objects.filter(entry=entry).delete()
 rejects(lambda: CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(status="PUBLISHED"))
+with transaction.atomic():
+    # These temporary rows must not alter the release's original preservation census.
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+    user.delete()
+    entry.delete()
 print("advertiser-logo-db-boundaries-clear")

@@ -13,7 +13,7 @@ test("public merchant and legal documents agree across entry points and screen s
     await page.goto(url);
     await expect(page.locator(".business-identity")).toContainText("622-33-01831");
     await expect(page.getByRole("link", { name: "010-5375-3595", exact: true })).toHaveAttribute("href", "tel:010-5375-3595");
-    await expect(page.getByRole("link", { name: "leehaksun@porturun.com", exact: true })).toHaveAttribute("href", "mailto:leehaksun@porturun.com");
+    await expect(page.locator(".business-identity-contact").getByRole("link", { name: "leehaksun@porturun.com", exact: true })).toHaveAttribute("href", "mailto:leehaksun@porturun.com");
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
