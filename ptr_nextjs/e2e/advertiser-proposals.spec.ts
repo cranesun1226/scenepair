@@ -362,38 +362,43 @@ test("대화에서 돌아오면 탐색 검색·페이지·스크롤을 복원한
 
 
 test("기본 확인은 필요한 문서만 명시적으로 저장하고 현재 탐색 위치로 돌아온다", async ({ page }) => {
-  await creatorLogin(page);
-  const session = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
-  const terms = session.legal_state.documents.terms;
-  const endpoint = `${creatorUrl}/api/account/legal-acceptances/`;
-  const headers = { "X-CSRFToken": session.csrf_token };
-  // 이 테스트는 scripts/test-e2e의 합성 계정과 독립 DB에서만 실행한다.
-  const pending = await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: false } } } });
-  expect(pending.ok()).toBeTruthy();
-  try {
-    const submitted: Record<string, unknown>[] = [];
-    page.on("request", request => { if (request.url() === endpoint && request.method() === "POST") submitted.push(request.postDataJSON()); });
-    await page.goto(`${creatorUrl}/?tab=market&q=QA`);
-    await expect(page).toHaveURL(/\/signup\/complete\?/);
-    await expect(page.getByRole("heading", { name: "광고주 탐색" })).toHaveCount(0);
-    await expect(page.locator(".chat-panel")).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "가입 확인 마무리" })).toBeVisible();
-    expect((await (await page.request.get(endpoint)).json()).required).toEqual(["terms"]);
-    const form = page.locator(".legal-required-form");
-    await expect(form.getByRole("checkbox")).toHaveCount(1);
-    await expect(form.getByRole("checkbox")).not.toBeChecked();
-    expect(submitted).toHaveLength(0);
-    await form.getByRole("button", { name: "확인하고 계속하기" }).click();
-    expect(submitted).toHaveLength(0);
-    await form.getByRole("checkbox").check();
-    await form.getByRole("button", { name: "확인하고 계속하기" }).click();
-    await expect(page.getByRole("heading", { name: "광고주 탐색" })).toBeVisible();
-    await expect(page.locator(".legal-required-form")).toHaveCount(0);
-    expect(submitted).toEqual([{ documents: { terms: { ...terms, accepted: true } } }]);
-    expect(new URL(page.url()).searchParams.get("q")).toBe("QA");
-    expect(new URL(page.url()).searchParams.get("tab")).toBe("market");
-  } finally {
-    await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: true } } } });
+  for (const role of ["creator", "business"] as const) {
+    await (role === "creator" ? creatorLogin(page) : businessLogin(page));
+    const origin = role === "creator" ? creatorUrl : businessUrl;
+    const tab = role === "creator" ? "market" : "creators";
+    const heading = role === "creator" ? "광고주 탐색" : "인플루언서 탐색";
+    const session = await (await page.request.get(`${origin}/api/${role === "creator" ? "auth/me/" : "business/auth/me/"}`)).json();
+    const terms = session.legal_state.documents.terms;
+    const endpoint = `${origin}/api/account/legal-acceptances/`;
+    const headers = { "X-CSRFToken": session.csrf_token };
+    // 이 테스트는 scripts/test-e2e의 합성 계정과 독립 DB에서만 실행한다.
+    const pending = await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: false } } } });
+    expect(pending.ok()).toBeTruthy();
+    try {
+      const submitted: Record<string, unknown>[] = [];
+      page.on("request", request => { if (request.url() === endpoint && request.method() === "POST") submitted.push(request.postDataJSON()); });
+      await page.goto(`${origin}/?tab=${tab}&q=QA`);
+      await expect(page).toHaveURL(/\/signup\/complete\?/);
+      await expect(page.getByRole("heading", { name: heading })).toHaveCount(0);
+      await expect(page.locator(".chat-panel")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "가입 확인 마무리" })).toBeVisible();
+      expect((await (await page.request.get(endpoint)).json()).required).toEqual(["terms"]);
+      const form = page.locator(".legal-required-form");
+      await expect(form.getByRole("checkbox")).toHaveCount(1);
+      await expect(form.getByRole("checkbox")).not.toBeChecked();
+      expect(submitted).toHaveLength(0);
+      await form.getByRole("button", { name: "확인하고 계속하기" }).click();
+      expect(submitted).toHaveLength(0);
+      await form.getByRole("checkbox").check();
+      await form.getByRole("button", { name: "확인하고 계속하기" }).click();
+      await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+      await expect(page.locator(".legal-required-form")).toHaveCount(0);
+      expect(submitted).toEqual([{ documents: { terms: { ...terms, accepted: true } } }]);
+      expect(new URL(page.url()).searchParams.get("q")).toBe("QA");
+      expect(new URL(page.url()).searchParams.get("tab")).toBe(tab);
+    } finally {
+      await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: true } } } });
+    }
   }
 });
 
