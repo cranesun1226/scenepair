@@ -32,7 +32,7 @@ class OfficialForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["expected_revision"].initial = self.instance.revision
         if "payload" in self.fields:
-            self.fields["payload"].help_text = "공식자료 JSON 형식은 개발 안내의 공식자료 후보 절차를 따릅니다. 미확인 값은 null로 남깁니다."
+            self.fields["payload"].help_text = "공식자료 JSON 형식은 개발 안내의 공식자료 후보 절차를 따릅니다. 미확인 값은 null로 남깁니다. 사실형 WITH_LOGO에는 source_basis·FACTUAL_DIRECTORY_IDENTIFICATION use_context·PERMISSION_EVIDENCE 또는 CONTEXTUAL_ASSESSMENT use_review가 필요합니다. 출처 발견은 허락 확인이 아니며 적용·공개는 별도 검수합니다."
 
     def clean(self):
         data = super().clean()

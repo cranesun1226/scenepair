@@ -18,7 +18,7 @@ class OfficialFloorTests(TestCase):
         return output.getvalue().strip()
 
     def test_code_and_schema_contracts_remain_required_with_collection_and_approval_off(self):
-        self.assertEqual(self.check(compatible=True), "official-review-v2")
+        self.assertEqual(self.check(compatible=True), "official-review-v3")
         self.assertEqual(self.check(schema_compatible=True), "official-review-schema-v1")
 
     def test_code_contract_is_available_before_migration_but_schema_contract_fails(self):
@@ -26,7 +26,7 @@ class OfficialFloorTests(TestCase):
             app="advertiser_research",
             name="0004_officialsourcecandidate_officialsourcereview_and_more",
         ).delete()
-        self.assertEqual(self.check(compatible=True), "official-review-v2")
+        self.assertEqual(self.check(compatible=True), "official-review-v3")
         with self.assertRaises(CommandError):
             self.check(schema_compatible=True)
 

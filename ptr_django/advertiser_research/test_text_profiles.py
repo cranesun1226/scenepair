@@ -68,7 +68,7 @@ class TextProfileTests(TestCase):
 
     def test_strict_profile_mode_does_not_invent_campaign_dates_or_rights(self):
         for change in [
-            {"publication_mode": "WITH_LOGO"}, {"publication_mode": "OTHER"},
+            {"publication_mode": "OTHER"},
             {"campaign": {"intent": "CURRENT_RECRUITMENT"}},
             {"campaign": {"published_on": "2026-01-01"}},
             {"campaign": {"active_until": "2026-12-01"}},

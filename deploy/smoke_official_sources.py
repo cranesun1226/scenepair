@@ -17,11 +17,18 @@ from django.test import override_settings
 from advertiser_research.models import OfficialSourceReview
 from advertiser_research.official_sources import register_draft, review_candidate, save_candidate
 from advertiser_research.test_official_sources import example, image
+from advertiser_research.test_profile_logos import profile_logo
 from advertiser_research.test_text_profiles import profile
 from matching.advertisers import advertiser_data, visible_advertisers
 from matching.directory_services import transition_entries
 from matching.logo_candidates import transition_logo_candidates
-from matching.models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, CompanyDirectoryLogo, CompanyLogoCandidate, OperationLog
+from matching.models import (
+    CompanyAdvertisingEvidence,
+    CompanyDirectoryEntry,
+    CompanyDirectoryLogo,
+    CompanyLogoCandidate,
+    OperationLog,
+)
 
 assert os.environ["SMOKE_PROJECT"].startswith("porturun-smoke-")
 with override_settings(ADVERTISER_RESEARCH_ENABLED=False,
@@ -75,4 +82,25 @@ with override_settings(ADVERTISER_RESEARCH_ENABLED=False,
         before = (OfficialSourceReview.objects.count(), OperationLog.objects.count())
         call_command("official_source_pilot", str(path), stdout=io.StringIO(), **options)
         assert before == (OfficialSourceReview.objects.count(), OperationLog.objects.count())
+    factual_logo = profile_logo()
+    factual_logo["brand"] = "격리 검수 로고 사실 브랜드"
+    candidate, _ = save_candidate(actor, factual_logo, expected_revision=0, upload=image())
+    candidate = review_candidate(actor, candidate.pk, expected_revision=candidate.revision,
+        approve=True, reason="격리 합성 표시 맥락·원본·픽셀 검수; 실제 사용 허락 아님")
+    entry, _ = register_draft(actor, candidate.pk, expected_revision=candidate.revision)
+    try:
+        transition_entries(actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
+    except ValidationError:
+        pass
+    else:
+        raise AssertionError("Factual logo requires separate reviewed application")
+    logos = CompanyLogoCandidate.objects.filter(entry=entry)
+    transition_logo_candidates(actor, logos, "approve")
+    transition_logo_candidates(actor, logos, "apply")
+    transition_entries(actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
+    data = advertiser_data(visible_advertisers(summary=True).get(pk=entry.pk))
+    assert data["logo_url"] and not data["account_linked"] and not data["delivery_available"]
+    assert data["evidence"][0]["published_on"] is None
+    assert data["evidence"][0]["source_label"] == "공식 기업 정보 · 협업 의사 미확인"
+    assert candidate.approved_review.payload["logo"]["use_review"] == "CONTEXTUAL_ASSESSMENT"
 print("공식 검수 격리 smoke: API/수집 OFF에서 순수 공식 흐름, 혼합 쓰기 거부, 변경 시 비공개/승인 무효화 통과")

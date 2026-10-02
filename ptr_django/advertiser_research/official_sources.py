@@ -80,18 +80,26 @@ def validate_payload(payload):
             raise ValueError
         profile = payload["campaign"]["kind"] == "BUSINESS_PROFILE"
         if profile:
-            if not text_only(payload) or payload["campaign"].get("intent") != "FACTUAL_PROFILE" or "published_on" not in payload["campaign"] or "active_until" not in payload["campaign"] or payload["campaign"]["published_on"] is not None or payload["campaign"]["active_until"] is not None:
+            if payload["campaign"].get("intent") != "FACTUAL_PROFILE" or "published_on" not in payload["campaign"] or "active_until" not in payload["campaign"] or payload["campaign"]["published_on"] is not None or payload["campaign"]["active_until"] is not None:
+                raise ValueError
+            logo = payload.get("logo", {})
+            if not text_only(payload) and (
+                logo.get("use_context") not in {None, "FACTUAL_DIRECTORY_IDENTIFICATION"}
+                or logo.get("use_review") not in {None, "PERMISSION_EVIDENCE", "CONTEXTUAL_ASSESSMENT"}
+            ):
                 raise ValueError
         elif payload["campaign"].get("intent", "HISTORICAL") not in {"HISTORICAL", "OFFICIAL_ANNOUNCEMENT", "CURRENT_RECRUITMENT"}:
             raise ValueError
         if text_only(payload) and (payload.get("logo", {}).get("rights_status") not in {None, "UNKNOWN", "RESTRICTED"} or payload.get("logo", {}).get("rights_basis")):
             raise ValidationError("로고 없는 공개에는 로고 권리 승인 주장을 넣지 마세요.")
+        if text_only(payload) and any(payload.get("logo", {}).get(key) for key in ("use_context", "use_review")):
+            raise ValidationError("미사용 로고의 사용 검토를 승인한 것으로 기록하지 마세요.")
         if not isinstance(payload["fields"], dict) or set(payload["fields"]) - set(FIELDS):
             raise ValueError
         allowed = [
             (provenance, {"origin", "api_seeded", "independently_discovered", "discovery_url", "checked_on", "access", "ownership_basis", "storage_basis"}),
             (payload["campaign"], {"kind", "intent", "source_url", "checked_on", "published_on", "summary", "relationship_basis", "active_until"}),
-            (payload.get("logo", {}), {"source_url", "source_page_url", "checked_on", "rights_status", "usage_conditions", "rights_basis", "quality_review"}),
+            (payload.get("logo", {}), {"source_url", "source_page_url", "checked_on", "rights_status", "usage_conditions", "rights_basis", "quality_review", "source_basis", "use_context", "use_review"}),
             *((item, {"value", "source_url", "checked_on", "basis"}) for item in payload["fields"].values()),
         ]
         for section, keys in allowed:
@@ -165,6 +173,10 @@ def hold_reasons(payload, *, logo=None, today=None):
         return holds
     logo_source = payload.get("logo", {})
     require(logo_source, "logo", ["source_url", "source_page_url", "checked_on", "usage_conditions", "rights_basis", "quality_review"])
+    if campaign["kind"] == "BUSINESS_PROFILE":
+        # Asset provenance and a reviewed identification context are separate from
+        # finding a URL or proving permission. Both remain in the pinned snapshot.
+        require(logo_source, "logo", ["source_basis", "use_context", "use_review"])
     if logo_source.get("rights_status") != "REVIEWED":
         holds.append("logo.rights_unreviewed")
     if not logo:
