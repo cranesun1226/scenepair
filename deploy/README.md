@@ -368,7 +368,7 @@ Caddy/backend가 중지됐다면 운영자가 경로·컨테이너 상태를 확
 
 PR146의 목적별 보호 baseline `9dbcb7df7a0c2c30fd734a3a37a7a7d66286dab2`에는
 공식 출처 승인 스냅샷 검증이 없다. 위의 제한 복구 구현을 재사용하되 보호된 슬롯은 이제
-`advertiser-purpose-guard-v1`과 `official-review-v1` 코드 계약, `official-review-schema-v1`
+`advertiser-purpose-guard-v1`과 `official-review-v2` 코드 계약, `official-review-schema-v1`
 확장 스키마를 모두 지원해야 한다. 수집 비활성·YouTube 승인 OFF에서도 이 기준은 생략하지 않는다.
 `official_source_check --compatible`은 마이그레이션 전 코드 계약이고,
 `--schema-compatible`은 `advertiser_research.0004` 이력 및 두 검수 테이블/컬럼을 읽기 전용 검사한다.
@@ -425,3 +425,9 @@ reason이 빈 표식만 기업이 존재하는 동안 3년 감사 정리에서 �
 과거 자료를 재수집·일괄 보정하지 않는다.
 기존의 알려진 출처 검수 감사가 정상 만료될 때에도 같은 기업의 내용 없는 표식만 만든 뒤
 개인 감사 원문은 기존 기한대로 지운다. 이 처리는 정상 정리 시점의 출처 보존이며 일괄 역사 보정이 아니다.
+
+TEXT_ONLY 기업 사실 공개를 지원하는 코드 계약은 `official-review-v2`다. 원래 v1 슬롯
+`39c51d116102d0661d91ba75206cf0b1d488d2ec`도 실제 이전 이미지 smoke 대상으로 검사한다.
+v1 스키마 호환만으로 v2 공개 정책을 지원한다고 판정하지 않으며, 양 슬롯 v2 baseline 이전에는
+정상 rollback이 차단된다. 2026-10-02 사용자 승인은 검증된 사실 프로필의 10건 단위 등록·공개를
+포함한다. 불확실한 운영자·보관 근거·출처 자료는 보류하고 로고 없는 사실 라벨만 사용한다.

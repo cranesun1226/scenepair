@@ -13,6 +13,7 @@ from .official_sources import (
     register_draft,
     review_candidate,
     save_candidate,
+    text_only,
     validate_payload,
 )
 
@@ -83,6 +84,8 @@ class OfficialCandidateAdmin(ProtectedAdmin):
         import base64
 
         if not obj.logo:
+            if obj.payload and text_only(obj.payload):
+                return "로고 생략 · 텍스트 전용 공개"
             return "파일 미확인 · 원본 출처와 사용 범위를 별도로 확인해 주세요."
         return format_html('<img src="data:image/webp;base64,{}" style="max-width:180px;max-height:100px" alt="공식 자료 후보 로고">', base64.b64encode(bytes(obj.logo)).decode())
 

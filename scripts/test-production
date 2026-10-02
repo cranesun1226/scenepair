@@ -205,7 +205,7 @@ for service in youtube-worker matching-worker advertiser-collector; do
 done
 # 실제 no-purpose a22와 purpose-only9db backend/worker 원본으로 두 보호 기준을 각각 검사한다.
 # 프론트/gateway와 합성 데이터는 유지한다. 옛 backend를 새 태그로 위장하지 않는다.
-for old_sha in a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb 9dbcb7df7a0c2c30fd734a3a37a7a7d66286dab2; do
+for old_sha in a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb 9dbcb7df7a0c2c30fd734a3a37a7a7d66286dab2 39c51d116102d0661d91ba75206cf0b1d488d2ec; do
 mkdir -p "$mount_workspace/old-source/$old_sha"
 git archive "$old_sha" ptr_django | tar -x -C "$mount_workspace/old-source/$old_sha"
 docker build --target production -t "porturun-django:$old_sha" "$mount_workspace/old-source/$old_sha/ptr_django"
@@ -227,12 +227,16 @@ done
 echo '현재 운영 기준과 신구 callback/정리 handler·계정/채널 모델 원본 동일 지문 확인'
 [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --enabled)" = enabled ]]
 [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --policy)" = 2 ]]
-if [[ "$old_sha" = 9dbcb7df7a0c2c30fd734a3a37a7a7d66286dab2 ]]; then
+if [[ "$old_sha" != a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb ]]; then
     [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --purpose-guard)" = advertiser-purpose-guard-v1 ]]
 else
     ! docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --purpose-guard >/dev/null 2>&1
 fi
-! docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py official_source_check --compatible >/dev/null 2>&1
+if [[ "$old_sha" = 39c51d116102d0661d91ba75206cf0b1d488d2ec ]]; then
+    [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py official_source_check --compatible)" = official-review-v1 ]]
+else
+    ! docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py official_source_check --compatible >/dev/null 2>&1
+fi
 if scripts/production rollback; then echo '실패: 옛 backend로 일반 rollback이 허용됨' >&2; exit 1; fi
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
 # 읽기 전용 복구 자체가 실패하면 원래 보호 슬롯의 worker까지 복원해야 한다.

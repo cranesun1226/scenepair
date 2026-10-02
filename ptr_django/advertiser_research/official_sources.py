@@ -32,7 +32,11 @@ from .bundles import research_url
 from .models import OfficialSourceCandidate, OfficialSourceReview
 
 FIELDS = ("legal_name", "website", "description", "products")
-KINDS = {"CAMPAIGN": "브랜드 공식 캠페인", "SPONSORSHIP": "브랜드 공식 후원", "CREATOR_RECRUITMENT": "브랜드 공식 크리에이터 모집"}
+KINDS = {"CAMPAIGN": "브랜드 공식 캠페인", "SPONSORSHIP": "브랜드 공식 후원", "CREATOR_RECRUITMENT": "브랜드 공식 크리에이터 모집", "BUSINESS_PROFILE": "공식 기업 정보"}
+
+
+def text_only(payload):
+    return payload.get("publication_mode", "WITH_LOGO") == "TEXT_ONLY"
 
 
 def fingerprint(payload, logo=None):
@@ -72,8 +76,16 @@ def validate_payload(payload):
             raise ValidationError("접근 거부·수집 제한 자료를 다른 경로로 우회할 수 없습니다.")
         if payload["campaign"].get("kind") not in KINDS:
             raise ValueError
-        if payload["campaign"].get("intent", "HISTORICAL") not in {"HISTORICAL", "OFFICIAL_ANNOUNCEMENT", "CURRENT_RECRUITMENT"}:
+        if payload.get("publication_mode", "WITH_LOGO") not in {"WITH_LOGO", "TEXT_ONLY"}:
             raise ValueError
+        profile = payload["campaign"]["kind"] == "BUSINESS_PROFILE"
+        if profile:
+            if not text_only(payload) or payload["campaign"].get("intent") != "FACTUAL_PROFILE" or "published_on" not in payload["campaign"] or "active_until" not in payload["campaign"] or payload["campaign"]["published_on"] is not None or payload["campaign"]["active_until"] is not None:
+                raise ValueError
+        elif payload["campaign"].get("intent", "HISTORICAL") not in {"HISTORICAL", "OFFICIAL_ANNOUNCEMENT", "CURRENT_RECRUITMENT"}:
+            raise ValueError
+        if text_only(payload) and (payload.get("logo", {}).get("rights_status") not in {None, "UNKNOWN", "RESTRICTED"} or payload.get("logo", {}).get("rights_basis")):
+            raise ValidationError("로고 없는 공개에는 로고 권리 승인 주장을 넣지 마세요.")
         if not isinstance(payload["fields"], dict) or set(payload["fields"]) - set(FIELDS):
             raise ValueError
         allowed = [
@@ -118,7 +130,7 @@ def validate_payload(payload):
         if payload["fields"].get("website", {}).get("value"):
             source_url(payload["fields"]["website"]["value"])
         # Never accept hidden extra API payloads, even when the origin flag is renamed.
-        if set(payload) - {"version", "candidate_id", "brand", "provenance", "fields", "campaign", "logo", "effort", "notes"}:
+        if set(payload) - {"version", "candidate_id", "brand", "provenance", "fields", "campaign", "logo", "effort", "notes", "publication_mode"}:
             raise ValueError
     except (KeyError, ValueError, TypeError, AttributeError):
         raise ValidationError("공식 자료 묶음의 항목·출처·날짜 형식을 확인해 주세요.") from None
@@ -143,10 +155,14 @@ def hold_reasons(payload, *, logo=None, today=None):
     for field in FIELDS:
         require(payload["fields"].get(field, {}), field, ["value", "source_url", "checked_on", "basis"])
     campaign = payload["campaign"]
-    require(campaign, "campaign", ["source_url", "checked_on", "published_on", "summary", "relationship_basis"])
+    require(campaign, "campaign", ["source_url", "checked_on", "summary", "relationship_basis"] + ([] if campaign["kind"] == "BUSINESS_PROFILE" else ["published_on"]))
     if campaign.get("intent") == "CURRENT_RECRUITMENT":
         if campaign["kind"] != "CREATOR_RECRUITMENT" or not campaign.get("active_until") or date.fromisoformat(campaign["active_until"]) < today:
             holds.append("campaign.current_recruitment_unverified")
+    if text_only(payload):
+        if logo is not None:
+            holds.append("logo.text_only_has_image")
+        return holds
     logo_source = payload.get("logo", {})
     require(logo_source, "logo", ["source_url", "source_page_url", "checked_on", "usage_conditions", "rights_basis", "quality_review"])
     if logo_source.get("rights_status") != "REVIEWED":
@@ -228,6 +244,8 @@ def save_candidate(actor, payload, *, expected_revision, upload=None, reason="�
     if candidate.revision != expected_revision:
         raise ValidationError("다른 검수 내용이 저장되었습니다. 후보를 새로 열어 주세요.")
     logo = normalize_logo(upload) if upload else candidate.logo
+    if text_only(payload) and (upload is not None or logo is not None):
+        raise ValidationError("로고 없는 공개에는 이미지 업로드나 보존된 로고를 사용할 수 없습니다.")
     digest = fingerprint(payload, logo)
     if not created and digest == candidate.digest:
         return candidate, False
@@ -273,9 +291,12 @@ def review_candidate(actor, candidate_id, *, expected_revision, approve, reason)
 @advertiser_write()
 def register_draft(actor, candidate_id, *, expected_revision):
     require_manager(actor)
-    if not all(actor.has_perm(permission) for permission in ["matching.add_companydirectoryentry", "matching.add_companyadvertisingevidence", "matching.add_companylogocandidate"]):
-        raise PermissionDenied
     candidate = lock_candidate(candidate_id)
+    permissions = ["matching.add_companydirectoryentry", "matching.add_companyadvertisingevidence"]
+    if not text_only(candidate.payload):
+        permissions.append("matching.add_companylogocandidate")
+    if not all(actor.has_perm(permission) for permission in permissions):
+        raise PermissionDenied
     if candidate.company_id and api_derived_entry(candidate.company):
         require_advertiser_derivation()
     if candidate.revision != expected_revision:
@@ -286,6 +307,8 @@ def register_draft(actor, candidate_id, *, expected_revision):
     holds = hold_reasons(candidate.payload, logo=candidate.logo) + duplicate_holds(candidate.payload, candidate.pk)
     if candidate.status != "READY" or holds or not review or review.digest != fingerprint(candidate.payload, candidate.logo):
         raise ValidationError("현재 내용으로 승인되고 보류 항목이 없는 후보만 초안 인계할 수 있습니다.")
+    if text_only(candidate.payload) and candidate.company_id and hasattr(candidate.company, "logo"):
+        raise ValidationError("로고 없는 공개 대상에 적용된 이미지가 있습니다.")
     fields = {key: candidate.payload["fields"][key]["value"] for key in FIELDS}
     created = candidate.company_id is None
     entry = candidate.company if candidate.company_id else CompanyDirectoryEntry(created_by=actor)
@@ -295,14 +318,15 @@ def register_draft(actor, candidate_id, *, expected_revision):
     entry.full_clean()
     entry.save()
     campaign = candidate.payload["campaign"]
-    evidence = CompanyAdvertisingEvidence(entry=entry, source="OTHER", url=campaign["source_url"], title=campaign["summary"][:300], checked_on=date.fromisoformat(campaign["checked_on"]), published_on=date.fromisoformat(campaign["published_on"]), internal_note=f"공식 자료 검수 {review.pk} · {KINDS[campaign['kind']]}")
+    evidence = CompanyAdvertisingEvidence(entry=entry, source="OTHER", url=campaign["source_url"], title=campaign["summary"][:300], checked_on=date.fromisoformat(campaign["checked_on"]), published_on=date.fromisoformat(campaign["published_on"]) if campaign.get("published_on") else None, internal_note=f"공식 자료 검수 {review.pk} · {KINDS[campaign['kind']]}")
     evidence.full_clean()
     evidence.save()
-    logo = candidate.payload["logo"]
-    CompanyLogoCandidate.objects.create(entry=entry, content=candidate.logo, source_url=logo["source_url"], source_page_url=logo["source_page_url"], usage_conditions=logo["usage_conditions"], rights_status="REVIEWED", rights_basis=logo["rights_basis"], created_by=actor)
+    if not text_only(candidate.payload):
+        logo = candidate.payload["logo"]
+        CompanyLogoCandidate.objects.create(entry=entry, content=candidate.logo, source_url=logo["source_url"], source_page_url=logo["source_page_url"], usage_conditions=logo["usage_conditions"], rights_status="REVIEWED", rights_basis=logo["rights_basis"], created_by=actor)
     candidate.company, candidate.status = entry, "REGISTERED"
     candidate.save(update_fields=["company", "status", "updated_at"])
-    record(candidate, actor, "REGISTER", "비공개 초안 인계 · 로고 적용 및 공개 별도 검수", [])
+    record(candidate, actor, "REGISTER", "비공개 초안 인계 · 로고 생략 · 공개 별도 검수" if text_only(candidate.payload) else "비공개 초안 인계 · 로고 적용 및 공개 별도 검수", [])
     return entry, created
 
 
@@ -314,17 +338,21 @@ def validate_official_publication(entry):
     if api_derived_entry(entry):
         require_advertiser_derivation()
     review = candidate.approved_review
-    if not review or review.digest != fingerprint(candidate.payload, candidate.logo) or hold_reasons(review.payload, logo=review.logo):
+    if not review or review.digest != fingerprint(candidate.payload, candidate.logo) or review.digest != fingerprint(review.payload, review.logo) or hold_reasons(review.payload, logo=review.logo):
         raise ValidationError("공식 자료 검수 기록을 다시 확인해 주세요.")
     fields = review.payload["fields"]
     if (entry.name != review.payload["brand"] or normalized_url(entry.website) != normalized_url(fields["website"]["value"]) or entry.description != fields["description"]["value"] or entry.products != fields["products"]["value"]):
         raise ValidationError("기업 내용이 공식 자료 승인 기록과 다릅니다.")
     campaign = review.payload["campaign"]
-    if not entry.evidence.filter(source="OTHER", candidate=None, url=campaign["source_url"], checked_on=campaign["checked_on"], published_on=campaign["published_on"]).exists():
+    if not entry.evidence.filter(source="OTHER", candidate=None, url=campaign["source_url"], title=campaign["summary"][:300], checked_on=campaign["checked_on"], published_on=campaign.get("published_on")).exists():
         raise ValidationError("승인된 공식 캠페인 근거를 보존해 주세요.")
     from matching.models import CompanyDirectoryLogo, CompanyLogoReview
 
     current = CompanyDirectoryLogo.objects.filter(entry=entry).first()
+    if text_only(review.payload):
+        if candidate.logo is not None or review.logo is not None or current is not None:
+            raise ValidationError("로고 없는 공개에는 이미지가 포함될 수 없습니다.")
+        return
     logo = review.payload["logo"]
     approved_logos = CompanyLogoReview.objects.filter(candidate__entry=entry, candidate__status="APPLIED", candidate__applied_version=current.version if current else None, source_url=logo["source_url"], source_page_url=logo["source_page_url"], rights_status="REVIEWED", rights_basis=logo["rights_basis"], usage_conditions=logo["usage_conditions"], pk=F("candidate__approved_review"))
     if not current or bytes(current.content) != bytes(review.logo or b"") or not any(bytes(item.content) == bytes(current.content) for item in approved_logos):
@@ -333,6 +361,8 @@ def validate_official_publication(entry):
 
 def campaign_label(payload, *, today=None):
     campaign = payload["campaign"]
+    if campaign["kind"] == "BUSINESS_PROFILE":
+        return "공식 기업 정보 · 협업 의사 미확인"
     today = today or timezone.localdate()
     active = (campaign.get("intent") == "CURRENT_RECRUITMENT" and campaign["kind"] == "CREATOR_RECRUITMENT" and campaign.get("active_until") and date.fromisoformat(campaign["active_until"]) >= today and campaign.get("checked_on") and date.fromisoformat(campaign["checked_on"]) >= today - timedelta(days=30))
     suffix = " · 모집 기간 확인" if active else " · 협업 모집 미확인" if campaign.get("intent") == "OFFICIAL_ANNOUNCEMENT" else " · 과거 사례"
