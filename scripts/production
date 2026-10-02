@@ -73,7 +73,7 @@ require_purpose_protected() {
 official_protected() {
     local slot="$1" name="$DEPLOY_PROJECT-$1-django-1"
     [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
-    [[ "$(docker exec "$name" python manage.py official_source_check --compatible 2>/dev/null || true)" = official-review-v1 ]]
+    [[ "$(docker exec "$name" python manage.py official_source_check --compatible 2>/dev/null || true)" = official-review-v2 ]]
 }
 
 protected_slot() {
@@ -526,7 +526,7 @@ purpose_baseline() {
         image=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1") || return 1
         tag="${image#porturun-django:}"
         [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || return 1
-        echo "보호 baseline: $slot $tag advertiser-purpose-guard-v1 official-review-v1 official-review-schema-v1"
+        echo "보호 baseline: $slot $tag advertiser-purpose-guard-v1 official-review-v2 official-review-schema-v1"
     done
 }
 
@@ -593,7 +593,7 @@ deploy() {
     "${release[@]}" run --rm --no-deps gateway nginx -t
     "${release[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_collection_check --purpose-guard | grep -qx advertiser-purpose-guard-v1
-    "${release[@]}" run --rm --no-deps django python manage.py official_source_check --compatible | grep -qx official-review-v1
+    "${release[@]}" run --rm --no-deps django python manage.py official_source_check --compatible | grep -qx official-review-v2
     backup
     old_workers_stopped=0
     legacy_app_stopped=0

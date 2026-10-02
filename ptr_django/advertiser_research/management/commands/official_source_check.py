@@ -16,7 +16,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options["compatible"]:
             # Pre-migration code contract; schema is checked separately afterwards.
-            self.stdout.write("official-review-v1")
+            self.stdout.write("official-review-v2")
             return
         recorder = MigrationRecorder(connection)
         if not recorder.has_table() or not recorder.migration_qs.filter(

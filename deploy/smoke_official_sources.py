@@ -3,18 +3,25 @@
 No remote sources, real candidate intake, owner permission claim or production run.
 """
 import copy
+import io
+import json
 import os
+import tempfile
+from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.test import override_settings
 
 from advertiser_research.models import OfficialSourceReview
 from advertiser_research.official_sources import register_draft, review_candidate, save_candidate
 from advertiser_research.test_official_sources import example, image
+from advertiser_research.test_text_profiles import profile
+from matching.advertisers import advertiser_data, visible_advertisers
 from matching.directory_services import transition_entries
 from matching.logo_candidates import transition_logo_candidates
-from matching.models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, CompanyLogoCandidate
+from matching.models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, CompanyDirectoryLogo, CompanyLogoCandidate, OperationLog
 
 assert os.environ["SMOKE_PROJECT"].startswith("porturun-smoke-")
 with override_settings(ADVERTISER_RESEARCH_ENABLED=False,
@@ -48,4 +55,24 @@ with override_settings(ADVERTISER_RESEARCH_ENABLED=False,
     assert entry.status == "DRAFT" and candidate.status == "HELD"
     assert candidate.approved_review_id is None
     assert OfficialSourceReview.objects.get(pk=original_snapshot.pk).payload == payload
+    factual = profile("격리 텍스트 사실 브랜드", "격리 텍스트 법인", "https://isolated-text.example.com")
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "profiles.jsonl"
+        path.write_text(json.dumps(factual), encoding="utf-8")
+        options = {"publish_reviewed_text": True, "actor_id": actor.pk,
+                   "review_reason": "격리 합성 사실 검수; 실제 회사 참여나 이미지 권리 주장 없음"}
+        output = io.StringIO()
+        call_command("official_source_pilot", str(path), stdout=output, **options)
+        result = json.loads(output.getvalue())
+        assert result["rows"][0]["decision"] == "PUBLISHED"
+        text_entry = CompanyDirectoryEntry.objects.get(name="격리 텍스트 사실 브랜드")
+        assert not CompanyDirectoryLogo.objects.filter(entry=text_entry).exists()
+        assert not CompanyLogoCandidate.objects.filter(entry=text_entry).exists()
+        data = advertiser_data(visible_advertisers(summary=True).get(pk=text_entry.pk))
+        assert data["logo_url"] is None and not data["account_linked"]
+        assert data["evidence"][0]["published_on"] is None
+        assert data["evidence"][0]["source_label"] == "공식 기업 정보 · 협업 의사 미확인"
+        before = (OfficialSourceReview.objects.count(), OperationLog.objects.count())
+        call_command("official_source_pilot", str(path), stdout=io.StringIO(), **options)
+        assert before == (OfficialSourceReview.objects.count(), OperationLog.objects.count())
 print("공식 검수 격리 smoke: API/수집 OFF에서 순수 공식 흐름, 혼합 쓰기 거부, 변경 시 비공개/승인 무효화 통과")

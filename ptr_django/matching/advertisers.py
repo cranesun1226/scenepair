@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, DateField, Exists, F, OuterRef, Prefetch, Q, Value, When
 from django.db.models.fields.json import KT
-from django.db.models.functions import Cast
+from django.db.models.functions import Cast, Substr
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.utils.http import quote_etag
@@ -68,8 +68,11 @@ def visible_advertisers(*, summary=False):
                 source="OTHER", candidate=None,
                 entry__official_source_candidate__approved_review__isnull=False,
                 url=KT("_official_payload__campaign__source_url"),
+                title=Substr(KT("_official_payload__campaign__summary"), 1, 300),
                 checked_on=Cast(KT("_official_payload__campaign__checked_on"), DateField()),
-                published_on=Cast(KT("_official_payload__campaign__published_on"), DateField()),
+            ).filter(
+                Q(published_on=Cast(KT("_official_payload__campaign__published_on"), DateField()))
+                | Q(published_on__isnull=True, _official_payload__campaign__kind="BUSINESS_PROFILE", _official_payload__campaign__published_on=None),
             ).select_related("entry__official_source_candidate__approved_review").defer("entry__official_source_candidate__logo", "entry__official_source_candidate__approved_review__logo").order_by("-published_on", "-checked_on", "-pk")[:1], to_attr="official_evidence")] if summary else []),
         )
     )
