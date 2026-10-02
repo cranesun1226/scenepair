@@ -42,7 +42,7 @@ test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한�
 
   await overviewSearch.fill("QA 조건 협의 · 양측 승인");
   const card = overview.locator(".chat-overview-card").filter({ hasText: "QA 조건 협의 · 양측 승인" });
-  await expect(card).toContainText("조건 확정 중");
+  await expect(card).toContainText("진행 전");
   await card.getByRole("button", { name: /고정하기/ }).click();
   const panel = page.getByRole("region", { name: "채팅 목록" });
   await expect(panel.locator(".workspace-section").first()).toContainText("QA 조건 협의 · 양측 승인");
@@ -101,7 +101,7 @@ test("광고주 채팅은 협업 단계와 서버 고정을 함께 보여준다"
 
   await panel.getByRole("searchbox", { name: "채팅 검색" }).fill("QA 조건 협의 · 양측 승인");
   const collaboration = panel.locator(".workspace-room-row").filter({ hasText: "QA 조건 협의 · 양측 승인" });
-  await expect(collaboration).toContainText("조건 확정 중");
+  await expect(collaboration).toContainText("진행 전");
   await expect(collaboration).toContainText("내 할 일");
   await collaboration.getByRole("button", { name: /고정하기/ }).click();
   await expect(panel.locator(".workspace-section").first()).toContainText("고정됨");
