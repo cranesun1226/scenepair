@@ -46,12 +46,12 @@ export type ChatSectionKey = "active" | "before" | "history";
 
 type ChatSectionOfferLike = { status: string; expires_at: string | null; closed_at?: string | null; room?: { has_text_message: boolean } | null };
 
-/** 종료를 우선하고, 첫 사람 메시지 또는 조건 확정부터 진행 중으로 배정한다. */
+/** 종료를 우선하고, 조건이 확정된 협업만 진행 중으로 배정한다. 대화 자체는 진행 전에도 자유롭다. */
 export function chatSectionKey(offer: ChatSectionOfferLike, now = Date.now()): ChatSectionKey {
   const expiredOffer = EXPIRING_OFFER_STATUSES.includes(offer.status) &&
     !!offer.expires_at && new Date(offer.expires_at).getTime() <= now;
   if (!!offer.closed_at || CLOSED_OFFER_STATUSES.includes(offer.status) || expiredOffer) return "history";
-  return offer.status === "CONFIRMED" || offer.room?.has_text_message ? "active" : "before";
+  return offer.status === "CONFIRMED" ? "active" : "before";
 }
 
 /** 지난 대화의 결과는 개별 협업의 확정 여부로 구분한다. */

@@ -226,7 +226,7 @@ def queries(user, side, params):
     offers = offers.annotate(
         _group=Case(
             When(ended, then=Value("history")),
-            When(Q(status="CONFIRMED") | Q(_has_text=True), then=Value("active")),
+            When(Q(status="CONFIRMED"), then=Value("active")),
             default=Value("before"),
         ),
         _activity=Coalesce("_last_at", "updated_at"),
@@ -257,7 +257,7 @@ def queries(user, side, params):
                     | Q(expires_at__isnull=True)
                     | Q(expires_at__gt=timezone.now())
                 ),
-                then=Value("active"),
+                then=Value("before"),
             ),
             default=Value("history"),
         ),

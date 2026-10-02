@@ -27,6 +27,54 @@ from .workspace_api import queries as workspace_queries
 
 
 class WorkspaceTests(tests_perf.ListQueryBudgetTests):
+    def test_broad_groups_require_confirmed_terms_even_after_text(self):
+        offer = self.offers[0]
+        Message.objects.create(offer=offer, author=self.cuser, side="creator", text="조건을 이야기하고 있습니다.")
+        for status in ("APPLIED", "SENT", "COUNTER", "INTERESTED", "SELECTED", "CONFIRMED"):
+            offer.status = status
+            offer.save(update_fields=["status"])
+            offers, _ = workspace_queries(self.cuser, "creator", {})
+            expected = "active" if status == "CONFIRMED" else "before"
+            self.assertEqual(offers.get(pk=offer.pk)._group, expected)
+            offer.refresh_from_db()
+            self.assertEqual(offer.status, status)
+        offer.closed_at = timezone.now()
+        offer.save(update_fields=["closed_at"])
+        offers, _ = workspace_queries(self.cuser, "creator", {})
+        self.assertEqual(offers.get(pk=offer.pk)._group, "history")
+
+    def test_open_replied_inquiry_stays_before_and_closed_goes_to_history(self):
+        inquiry = InquiryThread.objects.create(
+            advertiser=self.entry, channel=self.offers[0].channel,
+            status="OPEN", ppl_type="PLANNED", replied_at=timezone.now(),
+        )
+        _, inquiries = workspace_queries(self.cuser, "creator", {})
+        self.assertEqual(inquiries.get(pk=inquiry.pk)._group, "before")
+        inquiry.status = "CLOSED"
+        inquiry.save(update_fields=["status"])
+        _, inquiries = workspace_queries(self.cuser, "creator", {})
+        self.assertEqual(inquiries.get(pk=inquiry.pk)._group, "history")
+
+    def test_before_mixed_offer_inquiry_pagination_keeps_counts_and_unique_rows(self):
+        for index in range(1, 11):
+            self.add_offer(index)
+            offer = self.offers[-1]
+            offer.status = "APPLIED"
+            offer.save(update_fields=["status"])
+            InquiryThread.objects.create(advertiser=self.entry, channel=offer.channel, status="OPEN")
+        path = "/api/matching/workspace/?group=before&limit=7"
+        first_response = self.creator_client.get(path)
+        self.assertEqual(first_response.status_code, 200)
+        first = first_response.json()["groups"]["before"]
+        self.assertEqual(first["count"], 20)
+        self.assertEqual(len(first["items"]), 7)
+        second_response = self.creator_client.get(path + "&cursor=" + first["next_cursor"])
+        self.assertEqual(second_response.status_code, 200)
+        second = second_response.json()["groups"]["before"]
+        self.assertEqual(second["count"], 20)
+        self.assertFalse({row["id"] for row in first["items"]} & {row["id"] for row in second["items"]})
+        self.assertTrue(all(row["section"] == "before" for row in first["items"] + second["items"]))
+
     @override_settings(ADVERTISER_MONETIZATION_ENABLED=True)
     def test_incremental_room_exposes_current_metric_permission(self):
         from billing.models import ChannelAccess, Wallet

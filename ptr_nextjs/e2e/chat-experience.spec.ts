@@ -5,7 +5,7 @@ async function room(page: Page, title: string) {
   const back = page.getByRole("button", { name: "협업 현황으로" });
   if (await back.isVisible()) await back.click();
   await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill(title);
-  if (title.includes("정산 완료")) { const history = page.getByRole("tab", { name: /지난 대화/ }); if (await history.isVisible()) await history.click(); }
+  if (title.includes("정산 완료")) { const history = page.getByRole("tab", { name: /완료·종료/ }); if (await history.isVisible()) await history.click(); }
   await page.locator(".chat-overview-card-main:visible").filter({ hasText: title }).click();
   if (title.includes("정산 완료")) await expect(page.locator(".chat-closed")).toBeVisible();
   else await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
@@ -131,12 +131,13 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
   await expect(page.locator(".workspace-room-identity")).toContainText("완료");
   await expect(page.locator(".workspace-room-identity")).not.toContainText("진행 중");
   await page.getByRole("button", { name: "협업 현황으로" }).click();
-  const active = page.getByRole("tab", { name: /협업 진행 중/ });
+  const active = page.getByRole("tab", { name: /진행 중/ });
   if (await active.isVisible()) await active.click();
   await room(page, "QA 초안 수정 · 의견 반영");
-  const action = page.getByRole("region", { name: "채팅방", exact: true }).getByRole("button", { name: "초안 제출", exact: true });
+  const action = page.getByRole("region", { name: "채팅방", exact: true }).getByRole("button", { name: "제출물 선택", exact: true });
   await action.click();
   const dialog = page.getByRole("dialog", { name: "협업 관리", exact: true });
+  await dialog.getByRole("button", { name: "초안 제출", exact: true }).click();
   const note = dialog.getByLabel("설명 (선택)");
   await note.fill("작성 중인 제작 설명");
   await page.setViewportSize({ width: 1440, height: 900 });

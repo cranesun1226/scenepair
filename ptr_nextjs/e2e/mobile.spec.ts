@@ -26,8 +26,8 @@ test("mobile chat list, detail, composer, and drawer navigation", async ({ page 
   await businessLogin(page);
   const overview = page.locator(".chat-overview");
   await expect(overview.getByRole("searchbox", { name: "협업 현황 검색" })).toBeVisible();
-  await overview.getByRole("tab", { name: /대화 시작 전/ }).click();
-  await expect(overview.locator(".chat-overview-column.mobile-selected")).toContainText("대화 시작 전");
+  await overview.getByRole("tab", { name: /진행 전/ }).click();
+  await expect(overview.locator(".chat-overview-column.mobile-selected")).toContainText("진행 전");
   await expectNoHorizontalOverflow(page);
   await expect(page.getByRole("button", { name: "메뉴 열기" })).toBeVisible();
   await openMenu(page);

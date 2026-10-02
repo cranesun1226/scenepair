@@ -64,13 +64,13 @@ test("완료는 개별 협업의 정산 상태로 구분한다", () => {
   assert.equal(result("EXPIRED", "SETTLED"), "무산");
 });
 
-test("제안은 첫 대화 또는 확정부터 진행 중이며 종료가 우선한다", () => {
+test("조건 확정 전에는 대화가 있어도 진행 전이며 종료가 우선한다", () => {
   const live = new Date(NOW + 86_400_000).toISOString();
   const past = new Date(NOW - 1000).toISOString();
   const offer = (status, hasTextMessage = false, expires_at = live, closed_at = null) => ({ status, expires_at, closed_at, room: { has_text_message: hasTextMessage } });
   for (const status of ["APPLIED", "SENT", "COUNTER", "INTERESTED", "SELECTED"]) {
     assert.equal(chatSectionKey(offer(status), NOW), "before");
-    assert.equal(chatSectionKey(offer(status, true), NOW), "active");
+    assert.equal(chatSectionKey(offer(status, true), NOW), "before");
   }
   assert.equal(chatSectionKey(offer("CONFIRMED"), NOW), "active");
   assert.equal(chatSectionKey(offer("DECLINED", true), NOW), "history");

@@ -60,6 +60,8 @@ test("협업방은 중앙 대화와 셸 우측 조건·일정을 기본 표시�
   await page.locator(".workspace-room-item").filter({ hasText: "QA 가이드 전달 · 인플루언서 확인" }).click();
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
   const panel = page.locator(".chat-detail-panel");
+  await expect(panel.getByRole("button", { name: "월 달력", exact: true })).not.toBeVisible();
+  await panel.locator("summary").filter({ hasText: /^일정$/ }).click();
   await expect(panel.getByRole("button", { name: "월 달력", exact: true })).toBeVisible();
   for (const width of [1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });

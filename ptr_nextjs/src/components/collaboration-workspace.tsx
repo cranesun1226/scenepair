@@ -31,7 +31,7 @@ function NextActionCard({ action, side, onOpen, disabled }: { action: NextAction
   const mine = action.actor === side;
   return <div className={`workspace-next-action${mine ? " mine" : ""}`}>
     <div><span className="workspace-next-caption">{action.actor === "none" ? "협업 기록" : mine ? "다음 할 일" : "진행 대기"}</span>{mine ? null : <strong>{action.label}</strong>}<small>{action.actor === "none" ? "종료된 협업의 기록을 확인할 수 있어요" : ACTORS[action.actor] + " 담당"}{action.due_at ? " · " + new Date(action.due_at).toLocaleDateString("ko-KR", { month: "long", day: "numeric" }) : ""}</small></div>
-    {mine ? <button type="button" className="button primary" disabled={disabled} onClick={event => { event.currentTarget.focus({ preventScroll: true }); onOpen(); }}>{action.label}</button> : null}
+    {mine ? <button type="button" className="button primary" disabled={disabled} onClick={event => { event.currentTarget.focus({ preventScroll: true }); onOpen(); }}>{(action.key === "submit_work" ? "제출물 선택" : action.label)}</button> : null}
   </div>;
 }
 
@@ -43,7 +43,7 @@ function RoomRow({ item, selected, pinned, onOpen, onTogglePin }: { item: RoomIt
         <strong className="workspace-room-title">{item.subtitle}</strong>
         <span className="workspace-room-partner"><span>{item.title}</span><time dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span>
         <small className="workspace-room-preview">{item.lastText}</small>
-        <span className="workspace-room-detail"><span className="workspace-room-stage">{item.stage}</span>{item.dDayLabel ? <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>{item.dDayLabel}</span> : null}{item.mine ? <span className="workspace-room-action" title={item.action.label}>내 할 일</span> : null}{item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>{item.unread > 9 ? "9+" : item.unread}</b> : null}</span>
+        <span className="workspace-room-detail"><span className="workspace-room-stage">{item.section === "history" ? item.result || "종료" : SECTION_TITLES[item.section]}</span>{item.dDayLabel ? <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>{item.dDayLabel}</span> : null}{item.mine ? <span className="workspace-room-action" title={item.action.label}>내 할 일</span> : null}{item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>{item.unread > 9 ? "9+" : item.unread}</b> : null}</span>
       </span>
     </button>
     <button type="button" className="chat-pin" aria-pressed={pinned} aria-label={pinned ? `고정 해제: ${item.title}` : `고정하기: ${item.title}`} onClick={() => onTogglePin(item.id)}><PinIcon /></button>
@@ -83,10 +83,10 @@ function OfferRoomHeader({ offer, side, stage, contextOpen, onToggleContext }: {
 
 export { useThreadId } from "./use-url-tab";
 
-const SECTION_TITLES: Record<ChatSectionKey, string> = { active: "협업 진행 중", before: "대화 시작 전", history: "지난 대화" };
+const SECTION_TITLES: Record<ChatSectionKey, string> = { active: "진행 중", before: "진행 전", history: "완료·종료" };
 const PINNED_TITLE = "고정됨";
 const SECTION_PAGE_SIZE = 20;
-const BOARD_SECTIONS: ChatSectionKey[] = ["active", "before", "history"];
+const BOARD_SECTIONS: ChatSectionKey[] = ["before", "active", "history"];
 
 function useInteractive() {
   const [interactive, setInteractive] = useState(false);
@@ -168,7 +168,7 @@ function OverviewCard({ item, pinned, onOpen, onTogglePin }: { item: RoomItem; p
     <button type="button" className="chat-overview-card-main" onClick={() => onOpen(item.id)} aria-label={`${item.subtitle} · ${item.title} 대화 열기`}>
       <span className="chat-overview-card-top"><IdentityAvatar src={item.image} name={item.title} company={item.company} /><strong>{item.subtitle}</strong></span>
       <span className="chat-overview-card-partner"><span>{item.title}{item.offer?.source === "CREATOR_PITCHED" ? " · 역제안" : ""}</span><time className="chat-overview-card-time" dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time></span>
-      <span className="chat-overview-card-meta"><span className="chat-overview-stage">{item.stage}</span>{item.dDayLabel ? <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>{item.dDayLabel}</span> : null}{item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>읽지 않음 {item.unread > 99 ? "99+" : item.unread}</b> : null}</span>
+      <span className="chat-overview-card-meta"><span className="chat-overview-stage">{item.section === "history" ? item.result || "종료" : SECTION_TITLES[item.section]}</span>{item.dDayLabel ? <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>{item.dDayLabel}</span> : null}{item.unread ? <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>읽지 않음 {item.unread > 99 ? "99+" : item.unread}</b> : null}</span>
       {item.mine && item.action.label ? <span className="chat-overview-action">내 할 일 · {item.action.label}</span> : <span className="chat-overview-preview">{item.lastText === item.stage ? "대화 내용을 확인해 주세요" : item.lastText}</span>}
     </button>
     <button type="button" className="chat-pin" aria-pressed={pinned} aria-label={pinned ? `고정 해제: ${item.subtitle}` : `고정하기: ${item.subtitle}`} onClick={() => onTogglePin(item.id)}><PinIcon /></button>
@@ -182,13 +182,16 @@ function ChatOverview({ workspace, hidden, onOpenThread, onNew, onProfile, onDis
   const [mineOnly, setMineOnly] = workspace.overviewControls.mine;
   const [unreadOnly, setUnreadOnly] = workspace.overviewControls.unread;
   const [mobileSection, setMobileSection] = workspace.overviewControls.section;
+  const initialSectionChosen = useRef(false);
   const [limits, setLimits] = workspace.overviewControls.limits;
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
   const view = useWorkspaceView(workspace, "overview", query.trim(), mineOnly, unreadOnly, !hidden);
   usePanelPerformance(side === "business" ? "advertiser" : "influencer", "workspace", view.ready && !view.loading && !view.error && !hidden);
   const sections = { active: view.groups.active?.items || [], before: view.groups.before?.items || [], history: view.groups.history?.items || [] };
   useEffect(() => {
-    if (view.loading || !view.ready || !(query.trim() || mineOnly || unreadOnly)) return;
+    if (!view.ready) { initialSectionChosen.current = false; return; }
+    if (view.loading || initialSectionChosen.current && !(query.trim() || mineOnly || unreadOnly)) return;
+    initialSectionChosen.current = true;
     setMobileSection(current => view.counts[current] ? current : BOARD_SECTIONS.find(key => view.counts[key]) || current);
   }, [query, mineOnly, unreadOnly, view.loading, view.ready, view.counts]);
   const filtered = Object.values(sections).flat();
@@ -361,7 +364,7 @@ export function ChatMain({ side, workspace, channels = [], csrf, onChanged, onOp
     <div ref={mainRef} className="workspace-main" onScroll={event => { if (!threadId) overviewScroll.current = event.currentTarget.scrollTop; }}>{error ? <div role="alert" className="notice">{error} <button className="inline-action" onClick={() => void Promise.all([loadDetail(), workspace.refresh(threadId)]).catch(e => setError(e.message))}>다시 불러오기</button></div> : null}{inquiryContent ? inquiryContent : offerId && (!current?.offer || detailLoading) ? <ChatRoomLoading /> : current ? <>
       {current.offer ? <div className="workspace-offer-room"><CollabRoom header={<div className="chat-main-header">
         <button type="button" className="button quiet chat-overview-return" onClick={() => window.history.state?.discoveryOrigin ? window.history.back() : showOverview()} aria-label={window.history.state?.discoveryOrigin ? "탐색으로 돌아가기" : "협업 현황으로"}><ChatIcon name="back" /><span>{window.history.state?.discoveryOrigin ? "탐색으로" : "협업 현황"}</span></button>
-        {current.offer ? <OfferRoomHeader offer={current.offer} side={side} stage={current.stage} contextOpen={contextOpen} onToggleContext={() => guardNavigation(() => contextOpen ? (roomActions.current?.closeDetails(), chooseContext(false)) : openContext())} /> : null}
+        {current.offer ? <OfferRoomHeader offer={current.offer} side={side} stage={current.section === "history" ? current.result || "종료" : SECTION_TITLES[current.section]} contextOpen={contextOpen} onToggleContext={() => guardNavigation(() => contextOpen ? (roomActions.current?.closeDetails(), chooseContext(false)) : openContext())} /> : null}
         <ChatMenu key={current.id} />
       </div>} onReady={setReadyThread} actionRef={roomActions} notice={nextAction} key={current.offer.id} offer={current.offer} side={side} csrf={csrf} onChanged={changed}
         draft={drafts.current[current.id]} onDraft={draft => { drafts.current[current.id] = draft; }}
