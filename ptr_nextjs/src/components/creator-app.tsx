@@ -33,7 +33,7 @@ import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "./use-u
 import { IdentityAvatar } from "./identity-avatar";
 import { PostHogSync } from "./posthog-sync";
 import { needsSignupCompletion } from "@/lib/signup-routing";
-import { SignupRedirect } from "./signup-completion";
+import { SignupCompletion } from "./signup-completion";
 import { DataSharing } from "./data-sharing";
 import { pruneSelectionsForTab } from "@/lib/console-nav";
 import { channelEvent, type ChannelEventProperties } from "@/lib/channel-analytics";
@@ -265,7 +265,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
     const verify = (event: Event) => {
       const reason = (event as CustomEvent).detail;
       if (["LOGIN_REQUIRED", "SESSION_CHANGED"].includes(reason)) { setSession(undefined); setChannels([]); setReady(false); }
-      if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SESSION_CHANGED"].includes(reason)) void api<Session>("auth/me/").then(me => { setSession(me); setReady(true); setChannelRetry(v => v + 1); }).catch(e => { setError(message(e.message)); setReady(true); });
+      if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SIGNUP_REQUIRED", "SESSION_CHANGED"].includes(reason)) void api<Session>("auth/me/").then(me => { setSession(me); setReady(true); setChannelRetry(v => v + 1); }).catch(e => { setError(message(e.message)); setReady(true); });
     };
     window.addEventListener("porturun:access-reset", verify);
     return () => window.removeEventListener("porturun:access-reset", verify);
@@ -353,7 +353,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
     afterFormSaved(() => setTab("market"));
   }
 
-  if (needsSignupCompletion(session)) return <SignupRedirect />;
+  if (needsSignupCompletion(session)) return <SignupCompletion role="creator" initialSession={session} next={typeof window === "undefined" ? "/" : window.location.pathname + window.location.search} />;
   if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" /></>;
   const gated = needsCreatorVerification(session);
   const showOnboarding = needsMatchingOnboarding(session, { ready: ready && channelsReady, connecting });

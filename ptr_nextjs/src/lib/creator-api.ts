@@ -1,5 +1,4 @@
 import { clearApiReads, readApi, retryAfter } from "./api-read.ts";
-import { signupCompletionUrl } from "./signup-routing.ts";
 
 export type Row = Record<string, string | number | null>;
 export type Report = {
@@ -116,7 +115,8 @@ export function responseErrorCode(payload: unknown): string {
 export function redirectHomeIfLoginRequired(code: string): void {
   if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "ACCESS_DENIED", "SIGNUP_REQUIRED"].includes(code)) resetProtectedState(code);
   if (code === "LOGIN_REQUIRED" && typeof window !== "undefined") window.location.assign("/");
-  if (code === "SIGNUP_REQUIRED" && typeof window !== "undefined") window.location.replace(signupCompletionUrl(window.location.pathname + window.location.search));
+  // 열린 콘솔은 세션을 다시 확인해 같은 문서에서 동의 폼을 표시한다.
+  // 이전 요청의 늦은 거절이 이미 시작한 새 문서 탐색을 취소하지 않는다.
 }
 export async function api<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   const response = csrf ? await fetch(`/api/${path}`, {

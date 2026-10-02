@@ -29,7 +29,7 @@ import { Badge, LoadingBlock, LegalNotice, SectionHeader } from "./ui";
 import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "./use-url-tab";
 import { PostHogSync } from "./posthog-sync";
 import { needsSignupCompletion } from "@/lib/signup-routing";
-import { SignupRedirect } from "./signup-completion";
+import { SignupCompletion } from "./signup-completion";
 import { pruneSelectionsForTab } from "@/lib/console-nav";
 
 const SettingsGroups = dynamic(() => import("./settings-groups").then(m => m.SettingsGroups), { loading: SettingsLoading });
@@ -45,7 +45,7 @@ export function BusinessApp(props: BusinessAppProps) {
     let controller: AbortController | undefined;
     const verify = (event: Event) => {
       const reason = (event as CustomEvent).detail;
-      if (!["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SESSION_CHANGED"].includes(reason)) return;
+      if (!["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SIGNUP_REQUIRED", "SESSION_CHANGED"].includes(reason)) return;
       clearApiReads();
       controller?.abort(); setActiveSession(undefined); setSessionError("");
       if (reason === "LOGIN_REQUIRED") { setRechecking(false); setSessionError(message(reason)); return; }
@@ -232,7 +232,7 @@ function BusinessAccount({ notice, initialSession, initialTab, mainHomeUrl, onSe
   </form>;
 
 
-  if (needsSignupCompletion(session)) return <SignupRedirect />;
+  if (needsSignupCompletion(session)) return <SignupCompletion role="business" initialSession={session} next={typeof window === "undefined" ? "/" : window.location.pathname + window.location.search} />;
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
   const gatedContent = business && (displayTab === "credits" && business.has_credit_history ? <>
     <CreditWalletPanel key={session.csrf_token} csrf={session.csrf_token} />
