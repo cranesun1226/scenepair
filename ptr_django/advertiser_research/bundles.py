@@ -191,7 +191,10 @@ def read_bundle(content):
         logos = {}
         for name, body in raw.items():
             if name.startswith("logos/"):
-                logos[name] = normalize_logo(SimpleUploadedFile(name, body))
+                from PIL import Image
+                with Image.open(io.BytesIO(body)) as image:
+                    declared = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}.get(image.format, "application/octet-stream")
+                logos[name] = normalize_logo(SimpleUploadedFile(name, body, content_type=declared))
         return {
             "manifest": manifest,
             "candidates": candidates,

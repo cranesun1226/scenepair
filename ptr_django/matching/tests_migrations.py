@@ -514,7 +514,9 @@ class ProposalAlertMigrationTests(IsolatedMigrationTests):
         accepted_at = timezone.now()
         business = Business.objects.create(user=user, name="기존 승인 기업", consented_at=accepted_at)
         entry = Entry.objects.create(name="기존 기업", website="https://existing.example.test", status="PUBLISHED")
-        logo = Logo.objects.create(entry=entry, content=b"existing-logo-fixture")
+        from .test_factories import synthetic_logo_content
+        original_content = synthetic_logo_content()
+        logo = Logo.objects.create(entry=entry, content=original_content)
         self.assertNotIn("matching_companylogocandidate", connection.introspection.table_names())
         for _ in range(2):
             call_command("advertiser_schema", migrate_stage="transition", stdout=StringIO())
@@ -525,7 +527,7 @@ class ProposalAlertMigrationTests(IsolatedMigrationTests):
         self.assertIn("matching_campaign", connection.introspection.table_names())
         self.assertFalse(CompanyLogoCandidate.objects.exists())
         saved_logo = CompanyDirectoryLogo.objects.get(entry_id=entry.pk)
-        self.assertEqual((bytes(saved_logo.content), saved_logo.version), (b"existing-logo-fixture", logo.version))
+        self.assertEqual((bytes(saved_logo.content), saved_logo.version), (original_content, logo.version))
         self.assertEqual(BusinessAccount.objects.get(pk=business.pk).consented_at, accepted_at)
 
     def test_existing_contract_default_transition_preserves_signup_event(self):

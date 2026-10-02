@@ -125,8 +125,8 @@ class LogoCandidateTests(TestCase):
         unauthenticated = Client(HTTP_HOST="localhost:3100").get(public_url)
         self.assertEqual(unauthenticated.status_code, 401)
         self.assertEqual(unauthenticated.json()["error"], "LOGIN_REQUIRED")
-        self.entry.status = "PUBLISHED"
-        self.entry.save(update_fields=["status"])
+        # Candidate intake must stay a private research draft until actual application.
+        self.assertEqual(self.entry.status, "DRAFT")
         public = self.creator.get(public_url)
         self.assertEqual(public.status_code, 404)
         self.assertEqual(public.json()["error"], "NOT_FOUND")

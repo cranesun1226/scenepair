@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/creator-api";
 import { matchingApi, type BusinessSession } from "@/lib/matching-api";
 import { applicationErrors, EMPTY_APPLICATION, type ApplicationErrors } from "@/lib/safety";
 import { BusinessFields } from "./business-fields";
+import { BusinessLogoField } from "./business-logo-field";
 import { LegalSignup } from "./legal-signup";
 import { signupAcceptances } from "@/lib/legal";
 import { EnrollmentLayout, EnrollmentLegal } from "./enrollment-layout";
@@ -15,6 +16,8 @@ const MODES = ["signup", "login", "reset", "verify"];
 
 /** 계정·광고주 신청을 한 번에 제출하고 인증 후 같은 신청으로 이어간다. */
 export function BusinessEntry({ csrf, enrollment, notice }: { csrf: string; enrollment?: BusinessSession["pending_enrollment"]; notice?: string }) {
+  const [logo, setLogo] = useState<File | null>(null);
+  const [logoAuthority, setLogoAuthority] = useState(false);
   const [mode, setMode] = useUrlTab("auth", MODES, notice === "EMAIL_VERIFIED" ? "login" : enrollment || notice === "INVALID_VERIFY_LINK" ? "verify" : "signup");
   const [pending, setPending] = useState(enrollment);
   const [email, setEmail] = useState(enrollment?.email || "");
@@ -78,6 +81,7 @@ export function BusinessEntry({ csrf, enrollment, notice }: { csrf: string; enro
     event.preventDefault();
     if (busy) return;
     if (mode === "signup") {
+      if (!logo || !logoAuthority) { setError("사용 권한이 있는 기업 로고를 등록해 주세요."); return; }
       const next = applicationErrors(application);
       setErrors(next);
       if (Object.keys(next).length) {
@@ -91,7 +95,10 @@ export function BusinessEntry({ csrf, enrollment, notice }: { csrf: string; enro
         const result = await matchingApi<{ stamp_url: string }>("business/auth/login/", csrf, { email: email.trim(), password });
         window.location.assign(result.stamp_url);
       } else if (mode === "signup") {
-        await matchingApi("business/auth/signup/", csrf, { email: email.trim(), password, application, legal_acceptances: signupAcceptances() });
+        const data = new FormData();
+        data.append("payload", JSON.stringify({ email: email.trim(), password, application, legal_acceptances: signupAcceptances(), logo_authority_confirmed: logoAuthority }));
+        data.append("file", logo!);
+        await matchingApi("business/auth/signup/", csrf, data);
         setPending({ email: email.trim().toLowerCase(), email_verified: false });
         setMode("verify"); setCooldown(60);
       } else if (mode === "verify" && editingEmail) {
@@ -140,7 +147,7 @@ export function BusinessEntry({ csrf, enrollment, notice }: { csrf: string; enro
         {signup || mode === "login" || editingEmail ? <label htmlFor="business-password">비밀번호<div className="enrollment-password"><input id="business-password" aria-label="비밀번호" name="password" type={showPassword ? "text" : "password"} required autoComplete={signup ? "new-password" : "current-password"} minLength={signup ? 8 : undefined} maxLength={128} value={password} disabled={busy} onChange={e => setPassword(e.target.value)} aria-describedby={signup ? "business-password-hint" : undefined} /><button type="button" className="enrollment-link" aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 보기"} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? "숨기기" : "보기"}</button></div>{signup ? <small id="business-password-hint" className="field-hint">8자 이상, 흔한 조합을 피해 입력해 주세요.</small> : null}</label> : null}
         {mode === "login" ? <button type="button" className="enrollment-link enrollment-forgot" disabled={busy} onClick={() => switchMode("reset")}>비밀번호 찾기</button> : null}
       </fieldset>
-      {signup ? <><BusinessFields value={application} onChange={value => { setApplication(value); if (Object.keys(errors).length) setErrors(applicationErrors(value)); }} errors={errors} busy={busy} /><p className="field-hint">담당자 이메일은 가입 이메일을 사용합니다.</p><LegalSignup /></> : null}
+      {signup ? <><BusinessFields value={application} onChange={value => { setApplication(value); if (Object.keys(errors).length) setErrors(applicationErrors(value)); }} errors={errors} busy={busy} /><p className="field-hint">담당자 이메일은 가입 이메일을 사용합니다.</p><BusinessLogoField file={logo} authority={logoAuthority} onFile={setLogo} onAuthority={setLogoAuthority} busy={busy} /><LegalSignup /></> : null}
       <EnrollmentLegal />
       <button className="button primary enrollment-primary" disabled={busy || ((mode === "reset" || verify && !editingEmail) && cooldown > 0)} type="submit">{busy ? "처리 중…" : signup ? "가입 및 광고주 확인 신청" : mode === "login" ? "로그인" : editingEmail ? "주소 수정하고 인증 메일 보내기" : cooldown ? `${cooldown}초 후 다시 발송` : verify ? "인증 메일 다시 보내기" : "재설정 메일 보내기"}</button>
       {editingEmail ? <button type="button" className="enrollment-link" disabled={busy} onClick={() => { setEditingEmail(false); setEmail(pending?.email || email); setPassword(""); }}>취소</button> : null}

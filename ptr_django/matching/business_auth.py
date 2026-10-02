@@ -172,10 +172,10 @@ def business_signup(request):
         return error("EMAIL_UNAVAILABLE", 503)
     from .logo_integrity import owner_upload, registration_payload
     data = registration_payload(request)
-    content = owner_upload(request, data)
     from compliance.content import REQUIRED
     from compliance.services import save_acceptances, validate_acceptances
     legal = validate_acceptances(data.get("legal_acceptances"), REQUIRED)
+    content = owner_upload(request, data)
     email = normalize_email(data.get("email"))
     if limited(email, BusinessAuthAttempt.Kind.SEND):
         return error("RATE_LIMITED", 429)
@@ -198,7 +198,9 @@ def business_signup(request):
             business.user = user
             business.save()
             from .models import BusinessLogo
-            BusinessLogo.objects.create(business=business, content=content)
+            logo = BusinessLogo.objects.create(business=business, content=content)
+            from .logo_integrity import record_owner_declaration
+            record_owner_declaration(user, logo)
             save_acceptances(user, legal, REQUIRED)
     except IntegrityError:
         return error("EMAIL_TAKEN", 409)

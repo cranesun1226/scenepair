@@ -97,7 +97,8 @@ class BoundaryTests(TestCase):
         other.force_login(self.creator)
         other.cookies["porturun_business_session"] = other.cookies["porturun_influencer_session"].value
         from matching.models import BusinessAccount
-        BusinessAccount.objects.create(user=self.creator, status="REVIEW_APPROVED")
+        from matching.test_factories import business_logo
+        business_logo(BusinessAccount.objects.create(user=self.creator, status="REVIEW_APPROVED"))
         self.assertEqual(other.post(f"/api/business/credits/unlock-quotes/{q.pk}/confirm/", "{}", content_type="application/json").status_code, 404)
         order = fund(self, 1)
         payload = {"eventType": "PAYMENT_STATUS_CHANGED", "data": payment(order)}

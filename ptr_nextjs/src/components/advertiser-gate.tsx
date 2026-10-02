@@ -4,6 +4,8 @@ import { DisclosureSummary } from "./ui";
 
 import { useUnsavedChanges } from "./use-unsaved-changes";
 import { useState } from "react";
+import { BusinessLogoField } from "./business-logo-field";
+import { matchingApi } from "@/lib/matching-api";
 import type { Business } from "@/lib/matching-api";
 import { applicationErrors, phoneLabel, type ApplicationErrors, type BusinessApplication } from "@/lib/safety";
 import { GateAccountActions } from "./gate-account";
@@ -15,6 +17,9 @@ export type WaitlistProfile = BusinessApplication & { contact_email: string };
 
 /** 심사와 승인 안내는 운영진이 필수 담당자 번호로 직접 진행한다. */
 export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onRefresh, onLogout }: { business: Business; csrf: string; busy: boolean; onSubmit: (profile: WaitlistProfile) => Promise<boolean>; onRefresh: (signal?: AbortSignal) => Promise<void>; onLogout: () => void }) {
+  const [logo, setLogo] = useState<File | null>(null);
+  const [logoAuthority, setLogoAuthority] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [editing, setEditing] = useState(business.status !== "WAITLIST");
   const [profile, setProfile] = useState<BusinessApplication>({ ...business, ...business.legal_verification });
   const [email, setEmail] = useState(business.contact_email || business.login_email);
@@ -22,13 +27,14 @@ export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onRefre
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState("");
-  const dirty = editing && (["name", "website", "representative", "contact_phone"] as const).some(key => profile[key] !== business[key]) || editing && email !== (business.contact_email || business.login_email);
-  const protection = useUnsavedChanges(dirty, busy, undefined, () => setEditing(false));
-  useWorkspaceRefresh(!editing && !busy && !checking, onRefresh);
+  const dirty = editing && Boolean(logo || logoAuthority) || editing && (["name", "website", "representative", "contact_phone"] as const).some(key => profile[key] !== business[key]) || editing && email !== (business.contact_email || business.login_email);
+  const protection = useUnsavedChanges(dirty, busy || uploading, undefined, () => setEditing(false));
+  useWorkspaceRefresh(!editing && !busy && !uploading && !checking, onRefresh);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || uploading) return;
+    if (!business.logo_url && (!logo || !logoAuthority)) { setError("사용 권한이 있는 기업 로고를 등록해 주세요."); return; }
     const next = applicationErrors(profile);
     setErrors(next);
     if (Object.keys(next).length) {
@@ -37,7 +43,17 @@ export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onRefre
       return;
     }
     setError("");
-    if (await onSubmit({ ...profile, contact_email: email.trim() })) setEditing(false);
+    try {
+      if (!business.logo_url && logo) {
+        setUploading(true);
+        const data = new FormData();
+        data.append("file", logo);
+        data.append("payload", JSON.stringify({ logo_authority_confirmed: logoAuthority }));
+        await matchingApi("business/profile/logo/", csrf, data);
+      }
+      if (await onSubmit({ ...profile, contact_email: email.trim() })) setEditing(false);
+    } catch (e) { setError((e as Error).message); }
+    finally { setUploading(false); }
   }
   async function refresh() {
     setChecking(true); setError("");
@@ -60,11 +76,12 @@ export function AdvertiserWaitlistGate({ business, csrf, busy, onSubmit, onRefre
       <p className="field-hint">이 화면을 닫아도 신청은 유지됩니다. 다시 로그인하면 진행 상태를 확인할 수 있어요.</p>
       <details className="enrollment-details"><DisclosureSummary>제출한 광고주 정보</DisclosureSummary><dl className="detail-list">{[["광고주명", business.name], ["광고주 사이트", business.website], ["담당자", business.representative], ["담당자 이메일", business.contact_email]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-text">{value}</dd></div>)}</dl></details>
     </> : <form className="matching-form enrollment-form" onSubmit={submit}>
+      {!business.logo_url ? <BusinessLogoField file={logo} authority={logoAuthority} onFile={setLogo} onAuthority={setLogoAuthority} busy={busy || uploading} /> : null}
       <BusinessFields value={profile} onChange={value => { setProfile(value); if (Object.keys(errors).length) setErrors(applicationErrors(value)); }} errors={errors} busy={busy} />
       <label>담당자 이메일<input type="email" required autoComplete="email" maxLength={254} value={email} disabled={busy} onChange={e => setEmail(e.target.value)} /></label>
       <p className="action-consent">제출하면 광고주 확인과 전화 심사를 위한 광고주 정보·담당자 연락처 처리에 동의하는 것으로 처리됩니다.</p>
       <EnrollmentLegal />
-      <button className="button primary enrollment-primary" disabled={busy} type="submit">{busy ? "저장 중…" : needsInfo ? "수정하고 다시 제출" : business.status === "WAITLIST" ? "신청 정보 저장" : "광고주 확인 신청"}</button>
+      <button className="button primary enrollment-primary" disabled={busy || uploading} type="submit">{busy ? "저장 중…" : needsInfo ? "수정하고 다시 제출" : business.status === "WAITLIST" ? "신청 정보 저장" : "광고주 확인 신청"}</button>
       {business.status === "WAITLIST" ? <button type="button" className="enrollment-link" disabled={busy} onClick={() => protection.request(() => { setEditing(false); setErrors({}); })}>수정 취소</button> : null}
     </form>}
     {protection.dialog}<GateAccountActions csrf={csrf} busy={busy} onLogout={() => protection.request(onLogout)} />

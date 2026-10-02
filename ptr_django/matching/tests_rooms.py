@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 from asgiref.sync import sync_to_async
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import transaction
 from django.test import (
     AsyncClient,
     Client,
@@ -813,6 +814,7 @@ class RoomTests(TestCase):
 class RoomEventTests(TransactionTestCase):
     """SSE 스트림은 비동기 스레드에서 DB를 읽으므로 커밋되는 트랜잭션 케이스가 필요하다."""
 
+    @transaction.atomic
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="sse-business-test")
         self.creator_user = get_user_model().objects.create_user(username="sse-creator-test")

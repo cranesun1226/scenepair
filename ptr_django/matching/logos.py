@@ -78,9 +78,11 @@ def save_logo(request):
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
     from .logo_integrity import owner_upload, registration_payload
     content = owner_upload(request, registration_payload(request))
-    BusinessLogo.objects.update_or_create(
+    logo, _ = BusinessLogo.objects.update_or_create(
         business=business, defaults={"content": content, "version": uuid.uuid4()}
     )
+    from .logo_integrity import record_owner_declaration
+    record_owner_declaration(request.user, logo)
     from .directory_services import ensure_business_advertiser
 
     if business.verified:
@@ -107,12 +109,15 @@ def image_view(side):
     @surface_api(side, cache_control="private, no-cache")
     @require_GET
     def view(request, logo_id):
-        require_console_access(request.user, side)
-        logo = BusinessLogo.objects.select_related("business").get(
-            pk=logo_id,
-            business__directory_registered_at__isnull=False,
-            business__user__is_active=True,
-        )
+        logos = BusinessLogo.objects.select_related("business").filter(business__user__is_active=True)
+        if side == "business":
+            logos = logos.filter(business__user=request.user)
+        else:
+            require_console_access(request.user, side)
+            logos = logos.filter(business__directory_registered_at__isnull=False)
+        logo = logos.filter(pk=logo_id).first()
+        if logo is None:
+            raise BusinessLogo.DoesNotExist
         etag = quote_etag(str(logo.version))
         response = (
             HttpResponse(status=304)

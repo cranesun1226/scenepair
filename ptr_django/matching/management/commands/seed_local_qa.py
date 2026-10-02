@@ -126,6 +126,8 @@ class Command(BaseCommand):
                 created_by=users["operator"],
                 updated_by=users["operator"],
             )
+            from matching.test_factories import directory_logo
+            directory_logo(entry)
             CompanyAdvertisingEvidence.objects.create(
                 entry=entry,
                 source="OTHER",
@@ -231,6 +233,8 @@ class Command(BaseCommand):
             waitlist_requested_at=None if approved else now,
             review_note="로컬 QA 시나리오",
         )
+        from matching.test_factories import business_logo
+        business_logo(business)
         ContactPreference.objects.create(user=user, email=email, email_verified=True)
         return business
 

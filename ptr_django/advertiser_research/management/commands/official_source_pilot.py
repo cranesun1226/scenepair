@@ -88,13 +88,14 @@ class Command(BaseCommand):
                     candidate = candidates[row["candidate_id"]]
                     if candidate is None:
                         continue
-                    persistent_holds = hold_reasons(candidate.payload, logo=candidate.logo) + duplicate_holds(candidate.payload, candidate.pk)
+                    from advertiser_research.official_sources import registration_holds
+                    persistent_holds = hold_reasons(candidate.payload, logo=candidate.logo) + duplicate_holds(candidate.payload, candidate.pk) + registration_holds(candidate)
                     holds = result["research_only"] + persistent_holds
                     if holds:
                         result.update(decision="HELD", research_only=sorted(set(holds)))
                         last_review = candidate.reviews.first()
                         if candidate.status != "HELD" or not last_review or sorted(set(last_review.holds)) != sorted(set(persistent_holds)):
-                            review_candidate(actor, candidate.pk, expected_revision=candidate.revision, approve=False, reason=reason)
+                            review_candidate(actor, candidate.pk, expected_revision=candidate.revision, approve=False, reason=reason, for_registration=True)
                         continue
                     if candidate.status == "HELD":
                         candidate = review_candidate(actor, candidate.pk, expected_revision=candidate.revision, approve=True, reason=reason)

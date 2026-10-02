@@ -38,6 +38,7 @@ SETTINGS = {
 }
 
 
+@transaction.atomic
 def setup_account(test):
     User = get_user_model()
     test.user = User.objects.create_user(username="credit-brand")

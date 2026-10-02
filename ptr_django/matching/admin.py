@@ -201,6 +201,8 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
                     "contact_phone",
                     "contact_email",
                     "waitlist_requested_at",
+                    "logo_preview",
+                    "logo_declaration",
                 ]
             },
         ),
@@ -226,6 +228,8 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
     ]
     readonly_fields = [
         "user_link",
+        "logo_preview",
+        "logo_declaration",
         "name",
         "website",
         "pending_website",
@@ -252,6 +256,20 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
             .select_related("user", "reviewed_by")
             .annotate(_collaboration_count=Count("directory_entry__offers", distinct=True))
         )
+
+    @admin.display(description="현재 기업 로고 · 기업명·사이트 일치 여부 검수")
+    def logo_preview(self, obj):
+        import base64
+        logo = getattr(obj, "logo", None)
+        if not logo:
+            return "로고 필수 · 보완 필요"
+        return format_html('<img src="data:image/webp;base64,{}" width="256" height="128" style="object-fit:contain;background:white" alt="검수할 기업 로고">', base64.b64encode(bytes(logo.content)).decode())
+
+    @admin.display(description="업로더의 표시 권한 확인 · 허가 판정과 구분")
+    def logo_declaration(self, obj):
+        logo = getattr(obj, "logo", None)
+        declaration = OperationLog.objects.filter(business=obj, action="기업 로고 사용 권한 자가 확인", reason__contains=f"version={logo.version}").order_by("-pk").first() if logo else None
+        return declaration.reason if declaration else "자가 확인 이력 없음 · 기존 자산의 사용 근거는 별도 검수"
 
     @admin.display(description="회원")
     def user_link(self, obj):
@@ -1919,7 +1937,11 @@ class BusinessLogoAdmin(ProtectedAdmin):
     def has_add_permission(self, request):
         return False
 
-    @admin.action(description="선택한 기업 로고 삭제", permissions=["change"])
+    def has_delete_permission(self, request, obj=None):
+        # Withdrawal service remains separate; console/Admin replace instead.
+        return False
+
+    @admin.action(description="기업 로고 교체 안내", permissions=["change"])
     def remove_logos(self, request, queryset):
         self.message_user(request, "기업 로고는 필수입니다. 삭제 대신 검수된 로고로 교체해 주세요.", level=messages.ERROR)
 

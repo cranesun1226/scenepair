@@ -1,5 +1,6 @@
 """Image integrity is separate from brand identity and permission review."""
 import hashlib
+import hmac
 import io
 import json
 import warnings
@@ -7,6 +8,7 @@ import warnings
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
+from django.utils.crypto import salted_hmac
 from PIL import Image, UnidentifiedImageError
 
 LOGO_REQUIRED = "광고주 기업 로고를 등록해 주세요. 로고는 삭제 대신 교체할 수 있습니다."
@@ -67,3 +69,20 @@ def require_business_logo(business):
 def validated_upload(content):
     """Internal adapters must explicitly declare the actual decoded image MIME."""
     return SimpleUploadedFile("logo.webp", bytes(content), content_type="image/webp")
+
+
+def record_owner_declaration(actor, logo):
+    from .models import OperationLog
+    OperationLog.objects.create(actor=actor, business=logo.business,
+        action="기업 로고 사용 권한 자가 확인",
+        reason=f"OWNER_DECLARED · 표시 권한을 보유한다고 업로더가 직접 확인 · version={logo.version} · sha256={logo.content_sha256} · 공식 인증 또는 제3자 허가 판정 아님")
+
+
+def validation_key():
+    # Purpose-specific derived key; never store the Django master secret in DB.
+    return salted_hmac("matching.logo.validation.key.v1", "decoder-seal", algorithm="sha256").digest()
+
+
+def validation_seal(table, parent_id, version, digest):
+    payload = f"{table}|{parent_id}|{version}|{digest}".encode()
+    return hmac.new(validation_key(), payload, hashlib.sha256).hexdigest()

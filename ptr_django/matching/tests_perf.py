@@ -84,6 +84,8 @@ class ListQueryBudgetTests(TestCase):
                 status="PUBLISHED",
                 published_at=timezone.now(),
             )
+            from .test_factories import directory_logo
+            directory_logo(entry)
             CompanyAdvertisingEvidence.objects.create(
                 entry=entry, url="https://youtu.be/ABCDEFGHIJK", title="검수 영상"
             )

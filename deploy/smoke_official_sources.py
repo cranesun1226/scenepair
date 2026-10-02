@@ -71,14 +71,9 @@ with override_settings(ADVERTISER_RESEARCH_ENABLED=False,
         output = io.StringIO()
         call_command("official_source_pilot", str(path), stdout=output, **options)
         result = json.loads(output.getvalue())
-        assert result["rows"][0]["decision"] == "PUBLISHED"
-        text_entry = CompanyDirectoryEntry.objects.get(name="격리 텍스트 사실 브랜드")
-        assert not CompanyDirectoryLogo.objects.filter(entry=text_entry).exists()
-        assert not CompanyLogoCandidate.objects.filter(entry=text_entry).exists()
-        data = advertiser_data(visible_advertisers(summary=True).get(pk=text_entry.pk))
-        assert data["logo_url"] is None and not data["account_linked"]
-        assert data["evidence"][0]["published_on"] is None
-        assert data["evidence"][0]["source_label"] == "공식 기업 정보 · 협업 의사 미확인"
+        assert result["rows"][0]["decision"] == "HELD"
+        assert "registration.logo_required" in result["rows"][0]["research_only"]
+        assert not CompanyDirectoryEntry.objects.filter(name="격리 텍스트 사실 브랜드").exists()
         before = (OfficialSourceReview.objects.count(), OperationLog.objects.count())
         call_command("official_source_pilot", str(path), stdout=io.StringIO(), **options)
         assert before == (OfficialSourceReview.objects.count(), OperationLog.objects.count())

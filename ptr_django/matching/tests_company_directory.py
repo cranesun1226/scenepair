@@ -64,6 +64,8 @@ class CompanyDirectoryTests(TestCase):
             created_by=self.manager,
             updated_by=self.manager,
         )
+        from .test_factories import directory_logo
+        directory_logo(self.entry)
         self.evidence = CompanyAdvertisingEvidence.objects.create(
             entry=self.entry,
             source="YOUTUBE",
@@ -243,6 +245,7 @@ class CompanyDirectoryTests(TestCase):
         self.assertEqual(self.entry.status, "PUBLISHED")
 
     def test_admin_logo_upload_and_nonpublic_logo_access(self):
+        CompanyDirectoryLogo.objects.filter(entry=self.entry).delete()  # Explicit private draft with no applied logo.
         output = io.BytesIO()
         Image.new("RGB", (8, 8), "red").save(output, format="PNG")
         data = self.form_data()

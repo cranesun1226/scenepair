@@ -22,7 +22,9 @@ class BusinessAuthTests(TestCase):
     def post(self, path, data):
         if path == "/api/business/auth/signup/":
             from compliance.test_factories import legal_payload
-            data = {"legal_acceptances": legal_payload(), **data}
+            data = {"legal_acceptances": legal_payload(), "logo_authority_confirmed": True, **data}
+            from .tests_required_logos import image_upload
+            return self.brand.post(path, {"payload": json.dumps(data), "file": image_upload()})
         return self.brand.post(path, json.dumps(data), content_type="application/json")
 
     def link_params(self, path_fragment):
@@ -54,6 +56,35 @@ class BusinessAuthTests(TestCase):
         self.assertFalse(preference.email_verified)
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("/api/business/auth/verify-email/", mail.outbox[0].body)
+
+    def test_signup_missing_logo_or_declaration_is_atomic(self):
+        from compliance.test_factories import legal_payload
+        from .models import BusinessLogo, OperationLog
+        from .tests_required_logos import image_upload
+        data = {"legal_acceptances": legal_payload(), "email": EMAIL,
+                "password": PASSWORD, "logo_authority_confirmed": True}
+        response = self.brand.post("/api/business/auth/signup/", json.dumps(data), content_type="application/json")
+        self.assertEqual(response.status_code, 400, response.content)
+        data["logo_authority_confirmed"] = False
+        response = self.brand.post("/api/business/auth/signup/", {"payload": json.dumps(data), "file": image_upload()})
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(BusinessAccount.objects.exists())
+        self.assertFalse(BusinessLogo.objects.exists())
+        self.assertFalse(OperationLog.objects.exists())
+        self.assertFalse(get_user_model().objects.exists())
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_signup_invalid_legal_acceptances_does_not_create_logo(self):
+        from .models import BusinessLogo
+        from .tests_required_logos import image_upload
+        response = self.brand.post("/api/business/auth/signup/", {
+            "payload": json.dumps({"email": EMAIL, "password": PASSWORD,
+                "logo_authority_confirmed": True, "legal_acceptances": []}),
+            "file": image_upload(),
+        })
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(BusinessAccount.objects.exists())
+        self.assertFalse(BusinessLogo.objects.exists())
 
     def test_signup_rejects_duplicate_invalid_and_weak(self):
         self.assertEqual(self.signup().status_code, 201)

@@ -288,7 +288,7 @@ def save_candidate(actor, payload, *, expected_revision, upload=None, reason="�
 
 
 @advertiser_write()
-def review_candidate(actor, candidate_id, *, expected_revision, approve, reason):
+def review_candidate(actor, candidate_id, *, expected_revision, approve, reason, for_registration=False):
     require_manager(actor)
     if not reason.strip() or len(reason) > 2000:
         raise ValidationError("검수 사유를 2000자 이내로 입력해 주세요.")
@@ -297,7 +297,7 @@ def review_candidate(actor, candidate_id, *, expected_revision, approve, reason)
         require_advertiser_derivation()
     if candidate.revision != expected_revision:
         raise ValidationError("후보 상태가 바뀌었습니다. 새로 열어 주세요.")
-    holds = hold_reasons(candidate.payload, logo=candidate.logo) + duplicate_holds(candidate.payload, candidate.pk)
+    holds = hold_reasons(candidate.payload, logo=candidate.logo) + duplicate_holds(candidate.payload, candidate.pk) + (registration_holds(candidate) if for_registration else [])
     if approve and holds:
         raise ValidationError("보류 항목을 먼저 확인해 주세요: " + ", ".join(holds))
     if candidate.company_id:
@@ -351,6 +351,13 @@ def register_draft(actor, candidate_id, *, expected_revision):
     record(candidate, actor, "REGISTER", "비공개 초안 인계 · 로고 생략 · 공개 별도 검수" if text_only(candidate.payload) else "비공개 초안 인계 · 로고 적용 및 공개 별도 검수", [])
     return entry, created
 
+
+
+def registration_holds(candidate):
+    # Old exact published text rows keep their migration exception; new intake does not.
+    if text_only(candidate.payload) and (not candidate.company_id or candidate.company.logo_required):
+        return ["registration.logo_required"]
+    return []
 
 def validate_official_publication(entry):
     """Additive to all existing publication gates, including mixed-source purpose checks."""

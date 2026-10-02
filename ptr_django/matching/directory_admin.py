@@ -64,6 +64,8 @@ class DirectoryEntryForm(forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if data.get("remove_logo") and self.instance.status == "PUBLISHED":
+            raise ValidationError("공개 기업 로고는 필수입니다. 검수된 로고로 교체해 주세요.")
         if data.get("logo_upload") and data.get("remove_logo"):
             raise ValidationError("로고 업로드와 제거 중 한 가지를 선택해 주세요.")
         if data.get("logo_upload"):

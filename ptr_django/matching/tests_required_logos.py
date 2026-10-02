@@ -2,12 +2,14 @@
 import io
 import json
 from unittest import skipUnless
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, connection, transaction
+from django.db import DatabaseError, IntegrityError, close_old_connections, connection, transaction
 from django.test import Client, TransactionTestCase
 from django.utils import timezone
 from PIL import Image
@@ -63,7 +65,7 @@ class RequiredLogoTests(TransactionTestCase):
             BusinessLogo.objects.create(business=self.business, content=self.content)
             CompanyDirectoryLogo.objects.create(entry=self.entry, content=self.content)
             BusinessAccount.objects.filter(pk=self.business.pk).update(status="WAITLIST")
-            CompanyDirectoryEntry.objects.filter(pk=self.entry.pk).update(status="PUBLISHED")
+            CompanyDirectoryEntry.objects.filter(pk=self.entry.pk).update(status="PUBLISHED", linked_business=self.business)
 
     def test_last_delete_rejected_for_business_and_directory(self):
         self.complete()
@@ -71,6 +73,14 @@ class RequiredLogoTests(TransactionTestCase):
             with self.assertRaises(IntegrityError), transaction.atomic():
                 model.objects.all().delete()
             self.assertEqual(model.objects.count(), 1)
+
+    def test_hidden_research_can_remove_logo_but_republication_requires_it(self):
+        self.complete()
+        with transaction.atomic():
+            CompanyDirectoryEntry.objects.filter(pk=self.entry.pk).update(status="DRAFT")
+            CompanyDirectoryLogo.objects.all().delete()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            CompanyDirectoryEntry.objects.filter(pk=self.entry.pk).update(status="PUBLISHED")
 
     def test_atomic_replacement_and_failed_upload_preserve_original(self):
         self.complete()
@@ -88,6 +98,55 @@ class RequiredLogoTests(TransactionTestCase):
         self.complete()
         with self.assertRaises(IntegrityError), transaction.atomic():
             BusinessLogo.objects.update(content=b"RIFFxxxxWEBPbroken")
+
+    def test_mixed_raw_delete_and_model_replace_abort_preserves_logo(self):
+        # Raw writes lock the tuple first; the model locks the parent first.
+        # PostgreSQL may abort a deadlock victim. Both failures must preserve integrity.
+        self.complete()
+        row_locked, parent_locked = Event(), Event()
+        logo = BusinessLogo.objects.get()
+
+        def raw_delete():
+            close_old_connections()
+            try:
+                try:
+                    with transaction.atomic(), connection.cursor() as cursor:
+                        cursor.execute("SET LOCAL lock_timeout='8s'")
+                        cursor.execute("SELECT id FROM matching_businesslogo WHERE id=%s FOR UPDATE", [logo.pk])
+                        row_locked.set()
+                        if not parent_locked.wait(5):
+                            raise AssertionError("parent lock timeout")
+                        cursor.execute("DELETE FROM matching_businesslogo WHERE id=%s", [logo.pk])
+                    return "committed"
+                except DatabaseError as error:
+                    return error.__cause__.sqlstate
+            finally:
+                close_old_connections()
+
+        def replace():
+            close_old_connections()
+            try:
+                try:
+                    with transaction.atomic(), connection.cursor() as cursor:
+                        cursor.execute("SET LOCAL lock_timeout='8s'")
+                        BusinessAccount.objects.select_for_update().get(pk=self.business.pk)
+                        parent_locked.set()
+                        current = BusinessLogo.objects.get(pk=logo.pk)
+                        current.save()
+                    return "committed"
+                except DatabaseError as error:
+                    return error.__cause__.sqlstate
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            deleting = pool.submit(raw_delete)
+            self.assertTrue(row_locked.wait(5))
+            replacing = pool.submit(replace)
+            results = [deleting.result(timeout=15), replacing.result(timeout=15)]
+        self.assertIn("40P01", results)
+        self.assertTrue(set(results).issubset({"committed", "40P01", "23514"}), results)
+        self.assertEqual(validate_stored_logo(BusinessLogo.objects.get().content), logo.content_sha256)
 
     def test_mime_corrupt_empty_oversize_and_transparent_rejected(self):
         for upload in [image_upload("image/jpeg"), image_upload("text/plain"), image_upload(transparent=True),
@@ -111,6 +170,7 @@ class RequiredLogoTests(TransactionTestCase):
             CompanyDirectoryLogo.objects.all().delete()
             BusinessAccount.objects.filter(pk=self.business.pk).update(status="UNVERIFIED", consented_at=None)
             CompanyDirectoryEntry.objects.filter(pk=self.entry.pk).update(status="HIDDEN")
+            get_user_model().objects.filter(pk=self.user.pk).update(is_active=False)
         self.assertFalse(BusinessLogo.objects.exists())
 
     def test_delete_endpoint_friendly_rejection(self):
@@ -123,3 +183,59 @@ class RequiredLogoTests(TransactionTestCase):
         response = client.post("/api/business/profile/logo/delete/", json.dumps({}), content_type="application/json")
         self.assertEqual(response.status_code, 400, response.content)
         self.assertEqual(BusinessLogo.objects.count(), 1)
+
+    def test_correct_digest_cannot_mint_decoder_seal(self):
+        import hashlib
+        self.complete()
+        content = b"RIFFxxxxWEBPnot-an-image"
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            BusinessLogo.objects.update(content=content, content_sha256=hashlib.sha256(content).hexdigest())
+
+    def test_seal_bound_to_parent_and_version(self):
+        import uuid
+        self.complete()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            BusinessLogo.objects.update(version=uuid.uuid4())
+        stranger = get_user_model().objects.create_user(username="logo-stranger")
+        other = BusinessAccount.objects.create(user=stranger)
+        logo = BusinessLogo.objects.get()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            BusinessLogo.objects.bulk_create([BusinessLogo(business=other, content=logo.content,
+                content_sha256=logo.content_sha256, validation_seal=logo.validation_seal, version=logo.version)])
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            BusinessLogo.objects.filter(pk=logo.pk).update(business=other)
+
+    def test_active_completion_reset_does_not_allow_last_delete(self):
+        self.complete()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            BusinessAccount.objects.filter(pk=self.business.pk).update(status="UNVERIFIED", consented_at=None,
+                directory_registered_at=None, started_at=None, waitlist_requested_at=None, logo_registration_completed=False)
+            BusinessLogo.objects.all().delete()
+
+    def test_actual_started_withdrawal_and_reactivation_boundary(self):
+        from accounts.services import withdraw_user
+        self.complete()
+        BusinessAccount.objects.filter(pk=self.business.pk).update(started_at=timezone.now())
+        withdraw_user(self.user.pk)
+        self.assertFalse(BusinessLogo.objects.exists())
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            get_user_model().objects.filter(pk=self.user.pk).update(is_active=True)
+
+    def test_preapproval_owner_preview_and_unrelated_denial(self):
+        from compliance.test_factories import member
+        BusinessLogo.objects.create(business=self.business, content=self.content)
+        member(self.user)
+        client = Client(HTTP_HOST="localhost:3200")
+        client.force_login(self.user)
+        client.cookies["porturun_business_session"] = client.cookies[settings.SESSION_COOKIE_NAME].value
+        logo = BusinessLogo.objects.get()
+        response = client.get(f"/api/business/logos/{logo.pk}/")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.content, self.content)
+        stranger = get_user_model().objects.create_user(username="preview-stranger")
+        BusinessAccount.objects.create(user=stranger)
+        member(stranger)
+        other = Client(HTTP_HOST="localhost:3200")
+        other.force_login(stranger)
+        other.cookies["porturun_business_session"] = other.cookies[settings.SESSION_COOKIE_NAME].value
+        self.assertEqual(other.get(f"/api/business/logos/{logo.pk}/").status_code, 404)

@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import close_old_connections
+from django.db import close_old_connections, transaction
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
@@ -78,6 +78,8 @@ class AdvertiserTests(TestCase):
             contact="PRIVATE CONTACT",
             internal_note="PRIVATE NOTE",
         )
+        from .test_factories import directory_logo
+        directory_logo(self.entry)
         CompanyAdvertisingEvidence.objects.create(
             entry=self.entry,
             source="YOUTUBE",
@@ -111,6 +113,7 @@ class AdvertiserTests(TestCase):
             {**self.payload, **updates},
         )
 
+    @transaction.atomic
     def member(self):
         user = get_user_model().objects.create_user(username="business")
         business = BusinessAccount.objects.create(
@@ -551,6 +554,8 @@ class AdvertiserTests(TestCase):
             website="https://wrong.example.com",
             status="REVIEW_APPROVED",
         )
+        from .test_factories import business_logo
+        business_logo(wrong)
         with self.assertRaises(ValidationError):
             transition_entries(
                 self.operator,

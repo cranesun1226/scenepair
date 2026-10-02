@@ -48,6 +48,7 @@ class BusinessAccount(models.Model):
     started_at = models.DateTimeField("첫 이용 시작", null=True, blank=True)
     consented_at = models.DateTimeField("약관 동의 시각", null=True, blank=True)
     logo_required = models.BooleanField(default=True, db_default=True, editable=False)
+    logo_registration_completed = models.BooleanField(default=False, db_default=False, editable=False)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
 
     def save(self, *args, **kwargs):
@@ -84,16 +85,18 @@ class BusinessLogo(models.Model):
     business = models.OneToOneField(BusinessAccount, on_delete=models.CASCADE, related_name="logo")
     content = models.BinaryField("로고 이미지")
     content_sha256 = models.CharField(max_length=64, editable=False, default="", db_default="")
+    validation_seal = models.CharField(max_length=64, editable=False, default="", db_default="")
     version = models.UUIDField(default=uuid.uuid4, editable=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     @transaction.atomic
     def save(self, *args, **kwargs):
-        from .logo_integrity import validate_stored_logo
+        from .logo_integrity import validate_stored_logo, validation_seal
         self.content_sha256 = validate_stored_logo(self.content)
+        self.validation_seal = validation_seal(self._meta.db_table, self.business_id, self.version, self.content_sha256)
         BusinessAccount.objects.select_for_update().get(pk=self.business_id)
         if kwargs.get("update_fields") is not None:
-            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"content_sha256"}
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"content_sha256", "validation_seal"}
         return super().save(*args, **kwargs)
 
     class Meta:
@@ -169,6 +172,7 @@ class CompanyDirectoryEntry(models.Model):
         related_name="directory_entries_updated",
     )
     logo_required = models.BooleanField(default=True, db_default=True, editable=False)
+    logo_registration_completed = models.BooleanField(default=False, db_default=False, editable=False)
     created_at = models.DateTimeField("등록 시각", auto_now_add=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
 
@@ -290,15 +294,17 @@ class CompanyDirectoryLogo(models.Model):
     )
     content = models.BinaryField("로고 이미지")
     content_sha256 = models.CharField(max_length=64, editable=False, default="", db_default="")
+    validation_seal = models.CharField(max_length=64, editable=False, default="", db_default="")
     version = models.UUIDField(default=uuid.uuid4, editable=False)
 
     @transaction.atomic
     def save(self, *args, **kwargs):
-        from .logo_integrity import validate_stored_logo
+        from .logo_integrity import validate_stored_logo, validation_seal
         self.content_sha256 = validate_stored_logo(self.content)
+        self.validation_seal = validation_seal(self._meta.db_table, self.entry_id, self.version, self.content_sha256)
         CompanyDirectoryEntry.objects.select_for_update().get(pk=self.entry_id)
         if kwargs.get("update_fields") is not None:
-            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"content_sha256"}
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"content_sha256", "validation_seal"}
         return super().save(*args, **kwargs)
 
     class Meta:
