@@ -288,7 +288,7 @@ test("대화가 없어도 세 단계와 하나의 탐색 동작을 유지하고 
       await expect(chat.locator(".chat-overview-column")).toHaveCount(3);
       await expect(chat.locator(".chat-overview-no-results")).toHaveText(Array(3).fill("이 단계의 대화가 없습니다."));
       await chat.getByRole("searchbox", { name: "협업 현황 검색", exact: true }).fill("합성 결과 없음");
-      await expect(chat.getByRole("status")).toContainText("조건에 맞는 대화가 없어요.");
+      await expect(chat.getByText("조건에 맞는 대화가 없어요.", { exact: true })).toBeVisible();
       await expect(explore).toHaveCount(0);
       await chat.getByRole("button", { name: "검색·필터 초기화", exact: true }).click();
       await expect(explore).toHaveCount(1);
