@@ -39,7 +39,7 @@ test("탐색·협업 설정·영상의 지연 응답은 빈 상태 대신 입력
       try {
         await page.goto(`${creatorUrl}/?tab=channel&channelTab=${panel}`);
         await expect(page.locator(".channel-title-link")).toBeVisible();
-        const control = panel === "profile" ? page.locator(".ppl-price-input input").first() : page.locator(".video-list-controls input");
+        const control = panel === "profile" ? page.locator(".ppl-price-input input").first() : page.locator(".video-list-controls input[type=search]");
         await expect(panel === "profile" ? page.locator(".creator-matching .console-skeleton") : page.locator(".video-skeleton-list")).toBeVisible();
         await expect(control).toBeVisible();
         await expect(control).toBeDisabled();
