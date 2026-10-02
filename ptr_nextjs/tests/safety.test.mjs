@@ -21,7 +21,9 @@ test("지원 보수·유형·아이디어·일정·공유 항목을 전송 전�
   assert.equal(validateApplicationInput({ ...valid, fee: 0 }), "희망 보수 확정가를 1원 이상으로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, pplType: "BOGUS" }), "PPL 유형을 선택해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, idea: "" }), "콘텐츠 아이디어를 1~5000자로 입력해 주세요.");
-  assert.equal(validateApplicationInput({ ...valid, schedule: " ".repeat(301) }), "가능 일정을 1~300자로 입력해 주세요.");
+  assert.equal(validateApplicationInput({ ...valid, schedule: "" }), "");
+  assert.equal(validateApplicationInput({ ...valid, schedule: " ".repeat(301) }), "");
+  assert.equal(validateApplicationInput({ ...valid, schedule: "가".repeat(301) }), "가능 일정은 300자 이하로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, sharedFields: ["unknown"] }), "공유 항목을 확인해 주세요.");
 });
 

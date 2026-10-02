@@ -78,6 +78,7 @@ test("조건 확정 전에는 대화가 있어도 진행 전이며 종료가 우
   assert.equal(chatSectionKey(offer("APPLIED", true, past), NOW), "history");
   assert.equal(chatSectionKey(offer("CONFIRMED", true, live, "2026-09-18"), NOW), "history");
   assert.equal(chatSectionKey(offer("CONFIRMED", false, live, "2026-09-18"), NOW), "history");
+  assert.equal(chatSectionKey({ ...offer("CONFIRMED"), room: { has_text_message: true, progress: "SETTLED" } }, NOW), "history");
 });
 
 

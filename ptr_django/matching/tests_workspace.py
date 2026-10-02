@@ -74,6 +74,15 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
         self.assertEqual(second["count"], 20)
         self.assertFalse({row["id"] for row in first["items"]} & {row["id"] for row in second["items"]})
         self.assertTrue(all(row["section"] == "before" for row in first["items"] + second["items"]))
+        third_response = self.creator_client.get(path + "&cursor=" + second["next_cursor"])
+        self.assertEqual(third_response.status_code, 200)
+        third = third_response.json()["groups"]["before"]
+        rows = first["items"] + second["items"] + third["items"]
+        self.assertEqual(len(rows), 20)
+        self.assertEqual(len({row["id"] for row in rows}), 20)
+        self.assertFalse(third["next_cursor"])
+        self.assertTrue(all(row["section"] == "before" for row in rows))
+
     def test_unconfirmed_messages_and_replies_stay_before_confirmation(self):
         offer = self.offers[0]
         for status in ("SENT", "INTERESTED", "SELECTED"):

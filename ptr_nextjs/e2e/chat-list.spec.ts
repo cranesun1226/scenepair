@@ -71,9 +71,9 @@ test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한�
 test("인플루언서 보드는 단계와 직접 링크를 유지한다", async ({ page }) => {
   await creatorLogin(page);
   const overview = page.locator(".chat-overview");
-  await expect(overview.locator(".chat-overview-column").nth(1)).toContainText("QA 첫 대화 대기");
-  await expect(overview.locator(".chat-overview-column").nth(2)).toContainText("완료");
-  await expect(overview.locator(".chat-overview-column").nth(2)).toContainText("무산");
+  await expect(overview.locator("#board-section-before")).toContainText("QA 첫 대화 대기");
+  await expect(overview.locator("#board-section-history")).toContainText("완료");
+  await expect(overview.locator("#board-section-history")).toContainText("무산");
   const thread = await page.evaluate(async () => {
     const response = await fetch("/api/matching/offers/");
     const data = await response.json() as { offers: { id: string }[] };

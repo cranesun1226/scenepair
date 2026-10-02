@@ -44,13 +44,13 @@ export const EXPIRING_OFFER_STATUSES = ["APPLIED", "SENT", "COUNTER", "INTERESTE
 /** 좌측 패널의 대화 단계. 고정 대화는 이 단계보다 먼저 표시한다. */
 export type ChatSectionKey = "active" | "before" | "history";
 
-type ChatSectionOfferLike = { status: string; expires_at: string | null; closed_at?: string | null; room?: { has_text_message: boolean } | null };
+type ChatSectionOfferLike = { status: string; expires_at: string | null; closed_at?: string | null; room?: { has_text_message: boolean; progress?: string } | null };
 
 /** 종료를 우선하고, 조건이 확정된 협업만 진행 중으로 배정한다. 대화 자체는 진행 전에도 자유롭다. */
 export function chatSectionKey(offer: ChatSectionOfferLike, now = Date.now()): ChatSectionKey {
   const expiredOffer = EXPIRING_OFFER_STATUSES.includes(offer.status) &&
     !!offer.expires_at && new Date(offer.expires_at).getTime() <= now;
-  if (!!offer.closed_at || CLOSED_OFFER_STATUSES.includes(offer.status) || expiredOffer) return "history";
+  if (!!offer.closed_at || offer.room?.progress === "SETTLED" || CLOSED_OFFER_STATUSES.includes(offer.status) || expiredOffer) return "history";
   return offer.status === "CONFIRMED" ? "active" : "before";
 }
 

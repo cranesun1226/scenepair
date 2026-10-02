@@ -19,10 +19,10 @@ async function preparePitch(page: Page) {
 
 async function fillPitch(page: Page) {
   await page.getByLabel("콘텐츠 아이디어", { exact: true }).fill("제품 사용 장면을 소개하는 콘텐츠");
-  await page.getByLabel("가능 일정", { exact: true }).fill("다음 달 촬영 가능");
+  await page.getByLabel("가능 일정 (선택)", { exact: true }).fill("다음 달 촬영 가능");
   await page.getByRole("checkbox", { name: /제안 내용과 공개 채널/ }).check();
   await expect(page.getByLabel("콘텐츠 아이디어", { exact: true })).toHaveValue("제품 사용 장면을 소개하는 콘텐츠");
-  await expect(page.getByLabel("가능 일정", { exact: true })).toHaveValue("다음 달 촬영 가능");
+  await expect(page.getByLabel("가능 일정 (선택)", { exact: true })).toHaveValue("다음 달 촬영 가능");
 }
 
 test("advertiser discovery shows external links without company expansion", async ({ page }) => {

@@ -21,7 +21,7 @@ async function creatorFixture(page: Page, list = channels, profileEligible = tru
 
 async function fill(page: Page) {
   await page.getByLabel("콘텐츠 아이디어", { exact: true }).fill("합성 제안 내용");
-  await page.getByLabel("가능 일정", { exact: true }).fill("다음 달");
+  await page.getByLabel("가능 일정 (선택)", { exact: true }).fill("다음 달");
   await page.getByRole("checkbox", { name: /제안 내용과 공개 채널/ }).check();
 }
 
@@ -120,7 +120,7 @@ test("disconnect after composer opens revalidates sender without losing authored
   await expect(dialog.getByRole("button", { name: "포투런에 제안 접수" })).toBeDisabled();
   await expect(dialog.getByLabel("희망 보수", { exact: true })).toHaveValue("345678");
   await expect(dialog.getByLabel("콘텐츠 아이디어", { exact: true })).toHaveValue("합성 제안 내용");
-  await expect(dialog.getByLabel("가능 일정", { exact: true })).toHaveValue("다음 달");
+  await expect(dialog.getByLabel("가능 일정 (선택)", { exact: true })).toHaveValue("다음 달");
   await page.screenshot({ path: info.outputPath("sender-disconnected.png"), fullPage: true });
 });
 

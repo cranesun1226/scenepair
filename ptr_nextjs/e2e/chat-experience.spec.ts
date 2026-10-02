@@ -125,6 +125,42 @@ test("첨부와 오류 안내가 입력 행을 밀지 않고 파일 취소와 �
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeFocused();
 });
 
+test("두 역할에서 첨부 실패·재첨부는 본문과 기존 파일을 보존한다", async ({ page }) => {
+  for (const login of [businessLogin, creatorLogin]) {
+    await login(page);
+    await room(page, "QA 조건 협의 · 양측 승인");
+    const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
+    const fileInput = page.locator('.room-composer input[type="file"]');
+    let count = 0;
+    let sends = 0;
+    const upload = "**/room/files/";
+    const messages = "**/room/messages/";
+    await page.route(messages, route => { sends++; return route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } }); });
+    await page.route(upload, route => ++count === 2
+      ? route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } })
+      : route.fulfill({ json: { file: { id: `attachment-${count}`, filename: `guide-${count}.pdf`, size: 2048 } } }));
+    const file = { name: "guide.pdf", mimeType: "application/pdf", buffer: Buffer.from("synthetic attachment") };
+    await input.fill("실패 후에도 유지할 미전송 본문");
+    await fileInput.setInputFiles(file);
+    await expect(page.locator(".composer-files li")).toHaveCount(1);
+    await fileInput.setInputFiles(file);
+    const error = page.locator(".chat-attachment-error");
+    await expect(error).toHaveAttribute("role", "alert");
+    await expect(error).toContainText("첨부 실패");
+    await expect(input).toHaveValue("실패 후에도 유지할 미전송 본문");
+    await expect(page.locator(".composer-files li")).toHaveCount(1);
+    const chooser = page.waitForEvent("filechooser");
+    await error.getByRole("button", { name: "다시 첨부", exact: true }).click();
+    await (await chooser).setFiles(file);
+    await expect(error).toHaveCount(0);
+    await expect(page.locator(".composer-files li")).toHaveCount(2);
+    await expect(input).toHaveValue("실패 후에도 유지할 미전송 본문");
+    expect(sends).toBe(0);
+    await page.unroute(upload);
+    await page.unroute(messages);
+  }
+});
+
 test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스가 복원된다", async ({ page }) => {
   await creatorLogin(page);
   await room(page, "QA 정산 완료 · 이력");
