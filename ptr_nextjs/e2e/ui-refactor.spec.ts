@@ -24,7 +24,12 @@ for (const side of ["creator", "business"] as const) {
       const logout = page.getByRole("button", { name: "로그아웃", exact: true });
       const withdraw = page.getByRole("button", { name: "회원 탈퇴", exact: true });
       await expect(logout).toBeVisible();
-      const first = await logout.boundingBox(), second = await withdraw.boundingBox();
+      await expect(withdraw).toBeVisible();
+      await expect.poll(() => logout.evaluate(element => {
+        const peer = element.parentElement!.querySelector<HTMLButtonElement>("button:last-child")!;
+        return Math.abs(element.getBoundingClientRect().y - peer.getBoundingClientRect().y);
+      })).toBeLessThanOrEqual(1);
+      const [first, second] = await logout.evaluate(element => [element.getBoundingClientRect().toJSON(), element.parentElement!.querySelector<HTMLButtonElement>("button:last-child")!.getBoundingClientRect().toJSON()]);
       expect(Math.abs(first!.y - second!.y)).toBeLessThanOrEqual(1);
       expect(first!.x + first!.width).toBeLessThanOrEqual(second!.x);
       await expect(page.getByText("차단 관리", { exact: true })).toHaveCount(0);
@@ -38,16 +43,26 @@ for (const side of ["creator", "business"] as const) {
         continue;
       }
       const toggle = page.getByRole("button", { name: /^필터/ });
-      await expect(toggle).toBeVisible();
-      const before = await toggle.boundingBox();
-      await toggle.click();
-      await expect(page.locator("#discovery-filter-panel")).toBeVisible();
-      const after = await toggle.boundingBox();
-      expect(Math.abs(after!.x - before!.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(1);
+      await expect(page.locator(".creator-row").first()).toBeVisible();
+      if (width <= 920) {
+        await expect(toggle).toBeVisible();
+        const before = await toggle.evaluate(node => { const r = node.getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY }; });
+        await toggle.click();
+        await expect(page.locator("#discovery-filter-panel")).toBeVisible();
+        const after = await toggle.evaluate(node => { const r = node.getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY }; });
+        expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+      } else {
+        await expect(toggle).not.toBeVisible();
+        await expect(page.locator("#discovery-filter-panel")).toBeVisible();
+      }
       const inputs = page.locator(".fee-range input");
       const min = await inputs.nth(0).boundingBox(), max = await inputs.nth(1).boundingBox();
-      expect(Math.abs(min!.y - max!.y)).toBeLessThanOrEqual(1);
+      if (width <= 920) expect(Math.abs(min!.y - max!.y)).toBeLessThanOrEqual(1);
+      else {
+        expect(Math.abs(min!.x - max!.x)).toBeLessThanOrEqual(1);
+        expect(max!.y).toBeGreaterThanOrEqual(min!.y + min!.height);
+      }
       expect(min!.height).toBeGreaterThanOrEqual(44);
       await expect(page.getByRole("checkbox", { name: "직접 입력" })).toHaveCount(0);
       if (width === 320) {
@@ -65,14 +80,16 @@ for (const side of ["creator", "business"] as const) {
     }
     await page.goto(`${origin}/`);
     await openChat(page, "QA 기획안 제출 · 광고주 검수");
+    await page.setViewportSize({ width: 390, height: 900 });
     const trigger = page.getByRole("button", { name: "협업 관리", exact: true });
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
-    await expect(panel).toHaveCount(0);
+    await expect(panel).not.toBeVisible();
     await trigger.click();
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("heading", { name: "협업 요약" })).toBeVisible();
-    await expect(panel.getByRole("heading", { name: "제작·진행" })).toBeVisible();
+    await expect(panel.locator("summary").filter({ hasText: "작업 도구·상세 기록" })).toBeVisible();
+    await expect(panel.locator(".stepper")).not.toBeVisible();
     await expect(page.locator(".chat-detail-panel[open]")).toHaveCount(1);
     await expect(page.getByRole("menuitem", { name: "제작물·진행 기록" })).toHaveCount(0);
     for (const width of [1440, 1024, 768, 390, 320, 1920]) {
@@ -82,8 +99,9 @@ for (const side of ["creator", "business"] as const) {
       await fits(page);
       if (width < 640) await expect.poll(async () => (await panel.boundingBox())?.width).toBe(width);
     }
+    await page.setViewportSize({ width: 390, height: 900 });
     await page.getByRole("button", { name: "협업 관리 닫기" }).click();
-    await expect(panel).toHaveCount(0);
+    await expect(panel).not.toBeVisible();
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(pageErrors).toEqual([]);
   });
@@ -95,7 +113,7 @@ test("접어 둔 협업 조건도 다음 할 일에서 다시 열고 패널은 �
   await openChat(page, "QA 광고주 직접 제안 · 인플루언서 응답");
   const action = page.locator(".workspace-next-action button");
   await action.click();
-  const terms = page.locator(".management-context > details").first();
+  const terms = page.locator(".management-context > details").filter({ has: page.locator("summary").filter({ hasText: /^협업 조건$/ }) });
   await expect(terms).toHaveAttribute("open", "");
   await terms.locator(":scope > summary").click();
   await expect(terms).not.toHaveAttribute("open", "");
@@ -113,8 +131,8 @@ test("자동 수집 완료 때만 분석 내용을 갱신하고 현재 화면을
   });
   await page.route("**/api/channels/*/dashboard/**", async route => { dashboards++; await route.continue(); });
   await page.route("**/api/channels/*/videos/**", async route => { videos++; await route.continue(); });
-  await page.goto(`${creatorUrl}/?tab=channel`);
-  await expect(page.locator(".metric-grid")).toBeVisible();
+  await page.goto(`${creatorUrl}/?tab=channel&sub=overview`);
+  await expect(page.locator(".metric-grid").first()).toBeVisible();
   await expect.poll(() => statuses).toBeGreaterThan(0);
   const initial = dashboards, initialVideos = videos;
   const stableStatuses = statuses;
@@ -124,7 +142,7 @@ test("자동 수집 완료 때만 분석 내용을 갱신하고 현재 화면을
   finished = "2026-09-27T00:00:00Z";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => dashboards).toBe(initial + 1);
-  await expect.poll(() => videos).toBe(initialVideos + 1);
-  await expect(page.locator(".metric-grid")).toBeVisible();
+  expect(videos).toBe(initialVideos);
+  await expect(page.locator(".metric-grid").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /새로고침/ })).toHaveCount(0);
 });

@@ -2,12 +2,14 @@
 
 from django.core.exceptions import ValidationError
 from django.db.models import Case, F, FloatField, Q, When
-from django.utils import timezone
 
+from .collaboration_state import CLOSED_OFFER_STATUSES as CLOSED_OFFER_STATUSES
+from .collaboration_state import EXPIRING_OFFER_STATUSES as EXPIRING_OFFER_STATUSES
+from .collaboration_state import (
+    closed_offer_q,
+    is_closed_offer,
+)
 from .constants import PPL_TYPES
-
-CLOSED_OFFER_STATUSES = {"DECLINED", "WITHDRAWN", "EXPIRED"}
-EXPIRING_OFFER_STATUSES = {"APPLIED", "SENT", "COUNTER", "INTERESTED"}
 
 CREATOR_ORDERINGS = {
     "updated",
@@ -46,22 +48,11 @@ def parse_optional_int(raw, label):
 
 def open_offer_q():
     """목록에서 접촉 중으로 취급할 오퍼. 화면의 상태 뱃지 계산과 같은 기준이다."""
-    return (
-        Q(closed_at=None)
-        & ~Q(progress="SETTLED")
-        & ~Q(status__in=CLOSED_OFFER_STATUSES)
-        & ~Q(status__in=EXPIRING_OFFER_STATUSES, expires_at__lte=timezone.now())
-    )
+    return ~closed_offer_q()
 
 
 def is_open_offer(offer):
-    if offer.closed_at or offer.progress == "SETTLED" or offer.status in CLOSED_OFFER_STATUSES:
-        return False
-    return not (
-        offer.status in EXPIRING_OFFER_STATUSES
-        and offer.expires_at is not None
-        and offer.expires_at <= timezone.now()
-    )
+    return not is_closed_offer(offer)
 
 
 def subscriber_count(metadata):

@@ -14,7 +14,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from compliance.test_factories import advertiser_derivation
-from matching.advertisers import advertiser_data, visible_advertisers
+from matching.advertisers import advertiser_data
 from matching.directory_services import transition_entries
 from matching.models import (
     CompanyAdvertisingEvidence,
@@ -55,7 +55,8 @@ class TextProfileTests(TestCase):
         candidate = review_candidate(self.actor, candidate.pk, expected_revision=candidate.revision, approve=True, reason="합성 기업 사실 검수; 이미지 및 참여 주장 없음")
         entry, _ = register_draft(self.actor, candidate.pk, expected_revision=candidate.revision)
         self.assertEqual(entry.status, "DRAFT")
-        transition_entries(self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
+        with self.assertRaises(ValidationError):
+            transition_entries(self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
         return candidate, entry
 
     def batch(self, rows, **options):
@@ -68,7 +69,7 @@ class TextProfileTests(TestCase):
 
     def test_strict_profile_mode_does_not_invent_campaign_dates_or_rights(self):
         for change in [
-            {"publication_mode": "WITH_LOGO"}, {"publication_mode": "OTHER"},
+            {"publication_mode": "OTHER"},
             {"campaign": {"intent": "CURRENT_RECRUITMENT"}},
             {"campaign": {"published_on": "2026-01-01"}},
             {"campaign": {"active_until": "2026-12-01"}},
@@ -111,7 +112,7 @@ class TextProfileTests(TestCase):
         payload["campaign"]["checked_on"] = (timezone.localdate() - timedelta(days=31)).isoformat()
         self.assertIn("campaign.stale_check", hold_reasons(payload))
 
-    def test_no_image_public_profile_has_factual_label_and_no_signup(self):
+    def test_no_image_research_draft_keeps_factual_label_and_cannot_register_public(self):
         candidate, entry = self.publish()
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
         self.assertFalse(CompanyLogoCandidate.objects.exists())
@@ -120,7 +121,7 @@ class TextProfileTests(TestCase):
         self.assertIsNone(evidence.published_on)
         self.assertIsNone(evidence.candidate_id)
         self.assertEqual(evidence.source, "OTHER")
-        data = advertiser_data(visible_advertisers(summary=True).get(pk=entry.pk))
+        data = advertiser_data(entry)
         self.assertIsNone(data["logo_url"])
         self.assertFalse(data["account_linked"])
         self.assertFalse(data["delivery_available"])
@@ -148,23 +149,24 @@ class TextProfileTests(TestCase):
                 evidence.title = "광고 제휴에 참여했다는 허위 주장"
                 evidence.save()
             else:
-                CompanyDirectoryLogo.objects.create(entry=entry, content=b"")
+                from matching.test_factories import synthetic_logo_content
+                CompanyDirectoryLogo.objects.create(entry=entry, content=synthetic_logo_content())
             entry.refresh_from_db()
             self.assertEqual(entry.status, "DRAFT")
             with self.assertRaises(ValidationError):
                 transition_entries(self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
 
-    def test_batch_publishes_verified_facts_holds_missing_and_replays_without_writes(self):
+    def test_batch_holds_logo_required_and_missing_facts_and_replays_without_writes(self):
         good = profile()
         missing = profile("추가 확인 브랜드", "별도 법인", "https://missing.example.com")
         missing["fields"]["legal_name"]["value"] = None
         options = {"publish_reviewed_text": True, "actor_id": self.actor.pk, "review_reason": "실제 합성 원문 대조; 이미지 미사용"}
         result = self.batch([good, missing], **options)
-        self.assertEqual([row["decision"] for row in result["rows"]], ["PUBLISHED", "HELD"])
-        self.assertEqual(CompanyDirectoryEntry.objects.filter(status="PUBLISHED").count(), 1)
+        self.assertEqual([row["decision"] for row in result["rows"]], ["HELD", "HELD"])
+        self.assertEqual(CompanyDirectoryEntry.objects.filter(status="PUBLISHED").count(), 0)
         before = (OfficialSourceReview.objects.count(), OperationLog.objects.count(), CompanyDirectoryEntry.objects.count())
         again = self.batch([good, missing], **options)
-        self.assertEqual([row["decision"] for row in again["rows"]], ["PUBLISHED", "HELD"])
+        self.assertEqual([row["decision"] for row in again["rows"]], ["HELD", "HELD"])
         self.assertEqual(before, (OfficialSourceReview.objects.count(), OperationLog.objects.count(), CompanyDirectoryEntry.objects.count()))
 
     def test_changed_uuid_or_invalid_late_row_rolls_back_whole_batch(self):
@@ -201,15 +203,15 @@ class TextProfileTests(TestCase):
         with patch("advertiser_research.official_sources.timezone.localdate", return_value=timezone.localdate() + timedelta(days=31)):
             result = self.batch([payload], publish_reviewed_text=True, actor_id=self.actor.pk, review_reason="오래된 원문은 재확인")
         self.assertEqual(result["rows"][0]["decision"], "HELD")
-        self.assertEqual(CompanyDirectoryEntry.objects.get().status, "DRAFT")
+        self.assertFalse(CompanyDirectoryEntry.objects.exists())
 
-    def test_duplicate_identity_is_audited_without_blocking_other_public_profiles(self):
+    def test_duplicate_identity_is_audited_while_distinct_logo_missing_candidate_is_held(self):
         first = profile()
         duplicate = profile()
         distinct = profile("별도 공개 브랜드", "별도 운영 법인", "https://distinct.example.com")
         options = {"publish_reviewed_text": True, "actor_id": self.actor.pk, "review_reason": "합성 사실과 중복 대조"}
         result = self.batch([first, duplicate, distinct], **options)
-        self.assertEqual([row["decision"] for row in result["rows"]], ["HELD", "HELD", "PUBLISHED"])
+        self.assertEqual([row["decision"] for row in result["rows"]], ["HELD", "HELD", "HELD"])
         self.assertEqual(OfficialSourceCandidate.objects.count(), 1)
         self.assertEqual(OperationLog.objects.filter(action="공식 자료 중복 접수 보류").count(), 2)
         before = OperationLog.objects.count()
@@ -222,24 +224,18 @@ class TextProfileTests(TestCase):
         self.assertFalse(result["rows"][0]["saved"])
         self.assertEqual(OfficialSourceCandidate.objects.count(), 1)
 
-    def test_late_publication_failure_rolls_back_candidate_approval_and_first_publish(self):
+    def test_missing_logo_never_reaches_publication_or_approval(self):
         from unittest.mock import patch
-
-        from matching.directory_services import validate_publication
         good = profile()
-        late = profile("후속 실패 브랜드", "다른 법인", "https://late.example.com")
-
-        def fail_late(entry):
-            if entry.name == late["brand"]:
-                raise ValidationError("격리 합성 후속 공개 실패")
-            return validate_publication(entry)
-
-        with patch("advertiser_research.management.commands.official_source_pilot.validate_publication", side_effect=fail_late):
-            with self.assertRaises(CommandError):
-                self.batch([good, late], publish_reviewed_text=True, actor_id=self.actor.pk, review_reason="합성 사실 검수")
+        late = profile("후속 브랜드", "다른 법인", "https://late.example.com")
+        with patch("advertiser_research.management.commands.official_source_pilot.validate_publication") as publish:
+            result = self.batch([good, late], publish_reviewed_text=True, actor_id=self.actor.pk, review_reason="합성 사실 검수")
+        publish.assert_not_called()
+        self.assertEqual([row["decision"] for row in result["rows"]], ["HELD", "HELD"])
         self.assertFalse(CompanyDirectoryEntry.objects.exists())
-        self.assertFalse(OfficialSourceCandidate.objects.exists())
-        self.assertFalse(OfficialSourceReview.objects.exists())
+        self.assertEqual(OfficialSourceCandidate.objects.count(), 2)
+        self.assertTrue(all("registration.logo_required" in row["research_only"] for row in result["rows"]))
+        self.assertTrue(all("registration.logo_required" in review.holds for review in OfficialSourceReview.objects.filter(action="HOLD")))
 
     def test_text_profile_does_not_need_logo_permission_but_keeps_manager_permissions(self):
         actor = get_user_model().objects.create_user("limited-text-manager", is_staff=True)

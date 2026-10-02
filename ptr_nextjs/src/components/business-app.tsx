@@ -28,7 +28,8 @@ import { Badge, LoadingBlock, LegalNotice, SectionHeader } from "./ui";
 
 import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "./use-url-tab";
 import { PostHogSync } from "./posthog-sync";
-import { RequiredLegalNotice } from "./legal-required";
+import { needsSignupCompletion } from "@/lib/signup-routing";
+import { SignupCompletion } from "./signup-completion";
 import { pruneSelectionsForTab } from "@/lib/console-nav";
 
 const SettingsGroups = dynamic(() => import("./settings-groups").then(m => m.SettingsGroups), { loading: SettingsLoading });
@@ -44,7 +45,7 @@ export function BusinessApp(props: BusinessAppProps) {
     let controller: AbortController | undefined;
     const verify = (event: Event) => {
       const reason = (event as CustomEvent).detail;
-      if (!["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SESSION_CHANGED"].includes(reason)) return;
+      if (!["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SIGNUP_REQUIRED", "SESSION_CHANGED"].includes(reason)) return;
       clearApiReads();
       controller?.abort(); setActiveSession(undefined); setSessionError("");
       if (reason === "LOGIN_REQUIRED") { setRechecking(false); setSessionError(message(reason)); return; }
@@ -180,7 +181,7 @@ function BusinessAccount({ notice, initialSession, initialTab, mainHomeUrl, onSe
 
 
   const threadId = useThreadId();
-  const chatWorkspace = useChatWorkspace("business", session?.user && session.business?.verified ? session.csrf_token : "", displayTab === "workspace");
+  const chatWorkspace = useChatWorkspace("business", session?.user && !needsSignupCompletion(session) && session.business?.verified ? session.csrf_token : "", displayTab === "workspace");
   const loadWorkspace = chatWorkspace.refresh;
   usePanelPerformance("advertiser", displayTab, !loading, "painted");
 
@@ -231,6 +232,7 @@ function BusinessAccount({ notice, initialSession, initialTab, mainHomeUrl, onSe
   </form>;
 
 
+  if (needsSignupCompletion(session)) return <SignupCompletion role="business" initialSession={session} next={typeof window === "undefined" ? "/" : window.location.pathname + window.location.search} />;
   if (!session) return <><PostHogSync analyticsId={null} surface="advertiser" role={null} /><SessionLoading error={loading ? undefined : error} label="로그인 상태를 확인하고 있습니다…" /></>;
   const gatedContent = business && (displayTab === "credits" && business.has_credit_history ? <>
     <CreditWalletPanel key={session.csrf_token} csrf={session.csrf_token} />
@@ -243,8 +245,7 @@ function BusinessAccount({ notice, initialSession, initialTab, mainHomeUrl, onSe
     role: "business", ready: !loading, userName: session.user.name, identityName: business?.name || undefined, avatarUrl: business?.logo_url || undefined, busy,
     onLogout: () => { void logout(); },
     navigation: { value: displayTab, onChange: selectNavigation },
-  } : undefined} panel={session.user && !gated && !welcoming && displayTab === "workspace" ? <ChatPanelList workspace={chatWorkspace} currentId={threadId} onOpenThread={openThread} /> : undefined}>
-    {session.user && session.legal_state?.required.length ? <RequiredLegalNotice csrf={session.csrf_token} state={session.legal_state} onChanged={reload} /> : null}
+  } : undefined} panel={session.user && !gated && !welcoming ? <ChatPanelList workspace={chatWorkspace} currentId={threadId} onOpenThread={openThread} /> : undefined}>
     <PostHogSync analyticsId={session.analytics_id ?? null} surface="advertiser" role={session.user ? "business" : null} analyticsAllowed={session.legal_state?.analytics_allowed} />
     {!session.user ? <BusinessEntry csrf={session.csrf_token} enrollment={session.pending_enrollment} notice={notice} /> : loading ? business?.verified ? <ConsolePanelLoading side="business" tab={displayTab} /> : <LoadingBlock tall label="콘솔을 불러오고 있습니다…" /> : gated && business ? gatedContent : welcoming && business ? <AdvertiserWelcome business={business} busy={busy} onStart={compose => void start(compose)} onLogout={() => void logout()} /> : <>
       {displayTab === "workspace" ? <ChatMain side="business" workspace={chatWorkspace} csrf={session.csrf_token} onChanged={loadWorkspace} onOpenThread={openThread} onProfile={() => setTab("company")} onDiscover={() => setTab("creators")} /> : null}

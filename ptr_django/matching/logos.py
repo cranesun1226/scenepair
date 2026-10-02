@@ -12,7 +12,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .models import BusinessAccount, BusinessLogo, CompanyDirectoryLogo
 from .services import log
-from .views import require_console_access, require_verified_business, surface_api
+from .views import require_console_access, surface_api
 
 
 def logo_url(business, side="creator"):
@@ -46,9 +46,15 @@ def normalize_logo(upload):
                     raise ValidationError(
                         "가로·세로 4096px 이하의 정적 PNG·JPEG·WebP 이미지를 선택해 주세요."
                     )
+                declared = getattr(upload, "content_type", None)
+                expected = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}[source.format]
+                if declared and declared != expected:
+                    raise ValidationError("파일 형식과 이미지 내용이 일치하지 않습니다.")
                 source.load()
                 picture = ImageOps.exif_transpose(source).convert("RGBA")
                 picture.thumbnail((256, 256), Image.Resampling.LANCZOS)
+                if picture.getchannel("A").getbbox() is None:
+                    raise ValidationError("보이는 기업 로고가 있는 이미지를 선택해 주세요.")
                 # 새 픽셀 이미지에 복사해 EXIF·ICC·입력 메타데이터를 모두 제거한다.
                 clean = Image.new("RGBA", picture.size)
                 clean.paste(picture)
@@ -69,17 +75,21 @@ def normalize_logo(upload):
 @require_POST
 @transaction.atomic
 def save_logo(request):
-    business = require_verified_business(request.user)
-    content = normalize_logo(request.FILES.get("file"))
-    BusinessLogo.objects.update_or_create(
+    business = BusinessAccount.objects.select_for_update().get(user=request.user)
+    from .logo_integrity import owner_upload, registration_payload
+    content = owner_upload(request, registration_payload(request))
+    logo, _ = BusinessLogo.objects.update_or_create(
         business=business, defaults={"content": content, "version": uuid.uuid4()}
     )
+    from .logo_integrity import record_owner_declaration
+    record_owner_declaration(request.user, logo)
     from .directory_services import ensure_business_advertiser
 
-    entry = ensure_business_advertiser(business)
-    CompanyDirectoryLogo.objects.update_or_create(
-        entry=entry, defaults={"content": content, "version": uuid.uuid4()}
-    )
+    if business.verified:
+        entry = ensure_business_advertiser(business)
+        CompanyDirectoryLogo.objects.update_or_create(
+            entry=entry, defaults={"content": content, "version": uuid.uuid4()}
+        )
     business = BusinessAccount.objects.select_related("logo", "directory_entry__logo").get(
         pk=business.pk
     )
@@ -91,23 +101,23 @@ def save_logo(request):
 @require_POST
 @transaction.atomic
 def delete_logo(request):
-    business = require_verified_business(request.user)
-    BusinessLogo.objects.filter(business=business).delete()
-    CompanyDirectoryLogo.objects.filter(entry__linked_business=business).delete()
-    log(request.user, "광고주 로고 삭제", business=business)
-    return JsonResponse({"logo_url": None})
+    from .logo_integrity import LOGO_REQUIRED
+    raise ValidationError(LOGO_REQUIRED)
 
 
 def image_view(side):
     @surface_api(side, cache_control="private, no-cache")
     @require_GET
     def view(request, logo_id):
-        require_console_access(request.user, side)
-        logo = BusinessLogo.objects.select_related("business").get(
-            pk=logo_id,
-            business__directory_registered_at__isnull=False,
-            business__user__is_active=True,
-        )
+        logos = BusinessLogo.objects.select_related("business").filter(business__user__is_active=True)
+        if side == "business":
+            logos = logos.filter(business__user=request.user)
+        else:
+            require_console_access(request.user, side)
+            logos = logos.filter(business__directory_registered_at__isnull=False)
+        logo = logos.filter(pk=logo_id).first()
+        if logo is None:
+            raise BusinessLogo.DoesNotExist
         etag = quote_etag(str(logo.version))
         response = (
             HttpResponse(status=304)

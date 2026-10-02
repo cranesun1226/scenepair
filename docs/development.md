@@ -29,7 +29,7 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 시드를 다시 실행하면 QA 계정의 데이터가 초기화되며 일반 로컬 사용자와 데이터는 유지된다. 크레딧 지갑을 만든 QA 계정은 금융 기록 보호를 위해 재시드를 거절하므로 새 임시 DB를 사용한다. `scripts/test-e2e`는 독립 환경에 QA 시드를 생성한다. 외부 OAuth·메일 제공자 확인은 [스테이징 안내](../deploy/README.md#스테이징-외부-연동-확인)를 따른다.
 
-자동 E2E는 Chrome과 Playwright Firefox·WebKit을 사용한다. 직접 사용하는 UX 검토는 Google 로그인 세션이 있는 기존 Chrome 프로필에서 수행한다. 최초 실행 전 `ptr_nextjs`에서 `pnpm install --frozen-lockfile`과 `pnpm exec playwright install firefox webkit`을 실행한다. 채팅 시각 기준은 macOS Chrome의 `e2e/chat-visual.spec.ts-snapshots`에 보관하며, 의도한 디자인 변경 시 `scripts/test-e2e chat-visual.spec.ts --update-snapshots`로 갱신한 뒤 이미지를 검토한다.
+자동 E2E는 합성 QA 계정과 격리된 Chrome·Playwright Firefox·WebKit을 사용하며, 업무용 로그인 프로필의 사용자 데이터 디렉터리·쿠키·인증 상태를 가져오거나 초기화하지 않는다. 직접 사용하는 UX 검토는 [브라우저 선택 지침](../AGENTS.md#작업-경계)에 따라 지원 브라우저 inventory와 Chrome 프로필 UI에서 이메일이 `leehaksun@porturun.com`으로 확인된 기존 Chrome 프로필의 브라우저 ID를 명시해 수행한다. 표시 이름만으로 선택하지 않으며, 회사 프로필이 없거나 확인되지 않으면 개인 프로필로 대체하지 말고 미확인 범위를 보고한다. 최초 실행 전 `ptr_nextjs`에서 `pnpm install --frozen-lockfile`과 `pnpm exec playwright install firefox webkit`을 실행한다. 채팅 시각 기준은 macOS Chrome의 `e2e/chat-visual.spec.ts-snapshots`에 보관하며, 의도한 디자인 변경 시 `scripts/test-e2e chat-visual.spec.ts --update-snapshots`로 갱신한 뒤 이미지를 검토한다.
 
 `scripts/test-e2e`는 임시 Docker 프로젝트의 독립 DB·Redis·캐시와 기본 3300/3310/3320/18100 포트를 사용하고 종료 시 해당 환경만 정리한다. 공유 개발 DB의 기록과 설정을 변경하지 않는다.
 

@@ -27,6 +27,8 @@ def member(user):
     return user
 
 def verified(business):
+    from matching.test_factories import business_logo
+    business_logo(business)
     member(business.user)
     reviewer, _ = get_user_model().objects.get_or_create(username="compliance-test-reviewer", defaults={"is_staff": True})
     proof, _ = BusinessVerification.objects.get_or_create(business=business, defaults={

@@ -9,10 +9,11 @@ from unittest import skipUnless
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.db import close_old_connections, connection
+from django.db import close_old_connections, connection, transaction
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
+from compliance.test_factories import member
 from creators.models import Channel, CreatorProfile
 
 from . import views
@@ -29,9 +30,11 @@ TEST_SETTINGS = {
 
 
 class ScheduleFixture:
+    @transaction.atomic
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="schedule-business")
         self.creator_user = get_user_model().objects.create_user(username="schedule-creator")
+        member(self.creator_user)
         self.business = BusinessAccount.objects.create(
             user=self.brand_user, name="격리 일정 기업", website="https://schedule.example.test",
             representative="격리 담당자", status="REVIEW_APPROVED",

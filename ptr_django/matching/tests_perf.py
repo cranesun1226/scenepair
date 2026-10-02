@@ -8,6 +8,7 @@ from django.test import Client, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from compliance.test_factories import member
 from creators.models import CreatorProfile
 
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffer, Message
@@ -25,6 +26,7 @@ class ListQueryBudgetTests(TestCase):
         User = get_user_model()
         self.buser = User.objects.create_user(username="list-business")
         self.cuser = User.objects.create_user(username="list-creator")
+        member(self.cuser)
         self.business = make_business(self.buser, "목록 광고주")
         self.entry = advertiser_for(self.business)
         CreatorProfile.objects.create(user=self.cuser, consented_at=timezone.now())
@@ -82,6 +84,8 @@ class ListQueryBudgetTests(TestCase):
                 status="PUBLISHED",
                 published_at=timezone.now(),
             )
+            from .test_factories import directory_logo
+            directory_logo(entry)
             CompanyAdvertisingEvidence.objects.create(
                 entry=entry, url="https://youtu.be/ABCDEFGHIJK", title="검수 영상"
             )

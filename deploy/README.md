@@ -431,3 +431,20 @@ TEXT_ONLY 기업 사실 공개를 지원하는 코드 계약은 `official-review
 v1 스키마 호환만으로 v2 공개 정책을 지원한다고 판정하지 않으며, 양 슬롯 v2 baseline 이전에는
 정상 rollback이 차단된다. 2026-10-02 사용자 승인은 검증된 사실 프로필의 10건 단위 등록·공개를
 포함한다. 불확실한 운영자·보관 근거·출처 자료는 보류하고 로고 없는 사실 라벨만 사용한다.
+
+### 사실형 검수 로고 코드 계약 v3
+
+사실형 `BUSINESS_PROFILE`의 `WITH_LOGO` 스냅샷을 지원하는 현재 계약은 `official-review-v3`다.
+스키마는 `official-review-schema-v1`로 유지된다. 원본·표시 목적·사용 범위 검토 종류를
+불변 승인에 기록하며 기존 로고 검수·MFA 적용·기업 공개 흐름을 재사용한다.
+v2 슬롯은 새 스냅샷을 이해하지 못하므로 protected 전환·정상 rollback·worker 복원·verify·
+contract 대상이 아니다. 승인된 제한 전환 후 같은 병합 main SHA의 두 슬롯으로
+`official-baseline`을 확보한 다음 새 사실형 로고 입력을 시작한다. 제한 복구와 purpose 관문,
+기존 승인 OFF 설정은 유지한다. 소스 URL 발견은 사용 허락이나 운영 적용 승인이 아니다.
+
+
+## 광고주 로고 필수 보호 기준
+
+현재 보호 경로·일반 rollback·worker 복원·verify·contract는 `official-review-v4` 및 `official-review-schema-v2`를 요구한다. 앞의 v2/v3 설명은 이전 출시 기록이다. `advertiser_logo_check --schema-compatible`은 실제 필드·지연 trigger·검증 키 일치를 읽기 전용으로 검사하며, `--backfill-status`는 기존 보완 대상과 새 완료/공개 결함을 분리한다. 이 검사가 이미지 사용 승인이나 브랜드 인증을 대신하지 않는다.
+
+확장은 0045의 호환 필드부터 적용하며 0046의 로고 필수 관문과 0047의 계약 병합은 역마이그레이션하지 않는다. 이전 슬롯은 이 관문을 지원하지 않으므로 부모가 조율한 제한 최초 전환과 동일 SHA 양 슬롯 baseline이 필요하다. 기존 공개 상태·로고 바이트·환경·동의·회계 기록을 보존한다. 파생 검증 키 불일치나 기존 손상 이미지는 전환을 중단하며 비밀값을 임의 교체하지 않는다. [자세한 경계와 운영 제한](../docs/advertiser-logo-enforcement.md)을 따른다.

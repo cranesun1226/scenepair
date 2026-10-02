@@ -343,6 +343,8 @@ class RoleSplitTests(TestCase):
         request = RequestFactory().post("/vhxnfjsqnwkehlwk!/")
         request.user = staff
         request._messages = CookieStorage(request)
+        from .test_factories import business_logo
+        business_logo(business)
         business.status = BusinessAccount.Status.NEEDS_INFO
         BusinessAdmin(BusinessAccount, AdminSite()).save_model(
             request,

@@ -23,11 +23,14 @@ test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한�
   await expect(overview.locator(".chat-overview-column")).toHaveCount(3);
   const positions = await overview.evaluate(node => ({ search: node.querySelector(".chat-overview-search")!.getBoundingClientRect().left, board: node.querySelector(".chat-overview-board")!.getBoundingClientRect().left }));
   expect(Math.abs(positions.search - positions.board)).toBeLessThanOrEqual(1);
-  await expect(overview.locator(".chat-overview-column").nth(0)).toContainText("협업 진행 중");
-  await expect(overview.locator(".chat-overview-column").nth(1)).toContainText("대화 시작 전");
-  await expect(overview.locator(".chat-overview-column").nth(2)).toContainText("지난 대화");
-  const active = overview.locator(".chat-overview-column").first();
-  const activeCount = Number(await active.locator("h2 span").textContent());
+  await expect(overview.locator(".chat-overview-column").nth(0)).toContainText("진행 전");
+  await expect(overview.locator(".chat-overview-column").nth(1)).toContainText("진행 중");
+  await expect(overview.locator(".chat-overview-column").nth(2)).toContainText("완료·종료");
+  const active = overview.locator(".chat-overview-column").nth(1);
+  await expect(overview.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
+  const count = active.locator("h2 > span");
+  await expect(count).toHaveText(/^\d+$/);
+  const activeCount = Number(await count.textContent());
   await expect(active.locator(".chat-overview-card")).toHaveCount(Math.min(activeCount, 10));
   if (activeCount > 10) {
     await active.getByRole("button", { name: /더 보기/ }).click();
@@ -42,7 +45,7 @@ test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한�
 
   await overviewSearch.fill("QA 조건 협의 · 양측 승인");
   const card = overview.locator(".chat-overview-card").filter({ hasText: "QA 조건 협의 · 양측 승인" });
-  await expect(card).toContainText("조건 확정 중");
+  await expect(card).toContainText("진행 전");
   await card.getByRole("button", { name: /고정하기/ }).click();
   const panel = page.getByRole("region", { name: "채팅 목록" });
   await expect(panel.locator(".workspace-section").first()).toContainText("QA 조건 협의 · 양측 승인");
@@ -64,6 +67,7 @@ test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한�
   await expect(page).not.toHaveURL(/thread=/);
 
   await page.goto(`${businessUrl}/?tab=workspace&chatView=list`);
+  await expect(overviewSearch).toBeVisible();
   await expect(overview.locator(".chat-overview-board")).toBeVisible();
   await expect(page).not.toHaveURL(/chatView=/);
 });
@@ -71,9 +75,9 @@ test("협업 현황 보드는 왼쪽 검색·고정·상세 이동을 제공한�
 test("인플루언서 보드는 단계와 직접 링크를 유지한다", async ({ page }) => {
   await creatorLogin(page);
   const overview = page.locator(".chat-overview");
-  await expect(overview.locator(".chat-overview-column").nth(1)).toContainText("QA 첫 대화 대기");
-  await expect(overview.locator(".chat-overview-column").nth(2)).toContainText("완료");
-  await expect(overview.locator(".chat-overview-column").nth(2)).toContainText("무산");
+  await expect(overview.locator("#board-section-before")).toContainText("QA 첫 대화 대기");
+  await expect(overview.locator("#board-section-history")).toContainText("완료");
+  await expect(overview.locator("#board-section-history .chat-overview-stage").filter({ hasText: /^거절$/ })).toHaveCount(1);
   const thread = await page.evaluate(async () => {
     const response = await fetch("/api/matching/offers/");
     const data = await response.json() as { offers: { id: string }[] };
@@ -88,20 +92,20 @@ test("인플루언서 보드는 단계와 직접 링크를 유지한다", async 
 test("광고주 채팅은 협업 단계와 서버 고정을 함께 보여준다", async ({ page }) => {
   await businessLogin(page);
   const panel = page.getByRole("region", { name: "채팅 목록" });
-  await expect(panel).toContainText("협업 진행 중");
-  await expect(panel).toContainText("대화 시작 전");
-  await expect(panel).toContainText("지난 대화");
+  await expect(panel).toContainText("진행 중");
+  await expect(panel).toContainText("진행 전");
+  await expect(panel).toContainText("완료·종료");
   await expect(panel).not.toContainText("내 차례");
   const titles = await panel.locator(".workspace-section-title").allTextContents();
   const index = (label: string) => titles.findIndex(title => title.includes(label));
-  expect(index("협업 진행 중")).toBeLessThan(index("대화 시작 전"));
-  expect(index("대화 시작 전")).toBeLessThan(index("지난 대화"));
-  const before = panel.locator(".workspace-section").filter({ hasText: "대화 시작 전" });
+  expect(index("진행 중")).toBeLessThan(index("진행 전"));
+  expect(index("진행 전")).toBeLessThan(index("완료·종료"));
+  const before = panel.locator(".workspace-section").filter({ hasText: "진행 전" });
   await expect(before).toContainText("QA 첫 대화 대기");
 
   await panel.getByRole("searchbox", { name: "채팅 검색" }).fill("QA 조건 협의 · 양측 승인");
   const collaboration = panel.locator(".workspace-room-row").filter({ hasText: "QA 조건 협의 · 양측 승인" });
-  await expect(collaboration).toContainText("조건 확정 중");
+  await expect(collaboration).toContainText("진행 전");
   await expect(collaboration).toContainText("내 할 일");
   await collaboration.getByRole("button", { name: /고정하기/ }).click();
   await expect(panel.locator(".workspace-section").first()).toContainText("고정됨");
@@ -119,17 +123,19 @@ test("광고주 채팅은 협업 단계와 서버 고정을 함께 보여준다"
   await expect(production.locator(".workspace-dday")).toContainText(/^D-\d+$/);
 });
 
-test("인플루언서는 완료와 무산을 지난 대화에서 구분한다", async ({ page }) => {
+test("인플루언서는 완료와 거절·철회·만료를 완료·종료에서 구분한다", async ({ page }) => {
   await creatorLogin(page);
   const panel = page.getByRole("region", { name: "채팅 목록" });
-  await expect(panel).toContainText("협업 진행 중");
-  await expect(panel).toContainText("대화 시작 전");
-  const before = panel.locator(".workspace-section").filter({ hasText: "대화 시작 전" });
+  await expect(panel).toContainText("진행 중");
+  await expect(panel).toContainText("진행 전");
+  const before = panel.locator(".workspace-section").filter({ hasText: "진행 전" });
   await expect(before).toContainText("QA 첫 대화 대기");
   const history = panel.locator(".workspace-history");
-  await history.getByRole("button", { name: /지난 대화/ }).click();
+  await history.getByRole("button", { name: /완료·종료/ }).click();
   await expect(history).toContainText("완료");
-  await expect(history).toContainText("무산");
+  for (const result of ["거절", "제안 종료", "응답 기한 만료"]) {
+    await expect(history.locator(".workspace-room-stage").filter({ hasText: new RegExp(`^${result}$`) }).first()).toBeVisible();
+  }
 });
 
 test("기존 브라우저 고정은 접근 가능한 제안만 서버로 이전한다", async ({ page }) => {

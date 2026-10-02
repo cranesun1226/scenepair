@@ -193,6 +193,11 @@ docker exec -i "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-impo
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
 scripts/production verify
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_official_sources.py
+preserve_before_logo_smoke=$(docker exec "$DEPLOY_PROJECT-green-django-1" python manage.py advertiser_schema)
+docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_required_logos.py
+preserve_after_logo_smoke=$(docker exec "$DEPLOY_PROJECT-green-django-1" python manage.py advertiser_schema)
+python3 -c 'import json,sys; assert json.loads(sys.argv[1])["preserve"] == json.loads(sys.argv[2])["preserve"], "Logo smoke changed preserved fixture rows"' "$preserve_before_logo_smoke" "$preserve_after_logo_smoke"
+echo '로고 경계 smoke 합성 행 정리·기존 보존 지문 동일 확인'
 [[ "$("${base[@]}" ps -q caddy)" = "$caddy_id" ]]
 [[ "$("${base[@]}" ps -q postgres)" = "$postgres_id" ]]
 for service in django next gateway; do
@@ -205,7 +210,7 @@ for service in youtube-worker matching-worker advertiser-collector; do
 done
 # 실제 no-purpose a22와 purpose-only9db backend/worker 원본으로 두 보호 기준을 각각 검사한다.
 # 프론트/gateway와 합성 데이터는 유지한다. 옛 backend를 새 태그로 위장하지 않는다.
-for old_sha in a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb 9dbcb7df7a0c2c30fd734a3a37a7a7d66286dab2 39c51d116102d0661d91ba75206cf0b1d488d2ec; do
+for old_sha in a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb 9dbcb7df7a0c2c30fd734a3a37a7a7d66286dab2 39c51d116102d0661d91ba75206cf0b1d488d2ec e86cd8e697f8f7839ff86229f0d77a1831138f2e 40d7a3740e8b583c4884fa8f8227effb5724a9f0; do
 mkdir -p "$mount_workspace/old-source/$old_sha"
 git archive "$old_sha" ptr_django | tar -x -C "$mount_workspace/old-source/$old_sha"
 docker build --target production -t "porturun-django:$old_sha" "$mount_workspace/old-source/$old_sha/ptr_django"
@@ -222,9 +227,16 @@ for source in accounts/views.py accounts/services.py creators/views.py creators/
     expected=$(git show "$old_sha:ptr_django/$source" | shasum -a 256 | awk '{print $1}')
     actual=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python -c 'import hashlib,pathlib,sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$source")
     [[ "$actual" = "$expected" ]]
-    [[ "$(shasum -a 256 "ptr_django/$source" | awk '{print $1}')" = "$expected" ]]
+    if [[ "$source" = accounts/views.py ]]; then
+        # Parent UI39 changed signup destination/surface-role and redirect sanitization.
+        # Pin its reviewed source separately; every old image still matches its OWN source.
+        ui_expected=$(git show "39ca640c7d0aadbb6b0743f0d2dda9dd3c1918b3:ptr_django/$source" | shasum -a 256 | awk '{print $1}')
+        [[ "$(shasum -a 256 "ptr_django/$source" | awk '{print $1}')" = "$ui_expected" ]]
+    else
+        [[ "$(shasum -a 256 "ptr_django/$source" | awk '{print $1}')" = "$expected" ]]
+    fi
 done
-echo '현재 운영 기준과 신구 callback/정리 handler·계정/채널 모델 원본 동일 지문 확인'
+echo '옛 슬롯 원본 지문 및 현재 정리/모델 동일·부모 UI39 계정 handler 기준 확인'
 [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --enabled)" = enabled ]]
 [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --policy)" = 2 ]]
 if [[ "$old_sha" != a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb ]]; then
@@ -232,7 +244,9 @@ if [[ "$old_sha" != a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb ]]; then
 else
     ! docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --purpose-guard >/dev/null 2>&1
 fi
-if [[ "$old_sha" = 39c51d116102d0661d91ba75206cf0b1d488d2ec ]]; then
+if [[ "$old_sha" = e86cd8e697f8f7839ff86229f0d77a1831138f2e || "$old_sha" = 40d7a3740e8b583c4884fa8f8227effb5724a9f0 ]]; then
+    [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py official_source_check --compatible)" = official-review-v2 ]]
+elif [[ "$old_sha" = 39c51d116102d0661d91ba75206cf0b1d488d2ec ]]; then
     [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py official_source_check --compatible)" = official-review-v1 ]]
 else
     ! docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py official_source_check --compatible >/dev/null 2>&1

@@ -7,6 +7,21 @@ function expectSameBox(actual: { x: number; y: number; width: number; height: nu
   for (const key of ["x", "y", "width", "height"] as const) expect(actual![key]).toBeCloseTo(before![key], 2);
 }
 
+// Read visibility and geometry together: Suspense may replace a loading node
+// between Locator.boundingBox's selector lookup and its ElementHandle read.
+async function visibleControlBox(control: import("@playwright/test").Locator): Promise<{ x: number; y: number; width: number; height: number } | null> {
+  let box: { x: number; y: number; width: number; height: number } | null = null;
+  await expect.poll(async () => {
+    box = await control.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return element.isConnected && rect.width > 0 && rect.height > 0
+        ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+    });
+    return box;
+  }).not.toBeNull();
+  return box;
+}
+
 test("탐색·협업 설정·영상의 지연 응답은 빈 상태 대신 입력 위치를 유지한다", async ({ page }) => {
   test.setTimeout(120000);
   await businessLogin(page);
@@ -21,11 +36,11 @@ test("탐색·협업 설정·영상의 지연 응답은 빈 상태 대신 입력
       await expect(page.locator(".creator-skeleton")).toHaveCount(4);
       await expect(page.getByText("조건에 맞는 인플루언서가 없습니다", { exact: true })).toHaveCount(0);
       const input = page.locator(".discovery-toolbar input");
-      const before = await input.boundingBox();
+      const before = await visibleControlBox(input);
       expect(before!.height).toBeCloseTo(44, 2);
       release();
       await expect(page.locator(".creator-row:not(.creator-skeleton)").first()).toBeVisible();
-      expectSameBox(await input.boundingBox(), before);
+      expectSameBox(await visibleControlBox(input), before);
     } finally { release(); await page.unrouteAll({ behavior: "wait" }); }
   }
   await creatorLogin(page);
@@ -39,16 +54,17 @@ test("탐색·협업 설정·영상의 지연 응답은 빈 상태 대신 입력
       try {
         await page.goto(`${creatorUrl}/?tab=channel&channelTab=${panel}`);
         await expect(page.locator(".channel-title-link")).toBeVisible();
-        const control = panel === "profile" ? page.locator(".ppl-price-input input").first() : page.locator(".video-list-controls input");
+        const control = panel === "profile" ? page.locator(".ppl-price-input input").first() : page.locator(".video-list-controls input[type=search]");
         await expect(panel === "profile" ? page.locator(".creator-matching .console-skeleton") : page.locator(".video-skeleton-list")).toBeVisible();
+        await expect(control).toBeVisible();
         await expect(control).toBeDisabled();
         await expect(page.getByText("확인된 공개 영상이 없습니다", { exact: true })).toHaveCount(0);
-        const before = await control.boundingBox();
+        const before = await visibleControlBox(control);
         expect(before!.height).toBeCloseTo(44, 2);
         release();
         await expect(control).toBeEnabled();
         await expect(page.locator(".console-skeleton")).toHaveCount(0);
-        expectSameBox(await control.boundingBox(), before);
+        expectSameBox(await visibleControlBox(control), before);
       } finally { release(); await page.unrouteAll({ behavior: "wait" }); }
     }
   }
@@ -61,12 +77,12 @@ test("협업 가격은 탭 전환·브라우저 뒤로가기를 보호하고 되
   const price = page.locator(".ppl-price-input input").first();
   await expect(price).toBeEnabled();
   const original = await price.inputValue();
-  await price.fill("1234567");
+  await price.fill(String(Number(original.replaceAll(",", "")) + 10000));
   await page.getByRole("tab", { name: "성과", exact: true }).click();
   const prompt = page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true });
   await expect(prompt).toBeVisible();
   await prompt.getByRole("button", { name: "계속 작성" }).click();
-  await expect(price).toHaveValue("1,234,567");
+  await expect(price).toHaveValue((Number(original.replaceAll(",", "")) + 10000).toLocaleString("en-US"));
   await page.evaluate(() => history.back());
   await expect(prompt).toBeVisible();
   await prompt.getByRole("button", { name: "계속 작성" }).click();
@@ -77,7 +93,7 @@ test("협업 가격은 탭 전환·브라우저 뒤로가기를 보호하고 되
   await expect(page.getByRole("tab", { name: "성과", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "협업 설정", exact: true }).click();
   await expect(price).toHaveValue(original);
-  await price.fill("1234567");
+  await price.fill(String(Number(original.replaceAll(",", "")) + 10000));
   await page.getByRole("button", { name: "되돌리기", exact: true }).click();
   await expect(price).toHaveValue(original);
 });
@@ -116,7 +132,7 @@ test("양쪽 콘솔의 모든 주요 화면은 작은 폰부터 PC까지 넘치�
         await page.goto(`${role === "business" ? businessUrl : creatorUrl}/?${path}`);
         await expect(page.locator(".console-main")).toBeVisible();
         await expect(page.locator(".console-main .loading-block")).toHaveCount(0);
-        const content = path.includes("workspace") ? ".chat-overview-card" : path.includes("settings") ? ".settings-groups" : path.includes("companyTab=info") ? ".company-info-summary" : path.includes("channelTab=overview") ? ".metric-grid" : path.includes("channelTab=audience") ? ".audience-summary" : path.includes("channelTab=profile") ? ".ppl-price-input" : path.includes("channelTab=videos") ? ".public-videos" : path.includes("creators") ? ".creator-row" : ".advertiser-row";
+        const content = path.includes("workspace") ? ".chat-overview-card:visible" : path.includes("settings") ? ".settings-groups" : path.includes("companyTab=info") ? ".company-info-summary" : path.includes("channelTab=overview") ? ".metric-grid" : path.includes("channelTab=audience") ? ".audience-summary" : path.includes("channelTab=profile") ? ".ppl-price-input" : path.includes("channelTab=videos") ? ".public-videos" : path.includes("creators") ? ".creator-row" : ".advertiser-row";
         await expect(page.locator(content).first()).toBeVisible();
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth), { message: `${role} ${path} ${width}` }).toBeLessThanOrEqual(1);
       }
@@ -237,4 +253,95 @@ test("탭·선택·입력·차트·대화 입력은 부드러운 포커스를 �
   await expect(input).toHaveCSS("box-shadow", "none");
   await expect(input).toHaveCSS("outline-style", "none");
   expect(await controlGeometry(composer)).toEqual(composerGeometry);
+});
+
+test("양쪽 콘솔은 다른 메뉴에서도 채팅 검색·목록을 유지한다", async ({ page }) => {
+  test.setTimeout(120000);
+  for (const role of ["business", "creator"] as const) {
+    await (role === "business" ? businessLogin(page) : creatorLogin(page));
+    const origin = role === "business" ? businessUrl : creatorUrl;
+    const paths = role === "business" ? ["creators", "company", "credits", "settings"] : ["market", "channel", "settings"];
+    const writes: string[] = [];
+    const observe = (request: import("@playwright/test").Request) => {
+      if (request.method() !== "GET" && /\/(?:read|messages)\//.test(new URL(request.url()).pathname)) writes.push(request.method());
+    };
+    page.on("request", observe);
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const tab of paths) {
+        await page.goto(`${origin}/?tab=${tab}`);
+        const search = page.getByLabel("채팅 검색", { exact: true });
+        await expect(search).toHaveCount(1);
+        if (!await search.isVisible()) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
+        await expect(search).toBeVisible();
+        await expect(page.locator(".workspace-room-item").first()).toBeVisible();
+        await expect(page).toHaveURL(new RegExp(`[?&]tab=${tab}(?:&|$)`));
+        await search.fill("QA");
+        await expect(page.locator(".workspace-room-item").first()).toBeVisible();
+        await expect(page.locator(".console-main")).toBeAttached();
+      }
+    }
+    page.off("request", observe);
+    expect(writes).toEqual([]);
+  }
+});
+
+test("대화가 없어도 세 단계와 하나의 탐색 동작을 유지하고 검색 결과 없음은 구별한다", async ({ page }) => {
+  for (const role of ["business", "creator"] as const) {
+    await (role === "business" ? businessLogin(page) : creatorLogin(page));
+    await page.route(role === "business" ? "**/api/business/workspace/**" : "**/api/matching/workspace/**", async route => {
+      const response = await route.fetch();
+      const payload = await response.json();
+      const groups = Object.fromEntries(Object.keys(payload.groups).map(key => [key, { items: [], count: 0, next_cursor: null }]));
+      await route.fulfill({ response, json: { ...payload, groups, counts: { active: 0, before: 0, history: 0 }, unread: 0 } });
+    });
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${role === "business" ? businessUrl : creatorUrl}/?tab=workspace`);
+      const chat = page.locator(".chat-overview:visible");
+      const explore = chat.getByRole("button", { name: /^(?:광고주|인플루언서) 탐색하기$/ });
+      await expect(explore).toHaveCount(1);
+      await expect(chat.locator(".chat-overview-column")).toHaveCount(3);
+      await expect(chat.locator(".chat-overview-no-results")).toHaveText(Array(3).fill("이 단계의 대화가 없습니다."));
+      await chat.getByRole("searchbox", { name: "협업 현황 검색", exact: true }).fill("합성 결과 없음");
+      await expect(chat.getByText("조건에 맞는 대화가 없어요.", { exact: true })).toBeVisible();
+      await expect(explore).toHaveCount(0);
+      await chat.getByRole("button", { name: "검색·필터 초기화", exact: true }).click();
+      await expect(explore).toHaveCount(1);
+      await expect(page).toHaveURL(/tab=workspace/);
+    }
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
+test("긴 회사명·없는 로고·깨진 로고의 작은 아바타 문구가 잘리지 않는다", async ({ page }) => {
+  await creatorLogin(page);
+  await page.route("**/api/matching/workspace/**", async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    for (const group of Object.values(payload.groups) as { items: { title: string; image: string | null; company: boolean }[] }[]) {
+      group.items = group.items.map((item, index) => ({ ...item, company: true, title: "포투런 긴 회사명 합성 검증", image: index % 2 ? `${creatorUrl}/qa-broken-logo.png` : null }));
+    }
+    await route.fulfill({ response, json: payload });
+  });
+  await page.route("**/qa-broken-logo.png", route => route.fulfill({ status: 404, body: "" }));
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${creatorUrl}/?tab=workspace`);
+    await expect(page.locator(".chat-overview-card:visible").first()).toBeVisible();
+    if (!await page.getByRole("searchbox", { name: "채팅 검색" }).isVisible()) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
+    for (const zoom of [1, 1.25, 2]) {
+      await page.evaluate(zoom => { document.body.style.zoom = String(zoom); }, zoom);
+      const avatars = page.locator(".identity-avatar.company:visible[data-image-state=fallback]");
+      await expect.poll(() => avatars.count()).toBeGreaterThan(0);
+      const boxes = await avatars.evaluateAll(nodes => nodes.map(node => {
+        const outer = node.getBoundingClientRect();
+        const text = node.querySelector("small")!.getBoundingClientRect();
+        return { fits: text.left >= outer.left && text.right <= outer.right && text.top >= outer.top && text.bottom <= outer.bottom, caption: node.querySelector("small")!.textContent };
+      }));
+      expect(boxes.every(box => box.fits && box.caption === "로고 없음")).toBe(true);
+    }
+    await page.evaluate(() => { document.body.style.zoom = ""; });
+  }
+  await page.unrouteAll({ behavior: "wait" });
 });

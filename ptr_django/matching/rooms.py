@@ -12,6 +12,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from .collaboration_state import is_closed_offer
 from .constants import MAX_MESSAGES_PER_MINUTE
 from .models import (
     Brief,
@@ -88,7 +89,7 @@ def room_open(offer):
             or offer.expires_at is None
             or offer.expires_at > timezone.now()
         )
-    return offer.closed_at is None and offer.status in CHAT_STATUSES | PRE_CHAT_STATUSES
+    return not is_closed_offer(offer) and offer.status in CHAT_STATUSES | PRE_CHAT_STATUSES
 
 
 def send_block_reason(offer, side):
@@ -730,7 +731,7 @@ def apply_action(offer, user, side, action, data):
     allowed, handler = ACTIONS[action]
     if side not in allowed:
         raise ValidationError("현재 역할에서는 사용할 수 없는 작업입니다.")
-    if offer.status != "CONFIRMED" or offer.closed_at is not None:
+    if offer.status != "CONFIRMED" or is_closed_offer(offer):
         raise ValidationError("최종 조건이 확정된 협업에서만 진행할 수 있습니다.")
     from .advertiser_services import require_collaboration_member
 
@@ -740,7 +741,7 @@ def apply_action(offer, user, side, action, data):
 
 def available_actions(offer, side):
     """현재 단계에서 이 사용자에게 보여줄 카드 액션 목록."""
-    if offer.status != "CONFIRMED" or offer.closed_at is not None:
+    if offer.status != "CONFIRMED" or is_closed_offer(offer):
         return []
     from .advertiser_services import approved_business
 

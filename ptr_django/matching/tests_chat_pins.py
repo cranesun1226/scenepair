@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
+from compliance.test_factories import member
 from creators.models import Channel, CreatorProfile
 
 from .models import BusinessAccount, ChatPin, MatchOffer, Message
@@ -20,13 +21,16 @@ class ChatPinTests(TestCase):
         user_model = get_user_model()
         self.business_user = user_model.objects.create_user(username="pin-business")
         self.creator_user = user_model.objects.create_user(username="pin-creator")
+        member(self.creator_user)
         self.other_user = user_model.objects.create_user(username="pin-other")
+        member(self.other_user)
         self.business = BusinessAccount.objects.create(
             user=self.business_user, name="고정 광고주", status="REVIEW_APPROVED"
         )
-        BusinessAccount.objects.create(
+        from .test_factories import business_logo
+        business_logo(BusinessAccount.objects.create(
             user=self.other_user, name="다른 광고주", status="REVIEW_APPROVED"
-        )
+        ))
         CreatorProfile.objects.create(user=self.creator_user)
         self.channel = Channel.objects.create(
             user=self.creator_user,

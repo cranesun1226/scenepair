@@ -20,6 +20,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.models import KakaoIdentity
+from accounts.signup import member_destination
 from accounts.views import bounce, stamp_url, stamped
 from config.analytics import capture_event, identify_current
 from config.surfaces import host_matches_surface
@@ -166,13 +167,15 @@ def mark_verified(user, business):
 @sensitive_post_parameters()
 @transaction.atomic
 def business_signup(request):
-    """계정과 광고주 신청을 함께 저장한다. 이메일만 보내던 기존 클라이언트도 허용한다."""
+    """검증된 기업 로고를 포함한 가입 신청을 원자적으로 저장한다."""
     if not email_ready():
         return error("EMAIL_UNAVAILABLE", 503)
-    data = body(request)
+    from .logo_integrity import owner_upload, registration_payload
+    data = registration_payload(request)
     from compliance.content import REQUIRED
     from compliance.services import save_acceptances, validate_acceptances
     legal = validate_acceptances(data.get("legal_acceptances"), REQUIRED)
+    content = owner_upload(request, data)
     email = normalize_email(data.get("email"))
     if limited(email, BusinessAuthAttempt.Kind.SEND):
         return error("RATE_LIMITED", 429)
@@ -194,6 +197,10 @@ def business_signup(request):
             user.save()
             business.user = user
             business.save()
+            from .models import BusinessLogo
+            logo = BusinessLogo.objects.create(business=business, content=content)
+            from .logo_integrity import record_owner_declaration
+            record_owner_declaration(user, logo)
             save_acceptances(user, legal, REQUIRED)
     except IntegrityError:
         return error("EMAIL_TAKEN", 409)
@@ -247,7 +254,7 @@ def business_verify_email(request):
         ):
             login(request, user)
             request.session.pop(PENDING_KEY, None)
-            return stamped("business", "set")
+            return stamped("business", "set", member_destination(user))
     return bounce("business", "EMAIL_VERIFIED")
 
 
@@ -262,7 +269,7 @@ def business_enrollment_continue(request):
         return error("INVALID_REQUEST", 409)
     login(request, business.user)
     request.session.pop(PENDING_KEY, None)
-    return JsonResponse({"stamp_url": stamp_url("business", "set")})
+    return JsonResponse({"stamp_url": stamp_url("business", "set", member_destination(business.user))})
 
 
 @surface_api("business", authenticated=False)
@@ -393,7 +400,7 @@ def business_login(request):
         distinct_id=identify_current(user),
         role="business",
     )
-    return JsonResponse({"ok": True, "stamp_url": stamp_url("business", "set")})
+    return JsonResponse({"ok": True, "stamp_url": stamp_url("business", "set", member_destination(user))})
 
 
 @surface_api("business", authenticated=False)

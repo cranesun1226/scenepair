@@ -19,6 +19,7 @@ from PIL import Image
 from accounts.admin_security import decrypt_secret, revoke_sessions
 from accounts.models import AdminAuditEvent, AdminCredential
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER
+from compliance.test_factories import member
 from config.admin_test_utils import force_admin_login
 from creators.models import CreatorProfile
 
@@ -51,6 +52,7 @@ class LogoCandidateTests(TestCase):
         self.changelist = reverse("admin:matching_companylogocandidate_changelist")
         self.apply_url = reverse("admin:matching_companylogocandidate_apply_confirm")
         creator = User.objects.create_user(username="logo-review-creator")
+        member(creator)
         CreatorProfile.objects.create(user=creator, consented_at=timezone.now())
         make_channel(creator, "logo-review-channel", "로고 검수 채널")
         self.creator = Client(HTTP_HOST="localhost:3100")
@@ -123,8 +125,8 @@ class LogoCandidateTests(TestCase):
         unauthenticated = Client(HTTP_HOST="localhost:3100").get(public_url)
         self.assertEqual(unauthenticated.status_code, 401)
         self.assertEqual(unauthenticated.json()["error"], "LOGIN_REQUIRED")
-        self.entry.status = "PUBLISHED"
-        self.entry.save(update_fields=["status"])
+        # Candidate intake must stay a private research draft until actual application.
+        self.assertEqual(self.entry.status, "DRAFT")
         public = self.creator.get(public_url)
         self.assertEqual(public.status_code, 404)
         self.assertEqual(public.json()["error"], "NOT_FOUND")

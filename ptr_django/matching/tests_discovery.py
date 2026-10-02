@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
@@ -20,6 +21,7 @@ PITCH_BODY = {
 }
 
 
+@transaction.atomic
 def make_business(user, name, status="REVIEW_APPROVED"):
     business = BusinessAccount.objects.create(
         user=user,

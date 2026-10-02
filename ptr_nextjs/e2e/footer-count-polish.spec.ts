@@ -55,7 +55,7 @@ for (const role of ["creator", "business"] as const) {
       });
       await page.goto(url);
       const chat = page.locator(".chat-overview:visible");
-      const headings = chat.locator(width < 640 ? ".chat-overview-mobile-stages button" : ".chat-overview-column h2");
+      const headings = chat.locator(await chat.locator(".chat-overview-mobile-stages").isVisible() ? ".chat-overview-mobile-stages button" : ".chat-overview-column h2");
       const badges = headings.locator(":scope > span");
       await expect.poll(() => intercepted).toBeGreaterThan(0);
       await expect(headings.first().locator(".loading-count")).toBeVisible();
@@ -65,7 +65,7 @@ for (const role of ["creator", "business"] as const) {
         expect(await headings.first().locator(".skeleton-block").evaluate(el => getComputedStyle(el).animationName)).toBe("none");
       }
       release();
-      await expect(badges).toHaveText(["7", "0", "2"]);
+      await expect(badges).toHaveText(["0", "7", "2"]);
       await expect(chat.locator(".loading-count")).toHaveCount(0);
       await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
       if (phase === "after") {
@@ -75,26 +75,28 @@ for (const role of ["creator", "business"] as const) {
         await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
         await expect.poll(() => intercepted).toBeGreaterThan(beforeRefresh);
         await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "true");
-        await expect(badges).toHaveText(["7", "0", "2"]);
+        await expect(badges).toHaveText(["0", "7", "2"]);
         await expect(chat.locator(".loading-count")).toHaveCount(0);
         release();
-        await expect(badges).toHaveText(["9", "0", "2"]);
+        await expect(badges).toHaveText(["0", "9", "2"]);
         await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
         outcome = "error";
         await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
         await expect(chat.getByRole("alert")).toBeVisible();
-        await expect(badges).toHaveText(["9", "0", "2"]);
+        await expect(badges).toHaveText(["0", "9", "2"]);
         await expect(chat.locator(".loading-count")).toHaveCount(0);
         await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
         outcome = "loaded";
         await chat.getByRole("button", { name: "다시 불러오기", exact: true }).click();
-        await expect(badges).toHaveText(["7", "0", "2"]);
+        await expect(badges).toHaveText(["0", "7", "2"]);
         await expect(chat.getByRole("alert")).toHaveCount(0);
         outcome = "zero";
         await page.reload();
-        await expect(chat.getByRole("heading", { name: "아직 시작된 대화가 없어요", exact: true })).toBeVisible();
+        await expect(chat.getByRole("button", { name: role === "creator" ? "광고주 탐색하기" : "인플루언서 탐색하기", exact: true })).toBeVisible();
+        await expect(chat.locator(".chat-overview-column")).toHaveCount(3);
+        await expect(chat.locator(".chat-overview-no-results")).toHaveText(Array(3).fill("이 단계의 대화가 없습니다."));
         await expect(chat.locator(".loading-count")).toHaveCount(0);
-        await expect(chat.locator(".chat-overview-board")).toHaveCount(0);
+        await expect(chat.locator(".chat-overview-board")).toBeVisible();
         outcome = "error";
         await page.reload();
         await expect(chat.getByRole("alert")).toBeVisible();
@@ -103,7 +105,7 @@ for (const role of ["creator", "business"] as const) {
         await expect(chat.locator(".chat-overview-board")).toHaveCount(0);
         outcome = "loaded";
         await chat.getByRole("button", { name: "다시 불러오기", exact: true }).click();
-        await expect(badges).toHaveText(["7", "0", "2"]);
+        await expect(badges).toHaveText(["0", "7", "2"]);
       }
       await page.unrouteAll({ behavior: "wait" });
     }

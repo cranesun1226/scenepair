@@ -16,8 +16,12 @@ export const DISCOVERY_NUMERIC_KEYS = ["cpv_min", "cpv_max", "target_cpv_min", "
 export type DiscoveryFilters = MarketUrlState & { sender: string; ages: string[]; gender: string; ranges?: Record<string, string> };
 const positions = new Map<string, { top: number; expanded: string }>();
 const locationKey = () => window.location.pathname + window.location.search;
+function discoveryScrollHost() {
+  const main = document.querySelector<HTMLElement>(".console--with-context .console-main");
+  return main && ["auto", "scroll"].includes(getComputedStyle(main).overflowY) ? main : null;
+}
 export function saveDiscoveryPosition(expanded = "") {
-  positions.set(locationKey(), { top: window.scrollY, expanded });
+  positions.set(locationKey(), { top: discoveryScrollHost()?.scrollTop ?? window.scrollY, expanded });
   if (positions.size > 30) positions.delete(positions.keys().next().value!);
 }
 export function useDiscoveryPosition(loading: boolean, setExpanded?: (id: string) => void) {
@@ -28,7 +32,11 @@ export function useDiscoveryPosition(loading: boolean, setExpanded?: (id: string
     const saved = positions.get(locationKey());
     if (!saved) return;
     setExpanded?.(saved.expanded);
-    const frame = requestAnimationFrame(() => window.scrollTo({ top: saved.top, behavior: "instant" }));
+    const frame = requestAnimationFrame(() => {
+      const host = discoveryScrollHost();
+      if (host) host.scrollTo({ top: saved.top, behavior: "instant" });
+      else window.scrollTo({ top: saved.top, behavior: "instant" });
+    });
     return () => cancelAnimationFrame(frame);
   }, [loading, setExpanded]);
 }

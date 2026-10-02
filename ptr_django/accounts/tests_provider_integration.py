@@ -184,9 +184,14 @@ class BusinessSMTPFlowTests(TestCase):
             with override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
                                    EMAIL_HOST="127.0.0.1", EMAIL_PORT=server.server_address[1],
                                    EMAIL_USE_TLS=False, EMAIL_USE_SSL=False, EMAIL_HOST_USER="", EMAIL_HOST_PASSWORD=""):
-                signup = browser.post("/api/business/auth/signup/", json.dumps({"legal_acceptances": __import__("compliance.test_factories", fromlist=["legal_payload"]).legal_payload(), "email": "integration@example.test",
-                                                                                 "password": "v9Kq#tR4mBn2wXz8"}),
-                                      content_type="application/json")
+                from compliance.test_factories import legal_payload
+                from matching.tests_required_logos import image_upload
+                signup = browser.post("/api/business/auth/signup/", {
+                    "payload": json.dumps({"legal_acceptances": legal_payload(),
+                        "logo_authority_confirmed": True, "email": "integration@example.test",
+                        "password": "v9Kq#tR4mBn2wXz8"}),
+                    "file": image_upload(),
+                })
                 self.assertEqual(signup.status_code, 201)
                 self.assertEqual(len(server.messages), 1)
                 body = server.messages[0].get_payload(decode=True).decode()

@@ -60,7 +60,7 @@ export function validateApplicationInput({ fee, pplType, idea, schedule, sharedF
   const typeError = validatePplType(pplType);
   if (typeError) return typeError;
   if (!idea.trim() || idea.trim().length > APPLICATION_LIMITS.idea) return "콘텐츠 아이디어를 1~5000자로 입력해 주세요.";
-  if (!schedule.trim() || schedule.trim().length > APPLICATION_LIMITS.schedule) return "가능 일정을 1~300자로 입력해 주세요.";
+  if (schedule.trim().length > APPLICATION_LIMITS.schedule) return "가능 일정은 300자 이하로 입력해 주세요.";
   const allowed = new Set(SHARED_DATA_OPTIONS.map(option => option.value));
   if (!sharedFields.every(field => allowed.has(field))) return "공유 항목을 확인해 주세요.";
   return "";

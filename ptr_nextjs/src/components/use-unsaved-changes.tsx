@@ -97,7 +97,9 @@ export function useGuardedHistory() {
     let restoring: (() => void) | null = null;
     replace(state(window.history.state, index), "");
     window.history.pushState = (data, unused, url) => { push(state(data, ++index), unused, url); };
-    window.history.replaceState = (data, unused, url) => { replace(state(data, index), unused, url); };
+    // Next also replaces the destination entry during popstate. Preserve that entry's
+    // own index so cancelling Back cannot relabel the previous entry as the current one.
+    window.history.replaceState = (data, unused, url) => { replace(state(data, Number(window.history.state?.__consoleIndex ?? index)), unused, url); };
     const pop = (event: PopStateEvent) => {
       const next = Number(event.state?.__consoleIndex ?? index - 1);
       if (restoring) { event.stopImmediatePropagation(); const finish = restoring; restoring = null; index = next; finish(); return; }

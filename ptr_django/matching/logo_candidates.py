@@ -56,7 +56,7 @@ def validate_review(candidate):
         raise ValidationError("미리보기할 후보 이미지 파일을 먼저 등록해 주세요.")
     if candidate.rights_status != CompanyLogoCandidate.Rights.REVIEWED or not candidate.rights_basis.strip():
         raise ValidationError("출처 발견만으로 적용할 수 없습니다. 사용 범위와 권리 검토 근거를 먼저 기록해 주세요.")
-    return normalize_logo(SimpleUploadedFile("candidate.webp", bytes(candidate.content)))
+    return normalize_logo(SimpleUploadedFile("candidate.webp", bytes(candidate.content), content_type="image/webp"))
 
 
 @transaction.atomic

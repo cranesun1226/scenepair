@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 from asgiref.sync import sync_to_async
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import transaction
 from django.test import (
     AsyncClient,
     Client,
@@ -19,6 +20,7 @@ from django.test import (
 from django.utils import timezone
 
 from accounts.services import invalidate_sessions
+from compliance.test_factories import member
 from creators import google
 from creators.models import Channel, CreatorProfile, OAuthGrant, Video
 
@@ -54,7 +56,9 @@ class RoomTests(TestCase):
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="room-business-test")
         self.creator_user = get_user_model().objects.create_user(username="room-creator-test")
+        member(self.creator_user)
         self.other = get_user_model().objects.create_user(username="room-other-test")
+        member(self.other)
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
             name="검증광고주",
@@ -248,6 +252,18 @@ class RoomTests(TestCase):
                 self.message(self.creator, "검토했습니다.", business=False).status_code, 201
             )
             self.assertEqual(self.message(self.brand, "협의합시다.").status_code, 201)
+
+    def test_settled_legacy_offer_without_closed_at_remains_read_only(self):
+        MatchOffer.objects.filter(pk=self.offer.pk).update(progress="SETTLED", closed_at=None)
+        room = self.room(self.creator, business=False).json()["room"]
+        self.assertFalse(room["open"])
+        self.assertFalse(room["can_send"])
+        self.assertEqual(room["actions"], [])
+        self.assertEqual(self.message(self.creator, "종료 후 메시지", business=False).status_code, 400)
+        path = f"/api/business/offers/{self.offer.pk}/schedule/propose/"
+        response = self.brand.post(path, json.dumps({"brief_due_at": (timezone.now() + timedelta(days=1)).isoformat()}), content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(self.offer.schedule_plans.exists())
 
     def test_closed_offer_room_is_read_only(self):
         self.offer.status = "DECLINED"
@@ -798,9 +814,11 @@ class RoomTests(TestCase):
 class RoomEventTests(TransactionTestCase):
     """SSE 스트림은 비동기 스레드에서 DB를 읽으므로 커밋되는 트랜잭션 케이스가 필요하다."""
 
+    @transaction.atomic
     def setUp(self):
         self.brand_user = get_user_model().objects.create_user(username="sse-business-test")
         self.creator_user = get_user_model().objects.create_user(username="sse-creator-test")
+        member(self.creator_user)
         self.business = BusinessAccount.objects.create(
             user=self.brand_user,
             name="검증광고주",

@@ -5,7 +5,7 @@ async function room(page: Page, title: string) {
   const back = page.getByRole("button", { name: "협업 현황으로" });
   if (await back.isVisible()) await back.click();
   await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill(title);
-  if (title.includes("정산 완료")) { const history = page.getByRole("tab", { name: /지난 대화/ }); if (await history.isVisible()) await history.click(); }
+  if (title.includes("정산 완료")) { const history = page.getByRole("tab", { name: /완료·종료/ }); if (await history.isVisible()) await history.click(); }
   await page.locator(".chat-overview-card-main:visible").filter({ hasText: title }).click();
   if (title.includes("정산 완료")) await expect(page.locator(".chat-closed")).toBeVisible();
   else await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
@@ -125,18 +125,55 @@ test("첨부와 오류 안내가 입력 행을 밀지 않고 파일 취소와 �
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeFocused();
 });
 
+test("두 역할에서 첨부 실패·재첨부는 본문과 기존 파일을 보존한다", async ({ page }) => {
+  for (const login of [businessLogin, creatorLogin]) {
+    await login(page);
+    await room(page, "QA 조건 협의 · 양측 승인");
+    const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
+    const fileInput = page.locator('.room-composer input[type="file"]');
+    let count = 0;
+    let sends = 0;
+    const upload = "**/room/files/";
+    const messages = "**/room/messages/";
+    await page.route(messages, route => { sends++; return route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } }); });
+    await page.route(upload, route => ++count === 2
+      ? route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } })
+      : route.fulfill({ json: { file: { id: `attachment-${count}`, filename: `guide-${count}.pdf`, size: 2048 } } }));
+    const file = { name: "guide.pdf", mimeType: "application/pdf", buffer: Buffer.from("synthetic attachment") };
+    await input.fill("실패 후에도 유지할 미전송 본문");
+    await fileInput.setInputFiles(file);
+    await expect(page.locator(".composer-files li")).toHaveCount(1);
+    await fileInput.setInputFiles(file);
+    const error = page.locator(".chat-attachment-error");
+    await expect(error).toHaveAttribute("role", "alert");
+    await expect(error).toContainText("첨부 실패");
+    await expect(input).toHaveValue("실패 후에도 유지할 미전송 본문");
+    await expect(page.locator(".composer-files li")).toHaveCount(1);
+    const chooser = page.waitForEvent("filechooser");
+    await error.getByRole("button", { name: "다시 첨부", exact: true }).click();
+    await (await chooser).setFiles(file);
+    await expect(error).toHaveCount(0);
+    await expect(page.locator(".composer-files li")).toHaveCount(2);
+    await expect(input).toHaveValue("실패 후에도 유지할 미전송 본문");
+    expect(sends).toBe(0);
+    await page.unroute(upload);
+    await page.unroute(messages);
+  }
+});
+
 test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스가 복원된다", async ({ page }) => {
   await creatorLogin(page);
   await room(page, "QA 정산 완료 · 이력");
   await expect(page.locator(".workspace-room-identity")).toContainText("완료");
   await expect(page.locator(".workspace-room-identity")).not.toContainText("진행 중");
   await page.getByRole("button", { name: "협업 현황으로" }).click();
-  const active = page.getByRole("tab", { name: /협업 진행 중/ });
+  const active = page.getByRole("tab", { name: /진행 중/ });
   if (await active.isVisible()) await active.click();
   await room(page, "QA 초안 수정 · 의견 반영");
-  const action = page.getByRole("region", { name: "채팅방", exact: true }).getByRole("button", { name: "초안 제출", exact: true });
+  const action = page.getByRole("region", { name: "채팅방", exact: true }).getByRole("button", { name: "제출물 선택", exact: true });
   await action.click();
   const dialog = page.getByRole("dialog", { name: "협업 관리", exact: true });
+  await dialog.getByRole("button", { name: "초안 제출", exact: true }).click();
   const note = dialog.getByLabel("설명 (선택)");
   await note.fill("작성 중인 제작 설명");
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -219,6 +256,7 @@ test("대화에서 협업 현황으로 돌아오면 검색과 목록 위치를 �
   await page.setViewportSize({ width: 390, height: 600 });
   await businessLogin(page);
   await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill("QA");
+  await page.getByRole("tab", { name: /^진행 전/ }).click();
   const card = page.locator(".chat-overview-card-main:visible").nth(4);
   await card.scrollIntoViewIfNeeded();
   const main = page.locator(".workspace-main");
@@ -229,4 +267,13 @@ test("대화에서 협업 현황으로 돌아오면 검색과 목록 위치를 �
   await page.getByRole("button", { name: "협업 현황으로" }).click();
   await expect(page.getByRole("searchbox", { name: "협업 현황 검색" })).toHaveValue("QA");
   await expect.poll(async () => Math.abs(await main.evaluate(element => element.scrollTop) - position)).toBeLessThanOrEqual(1);
+  // 보드 카드뿐 아니라 PC 왼쪽 목록으로 연 대화에서도 복귀 위치를 보존한다.
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.locator(".chat-overview-card-main:visible").nth(4).scrollIntoViewIfNeeded();
+  const railPosition = await main.evaluate(element => element.scrollTop);
+  expect(railPosition).toBeGreaterThan(0);
+  await page.locator(".workspace-room-item:visible").first().click();
+  await expect(page.locator(".chat-main-header")).toBeVisible();
+  await page.getByRole("button", { name: "협업 현황으로" }).click();
+  await expect.poll(async () => Math.abs(await main.evaluate(element => element.scrollTop) - railPosition)).toBeLessThanOrEqual(1);
 });

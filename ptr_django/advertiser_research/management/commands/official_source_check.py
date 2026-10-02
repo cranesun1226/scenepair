@@ -1,3 +1,6 @@
+import io
+
+from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 from django.db.migrations.recorder import MigrationRecorder
@@ -16,7 +19,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options["compatible"]:
             # Pre-migration code contract; schema is checked separately afterwards.
-            self.stdout.write("official-review-v2")
+            self.stdout.write("official-review-v4")
             return
         recorder = MigrationRecorder(connection)
         if not recorder.has_table() or not recorder.migration_qs.filter(
@@ -33,4 +36,5 @@ class Command(BaseCommand):
                 columns = {column.name for column in connection.introspection.get_table_description(cursor, table)}
                 if not {field.column for field in model._meta.local_fields}.issubset(columns):
                     raise CommandError("공식 검수 컬럼이 확인되지 않았습니다.")
-        self.stdout.write("official-review-schema-v1")
+        call_command("advertiser_logo_check", schema_compatible=True, stdout=io.StringIO())
+        self.stdout.write("official-review-schema-v2")

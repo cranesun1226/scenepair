@@ -32,7 +32,7 @@ class LogoCandidateConcurrencyTests(TransactionTestCase):
         self.entry = CompanyDirectoryEntry.objects.create(name="동시 검수 기업", website="https://brand.example.test")
         output = io.BytesIO()
         Image.new("RGBA", (16, 8), "black").save(output, format="PNG")
-        self.candidate = CompanyLogoCandidate.objects.create(entry=self.entry, created_by=self.manager, content=normalize_logo(SimpleUploadedFile("logo.png", output.getvalue())), source_url="https://brand.example.test/logo.png", source_page_url=self.entry.website, rights_status="REVIEWED", rights_basis="격리 동시성 검사 근거")
+        self.candidate = CompanyLogoCandidate.objects.create(entry=self.entry, created_by=self.manager, content=normalize_logo(SimpleUploadedFile("logo.png", output.getvalue(), content_type="image/png")), source_url="https://brand.example.test/logo.png", source_page_url=self.entry.website, rights_status="REVIEWED", rights_basis="격리 동시성 검사 근거")
         transition_logo_candidates(self.manager, self.query(), "approve")
         self.candidate.refresh_from_db()
 

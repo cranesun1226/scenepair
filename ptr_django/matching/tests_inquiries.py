@@ -18,6 +18,7 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
+from compliance.test_factories import member
 from creators.models import CreatorProfile
 
 from .admin import BusinessLogoAdmin, InquiryThreadAdmin
@@ -41,7 +42,9 @@ class InquiryTests(TestCase):
     def setUp(self):
         self.buser = get_user_model().objects.create_user(username="inquiry-business")
         self.cuser = get_user_model().objects.create_user(username="inquiry-creator")
+        member(self.cuser)
         self.stranger = get_user_model().objects.create_user(username="inquiry-stranger")
+        member(self.stranger)
         self.company = make_business(self.buser, "문의 광고주")
         make_business(self.stranger, "다른 광고주")
         CreatorProfile.objects.create(user=self.cuser, consented_at=timezone.now())
@@ -251,13 +254,14 @@ class InquiryTests(TestCase):
         response = self.business.post(
             "/api/business/profile/logo/",
             {
+                "payload": '{"logo_authority_confirmed": true}',
                 "file": SimpleUploadedFile(
                     "company.jpg", source.getvalue(), content_type="image/jpeg"
                 )
             },
         )
         self.assertEqual(response.status_code, 200, response.content)
-        logo = BusinessLogo.objects.get()
+        logo = BusinessLogo.objects.get(business=self.company)
         with Image.open(io.BytesIO(bytes(logo.content))) as normalized:
             self.assertEqual(normalized.format, "WEBP")
             self.assertEqual(normalized.size, (256, 128))
@@ -268,20 +272,20 @@ class InquiryTests(TestCase):
         self.assertEqual(Client(HTTP_HOST="localhost:3100").get(url).status_code, 401)
         for content in [b'<svg onload="alert(1)"/>', b"not an image", b"x" * (2 * 1024 * 1024 + 1)]:
             result = self.business.post(
-                "/api/business/profile/logo/", {"file": SimpleUploadedFile("fake.png", content)}
+                "/api/business/profile/logo/", {"file": SimpleUploadedFile("fake.png", content, content_type="image/png"), "payload": '{"logo_authority_confirmed": true}'}
             )
             self.assertEqual(result.status_code, 400)
         old_version = logo.version
         self.business.post(
             "/api/business/profile/logo/",
-            {"file": SimpleUploadedFile("new.jpg", source.getvalue())},
+            {"file": SimpleUploadedFile("new.jpg", source.getvalue(), content_type="image/jpeg"), "payload": '{"logo_authority_confirmed": true}'},
         )
         logo.refresh_from_db()
         self.assertNotEqual(logo.version, old_version)
         self.assertEqual(
-            self.post(self.business, "business/profile/logo/delete/", {}).status_code, 200
+            self.post(self.business, "business/profile/logo/delete/", {}).status_code, 400
         )
-        self.assertFalse(BusinessLogo.objects.exists())
+        self.assertTrue(BusinessLogo.objects.exists())
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=False)

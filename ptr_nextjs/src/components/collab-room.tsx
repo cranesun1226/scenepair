@@ -6,7 +6,7 @@ import { createResizeObserver } from "./resize-observer";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { ApiError, number, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
-import { briefById, isNearBottom, parseTimecode, prepareMessage, reviewTarget, submissionAction, type PendingMessage } from "@/lib/room-workflow";
+import { briefById, isNearBottom, parseTimecode, prepareMessage, reviewTarget, type PendingMessage } from "@/lib/room-workflow";
 import { ReportButton } from "./safety-report";
 import { DisclosureSummary, Badge, EmptyState } from "./ui";
 import { ChatDetailPanel } from "./chat-detail-panel";
@@ -24,7 +24,7 @@ const STEPS = [
   { key: "SCHEDULED", label: "공개 예정" }, { key: "LIVE", label: "공개" }, { key: "SETTLED", label: "완료" },
 ];
 const ACTION_LABELS: Record<string, string> = {
-  share_brief: "제작 가이드 전달", acknowledge_brief: "가이드 확인", submit_plan: "기획안 제출",
+  submit_work: "제출물 선택", share_brief: "제작 가이드 전달", acknowledge_brief: "가이드 확인", submit_plan: "기획안 제출",
   submit_draft: "초안 제출", report_live: "공개 링크 등록", verify_live: "공개 확인",
   report_settlement: "외부 지급 완료 보고", confirm_settlement: "수령 확인", review: "제작물 검수",
   overview: "제작물·진행 기록", manage: "대화 관리", brief: "제작 가이드", submission: "제작물·검수 의견",
@@ -58,6 +58,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [attachmentError, setAttachmentError] = useState("");
   const [error, setError] = useState("");
   const [sendError, setSendError] = useState(draft?.pending ? "전송 결과를 확인하지 못했습니다. 같은 메시지를 다시 보내 확인해 주세요." : "");
   const [form, setForm] = useState("");
@@ -256,7 +257,11 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
     openAction(key) {
       if (!room || actingRef.current) return false;
       if (key === "overview" || key === "manage") { openDetail(key); return true; }
-      const action = key === "submit_work" ? submissionAction(room) : key;
+      if (key === "submit_work") {
+        if (!room.actions.some(action => action === "submit_plan" || action === "submit_draft")) return false;
+        openDetail(key); return true;
+      }
+      const action = key;
       if (!room.actions.includes(action) || !ACTION_LABELS[action]) return false;
       openDetail(action, action === "review" ? reviewTarget(room)?.id ?? null : null);
       return true;
@@ -294,7 +299,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
         const next = { ...previous, messages, last_id: Math.max(previous.last_id, result.message.id) };
         nearBottomRef.current = true; roomRef.current = next; setRoom(next);
       }
-      setText(""); setFiles([]); setPending(null);
+      setText(""); setFiles([]); setPending(null); setAttachmentError("");
       draftRef.current?.({ text: "", files: [], pending: null });
       void changedRef.current?.(`offer:${offer.id}`).catch(() => {});
     } catch (e) {
@@ -306,15 +311,15 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
   }
   async function uploadFile(upload: File) {
     if (!upload || files.length >= 5 || uploading || pending) return;
-    if (upload.size > 10 * 1024 * 1024) { setError("10MB 이하의 파일을 첨부해 주세요."); return; }
-    setUploading(true); setError("");
+    if (upload.size > 10 * 1024 * 1024) { setAttachmentError("10MB 이하의 파일을 첨부해 주세요."); return; }
+    setUploading(true); setAttachmentError("");
     try {
       const data = new FormData(); data.append("file", upload);
       const result = await matchingApi<{ file: RoomFile }>(endpoint + "files/", csrf, data);
       const nextDraft = { ...currentDraft.current, files: [...currentDraft.current.files, result.file] };
       currentDraft.current = nextDraft; draftRef.current?.(nextDraft);
       setFiles(previous => [...previous, result.file]);
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setAttachmentError((e as Error).message); }
     finally { setUploading(false); }
   }
   async function loadOlder() {
@@ -366,12 +371,13 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
       </div>
       {hasNew ? <button type="button" className="chat-new-message" onClick={() => { nearBottomRef.current = true; scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }); setHasNew(false); }}><ChatIcon name="down" />새 메시지</button> : null}
       <ChatComposer text={text} onTextChange={setText} onSend={() => void send()} open={room.open} blocked={blocked} reason={room.send_block_reason}
-        sending={sending} pending={!!pending} uploading={uploading} error={sendError} onClearError={() => setSendError("")}
+        sending={sending} pending={!!pending} uploading={uploading} attachmentError={attachmentError} error={sendError} onClearError={() => setSendError("")}
         files={files} onAttach={file => void uploadFile(file)} onRemove={id => setFiles(previous => previous.filter(file => file.id !== id))} />
     </div>
     {form || contextPanel ? <ChatDetailPanel returnFocus={form ? detailOrigin.current : undefined} open={!!form || contextOpen} busy={busy} title="협업 관리" formKey={`${offer.id}:${form}:${target ?? ""}`} onClose={() => { if (!busy) { setForm(""); setError(""); onCloseContext?.(); } }}>
       {form ? <div className="management-subheading"><button className="button quiet" type="button" disabled={busy} onClick={() => guardNavigation(() => { setForm(""); setError(""); })}>← 전체 현황</button><h3>{ACTION_LABELS[form] || "협업 상세"}</h3></div> : null}
       {error ? <div role="alert" className="notice">{error}</div> : null}
+      {form === "submit_work" ? <section className="management-section"><p className="small-muted">상대와 이야기한 내용에 맞춰 제출할 자료를 선택하세요.</p><div className="chat-tool-actions">{["submit_plan", "submit_draft"].filter(action => room.actions.includes(action)).map(action => <button type="button" className="button quiet" key={action} disabled={busy} onClick={() => guardNavigation(() => openDetailUnchecked(action, null, detailOrigin.current))}>{ACTION_LABELS[action]}</button>)}</div></section> : null}
       {form === "share_brief" ? <BriefForm busy={busy} onSubmit={data => void act("share_brief", data)} /> : null}
       {form === "submit_plan" || form === "submit_draft" ? <SubmitForm key={form} kind={form === "submit_plan" ? "PLAN" : "DRAFT"} busy={busy} onSubmit={data => void act("submit_work", { kind: form === "submit_plan" ? "PLAN" : "DRAFT", ...data })} /> : null}
       {form === "report_live" ? <LiveForm busy={busy} onSubmit={data => void act("report_live", data)} /> : null}
@@ -386,13 +392,13 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
       </> : null}
       {!form ? <>
         {typeof contextPanel?.content === "function" ? contextPanel.content(room) : contextPanel?.content}
-        <section className="management-section"><h3>제작·진행</h3>
+        <details className="management-section"><DisclosureSummary>작업 도구·상세 기록</DisclosureSummary>
           <ol className="stepper" aria-label="진행 단계">{STEPS.map((step, index) => <li key={step.key} className={index < stepIndex ? "done" : index === stepIndex ? "current" : ""} aria-current={index === stepIndex ? "step" : undefined}>{step.label}</li>)}</ol>
           <div className="chat-tool-actions">{room.actions.filter(action => ACTION_LABELS[action]).map(action => <button type="button" className="button quiet" key={action} disabled={busy} onClick={() => openDetail(action, action === "review" ? reviewTarget(room)?.id ?? null : null)}>{ACTION_LABELS[action]}</button>)}</div>
           <RoomState room={room} side={side} busy={busy} onAct={act} expanded />
           {!room.brief && !room.submissions.length && !room.publication && !room.settlement ? <p className="small-muted">제작이 시작되면 가이드와 제출·검수 기록이 여기에 표시됩니다.</p> : null}
-        </section>
-        <section className="management-section"><h3>문의·신고</h3><ReportButton offerId={offer.id} side={side} csrf={csrf} /></section>
+        </details>
+        <details className="management-section"><DisclosureSummary>문의·신고</DisclosureSummary><ReportButton offerId={offer.id} side={side} csrf={csrf} /></details>
       </> : null}
     </ChatDetailPanel> : null}
   </section>;

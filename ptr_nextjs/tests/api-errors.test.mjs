@@ -108,3 +108,4 @@ test("양쪽 앱은 세션 만료 에러를 홈 이동으로 처리한다", () =
     assert.match(source, /isLoginRequired\(e(?:rr)?\)/);
   }
 });
+

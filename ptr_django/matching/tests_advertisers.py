@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import close_old_connections
+from django.db import close_old_connections, transaction
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
@@ -78,6 +78,8 @@ class AdvertiserTests(TestCase):
             contact="PRIVATE CONTACT",
             internal_note="PRIVATE NOTE",
         )
+        from .test_factories import directory_logo
+        directory_logo(self.entry)
         CompanyAdvertisingEvidence.objects.create(
             entry=self.entry,
             source="YOUTUBE",
@@ -111,6 +113,7 @@ class AdvertiserTests(TestCase):
             {**self.payload, **updates},
         )
 
+    @transaction.atomic
     def member(self):
         user = get_user_model().objects.create_user(username="business")
         business = BusinessAccount.objects.create(
@@ -354,6 +357,21 @@ class AdvertiserTests(TestCase):
         self.assertEqual(old.shared_fields, ["summary"])
         self.assertIsNotNone(old.share_consented_at)
 
+    def test_pitch_without_availability_preserves_terms_and_consent(self):
+        for value in ("", None):
+            with self.subTest(value=value):
+                response = self.pitch(available_schedule=value, client_key=str(uuid.uuid4()))
+                self.assertEqual(response.status_code, 201, response.content)
+                offer = MatchOffer.objects.get(pk=response.json()["offer"]["id"])
+                self.assertEqual(offer.available_schedule, "")
+                self.assertEqual(offer.creator_fee, 700000)
+                self.assertEqual(offer.status, "APPLIED")
+                self.assertIsNotNone(offer.delivery_consented_at)
+                self.assertIsNone(offer.confirmed_at)
+                # 종료 후 별도 제안으로 다음 입력을 확인한다. 실제 이력은 유지한다.
+                offer.status = "WITHDRAWN"
+                offer.save()
+
     def test_guards_and_daily_limit(self):
         for changes in [
             {"delivery_consent": False},
@@ -361,7 +379,7 @@ class AdvertiserTests(TestCase):
             {"creator_fee": 1.5},
             {"ppl_type": "OTHER"},
             {"idea": "x" * 5001},
-            {"available_schedule": ""},
+            {"available_schedule": "x" * 301},
             {"shared_fields": ["secret"]},
             {"client_key": "invalid"},
         ]:
@@ -536,6 +554,8 @@ class AdvertiserTests(TestCase):
             website="https://wrong.example.com",
             status="REVIEW_APPROVED",
         )
+        from .test_factories import business_logo
+        business_logo(wrong)
         with self.assertRaises(ValidationError):
             transition_entries(
                 self.operator,

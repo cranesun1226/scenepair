@@ -20,6 +20,7 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER
+from compliance.test_factories import member
 from config.admin_test_utils import force_admin_login
 from creators.models import CreatorProfile
 
@@ -47,6 +48,7 @@ class CompanyDirectoryTests(TestCase):
         self.viewer = User.objects.create_user(username="directory-viewer", is_staff=True)
         self.viewer.groups.add(Group.objects.get(name=OPERATIONS_VIEWER))
         creator = User.objects.create_user(username="directory-creator")
+        member(creator)
         CreatorProfile.objects.create(user=creator, consented_at=timezone.now())
         self.channel = make_channel(creator, "directory-test-channel", "테스트 채널")
         self.creator = Client(HTTP_HOST="localhost:3100")
@@ -62,6 +64,8 @@ class CompanyDirectoryTests(TestCase):
             created_by=self.manager,
             updated_by=self.manager,
         )
+        from .test_factories import directory_logo
+        directory_logo(self.entry)
         self.evidence = CompanyAdvertisingEvidence.objects.create(
             entry=self.entry,
             source="YOUTUBE",
@@ -241,6 +245,7 @@ class CompanyDirectoryTests(TestCase):
         self.assertEqual(self.entry.status, "PUBLISHED")
 
     def test_admin_logo_upload_and_nonpublic_logo_access(self):
+        CompanyDirectoryLogo.objects.filter(entry=self.entry).delete()  # Explicit private draft with no applied logo.
         output = io.BytesIO()
         Image.new("RGB", (8, 8), "red").save(output, format="PNG")
         data = self.form_data()

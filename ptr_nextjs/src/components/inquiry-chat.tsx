@@ -33,6 +33,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [attachmentError, setAttachmentError] = useState("");
   const [error, setError] = useState("");
   const [sendError, setSendError] = useState(draft?.pending ? "전송 결과를 확인하지 못했습니다. 같은 메시지로 다시 확인해 주세요." : "");
   const [retry, setRetry] = useState(0);
@@ -65,7 +66,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
     const clear = () => {
       accessEpoch.current++; olderRequest.current?.abort();
       roomRef.current = null; setRoom(null); setContext(null); setInquiry(null);
-      setText(""); setFiles([]); setPending(null); pendingRef.current = null;
+      setText(""); setFiles([]); setPending(null); setAttachmentError(""); pendingRef.current = null;
       setError("접근 권한을 확인한 뒤 다시 불러와 주세요.");
       callbacks.current.onDraft({ text: "", files: [], pending: null });
     };
@@ -172,7 +173,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
       const result = await matchingApi<{ thread: ContactThread; message: RoomMessage }>(inquiryId ? endpoint + "messages/" : `${prefix}/inquiries/start/`, csrf, inquiryId ? message : { ...selectedTarget, ...message });
       if (!active.current || epoch !== accessEpoch.current) return;
       callbacks.current.onDraft({ text: "", files: [], pending: null });
-      setText(""); setFiles([]); setPending(null); nearBottom.current = true;
+      setText(""); setFiles([]); setPending(null); setAttachmentError(""); nearBottom.current = true;
       if (roomRef.current) {
         const previous = roomRef.current;
         const next = { ...previous, messages: Array.from(new Map([...previous.messages, result.message].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id), last_id: Math.max(previous.last_id, result.message.id) };
@@ -189,11 +190,11 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
   }
   async function upload(file: File) {
     if (uploading || pending || files.length >= 5) return;
-    if (file.size > 10 * 1024 * 1024) { setError("10MB 이하의 파일을 첨부해 주세요."); return; }
-    setUploading(true); setError("");
+    if (file.size > 10 * 1024 * 1024) { setAttachmentError("10MB 이하의 파일을 첨부해 주세요."); return; }
+    setUploading(true); setAttachmentError("");
     const epoch = accessEpoch.current;
     try { const data = new FormData(); data.append("file", file); const result = await matchingApi<{ file: RoomFile }>(endpoint + "files/", csrf, data); if (active.current && epoch === accessEpoch.current) setFiles(previous => [...previous, result.file]); }
-    catch (e) { if (active.current && epoch === accessEpoch.current) setError((e as Error).message); }
+    catch (e) { if (active.current && epoch === accessEpoch.current) setAttachmentError((e as Error).message); }
     finally { if (active.current) setUploading(false); }
   }
   async function closeInquiry() {
@@ -220,7 +221,7 @@ export function InquiryChat({ side, csrf, inquiryId, target, channels = [], onCh
       </div>
       {hasNew ? <button className="chat-new-message" onClick={() => { nearBottom.current = true; scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); setHasNew(false); }}><ChatIcon name="down" />새 메시지</button> : null}
       {inquiry?.open ? <div className="inquiry-terms-action context-mobile-only"><button className="inline-action" onClick={() => guardNavigation(() => { setPanel(true); setTermsOpen(true); })}>협업 조건 정리</button></div> : null}
-      <ChatComposer text={text} onTextChange={setText} onSend={() => void send()} open={room?.open ?? true} blocked={room?.can_send === false} reason={room?.send_block_reason} sending={sending} pending={!!pending} uploading={uploading} error={sendError} onClearError={() => setSendError("")} files={files} onAttach={inquiryId ? file => void upload(file) : undefined} onRemove={id => setFiles(previous => previous.filter(file => file.id !== id))} placeholder={inquiryId ? "메시지를 입력하세요" : "궁금한 점이나 협업 이야기를 남겨보세요"} />
+      <ChatComposer text={text} onTextChange={setText} onSend={() => void send()} open={room?.open ?? true} blocked={room?.can_send === false} reason={room?.send_block_reason} sending={sending} pending={!!pending} uploading={uploading} attachmentError={attachmentError} error={sendError} onClearError={() => setSendError("")} files={files} onAttach={inquiryId ? file => void upload(file) : undefined} onRemove={id => setFiles(previous => previous.filter(file => file.id !== id))} placeholder={inquiryId ? "메시지를 입력하세요" : "궁금한 점이나 협업 이야기를 남겨보세요"} />
     </div>{!inquiryId ? preparingPanel : <ChatDetailPanel open={panel} title="협업 관리" onClose={() => setPanel(false)}>
       <section className="management-section"><h3>문의 요약</h3><dl className="detail-list"><div><dt>상대</dt><dd>{name}</dd></div><div><dt>진행 단계</dt><dd>{inquiry?.open ? "문의·조건 협의" : "종료"}</dd></div></dl></section>
       {inquiry?.open ? <details className="management-section" open={termsOpen} onToggle={event => setTermsOpen(event.currentTarget.open)}><DisclosureSummary>협업 조건 정리</DisclosureSummary><InquiryTerms inquiry={inquiry} side={side} csrf={csrf} onChanged={onChanged} onOpenThread={onOpenThread} /></details> : null}

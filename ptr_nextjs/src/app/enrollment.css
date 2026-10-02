@@ -120,3 +120,5 @@
   .enrollment-status { margin-bottom: 12px; }
   .enrollment .channel-choice { gap: 12px; min-height: 64px; }
 }
+
+.signup-completion-panel { width: min(100%, 480px); margin-inline: auto; }

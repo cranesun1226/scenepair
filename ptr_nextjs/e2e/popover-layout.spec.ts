@@ -372,6 +372,8 @@ for (const side of ["creator", "business"] as const) {
       await panel.getByRole("button", { name: /조건 다시 제안|조건 제안하기/, exact: true }).click();
       await inspectSelect(page, page.locator("#terms-ppl-type"));
       await page.getByRole("button", { name: "← 뒤로", exact: true }).click();
+      const reporting = panel.locator("details").filter({ has: page.getByText("문의·신고", { exact: true }) });
+      if (!await reporting.evaluate(node => (node as HTMLDetailsElement).open)) await reporting.locator("summary").first().click();
       await panel.getByRole("button", { name: "신고", exact: true }).click();
       const reason = panel.getByRole("combobox", { name: /신고 사유/ });
       await inspectSelect(page, reason);

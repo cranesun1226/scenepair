@@ -1,6 +1,9 @@
-import { LoadingCount } from "./loading-state";
+"use client";
+import { useContext } from "react";
+import { ConsoleLoadingContext } from "./console-loading-context";
 import { Select } from "./ui";
-import { AdvertiserDirectoryNotice } from "./unlinked-company-notice";
+import { LoadingCount } from "./loading-state";
+import { DiscoveryFilterLoading } from "./discovery-filter-loading";
 
 /** 청크·API 로딩 모두 최종 탐색의 프레임과 반응형 행을 사용한다. */
 export function AdvertiserPlaceholderRows() {
@@ -12,14 +15,16 @@ export function AdvertiserPlaceholderRows() {
 }
 
 export function AdvertiserDiscoveryLoading() {
+  const { proposalChannelPicker } = useContext(ConsoleLoadingContext);
   return <section className="creator-market discovery advertiser-discovery" aria-label="탐색" aria-busy="true">
     <div className="section-header advertiser-heading"><h2>광고주 탐색</h2><p className="discovery-count"><span role="status" className="sr-only">탐색을 불러오고 있습니다…</span><LoadingCount /></p></div>
-    <AdvertiserDirectoryNotice />
+    <div className="discovery-panel-layout"><div className="discovery-panel-results">
     <div className="discovery-toolbar" aria-hidden="true" inert>
       <div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">기업 검색</span><input disabled placeholder="기업명·사업·제품 검색" /></label><button className="button quiet" type="button" disabled>검색</button></div>
-      <button className="button quiet filter-toggle" type="button" disabled>필터</button>
-      <Select label="제안 채널" hideLabel inlineLabel="제안 채널" value="" options={[]} onChange={() => {}} disabled placeholder="" />
+      <button className="button quiet filter-toggle context-panel-trigger context-mobile-only" type="button" disabled>필터</button>
+      {proposalChannelPicker ? <Select label="제안 채널" hideLabel inlineLabel="제안 채널" value="" options={[]} onChange={() => {}} disabled placeholder="" /> : null}
     </div>
     <div className="discovery-list advertiser-list-loading"><AdvertiserPlaceholderRows /></div>
+    </div><DiscoveryFilterLoading /></div>
   </section>;
 }

@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { businessLogin, creatorLogin, creatorUrl, openChat } from "./qa";
 
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: "wait" }); });
+
 async function bounds(page: Page) {
   return page.evaluate(() => {
     const rect = (selector: string) => {
@@ -91,6 +93,9 @@ test("협업방은 중앙 대화와 셸 우측 조건·일정을 기본 표시�
   await page.locator(".workspace-room-item").filter({ hasText: "QA 가이드 전달 · 인플루언서 확인" }).click();
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
   const panel = page.locator(".chat-detail-panel");
+  await expect(panel.getByRole("button", { name: "월 달력", exact: true })).not.toBeVisible();
+  await page.screenshot({ path: "../output/playwright/rail-chat-1440-default.png" });
+  await panel.locator("summary").filter({ hasText: /^일정$/ }).click();
   await expect(panel.getByRole("button", { name: "월 달력", exact: true })).toBeVisible();
   for (const width of [1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
@@ -104,6 +109,7 @@ test("협업방은 중앙 대화와 셸 우측 조건·일정을 기본 표시�
     writeFileSync(`../output/playwright/rail-chat-${width}-bounds.json`, JSON.stringify(b, null, 2));
     await page.screenshot({ path: `../output/playwright/rail-chat-${width}.png` });
   }
+  await page.getByRole("textbox", { name: "메시지 입력", exact: true }).focus();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(panel).not.toBeVisible();
   await page.screenshot({ path: "../output/playwright/rail-chat-390-default.png" });
@@ -147,10 +153,8 @@ for (const role of ["business", "creator"] as const) {
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
     let release!: () => void;
     const ready = new Promise<void>(resolve => { release = resolve; });
-    let held = false;
-    await page.route(/\/offers\/[^/]+\/room\/$/, async route => {
-      if (route.request().method() !== "GET" || held) return route.continue();
-      held = true;
+    await page.route(/\/offers\/[^/]+\/room\/(?:\?.*)?$/, async route => {
+      if (route.request().method() !== "GET") return route.continue();
       const response = await route.fetch();
       await ready;
       await route.fulfill({ response });

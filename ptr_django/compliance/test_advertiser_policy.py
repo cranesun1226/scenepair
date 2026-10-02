@@ -42,6 +42,7 @@ from matching.models import (
     CompanyDirectoryEntry,
 )
 from matching.operations_admin import AdvertisingCandidateAdmin
+from matching.test_factories import business_logo, directory_logo
 
 from .advertiser_policy import ADVERTISER_SCOPE, advertiser_derivation_allowed
 from .content import POLICY_HASH
@@ -66,6 +67,7 @@ class AdvertiserPolicyTests(TestCase):
                 name=f"기존 합성 기업 {index}", website=f"https://brand{index}.example.test"
             )
             CompanyAdvertisingEvidence.objects.create(entry=entry, source="YOUTUBE", url=self.candidate.url)
+            directory_logo(entry)
             transition_entries(self.operator, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
             self.historical.append(entry.pk)
         report_capabilities({"policy_version": 2, "extraction_approved": True})
@@ -183,6 +185,7 @@ class AdvertiserPolicyTests(TestCase):
 
     def test_linked_business_does_not_bypass_api_origin_gate(self):
         business = BusinessAccount.objects.create(user=self.viewer, name="가입 기업", status="REVIEW_APPROVED")
+        business_logo(business)
         self.entry.linked_business = business
         self.entry.save()
         with self.assertRaises(ValidationError):
@@ -194,6 +197,7 @@ class AdvertiserPolicyTests(TestCase):
         self.evidence.delete()
         OperationLog.objects.create(actor=self.operator, directory_entry=self.entry, action="수집 영상 검수")
         self.entry.linked_business = BusinessAccount.objects.create(user=self.viewer, name="가입 기업", status="REVIEW_APPROVED")
+        business_logo(self.entry.linked_business)
         self.entry.save()
         with self.assertRaises(ValidationError):
             transition_entries(self.operator, CompanyDirectoryEntry.objects.filter(pk=self.entry.pk), "publish")
@@ -228,6 +232,9 @@ class AdvertiserPolicyTests(TestCase):
                     CompanyAdvertisingEvidence.objects.create(
                         entry=entry, source="OTHER", url=entry.website + "/campaign",
                     )
+                directory_logo(entry)
+                if entry.linked_business_id:
+                    business_logo(entry.linked_business)
                 with self.assertRaises(ValidationError):
                     transition_entries(self.operator, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
                 entry.status = "PUBLISHED"
@@ -259,6 +266,7 @@ class AdvertiserPolicyTests(TestCase):
         entry.linked_business = BusinessAccount.objects.create(
             user=self.viewer, name=entry.name, website=entry.website, status="REVIEW_APPROVED",
         )
+        business_logo(entry.linked_business)
         entry.save()
         housekeeping()
         self.assertEqual(list(OperationLog.objects.filter(pk__in=[marker.pk, personal.pk, ordinary.pk, detached.pk])
@@ -267,6 +275,7 @@ class AdvertiserPolicyTests(TestCase):
         self.assertFalse(BrandSuggestion.objects.filter(company=entry).exists())
         self.assertFalse(entry.evidence.exists())
         with self.assertRaises(ValidationError):
+            directory_logo(entry)
             transition_entries(self.operator, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
         entry.status = "PUBLISHED"
         with self.assertRaises(ValidationError):
@@ -310,8 +319,10 @@ class AdvertiserPolicyTests(TestCase):
         self.entry.save()
         independent = CompanyDirectoryEntry.objects.create(name="독립 기업", website="https://independent.example.test")
         CompanyAdvertisingEvidence.objects.create(entry=independent, source="OTHER", url=independent.website + "/campaign")
+        directory_logo(independent)
         self.assertEqual(transition_entries(self.operator, CompanyDirectoryEntry.objects.filter(pk=independent.pk), "publish"), 1)
         business = BusinessAccount.objects.create(user=self.viewer, name="가입 프로필", website="https://member.example.test", status="REVIEW_APPROVED")
+        business_logo(business)
         self.assertEqual(ensure_business_advertiser(business).status, "PUBLISHED")
 
     def test_existing_admin_reads_add_and_export_are_distinguished(self):
