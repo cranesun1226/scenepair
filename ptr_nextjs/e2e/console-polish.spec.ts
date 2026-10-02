@@ -41,6 +41,7 @@ test("탐색·협업 설정·영상의 지연 응답은 빈 상태 대신 입력
         await expect(page.locator(".channel-title-link")).toBeVisible();
         const control = panel === "profile" ? page.locator(".ppl-price-input input").first() : page.locator(".video-list-controls input");
         await expect(panel === "profile" ? page.locator(".creator-matching .console-skeleton") : page.locator(".video-skeleton-list")).toBeVisible();
+        await expect(control).toBeVisible();
         await expect(control).toBeDisabled();
         await expect(page.getByText("확인된 공개 영상이 없습니다", { exact: true })).toHaveCount(0);
         const before = await control.boundingBox();
@@ -254,7 +255,7 @@ test("양쪽 콘솔은 다른 메뉴에서도 채팅 검색·목록을 유지한
       await page.setViewportSize({ width, height: 900 });
       for (const tab of paths) {
         await page.goto(`${origin}/?tab=${tab}`);
-        const search = page.getByRole("searchbox", { name: "채팅 검색", exact: true });
+        const search = page.getByLabel("채팅 검색", { exact: true });
         await expect(search).toHaveCount(1);
         if (!await search.isVisible()) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
         await expect(search).toBeVisible();
