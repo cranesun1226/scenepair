@@ -75,7 +75,7 @@ test("협업 현황·대화·입력 오류·상세의 시각 기준", async ({ p
   await page.getByRole("button", { name: "메시지 보내기", exact: true }).click();
   await expect(page.locator(".chat-send-error")).toBeVisible();
   await expect(page.locator(".chat-composer-dock")).toHaveScreenshot("composer-retry.png", { animations: "disabled", maxDiffPixelRatio: .002 });
-  await page.getByRole("button", { name: "협업 관리", exact: true }).click();
+  if (page.viewportSize()!.width <= 920) await page.getByRole("button", { name: "협업 관리", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveScreenshot("collaboration-detail.png", { animations: "disabled", maxDiffPixelRatio: .002 });
 });
