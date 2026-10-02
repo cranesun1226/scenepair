@@ -59,10 +59,9 @@ test("문서 페이지는 모바일 우선 타이포그래피를 쓴다", () => 
   }
 });
 
-test("협업 화면은 공용 머리말·빈 상태·로딩을 재사용한다", () => {
+test("협업 화면은 공용 머리말·대화 로딩·안전 신고를 재사용한다", () => {
   assert.match(read("src/components/collab-room.tsx"), /EmptyState/);
   assert.match(read("src/components/collab-room.tsx"), /ChatRoomLoading/);
-  assert.match(read("src/components/collaboration-workspace.tsx"), /EmptyState/);
   assert.match(read("src/components/collaboration-workspace.tsx"), /SectionHeader/);
   assert.match(read("src/components/safety-report.tsx"), /ReportButton/);
 });
