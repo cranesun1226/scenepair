@@ -261,7 +261,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
   }
 
   const threadId = useThreadId();
-  const chatWorkspace = useChatWorkspace("creator", session?.user && !needsSignupCompletion(session) && session.verified ? session.csrf_token : "", tab === "workspace");
+  const chatWorkspace = useChatWorkspace("creator", session?.user && !signupRequired && !needsSignupCompletion(session) && session.verified ? session.csrf_token : "", tab === "workspace");
   useEffect(() => {
     const verify = (event: Event) => {
       const reason = (event as CustomEvent).detail;
