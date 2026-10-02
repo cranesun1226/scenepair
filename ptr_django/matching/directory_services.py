@@ -8,7 +8,6 @@ from compliance.advertiser_policy import advertiser_write
 
 from .models import (
     BusinessAccount,
-    BusinessLogo,
     CompanyDirectoryEntry,
     CompanyDirectoryLogo,
     OperationLog,
@@ -28,6 +27,8 @@ def ensure_business_advertiser(business):
         return entry
     if not business.verified or not business.user.is_active:
         raise ValidationError("승인된 광고주 계정이 필요합니다.")
+    from .logo_integrity import require_business_logo
+    logo = require_business_logo(business)
     entry = CompanyDirectoryEntry(
         name=business.name,
         website=business.website,
@@ -38,9 +39,7 @@ def ensure_business_advertiser(business):
     )
     entry.full_clean()
     entry.save()
-    logo = BusinessLogo.objects.filter(business=business).first()
-    if logo:
-        CompanyDirectoryLogo.objects.create(entry=entry, content=logo.content, version=logo.version)
+    CompanyDirectoryLogo.objects.create(entry=entry, content=logo.content, version=logo.version)
     return entry
 
 
@@ -62,6 +61,12 @@ def validate_publication(entry):
     from advertiser_research.official_sources import validate_official_publication
 
     validate_official_publication(entry)
+    if entry.logo_required:
+        from .logo_integrity import LOGO_REQUIRED, validate_stored_logo
+        logo = CompanyDirectoryLogo.objects.filter(entry=entry).first()
+        if not logo:
+            raise ValidationError(LOGO_REQUIRED)
+        validate_stored_logo(logo.content)
     if not entry.website:
         raise ValidationError(f"{entry}: 공식 사이트를 등록해 주세요.")
     if entry.linked_business_id:

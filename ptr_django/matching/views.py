@@ -304,6 +304,8 @@ def save_business(request):
     """승인된 광고주의 정보 변경. 새 공개 사이트는 운영 검수 전까지 보류한다."""
     require_verified_business(request.user)
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
+    from .logo_integrity import require_business_logo
+    require_business_logo(business)
     previous = (
         business.name,
         business.website,
@@ -353,6 +355,8 @@ def save_business(request):
 def submit_waitlist(request):
     """광고주 확인 신청. 대기 중 수정은 최초 접수 시각과 심사 순서를 유지한다."""
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
+    from .logo_integrity import require_business_logo
+    require_business_logo(business)
     if business.verified:
         raise ValidationError("이미 승인된 광고주입니다. 광고주 정보에서 변경해 주세요.")
     first_request = business.status == "UNVERIFIED"
@@ -392,6 +396,8 @@ def submit_waitlist(request):
 def start_business(request):
     require_verified_business(request.user)
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
+    from .logo_integrity import require_business_logo
+    require_business_logo(business)
     if business.started_at is None:
         business.started_at = timezone.now()
         business.save(update_fields=["started_at", "updated_at"])

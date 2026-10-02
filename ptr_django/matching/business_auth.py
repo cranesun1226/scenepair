@@ -166,10 +166,12 @@ def mark_verified(user, business):
 @sensitive_post_parameters()
 @transaction.atomic
 def business_signup(request):
-    """계정과 광고주 신청을 함께 저장한다. 이메일만 보내던 기존 클라이언트도 허용한다."""
+    """검증된 기업 로고를 포함한 가입 신청을 원자적으로 저장한다."""
     if not email_ready():
         return error("EMAIL_UNAVAILABLE", 503)
-    data = body(request)
+    from .logo_integrity import owner_upload, registration_payload
+    data = registration_payload(request)
+    content = owner_upload(request, data)
     from compliance.content import REQUIRED
     from compliance.services import save_acceptances, validate_acceptances
     legal = validate_acceptances(data.get("legal_acceptances"), REQUIRED)
@@ -194,6 +196,8 @@ def business_signup(request):
             user.save()
             business.user = user
             business.save()
+            from .models import BusinessLogo
+            BusinessLogo.objects.create(business=business, content=content)
             save_acceptances(user, legal, REQUIRED)
     except IntegrityError:
         return error("EMAIL_TAKEN", 409)

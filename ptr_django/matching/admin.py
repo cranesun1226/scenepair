@@ -86,6 +86,9 @@ class BusinessReviewForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         original = BusinessAccount.objects.get(pk=self.instance.pk) if self.instance.pk else None
+        if original and data.get("status") in ["WAITLIST", "REVIEW_APPROVED"]:
+            from .logo_integrity import require_business_logo
+            require_business_logo(original)
         if original and data.get("status") != original.status:
             if data.get("status") == "REVIEW_APPROVED" and not (
                 original.name
@@ -1918,9 +1921,7 @@ class BusinessLogoAdmin(ProtectedAdmin):
 
     @admin.action(description="선택한 기업 로고 삭제", permissions=["change"])
     def remove_logos(self, request, queryset):
-        for logo in queryset.select_related("business"):
-            log(request.user, "운영 광고주 로고 삭제", business=logo.business)
-            logo.delete()
+        self.message_user(request, "기업 로고는 필수입니다. 삭제 대신 검수된 로고로 교체해 주세요.", level=messages.ERROR)
 
     @admin.display(description="로고 미리보기")
     def preview(self, obj):
