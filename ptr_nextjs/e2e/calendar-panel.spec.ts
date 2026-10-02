@@ -33,7 +33,7 @@ async function openPanel(page: Page) {
   // The lazy panel may still be mounting after the header's auto-open state changes.
   if ((page.viewportSize()?.width || 0) <= 920 && !await panel.isVisible()) await page.locator(".chat-main-header").getByRole("button", { name: "협업 관리", exact: true }).click();
   await expect(panel).toBeVisible();
-  const schedule = panel.locator("details.management-section").filter({ has: panel.locator(".schedule-view-toggle") });
+  const schedule = panel.locator("details.management-section").filter({ has: page.locator(".schedule-view-toggle") });
   if (!await schedule.evaluate(node => (node as HTMLDetailsElement).open)) await schedule.locator("summary").click();
   return panel;
 }

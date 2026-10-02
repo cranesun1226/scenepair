@@ -198,7 +198,7 @@ test("문의에서 역제안으로 전환할 때도 전달 동의와 빈 공유 
   if (await openTerms.isVisible()) await openTerms.click();
   const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
   await expect(panel).toBeVisible();
-  const terms = panel.locator("details.management-section").filter({ has: panel.locator("summary").filter({ hasText: /^협업 조건 정리$/ }) });
+  const terms = panel.locator("details.management-section").filter({ has: page.locator("summary").filter({ hasText: /^협업 조건 정리$/ }) });
   if (!await terms.evaluate(node => (node as HTMLDetailsElement).open)) await terms.locator("summary").click();
   await expect(panel.locator(".creator-proposal")).toBeVisible();
   const send = panel.getByRole("button", { name: "포투런에 제안 접수" });
@@ -338,16 +338,23 @@ test("대화에서 돌아오면 탐색 검색·페이지·스크롤을 복원한
   await expect(page.locator(".advertiser-row").nth(18)).toContainText("QA 목록 39");
   const chat = page.locator(".advertiser-row").last().getByRole("button", { name: "대화 이어가기" });
   await chat.scrollIntoViewIfNeeded();
-  const top = await page.evaluate(() => window.scrollY);
+  const scrollTop = () => page.evaluate(() => {
+    const main = document.querySelector<HTMLElement>(".console--with-context .console-main");
+    return main && ["auto", "scroll"].includes(getComputedStyle(main).overflowY) ? main.scrollTop : window.scrollY;
+  });
+  const top = await scrollTop();
   expect(top).toBeGreaterThan(0);
   await chat.click();
   await expect(page).toHaveURL(/tab=workspace/);
   await page.goBack();
   await expect(page.locator(".advertiser-row")).toHaveCount(20);
   await expect(page.getByLabel("기업 검색")).toHaveValue("QA");
+  const filter = page.getByRole("button", { name: "필터", exact: true });
+  if (await filter.isVisible()) await filter.click();
   await expect(page.getByRole("checkbox", { name: "진행 중 제외", exact: true })).toBeChecked();
+  if (await filter.isVisible()) await page.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("2");
-  await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - top)).toBeLessThanOrEqual(2);
+  await expect.poll(async () => Math.abs(await scrollTop() - top)).toBeLessThanOrEqual(2);
   await page.goBack();
   await expect.poll(() => new URL(page.url()).searchParams.has("page")).toBe(false);
 });
