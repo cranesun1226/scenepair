@@ -9,7 +9,7 @@ function expectSameBox(actual: { x: number; y: number; width: number; height: nu
 
 // Read visibility and geometry together: Suspense may replace a loading node
 // between Locator.boundingBox's selector lookup and its ElementHandle read.
-async function visibleControlBox(control: import("@playwright/test").Locator) {
+async function visibleControlBox(control: import("@playwright/test").Locator): Promise<{ x: number; y: number; width: number; height: number } | null> {
   let box: { x: number; y: number; width: number; height: number } | null = null;
   await expect.poll(async () => {
     box = await control.evaluate(element => {
