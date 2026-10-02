@@ -9,6 +9,7 @@ import { Brand } from "./brand";
 import { SessionLoading } from "./app-shell";
 import { BusinessIdentity } from "./business-identity";
 import { RequiredLegalForm } from "./legal-required";
+import { LoadingBlock } from "./ui";
 
 type SignupSession = { user: { name: string } | null; csrf_token: string; legal_state?: LegalState | null };
 
@@ -52,7 +53,7 @@ export function SignupCompletion({ role, initialSession, next }: { role: "creato
       clearApiReads();
       setSession({ ...session, legal_state: state });
       if (!state.required.length) window.location.replace(target);
-    }} /> : <SessionLoading label="가입 정보를 확인하고 있습니다…" />}
+    }} /> : error ? null : <LoadingBlock label="가입 정보를 확인하고 있습니다…" />}
     {session?.user ? <button className="enrollment-link" type="button" disabled={leaving} onClick={() => void logout()}>로그아웃</button> : null}
     <p className="enrollment-legal"><a href="/terms">이용약관</a> · <a href="/privacy">개인정보처리방침·계정 문의</a></p>
     <BusinessIdentity />

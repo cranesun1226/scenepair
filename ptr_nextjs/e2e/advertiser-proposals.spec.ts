@@ -467,6 +467,7 @@ test("creator: 동의 재확인 실패는 이전 콘솔을 숨기고 실제 문�
   try {
     await expect(page.getByRole("heading", { name: "가입 확인 마무리" })).toBeVisible({ timeout: 35000 });
     await expect(page.getByRole("button", { name: "다시 확인하기", exact: true })).toBeVisible();
+    await expect(page.getByRole("main")).toHaveCount(1);
     await expect(page.locator(".chat-panel,.console-sidebar")).toHaveCount(0);
     await expect(page.locator(".legal-required-form")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("creator-consent-recheck-failure.png"), fullPage: true });
