@@ -57,8 +57,8 @@ export function OfferContextPanel({ item, side, csrf, onChanged, setError, initi
   if (!offer) return null;
   return <div className="management-context">
     <section className="management-section"><h3>협업 요약</h3><ContextSummary offer={offer} room={room} /></section>
-    <details ref={terms} className="management-section" open={initialTab === "terms"}><DisclosureSummary>협업 조건</DisclosureSummary><ContextTerms offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} /></details>
     <details ref={schedule} className="management-section" open={initialTab !== "terms"}><DisclosureSummary>일정</DisclosureSummary><SchedulePanel offer={offer} side={side} room={room} csrf={csrf} onChanged={onChanged} onError={setError} /></details>
+    <details ref={terms} className="management-section" open={initialTab === "terms" || initialTab === "summary"}><DisclosureSummary>협업 조건</DisclosureSummary><ContextTerms offer={offer} side={side} csrf={csrf} reload={onChanged} setError={setError} /></details>
     <details className="management-section"><DisclosureSummary>{"제안 내용"}</DisclosureSummary><OfferDetailBody offer={offer} side={side} /></details>
   </div>;
 }

@@ -152,8 +152,10 @@ test("탐색의 모든 안내와 필터·정렬은 화면 끝에서도 겹치거
     await page.goto(`${businessUrl}/?tab=creators`);
     await expect(page.getByRole("group", { name: "협업 가능 인플루언서 목록", exact: true })).toHaveAttribute("aria-busy", "false");
     const filter = page.getByRole("button", { name: /^필터/ });
-    await centered(filter, ":scope > .disclosure-label");
-    await expect(filter.locator(".disclosure-caret")).toHaveCSS("transition-duration", "0s");
+    if (size.width <= 920) {
+      await centered(filter, ":scope > .disclosure-label");
+      await expect(filter.locator(".disclosure-caret")).toHaveCSS("transition-duration", "0s");
+    } else await expect(filter).not.toBeVisible();
     const results = page.locator(".discovery-panel-results");
     const tips = results.locator(".info-tip > button");
     await expect(page.getByRole("button", { name: "CPV 정의", exact: true })).toHaveCount(1);
@@ -167,7 +169,7 @@ test("탐색의 모든 안내와 필터·정렬은 화면 끝에서도 겹치거
       stable(before!, (await tip.boundingBox())!);
     }
     for (const select of await results.locator("[role=combobox]").all()) await inspectSelect(page, select);
-    await filter.click();
+    if (size.width <= 920) await filter.click();
     const panel = page.getByRole("dialog", { name: "탐색 조건", exact: true });
     await expect(panel).toBeVisible();
     for (const tip of await panel.locator(".info-tip > button").all()) {
@@ -177,7 +179,7 @@ test("탐색의 모든 안내와 필터·정렬은 화면 끝에서도 겹치거
       await tip.press("Escape");
     }
     for (const select of await panel.locator("[role=combobox]").all()) await inspectSelect(page, select);
-    await panel.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
+    if (size.width <= 920) await panel.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
     await tips.first().focus();
     await tips.first().press("Enter");
     await tips.first().press("Tab");
@@ -200,7 +202,7 @@ test("하단·오른쪽 툴팁은 회전·작은 가시 영역·긴 설명에도
   await page.goto(`${businessUrl}/?tab=creators`);
   await expect(page.getByRole("group", { name: "협업 가능 인플루언서 목록", exact: true })).toHaveAttribute("aria-busy", "false");
   const tip = page.getByRole("button", { name: "CPV 정의", exact: true });
-  await tip.locator("..").evaluate(element => { Object.assign((element as HTMLElement).style, { position: "fixed", bottom: "24px", right: "8px", zIndex: "10" }); });
+  await tip.locator("..").evaluate(element => { document.body.append(element); Object.assign((element as HTMLElement).style, { position: "fixed", bottom: "24px", right: "8px", zIndex: "10" }); });
   await tip.click();
   for (const size of [sizes[0], sizes[1], { width: 844, height: 390 }, { width: 320, height: 240 }]) {
     await page.setViewportSize(size);
@@ -311,16 +313,43 @@ test("이전 문의 주소의 채널 선택과 두 역할 제안·문의 패널�
       if (side === "creator") await inspectSelect(page, page.locator("#inquiry-channel"));
       await page.goto(`${origin}/?thread=inquiry:${id}`);
       const manage = page.locator(".chat-main-header").getByRole("button", { name: "협업 관리", exact: true });
-      if (await manage.getAttribute("aria-expanded") !== "true") await manage.click();
+      if (size.width <= 920 && await manage.getAttribute("aria-expanded") !== "true") await manage.click();
       const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
       const summary = panel.locator("summary");
       await centered(summary);
-      await summary.click();
+      if (!await panel.locator("details").first().evaluate(node => (node as HTMLDetailsElement).open)) await summary.click();
       await inspectSelect(page, panel.getByRole("combobox", { name: /PPL 유형/ }));
       await fits(page);
       const screenshot = test.info().outputPath(`${side}-inquiry-panel-${size.width}.png`);
       await page.screenshot({ path: screenshot });
       await test.info().attach(`${side}-inquiry-panel-${size.width}`, { path: screenshot, contentType: "image/png" });
+      if (size.width === 1440) {
+        let release!: () => void, entered!: () => void;
+        const held = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { entered = resolve; });
+        const mutation = side === "creator" ? "files" : "messages";
+        const path = `/api/${prefix}/inquiries/${id}/room/${mutation}/`;
+        await page.route(`**${path}`, async route => {
+          entered(); await held;
+          await route.fulfill({ json: side === "creator" ? { file: { id: "late-file", filename: "권한 초기화 후 첨부.pdf", size: 7 } } : { thread: { kind: "offer", id: offer.id }, message: { id: 999, text: "권한 초기화 후 메시지", mine: true, kind: "TEXT", payload: {} } } });
+        });
+        if (side === "creator") await page.locator('.chat-composer-dock input[type="file"]').setInputFiles({ name: "synthetic.pdf", mimeType: "application/pdf", buffer: Buffer.from("fixture") });
+        else {
+          await page.getByRole("textbox", { name: "메시지 입력", exact: true }).fill("합성 지연 전송");
+          await page.getByRole("button", { name: "메시지 보내기", exact: true }).click();
+        }
+        await started;
+        await page.route(`**/api/${prefix}/inquiries/${id}/room/**`, route => route.fulfill({ status: 403, json: { error: "ACCESS_DENIED" } }));
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: "ACCESS_DENIED" })));
+        await expect(panel.getByRole("heading", { name: "문의 요약", exact: true })).toHaveCount(0);
+        await expect(panel.getByRole("combobox", { name: /PPL 유형/ })).toHaveCount(0);
+        await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).not.toBeVisible();
+        const completed = page.waitForResponse(response => response.url().endsWith(path));
+        release(); await completed;
+        await expect.poll(() => new URL(page.url()).searchParams.get("thread")).toBe(`inquiry:${id}`);
+        await expect(page.locator(".composer-files li")).toHaveCount(0);
+        await expect(panel.getByRole("heading", { name: "문의 요약", exact: true })).toHaveCount(0);
+      }
     }
   }
 });
@@ -335,9 +364,10 @@ for (const side of ["creator", "business"] as const) {
       await page.goto(origin);
       await openChat(page, "QA 조건 협의 · 양측 승인");
       const manage = page.locator(".chat-main-header").getByRole("button", { name: "협업 관리", exact: true });
-      if (await manage.getAttribute("aria-expanded") !== "true") await manage.click();
+      if (size.width <= 920 && await manage.getAttribute("aria-expanded") !== "true") await manage.click();
       const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
-      await panel.locator(".management-context > details").first().locator("summary").first().click();
+      const terms = panel.locator(".management-context > details").filter({ has: page.getByText("협업 조건", { exact: true }) });
+      if (!await terms.evaluate(node => (node as HTMLDetailsElement).open)) await terms.locator("summary").first().click();
       for (const summary of await panel.locator("summary:visible").all()) await centered(summary);
       await panel.getByRole("button", { name: /조건 다시 제안|조건 제안하기/, exact: true }).click();
       await inspectSelect(page, page.locator("#terms-ppl-type"));
@@ -348,7 +378,7 @@ for (const side of ["creator", "business"] as const) {
       await reason.click();
       await reason.press("Escape");
       await expect(panel).toBeVisible();
-      await page.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
+      if (size.width <= 920) await page.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
       await fits(page);
     }
     if (side === "creator") {
