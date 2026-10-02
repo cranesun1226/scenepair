@@ -39,6 +39,14 @@ def text_only(payload):
     return payload.get("publication_mode", "WITH_LOGO") == "TEXT_ONLY"
 
 
+def logo_review_basis(payload, review_id):
+    """Bind the separate logo approval to this immutable factual-source review."""
+    basis = payload["logo"].get("rights_basis") or ""
+    if payload["campaign"]["kind"] == "BUSINESS_PROFILE" and not text_only(payload):
+        return f"{basis}\n공식 사실형 로고 승인: {review_id}"
+    return basis
+
+
 def fingerprint(payload, logo=None):
     value = {"payload": payload, "logo_sha256": hashlib.sha256(bytes(logo or b"")).hexdigest()}
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -177,6 +185,8 @@ def hold_reasons(payload, *, logo=None, today=None):
         # Asset provenance and a reviewed identification context are separate from
         # finding a URL or proving permission. Both remain in the pinned snapshot.
         require(logo_source, "logo", ["source_basis", "use_context", "use_review"])
+        if len(logo_review_basis(payload, uuid.UUID(int=0))) > 2000:
+            holds.append("logo.review_basis_too_long")
     if logo_source.get("rights_status") != "REVIEWED":
         holds.append("logo.rights_unreviewed")
     if not logo:
@@ -335,7 +345,7 @@ def register_draft(actor, candidate_id, *, expected_revision):
     evidence.save()
     if not text_only(candidate.payload):
         logo = candidate.payload["logo"]
-        CompanyLogoCandidate.objects.create(entry=entry, content=candidate.logo, source_url=logo["source_url"], source_page_url=logo["source_page_url"], usage_conditions=logo["usage_conditions"], rights_status="REVIEWED", rights_basis=logo["rights_basis"], created_by=actor)
+        CompanyLogoCandidate.objects.create(entry=entry, content=candidate.logo, source_url=logo["source_url"], source_page_url=logo["source_page_url"], usage_conditions=logo["usage_conditions"], rights_status="REVIEWED", rights_basis=logo_review_basis(candidate.payload, review.pk), created_by=actor)
     candidate.company, candidate.status = entry, "REGISTERED"
     candidate.save(update_fields=["company", "status", "updated_at"])
     record(candidate, actor, "REGISTER", "비공개 초안 인계 · 로고 생략 · 공개 별도 검수" if text_only(candidate.payload) else "비공개 초안 인계 · 로고 적용 및 공개 별도 검수", [])
@@ -366,7 +376,7 @@ def validate_official_publication(entry):
             raise ValidationError("로고 없는 공개에는 이미지가 포함될 수 없습니다.")
         return
     logo = review.payload["logo"]
-    approved_logos = CompanyLogoReview.objects.filter(candidate__entry=entry, candidate__status="APPLIED", candidate__applied_version=current.version if current else None, source_url=logo["source_url"], source_page_url=logo["source_page_url"], rights_status="REVIEWED", rights_basis=logo["rights_basis"], usage_conditions=logo["usage_conditions"], pk=F("candidate__approved_review"))
+    approved_logos = CompanyLogoReview.objects.filter(candidate__entry=entry, candidate__status="APPLIED", candidate__applied_version=current.version if current else None, source_url=logo["source_url"], source_page_url=logo["source_page_url"], rights_status="REVIEWED", rights_basis=logo_review_basis(review.payload, review.pk), usage_conditions=logo["usage_conditions"], pk=F("candidate__approved_review"))
     if not current or bytes(current.content) != bytes(review.logo or b"") or not any(bytes(item.content) == bytes(current.content) for item in approved_logos):
         raise ValidationError("공식 출처 로고를 기존 권리 검수·적용 절차에서 확인해 주세요.")
 

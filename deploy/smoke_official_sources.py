@@ -103,4 +103,21 @@ with override_settings(ADVERTISER_RESEARCH_ENABLED=False,
     assert data["evidence"][0]["published_on"] is None
     assert data["evidence"][0]["source_label"] == "공식 기업 정보 · 협업 의사 미확인"
     assert candidate.approved_review.payload["logo"]["use_review"] == "CONTEXTUAL_ASSESSMENT"
+    changed_use = copy.deepcopy(candidate.payload)
+    changed_use["logo"]["source_basis"] = "격리 합성 공식 로고 출처 관계 재검토"
+    candidate, _ = save_candidate(actor, changed_use, expected_revision=candidate.revision)
+    candidate = review_candidate(actor, candidate.pk, expected_revision=candidate.revision,
+        approve=True, reason="격리 합성 사용 범위 갱신; 실제 권리 허락 아님")
+    register_draft(actor, candidate.pk, expected_revision=candidate.revision)
+    try:
+        transition_entries(actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
+    except ValidationError:
+        pass
+    else:
+        raise AssertionError("A prior applied logo cannot approve a new official use review")
+    pending_ids = list(CompanyLogoCandidate.objects.filter(entry=entry, status="PENDING").values_list("pk", flat=True))
+    new_logos = CompanyLogoCandidate.objects.filter(pk__in=pending_ids)
+    transition_logo_candidates(actor, new_logos, "approve")
+    transition_logo_candidates(actor, new_logos, "apply")
+    transition_entries(actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
 print("공식 검수 격리 smoke: API/수집 OFF에서 순수 공식 흐름, 혼합 쓰기 거부, 변경 시 비공개/승인 무효화 통과")

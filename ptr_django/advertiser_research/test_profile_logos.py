@@ -169,6 +169,51 @@ class ProfileLogoTests(TestCase):
         with self.assertRaises(ValidationError):
             transition_entries(self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
 
+    def test_reapproved_usage_cannot_reuse_prior_applied_logo_review(self):
+        for field, value in (("use_review", "PERMISSION_EVIDENCE"),
+                             ("source_basis", "공식 원본과 브랜드 관계를 새로 확인한 합성 근거"),
+                             (None, None)):
+            payload = profile_logo()
+            payload["brand"] += field or "same-value-rereview"
+            candidate = self.ready(payload)
+            entry, _ = register_draft(self.actor, candidate.pk, expected_revision=candidate.revision)
+            self.apply(entry)
+            entries = CompanyDirectoryEntry.objects.filter(pk=entry.pk)
+            transition_entries(self.actor, entries, "publish")
+            old_logo = CompanyDirectoryLogo.objects.get(entry=entry)
+            old_version = old_logo.version
+            old_review = candidate.approved_review
+            changed = copy.deepcopy(candidate.payload)
+            if field is not None:
+                changed["logo"][field] = value
+            candidate, _ = save_candidate(self.actor, changed, expected_revision=candidate.revision)
+            candidate = review_candidate(self.actor, candidate.pk, expected_revision=candidate.revision,
+                                         approve=True, reason="동일 이미지의 새 사용 맥락 검토")
+            register_draft(self.actor, candidate.pk, expected_revision=candidate.revision)
+            pending = CompanyLogoCandidate.objects.get(entry=entry, status="PENDING")
+            self.assertIn(str(candidate.approved_review_id), pending.rights_basis)
+            self.assertNotIn(str(old_review.pk), pending.rights_basis)
+            self.assertEqual(CompanyDirectoryLogo.objects.get(entry=entry).version, old_version)
+            with self.assertRaises(ValidationError):
+                transition_entries(self.actor, entries, "publish")
+            # Merely approving the new logo review still cannot reuse old applied bytes.
+            selected = CompanyLogoCandidate.objects.filter(pk=pending.pk)
+            transition_logo_candidates(self.actor, selected, "approve")
+            with self.assertRaises(ValidationError):
+                transition_entries(self.actor, entries, "publish")
+            transition_logo_candidates(self.actor, selected, "apply")
+            transition_entries(self.actor, entries, "publish")
+            self.assertNotEqual(CompanyDirectoryLogo.objects.get(entry=entry).version, old_version)
+
+    def test_review_reference_never_truncates_use_judgment(self):
+        payload = profile_logo()
+        payload["logo"]["rights_basis"] = "검토" * 1000
+        self.assertIn("logo.review_basis_too_long", hold_reasons(payload, logo=b"synthetic"))
+        candidate, _ = save_candidate(self.actor, payload, expected_revision=0, upload=image())
+        with self.assertRaises(ValidationError):
+            review_candidate(self.actor, candidate.pk, expected_revision=candidate.revision,
+                             approve=True, reason="검토 근거는 줄여 명확히 기록하고 잘라내지 않음")
+
     def test_duplicate_preserves_existing_logo_without_registration(self):
         existing = CompanyDirectoryEntry.objects.create(name=profile_logo()["brand"], website="https://existing.example.com")
         logo = CompanyDirectoryLogo.objects.create(entry=existing, content=b"existing-approved-bytes")
