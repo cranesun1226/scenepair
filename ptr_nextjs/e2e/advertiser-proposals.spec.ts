@@ -372,6 +372,8 @@ test("기본 확인은 필요한 문서만 명시적으로 저장하고 현재 �
     const endpoint = `${origin}/api/account/legal-acceptances/`;
     const headers = { "X-CSRFToken": session.csrf_token };
     // 이 테스트는 scripts/test-e2e의 합성 계정과 독립 DB에서만 실행한다.
+    // 새 탐색의 복귀 위치를 검사한다. 기존 콘솔의 보호 API 이동과 겹치지 않게 먼저 벗어난다.
+    await page.goto("about:blank");
     const pending = await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: false } } } });
     expect(pending.ok()).toBeTruthy();
     try {
