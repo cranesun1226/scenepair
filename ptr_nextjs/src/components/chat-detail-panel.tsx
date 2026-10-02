@@ -82,7 +82,7 @@ export function ContextPanel({ title, onClose, children, busy = false, formKey =
     onClick={event => { if (event.target !== event.currentTarget || wide !== false || editing || busy) return; const bounds = event.currentTarget.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) close(); }}
     onCancel={event => { event.preventDefault(); close(); }}
     onKeyDown={event => { if (wide && !rail && event.key === "Escape") { event.stopPropagation(); close(); } }}>
-    <div className="chat-detail-heading" inert={editing}><h2>{rail && wide ? title : <button type="button" className="management-title-toggle" onClick={close} disabled={busy} aria-expanded="true">{title}</button>}</h2>{!(rail && wide) ? <button type="button" className="chat-icon-button" onClick={close} disabled={busy} aria-label={`${title} 닫기`}><ChatIcon name="close" /></button> : null}</div>
+    <div className="chat-detail-heading" inert={editing}><h2>{title}</h2>{!(rail && wide) ? <button type="button" className="chat-icon-button" onClick={close} disabled={busy} aria-label={`${title} 닫기`}><ChatIcon name="close" /></button> : null}</div>
     <PanelContext value={{ host, setEditing }}><div ref={protection.root} inert={editing} data-form-autosave={autosave || undefined} className="chat-tool-body ph-no-capture">{children}</div></PanelContext><div className="panel-subview-host" ref={setHost} />
   </dialog>{protection.dialog}</>;
   return rail === null ? null : rail ? createPortal(contents, rail) : contents;

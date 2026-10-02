@@ -612,7 +612,7 @@
 .panel-subview .chat-tool-body { min-height: 0; overflow: auto; }
 .panel-subview .chat-detail-heading { justify-content: flex-start; gap: 12px; }
 .panel-subview .chat-detail-heading h2 { font-size: 16px; }
-.dialog-card, .chat-detail-panel { position: relative; }
+.dialog-card, .chat-detail-panel:not(.chat-detail-panel--modal) { position: relative; }
 .dialog-head { flex-shrink: 0; }
 .dialog-body { min-height: 0; }
 @media (max-width: 600px) {
