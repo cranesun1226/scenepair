@@ -256,6 +256,7 @@ test("대화에서 협업 현황으로 돌아오면 검색과 목록 위치를 �
   await page.setViewportSize({ width: 390, height: 600 });
   await businessLogin(page);
   await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill("QA");
+  await page.getByRole("tab", { name: /^진행 전/ }).click();
   const card = page.locator(".chat-overview-card-main:visible").nth(4);
   await card.scrollIntoViewIfNeeded();
   const main = page.locator(".workspace-main");
