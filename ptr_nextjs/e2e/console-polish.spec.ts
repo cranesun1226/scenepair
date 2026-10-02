@@ -7,6 +7,21 @@ function expectSameBox(actual: { x: number; y: number; width: number; height: nu
   for (const key of ["x", "y", "width", "height"] as const) expect(actual![key]).toBeCloseTo(before![key], 2);
 }
 
+// Read visibility and geometry together: Suspense may replace a loading node
+// between Locator.boundingBox's selector lookup and its ElementHandle read.
+async function visibleControlBox(control: import("@playwright/test").Locator) {
+  let box: { x: number; y: number; width: number; height: number } | null = null;
+  await expect.poll(async () => {
+    box = await control.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return element.isConnected && rect.width > 0 && rect.height > 0
+        ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+    });
+    return box;
+  }).not.toBeNull();
+  return box;
+}
+
 test("탐색·협업 설정·영상의 지연 응답은 빈 상태 대신 입력 위치를 유지한다", async ({ page }) => {
   test.setTimeout(120000);
   await businessLogin(page);
@@ -21,11 +36,11 @@ test("탐색·협업 설정·영상의 지연 응답은 빈 상태 대신 입력
       await expect(page.locator(".creator-skeleton")).toHaveCount(4);
       await expect(page.getByText("조건에 맞는 인플루언서가 없습니다", { exact: true })).toHaveCount(0);
       const input = page.locator(".discovery-toolbar input");
-      const before = await input.boundingBox();
+      const before = await visibleControlBox(input);
       expect(before!.height).toBeCloseTo(44, 2);
       release();
       await expect(page.locator(".creator-row:not(.creator-skeleton)").first()).toBeVisible();
-      expectSameBox(await input.boundingBox(), before);
+      expectSameBox(await visibleControlBox(input), before);
     } finally { release(); await page.unrouteAll({ behavior: "wait" }); }
   }
   await creatorLogin(page);
@@ -44,12 +59,12 @@ test("탐색·협업 설정·영상의 지연 응답은 빈 상태 대신 입력
         await expect(control).toBeVisible();
         await expect(control).toBeDisabled();
         await expect(page.getByText("확인된 공개 영상이 없습니다", { exact: true })).toHaveCount(0);
-        const before = await control.boundingBox();
+        const before = await visibleControlBox(control);
         expect(before!.height).toBeCloseTo(44, 2);
         release();
         await expect(control).toBeEnabled();
         await expect(page.locator(".console-skeleton")).toHaveCount(0);
-        expectSameBox(await control.boundingBox(), before);
+        expectSameBox(await visibleControlBox(control), before);
       } finally { release(); await page.unrouteAll({ behavior: "wait" }); }
     }
   }
