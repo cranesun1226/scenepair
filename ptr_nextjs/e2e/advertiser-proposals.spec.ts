@@ -413,3 +413,42 @@ test("기존 회원 로그인 경로는 가입 체크를 반복하지 않는다"
   await expect(page.locator('input[name="age_confirmed"]')).not.toBeChecked();
   await expect(page.locator('input[name="terms_accepted"]')).not.toBeChecked();
 });
+
+for (const role of ["creator", "business"] as const) {
+  test(`${role}: 열린 콘솔의 동의 철회는 현재 문서에서 차단하고 새로고침 후에도 명시적 동의만 저장한다`, async ({ page }, info) => {
+    await (role === "creator" ? creatorLogin(page) : businessLogin(page));
+    const origin = role === "creator" ? creatorUrl : businessUrl;
+    const session = await (await page.request.get(`${origin}/api/${role === "creator" ? "auth/me/" : "business/auth/me/"}`)).json();
+    const terms = session.legal_state.documents.terms;
+    const endpoint = `${origin}/api/account/legal-acceptances/`;
+    const headers = { "X-CSRFToken": session.csrf_token };
+    const target = new URL(page.url()).pathname + new URL(page.url()).search;
+    const pending = await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: false } } } });
+    expect(pending.ok()).toBeTruthy();
+    try {
+      const submitted: unknown[] = [];
+      page.on("request", request => { if (request.url() === endpoint && request.method() === "POST") submitted.push(request.postDataJSON()); });
+      await expect(page.getByRole("heading", { name: "가입 확인 마무리" })).toBeVisible({ timeout: 35000 });
+      expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(target);
+      await expect(page.locator(".chat-panel")).toHaveCount(0);
+      await expect(page.locator(".legal-required-form").getByRole("checkbox")).not.toBeChecked();
+      expect(submitted).toEqual([]);
+      await page.screenshot({ path: info.outputPath(`${role}-inline-consent.png`), fullPage: true });
+      await page.reload();
+      await expect(page).toHaveURL(/\/signup\/complete\?/);
+      expect(new URL(page.url()).searchParams.get("next")).toBe(target);
+      const form = page.locator(".legal-required-form");
+      await expect(form.getByRole("checkbox")).toHaveCount(1);
+      await expect(form.getByRole("checkbox")).not.toBeChecked();
+      await form.getByRole("button", { name: "확인하고 계속하기" }).click();
+      expect(submitted).toEqual([]);
+      await form.getByRole("checkbox").check();
+      await form.getByRole("button", { name: "확인하고 계속하기" }).click();
+      await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
+      expect(submitted).toEqual([{ documents: { terms: { ...terms, accepted: true } } }]);
+      expect((await (await page.request.get(endpoint)).json()).required).toEqual([]);
+    } finally {
+      await page.request.post(endpoint, { headers, data: { documents: { terms: { ...terms, accepted: true } } } });
+    }
+  });
+}
