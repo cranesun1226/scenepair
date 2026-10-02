@@ -79,6 +79,8 @@ class SignupGateMiddleware(MiddlewareMixin):
             return None
         elif side == "business" and PAYMENT_RECOVERY.fullmatch(request.path):
             # 기존 결제 결과 확인·복구·환불은 동의를 새로 요구해 지연하지 않는다.
+            # URL 예외는 승인 권한이 아니다. confirm_order가 구매 문서 증거를
+            # 검사하며 구형 승인 시도·결제 기록은 제공자 GET으로만 복구한다.
             # 소유권·과금 서비스 검증은 해당 엔드포인트에서 계속 적용한다.
             return None
         elif request.path in {"/api/auth/youtube/start/", "/api/auth/youtube/callback/"} and request.headers.get("Accept") != "application/json":

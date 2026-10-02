@@ -10,10 +10,11 @@ from django.contrib.auth import get_user_model
 from django.db import close_old_connections
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 
+from billing.errors import BillingError
 from billing.models import CreditEntry, PaymentOrder
-from billing.services import create_order
+from billing.services import apply_payment, confirm_order, create_order
 from billing.tests import SETTINGS, payment, setup_account
-from compliance.models import LegalAcceptance
+from compliance.models import LegalAcceptance, LegalDocumentRevision
 from compliance.services import legal_state, save_acceptances
 from compliance.test_factories import legal_payload, member, purchase_payload
 from creators.models import CreatorProfile
@@ -217,6 +218,129 @@ class SignupPaymentRecoveryTests(TestCase):
         self.order = create_order(self.business, {"quantity": 2, "client_key": str(uuid.uuid4()), "purchase": purchase_payload()})
         save_acceptances(self.user, {"terms": {**legal_payload()["terms"], "accepted": False}})
         self.endpoint = f"/api/business/credits/orders/{self.order.pk}/"
+
+    def legacy_order(self, **extra):
+        return PaymentOrder.objects.create(wallet=self.wallet, client_key=uuid.uuid4(), quantity=1, amount=1000, **extra)
+
+    def test_legacy_created_without_any_consent_cannot_initiate_approval(self):
+        LegalAcceptance.objects.filter(user=self.user).delete()
+        order = self.legacy_order()
+        with patch("billing.toss.confirm") as confirm, patch("billing.toss.lookup") as lookup:
+            response = post(self.client, f"/api/business/credits/orders/{order.pk}/confirm/",
+                {"payment_key": payment(order)["paymentKey"], "amount": order.amount})
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()["error"], "PURCHASE_CONFIRMATION_REQUIRED")
+            # 같은 경계는 middleware를 거치지 않는 서비스 호출에도 적용한다.
+            with self.assertRaises(BillingError) as caught:
+                confirm_order(self.business, order.pk, payment(order)["paymentKey"], order.amount)
+            self.assertEqual(caught.exception.code, "PURCHASE_CONFIRMATION_REQUIRED")
+            confirm.assert_not_called()
+            lookup.assert_not_called()
+        order.refresh_from_db()
+        self.assertEqual(order.status, "CREATED")
+        self.assertFalse(order.payment_key_hash or order.payment_key_encrypted or order.paid_at)
+        self.assertFalse(CreditEntry.objects.exists())
+        self.assertFalse(LegalAcceptance.objects.filter(user=self.user).exists())
+
+    def test_completed_signup_does_not_backfill_legacy_purchase_evidence(self):
+        member(self.user)
+        order = self.legacy_order()
+        with patch("billing.toss.confirm") as confirm:
+            response = post(self.client, f"/api/business/credits/orders/{order.pk}/confirm/",
+                {"payment_key": payment(order)["paymentKey"], "amount": order.amount})
+            self.assertEqual(response.status_code, 403)
+            confirm.assert_not_called()
+        order.refresh_from_db()
+        self.assertFalse(order.purchase_version or order.purchase_hash or order.terms_version or order.terms_hash)
+        self.assertFalse(CreditEntry.objects.exists())
+
+    def test_partial_unknown_or_mismatched_document_evidence_cannot_approve(self):
+        fields = ("purchase_version", "purchase_hash", "terms_version", "terms_hash")
+        original = {field: getattr(self.order, field) for field in fields}
+        broken = [{field: ""} for field in fields] + [{field: "unknown"} for field in fields]
+        with patch("billing.toss.confirm") as confirm, patch("billing.toss.lookup") as lookup:
+            for change in broken:
+                with self.subTest(change=change):
+                    PaymentOrder.objects.filter(pk=self.order.pk).update(**{**original, **change})
+                    response = post(self.client, self.endpoint + "confirm/",
+                        {"payment_key": payment(self.order)["paymentKey"], "amount": self.order.amount})
+                    self.assertEqual(response.status_code, 403)
+            confirm.assert_not_called()
+            lookup.assert_not_called()
+        self.assertFalse(CreditEntry.objects.exists())
+
+    def test_archived_document_snapshot_finishes_existing_checkout(self):
+        from compliance.content import DOCUMENTS
+        changes = {}
+        for document in ("purchase", "terms"):
+            version, content_hash = "synthetic-prior", "a" * 64
+            LegalDocumentRevision.objects.create(document=document, version=version, content_hash=content_hash, content=DOCUMENTS[document])
+            changes[document + "_version"], changes[document + "_hash"] = version, content_hash
+        PaymentOrder.objects.filter(pk=self.order.pk).update(**changes)
+        with patch("billing.toss.confirm", return_value=payment(self.order)) as confirm:
+            response = post(self.client, self.endpoint + "confirm/",
+                {"payment_key": payment(self.order)["paymentKey"], "amount": self.order.amount})
+            self.assertEqual(response.json()["order"]["status"], "PAID")
+            confirm.assert_called_once()
+
+    def test_legacy_prior_attempt_only_looks_up_and_credits_real_approval_once(self):
+        from billing import toss
+        order = self.legacy_order(status="CONFIRMING")
+        key = payment(order)["paymentKey"]
+        order.payment_key_hash, order.payment_key_encrypted = toss.key_hash(key), toss.encrypt(key)
+        order.save()
+        endpoint = f"/api/business/credits/orders/{order.pk}/confirm/"
+        pending = {**payment(order), "status": "IN_PROGRESS"}
+        with patch("billing.toss.confirm") as confirm, patch("billing.toss.lookup", side_effect=[pending, payment(order)]) as lookup:
+            first = post(self.client, endpoint, {"payment_key": key, "amount": order.amount})
+            self.assertEqual(first.json()["order"]["status"], "CONFIRMING")
+            self.assertFalse(CreditEntry.objects.exists())
+            for _ in range(2):
+                self.assertEqual(post(self.client, endpoint, {"payment_key": key, "amount": order.amount}).json()["order"]["status"], "PAID")
+            confirm.assert_not_called()
+            self.assertEqual(lookup.call_count, 2)
+        self.assertEqual(CreditEntry.objects.filter(order=order, kind="TOPUP").count(), 1)
+        order.refresh_from_db()
+        self.assertFalse(order.purchase_version or order.purchase_hash or order.terms_version or order.terms_hash)
+
+    def test_legacy_real_approval_without_local_attempt_recovers_and_refunds(self):
+        order = self.legacy_order()
+        endpoint = f"/api/business/credits/orders/{order.pk}/"
+        with patch("billing.toss.confirm") as confirm, patch("billing.toss.lookup", return_value=payment(order)):
+            self.assertEqual(post(self.client, endpoint + "recover/", {}).json()["order"]["status"], "PAID")
+            self.assertEqual(post(self.client, endpoint + "confirm/", {"payment_key": payment(order)["paymentKey"], "amount": order.amount}).status_code, 200)
+            with patch("billing.toss.cancel", return_value=payment(order, canceled=1000)):
+                response = post(self.client, endpoint + "refunds/", {"quantity": 1, "client_key": str(uuid.uuid4())})
+                self.assertEqual(response.json()["refund"]["status"], "DONE")
+            confirm.assert_not_called()
+        self.assertEqual(CreditEntry.objects.filter(order=order, kind="TOPUP").count(), 1)
+
+    def test_legacy_lookup_failure_never_falls_back_to_new_approval(self):
+        from billing import toss
+        order = self.legacy_order(status="CONFIRMING")
+        key = payment(order)["paymentKey"]
+        order.payment_key_hash, order.payment_key_encrypted = toss.key_hash(key), toss.encrypt(key)
+        order.save()
+        with patch("billing.toss.confirm") as confirm, patch("billing.toss.lookup", side_effect=toss.ProviderFailure("PROVIDER_TIMEOUT", True)) as lookup:
+            result = confirm_order(self.business, order.pk, key, order.amount)
+            self.assertEqual(result.status, "CONFIRMING")
+            self.assertEqual(result.error_code, "PROVIDER_TIMEOUT")
+            confirm.assert_not_called()
+            lookup.assert_called_once()
+        self.assertFalse(CreditEntry.objects.exists())
+        order.refresh_from_db()
+        self.assertEqual(order.payment_key_hash, toss.key_hash(key))
+        self.assertFalse(order.purchase_version or order.purchase_hash or order.terms_version or order.terms_hash)
+
+    def test_legacy_paid_order_confirm_remains_idempotent(self):
+        order = self.legacy_order()
+        apply_payment(order.pk, payment(order))
+        with patch("billing.toss.confirm") as confirm, patch("billing.toss.lookup") as lookup:
+            result = confirm_order(self.business, order.pk, payment(order)["paymentKey"], order.amount)
+            self.assertEqual(result.status, "PAID")
+            confirm.assert_not_called()
+            lookup.assert_not_called()
+        self.assertEqual(CreditEntry.objects.filter(order=order, kind="TOPUP").count(), 1)
 
     def test_recovery_does_not_create_order_or_supply_and_preserves_owner_checks(self):
         stranger = get_user_model().objects.create_user(username="synthetic-stranger")

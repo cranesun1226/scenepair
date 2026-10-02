@@ -31,13 +31,28 @@
 - 이메일 가입/로그인/이메일 확인·재발송/동일 브라우저 재개/비밀번호 복구·변경 및 카카오 로그인 콜백: 복구 가능한 인증 경로 유지. 인증 성공 목적지는 실제 회원 동의 상태로 결정한다.
 - 카카오 해제 웹훅과 Toss 결제 웹훅: 기존 provider 검증 유지. 다른 웹훅 전체를 포괄 허용하지 않는다.
 - 공개 정책·버전 문서·health: 기존 공개 범위 유지. 운영 센터 MFA 경로도 회원 콘솔 gate와 분리한다.
-- 기존 주문 `GET status`, `POST confirm/recover/refunds`: 소유자에게 이미 생성된 주문의 상태 조회·기존 체크아웃 마무리·환불만 허용한다. 주문 생성/quote 생성/이용권 공급은 차단한다. confirm은 기존 구매 확인 증거가 있는 주문의 금액·키·소유권 검증과 원장 중복 방지를 유지한다. recover는 provider 상태를 조회하며 refund는 기존 PAID 주문의 미사용 크레딧과 원결제 금액 한도만 처리한다. 타인·알 수 없는 주문은 404이며 provider를 호출하지 않는다.
+- 기존 주문 `GET status`, `POST confirm/recover/refunds`: 소유자에게 상태 조회·증거가 있는 기존 체크아웃 마무리·실제 승인 복구·환불만 허용한다. URL 예외 자체가 새 승인 권한을 주지 않는다. 주문 생성/quote 생성/이용권 공급은 차단한다. 금액·키·소유권 검증과 원장 중복 방지를 유지하며, 타인·알 수 없는 주문은 404이고 provider를 호출하지 않는다.
+
+`billing.services.confirm_order`는 잠근 주문에서 다음 기준을 적용한다. 가입 동의를 완료한 사용자에게도 동일하며, 현재 회원 동의로 과거 구매 증거를 대신하지 않는다.
+
+| 저장된 주문 증거 | confirm 처리와 상태 전이 |
+| --- | --- |
+| 이미 TOPUP 원장이 있음 | 원장을 추가하거나 provider 승인·조회를 호출하지 않고 기존 상태 반환. |
+| `purchase_version/hash`와 `terms_version/hash` 네 값이 모두 있고, 각 쌍이 현재 공개 문서 또는 `LegalDocumentRevision` 보존본의 버전·지문과 정확히 일치 | 당시 실제 확인한 체크아웃을 마무리할 수 있다. CONFIRMING 기록 후 provider POST 승인, 검증된 DONE 응답만 PAID·TOPUP으로 처리한다. 현재 회원 동의가 누락·철회되거나 문서가 새 버전으로 바뀌어도 보존된 기존 구매 확인은 인정한다. |
+| 구매 문서 증거가 누락·불일치하지만 저장된 결제 키 hash/암호문, `paid_at`, PAID/CANCELED 상태 중 하나가 있음 | 새 키를 저장하거나 provider POST 승인을 시작하지 않는다. GET 조회로만 실제 승인을 복구한다. IN_PROGRESS/조회 실패는 적립하지 않으며, 검증된 DONE만 PAID·TOPUP으로 한 번 처리한다. 로컬 키·상태 자체를 실제 승인 증명으로 간주하지 않는다. |
+| 구매 문서 증거와 이전 승인 시도·결제 기록이 모두 없음 (구형 CREATED 포함) | 403 `PURCHASE_CONFIRMATION_REQUIRED`. 주문·키·원장·동의를 변경하지 않고 provider를 호출하지 않는다. 가입 및 실제 구매 확인 후 새 요청 키로 새 주문을 만들어 진행한다. |
+
+`recover`는 구매 증거가 없는 구형 주문도 GET으로 provider 상태를 검증한다. 브라우저 승인 응답과 로컬 키 기록이 모두 유실되어도 이미 이루어진 실제 승인을 복구할 수 있으며, 조회가 신규 승인을 시작하지 않는다. `refund`는 기존 PAID 주문의 미사용 크레딧과 원결제 금액 한도만 처리한다. 구형 주문에 동의·문서 증거를 자동 추가하지 않는다.
 
 `next`는 상대 경로 `/`, `/connect`, `/payments/return`만 허용하고, 외부 주소·프로토콜 상대 주소·역슬래시·개행·가입 및 인증 경로를 거부한다. notice/fragment는 보존하지 않는다. 재로그인·중단·소비된 콜백 재방문에서도 동의는 생성하지 않는다. 사용자용 별도 초대 가입 API는 현재 없으며, 기업 초대/인계로 진입하더라도 같은 로그인/가입/역할 gate를 거친다. 운영자 MFA 등록 초대는 별도 운영 인증 절차다.
 
 ## 검증과 통합
 
 집중 회귀는 `accounts.test_signup_gate`, `accounts.tests.AccountTests`, `matching.tests_business_auth`, `compliance.test_boundaries`, `compliance.tests.ComplianceTests`로 수행한다. 신규/기존 소셜 가입, 이메일 가입/확인/재개/로그인, 누락/철회/버전/지문, 역할·CSRF·직접 API, 두 탭 동시 제출, 기존 주문 복구와 신규 거래 차단을 포함한다. 외부 provider는 합성 응답만 사용한다.
+
+독립 리뷰의 구형 CREATED/회원 동의 0/구매·약관 증거 0 재현을 차단 회귀로 추가했다. 완료된 가입에서도 구형 구매 증거를 backfill하지 않는지, 네 필드 각각의 누락·불일치, 보존본 체크아웃, 구형 승인 시도의 GET 전용 복구, 로컬 시도 기록 없는 실제 승인 복구·환불, 기존 PAID 멱등 반환을 검사한다. 결제·환불 서비스 회귀도 함께 실행한다.
+
+결제 경계 수정의 최종 집중 검사: 위 가입 검사와 `billing.tests`, `billing.test_boundaries.BoundaryTests`, `billing.test_boundaries.ReviewRegressionTests` 137개 통과 (PostgreSQL 17, 12.952초), 변경 파일 Ruff 및 `git diff --check` 통과. 전체 `billing.test_boundaries`를 포함한 별도 실행에서는 `ScaleTests.test_ten_thousand_channels_no_candidate_cutoff_or_n_plus_one` 한 개가 1만 채널 이용권 선택 쿼리의 기본 statement timeout에 걸렸다. 해당 실패를 숨기거나 제한 시간을 변경하지 않았으며, 최종 통합 환경에서 규모 검사를 다시 확인해야 한다.
 
 프런트 `signup-routing.test.mjs`, `api-errors.test.mjs`, `proposal-routing.test.mjs`, `session-transfer.test.mjs`와 전체 단위 회귀 및 `tsc`로 확인한다. 기존 `e2e/advertiser-proposals.spec.ts`의 모달 검사는 완료 전용 경로·콘솔 미노출·누락 문서만 제출·탐색 위치 복귀 기준으로 갱신했다.
 
