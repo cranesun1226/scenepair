@@ -75,6 +75,24 @@ def admin_security(item):
         return {}
 
 
+def billing_health(item):
+    if not running(item):
+        return {}
+    try:
+        value = json.loads(run("docker", "exec", "--user", "app", item["Id"],
+                               "python", "manage.py", "billing_health_check", timeout=10))
+        keys = ("review_wallets", "review_orders", "review_refunds", "old_confirming_orders",
+                "old_pending_refunds", "old_manual_refunds", "overdue_order_checks",
+                "overdue_refund_checks", "old_webhooks")
+        if value.get("policy") != "billing-health-v1" or not all(
+                type(value.get(key)) is int and value[key] >= 0 for key in keys):
+            return {}
+        # 식별자·오류 원문 등 알 수 없는 출력은 heartbeat에 전달하지 않는다.
+        return {"policy": "billing-health-v1", **{key: value[key] for key in keys}}
+    except (subprocess.SubprocessError, ValueError, AttributeError):
+        return {}
+
+
 def s3_client(region):
     return boto3.client("s3", region_name=region,
                         config=Config(connect_timeout=5, read_timeout=60,
@@ -230,6 +248,7 @@ def heartbeat(config, client):
     put_json(client, config["bucket"], "status/host.json", {
         "at": int(time.time()), "services": checks, "worker_progress": progress,
         "admin_security": admin_security(service(apps, "django")),
+        "billing_health": billing_health(service(apps, "django")),
         "memory_available_pct": round(int(memory["MemAvailable"].split()[0]) * 100 /
                                       int(memory["MemTotal"].split()[0]), 1),
         "disk_free_pct": round(disk.free * 100 / disk.total, 1),
