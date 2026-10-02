@@ -210,6 +210,10 @@ class MonitorTests(unittest.TestCase):
         services = dict.fromkeys(("caddy", "postgres", "redis", "django", "next", "gateway",
                                   "youtube-worker", "matching-worker"), True)
         return {"at": now, "services": services, "memory_available_pct": 60, "disk_free_pct": 70,
+                "billing_health": {"policy": "billing-health-v1", **dict.fromkeys((
+                    "review_wallets", "review_orders", "review_refunds", "old_confirming_orders",
+                    "old_pending_refunds", "old_manual_refunds", "overdue_order_checks",
+                    "overdue_refund_checks", "old_webhooks"), 0)},
                 "admin_security": {"active_staff": 2, "mfa_ready": 2, "emergency_ready": 1, "alerts_configured": True, "failed_alerts": 0, "overdue_alerts": 0},
                 "worker_progress": {name: {"completed_at": now, "created_at": now - 3600}
                                     for name in ("youtube-worker", "matching-worker")}}
@@ -398,6 +402,69 @@ class AdminSecurityMonitorTests(unittest.TestCase):
         self.assertIn("admin_security_setup_incomplete", result)
         self.assertIn("admin_security_alerts_unconfigured", result)
         self.assertIn("admin_security_alert_delivery_failed", result)
+
+
+class BillingMonitorTests(unittest.TestCase):
+    healthy = MonitorTests.healthy
+
+    def test_running_probe_is_bounded_and_strips_unknown_fields(self):
+        item = {"Id": "synthetic-app", "State": {"Running": True}}
+        expected = self.healthy(10000)["billing_health"]
+        with patch("host.run", return_value=json.dumps({**expected, "secret": "never-upload"}).encode()) as run:
+            self.assertEqual(host.billing_health(item), expected)
+        self.assertEqual(run.call_args.args[-1], "billing_health_check")
+        self.assertEqual(run.call_args.kwargs["timeout"], 10)
+
+    def test_invalid_missing_failed_and_stopped_probes_remain_unknown(self):
+        item = {"Id": "synthetic-app", "State": {"Running": True}}
+        good = self.healthy(10000)["billing_health"]
+        for value in (None, [], {}, {**good, "policy": "unknown"},
+                      {**good, "review_wallets": True}, {**good, "review_orders": -1},
+                      {**good, "old_pending_refunds": "1"}):
+            with self.subTest(value=value), patch("host.run", return_value=json.dumps(value).encode()):
+                self.assertEqual(host.billing_health(item), {})
+            self.assertEqual(monitor.billing_issues(value), ["billing_status_missing"])
+        with patch("host.run", side_effect=subprocess.TimeoutExpired("synthetic", 10)):
+            self.assertEqual(host.billing_health(item), {})
+        with patch("host.run") as run:
+            self.assertEqual(host.billing_health({"State": {"Running": False}}), {})
+            run.assert_not_called()
+
+    def test_each_financial_problem_has_a_fixed_alert_without_record_details(self):
+        expected = {
+            "review_wallets": "billing_review_required", "review_orders": "billing_review_required",
+            "review_refunds": "billing_review_required",
+            "old_confirming_orders": "billing_confirmation_delayed",
+            "old_pending_refunds": "billing_refund_delayed",
+            "old_manual_refunds": "billing_manual_refund_delayed",
+            "overdue_order_checks": "billing_reconciliation_delayed",
+            "overdue_refund_checks": "billing_reconciliation_delayed",
+            "old_webhooks": "billing_webhook_delayed",
+        }
+        for key, code in expected.items():
+            state = self.healthy(10000)
+            state["billing_health"][key] = 1
+            with self.subTest(key=key):
+                self.assertEqual(monitor.issues(state, {"at": 10000, "restored_at": 10000},
+                                               [True] * 4, 10000), [code])
+
+    def test_existing_topic_debounces_financial_alert_and_notifies_recovery(self):
+        s3, sns = MagicMock(), MagicMock()
+        delayed = self.healthy(10000)
+        delayed["billing_health"]["old_pending_refunds"] = 1
+        previous = {}
+        with patch.dict(os.environ, {"BACKUP_BUCKET": "test", "ALERT_TOPIC": "existing-topic"}), \
+                patch("monitor.boto3.client", side_effect=lambda name, **kwargs: s3 if name == "s3" else sns), \
+                patch("monitor.probe", return_value=True), patch("monitor.time.time", return_value=10000):
+            for state in (delayed, delayed, self.healthy(10000)):
+                with patch("monitor.read_json", side_effect=[state, {"at": 10000, "restored_at": 10000}, previous]):
+                    monitor.handler({}, None)
+                previous = json.loads(s3.put_object.call_args.kwargs["Body"])
+        self.assertEqual(sns.publish.call_count, 2)
+        messages = [call.kwargs for call in sns.publish.call_args_list]
+        self.assertEqual(messages[0]["TopicArn"], "existing-topic")
+        self.assertEqual(json.loads(messages[0]["Message"])["issues"], ["billing_refund_delayed"])
+        self.assertEqual(json.loads(messages[1]["Message"])["issues"], [])
 
 
 class RestoreReadinessTests(unittest.TestCase):
