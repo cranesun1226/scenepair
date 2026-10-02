@@ -58,6 +58,7 @@ const SettingsGroups = dynamic(() => import("./settings-groups").then(m => m.Set
 
 export function CreatorApp({ notice, connecting = false, initialSession, initialTab, initialChannelTab, mainHomeUrl }: { notice?: string; connecting?: boolean; initialSession?: Session; initialTab?: string; initialChannelTab?: string; mainHomeUrl: string }) {
   const [session, setSession] = useState<Session | undefined>(initialSession);
+  const [signupRequired, setSignupRequired] = useState(false);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
   const selectedRef = useRef(selected); selectedRef.current = selected;
@@ -264,8 +265,11 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
   useEffect(() => {
     const verify = (event: Event) => {
       const reason = (event as CustomEvent).detail;
+      // 이전 initialSession이나 늦은 재조회가 거절된 콘솔을 다시 표시하지 못한다.
+      // 동의 폼 자체의 취소 가능한 세션 조회가 실제 필수 문서와 재시도 UI를 준비한다.
+      if (reason === "SIGNUP_REQUIRED") { setSignupRequired(true); return; }
       if (["LOGIN_REQUIRED", "SESSION_CHANGED"].includes(reason)) { setSession(undefined); setChannels([]); setReady(false); }
-      if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SIGNUP_REQUIRED", "SESSION_CHANGED"].includes(reason)) void api<Session>("auth/me/").then(me => { setSession(me); setReady(true); setChannelRetry(v => v + 1); }).catch(e => { setError(message(e.message)); setReady(true); });
+      if (["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "SESSION_CHANGED"].includes(reason)) void api<Session>("auth/me/").then(me => { setSession(me); setReady(true); setChannelRetry(v => v + 1); }).catch(e => { setError(message(e.message)); setReady(true); });
     };
     window.addEventListener("porturun:access-reset", verify);
     return () => window.removeEventListener("porturun:access-reset", verify);
@@ -353,7 +357,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
     afterFormSaved(() => setTab("market"));
   }
 
-  if (needsSignupCompletion(session)) return <SignupCompletion role="creator" initialSession={session} next={typeof window === "undefined" ? "/" : window.location.pathname + window.location.search} />;
+  if (signupRequired || needsSignupCompletion(session)) return <SignupCompletion role="creator" initialSession={signupRequired && session ? { ...session, legal_state: undefined } : session} next={typeof window === "undefined" ? "/" : window.location.pathname + window.location.search} />;
   if (!session) return <><PostHogSync analyticsId={null} surface="influencer" role={null} /><SessionLoading error={ready ? error : undefined} label="로그인 상태를 확인하고 있습니다…" /></>;
   const gated = needsCreatorVerification(session);
   const showOnboarding = needsMatchingOnboarding(session, { ready: ready && channelsReady, connecting });

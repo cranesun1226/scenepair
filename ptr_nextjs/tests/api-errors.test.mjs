@@ -121,7 +121,7 @@ test("열린 콘솔의 미동의 응답은 보호 상태를 초기화하고 진�
   assert.deepEqual(redirects, []);
   for (const file of ["creator-app.tsx", "business-app.tsx"]) {
     const source = readFileSync(join(root, "src/components", file), "utf8");
-    assert.match(source, /"SIGNUP_REQUIRED", "SESSION_CHANGED"/);
+    assert.match(source, /"SIGNUP_REQUIRED"/);
     assert.match(source, /needsSignupCompletion\(session\).*SignupCompletion/);
   }
 });
