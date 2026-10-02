@@ -128,7 +128,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
     const controller = new AbortController();
     async function initialize() {
       try {
-        const me = (channelRetry === 0 ? initialSession : session) || await api<Session>("auth/me/", undefined, undefined, controller.signal);
+        const me = session || initialSession || await api<Session>("auth/me/", undefined, undefined, controller.signal);
         if (controller.signal.aborted) return;
         if (!initialSession) setSession(me);
         setReady(true); setChannelError("");
@@ -150,7 +150,7 @@ export function CreatorApp({ notice, connecting = false, initialSession, initial
     }
     void initialize();
     return () => controller.abort();
-  }, [connecting, initialSession, channelRetry]);
+  }, [connecting, initialSession, channelRetry, session?.csrf_token]);
 
   // 브라우저 뒤로·앞으로 이동으로 복원된 선호를 UI에도 반영한다.
   useEffect(() => {
