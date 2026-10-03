@@ -1,0 +1,30 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div style="max-width:960px">
+  <p><strong>{{ rows|length }}개 기업 행을 영구 삭제합니다.</strong> 공개 목록과 기업 상세에서 제거됩니다.</p>
+  <p>기업의 원래 UUID, 삭제 당시 기업·근거 내용, 공식 자료 후보·검수 기록과 운영 이력은 읽기 전용 감사 기록으로 보존합니다. 감사 기록까지 지우는 작업은 아닙니다.</p>
+  <p><strong>앱 내 되돌리기 기능은 없습니다.</strong> 백업은 별도 DB로 복원해야 하며 개별 기업 복원이나 이전 공개 상태를 보장하지 않습니다. 운영 DB 전체 복구는 백업 이후 데이터를 잃을 수 있습니다.</p>
+  <p>확인 이후 로고·가입 연결·관계·내용이 달라지면 전체 요청을 거부합니다. 현재 확인과 로그인은 5분 안에 유효해야 합니다.</p>
+  <ol style="padding-left:24px">
+  {% for row in rows %}
+    <li style="padding:12px 0;overflow-wrap:anywhere">
+      <strong>{{ row.company.name }}</strong> · {{ row.company.status }}<br>
+      기업 UUID: {{ row.company.id }}<br>
+      공식 사이트: {{ row.company.website }}<br>
+      후보: {{ row.candidate.id }} · revision {{ row.candidate.revision }}<br>
+      보존: 근거 {{ row.evidence|length }}개 · 운영 이력 {{ row.operation_logs|length }}개 · 검수 {{ row.candidate.review_ids|length }}개
+    </li>
+  {% endfor %}
+  </ol>
+  <form method="post" action="{{ confirmation_url }}">
+    {% csrf_token %}
+    <input type="hidden" name="removal_token" value="{{ token }}">
+    <input type="hidden" name="select_across" value="0">
+    {% for row in rows %}<input type="hidden" name="_selected_action" value="{{ row.company.id }}">{% endfor %}
+    <p><label for="removal-reason">삭제 사유 (필수)</label><br><textarea id="removal-reason" name="reason" rows="3" maxlength="1000" required style="width:100%;max-width:32rem;box-sizing:border-box"></textarea></p>
+    <p><label><input type="checkbox" name="preserve_history" value="yes" required> 위 정확한 대상 목록, 감사 보존과 복구 한계를 확인했습니다.</label></p>
+    <p><label for="removal-confirmation">확인 문구 ‘영구 삭제’를 입력해 주세요.</label><br><input id="removal-confirmation" name="confirmation" required autocomplete="off" maxlength="10" style="min-height:40px;box-sizing:border-box"></p>
+    <p><button type="submit" class="button" style="min-height:44px;padding:10px 16px;background:var(--delete-button-bg);color:white;border:0;border-radius:4px">확인한 기업 영구 삭제</button> <a href="{{ cancel_url }}" style="display:inline-block;padding:12px">취소</a></p>
+  </form>
+</div>
+{% endblock %}

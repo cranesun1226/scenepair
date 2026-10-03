@@ -1381,6 +1381,35 @@ class OperatorAlert(models.Model):
         )]
 
 
+class CompanyDirectoryDeletion(models.Model):
+    """기업 행 삭제 후에도 원래 식별자·근거·감사 연결을 보존한다."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    original_company_id = models.UUIDField(unique=True, editable=False)
+    name = models.CharField(max_length=120, editable=False)
+    snapshot = models.JSONField(editable=False)
+    digest = models.CharField(max_length=64, editable=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    reason = models.TextField(max_length=1000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("기업 삭제 당시 기록은 수정할 수 없습니다.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("기업 삭제 기록은 감사 연결과 함께 보존합니다.")
+
+    def __str__(self):
+        return f"{self.name} · {self.original_company_id}"
+
+    class Meta:
+        verbose_name = "기업 삭제 기록"
+        verbose_name_plural = "기업 삭제 기록"
+        default_permissions = ("view",)
+
+
 class OperationLog(models.Model):
     offer = models.ForeignKey(
         MatchOffer, null=True, blank=True, on_delete=models.PROTECT, related_name="operation_logs"
@@ -1392,6 +1421,10 @@ class OperationLog(models.Model):
         blank=True,
         on_delete=models.PROTECT,
         related_name="operation_logs",
+    )
+    deleted_directory = models.ForeignKey(
+        CompanyDirectoryDeletion, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="operation_logs", editable=False,
     )
     reason = models.TextField("작업 사유", blank=True, default="", db_default="")
     business = models.ForeignKey(

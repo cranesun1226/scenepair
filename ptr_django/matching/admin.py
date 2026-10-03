@@ -1743,7 +1743,7 @@ class LogAdmin(ReadOnlyAdmin):
 
     @admin.display(description="미가입 기업")
     def directory_entry_link(self, obj):
-        return admin_change_link(obj.directory_entry)
+        return admin_change_link(obj.directory_entry or obj.deleted_directory)
 
     @admin.display(description="운영자")
     def actor_link(self, obj):

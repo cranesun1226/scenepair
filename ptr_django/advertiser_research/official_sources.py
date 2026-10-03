@@ -227,7 +227,10 @@ def lock_candidate(candidate_id):
     company_id = OfficialSourceCandidate.objects.filter(pk=candidate_id).values_list("company_id", flat=True).first()
     if company_id:
         CompanyDirectoryEntry.objects.select_for_update().get(pk=company_id)
-    return OfficialSourceCandidate.objects.select_for_update().get(pk=candidate_id)
+    candidate = OfficialSourceCandidate.objects.select_for_update().get(pk=candidate_id)
+    if candidate.deleted_company_id:
+        raise ValidationError("삭제 기록에 보존된 후보는 변경하거나 다시 등록할 수 없습니다.")
+    return candidate
 
 
 def demote(entry, reason, actor=None):
@@ -263,6 +266,8 @@ def save_candidate(actor, payload, *, expected_revision, upload=None, reason="�
     candidate, created = OfficialSourceCandidate.objects.select_for_update().get_or_create(
         pk=payload["candidate_id"], defaults={"brand": payload["brand"], "payload": payload},
     )
+    if candidate.deleted_company_id:
+        raise ValidationError("삭제 기록에 보존된 후보는 다시 접수할 수 없습니다.")
     if candidate.revision != expected_revision:
         raise ValidationError("다른 검수 내용이 저장되었습니다. 후보를 새로 열어 주세요.")
     logo = normalize_logo(upload) if upload else candidate.logo

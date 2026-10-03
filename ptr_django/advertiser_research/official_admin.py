@@ -66,6 +66,8 @@ class OfficialCandidateAdmin(ProtectedAdmin):
         return fields
 
     def readiness(self, obj):
+        if obj.deleted_company_id:
+            return "삭제 기록에 보존 · 재등록 금지"
         if not obj.payload:
             return "독립 공식 자료를 입력해 주세요."
         holds = hold_reasons(obj.payload, logo=obj.logo) + duplicate_holds(obj.payload, obj.pk)
@@ -74,7 +76,7 @@ class OfficialCandidateAdmin(ProtectedAdmin):
         return ", ".join(holds) or "보류 항목 없음 · 운영 검수 필요"
 
     def company_link(self, obj):
-        return admin_change_link(obj.company)
+        return admin_change_link(obj.company or obj.deleted_company)
 
     def review_link(self, obj):
         return admin_change_link(obj.approved_review)
@@ -90,7 +92,7 @@ class OfficialCandidateAdmin(ProtectedAdmin):
         return format_html('<img src="data:image/webp;base64,{}" style="max-width:180px;max-height:100px" alt="공식 자료 후보 로고">', base64.b64encode(bytes(obj.logo)).decode())
 
     def has_change_permission(self, request, obj=None):
-        return super().has_change_permission(request, obj)
+        return super().has_change_permission(request, obj) and (obj is None or not obj.deleted_company_id)
 
     def save_model(self, request, obj, form, change):
         data = form.cleaned_data
