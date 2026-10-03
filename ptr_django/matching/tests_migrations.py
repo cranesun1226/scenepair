@@ -51,6 +51,16 @@ class AdvertiserSchemaPermissionTests(IsolatedMigrationTests):
                 output = StringIO()
                 call_command("advertiser_schema", migrate_stage=stage, stdout=output)
                 self.assertEqual(json.loads(output.getvalue())["stage"], stage)
+                from django.db.migrations.recorder import MigrationRecorder
+
+                applied = MigrationRecorder(connection).applied_migrations()
+                if stage == "expansion":
+                    self.assertNotIn(("matching", "0046_required_advertiser_logos"), applied)
+                    self.assertNotIn(("matching", "0048_directory_deletion_archive"), applied)
+                    self.assertNotIn(("advertiser_research", "0005_deleted_company_archive"), applied)
+                else:
+                    self.assertIn(("matching", "0048_directory_deletion_archive"), applied)
+                    self.assertIn(("advertiser_research", "0005_deleted_company_archive"), applied)
                 contact = Permission.objects.get(
                     content_type__app_label="matching", codename="view_outreachrecord"
                 )

@@ -26,7 +26,11 @@ def verify_fixture():
     assert connection.settings_dict["NAME"].startswith("test_logo_migration_")
     db, alias, checks = connection, "default", unittest.TestCase()
     executor = MigrationExecutor(db)
-    targets = [node for node in executor.loader.graph.leaf_nodes() if node[0] != "matching"] + [("matching", "0045_logo_validation_expansion")]
+    targets = [
+        ("advertiser_research", "0004_officialsourcecandidate_officialsourcereview_and_more")
+        if node[0] == "advertiser_research" else node
+        for node in executor.loader.graph.leaf_nodes() if node[0] != "matching"
+    ] + [("matching", "0045_logo_validation_expansion")]
     executor.migrate(targets)
     old = executor.loader.project_state(targets).apps
     User = old.get_model("auth", "User")
