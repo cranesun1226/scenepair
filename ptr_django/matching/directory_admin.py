@@ -17,7 +17,7 @@ from django.utils.html import format_html, format_html_join
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_http_methods
 
-from accounts.admin_security import REASON_CODES, audit
+from accounts.admin_security import REASON_CODES, audit, require_recent_auth
 from accounts.models import AdminCredential
 from compliance.advertiser_policy import advertiser_write
 from config.admin_mixins import (
@@ -35,6 +35,7 @@ from .logos import normalize_logo
 from .models import (
     BusinessAccount,
     CompanyAdvertisingEvidence,
+    CompanyDirectoryDeletion,
     CompanyDirectoryEntry,
     CompanyDirectoryLogo,
     CompanyLogoCandidate,
@@ -171,7 +172,7 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
     list_filter = ["status", "evidence__source", ("linked_business", admin.EmptyFieldListFilter)]
     search_fields = ["name", "website"]
     ordering = ["-updated_at", "pk"]
-    actions = ["publish_entries", "hide_entries"]
+    actions = ["publish_entries", "hide_entries", "remove_logo_free_profiles"]
     readonly_fields = [
         "status_display",
         "published_at",
@@ -399,6 +400,7 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
 
     def get_urls(self):
         return [
+            path("remove-confirm/", self.admin_site.admin_view(self.removal_confirmation_view), name="matching_companydirectoryentry_remove_confirm"),
             path(
                 "<uuid:object_id>/preview/",
                 self.admin_site.admin_view(self.preview_view),
@@ -415,6 +417,61 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
                 name="matching_companydirectoryentry_operate",
             ),
         ] + super().get_urls()
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        if not request.user.has_perm("matching.delete_companydirectoryentry"):
+            actions.pop("remove_logo_free_profiles", None)
+        return actions
+
+    @admin.action(description="선택한 미가입·무로고 사실 소개 기업 삭제 확인", permissions=["change"])
+    def remove_logo_free_profiles(self, request, queryset):
+        from .directory_removal import removal_snapshot, require_removal_manager, sign_removal
+
+        require_removal_manager(request.user)
+        response = require_recent_auth(request, self.admin_site)
+        if response is not None:
+            return response
+        if request.POST.get("select_across", "0") != "0":
+            raise PermissionDenied("삭제 대상은 목록에서 개별 선택해 주세요.")
+        try:
+            snapshot = removal_snapshot(queryset.values_list("pk", flat=True))
+        except ValidationError as exc:
+            self.message_user(request, " ".join(exc.messages), messages.ERROR)
+            return None
+        return TemplateResponse(request, "admin/directory_removal.html", {
+            **self.admin_site.each_context(request), "opts": self.model._meta,
+            "title": "미가입·무로고 기업 영구 삭제 확인", "rows": snapshot,
+            "token": sign_removal(request, snapshot),
+            "confirmation_url": reverse("admin:matching_companydirectoryentry_remove_confirm"),
+            "cancel_url": reverse("admin:matching_companydirectoryentry_changelist"),
+        })
+
+    @method_decorator(require_http_methods(["POST"]))
+    @method_decorator(sensitive_post_parameters())
+    def removal_confirmation_view(self, request):
+        from .directory_removal import read_removal, remove_confirmed, require_removal_manager
+
+        require_removal_manager(request.user)
+        response = require_recent_auth(request, self.admin_site)
+        if response is not None:
+            return response
+        token = request.POST.get("removal_token", "")
+        data = read_removal(request, token)
+        if (request.POST.get("confirmation") != "영구 삭제"
+                or request.POST.get("preserve_history") != "yes"
+                or sorted(request.POST.getlist("_selected_action")) != sorted(data["ids"])
+                or request.POST.get("select_across", "0") != "0"):
+            raise PermissionDenied("확인한 정확한 대상 목록과 삭제·감사 보존 확인이 필요합니다.")
+        try:
+            with transaction.atomic():
+                archives = remove_confirmed(request, token, request.POST.get("reason", ""))
+                audit("sensitive_action", request=request, reason="policy", resource="matching.companydirectoryentry.remove_logo_free_profiles")
+        except ValidationError as exc:
+            self.message_user(request, " ".join(exc.messages), messages.ERROR)
+            return HttpResponseRedirect(reverse("admin:matching_companydirectoryentry_changelist"))
+        self.message_user(request, f"{len(archives)}개 기업을 삭제했습니다. 검수·감사 이력은 기업 삭제 기록에 보존했습니다.")
+        return HttpResponseRedirect(reverse("admin:matching_companydirectorydeletion_changelist"))
 
     @method_decorator(require_GET)
     def logo_view(self, request, object_id):
@@ -525,6 +582,22 @@ class AdvertisingEvidenceAdmin(ReadOnlyAdmin):
     @admin.display(description="기업")
     def entry_link(self, obj):
         return admin_change_link(obj.entry)
+
+
+@admin.register(CompanyDirectoryDeletion)
+class DirectoryDeletionAdmin(ReadOnlyAdmin):
+    list_display = ["name", "original_company_id", "actor", "created_at"]
+    search_fields = ["name", "original_company_id"]
+    readonly_fields = ["original_company_id", "name", "snapshot", "digest", "actor", "reason", "created_at", "candidate_link", "operations_link"]
+    fields = readonly_fields
+
+    @admin.display(description="보존된 공식 자료 후보·검수")
+    def candidate_link(self, obj):
+        return admin_change_link(getattr(obj, "official_candidate", None))
+
+    @admin.display(description="보존된 운영 이력")
+    def operations_link(self, obj):
+        return format_html('<a href="{}?deleted_directory__id__exact={}">운영 이력 {}개</a>', reverse("admin:matching_operationlog_changelist"), obj.pk, obj.operation_logs.count())
 
 
 @admin.register(CompanyDirectoryLogo)

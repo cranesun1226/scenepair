@@ -196,6 +196,10 @@ class OfficialSourceCandidate(models.Model):
         "matching.CompanyDirectoryEntry", on_delete=models.PROTECT, null=True, blank=True,
         related_name="official_source_candidate", editable=False,
     )
+    deleted_company = models.OneToOneField(
+        "matching.CompanyDirectoryDeletion", on_delete=models.PROTECT, null=True,
+        blank=True, related_name="official_candidate", editable=False,
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

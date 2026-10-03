@@ -57,12 +57,19 @@ class Command(BaseCommand):
             # legacy contract on fresh transition installs. Already contracted
             # installs join both histories without reverting either branch.
             if target == STAGES["contract"] or ("matching", STAGES["contract"]) in applied:
-                target = "0047_logo_enforcement_merge"
+                target = "0049_directory_deletion_merge"
             elif target == STAGES["transition"]:
-                target = "0046_required_advertiser_logos"
+                target = "0048_directory_deletion_archive"
             elif target == STAGES["expansion"]:
                 target = "0045_logo_validation_expansion"
             targets = [node for node in executor.loader.graph.leaf_nodes() if node[0] != "matching"]
+            if target == "0045_logo_validation_expansion" and ("advertiser_research", "0005_deleted_company_archive") not in applied:
+                # 0005 depends on the transition-only archive. Expansion must keep
+                # accepting the old-slot account/logo fixtures before enforcement.
+                targets = [
+                    ("advertiser_research", "0004_officialsourcecandidate_officialsourcereview_and_more")
+                    if node[0] == "advertiser_research" else node for node in targets
+                ]
             if ("matching", target) not in applied:
                 targets.append(("matching", target))
             if any(backwards for _, backwards in executor.migration_plan(targets)):
