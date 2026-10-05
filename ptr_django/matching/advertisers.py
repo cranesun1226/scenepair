@@ -113,7 +113,7 @@ def evidence_data(evidence):
     if evidence.source == "OTHER" and official and official.approved_review:
         payload = official.approved_review.payload
         if evidence.url == payload["campaign"]["source_url"] and evidence.candidate_id is None:
-            from advertiser_research.official_sources import campaign_label
+            from automation.official_sources import campaign_label
 
             source_label = campaign_label(payload)
     return {

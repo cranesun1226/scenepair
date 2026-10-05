@@ -15,23 +15,23 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from advertiser_research import tests as research_fixtures
-from advertiser_research.admin import BrandSuggestionAdmin
-from advertiser_research.bundles import import_bundle, read_bundle
-from advertiser_research.collection import (
+from automation import tests as research_fixtures
+from automation.admin import BrandSuggestionAdmin
+from automation.bundles import import_bundle, read_bundle
+from automation.collection import (
     claim,
     collector_readiness,
     report_capabilities,
     start_job,
 )
-from advertiser_research.models import (
+from automation.models import (
     BrandSuggestion,
     CollectionBatch,
     CollectionJob,
     VideoSnapshot,
 )
-from advertiser_research.services import review_brand
-from advertiser_research.tests import FIRST, bundle_bytes
+from automation.services import review_brand
+from automation.tests import FIRST, bundle_bytes
 from config.admin_test_utils import force_admin_login
 from matching.candidate_import import import_rows, preview_csv
 from matching.directory_services import ensure_business_advertiser, transition_entries

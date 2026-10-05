@@ -219,8 +219,12 @@ old_release=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.release.yml
 RELEASE_TAG="$old_sha" "${old_release[@]}" up -d --no-build --no-deps --wait django
 RELEASE_TAG="$old_sha" "${old_release[@]}" --profile workers create --no-build youtube-worker matching-worker
 [[ "$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-blue-django-1")" = "porturun-django:$old_sha" ]]
-expected_old_check=$(git show "$old_sha:ptr_django/advertiser_research/management/commands/advertiser_collection_check.py" | shasum -a 256 | awk '{print $1}')
-actual_old_check=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python -c 'import hashlib,pathlib; print(hashlib.sha256(pathlib.Path("advertiser_research/management/commands/advertiser_collection_check.py").read_bytes()).hexdigest())')
+old_check_path=ptr_django/automation/management/commands/advertiser_collection_check.py
+if ! git cat-file -e "$old_sha:$old_check_path" 2>/dev/null; then
+    old_check_path=ptr_django/advertiser_research/management/commands/advertiser_collection_check.py
+fi
+expected_old_check=$(git show "$old_sha:$old_check_path" | shasum -a 256 | awk '{print $1}')
+actual_old_check=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python -c 'import hashlib,pathlib,django,os; os.environ.setdefault("DJANGO_SETTINGS_MODULE","config.settings"); django.setup(); print(hashlib.sha256((pathlib.Path(__import__("django.apps", fromlist=["apps"]).apps.get_app_config("advertiser_research").path) / "management/commands/advertiser_collection_check.py").read_bytes()).hexdigest())')
 [[ "$actual_old_check" = "$expected_old_check" ]]
 echo "옛 backend 원본 지문 확인: $old_sha $actual_old_check"
 for source in accounts/views.py accounts/services.py creators/views.py creators/services.py accounts/models.py creators/models.py; do

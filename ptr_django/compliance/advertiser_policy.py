@@ -83,7 +83,7 @@ def api_derived_entry(entry):
     if any(youtube_evidence(item) for item in entry.evidence.all()):
         return True
     # 근거 행을 지운 뒤 계정을 연결해 공개하는 경로도 알려진 출처로 검사한다.
-    from advertiser_research.models import BrandSuggestion
+    from automation.models import BrandSuggestion
     from matching.models import OperationLog
 
     return (

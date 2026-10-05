@@ -3,7 +3,7 @@ from django.http import JsonResponse
 from django.urls import include, path
 
 from accounts.qa_views import local_qa_login
-from advertiser_research.collection import internal_view
+from automation.collection import internal_view
 from billing.views import webhook as toss_webhook
 from config.admin_route import ADMIN_PATH
 

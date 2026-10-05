@@ -10,9 +10,9 @@ from django.db import close_old_connections, connection, transaction
 from django.test import TransactionTestCase
 from django.utils import timezone
 
-from advertiser_research.bundles import import_bundle, read_bundle
-from advertiser_research.models import BrandSuggestion
-from advertiser_research.tests import FIRST, VIDEO_ID, bundle_bytes
+from automation.bundles import import_bundle, read_bundle
+from automation.models import BrandSuggestion
+from automation.tests import FIRST, VIDEO_ID, bundle_bytes
 from matching.candidate_import import import_rows, preview_csv
 from matching.models import AdvertisingCandidate
 

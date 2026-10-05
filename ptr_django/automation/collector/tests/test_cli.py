@@ -1,0 +1,58 @@
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from automation.collector import cli
+
+
+def test_launcher_preserves_arguments_without_forwarding_service_secrets(tmp_path):
+    executable = tmp_path / "uv"
+    executable.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "print(json.dumps({'arguments': sys.argv[1:], 'sheet': os.getenv('SHEET_NAME'), "
+        "'search_provider': os.getenv('NAVER_SEARCH_PROVIDER'), "
+        "'search_approved': os.getenv('NAVER_SEARCH_APPROVED'), "
+        "'service_keys': sorted(k for k in os.environ if k in "
+        "{'DJANGO_SECRET_KEY', 'DATABASE_URL', 'GOOGLE_CLIENT_SECRET', 'SLACK_BOT_TOKEN'})}))\n"
+    )
+    executable.chmod(0o700)
+    environment = dict(os.environ)
+    environment.update({
+        "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+        "SHEET_NAME": "검증용 시트",
+        "NAVER_SEARCH_PROVIDER": "api_hub",
+        "NAVER_SEARCH_APPROVED": "false",
+        "DJANGO_SECRET_KEY": "synthetic-django-secret",
+        "DATABASE_URL": "synthetic-database-url",
+        "GOOGLE_CLIENT_SECRET": "synthetic-oauth-secret",
+        "SLACK_BOT_TOKEN": "synthetic-slack-secret",
+    })
+    query = "protein bar $(must-not-run)"
+    result = subprocess.run(
+        [sys.executable, str(Path(cli.__file__)), "advertiser", "--query", query],
+        cwd=tmp_path, env=environment, capture_output=True, text=True, check=True,
+    )
+    observed = json.loads(result.stdout)
+    assert observed["arguments"][-2:] == ["--query", query]
+    assert "automation.collector.main" in observed["arguments"]
+    assert observed["sheet"] == "검증용 시트"
+    assert observed["search_provider"] == "api_hub"
+    assert observed["search_approved"] == "false"
+    assert observed["service_keys"] == []
+
+
+def test_setup_creates_private_config_and_preserves_existing_values(tmp_path, monkeypatch):
+    (tmp_path / ".env.example").write_text("YOUTUBE_API_KEY=example\n")
+    monkeypatch.setattr(cli, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["cli.py", "setup"])
+    monkeypatch.setattr(cli.subprocess, "run", lambda *args, **kwargs: None)
+
+    cli.main()
+    config = tmp_path / ".env"
+    assert config.stat().st_mode & 0o777 == 0o600
+    config.write_text("YOUTUBE_API_KEY=existing-value\n")
+    cli.main()
+    assert config.read_text() == "YOUTUBE_API_KEY=existing-value\n"

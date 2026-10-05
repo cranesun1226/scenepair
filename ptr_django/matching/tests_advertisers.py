@@ -160,7 +160,7 @@ class AdvertiserTests(TestCase):
         self.assertEqual(len(detail.json()["advertiser"]["evidence"]), 103)
 
     def test_list_latest_evidence_preserves_expiry_and_video_timestamp(self):
-        from advertiser_research.models import EvidenceContext
+        from automation.models import EvidenceContext
 
         candidate = AdvertisingCandidate.objects.create(
             video_id="ABCDEFGHIJK", url="https://youtu.be/ABCDEFGHIJK",

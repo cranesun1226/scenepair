@@ -212,7 +212,7 @@ class CompanyDirectoryEntry(models.Model):
         self.name = self.name.strip()
         self.dedup_key = company_dedup_key(self.name, self.website)
         if self.status == self.Status.PUBLISHED and (self._state.adding or type(self).objects.filter(pk=self.pk).exclude(status=self.Status.PUBLISHED).exists()):
-            from advertiser_research.official_sources import validate_official_publication
+            from automation.official_sources import validate_official_publication
 
             validate_official_publication(self)
         if kwargs.get("update_fields") is not None:

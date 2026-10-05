@@ -4,9 +4,9 @@ import os
 from datetime import timedelta
 from types import SimpleNamespace
 
-import config
-from research_store import utcnow
-from server_worker import Remote, capabilities, process
+from automation.collector import config
+from automation.collector.research_store import utcnow
+from automation.collector.server_worker import Remote, capabilities, process
 
 assert os.environ.get("SMOKE_PROJECT", "").startswith("porturun-smoke-")
 

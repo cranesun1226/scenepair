@@ -147,7 +147,7 @@ INSTALLED_APPS = [
     "matching.apps.MatchingConfig",
     "billing.apps.BillingConfig",
     "compliance.apps.ComplianceConfig",
-    "advertiser_research.apps.AdvertiserResearchConfig",
+    "automation.apps.AutomationConfig",
 ]
 
 MIDDLEWARE = [

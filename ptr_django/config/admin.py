@@ -61,7 +61,7 @@ class OperationsAdminSite(AdminSite):
         return f"{url}?{urlencode(params)}" if params else url
 
     def _dashboard_context(self, request):
-        from advertiser_research.models import BrandSuggestion
+        from automation.models import BrandSuggestion
         from creators.models import Channel, OAuthGrant, SyncJob
         from matching.models import (
             BusinessAccount,

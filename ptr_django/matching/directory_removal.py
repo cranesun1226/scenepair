@@ -11,9 +11,9 @@ from django.utils.crypto import constant_time_compare
 
 from accounts.admin_security import digest, recent_auth
 from accounts.models import AdminCredential
-from advertiser_research.models import OfficialSourceCandidate
-from advertiser_research.official_sources import fingerprint as source_fingerprint
-from advertiser_research.official_sources import lock_pipeline, text_only, validate_payload
+from automation.models import OfficialSourceCandidate
+from automation.official_sources import fingerprint as source_fingerprint
+from automation.official_sources import lock_pipeline, text_only, validate_payload
 from compliance.advertiser_policy import advertiser_write, api_derived_entry
 
 from .directory_services import require_directory_manager

@@ -14,10 +14,10 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import AdminCredential
-from advertiser_research.models import OfficialSourceCandidate, OfficialSourceReview
-from advertiser_research.official_sources import fingerprint as source_fingerprint
-from advertiser_research.official_sources import register_draft, save_candidate
-from advertiser_research.test_text_profiles import profile
+from automation.models import OfficialSourceCandidate, OfficialSourceReview
+from automation.official_sources import fingerprint as source_fingerprint
+from automation.official_sources import register_draft, save_candidate
+from automation.test_text_profiles import profile
 from config.admin_test_utils import force_admin_login
 
 from .directory_removal import read_removal, removal_snapshot, remove_confirmed, sign_removal

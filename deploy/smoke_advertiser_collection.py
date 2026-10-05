@@ -7,9 +7,9 @@ from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 
 from accounts.operator_roles import OPERATIONS_MANAGER
-from advertiser_research.collection import report_capabilities, start_job
-from advertiser_research.models import BrandSuggestion, CollectionBatch, CollectionJob
-from advertiser_research.services import review_brand
+from automation.collection import report_capabilities, start_job
+from automation.models import BrandSuggestion, CollectionBatch, CollectionJob
+from automation.services import review_brand
 from matching.models import AdvertisingCandidate, CompanyAdvertisingEvidence, CompanyDirectoryEntry
 
 assert os.environ.get("SMOKE_PROJECT", "").startswith("porturun-smoke-")

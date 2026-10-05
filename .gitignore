@@ -27,5 +27,8 @@ output/playwright/
 .gcloud/
 service-account.json
 application_default_credentials.json
-ptr_manage/advertiser/research-data/
-!ptr_manage/advertiser/research_terms.json
+ptr_django/automation/collector/research-data/
+!ptr_django/automation/collector/research_terms.json
+
+# Legacy local collector credentials/data remain untouched after source relocation.
+ptr_manage/

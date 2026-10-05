@@ -1,0 +1,11 @@
+.venv/
+.env
+.gcloud/
+*.json
+!research_terms.json
+__pycache__/
+*.pyc
+.pytest_cache/
+
+research-data/
+channels.txt

@@ -105,17 +105,22 @@ check-frontend: env
     {{ compose }} --profile tools run --rm --no-deps next-check pnpm test:unit
     {{ compose }} --profile tools run --rm --no-deps next-check pnpm build
 
-setup-manage:
-    python3 ptr_manage/advertiser/cli.py setup
+setup-automation:
+    python3 ptr_django/automation/collector/cli.py setup
+
+# 기존 명령 이름은 로컬 스크립트 호환을 위해 유지한다.
+setup-manage: setup-automation
 
 # --dry-run도 YouTube API를 호출한다. 옵션을 생략하면 설정한 시트에 기록한다.
 [positional-arguments]
 advertiser *args:
-    python3 ptr_manage/advertiser/cli.py advertiser "$@"
+    python3 ptr_django/automation/collector/cli.py advertiser "$@"
 
-check-manage:
+check-automation:
     {{ compose }} --profile tools build advertiser-check
     {{ compose }} --profile tools run --rm --no-deps advertiser-check
+
+check-manage: check-automation
 
 check-operations:
     python3 scripts/test-production-routing.py
@@ -128,4 +133,4 @@ check-legal:
 check-ppl-policy:
     python3 scripts/sync-ppl-policy --check
 
-check: check-legal check-ppl-policy config check-backend test-backend check-frontend check-manage check-operations
+check: check-legal check-ppl-policy config check-backend test-backend check-frontend check-automation check-operations

@@ -54,9 +54,9 @@ services:
   advertiser-collector:
     <<: *runtime
     image: porturun-advertiser:${RELEASE_TAG}
-    build: {context: ./ptr_manage/advertiser, target: runtime}
+    build: {context: ./ptr_django, dockerfile: automation/collector/Dockerfile, target: runtime}
     profiles: [research]
-    entrypoint: [python, server_worker.py]
+    entrypoint: [python, -m, automation.collector.server_worker]
     env_file:
       - path: ${ADVERTISER_COLLECTOR_ENV_FILE:-/etc/porturun/advertiser-collector.env}
         required: false
