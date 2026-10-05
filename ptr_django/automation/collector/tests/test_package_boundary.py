@@ -31,3 +31,16 @@ def test_module_help_works_outside_the_repository_without_credentials(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "--mode" in result.stdout
+
+
+def test_argument_validation_does_not_import_external_clients():
+    result = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; from automation.collector.arguments import parse_args; "
+         "assert parse_args(['--mode', 'search', '--query', 'example']).query == 'example'; "
+         "assert not any(n.split('.')[0] in "
+         "{'django', 'google', 'gspread', 'httpx', 'dotenv', 'playwright'} "
+         "for n in sys.modules)"],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
