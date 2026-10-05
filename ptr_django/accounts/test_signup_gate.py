@@ -113,6 +113,7 @@ class SignupGateTests(TestCase):
         self.assertEqual(post(wrong_role, "/api/account/legal-acceptances/", data).status_code, 401)
         self.assertEqual(wrong_role.get("/api/business/creators/").status_code, 401)
 
+    @override_settings(MATCHING_EMAIL_ENABLED=False)
     def test_policy_health_support_logout_and_existing_payment_recovery_are_reachable(self):
         for user, side, logout_path in [(self.creator, "creator", "/api/auth/logout/"), (self.business_user, "business", "/api/business/auth/logout/")]:
             browser = browser_for(user, side)
