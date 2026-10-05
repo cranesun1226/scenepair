@@ -135,7 +135,6 @@
 .advertiser-contact-filter { display: flex; align-items: center; gap: 6px; min-height: 44px; }
 .advertiser-contact-filter .consent { align-items: center; margin: 0; }
 /* 기업 정보, 확인 링크, 역제안을 한 카드에서 읽는 순서대로 배치한다. */
-.advertiser-directory-notice { margin: -10px 0 20px; max-width: 85ch; font-size: var(--text-sm); line-height: 1.65; color: var(--muted); }
 .advertiser-discovery .discovery-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; border: 0; }
 .advertiser-discovery .discovery-list > .empty-state { grid-column: 1 / -1; }
 .advertiser-discovery .discovery-row:is(.advertiser-row, .advertiser-skeleton) { grid-template-columns: minmax(0, 1fr) auto; align-items: start; align-content: start; gap: 16px 12px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--surface); }

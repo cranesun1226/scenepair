@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applicationErrors, phoneLabel, REPORT_DETAIL_LIMIT, REPORT_REASONS, companyReputationLabel, creatorReputationLabel, normalizeWaitlistPhone, reportReasonLabel, validateApplicationInput, validatePitchInput, validateProposalInput, validateReportInput, validateScheduleInput, validateTermsInput, validateWaitlistInput } from "../src/lib/safety.ts";
+import { applicationErrors, phoneLabel, REPORT_DETAIL_LIMIT, REPORT_REASONS, creatorReputationLabel, normalizeWaitlistPhone, validateApplicationInput, validateProposalInput, validateReportInput, validateScheduleInput, validateTermsInput } from "../src/lib/safety.ts";
 
 test("신고 사유 다섯 가지와 내용 길이 제한을 제공한다", () => {
   assert.deepEqual(REPORT_REASONS.map(reason => reason.value), ["SPAM", "OFF_PLATFORM", "ABUSE", "INAPPROPRIATE", "OTHER"]);
   assert.equal(REPORT_DETAIL_LIMIT, 1000);
-  assert.equal(reportReasonLabel("OFF_PLATFORM"), "외부 유도");
-  assert.equal(reportReasonLabel("UNKNOWN"), "신고");
 });
 
 test("사유 미선택과 초과 내용을 전송 전에 막는다", () => {
@@ -25,13 +23,6 @@ test("지원 보수·유형·아이디어·일정·공유 항목을 전송 전�
   assert.equal(validateApplicationInput({ ...valid, schedule: " ".repeat(301) }), "");
   assert.equal(validateApplicationInput({ ...valid, schedule: "가".repeat(301) }), "가능 일정은 300자 이하로 입력해 주세요.");
   assert.equal(validateApplicationInput({ ...valid, sharedFields: ["unknown"] }), "공유 항목을 확인해 주세요.");
-});
-
-test("역제안 채널을 지원 검증보다 먼저 확인한다", () => {
-  const valid = { channelId: "channel-1", fee: 100000, pplType: "SHORTS", idea: "아이디어", schedule: "10월", sharedFields: [] };
-  assert.equal(validatePitchInput(valid), "");
-  assert.equal(validatePitchInput({ ...valid, channelId: "" }), "역제안할 채널을 선택해 주세요.");
-  assert.equal(validatePitchInput({ ...valid, pplType: "" }), "PPL 유형을 선택해 주세요.");
 });
 
 test("직접 제안 보수·메시지를 전송 전에 검증한다", () => {
@@ -57,9 +48,7 @@ test("일정안은 최소 하나의 기한과 진행 순서를 전송 전에 검
 
 test("평판 지표를 한 줄 문구로 표시한다", () => {
   assert.equal(creatorReputationLabel({ completed_collabs: 3, active_collabs: 1 }), "완료한 협업 3건 · 진행 중 1건");
-  assert.equal(companyReputationLabel({ completed_collabs: 2, active_collabs: 0 }), "완료한 협업 2건 · 진행 중 0건");
   assert.equal(creatorReputationLabel(null), "");
-  assert.equal(companyReputationLabel(null), "");
 });
 
 test("담당자 전화번호를 국내 숫자 형식으로 통일한다", () => {
@@ -70,17 +59,6 @@ test("담당자 전화번호를 국내 숫자 형식으로 통일한다", () => 
   assert.equal(normalizeWaitlistPhone(""), "");
 });
 
-test("상담 신청 광고주 정보와 담당자 연락처를 전송 전에 검증한다", () => {
-  const valid = { name: "검증광고주", website: "https://company.co.kr", representative: "김담당", phone: "010-1234-5678", email: "manager@company.co.kr" };
-  assert.equal(validateWaitlistInput(valid), "");
-  assert.equal(validateWaitlistInput({ ...valid, name: "" }), "광고주명을 1~120자로 입력해 주세요.");
-  assert.equal(validateWaitlistInput({ ...valid, website: "not-a-url" }), "광고주 사이트 URL을 https:// 형식으로 입력해 주세요.");
-  assert.equal(validateWaitlistInput({ ...valid, representative: "  " }), "담당자 이름을 1~80자로 입력해 주세요.");
-  assert.equal(validateWaitlistInput({ ...valid, phone: "1234" }), "담당자 전화번호를 확인해 주세요.");
-  assert.equal(validateWaitlistInput({ ...valid, email: "not-an-email" }), "담당자 이메일을 확인해 주세요.");
-});
-
-
 test("보수는 브라우저가 원 단위로 정확하게 표현할 수 있는 정수만 허용한다", () => {
   for (const fee of [Number.MAX_SAFE_INTEGER + 1, 1.5, Infinity, NaN]) {
     assert.notEqual(validateApplicationInput({ fee, pplType: "PLANNED", idea: "아이디어", schedule: "협의", sharedFields: [] }), "");
@@ -88,7 +66,6 @@ test("보수는 브라우저가 원 단위로 정확하게 표현할 수 있는 
     assert.notEqual(validateProposalInput({ feeMin: 1, feeMax: fee, note: "제안" }), "");
   }
 });
-
 
 test("광고주 신청은 필수 전화번호와 유효한 사이트를 필드별로 검증한다", () => {
   const valid = { name: "광고주", representative: "담당자", website: "https://example.com", contact_phone: "010-1234-5678", registration_number: "6223301831", registered_representative: "등록상 대표자" };

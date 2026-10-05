@@ -34,8 +34,6 @@ export type CreatorChannel = BusinessCreatorDetail & { avg_views_at: string | nu
 export type DirectoryPitch = { offer_id: string; channel_id: string; status: string; status_label: string; expires_at: string };
 export type AdvertisingEvidence = { source: string; source_label: string; url: string; title: string; channel_name: string; published_on: string | null; checked_on: string };
 export type MatchingNotification = { id: number; text: string; target: string; read_at: string | null; created_at: string };
-export type NotificationPage = { notifications: MatchingNotification[]; has_more: boolean; unread_count: number };
-export type SafetyReport = { id: number; reason: string; reason_label: string; status: string; status_label: string; offer_id: string | null; advertiser_id: string | null; created_at: string };
 export type Collaboration = { available: boolean; eligible: boolean; eligible_for_pitch: boolean; registered: boolean; listed: boolean; prices: Record<string, number>; analytics_enabled: boolean; analytics_consented: boolean };
 
 export async function matchingApi<T>(path: string, csrf?: string, data?: unknown, signal?: AbortSignal): Promise<T> {

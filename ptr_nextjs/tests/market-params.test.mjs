@@ -4,8 +4,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  DISCOVER_PARAM_KEYS,
-  currentMarketParams,
+  MARKET_PARAM_KEYS,
   parseAmountParam,
   parseFlagParam,
   parseKeywordParam,
@@ -14,13 +13,11 @@ import {
   parsePplParams,
   parseRangeParams,
   readMarketParams,
-  serializeMarketParams,
   writeMarketParams,
 } from "../src/lib/market-params.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ORDERINGS = ["recent", "budget_desc"];
-
 
 test("검색어·금액·정렬·플래그·페이지를 검증하고 기본값으로 되돌린다", () => {
   assert.equal(parseKeywordParam("  브랜드 "), "브랜드");
@@ -71,16 +68,6 @@ test("기본값은 생략하고 다른 파라미터는 유지한 채 쓴다", ()
 
 test("범위 밖 키는 쓰기·비교에서 제외한다", () => {
   const url = new URL("https://console.test/?tab=market&campaign=abc&page=2");
-  writeMarketParams(url, { keyword: "", ppl: [], min: "", max: "", ordering: "recent", hideContacted: false, page: 1 }, "recent", DISCOVER_PARAM_KEYS);
+  writeMarketParams(url, { keyword: "", ppl: [], min: "", max: "", ordering: "recent", hideContacted: false, page: 1 }, "recent", MARKET_PARAM_KEYS);
   assert.equal(url.search, "?tab=market&campaign=abc");
-  assert.equal(currentMarketParams(url.searchParams, DISCOVER_PARAM_KEYS), "");
-});
-
-
-
-test("페이지 제외 직렬화로 필터 단독 변경을 판별한다", () => {
-  const base = { keyword: "", ppl: [], min: "", max: "", ordering: "recent", hideContacted: false, page: 1 };
-  assert.equal(serializeMarketParams({ ...base, page: 3 }, "recent", false), serializeMarketParams(base, "recent", false));
-  assert.notEqual(serializeMarketParams({ ...base, page: 3 }, "recent"), serializeMarketParams(base, "recent"));
-  assert.equal(currentMarketParams(new URLSearchParams("tab=market&page=3&page=3")), "page=3&page=3");
 });

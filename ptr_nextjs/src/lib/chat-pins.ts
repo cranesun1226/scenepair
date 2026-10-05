@@ -18,17 +18,3 @@ export function readPinnedThreads(storage: Pick<Storage, "getItem">): string[] {
     return [];
   }
 }
-
-/** 고정 목록을 쓴다. 실패해도 호출자에게 전파하지 않는다. */
-export function writePinnedThreads(storage: Pick<Storage, "setItem">, ids: string[]): void {
-  try {
-    storage.setItem(PINNED_THREADS_KEY, JSON.stringify(ids));
-  } catch {
-    // 저장 차단 환경은 메모리 상태로만 유지한다.
-  }
-}
-
-/** 고정 토글 순수 함수. */
-export function togglePinnedThread(ids: string[], id: string): string[] {
-  return ids.includes(id) ? ids.filter(known => known !== id) : [...ids, id];
-}

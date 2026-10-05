@@ -1,3 +1,5 @@
+import { PPL_TYPES } from "./matching-options.ts";
+
 export const REPORT_REASONS = [
   { value: "SPAM", label: "스팸·도배" },
   { value: "OFF_PLATFORM", label: "외부 유도" },
@@ -7,10 +9,6 @@ export const REPORT_REASONS = [
 ];
 
 export const REPORT_DETAIL_LIMIT = 1000;
-
-export function reportReasonLabel(value: string) {
-  return REPORT_REASONS.find(reason => reason.value === value)?.label || "신고";
-}
 
 export function validateReportInput({ reason, detail }: { reason: string; detail: string }) {
   if (!REPORT_REASONS.some(reason_ => reason_.value === reason)) return "신고 사유를 선택해 주세요.";
@@ -38,7 +36,7 @@ export function validateExactFee(fee: number, label: string) {
 }
 
 export function validatePplType(pplType: string) {
-  if (!["BRANDED", "PLANNED", "SIMPLE", "SHORTS"].includes(pplType)) return "PPL 유형을 선택해 주세요.";
+  if (!PPL_TYPES.some(type => type.value === pplType)) return "PPL 유형을 선택해 주세요.";
   return "";
 }
 
@@ -66,11 +64,6 @@ export function validateApplicationInput({ fee, pplType, idea, schedule, sharedF
   return "";
 }
 
-export function validatePitchInput({ channelId, fee, pplType, idea, schedule, sharedFields }: { channelId: string; fee: number; pplType: string; idea: string; schedule: string; sharedFields: string[] }) {
-  if (!channelId) return "역제안할 채널을 선택해 주세요.";
-  return validateApplicationInput({ fee, pplType, idea, schedule, sharedFields });
-}
-
 export const PROPOSAL_LIMITS = { note: 5000 };
 
 export function validateProposalInput({ feeMin, feeMax, note }: { feeMin: number; feeMax: number | null; note: string }) {
@@ -93,13 +86,6 @@ export function creatorReputationLabel(reputation: { completed_collabs: number; 
   return `완료한 협업 ${reputation.completed_collabs}건 · 진행 중 ${reputation.active_collabs}건`;
 }
 
-export function companyReputationLabel(reputation: { completed_collabs: number; active_collabs: number } | null) {
-  if (!reputation) return "";
-  return `완료한 협업 ${reputation.completed_collabs}건 · 진행 중 ${reputation.active_collabs}건`;
-}
-
-export const WAITLIST_LIMITS = { name: 120, representative: 80, email: 254 };
-
 /** 담당자 전화번호를 숫자만 남기고 국내 형식으로 통일한다. 실패하면 빈 문자열을 반환한다. */
 export function normalizeWaitlistPhone(raw: string) {
   const digits = raw.replace(/\D/g, "");
@@ -115,20 +101,6 @@ function isHttpUrl(value: string) {
   } catch {
     return false;
   }
-}
-
-function isEmail(value: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
-}
-
-export function validateWaitlistInput({ name, website, representative, phone, email }: { name: string; website: string; representative: string; phone: string; email: string }) {
-  if (!name.trim() || name.trim().length > WAITLIST_LIMITS.name) return "광고주명을 1~120자로 입력해 주세요.";
-  if (!isHttpUrl(website)) return "광고주 사이트 URL을 https:// 형식으로 입력해 주세요.";
-  if (!representative.trim() || representative.trim().length > WAITLIST_LIMITS.representative) return "담당자 이름을 1~80자로 입력해 주세요.";
-  if (!normalizeWaitlistPhone(phone)) return "담당자 전화번호를 확인해 주세요.";
-  const trimmedEmail = email.trim();
-  if (!isEmail(trimmedEmail) || trimmedEmail.length > WAITLIST_LIMITS.email) return "담당자 이메일을 확인해 주세요.";
-  return "";
 }
 
 export const SCHEDULE_FIELDS = ["brief_due_at", "plan_due_at", "plan_review_due_at", "draft_due_at", "draft_review_due_at", "publication_due_at", "settlement_due_at"];
@@ -148,7 +120,6 @@ export function validateScheduleInput(dates: Record<string, string>) {
   }
   return "";
 }
-
 
 export type BusinessApplication = { name: string; website: string; representative: string; contact_phone: string; registration_number?: string; registered_representative?: string };
 export const EMPTY_APPLICATION: BusinessApplication = { name: "", website: "", representative: "", contact_phone: "", registration_number: "", registered_representative: "" };
