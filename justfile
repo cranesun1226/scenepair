@@ -98,12 +98,23 @@ check-backend: env
     {{ compose }} --profile tools run --rm --no-deps django-check python manage.py check
     {{ compose }} --profile tools run --rm --no-deps django-check python manage.py makemigrations --check --dry-run
     {{ compose }} --profile tools run --rm --no-deps django-check ruff check .
+    {{ compose }} --profile tools run --rm --no-deps django-check ruff format --check .
 
 check-frontend: env
     {{ compose }} --profile tools build next-check
+    {{ compose }} --profile tools run --rm --no-deps next-check pnpm lint
+    {{ compose }} --profile tools run --rm --no-deps next-check pnpm format:check
     {{ compose }} --profile tools run --rm --no-deps next-check pnpm typecheck
     {{ compose }} --profile tools run --rm --no-deps next-check pnpm test:unit
     {{ compose }} --profile tools run --rm --no-deps next-check pnpm build
+
+format-backend: env
+    {{ compose }} --profile tools build django-check
+    {{ compose }} --profile tools run --rm --no-deps --user "$(id -u):$(id -g)" --volume "$(pwd)/ptr_django:/workspace" --workdir /workspace django-check ruff format --no-cache .
+
+format-frontend: env
+    {{ compose }} --profile tools build next-check
+    {{ compose }} --profile tools run --rm --no-deps --user "$(id -u):$(id -g)" --volume "$(pwd)/ptr_nextjs:/workspace" --workdir /workspace next-check /app/node_modules/.bin/prettier --write .
 
 setup-automation:
     python3 ptr_django/automation/collector/cli.py setup

@@ -22,7 +22,7 @@
 
 ```sh
 # 기본은 읽기 전용이며 부족/오래된 항목만 보고한다.
-python manage.py official_source_pilot ../docs/research/official-source-pilot-2026-10-01.jsonl
+python manage.py official_source_pilot <검토한-jsonl-파일>
 # 명시적으로 검증한 운영 관리자만 HELD 후보를 접수한다. 승인/인계/공개 안 함.
 python manage.py official_source_pilot <jsonl> --import-held --actor-id <운영관리자ID>
 # 마이그레이션 전 코드 계약. 운영/권리자 승인이 아니다.
@@ -33,7 +33,7 @@ python manage.py official_source_check --schema-compatible
 
 최대 10개/500KB 입력만 처리한다. 같은 UUID와 지문 재실행은 새 revision/감사 기록을 쓰지 않는다. 다른 내용으로 기존 UUID를 덮는 batch는 거부하며 Admin의 관찰한 revision으로만 수정한다. 전체 import는 atomic이다. 파일은 이번 경로에서 네트워크로 가져오지 않으며 접근 차단·정책 제한·로그인 요청이 있으면 해당 자료를 보류한다.
 
-Admin의 **공식 자료 광고주 후보**에서 JSON과 원본 출처 로고 파일을 확인하고 사유를 남겨 저장/보류/내용 승인/초안 인계를 선택한다. 필수 값은 `legal_name`, `website`, `description`(300자), `products`이며 각각 `{value, source_url, checked_on, basis}`를 갖는다. 모르는 값은 `null`이다. JSON 구조는 파일럿 JSONL을 따른다. 로고 `rights_status=REVIEWED`와 판단 근거·사용 조건·픽셀 검토는 운영자가 실제로 확인한 경우만 입력한다. 기술 검증은 사람이 복사한 사실 문자열의 실제 출처를 자동 증명할 수 없으므로 원문 대조가 여전히 필수다.
+Admin의 **공식 자료 광고주 후보**에서 JSON과 원본 출처 로고 파일을 확인하고 사유를 남겨 저장/보류/내용 승인/초안 인계를 선택한다. 필수 값은 `legal_name`, `website`, `description`(300자), `products`이며 각각 `{value, source_url, checked_on, basis}`를 갖는다. 모르는 값은 `null`이다. JSON 구조는 `official_source_pilot`의 검증 규칙과 `automation/test_official_sources.py`의 합성 입력 예시를 따른다. 로고 `rights_status=REVIEWED`와 판단 근거·사용 조건·픽셀 검토는 운영자가 실제로 확인한 경우만 입력한다. 기술 검증은 사람이 복사한 사실 문자열의 실제 출처를 자동 증명할 수 없으므로 원문 대조가 여전히 필수다.
 
 `REVIEWED`는 기존 경로와 같은 **사용 범위 검토 기록**이며 권리자 허락·라이선스 확보를 의미하지 않는다. 운영자의 기업 식별용 표시 결정, 미확인 허락, 발견한 제한, 원형 유지 범위를 사실대로 남긴다. 기존 듀릭서/하트퍼센트 준비 기록도 허락 미확인과 하트퍼센트 제22조 제한을 보존했다. 그 두 브랜드에 대한 이전 결정은 새 브랜드에 대한 승낙이 아니며, 새 명시 금지를 해소했다고 적을 수 없다. 이 경로는 새로운 5분 추가 인증을 도입하지 않고 기존 MFA 로그인·권한·CSRF·감사 흐름을 재사용한다. 현재 main의 로고 적용은 전용 서명 확인 페이지와 로그인 세션 검증을 사용하여 generic danger 추가 인증 분기를 타지 않는다. 공개 처리도 기존 전용 확인 흐름을 그대로 사용한다.
 
