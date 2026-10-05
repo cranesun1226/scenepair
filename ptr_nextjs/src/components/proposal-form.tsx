@@ -9,12 +9,12 @@ import { afterFormSaved, useFormProtection } from "./use-unsaved-changes";
 import { ExactFeeInput } from "./fee-exact";
 import { FeeRangePicker, type FeeRange } from "./fee-range";
 import { UnlinkedCompanyNotice } from "./unlinked-company-notice";
-import { creatorProposalAction, proposalDeliveryConsent } from "@/lib/proposal-routing";
+import { proposalDeliveryConsent } from "@/lib/proposal-routing";
 import { LoadingState, Placeholder } from "./loading-state";
 import { Select } from "./ui";
 
-type Props = { side: "business" | "creator"; csrf: string; channelId: string; channelName: string; channelEligible?: boolean; advertiserId?: string; accountLinked?: boolean; deliveryAvailable?: boolean; inquiryId?: string; initialType?: string | null; onChanged: (thread?: string, replacedThread?: string) => Promise<void>; onOpenThread: (id: string) => void };
-export function ProposalForm({ side, csrf, channelId, channelName, channelEligible, advertiserId, accountLinked, deliveryAvailable, inquiryId, initialType, onChanged, onOpenThread }: Props) {
+type Props = { side: "business" | "creator"; csrf: string; channelId: string; channelName: string; channelEligible?: boolean; advertiserId?: string; advertiserName?: string; accountLinked?: boolean; deliveryAvailable?: boolean; inquiryId?: string; initialType?: string | null; onChanged: (thread?: string, replacedThread?: string) => Promise<void>; onOpenThread: (id: string) => void };
+export function ProposalForm({ side, csrf, channelId, channelName, channelEligible, advertiserId, advertiserName, accountLinked, deliveryAvailable, inquiryId, initialType, onChanged, onOpenThread }: Props) {
   const [prices, setPrices] = useState<Record<string, number> | null>(null);
   const [loadedChannel, setLoadedChannel] = useState("");
   const initializedChannel = useRef("");
@@ -103,7 +103,7 @@ export function ProposalForm({ side, csrf, channelId, channelName, channelEligib
   }
   const sendButton = <button className="button primary" type="submit" disabled={busy || !ready} aria-disabled={side === "creator" && !consent || undefined} aria-describedby={side === "creator" ? consentNoticeId : undefined} onClick={event => {
     if (side === "creator" && !consent) { event.preventDefault(); requestConsent(); }
-  }}>{busy ? "접수 중…" : pending ? "전송 결과 다시 확인" : side === "creator" ? creatorProposalAction(routing.delivery_available) : "제안 보내기"}</button>;
+  }}>{busy ? "접수 중…" : pending ? "전송 결과 다시 확인" : side === "creator" ? "제안하기" : "제안 보내기"}</button>;
   return <div ref={protection.root} className={side === "creator" ? "creator-proposal" : undefined}>
     {protection.dialog}
     <form className="matching-form ph-no-capture" noValidate={side === "creator" && !consent} onSubmit={submit}>
@@ -119,6 +119,7 @@ export function ProposalForm({ side, csrf, channelId, channelName, channelEligib
         {side === "creator" ? <label className="proposal-full-width">가능 일정 (선택)<input maxLength={300} value={schedule} onChange={e => setSchedule(e.target.value)} /></label> : null}
       </fieldset>
       {side === "creator" ? <div className="proposal-actions">
+        <p className="small-muted" role="status">{routing.delivery_available ? `제안 수신: ${advertiserName || "선택한 기업"}의 연결된 광고주 계정. 회신·협업은 보장되지 않습니다.` : `제안 수신: Porturun 운영팀. ${advertiserName || "선택한 기업"}에 대한 제안을 접수·검토하며, 접수는 기업 전달을 뜻하지 않습니다.`}</p>
         <UnlinkedCompanyNotice accountLinked={routing.account_linked} proposal />
         <label className="consent"><input ref={consentInput} className="check" type="checkbox" required disabled={busy || !!pending || !ready} checked={consent} aria-describedby={consentNoticeId} onChange={e => { setConsent(e.target.checked); setConsentNotice(""); }} /><span>{proposalDeliveryConsent(routing.delivery_available)}</span></label>
         <p id={consentNoticeId} className="proposal-consent-notice small-muted" role="status" aria-live="polite">{consentNotice || (pending && !busy ? "전송 결과를 확인하지 못했습니다. 같은 제안으로 다시 확인합니다." : "")}</p>
