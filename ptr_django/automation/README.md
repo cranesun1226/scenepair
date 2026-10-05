@@ -6,7 +6,7 @@
 
 기존 `advertiser_research` Django 소스와 `ptr_manage` 수집 소스는 이 `automation` 패키지로 통합했다. Django 설정은 `automation.apps.AutomationConfig`를 사용한다. 앱 label은 `advertiser_research`로 유지하므로 기존 DB 테이블·migration 이력·권한·Admin URL과 내부 API는 그대로 사용한다. collector는 `python -m automation.collector.server_worker`로 별도 프로세스에서 실행하며 Django 설정을 초기화하지 않는다. PPL 판정과 검토 표본은 부모 패키지의 단일 원본을 공유한다.
 
-로컬 전환에서는 기존 `ptr_manage/advertiser`의 미추적 `.env`·인증 파일·`research-data`를 자동 이동하거나 삭제하지 않는다. `just setup-automation`는 새 `ptr_django/automation/collector/.env`의 예시 설정만 준비한다. 운영자는 필요한 수집 전용 설정을 새 환경 파일에 반영하고, 기존 인증 파일과 연구 저장소는 `GOOGLE_CREDENTIALS_JSON`·`RESEARCH_DATA_DIR`에 절대 경로로 지정한다. 웹서비스 환경 파일을 복사하지 않는다. 기존 SQLite 저장 형식과 서버 `/state` 볼륨은 변경하지 않는다.
+로컬 전환 시 수집 전용 `.env`·인증 파일·`research-data`를 `ptr_django/automation/collector`로 함께 이동하고 파일 권한과 기존 값을 보존한다. 절대 경로가 이전 위치를 가리키면 `GOOGLE_CREDENTIALS_JSON`·`RESEARCH_DATA_DIR` 등 해당 경로만 새 위치로 맞춘다. 대상 파일이 이미 있으면 덮어쓰지 말고 충돌을 먼저 확인한다. `just setup-automation`은 이동한 `.env`를 보존하며 잠금 의존성을 설치한다. 웹서비스 환경 파일을 복사하지 않는다. 기존 SQLite에 저장된 절대 출력 경로가 있으면 함께 검토하고, 서버 `/state` 볼륨은 변경하지 않는다.
 
 수집기 Docker 빌드는 `ptr_django`를 context로 사용하고 `automation/collector/Dockerfile`을 지정한다. 전용 Docker ignore는 Django 코드·로컬 설정·인증·연구 데이터를 수집기 이미지에서 제외하며, Django 이미지도 수집기 로컬 설정과 데이터를 제외한다.
 
