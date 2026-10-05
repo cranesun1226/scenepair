@@ -23,6 +23,8 @@
 
 기존 `matching_worker`가 처리한다. DB 행 잠금/skip_locked로 동시에 한 이벤트를 처리하고, 논리 이벤트 키와 동일 Slack `client_msg_id`를 재사용한다. 일시 실패/429는 기존 지수 지연과 Retry-After로 최대 5회 시도하며 영구 실패는 FAILED와 오류 코드만 남긴다. Admin의 실패 알림 재시도로 복구한다. Slack 성공 직후 DB 커밋 전에 프로세스가 중단되면 재시도 가능성이 있으므로 완전한 exactly-once 전송을 보장하지 않는다. 모호한 외부 결과는 채널과 같은 이벤트 ID를 조회한 뒤 재시도한다. 제안 원본과 운영 대기함은 Slack 장애에도 보존된다.
 
+서버 알림 앱 생성에는 [Slack 앱 manifest](../deploy/slack-app-manifest.yml)를 사용한다.
+
 Backend 알림 bot의 `chat:write`와 채널 멤버십은 서버 발송 권한이다. ChatGPT Slack connector 연결만으로 서버 워커가 구성되지 않는다. Assistant bot의 채널 멤버십·읽기/이벤트 구독 역시 별도다. 토큰 신규 발급·권한 확장은 이 변경에 포함하지 않는다.
 
 ## 스키마와 배포
