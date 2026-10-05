@@ -4,15 +4,14 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('creators', '0002_delete_googleidentity'),
+        ("creators", "0002_delete_googleidentity"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='creatorprofile',
-            name='consented_at',
+            model_name="creatorprofile",
+            name="consented_at",
             field=models.DateTimeField(blank=True, null=True),
         ),
     ]

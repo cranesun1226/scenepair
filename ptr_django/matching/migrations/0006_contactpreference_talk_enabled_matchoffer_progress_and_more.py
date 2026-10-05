@@ -27,174 +27,461 @@ def copy_discussions(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0005_remove_contactpreference_consented_at_and_more'),
+        ("matching", "0005_remove_contactpreference_consented_at_and_more"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='matchoffer',
-            name='progress',
-            field=models.CharField(choices=[('NONE', '조건 협의'), ('BRIEF', '가이드 확인'), ('PRODUCTION', '제작 중'), ('REVIEW', '검수 중'), ('SCHEDULED', '공개 예정'), ('LIVE', '공개됨'), ('SETTLED', '정산 확인됨')], default='NONE', max_length=16, verbose_name='협업 진행 단계'),
+            model_name="matchoffer",
+            name="progress",
+            field=models.CharField(
+                choices=[
+                    ("NONE", "조건 협의"),
+                    ("BRIEF", "가이드 확인"),
+                    ("PRODUCTION", "제작 중"),
+                    ("REVIEW", "검수 중"),
+                    ("SCHEDULED", "공개 예정"),
+                    ("LIVE", "공개됨"),
+                    ("SETTLED", "정산 확인됨"),
+                ],
+                default="NONE",
+                max_length=16,
+                verbose_name="협업 진행 단계",
+            ),
         ),
         migrations.AlterField(
-            model_name='notification',
-            name='target',
-            field=models.CharField(blank=True, max_length=64, verbose_name='이동할 화면'),
+            model_name="notification",
+            name="target",
+            field=models.CharField(blank=True, max_length=64, verbose_name="이동할 화면"),
         ),
         migrations.CreateModel(
-            name='Brief',
+            name="Brief",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('version', models.PositiveIntegerField()),
-                ('key_points', models.TextField(blank=True, verbose_name='소구 포인트·핵심 키워드')),
-                ('required', models.TextField(blank=True, verbose_name='필수 메시지·광고 표기')),
-                ('forbidden', models.TextField(blank=True, verbose_name='금지 표현·주의 사항')),
-                ('notes', models.TextField(blank=True, verbose_name='제품 발송·촬영·일정 안내')),
-                ('created_by_side', models.CharField(choices=[('business', '기업'), ('operator', '포투런')], max_length=16)),
-                ('acknowledged_at', models.DateTimeField(blank=True, null=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('acknowledged_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='acknowledged_briefs', to=settings.AUTH_USER_MODEL)),
-                ('created_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
-                ('offer', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='briefs', to='matching.matchoffer')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("version", models.PositiveIntegerField()),
+                (
+                    "key_points",
+                    models.TextField(blank=True, verbose_name="소구 포인트·핵심 키워드"),
+                ),
+                ("required", models.TextField(blank=True, verbose_name="필수 메시지·광고 표기")),
+                ("forbidden", models.TextField(blank=True, verbose_name="금지 표현·주의 사항")),
+                ("notes", models.TextField(blank=True, verbose_name="제품 발송·촬영·일정 안내")),
+                (
+                    "created_by_side",
+                    models.CharField(
+                        choices=[("business", "기업"), ("operator", "포투런")], max_length=16
+                    ),
+                ),
+                ("acknowledged_at", models.DateTimeField(blank=True, null=True)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "acknowledged_by",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="acknowledged_briefs",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "created_by",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "offer",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="briefs",
+                        to="matching.matchoffer",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '제작 가이드',
-                'verbose_name_plural': '제작 가이드',
+                "verbose_name": "제작 가이드",
+                "verbose_name_plural": "제작 가이드",
             },
         ),
         migrations.CreateModel(
-            name='Message',
+            name="Message",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('side', models.CharField(choices=[('business', '기업'), ('creator', '유튜버'), ('operator', '포투런')], max_length=16)),
-                ('kind', models.CharField(choices=[('TEXT', '메시지'), ('SYSTEM', '진행 기록'), ('CARD', '진행 카드')], default='TEXT', max_length=12, verbose_name='항목 종류')),
-                ('text', models.TextField()),
-                ('payload', models.JSONField(default=dict, verbose_name='카드·기록 데이터')),
-                ('client_key', models.CharField(blank=True, max_length=64, verbose_name='보낸 쪽 중복 방지 키')),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('author', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
-                ('offer', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='messages', to='matching.matchoffer')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                (
+                    "side",
+                    models.CharField(
+                        choices=[
+                            ("business", "기업"),
+                            ("creator", "유튜버"),
+                            ("operator", "포투런"),
+                        ],
+                        max_length=16,
+                    ),
+                ),
+                (
+                    "kind",
+                    models.CharField(
+                        choices=[
+                            ("TEXT", "메시지"),
+                            ("SYSTEM", "진행 기록"),
+                            ("CARD", "진행 카드"),
+                        ],
+                        default="TEXT",
+                        max_length=12,
+                        verbose_name="항목 종류",
+                    ),
+                ),
+                ("text", models.TextField()),
+                ("payload", models.JSONField(default=dict, verbose_name="카드·기록 데이터")),
+                (
+                    "client_key",
+                    models.CharField(
+                        blank=True, max_length=64, verbose_name="보낸 쪽 중복 방지 키"
+                    ),
+                ),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "author",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "offer",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="messages",
+                        to="matching.matchoffer",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '협업 대화',
-                'verbose_name_plural': '협업 대화',
-                'ordering': ['id'],
+                "verbose_name": "협업 대화",
+                "verbose_name_plural": "협업 대화",
+                "ordering": ["id"],
             },
         ),
         migrations.CreateModel(
-            name='Publication',
+            name="Publication",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('url', models.URLField(verbose_name='공개 콘텐츠 링크')),
-                ('published_at', models.DateTimeField(blank=True, null=True, verbose_name='공개 시각')),
-                ('checks', models.JSONField(default=dict, verbose_name='공개 확인 항목')),
-                ('confirmed_at', models.DateTimeField(blank=True, null=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('confirmed_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='confirmed_publications', to=settings.AUTH_USER_MODEL)),
-                ('offer', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='publication', to='matching.matchoffer')),
-                ('reported_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("url", models.URLField(verbose_name="공개 콘텐츠 링크")),
+                (
+                    "published_at",
+                    models.DateTimeField(blank=True, null=True, verbose_name="공개 시각"),
+                ),
+                ("checks", models.JSONField(default=dict, verbose_name="공개 확인 항목")),
+                ("confirmed_at", models.DateTimeField(blank=True, null=True)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "confirmed_by",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="confirmed_publications",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "offer",
+                    models.OneToOneField(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="publication",
+                        to="matching.matchoffer",
+                    ),
+                ),
+                (
+                    "reported_by",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '공개 확인',
-                'verbose_name_plural': '공개 확인',
+                "verbose_name": "공개 확인",
+                "verbose_name_plural": "공개 확인",
             },
         ),
         migrations.CreateModel(
-            name='RoomReadCursor',
+            name="RoomReadCursor",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('last_read_id', models.BigIntegerField(default=0)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('offer', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='read_cursors', to='matching.matchoffer')),
-                ('user', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("last_read_id", models.BigIntegerField(default=0)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                (
+                    "offer",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="read_cursors",
+                        to="matching.matchoffer",
+                    ),
+                ),
+                (
+                    "user",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE, to=settings.AUTH_USER_MODEL
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '대화 읽음 위치',
-                'verbose_name_plural': '대화 읽음 위치',
+                "verbose_name": "대화 읽음 위치",
+                "verbose_name_plural": "대화 읽음 위치",
             },
         ),
         migrations.CreateModel(
-            name='Settlement',
+            name="Settlement",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('status', models.CharField(choices=[('PENDING', '지급 대기'), ('PAID', '지급 완료 보고'), ('CONFIRMED', '수령 확인')], default='PENDING', max_length=12, verbose_name='정산 상태')),
-                ('note', models.TextField(blank=True, verbose_name='지급 조건 메모')),
-                ('reported_at', models.DateTimeField(blank=True, null=True)),
-                ('confirmed_at', models.DateTimeField(blank=True, null=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('confirmed_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='confirmed_settlements', to=settings.AUTH_USER_MODEL)),
-                ('offer', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='settlement', to='matching.matchoffer')),
-                ('reported_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='reported_settlements', to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                (
+                    "status",
+                    models.CharField(
+                        choices=[
+                            ("PENDING", "지급 대기"),
+                            ("PAID", "지급 완료 보고"),
+                            ("CONFIRMED", "수령 확인"),
+                        ],
+                        default="PENDING",
+                        max_length=12,
+                        verbose_name="정산 상태",
+                    ),
+                ),
+                ("note", models.TextField(blank=True, verbose_name="지급 조건 메모")),
+                ("reported_at", models.DateTimeField(blank=True, null=True)),
+                ("confirmed_at", models.DateTimeField(blank=True, null=True)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "confirmed_by",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="confirmed_settlements",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "offer",
+                    models.OneToOneField(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="settlement",
+                        to="matching.matchoffer",
+                    ),
+                ),
+                (
+                    "reported_by",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="reported_settlements",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '정산 확인',
-                'verbose_name_plural': '정산 확인',
+                "verbose_name": "정산 확인",
+                "verbose_name_plural": "정산 확인",
             },
         ),
         migrations.CreateModel(
-            name='Submission',
+            name="Submission",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('kind', models.CharField(choices=[('PLAN', '기획안·콘티'), ('DRAFT', '영상 초안')], max_length=12, verbose_name='산출물 종류')),
-                ('version', models.PositiveIntegerField()),
-                ('url', models.URLField(blank=True, verbose_name='일부공개 영상·자료 링크')),
-                ('note', models.TextField(blank=True, verbose_name='제출 메모')),
-                ('status', models.CharField(choices=[('SUBMITTED', '검수 대기'), ('CHANGES_REQUESTED', '수정 요청'), ('APPROVED', '승인')], default='SUBMITTED', max_length=20, verbose_name='검수 상태')),
-                ('review_note', models.TextField(blank=True, verbose_name='검수 의견')),
-                ('reviewed_at', models.DateTimeField(blank=True, null=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('offer', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='submissions', to='matching.matchoffer')),
-                ('reviewed_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='reviewed_submissions', to=settings.AUTH_USER_MODEL)),
-                ('submitted_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                (
+                    "kind",
+                    models.CharField(
+                        choices=[("PLAN", "기획안·콘티"), ("DRAFT", "영상 초안")],
+                        max_length=12,
+                        verbose_name="산출물 종류",
+                    ),
+                ),
+                ("version", models.PositiveIntegerField()),
+                ("url", models.URLField(blank=True, verbose_name="일부공개 영상·자료 링크")),
+                ("note", models.TextField(blank=True, verbose_name="제출 메모")),
+                (
+                    "status",
+                    models.CharField(
+                        choices=[
+                            ("SUBMITTED", "검수 대기"),
+                            ("CHANGES_REQUESTED", "수정 요청"),
+                            ("APPROVED", "승인"),
+                        ],
+                        default="SUBMITTED",
+                        max_length=20,
+                        verbose_name="검수 상태",
+                    ),
+                ),
+                ("review_note", models.TextField(blank=True, verbose_name="검수 의견")),
+                ("reviewed_at", models.DateTimeField(blank=True, null=True)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "offer",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="submissions",
+                        to="matching.matchoffer",
+                    ),
+                ),
+                (
+                    "reviewed_by",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="reviewed_submissions",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "submitted_by",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '검수 제출물',
-                'verbose_name_plural': '검수 제출물',
+                "verbose_name": "검수 제출물",
+                "verbose_name_plural": "검수 제출물",
             },
         ),
         migrations.CreateModel(
-            name='ReviewComment',
+            name="ReviewComment",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('side', models.CharField(choices=[('business', '기업'), ('creator', '유튜버'), ('operator', '포투런')], max_length=16)),
-                ('seconds', models.PositiveIntegerField(blank=True, null=True, verbose_name='영상 위치(초)')),
-                ('kind', models.CharField(choices=[('REQUIRED', '필수 수정'), ('SUGGESTION', '권고'), ('QUESTION', '질문')], default='REQUIRED', max_length=12, verbose_name='의견 종류')),
-                ('text', models.TextField()),
-                ('resolved', models.BooleanField(default=False, verbose_name='반영 완료')),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('author', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
-                ('submission', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='comments', to='matching.submission')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                (
+                    "side",
+                    models.CharField(
+                        choices=[
+                            ("business", "기업"),
+                            ("creator", "유튜버"),
+                            ("operator", "포투런"),
+                        ],
+                        max_length=16,
+                    ),
+                ),
+                (
+                    "seconds",
+                    models.PositiveIntegerField(
+                        blank=True, null=True, verbose_name="영상 위치(초)"
+                    ),
+                ),
+                (
+                    "kind",
+                    models.CharField(
+                        choices=[
+                            ("REQUIRED", "필수 수정"),
+                            ("SUGGESTION", "권고"),
+                            ("QUESTION", "질문"),
+                        ],
+                        default="REQUIRED",
+                        max_length=12,
+                        verbose_name="의견 종류",
+                    ),
+                ),
+                ("text", models.TextField()),
+                ("resolved", models.BooleanField(default=False, verbose_name="반영 완료")),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "author",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "submission",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="comments",
+                        to="matching.submission",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '검수 의견',
-                'verbose_name_plural': '검수 의견',
+                "verbose_name": "검수 의견",
+                "verbose_name_plural": "검수 의견",
             },
         ),
         migrations.RunPython(copy_discussions, migrations.RunPython.noop),
         migrations.DeleteModel(
-            name='Discussion',
+            name="Discussion",
         ),
         migrations.AddConstraint(
-            model_name='brief',
-            constraint=models.UniqueConstraint(fields=('offer', 'version'), name='one_brief_per_version'),
+            model_name="brief",
+            constraint=models.UniqueConstraint(
+                fields=("offer", "version"), name="one_brief_per_version"
+            ),
         ),
         migrations.AddIndex(
-            model_name='message',
-            index=models.Index(fields=['offer', 'id'], name='matching_me_offer_i_4a8aaf_idx'),
+            model_name="message",
+            index=models.Index(fields=["offer", "id"], name="matching_me_offer_i_4a8aaf_idx"),
         ),
         migrations.AddConstraint(
-            model_name='message',
-            constraint=models.UniqueConstraint(condition=models.Q(('client_key__gt', '')), fields=('offer', 'author', 'client_key'), name='one_matching_message_per_client_key'),
+            model_name="message",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("client_key__gt", "")),
+                fields=("offer", "author", "client_key"),
+                name="one_matching_message_per_client_key",
+            ),
         ),
         migrations.AddConstraint(
-            model_name='roomreadcursor',
-            constraint=models.UniqueConstraint(fields=('offer', 'user'), name='one_read_cursor_per_room_member'),
+            model_name="roomreadcursor",
+            constraint=models.UniqueConstraint(
+                fields=("offer", "user"), name="one_read_cursor_per_room_member"
+            ),
         ),
         migrations.AddConstraint(
-            model_name='submission',
-            constraint=models.UniqueConstraint(fields=('offer', 'kind', 'version'), name='one_submission_per_version'),
+            model_name="submission",
+            constraint=models.UniqueConstraint(
+                fields=("offer", "kind", "version"), name="one_submission_per_version"
+            ),
         ),
     ]

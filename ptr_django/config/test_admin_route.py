@@ -22,8 +22,9 @@ class AdminRouteTests(TestCase):
     def test_new_prefix_and_missing_slash(self):
         self.assertEqual(reverse("admin:index"), "/" + ADMIN_PATH)
         response = self.client.get("/" + ADMIN_PATH.rstrip("/"))
-        self.assertRedirects(response, reverse("admin:index"), status_code=301,
-                             fetch_redirect_response=False)
+        self.assertRedirects(
+            response, reverse("admin:index"), status_code=301, fetch_redirect_response=False
+        )
 
     def test_anonymous_deep_link_preserves_safe_next(self):
         path = reverse("admin:operations_search") + "?q=test"
@@ -61,26 +62,34 @@ class AdminRouteTests(TestCase):
                 for path in [reverse("admin:index"), reverse("admin:operations_search")]:
                     response = client.get(path)
                     self.assertEqual(response.status_code, 302)
-                    self.assertEqual(urlsplit(response.headers["Location"]).path,
-                                     reverse("admin:login"))
+                    self.assertEqual(
+                        urlsplit(response.headers["Location"]).path, reverse("admin:login")
+                    )
 
     def test_staff_login_and_logout_use_new_prefix_and_reject_external_next(self):
         user = get_user_model().objects.create_user(
             username="route-operator", password="test-password", is_staff=True
         )
         AdminCredential.objects.create(user=user)
-        response = self.client.post(reverse("admin:login"), {
-            "username": "route-operator", "password": "test-password",
-            "next": "https://untrusted.example/",
-        })
+        response = self.client.post(
+            reverse("admin:login"),
+            {
+                "username": "route-operator",
+                "password": "test-password",
+                "next": "https://untrusted.example/",
+            },
+        )
         self.assertRedirects(response, reverse("admin:security_mfa"))
         self.assertEqual(self.client.post(reverse("admin:logout")).status_code, 302)
         self.assertEqual(self.client.get(reverse("admin:index")).status_code, 302)
 
     def test_analytics_exclusion_has_exact_path_boundary(self):
         factory = RequestFactory()
-        for path in ["/" + ADMIN_PATH.rstrip("/"), reverse("admin:index"),
-                     reverse("admin:operations_search")]:
+        for path in [
+            "/" + ADMIN_PATH.rstrip("/"),
+            reverse("admin:index"),
+            reverse("admin:operations_search"),
+        ]:
             self.assertTrue(is_admin_path(path))
             self.assertFalse(posthog_request_filter(factory.get(path)))
         for path in ["/vhxnfjsqnwkehlwk!public/", "/api/example/"]:

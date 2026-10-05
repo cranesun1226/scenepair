@@ -11,32 +11,46 @@ from google.auth import impersonated_credentials
 def test_impersonated_credentials_open_only_the_requested_sheet(tmp_path, monkeypatch):
     account = "collector@example-project.iam.gserviceaccount.com"
     credential_file = tmp_path / "adc.json"
-    credential_file.write_text(json.dumps({
-        "type": "impersonated_service_account",
-        "service_account_impersonation_url": (
-            "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/"
-            f"{account}:generateAccessToken"
-        ),
-        "source_credentials": {
-            "type": "authorized_user",
-            "client_id": "test-client",
-            "client_secret": "test-secret",
-            "refresh_token": "test-refresh-token",
-        },
-    }))
+    credential_file.write_text(
+        json.dumps(
+            {
+                "type": "impersonated_service_account",
+                "service_account_impersonation_url": (
+                    "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/"
+                    f"{account}:generateAccessToken"
+                ),
+                "source_credentials": {
+                    "type": "authorized_user",
+                    "client_id": "test-client",
+                    "client_secret": "test-secret",
+                    "refresh_token": "test-refresh-token",
+                },
+            }
+        )
+    )
     client = Mock()
     authorize = Mock(return_value=client)
     monkeypatch.setattr(sheets_client.gspread, "authorize", authorize)
 
-    worksheet = sheets_client.open_worksheet("target-sheet", str(credential_file), "API 연결 테스트")
+    worksheet = sheets_client.open_worksheet(
+        "target-sheet", str(credential_file), "API 연결 테스트"
+    )
 
     credentials = authorize.call_args.args[0]
     assert isinstance(credentials, impersonated_credentials.Credentials)
     assert credentials.service_account_email == account
-    request = Mock(side_effect=[
-        SimpleNamespace(status=200, data=b'{"access_token":"source-token","expires_in":3600,"token_type":"Bearer"}'),
-        SimpleNamespace(status=200, data=b'{"accessToken":"sheet-token","expireTime":"2099-01-01T00:00:00Z"}'),
-    ])
+    request = Mock(
+        side_effect=[
+            SimpleNamespace(
+                status=200,
+                data=b'{"access_token":"source-token","expires_in":3600,"token_type":"Bearer"}',
+            ),
+            SimpleNamespace(
+                status=200,
+                data=b'{"accessToken":"sheet-token","expireTime":"2099-01-01T00:00:00Z"}',
+            ),
+        ]
+    )
     credentials.refresh(request)
     token_request = request.call_args.kwargs
     assert token_request["url"].endswith(f"/{account}:generateAccessToken")
@@ -58,17 +72,27 @@ def test_invalid_auth_file_stops_before_sheet_access(tmp_path, monkeypatch):
     authorize.assert_not_called()
 
 
-@pytest.mark.parametrize("endpoint, source_type", [
-    ("https://example.com/token", "authorized_user"),
-    ("https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/collector@example-project.iam.gserviceaccount.com:generateAccessToken", "external_account"),
-])
+@pytest.mark.parametrize(
+    "endpoint, source_type",
+    [
+        ("https://example.com/token", "authorized_user"),
+        (
+            "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/collector@example-project.iam.gserviceaccount.com:generateAccessToken",
+            "external_account",
+        ),
+    ],
+)
 def test_unexpected_impersonation_source_is_rejected(tmp_path, monkeypatch, endpoint, source_type):
     credential_file = tmp_path / "adc.json"
-    credential_file.write_text(json.dumps({
-        "type": "impersonated_service_account",
-        "service_account_impersonation_url": endpoint,
-        "source_credentials": {"type": source_type},
-    }))
+    credential_file.write_text(
+        json.dumps(
+            {
+                "type": "impersonated_service_account",
+                "service_account_impersonation_url": endpoint,
+                "source_credentials": {"type": source_type},
+            }
+        )
+    )
     authorize = Mock()
     monkeypatch.setattr(sheets_client.gspread, "authorize", authorize)
     with pytest.raises(google.auth.exceptions.DefaultCredentialsError):

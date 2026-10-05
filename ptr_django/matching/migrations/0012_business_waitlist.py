@@ -10,45 +10,54 @@ def map_legacy_statuses(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0011_matchoffer_business_note_and_source'),
+        ("matching", "0011_matchoffer_business_note_and_source"),
     ]
 
     operations = [
         migrations.RunPython(map_legacy_statuses, migrations.RunPython.noop),
         migrations.RemoveField(
-            model_name='verificationdocument',
-            name='business',
+            model_name="verificationdocument",
+            name="business",
         ),
         migrations.RemoveField(
-            model_name='businessaccount',
-            name='corporate_email',
+            model_name="businessaccount",
+            name="corporate_email",
         ),
         migrations.AddField(
-            model_name='businessaccount',
-            name='contact_email',
-            field=models.EmailField(blank=True, max_length=254, verbose_name='담당자 이메일'),
+            model_name="businessaccount",
+            name="contact_email",
+            field=models.EmailField(blank=True, max_length=254, verbose_name="담당자 이메일"),
         ),
         migrations.AddField(
-            model_name='businessaccount',
-            name='contact_phone',
-            field=models.CharField(blank=True, max_length=16, verbose_name='담당자 전화번호'),
+            model_name="businessaccount",
+            name="contact_phone",
+            field=models.CharField(blank=True, max_length=16, verbose_name="담당자 전화번호"),
         ),
         migrations.AddField(
-            model_name='businessaccount',
-            name='waitlist_requested_at',
-            field=models.DateTimeField(blank=True, null=True, verbose_name='상담 신청 시각'),
+            model_name="businessaccount",
+            name="waitlist_requested_at",
+            field=models.DateTimeField(blank=True, null=True, verbose_name="상담 신청 시각"),
         ),
         migrations.AlterField(
-            model_name='businessaccount',
-            name='status',
-            field=models.CharField(choices=[('UNVERIFIED', '인증 전'), ('WAITLIST', '상담 대기'), ('NEEDS_INFO', '보완 필요'), ('REVIEW_APPROVED', '승인 완료')], default='UNVERIFIED', max_length=24, verbose_name='인증 상태'),
+            model_name="businessaccount",
+            name="status",
+            field=models.CharField(
+                choices=[
+                    ("UNVERIFIED", "인증 전"),
+                    ("WAITLIST", "상담 대기"),
+                    ("NEEDS_INFO", "보완 필요"),
+                    ("REVIEW_APPROVED", "승인 완료"),
+                ],
+                default="UNVERIFIED",
+                max_length=24,
+                verbose_name="인증 상태",
+            ),
         ),
         migrations.DeleteModel(
-            name='CorporateEmailChallenge',
+            name="CorporateEmailChallenge",
         ),
         migrations.DeleteModel(
-            name='VerificationDocument',
+            name="VerificationDocument",
         ),
     ]

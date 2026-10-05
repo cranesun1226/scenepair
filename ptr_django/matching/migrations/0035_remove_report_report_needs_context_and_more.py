@@ -5,23 +5,34 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0034_businesslogo_inquirythread_and_more'),
+        ("matching", "0034_businesslogo_inquirythread_and_more"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.RemoveConstraint(
-            model_name='report',
-            name='report_needs_context',
+            model_name="report",
+            name="report_needs_context",
         ),
         migrations.AddConstraint(
-            model_name='report',
-            constraint=models.CheckConstraint(condition=models.Q(('offer__isnull', False), ('campaign__isnull', False), ('inquiry__isnull', False), _connector='OR'), name='report_needs_context'),
+            model_name="report",
+            constraint=models.CheckConstraint(
+                condition=models.Q(
+                    ("offer__isnull", False),
+                    ("campaign__isnull", False),
+                    ("inquiry__isnull", False),
+                    _connector="OR",
+                ),
+                name="report_needs_context",
+            ),
         ),
         migrations.AddConstraint(
-            model_name='report',
-            constraint=models.UniqueConstraint(condition=models.Q(('inquiry__isnull', False)), fields=('reporter', 'inquiry'), name='one_report_per_inquiry'),
+            model_name="report",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("inquiry__isnull", False)),
+                fields=("reporter", "inquiry"),
+                name="one_report_per_inquiry",
+            ),
         ),
     ]

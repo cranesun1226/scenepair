@@ -4,20 +4,40 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0009_campaign_mode_campaign_published_at_block_report'),
+        ("matching", "0009_campaign_mode_campaign_published_at_block_report"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='matchoffer',
-            name='source',
-            field=models.CharField(choices=[('OPERATOR_SOURCED', '운영 섭외'), ('CREATOR_APPLIED', '크리에이터 지원')], default='OPERATOR_SOURCED', max_length=16, verbose_name='제안 출처'),
+            model_name="matchoffer",
+            name="source",
+            field=models.CharField(
+                choices=[("OPERATOR_SOURCED", "운영 섭외"), ("CREATOR_APPLIED", "크리에이터 지원")],
+                default="OPERATOR_SOURCED",
+                max_length=16,
+                verbose_name="제안 출처",
+            ),
         ),
         migrations.AlterField(
-            model_name='matchoffer',
-            name='status',
-            field=models.CharField(choices=[('DRAFT', '운영 초안'), ('APPLIED', '지원 접수'), ('SENT', '참여 의향 확인 중'), ('INTERESTED', '참여 의향 확인'), ('COUNTER', '조건 변경 요청'), ('DECLINED', '거절'), ('SELECTED', '기업 협의 요청'), ('CONFIRMED', '조건 확정'), ('EXPIRED', '응답 기한 만료'), ('WITHDRAWN', '제안 종료')], default='DRAFT', max_length=24, verbose_name='제안 상태'),
+            model_name="matchoffer",
+            name="status",
+            field=models.CharField(
+                choices=[
+                    ("DRAFT", "운영 초안"),
+                    ("APPLIED", "지원 접수"),
+                    ("SENT", "참여 의향 확인 중"),
+                    ("INTERESTED", "참여 의향 확인"),
+                    ("COUNTER", "조건 변경 요청"),
+                    ("DECLINED", "거절"),
+                    ("SELECTED", "기업 협의 요청"),
+                    ("CONFIRMED", "조건 확정"),
+                    ("EXPIRED", "응답 기한 만료"),
+                    ("WITHDRAWN", "제안 종료"),
+                ],
+                default="DRAFT",
+                max_length=24,
+                verbose_name="제안 상태",
+            ),
         ),
     ]

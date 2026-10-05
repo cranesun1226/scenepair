@@ -4,30 +4,51 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('creators', '0005_alter_channel_options_alter_creatorprofile_options_and_more'),
-        ('matching', '0013_alter_contactpreference_options_and_more'),
+        ("creators", "0005_alter_channel_options_alter_creatorprofile_options_and_more"),
+        ("matching", "0013_alter_contactpreference_options_and_more"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='campaign',
-            name='origin',
-            field=models.CharField(choices=[('BUSINESS', '기업 작성'), ('PITCH', '역제안 생성')], default='BUSINESS', db_default='BUSINESS', max_length=16, verbose_name='생성 경로'),
+            model_name="campaign",
+            name="origin",
+            field=models.CharField(
+                choices=[("BUSINESS", "기업 작성"), ("PITCH", "역제안 생성")],
+                default="BUSINESS",
+                db_default="BUSINESS",
+                max_length=16,
+                verbose_name="생성 경로",
+            ),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='client_key',
-            field=models.CharField(blank=True, db_default='', max_length=64, verbose_name='보낸 쪽 중복 방지 키'),
+            model_name="matchoffer",
+            name="client_key",
+            field=models.CharField(
+                blank=True, db_default="", max_length=64, verbose_name="보낸 쪽 중복 방지 키"
+            ),
         ),
         migrations.AlterField(
-            model_name='matchoffer',
-            name='source',
-            field=models.CharField(choices=[('OPERATOR_SOURCED', '운영 섭외'), ('CREATOR_APPLIED', '크리에이터 지원'), ('BUSINESS_SOURCED', '기업 직접 제안'), ('CREATOR_PITCHED', '크리에이터 역제안')], default='OPERATOR_SOURCED', max_length=16, verbose_name='제안 출처'),
+            model_name="matchoffer",
+            name="source",
+            field=models.CharField(
+                choices=[
+                    ("OPERATOR_SOURCED", "운영 섭외"),
+                    ("CREATOR_APPLIED", "크리에이터 지원"),
+                    ("BUSINESS_SOURCED", "기업 직접 제안"),
+                    ("CREATOR_PITCHED", "크리에이터 역제안"),
+                ],
+                default="OPERATOR_SOURCED",
+                max_length=16,
+                verbose_name="제안 출처",
+            ),
         ),
         migrations.AddConstraint(
-            model_name='matchoffer',
-            constraint=models.UniqueConstraint(condition=models.Q(('client_key__gt', '')), fields=('channel', 'client_key'), name='one_matching_offer_per_channel_client_key'),
+            model_name="matchoffer",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("client_key__gt", "")),
+                fields=("channel", "client_key"),
+                name="one_matching_offer_per_channel_client_key",
+            ),
         ),
     ]

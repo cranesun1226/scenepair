@@ -12,7 +12,6 @@ def health(request):
     return JsonResponse({"status": "ok"})
 
 
-
 urlpatterns = [
     path("api/", include("compliance.views")),
     path("internal/advertiser-research/v1/<str:operation>/", internal_view),

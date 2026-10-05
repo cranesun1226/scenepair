@@ -35,7 +35,9 @@ def surface_api(side, authenticated=True, cache_control="private, no-store"):
             try:
                 response = view(request, *args, **kwargs)
             except BillingError as exc:
-                response = JsonResponse({"error": exc.code, "detail": exc.detail}, status=exc.status)
+                response = JsonResponse(
+                    {"error": exc.code, "detail": exc.detail}, status=exc.status
+                )
             except ValidationError as exc:
                 response = JsonResponse(
                     {
@@ -67,4 +69,3 @@ def surface_api(side, authenticated=True, cache_control="private, no-store"):
         return wrapped
 
     return decorator
-

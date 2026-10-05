@@ -4,13 +4,12 @@ from django.db import migrations
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('accounts', '0003_kakaoidentity_signup_terms'),
+        ("accounts", "0003_kakaoidentity_signup_terms"),
     ]
 
     operations = [
         migrations.DeleteModel(
-            name='ContactEmailChallenge',
+            name="ContactEmailChallenge",
         ),
     ]

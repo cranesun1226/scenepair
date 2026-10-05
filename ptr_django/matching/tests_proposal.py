@@ -245,6 +245,7 @@ class BusinessProposalTests(TestCase):
             "porturun_influencer_session"
         ].value
         from compliance.test_factories import member
+
         member(self.creator_user)
         self.creator.force_login(self.creator_user)
 

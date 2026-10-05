@@ -21,7 +21,15 @@ from .official_sources import (
 class OfficialForm(forms.ModelForm):
     expected_revision = forms.IntegerField(widget=forms.HiddenInput, required=True, initial=0)
     logo_file = forms.FileField(label="원본 출처에서 확보한 로고 파일", required=False)
-    decision = forms.ChoiceField(label="이번 처리", choices=[("SAVE", "후보 저장"), ("HOLD", "보류 기록"), ("APPROVE", "내용 검수 승인"), ("REGISTER", "승인된 후보를 비공개 초안으로 인계·갱신")])
+    decision = forms.ChoiceField(
+        label="이번 처리",
+        choices=[
+            ("SAVE", "후보 저장"),
+            ("HOLD", "보류 기록"),
+            ("APPROVE", "내용 검수 승인"),
+            ("REGISTER", "승인된 후보를 비공개 초안으로 인계·갱신"),
+        ],
+    )
     reason = forms.CharField(label="확인 내용·보류 사유", max_length=2000, widget=forms.Textarea)
 
     class Meta:
@@ -32,7 +40,9 @@ class OfficialForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["expected_revision"].initial = self.instance.revision
         if "payload" in self.fields:
-            self.fields["payload"].help_text = "공식자료 JSON 형식은 개발 안내의 공식자료 후보 절차를 따릅니다. 미확인 값은 null로 남깁니다. 사실형 WITH_LOGO에는 source_basis·FACTUAL_DIRECTORY_IDENTIFICATION use_context·PERMISSION_EVIDENCE 또는 CONTEXTUAL_ASSESSMENT use_review가 필요합니다. 출처 발견은 허락 확인이 아니며 적용·공개는 별도 검수합니다."
+            self.fields[
+                "payload"
+            ].help_text = "공식자료 JSON 형식은 개발 안내의 공식자료 후보 절차를 따릅니다. 미확인 값은 null로 남깁니다. 사실형 WITH_LOGO에는 source_basis·FACTUAL_DIRECTORY_IDENTIFICATION use_context·PERMISSION_EVIDENCE 또는 CONTEXTUAL_ASSESSMENT use_review가 필요합니다. 출처 발견은 허락 확인이 아니며 적용·공개는 별도 검수합니다."
 
     def clean(self):
         data = super().clean()
@@ -50,13 +60,43 @@ class OfficialCandidateAdmin(ProtectedAdmin):
     list_display = ["brand", "status", "readiness", "revision", "company_link", "updated_at"]
     list_filter = ["status"]
     search_fields = ["brand"]
-    readonly_fields = ["brand", "status", "revision", "readiness", "company_link", "review_link", "logo_preview"]
-    fields = ["brand", "status", "readiness", "revision", "company_link", "review_link", "payload", "logo_preview", "logo_file", "decision", "reason", "expected_revision"]
+    readonly_fields = [
+        "brand",
+        "status",
+        "revision",
+        "readiness",
+        "company_link",
+        "review_link",
+        "logo_preview",
+    ]
+    fields = [
+        "brand",
+        "status",
+        "readiness",
+        "revision",
+        "company_link",
+        "review_link",
+        "payload",
+        "logo_preview",
+        "logo_file",
+        "decision",
+        "reason",
+        "expected_revision",
+    ]
     actions = None
 
     def get_fields(self, request, obj=None):
         if obj and not self.has_change_permission(request, obj):
-            return ["brand", "status", "readiness", "revision", "company_link", "review_link", "payload", "logo_preview"]
+            return [
+                "brand",
+                "status",
+                "readiness",
+                "revision",
+                "company_link",
+                "review_link",
+                "payload",
+                "logo_preview",
+            ]
         return super().get_fields(request, obj)
 
     def get_readonly_fields(self, request, obj=None):
@@ -89,16 +129,33 @@ class OfficialCandidateAdmin(ProtectedAdmin):
             if obj.payload and text_only(obj.payload):
                 return "로고 생략 · 텍스트 전용 공개"
             return "파일 미확인 · 원본 출처와 사용 범위를 별도로 확인해 주세요."
-        return format_html('<img src="data:image/webp;base64,{}" style="max-width:180px;max-height:100px" alt="공식 자료 후보 로고">', base64.b64encode(bytes(obj.logo)).decode())
+        return format_html(
+            '<img src="data:image/webp;base64,{}" style="max-width:180px;max-height:100px" alt="공식 자료 후보 로고">',
+            base64.b64encode(bytes(obj.logo)).decode(),
+        )
 
     def has_change_permission(self, request, obj=None):
-        return super().has_change_permission(request, obj) and (obj is None or not obj.deleted_company_id)
+        return super().has_change_permission(request, obj) and (
+            obj is None or not obj.deleted_company_id
+        )
 
     def save_model(self, request, obj, form, change):
         data = form.cleaned_data
-        saved, _ = save_candidate(request.user, data["payload"], expected_revision=data["expected_revision"], upload=data.get("logo_file"), reason=data["reason"])
+        saved, _ = save_candidate(
+            request.user,
+            data["payload"],
+            expected_revision=data["expected_revision"],
+            upload=data.get("logo_file"),
+            reason=data["reason"],
+        )
         if data["decision"] in {"APPROVE", "HOLD"}:
-            saved = review_candidate(request.user, saved.pk, expected_revision=saved.revision, approve=data["decision"] == "APPROVE", reason=data["reason"])
+            saved = review_candidate(
+                request.user,
+                saved.pk,
+                expected_revision=saved.revision,
+                approve=data["decision"] == "APPROVE",
+                reason=data["reason"],
+            )
         elif data["decision"] == "REGISTER":
             register_draft(request.user, saved.pk, expected_revision=saved.revision)
             saved.refresh_from_db()

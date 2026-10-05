@@ -21,22 +21,37 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         tables = set(connection.introspection.table_names())
-        if AdminCredential._meta.db_table not in tables or AdminAuditEvent._meta.db_table not in tables:
+        if (
+            AdminCredential._meta.db_table not in tables
+            or AdminAuditEvent._meta.db_table not in tables
+        ):
             raise CommandError("운영 인증 확장 마이그레이션이 필요합니다.")
         if options["compatible"]:
             self.stdout.write("admin-security-v1")
             return
         staff = get_user_model().objects.filter(is_staff=True, is_active=True)
         data = {
-            "policy": "admin-security-v1", "active_staff": staff.count(),
+            "policy": "admin-security-v1",
+            "active_staff": staff.count(),
             "mfa_ready": staff.filter(admincredential__confirmed_at__isnull=False).count(),
-            "emergency_ready": staff.filter(is_superuser=True, admincredential__confirmed_at__isnull=False, admincredential__emergency=True).count(),
+            "emergency_ready": staff.filter(
+                is_superuser=True,
+                admincredential__confirmed_at__isnull=False,
+                admincredential__emergency=True,
+            ).count(),
             "alerts_configured": alerts_ready(),
             "failed_alerts": AdminAuditEvent.objects.filter(alert_status="FAILED").count(),
-            "overdue_alerts": AdminAuditEvent.objects.filter(alert_status="PENDING", created_at__lt=timezone.now() - timedelta(minutes=15)).count(),
+            "overdue_alerts": AdminAuditEvent.objects.filter(
+                alert_status="PENDING", created_at__lt=timezone.now() - timedelta(minutes=15)
+            ).count(),
         }
         self.stdout.write(json.dumps(data))
-        if options["gate"] and (not data["active_staff"] or not data["alerts_configured"]
-                or data["mfa_ready"] != data["active_staff"] or not data["emergency_ready"]
-                or data["failed_alerts"] or data["overdue_alerts"]):
+        if options["gate"] and (
+            not data["active_staff"]
+            or not data["alerts_configured"]
+            or data["mfa_ready"] != data["active_staff"]
+            or not data["emergency_ready"]
+            or data["failed_alerts"]
+            or data["overdue_alerts"]
+        ):
             raise CommandError("운영자 MFA·비상 계정·보안 경보 준비와 전달 확인을 완료하세요.")

@@ -29,7 +29,9 @@ from .workspace_api import queries as workspace_queries
 class WorkspaceTests(tests_perf.ListQueryBudgetTests):
     def test_broad_groups_require_confirmed_terms_even_after_text(self):
         offer = self.offers[0]
-        Message.objects.create(offer=offer, author=self.cuser, side="creator", text="조건을 이야기하고 있습니다.")
+        Message.objects.create(
+            offer=offer, author=self.cuser, side="creator", text="조건을 이야기하고 있습니다."
+        )
         for status in ("APPLIED", "SENT", "COUNTER", "INTERESTED", "SELECTED", "CONFIRMED"):
             offer.status = status
             offer.save(update_fields=["status"])
@@ -45,8 +47,11 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
 
     def test_open_replied_inquiry_stays_before_and_closed_goes_to_history(self):
         inquiry = InquiryThread.objects.create(
-            advertiser=self.entry, channel=self.offers[0].channel,
-            status="OPEN", ppl_type="PLANNED", replied_at=timezone.now(),
+            advertiser=self.entry,
+            channel=self.offers[0].channel,
+            status="OPEN",
+            ppl_type="PLANNED",
+            replied_at=timezone.now(),
         )
         _, inquiries = workspace_queries(self.cuser, "creator", {})
         self.assertEqual(inquiries.get(pk=inquiry.pk)._group, "before")
@@ -61,7 +66,9 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
             offer = self.offers[-1]
             offer.status = "APPLIED"
             offer.save(update_fields=["status"])
-            InquiryThread.objects.create(advertiser=self.entry, channel=offer.channel, status="OPEN")
+            InquiryThread.objects.create(
+                advertiser=self.entry, channel=offer.channel, status="OPEN"
+            )
         path = "/api/matching/workspace/?group=before&limit=7"
         first_response = self.creator_client.get(path)
         self.assertEqual(first_response.status_code, 200)
@@ -72,7 +79,9 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
         self.assertEqual(second_response.status_code, 200)
         second = second_response.json()["groups"]["before"]
         self.assertEqual(second["count"], 20)
-        self.assertFalse({row["id"] for row in first["items"]} & {row["id"] for row in second["items"]})
+        self.assertFalse(
+            {row["id"] for row in first["items"]} & {row["id"] for row in second["items"]}
+        )
         self.assertTrue(all(row["section"] == "before" for row in first["items"] + second["items"]))
         third_response = self.creator_client.get(path + "&cursor=" + second["next_cursor"])
         self.assertEqual(third_response.status_code, 200)
@@ -90,7 +99,9 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
             page = self.page()
             self.assertEqual(page["counts"]["active"], 0)
             self.assertEqual(page["groups"]["before"]["items"][0]["id"], f"offer:{offer.pk}")
-        inquiry = InquiryThread.objects.create(advertiser=self.entry, channel=offer.channel, ppl_type="PLANNED")
+        inquiry = InquiryThread.objects.create(
+            advertiser=self.entry, channel=offer.channel, ppl_type="PLANNED"
+        )
         Message.objects.create(inquiry=inquiry, author=self.buser, side="business", text="첫 문의")
         self.assertEqual(self.page()["counts"]["before"], 2)
         inquiry.replied_at = timezone.now()
@@ -113,16 +124,29 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
             ("CONFIRMED", "SETTLED", None, None),
         ):
             with self.subTest(status=status, progress=progress):
-                MatchOffer.objects.filter(pk=offer.pk).update(status=status, source="BUSINESS_SOURCED", progress=progress, closed_at=closed_at, expires_at=expires_at)
+                MatchOffer.objects.filter(pk=offer.pk).update(
+                    status=status,
+                    source="BUSINESS_SOURCED",
+                    progress=progress,
+                    closed_at=closed_at,
+                    expires_at=expires_at,
+                )
                 offer.refresh_from_db()
-                query_group = MatchOffer.objects.filter(pk=offer.pk).annotate(group=offer_group_expression(now)).values_list("group", flat=True).get()
+                query_group = (
+                    MatchOffer.objects.filter(pk=offer.pk)
+                    .annotate(group=offer_group_expression(now))
+                    .values_list("group", flat=True)
+                    .get()
+                )
                 self.assertEqual(query_group, offer_group(offer, now))
                 page = self.page()
                 self.assertEqual(page["counts"]["active"], 0)
                 row = page["groups"]["history"]["items"][0]
                 self.assertEqual(row["stage"], history_label(offer))
                 self.assertEqual(row["status"], status)
-                self.assertEqual(self.page(suffix="?q=" + history_label(offer))["counts"]["history"], 1)
+                self.assertEqual(
+                    self.page(suffix="?q=" + history_label(offer))["counts"]["history"], 1
+                )
                 self.assert_action_parity()
 
     @override_settings(ADVERTISER_MONETIZATION_ENABLED=True)
@@ -130,9 +154,13 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
         from billing.models import ChannelAccess, Wallet
 
         offer = self.offers[0]
-        Publication.objects.create(offer=offer, url="https://youtu.be/ABCDEFGHIJK", metrics={"views": 1234})
+        Publication.objects.create(
+            offer=offer, url="https://youtu.be/ABCDEFGHIJK", metrics={"views": 1234}
+        )
         wallet = Wallet.objects.create(business=self.business)
-        access = ChannelAccess.objects.create(wallet=wallet, channel=offer.channel, expires_at=timezone.now() + timedelta(hours=1))
+        access = ChannelAccess.objects.create(
+            wallet=wallet, channel=offer.channel, expires_at=timezone.now() + timedelta(hours=1)
+        )
         path = f"/api/business/offers/{offer.pk}/room/"
         full = self.business_client.get(path).json()["room"]
         self.assertEqual(full["publication"]["metrics"], {"views": 1234})
@@ -142,21 +170,33 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
         partial = self.business_client.get(path + "?include_context=0&after=1").json()["room"]
         self.assertEqual(partial["metrics_access"]["state"], "EXPIRED")
         self.assertNotIn("publication", partial)
-        self.assertEqual(self.business_client.get(path).json()["room"]["publication"]["metrics"], {})
-        creator = self.creator_client.get(f"/api/matching/offers/{offer.pk}/room/?include_context=0").json()["room"]
+        self.assertEqual(
+            self.business_client.get(path).json()["room"]["publication"]["metrics"], {}
+        )
+        creator = self.creator_client.get(
+            f"/api/matching/offers/{offer.pk}/room/?include_context=0"
+        ).json()["room"]
         self.assertEqual(creator["metrics_access"]["state"], "FREE")
 
     @override_settings(
         SESSION_ENGINE="django.contrib.sessions.backends.cached_db",
-        CACHES={"default": {
-            "BACKEND": "django_redis.cache.RedisCache",
-            "LOCATION": "redis://127.0.0.1:9/0",
-            "OPTIONS": {"IGNORE_EXCEPTIONS": True, "SOCKET_CONNECT_TIMEOUT": 0.01, "SOCKET_TIMEOUT": 0.01},
-        }},
+        CACHES={
+            "default": {
+                "BACKEND": "django_redis.cache.RedisCache",
+                "LOCATION": "redis://127.0.0.1:9/0",
+                "OPTIONS": {
+                    "IGNORE_EXCEPTIONS": True,
+                    "SOCKET_CONNECT_TIMEOUT": 0.01,
+                    "SOCKET_TIMEOUT": 0.01,
+                },
+            }
+        },
     )
     def test_redis_failure_keeps_db_session_and_rechecks_permissions(self):
         self.business_client.force_login(self.buser)
-        self.business_client.cookies["porturun_business_session"] = self.business_client.cookies["porturun_influencer_session"].value
+        self.business_client.cookies["porturun_business_session"] = self.business_client.cookies[
+            "porturun_influencer_session"
+        ].value
         self.assertEqual(self.page()["counts"]["active"], 1)
         self.buser.is_active = False
         self.buser.save(update_fields=["is_active"])
@@ -164,15 +204,27 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
 
     def test_linked_inquiry_does_not_duplicate_offer_summary(self):
         offer = self.offers[0]
-        InquiryThread.objects.create(advertiser=self.entry, channel=offer.channel, status="LINKED", ppl_type="PLANNED", offer=offer)
+        InquiryThread.objects.create(
+            advertiser=self.entry,
+            channel=offer.channel,
+            status="LINKED",
+            ppl_type="PLANNED",
+            offer=offer,
+        )
         page = self.page()
         self.assertEqual(page["counts"]["active"], 1)
-        self.assertEqual([item["id"] for item in page["groups"]["active"]["items"]], [f"offer:{offer.pk}"])
+        self.assertEqual(
+            [item["id"] for item in page["groups"]["active"]["items"]], [f"offer:{offer.pk}"]
+        )
 
     def test_existing_directory_does_not_lock_account(self):
         from .directory_services import ensure_business_advertiser
 
-        with patch.object(type(self.business).objects, "select_for_update", side_effect=AssertionError("기존 계정 잠금")):
+        with patch.object(
+            type(self.business).objects,
+            "select_for_update",
+            side_effect=AssertionError("기존 계정 잠금"),
+        ):
             self.assertEqual(ensure_business_advertiser(self.business).pk, self.entry.pk)
 
     def page(self, client=None, suffix=""):
@@ -296,7 +348,9 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
         plan.save()
         self.assert_action_parity()
         brief = Brief.objects.create(offer=offer, version=1, created_by_side="business")
-        awaiting_ack = offer_next_action(MatchOffer.objects.get(pk=offer.pk), "creator", *schedule_state(offer, "creator"))
+        awaiting_ack = offer_next_action(
+            MatchOffer.objects.get(pk=offer.pk), "creator", *schedule_state(offer, "creator")
+        )
         self.assertEqual(awaiting_ack["key"], "acknowledge_brief")
         self.assertIsNone(awaiting_ack["due_at"])
         self.assert_action_parity()
@@ -382,7 +436,9 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
 
     def test_incremental_room_omits_context_and_catches_up_without_gaps(self):
         offer = self.offers[0]
-        partial = self.business_client.get(f"/api/business/offers/{offer.pk}/room/?include_context=0").json()
+        partial = self.business_client.get(
+            f"/api/business/offers/{offer.pk}/room/?include_context=0"
+        ).json()
         self.assertIsNone(partial["offer"])
         self.assertNotIn("briefs", partial["room"])
         first = Message.objects.get(offer=offer).pk

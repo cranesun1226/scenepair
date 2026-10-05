@@ -30,17 +30,42 @@ REASONS = (
 )
 REASON_CODES = {code for code, _ in REASONS}
 AUDIT_EVENTS = {
-    "password_failed", "password_verified", "mfa_failed", "login_succeeded",
-    "login_throttled", "mfa_enrolled", "recovery_used", "reauth_succeeded",
-    "reauth_failed", "logout", "session_expired", "session_revoked",
-    "permission_denied", "sensitive_action", "privileges_changed",
-    "password_changed", "record_viewed", "record_exported", "operator_created",
-    "operator_disabled", "enrollment_issued", "mfa_reset", "auth_unlocked",
-    "sessions_revoked", "emergency_login", "request_failed", "alert_retried",
+    "password_failed",
+    "password_verified",
+    "mfa_failed",
+    "login_succeeded",
+    "login_throttled",
+    "mfa_enrolled",
+    "recovery_used",
+    "reauth_succeeded",
+    "reauth_failed",
+    "logout",
+    "session_expired",
+    "session_revoked",
+    "permission_denied",
+    "sensitive_action",
+    "privileges_changed",
+    "password_changed",
+    "record_viewed",
+    "record_exported",
+    "operator_created",
+    "operator_disabled",
+    "enrollment_issued",
+    "mfa_reset",
+    "auth_unlocked",
+    "sessions_revoked",
+    "emergency_login",
+    "request_failed",
+    "alert_retried",
 }
 ALERT_EVENTS = {
-    "login_throttled", "recovery_used", "privileges_changed", "operator_created",
-    "operator_disabled", "mfa_reset", "emergency_login",
+    "login_throttled",
+    "recovery_used",
+    "privileges_changed",
+    "operator_created",
+    "operator_disabled",
+    "mfa_reset",
+    "emergency_login",
 }
 
 
@@ -56,7 +81,11 @@ def client_ip(request):
     try:
         address = ipaddress.ip_address(raw)
         # IPv6 주소를 바꿔가며 제한을 회피하지 못하도록 /64로 묶는다.
-        return str(ipaddress.ip_network(f"{address}/64", strict=False)) if address.version == 6 else str(address)
+        return (
+            str(ipaddress.ip_network(f"{address}/64", strict=False))
+            if address.version == 6
+            else str(address)
+        )
     except ValueError:
         return "unknown"
 
@@ -149,7 +178,9 @@ def consume_factor(credential, token):
         token_hash = digest("recovery", token.lower())
         for stored in credential.recovery_hashes:
             if constant_time_compare(stored, token_hash):
-                credential.recovery_hashes = [item for item in credential.recovery_hashes if item != stored]
+                credential.recovery_hashes = [
+                    item for item in credential.recovery_hashes if item != stored
+                ]
                 credential.save(update_fields=["recovery_hashes"])
                 return "recovery"
         return None
@@ -165,7 +196,10 @@ def mark_verified(request, credential):
     now = time.time()
     request.session.cycle_key()
     request.session["admin_auth"] = {
-        "version": credential.version, "started": now, "seen": now, "reauth": now,
+        "version": credential.version,
+        "started": now,
+        "seen": now,
+        "reauth": now,
     }
     request.session.set_expiry(settings.ADMIN_IDLE_SECONDS)
     request.admin_verified = True
@@ -173,17 +207,27 @@ def mark_verified(request, credential):
 
 def recent_auth(request):
     state = getattr(request, "session", {}).get("admin_auth", {})
-    return bool(getattr(request, "admin_verified", False) and
-                0 <= time.time() - state.get("reauth", 0) < settings.ADMIN_REAUTH_SECONDS)
+    return bool(
+        getattr(request, "admin_verified", False)
+        and 0 <= time.time() - state.get("reauth", 0) < settings.ADMIN_REAUTH_SECONDS
+    )
 
 
 def require_recent_auth(request, admin_site):
     if recent_auth(request):
         return None
-    return TemplateResponse(request, "admin/security_required.html", {
-        **admin_site.each_context(request), "title": "본인 확인이 필요합니다",
-        "reauth_url": reverse("admin:security_reauth") + "?" + urlencode({"next": request.get_full_path()}),
-    }, status=403)
+    return TemplateResponse(
+        request,
+        "admin/security_required.html",
+        {
+            **admin_site.each_context(request),
+            "title": "본인 확인이 필요합니다",
+            "reauth_url": reverse("admin:security_reauth")
+            + "?"
+            + urlencode({"next": request.get_full_path()}),
+        },
+        status=403,
+    )
 
 
 def revoke_sessions(user, *, request=None, reason="", event="sessions_revoked"):
@@ -211,12 +255,16 @@ class AdminSecurityMiddleware(MiddlewareMixin):
         credential = AdminCredential.objects.filter(user=user).first()
         now = time.time()
         expired = (
-            not marker or now - marker.get("started", 0) >= settings.ADMIN_ABSOLUTE_SECONDS
+            not marker
+            or now - marker.get("started", 0) >= settings.ADMIN_ABSOLUTE_SECONDS
             or now - marker.get("seen", 0) >= settings.ADMIN_IDLE_SECONDS
         )
         revoked = (
-            not user.is_active or not user.is_staff or credential is None
-            or credential.confirmed_at is None or marker.get("version") != credential.version
+            not user.is_active
+            or not user.is_staff
+            or credential is None
+            or credential.confirmed_at is None
+            or marker.get("version") != credential.version
         )
         if expired or revoked:
             audit("session_revoked" if revoked else "session_expired", request=request)
@@ -225,10 +273,17 @@ class AdminSecurityMiddleware(MiddlewareMixin):
         request.admin_verified = True
         marker["seen"] = now
         request.session["admin_auth"] = marker
-        request.session.set_expiry(max(1, int(min(
-            settings.ADMIN_IDLE_SECONDS,
-            settings.ADMIN_ABSOLUTE_SECONDS - (now - marker["started"]),
-        ))))
+        request.session.set_expiry(
+            max(
+                1,
+                int(
+                    min(
+                        settings.ADMIN_IDLE_SECONDS,
+                        settings.ADMIN_ABSOLUTE_SECONDS - (now - marker["started"]),
+                    )
+                ),
+            )
+        )
 
     def process_response(self, request, response):
         if not is_admin_path(request.path):
@@ -249,8 +304,14 @@ class AdminSecurityMiddleware(MiddlewareMixin):
             elif response.status_code >= 500:
                 audit("request_failed", request=request, alert=True)
             elif response.status_code == 200 and request.method == "GET" and name:
-                if name.endswith(("_change", "_changelist", "_download")) or name == "operations_search":
-                    audit("record_exported" if name.endswith("_download") else "record_viewed",
-                          request=request, resource=name,
-                          subject=match.kwargs.get("object_id"))
+                if (
+                    name.endswith(("_change", "_changelist", "_download"))
+                    or name == "operations_search"
+                ):
+                    audit(
+                        "record_exported" if name.endswith("_download") else "record_viewed",
+                        request=request,
+                        resource=name,
+                        subject=match.kwargs.get("object_id"),
+                    )
         return response

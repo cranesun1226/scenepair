@@ -77,7 +77,9 @@ def test_malformed_structured_company_types_do_not_abort_research():
 def test_malformed_naver_search_response_is_a_sanitized_failure(monkeypatch, payload):
     client = MagicMock()
     client.__enter__.return_value = client
-    client.get.return_value = httpx.Response(200, json=payload, request=httpx.Request("GET", "https://example.com"))
+    client.get.return_value = httpx.Response(
+        200, json=payload, request=httpx.Request("GET", "https://example.com")
+    )
     monkeypatch.setattr("automation.collector.company_research.httpx.Client", lambda **_: client)
     researcher = CompanyResearch("synthetic-id", "synthetic-secret", search_approved=True)
     assert researcher.search("회사") == []
@@ -85,14 +87,10 @@ def test_malformed_naver_search_response_is_a_sanitized_failure(monkeypatch, pay
 
 
 def test_evidence_points_to_disclosure_not_first_brand_mention():
-    text = (
-        "나이키 제품 내돈내산 리뷰\n오늘의 영상입니다\n나이키의 유료광고가 포함됩니다"
-    )
+    text = "나이키 제품 내돈내산 리뷰\n오늘의 영상입니다\n나이키의 유료광고가 포함됩니다"
     result = suggestions(record(text), True)[0]
     assert result["evidence"]["excerpt"] == "나이키의 유료광고가 포함됩니다"
-    assert text[result["evidence"]["offset"] :].startswith(
-        result["evidence"]["excerpt"]
-    )
+    assert text[result["evidence"]["offset"] :].startswith(result["evidence"]["excerpt"])
 
 
 class Resource:
@@ -145,17 +143,9 @@ def test_windows_budget_duplicate_pages_and_resume(tmp_path):
         if name == "search":
             return {"items": [{"id": {"videoId": "ABCDEFGHIJK"}}] * 2}
         if name == "videos":
-            return (
-                APIError("forbidden")
-                if params["part"] == "brandPartner"
-                else {"items": [item]}
-            )
+            return APIError("forbidden") if params["part"] == "brandPartner" else {"items": [item]}
         if name == "channels":
-            return {
-                "items": [
-                    {"contentDetails": {"relatedPlaylists": {"uploads": "UUtest"}}}
-                ]
-            }
+            return {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "UUtest"}}}]}
         return {"items": [{"contentDetails": {"videoId": "ABCDEFGHIJK"}}]}
 
     api = API(respond)
@@ -318,9 +308,7 @@ def test_redirect_rebinding_and_response_size(monkeypatch):
     assert seen[0].headers["host"] == "public.example"
     assert seen[0].extensions["sni_hostname"] == "public.example"
     http.client = httpx.Client(
-        transport=httpx.MockTransport(
-            lambda req: httpx.Response(200, content=b"X" * 20)
-        )
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, content=b"X" * 20))
     )
     with pytest.raises(FetchError, match="response_too_large"):
         http.fetch("https://public.example/", limit=10)
@@ -390,9 +378,7 @@ def test_company_official_sources_legal_entity_contacts_and_logo(monkeypatch):
     <a href="/campaign">캠페인</a>"""
     fields, sources, _, _, _ = parse_page("https://brand.example/", html)
     assert fields["brand"] != fields["legal_name"]
-    assert fields["contacts"] == [
-        {"kind": "BUSINESS_EMAIL", "value": "partner@brand.example"}
-    ]
+    assert fields["contacts"] == [{"kind": "BUSINESS_EMAIL", "value": "partner@brand.example"}]
     assert all(row["checked_at"] and row["url"] for row in sources)
     picture = io.BytesIO()
     Image.new("RGB", (48, 48), "red").save(picture, "PNG")
@@ -442,7 +428,9 @@ def test_official_store_notices_products_and_placeholder_contacts(company_notice
     )
     assert fields["legal_name"] == expected
     assert fields["products"] == ["공식 제품 A", "공식 제품 B"]
-    assert fields["contacts"] == [{"kind": "GENERAL_CONTACT", "value": "https://brand.example/contact"}]
+    assert fields["contacts"] == [
+        {"kind": "GENERAL_CONTACT", "value": "https://brand.example/contact"}
+    ]
     assert not any("#" in value for value in pages)
     assert any(row["field"] == "legal_name" and row["value"] == expected for row in sources)
     assert all(row["url"].startswith("https://brand.example/") for row in sources)
@@ -490,7 +478,9 @@ def test_missing_search_credentials_and_ambiguous_domains():
 
 
 def test_naver_budget_and_auth_error_stop_further_requests(monkeypatch):
-    research = CompanyResearch("synthetic-id", "synthetic-secret", http=Mock(), search_approved=True)
+    research = CompanyResearch(
+        "synthetic-id", "synthetic-secret", http=Mock(), search_approved=True
+    )
     research.search_calls = 1000
     assert research.search("브랜드") == []
     assert research.errors == ["naver_budget_exhausted"]
@@ -510,32 +500,49 @@ def test_naver_budget_and_auth_error_stop_further_requests(monkeypatch):
 @pytest.mark.parametrize(
     "provider,endpoint,id_header,secret_header",
     [
-        ("developers", "https://openapi.naver.com/v1/search/webkr.json",
-         "X-Naver-Client-Id", "X-Naver-Client-Secret"),
-        ("api_hub", "https://naverapihub.apigw.ntruss.com/search/v1/webkr",
-         "X-NCP-APIGW-API-KEY-ID", "X-NCP-APIGW-API-KEY"),
+        (
+            "developers",
+            "https://openapi.naver.com/v1/search/webkr.json",
+            "X-Naver-Client-Id",
+            "X-Naver-Client-Secret",
+        ),
+        (
+            "api_hub",
+            "https://naverapihub.apigw.ntruss.com/search/v1/webkr",
+            "X-NCP-APIGW-API-KEY-ID",
+            "X-NCP-APIGW-API-KEY",
+        ),
     ],
 )
 def test_search_provider_routes_credentials_only_to_its_official_endpoint(
-    monkeypatch, provider, endpoint, id_header, secret_header,
+    monkeypatch,
+    provider,
+    endpoint,
+    id_header,
+    secret_header,
 ):
     client = MagicMock()
     client.__enter__.return_value = client
     client.get.return_value = httpx.Response(
-        200, json={"items": [{"link": "https://brand.example/"}]},
+        200,
+        json={"items": [{"link": "https://brand.example/"}]},
         request=httpx.Request("GET", endpoint),
     )
     monkeypatch.setattr("automation.collector.company_research.httpx.Client", lambda **kw: client)
     research = CompanyResearch(
-        "synthetic-id", "synthetic-secret", http=Mock(),
-        provider=provider, search_approved=True,
+        "synthetic-id",
+        "synthetic-secret",
+        http=Mock(),
+        provider=provider,
+        search_approved=True,
     )
     assert research.search("브랜드") == ["https://brand.example/"]
     assert client.get.call_count == 3
     for call in client.get.call_args_list:
         assert call.args == (endpoint,)
         assert call.kwargs["headers"] == {
-            id_header: "synthetic-id", secret_header: "synthetic-secret",
+            id_header: "synthetic-id",
+            secret_header: "synthetic-secret",
         }
         assert "synthetic" not in str(call.kwargs["params"])
     assert research.errors == []

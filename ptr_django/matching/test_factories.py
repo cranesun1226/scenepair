@@ -5,6 +5,7 @@ from .directory_services import ensure_business_advertiser
 
 def advertiser_for(business):
     from compliance.test_factories import verified
+
     verified(business)
     if not business.website:
         business.website = f"https://brand-{business.pk}.example.test"
@@ -17,6 +18,7 @@ def synthetic_logo_content():
     import io
 
     from PIL import Image
+
     output = io.BytesIO()
     Image.new("RGB", (32, 16), "navy").save(output, "WEBP", lossless=True)
     return output.getvalue()
@@ -24,9 +26,15 @@ def synthetic_logo_content():
 
 def business_logo(business):
     from .models import BusinessLogo
-    return BusinessLogo.objects.get_or_create(business=business, defaults={"content": synthetic_logo_content()})[0]
+
+    return BusinessLogo.objects.get_or_create(
+        business=business, defaults={"content": synthetic_logo_content()}
+    )[0]
 
 
 def directory_logo(entry):
     from .models import CompanyDirectoryLogo
-    return CompanyDirectoryLogo.objects.get_or_create(entry=entry, defaults={"content": synthetic_logo_content()})[0]
+
+    return CompanyDirectoryLogo.objects.get_or_create(
+        entry=entry, defaults={"content": synthetic_logo_content()}
+    )[0]

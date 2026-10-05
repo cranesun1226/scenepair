@@ -47,9 +47,7 @@ def export_bundle(store, run, candidates, suggestions, logos=None):
         ids = {row["video_id"] for row in chunk}
         proposed = [row for row in suggestions if row["video_id"] in ids]
         targets.append(
-            write_part(
-                store, run, output, chunk, proposed, logos or {}, index, len(chunks)
-            )
+            write_part(store, run, output, chunk, proposed, logos or {}, index, len(chunks))
         )
     return targets
 
@@ -57,9 +55,7 @@ def export_bundle(store, run, candidates, suggestions, logos=None):
 def write_part(store, run, output, candidates, suggestions, logos, part, parts):
     advertiser_policy.require_server_approval()
     content = {
-        name: "".join(
-            json.dumps(row, ensure_ascii=False) + "\n" for row in records
-        ).encode()
+        name: "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in records).encode()
         for name, records in [
             ("candidates.jsonl", candidates),
             ("suggestions.jsonl", suggestions),
@@ -89,9 +85,7 @@ def write_part(store, run, output, candidates, suggestions, logos, part, parts):
         "part": part,
         "parts": parts,
         "errors": run["errors"],
-        "files": {
-            name: hashlib.sha256(data).hexdigest() for name, data in content.items()
-        },
+        "files": {name: hashlib.sha256(data).hexdigest() for name, data in content.items()},
     }
     target = output / (run["id"] + f"-{part:03}.zip")
     temporary = target.with_suffix(".tmp")

@@ -1,4 +1,5 @@
 """Expand first; preserve exact old missing-logo rows, enforce new completions."""
+
 from django.db import migrations
 
 SQL = r"""
@@ -146,22 +147,38 @@ def install(apps, schema_editor):
     if schema_editor.connection.vendor != "postgresql":
         raise RuntimeError("Logo completion constraints require PostgreSQL.")
     from matching.logo_integrity import validate_stored_logo, validation_key, validation_seal
+
     schema_editor.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
-    schema_editor.execute("CREATE TABLE matching_logo_validation_key (singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton), key bytea NOT NULL)")
+    schema_editor.execute(
+        "CREATE TABLE matching_logo_validation_key (singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton), key bytea NOT NULL)"
+    )
     schema_editor.execute("REVOKE ALL ON matching_logo_validation_key FROM PUBLIC")
-    schema_editor.execute("INSERT INTO matching_logo_validation_key(singleton,key) VALUES (true,%s)", [validation_key()])
+    schema_editor.execute(
+        "INSERT INTO matching_logo_validation_key(singleton,key) VALUES (true,%s)",
+        [validation_key()],
+    )
     # Fully decode, but never rewrite legacy pixels or infer brand/permission review.
-    for model_name, parent in [("BusinessLogo", "business_id"), ("CompanyDirectoryLogo", "entry_id")]:
+    for model_name, parent in [
+        ("BusinessLogo", "business_id"),
+        ("CompanyDirectoryLogo", "entry_id"),
+    ]:
         model = apps.get_model("matching", model_name)
         for logo in model.objects.using(schema_editor.connection.alias).all().iterator():
             digest = validate_stored_logo(logo.content)
-            seal = validation_seal(model._meta.db_table, getattr(logo, parent), logo.version, digest)
-            model.objects.using(schema_editor.connection.alias).filter(pk=logo.pk).update(content_sha256=digest, validation_seal=seal)
+            seal = validation_seal(
+                model._meta.db_table, getattr(logo, parent), logo.version, digest
+            )
+            model.objects.using(schema_editor.connection.alias).filter(pk=logo.pk).update(
+                content_sha256=digest, validation_seal=seal
+            )
     schema_editor.execute(SQL)
 
 
 class Migration(migrations.Migration):
-    dependencies = [("matching", "0043_company_logo_candidates"), ("matching", "0045_logo_validation_expansion")]
+    dependencies = [
+        ("matching", "0043_company_logo_candidates"),
+        ("matching", "0045_logo_validation_expansion"),
+    ]
     operations = [
         # Irreversible: a code rollback must not silently remove logo enforcement.
         migrations.RunPython(install),

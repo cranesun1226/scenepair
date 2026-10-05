@@ -146,7 +146,10 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
             and model._meta.label != "matching.Block"
         ]
         missing = [
-            model._meta.label for model in service_models if model not in admin.site._registry and model._meta.model_name not in {"admincredential", "adminauthlimit"}
+            model._meta.label
+            for model in service_models
+            if model not in admin.site._registry
+            and model._meta.model_name not in {"admincredential", "adminauthlimit"}
         ]
         self.assertEqual(missing, [])
 

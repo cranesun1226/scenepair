@@ -20,20 +20,26 @@ def test_launcher_preserves_arguments_without_forwarding_service_secrets(tmp_pat
     )
     executable.chmod(0o700)
     environment = dict(os.environ)
-    environment.update({
-        "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
-        "SHEET_NAME": "검증용 시트",
-        "NAVER_SEARCH_PROVIDER": "api_hub",
-        "NAVER_SEARCH_APPROVED": "false",
-        "DJANGO_SECRET_KEY": "synthetic-django-secret",
-        "DATABASE_URL": "synthetic-database-url",
-        "GOOGLE_CLIENT_SECRET": "synthetic-oauth-secret",
-        "SLACK_BOT_TOKEN": "synthetic-slack-secret",
-    })
+    environment.update(
+        {
+            "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+            "SHEET_NAME": "검증용 시트",
+            "NAVER_SEARCH_PROVIDER": "api_hub",
+            "NAVER_SEARCH_APPROVED": "false",
+            "DJANGO_SECRET_KEY": "synthetic-django-secret",
+            "DATABASE_URL": "synthetic-database-url",
+            "GOOGLE_CLIENT_SECRET": "synthetic-oauth-secret",
+            "SLACK_BOT_TOKEN": "synthetic-slack-secret",
+        }
+    )
     query = "protein bar $(must-not-run)"
     result = subprocess.run(
         [sys.executable, str(Path(cli.__file__)), "advertiser", "--query", query],
-        cwd=tmp_path, env=environment, capture_output=True, text=True, check=True,
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     observed = json.loads(result.stdout)
     assert observed["arguments"][-2:] == ["--query", query]

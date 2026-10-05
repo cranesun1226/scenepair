@@ -54,7 +54,9 @@ def unlink_cleanup(user, withdrawing=False):
 
     invalidate_sessions(user.pk)
     for channel in Channel.objects.filter(user=user):
-        registered = CollaborationProfile.objects.filter(channel=channel, onboarded_at__isnull=False).exists()
+        registered = CollaborationProfile.objects.filter(
+            channel=channel, onboarded_at__isnull=False
+        ).exists()
         if not withdrawing and registered:
             # 외부 수집 연결 해제는 등록·탐색 노출을 취소하지 않는다.
             remove_channel(channel.pk, user, keep_placeholder=True)
@@ -77,7 +79,9 @@ def anonymize_for_withdrawal(user):
     KakaoAttempt.objects.filter(user=user).delete()
     Notification.objects.filter(user=user).delete()
     QuickPhrase.objects.filter(user=user).delete()
-    InquiryThread.objects.filter(Q(advertiser__linked_business__user=user) | Q(channel__user=user), status="OPEN").update(status="CLOSED", updated_at=timezone.now())
+    InquiryThread.objects.filter(
+        Q(advertiser__linked_business__user=user) | Q(channel__user=user), status="OPEN"
+    ).update(status="CLOSED", updated_at=timezone.now())
     BusinessLogo.objects.filter(business__user=user).delete()
     CollaborationProfile.objects.filter(channel__user=user).update(
         available=False,
@@ -137,10 +141,17 @@ def withdrawal_blocked(user):
 
 def credit_withdrawal_blocked(user):
     from billing.models import Wallet
-    return Wallet.objects.filter(business__user=user).filter(
-        Q(balance__gt=0) | Q(reserved__gt=0) | Q(review_required=True)
-        | Q(orders__status__in=["CREATED", "CONFIRMING", "REVIEW"])
-    ).exists()
+
+    return (
+        Wallet.objects.filter(business__user=user)
+        .filter(
+            Q(balance__gt=0)
+            | Q(reserved__gt=0)
+            | Q(review_required=True)
+            | Q(orders__status__in=["CREATED", "CONFIRMING", "REVIEW"])
+        )
+        .exists()
+    )
 
 
 @transaction.atomic
@@ -158,20 +169,20 @@ def withdraw_user(user_id, reason="", force=False):
     identity = KakaoIdentity.objects.select_for_update().filter(user=user).first()
     original_hash = identity.subject_hash if identity else ""
     from compliance.retention import retain_identity, withdraw_privacy
+
     retain_identity(user)
     withdraw_privacy(user)
     unlink_cleanup(user, withdrawing=True)
     anonymize_for_withdrawal(user)
     from matching.models import CompanyDirectoryEntry
+
     CompanyDirectoryEntry.objects.filter(linked_business__user=user).update(status="HIDDEN")
     if identity:
         identity.linked = False
         identity.unlinked_at = timezone.now()
         identity.withdrawn_at = timezone.now()
         identity.subject_hash = WITHDRAWN_PREFIX + uuid.uuid4().hex
-        identity.save(
-            update_fields=["linked", "unlinked_at", "withdrawn_at", "subject_hash"]
-        )
+        identity.save(update_fields=["linked", "unlinked_at", "withdrawn_at", "subject_hash"])
     user.first_name = ""
     user.last_name = ""
     user.email = ""

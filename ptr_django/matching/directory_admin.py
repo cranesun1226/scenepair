@@ -51,8 +51,12 @@ class DirectoryEntryForm(forms.ModelForm):
         help_text="2MB 이하의 정적 PNG·JPEG·WebP. 후보로만 저장하며 검수·적용 전에는 공개 로고가 바뀌지 않습니다.",
     )
     logo_source_url = forms.URLField(label="후보 원본 이미지 URL", max_length=1000, required=False)
-    logo_source_page = forms.URLField(label="후보 공식 출처 페이지", max_length=1000, required=False)
-    logo_usage_conditions = forms.CharField(label="후보 사용 조건·제한", max_length=2000, required=False, widget=forms.Textarea)
+    logo_source_page = forms.URLField(
+        label="후보 공식 출처 페이지", max_length=1000, required=False
+    )
+    logo_usage_conditions = forms.CharField(
+        label="후보 사용 조건·제한", max_length=2000, required=False, widget=forms.Textarea
+    )
     remove_logo = forms.BooleanField(label="기존 로고 제거", required=False)
 
     class Meta:
@@ -70,9 +74,14 @@ class DirectoryEntryForm(forms.ModelForm):
         if data.get("logo_upload") and data.get("remove_logo"):
             raise ValidationError("로고 업로드와 제거 중 한 가지를 선택해 주세요.")
         if data.get("logo_upload"):
-            candidate = CompanyLogoCandidate(source_url=data.get("logo_source_url", ""), source_page_url=data.get("logo_source_page", ""))
+            candidate = CompanyLogoCandidate(
+                source_url=data.get("logo_source_url", ""),
+                source_page_url=data.get("logo_source_page", ""),
+            )
             if not candidate.source_url or not candidate.source_page_url:
-                raise ValidationError("후보 원본 이미지와 공식 출처 페이지 URL을 모두 입력해 주세요.")
+                raise ValidationError(
+                    "후보 원본 이미지와 공식 출처 페이지 URL을 모두 입력해 주세요."
+                )
             try:
                 candidate.clean()
             except ValidationError as exc:
@@ -278,7 +287,14 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
                     "fields": [
                         field
                         for field in options["fields"]
-                        if field not in {"logo_upload", "logo_source_url", "logo_source_page", "logo_usage_conditions", "remove_logo"}
+                        if field
+                        not in {
+                            "logo_upload",
+                            "logo_source_url",
+                            "logo_source_page",
+                            "logo_usage_conditions",
+                            "remove_logo",
+                        }
                     ],
                 },
             )
@@ -341,7 +357,11 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
     def logo_candidates_link(self, obj):
         if not obj.pk:
             return "기업 저장 후 후보를 등록할 수 있습니다."
-        return format_html('<a href="{}?entry__id__exact={}">출처·사용 조건과 후보 보기</a>', reverse("admin:matching_companylogocandidate_changelist"), obj.pk)
+        return format_html(
+            '<a href="{}?entry__id__exact={}">출처·사용 조건과 후보 보기</a>',
+            reverse("admin:matching_companylogocandidate_changelist"),
+            obj.pk,
+        )
 
     @admin.display(description="작업 이력")
     def operations_link(self, obj):
@@ -379,11 +399,16 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
         content = form.cleaned_data.get("logo_upload")
         if content:
             CompanyLogoCandidate.objects.create(
-                entry=obj, content=content, source_url=form.cleaned_data["logo_source_url"],
+                entry=obj,
+                content=content,
+                source_url=form.cleaned_data["logo_source_url"],
                 source_page_url=form.cleaned_data["logo_source_page"],
-                usage_conditions=form.cleaned_data["logo_usage_conditions"], created_by=request.user,
+                usage_conditions=form.cleaned_data["logo_usage_conditions"],
+                created_by=request.user,
             )
-            self.message_user(request, "로고 후보를 저장했습니다. 출처·사용 범위를 검토하고 별도로 적용해 주세요.")
+            self.message_user(
+                request, "로고 후보를 저장했습니다. 출처·사용 범위를 검토하고 별도로 적용해 주세요."
+            )
         elif form.cleaned_data.get("remove_logo"):
             CompanyDirectoryLogo.objects.filter(entry=obj).delete()
         OperationLog.objects.create(
@@ -396,11 +421,19 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
         super().save_related(request, form, formsets, change)
         current = CompanyDirectoryEntry.objects.get(pk=form.instance.pk)
         if current.status == "DRAFT" and hasattr(current, "official_source_candidate"):
-            self.message_user(request, "공식 자료 승인 묶음과 현재 내용을 확인한 뒤 별도로 공개해 주세요. 초안은 탐색에 노출되지 않습니다.", messages.WARNING)
+            self.message_user(
+                request,
+                "공식 자료 승인 묶음과 현재 내용을 확인한 뒤 별도로 공개해 주세요. 초안은 탐색에 노출되지 않습니다.",
+                messages.WARNING,
+            )
 
     def get_urls(self):
         return [
-            path("remove-confirm/", self.admin_site.admin_view(self.removal_confirmation_view), name="matching_companydirectoryentry_remove_confirm"),
+            path(
+                "remove-confirm/",
+                self.admin_site.admin_view(self.removal_confirmation_view),
+                name="matching_companydirectoryentry_remove_confirm",
+            ),
             path(
                 "<uuid:object_id>/preview/",
                 self.admin_site.admin_view(self.preview_view),
@@ -424,7 +457,9 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
             actions.pop("remove_logo_free_profiles", None)
         return actions
 
-    @admin.action(description="선택한 미가입·무로고 사실 소개 기업 삭제 확인", permissions=["change"])
+    @admin.action(
+        description="선택한 미가입·무로고 사실 소개 기업 삭제 확인", permissions=["change"]
+    )
     def remove_logo_free_profiles(self, request, queryset):
         from .directory_removal import removal_snapshot, require_removal_manager, sign_removal
 
@@ -439,13 +474,19 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
         except ValidationError as exc:
             self.message_user(request, " ".join(exc.messages), messages.ERROR)
             return None
-        return TemplateResponse(request, "admin/directory_removal.html", {
-            **self.admin_site.each_context(request), "opts": self.model._meta,
-            "title": "미가입·무로고 기업 영구 삭제 확인", "rows": snapshot,
-            "token": sign_removal(request, snapshot),
-            "confirmation_url": reverse("admin:matching_companydirectoryentry_remove_confirm"),
-            "cancel_url": reverse("admin:matching_companydirectoryentry_changelist"),
-        })
+        return TemplateResponse(
+            request,
+            "admin/directory_removal.html",
+            {
+                **self.admin_site.each_context(request),
+                "opts": self.model._meta,
+                "title": "미가입·무로고 기업 영구 삭제 확인",
+                "rows": snapshot,
+                "token": sign_removal(request, snapshot),
+                "confirmation_url": reverse("admin:matching_companydirectoryentry_remove_confirm"),
+                "cancel_url": reverse("admin:matching_companydirectoryentry_changelist"),
+            },
+        )
 
     @method_decorator(require_http_methods(["POST"]))
     @method_decorator(sensitive_post_parameters())
@@ -458,19 +499,29 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
             return response
         token = request.POST.get("removal_token", "")
         data = read_removal(request, token)
-        if (request.POST.get("confirmation") != "영구 삭제"
-                or request.POST.get("preserve_history") != "yes"
-                or sorted(request.POST.getlist("_selected_action")) != sorted(data["ids"])
-                or request.POST.get("select_across", "0") != "0"):
+        if (
+            request.POST.get("confirmation") != "영구 삭제"
+            or request.POST.get("preserve_history") != "yes"
+            or sorted(request.POST.getlist("_selected_action")) != sorted(data["ids"])
+            or request.POST.get("select_across", "0") != "0"
+        ):
             raise PermissionDenied("확인한 정확한 대상 목록과 삭제·감사 보존 확인이 필요합니다.")
         try:
             with transaction.atomic():
                 archives = remove_confirmed(request, token, request.POST.get("reason", ""))
-                audit("sensitive_action", request=request, reason="policy", resource="matching.companydirectoryentry.remove_logo_free_profiles")
+                audit(
+                    "sensitive_action",
+                    request=request,
+                    reason="policy",
+                    resource="matching.companydirectoryentry.remove_logo_free_profiles",
+                )
         except ValidationError as exc:
             self.message_user(request, " ".join(exc.messages), messages.ERROR)
             return HttpResponseRedirect(reverse("admin:matching_companydirectoryentry_changelist"))
-        self.message_user(request, f"{len(archives)}개 기업을 삭제했습니다. 검수·감사 이력은 기업 삭제 기록에 보존했습니다.")
+        self.message_user(
+            request,
+            f"{len(archives)}개 기업을 삭제했습니다. 검수·감사 이력은 기업 삭제 기록에 보존했습니다.",
+        )
         return HttpResponseRedirect(reverse("admin:matching_companydirectorydeletion_changelist"))
 
     @method_decorator(require_GET)
@@ -588,7 +639,17 @@ class AdvertisingEvidenceAdmin(ReadOnlyAdmin):
 class DirectoryDeletionAdmin(ReadOnlyAdmin):
     list_display = ["name", "original_company_id", "actor", "created_at"]
     search_fields = ["name", "original_company_id"]
-    readonly_fields = ["original_company_id", "name", "snapshot", "digest", "actor", "reason", "created_at", "candidate_link", "operations_link"]
+    readonly_fields = [
+        "original_company_id",
+        "name",
+        "snapshot",
+        "digest",
+        "actor",
+        "reason",
+        "created_at",
+        "candidate_link",
+        "operations_link",
+    ]
     fields = readonly_fields
 
     @admin.display(description="보존된 공식 자료 후보·검수")
@@ -597,7 +658,12 @@ class DirectoryDeletionAdmin(ReadOnlyAdmin):
 
     @admin.display(description="보존된 운영 이력")
     def operations_link(self, obj):
-        return format_html('<a href="{}?deleted_directory__id__exact={}">운영 이력 {}개</a>', reverse("admin:matching_operationlog_changelist"), obj.pk, obj.operation_logs.count())
+        return format_html(
+            '<a href="{}?deleted_directory__id__exact={}">운영 이력 {}개</a>',
+            reverse("admin:matching_operationlog_changelist"),
+            obj.pk,
+            obj.operation_logs.count(),
+        )
 
 
 @admin.register(CompanyDirectoryLogo)
@@ -614,8 +680,16 @@ class DirectoryLogoAdmin(ReadOnlyAdmin):
 
     @admin.display(description="현재 버전의 후보 검수 기록")
     def review_record(self, obj):
-        candidate = CompanyLogoCandidate.objects.filter(entry_id=obj.entry_id, applied_version=obj.version, status=CompanyLogoCandidate.Status.APPLIED).first()
-        return admin_change_link(candidate) if candidate else "기존 등록 경로의 로고입니다. 후보 권리 검수 기록으로 간주하지 않습니다."
+        candidate = CompanyLogoCandidate.objects.filter(
+            entry_id=obj.entry_id,
+            applied_version=obj.version,
+            status=CompanyLogoCandidate.Status.APPLIED,
+        ).first()
+        return (
+            admin_change_link(candidate)
+            if candidate
+            else "기존 등록 경로의 로고입니다. 후보 권리 검수 기록으로 간주하지 않습니다."
+        )
 
     @admin.display(description="로고 미리보기")
     def preview(self, obj):
@@ -627,11 +701,22 @@ class DirectoryLogoAdmin(ReadOnlyAdmin):
 
 
 class LogoCandidateForm(forms.ModelForm):
-    image_file = forms.FileField(label="후보 이미지 파일", required=False, help_text="정적 PNG·JPEG·WebP, 최대 2MB. URL을 입력해도 서버가 파일을 내려받지 않습니다.")
+    image_file = forms.FileField(
+        label="후보 이미지 파일",
+        required=False,
+        help_text="정적 PNG·JPEG·WebP, 최대 2MB. URL을 입력해도 서버가 파일을 내려받지 않습니다.",
+    )
 
     class Meta:
         model = CompanyLogoCandidate
-        fields = ["entry", "source_url", "source_page_url", "usage_conditions", "rights_status", "rights_basis"]
+        fields = [
+            "entry",
+            "source_url",
+            "source_page_url",
+            "usage_conditions",
+            "rights_status",
+            "rights_basis",
+        ]
 
     def clean_image_file(self):
         upload = self.cleaned_data.get("image_file")
@@ -645,8 +730,29 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
     list_filter = ["status", "rights_status"]
     search_fields = ["entry__name", "source_url", "source_page_url"]
     list_select_related = ["entry", "created_by", "reviewed_by"]
-    readonly_fields = ["preview", "status", "created_by", "created_at", "reviewed_by", "reviewed_at", "approved_review", "review_history", "applied_at", "applied_version"]
-    fields = ["entry", "preview", "image_file", "source_url", "source_page_url", "usage_conditions", "rights_status", "rights_basis", *readonly_fields[1:]]
+    readonly_fields = [
+        "preview",
+        "status",
+        "created_by",
+        "created_at",
+        "reviewed_by",
+        "reviewed_at",
+        "approved_review",
+        "review_history",
+        "applied_at",
+        "applied_version",
+    ]
+    fields = [
+        "entry",
+        "preview",
+        "image_file",
+        "source_url",
+        "source_page_url",
+        "usage_conditions",
+        "rights_status",
+        "rights_basis",
+        *readonly_fields[1:],
+    ]
     actions = ["approve_candidates", "apply_candidates", "reject_candidates"]
 
     @admin.display(description="기업")
@@ -657,41 +763,71 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
     def review_history(self, obj):
         if not obj.pk:
             return "—"
-        return format_html_join(" · ", "{}", ((admin_change_link(review),) for review in obj.reviews.all())) or "—"
+        return (
+            format_html_join(
+                " · ", "{}", ((admin_change_link(review),) for review in obj.reviews.all())
+            )
+            or "—"
+        )
 
     def has_change_permission(self, request, obj=None):
-        return super().has_change_permission(request, obj) and (obj is None or obj.status != CompanyLogoCandidate.Status.APPLIED)
+        return super().has_change_permission(request, obj) and (
+            obj is None or obj.status != CompanyLogoCandidate.Status.APPLIED
+        )
 
     def get_readonly_fields(self, request, obj=None):
         return [*self.readonly_fields, "entry"] if obj else self.readonly_fields
 
     def get_fields(self, request, obj=None):
-        return [field for field in self.fields if field != "image_file" or self.has_change_permission(request, obj)]
+        return [
+            field
+            for field in self.fields
+            if field != "image_file" or self.has_change_permission(request, obj)
+        ]
 
     @admin.display(description="후보 미리보기 · 공개 적용 전")
     def preview(self, obj):
         if not obj or not obj.content:
             return "후보 파일이 없습니다. 출처 URL만 저장되어 있으며 공개 로고는 바뀌지 않습니다."
-        return format_html('<img src="{}" alt="{} 로고 후보" width="300" height="120" style="object-fit:contain;background:#eee;padding:12px">', reverse("admin:matching_companylogocandidate_preview", args=[obj.pk]), obj.entry.name)
+        return format_html(
+            '<img src="{}" alt="{} 로고 후보" width="300" height="120" style="object-fit:contain;background:#eee;padding:12px">',
+            reverse("admin:matching_companylogocandidate_preview", args=[obj.pk]),
+            obj.entry.name,
+        )
 
     def get_urls(self):
         return [
-            path("apply-confirm/", self.admin_site.admin_view(self.apply_confirmation_view), name="matching_companylogocandidate_apply_confirm"),
-            path("<uuid:object_id>/preview/", self.admin_site.admin_view(self.preview_view), name="matching_companylogocandidate_preview"),
+            path(
+                "apply-confirm/",
+                self.admin_site.admin_view(self.apply_confirmation_view),
+                name="matching_companylogocandidate_apply_confirm",
+            ),
+            path(
+                "<uuid:object_id>/preview/",
+                self.admin_site.admin_view(self.preview_view),
+                name="matching_companylogocandidate_preview",
+            ),
         ] + super().get_urls()
 
     def application_page(self, request, queryset, token):
         response = self.confirm_action(
-            request, queryset, action_name="apply_candidates", title="검수 후보를 로고에 적용",
+            request,
+            queryset,
+            action_name="apply_candidates",
+            title="검수 후보를 로고에 적용",
             message="확인한 후보를 적용하면 기존 기업 로고가 교체됩니다. 공식 자료 인계 기업의 승인 묶음과 달라진 로고는 재공개 검수가 필요합니다. 계정 연결·협업 의사는 별도로 확인합니다.",
-            confirm_label="검수 로고 적용", force_preview=True,
+            confirm_label="검수 로고 적용",
+            force_preview=True,
         )
         response.template_name = "admin/logo_application.html"
-        response.context_data.update({
-            "confirmation_url": reverse("admin:matching_companylogocandidate_apply_confirm"),
-            "application_token": token,
-            "selected": [str(item.pk) for item in queryset], "select_across": "0",
-        })
+        response.context_data.update(
+            {
+                "confirmation_url": reverse("admin:matching_companylogocandidate_apply_confirm"),
+                "application_token": token,
+                "selected": [str(item.pk) for item in queryset],
+                "select_across": "0",
+            }
+        )
         return response
 
     @method_decorator(require_http_methods(["GET", "POST"]))
@@ -702,28 +838,45 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
         if not self.has_change_permission(request):
             raise PermissionDenied
         if request.method == "GET":
-            self.message_user(request, "로고 후보 목록에서 대상과 검수 내용을 다시 확인해 주세요. 이전 요청은 자동으로 적용되지 않습니다.", level=messages.WARNING)
+            self.message_user(
+                request,
+                "로고 후보 목록에서 대상과 검수 내용을 다시 확인해 주세요. 이전 요청은 자동으로 적용되지 않습니다.",
+                level=messages.WARNING,
+            )
             return HttpResponseRedirect(reverse("admin:matching_companylogocandidate_changelist"))
         try:
             return self.apply_confirmed_selection(request)
         except PermissionDenied:
-            return TemplateResponse(request, "admin/logo_application_recovery.html", {
-                **self.admin_site.each_context(request),
-                "opts": self.model._meta,
-                "title": "로고 적용을 완료하지 못했습니다",
-            }, status=403)
+            return TemplateResponse(
+                request,
+                "admin/logo_application_recovery.html",
+                {
+                    **self.admin_site.each_context(request),
+                    "opts": self.model._meta,
+                    "title": "로고 적용을 완료하지 못했습니다",
+                },
+                status=403,
+            )
 
     def apply_confirmed_selection(self, request):
         data = read_application(request, request.POST.get("application_token", ""))
-        if request.POST.get("action") != "apply_candidates" or request.POST.get("confirm_action") != "apply_candidates":
+        if (
+            request.POST.get("action") != "apply_candidates"
+            or request.POST.get("confirm_action") != "apply_candidates"
+        ):
             raise PermissionDenied
         ids = [item["candidate"] for item in data["snapshot"]]
-        if sorted(request.POST.getlist("_selected_action")) != sorted(ids) or request.POST.get("select_across", "0") != "0":
+        if (
+            sorted(request.POST.getlist("_selected_action")) != sorted(ids)
+            or request.POST.get("select_across", "0") != "0"
+        ):
             raise PermissionDenied
         queryset = CompanyLogoCandidate.objects.filter(pk__in=ids)
         try:
             if application_snapshot(queryset) != data["snapshot"]:
-                raise ValidationError("확인한 로고 후보가 변경되었습니다. 목록에서 다시 확인해 주세요.")
+                raise ValidationError(
+                    "확인한 로고 후보가 변경되었습니다. 목록에서 다시 확인해 주세요."
+                )
         except ValidationError as exc:
             raise PermissionDenied(" ".join(exc.messages)) from exc
         reason = data["reason"] or request.POST.get("operation_reason", "")
@@ -735,7 +888,9 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
             return response
         try:
             with transaction.atomic():
-                credential = AdminCredential.objects.select_for_update().filter(user=request.user).first()
+                credential = (
+                    AdminCredential.objects.select_for_update().filter(user=request.user).first()
+                )
                 if credential is None:
                     raise PermissionDenied
                 require_application_session(request, credential)
@@ -752,8 +907,19 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
 
                 check_session()
                 # 후보 잠금 안에서 동일한 검수 지문을 재검증한다. APPLIED는 재실행을 거부한다.
-                count = transition_logo_candidates(actor, queryset, "apply", expected_snapshot=data["snapshot"], session_guard=check_session)
-                audit("sensitive_action", request=request, reason=reason, resource="matching.companylogocandidate.apply_candidates")
+                count = transition_logo_candidates(
+                    actor,
+                    queryset,
+                    "apply",
+                    expected_snapshot=data["snapshot"],
+                    session_guard=check_session,
+                )
+                audit(
+                    "sensitive_action",
+                    request=request,
+                    reason=reason,
+                    resource="matching.companylogocandidate.apply_candidates",
+                )
         except ValidationError as exc:
             raise PermissionDenied(" ".join(exc.messages)) from exc
         self.message_user(request, f"{count}개 후보를 처리했습니다.")
@@ -790,7 +956,12 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
             obj.reviewed_by, obj.reviewed_at = None, None
             obj.approved_review = None
         super().save_model(request, obj, form, change)
-        OperationLog.objects.create(actor=request.user, directory_entry=obj.entry, action="로고 후보 수정" if change else "로고 후보 등록", reason=str(obj.pk))
+        OperationLog.objects.create(
+            actor=request.user,
+            directory_entry=obj.entry,
+            action="로고 후보 수정" if change else "로고 후보 등록",
+            reason=str(obj.pk),
+        )
 
     def transition(self, request, queryset, action, action_name, title, message, confirm_label):
         if action == "apply":
@@ -803,7 +974,15 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
                 self.message_user(request, " ".join(exc.messages), level=messages.ERROR)
                 return None
             return self.application_page(request, queryset, sign_application(request, snapshot))
-        response = self.confirm_action(request, queryset, action_name=action_name, title=title, message=message, confirm_label=confirm_label, danger=action == "apply")
+        response = self.confirm_action(
+            request,
+            queryset,
+            action_name=action_name,
+            title=title,
+            message=message,
+            confirm_label=confirm_label,
+            danger=action == "apply",
+        )
         if response is not None:
             return response
         try:
@@ -814,22 +993,57 @@ class LogoCandidateAdmin(ConfirmActionMixin, ProtectedAdmin):
 
     @admin.action(description="선택한 후보 적용 승인 (공개 반영 안 함)", permissions=["change"])
     def approve_candidates(self, request, queryset):
-        return self.transition(request, queryset, "approve", "approve_candidates", "사용 범위 검토 후 적용 승인", "원본·공식 출처·사용 조건과 판단 근거를 확인합니다. 승인만으로 공개 로고가 바뀌지는 않습니다.", "적용 승인 기록")
+        return self.transition(
+            request,
+            queryset,
+            "approve",
+            "approve_candidates",
+            "사용 범위 검토 후 적용 승인",
+            "원본·공식 출처·사용 조건과 판단 근거를 확인합니다. 승인만으로 공개 로고가 바뀌지는 않습니다.",
+            "적용 승인 기록",
+        )
 
     @admin.action(description="승인된 후보를 기업 로고에 적용", permissions=["change"])
     def apply_candidates(self, request, queryset):
-        return self.transition(request, queryset, "apply", "apply_candidates", "검수 후보를 로고에 적용", "기업마다 한 후보를 선택하세요. 적용하면 기존 기업 로고가 교체됩니다. 공식 자료 인계 기업의 승인 묶음과 달라진 로고는 재공개 검수가 필요합니다. 계정 연결·협업 의사는 별도로 확인합니다.", "검수 로고 적용")
+        return self.transition(
+            request,
+            queryset,
+            "apply",
+            "apply_candidates",
+            "검수 후보를 로고에 적용",
+            "기업마다 한 후보를 선택하세요. 적용하면 기존 기업 로고가 교체됩니다. 공식 자료 인계 기업의 승인 묶음과 달라진 로고는 재공개 검수가 필요합니다. 계정 연결·협업 의사는 별도로 확인합니다.",
+            "검수 로고 적용",
+        )
 
     @admin.action(description="선택한 후보 제외", permissions=["change"])
     def reject_candidates(self, request, queryset):
-        return self.transition(request, queryset, "reject", "reject_candidates", "로고 후보 제외", "후보와 출처 기록은 보존합니다. 현재 공개 로고는 바뀌지 않습니다.", "후보 제외")
+        return self.transition(
+            request,
+            queryset,
+            "reject",
+            "reject_candidates",
+            "로고 후보 제외",
+            "후보와 출처 기록은 보존합니다. 현재 공개 로고는 바뀌지 않습니다.",
+            "후보 제외",
+        )
 
 
 @admin.register(CompanyLogoReview)
 class LogoReviewAdmin(ReadOnlyAdmin):
     list_display = ["candidate_link", "reviewed_by", "reviewed_at", "content_sha256"]
     list_select_related = ["candidate__entry", "reviewed_by"]
-    fields = ["candidate_link", "preview", "content_sha256", "source_url", "source_page_url", "usage_conditions", "rights_status", "rights_basis", "reviewed_by", "reviewed_at"]
+    fields = [
+        "candidate_link",
+        "preview",
+        "content_sha256",
+        "source_url",
+        "source_page_url",
+        "usage_conditions",
+        "rights_status",
+        "rights_basis",
+        "reviewed_by",
+        "reviewed_at",
+    ]
     readonly_fields = fields
 
     @admin.display(description="후보")
@@ -838,10 +1052,19 @@ class LogoReviewAdmin(ReadOnlyAdmin):
 
     @admin.display(description="승인 당시 이미지")
     def preview(self, obj):
-        return format_html('<img src="{}" alt="승인 당시 로고 후보" width="300" height="120" style="object-fit:contain;background:#eee;padding:12px">', reverse("admin:matching_companylogoreview_preview", args=[obj.pk]))
+        return format_html(
+            '<img src="{}" alt="승인 당시 로고 후보" width="300" height="120" style="object-fit:contain;background:#eee;padding:12px">',
+            reverse("admin:matching_companylogoreview_preview", args=[obj.pk]),
+        )
 
     def get_urls(self):
-        return [path("<uuid:object_id>/preview/", self.admin_site.admin_view(self.preview_view), name="matching_companylogoreview_preview")] + super().get_urls()
+        return [
+            path(
+                "<uuid:object_id>/preview/",
+                self.admin_site.admin_view(self.preview_view),
+                name="matching_companylogoreview_preview",
+            )
+        ] + super().get_urls()
 
     @method_decorator(require_GET)
     def preview_view(self, request, object_id):

@@ -79,22 +79,31 @@ class PPLCleanupTests(TestCase):
         report = clean_candidates(self.operator)
         self.assertEqual(report["protected"], 1)
 
-
     def test_legacy_source_requires_receipts_actor_window_and_routes(self):
         import hashlib
         import uuid
         from datetime import timedelta
 
         from .models import CollectionBatch, CollectionJob
+
         row = self.candidate("쿠팡파트너스 수수료", automatic=False)
-        job = CollectionJob.objects.create(requested_by=self.operator, kind="research", status="PARTIAL", active_key=None)
-        CollectionJob.objects.filter(pk=job.pk).update(created_at=row.candidate.created_at - timedelta(seconds=1))
-        CollectionBatch.objects.create(job=job, key=uuid.uuid4(), digest=hashlib.sha256(b"synthetic").hexdigest())
+        job = CollectionJob.objects.create(
+            requested_by=self.operator, kind="research", status="PARTIAL", active_key=None
+        )
+        CollectionJob.objects.filter(pk=job.pk).update(
+            created_at=row.candidate.created_at - timedelta(seconds=1)
+        )
+        CollectionBatch.objects.create(
+            job=job, key=uuid.uuid4(), digest=hashlib.sha256(b"synthetic").hexdigest()
+        )
         snapshot = row.candidate.research_snapshot
         snapshot.payload.update(candidate_exported=True, discovery_details=[{"stage": "search"}])
         snapshot.save()
         from matching.models import OperationLog
-        OperationLog.objects.filter(actor=self.operator, action__startswith="광고주 조사 묶음 가져오기").update(action="광고주 수집 결과 자동 등록: 1건")
+
+        OperationLog.objects.filter(
+            actor=self.operator, action__startswith="광고주 조사 묶음 가져오기"
+        ).update(action="광고주 수집 결과 자동 등록: 1건")
         preview = clean_candidates(self.operator, legacy_job=job.pk)
         self.assertEqual(preview["removed"], 1)
         snapshot.payload["discovery_details"] = [123]
@@ -107,6 +116,7 @@ class PPLCleanupTests(TestCase):
         job = start_job(self.operator)
         data = read_bundle(bundle_bytes(brands=1, strict=True))
         import uuid
+
         data["suggestions"][0]["id"] = str(uuid.uuid4())
         import_bundle(self.operator, data, automatic=True, collection_job=job)
         self.assertEqual(BrandSuggestion.objects.count(), 1)
@@ -125,21 +135,28 @@ class PPLCleanupTests(TestCase):
         self.assertEqual(row.review_note, "사람의 값")
         self.assertTrue(AdvertisingCandidate.objects.exists())
 
-
     def test_old_weak_refresh_does_not_delete_newer_paid_candidate(self):
         from datetime import timedelta
 
         from django.utils import timezone
+
         row = self.candidate("브랜드A의 유료광고 포함")
         report_capabilities({"policy_version": 2, "extraction_approved": True})
         job = start_job(self.operator)
-        data = read_bundle(bundle_bytes(description="수수료 제공", brands=1, fetched=timezone.now() - timedelta(minutes=1)))
+        data = read_bundle(
+            bundle_bytes(
+                description="수수료 제공", brands=1, fetched=timezone.now() - timedelta(minutes=1)
+            )
+        )
         data["candidates"][0]["refresh_only"] = True
         data["suggestions"] = []
         counts = import_bundle(self.operator, data, automatic=True, collection_job=job)
         self.assertEqual(counts["preserved"], 1)
         self.assertTrue(AdvertisingCandidate.objects.filter(pk=row.candidate_id).exists())
-        self.assertEqual(VideoSnapshot.objects.get(candidate=row.candidate).payload["description"], "브랜드A의 유료광고 포함")
+        self.assertEqual(
+            VideoSnapshot.objects.get(candidate=row.candidate).payload["description"],
+            "브랜드A의 유료광고 포함",
+        )
 
     def test_manual_video_title_is_protected_from_cleanup_and_recollection(self):
         row = self.candidate("브랜드A의 유료광고 포함")
@@ -149,6 +166,11 @@ class PPLCleanupTests(TestCase):
         self.assertEqual(clean_candidates(self.operator)["protected"], 1)
         report_capabilities({"policy_version": 2, "extraction_approved": True})
         job = start_job(self.operator)
-        import_bundle(self.operator, read_bundle(bundle_bytes(brands=1, strict=True)), automatic=True, collection_job=job)
+        import_bundle(
+            self.operator,
+            read_bundle(bundle_bytes(brands=1, strict=True)),
+            automatic=True,
+            collection_job=job,
+        )
         candidate.refresh_from_db()
         self.assertEqual(candidate.title, "수동으로 확인한 제목")

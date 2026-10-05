@@ -104,7 +104,10 @@ def parse_page(url, html):
                 if len(" ".join(preceding)) >= 160:
                     break
             context = " ".join(preceding + [label]).strip()
-            if not preceding and len(anchor.parent.find_all("a", href=re.compile(r"^mailto:"))) == 1:
+            if (
+                not preceding
+                and len(anchor.parent.find_all("a", href=re.compile(r"^mailto:"))) == 1
+            ):
                 context = anchor.parent.get_text(" ", strip=True)[:200]
             if re.search(r"제휴|협업|마케팅|광고|파트너", context):
                 value = href[7:].split("?")[0]
@@ -157,9 +160,7 @@ def parse_page(url, html):
             logo_urls.append(urljoin(url, img["src"]))
     for anchor in soup.find_all("a", href=True):
         if re.search(r"youtube\.com/watch|youtu\.be/", anchor["href"]):
-            text += (
-                "\n" + anchor.parent.get_text(" ", strip=True) + " " + anchor["href"]
-            )
+            text += "\n" + anchor.parent.get_text(" ", strip=True) + " " + anchor["href"]
     return data, sources, pages, logo_urls, text
 
 
@@ -187,8 +188,15 @@ def raster_logo(body):
 
 class CompanyResearch:
     def __init__(
-        self, client_id="", client_secret="", browser=False, http=None,
-        provider="developers", search_approved=False, before_api=None, deadline=None,
+        self,
+        client_id="",
+        client_secret="",
+        browser=False,
+        http=None,
+        provider="developers",
+        search_approved=False,
+        before_api=None,
+        deadline=None,
     ):
         if provider not in {"developers", "api_hub"}:
             raise ValueError("NAVER_SEARCH_PROVIDER는 developers 또는 api_hub로 지정해 주세요.")
@@ -264,9 +272,7 @@ class CompanyResearch:
                                 30,
                                 max(
                                     0,
-                                    float(
-                                        response.headers.get("Retry-After", 2**attempt)
-                                    ),
+                                    float(response.headers.get("Retry-After", 2**attempt)),
                                 ),
                             )
                         except ValueError:
@@ -283,13 +289,11 @@ class CompanyResearch:
                     response.raise_for_status()
                     payload = response.json()
                     items = payload.get("items") if isinstance(payload, dict) else None
-                    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+                    if not isinstance(items, list) or any(
+                        not isinstance(item, dict) for item in items
+                    ):
                         raise ValueError("invalid_search_response")
-                    urls.extend(
-                        item["link"]
-                        for item in items
-                        if isinstance(item.get("link"), str)
-                    )
+                    urls.extend(item["link"] for item in items if isinstance(item.get("link"), str))
             except (httpx.HTTPError, ValueError, KeyError):
                 self.errors.append("naver_search_failed")
                 break
@@ -319,9 +323,7 @@ class CompanyResearch:
                 if self.browser and len(text) < 200:
                     try:
                         final, rendered = self.http.rendered(final)
-                        fields, sources, pages, logos, text = parse_page(
-                            final, rendered
-                        )
+                        fields, sources, pages, logos, text = parse_page(final, rendered)
                     except FetchError:
                         result["browser_review_required"] = True
                 if website or (
@@ -349,10 +351,7 @@ class CompanyResearch:
         for page_url in pages:
             if fetched_pages >= 10:
                 break
-            if (
-                urlsplit(page_url).hostname != urlsplit(final).hostname
-                or page_url in seen
-            ):
+            if urlsplit(page_url).hostname != urlsplit(final).hostname or page_url in seen:
                 continue
             seen.add(page_url)
             fetched_pages += 1
@@ -360,9 +359,7 @@ class CompanyResearch:
                 page_final, page_html = self.http.html(page_url)
                 if urlsplit(page_final).hostname != urlsplit(final).hostname:
                     continue
-                more, proof, _, more_logos, more_text = parse_page(
-                    page_final, page_html
-                )
+                more, proof, _, more_logos, more_text = parse_page(page_final, page_html)
                 for key, value in more.items():
                     if isinstance(value, list):
                         fields.setdefault(key, []).extend(value)
@@ -383,14 +380,12 @@ class CompanyResearch:
                 at = body.find(result["video_id"])
                 excerpt = body[max(0, at - 150) : at + 200]
                 if re.search(r"협찬|유료\s*광고|sponsored by|PPL", excerpt, re.I):
-                    sources.append(
-                        source(page_url, "campaign", result["video_id"], excerpt)
-                    )
+                    sources.append(source(page_url, "campaign", result["video_id"], excerpt))
         fields["products"] = list(dict.fromkeys(fields.get("products", [])))[:50]
         contacts = fields.get("contacts", [])
-        fields["contacts"] = list(
-            {(row["kind"], row["value"]): row for row in contacts}.values()
-        )[:50]
+        fields["contacts"] = list({(row["kind"], row["value"]): row for row in contacts}.values())[
+            :50
+        ]
         result.update(
             company=fields,
             sources=sources[:200],

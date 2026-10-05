@@ -79,8 +79,11 @@ class Command(BaseCommand):
             raise CommandError("QA_ACCOUNT_PASSWORD 환경 변수에 12자 이상 비밀번호를 설정하세요.")
         existing = get_user_model().objects.filter(username__in=USERS.values())
         from billing.models import Wallet
+
         if Wallet.objects.filter(business__user__in=existing).exists():
-            raise CommandError("과금 기록이 있는 QA 계정은 다시 시드할 수 없습니다. 별도의 임시 DB를 사용하세요.")
+            raise CommandError(
+                "과금 기록이 있는 QA 계정은 다시 시드할 수 없습니다. 별도의 임시 DB를 사용하세요."
+            )
         for user in existing:
             withdrawn = user.email == "" and WithdrawalRecord.objects.filter(user=user).exists()
             if (
@@ -96,6 +99,7 @@ class Command(BaseCommand):
             self._business(users["business_pending"], "QA 심사 대기 광고주", False, now)
             channel = self._creator(users["creator"], now)
             from compliance.test_factories import member, share, verified
+
             for role, user in users.items():
                 if role not in {"operator", "viewer"}:
                     member(user)
@@ -121,11 +125,20 @@ class Command(BaseCommand):
                 CollaborationProfile.objects.create(channel=onboarding_channel)
             self._scenarios(business, channel, users, now)
             # 종료된 합성 보강 결과만 준비한다. 작업자가 실행할 대기/활성 작업은 만들지 않는다.
-            for status, reason in [(CollectionJob.Status.PARTIAL, "budget_exhausted"), (CollectionJob.Status.FAILED, "forbidden")]:
+            for status, reason in [
+                (CollectionJob.Status.PARTIAL, "budget_exhausted"),
+                (CollectionJob.Status.FAILED, "forbidden"),
+            ]:
                 CollectionJob.objects.update_or_create(
-                    requested_by=users["operator"], kind="enrich",
+                    requested_by=users["operator"],
+                    kind="enrich",
                     options={"qa_fixture": "enrichment-error", "case": reason},
-                    defaults={"status": status, "reason": reason, "active_key": None, "stats": {"api_calls": 3, "search_calls": 0, "videos": 1}},
+                    defaults={
+                        "status": status,
+                        "reason": reason,
+                        "active_key": None,
+                        "stats": {"api_calls": 3, "search_calls": 0, "videos": 1},
+                    },
                 )
             entry = CompanyDirectoryEntry.objects.create(
                 name="QA 조사 브랜드",
@@ -135,6 +148,7 @@ class Command(BaseCommand):
                 updated_by=users["operator"],
             )
             from matching.test_factories import directory_logo
+
             directory_logo(entry)
             CompanyAdvertisingEvidence.objects.create(
                 entry=entry,
@@ -180,7 +194,9 @@ class Command(BaseCommand):
                 credential, _ = AdminCredential.objects.get_or_create(user=user)
                 seed = os.environ.get("QA_ADMIN_TOTP_SECRET", "")
                 if seed:
-                    secret = base64.b32encode(hashlib.sha256((seed + username).encode()).digest()).decode()
+                    secret = base64.b32encode(
+                        hashlib.sha256((seed + username).encode()).digest()
+                    ).decode()
                     credential.secret = encrypt_secret(secret)
                     credential.confirmed_at = timezone.now()
                     credential.last_step = -1
@@ -242,6 +258,7 @@ class Command(BaseCommand):
             review_note="로컬 QA 시나리오",
         )
         from matching.test_factories import business_logo
+
         business_logo(business)
         ContactPreference.objects.create(user=user, email=email, email_verified=True)
         return business
@@ -364,14 +381,31 @@ class Command(BaseCommand):
         if settings.ADVERTISER_MONETIZATION_ENABLED:
             # 임시 QA DB용 가상 표본이다. 실제 YouTube 수집 결과로 사용하지 않는다.
             from matching.audience import ADULT_AGES
+
             for content_type, views in [("SHORTS", 24000), ("VIDEO_ON_DEMAND", 37000)]:
-                metric = DiscoveryMetric.objects.create(channel=channel, content_type=content_type,
-                    view_sum=views, sample_count=2, generation=channel.data_generation,
-                    collected_at=now, audience_at=now, audience_available=True)
+                metric = DiscoveryMetric.objects.create(
+                    channel=channel,
+                    content_type=content_type,
+                    view_sum=views,
+                    sample_count=2,
+                    generation=channel.data_generation,
+                    collected_at=now,
+                    audience_at=now,
+                    audience_available=True,
+                )
                 values = {("age25-34", "female"): 34.5, ("age35-44", "male"): 20.1}
-                DiscoveryAudience.objects.bulk_create([DiscoveryAudience(metric=metric, age_group=age,
-                    gender=gender, percentage=values.get((age, gender), 0))
-                    for age in ADULT_AGES for gender in ("female", "male")])
+                DiscoveryAudience.objects.bulk_create(
+                    [
+                        DiscoveryAudience(
+                            metric=metric,
+                            age_group=age,
+                            gender=gender,
+                            percentage=values.get((age, gender), 0),
+                        )
+                        for age in ADULT_AGES
+                        for gender in ("female", "male")
+                    ]
+                )
         return channel
 
     def _offer(self, advertiser, channel, status, source, now, progress="NONE", title="QA 협업"):
@@ -396,7 +430,9 @@ class Command(BaseCommand):
             share_consented_at=now
             if status in {"APPLIED", "INTERESTED", "COUNTER", "SELECTED", "CONFIRMED"}
             else None,
-            final_terms="기획 PPL 영상 1건, 보수 800,000원" if status in {"SELECTED", "CONFIRMED"} else "",
+            final_terms="기획 PPL 영상 1건, 보수 800,000원"
+            if status in {"SELECTED", "CONFIRMED"}
+            else "",
             terms_version=1 if status in {"SELECTED", "CONFIRMED"} else 0,
             business_approved_version=1 if status == "CONFIRMED" else 0,
             creator_approved_version=1 if status == "CONFIRMED" else 0,

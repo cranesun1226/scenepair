@@ -17,8 +17,9 @@ from .health import health_status
 from .models import CreditEntry, PaymentOrder, Refund, Wallet, WebhookNotice
 
 
-@override_settings(TOSS_MODE="off", PAYMENTS_WRITE_ENABLED=False,
-                   ADVERTISER_MONETIZATION_ENABLED=False)
+@override_settings(
+    TOSS_MODE="off", PAYMENTS_WRITE_ENABLED=False, ADVERTISER_MONETIZATION_ENABLED=False
+)
 class BillingHealthTests(TestCase):
     def setUp(self):
         user = get_user_model().objects.create_user(username="billing-health-synthetic")
@@ -27,15 +28,29 @@ class BillingHealthTests(TestCase):
         self.now = timezone.now()
 
     def order(self, status="CREATED", *, age=0, due=None):
-        value = PaymentOrder.objects.create(wallet=self.wallet, client_key=uuid.uuid4(),
-            quantity=2, amount=2000, status=status, next_check_at=due)
+        value = PaymentOrder.objects.create(
+            wallet=self.wallet,
+            client_key=uuid.uuid4(),
+            quantity=2,
+            amount=2000,
+            status=status,
+            next_check_at=due,
+        )
         PaymentOrder.objects.filter(pk=value.pk).update(
-            created_at=self.now - timedelta(minutes=age))
+            created_at=self.now - timedelta(minutes=age)
+        )
         return value
 
     def refund(self, status="PENDING", *, age=0, manual=False, due=None):
-        value = Refund.objects.create(order=self.order("PAID"), client_key=uuid.uuid4(),
-            quantity=1, amount=1000, status=status, manual=manual, next_check_at=due)
+        value = Refund.objects.create(
+            order=self.order("PAID"),
+            client_key=uuid.uuid4(),
+            quantity=1,
+            amount=1000,
+            status=status,
+            manual=manual,
+            next_check_at=due,
+        )
         Refund.objects.filter(pk=value.pk).update(created_at=self.now - timedelta(minutes=age))
         return value
 
@@ -60,16 +75,25 @@ class BillingHealthTests(TestCase):
         self.refund("REVIEW", age=60)
         self.refund(age=31, due=self.now - timedelta(minutes=16))
         self.refund(age=1441, manual=True, due=self.now - timedelta(minutes=16))
-        notice = WebhookNotice.objects.create(event_key="synthetic-event",
-            order=self.order("PAID"))
+        notice = WebhookNotice.objects.create(event_key="synthetic-event", order=self.order("PAID"))
         WebhookNotice.objects.filter(pk=notice.pk).update(
-            created_at=self.now - timedelta(minutes=31))
-        self.assertEqual(self.status(), {
-            "policy": "billing-health-v1", "review_wallets": 1, "review_orders": 1,
-            "review_refunds": 1, "old_confirming_orders": 1, "old_pending_refunds": 1,
-            "old_manual_refunds": 1, "overdue_order_checks": 2,
-            "overdue_refund_checks": 1, "old_webhooks": 1,
-        })
+            created_at=self.now - timedelta(minutes=31)
+        )
+        self.assertEqual(
+            self.status(),
+            {
+                "policy": "billing-health-v1",
+                "review_wallets": 1,
+                "review_orders": 1,
+                "review_refunds": 1,
+                "old_confirming_orders": 1,
+                "old_pending_refunds": 1,
+                "old_manual_refunds": 1,
+                "overdue_order_checks": 2,
+                "overdue_refund_checks": 1,
+                "old_webhooks": 1,
+            },
+        )
 
     def test_thresholds_future_schedules_and_terminal_states_do_not_alert(self):
         self.order("CONFIRMING", age=30, due=self.now - timedelta(minutes=15))
@@ -78,34 +102,51 @@ class BillingHealthTests(TestCase):
         self.refund(age=1440, manual=True)
         self.refund("DONE", age=2000, due=self.now - timedelta(hours=1))
         self.refund("FAILED", age=2000, due=self.now - timedelta(hours=1))
-        for key, age, processed in [("at-boundary", 30, None),
-                                    ("processed", 100, self.now), ("future", -10, None)]:
-            notice = WebhookNotice.objects.create(event_key=key, order=self.order("PAID"),
-                processed_at=processed)
+        for key, age, processed in [
+            ("at-boundary", 30, None),
+            ("processed", 100, self.now),
+            ("future", -10, None),
+        ]:
+            notice = WebhookNotice.objects.create(
+                event_key=key, order=self.order("PAID"), processed_at=processed
+            )
             WebhookNotice.objects.filter(pk=notice.pk).update(
-                created_at=self.now - timedelta(minutes=age))
+                created_at=self.now - timedelta(minutes=age)
+            )
         result = self.status()
         self.assertEqual({v for k, v in result.items() if k != "policy"}, {0})
 
     def test_command_is_bounded_read_only_and_omits_identifiers_or_provider_data(self):
         self.order("CONFIRMING", age=60)
         self.refund(age=60)
-        before = (list(PaymentOrder.objects.values()), list(Refund.objects.values()),
-                  list(Wallet.objects.values()), CreditEntry.objects.count())
+        before = (
+            list(PaymentOrder.objects.values()),
+            list(Refund.objects.values()),
+            list(Wallet.objects.values()),
+            CreditEntry.objects.count(),
+        )
         output = StringIO()
         with patch("billing.toss.call") as provider, self.assertNumQueries(4):
             call_command("billing_health_check", stdout=output)
         provider.assert_not_called()
-        after = (list(PaymentOrder.objects.values()), list(Refund.objects.values()),
-                 list(Wallet.objects.values()), CreditEntry.objects.count())
+        after = (
+            list(PaymentOrder.objects.values()),
+            list(Refund.objects.values()),
+            list(Wallet.objects.values()),
+            CreditEntry.objects.count(),
+        )
         self.assertEqual(before, after)
         self.assertEqual(json.loads(output.getvalue()), self.status())
         self.assertNotIn(str(self.wallet.pk), output.getvalue())
         self.assertNotIn("payment_key", output.getvalue())
 
     def test_database_failure_has_only_a_fixed_safe_error(self):
-        with patch("billing.management.commands.billing_health_check.health_status",
-                   side_effect=OperationalError("synthetic-secret-query")):
-            with self.assertRaisesMessage(CommandError, "결제 상태 집계를 조회할 수 없습니다.") as error:
+        with patch(
+            "billing.management.commands.billing_health_check.health_status",
+            side_effect=OperationalError("synthetic-secret-query"),
+        ):
+            with self.assertRaisesMessage(
+                CommandError, "결제 상태 집계를 조회할 수 없습니다."
+            ) as error:
                 call_command("billing_health_check", stdout=StringIO())
         self.assertNotIn("synthetic-secret", str(error.exception))

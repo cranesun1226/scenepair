@@ -9,6 +9,7 @@
     just advertiser --mode channels --channels-file channels.txt
     just advertiser --mode most_popular --dry-run   # 시트 기록 없이 콘솔 출력만
 """
+
 from __future__ import annotations
 
 import argparse
@@ -47,8 +48,11 @@ def collect(args: argparse.Namespace, s: config.Settings) -> list[dict]:
             raise SystemExit("--mode search 에는 --query 가 필요합니다.")
         print(f"[수집] 키워드 검색: {args.query} (order={args.order})")
         return youtube_client.fetch_search(
-            client, query=args.query, region_code=region,
-            max_results=max_results, order=args.order,
+            client,
+            query=args.query,
+            region_code=region,
+            max_results=max_results,
+            order=args.order,
         )
     channels_file = (BASE_DIR / args.channels_file).resolve()
     if not channels_file.exists():
@@ -66,10 +70,13 @@ def main() -> None:
     s = config.load_settings()
     if args.mode in {"research", "enrich", "purge"}:
         from automation.collector import research
+
         try:
             research.main(args, s)
         except Exception:
-            raise SystemExit("조사 작업 설정 또는 잠금을 확인해 주세요. 원본 오류는 비밀값 보호를 위해 출력하지 않습니다.") from None
+            raise SystemExit(
+                "조사 작업 설정 또는 잠금을 확인해 주세요. 원본 오류는 비밀값 보호를 위해 출력하지 않습니다."
+            ) from None
         return
     try:
         advertiser_policy.require_server_approval()

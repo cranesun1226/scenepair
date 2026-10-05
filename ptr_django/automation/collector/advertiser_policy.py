@@ -10,9 +10,13 @@ def require_server_approval(remote=None):
         from automation.collector.server_worker import Remote
 
         try:
-            remote = Remote(os.getenv("RESEARCH_API_ORIGIN", ""), os.getenv("RESEARCH_API_TOKEN", ""))
+            remote = Remote(
+                os.getenv("RESEARCH_API_ORIGIN", ""), os.getenv("RESEARCH_API_TOKEN", "")
+            )
         except ValueError:
-            raise ValueError("광고주 파생 사용 승인 확인을 위한 내부 API 설정이 필요합니다.") from None
+            raise ValueError(
+                "광고주 파생 사용 승인 확인을 위한 내부 API 설정이 필요합니다."
+            ) from None
     try:
         state = remote.post("approval", {}).get("advertiser_derivation", {})
     except Exception:

@@ -38,7 +38,9 @@ WAITLIST_PROFILE = {
     "name": "대기 광고주",
     "website": "https://waitlist.example.com",
     "representative": "대기 담당자",
-    "contact_phone": "010-1234-5678", "registration_number": "6223301831", "registered_representative": "합성 대표자",
+    "contact_phone": "010-1234-5678",
+    "registration_number": "6223301831",
+    "registered_representative": "합성 대표자",
     "contact_email": "Manager@Waitlist.Example.com",
 }
 

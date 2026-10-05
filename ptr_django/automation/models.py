@@ -189,16 +189,28 @@ class OfficialSourceCandidate(models.Model):
     logo = models.BinaryField(null=True, blank=True, editable=False)
     status = models.CharField("처리 상태", max_length=16, default="HELD", editable=False)
     approved_review = models.ForeignKey(
-        "OfficialSourceReview", on_delete=models.PROTECT, null=True, blank=True,
-        related_name="approved_candidates", editable=False,
+        "OfficialSourceReview",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="approved_candidates",
+        editable=False,
     )
     company = models.OneToOneField(
-        "matching.CompanyDirectoryEntry", on_delete=models.PROTECT, null=True, blank=True,
-        related_name="official_source_candidate", editable=False,
+        "matching.CompanyDirectoryEntry",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="official_source_candidate",
+        editable=False,
     )
     deleted_company = models.OneToOneField(
-        "matching.CompanyDirectoryDeletion", on_delete=models.PROTECT, null=True,
-        blank=True, related_name="official_candidate", editable=False,
+        "matching.CompanyDirectoryDeletion",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="official_candidate",
+        editable=False,
     )
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -221,7 +233,9 @@ class OfficialSourceReview(models.Model):
     """Append-only intake/review snapshots; a changed proposal cannot rewrite approval."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    candidate = models.ForeignKey(OfficialSourceCandidate, on_delete=models.PROTECT, related_name="reviews")
+    candidate = models.ForeignKey(
+        OfficialSourceCandidate, on_delete=models.PROTECT, related_name="reviews"
+    )
     revision = models.PositiveIntegerField()
     action = models.CharField(max_length=16)
     payload = models.JSONField()

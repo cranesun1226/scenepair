@@ -79,8 +79,11 @@ class Remote:
 def _api_failure_outcome(error):
     """동일한 재개 가능 오류를 조사·보완 작업에서 같은 종료 상태로 보고한다."""
     partial = error.reason in {
-        "budget_exhausted", "quotaExceeded", "dailyLimitExceeded",
-        "network_error", "temporary_api_error",
+        "budget_exhausted",
+        "quotaExceeded",
+        "dailyLimitExceeded",
+        "network_error",
+        "temporary_api_error",
     }
     reason = "network_error" if error.reason == "temporary_api_error" else error.reason
     return ("PARTIAL" if partial else "FAILED"), reason
@@ -393,7 +396,9 @@ def _process_store(remote, job, store, settings, client_factory):
             except ValueError:
                 checkpoint_run = None
             if checkpoint_run and checkpoint_run.get("policy_version") != POLICY_VERSION:
-                remote.post("finish", {**credentials, "status": "FAILED", "reason": "policy_changed"})
+                remote.post(
+                    "finish", {**credentials, "status": "FAILED", "reason": "policy_changed"}
+                )
                 return
         flush()
         budget = Budget(heartbeat)

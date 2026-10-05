@@ -92,7 +92,10 @@ class CaptureTests(TestCase):
     def test_capture_merges_surface_role_and_jsonable_props(self):
         fake = FakeClient()
         user = get_user_model().objects.create_user(username="analytics-capture-test")
-        with patch.object(analytics, "_client", fake), patch("compliance.services.analytics_allowed", return_value=True):
+        with (
+            patch.object(analytics, "_client", fake),
+            patch("compliance.services.analytics_allowed", return_value=True),
+        ):
             request = request_with("localhost:3200", user=user)
             offer_id = uuid.uuid4()
             self.assertTrue(
@@ -248,7 +251,10 @@ class HookFiringTests(TestCase):
 
     def test_decline_fires_without_consent_cookie(self):
         fake = FakeClient()
-        with patch.object(analytics, "_client", fake), patch("compliance.services.analytics_allowed", return_value=True):
+        with (
+            patch.object(analytics, "_client", fake),
+            patch("compliance.services.analytics_allowed", return_value=True),
+        ):
             response = self.creator.post(
                 f"/api/matching/offers/{self.offer.pk}/action/",
                 json.dumps({"action": "decline"}),

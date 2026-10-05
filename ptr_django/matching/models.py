@@ -48,7 +48,9 @@ class BusinessAccount(models.Model):
     started_at = models.DateTimeField("첫 이용 시작", null=True, blank=True)
     consented_at = models.DateTimeField("약관 동의 시각", null=True, blank=True)
     logo_required = models.BooleanField(default=True, db_default=True, editable=False)
-    logo_registration_completed = models.BooleanField(default=False, db_default=False, editable=False)
+    logo_registration_completed = models.BooleanField(
+        default=False, db_default=False, editable=False
+    )
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
 
     def save(self, *args, **kwargs):
@@ -92,11 +94,17 @@ class BusinessLogo(models.Model):
     @transaction.atomic
     def save(self, *args, **kwargs):
         from .logo_integrity import validate_stored_logo, validation_seal
+
         self.content_sha256 = validate_stored_logo(self.content)
-        self.validation_seal = validation_seal(self._meta.db_table, self.business_id, self.version, self.content_sha256)
+        self.validation_seal = validation_seal(
+            self._meta.db_table, self.business_id, self.version, self.content_sha256
+        )
         BusinessAccount.objects.select_for_update().get(pk=self.business_id)
         if kwargs.get("update_fields") is not None:
-            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"content_sha256", "validation_seal"}
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {
+                "content_sha256",
+                "validation_seal",
+            }
         return super().save(*args, **kwargs)
 
     class Meta:
@@ -172,7 +180,9 @@ class CompanyDirectoryEntry(models.Model):
         related_name="directory_entries_updated",
     )
     logo_required = models.BooleanField(default=True, db_default=True, editable=False)
-    logo_registration_completed = models.BooleanField(default=False, db_default=False, editable=False)
+    logo_registration_completed = models.BooleanField(
+        default=False, db_default=False, editable=False
+    )
     created_at = models.DateTimeField("등록 시각", auto_now_add=True)
     updated_at = models.DateTimeField("수정 시각", auto_now=True)
 
@@ -200,7 +210,13 @@ class CompanyDirectoryEntry(models.Model):
         from .directory_validation import company_dedup_key
 
         if self.status == self.Status.PUBLISHED and not self._state.adding:
-            previous_status = type(self).objects.select_for_update().filter(pk=self.pk).values_list("status", flat=True).first()
+            previous_status = (
+                type(self)
+                .objects.select_for_update()
+                .filter(pk=self.pk)
+                .values_list("status", flat=True)
+                .first()
+            )
             if previous_status != self.Status.PUBLISHED:
                 from compliance.advertiser_policy import (
                     api_derived_entry,
@@ -211,7 +227,10 @@ class CompanyDirectoryEntry(models.Model):
                     require_advertiser_derivation()
         self.name = self.name.strip()
         self.dedup_key = company_dedup_key(self.name, self.website)
-        if self.status == self.Status.PUBLISHED and (self._state.adding or type(self).objects.filter(pk=self.pk).exclude(status=self.Status.PUBLISHED).exists()):
+        if self.status == self.Status.PUBLISHED and (
+            self._state.adding
+            or type(self).objects.filter(pk=self.pk).exclude(status=self.Status.PUBLISHED).exists()
+        ):
             from automation.official_sources import validate_official_publication
 
             validate_official_publication(self)
@@ -238,7 +257,9 @@ class CompanyAdvertisingEvidence(models.Model):
         previous = type(self).objects.filter(pk=self.pk).first() if self.pk else None
         origins = {item.entry_id for item in (self, previous) if item and youtube_evidence(item)}
         for entry_id in sorted(origins):
-            remember_youtube_origin(entry_id, using=kwargs.get("using") or self._state.db or "default")
+            remember_youtube_origin(
+                entry_id, using=kwargs.get("using") or self._state.db or "default"
+            )
         return super().save(*args, **kwargs)
 
     class Source(models.TextChoices):
@@ -300,11 +321,17 @@ class CompanyDirectoryLogo(models.Model):
     @transaction.atomic
     def save(self, *args, **kwargs):
         from .logo_integrity import validate_stored_logo, validation_seal
+
         self.content_sha256 = validate_stored_logo(self.content)
-        self.validation_seal = validation_seal(self._meta.db_table, self.entry_id, self.version, self.content_sha256)
+        self.validation_seal = validation_seal(
+            self._meta.db_table, self.entry_id, self.version, self.content_sha256
+        )
         CompanyDirectoryEntry.objects.select_for_update().get(pk=self.entry_id)
         if kwargs.get("update_fields") is not None:
-            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"content_sha256", "validation_seal"}
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {
+                "content_sha256",
+                "validation_seal",
+            }
         return super().save(*args, **kwargs)
 
     class Meta:
@@ -327,16 +354,36 @@ class CompanyLogoCandidate(models.Model):
         REVIEWED = "REVIEWED", "사용 범위 검토 기록 있음"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    entry = models.ForeignKey(CompanyDirectoryEntry, on_delete=models.CASCADE, related_name="logo_candidates", verbose_name="기업")
+    entry = models.ForeignKey(
+        CompanyDirectoryEntry,
+        on_delete=models.CASCADE,
+        related_name="logo_candidates",
+        verbose_name="기업",
+    )
     content = models.BinaryField("정규화된 후보 이미지", null=True, blank=True)
     source_url = models.URLField("원본 이미지 URL", max_length=1000)
     source_page_url = models.URLField("공식 출처 페이지", max_length=1000)
     usage_conditions = models.TextField("확인한 사용 조건·제한", max_length=2000, blank=True)
-    rights_status = models.CharField("사용 범위 검토 상태", max_length=16, choices=Rights, default=Rights.UNKNOWN)
+    rights_status = models.CharField(
+        "사용 범위 검토 상태", max_length=16, choices=Rights, default=Rights.UNKNOWN
+    )
     rights_basis = models.TextField("사용 범위 판단 근거·승낙 참조", max_length=2000, blank=True)
-    status = models.CharField("후보 상태", max_length=16, choices=Status, default=Status.PENDING, editable=False)
-    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="logo_candidates_created")
-    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="logo_candidates_reviewed")
+    status = models.CharField(
+        "후보 상태", max_length=16, choices=Status, default=Status.PENDING, editable=False
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="logo_candidates_created",
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="logo_candidates_reviewed",
+    )
     reviewed_at = models.DateTimeField(null=True, blank=True)
     applied_at = models.DateTimeField(null=True, blank=True)
     applied_version = models.UUIDField(null=True, blank=True, editable=False)
@@ -359,11 +406,18 @@ class CompanyLogoCandidate(models.Model):
         for key in ("source_url", "source_page_url"):
             try:
                 url = urlsplit(getattr(self, key))
-                valid = url.scheme in {"http", "https"} and url.hostname and not url.username and not url.password
+                valid = (
+                    url.scheme in {"http", "https"}
+                    and url.hostname
+                    and not url.username
+                    and not url.password
+                )
             except ValueError:
                 valid = False
             if not valid:
-                raise ValidationError({key: "인증 정보가 없는 HTTP·HTTPS 출처 URL을 입력해 주세요."})
+                raise ValidationError(
+                    {key: "인증 정보가 없는 HTTP·HTTPS 출처 URL을 입력해 주세요."}
+                )
         if self.rights_status == self.Rights.REVIEWED and not self.rights_basis.strip():
             raise ValidationError({"rights_basis": "검토한 사용 범위와 판단 근거를 기록해 주세요."})
 
@@ -372,15 +426,24 @@ class CompanyLogoReview(models.Model):
     """승인 당시 파일·출처·판단 근거를 이후 후보 편집과 분리해 보존한다."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    candidate = models.ForeignKey(CompanyLogoCandidate, on_delete=models.PROTECT, related_name="reviews")
+    candidate = models.ForeignKey(
+        CompanyLogoCandidate, on_delete=models.PROTECT, related_name="reviews"
+    )
     content = models.BinaryField("승인 당시 정규화 이미지")
     content_sha256 = models.CharField("이미지 SHA256", max_length=64)
     source_url = models.URLField("승인 당시 원본 이미지 URL", max_length=1000)
     source_page_url = models.URLField("승인 당시 공식 출처 페이지", max_length=1000)
     usage_conditions = models.TextField("승인 당시 사용 조건·제한", max_length=2000, blank=True)
-    rights_status = models.CharField("승인 당시 사용 범위 상태", max_length=16, choices=CompanyLogoCandidate.Rights)
+    rights_status = models.CharField(
+        "승인 당시 사용 범위 상태", max_length=16, choices=CompanyLogoCandidate.Rights
+    )
     rights_basis = models.TextField("승인 당시 사용 범위 판단 근거", max_length=2000)
-    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="logo_review_records")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="logo_review_records",
+    )
     reviewed_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -394,7 +457,9 @@ class CompanyLogoReview(models.Model):
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
-            raise ValidationError("승인 당시 검수 기록은 수정하지 않습니다. 새 검수를 기록해 주세요.")
+            raise ValidationError(
+                "승인 당시 검수 기록은 수정하지 않습니다. 새 검수를 기록해 주세요."
+            )
         return super().save(*args, **kwargs)
 
 
@@ -451,7 +516,12 @@ class OutreachRecord(models.Model):
         verbose_name="광고주",
     )
     offer = models.ForeignKey(
-        "MatchOffer", null=True, blank=True, on_delete=models.PROTECT, related_name="outreach_records", verbose_name="관련 제안"
+        "MatchOffer",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="outreach_records",
+        verbose_name="관련 제안",
     )
     method = models.CharField("연락 수단", max_length=12, choices=Method)
     contact = models.CharField("실제 연락처", max_length=1000)
@@ -1352,8 +1422,12 @@ class OperatorAlert(models.Model):
         blank=True,
     )
     offer = models.ForeignKey(
-        MatchOffer, verbose_name="원본 역제안", on_delete=models.PROTECT,
-        related_name="operator_alerts", null=True, blank=True,
+        MatchOffer,
+        verbose_name="원본 역제안",
+        on_delete=models.PROTECT,
+        related_name="operator_alerts",
+        null=True,
+        blank=True,
     )
     occurred_at = models.DateTimeField("발생 시각")
     status = models.CharField("발송 상태", max_length=16, choices=Status, default=Status.PENDING)
@@ -1372,13 +1446,18 @@ class OperatorAlert(models.Model):
         verbose_name = "Slack 운영 알림"
         verbose_name_plural = "Slack 운영 알림"
         indexes = [models.Index(fields=["status", "next_attempt_at", "created_at"])]
-        constraints = [models.CheckConstraint(
-            name="operator_alert_event_target",
-            condition=(
-                models.Q(kind="UNLINKED_PITCH", offer__isnull=False, business__isnull=True)
-                | (~models.Q(kind="UNLINKED_PITCH") & models.Q(offer__isnull=True, business__isnull=False))
-            ),
-        )]
+        constraints = [
+            models.CheckConstraint(
+                name="operator_alert_event_target",
+                condition=(
+                    models.Q(kind="UNLINKED_PITCH", offer__isnull=False, business__isnull=True)
+                    | (
+                        ~models.Q(kind="UNLINKED_PITCH")
+                        & models.Q(offer__isnull=True, business__isnull=False)
+                    )
+                ),
+            )
+        ]
 
 
 class CompanyDirectoryDeletion(models.Model):
@@ -1423,8 +1502,12 @@ class OperationLog(models.Model):
         related_name="operation_logs",
     )
     deleted_directory = models.ForeignKey(
-        CompanyDirectoryDeletion, null=True, blank=True, on_delete=models.PROTECT,
-        related_name="operation_logs", editable=False,
+        CompanyDirectoryDeletion,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="operation_logs",
+        editable=False,
     )
     reason = models.TextField("작업 사유", blank=True, default="", db_default="")
     business = models.ForeignKey(

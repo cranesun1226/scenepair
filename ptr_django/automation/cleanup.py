@@ -83,7 +83,10 @@ def legacy_origin(candidate, snapshot, job, end):
         payload.get("candidate_exported") is True
         and isinstance(routes, list)
         and bool(routes)
-        and all(isinstance(route, dict) and route.get("stage") in {"search", "channel"} for route in routes)
+        and all(
+            isinstance(route, dict) and route.get("stage") in {"search", "channel"}
+            for route in routes
+        )
     )
 
 

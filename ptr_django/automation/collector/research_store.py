@@ -61,9 +61,7 @@ class Store:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
     def get_run(self, run_id):
-        row = self.connection.execute(
-            "SELECT payload FROM runs WHERE id=?", (run_id,)
-        ).fetchone()
+        row = self.connection.execute("SELECT payload FROM runs WHERE id=?", (run_id,)).fetchone()
         if not row:
             raise ValueError("작업 ID를 찾을 수 없습니다.")
         return json.loads(row[0])
@@ -77,6 +75,7 @@ class Store:
 
     def new_run(self, since, until, output):
         from automation.ppl_policy import POLICY_VERSION
+
         run = {
             "policy_version": POLICY_VERSION,
             "id": str(uuid.uuid4()),
@@ -161,6 +160,7 @@ class Store:
 
     def save_proposal(self, result, fingerprint, logo, fetched_at):
         from automation.collector import advertiser_policy
+
         advertiser_policy.require_server_approval()
         expires = (datetime.fromisoformat(fetched_at) + timedelta(days=30)).isoformat()
         self.connection.execute(

@@ -33,5 +33,5 @@ def track_report_resolution(sender, instance, raw=False, **kwargs):
             row.save(update_fields=["resolved_at", "retain_until"])
     elif row.resolved_at is None:
         row.resolved_at = timezone.now()
-        row.retain_until = row.resolved_at + timedelta(days=365*3+1)
+        row.retain_until = row.resolved_at + timedelta(days=365 * 3 + 1)
         row.save(update_fields=["resolved_at", "retain_until"])

@@ -28,9 +28,12 @@ class ChatPinTests(TestCase):
             user=self.business_user, name="고정 광고주", status="REVIEW_APPROVED"
         )
         from .test_factories import business_logo
-        business_logo(BusinessAccount.objects.create(
-            user=self.other_user, name="다른 광고주", status="REVIEW_APPROVED"
-        ))
+
+        business_logo(
+            BusinessAccount.objects.create(
+                user=self.other_user, name="다른 광고주", status="REVIEW_APPROVED"
+            )
+        )
         CreatorProfile.objects.create(user=self.creator_user)
         self.channel = Channel.objects.create(
             user=self.creator_user,

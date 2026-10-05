@@ -5,34 +5,36 @@ from django.db.models import Min
 
 
 def backfill_onboarded_at(apps, schema_editor):
-    CollaborationProfile = apps.get_model('matching', 'CollaborationProfile')
-    CollaborationPrice = apps.get_model('matching', 'CollaborationPrice')
+    CollaborationProfile = apps.get_model("matching", "CollaborationProfile")
+    CollaborationPrice = apps.get_model("matching", "CollaborationPrice")
     database = schema_editor.connection.alias
     configured_at = (
-        CollaborationPrice.objects.using(database).values('profile_id')
-        .annotate(first_price_at=Min('updated_at'))
-        .values_list('profile_id', 'first_price_at')
+        CollaborationPrice.objects.using(database)
+        .values("profile_id")
+        .annotate(first_price_at=Min("updated_at"))
+        .values_list("profile_id", "first_price_at")
     )
     profiles = [
         CollaborationProfile(pk=profile_id, onboarded_at=first_price_at)
         for profile_id, first_price_at in configured_at.iterator()
     ]
     CollaborationProfile.objects.using(database).bulk_update(
-        profiles, ['onboarded_at'], batch_size=1000
+        profiles, ["onboarded_at"], batch_size=1000
     )
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0021_protect_pitch_privacy'),
+        ("matching", "0021_protect_pitch_privacy"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='collaborationprofile',
-            name='onboarded_at',
-            field=models.DateTimeField(blank=True, null=True, verbose_name='매칭 조건 최초 등록 시각'),
+            model_name="collaborationprofile",
+            name="onboarded_at",
+            field=models.DateTimeField(
+                blank=True, null=True, verbose_name="매칭 조건 최초 등록 시각"
+            ),
         ),
         migrations.RunPython(backfill_onboarded_at, migrations.RunPython.noop),
     ]

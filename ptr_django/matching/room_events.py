@@ -15,7 +15,11 @@ class RoomEventChecks:
         self.checked_at = float("-inf")
 
     def due(self, version, now):
-        return version is None or version != self.version or now - self.checked_at >= ROOM_RECHECK_SECONDS
+        return (
+            version is None
+            or version != self.version
+            or now - self.checked_at >= ROOM_RECHECK_SECONDS
+        )
 
     def checked(self, version, rows, now):
         # 100개 이상 밀렸으면 다음 tick에도 이어서 가져온다.

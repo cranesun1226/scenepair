@@ -107,7 +107,9 @@ def workspace_view(request):
                     data["status"] = {
                         "confirm": "CONFIRMED",
                         "ignore": "IGNORED",
-                        "pending": "NEEDS_COMPANY" if data.get("brand", "").strip() else "NEEDS_VIDEO",
+                        "pending": "NEEDS_COMPANY"
+                        if data.get("brand", "").strip()
+                        else "NEEDS_VIDEO",
                         "enrich": selected.status,
                     }[action]
                     form = ReviewForm(data, instance=selected)
@@ -124,7 +126,9 @@ def workspace_view(request):
                             if action == "enrich":
                                 start_job(request.user, suggestion=reviewed)
                         if action in {"confirm", "ignore"}:
-                            following = qs.exclude(pk=selected.pk).order_by("-fetched_at", "pk").first()
+                            following = (
+                                qs.exclude(pk=selected.pk).order_by("-fetched_at", "pk").first()
+                            )
                             return HttpResponseRedirect(
                                 reverse("admin:advertiser_discovery")
                                 + ("?candidate=" + str(following.pk) if following else "")

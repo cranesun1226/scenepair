@@ -192,8 +192,11 @@ def read_bundle(content):
         for name, body in raw.items():
             if name.startswith("logos/"):
                 from PIL import Image
+
                 with Image.open(io.BytesIO(body)) as image:
-                    declared = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}.get(image.format, "application/octet-stream")
+                    declared = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}.get(
+                        image.format, "application/octet-stream"
+                    )
                 logos[name] = normalize_logo(SimpleUploadedFile(name, body, content_type=declared))
         return {
             "manifest": manifest,
@@ -350,7 +353,9 @@ def import_bundle(actor, data, *, automatic=False, collection_job=None):
             from django.db.models import F
 
             candidate.brand_suggestions.update(revision=F("revision") + 1)
-            candidate.brand_suggestions.exclude(status="IGNORED").filter(reviewed_at__isnull=False).update(recheck_required=True)
+            candidate.brand_suggestions.exclude(status="IGNORED").filter(
+                reviewed_at__isnull=False
+            ).update(recheck_required=True)
             candidate.evidence.update(title="", channel_name="", published_on=None)
             if not row["available"]:
                 candidate.title, candidate.channel_name, candidate.published_on = "", "", None

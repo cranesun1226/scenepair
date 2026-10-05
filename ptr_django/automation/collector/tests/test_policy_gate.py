@@ -21,10 +21,15 @@ def no_live_approval_connection(monkeypatch):
     monkeypatch.setenv("YOUTUBE_EXTRACTION_APPROVED", "true")
 
 
-@pytest.mark.parametrize("state", [
-    {}, {"approved": False, "scope": advertiser_policy.ADVERTISER_SCOPE},
-    {"approved": True, "scope": "analytics-only"}, {"approved": 1, "scope": advertiser_policy.ADVERTISER_SCOPE},
-])
+@pytest.mark.parametrize(
+    "state",
+    [
+        {},
+        {"approved": False, "scope": advertiser_policy.ADVERTISER_SCOPE},
+        {"approved": True, "scope": "analytics-only"},
+        {"approved": 1, "scope": advertiser_policy.ADVERTISER_SCOPE},
+    ],
+)
 def test_generic_worker_flag_or_wrong_server_scope_never_approves(state):
     remote = Mock()
     remote.post.return_value = {"ready": True, "advertiser_derivation": state}
@@ -35,7 +40,9 @@ def test_generic_worker_flag_or_wrong_server_scope_never_approves(state):
 
 def test_valid_server_scope_and_unavailability_are_distinguished():
     remote = Mock()
-    remote.post.return_value = {"advertiser_derivation": {"approved": True, "scope": advertiser_policy.ADVERTISER_SCOPE}}
+    remote.post.return_value = {
+        "advertiser_derivation": {"approved": True, "scope": advertiser_policy.ADVERTISER_SCOPE}
+    }
     advertiser_policy.require_server_approval(remote)
     remote.post.side_effect = RuntimeError("do-not-expose-token")
     with pytest.raises(ValueError, match="승인 상태") as error:
@@ -43,14 +50,17 @@ def test_valid_server_scope_and_unavailability_are_distinguished():
     assert "do-not-expose-token" not in str(error.value)
 
 
-@pytest.mark.parametrize("entrypoint", [
-    lambda: research.perform(None, None, None, None, extraction=True),
-    lambda: server_worker.collect(None, None, None, None, None, None, extraction=True),
-    lambda: research_bundle.export_bundle(None, None, [], []),
-    lambda: research_bundle.write_part(None, None, None, [], [], {}, 1, 1),
-    lambda: research_detector.suggestions({}, enabled=True),
-    lambda: Store.save_proposal(None, {}, "", None, ""),
-])
+@pytest.mark.parametrize(
+    "entrypoint",
+    [
+        lambda: research.perform(None, None, None, None, extraction=True),
+        lambda: server_worker.collect(None, None, None, None, None, None, extraction=True),
+        lambda: research_bundle.export_bundle(None, None, [], []),
+        lambda: research_bundle.write_part(None, None, None, [], [], {}, 1, 1),
+        lambda: research_detector.suggestions({}, enabled=True),
+        lambda: Store.save_proposal(None, {}, "", None, ""),
+    ],
+)
 def test_direct_derivation_and_export_calls_fail_before_side_effects(entrypoint):
     with pytest.raises(ValueError, match="내부 API"):
         entrypoint()
@@ -82,12 +92,16 @@ def test_sheets_write_is_held_but_existing_raw_ids_can_be_read():
 def test_purge_and_raw_record_conversion_remain_available(tmp_path, monkeypatch):
     monkeypatch.setenv("RESEARCH_DATA_DIR", str(tmp_path))
     research.main(SimpleNamespace(mode="purge", dry_run=False), SimpleNamespace())
-    record = research.video_record({"id": "TEST0000000", "snippet": {"title": "synthetic raw title"}}, {})
+    record = research.video_record(
+        {"id": "TEST0000000", "snippet": {"title": "synthetic raw title"}}, {}
+    )
     assert record["title"] == "synthetic raw title"
 
 
 @pytest.mark.parametrize("revoke_during", ["collect", "extract"])
-def test_legacy_revocation_during_work_blocks_derivation_or_output(monkeypatch, capsys, revoke_during):
+def test_legacy_revocation_during_work_blocks_derivation_or_output(
+    monkeypatch, capsys, revoke_during
+):
     approved = {"value": True}
 
     def require():
@@ -97,7 +111,9 @@ def test_legacy_revocation_during_work_blocks_derivation_or_output(monkeypatch, 
     def collect(*args):
         if revoke_during == "collect":
             approved["value"] = False
-        return [{"videoId": "RACE0000001", "title": "합성 유료광고", "description": "합성 유료광고"}]
+        return [
+            {"videoId": "RACE0000001", "title": "합성 유료광고", "description": "합성 유료광고"}
+        ]
 
     def extract(*args):
         approved["value"] = False

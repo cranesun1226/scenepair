@@ -46,35 +46,66 @@ def profile_logo(use_review="CONTEXTUAL_ASSESSMENT"):
     return payload
 
 
-@override_settings(ADVERTISER_RESEARCH_ENABLED=False, YOUTUBE_DERIVED_TERMS_ACCEPTED=False,
-                   YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False, YOUTUBE_PAID_SHARING_APPROVED=False)
+@override_settings(
+    ADVERTISER_RESEARCH_ENABLED=False,
+    YOUTUBE_DERIVED_TERMS_ACCEPTED=False,
+    YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False,
+    YOUTUBE_PAID_SHARING_APPROVED=False,
+)
 class ProfileLogoTests(TestCase):
     def setUp(self):
-        self.actor = get_user_model().objects.create_superuser("profile-logo-reviewer", password="isolated-test-only")
+        self.actor = get_user_model().objects.create_superuser(
+            "profile-logo-reviewer", password="isolated-test-only"
+        )
 
     def ready(self, payload=None):
-        candidate, _ = save_candidate(self.actor, payload or profile_logo(), expected_revision=0, upload=image())
-        return review_candidate(self.actor, candidate.pk, expected_revision=candidate.revision,
-                                approve=True, reason="격리 합성 원본·사용 범위·픽셀 검토; 실제 권리 허락 아님")
+        candidate, _ = save_candidate(
+            self.actor, payload or profile_logo(), expected_revision=0, upload=image()
+        )
+        return review_candidate(
+            self.actor,
+            candidate.pk,
+            expected_revision=candidate.revision,
+            approve=True,
+            reason="격리 합성 원본·사용 범위·픽셀 검토; 실제 권리 허락 아님",
+        )
 
     def apply(self, entry):
-        query = CompanyLogoCandidate.objects.filter(pk__in=list(
-            CompanyLogoCandidate.objects.filter(entry=entry, status="PENDING").values_list("pk", flat=True)
-        ))
+        query = CompanyLogoCandidate.objects.filter(
+            pk__in=list(
+                CompanyLogoCandidate.objects.filter(entry=entry, status="PENDING").values_list(
+                    "pk", flat=True
+                )
+            )
+        )
         transition_logo_candidates(self.actor, query, "approve")
         transition_logo_candidates(self.actor, query, "apply")
 
     def test_source_and_usage_context_review_are_required_even_with_url_and_image(self):
-        for key in ("source_basis", "use_context", "use_review", "rights_basis", "quality_review", "usage_conditions"):
+        for key in (
+            "source_basis",
+            "use_context",
+            "use_review",
+            "rights_basis",
+            "quality_review",
+            "usage_conditions",
+        ):
             payload = profile_logo()
             payload["brand"] += key
             payload["logo"][key] = None
             with self.subTest(key=key):
                 self.assertIn(f"logo.{key}", hold_reasons(payload, logo=b"synthetic"))
-                candidate, _ = save_candidate(self.actor, payload, expected_revision=0, upload=image())
+                candidate, _ = save_candidate(
+                    self.actor, payload, expected_revision=0, upload=image()
+                )
                 with self.assertRaises(ValidationError):
-                    review_candidate(self.actor, candidate.pk, expected_revision=candidate.revision,
-                                     approve=True, reason="URL만으로 승인 불가")
+                    review_candidate(
+                        self.actor,
+                        candidate.pk,
+                        expected_revision=candidate.revision,
+                        approve=True,
+                        reason="URL만으로 승인 불가",
+                    )
                 self.assertIsNone(candidate.approved_review_id)
         self.assertFalse(CompanyDirectoryEntry.objects.exists())
 
@@ -105,7 +136,9 @@ class ProfileLogoTests(TestCase):
             payload = profile_logo(review_kind)
             payload["brand"] += review_kind
             candidate = self.ready(payload)
-            entry, _ = register_draft(self.actor, candidate.pk, expected_revision=candidate.revision)
+            entry, _ = register_draft(
+                self.actor, candidate.pk, expected_revision=candidate.revision
+            )
             entries = CompanyDirectoryEntry.objects.filter(pk=entry.pk)
             self.assertFalse(CompanyDirectoryLogo.objects.filter(entry=entry).exists())
             logos = CompanyLogoCandidate.objects.filter(entry=entry)
@@ -121,36 +154,62 @@ class ProfileLogoTests(TestCase):
             self.assertFalse(data["account_linked"])
             self.assertFalse(data["delivery_available"])
             self.assertIsNone(data["evidence"][0]["published_on"])
-            self.assertEqual(data["evidence"][0]["source_label"], "공식 기업 정보 · 협업 의사 미확인")
+            self.assertEqual(
+                data["evidence"][0]["source_label"], "공식 기업 정보 · 협업 의사 미확인"
+            )
             self.assertEqual(candidate.approved_review.payload["logo"]["use_review"], review_kind)
 
-    def test_existing_text_research_upgrade_preserves_identity_snapshot_and_requires_logo_reapproval(self):
+    def test_existing_text_research_upgrade_preserves_identity_snapshot_and_requires_logo_reapproval(
+        self,
+    ):
         payload = profile()
         candidate, _ = save_candidate(self.actor, payload, expected_revision=0)
-        candidate = review_candidate(self.actor, candidate.pk, expected_revision=candidate.revision, approve=True, reason="합성 사실 검수")
+        candidate = review_candidate(
+            self.actor,
+            candidate.pk,
+            expected_revision=candidate.revision,
+            approve=True,
+            reason="합성 사실 검수",
+        )
         old_review = candidate.approved_review
         entry, _ = register_draft(self.actor, candidate.pk, expected_revision=candidate.revision)
         with self.assertRaises(ValidationError):
-            transition_entries(self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
+            transition_entries(
+                self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish"
+            )
         updated = copy.deepcopy(payload)
         updated.update(publication_mode="WITH_LOGO", logo=profile_logo()["logo"])
         with self.assertRaises(ValidationError):
             save_candidate(self.actor, updated, expected_revision=0, upload=image())
-        candidate, _ = save_candidate(self.actor, updated, expected_revision=candidate.revision, upload=image())
+        candidate, _ = save_candidate(
+            self.actor, updated, expected_revision=candidate.revision, upload=image()
+        )
         entry.refresh_from_db()
         self.assertEqual(entry.status, "DRAFT")
         self.assertIsNone(candidate.approved_review_id)
         self.assertEqual(OfficialSourceReview.objects.get(pk=old_review.pk).payload, payload)
         with self.assertRaises(ValidationError):
-            transition_entries(self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
-        candidate = review_candidate(self.actor, candidate.pk, expected_revision=candidate.revision, approve=True, reason="합성 로고 사용·원본 검수")
-        same, created = register_draft(self.actor, candidate.pk, expected_revision=candidate.revision)
+            transition_entries(
+                self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish"
+            )
+        candidate = review_candidate(
+            self.actor,
+            candidate.pk,
+            expected_revision=candidate.revision,
+            approve=True,
+            reason="합성 로고 사용·원본 검수",
+        )
+        same, created = register_draft(
+            self.actor, candidate.pk, expected_revision=candidate.revision
+        )
         self.assertFalse(created)
         self.assertEqual(same.pk, entry.pk)
         self.assertEqual(CompanyDirectoryEntry.objects.count(), 1)
         self.apply(entry)
         transition_entries(self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
-        again, created = register_draft(self.actor, candidate.pk, expected_revision=candidate.revision)
+        again, created = register_draft(
+            self.actor, candidate.pk, expected_revision=candidate.revision
+        )
         self.assertFalse(created)
         self.assertEqual(again.pk, entry.pk)
         self.assertEqual(CompanyLogoCandidate.objects.count(), 1)
@@ -167,18 +226,27 @@ class ProfileLogoTests(TestCase):
         entry.refresh_from_db()
         self.assertEqual(entry.status, "DRAFT")
         self.assertIsNone(candidate.approved_review_id)
-        self.assertEqual(OfficialSourceReview.objects.get(pk=old_review.pk).payload["logo"]["use_review"], "CONTEXTUAL_ASSESSMENT")
+        self.assertEqual(
+            OfficialSourceReview.objects.get(pk=old_review.pk).payload["logo"]["use_review"],
+            "CONTEXTUAL_ASSESSMENT",
+        )
         with self.assertRaises(ValidationError):
-            transition_entries(self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
+            transition_entries(
+                self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish"
+            )
 
     def test_reapproved_usage_cannot_reuse_prior_applied_logo_review(self):
-        for field, value in (("use_review", "PERMISSION_EVIDENCE"),
-                             ("source_basis", "공식 원본과 브랜드 관계를 새로 확인한 합성 근거"),
-                             (None, None)):
+        for field, value in (
+            ("use_review", "PERMISSION_EVIDENCE"),
+            ("source_basis", "공식 원본과 브랜드 관계를 새로 확인한 합성 근거"),
+            (None, None),
+        ):
             payload = profile_logo()
             payload["brand"] += field or "same-value-rereview"
             candidate = self.ready(payload)
-            entry, _ = register_draft(self.actor, candidate.pk, expected_revision=candidate.revision)
+            entry, _ = register_draft(
+                self.actor, candidate.pk, expected_revision=candidate.revision
+            )
             self.apply(entry)
             entries = CompanyDirectoryEntry.objects.filter(pk=entry.pk)
             transition_entries(self.actor, entries, "publish")
@@ -189,8 +257,13 @@ class ProfileLogoTests(TestCase):
             if field is not None:
                 changed["logo"][field] = value
             candidate, _ = save_candidate(self.actor, changed, expected_revision=candidate.revision)
-            candidate = review_candidate(self.actor, candidate.pk, expected_revision=candidate.revision,
-                                         approve=True, reason="동일 이미지의 새 사용 맥락 검토")
+            candidate = review_candidate(
+                self.actor,
+                candidate.pk,
+                expected_revision=candidate.revision,
+                approve=True,
+                reason="동일 이미지의 새 사용 맥락 검토",
+            )
             register_draft(self.actor, candidate.pk, expected_revision=candidate.revision)
             pending = CompanyLogoCandidate.objects.get(entry=entry, status="PENDING")
             self.assertIn(str(candidate.approved_review_id), pending.rights_basis)
@@ -213,17 +286,33 @@ class ProfileLogoTests(TestCase):
         self.assertIn("logo.review_basis_too_long", hold_reasons(payload, logo=b"synthetic"))
         candidate, _ = save_candidate(self.actor, payload, expected_revision=0, upload=image())
         with self.assertRaises(ValidationError):
-            review_candidate(self.actor, candidate.pk, expected_revision=candidate.revision,
-                             approve=True, reason="검토 근거는 줄여 명확히 기록하고 잘라내지 않음")
+            review_candidate(
+                self.actor,
+                candidate.pk,
+                expected_revision=candidate.revision,
+                approve=True,
+                reason="검토 근거는 줄여 명확히 기록하고 잘라내지 않음",
+            )
 
     def test_duplicate_preserves_existing_logo_without_registration(self):
-        existing = CompanyDirectoryEntry.objects.create(name=profile_logo()["brand"], website="https://existing.example.com")
+        existing = CompanyDirectoryEntry.objects.create(
+            name=profile_logo()["brand"], website="https://existing.example.com"
+        )
         from matching.test_factories import synthetic_logo_content
+
         original = synthetic_logo_content()
         logo = CompanyDirectoryLogo.objects.create(entry=existing, content=original)
-        candidate, _ = save_candidate(self.actor, profile_logo(), expected_revision=0, upload=image())
+        candidate, _ = save_candidate(
+            self.actor, profile_logo(), expected_revision=0, upload=image()
+        )
         with self.assertRaises(ValidationError):
-            review_candidate(self.actor, candidate.pk, expected_revision=candidate.revision, approve=True, reason="중복은 덮어쓰지 않음")
+            review_candidate(
+                self.actor,
+                candidate.pk,
+                expected_revision=candidate.revision,
+                approve=True,
+                reason="중복은 덮어쓰지 않음",
+            )
         logo.refresh_from_db()
         self.assertEqual(bytes(logo.content), original)
         self.assertEqual(CompanyDirectoryEntry.objects.count(), 1)
@@ -234,20 +323,32 @@ class ProfileLogoTests(TestCase):
         entry, _ = register_draft(self.actor, candidate.pk, expected_revision=candidate.revision)
         self.apply(entry)
         with self.assertRaises(IntegrityError), transaction.atomic():
-            CompanyDirectoryLogo.objects.filter(entry=entry).update(content=b"unreviewed-replacement")
+            CompanyDirectoryLogo.objects.filter(entry=entry).update(
+                content=b"unreviewed-replacement"
+            )
         from matching.test_factories import synthetic_logo_content
+
         logo = CompanyDirectoryLogo.objects.get(entry=entry)
         logo.content = synthetic_logo_content()
         logo.save()
         with self.assertRaises(ValidationError):
-            transition_entries(self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
+            transition_entries(
+                self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish"
+            )
 
     def test_registration_requires_logo_permission_in_addition_to_text_permissions(self):
         actor = get_user_model().objects.create_user("text-only-manager", is_staff=True)
-        actor.user_permissions.add(*Permission.objects.filter(codename__in=[
-            "change_companydirectoryentry", "add_companydirectoryentry", "add_companyadvertisingevidence",
-            "change_officialsourcecandidate", "add_officialsourcecandidate",
-        ]))
+        actor.user_permissions.add(
+            *Permission.objects.filter(
+                codename__in=[
+                    "change_companydirectoryentry",
+                    "add_companydirectoryentry",
+                    "add_companyadvertisingevidence",
+                    "change_officialsourcecandidate",
+                    "add_officialsourcecandidate",
+                ]
+            )
+        )
         candidate = self.ready()
         with self.assertRaises(PermissionDenied):
             register_draft(actor, candidate.pk, expected_revision=candidate.revision)
@@ -258,8 +359,14 @@ class ProfileLogoTests(TestCase):
             path = Path(directory) / "profile.jsonl"
             path.write_text(json.dumps(profile_logo()))
             with self.assertRaises(CommandError):
-                call_command("official_source_pilot", str(path), publish_reviewed_text=True,
-                             actor_id=self.actor.pk, review_reason="로고 공개는 별도 절차", stdout=io.StringIO())
+                call_command(
+                    "official_source_pilot",
+                    str(path),
+                    publish_reviewed_text=True,
+                    actor_id=self.actor.pk,
+                    review_reason="로고 공개는 별도 절차",
+                    stdout=io.StringIO(),
+                )
         self.assertFalse(OfficialSourceCandidate.objects.exists())
 
     def test_provenance_access_and_unused_logo_claims_cannot_be_relabeled(self):

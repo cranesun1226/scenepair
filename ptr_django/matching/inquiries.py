@@ -46,20 +46,37 @@ def active_q():
 
 
 def visible(user, side, *, summary=False):
-    relations = ("advertiser__linked_business__user", "advertiser__logo", "channel") if summary else (
-        "advertiser__linked_business__user", "advertiser__logo", "channel__user", "offer"
+    relations = (
+        ("advertiser__linked_business__user", "advertiser__logo", "channel")
+        if summary
+        else ("advertiser__linked_business__user", "advertiser__logo", "channel__user", "offer")
     )
     query = InquiryThread.objects.select_related(*relations)
     if summary:
         query = query.only(
-            "id", "advertiser_id", "channel_id", "offer_id", "ppl_type", "reference_price",
-            "status", "replied_at", "expires_at", "updated_at",
-            "advertiser__id", "advertiser__name", "advertiser__website",
-            "advertiser__logo__id", "advertiser__logo__version",
-            "advertiser__linked_business_id", "advertiser__linked_business__id",
-            "advertiser__linked_business__user_id", "advertiser__linked_business__status",
-            "advertiser__linked_business__user__id", "advertiser__linked_business__user__is_active",
-            "channel__id", "channel__youtube_id",
+            "id",
+            "advertiser_id",
+            "channel_id",
+            "offer_id",
+            "ppl_type",
+            "reference_price",
+            "status",
+            "replied_at",
+            "expires_at",
+            "updated_at",
+            "advertiser__id",
+            "advertiser__name",
+            "advertiser__website",
+            "advertiser__logo__id",
+            "advertiser__logo__version",
+            "advertiser__linked_business_id",
+            "advertiser__linked_business__id",
+            "advertiser__linked_business__user_id",
+            "advertiser__linked_business__status",
+            "advertiser__linked_business__user__id",
+            "advertiser__linked_business__user__is_active",
+            "channel__id",
+            "channel__youtube_id",
             "channel__metadata",
         )
     else:
@@ -308,6 +325,7 @@ def start_view(side):
         # 만료된 문의는 기록을 유지하고 새 문의가 유일한 OPEN 행이 되게 한다.
         if side == "business":
             from billing.access import require_access
+
             require_access(advertiser.linked_business, channel.pk)
         InquiryThread.objects.filter(advertiser=advertiser, channel=channel, status="OPEN").update(
             status="CLOSED"

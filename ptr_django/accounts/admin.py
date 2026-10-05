@@ -34,7 +34,9 @@ SECURITY_FIELDS = {"is_staff", "is_superuser", "is_active", "groups", "user_perm
 
 
 class MemberSecurityForm(UserChangeForm):
-    operation_reason = forms.ChoiceField(label="처리 사유", choices=(("", "선택해 주세요"), *REASONS), required=False)
+    operation_reason = forms.ChoiceField(
+        label="처리 사유", choices=(("", "선택해 주세요"), *REASONS), required=False
+    )
 
     def clean(self):
         data = super().clean()
@@ -47,7 +49,9 @@ class MemberSecurityForm(UserChangeForm):
             if not data.get("operation_reason"):
                 self.add_error("operation_reason", "처리 사유를 선택해 주세요.")
             if self.instance.pk == request.user.pk:
-                raise forms.ValidationError("본인의 권한·활성 상태는 다른 최고 관리자 또는 서버 복구 절차로 변경해 주세요.")
+                raise forms.ValidationError(
+                    "본인의 권한·활성 상태는 다른 최고 관리자 또는 서버 복구 절차로 변경해 주세요."
+                )
         return data
 
 
@@ -67,21 +71,44 @@ class MemberAdmin(SecureActionsMixin, ConfirmActionMixin, BaseUserAdmin):
     def password_change_link(self, obj):
         if obj is None or obj.pk is None:
             return "—"
-        return format_html('<a href="{}">비밀번호 설정·변경</a>', reverse("admin:auth_user_password_change", args=[obj.pk]))
+        return format_html(
+            '<a href="{}">비밀번호 설정·변경</a>',
+            reverse("admin:auth_user_password_change", args=[obj.pk]),
+        )
 
     def has_force_withdraw_permission(self, request):
-        return self.has_change_permission(request) and request.user.has_perm("accounts.force_withdraw_member")
+        return self.has_change_permission(request) and request.user.has_perm(
+            "accounts.force_withdraw_member"
+        )
 
     def get_fieldsets(self, request, obj=None):
         fieldsets = [
-            (title, {**options, "fields": tuple("password_status" if field == "password" else field for field in options["fields"])})
+            (
+                title,
+                {
+                    **options,
+                    "fields": tuple(
+                        "password_status" if field == "password" else field
+                        for field in options["fields"]
+                    ),
+                },
+            )
             for title, options in super().get_fieldsets(request, obj)
         ]
         if request.user.is_superuser:
-            fieldsets.append(("보안 변경 사유", {"fields": ("password_change_link", "operation_reason"), "description": format_html(
-                '<a href="{}?next={}">민감 작업 본인 확인</a> 후 권한·계정 상태를 변경할 수 있습니다.',
-                reverse("admin:security_reauth"), request.path,
-            )}))
+            fieldsets.append(
+                (
+                    "보안 변경 사유",
+                    {
+                        "fields": ("password_change_link", "operation_reason"),
+                        "description": format_html(
+                            '<a href="{}?next={}">민감 작업 본인 확인</a> 후 권한·계정 상태를 변경할 수 있습니다.',
+                            reverse("admin:security_reauth"),
+                            request.path,
+                        ),
+                    },
+                )
+            )
         return fieldsets
 
     def get_form(self, request, obj=None, **kwargs):
@@ -93,8 +120,12 @@ class MemberAdmin(SecureActionsMixin, ConfirmActionMixin, BaseUserAdmin):
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         if SECURITY_FIELDS.intersection(form.changed_data):
-            revoke_sessions(form.instance, request=request, reason=form.cleaned_data["operation_reason"],
-                            event="privileges_changed")
+            revoke_sessions(
+                form.instance,
+                request=request,
+                reason=form.cleaned_data["operation_reason"],
+                event="privileges_changed",
+            )
 
     change_password_form = OperatorPasswordChangeForm
     list_display = [
@@ -126,7 +157,11 @@ class MemberAdmin(SecureActionsMixin, ConfirmActionMixin, BaseUserAdmin):
         return actions
 
     def get_readonly_fields(self, request, obj=None):
-        fields = [*super().get_readonly_fields(request, obj), "password_status", "password_change_link"]
+        fields = [
+            *super().get_readonly_fields(request, obj),
+            "password_status",
+            "password_change_link",
+        ]
         if not request.user.is_superuser:
             fields.extend(
                 [
@@ -145,7 +180,9 @@ class MemberAdmin(SecureActionsMixin, ConfirmActionMixin, BaseUserAdmin):
         return list(dict.fromkeys(fields))
 
     def user_change_password(self, request, id, form_url=""):
-        if not request.user.is_superuser or not request.user.has_perm("accounts.manage_operator_access"):
+        if not request.user.is_superuser or not request.user.has_perm(
+            "accounts.manage_operator_access"
+        ):
             raise PermissionDenied
         reauth = require_recent_auth(request, self.admin_site)
         if reauth is not None:
@@ -153,7 +190,12 @@ class MemberAdmin(SecureActionsMixin, ConfirmActionMixin, BaseUserAdmin):
         response = super().user_change_password(request, id, form_url)
         if request.method == "POST" and response.status_code == 302:
             target = self.get_object(request, id)
-            revoke_sessions(target, request=request, reason=request.POST.get("operation_reason", ""), event="password_changed")
+            revoke_sessions(
+                target,
+                request=request,
+                reason=request.POST.get("operation_reason", ""),
+                event="password_changed",
+            )
         return response
 
     def get_queryset(self, request):
@@ -169,13 +211,21 @@ class MemberAdmin(SecureActionsMixin, ConfirmActionMixin, BaseUserAdmin):
 
     def can_run_member_action(self, request, member, *, allow_superuser=False):
         if member.pk == request.user.pk:
-            self.message_user(request, "현재 로그인한 운영자 본인은 처리할 수 없습니다.", messages.WARNING)
+            self.message_user(
+                request, "현재 로그인한 운영자 본인은 처리할 수 없습니다.", messages.WARNING
+            )
             return False
         if member.is_superuser and not allow_superuser:
-            self.message_user(request, f"{member}: 최고 관리자 계정은 처리하지 않았습니다.", messages.WARNING)
+            self.message_user(
+                request, f"{member}: 최고 관리자 계정은 처리하지 않았습니다.", messages.WARNING
+            )
             return False
         if member.is_staff and not request.user.is_superuser:
-            self.message_user(request, f"{member}: 운영자 계정은 최고 관리자만 처리할 수 있습니다.", messages.WARNING)
+            self.message_user(
+                request,
+                f"{member}: 운영자 계정은 최고 관리자만 처리할 수 있습니다.",
+                messages.WARNING,
+            )
             return False
         return True
 
@@ -207,7 +257,9 @@ class MemberAdmin(SecureActionsMixin, ConfirmActionMixin, BaseUserAdmin):
     def channel_count(self, obj):
         return obj._channel_count
 
-    @admin.action(description="선택한 회원을 모든 기기에서 로그아웃(확인 필요)", permissions=["change"])
+    @admin.action(
+        description="선택한 회원을 모든 기기에서 로그아웃(확인 필요)", permissions=["change"]
+    )
     def force_logout(self, request, queryset):
         confirmation = self.confirm_action(
             request,
@@ -265,7 +317,9 @@ class MemberAdmin(SecureActionsMixin, ConfirmActionMixin, BaseUserAdmin):
         if completed:
             self.message_user(request, f"{completed}명을 탈퇴 처리했습니다.")
 
-    @admin.action(description="선택한 회원을 강제 탈퇴(미정산 우회·확인 필요)", permissions=["force_withdraw"])
+    @admin.action(
+        description="선택한 회원을 강제 탈퇴(미정산 우회·확인 필요)", permissions=["force_withdraw"]
+    )
     def force_withdraw_member(self, request, queryset):
         if not self.has_force_withdraw_permission(request):
             raise PermissionDenied
@@ -335,7 +389,9 @@ class KakaoIdentityAdmin(ConfirmActionMixin, ProtectedAdmin):
     def link_badge(self, obj):
         if obj.withdrawn_at:
             return status_badge("탈퇴", "neutral")
-        return status_badge("연결됨", "success") if obj.linked else status_badge("해제됨", "warning")
+        return (
+            status_badge("연결됨", "success") if obj.linked else status_badge("해제됨", "warning")
+        )
 
     @admin.display(description="가입 약관 동의")
     def signup_terms_pretty(self, obj):

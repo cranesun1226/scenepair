@@ -354,9 +354,7 @@ class BrandSuggestionAdmin(ProtectedAdmin):
         values = dict(form.cleaned_data)
         if not change:
             values["expected_revision"] = obj.revision
-        reviewed = review_brand(
-            request.user, obj.pk, values, form.cleaned_data.get("new_entry")
-        )
+        reviewed = review_brand(request.user, obj.pk, values, form.cleaned_data.get("new_entry"))
         obj.__dict__.update(reviewed.__dict__)
 
     def get_urls(self):

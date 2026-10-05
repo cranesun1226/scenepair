@@ -18,6 +18,11 @@ class Command(BaseCommand):
             return
         if options["policy"]:
             from automation.ppl_policy import POLICY_VERSION
+
             self.stdout.write(str(POLICY_VERSION))
             return
-        self.stdout.write(("enabled" if settings.ADVERTISER_RESEARCH_ENABLED else "disabled") if options["enabled"] else "advertiser-research-v1")
+        self.stdout.write(
+            ("enabled" if settings.ADVERTISER_RESEARCH_ENABLED else "disabled")
+            if options["enabled"]
+            else "advertiser-research-v1"
+        )

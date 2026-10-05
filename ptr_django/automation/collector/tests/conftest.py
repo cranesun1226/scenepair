@@ -29,4 +29,5 @@ def synthetic_derivation_approval(request, monkeypatch):
     if request.module.__name__.endswith("test_policy_gate"):
         return
     from automation.collector import advertiser_policy
+
     monkeypatch.setattr(advertiser_policy, "require_server_approval", lambda remote=None: None)

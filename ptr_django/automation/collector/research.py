@@ -103,16 +103,12 @@ def details(client, ids, discovery):
         )
     )
     records = [
-        video_record(item, discovery)
-        for item in response.get("items", [])
-        if item.get("id") in ids
+        video_record(item, discovery) for item in response.get("items", []) if item.get("id") in ids
     ]
     # Brand Partner Access는 일부 영상에서만 제공된다. 이 보조 호출의 실패는 무시한다.
     try:
         partners = execute(client.videos().list(part="brandPartner", id=",".join(ids)))
-        lookup = {
-            item["id"]: item.get("brandPartner") for item in partners.get("items", [])
-        }
+        lookup = {item["id"]: item.get("brandPartner") for item in partners.get("items", [])}
         for record in records:
             record["brand_partner"] = lookup.get(record["video_id"])
     except APIError:
@@ -160,6 +156,7 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
     if not extraction:
         raise ValueError("유료 PPL 고지 자동 판정이 미승인 상태입니다.")
     from automation.ppl_policy import POLICY_VERSION
+
     if run.get("policy_version") != POLICY_VERSION:
         raise ValueError("이전 수집 기준의 작업입니다. 새 수집을 시작해 주세요.")
     search_budget = [budget]
@@ -198,11 +195,7 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
         index += 1
         if job.get("done"):
             continue
-        if (
-            job["stage"] == "search"
-            and search_budget[0] <= 0
-            and job.get("pending_ids") is None
-        ):
+        if job["stage"] == "search" and search_budget[0] <= 0 and job.get("pending_ids") is None:
             continue
         try:
             if job["stage"] == "refresh":
@@ -228,25 +221,18 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
                 if job.get("page_token"):
                     params["pageToken"] = job["page_token"]
                 response = execute(client.search().list(**params), search_budget)
-                ids = [
-                    item.get("id", {}).get("videoId")
-                    for item in response.get("items", [])
-                ]
+                ids = [item.get("id", {}).get("videoId") for item in response.get("items", [])]
             else:
                 if not job.get("playlist"):
                     channels = execute(
-                        client.channels().list(
-                            part="contentDetails", id=job["channel_id"]
-                        )
+                        client.channels().list(part="contentDetails", id=job["channel_id"])
                     )
                     items = channels.get("items", [])
                     if not items:
                         job["done"] = True
                         store.save_job(run["id"], job)
                         continue
-                    job["playlist"] = items[0]["contentDetails"]["relatedPlaylists"][
-                        "uploads"
-                    ]
+                    job["playlist"] = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
                     store.save_job(run["id"], job)
                 params = {
                     "part": "contentDetails,snippet",
@@ -262,9 +248,7 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
                 ]
             ids = list(
                 dict.fromkeys(
-                    value
-                    for value in ids
-                    if value and re.fullmatch(r"[A-Za-z0-9_-]{11}", value)
+                    value for value in ids if value and re.fullmatch(r"[A-Za-z0-9_-]{11}", value)
                 )
             )
             job["pending_ids"], job["pending_token"] = (
@@ -289,9 +273,7 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
                 record["discovery"] = sorted(
                     set(record["discovery"] + (old or {}).get("discovery", []))
                 )
-                record["candidate_exported"] = (old or {}).get(
-                    "candidate_exported", False
-                )
+                record["candidate_exported"] = (old or {}).get("candidate_exported", False)
                 route = {
                     key: job[key]
                     for key in [
@@ -307,9 +289,7 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
                 }
                 provenance = (old or {}).get("discovery_details", []) + [route]
                 record["discovery_details"] = list(
-                    {
-                        json.dumps(row, sort_keys=True): row for row in provenance
-                    }.values()
+                    {json.dumps(row, sort_keys=True): row for row in provenance}.values()
                 )[-50:]
                 store.save_video(record)
                 if record["video_id"] not in run["video_ids"]:
@@ -380,9 +360,7 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
             proposed.append(result)
             if logo:
                 logos[result["logo"]["file"]] = logo
-    run["complete"] = not fatal and all(
-        job.get("done") for job in store.jobs(run["id"])
-    )
+    run["complete"] = not fatal and all(job.get("done") for job in store.jobs(run["id"]))
     run["errors"] = [
         {"stage": job["stage"], "reason": job["error"]}
         for job in store.jobs(run["id"])
@@ -390,9 +368,7 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
     ]
     run["errors"] += [
         {"stage": "company", "reason": reason}
-        for reason in sorted(
-            {reason for row in proposed for reason in row.get("failures", [])}
-        )
+        for reason in sorted({reason for row in proposed for reason in row.get("failures", [])})
     ]
     run["complete"] = run["complete"] and not run["errors"]
     jobs = store.jobs(run["id"])
@@ -409,9 +385,7 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
 
 
 def main(args, settings):
-    directory = Path(
-        os.getenv("RESEARCH_DATA_DIR") or Path(__file__).parent / "research-data"
-    )
+    directory = Path(os.getenv("RESEARCH_DATA_DIR") or Path(__file__).parent / "research-data")
     if args.mode != "purge":
         advertiser_policy.require_server_approval()
     store = Store(directory)
@@ -445,12 +419,8 @@ def main(args, settings):
             candidates, proposed, logos = {}, [], {}
             for row in payload["suggestions"]:
                 record = row["candidate"]
-                result, blob = researcher.investigate(
-                    row["suggestion"], row.get("website", "")
-                )
-                if datetime.fromisoformat(record["fetched_at"]) <= utcnow() - timedelta(
-                    days=30
-                ):
+                result, blob = researcher.investigate(row["suggestion"], row.get("website", ""))
+                if datetime.fromisoformat(record["fetched_at"]) <= utcnow() - timedelta(days=30):
                     raise ValueError(
                         "보완 대상 영상 원문이 만료되었습니다. research로 갱신해 주세요."
                     )

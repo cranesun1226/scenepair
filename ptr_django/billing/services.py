@@ -1,4 +1,5 @@
 """계정·지갑을 고정 순서로 잠그며 외부 HTTP 호출은 트랜잭션 밖에서 수행한다."""
+
 import time
 import uuid
 from datetime import timedelta
@@ -32,9 +33,15 @@ def entry(wallet, kind, delta=0, reserved_delta=0, **links):
     if wallet.balance < 0 or wallet.reserved < 0:
         raise BillingError("LEDGER_MISMATCH", "잔액 확인이 필요합니다.", 503)
     wallet.save(update_fields=["balance", "reserved", "updated_at"])
-    return CreditEntry.objects.create(wallet=wallet, kind=kind, delta=delta,
-        reserved_delta=reserved_delta, balance_after=wallet.balance,
-        reserved_after=wallet.reserved, **links)
+    return CreditEntry.objects.create(
+        wallet=wallet,
+        kind=kind,
+        delta=delta,
+        reserved_delta=reserved_delta,
+        balance_after=wallet.balance,
+        reserved_after=wallet.reserved,
+        **links,
+    )
 
 
 def available(wallet):
@@ -55,12 +62,22 @@ def create_order(business, data):
         return old
     from compliance.content import DOCUMENTS
     from compliance.services import require_business_legal, validate_purchase
+
     require_business_legal(business)
     validate_purchase(data.get("purchase"))
-    order, created = PaymentOrder.objects.get_or_create(wallet=wallet, client_key=key,
-        defaults={"quantity": qty, "amount": qty * 1000, "next_check_at": timezone.now() + timedelta(minutes=1),
-            "purchase_version": DOCUMENTS["purchase"]["version"], "purchase_hash": DOCUMENTS["purchase"]["hash"],
-            "terms_version": DOCUMENTS["terms"]["version"], "terms_hash": DOCUMENTS["terms"]["hash"]})
+    order, created = PaymentOrder.objects.get_or_create(
+        wallet=wallet,
+        client_key=key,
+        defaults={
+            "quantity": qty,
+            "amount": qty * 1000,
+            "next_check_at": timezone.now() + timedelta(minutes=1),
+            "purchase_version": DOCUMENTS["purchase"]["version"],
+            "purchase_hash": DOCUMENTS["purchase"]["hash"],
+            "terms_version": DOCUMENTS["terms"]["version"],
+            "terms_hash": DOCUMENTS["terms"]["hash"],
+        },
+    )
     if not created and order.quantity != qty:
         raise ValidationError("같은 요청 키의 수량을 변경할 수 없습니다.")
     return order
@@ -81,7 +98,10 @@ def apply_payment(order_id, data, *, observed_refunded_amount=None):
     try:
         key, canceled = toss.validate(order, data)
     except toss.ProviderFailure as exc:
-        if exc.code == "CANCEL_UNCONFIRMED" and Refund.objects.filter(order=order, status=Refund.Status.PENDING).exists():
+        if (
+            exc.code == "CANCEL_UNCONFIRMED"
+            and Refund.objects.filter(order=order, status=Refund.Status.PENDING).exists()
+        ):
             order.error_code, order.next_check_at = exc.code, timezone.now() + timedelta(minutes=1)
             order.save(update_fields=["error_code", "next_check_at"])
             return order
@@ -95,8 +115,11 @@ def apply_payment(order_id, data, *, observed_refunded_amount=None):
             order.save(update_fields=["receipt_url"])
         pending = Refund.objects.filter(order=order, status=Refund.Status.PENDING).first()
         expected = order.refunded_amount - order.manual_refunded_amount
-        if (observed_refunded_amount is not None and observed_refunded_amount < expected
-                and canceled < expected):
+        if (
+            observed_refunded_amount is not None
+            and observed_refunded_amount < expected
+            and canceled < expected
+        ):
             # 외부 조회 중 다른 요청이 환불을 확정할 수 있다. 더 오래된
             # 응답은 이미 검증한 취소 금액을 되돌리거나 지갑을 동결하지 않는다.
             order.next_check_at = timezone.now() + timedelta(minutes=1)
@@ -105,7 +128,11 @@ def apply_payment(order_id, data, *, observed_refunded_amount=None):
         if canceled != expected and (not pending or canceled != expected + pending.amount):
             review(wallet, order, "EXTERNAL_CANCEL_MISMATCH")
         elif order.status != PaymentOrder.Status.REVIEW:
-            order.next_check_at = timezone.now() + timedelta(days=1) if order.status == PaymentOrder.Status.PAID else None
+            order.next_check_at = (
+                timezone.now() + timedelta(days=1)
+                if order.status == PaymentOrder.Status.PAID
+                else None
+            )
             order.error_code = ""
             order.save(update_fields=["next_check_at", "error_code"])
         return order
@@ -126,8 +153,13 @@ def apply_payment(order_id, data, *, observed_refunded_amount=None):
         review(wallet, order, "PAYMENT_KEY_REUSED")
         return order
     order.payment_key_encrypted, order.payment_key_hash = toss.encrypt(key), hashed
-    order.status, order.remaining, order.paid_at = PaymentOrder.Status.PAID, order.quantity, timezone.now()
+    order.status, order.remaining, order.paid_at = (
+        PaymentOrder.Status.PAID,
+        order.quantity,
+        timezone.now(),
+    )
     from .toss import safe_receipt_url
+
     order.receipt_url = safe_receipt_url(data)
     order.next_check_at, order.error_code = timezone.now() + timedelta(days=1), ""
     order.save()
@@ -141,13 +173,18 @@ def has_purchase_evidence(order):
     from compliance.models import LegalDocumentRevision
 
     for document in ("purchase", "terms"):
-        version, content_hash = getattr(order, document + "_version"), getattr(order, document + "_hash")
+        version, content_hash = (
+            getattr(order, document + "_version"),
+            getattr(order, document + "_hash"),
+        )
         if not version or not content_hash:
             return False
         current = DOCUMENTS[document]
         if version == current["version"] and content_hash == current["hash"]:
             continue
-        if not LegalDocumentRevision.objects.filter(document=document, version=version, content_hash=content_hash).exists():
+        if not LegalDocumentRevision.objects.filter(
+            document=document, version=version, content_hash=content_hash
+        ).exists():
             return False
     return True
 
@@ -166,15 +203,29 @@ def confirm_order(business, order_id, key, amount):
         available(wallet)
         recovery_only = not has_purchase_evidence(order)
         if recovery_only:
-            if not (order.payment_key_hash or order.payment_key_encrypted or order.paid_at
-                    or order.status in {PaymentOrder.Status.PAID, PaymentOrder.Status.CANCELED}):
-                raise BillingError("PURCHASE_CONFIRMATION_REQUIRED", "가입과 구매 확인 후 새 주문으로 진행해 주세요.", 403)
+            if not (
+                order.payment_key_hash
+                or order.payment_key_encrypted
+                or order.paid_at
+                or order.status in {PaymentOrder.Status.PAID, PaymentOrder.Status.CANCELED}
+            ):
+                raise BillingError(
+                    "PURCHASE_CONFIRMATION_REQUIRED",
+                    "가입과 구매 확인 후 새 주문으로 진행해 주세요.",
+                    403,
+                )
             # 구형 주문의 승인 시도·결제 기록은 조회로만 복구한다. 새 키를
             # 저장하거나 POST 승인을 재시도해 빠진 구매 확인을 대신하지 않는다.
         else:
             # 실제 구매 확인을 거친 주문은 가입 보완·긴급 중지 중에도 마무리한다.
-            order.payment_key_encrypted, order.payment_key_hash = toss.encrypt(key), toss.key_hash(key)
-            order.status, order.next_check_at = PaymentOrder.Status.CONFIRMING, timezone.now() + timedelta(minutes=1)
+            order.payment_key_encrypted, order.payment_key_hash = (
+                toss.encrypt(key),
+                toss.key_hash(key),
+            )
+            order.status, order.next_check_at = (
+                PaymentOrder.Status.CONFIRMING,
+                timezone.now() + timedelta(minutes=1),
+            )
             order.save()
         observed_refunded_amount = order.refunded_amount - order.manual_refunded_amount
     if recovery_only:
@@ -198,20 +249,33 @@ def recover_order(order_id):
             order.attempts += 1
             order.error_code = exc.code
             # 브라우저 이탈 주문은 제공자에 없을 수 있다. 하루 동안 복구 가능하게 둔다.
-            expired = order.created_at < timezone.now() - timedelta(days=1) and not order.payment_key_hash
-            order.next_check_at = None if expired else timezone.now() + timedelta(minutes=min(60, 2 ** min(order.attempts, 6)))
+            expired = (
+                order.created_at < timezone.now() - timedelta(days=1) and not order.payment_key_hash
+            )
+            order.next_check_at = (
+                None
+                if expired
+                else timezone.now() + timedelta(minutes=min(60, 2 ** min(order.attempts, 6)))
+            )
             if expired:
                 order.status = PaymentOrder.Status.FAILED
             order.save(update_fields=["attempts", "error_code", "next_check_at", "status"])
         return order
-    recovered = apply_payment(order.pk, data, observed_refunded_amount=order.refunded_amount - order.manual_refunded_amount)
-    WebhookNotice.objects.filter(order=recovered, processed_at__isnull=True).update(processed_at=timezone.now())
+    recovered = apply_payment(
+        order.pk,
+        data,
+        observed_refunded_amount=order.refunded_amount - order.manual_refunded_amount,
+    )
+    WebhookNotice.objects.filter(order=recovered, processed_at__isnull=True).update(
+        processed_at=timezone.now()
+    )
     return recovered
 
 
 @transaction.atomic
 def reserve_refund(business, order_id, data):
     from django.conf import settings
+
     if settings.TOSS_MODE == "off":
         raise BillingError("PAYMENT_UNAVAILABLE", "환불 연결을 확인 중입니다.", 503)
     order = PaymentOrder.objects.get(pk=order_id, wallet__business=business)
@@ -230,8 +294,13 @@ def reserve_refund(business, order_id, data):
         raise BillingError("REFUND_UNAVAILABLE", "원결제 금액을 초과할 수 없습니다.")
     if Refund.objects.filter(order=order, status=Refund.Status.PENDING).exists():
         raise BillingError("REFUND_PENDING", "진행 중인 환불이 있습니다.")
-    refund = Refund.objects.create(order=order, client_key=key, quantity=qty, amount=qty * 1000,
-        next_check_at=timezone.now() + timedelta(minutes=1))
+    refund = Refund.objects.create(
+        order=order,
+        client_key=key,
+        quantity=qty,
+        amount=qty * 1000,
+        next_check_at=timezone.now() + timedelta(minutes=1),
+    )
     order.remaining -= qty
     order.reserved += qty
     order.save(update_fields=["remaining", "reserved"])
@@ -251,7 +320,10 @@ def finish_refund(refund_id, data, *, failure_code=""):
         _, canceled = toss.validate(order, data)
     except toss.ProviderFailure as exc:
         if exc.code == "CANCEL_UNCONFIRMED":
-            refund.error_code, refund.next_check_at = exc.code, timezone.now() + timedelta(minutes=1)
+            refund.error_code, refund.next_check_at = (
+                exc.code,
+                timezone.now() + timedelta(minutes=1),
+            )
             refund.save(update_fields=["error_code", "next_check_at"])
             return refund
         review(wallet, order, exc.code)
@@ -259,24 +331,54 @@ def finish_refund(refund_id, data, *, failure_code=""):
         refund.save(update_fields=["status", "error_code"])
         return refund
     expected = order.refunded_amount - order.manual_refunded_amount
-    if canceled == expected + refund.amount and data.get("status") in {"CANCELED", "PARTIAL_CANCELED"}:
+    if canceled == expected + refund.amount and data.get("status") in {
+        "CANCELED",
+        "PARTIAL_CANCELED",
+    }:
         order.reserved -= refund.quantity
         order.refunded_amount = canceled + order.manual_refunded_amount
-        order.status = PaymentOrder.Status.CANCELED if order.refunded_amount == order.amount else PaymentOrder.Status.PAID
+        order.status = (
+            PaymentOrder.Status.CANCELED
+            if order.refunded_amount == order.amount
+            else PaymentOrder.Status.PAID
+        )
         order.save(update_fields=["reserved", "refunded_amount", "status"])
-        entry(wallet, CreditEntry.Kind.REFUND_DONE, reserved_delta=-refund.quantity, order=order, refund=refund)
-        refund.status, refund.completed_at, refund.next_check_at = Refund.Status.DONE, timezone.now(), None
+        entry(
+            wallet,
+            CreditEntry.Kind.REFUND_DONE,
+            reserved_delta=-refund.quantity,
+            order=order,
+            refund=refund,
+        )
+        refund.status, refund.completed_at, refund.next_check_at = (
+            Refund.Status.DONE,
+            timezone.now(),
+            None,
+        )
         refund.save()
-    elif (failure_code in toss.REFUND_REJECTIONS and canceled == expected
-            and data.get("status") in {"DONE", "PARTIAL_CANCELED"}):
+    elif (
+        failure_code in toss.REFUND_REJECTIONS
+        and canceled == expected
+        and data.get("status") in {"DONE", "PARTIAL_CANCELED"}
+    ):
         # 취소의 확정 거절 뒤 서버 조회까지 같은 취소 금액을 확인했을 때만
         # 예약을 해제한다. 타임아웃·불확실한 응답에서는 이 경로를 호출하지 않는다.
         order.reserved -= refund.quantity
         order.remaining += refund.quantity
         order.save(update_fields=["reserved", "remaining"])
-        entry(wallet, CreditEntry.Kind.REFUND_RELEASE, refund.quantity, -refund.quantity,
-              order=order, refund=refund)
-        refund.status, refund.error_code, refund.next_check_at = Refund.Status.FAILED, failure_code, None
+        entry(
+            wallet,
+            CreditEntry.Kind.REFUND_RELEASE,
+            refund.quantity,
+            -refund.quantity,
+            order=order,
+            refund=refund,
+        )
+        refund.status, refund.error_code, refund.next_check_at = (
+            Refund.Status.FAILED,
+            failure_code,
+            None,
+        )
         refund.save(update_fields=["status", "error_code", "next_check_at"])
     elif canceled != expected:
         review(wallet, order, "EXTERNAL_CANCEL_MISMATCH")
@@ -305,8 +407,10 @@ def process_refund(refund_id):
     except toss.ProviderFailure as exc:
         # 확정 실패도 조회 복구까지 예약을 유지한다. 임의 예약 해제 금지.
         Refund.objects.filter(pk=refund.pk, status=Refund.Status.PENDING).update(
-            error_code=exc.code, next_check_at=timezone.now() + timedelta(minutes=5),
-            attempts=refund.attempts + 1)
+            error_code=exc.code,
+            next_check_at=timezone.now() + timedelta(minutes=5),
+            attempts=refund.attempts + 1,
+        )
         return Refund.objects.get(pk=refund.pk)
 
 
@@ -315,12 +419,21 @@ def reconcile():
     from django.core.cache import cache
 
     from .audit import audit_wallet
+
     if settings.TOSS_MODE == "off":
         return
     now = timezone.now()
     deadline = time.monotonic() + 60
-    orders = PaymentOrder.objects.filter(next_check_at__lte=now).order_by("next_check_at").values_list("next_check_at", "pk")[:50]
-    refunds = Refund.objects.filter(status=Refund.Status.PENDING, next_check_at__lte=now).order_by("next_check_at").values_list("next_check_at", "pk")[:50]
+    orders = (
+        PaymentOrder.objects.filter(next_check_at__lte=now)
+        .order_by("next_check_at")
+        .values_list("next_check_at", "pk")[:50]
+    )
+    refunds = (
+        Refund.objects.filter(status=Refund.Status.PENDING, next_check_at__lte=now)
+        .order_by("next_check_at")
+        .values_list("next_check_at", "pk")[:50]
+    )
     due = [(at, "order", pk) for at, pk in orders] + [(at, "refund", pk) for at, pk in refunds]
     # 두 종류를 오래된 예약 순서로 처리한다. 제공자 장애에서 HTTP 타임아웃이
     # 누적되어 같은 워커의 알림·만료 처리를 수십 분씩 막지 않게 한다.

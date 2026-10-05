@@ -17,6 +17,8 @@ CONSENT_VERSION = "discovery-v1"
 
 def current_consent_version():
     return "discovery-v2" if settings.ADVERTISER_MONETIZATION_ENABLED else CONSENT_VERSION
+
+
 ADULT_AGES = ("age18-24", "age25-34", "age35-44", "age45-54", "age55-64", "age65-")
 GENDERS = ("all", "female", "male")
 FRESH_DAYS = 30
@@ -41,6 +43,7 @@ def audience_ready(channel, user=None, scope="audience"):
     )
     if ready and user is not None:
         from compliance.sharing import sharing_allowed
+
         return sharing_allowed(channel, user, scope)
     return ready
 
@@ -55,7 +58,10 @@ def target_share_subquery(ages, gender, channel_field="pk"):
     )
     if gender != "all":
         rows = rows.filter(gender=gender)
-    return Subquery(rows.values("channel_id").annotate(total=Sum("percentage")).values("total")[:1], output_field=FloatField())
+    return Subquery(
+        rows.values("channel_id").annotate(total=Sum("percentage")).values("total")[:1],
+        output_field=FloatField(),
+    )
 
 
 def target_cpv(price, avg_views, share):
@@ -65,7 +71,9 @@ def target_cpv(price, avg_views, share):
 
 
 def fresh_average_views(channel):
-    if not channel.avg_views_at or channel.avg_views_at <= timezone.now() - timedelta(days=FRESH_DAYS):
+    if not channel.avg_views_at or channel.avg_views_at <= timezone.now() - timedelta(
+        days=FRESH_DAYS
+    ):
         return None
     return channel.avg_views
 
@@ -74,21 +82,36 @@ def report_payloads(channel, snapshots=None, user=None, allowed_scopes=None):
     if not audience_ready(channel):
         return {}
     wanted = {("summary", 28), ("summary", 90), ("demographics", 90), ("countries", 90)}
-    rows = snapshots if snapshots is not None else MetricSnapshot.objects.filter(
-        channel=channel, report__in={name for name, _ in wanted}, period__in={period for _, period in wanted},
-        collected_at__gt=timezone.now() - timedelta(days=FRESH_DAYS),
+    rows = (
+        snapshots
+        if snapshots is not None
+        else MetricSnapshot.objects.filter(
+            channel=channel,
+            report__in={name for name, _ in wanted},
+            period__in={period for _, period in wanted},
+            collected_at__gt=timezone.now() - timedelta(days=FRESH_DAYS),
+        )
     )
     if allowed_scopes is None and user is not None:
         from compliance.sharing import allowed_scope_map
+
         allowed_scopes = allowed_scope_map(user, [channel.pk]).get(channel.pk, set())
         if channel.user_id == user.pk:
             allowed_scopes = {"summary", "audience", "countries"}
-    permitted = {name for name, scope in (("summary", "summary"), ("demographics", "audience"), ("countries", "countries"))
-        if allowed_scopes is None or scope in allowed_scopes}
+    permitted = {
+        name
+        for name, scope in (
+            ("summary", "summary"),
+            ("demographics", "audience"),
+            ("countries", "countries"),
+        )
+        if allowed_scopes is None or scope in allowed_scopes
+    }
     return {
         f"{row.report}_{row.period}": {**row.payload, "collected_at": row.collected_at}
         for row in rows
-        if row.report in permitted and (row.report, row.period) in wanted
+        if row.report in permitted
+        and (row.report, row.period) in wanted
         and row.collected_at > timezone.now() - timedelta(days=FRESH_DAYS)
         and row.payload.get("status") == "AVAILABLE"
     }
@@ -112,10 +135,22 @@ def replace_audience_slices(channel_id, payload, collected_at):
             percentage = float(row.get("viewerPercentage"))
         except (TypeError, ValueError):
             continue
-        if age not in (*ADULT_AGES, "age13-17") or gender not in ("female", "male", "user_specified"):
+        if age not in (*ADULT_AGES, "age13-17") or gender not in (
+            "female",
+            "male",
+            "user_specified",
+        ):
             continue
         if not math.isfinite(percentage) or not 0 <= percentage <= 100 or (age, gender) in seen:
             continue
         seen.add((age, gender))
-        slices.append(ChannelAudienceSlice(channel_id=channel_id, age_group=age, gender=gender, percentage=percentage, collected_at=collected_at))
+        slices.append(
+            ChannelAudienceSlice(
+                channel_id=channel_id,
+                age_group=age,
+                gender=gender,
+                percentage=percentage,
+                collected_at=collected_at,
+            )
+        )
     ChannelAudienceSlice.objects.bulk_create(slices)

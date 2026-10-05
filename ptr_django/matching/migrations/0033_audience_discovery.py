@@ -14,13 +14,25 @@ def backfill_audience_slices(apps, schema_editor):
     profile_model = apps.get_model("matching", "CollaborationProfile")
     cutoff = timezone.now() - timedelta(days=30)
     batch = []
-    allowed_ages = {"age13-17", "age18-24", "age25-34", "age35-44", "age45-54", "age55-64", "age65-"}
+    allowed_ages = {
+        "age13-17",
+        "age18-24",
+        "age25-34",
+        "age35-44",
+        "age45-54",
+        "age55-64",
+        "age65-",
+    }
     allowed_genders = {"female", "male", "user_specified"}
     consented_channels = profile_model.objects.filter(
-        analytics_consent_version="discovery-v1", analytics_consented_at__isnull=False,
+        analytics_consent_version="discovery-v1",
+        analytics_consented_at__isnull=False,
     ).values("channel_id")
     for snapshot in snapshot_model.objects.filter(
-        channel_id__in=consented_channels, report="demographics", period=90, collected_at__gt=cutoff,
+        channel_id__in=consented_channels,
+        report="demographics",
+        period=90,
+        collected_at__gt=cutoff,
     ).iterator():
         if snapshot.payload.get("status") != "AVAILABLE":
             continue
@@ -31,10 +43,24 @@ def backfill_audience_slices(apps, schema_editor):
                 percentage = float(row.get("viewerPercentage"))
             except (TypeError, ValueError):
                 continue
-            if age not in allowed_ages or gender not in allowed_genders or not math.isfinite(percentage) or not 0 <= percentage <= 100 or (age, gender) in seen:
+            if (
+                age not in allowed_ages
+                or gender not in allowed_genders
+                or not math.isfinite(percentage)
+                or not 0 <= percentage <= 100
+                or (age, gender) in seen
+            ):
                 continue
             seen.add((age, gender))
-            batch.append(slice_model(channel_id=snapshot.channel_id, age_group=age, gender=gender, percentage=percentage, collected_at=snapshot.collected_at))
+            batch.append(
+                slice_model(
+                    channel_id=snapshot.channel_id,
+                    age_group=age,
+                    gender=gender,
+                    percentage=percentage,
+                    collected_at=snapshot.collected_at,
+                )
+            )
             if len(batch) >= 500:
                 slice_model.objects.bulk_create(batch)
                 batch = []
@@ -43,36 +69,56 @@ def backfill_audience_slices(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('creators', '0009_channel_status_index'),
-        ('matching', '0032_chatpin'),
+        ("creators", "0009_channel_status_index"),
+        ("matching", "0032_chatpin"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='collaborationprofile',
-            name='analytics_consent_version',
-            field=models.CharField(blank=True, max_length=32, verbose_name='탐색 분석 동의 버전'),
+            model_name="collaborationprofile",
+            name="analytics_consent_version",
+            field=models.CharField(blank=True, max_length=32, verbose_name="탐색 분석 동의 버전"),
         ),
         migrations.AddField(
-            model_name='collaborationprofile',
-            name='analytics_consented_at',
-            field=models.DateTimeField(blank=True, null=True, verbose_name='탐색 분석 동의 시각'),
+            model_name="collaborationprofile",
+            name="analytics_consented_at",
+            field=models.DateTimeField(blank=True, null=True, verbose_name="탐색 분석 동의 시각"),
         ),
         migrations.CreateModel(
-            name='ChannelAudienceSlice',
+            name="ChannelAudienceSlice",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('age_group', models.CharField(max_length=16)),
-                ('gender', models.CharField(max_length=24)),
-                ('percentage', models.FloatField()),
-                ('collected_at', models.DateTimeField()),
-                ('channel', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='audience_slices', to='creators.channel')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("age_group", models.CharField(max_length=16)),
+                ("gender", models.CharField(max_length=24)),
+                ("percentage", models.FloatField()),
+                ("collected_at", models.DateTimeField()),
+                (
+                    "channel",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="audience_slices",
+                        to="creators.channel",
+                    ),
+                ),
             ],
             options={
-                'indexes': [models.Index(fields=['age_group', 'gender', 'channel'], name='audience_target_lookup'), models.Index(fields=['collected_at'], name='audience_slice_collected')],
-                'constraints': [models.UniqueConstraint(fields=('channel', 'age_group', 'gender'), name='one_audience_slice')],
+                "indexes": [
+                    models.Index(
+                        fields=["age_group", "gender", "channel"], name="audience_target_lookup"
+                    ),
+                    models.Index(fields=["collected_at"], name="audience_slice_collected"),
+                ],
+                "constraints": [
+                    models.UniqueConstraint(
+                        fields=("channel", "age_group", "gender"), name="one_audience_slice"
+                    )
+                ],
             },
         ),
         migrations.RunPython(backfill_audience_slices, migrations.RunPython.noop),

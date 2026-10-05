@@ -54,31 +54,38 @@ def remove_fee_bridge(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0014_campaign_origin_matchoffer_client_key_and_more'),
+        ("matching", "0014_campaign_origin_matchoffer_client_key_and_more"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='matchoffer',
-            name='creator_fee_max',
-            field=models.PositiveBigIntegerField(blank=True, null=True, verbose_name='유튜버 희망 보수 최대(원)'),
+            model_name="matchoffer",
+            name="creator_fee_max",
+            field=models.PositiveBigIntegerField(
+                blank=True, null=True, verbose_name="유튜버 희망 보수 최대(원)"
+            ),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='creator_fee_min',
-            field=models.PositiveBigIntegerField(blank=True, null=True, verbose_name='유튜버 희망 보수 최소(원)'),
+            model_name="matchoffer",
+            name="creator_fee_min",
+            field=models.PositiveBigIntegerField(
+                blank=True, null=True, verbose_name="유튜버 희망 보수 최소(원)"
+            ),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='proposed_fee_max',
-            field=models.PositiveBigIntegerField(blank=True, default=0, null=True, verbose_name='제안 보수 최대(원)'),
+            model_name="matchoffer",
+            name="proposed_fee_max",
+            field=models.PositiveBigIntegerField(
+                blank=True, default=0, null=True, verbose_name="제안 보수 최대(원)"
+            ),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='proposed_fee_min',
-            field=models.PositiveBigIntegerField(default=0, db_default=0, verbose_name='제안 보수 최소(원)'),
+            model_name="matchoffer",
+            name="proposed_fee_min",
+            field=models.PositiveBigIntegerField(
+                default=0, db_default=0, verbose_name="제안 보수 최소(원)"
+            ),
         ),
         migrations.RunPython(backfill_fee_ranges, migrations.RunPython.noop),
         migrations.RunPython(install_fee_bridge, remove_fee_bridge),

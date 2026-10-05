@@ -58,54 +58,63 @@ def test_evidence_excerpt_contains_keyword_line():
     assert "유료광고" in excerpt
 
 
-@pytest.mark.parametrize("text", [
-    "Apple 신제품 사용 후기",
-    "pineapple 먹방",
-    "This review is unsponsored.",
-    "유료광고가 아닙니다. 직접 구매했습니다.",
-    "유료 광고를 포함하지 않습니다.",
-    "이 영상은 유료광고를 포함하고 있지 않습니다.",
-    "유료광고 없이 제작한 영상입니다.",
-    "협찬을 받지 않았습니다.",
-    "광고도 협찬도 없습니다.",
-    "This video does not include paid promotion.",
-    "This video is not sponsored by Nike.",
-    "직접 구매한 후기 #광고아님",
-    "#유료광고아님 #협찬없음",
-    "광고주를 찾는 방법 #광고주모집",
-    "협찬 관련 문의는 받지 않습니다. #내돈내산",
-    "광고/협찬 문의: business@example.com",
-    "협찬 문의는 이메일로 부탁드립니다.",
-    "제휴 제안: business@example.com",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Apple 신제품 사용 후기",
+        "pineapple 먹방",
+        "This review is unsponsored.",
+        "유료광고가 아닙니다. 직접 구매했습니다.",
+        "유료 광고를 포함하지 않습니다.",
+        "이 영상은 유료광고를 포함하고 있지 않습니다.",
+        "유료광고 없이 제작한 영상입니다.",
+        "협찬을 받지 않았습니다.",
+        "광고도 협찬도 없습니다.",
+        "This video does not include paid promotion.",
+        "This video is not sponsored by Nike.",
+        "직접 구매한 후기 #광고아님",
+        "#유료광고아님 #협찬없음",
+        "광고주를 찾는 방법 #광고주모집",
+        "협찬 관련 문의는 받지 않습니다. #내돈내산",
+        "광고/협찬 문의: business@example.com",
+        "협찬 문의는 이메일로 부탁드립니다.",
+        "제휴 제안: business@example.com",
+    ],
+)
 def test_non_ad_text_is_not_mistaken_for_disclosure(text):
     assert is_paid_ad("", text) == (False, [])
 
 
-@pytest.mark.parametrize("text", [
-    "이번 영상에는 PPL이 포함되어 있습니다.",
-    "#유료광고포함 #나이키",
-    "본 영상은 Nike의 paid promotion을 포함합니다.",
-    "다른 제품은 내돈내산입니다. 나이키에서 협찬받았습니다.",
-    "내돈내산이 아닙니다. 브랜드 협찬으로 제작했습니다.",
-    "협찬 아님이라고 오해하지만, 본 영상은 유료광고를 포함합니다.",
-    "Apple 리뷰입니다. 이 영상은 유료광고를 포함합니다.",
-    "광고/협찬 문의: business@example.com\n삼성전자에서 협찬받았습니다.",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "이번 영상에는 PPL이 포함되어 있습니다.",
+        "#유료광고포함 #나이키",
+        "본 영상은 Nike의 paid promotion을 포함합니다.",
+        "다른 제품은 내돈내산입니다. 나이키에서 협찬받았습니다.",
+        "내돈내산이 아닙니다. 브랜드 협찬으로 제작했습니다.",
+        "협찬 아님이라고 오해하지만, 본 영상은 유료광고를 포함합니다.",
+        "Apple 리뷰입니다. 이 영상은 유료광고를 포함합니다.",
+        "광고/협찬 문의: business@example.com\n삼성전자에서 협찬받았습니다.",
+    ],
+)
 def test_real_disclosure_is_preserved(text):
     assert is_paid_ad("", text)[0]
 
 
-@pytest.mark.parametrize(("description", "expected"), [
-    ("삼성전자에서 협찬받았습니다.", "삼성전자"),
-    ("삼성전자로부터 제공받아 제작했습니다.", "삼성전자"),
-    ("나이키와 함께 제작한 유료광고입니다.", "나이키"),
-    ("이 영상은 나이키의 유료광고를 포함합니다.", "나이키"),
-    ("This video is sponsored by Nike.", "Nike"),
-    ("Nike의 paid promotion을 포함합니다.", "Nike"),
-    ("화웨이 협찬 영상입니다.", "화웨이"),
-    ("화웨이에서 협찬받았습니다.", "화웨이"),
-])
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("삼성전자에서 협찬받았습니다.", "삼성전자"),
+        ("삼성전자로부터 제공받아 제작했습니다.", "삼성전자"),
+        ("나이키와 함께 제작한 유료광고입니다.", "나이키"),
+        ("이 영상은 나이키의 유료광고를 포함합니다.", "나이키"),
+        ("This video is sponsored by Nike.", "Nike"),
+        ("Nike의 paid promotion을 포함합니다.", "Nike"),
+        ("화웨이 협찬 영상입니다.", "화웨이"),
+        ("화웨이에서 협찬받았습니다.", "화웨이"),
+    ],
+)
 def test_extract_brand_without_disclosure_particles(description, expected):
     assert extract_advertisers("", description)[0] == expected
 
@@ -159,10 +168,13 @@ def test_bulldog_banner_disclosure_does_not_identify_games_or_channel(bulldog_vi
     assert evidence_excerpt(title, description, keywords) == "유료광고배너 포함"
 
 
-@pytest.mark.parametrize("description, expected", [
-    ("지지페이에서 협찬받았습니다. #리니지m #불도그", ["지지페이"]),
-    ("리니지M의 유료광고를 포함합니다. #불도그", ["리니지M"]),
-])
+@pytest.mark.parametrize(
+    "description, expected",
+    [
+        ("지지페이에서 협찬받았습니다. #리니지m #불도그", ["지지페이"]),
+        ("리니지M의 유료광고를 포함합니다. #불도그", ["리니지M"]),
+    ],
+)
 def test_named_sponsor_is_retained_when_topic_is_a_game(description, expected):
     assert extract_advertisers("[리니지M] 플레이 영상", description) == expected
 

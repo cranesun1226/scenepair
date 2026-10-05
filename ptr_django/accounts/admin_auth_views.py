@@ -46,24 +46,48 @@ class SecurityForm(forms.Form):
 
 
 class PasswordForm(SecurityForm):
-    username = forms.CharField(label="계정명", max_length=150, widget=forms.TextInput(attrs={"autocomplete": "username", "autofocus": True}))
-    password = forms.CharField(label="비밀번호", max_length=4096, strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+    username = forms.CharField(
+        label="계정명",
+        max_length=150,
+        widget=forms.TextInput(attrs={"autocomplete": "username", "autofocus": True}),
+    )
+    password = forms.CharField(
+        label="비밀번호",
+        max_length=4096,
+        strip=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}),
+    )
 
 
 class FactorForm(SecurityForm):
-    token = forms.CharField(label="인증 코드 또는 복구 코드", max_length=64, widget=forms.TextInput(attrs={"autocomplete": "one-time-code", "autofocus": True}))
+    token = forms.CharField(
+        label="인증 코드 또는 복구 코드",
+        max_length=64,
+        widget=forms.TextInput(attrs={"autocomplete": "one-time-code", "autofocus": True}),
+    )
 
 
 class EnrollmentForm(SecurityForm):
-    invitation = forms.CharField(label="MFA 등록 코드", max_length=128, widget=forms.PasswordInput(attrs={"autocomplete": "off"}))
+    invitation = forms.CharField(
+        label="MFA 등록 코드",
+        max_length=128,
+        widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
+    )
 
 
 class ReauthForm(FactorForm):
-    password = forms.CharField(label="현재 비밀번호", max_length=4096, strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+    password = forms.CharField(
+        label="현재 비밀번호",
+        max_length=4096,
+        strip=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}),
+    )
 
 
 def safe_next(request, raw):
-    if raw and url_has_allowed_host_and_scheme(raw, {request.get_host()}, require_https=request.is_secure()):
+    if raw and url_has_allowed_host_and_scheme(
+        raw, {request.get_host()}, require_https=request.is_secure()
+    ):
         parts = urlsplit(raw)
         if is_admin_path(parts.path):
             return parts.path + ("?" + parts.query if parts.query else "")
@@ -72,11 +96,19 @@ def safe_next(request, raw):
 
 def page(request, form, title, *, stage, status=200, **context):
     request.current_app = admin.site.name
-    return TemplateResponse(request, "admin/security_auth.html", {
-        **admin.site.each_context(request), "title": title, "form": form, "stage": stage,
-        "next": safe_next(request, request.POST.get("next", request.GET.get("next", ""))),
-        **context,
-    }, status=status)
+    return TemplateResponse(
+        request,
+        "admin/security_auth.html",
+        {
+            **admin.site.each_context(request),
+            "title": title,
+            "form": form,
+            "stage": stage,
+            "next": safe_next(request, request.POST.get("next", request.GET.get("next", ""))),
+            **context,
+        },
+        status=status,
+    )
 
 
 def limited(request, username, form, title, stage):
@@ -93,8 +125,14 @@ def pending_user(request):
     pending = request.session.get("admin_pending", {})
     if not 0 <= time.time() - pending.get("at", 0) < settings.ADMIN_PENDING_SECONDS:
         return None
-    user = get_user_model().objects.filter(pk=pending.get("user"), is_active=True, is_staff=True).first()
-    if user is None or not constant_time_compare(user.get_session_auth_hash(), pending.get("auth_hash", "")):
+    user = (
+        get_user_model()
+        .objects.filter(pk=pending.get("user"), is_active=True, is_staff=True)
+        .first()
+    )
+    if user is None or not constant_time_compare(
+        user.get_session_auth_hash(), pending.get("auth_hash", "")
+    ):
         return None
     credential = AdminCredential.objects.filter(user=user).first()
     if credential is None or credential.version != pending.get("version"):
@@ -111,7 +149,10 @@ def finish_login(request, user, credential, factor):
         credential.version += 1
         credential.save(update_fields=["version"])
         audit("recovery_used", request=request)
-        messages.warning(request, "복구 코드를 사용했습니다. 인증 기기를 잃었다면 담당자에게 MFA 재등록을 요청해 주세요.")
+        messages.warning(
+            request,
+            "복구 코드를 사용했습니다. 인증 기기를 잃었다면 담당자에게 MFA 재등록을 요청해 주세요.",
+        )
     mark_verified(request, credential)
     clear_account_limit(user.get_username())
     audit("login_succeeded", request=request)
@@ -140,14 +181,19 @@ def login_view(request):
             # 일반 포털의 로그인 쿠키와 완전히 별개인, 5분짜리 미인증 세션이다.
             request.session.flush()
             request.session["admin_pending"] = {
-                "user": user.pk, "at": time.time(), "auth_hash": user.get_session_auth_hash(),
-                "version": credential.version, "next": safe_next(request, request.POST.get("next", "")),
+                "user": user.pk,
+                "at": time.time(),
+                "auth_hash": user.get_session_auth_hash(),
+                "version": credential.version,
+                "next": safe_next(request, request.POST.get("next", "")),
             }
             request.session.set_expiry(settings.ADMIN_PENDING_SECONDS)
             audit("password_verified", request=request, actor=user)
             return HttpResponseRedirect(reverse("admin:security_mfa"))
         audit("password_failed", request=request, subject=digest("login", username))
-        form.add_error(None, "계정 또는 비밀번호를 확인해 주세요. 운영 계정 등록은 담당자에게 문의해 주세요.")
+        form.add_error(
+            None, "계정 또는 비밀번호를 확인해 주세요. 운영 계정 등록은 담당자에게 문의해 주세요."
+        )
     return page(request, form, "운영 센터 로그인", stage="password")
 
 
@@ -180,20 +226,34 @@ def mfa_view(request):
                 if factor:
                     return finish_login(request, user, credential, factor)
             elif credential.confirmed_at is None:
-                invitation_valid = bool(credential.enrollment_hash and credential.enrollment_expires_at and
-                                        credential.enrollment_expires_at > timezone.now())
-                if stage == "enroll_start" and invitation_valid and constant_time_compare(
-                    digest("enroll", form.cleaned_data["invitation"]), credential.enrollment_hash
+                invitation_valid = bool(
+                    credential.enrollment_hash
+                    and credential.enrollment_expires_at
+                    and credential.enrollment_expires_at > timezone.now()
+                )
+                if (
+                    stage == "enroll_start"
+                    and invitation_valid
+                    and constant_time_compare(
+                        digest("enroll", form.cleaned_data["invitation"]),
+                        credential.enrollment_hash,
+                    )
                 ):
                     request.session["admin_setup"] = {
                         "secret": encrypt_secret(pyotp.random_base32()),
                         "invitation": credential.enrollment_hash,
                     }
                     return HttpResponseRedirect(reverse("admin:security_mfa"))
-                if stage == "enroll_finish" and invitation_valid and constant_time_compare(
-                    setup.get("invitation", ""), credential.enrollment_hash
+                if (
+                    stage == "enroll_finish"
+                    and invitation_valid
+                    and constant_time_compare(
+                        setup.get("invitation", ""), credential.enrollment_hash
+                    )
                 ):
-                    step = matching_step(decrypt_secret(setup["secret"]), form.cleaned_data["token"])
+                    step = matching_step(
+                        decrypt_secret(setup["secret"]), form.cleaned_data["token"]
+                    )
                     if step is not None:
                         codes, hashes = new_recovery_codes()
                         credential.secret = setup["secret"]
@@ -206,14 +266,22 @@ def mfa_view(request):
                         audit("mfa_enrolled", request=request, actor=user)
                         response = finish_login(request, user, credential, "totp")
                         # 복구 코드 원문은 이 응답에서만 표시한다. 세션·DB·로그에 저장하지 않는다.
-                        return page(request, None, "복구 코드를 보관해 주세요", stage="recovery_codes",
-                                    recovery_codes=codes, continue_url=response.url)
+                        return page(
+                            request,
+                            None,
+                            "복구 코드를 보관해 주세요",
+                            stage="recovery_codes",
+                            recovery_codes=codes,
+                            continue_url=response.url,
+                        )
             audit("mfa_failed", request=request, actor=user)
         form.add_error(None, "인증 정보를 확인해 주세요. 사용한 코드는 다시 사용할 수 없습니다.")
     context = {}
     if stage == "enroll_finish":
         secret = decrypt_secret(setup["secret"])
-        uri = pyotp.TOTP(secret).provisioning_uri(name=user.get_username(), issuer_name="Porturun 운영 센터")
+        uri = pyotp.TOTP(secret).provisioning_uri(
+            name=user.get_username(), issuer_name="Porturun 운영 센터"
+        )
         context = {"setup_secret": secret, "qr_uri": segno.make(uri).svg_data_uri(scale=4)}
     return page(request, form, "운영 센터 본인 확인", stage=stage, **context)
 
@@ -227,7 +295,9 @@ def reauth_view(request):
     if not getattr(request, "admin_verified", False):
         return HttpResponseRedirect(reverse("admin:login"))
     if recent_auth(request):
-        return HttpResponseRedirect(safe_next(request, request.POST.get("next", request.GET.get("next", ""))))
+        return HttpResponseRedirect(
+            safe_next(request, request.POST.get("next", request.GET.get("next", "")))
+        )
     form = ReauthForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         succeeded, retry = verify_reauthentication(request, form)
@@ -251,7 +321,11 @@ def verify_reauthentication(request, form):
     with transaction.atomic():
         credential = AdminCredential.objects.select_for_update().get(user=user)
         valid_generation = credential.version == request.session["admin_auth"]["version"]
-        factor = consume_factor(credential, form.cleaned_data["token"]) if valid_generation and user.check_password(form.cleaned_data["password"]) else None
+        factor = (
+            consume_factor(credential, form.cleaned_data["token"])
+            if valid_generation and user.check_password(form.cleaned_data["password"])
+            else None
+        )
         if factor:
             if factor == "recovery":
                 credential.version += 1

@@ -1,4 +1,5 @@
 """YouTube Data API v3 수집 클라이언트."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -79,28 +80,24 @@ def fetch_search(
         )
         .execute()
     )
-    ids = [
-        i["id"]["videoId"]
-        for i in res.get("items", [])
-        if i.get("id", {}).get("videoId")
-    ]
+    ids = [i["id"]["videoId"] for i in res.get("items", []) if i.get("id", {}).get("videoId")]
     if not ids:
         return []
-    details = (
-        client.videos().list(part="snippet,statistics", id=",".join(ids)).execute()
-    )
+    details = client.videos().list(part="snippet,statistics", id=",".join(ids)).execute()
     return [_video_to_record(i) for i in details.get("items", [])]
 
 
-def fetch_channel_latest(
-    client, channel_id: str, max_results: int = 20
-) -> list[dict[str, Any]]:
+def fetch_channel_latest(client, channel_id: str, max_results: int = 20) -> list[dict[str, Any]]:
     channels = client.channels().list(part="contentDetails", id=channel_id).execute()
     items = channels.get("items", [])
     if not items:
         return []
     playlist = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
-    res = client.playlistItems().list(part="contentDetails", playlistId=playlist, maxResults=max_results).execute()
+    res = (
+        client.playlistItems()
+        .list(part="contentDetails", playlistId=playlist, maxResults=max_results)
+        .execute()
+    )
     ids = [
         i["contentDetails"]["videoId"]
         for i in res.get("items", [])
@@ -108,7 +105,5 @@ def fetch_channel_latest(
     ]
     if not ids:
         return []
-    details = (
-        client.videos().list(part="snippet,statistics", id=",".join(ids)).execute()
-    )
+    details = client.videos().list(part="snippet,statistics", id=",".join(ids)).execute()
     return [_video_to_record(i) for i in details.get("items", [])]

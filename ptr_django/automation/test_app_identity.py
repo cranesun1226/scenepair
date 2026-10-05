@@ -20,5 +20,7 @@ class AutomationIdentityTests(SimpleTestCase):
         loader = MigrationLoader(None, load=False)
         loader.load_disk()
         self.assertIn(("advertiser_research", "0001_initial"), loader.disk_migrations)
-        self.assertIn(("advertiser_research", "0005_deleted_company_archive"), loader.disk_migrations)
+        self.assertIn(
+            ("advertiser_research", "0005_deleted_company_archive"), loader.disk_migrations
+        )
         self.assertFalse(any(label == "automation" for label, name in loader.disk_migrations))

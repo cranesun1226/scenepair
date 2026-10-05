@@ -29,10 +29,7 @@ def resolve_addresses(host, port, timeout=5):
     def resolve():
         try:
             result.put(
-                {
-                    item[4][0]
-                    for item in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-                }
+                {item[4][0] for item in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
             )
         except OSError:
             result.put(None)
@@ -73,9 +70,7 @@ def public_target(url):
             raise ValueError
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         addresses = resolve_addresses(host, port)
-        if not addresses or any(
-            not ipaddress.ip_address(ip).is_global for ip in addresses
-        ):
+        if not addresses or any(not ipaddress.ip_address(ip).is_global for ip in addresses):
             raise ValueError
         return parsed, host, min(addresses), port
     except (ValueError, UnicodeError, OSError):
@@ -103,9 +98,7 @@ class PublicHTTP:
             parsed, host, address, port = public_target(url)
             authority = f"[{address}]" if ":" in address else address
             authority += f":{port}"
-            pinned = urlunsplit(
-                (parsed.scheme, authority, parsed.path or "/", parsed.query, "")
-            )
+            pinned = urlunsplit((parsed.scheme, authority, parsed.path or "/", parsed.query, ""))
             host_header = f"[{host}]" if ":" in host else host
             if parsed.port is not None:
                 host_header += f":{parsed.port}"
@@ -163,9 +156,7 @@ class PublicHTTP:
                                 30,
                                 max(
                                     0,
-                                    float(
-                                        response.headers.get("Retry-After", 2**attempt)
-                                    ),
+                                    float(response.headers.get("Retry-After", 2**attempt)),
                                 ),
                             )
                             if response
@@ -199,9 +190,7 @@ class PublicHTTP:
                 # robots.txt가 없는 사이트만 허용한다. 일시 오류·차단은 보류한다.
                 self.robots[origin] = True if str(exc) == "http_404" else False
         rule = self.robots[origin]
-        return (
-            rule if isinstance(rule, bool) else rule.can_fetch("PorturunResearch", url)
-        )
+        return rule if isinstance(rule, bool) else rule.can_fetch("PorturunResearch", url)
 
     def html(self, url):
         if not self.allowed(url):
@@ -245,8 +234,7 @@ class PublicHTTP:
                         headers = {
                             k: v
                             for k, v in response.headers.items()
-                            if k.lower()
-                            not in {"content-encoding", "content-length", "set-cookie"}
+                            if k.lower() not in {"content-encoding", "content-length", "set-cookie"}
                         }
                         route.fulfill(
                             status=response.status_code,
@@ -259,9 +247,7 @@ class PublicHTTP:
                 context.route("**/*", route_request)
                 context.route_web_socket("**/*", lambda websocket: websocket.close())
                 page = context.new_page()
-                page.goto(
-                    url, wait_until="networkidle", timeout=self.remaining() * 1000
-                )
+                page.goto(url, wait_until="networkidle", timeout=self.remaining() * 1000)
                 text = page.content()
                 final = page.url
                 browser.close()

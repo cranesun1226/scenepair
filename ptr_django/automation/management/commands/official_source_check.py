@@ -22,10 +22,13 @@ class Command(BaseCommand):
             self.stdout.write("official-review-v4")
             return
         recorder = MigrationRecorder(connection)
-        if not recorder.has_table() or not recorder.migration_qs.filter(
-            app="advertiser_research",
-            name="0004_officialsourcecandidate_officialsourcereview_and_more",
-        ).exists():
+        if (
+            not recorder.has_table()
+            or not recorder.migration_qs.filter(
+                app="advertiser_research",
+                name="0004_officialsourcecandidate_officialsourcereview_and_more",
+            ).exists()
+        ):
             raise CommandError("공식 검수 확장 마이그레이션이 확인되지 않았습니다.")
         with connection.cursor() as cursor:
             tables = set(connection.introspection.table_names(cursor))
@@ -33,7 +36,10 @@ class Command(BaseCommand):
                 table = model._meta.db_table
                 if table not in tables:
                     raise CommandError("공식 검수 테이블이 확인되지 않았습니다.")
-                columns = {column.name for column in connection.introspection.get_table_description(cursor, table)}
+                columns = {
+                    column.name
+                    for column in connection.introspection.get_table_description(cursor, table)
+                }
                 if not {field.column for field in model._meta.local_fields}.issubset(columns):
                     raise CommandError("공식 검수 컬럼이 확인되지 않았습니다.")
         call_command("advertiser_logo_check", schema_compatible=True, stdout=io.StringIO())

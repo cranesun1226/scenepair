@@ -13,9 +13,13 @@ from accounts.models import AdminCredential
 
 def force_admin_login(client, user):
     client.force_login(user)
-    credential, _ = AdminCredential.objects.get_or_create(user=user, defaults={
-        "secret": encrypt_secret(pyotp.random_base32()), "confirmed_at": timezone.now(),
-    })
+    credential, _ = AdminCredential.objects.get_or_create(
+        user=user,
+        defaults={
+            "secret": encrypt_secret(pyotp.random_base32()),
+            "confirmed_at": timezone.now(),
+        },
+    )
     if credential.confirmed_at is None:
         credential.secret = encrypt_secret(pyotp.random_base32())
         credential.confirmed_at = timezone.now()
@@ -24,7 +28,12 @@ def force_admin_login(client, user):
         session_key=client.cookies[settings.SESSION_COOKIE_NAME].value
     )
     stamp = time.time()
-    store["admin_auth"] = {"version": credential.version, "started": stamp, "seen": stamp, "reauth": stamp}
+    store["admin_auth"] = {
+        "version": credential.version,
+        "started": stamp,
+        "seen": stamp,
+        "reauth": stamp,
+    }
     store.save()
     client.cookies[settings.ADMIN_SESSION_COOKIE_NAME] = store.session_key
     del client.cookies[settings.SESSION_COOKIE_NAME]

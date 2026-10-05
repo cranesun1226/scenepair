@@ -5,64 +5,75 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('creators', '0009_channel_status_index'),
-        ('matching', '0027_alter_businessaccount_options_and_more'),
+        ("creators", "0009_channel_status_index"),
+        ("matching", "0027_alter_businessaccount_options_and_more"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.AddIndex(
-            model_name='block',
-            index=models.Index(fields=['blocked_user', 'user'], name='block_reverse'),
+            model_name="block",
+            index=models.Index(fields=["blocked_user", "user"], name="block_reverse"),
         ),
         migrations.AddIndex(
-            model_name='campaign',
-            index=models.Index(fields=['business', 'status', 'created_at'], name='campaign_biz_status'),
+            model_name="campaign",
+            index=models.Index(
+                fields=["business", "status", "created_at"], name="campaign_biz_status"
+            ),
         ),
         migrations.AddIndex(
-            model_name='campaign',
-            index=models.Index(fields=['mode', 'status', 'published_at'], name='campaign_mode_status'),
+            model_name="campaign",
+            index=models.Index(
+                fields=["mode", "status", "published_at"], name="campaign_mode_status"
+            ),
         ),
         migrations.AddIndex(
-            model_name='collaborationprice',
-            index=models.Index(fields=['ppl_type', 'amount'], name='price_type_amount'),
+            model_name="collaborationprice",
+            index=models.Index(fields=["ppl_type", "amount"], name="price_type_amount"),
         ),
         migrations.AddIndex(
-            model_name='collaborationprofile',
-            index=models.Index(fields=['consented_at', 'updated_at'], name='collab_consent_updated'),
+            model_name="collaborationprofile",
+            index=models.Index(
+                fields=["consented_at", "updated_at"], name="collab_consent_updated"
+            ),
         ),
         migrations.AddIndex(
-            model_name='matchoffer',
-            index=models.Index(fields=['status', 'expires_at'], name='offer_status_expires'),
+            model_name="matchoffer",
+            index=models.Index(fields=["status", "expires_at"], name="offer_status_expires"),
         ),
         migrations.AddIndex(
-            model_name='matchoffer',
-            index=models.Index(fields=['campaign', 'status', 'created_at'], name='offer_campaign_status'),
+            model_name="matchoffer",
+            index=models.Index(
+                fields=["campaign", "status", "created_at"], name="offer_campaign_status"
+            ),
         ),
         migrations.AddIndex(
-            model_name='matchoffer',
-            index=models.Index(fields=['channel', 'status', 'created_at'], name='offer_channel_status'),
+            model_name="matchoffer",
+            index=models.Index(
+                fields=["channel", "status", "created_at"], name="offer_channel_status"
+            ),
         ),
         migrations.AddIndex(
-            model_name='matchoffer',
-            index=models.Index(fields=['source', 'created_at'], name='offer_source_created'),
+            model_name="matchoffer",
+            index=models.Index(fields=["source", "created_at"], name="offer_source_created"),
         ),
         migrations.AddIndex(
-            model_name='notification',
-            index=models.Index(fields=['user', 'surface', 'id'], name='notif_user_surface'),
+            model_name="notification",
+            index=models.Index(fields=["user", "surface", "id"], name="notif_user_surface"),
         ),
         migrations.AddIndex(
-            model_name='notification',
-            index=models.Index(fields=['email_status', 'next_email_at', 'created_at'], name='notif_email_queue'),
+            model_name="notification",
+            index=models.Index(
+                fields=["email_status", "next_email_at", "created_at"], name="notif_email_queue"
+            ),
         ),
         migrations.AddIndex(
-            model_name='notification',
-            index=models.Index(fields=['created_at'], name='notif_created'),
+            model_name="notification",
+            index=models.Index(fields=["created_at"], name="notif_created"),
         ),
         migrations.AddIndex(
-            model_name='operationlog',
-            index=models.Index(fields=['actor', 'action', 'created_at'], name='oplog_actor_action'),
+            model_name="operationlog",
+            index=models.Index(fields=["actor", "action", "created_at"], name="oplog_actor_action"),
         ),
     ]

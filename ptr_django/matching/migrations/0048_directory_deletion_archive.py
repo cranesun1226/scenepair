@@ -58,25 +58,50 @@ CREATE TRIGGER directory_audit_archive BEFORE INSERT OR UPDATE OR DELETE ON matc
 
 class Migration(migrations.Migration):
     # Additive path also usable before the deferred legacy-contract merge.
-    dependencies = [("matching", "0046_required_advertiser_logos"), migrations.swappable_dependency(settings.AUTH_USER_MODEL)]
+    dependencies = [
+        ("matching", "0046_required_advertiser_logos"),
+        migrations.swappable_dependency(settings.AUTH_USER_MODEL),
+    ]
     operations = [
         migrations.CreateModel(
             name="CompanyDirectoryDeletion",
             fields=[
-                ("id", models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                (
+                    "id",
+                    models.UUIDField(
+                        default=uuid.uuid4, editable=False, primary_key=True, serialize=False
+                    ),
+                ),
                 ("original_company_id", models.UUIDField(editable=False, unique=True)),
                 ("name", models.CharField(editable=False, max_length=120)),
                 ("snapshot", models.JSONField(editable=False)),
                 ("digest", models.CharField(editable=False, max_length=64)),
                 ("reason", models.TextField(max_length=1000)),
                 ("created_at", models.DateTimeField(auto_now_add=True)),
-                ("actor", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, to=settings.AUTH_USER_MODEL)),
+                (
+                    "actor",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.PROTECT, to=settings.AUTH_USER_MODEL
+                    ),
+                ),
             ],
-            options={"verbose_name": "기업 삭제 기록", "verbose_name_plural": "기업 삭제 기록", "default_permissions": ("view",)},
+            options={
+                "verbose_name": "기업 삭제 기록",
+                "verbose_name_plural": "기업 삭제 기록",
+                "default_permissions": ("view",),
+            },
         ),
         migrations.AddField(
-            model_name="operationlog", name="deleted_directory",
-            field=models.ForeignKey(blank=True, editable=False, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="operation_logs", to="matching.companydirectorydeletion"),
+            model_name="operationlog",
+            name="deleted_directory",
+            field=models.ForeignKey(
+                blank=True,
+                editable=False,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="operation_logs",
+                to="matching.companydirectorydeletion",
+            ),
         ),
         # Irreversible archive retention survives a code rollback.
         migrations.RunSQL(SQL),

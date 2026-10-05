@@ -23,12 +23,25 @@ class Command(BaseCommand):
         if not alerts_ready():
             raise CommandError("보안 알림 설정을 먼저 복구하세요.")
         with transaction.atomic():
-            event = AdminAuditEvent.objects.select_for_update().filter(pk=options["event_id"], alert_status="FAILED").first()
+            event = (
+                AdminAuditEvent.objects.select_for_update()
+                .filter(pk=options["event_id"], alert_status="FAILED")
+                .first()
+            )
             if event is None:
                 raise CommandError("실패한 경보를 찾을 수 없습니다.")
-            event.alert_status, event.alert_attempts, event.alert_after = "PENDING", 0, timezone.now()
+            event.alert_status, event.alert_attempts, event.alert_after = (
+                "PENDING",
+                0,
+                timezone.now(),
+            )
             event.save(update_fields=["alert_status", "alert_attempts", "alert_after"])
-            record = audit("alert_retried", subject=event.pk, reason=options["reason"], resource="server-command")
+            record = audit(
+                "alert_retried",
+                subject=event.pk,
+                reason=options["reason"],
+                resource="server-command",
+            )
             record.actor_key = digest("cli-actor", options["actor"])
             record.save(update_fields=["actor_key"])
         self.stdout.write("보안 경보 재시도 대기열에 등록했습니다.")

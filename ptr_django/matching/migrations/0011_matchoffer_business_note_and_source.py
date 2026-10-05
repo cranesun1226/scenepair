@@ -4,20 +4,28 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0010_matchoffer_source_alter_matchoffer_status'),
+        ("matching", "0010_matchoffer_source_alter_matchoffer_status"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='matchoffer',
-            name='business_note',
-            field=models.TextField(blank=True, verbose_name='기업이 전달할 제안 메시지'),
+            model_name="matchoffer",
+            name="business_note",
+            field=models.TextField(blank=True, verbose_name="기업이 전달할 제안 메시지"),
         ),
         migrations.AlterField(
-            model_name='matchoffer',
-            name='source',
-            field=models.CharField(choices=[('OPERATOR_SOURCED', '운영 섭외'), ('CREATOR_APPLIED', '크리에이터 지원'), ('BUSINESS_SOURCED', '기업 직접 제안')], default='OPERATOR_SOURCED', max_length=16, verbose_name='제안 출처'),
+            model_name="matchoffer",
+            name="source",
+            field=models.CharField(
+                choices=[
+                    ("OPERATOR_SOURCED", "운영 섭외"),
+                    ("CREATOR_APPLIED", "크리에이터 지원"),
+                    ("BUSINESS_SOURCED", "기업 직접 제안"),
+                ],
+                default="OPERATOR_SOURCED",
+                max_length=16,
+                verbose_name="제안 출처",
+            ),
         ),
     ]

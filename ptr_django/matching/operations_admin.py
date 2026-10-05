@@ -41,8 +41,14 @@ class CandidateReviewForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         if self.instance.pk and self.instance.brand_suggestions.exists():
-            if data.get("advertiser") or data.get("new_name") or data.get("status") != self.instance.status:
-                raise ValidationError("조사 묶음의 영상은 브랜드별 검수 화면에서 확정·제외해 주세요.")
+            if (
+                data.get("advertiser")
+                or data.get("new_name")
+                or data.get("status") != self.instance.status
+            ):
+                raise ValidationError(
+                    "조사 묶음의 영상은 브랜드별 검수 화면에서 확정·제외해 주세요."
+                )
         if data.get("advertiser") and data.get("new_name"):
             raise ValidationError("기존 기업 또는 새 기업 중 하나를 선택해 주세요.")
         if data.get("new_name"):
@@ -88,7 +94,12 @@ class AdvertisingCandidateAdmin(ProtectedAdmin):
     @admin.display(description="브랜드별 검수")
     def brand_review(self, obj):
         from django.utils.html import format_html
-        return format_html('<a href="{}?candidate__id__exact={}">브랜드 조사 후보</a>', reverse("admin:advertiser_research_brandsuggestion_changelist"), obj.pk)
+
+        return format_html(
+            '<a href="{}?candidate__id__exact={}">브랜드 조사 후보</a>',
+            reverse("admin:advertiser_research_brandsuggestion_changelist"),
+            obj.pk,
+        )
 
     def has_add_permission(self, request):
         return False

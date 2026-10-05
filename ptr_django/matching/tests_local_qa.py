@@ -30,11 +30,15 @@ class LocalQaTests(TestCase):
         self.seed()
         self.seed()
         jobs = CollectionJob.objects.filter(options__qa_fixture="enrichment-error")
-        self.assertEqual(set(jobs.values_list("status", "reason")), {("PARTIAL", "budget_exhausted"), ("FAILED", "forbidden")})
+        self.assertEqual(
+            set(jobs.values_list("status", "reason")),
+            {("PARTIAL", "budget_exhausted"), ("FAILED", "forbidden")},
+        )
         self.assertEqual(jobs.count(), 2)
         self.assertFalse(jobs.exclude(active_key=None).exists())
         self.assertFalse(jobs.exclude(lease_token=None).exists())
         from automation.collection import clean_stats
+
         for job in jobs:
             self.assertEqual(clean_stats(job.stats), job.stats)
             self.assertEqual(job.stats, {"api_calls": 3, "search_calls": 0, "videos": 1})

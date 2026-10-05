@@ -49,11 +49,22 @@ CREATE CONSTRAINT TRIGGER directory_archive_final_state AFTER INSERT ON matching
 
 
 class Migration(migrations.Migration):
-    dependencies = [("advertiser_research", "0004_officialsourcecandidate_officialsourcereview_and_more"), ("matching", "0048_directory_deletion_archive")]
+    dependencies = [
+        ("advertiser_research", "0004_officialsourcecandidate_officialsourcereview_and_more"),
+        ("matching", "0048_directory_deletion_archive"),
+    ]
     operations = [
         migrations.AddField(
-            model_name="officialsourcecandidate", name="deleted_company",
-            field=models.OneToOneField(blank=True, editable=False, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="official_candidate", to="matching.companydirectorydeletion"),
+            model_name="officialsourcecandidate",
+            name="deleted_company",
+            field=models.OneToOneField(
+                blank=True,
+                editable=False,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="official_candidate",
+                to="matching.companydirectorydeletion",
+            ),
         ),
         migrations.RunSQL(SQL),
     ]

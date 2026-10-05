@@ -7,7 +7,9 @@ from django.db.models import F, Q
 
 class Wallet(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    business = models.OneToOneField("matching.BusinessAccount", on_delete=models.PROTECT, related_name="credit_wallet")
+    business = models.OneToOneField(
+        "matching.BusinessAccount", on_delete=models.PROTECT, related_name="credit_wallet"
+    )
     balance = models.PositiveIntegerField(default=0)
     reserved = models.PositiveIntegerField(default=0)
     review_required = models.BooleanField(default=False)
@@ -59,12 +61,28 @@ class PaymentOrder(models.Model):
         verbose_name_plural = verbose_name
         constraints = [
             models.UniqueConstraint(fields=["wallet", "client_key"], name="credit_order_request"),
-            models.UniqueConstraint(fields=["payment_key_hash"], condition=~Q(payment_key_hash=""), name="credit_payment_key"),
-            models.CheckConstraint(condition=Q(quantity__gte=1, quantity__lte=1000), name="credit_order_quantity"),
-            models.CheckConstraint(condition=Q(amount=F("quantity") * 1000), name="credit_order_amount"),
-            models.CheckConstraint(condition=Q(remaining__lte=F("quantity") - F("reserved")), name="credit_order_remaining"),
-            models.CheckConstraint(condition=Q(refunded_amount__lte=F("amount")), name="credit_order_refunded"),
-            models.CheckConstraint(condition=Q(manual_refunded_amount__lte=F("refunded_amount")), name="credit_manual_refunded"),
+            models.UniqueConstraint(
+                fields=["payment_key_hash"],
+                condition=~Q(payment_key_hash=""),
+                name="credit_payment_key",
+            ),
+            models.CheckConstraint(
+                condition=Q(quantity__gte=1, quantity__lte=1000), name="credit_order_quantity"
+            ),
+            models.CheckConstraint(
+                condition=Q(amount=F("quantity") * 1000), name="credit_order_amount"
+            ),
+            models.CheckConstraint(
+                condition=Q(remaining__lte=F("quantity") - F("reserved")),
+                name="credit_order_remaining",
+            ),
+            models.CheckConstraint(
+                condition=Q(refunded_amount__lte=F("amount")), name="credit_order_refunded"
+            ),
+            models.CheckConstraint(
+                condition=Q(manual_refunded_amount__lte=F("refunded_amount")),
+                name="credit_manual_refunded",
+            ),
         ]
         indexes = [models.Index(fields=["wallet", "paid_at", "id"], name="credit_order_fifo")]
 
@@ -74,14 +92,18 @@ class PaymentOrder(models.Model):
 
 class ChannelAccess(models.Model):
     wallet = models.ForeignKey(Wallet, on_delete=models.PROTECT, related_name="channel_accesses")
-    channel = models.ForeignKey("creators.Channel", on_delete=models.CASCADE, related_name="credit_accesses")
+    channel = models.ForeignKey(
+        "creators.Channel", on_delete=models.CASCADE, related_name="credit_accesses"
+    )
     expires_at = models.DateTimeField(db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         verbose_name = "채널 유료 열람"
         verbose_name_plural = verbose_name
-        constraints = [models.UniqueConstraint(fields=["wallet", "channel"], name="credit_channel_access")]
+        constraints = [
+            models.UniqueConstraint(fields=["wallet", "channel"], name="credit_channel_access")
+        ]
 
 
 class UnlockQuote(models.Model):
@@ -101,7 +123,9 @@ class UnlockQuote(models.Model):
     class Meta:
         verbose_name = "채널 해제 견적"
         verbose_name_plural = verbose_name
-        constraints = [models.UniqueConstraint(fields=["wallet", "client_key"], name="credit_quote_request")]
+        constraints = [
+            models.UniqueConstraint(fields=["wallet", "client_key"], name="credit_quote_request")
+        ]
 
 
 class Refund(models.Model):
@@ -124,18 +148,27 @@ class Refund(models.Model):
     attempts = models.PositiveIntegerField(default=0)
     manual = models.BooleanField(default=False, db_default=False)
     manual_reference = models.CharField(max_length=120, blank=True, db_default="")
-    manual_source = models.OneToOneField("self", null=True, blank=True, on_delete=models.PROTECT,
-        related_name="manual_replacement")
+    manual_source = models.OneToOneField(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="manual_replacement"
+    )
 
     class Meta:
         verbose_name = "미사용 크레딧 환불"
         verbose_name_plural = verbose_name
         constraints = [
             models.UniqueConstraint(fields=["order", "client_key"], name="credit_refund_request"),
-            models.UniqueConstraint(fields=["order"], condition=Q(status="PENDING"), name="credit_pending_refund"),
+            models.UniqueConstraint(
+                fields=["order"], condition=Q(status="PENDING"), name="credit_pending_refund"
+            ),
             models.CheckConstraint(condition=Q(quantity__gte=1), name="credit_refund_quantity"),
-            models.CheckConstraint(condition=Q(amount=F("quantity") * 1000), name="credit_refund_amount"),
-            models.UniqueConstraint(fields=["manual_reference"], condition=~Q(manual_reference=""), name="credit_manual_reference"),
+            models.CheckConstraint(
+                condition=Q(amount=F("quantity") * 1000), name="credit_refund_amount"
+            ),
+            models.UniqueConstraint(
+                fields=["manual_reference"],
+                condition=~Q(manual_reference=""),
+                name="credit_manual_reference",
+            ),
         ]
 
 
@@ -182,9 +215,17 @@ class CreditEntry(models.Model):
         verbose_name_plural = verbose_name
         ordering = ["-created_at", "-id"]
         constraints = [
-            models.UniqueConstraint(fields=["order"], condition=Q(kind="TOPUP"), name="credit_order_topup_once"),
-            models.UniqueConstraint(fields=["quote"], condition=Q(kind="UNLOCK"), name="credit_quote_spend_once"),
-            models.UniqueConstraint(fields=["refund", "kind"], condition=Q(refund__isnull=False), name="credit_refund_entry_once"),
+            models.UniqueConstraint(
+                fields=["order"], condition=Q(kind="TOPUP"), name="credit_order_topup_once"
+            ),
+            models.UniqueConstraint(
+                fields=["quote"], condition=Q(kind="UNLOCK"), name="credit_quote_spend_once"
+            ),
+            models.UniqueConstraint(
+                fields=["refund", "kind"],
+                condition=Q(refund__isnull=False),
+                name="credit_refund_entry_once",
+            ),
         ]
 
 

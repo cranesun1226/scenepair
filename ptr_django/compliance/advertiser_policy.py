@@ -33,7 +33,9 @@ def advertiser_write():
             if state["required"]:
                 # 최초 판정에서 이 행을 잠그면 자원 잠금 -> 승인 취소 순서와
                 # 교착할 수 있다. 모든 자원 잠금/쓰기가 끝난 뒤 최종 검증한다.
-                ReleaseApproval.objects.select_for_update().filter(kind=ReleaseApproval.Kind.YOUTUBE).first()
+                ReleaseApproval.objects.select_for_update().filter(
+                    kind=ReleaseApproval.Kind.YOUTUBE
+                ).first()
                 if not advertiser_derivation_allowed():
                     raise ValidationError(HOLD_REASON)
         finally:
@@ -63,8 +65,10 @@ def youtube_evidence(item):
     return bool(
         item.candidate_id
         or item.source == "YOUTUBE"
-        or any(host == domain or host.endswith("." + domain)
-               for domain in ("youtube.com", "youtu.be", "youtube-nocookie.com"))
+        or any(
+            host == domain or host.endswith("." + domain)
+            for domain in ("youtube.com", "youtu.be", "youtube-nocookie.com")
+        )
     )
 
 
@@ -88,8 +92,9 @@ def api_derived_entry(entry):
 
     return (
         BrandSuggestion.objects.filter(company=entry).exclude(status="IGNORED").exists()
-        or OperationLog.objects.filter(directory_entry=entry,
-            action__in=YOUTUBE_ORIGIN_ACTIONS).exists()
+        or OperationLog.objects.filter(
+            directory_entry=entry, action__in=YOUTUBE_ORIGIN_ACTIONS
+        ).exists()
     )
 
 
@@ -98,9 +103,15 @@ def remember_youtube_origin(entry_id, *, using="default"):
     from matching.models import CompanyDirectoryEntry, OperationLog
 
     # 신규 공개와 삭제를 같은 기업 행으로 직렬화한다.
-    entry = CompanyDirectoryEntry.objects.using(using).select_for_update().filter(pk=entry_id).first()
+    entry = (
+        CompanyDirectoryEntry.objects.using(using).select_for_update().filter(pk=entry_id).first()
+    )
     if entry:
         OperationLog.objects.using(using).get_or_create(
-            directory_entry=entry, action=YOUTUBE_ORIGIN_ACTION,
-            actor=None, business=None, offer=None, reason="",
+            directory_entry=entry,
+            action=YOUTUBE_ORIGIN_ACTION,
+            actor=None,
+            business=None,
+            offer=None,
+            reason="",
         )

@@ -46,10 +46,14 @@ FIRST = str(uuid.uuid5(uuid.NAMESPACE_URL, VIDEO_ID + ":brand-a"))
 SECOND = str(uuid.uuid5(uuid.NAMESPACE_URL, VIDEO_ID + ":brand-b"))
 
 
-def bundle_bytes(description="유료광고 포함", brands=2, fetched=None, available=True, logo=False, strict=False):
+def bundle_bytes(
+    description="유료광고 포함", brands=2, fetched=None, available=True, logo=False, strict=False
+):
     fetched = fetched or timezone.now()
     if strict and description == "유료광고 포함":
-        description = "\n".join(brand + "의 유료광고 포함" for brand in ["브랜드A", "브랜드B"][:brands])
+        description = "\n".join(
+            brand + "의 유료광고 포함" for brand in ["브랜드A", "브랜드B"][:brands]
+        )
     candidate = {
         "video_id": VIDEO_ID,
         "url": URL,
@@ -89,11 +93,16 @@ def bundle_bytes(description="유료광고 포함", brands=2, fetched=None, avai
     ]
     if strict:
         from .ppl_policy import POLICY_VERSION, classify
+
         for row in rows:
-            proof = next((p for p in classify(candidate)["disclosures"] if p["brand"] == row["brand"]), None)
+            proof = next(
+                (p for p in classify(candidate)["disclosures"] if p["brand"] == row["brand"]), None
+            )
             row["evidence"].update(policy_version=POLICY_VERSION, source_field="description")
             if proof:
-                row["evidence"].update({key: proof[key] for key in ("excerpt", "offset", "source_field")})
+                row["evidence"].update(
+                    {key: proof[key] for key in ("excerpt", "offset", "source_field")}
+                )
     content = {"candidates.jsonl": (json.dumps(candidate) + "\n").encode()}
     if logo:
         picture = io.BytesIO()
@@ -368,14 +377,24 @@ class ResearchTests(TestCase):
         row = BrandSuggestion.objects.get(pk=FIRST)
         browser = Client()
         force_admin_login(browser, self.operator)
-        store = import_module(settings.SESSION_ENGINE).SessionStore(browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+        store = import_module(settings.SESSION_ENGINE).SessionStore(
+            browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
+        )
         store["admin_auth"]["reauth"] = time.time() - settings.ADMIN_REAUTH_SECONDS - 1
         store.save()
         url = reverse("admin:advertiser_discovery") + "?candidate=" + str(row.pk)
-        data = {"action": "confirm", "expected_revision": row.revision, "brand": "격리 검수 기업", "kind": "PAID",
-                "new_name": "격리 검수 기업", "new_website": "https://brand.example",
-                "company_verified_source": "https://brand.example/about", "company_verified_excerpt": "격리 테스트 공식 기업 근거",
-                "evidence_excerpt": "격리 테스트 영상 검수 근거", "timestamp_seconds": 0}
+        data = {
+            "action": "confirm",
+            "expected_revision": row.revision,
+            "brand": "격리 검수 기업",
+            "kind": "PAID",
+            "new_name": "격리 검수 기업",
+            "new_website": "https://brand.example",
+            "company_verified_source": "https://brand.example/about",
+            "company_verified_excerpt": "격리 테스트 공식 기업 근거",
+            "evidence_excerpt": "격리 테스트 영상 검수 근거",
+            "timestamp_seconds": 0,
+        }
         preview = browser.get(url)
         self.assertNotContains(preview, "현재 비밀번호")
         self.assertNotContains(preview, "인증 코드")
@@ -385,7 +404,9 @@ class ResearchTests(TestCase):
         self.assertEqual(row.status, "CONFIRMED")
         self.assertEqual(row.company.name, "격리 검수 기업")
         self.assertEqual(row.company.status, "DRAFT")
-        self.assertTrue(OperationLog.objects.filter(action="브랜드 조사 검수", actor=self.operator).exists())
+        self.assertTrue(
+            OperationLog.objects.filter(action="브랜드 조사 검수", actor=self.operator).exists()
+        )
 
     def test_admin_preview_confirmation_csrf_and_viewer(self):
         client = Client()
@@ -459,7 +480,10 @@ class ConcurrentImportTests(TransactionTestCase):
             finally:
                 close_old_connections()
 
-        with ThreadPoolExecutor(max_workers=1) as executor, patch.object(QuerySet, "select_for_update", notify_lock):
+        with (
+            ThreadPoolExecutor(max_workers=1) as executor,
+            patch.object(QuerySet, "select_for_update", notify_lock),
+        ):
             with transaction.atomic():
                 AdvertisingCandidate.objects.select_for_update().get(pk=candidate.pk)
                 waiting.clear()
@@ -467,12 +491,17 @@ class ConcurrentImportTests(TransactionTestCase):
                 self.assertTrue(waiting.wait(timeout=5))
                 with self.assertRaises(FutureTimeout):
                     future.result(timeout=0.2)
-                import_bundle(operator, read_bundle(bundle_bytes(description="갱신한 유료광고 근거")))
+                import_bundle(
+                    operator, read_bundle(bundle_bytes(description="갱신한 유료광고 근거"))
+                )
             future.result(timeout=10)
         candidate.refresh_from_db()
         self.assertEqual(candidate.title, "게임 리뷰")
         self.assertTrue(VideoSnapshot.objects.get(candidate=candidate).available)
-        self.assertIn("갱신한 유료광고 근거", BrandSuggestion.objects.get(pk=FIRST).proposed["evidence"]["excerpt"])
+        self.assertIn(
+            "갱신한 유료광고 근거",
+            BrandSuggestion.objects.get(pk=FIRST).proposed["evidence"]["excerpt"],
+        )
 
     def test_same_bundle_concurrent_import_is_idempotent(self):
         if connection.vendor != "postgresql":

@@ -83,7 +83,9 @@ TOSS_SECRET_KEY = env("TOSS_SECRET_KEY", default="")
 PAYMENT_TOKEN_ENCRYPTION_KEY = env("PAYMENT_TOKEN_ENCRYPTION_KEY", default="")
 TOSS_CONTRACT_APPROVED = env.bool("TOSS_CONTRACT_APPROVED", default=False)
 YOUTUBE_DERIVED_TERMS_ACCEPTED = env.bool("YOUTUBE_DERIVED_TERMS_ACCEPTED", default=False)
-YOUTUBE_ADVERTISER_DERIVATION_APPROVED = env.bool("YOUTUBE_ADVERTISER_DERIVATION_APPROVED", default=False)
+YOUTUBE_ADVERTISER_DERIVATION_APPROVED = env.bool(
+    "YOUTUBE_ADVERTISER_DERIVATION_APPROVED", default=False
+)
 YOUTUBE_PAID_SHARING_APPROVED = env.bool("YOUTUBE_PAID_SHARING_APPROVED", default=False)
 DISCOVERY_ACCOUNT_RATE = env.int("DISCOVERY_ACCOUNT_RATE", default=60)
 DISCOVERY_IP_RATE = env.int("DISCOVERY_IP_RATE", default=240)
@@ -100,10 +102,20 @@ if TOSS_MODE != "off":
     if not TOSS_SECRET_KEY.startswith(prefix):
         raise ImproperlyConfigured("결제 복구·환불에는 동일 환경의 토스 시크릿 키가 필요합니다.")
 if PAYMENTS_WRITE_ENABLED:
-    if not ADVERTISER_MONETIZATION_ENABLED or TOSS_MODE == "off" or not TOSS_CLIENT_KEY.startswith(prefix):
-        raise ImproperlyConfigured("과금 쓰기에는 동일 환경의 토스 클라이언트·시크릿 키가 필요합니다.")
-    if TOSS_MODE == "live" and not (TOSS_CONTRACT_APPROVED and YOUTUBE_DERIVED_TERMS_ACCEPTED and YOUTUBE_PAID_SHARING_APPROVED):
-        raise ImproperlyConfigured("라이브 과금에는 토스 계약, YouTube 파생 지표 조건 수락과 유료 공유 범위 승인이 필요합니다.")
+    if (
+        not ADVERTISER_MONETIZATION_ENABLED
+        or TOSS_MODE == "off"
+        or not TOSS_CLIENT_KEY.startswith(prefix)
+    ):
+        raise ImproperlyConfigured(
+            "과금 쓰기에는 동일 환경의 토스 클라이언트·시크릿 키가 필요합니다."
+        )
+    if TOSS_MODE == "live" and not (
+        TOSS_CONTRACT_APPROVED and YOUTUBE_DERIVED_TERMS_ACCEPTED and YOUTUBE_PAID_SHARING_APPROVED
+    ):
+        raise ImproperlyConfigured(
+            "라이브 과금에는 토스 계약, YouTube 파생 지표 조건 수락과 유료 공유 범위 승인이 필요합니다."
+        )
 
 # 운영에서는 공개 포트가 없는 앱 앞의 신뢰된 프록시만 이 헤더를 설정한다.
 TRUST_PROXY = env.bool("TRUST_PROXY", default=False)
@@ -233,9 +245,7 @@ if REDIS_URL:
     }
     SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
 else:
-    CACHES = {
-        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
-    }
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -297,7 +307,9 @@ ADVERTISER_AUDIENCE_ENABLED = env.bool("ADVERTISER_AUDIENCE_ENABLED", default=Fa
 SLACK_NOTIFICATIONS_ENABLED = env.bool("SLACK_NOTIFICATIONS_ENABLED", default=False)
 SLACK_BOT_TOKEN = env("SLACK_BOT_TOKEN", default="").strip()
 SLACK_SIGNUP_CHANNEL_ID = env("SLACK_SIGNUP_CHANNEL_ID", default="").strip()
-SLACK_PROPOSAL_NOTIFICATIONS_ENABLED = env.bool("SLACK_PROPOSAL_NOTIFICATIONS_ENABLED", default=False)
+SLACK_PROPOSAL_NOTIFICATIONS_ENABLED = env.bool(
+    "SLACK_PROPOSAL_NOTIFICATIONS_ENABLED", default=False
+)
 SLACK_PROPOSAL_CHANNEL_ID = env("SLACK_PROPOSAL_CHANNEL_ID", default="").strip()
 SENTRY_DSN = env("SENTRY_DSN", default="").strip()
 SENTRY_ENVIRONMENT = resolve_environment(env("SENTRY_ENVIRONMENT", default=""), DEBUG)

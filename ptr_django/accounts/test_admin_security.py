@@ -35,21 +35,34 @@ class AdminSecurityTests(TestCase):
     def setUp(self):
         self.secret = pyotp.random_base32()
         self.password = "private-operating-password-876"
-        self.user = get_user_model().objects.create_user(username="security-operator", password=self.password, is_staff=True)
-        self.credential = AdminCredential.objects.create(user=self.user, secret=encrypt_secret(self.secret), confirmed_at=timezone.now())
+        self.user = get_user_model().objects.create_user(
+            username="security-operator", password=self.password, is_staff=True
+        )
+        self.credential = AdminCredential.objects.create(
+            user=self.user, secret=encrypt_secret(self.secret), confirmed_at=timezone.now()
+        )
         self.index = reverse("admin:index")
         self.login_url = reverse("admin:login")
         self.mfa_url = reverse("admin:security_mfa")
 
     def password_login(self, client=None, **extra):
-        return (client or self.client).post(self.login_url, {"username": self.user.username, "password": self.password, **extra})
+        return (client or self.client).post(
+            self.login_url, {"username": self.user.username, "password": self.password, **extra}
+        )
 
     def factor(self, client=None, token=None):
-        return (client or self.client).post(self.mfa_url, {"token": token or pyotp.TOTP(self.secret).now()})
+        return (client or self.client).post(
+            self.mfa_url, {"token": token or pyotp.TOTP(self.secret).now()}
+        )
 
     def test_password_is_only_pending_and_mfa_is_required_on_every_endpoint(self):
         self.assertEqual(self.password_login().status_code, 302)
-        for url in (self.index, reverse("admin:operations_search"), reverse("admin:password_change"), reverse("admin:app_list", args=["auth"])):
+        for url in (
+            self.index,
+            reverse("admin:operations_search"),
+            reverse("admin:password_change"),
+            reverse("admin:app_list", args=["auth"]),
+        ):
             self.assertEqual(self.client.get(url).status_code, 302, url)
         self.assertRedirects(self.factor(), self.index)
         self.assertEqual(self.client.get(self.index).status_code, 200)
@@ -63,8 +76,12 @@ class AdminSecurityTests(TestCase):
         last_step = credential.last_step
         destination = reverse("admin:auth_user_changelist")
         url = reverse("admin:security_reauth")
-        self.assertRedirects(self.client.get(url, {"next": destination}), destination, fetch_redirect_response=False)
-        self.assertRedirects(self.client.post(url, {"next": destination}), destination, fetch_redirect_response=False)
+        self.assertRedirects(
+            self.client.get(url, {"next": destination}), destination, fetch_redirect_response=False
+        )
+        self.assertRedirects(
+            self.client.post(url, {"next": destination}), destination, fetch_redirect_response=False
+        )
         credential.refresh_from_db()
         self.assertEqual(credential.last_step, last_step)
         self.assertFalse(AdminAuditEvent.objects.filter(event="reauth_succeeded").exists())
@@ -92,8 +109,20 @@ class AdminSecurityTests(TestCase):
         response = client.get(self.login_url)
         csrf_cookie = response.cookies[settings.ADMIN_CSRF_COOKIE_NAME]
         self.assertEqual(csrf_cookie["path"], self.index)
-        self.assertEqual(client.post(self.login_url, {"username": self.user.username, "password": self.password}).status_code, 403)
-        result = client.post(self.login_url, {"username": self.user.username, "password": self.password, "csrfmiddlewaretoken": csrf_cookie.value})
+        self.assertEqual(
+            client.post(
+                self.login_url, {"username": self.user.username, "password": self.password}
+            ).status_code,
+            403,
+        )
+        result = client.post(
+            self.login_url,
+            {
+                "username": self.user.username,
+                "password": self.password,
+                "csrfmiddlewaretoken": csrf_cookie.value,
+            },
+        )
         self.assertEqual(result.status_code, 302)
         cookie = result.cookies[settings.ADMIN_SESSION_COOKIE_NAME]
         self.assertEqual(cookie["path"], self.index)
@@ -117,7 +146,9 @@ class AdminSecurityTests(TestCase):
         third = Client()
         self.password_login(third)
         self.assertEqual(self.factor(third, codes[0]).status_code, 200)
-        self.assertTrue(AdminAuditEvent.objects.filter(event="recovery_used", alert_status="PENDING").exists())
+        self.assertTrue(
+            AdminAuditEvent.objects.filter(event="recovery_used", alert_status="PENDING").exists()
+        )
 
     def test_enrollment_requires_valid_out_of_band_code_and_expires(self):
         self.credential.confirmed_at = None
@@ -128,7 +159,10 @@ class AdminSecurityTests(TestCase):
         self.password_login(next="https://evil.invalid")
         response = self.client.post(self.mfa_url, {"invitation": "wrong"})
         self.assertNotContains(response, "ops-mfa-qr")
-        self.assertEqual(self.client.post(self.mfa_url, {"invitation": "separate-enrollment-code"}).status_code, 302)
+        self.assertEqual(
+            self.client.post(self.mfa_url, {"invitation": "separate-enrollment-code"}).status_code,
+            302,
+        )
         response = self.client.get(self.mfa_url)
         secret = response.context["setup_secret"]
         response = self.client.post(self.mfa_url, {"token": pyotp.TOTP(secret).now()})
@@ -150,11 +184,17 @@ class AdminSecurityTests(TestCase):
         self.user.set_password(self.password)
         self.user.save()
         self.password_login()
-        with patch("accounts.admin_auth_views.time.time", return_value=time.time() + settings.ADMIN_PENDING_SECONDS + 1):
+        with patch(
+            "accounts.admin_auth_views.time.time",
+            return_value=time.time() + settings.ADMIN_PENDING_SECONDS + 1,
+        ):
             self.assertRedirects(self.factor(), self.login_url)
 
     def test_idle_absolute_expiry_and_revocation(self):
-        for field, age in (("seen", settings.ADMIN_IDLE_SECONDS), ("started", settings.ADMIN_ABSOLUTE_SECONDS)):
+        for field, age in (
+            ("seen", settings.ADMIN_IDLE_SECONDS),
+            ("started", settings.ADMIN_ABSOLUTE_SECONDS),
+        ):
             force_admin_login(self.client, self.user)
             store = self.admin_session()
             state = store["admin_auth"]
@@ -168,23 +208,40 @@ class AdminSecurityTests(TestCase):
 
     def admin_session(self):
         from importlib import import_module
-        return import_module(settings.SESSION_ENGINE).SessionStore(session_key=self.client.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+
+        return import_module(settings.SESSION_ENGINE).SessionStore(
+            session_key=self.client.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
+        )
 
     @override_settings(ADMIN_ACCOUNT_ATTEMPTS=2, ADMIN_IP_ATTEMPTS=5)
     def test_rate_limit_applies_to_account_across_ip_and_ip_across_account(self):
         for remote in ("192.0.2.1", "192.0.2.2"):
-            response = self.client.post(self.login_url, {"username": self.user.username, "password": "invalid"}, REMOTE_ADDR=remote)
+            response = self.client.post(
+                self.login_url,
+                {"username": self.user.username, "password": "invalid"},
+                REMOTE_ADDR=remote,
+            )
             self.assertEqual(response.status_code, 200)
-        response = self.client.post(self.login_url, {"username": self.user.username, "password": self.password}, REMOTE_ADDR="192.0.2.3")
+        response = self.client.post(
+            self.login_url,
+            {"username": self.user.username, "password": self.password},
+            REMOTE_ADDR="192.0.2.3",
+        )
         self.assertEqual(response.status_code, 429)
         self.assertGreater(int(response["Retry-After"]), 0)
         for i in range(6):
-            response = self.client.post(self.login_url, {"username": f"other-{i}", "password": "invalid"}, REMOTE_ADDR="192.0.2.4")
+            response = self.client.post(
+                self.login_url,
+                {"username": f"other-{i}", "password": "invalid"},
+                REMOTE_ADDR="192.0.2.4",
+            )
         self.assertEqual(response.status_code, 429)
         self.assertEqual(AdminAuditEvent.objects.filter(event="login_throttled").count(), 2)
 
     def test_untrusted_forwarded_address_is_ignored(self):
-        request = RequestFactory().get(self.index, REMOTE_ADDR="192.0.2.1", HTTP_X_FORWARDED_FOR="198.51.100.4")
+        request = RequestFactory().get(
+            self.index, REMOTE_ADDR="192.0.2.1", HTTP_X_FORWARDED_FOR="198.51.100.4"
+        )
         with override_settings(TRUST_PROXY=False):
             self.assertEqual(client_ip(request), "192.0.2.1")
         with override_settings(TRUST_PROXY=True):
@@ -201,8 +258,20 @@ class AdminSecurityTests(TestCase):
                     self.assertEqual(action[0].allowed_permissions, ["view"], (model, name))
         victim = get_user_model().objects.create_user(username="victim")
         for action in ("force_logout", "withdraw_member", "force_withdraw_member"):
-            with patch("accounts.admin.invalidate_sessions") as invalidation, patch("accounts.admin.withdraw_user") as withdrawal:
-                self.client.post(reverse("admin:auth_user_changelist"), {"action": action, "_selected_action": [str(victim.pk)], "confirm_action": action, "operation_reason": "policy", "select_across": "1"})
+            with (
+                patch("accounts.admin.invalidate_sessions") as invalidation,
+                patch("accounts.admin.withdraw_user") as withdrawal,
+            ):
+                self.client.post(
+                    reverse("admin:auth_user_changelist"),
+                    {
+                        "action": action,
+                        "_selected_action": [str(victim.pk)],
+                        "confirm_action": action,
+                        "operation_reason": "policy",
+                        "select_across": "1",
+                    },
+                )
                 invalidation.assert_not_called()
                 withdrawal.assert_not_called()
         victim.refresh_from_db()
@@ -214,7 +283,11 @@ class AdminSecurityTests(TestCase):
         force_admin_login(self.client, self.user)
         victim = get_user_model().objects.create_user(username="victim")
         url = reverse("admin:auth_user_changelist")
-        payload = {"action": "force_logout", "_selected_action": [str(victim.pk)], "confirm_action": "force_logout"}
+        payload = {
+            "action": "force_logout",
+            "_selected_action": [str(victim.pk)],
+            "confirm_action": "force_logout",
+        }
         with patch("accounts.admin.invalidate_sessions") as invalidation:
             self.assertEqual(self.client.post(url, payload).status_code, 200)
             invalidation.assert_not_called()
@@ -226,13 +299,20 @@ class AdminSecurityTests(TestCase):
             payload["operation_reason"] = "incident"
             self.assertEqual(self.client.post(url, payload).status_code, 403)
             invalidation.assert_not_called()
-            response = self.client.post(reverse("admin:security_reauth"), {"password": self.password, "token": pyotp.TOTP(self.secret).now(), "next": url})
+            response = self.client.post(
+                reverse("admin:security_reauth"),
+                {"password": self.password, "token": pyotp.TOTP(self.secret).now(), "next": url},
+            )
             self.assertRedirects(response, url)
             self.assertEqual(self.client.post(url, payload).status_code, 302)
             invalidation.assert_called_once_with(victim.pk)
 
     def test_audit_contains_no_raw_login_or_ip_and_alerts_deduplicate(self):
-        self.client.post(self.login_url, {"username": "private-email@example.invalid", "password": "private-password"}, REMOTE_ADDR="192.0.2.8")
+        self.client.post(
+            self.login_url,
+            {"username": "private-email@example.invalid", "password": "private-password"},
+            REMOTE_ADDR="192.0.2.8",
+        )
         events = str(list(AdminAuditEvent.objects.values()))
         self.assertNotIn("private-email", events)
         self.assertNotIn("private-password", events)
@@ -240,7 +320,11 @@ class AdminSecurityTests(TestCase):
         with self.assertRaises(ValueError):
             audit("free text is forbidden")
 
-    @override_settings(ADMIN_SECURITY_ALERTS_ENABLED=True, SLACK_BOT_TOKEN="test-token", SLACK_SECURITY_CHANNEL_ID="test-channel")
+    @override_settings(
+        ADMIN_SECURITY_ALERTS_ENABLED=True,
+        SLACK_BOT_TOKEN="test-token",
+        SLACK_SECURITY_CHANNEL_ID="test-channel",
+    )
     def test_alert_outbox_retries_without_leaking_auth_values(self):
         event = audit("mfa_reset", actor=self.user, reason="recovery")
         with patch("accounts.admin_alerts.requests.post") as post:
@@ -259,19 +343,35 @@ class AdminSecurityTests(TestCase):
     def test_recovery_command_revokes_existing_sessions_and_rotates_invitation(self):
         force_admin_login(self.client, self.user)
         output = io.StringIO()
-        call_command("admin_operator", "recover", username=self.user.username, actor="operator-a", reason="recovery", stdout=output)
+        call_command(
+            "admin_operator",
+            "recover",
+            username=self.user.username,
+            actor="operator-a",
+            reason="recovery",
+            stdout=output,
+        )
         self.credential.refresh_from_db()
         self.assertIsNone(self.credential.confirmed_at)
         self.assertFalse(self.credential.secret)
         self.assertFalse(self.credential.recovery_hashes)
         self.assertTrue(self.credential.enrollment_hash)
         self.assertEqual(self.client.get(self.index).status_code, 302)
-        self.assertNotIn(output.getvalue().strip().splitlines()[-1], str(list(AdminAuditEvent.objects.values())))
+        self.assertNotIn(
+            output.getvalue().strip().splitlines()[-1], str(list(AdminAuditEvent.objects.values()))
+        )
 
     @override_settings(DEBUG=False, ADMIN_SECURITY_ALERTS_ENABLED=False)
     def test_production_operator_provisioning_requires_alert_setup(self):
         with self.assertRaises(CommandError):
-            call_command("admin_operator", "create", username="new-operator", actor="operator-a", reason="policy", role="manager")
+            call_command(
+                "admin_operator",
+                "create",
+                username="new-operator",
+                actor="operator-a",
+                reason="policy",
+                role="manager",
+            )
 
     def test_expired_enrollment_and_missing_mfa_record_never_open_admin(self):
         self.credential.confirmed_at = None
@@ -289,26 +389,57 @@ class AdminSecurityTests(TestCase):
 
     def test_regular_manager_cannot_force_withdraw_or_view_security_audit(self):
         from accounts.operator_roles import OPERATIONS_MANAGER
+
         self.user.groups.add(Group.objects.get(name=OPERATIONS_MANAGER))
         force_admin_login(self.client, self.user)
         request = RequestFactory().get(self.index)
         request.user = self.user
-        self.assertNotIn("force_withdraw_member", admin.site._registry[get_user_model()].get_actions(request))
-        self.assertEqual(self.client.get(reverse("admin:accounts_adminauditevent_changelist")).status_code, 403)
+        self.assertNotIn(
+            "force_withdraw_member", admin.site._registry[get_user_model()].get_actions(request)
+        )
+        self.assertEqual(
+            self.client.get(reverse("admin:accounts_adminauditevent_changelist")).status_code, 403
+        )
 
     @override_settings(DEBUG=True)
     def test_provisioning_is_individual_and_never_converts_a_customer_account(self):
         output = io.StringIO()
-        with patch("accounts.management.commands.admin_operator.getpass.getpass", return_value="unique-initial-password-998"):
-            call_command("admin_operator", "create", username="new-manager", actor="ops-a", reason="policy", role="manager", stdout=output)
+        with patch(
+            "accounts.management.commands.admin_operator.getpass.getpass",
+            return_value="unique-initial-password-998",
+        ):
+            call_command(
+                "admin_operator",
+                "create",
+                username="new-manager",
+                actor="ops-a",
+                reason="policy",
+                role="manager",
+                stdout=output,
+            )
         user = get_user_model().objects.get(username="new-manager")
         self.assertTrue(user.is_staff)
         self.assertFalse(user.is_superuser)
         self.assertFalse(user.has_perm("accounts.force_withdraw_member"))
         self.assertIsNone(user.admincredential.confirmed_at)
         with self.assertRaises(CommandError):
-            call_command("admin_operator", "create", username="new-manager", actor="ops-a", reason="policy", role="emergency", stdout=output)
-        call_command("admin_operator", "disable", username="new-manager", actor="ops-a", reason="offboarding", stdout=output)
+            call_command(
+                "admin_operator",
+                "create",
+                username="new-manager",
+                actor="ops-a",
+                reason="policy",
+                role="emergency",
+                stdout=output,
+            )
+        call_command(
+            "admin_operator",
+            "disable",
+            username="new-manager",
+            actor="ops-a",
+            reason="offboarding",
+            stdout=output,
+        )
         user.refresh_from_db()
         self.assertFalse(user.is_active)
 
@@ -317,7 +448,11 @@ class AdminSecurityTests(TestCase):
         with self.assertRaises(CommandError):
             call_command("admin_security_check", gate=True, stdout=io.StringIO())
 
-    @override_settings(ADMIN_SECURITY_ALERTS_ENABLED=True, SLACK_BOT_TOKEN="test-token", SLACK_SECURITY_CHANNEL_ID="test-channel")
+    @override_settings(
+        ADMIN_SECURITY_ALERTS_ENABLED=True,
+        SLACK_BOT_TOKEN="test-token",
+        SLACK_SECURITY_CHANNEL_ID="test-channel",
+    )
     def test_malformed_alert_response_keeps_outbox_and_worker_available(self):
         event = audit("mfa_reset", actor=self.user, reason="recovery")
         with patch("accounts.admin_alerts.requests.post") as post:
@@ -328,7 +463,11 @@ class AdminSecurityTests(TestCase):
         self.assertEqual(event.alert_status, "PENDING")
         self.assertEqual(event.alert_attempts, 1)
 
-    @override_settings(ADMIN_SECURITY_ALERTS_ENABLED=True, SLACK_BOT_TOKEN="test-token", SLACK_SECURITY_CHANNEL_ID="test-channel")
+    @override_settings(
+        ADMIN_SECURITY_ALERTS_ENABLED=True,
+        SLACK_BOT_TOKEN="test-token",
+        SLACK_SECURITY_CHANNEL_ID="test-channel",
+    )
     def test_readiness_gate_rejects_failed_security_alert_delivery(self):
         self.user.is_superuser = True
         self.user.save(update_fields=["is_superuser"])
@@ -341,7 +480,10 @@ class AdminSecurityTests(TestCase):
 
     def test_user_password_hash_is_never_rendered_for_operator_roles(self):
         from accounts.operator_roles import OPERATIONS_MANAGER
-        target = get_user_model().objects.create_user(username="hash-target", password="never-expose-this-password")
+
+        target = get_user_model().objects.create_user(
+            username="hash-target", password="never-expose-this-password"
+        )
         for role in (OPERATIONS_VIEWER, OPERATIONS_MANAGER):
             self.user.groups.set([Group.objects.get(name=role)])
             force_admin_login(self.client, self.user)
@@ -358,8 +500,15 @@ class AdminSecurityTests(TestCase):
         force_admin_login(target_client, target)
         force_admin_login(self.client, self.user)
         url = reverse("admin:auth_user_change", args=[target.pk])
-        data = {"username": target.username, "is_staff": "on", "is_active": "on", "is_superuser": "on",
-                "date_joined_0": "2026-09-28", "date_joined_1": "12:00:00", "_save": "저장"}
+        data = {
+            "username": target.username,
+            "is_staff": "on",
+            "is_active": "on",
+            "is_superuser": "on",
+            "date_joined_0": "2026-09-28",
+            "date_joined_1": "12:00:00",
+            "_save": "저장",
+        }
         self.assertEqual(self.client.post(url, data).status_code, 200)
         target.refresh_from_db()
         self.assertFalse(target.is_superuser)
@@ -378,24 +527,43 @@ class AdminSecurityTests(TestCase):
         target.refresh_from_db()
         self.assertTrue(target.is_superuser)
         self.assertEqual(target_client.get(self.index).status_code, 302)
-        self.assertTrue(AdminAuditEvent.objects.filter(event="privileges_changed", reason="policy").exists())
+        self.assertTrue(
+            AdminAuditEvent.objects.filter(event="privileges_changed", reason="policy").exists()
+        )
 
-    @override_settings(ADMIN_SECURITY_ALERTS_ENABLED=True, SLACK_BOT_TOKEN="test", SLACK_SECURITY_CHANNEL_ID="test")
+    @override_settings(
+        ADMIN_SECURITY_ALERTS_ENABLED=True, SLACK_BOT_TOKEN="test", SLACK_SECURITY_CHANNEL_ID="test"
+    )
     def test_failed_alert_retries_only_after_explicit_recovery(self):
         import requests
+
         event = audit("mfa_reset", actor=self.user, reason="recovery")
         with patch("accounts.admin_alerts.requests.post", side_effect=requests.Timeout):
             for _ in range(5):
-                AdminAuditEvent.objects.filter(pk=event.pk).update(alert_after=timezone.now() - timedelta(seconds=1))
+                AdminAuditEvent.objects.filter(pk=event.pk).update(
+                    alert_after=timezone.now() - timedelta(seconds=1)
+                )
                 dispatch_security_alerts()
         event.refresh_from_db()
         self.assertEqual(event.alert_status, "FAILED")
-        call_command("admin_security_alerts", str(event.pk), actor="ops-a", reason="incident", stdout=io.StringIO())
+        call_command(
+            "admin_security_alerts",
+            str(event.pk),
+            actor="ops-a",
+            reason="incident",
+            stdout=io.StringIO(),
+        )
         event.refresh_from_db()
         self.assertEqual(event.alert_status, "PENDING")
         self.assertEqual(event.alert_attempts, 0)
         with self.assertRaises(CommandError):
-            call_command("admin_security_alerts", str(event.pk), actor="ops-a", reason="incident", stdout=io.StringIO())
+            call_command(
+                "admin_security_alerts",
+                str(event.pk),
+                actor="ops-a",
+                reason="incident",
+                stdout=io.StringIO(),
+            )
 
 
 class AdminConcurrencyTests(TransactionTestCase):
@@ -409,7 +577,9 @@ class AdminConcurrencyTests(TransactionTestCase):
 
         secret = pyotp.random_base32()
         user = get_user_model().objects.create_user(username="parallel-operator", is_staff=True)
-        credential = AdminCredential.objects.create(user=user, secret=encrypt_secret(secret), confirmed_at=timezone.now())
+        credential = AdminCredential.objects.create(
+            user=user, secret=encrypt_secret(secret), confirmed_at=timezone.now()
+        )
         token = pyotp.TOTP(secret).now()
         barrier = Barrier(2)
 

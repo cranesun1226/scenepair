@@ -6,38 +6,45 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('billing', '0003_paymentorder_manual_refunded_amount_and_more'),
-        ('compliance', '0001_initial'),
+        ("billing", "0003_paymentorder_manual_refunded_amount_and_more"),
+        ("compliance", "0001_initial"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='AdvertisingRecord',
+            name="AdvertisingRecord",
             fields=[
-                ('policy_hash', models.CharField(max_length=64, primary_key=True, serialize=False)),
-                ('public_content', models.JSONField()),
-                ('published_at', models.DateTimeField(default=django.utils.timezone.now)),
-                ('retain_until', models.DateTimeField(db_index=True)),
+                ("policy_hash", models.CharField(max_length=64, primary_key=True, serialize=False)),
+                ("public_content", models.JSONField()),
+                ("published_at", models.DateTimeField(default=django.utils.timezone.now)),
+                ("retain_until", models.DateTimeField(db_index=True)),
             ],
             options={
-                'verbose_name': '상품 표시·광고 보존',
-                'verbose_name_plural': '상품 표시·광고 보존',
-                'default_permissions': ('view',),
+                "verbose_name": "상품 표시·광고 보존",
+                "verbose_name_plural": "상품 표시·광고 보존",
+                "default_permissions": ("view",),
             },
         ),
         migrations.CreateModel(
-            name='FinancialIdentity',
+            name="FinancialIdentity",
             fields=[
-                ('wallet', models.OneToOneField(on_delete=django.db.models.deletion.PROTECT, primary_key=True, serialize=False, to='billing.wallet')),
-                ('identity_encrypted', models.TextField(editable=False)),
-                ('retain_until', models.DateTimeField(db_index=True)),
+                (
+                    "wallet",
+                    models.OneToOneField(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        primary_key=True,
+                        serialize=False,
+                        to="billing.wallet",
+                    ),
+                ),
+                ("identity_encrypted", models.TextField(editable=False)),
+                ("retain_until", models.DateTimeField(db_index=True)),
             ],
             options={
-                'verbose_name': '분리 보관 거래 신원',
-                'verbose_name_plural': '분리 보관 거래 신원',
-                'default_permissions': ('view',),
+                "verbose_name": "분리 보관 거래 신원",
+                "verbose_name_plural": "분리 보관 거래 신원",
+                "default_permissions": ("view",),
             },
         ),
     ]

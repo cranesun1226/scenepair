@@ -83,8 +83,10 @@ def video(video_id, description="나이키의 유료광고 포함 #나이키", t
     return {
         "id": video_id,
         "snippet": {
-            "channelId": "channel-one", "channelTitle": "테스트 채널",
-            "title": title, "description": description,
+            "channelId": "channel-one",
+            "channelTitle": "테스트 채널",
+            "title": title,
+            "description": description,
             "publishedAt": "2026-09-27T01:00:00Z",
         },
         "statistics": {"viewCount": "123"},
@@ -110,8 +112,10 @@ def setup_pipeline(monkeypatch):
 
 def test_collect_detect_write_and_rerun_without_duplicates(setup_pipeline):
     pages = [
-        {"items": [video("existing"), video("new"), video("plain", "Apple 리뷰")],
-         "nextPageToken": "page-two"},
+        {
+            "items": [video("existing"), video("new"), video("plain", "Apple 리뷰")],
+            "nextPageToken": "page-two",
+        },
         {"items": [video("new"), video("negated", "유료광고가 아닙니다."), video("")]},
     ]
     client = FakeYouTube(video_pages=pages + pages)
@@ -158,9 +162,16 @@ def test_recollection_preserves_manually_reviewed_advertiser(setup_pipeline, bul
     worksheet = FakeWorksheet()
     worksheet.headers = sheets_client.HEADERS[:]
     reviewed_row = [
-        "2026-09-27 19:02:23", "https://www.youtube.com/watch?v=OAr4oTwtL8A",
-        "불도그", bulldog_video["title"], "2026-09-27", "176531", "유료광고",
-        "지지페이 (GGPAY)", "영상 09:36 하단 GGPAY 로고", "OAr4oTwtL8A",
+        "2026-09-27 19:02:23",
+        "https://www.youtube.com/watch?v=OAr4oTwtL8A",
+        "불도그",
+        bulldog_video["title"],
+        "2026-09-27",
+        "176531",
+        "유료광고",
+        "지지페이 (GGPAY)",
+        "영상 09:36 하단 GGPAY 로고",
+        "OAr4oTwtL8A",
     ]
     worksheet.rows = [reviewed_row[:]]
     setup_pipeline(FakeYouTube(video_pages=[{"items": [item]}]), worksheet)
@@ -216,7 +227,9 @@ def test_search_collects_video_details_before_detection(setup_pipeline):
         video_pages=[{"items": [video("found", "삼성전자에서 협찬받았습니다.")]}],
     )
     worksheet = FakeWorksheet()
-    setup_pipeline(client, worksheet, ["--mode", "search", "--query", "프로틴", "--order", "viewCount"])
+    setup_pipeline(
+        client, worksheet, ["--mode", "search", "--query", "프로틴", "--order", "viewCount"]
+    )
 
     main.main()
     assert client.calls[0][1]["q"] == "프로틴"
@@ -227,7 +240,9 @@ def test_search_collects_video_details_before_detection(setup_pipeline):
 
 def test_empty_search_does_not_request_video_details(setup_pipeline):
     client = FakeYouTube(search_pages=[{"items": []}])
-    _, open_sheet = setup_pipeline(client, FakeWorksheet(), ["--mode", "search", "--query", "프로틴", "--dry-run"])
+    _, open_sheet = setup_pipeline(
+        client, FakeWorksheet(), ["--mode", "search", "--query", "프로틴", "--dry-run"]
+    )
     main.main()
     assert [resource for resource, _ in client.calls] == ["search"]
     open_sheet.assert_not_called()
@@ -237,16 +252,28 @@ def test_channels_honor_max_results_and_remove_overlapping_videos(setup_pipeline
     channels_file = tmp_path / "channels.txt"
     channels_file.write_text("# comment\nchannel-one\nchannel-two\nchannel-one\n")
     client = FakeYouTube(
-        channel_pages=[{"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}]}] * 2,
+        channel_pages=[
+            {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}]}
+        ]
+        * 2,
         playlist_pages=[{"items": [{"contentDetails": {"videoId": "shared"}}]}] * 2,
         video_pages=[{"items": [video("shared")]}] * 2,
     )
     worksheet = FakeWorksheet()
-    setup_pipeline(client, worksheet, ["--mode", "channels", "--channels-file", str(channels_file), "--max-results", "1"])
+    setup_pipeline(
+        client,
+        worksheet,
+        ["--mode", "channels", "--channels-file", str(channels_file), "--max-results", "1"],
+    )
 
     main.main()
-    assert [args["id"] for resource, args in client.calls if resource == "channels"] == ["channel-one", "channel-two"]
-    assert all(args["maxResults"] == 1 for resource, args in client.calls if resource == "playlistItems")
+    assert [args["id"] for resource, args in client.calls if resource == "channels"] == [
+        "channel-one",
+        "channel-two",
+    ]
+    assert all(
+        args["maxResults"] == 1 for resource, args in client.calls if resource == "playlistItems"
+    )
     assert not any(resource == "search" for resource, _ in client.calls)
     assert len(worksheet.rows) == 1
 
@@ -256,19 +283,35 @@ def test_channels_use_configured_result_limit(setup_pipeline, monkeypatch, tmp_p
     channels_file.write_text("channel-one\n")
     settings = config.Settings("test-key", "test-sheet", "", "unused.json", max_results=7)
     monkeypatch.setattr(config, "load_settings", lambda: settings)
-    client = FakeYouTube(channel_pages=[{"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}]}], playlist_pages=[{"items": []}])
-    setup_pipeline(client, FakeWorksheet(), ["--mode", "channels", "--channels-file", str(channels_file), "--dry-run"])
+    client = FakeYouTube(
+        channel_pages=[
+            {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}]}
+        ],
+        playlist_pages=[{"items": []}],
+    )
+    setup_pipeline(
+        client,
+        FakeWorksheet(),
+        ["--mode", "channels", "--channels-file", str(channels_file), "--dry-run"],
+    )
     main.main()
     assert client.calls[1][1]["maxResults"] == 7
 
 
-@pytest.mark.parametrize("arguments", [
-    ["--max-pages", "-1"], ["--max-pages", "0"],
-    ["--max-results", "0"], ["--max-results", "51"],
-    ["--max-results", "-1"], ["--max-results", "abc"],
-    ["--max-pages", "abc"],
-    ["--mode", "search"], ["--mode", "search", "--query", "   "],
-])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--max-pages", "-1"],
+        ["--max-pages", "0"],
+        ["--max-results", "0"],
+        ["--max-results", "51"],
+        ["--max-results", "-1"],
+        ["--max-results", "abc"],
+        ["--max-pages", "abc"],
+        ["--mode", "search"],
+        ["--mode", "search", "--query", "   "],
+    ],
+)
 def test_invalid_cli_is_rejected_before_api_or_settings(setup_pipeline, monkeypatch, arguments):
     build, open_sheet = setup_pipeline(FakeYouTube(), FakeWorksheet(), arguments)
     load_settings = Mock(side_effect=AssertionError("settings should not be loaded"))

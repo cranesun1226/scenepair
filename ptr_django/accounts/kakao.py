@@ -49,7 +49,11 @@ def authorization_url(state, surface):
         "redirect_uri": callback_uri(surface),
         "response_type": "code",
         "state": state,
-        **({"service_terms": ",".join(required_terms_tags())} if settings.KAKAO_SIGNUP_TERMS_TAGS else {}),
+        **(
+            {"service_terms": ",".join(required_terms_tags())}
+            if settings.KAKAO_SIGNUP_TERMS_TAGS
+            else {}
+        ),
     }
     return "https://kauth.kakao.com/oauth/authorize?" + urlencode(params)
 
@@ -59,7 +63,10 @@ def required_terms_tags():
     if (
         not isinstance(tags, (list, tuple))
         or len(tags) > 100
-        or any(not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", tag) for tag in tags)
+        or any(
+            not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", tag)
+            for tag in tags
+        )
         or len(set(tags)) != len(tags)
     ):
         raise ProviderError("KAKAO_SIGNUP_NOT_CONFIGURED")
@@ -79,7 +86,11 @@ def validate_signup_terms(terms):
             raise ProviderError("KAKAO_TERMS_REQUIRED")
         term = matches[0]
         try:
-            agreed_at = parse_datetime(term.get("agreed_at", "")) if isinstance(term.get("agreed_at"), str) else None
+            agreed_at = (
+                parse_datetime(term.get("agreed_at", ""))
+                if isinstance(term.get("agreed_at"), str)
+                else None
+            )
         except ValueError:
             agreed_at = None
         if (
@@ -91,7 +102,15 @@ def validate_signup_terms(terms):
             or agreed_at > timezone.now()
         ):
             raise ProviderError("KAKAO_TERMS_REQUIRED")
-        verified.append({"tag": tag, "required": True, "agreed": True, "agreed_by": "KAUTH", "agreed_at": agreed_at.isoformat()})
+        verified.append(
+            {
+                "tag": tag,
+                "required": True,
+                "agreed": True,
+                "agreed_by": "KAUTH",
+                "agreed_at": agreed_at.isoformat(),
+            }
+        )
     return verified
 
 
@@ -100,7 +119,8 @@ def signup_terms(token, subject):
     if not required_terms_tags():
         return []
     result = provider_request(
-        "GET", "https://kapi.kakao.com/v2/user/service_terms",
+        "GET",
+        "https://kapi.kakao.com/v2/user/service_terms",
         headers={"Authorization": "Bearer " + token},
         params={"result": "app_service_terms"},
     )
@@ -180,7 +200,11 @@ def exchange_code(code, surface):
         phone = ""
     hashed_subject = subject_hash(subject)
     # 토큰은 이 요청 안에서만 사용하고, 신규 가입의 실제 카카오 동의 내역만 보존한다.
-    terms = [] if KakaoIdentity.objects.filter(subject_hash=hashed_subject).exists() else signup_terms(token, subject)
+    terms = (
+        []
+        if KakaoIdentity.objects.filter(subject_hash=hashed_subject).exists()
+        else signup_terms(token, subject)
+    )
     result = {
         "subject_hash": hashed_subject,
         "name": str(profile.get("nickname", ""))[:150] if isinstance(profile, dict) else "",

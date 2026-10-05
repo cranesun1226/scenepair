@@ -26,7 +26,9 @@ class SurfaceSessionMiddleware(SessionMiddleware):
         if is_admin_path(request.path):
             request.COOKIES = {
                 **request.COOKIES,
-                settings.SESSION_COOKIE_NAME: request.COOKIES.get(settings.ADMIN_SESSION_COOKIE_NAME, ""),
+                settings.SESSION_COOKIE_NAME: request.COOKIES.get(
+                    settings.ADMIN_SESSION_COOKIE_NAME, ""
+                ),
             }
         elif is_business(request):
             request.COOKIES = {
@@ -38,7 +40,9 @@ class SurfaceSessionMiddleware(SessionMiddleware):
     def process_response(self, request, response):
         response = super().process_response(request, response)
         if is_admin_path(request.path):
-            rename_cookie(response, settings.SESSION_COOKIE_NAME, settings.ADMIN_SESSION_COOKIE_NAME)
+            rename_cookie(
+                response, settings.SESSION_COOKIE_NAME, settings.ADMIN_SESSION_COOKIE_NAME
+            )
             if settings.ADMIN_SESSION_COOKIE_NAME in response.cookies:
                 response.cookies[settings.ADMIN_SESSION_COOKIE_NAME]["path"] = "/" + ADMIN_PATH
         elif is_business(request):

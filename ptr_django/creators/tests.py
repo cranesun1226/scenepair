@@ -67,6 +67,7 @@ class CreatorTests(TestCase):
     def begin(self, **extra):
         self.client.force_login(self.user)
         from compliance.test_factories import youtube_payload
+
         response = self.client.post("/api/auth/youtube/start/", {**youtube_payload(), **extra})
         self.assertEqual(response.status_code, 302)
         params = parse_qs(urlsplit(response.url).query)
@@ -106,7 +107,9 @@ class CreatorTests(TestCase):
         from compliance.test_factories import youtube_payload
 
         self.client.force_login(self.user)
-        response = self.client.post("/api/auth/youtube/start/", youtube_payload(), HTTP_ACCEPT="application/json")
+        response = self.client.post(
+            "/api/auth/youtube/start/", youtube_payload(), HTTP_ACCEPT="application/json"
+        )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Cache-Control"], "private, no-store")
         url = response.json()["authorization_url"]
@@ -123,7 +126,9 @@ class CreatorTests(TestCase):
 
         self.client.force_login(self.user)
         LegalAcceptance.objects.filter(user=self.user, document="terms").delete()
-        response = self.client.post("/api/auth/youtube/start/", youtube_payload(), HTTP_ACCEPT="application/json")
+        response = self.client.post(
+            "/api/auth/youtube/start/", youtube_payload(), HTTP_ACCEPT="application/json"
+        )
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json()["error"], "SIGNUP_REQUIRED")
         self.assertFalse(OAuthAttempt.objects.exists())
@@ -204,9 +209,7 @@ class CreatorTests(TestCase):
         gated = self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28")
         self.assertEqual(gated.status_code, 403)
         self.assertEqual(gated.json()["error"], "VERIFICATION_REQUIRED")
-        self.assertEqual(
-            self.client.get(f"/api/channels/{channel.pk}/videos/").status_code, 403
-        )
+        self.assertEqual(self.client.get(f"/api/channels/{channel.pk}/videos/").status_code, 403)
         self.assertEqual(
             self.client.get(f"/api/channels/{channel.pk}/sync/status/").status_code, 403
         )
@@ -275,8 +278,15 @@ class CreatorTests(TestCase):
         self.client.force_login(self.user)
         from compliance.content import DOCUMENTS
         from compliance.models import LegalAcceptance
+
         doc = DOCUMENTS["privacy"]
-        LegalAcceptance.objects.create(user=self.user, document="youtube", version=doc["version"], content_hash=doc["hash"], accepted=True)
+        LegalAcceptance.objects.create(
+            user=self.user,
+            document="youtube",
+            version=doc["version"],
+            content_hash=doc["hash"],
+            accepted=True,
+        )
         pending = PendingConnection.objects.create(
             user=self.user,
             payload_encrypted=google.encrypt(
@@ -351,7 +361,11 @@ class CreatorTests(TestCase):
         client.force_login(self.user)
         self.assertEqual(
             client.post(
-                "/api/auth/youtube/start/", __import__("compliance.test_factories", fromlist=["youtube_payload"]).youtube_payload(), HTTP_X_CSRFTOKEN=token
+                "/api/auth/youtube/start/",
+                __import__(
+                    "compliance.test_factories", fromlist=["youtube_payload"]
+                ).youtube_payload(),
+                HTTP_X_CSRFTOKEN=token,
             ).status_code,
             302,
         )
@@ -428,11 +442,16 @@ class CreatorTests(TestCase):
                     headers={"Authorization": "Bearer synthetic-private-token"},
                 )
             self.assertEqual(str(failure.exception), "QUOTA_EXCEEDED")
-        self.assertIn("endpoint=/youtube/v3/channels status=403 code=QUOTA_EXCEEDED", captured.output[0])
+        self.assertIn(
+            "endpoint=/youtube/v3/channels status=403 code=QUOTA_EXCEEDED", captured.output[0]
+        )
         self.assertNotIn("synthetic-private", " ".join(captured.output))
         response.status_code = 401
         response.json.return_value = {
-            "error": {"message": "synthetic-private-error", "errors": [{"reason": "youtubeSignupRequired"}]}
+            "error": {
+                "message": "synthetic-private-error",
+                "errors": [{"reason": "youtubeSignupRequired"}],
+            }
         }
         with (
             patch("creators.google.requests.request", return_value=response),
@@ -554,9 +573,14 @@ class CreatorTests(TestCase):
         self.assertEqual(previous["status"], "AVAILABLE")
         self.assertEqual(previous["comparison_for_end"], actual)
         self.client.force_login(self.user)
-        comparison = self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28").json()["reports"]["summary"]["comparison"]
+        comparison = self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28").json()[
+            "reports"
+        ]["summary"]["comparison"]
         self.assertEqual(comparison["row"]["views"], 40)
-        self.assertNotIn("previous_summary", self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28").json()["reports"])
+        self.assertNotIn(
+            "previous_summary",
+            self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28").json()["reports"],
+        )
 
     def test_collect_stores_avg_views(self):
         channel = self.connect()
@@ -574,12 +598,26 @@ class CreatorTests(TestCase):
 
         def public(token, resource, **params):
             if resource == "videos" and params.get("id") == "older-top":
-                return {"items": [{"id": "older-top", "snippet": {"title": "이전 인기 영상", "publishedAt": "2025-01-01T00:00:00Z"}, "status": {"privacyStatus": "public"}}]}
+                return {
+                    "items": [
+                        {
+                            "id": "older-top",
+                            "snippet": {
+                                "title": "이전 인기 영상",
+                                "publishedAt": "2025-01-01T00:00:00Z",
+                            },
+                            "status": {"privacyStatus": "public"},
+                        }
+                    ]
+                }
             return self.mock_public(token, resource, **params)
 
         def analytics(token, channel_id, start, end, metrics, **params):
             if params.get("dimensions") == "video":
-                return {"columnHeaders": [{"name": "video"}, {"name": "views"}], "rows": [["older-top", 50]]}
+                return {
+                    "columnHeaders": [{"name": "video"}, {"name": "views"}],
+                    "rows": [["older-top", 50]],
+                }
             return self.mock_analytics(token, channel_id, start, end, metrics, **params)
 
         with (
@@ -728,7 +766,9 @@ class CreatorTests(TestCase):
         ):
             sync.tick()
         self.client.force_login(self.user)
-        reports = self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28").json()["reports"]
+        reports = self.client.get(f"/api/channels/{channel.pk}/dashboard/?period=28").json()[
+            "reports"
+        ]
         self.assertEqual(reports["summary"]["status"], "AVAILABLE")
         self.assertNotIn("comparison", reports["summary"])
 
@@ -800,7 +840,10 @@ class CreatorTests(TestCase):
             channel=channel, report="summary", period=28, collected_at=timezone.now()
         )
         ChannelAudienceSlice.objects.create(
-            channel=channel, age_group="age25-34", gender="female", percentage=25,
+            channel=channel,
+            age_group="age25-34",
+            gender="female",
+            percentage=25,
             collected_at=timezone.now(),
         )
         Video.objects.create(channel=channel, youtube_id="example-video", fetched_at=timezone.now())
@@ -865,7 +908,10 @@ class CreatorTests(TestCase):
         )
         Video.objects.create(channel=channel, youtube_id="stale", fetched_at=old)
         ChannelAudienceSlice.objects.create(
-            channel=channel, age_group="age25-34", gender="female", percentage=25,
+            channel=channel,
+            age_group="age25-34",
+            gender="female",
+            percentage=25,
             collected_at=old,
         )
         sync.cleanup()
@@ -890,9 +936,31 @@ class CreatorTests(TestCase):
         channel = self.connect()
         self.client.force_login(self.user)
         from .models import MetricSnapshot, Video
+
         for report in ["summary", "daily", "top_videos", "demographics", "devices"]:
-            MetricSnapshot.objects.update_or_create(channel=channel, period=28, report=report, defaults={"collected_at": timezone.now(), "payload": {"status": "AVAILABLE", "rows": [{"video": f"video-{i}"} for i in range(10)]}})
-        Video.objects.bulk_create([Video(channel=channel, youtube_id=f"video-{i}", fetched_at=timezone.now(), metadata={"title": "제목"}) for i in range(10)])
+            MetricSnapshot.objects.update_or_create(
+                channel=channel,
+                period=28,
+                report=report,
+                defaults={
+                    "collected_at": timezone.now(),
+                    "payload": {
+                        "status": "AVAILABLE",
+                        "rows": [{"video": f"video-{i}"} for i in range(10)],
+                    },
+                },
+            )
+        Video.objects.bulk_create(
+            [
+                Video(
+                    channel=channel,
+                    youtube_id=f"video-{i}",
+                    fetched_at=timezone.now(),
+                    metadata={"title": "제목"},
+                )
+                for i in range(10)
+            ]
+        )
         legacy = self.client.get(f"/api/channels/{channel.pk}/dashboard/").json()
         self.assertIn("demographics", legacy["reports"])
         overview = self.client.get(f"/api/channels/{channel.pk}/dashboard/?section=overview").json()
@@ -902,7 +970,10 @@ class CreatorTests(TestCase):
         audience = self.client.get(f"/api/channels/{channel.pk}/dashboard/?section=audience").json()
         self.assertNotIn("top_videos", audience["reports"])
         self.assertNotIn("top_videos", audience)
-        self.assertEqual(self.client.get(f"/api/channels/{channel.pk}/dashboard/?section=invalid").status_code, 400)
+        self.assertEqual(
+            self.client.get(f"/api/channels/{channel.pk}/dashboard/?section=invalid").status_code,
+            400,
+        )
 
     def test_owned_channel_eligibility_is_computed_together(self):
         from matching.models import CollaborationPrice, CollaborationProfile
@@ -910,11 +981,14 @@ class CreatorTests(TestCase):
         channel = self.connect()
         self.client.force_login(self.user)
         profile = CollaborationProfile.objects.create(channel=channel, consented_at=timezone.now())
-        price = CollaborationPrice.objects.create(profile=profile, ppl_type="PLANNED", amount=500000)
+        price = CollaborationPrice.objects.create(
+            profile=profile, ppl_type="PLANNED", amount=500000
+        )
         CollaborationProfile.objects.filter(pk=profile.pk).update(onboarded_at=None)
 
         def eligible():
             return self.client.get("/api/channels/").json()["channels"][0]["eligible_for_pitch"]
+
         self.assertFalse(eligible())
         profile.onboarded_at = timezone.now()
         profile.save()
@@ -935,7 +1009,9 @@ class CreatorTests(TestCase):
         result = self.client.get(f"/api/channels/{channel.pk}/sync/status/")
         self.assertEqual(result.status_code, 200)
         self.assertNotIn("next_manual_sync_at", result.json())
-        self.assertEqual(result.json()["next_auto_sync_at"][:19], channel.next_sync_at.isoformat()[:19])
+        self.assertEqual(
+            result.json()["next_auto_sync_at"][:19], channel.next_sync_at.isoformat()[:19]
+        )
 
     def test_paused_channel_requires_explicit_reconnect(self):
         channel = self.connect()

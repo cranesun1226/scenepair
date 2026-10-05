@@ -28,11 +28,17 @@ class RoomEventCheckTests(SimpleTestCase):
         checks.checked("new", [], 4)
         self.assertTrue(checks.due(None, 6))
 
-    @override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
+    @override_settings(
+        CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+    )
     def test_process_local_cache_never_skips_database_checks(self):
         self.assertIsNone(room_version("synthetic-room"))
 
-    @override_settings(CACHES={"default": {"BACKEND": "django_redis.cache.RedisCache", "LOCATION": "redis://unused"}})
+    @override_settings(
+        CACHES={
+            "default": {"BACKEND": "django_redis.cache.RedisCache", "LOCATION": "redis://unused"}
+        }
+    )
     def test_redis_failure_falls_back_without_losing_stream(self):
         with patch("matching.room_events.cache.get", side_effect=ConnectionError):
             self.assertIsNone(room_version("synthetic-room"))
@@ -49,7 +55,9 @@ class RoomSignalTests(ListQueryBudgetTests):
             with self.captureOnCommitCallbacks(execute=True):
                 try:
                     with transaction.atomic():
-                        Message.objects.create(offer=self.offers[0], side="operator", text="rollback")
+                        Message.objects.create(
+                            offer=self.offers[0], side="operator", text="rollback"
+                        )
                         raise ValueError("rollback")
                 except ValueError:
                     pass

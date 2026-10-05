@@ -4,15 +4,14 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0003_alter_businessaccount_consented_at'),
+        ("matching", "0003_alter_businessaccount_consented_at"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='notification',
-            name='target',
-            field=models.CharField(blank=True, max_length=24, verbose_name='이동할 화면'),
+            model_name="notification",
+            name="target",
+            field=models.CharField(blank=True, max_length=24, verbose_name="이동할 화면"),
         ),
     ]

@@ -27,9 +27,11 @@ def pending_business(request):
     pending = request.session.get(PENDING_KEY)
     if not isinstance(pending, dict) or pending.get("expires", 0) <= timezone.now().timestamp():
         return None
-    business = BusinessAccount.objects.select_related("user").filter(
-        user_id=pending.get("user_id"), user__is_active=True
-    ).first()
+    business = (
+        BusinessAccount.objects.select_related("user")
+        .filter(user_id=pending.get("user_id"), user__is_active=True)
+        .first()
+    )
     if not business or not constant_time_compare(
         pending.get("auth_hash", ""), business.user.get_session_auth_hash()
     ):
@@ -45,18 +47,26 @@ def email_is_verified(business):
 
 def queue_application(request, business):
     """이메일 확인된 완성 신청만 심사 대기로 전환한다. 호출자는 행을 잠근다."""
-    if business.status != BusinessAccount.Status.UNVERIFIED or not all([
-        business.name, business.website, business.representative,
-        business.contact_phone, business.contact_email,
-    ]):
+    if business.status != BusinessAccount.Status.UNVERIFIED or not all(
+        [
+            business.name,
+            business.website,
+            business.representative,
+            business.contact_phone,
+            business.contact_email,
+        ]
+    ):
         return
     business.status = BusinessAccount.Status.WAITLIST
     business.waitlist_requested_at = timezone.now()
     business.save(update_fields=["status", "waitlist_requested_at", "updated_at"])
     log(business.user, "광고주 확인 신청 접수", business=business)
     capture_event(
-        request, "advertiser_waitlist_submitted", distinct_id=identify_current(business.user),
-        surface="advertiser", role="business",
+        request,
+        "advertiser_waitlist_submitted",
+        distinct_id=identify_current(business.user),
+        surface="advertiser",
+        role="business",
     )
     queue_business_alert(
         business,

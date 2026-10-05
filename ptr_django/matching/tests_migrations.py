@@ -57,7 +57,9 @@ class AdvertiserSchemaPermissionTests(IsolatedMigrationTests):
                 if stage == "expansion":
                     self.assertNotIn(("matching", "0046_required_advertiser_logos"), applied)
                     self.assertNotIn(("matching", "0048_directory_deletion_archive"), applied)
-                    self.assertNotIn(("advertiser_research", "0005_deleted_company_archive"), applied)
+                    self.assertNotIn(
+                        ("advertiser_research", "0005_deleted_company_archive"), applied
+                    )
                 else:
                     self.assertIn(("matching", "0048_directory_deletion_archive"), applied)
                     self.assertIn(("advertiser_research", "0005_deleted_company_archive"), applied)
@@ -77,10 +79,18 @@ class AdvertiserSchemaPermissionTests(IsolatedMigrationTests):
                     manager.permissions.filter(content_type__model="campaign").exists()
                 )
                 if stage != "expansion":
-                    self.assertTrue(manager.permissions.filter(codename="change_companylogocandidate").exists())
-                    self.assertTrue(viewer.permissions.filter(codename="view_companylogocandidate").exists())
-                    self.assertTrue(viewer.permissions.filter(codename="view_companylogoreview").exists())
-                    self.assertFalse(manager.permissions.filter(codename="change_companylogoreview").exists())
+                    self.assertTrue(
+                        manager.permissions.filter(codename="change_companylogocandidate").exists()
+                    )
+                    self.assertTrue(
+                        viewer.permissions.filter(codename="view_companylogocandidate").exists()
+                    )
+                    self.assertTrue(
+                        viewer.permissions.filter(codename="view_companylogoreview").exists()
+                    )
+                    self.assertFalse(
+                        manager.permissions.filter(codename="change_companylogoreview").exists()
+                    )
                 if user is None:
                     user = get_user_model().objects.create(username="stage-operator")
                     user.groups.add(manager)
@@ -490,7 +500,11 @@ class ProposalAlertMigrationTests(IsolatedMigrationTests):
         self.assertEqual(list(OperatorAlert.objects.select_related("business")), [])
         self.assertEqual(list(CompanyLogoCandidate.objects.select_related("entry")), [])
         self.assertEqual(list(CompanyLogoReview.objects.select_related("candidate")), [])
-        self.assertTrue(MigrationRecorder(connection).migration_qs.filter(app="matching", name="0043_company_logo_candidates").exists())
+        self.assertTrue(
+            MigrationRecorder(connection)
+            .migration_qs.filter(app="matching", name="0043_company_logo_candidates")
+            .exists()
+        )
 
     def test_fresh_transition_expands_alerts_without_legacy_contract(self):
         from django.db.migrations.recorder import MigrationRecorder
@@ -522,9 +536,14 @@ class ProposalAlertMigrationTests(IsolatedMigrationTests):
         Logo = apps.get_model("matching", "CompanyDirectoryLogo")
         user = User.objects.create(username="existing-transition-member")
         accepted_at = timezone.now()
-        business = Business.objects.create(user=user, name="기존 승인 기업", consented_at=accepted_at)
-        entry = Entry.objects.create(name="기존 기업", website="https://existing.example.test", status="PUBLISHED")
+        business = Business.objects.create(
+            user=user, name="기존 승인 기업", consented_at=accepted_at
+        )
+        entry = Entry.objects.create(
+            name="기존 기업", website="https://existing.example.test", status="PUBLISHED"
+        )
         from .test_factories import synthetic_logo_content
+
         original_content = synthetic_logo_content()
         logo = Logo.objects.create(entry=entry, content=original_content)
         self.assertNotIn("matching_companylogocandidate", connection.introspection.table_names())
@@ -532,12 +551,18 @@ class ProposalAlertMigrationTests(IsolatedMigrationTests):
             call_command("advertiser_schema", migrate_stage="transition", stdout=StringIO())
         applied = MigrationRecorder(connection).applied_migrations()
         self.assertIn(("matching", "0043_company_logo_candidates"), applied)
-        for name in ("0040_advertiser_contract", "0042_operator_alert_merge", "0044_logo_candidate_merge"):
+        for name in (
+            "0040_advertiser_contract",
+            "0042_operator_alert_merge",
+            "0044_logo_candidate_merge",
+        ):
             self.assertNotIn(("matching", name), applied)
         self.assertIn("matching_campaign", connection.introspection.table_names())
         self.assertFalse(CompanyLogoCandidate.objects.exists())
         saved_logo = CompanyDirectoryLogo.objects.get(entry_id=entry.pk)
-        self.assertEqual((bytes(saved_logo.content), saved_logo.version), (original_content, logo.version))
+        self.assertEqual(
+            (bytes(saved_logo.content), saved_logo.version), (original_content, logo.version)
+        )
         self.assertEqual(BusinessAccount.objects.get(pk=business.pk).consented_at, accepted_at)
 
     def test_existing_contract_default_transition_preserves_signup_event(self):

@@ -354,23 +354,44 @@ def test_legacy_outbox_is_not_replayed(tmp_path, monkeypatch):
 
 def test_old_checkpoint_cannot_flush_outbox_even_if_job_options_are_new(tmp_path, monkeypatch):
     import uuid
+
     monkeypatch.setenv("YOUTUBE_EXTRACTION_APPROVED", "true")
     job_id = str(uuid.uuid4())
     store = Store(tmp_path / job_id)
     value = run(store)
     value.pop("policy_version")
     store.save_run(value)
-    store.connection.execute("CREATE TABLE outbox (id TEXT PRIMARY KEY, content BLOB, digest TEXT, expires_at TEXT)")
-    store.connection.execute("INSERT INTO outbox VALUES ('legacy',X'01','digest',?)", ((utcnow() + timedelta(days=1)).isoformat(),))
+    store.connection.execute(
+        "CREATE TABLE outbox (id TEXT PRIMARY KEY, content BLOB, digest TEXT, expires_at TEXT)"
+    )
+    store.connection.execute(
+        "INSERT INTO outbox VALUES ('legacy',X'01','digest',?)",
+        ((utcnow() + timedelta(days=1)).isoformat(),),
+    )
     store.connection.commit()
     store.connection.close()
     remote = Remote()
-    job = {"id": job_id, "lease_token": str(uuid.uuid4()), "kind": "research", "options": {"policy_version": 2}, "checkpoint": {"run_id": value["id"]}}
-    process(remote, job, tmp_path, SimpleNamespace(youtube_api_key="synthetic"), lambda _: pytest.fail("구버전 API 호출"))
+    job = {
+        "id": job_id,
+        "lease_token": str(uuid.uuid4()),
+        "kind": "research",
+        "options": {"policy_version": 2},
+        "checkpoint": {"run_id": value["id"]},
+    }
+    process(
+        remote,
+        job,
+        tmp_path,
+        SimpleNamespace(youtube_api_key="synthetic"),
+        lambda _: pytest.fail("구버전 API 호출"),
+    )
     assert [op for op, _ in remote.calls] == ["finish"]
     assert remote.calls[0][1]["reason"] == "policy_changed"
     retained = Store(tmp_path / job_id)
-    assert retained.connection.execute("SELECT content FROM outbox WHERE id='legacy'").fetchone()[0] == b"\x01"
+    assert (
+        retained.connection.execute("SELECT content FROM outbox WHERE id='legacy'").fetchone()[0]
+        == b"\x01"
+    )
 
 
 @pytest.mark.parametrize(
@@ -389,13 +410,19 @@ def test_enrichment_reports_known_api_failure(tmp_path, monkeypatch, reason, sta
 
     remote = Remote()
     job = {
-        "id": str(uuid.uuid4()), "lease_token": str(uuid.uuid4()),
-        "kind": "enrich", "options": {},
+        "id": str(uuid.uuid4()),
+        "lease_token": str(uuid.uuid4()),
+        "kind": "enrich",
+        "options": {},
         "enrichment": {"suggestions": [{"candidate": {}, "suggestion": {}, "website": ""}]},
     }
-    monkeypatch.setattr(server_worker, "CompanyResearch", lambda *args, **kwargs: SimpleNamespace(
-        investigate=Mock(side_effect=APIError(reason)),
-    ))
+    monkeypatch.setattr(
+        server_worker,
+        "CompanyResearch",
+        lambda *args, **kwargs: SimpleNamespace(
+            investigate=Mock(side_effect=APIError(reason)),
+        ),
+    )
     process(remote, job, tmp_path, SimpleNamespace(youtube_api_key="synthetic"))
     finish = [payload for op, payload in remote.calls if op == "finish"]
     assert len(finish) == 1
@@ -422,14 +449,20 @@ def test_worker_closes_store_after_success_or_transport_failure(tmp_path, monkey
     remote = Remote()
     remote.fail_batch = fail_batch
     job = {
-        "id": str(uuid.uuid4()), "lease_token": str(uuid.uuid4()), "kind": "research",
+        "id": str(uuid.uuid4()),
+        "lease_token": str(uuid.uuid4()),
+        "kind": "research",
         "options": {"days": 30, "terms": ["식품"], "policy_version": 2},
     }
     if fail_batch:
         with pytest.raises(RemoteFailure):
-            process(remote, job, tmp_path, SimpleNamespace(youtube_api_key="synthetic"), lambda _: API())
+            process(
+                remote, job, tmp_path, SimpleNamespace(youtube_api_key="synthetic"), lambda _: API()
+            )
     else:
-        process(remote, job, tmp_path, SimpleNamespace(youtube_api_key="synthetic"), lambda _: API())
+        process(
+            remote, job, tmp_path, SimpleNamespace(youtube_api_key="synthetic"), lambda _: API()
+        )
     assert len(opened) == 1
     with pytest.raises(sqlite3.ProgrammingError, match="closed"):
         opened[0].connection.execute("SELECT 1")

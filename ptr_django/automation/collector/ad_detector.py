@@ -3,6 +3,7 @@
 기존 시트 모드는 크리에이터가 기재한 고지 문구를 사용한다.
 research 모드는 별도로 paidProductPlacementDetails와 추출 정책 설정을 확인한다.
 """
+
 from __future__ import annotations
 
 import re
@@ -69,9 +70,12 @@ GENERIC_HASHTAGS = {
 }
 
 _HASHTAG_RE = re.compile(r"#([가-힣A-Za-z0-9_]+)")
-_DISCLOSURE_HASHTAGS = {
-    k.lower() for k in STRONG_KEYWORDS if k.startswith("#")
-} | {"#ppl", "#sponsored", "#브랜디드", "#제휴"}
+_DISCLOSURE_HASHTAGS = {k.lower() for k in STRONG_KEYWORDS if k.startswith("#")} | {
+    "#ppl",
+    "#sponsored",
+    "#브랜디드",
+    "#제휴",
+}
 _RETAINED_HASHTAGS = _DISCLOSURE_HASHTAGS | {"#내돈내산"}
 _DISCLOSURE = r"(?:유료\s*광고|광고|협찬|제공|(?<![A-Za-z0-9_])PPL(?![A-Za-z0-9_]))"
 _NEGATIVE_END = (
@@ -127,10 +131,30 @@ _SPONSORED_BY_RE = re.compile(
     re.IGNORECASE,
 )
 _GENERIC_CANDIDATES = GENERIC_HASHTAGS | {
-    "본", "영상", "영상은", "이영상은", "제품", "제품을", "제품은",
-    "상품", "상품을", "정보", "정보를", "서비스", "서비스를",
-    "브랜드", "업체", "유료", "무상", "무상으로", "무료로",
-    "제작한", "포함", "포함한", "포함하는", "진행한",
+    "본",
+    "영상",
+    "영상은",
+    "이영상은",
+    "제품",
+    "제품을",
+    "제품은",
+    "상품",
+    "상품을",
+    "정보",
+    "정보를",
+    "서비스",
+    "서비스를",
+    "브랜드",
+    "업체",
+    "유료",
+    "무상",
+    "무상으로",
+    "무료로",
+    "제작한",
+    "포함",
+    "포함한",
+    "포함하는",
+    "진행한",
 }
 
 
@@ -149,8 +173,11 @@ def _positive_text(text: str) -> str:
         text or "",
     )
     for pattern in (
-        _NEGATED_DISCLOSURE_RE, _PREFIX_NEGATION_RE,
-        _EN_NEGATION_RE, _NEGATED_SELF_PURCHASE_RE, _AD_CONTACT_RE,
+        _NEGATED_DISCLOSURE_RE,
+        _PREFIX_NEGATION_RE,
+        _EN_NEGATION_RE,
+        _NEGATED_SELF_PURCHASE_RE,
+        _AD_CONTACT_RE,
     ):
         text = pattern.sub(_mask, text)
     return text
@@ -199,9 +226,7 @@ def is_paid_ad(title: str, description: str) -> tuple[bool, list[str]]:
     return detect(f"{title or ''}\n{description or ''}")
 
 
-def extract_advertisers(
-    title: str, description: str, limit: int = 5
-) -> list[str]:
+def extract_advertisers(title: str, description: str, limit: int = 5) -> list[str]:
     """광고·협찬 관계가 명시된 문구에서만 광고주 후보를 반환한다.
 
     해시태그는 게임명, 채널명, 리뷰 대상일 수 있으므로 고지와 같은 줄에
@@ -217,7 +242,9 @@ def extract_advertisers(
         brand = _normalize(brand).strip(" .·_-")
         key = brand.casefold()
         if (
-            len(brand) >= 2 and not brand.isdigit() and key not in seen
+            len(brand) >= 2
+            and not brand.isdigit()
+            and key not in seen
             and key not in _GENERIC_CANDIDATES
             and not _SELF_PURCHASE_RE.search(brand)
             and not _NEGATED_DISCLOSURE_RE.search(brand)
@@ -234,16 +261,16 @@ def extract_advertisers(
     return candidates[:limit]
 
 
-def evidence_excerpt(
-    title: str, description: str, keywords: list[str], limit: int = 500
-) -> str:
+def evidence_excerpt(title: str, description: str, keywords: list[str], limit: int = 500) -> str:
     """고지 문구가 들어간 줄만 발췌한다."""
     patterns = [_keyword_pattern(k) for k in keywords or ["광고", "협찬"]]
     lines: list[str] = []
     for line in f"{title or ''}\n{description or ''}".splitlines():
         clean = line.strip()
-        if clean and detect(clean)[0] and any(
-            pattern.search(_normalize(_positive_text(clean))) for pattern in patterns
+        if (
+            clean
+            and detect(clean)[0]
+            and any(pattern.search(_normalize(_positive_text(clean))) for pattern in patterns)
         ):
             lines.append(clean)
     if not lines:

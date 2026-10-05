@@ -34,16 +34,23 @@ def execution_plans(queries):
                 walk(child)
 
         walk(plan["Plan"])
-        result.append({
-            "execution_ms": plan["Execution Time"],
-            "planning_ms": plan["Planning Time"],
-            "rows_processed": sum(node.get("Actual Rows", 0) * node.get("Actual Loops", 0) for node in nodes),
-            "rows_filtered": sum(node.get("Rows Removed by Filter", 0) * node.get("Actual Loops", 0) for node in nodes),
-            "shared_hit_blocks": plan["Plan"].get("Shared Hit Blocks", 0),
-            "shared_read_blocks": plan["Plan"].get("Shared Read Blocks", 0),
-            "max_subplan_loops": max(node.get("Actual Loops", 0) for node in nodes),
-            "jit_ms": plan.get("JIT", {}).get("Timing", {}).get("Total", 0),
-        })
+        result.append(
+            {
+                "execution_ms": plan["Execution Time"],
+                "planning_ms": plan["Planning Time"],
+                "rows_processed": sum(
+                    node.get("Actual Rows", 0) * node.get("Actual Loops", 0) for node in nodes
+                ),
+                "rows_filtered": sum(
+                    node.get("Rows Removed by Filter", 0) * node.get("Actual Loops", 0)
+                    for node in nodes
+                ),
+                "shared_hit_blocks": plan["Plan"].get("Shared Hit Blocks", 0),
+                "shared_read_blocks": plan["Plan"].get("Shared Read Blocks", 0),
+                "max_subplan_loops": max(node.get("Actual Loops", 0) for node in nodes),
+                "jit_ms": plan.get("JIT", {}).get("Timing", {}).get("Total", 0),
+            }
+        )
         if len(result) == 3:
             break
     return result
@@ -70,7 +77,11 @@ class WorkspaceBenchmark(tests_perf.ListQueryBudgetTests):
                     self.add_offer(index)
                 old = target.messages.count()
                 if old > messages:
-                    remove = list(target.messages.order_by("-pk").values_list("pk", flat=True)[:old - messages])
+                    remove = list(
+                        target.messages.order_by("-pk").values_list("pk", flat=True)[
+                            : old - messages
+                        ]
+                    )
                     Message.objects.filter(pk__in=remove).delete()
                     old = messages
                 Message.objects.bulk_create(
@@ -152,25 +163,47 @@ class WorkspaceBenchmark(tests_perf.ListQueryBudgetTests):
             onboarded_at=now, analytics_consent_version="discovery-v2", analytics_consented_at=now
         )
         profiles = list(CollaborationProfile.objects.all())
-        CollaborationPrice.objects.bulk_create([
-            CollaborationPrice(profile=profile, ppl_type="SHORTS", amount=200000)
-            for profile in profiles
-        ])
-        metrics = DiscoveryMetric.objects.bulk_create([
-            DiscoveryMetric(channel_id=profile.channel_id, content_type=content_type,
-                generation=0, view_sum=20000, sample_count=2, collected_at=now,
-                audience_at=now, audience_available=True)
-            for profile in profiles for content_type in ("VIDEO_ON_DEMAND", "SHORTS")
-        ])
-        DiscoveryAudience.objects.bulk_create([
-            DiscoveryAudience(metric=metric, age_group=age, gender=gender, percentage=25)
-            for metric in metrics for age in ("age18-24", "age25-34") for gender in ("female", "male")
-        ], batch_size=1000)
+        CollaborationPrice.objects.bulk_create(
+            [
+                CollaborationPrice(profile=profile, ppl_type="SHORTS", amount=200000)
+                for profile in profiles
+            ]
+        )
+        metrics = DiscoveryMetric.objects.bulk_create(
+            [
+                DiscoveryMetric(
+                    channel_id=profile.channel_id,
+                    content_type=content_type,
+                    generation=0,
+                    view_sum=20000,
+                    sample_count=2,
+                    collected_at=now,
+                    audience_at=now,
+                    audience_available=True,
+                )
+                for profile in profiles
+                for content_type in ("VIDEO_ON_DEMAND", "SHORTS")
+            ]
+        )
+        DiscoveryAudience.objects.bulk_create(
+            [
+                DiscoveryAudience(metric=metric, age_group=age, gender=gender, percentage=25)
+                for metric in metrics
+                for age in ("age18-24", "age25-34")
+                for gender in ("female", "male")
+            ],
+            batch_size=1000,
+        )
         with connection.cursor() as cursor:
             cursor.execute("ANALYZE")
         report = []
-        with override_settings(ADVERTISER_MONETIZATION_ENABLED=True, ADVERTISER_AUDIENCE_ENABLED=True):
-            for filters in ("ordering=cpv_asc", "ordering=target_cpv_asc&age=age18-24&gender=female"):
+        with override_settings(
+            ADVERTISER_MONETIZATION_ENABLED=True, ADVERTISER_AUDIENCE_ENABLED=True
+        ):
+            for filters in (
+                "ordering=cpv_asc",
+                "ordering=target_cpv_asc&age=age18-24&gender=female",
+            ):
                 times = []
                 for _ in range(10):
                     started = perf_counter()
@@ -180,10 +213,17 @@ class WorkspaceBenchmark(tests_perf.ListQueryBudgetTests):
                     self.assertEqual(len(selected), 20)
                 with CaptureQueriesContext(connection) as queries:
                     candidate_page(self.buser, QueryDict(filters), limit=20)
-                row = {"endpoint": "paid_discovery_target" if "target" in filters else "paid_discovery",
-                    "channels": 1000, "prices": 2000, "p50_ms": round(statistics.median(times), 2),
-                    "p95_ms": round(max(times), 2), "sql_queries": len(queries),
-                    "execution_plans": execution_plans(queries.captured_queries)}
+                row = {
+                    "endpoint": "paid_discovery_target"
+                    if "target" in filters
+                    else "paid_discovery",
+                    "channels": 1000,
+                    "prices": 2000,
+                    "p50_ms": round(statistics.median(times), 2),
+                    "p95_ms": round(max(times), 2),
+                    "sql_queries": len(queries),
+                    "execution_plans": execution_plans(queries.captured_queries),
+                }
                 report.append(row)
                 print("PERF " + json.dumps(row))
         path = os.environ.get("PERFORMANCE_REPORT_PATH")

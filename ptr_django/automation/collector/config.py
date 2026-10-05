@@ -1,4 +1,5 @@
 """환경변수 기반 설정 로딩."""
+
 from __future__ import annotations
 
 import os

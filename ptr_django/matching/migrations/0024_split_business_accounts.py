@@ -18,17 +18,20 @@ def apply_split(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0023_businessauthattempt'),
+        ("matching", "0023_businessauthattempt"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.RunPython(apply_prepare, migrations.RunPython.noop),
         migrations.AddConstraint(
-            model_name='businessaccount',
-            constraint=models.UniqueConstraint(condition=models.Q(('login_email', ''), _negated=True), fields=('login_email',), name='one_business_per_login_email'),
+            model_name="businessaccount",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("login_email", ""), _negated=True),
+                fields=("login_email",),
+                name="one_business_per_login_email",
+            ),
         ),
         migrations.RunPython(apply_split, migrations.RunPython.noop),
     ]

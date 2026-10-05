@@ -1,4 +1,5 @@
 """Google Sheets 기록 클라이언트 (Google 인증 파일 + gspread)."""
+
 from __future__ import annotations
 
 import json
@@ -31,9 +32,7 @@ HEADERS = [
 VIDEO_ID_COL = len(HEADERS)  # 1-based
 
 
-def open_worksheet(
-    spreadsheet_id: str, credentials_file: str, sheet_name: str = ""
-):
+def open_worksheet(spreadsheet_id: str, credentials_file: str, sheet_name: str = ""):
     with open(credentials_file, encoding="utf-8") as source:
         info = json.load(source)
     if info.get("type") == "service_account":
@@ -50,7 +49,9 @@ def open_worksheet(
         if info.get("source_credentials", {}).get("type") != "authorized_user":
             raise DefaultCredentialsError("gcloud 사용자 로그인 기반 위임 인증만 지원합니다.")
         creds = impersonated_credentials.Credentials(
-            source_credentials=UserCredentials.from_authorized_user_info(info["source_credentials"]),
+            source_credentials=UserCredentials.from_authorized_user_info(
+                info["source_credentials"]
+            ),
             target_principal=endpoint.rsplit("/", 1)[1].split(":", 1)[0],
             target_scopes=SCOPES,
             delegates=info.get("delegates"),

@@ -14,14 +14,25 @@ def repair_branch_schema(apps, schema_editor):
     """
     legacy = {
         "Campaign": ["category", "format"],
-        "CollaborationProfile": ["categories", "excluded_categories", "formats", "availability", "notes"],
+        "CollaborationProfile": [
+            "categories",
+            "excluded_categories",
+            "formats",
+            "availability",
+            "notes",
+        ],
         "MatchOffer": ["proposed_fee"],
     }
     alias = schema_editor.connection.alias
     for name, fields in legacy.items():
         model = apps.get_model("matching", name)
         with schema_editor.connection.cursor() as cursor:
-            columns = {column.name for column in schema_editor.connection.introspection.get_table_description(cursor, model._meta.db_table)}
+            columns = {
+                column.name
+                for column in schema_editor.connection.introspection.get_table_description(
+                    cursor, model._meta.db_table
+                )
+            }
         for name in fields:
             if name not in columns:
                 field = model._meta.get_field(name).clone()
@@ -31,10 +42,16 @@ def repair_branch_schema(apps, schema_editor):
                 schema_editor.add_field(model, field)
                 if name == "proposed_fee":
                     model.objects.using(alias).update(
-                        proposed_fee=models.functions.Coalesce("proposed_fee_max", "proposed_fee_min")
+                        proposed_fee=models.functions.Coalesce(
+                            "proposed_fee_max", "proposed_fee_min"
+                        )
                     )
     # 0014/0015를 이미 적용한 개발 DB에도 영구 DB 기본값을 둔다.
-    for name, field_name in [("Campaign", "origin"), ("MatchOffer", "client_key"), ("MatchOffer", "proposed_fee_min")]:
+    for name, field_name in [
+        ("Campaign", "origin"),
+        ("MatchOffer", "client_key"),
+        ("MatchOffer", "proposed_fee_min"),
+    ]:
         model = apps.get_model("matching", name)
         field = model._meta.get_field(field_name)
         old = field.clone()
@@ -42,56 +59,71 @@ def repair_branch_schema(apps, schema_editor):
         old.model = model
         old.db_default = NOT_PROVIDED
         schema_editor.alter_field(model, old, field)
-    bridge = import_module("matching.migrations.0015_remove_collaborationprofile_availability_and_more")
+    bridge = import_module(
+        "matching.migrations.0015_remove_collaborationprofile_availability_and_more"
+    )
     bridge.install_fee_bridge(apps, schema_editor)
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0019_campaign_desired_ppl_type'),
+        ("matching", "0019_campaign_desired_ppl_type"),
     ]
 
     operations = [
         migrations.RunPython(repair_branch_schema, migrations.RunPython.noop),
         migrations.AlterField(
-            model_name='campaign',
-            name='category',
-            field=models.CharField(blank=True, editable=False, max_length=80, verbose_name='이전 업종'),
+            model_name="campaign",
+            name="category",
+            field=models.CharField(
+                blank=True, editable=False, max_length=80, verbose_name="이전 업종"
+            ),
         ),
         migrations.AlterField(
-            model_name='campaign',
-            name='format',
-            field=models.CharField(blank=True, editable=False, max_length=80, verbose_name='이전 콘텐츠 형식'),
+            model_name="campaign",
+            name="format",
+            field=models.CharField(
+                blank=True, editable=False, max_length=80, verbose_name="이전 콘텐츠 형식"
+            ),
         ),
         migrations.AlterField(
-            model_name='collaborationprofile',
-            name='availability',
-            field=models.CharField(blank=True, editable=False, max_length=300, verbose_name='이전 가능 일정'),
+            model_name="collaborationprofile",
+            name="availability",
+            field=models.CharField(
+                blank=True, editable=False, max_length=300, verbose_name="이전 가능 일정"
+            ),
         ),
         migrations.AlterField(
-            model_name='collaborationprofile',
-            name='categories',
-            field=models.CharField(blank=True, editable=False, max_length=300, verbose_name='이전 협업 가능 업종'),
+            model_name="collaborationprofile",
+            name="categories",
+            field=models.CharField(
+                blank=True, editable=False, max_length=300, verbose_name="이전 협업 가능 업종"
+            ),
         ),
         migrations.AlterField(
-            model_name='collaborationprofile',
-            name='excluded_categories',
-            field=models.CharField(blank=True, editable=False, max_length=300, verbose_name='이전 제외 업종'),
+            model_name="collaborationprofile",
+            name="excluded_categories",
+            field=models.CharField(
+                blank=True, editable=False, max_length=300, verbose_name="이전 제외 업종"
+            ),
         ),
         migrations.AlterField(
-            model_name='collaborationprofile',
-            name='formats',
-            field=models.CharField(blank=True, editable=False, max_length=120, verbose_name='이전 콘텐츠 형식'),
+            model_name="collaborationprofile",
+            name="formats",
+            field=models.CharField(
+                blank=True, editable=False, max_length=120, verbose_name="이전 콘텐츠 형식"
+            ),
         ),
         migrations.AlterField(
-            model_name='collaborationprofile',
-            name='notes',
-            field=models.TextField(blank=True, editable=False, verbose_name='이전 협업 조건'),
+            model_name="collaborationprofile",
+            name="notes",
+            field=models.TextField(blank=True, editable=False, verbose_name="이전 협업 조건"),
         ),
         migrations.AlterField(
-            model_name='matchoffer',
-            name='proposed_fee',
-            field=models.PositiveBigIntegerField(default=0, editable=False, verbose_name='이전 제안 보수(원)'),
+            model_name="matchoffer",
+            name="proposed_fee",
+            field=models.PositiveBigIntegerField(
+                default=0, editable=False, verbose_name="이전 제안 보수(원)"
+            ),
         ),
     ]
