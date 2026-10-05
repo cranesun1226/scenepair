@@ -21,11 +21,21 @@ for (const side of ["creator", "business"] as const) {
         return;
       pageErrors.push(error.message);
     });
+    const loginInitialized =
+      side === "creator"
+        ? page.waitForResponse((r) => r.url().endsWith("/api/channels/") && r.status() === 200)
+        : null;
     await (side === "creator" ? creatorLogin(page) : businessLogin(page));
+    if (loginInitialized) await (await loginInitialized).finished();
     const origin = side === "creator" ? creatorUrl : businessUrl;
     for (const width of [320, 390, 639, 640, 768, 920, 921, 1024, 1320, 1359, 1360, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
+      const initialized =
+        side === "creator"
+          ? page.waitForResponse((r) => r.url().endsWith("/api/channels/") && r.status() === 200)
+          : null;
       await page.goto(`${origin}/?tab=settings`);
+      if (initialized) await (await initialized).finished();
       const logout = page.getByRole("button", { name: "로그아웃", exact: true });
       const withdraw = page.getByRole("button", { name: "회원 탈퇴", exact: true });
       await expect(logout).toBeVisible();
@@ -154,9 +164,9 @@ test("자동 수집 완료 때만 분석 내용을 갱신하고 현재 화면을
     dashboards = 0,
     videos = 0,
     statuses = 0;
-  await page.route("**/api/channels/*/sync/status/", (route) => {
+  await page.route("**/api/channels/*/sync/status/", async (route) => {
+    await route.fulfill({ json: { status: "DONE", error_code: "", finished_at: finished } });
     statuses++;
-    return route.fulfill({ json: { status: "DONE", error_code: "", finished_at: finished } });
   });
   await page.route("**/api/channels/*/dashboard/**", async (route) => {
     dashboards++;
@@ -172,13 +182,90 @@ test("자동 수집 완료 때만 분석 내용을 갱신하고 현재 화면을
   const initial = dashboards,
     initialVideos = videos;
   const stableStatuses = statuses;
+  const completedStatus = page.waitForResponse(
+    (r) => /\/api\/channels\/[^/]+\/sync\/status\/$/.test(new URL(r.url()).pathname) && r.ok(),
+  );
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await (await completedStatus).finished();
   await expect.poll(() => statuses).toBeGreaterThan(stableStatuses);
   expect(dashboards).toBe(initial);
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
   finished = "2026-09-27T00:00:00Z";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => dashboards).toBe(initial + 1);
   expect(videos).toBe(initialVideos);
   await expect(page.locator(".metric-grid").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /새로고침/ })).toHaveCount(0);
+});
+
+test("navigation cancels a delayed channel read without page errors", async ({
+  page,
+  browserName,
+}) => {
+  // WebKit reports the routed request cancellation; Chromium does not emit requestfailed here.
+  test.skip(
+    browserName === "chromium",
+    "Chromium does not emit requestfailed for this routed cancellation",
+  );
+  const events: {
+    event: string;
+    message?: string;
+    stack?: string;
+    page?: string;
+    url?: string;
+    failure?: { errorText: string } | null;
+  }[] = [];
+  page.on("pageerror", (e) =>
+    events.push({ event: "pageerror", message: e.message, stack: e.stack, page: page.url() }),
+  );
+  page.on("requestfailed", (r) =>
+    events.push({ event: "requestfailed", url: r.url(), failure: r.failure(), page: page.url() }),
+  );
+  const loginInitialized = page.waitForResponse(
+    (r) => r.url().endsWith("/api/channels/") && r.status() === 200,
+  );
+  await creatorLogin(page);
+  await (await loginInitialized).finished();
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => (entered = resolve));
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/channels/", async (route) => {
+    const response = await route.fetch();
+    entered();
+    await hold;
+    try {
+      await route.fulfill({ response });
+    } catch (e) {
+      events.push({ event: "route-after-navigation", message: String(e) });
+    }
+  });
+  const unrelated = [
+    page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/api/account/legal-acceptances/" && r.ok(),
+    ),
+    page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/matching/workspace/" &&
+        new URL(r.url()).searchParams.get("view") === "sidebar" &&
+        r.ok(),
+    ),
+  ];
+  await page.goto(`${creatorUrl}/?tab=settings`);
+  await started;
+  await Promise.all(unrelated.map(async (response) => (await response).finished()));
+  await page.goto(`${creatorUrl}/?tab=market`);
+  release();
+  await expect(page.locator(".advertiser-row").first()).toBeVisible();
+  expect(
+    events.some(
+      (e) =>
+        e.event === "requestfailed" &&
+        e.url?.endsWith("/api/channels/") &&
+        /cancelled|aborted/i.test(e.failure?.errorText || ""),
+    ),
+  ).toBe(true);
+  expect(events.filter((e) => e.event === "pageerror")).toEqual([]);
 });
