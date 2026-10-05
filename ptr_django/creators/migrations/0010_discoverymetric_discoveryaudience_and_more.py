@@ -5,50 +5,82 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('creators', '0009_channel_status_index'),
+        ("creators", "0009_channel_status_index"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='DiscoveryMetric',
+            name="DiscoveryMetric",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('content_type', models.CharField(max_length=24)),
-                ('view_sum', models.PositiveBigIntegerField(default=0)),
-                ('sample_count', models.PositiveIntegerField(default=0)),
-                ('generation', models.PositiveIntegerField()),
-                ('collected_at', models.DateTimeField(db_index=True)),
-                ('audience_at', models.DateTimeField(null=True)),
-                ('audience_available', models.BooleanField(default=False)),
-                ('channel', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='discovery_metrics', to='creators.channel')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("content_type", models.CharField(max_length=24)),
+                ("view_sum", models.PositiveBigIntegerField(default=0)),
+                ("sample_count", models.PositiveIntegerField(default=0)),
+                ("generation", models.PositiveIntegerField()),
+                ("collected_at", models.DateTimeField(db_index=True)),
+                ("audience_at", models.DateTimeField(null=True)),
+                ("audience_available", models.BooleanField(default=False)),
+                (
+                    "channel",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="discovery_metrics",
+                        to="creators.channel",
+                    ),
+                ),
             ],
         ),
         migrations.CreateModel(
-            name='DiscoveryAudience',
+            name="DiscoveryAudience",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('age_group', models.CharField(max_length=16)),
-                ('gender', models.CharField(max_length=24)),
-                ('percentage', models.DecimalField(decimal_places=6, max_digits=9)),
-                ('metric', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='audience', to='creators.discoverymetric')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("age_group", models.CharField(max_length=16)),
+                ("gender", models.CharField(max_length=24)),
+                ("percentage", models.DecimalField(decimal_places=6, max_digits=9)),
+                (
+                    "metric",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="audience",
+                        to="creators.discoverymetric",
+                    ),
+                ),
             ],
         ),
         migrations.AddConstraint(
-            model_name='discoverymetric',
-            constraint=models.UniqueConstraint(fields=('channel', 'content_type'), name='discovery_metric_type'),
+            model_name="discoverymetric",
+            constraint=models.UniqueConstraint(
+                fields=("channel", "content_type"), name="discovery_metric_type"
+            ),
         ),
         migrations.AddIndex(
-            model_name='discoveryaudience',
-            index=models.Index(fields=['age_group', 'gender', 'metric'], name='discovery_audience_search'),
+            model_name="discoveryaudience",
+            index=models.Index(
+                fields=["age_group", "gender", "metric"], name="discovery_audience_search"
+            ),
         ),
         migrations.AddConstraint(
-            model_name='discoveryaudience',
-            constraint=models.UniqueConstraint(fields=('metric', 'age_group', 'gender'), name='discovery_audience_cell'),
+            model_name="discoveryaudience",
+            constraint=models.UniqueConstraint(
+                fields=("metric", "age_group", "gender"), name="discovery_audience_cell"
+            ),
         ),
         migrations.AddConstraint(
-            model_name='discoveryaudience',
-            constraint=models.CheckConstraint(condition=models.Q(('percentage__gte', 0), ('percentage__lte', 100)), name='discovery_audience_percent'),
+            model_name="discoveryaudience",
+            constraint=models.CheckConstraint(
+                condition=models.Q(("percentage__gte", 0), ("percentage__lte", 100)),
+                name="discovery_audience_percent",
+            ),
         ),
     ]

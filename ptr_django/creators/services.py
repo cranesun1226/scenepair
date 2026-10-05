@@ -149,7 +149,10 @@ def remove_channel(channel_id, user, keep_placeholder=False, protect_offers=Fals
         if protect_offers:
             from matching.models import InquiryThread, MatchOffer
 
-            if MatchOffer.objects.filter(channel=channel).exists() or InquiryThread.objects.filter(channel=channel).exists():
+            if (
+                MatchOffer.objects.filter(channel=channel).exists()
+                or InquiryThread.objects.filter(channel=channel).exists()
+            ):
                 raise ChannelHasOffers
         PendingConnection.objects.filter(user=user).delete()
         OAuthAttempt.objects.filter(user=user, consumed=False).delete()

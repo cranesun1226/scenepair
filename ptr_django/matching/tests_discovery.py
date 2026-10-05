@@ -35,6 +35,7 @@ def make_business(user, name, status="REVIEW_APPROVED"):
         consented_at=timezone.now(),
     )
     from compliance.test_factories import verified
+
     verified(business)
     return business
 

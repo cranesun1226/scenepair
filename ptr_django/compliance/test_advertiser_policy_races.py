@@ -10,9 +10,9 @@ from django.db import close_old_connections, connection, transaction
 from django.test import TransactionTestCase
 from django.utils import timezone
 
-from advertiser_research.bundles import import_bundle, read_bundle
-from advertiser_research.models import BrandSuggestion
-from advertiser_research.tests import FIRST, VIDEO_ID, bundle_bytes
+from automation.bundles import import_bundle, read_bundle
+from automation.models import BrandSuggestion
+from automation.tests import FIRST, VIDEO_ID, bundle_bytes
 from matching.candidate_import import import_rows, preview_csv
 from matching.models import AdvertisingCandidate
 
@@ -51,7 +51,10 @@ class AdvertiserApprovalRaceTests(TransactionTestCase):
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
                     with connection.cursor() as cursor:
-                        cursor.execute("SELECT wait_event_type FROM pg_stat_activity WHERE pid = %s", [backend["pid"]])
+                        cursor.execute(
+                            "SELECT wait_event_type FROM pg_stat_activity WHERE pid = %s",
+                            [backend["pid"]],
+                        )
                         waiting = cursor.fetchone()
                     if waiting and waiting[0] == "Lock":
                         break
@@ -66,11 +69,15 @@ class AdvertiserApprovalRaceTests(TransactionTestCase):
         import_bundle(self.operator, read_bundle(bundle_bytes(brands=1)))
         candidate = AdvertisingCandidate.objects.get(video_id=VIDEO_ID)
         original = BrandSuggestion.objects.get(pk=FIRST).proposed
-        update = read_bundle(bundle_bytes(description="철회 뒤 저장되면 안 되는 광고 근거", brands=1))
+        update = read_bundle(
+            bundle_bytes(description="철회 뒤 저장되면 안 되는 광고 근거", brands=1)
+        )
         self.run_waiting_write(
             lambda: import_bundle(self.operator, update),
             lambda: AdvertisingCandidate.objects.select_for_update().get(pk=candidate.pk),
-            lambda: ReleaseApproval.objects.filter(kind="YOUTUBE").update(revoked_at=timezone.now()),
+            lambda: ReleaseApproval.objects.filter(kind="YOUTUBE").update(
+                revoked_at=timezone.now()
+            ),
         )
         self.assertEqual(BrandSuggestion.objects.get(pk=FIRST).proposed, original)
 
@@ -79,8 +86,12 @@ class AdvertiserApprovalRaceTests(TransactionTestCase):
         rows = preview_csv(f"videoId\n{first}\n{second}\n".encode())
         self.run_waiting_write(
             lambda: import_rows(self.operator, rows),
-            lambda: AdvertisingCandidate.objects.create(video_id=first, url=f"https://www.youtube.com/watch?v={first}"),
-            lambda: ReleaseApproval.objects.filter(kind="YOUTUBE").update(revoked_at=timezone.now()),
+            lambda: AdvertisingCandidate.objects.create(
+                video_id=first, url=f"https://www.youtube.com/watch?v={first}"
+            ),
+            lambda: ReleaseApproval.objects.filter(kind="YOUTUBE").update(
+                revoked_at=timezone.now()
+            ),
         )
         self.assertTrue(AdvertisingCandidate.objects.filter(video_id=first).exists())
         self.assertFalse(AdvertisingCandidate.objects.filter(video_id=second).exists())
@@ -89,7 +100,9 @@ class AdvertiserApprovalRaceTests(TransactionTestCase):
         self.run_waiting_write(
             lambda: import_bundle(self.operator, read_bundle(bundle_bytes(brands=1))),
             lambda: ReleaseApproval.objects.select_for_update().get(kind="YOUTUBE"),
-            lambda: ReleaseApproval.objects.filter(kind="YOUTUBE").update(expires_at=timezone.now()),
+            lambda: ReleaseApproval.objects.filter(kind="YOUTUBE").update(
+                expires_at=timezone.now()
+            ),
         )
         self.assertFalse(AdvertisingCandidate.objects.exists())
         self.assertFalse(BrandSuggestion.objects.exists())

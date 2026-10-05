@@ -11,7 +11,9 @@ export function requestHeadersWithoutSession(headers: Headers): Headers {
   return forwarded;
 }
 
-export function sessionEndpointForSurface(surface: string): "auth/me/" | "business/auth/me/" | null {
+export function sessionEndpointForSurface(
+  surface: string,
+): "auth/me/" | "business/auth/me/" | null {
   if (surface === "influencer") return "auth/me/";
   if (surface === "advertiser") return "business/auth/me/";
   return null;
@@ -51,7 +53,8 @@ export function asCreatorSession(value: unknown): CreatorSession | null {
   if (!isRecord(value) || !isUser(value.user)) return null;
   if (typeof value.csrf_token !== "string" || !value.csrf_token) return null;
   if (!isRecord(value.contact)) return null;
-  if (typeof value.oauth_configured !== "boolean" || typeof value.kakao_configured !== "boolean") return null;
+  if (typeof value.oauth_configured !== "boolean" || typeof value.kakao_configured !== "boolean")
+    return null;
   if (typeof value.matching_onboarded !== "boolean") return null;
   if (typeof value.matching_setup !== "boolean") return null;
   if (!isAnalyticsId(value.analytics_id)) return null;
@@ -63,7 +66,12 @@ export function asBusinessSession(value: unknown): BusinessSession | null {
   if (typeof value.csrf_token !== "string" || !value.csrf_token) return null;
   if (value.business !== null && !isRecord(value.business)) return null;
   if (typeof value.oauth_configured !== "boolean") return null;
-  if (typeof value.password_auth !== "boolean" || typeof value.email_verified !== "boolean" || typeof value.needs_password_setup !== "boolean") return null;
+  if (
+    typeof value.password_auth !== "boolean" ||
+    typeof value.email_verified !== "boolean" ||
+    typeof value.needs_password_setup !== "boolean"
+  )
+    return null;
   if (!isRecord(value.contact)) return null;
   if (!isAnalyticsId(value.analytics_id)) return null;
   return value as unknown as BusinessSession;
@@ -84,7 +92,10 @@ export type ParsedSetCookie = {
 
 /** Django가 내려준 Set-Cookie 한 줄을 Next 응답 쿠키로 옮기기 위해 파싱한다. */
 export function parseSetCookie(header: string): ParsedSetCookie | null {
-  const parts = header.split(";").map(part => part.trim()).filter(Boolean);
+  const parts = header
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
   const first = parts.shift();
   if (!first) return null;
   const separator = first.indexOf("=");
@@ -98,7 +109,8 @@ export function parseSetCookie(header: string): ParsedSetCookie | null {
     const key = rawKey.trim().toLowerCase();
     const option = rest.join("=").trim();
     if (key === "path" && option) options.path = option;
-    else if (key === "max-age" && option && Number.isFinite(Number(option))) options.maxAge = Number(option);
+    else if (key === "max-age" && option && Number.isFinite(Number(option)))
+      options.maxAge = Number(option);
     else if (key === "expires" && option) {
       const expires = new Date(option);
       if (!Number.isNaN(expires.getTime())) options.expires = expires;

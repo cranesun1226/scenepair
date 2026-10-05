@@ -13,7 +13,11 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test:unit": "node --experimental-strip-types --test tests/*.test.mjs",
     "test:e2e": "playwright test",
-    "generate:brand": "node scripts/generate-brand-assets.mjs"
+    "generate:brand": "node scripts/generate-brand-assets.mjs",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@sentry/nextjs": "^10.75.0",
@@ -29,7 +33,11 @@
     "@types/node": "^26",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.3.5",
+    "eslint-config-prettier": "^10.1.8",
+    "prettier": "^3.9.9",
     "sharp": "0.35.4",
-    "typescript": "^7"
+    "typescript": "~6.0.3"
   }
 }

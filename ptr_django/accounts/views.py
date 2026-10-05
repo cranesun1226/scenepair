@@ -172,6 +172,7 @@ def start(request):
     if request.POST.get("legal_acceptances"):
         from compliance.content import REQUIRED
         from compliance.services import validate_acceptances
+
         try:
             consent = validate_acceptances(json.loads(request.POST["legal_acceptances"]), REQUIRED)
         except (ValueError, ValidationError):
@@ -296,9 +297,7 @@ def callback(request):
             preference.save()
             # 카카오가 이메일을 주지 않은 로그인은 기존 광고주 연락 이메일을 유지한다.
             if identity["email"]:
-                BusinessAccount.objects.filter(user=user).update(
-                    login_email=preference.email
-                )
+                BusinessAccount.objects.filter(user=user).update(login_email=preference.email)
         login(request, user)
         request.session.pop("kakao_browser", None)
         request.session.pop("kakao_legal", None)
@@ -311,6 +310,7 @@ def callback(request):
             distinct_id=distinct_id,
         )
         from .signup import member_destination
+
         return stamped(side, "set", member_destination(user, target))
     except IntegrityError:
         return bounce(side, "CONNECTION_CONFLICT")
@@ -345,16 +345,12 @@ def email_notifications(request):
         business = BusinessAccount.objects.filter(user=request.user).first()
         if not business or not business.verified:
             return JsonResponse({"error": "VERIFICATION_REQUIRED"}, status=403)
-    preference, _ = ContactPreference.objects.select_for_update().get_or_create(
-        user=request.user
-    )
+    preference, _ = ContactPreference.objects.select_for_update().get_or_create(user=request.user)
     enabled = body(request).get("enabled") is True
     if enabled:
         if not (preference.email and preference.email_verified):
             if side == "business":
-                raise ValidationError(
-                    "확인된 로그인 이메일이 없어 이메일 알림을 켤 수 없습니다."
-                )
+                raise ValidationError("확인된 로그인 이메일이 없어 이메일 알림을 켤 수 없습니다.")
             raise ValidationError(
                 "카카오 계정에 확인된 이메일이 없어 이메일 알림을 켤 수 없습니다."
             )

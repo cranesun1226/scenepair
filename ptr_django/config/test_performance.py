@@ -30,7 +30,11 @@ class PerformancePrivacyTests(SimpleTestCase):
                         "data": {"sql": "private"},
                         "timestamp": 2,
                     },
-                    {"op": "resource.img", "description": "https://example.test/private-channel-image", "data": {"channel": "private"}},
+                    {
+                        "op": "resource.img",
+                        "description": "https://example.test/private-channel-image",
+                        "data": {"channel": "private"},
+                    },
                 ],
                 "measurements": {"api.duration": {"value": 12, "unit": "millisecond"}},
                 "breadcrumbs": {"values": [{"category": "query", "message": "SELECT private"}]},

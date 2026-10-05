@@ -10,55 +10,170 @@ def backfill_operator_mode(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0008_campaignmessage_campaignreadcursor_scheduleplan'),
+        ("matching", "0008_campaignmessage_campaignreadcursor_scheduleplan"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='campaign',
-            name='mode',
-            field=models.CharField(choices=[('DIRECT', '직접 거래'), ('OPERATOR', '운영 중재')], default='DIRECT', max_length=16, verbose_name='운영 방식'),
+            model_name="campaign",
+            name="mode",
+            field=models.CharField(
+                choices=[("DIRECT", "직접 거래"), ("OPERATOR", "운영 중재")],
+                default="DIRECT",
+                max_length=16,
+                verbose_name="운영 방식",
+            ),
         ),
         migrations.AddField(
-            model_name='campaign',
-            name='published_at',
-            field=models.DateTimeField(blank=True, null=True, verbose_name='크리에이터 공개 시각'),
+            model_name="campaign",
+            name="published_at",
+            field=models.DateTimeField(blank=True, null=True, verbose_name="크리에이터 공개 시각"),
         ),
         migrations.RunPython(backfill_operator_mode, migrations.RunPython.noop),
         migrations.CreateModel(
-            name='Block',
+            name="Block",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('blocked_user', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='blocked_by', to=settings.AUTH_USER_MODEL)),
-                ('user', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='blocks', to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "blocked_user",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="blocked_by",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "user",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="blocks",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '직접 거래 차단',
-                'verbose_name_plural': '직접 거래 차단',
-                'constraints': [models.UniqueConstraint(fields=('user', 'blocked_user'), name='one_block_per_user'), models.CheckConstraint(condition=models.Q(('user', models.F('blocked_user')), _negated=True), name='block_not_self')],
+                "verbose_name": "직접 거래 차단",
+                "verbose_name_plural": "직접 거래 차단",
+                "constraints": [
+                    models.UniqueConstraint(
+                        fields=("user", "blocked_user"), name="one_block_per_user"
+                    ),
+                    models.CheckConstraint(
+                        condition=models.Q(("user", models.F("blocked_user")), _negated=True),
+                        name="block_not_self",
+                    ),
+                ],
             },
         ),
         migrations.CreateModel(
-            name='Report',
+            name="Report",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('reason', models.CharField(choices=[('SPAM', '스팸·도배'), ('OFF_PLATFORM', '외부 유도'), ('ABUSE', '폭언·협박'), ('INAPPROPRIATE', '부적절한 제안'), ('OTHER', '기타')], max_length=16, verbose_name='신고 사유')),
-                ('detail', models.TextField(blank=True, verbose_name='신고 내용')),
-                ('status', models.CharField(choices=[('PENDING', '검토 대기'), ('REVIEWED', '검토 완료'), ('ACTIONED', '조치 완료'), ('DISMISSED', '기각')], default='PENDING', max_length=16, verbose_name='처리 상태')),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('campaign', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='reports', to='matching.campaign')),
-                ('offer', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='reports', to='matching.matchoffer')),
-                ('reported_user', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='received_reports', to=settings.AUTH_USER_MODEL)),
-                ('reporter', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='filed_reports', to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                (
+                    "reason",
+                    models.CharField(
+                        choices=[
+                            ("SPAM", "스팸·도배"),
+                            ("OFF_PLATFORM", "외부 유도"),
+                            ("ABUSE", "폭언·협박"),
+                            ("INAPPROPRIATE", "부적절한 제안"),
+                            ("OTHER", "기타"),
+                        ],
+                        max_length=16,
+                        verbose_name="신고 사유",
+                    ),
+                ),
+                ("detail", models.TextField(blank=True, verbose_name="신고 내용")),
+                (
+                    "status",
+                    models.CharField(
+                        choices=[
+                            ("PENDING", "검토 대기"),
+                            ("REVIEWED", "검토 완료"),
+                            ("ACTIONED", "조치 완료"),
+                            ("DISMISSED", "기각"),
+                        ],
+                        default="PENDING",
+                        max_length=16,
+                        verbose_name="처리 상태",
+                    ),
+                ),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "campaign",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="reports",
+                        to="matching.campaign",
+                    ),
+                ),
+                (
+                    "offer",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="reports",
+                        to="matching.matchoffer",
+                    ),
+                ),
+                (
+                    "reported_user",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="received_reports",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "reporter",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="filed_reports",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '직접 거래 신고',
-                'verbose_name_plural': '직접 거래 신고',
-                'constraints': [models.CheckConstraint(condition=models.Q(('offer__isnull', False), ('campaign__isnull', False), _connector='OR'), name='report_needs_context'), models.UniqueConstraint(condition=models.Q(('offer__isnull', False)), fields=('reporter', 'offer'), name='one_report_per_offer'), models.UniqueConstraint(condition=models.Q(('campaign__isnull', False)), fields=('reporter', 'campaign'), name='one_report_per_campaign'), models.CheckConstraint(condition=models.Q(('reporter', models.F('reported_user')), _negated=True), name='report_not_self')],
+                "verbose_name": "직접 거래 신고",
+                "verbose_name_plural": "직접 거래 신고",
+                "constraints": [
+                    models.CheckConstraint(
+                        condition=models.Q(
+                            ("offer__isnull", False), ("campaign__isnull", False), _connector="OR"
+                        ),
+                        name="report_needs_context",
+                    ),
+                    models.UniqueConstraint(
+                        condition=models.Q(("offer__isnull", False)),
+                        fields=("reporter", "offer"),
+                        name="one_report_per_offer",
+                    ),
+                    models.UniqueConstraint(
+                        condition=models.Q(("campaign__isnull", False)),
+                        fields=("reporter", "campaign"),
+                        name="one_report_per_campaign",
+                    ),
+                    models.CheckConstraint(
+                        condition=models.Q(("reporter", models.F("reported_user")), _negated=True),
+                        name="report_not_self",
+                    ),
+                ],
             },
         ),
     ]

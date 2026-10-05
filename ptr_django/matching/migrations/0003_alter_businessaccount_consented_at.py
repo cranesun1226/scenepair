@@ -4,15 +4,14 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0002_delete_businessoauthattempt_and_more'),
+        ("matching", "0002_delete_businessoauthattempt_and_more"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='businessaccount',
-            name='consented_at',
+            model_name="businessaccount",
+            name="consented_at",
             field=models.DateTimeField(blank=True, null=True),
         ),
     ]

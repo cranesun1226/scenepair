@@ -18,7 +18,9 @@ class LegalAcceptance(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
-        indexes = [models.Index(fields=["user", "document", "-created_at"], name="legal_acceptance_latest")]
+        indexes = [
+            models.Index(fields=["user", "document", "-created_at"], name="legal_acceptance_latest")
+        ]
         default_permissions = ("view",)
         verbose_name = "법률 문서 동의"
         verbose_name_plural = "법률 문서 동의"
@@ -27,13 +29,21 @@ class LegalAcceptance(models.Model):
 class BusinessVerification(models.Model):
     """기존 운영 승인과 분리한 사업자·대표자 확인. 기존 승인에서 자동 생성하지 않는다."""
 
-    business = models.OneToOneField("matching.BusinessAccount", on_delete=models.CASCADE, related_name="legal_verification")
+    business = models.OneToOneField(
+        "matching.BusinessAccount", on_delete=models.CASCADE, related_name="legal_verification"
+    )
     registration_number = models.CharField("사업자등록번호", max_length=10)
     registered_representative = models.CharField("등록상 대표자", max_length=80)
     verified_name = models.CharField("검증한 상호", max_length=120, blank=True)
     identity_hash = models.CharField(max_length=64, blank=True, editable=False)
     evidence = models.CharField("검증 근거와 대표자 권한 확인", max_length=500, blank=True)
-    verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="business_legal_reviews")
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="business_legal_reviews",
+    )
     verified_at = models.DateTimeField("검증 시각", null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -43,8 +53,12 @@ class BusinessVerification(models.Model):
 
 
 class SharingGrant(models.Model):
-    channel = models.ForeignKey("creators.Channel", on_delete=models.CASCADE, related_name="sharing_grants")
-    recipient = models.ForeignKey("matching.BusinessAccount", null=True, blank=True, on_delete=models.CASCADE)
+    channel = models.ForeignKey(
+        "creators.Channel", on_delete=models.CASCADE, related_name="sharing_grants"
+    )
+    recipient = models.ForeignKey(
+        "matching.BusinessAccount", null=True, blank=True, on_delete=models.CASCADE
+    )
     # recipient=NULL은 모든 검증 광고주라는 명시적인 수신 대상 선택이다.
     all_verified_businesses = models.BooleanField(default=False)
     scopes = models.JSONField(default=list)
@@ -62,8 +76,12 @@ class SharingGrant(models.Model):
 
 class SupplyPurchase(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    quote = models.ForeignKey("billing.UnlockQuote", on_delete=models.PROTECT, related_name="supplies")
-    order = models.ForeignKey("billing.PaymentOrder", on_delete=models.PROTECT, related_name="supplies")
+    quote = models.ForeignKey(
+        "billing.UnlockQuote", on_delete=models.PROTECT, related_name="supplies"
+    )
+    order = models.ForeignKey(
+        "billing.PaymentOrder", on_delete=models.PROTECT, related_name="supplies"
+    )
     entry = models.ForeignKey("billing.CreditEntry", on_delete=models.PROTECT)
     channel_id = models.UUIDField()
     starts_at = models.DateTimeField()
@@ -74,7 +92,9 @@ class SupplyPurchase(models.Model):
     terms_hash = models.CharField(max_length=64)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["quote", "channel_id"], name="supply_channel_once")]
+        constraints = [
+            models.UniqueConstraint(fields=["quote", "channel_id"], name="supply_channel_once")
+        ]
         default_permissions = ("view",)
         verbose_name = "채널 이용권 공급 증빙"
         verbose_name_plural = verbose_name
@@ -107,7 +127,9 @@ class FinancialIdentity(models.Model):
 
 class SettlementRecord(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    order = models.ForeignKey("billing.PaymentOrder", on_delete=models.PROTECT, related_name="settlements")
+    order = models.ForeignKey(
+        "billing.PaymentOrder", on_delete=models.PROTECT, related_name="settlements"
+    )
     provider_reference = models.CharField("PG 정산 증빙 참조", unique=True, max_length=120)
     fee = models.PositiveIntegerField("PG 수수료")
     net_amount = models.IntegerField("PG 정산 금액")
@@ -139,7 +161,9 @@ class LegalDocumentRevision(models.Model):
 
     class Meta:
         default_permissions = ("view",)
-        constraints = [models.UniqueConstraint(fields=["document", "version"], name="legal_revision_version")]
+        constraints = [
+            models.UniqueConstraint(fields=["document", "version"], name="legal_revision_version")
+        ]
         verbose_name = "공개 법률 문서 버전"
         verbose_name_plural = verbose_name
 
@@ -156,7 +180,9 @@ class SupportCase(models.Model):
         RESOLVED = "RESOLVED", "처리 완료"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
     kind = models.CharField("유형", max_length=16, choices=Kind, default=Kind.BILLING)
     status = models.CharField("상태", max_length=16, choices=Status, default=Status.OPEN)
     reason = models.TextField("접수 내용", max_length=3000)
@@ -177,7 +203,12 @@ class SupportCase(models.Model):
 class ReportRetention(models.Model):
     """기존 직접 거래 신고의 처리 완료일과 3년 보존을 별도로 관리한다."""
 
-    report = models.OneToOneField("matching.Report", on_delete=models.CASCADE, primary_key=True, related_name="legal_retention")
+    report = models.OneToOneField(
+        "matching.Report",
+        on_delete=models.CASCADE,
+        primary_key=True,
+        related_name="legal_retention",
+    )
     resolved_at = models.DateTimeField(null=True, blank=True)
     retain_until = models.DateTimeField(null=True, blank=True, db_index=True)
 
@@ -205,7 +236,9 @@ class ReleaseApproval(models.Model):
         NOT_SATISFIED = "NOT_SATISFIED", "요건 미충족"
 
     kind = models.CharField(primary_key=True, max_length=16, choices=Kind)
-    decision = models.CharField("확인 결과", max_length=16, choices=Decision, default=Decision.PENDING)
+    decision = models.CharField(
+        "확인 결과", max_length=16, choices=Decision, default=Decision.PENDING
+    )
     policy_hash = models.CharField("적용 문서 지문", max_length=64)
     evidence_reference = models.CharField("비공개 근거 참조", max_length=300)
     scope = models.TextField("확인한 적용 범위", max_length=2000)

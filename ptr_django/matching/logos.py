@@ -10,9 +10,10 @@ from django.http import HttpResponse, JsonResponse
 from django.utils.http import quote_etag
 from django.views.decorators.http import require_GET, require_POST
 
+from .api import surface_api
 from .models import BusinessAccount, BusinessLogo, CompanyDirectoryLogo
 from .services import log
-from .views import require_console_access, surface_api
+from .views import require_console_access
 
 
 def logo_url(business, side="creator"):
@@ -47,7 +48,9 @@ def normalize_logo(upload):
                         "가로·세로 4096px 이하의 정적 PNG·JPEG·WebP 이미지를 선택해 주세요."
                     )
                 declared = getattr(upload, "content_type", None)
-                expected = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}[source.format]
+                expected = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}[
+                    source.format
+                ]
                 if declared and declared != expected:
                     raise ValidationError("파일 형식과 이미지 내용이 일치하지 않습니다.")
                 source.load()
@@ -77,11 +80,13 @@ def normalize_logo(upload):
 def save_logo(request):
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
     from .logo_integrity import owner_upload, registration_payload
+
     content = owner_upload(request, registration_payload(request))
     logo, _ = BusinessLogo.objects.update_or_create(
         business=business, defaults={"content": content, "version": uuid.uuid4()}
     )
     from .logo_integrity import record_owner_declaration
+
     record_owner_declaration(request.user, logo)
     from .directory_services import ensure_business_advertiser
 
@@ -102,6 +107,7 @@ def save_logo(request):
 @transaction.atomic
 def delete_logo(request):
     from .logo_integrity import LOGO_REQUIRED
+
     raise ValidationError(LOGO_REQUIRED)
 
 
@@ -109,7 +115,9 @@ def image_view(side):
     @surface_api(side, cache_control="private, no-cache")
     @require_GET
     def view(request, logo_id):
-        logos = BusinessLogo.objects.select_related("business").filter(business__user__is_active=True)
+        logos = BusinessLogo.objects.select_related("business").filter(
+            business__user__is_active=True
+        )
         if side == "business":
             logos = logos.filter(business__user=request.user)
         else:

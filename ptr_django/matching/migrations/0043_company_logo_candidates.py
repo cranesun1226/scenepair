@@ -9,65 +9,183 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0041_unlinked_pitch_alerts'),
+        ("matching", "0041_unlinked_pitch_alerts"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='CompanyLogoCandidate',
+            name="CompanyLogoCandidate",
             fields=[
-                ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ('content', models.BinaryField(blank=True, null=True, verbose_name='정규화된 후보 이미지')),
-                ('source_url', models.URLField(max_length=1000, verbose_name='원본 이미지 URL')),
-                ('source_page_url', models.URLField(max_length=1000, verbose_name='공식 출처 페이지')),
-                ('usage_conditions', models.TextField(blank=True, max_length=2000, verbose_name='확인한 사용 조건·제한')),
-                ('rights_status', models.CharField(choices=[('UNKNOWN', '사용 조건 미확인'), ('RESTRICTED', '승낙·권리 검토 대기'), ('REVIEWED', '사용 범위 검토 기록 있음')], default='UNKNOWN', max_length=16, verbose_name='사용 범위 검토 상태')),
-                ('rights_basis', models.TextField(blank=True, max_length=2000, verbose_name='사용 범위 판단 근거·승낙 참조')),
-                ('status', models.CharField(choices=[('PENDING', '검토 대기'), ('APPROVED', '적용 승인 · 미적용'), ('APPLIED', '적용 기록'), ('REJECTED', '제외')], default='PENDING', editable=False, max_length=16, verbose_name='후보 상태')),
-                ('reviewed_at', models.DateTimeField(blank=True, null=True)),
-                ('applied_at', models.DateTimeField(blank=True, null=True)),
-                ('applied_version', models.UUIDField(blank=True, editable=False, null=True)),
-                ('created_at', models.DateTimeField(default=django.utils.timezone.now)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('created_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='logo_candidates_created', to=settings.AUTH_USER_MODEL)),
-                ('entry', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='logo_candidates', to='matching.companydirectoryentry', verbose_name='기업')),
-                ('reviewed_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='logo_candidates_reviewed', to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.UUIDField(
+                        default=uuid.uuid4, editable=False, primary_key=True, serialize=False
+                    ),
+                ),
+                (
+                    "content",
+                    models.BinaryField(blank=True, null=True, verbose_name="정규화된 후보 이미지"),
+                ),
+                ("source_url", models.URLField(max_length=1000, verbose_name="원본 이미지 URL")),
+                (
+                    "source_page_url",
+                    models.URLField(max_length=1000, verbose_name="공식 출처 페이지"),
+                ),
+                (
+                    "usage_conditions",
+                    models.TextField(
+                        blank=True, max_length=2000, verbose_name="확인한 사용 조건·제한"
+                    ),
+                ),
+                (
+                    "rights_status",
+                    models.CharField(
+                        choices=[
+                            ("UNKNOWN", "사용 조건 미확인"),
+                            ("RESTRICTED", "승낙·권리 검토 대기"),
+                            ("REVIEWED", "사용 범위 검토 기록 있음"),
+                        ],
+                        default="UNKNOWN",
+                        max_length=16,
+                        verbose_name="사용 범위 검토 상태",
+                    ),
+                ),
+                (
+                    "rights_basis",
+                    models.TextField(
+                        blank=True, max_length=2000, verbose_name="사용 범위 판단 근거·승낙 참조"
+                    ),
+                ),
+                (
+                    "status",
+                    models.CharField(
+                        choices=[
+                            ("PENDING", "검토 대기"),
+                            ("APPROVED", "적용 승인 · 미적용"),
+                            ("APPLIED", "적용 기록"),
+                            ("REJECTED", "제외"),
+                        ],
+                        default="PENDING",
+                        editable=False,
+                        max_length=16,
+                        verbose_name="후보 상태",
+                    ),
+                ),
+                ("reviewed_at", models.DateTimeField(blank=True, null=True)),
+                ("applied_at", models.DateTimeField(blank=True, null=True)),
+                ("applied_version", models.UUIDField(blank=True, editable=False, null=True)),
+                ("created_at", models.DateTimeField(default=django.utils.timezone.now)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                (
+                    "created_by",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="logo_candidates_created",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "entry",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="logo_candidates",
+                        to="matching.companydirectoryentry",
+                        verbose_name="기업",
+                    ),
+                ),
+                (
+                    "reviewed_by",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="logo_candidates_reviewed",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '기업 로고 후보',
-                'verbose_name_plural': '기업 로고 후보',
-                'ordering': ['-created_at', 'id'],
-                'default_permissions': ('add', 'change', 'view'),
+                "verbose_name": "기업 로고 후보",
+                "verbose_name_plural": "기업 로고 후보",
+                "ordering": ["-created_at", "id"],
+                "default_permissions": ("add", "change", "view"),
             },
         ),
         migrations.AddField(
-            model_name='companylogocandidate',
-            name='approved_review',
-            field=models.UUIDField(blank=True, editable=False, null=True, verbose_name='현재 승인 검수 기록'),
+            model_name="companylogocandidate",
+            name="approved_review",
+            field=models.UUIDField(
+                blank=True, editable=False, null=True, verbose_name="현재 승인 검수 기록"
+            ),
         ),
         migrations.CreateModel(
-            name='CompanyLogoReview',
+            name="CompanyLogoReview",
             fields=[
-                ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ('content', models.BinaryField(verbose_name='승인 당시 정규화 이미지')),
-                ('content_sha256', models.CharField(max_length=64, verbose_name='이미지 SHA256')),
-                ('source_url', models.URLField(max_length=1000, verbose_name='승인 당시 원본 이미지 URL')),
-                ('source_page_url', models.URLField(max_length=1000, verbose_name='승인 당시 공식 출처 페이지')),
-                ('usage_conditions', models.TextField(blank=True, max_length=2000, verbose_name='승인 당시 사용 조건·제한')),
-                ('rights_status', models.CharField(choices=[('UNKNOWN', '사용 조건 미확인'), ('RESTRICTED', '승낙·권리 검토 대기'), ('REVIEWED', '사용 범위 검토 기록 있음')], max_length=16, verbose_name='승인 당시 사용 범위 상태')),
-                ('rights_basis', models.TextField(max_length=2000, verbose_name='승인 당시 사용 범위 판단 근거')),
-                ('reviewed_at', models.DateTimeField(default=django.utils.timezone.now)),
-                ('candidate', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='reviews', to='matching.companylogocandidate')),
-                ('reviewed_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='logo_review_records', to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.UUIDField(
+                        default=uuid.uuid4, editable=False, primary_key=True, serialize=False
+                    ),
+                ),
+                ("content", models.BinaryField(verbose_name="승인 당시 정규화 이미지")),
+                ("content_sha256", models.CharField(max_length=64, verbose_name="이미지 SHA256")),
+                (
+                    "source_url",
+                    models.URLField(max_length=1000, verbose_name="승인 당시 원본 이미지 URL"),
+                ),
+                (
+                    "source_page_url",
+                    models.URLField(max_length=1000, verbose_name="승인 당시 공식 출처 페이지"),
+                ),
+                (
+                    "usage_conditions",
+                    models.TextField(
+                        blank=True, max_length=2000, verbose_name="승인 당시 사용 조건·제한"
+                    ),
+                ),
+                (
+                    "rights_status",
+                    models.CharField(
+                        choices=[
+                            ("UNKNOWN", "사용 조건 미확인"),
+                            ("RESTRICTED", "승낙·권리 검토 대기"),
+                            ("REVIEWED", "사용 범위 검토 기록 있음"),
+                        ],
+                        max_length=16,
+                        verbose_name="승인 당시 사용 범위 상태",
+                    ),
+                ),
+                (
+                    "rights_basis",
+                    models.TextField(max_length=2000, verbose_name="승인 당시 사용 범위 판단 근거"),
+                ),
+                ("reviewed_at", models.DateTimeField(default=django.utils.timezone.now)),
+                (
+                    "candidate",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="reviews",
+                        to="matching.companylogocandidate",
+                    ),
+                ),
+                (
+                    "reviewed_by",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="logo_review_records",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '로고 후보 검수 기록',
-                'verbose_name_plural': '로고 후보 검수 기록',
-                'ordering': ['-reviewed_at', 'id'],
-                'default_permissions': ('view',),
+                "verbose_name": "로고 후보 검수 기록",
+                "verbose_name_plural": "로고 후보 검수 기록",
+                "ordering": ["-reviewed_at", "id"],
+                "default_permissions": ("view",),
             },
         ),
     ]

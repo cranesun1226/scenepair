@@ -279,8 +279,16 @@ class Migration(migrations.Migration):
             ),
         ),
         migrations.AlterField(
-            model_name="outreachrecord", name="offer",
-            field=models.ForeignKey(null=True, blank=True, on_delete=django.db.models.deletion.PROTECT, related_name="outreach_records", to="matching.matchoffer", verbose_name="관련 제안"),
+            model_name="outreachrecord",
+            name="offer",
+            field=models.ForeignKey(
+                null=True,
+                blank=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="outreach_records",
+                to="matching.matchoffer",
+                verbose_name="관련 제안",
+            ),
         ),
         migrations.RunPython(backfill_advertisers),
         migrations.SeparateDatabaseAndState(

@@ -75,19 +75,6 @@ def channel_stats(channel):
     }
 
 
-def fee_overlap_q(min_field, max_field, fee_min, fee_max, open_max=True):
-    """보수·예산 범위와 탐색 창이 겹치는 조건. 상한 미설정은 무한대로 본다."""
-    query = Q()
-    if fee_max is not None:
-        query &= Q(**{f"{min_field}__lte": fee_max})
-    if fee_min is not None:
-        overlap = Q(**{f"{max_field}__gte": fee_min})
-        if open_max:
-            overlap |= Q(**{f"{max_field}__isnull": True})
-        query &= overlap
-    return query
-
-
 def price_contains_q(field, fee_min, fee_max):
     """단일 확정가가 탐색 창 안에 들어오는 조건."""
     query = Q()

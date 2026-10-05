@@ -9,8 +9,15 @@ export function PerformanceMetrics() {
   useEffect(() => {
     if (observing) return;
     observing = true;
-    const record = (metric: { name: string; value: number }) => capture("web_vital", { metric: metric.name, value: Math.round(metric.value * 1000) / 1000, device: window.matchMedia("(max-width: 767px)").matches ? "mobile" : "desktop" });
-    onCLS(record); onINP(record); onLCP(record);
+    const record = (metric: { name: string; value: number }) =>
+      capture("web_vital", {
+        metric: metric.name,
+        value: Math.round(metric.value * 1000) / 1000,
+        device: window.matchMedia("(max-width: 767px)").matches ? "mobile" : "desktop",
+      });
+    onCLS(record);
+    onINP(record);
+    onLCP(record);
   }, []);
   return null;
 }

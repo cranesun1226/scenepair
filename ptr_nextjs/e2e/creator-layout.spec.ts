@@ -10,7 +10,7 @@ type PageGeometry = {
 };
 
 async function geometry(page: Page, selector: string): Promise<PageGeometry> {
-  return page.evaluate(targetSelector => {
+  return page.evaluate((targetSelector) => {
     const frame = document.querySelector<HTMLElement>(".console-content")!.getBoundingClientRect();
     const target = document.querySelector<HTMLElement>(targetSelector)!.getBoundingClientRect();
     return {
@@ -49,8 +49,12 @@ test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화�
     const settings = await geometry(page, ".settings-groups > .section-header");
 
     await page.goto(`${creatorUrl}/?tab=workspace`);
-    if (await page.locator(".chat-overview-mobile-stages").isVisible()) await page.getByRole("tab", { name: /^진행 전/ }).click();
-    await page.locator(".chat-overview-card-main:visible").filter({ hasText: "QA 조건 협의 · 양측 승인" }).click();
+    if (await page.locator(".chat-overview-mobile-stages").isVisible())
+      await page.getByRole("tab", { name: /^진행 전/ }).click();
+    await page
+      .locator(".chat-overview-card-main:visible")
+      .filter({ hasText: "QA 조건 협의 · 양측 승인" })
+      .click();
     await expect(page.locator(".chat-main-header")).toBeVisible();
     await expect(page.locator(".room-composer")).toBeVisible();
     const room = await geometry(page, ".chat-main-header");
@@ -65,12 +69,20 @@ test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화�
     }
 
     const roomLayout = await page.evaluate(() => {
-      const messages = document.querySelector<HTMLElement>(".room-messages")!.getBoundingClientRect();
-      const composer = document.querySelector<HTMLElement>(".room-composer")!.getBoundingClientRect();
-      const dock = document.querySelector<HTMLElement>(".chat-composer-dock")!.getBoundingClientRect();
+      const messages = document
+        .querySelector<HTMLElement>(".room-messages")!
+        .getBoundingClientRect();
+      const composer = document
+        .querySelector<HTMLElement>(".room-composer")!
+        .getBoundingClientRect();
+      const dock = document
+        .querySelector<HTMLElement>(".chat-composer-dock")!
+        .getBoundingClientRect();
       return {
         composerWidth: composer.width,
-        centerGap: Math.abs((composer.left + composer.right) / 2 - (messages.left + messages.right) / 2),
+        centerGap: Math.abs(
+          (composer.left + composer.right) / 2 - (messages.left + messages.right) / 2,
+        ),
         bottomGap: window.innerHeight - dock.bottom,
       };
     });
@@ -84,6 +96,8 @@ test("광고주 채팅도 공통 프레임과 협업 현황 제목을 사용한�
   await businessLogin(page);
   await expect(page.locator('.console[data-console-role="business"]')).toBeVisible();
   await expect(page.locator(".chat-overview > .section-header")).toContainText("협업 현황");
-  const frame = await page.locator(".console-content").evaluate(element => element.getBoundingClientRect());
+  const frame = await page
+    .locator(".console-content")
+    .evaluate((element) => element.getBoundingClientRect());
   expect(frame.width).toBeLessThanOrEqual(1120);
 });

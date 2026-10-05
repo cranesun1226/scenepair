@@ -257,7 +257,7 @@ class InquiryTests(TestCase):
                 "payload": '{"logo_authority_confirmed": true}',
                 "file": SimpleUploadedFile(
                     "company.jpg", source.getvalue(), content_type="image/jpeg"
-                )
+                ),
             },
         )
         self.assertEqual(response.status_code, 200, response.content)
@@ -272,13 +272,20 @@ class InquiryTests(TestCase):
         self.assertEqual(Client(HTTP_HOST="localhost:3100").get(url).status_code, 401)
         for content in [b'<svg onload="alert(1)"/>', b"not an image", b"x" * (2 * 1024 * 1024 + 1)]:
             result = self.business.post(
-                "/api/business/profile/logo/", {"file": SimpleUploadedFile("fake.png", content, content_type="image/png"), "payload": '{"logo_authority_confirmed": true}'}
+                "/api/business/profile/logo/",
+                {
+                    "file": SimpleUploadedFile("fake.png", content, content_type="image/png"),
+                    "payload": '{"logo_authority_confirmed": true}',
+                },
             )
             self.assertEqual(result.status_code, 400)
         old_version = logo.version
         self.business.post(
             "/api/business/profile/logo/",
-            {"file": SimpleUploadedFile("new.jpg", source.getvalue(), content_type="image/jpeg"), "payload": '{"logo_authority_confirmed": true}'},
+            {
+                "file": SimpleUploadedFile("new.jpg", source.getvalue(), content_type="image/jpeg"),
+                "payload": '{"logo_authority_confirmed": true}',
+            },
         )
         logo.refresh_from_db()
         self.assertNotEqual(logo.version, old_version)

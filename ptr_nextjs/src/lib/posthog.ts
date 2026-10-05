@@ -10,7 +10,9 @@ const QUERY_RE = /\?[^#\s]*/;
 const FRAGMENT_TOKEN_RE = /#[^#\s]*=[^#\s]*/;
 
 export function stripPostHogQuery(value: string): string {
-  return value.replace(QUERY_RE, `?${POSTHOG_REDACTED}`).replace(FRAGMENT_TOKEN_RE, `#${POSTHOG_REDACTED}`);
+  return value
+    .replace(QUERY_RE, `?${POSTHOG_REDACTED}`)
+    .replace(FRAGMENT_TOKEN_RE, `#${POSTHOG_REDACTED}`);
 }
 
 function sanitizeUrlProperty(value: unknown): unknown {
@@ -26,28 +28,78 @@ export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult
   if (!event.properties) event.properties = {};
   const properties = event.properties as Record<string, unknown>;
   if (["web_vital", "console_panel_ready", "console_panel_painted"].includes(event.event)) {
-    const safe: Record<string, unknown> = { distinct_id: "porturun.performance", $process_person_profile: false };
-    const classifications: Record<string, readonly string[]> = {
-      metric: ["LCP", "INP", "CLS"], surface: ["advertiser", "influencer"],
-      panel: ["workspace", "company", "creators", "market", "discovery", "channel", "overview", "audience", "videos", "profile", "manage", "settings", "credits"],
-      phase: ["initial", "navigation"], device: ["mobile", "desktop"],
+    const safe: Record<string, unknown> = {
+      distinct_id: "porturun.performance",
+      $process_person_profile: false,
     };
-    for (const [key, allowed] of Object.entries(classifications)) if (typeof properties[key] === "string" && allowed.includes(properties[key] as string)) safe[key] = properties[key];
-    for (const key of ["value", "duration_ms"]) if (typeof properties[key] === "number" && Number.isFinite(properties[key])) safe[key] = properties[key];
+    const classifications: Record<string, readonly string[]> = {
+      metric: ["LCP", "INP", "CLS"],
+      surface: ["advertiser", "influencer"],
+      panel: [
+        "workspace",
+        "company",
+        "creators",
+        "market",
+        "discovery",
+        "channel",
+        "overview",
+        "audience",
+        "videos",
+        "profile",
+        "manage",
+        "settings",
+        "credits",
+      ],
+      phase: ["initial", "navigation"],
+      device: ["mobile", "desktop"],
+    };
+    for (const [key, allowed] of Object.entries(classifications))
+      if (typeof properties[key] === "string" && allowed.includes(properties[key] as string))
+        safe[key] = properties[key];
+    for (const key of ["value", "duration_ms"])
+      if (typeof properties[key] === "number" && Number.isFinite(properties[key]))
+        safe[key] = properties[key];
     event.properties = safe;
     return event;
   }
   const safe: Record<string, unknown> = {};
-  for (const key of ["$current_url", "$referrer"]) if (typeof properties[key] === "string") safe[key] = sanitizeUrlProperty(properties[key]);
+  for (const key of ["$current_url", "$referrer"])
+    if (typeof properties[key] === "string") safe[key] = sanitizeUrlProperty(properties[key]);
   for (const key of ["distinct_id", "$anon_distinct_id"]) {
     const value = properties[key];
-    if (typeof value === "string" && /^(u-[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(value)) safe[key] = value;
+    if (
+      typeof value === "string" &&
+      /^(u-[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(value)
+    )
+      safe[key] = value;
   }
-  for (const key of ["$browser", "$browser_version", "$os", "$os_version", "$device_type", "$lib", "$lib_version", "section", "entry", "source", "scope", "target_type", "action"]) {
+  for (const key of [
+    "$browser",
+    "$browser_version",
+    "$os",
+    "$os_version",
+    "$device_type",
+    "$lib",
+    "$lib_version",
+    "section",
+    "entry",
+    "source",
+    "scope",
+    "target_type",
+    "action",
+  ]) {
     const value = properties[key];
     if (typeof value === "string" && /^[a-z0-9_. -]{1,64}$/i.test(value)) safe[key] = value;
   }
-  for (const key of ["period", "$screen_height", "$screen_width", "$viewport_height", "$viewport_width"]) if (typeof properties[key] === "number" && Number.isFinite(properties[key])) safe[key] = properties[key];
+  for (const key of [
+    "period",
+    "$screen_height",
+    "$screen_width",
+    "$viewport_height",
+    "$viewport_width",
+  ])
+    if (typeof properties[key] === "number" && Number.isFinite(properties[key]))
+      safe[key] = properties[key];
   event.properties = safe;
   return event;
 }
@@ -56,7 +108,9 @@ export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult
  * 리플레이 네트워크 기록과 스냅샷 페이지 URL을 정제한다.
  * 본문은 버리고 URL(쿼리 제거)과 상태·성능 정보만 남긴다.
  */
-export function sanitizePostHogNetworkRequest(request: CapturedNetworkRequest): CapturedNetworkRequest {
+export function sanitizePostHogNetworkRequest(
+  request: CapturedNetworkRequest,
+): CapturedNetworkRequest {
   request.name = stripPostHogQuery(request.name);
   request.requestBody = undefined;
   request.responseBody = undefined;

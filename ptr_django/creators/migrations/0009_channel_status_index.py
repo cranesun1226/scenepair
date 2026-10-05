@@ -5,15 +5,14 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('creators', '0008_alter_creatorprofile_options'),
+        ("creators", "0008_alter_creatorprofile_options"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.AddIndex(
-            model_name='channel',
-            index=models.Index(fields=['status'], name='channel_status'),
+            model_name="channel",
+            index=models.Index(fields=["status"], name="channel_status"),
         ),
     ]

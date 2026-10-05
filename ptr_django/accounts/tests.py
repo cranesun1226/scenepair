@@ -64,7 +64,9 @@ TERMS_RESPONSE = {"id": 456, "service_terms": IDENTITY["signup_terms"]}
 
 class MemberRoleRenderingTests(TestCase):
     def test_multiple_roles_render_as_badges_without_literal_html(self):
-        member = get_user_model().objects.create_user(username="synthetic-role-render", is_staff=True)
+        member = get_user_model().objects.create_user(
+            username="synthetic-role-render", is_staff=True
+        )
         BusinessAccount.objects.create(user=member, name="합성 표시 테스트")
         CreatorProfile.objects.create(user=member)
         output = MemberAdmin(get_user_model(), AdminSite()).role_summary(member)
@@ -76,7 +78,10 @@ class MemberRoleRenderingTests(TestCase):
 
     def test_badge_join_preserves_escaping_of_label_content(self):
         member = get_user_model()(is_superuser=True)
-        with patch("accounts.admin.status_badge", side_effect=lambda label, tone: status_badge("<script>alert(1)</script>", tone)):
+        with patch(
+            "accounts.admin.status_badge",
+            side_effect=lambda label, tone: status_badge("<script>alert(1)</script>", tone),
+        ):
             output = MemberAdmin(get_user_model(), AdminSite()).role_summary(member)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", output)
         self.assertNotIn("<script>", output)
@@ -95,7 +100,10 @@ class MemberRoleRenderingTests(TestCase):
 class AccountTests(TestCase):
     def begin(self, client):
         from compliance.test_factories import legal_payload
-        response = client.post("/api/auth/kakao/start/", {"legal_acceptances": json.dumps(legal_payload())})
+
+        response = client.post(
+            "/api/auth/kakao/start/", {"legal_acceptances": json.dumps(legal_payload())}
+        )
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.url.startswith("https://kauth.kakao.com/oauth/authorize?"))
         params = parse_qs(urlsplit(response.url).query)
@@ -443,7 +451,17 @@ class AccountTests(TestCase):
 
     def test_login_returns_to_requested_path(self):
         browser = Client(HTTP_HOST="localhost:3100")
-        response = browser.post("/api/auth/kakao/start/", {"next": "/connect?tab=channel", "legal_acceptances": json.dumps(__import__("compliance.test_factories", fromlist=["legal_payload"]).legal_payload())})
+        response = browser.post(
+            "/api/auth/kakao/start/",
+            {
+                "next": "/connect?tab=channel",
+                "legal_acceptances": json.dumps(
+                    __import__(
+                        "compliance.test_factories", fromlist=["legal_payload"]
+                    ).legal_payload()
+                ),
+            },
+        )
         state = parse_qs(urlsplit(response.url).query)["state"][0]
         callback = self.finish(browser, state)
         self.assert_login_stamp(callback, "/connect?tab=channel")
@@ -461,11 +479,31 @@ class AccountTests(TestCase):
         ]:
             with self.subTest(next_value=next_value):
                 browser = Client(HTTP_HOST="localhost:3100")
-                response = browser.post("/api/auth/kakao/start/", {"next": next_value, "legal_acceptances": json.dumps(__import__("compliance.test_factories", fromlist=["legal_payload"]).legal_payload())})
+                response = browser.post(
+                    "/api/auth/kakao/start/",
+                    {
+                        "next": next_value,
+                        "legal_acceptances": json.dumps(
+                            __import__(
+                                "compliance.test_factories", fromlist=["legal_payload"]
+                            ).legal_payload()
+                        ),
+                    },
+                )
                 state = parse_qs(urlsplit(response.url).query)["state"][0]
                 self.assert_login_stamp(self.finish(browser, state), expected)
         browser = Client(HTTP_HOST="localhost:3100")
-        response = browser.post("/api/auth/kakao/start/", {"next": "/connect", "legal_acceptances": json.dumps(__import__("compliance.test_factories", fromlist=["legal_payload"]).legal_payload())})
+        response = browser.post(
+            "/api/auth/kakao/start/",
+            {
+                "next": "/connect",
+                "legal_acceptances": json.dumps(
+                    __import__(
+                        "compliance.test_factories", fromlist=["legal_payload"]
+                    ).legal_payload()
+                ),
+            },
+        )
         state = parse_qs(urlsplit(response.url).query)["state"][0]
         cancelled = browser.get(
             "/api/auth/kakao/callback/", {"state": state, "error": "access_denied"}
@@ -742,7 +780,10 @@ class AccountTests(TestCase):
 class WithdrawalTests(TestCase):
     def begin(self, client):
         from compliance.test_factories import legal_payload
-        response = client.post("/api/auth/kakao/start/", {"legal_acceptances": json.dumps(legal_payload())})
+
+        response = client.post(
+            "/api/auth/kakao/start/", {"legal_acceptances": json.dumps(legal_payload())}
+        )
         params = parse_qs(urlsplit(response.url).query)
         return params["state"][0]
 
@@ -985,14 +1026,20 @@ class WithdrawalTests(TestCase):
             username="operator", is_staff=True, is_superuser=True
         )
         handler = MemberAdmin(get_user_model(), AdminSite())
-        request = RequestFactory().post("/vhxnfjsqnwkehlwk!/", {"confirm_action": "withdraw_member"})
+        request = RequestFactory().post(
+            "/vhxnfjsqnwkehlwk!/", {"confirm_action": "withdraw_member"}
+        )
         request.user = staff
         request._messages = CookieStorage(request)
-        handler.withdraw_member(verified_admin_request(request), get_user_model().objects.filter(pk=user.pk))
+        handler.withdraw_member(
+            verified_admin_request(request), get_user_model().objects.filter(pk=user.pk)
+        )
         user.refresh_from_db()
         self.assertFalse(user.is_active)
         self.assertEqual(WithdrawalRecord.objects.get(user=user).reason, "운영자 처리")
-        handler.withdraw_member(verified_admin_request(request), get_user_model().objects.filter(pk=user.pk))
+        handler.withdraw_member(
+            verified_admin_request(request), get_user_model().objects.filter(pk=user.pk)
+        )
 
     def test_operator_force_withdraw_bypasses_unsettled_offer(self):
         _, user = self.member()
@@ -1008,10 +1055,14 @@ class WithdrawalTests(TestCase):
             username="operator", is_staff=True, is_superuser=True
         )
         handler = MemberAdmin(get_user_model(), AdminSite())
-        request = RequestFactory().post("/vhxnfjsqnwkehlwk!/", {"confirm_action": "withdraw_member"})
+        request = RequestFactory().post(
+            "/vhxnfjsqnwkehlwk!/", {"confirm_action": "withdraw_member"}
+        )
         request.user = staff
         request._messages = CookieStorage(request)
-        handler.withdraw_member(verified_admin_request(request), get_user_model().objects.filter(pk=user.pk))
+        handler.withdraw_member(
+            verified_admin_request(request), get_user_model().objects.filter(pk=user.pk)
+        )
         user.refresh_from_db()
         self.assertTrue(user.is_active)
         force_request = RequestFactory().post(
@@ -1019,7 +1070,9 @@ class WithdrawalTests(TestCase):
         )
         force_request.user = staff
         force_request._messages = CookieStorage(force_request)
-        handler.force_withdraw_member(verified_admin_request(force_request), get_user_model().objects.filter(pk=user.pk))
+        handler.force_withdraw_member(
+            verified_admin_request(force_request), get_user_model().objects.filter(pk=user.pk)
+        )
         user.refresh_from_db()
         self.assertFalse(user.is_active)
         self.assertEqual(WithdrawalRecord.objects.get(user=user).reason, "운영자 강제 처리")

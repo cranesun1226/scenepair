@@ -5,7 +5,6 @@ import json
 import time
 import uuid
 from datetime import timedelta
-from functools import wraps
 from importlib import import_module
 from types import SimpleNamespace
 
@@ -43,11 +42,9 @@ from django.views.decorators.http import (
 
 from accounts import kakao
 from accounts import views as accounts
-from billing.errors import BillingError
 from config.analytics import capture_event, current_analytics_id
 from config.performance import JsonResponse
 from config.surfaces import host_matches_surface
-from creators import google
 from creators.models import Channel, CreatorProfile, MetricSnapshot
 from creators.views import (
     VerificationRequired,
@@ -58,6 +55,7 @@ from creators.views import (
 )
 
 from . import rooms
+from .api import surface_api
 from .audience import (
     CONSENT_VERSION,
     audience_ready,
@@ -87,7 +85,7 @@ from .discovery import (
     parse_ppl_types,
     price_contains_q,
 )
-from .forms import BusinessForm, clean_ppl_prices
+from .forms import BusinessForm, clean_ppl_prices, form_instance
 from .models import (
     BusinessAccount,
     ChannelAudienceSlice,
@@ -105,7 +103,6 @@ from .models import (
     Settlement,
 )
 from .services import (
-    SHARED_FIELDS,
     VISIBLE_OFFERS,
     channel_discoverable,
     channel_listed,
@@ -120,65 +117,17 @@ from .services import (
     participating_channel_ids,
 )
 from .slack import queue_business_alert
-from .validation import clean_amount, clean_fee_range
+from .validation import (
+    clean_application_pitch,
+    clean_exact_fee,
+    clean_fee_range,
+    clean_ppl_type,
+)
 from .workspace import (
     current_schedule_plans,
     offer_next_action,
     schedule_state,
 )
-
-
-def surface_api(side, authenticated=True, cache_control="private, no-store"):
-    def decorator(view):
-        @wraps(view)
-        def wrapped(request, *args, **kwargs):
-            expected = (
-                settings.ADVERTISER_SITE_URL if side == "business" else settings.INFLUENCER_SITE_URL
-            )
-            if not host_matches_surface(request.get_host(), expected):
-                return error("WRONG_SURFACE", 404)
-            model = BusinessAccount if side == "business" else CreatorProfile
-            if authenticated and (
-                not request.user.is_authenticated
-                or not request.user.is_active
-                or not model.objects.filter(user=request.user).exists()
-            ):
-                return error("LOGIN_REQUIRED", 401)
-            try:
-                response = view(request, *args, **kwargs)
-            except BillingError as exc:
-                response = JsonResponse({"error": exc.code, "detail": exc.detail}, status=exc.status)
-            except ValidationError as exc:
-                response = JsonResponse(
-                    {
-                        "error": "VALIDATION_ERROR",
-                        "detail": " ".join(exc.messages),
-                        **(
-                            {"field_errors": exc.message_dict}
-                            if hasattr(exc, "message_dict")
-                            else {}
-                        ),
-                    },
-                    status=400,
-                )
-            except (ValueError, TypeError, json.JSONDecodeError):
-                response = error("INVALID_REQUEST")
-            except ObjectDoesNotExist:
-                response = error("NOT_FOUND", 404)
-            except google.ProviderError as exc:
-                response = error(exc.code, 400)
-            except VerificationRequired:
-                response = error("VERIFICATION_REQUIRED", 403)
-            except Exception:
-                response = error("INTERNAL_ERROR", 503)
-            response["Cache-Control"] = (
-                cache_control if response.status_code < 400 else "private, no-store"
-            )
-            return response
-
-        return wrapped
-
-    return decorator
 
 
 def removed_feature_view(side, methods=("POST",)):
@@ -190,17 +139,6 @@ def removed_feature_view(side, methods=("POST",)):
         return error("FEATURE_REMOVED", 410)
 
     return view
-
-
-def form_instance(form):
-    if not form.is_valid():
-        raise ValidationError(
-            {
-                field: [str(message) for message in messages]
-                for field, messages in form.errors.items()
-            }
-        )
-    return form.save(commit=False)
 
 
 def require_verified_business(user):
@@ -307,6 +245,7 @@ def save_business(request):
     require_verified_business(request.user)
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
     from .logo_integrity import require_business_logo
+
     require_business_logo(business)
     previous = (
         business.name,
@@ -358,6 +297,7 @@ def submit_waitlist(request):
     """광고주 확인 신청. 대기 중 수정은 최초 접수 시각과 심사 순서를 유지한다."""
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
     from .logo_integrity import require_business_logo
+
     require_business_logo(business)
     if business.verified:
         raise ValidationError("이미 승인된 광고주입니다. 광고주 정보에서 변경해 주세요.")
@@ -399,6 +339,7 @@ def start_business(request):
     require_verified_business(request.user)
     business = BusinessAccount.objects.select_for_update().get(user=request.user)
     from .logo_integrity import require_business_logo
+
     require_business_logo(business)
     if business.started_at is None:
         business.started_at = timezone.now()
@@ -525,6 +466,7 @@ def own_proposals(advertiser, channels):
 def creator_directory(request):
     if settings.ADVERTISER_MONETIZATION_ENABLED:
         from .paid_discovery import directory
+
         return directory(request)
     from .inquiries import active_q, directory_contacts
     from .models import InquiryThread
@@ -559,7 +501,10 @@ def creator_directory(request):
     if settings.ADVERTISER_AUDIENCE_ENABLED and ages:
         share = target_share_subquery(ages, gender, "profile__channel_id")
         from compliance.sharing import private_channels
-        query = query.filter(profile__channel_id__in=private_channels(request.user, "target_metrics"))
+
+        query = query.filter(
+            profile__channel_id__in=private_channels(request.user, "target_metrics")
+        )
         query = query.annotate(
             _target_share=Case(
                 When(
@@ -682,6 +627,7 @@ def creator_directory(request):
 def creator_channel_directory(request):
     if settings.ADVERTISER_MONETIZATION_ENABLED:
         from .paid_discovery import directory
+
         return directory(request)
     """가격 행의 중복 없이 채널 단위로 정렬·페이지네이션한다."""
     require_verified_business(request.user)
@@ -804,6 +750,7 @@ def creator_channel_directory(request):
 def creator_directory_detail(request, channel_id):
     if settings.ADVERTISER_MONETIZATION_ENABLED:
         from .paid_discovery import directory
+
         return directory(request, channel_id)
     require_verified_business(request.user)
     target_ages, target_gender = parse_target(request.GET)
@@ -899,8 +846,11 @@ def propose_creator(request):
 
     from .inquiries import active_q
     from .models import InquiryThread
+
     # 기존 문의에서 협업으로 이어가는 흐름은 무료다.
-    if not InquiryThread.objects.filter(active_q(), advertiser=advertiser, channel=channel).exists():
+    if not InquiryThread.objects.filter(
+        active_q(), advertiser=advertiser, channel=channel
+    ).exists():
         require_access(business, channel.pk)
     fee_min, fee_max = clean_fee_range(data, "proposed_fee", "제안 보수")
     code = clean_ppl_type(data)
@@ -953,46 +903,6 @@ def propose_creator(request):
     return JsonResponse({"offer": offer_data(offer, "business", request.user)}, status=201)
 
 
-def clean_exact_fee(data, label):
-    return clean_amount(data.get("creator_fee"), f"{label} 확정가")
-
-
-def clean_ppl_type(data):
-    """지원·응답의 PPL 유형을 검증한다."""
-    code = str(data.get("ppl_type", "")).strip()
-    if code not in PPL_TYPES:
-        raise ValidationError("PPL 유형을 선택해 주세요.") from None
-    return code
-
-
-def clean_optional_ppl_type(data):
-    """광고주 제안의 진입 유형 참조를 검증한다. 비어 있으면 None이다."""
-    code = str(data.get("ppl_type", "") or "").strip()
-    if not code:
-        return None
-    if code not in PPL_TYPES:
-        raise ValidationError("PPL 유형을 확인해 주세요.") from None
-    return code
-
-
-def clean_application_pitch(data):
-    """지원·지원 수정의 보수·유형·아이디어·일정·공유 항목을 검증한다."""
-    fee = clean_exact_fee(data, "희망 보수")
-    ppl_type = clean_ppl_type(data)
-    idea = str(data.get("idea", "")).strip()
-    schedule = str(data.get("available_schedule", "") or "").strip()
-    fields = data.get("shared_fields", [])
-    if (
-        not idea
-        or len(idea) > 5000
-        or len(schedule) > 300
-        or not isinstance(fields, list)
-        or not set(fields).issubset(SHARED_FIELDS)
-    ):
-        raise ValidationError("희망 보수·유형·아이디어와 올바른 공유 항목을 입력해 주세요.")
-    return fee, ppl_type, idea, schedule, fields
-
-
 @surface_api("creator")
 @require_GET
 def collaboration(request, channel_id):
@@ -1008,12 +918,14 @@ def collaboration(request, channel_id):
                 # 구 클라이언트 호환용 파생값. 등록 후 탈퇴 전까지 공개한다.
                 "available": exposed,
                 "eligible": channel_discoverable(channel),
-                "eligible_for_pitch": channel.status == "CONNECTED" and channel_participating(channel),
+                "eligible_for_pitch": channel.status == "CONNECTED"
+                and channel_participating(channel),
                 "listed": exposed,
                 "registered": registered,
                 "discovery_paused_at": None,
                 "prices": prices,
-                "analytics_consented": profile.analytics_consent_version == current_consent_version()
+                "analytics_consented": profile.analytics_consent_version
+                == current_consent_version()
                 and bool(profile.analytics_consented_at),
                 "analytics_enabled": settings.ADVERTISER_AUDIENCE_ENABLED,
             }
@@ -1076,6 +988,7 @@ def save_collaboration(request, channel_id):
         if settings.ADVERTISER_MONETIZATION_ENABLED:
             from creators.discovery_metrics import invalidate
             from creators.services import enqueue
+
             invalidate(channel.pk)
             enqueue(channel.pk, request.user)
         snapshot = MetricSnapshot.objects.filter(
@@ -1108,7 +1021,10 @@ def revoke_discovery_analytics(request, channel_id):
         channel_id=channel_id, channel__user=request.user
     )
     from compliance.models import SharingGrant
-    SharingGrant.objects.filter(channel_id=channel_id, revoked_at__isnull=True).update(revoked_at=timezone.now())
+
+    SharingGrant.objects.filter(channel_id=channel_id, revoked_at__isnull=True).update(
+        revoked_at=timezone.now()
+    )
     profile.analytics_consent_version = ""
     profile.analytics_consented_at = None
     profile.save(
@@ -1116,6 +1032,7 @@ def revoke_discovery_analytics(request, channel_id):
     )
     ChannelAudienceSlice.objects.filter(channel_id=channel_id).delete()
     from creators.discovery_metrics import invalidate
+
     invalidate(channel_id)
     return JsonResponse({"ok": True})
 
@@ -1153,13 +1070,20 @@ def room_summary(offer, user):
         return offer._workspace_room
     if "messages" not in getattr(offer, "_prefetched_objects_cache", {}):
         from .workspace_api import message_annotations
-        row = MatchOffer.objects.filter(pk=offer.pk).annotate(
-            **message_annotations(user, "offer")
-        ).values("_preview", "_last_at", "_unread", "_has_text").get()
+
+        row = (
+            MatchOffer.objects.filter(pk=offer.pk)
+            .annotate(**message_annotations(user, "offer"))
+            .values("_preview", "_last_at", "_unread", "_has_text")
+            .get()
+        )
         return {
-            "open": rooms.room_open(offer), "progress": offer.progress,
-            "progress_label": offer.get_progress_display(), "unread": row["_unread"],
-            "last_text": row["_preview"], "last_at": row["_last_at"],
+            "open": rooms.room_open(offer),
+            "progress": offer.progress,
+            "progress_label": offer.get_progress_display(),
+            "unread": row["_unread"],
+            "last_text": row["_preview"],
+            "last_at": row["_last_at"],
             "has_text_message": row["_has_text"],
         }
     messages = list(offer.messages.all())
@@ -1204,6 +1128,7 @@ def offer_data(offer, side, user=None, ctx=None):
     contacts_map = ctx.get("contacts")
     if side == "business":
         from compliance.sharing import allowed_scope_map
+
         scopes_map = ctx.get("private_scopes")
         if scopes_map is None:
             scopes_map = allowed_scope_map(user, [offer.channel_id])
@@ -1231,13 +1156,23 @@ def offer_data(offer, side, user=None, ctx=None):
     metadata = offer.channel.metadata if known else {}
     reports = {}
     from billing.access import access_data, access_map, has_access
+
     accesses = ctx.get("accesses")
     if accesses is None and offer.business and side == "business":
         accesses = access_map(offer.business, [offer.channel_id])
-    access = access_data(offer.channel_id, accesses or {}) if side == "business" else {"state": "FREE", "expires_at": None}
-    metrics_allowed = side != "business" or (offer.business and (
-        access["state"] in {"ACTIVE", "FREE"} if accesses is not None else has_access(offer.business, offer.channel_id)
-    ))
+    access = (
+        access_data(offer.channel_id, accesses or {})
+        if side == "business"
+        else {"state": "FREE", "expires_at": None}
+    )
+    metrics_allowed = side != "business" or (
+        offer.business
+        and (
+            access["state"] in {"ACTIVE", "FREE"}
+            if accesses is not None
+            else has_access(offer.business, offer.channel_id)
+        )
+    )
     if (
         side == "business"
         and metrics_allowed
@@ -1267,10 +1202,18 @@ def offer_data(offer, side, user=None, ctx=None):
                 or snapshot.collected_at <= timezone.now() - timedelta(days=30)
             ):
                 continue
-            scope = {"summary": "summary", "demographics": "audience", "countries": "countries"}.get(snapshot.report)
-            if scope in private_scopes and ((snapshot.report == "summary" and "summary" in offer.shared_fields) or (
-                snapshot.report in ["demographics", "countries"] and "audience" in offer.shared_fields
-            )):
+            scope = {
+                "summary": "summary",
+                "demographics": "audience",
+                "countries": "countries",
+            }.get(snapshot.report)
+            if scope in private_scopes and (
+                (snapshot.report == "summary" and "summary" in offer.shared_fields)
+                or (
+                    snapshot.report in ["demographics", "countries"]
+                    and "audience" in offer.shared_fields
+                )
+            ):
                 reports[snapshot.report] = {
                     **snapshot.payload,
                     "collected_at": snapshot.collected_at,
@@ -1455,6 +1398,7 @@ def offers_view(side):
         if side == "business":
             from billing.access import access_map
             from compliance.sharing import allowed_scope_map
+
             ctx["private_scopes"] = allowed_scope_map(request.user, [c.pk for c in channels])
             ctx["accesses"] = access_map(request.user.businessaccount, [c.pk for c in channels])
             for snapshot in MetricSnapshot.objects.filter(
@@ -1673,6 +1617,7 @@ def offer_action_view(side):
         elif action == "approve_terms":
             require_collaboration_member(offer)
             from compliance.services import require_business_legal, require_member_legal
+
             require_member_legal(request.user)
             if offer.business:
                 require_business_legal(offer.business)
@@ -1805,8 +1750,19 @@ def room_view(side):
         return JsonResponse(
             {
                 # 증분 조회는 대화 상태만 보내고 제안 정보는 첫 로드에만 담는다.
-                "offer": (None if (after or before or request.GET.get("include_context") == "0") else offer_data(offer, side, request.user)),
-                "room": rooms.room_state(offer, request.user, side, after, before, include_context=request.GET.get("include_context") != "0"),
+                "offer": (
+                    None
+                    if (after or before or request.GET.get("include_context") == "0")
+                    else offer_data(offer, side, request.user)
+                ),
+                "room": rooms.room_state(
+                    offer,
+                    request.user,
+                    side,
+                    after,
+                    before,
+                    include_context=request.GET.get("include_context") != "0",
+                ),
             }
         )
 
@@ -2168,7 +2124,11 @@ def room_events_view(side):
             try:
                 while time.monotonic() < deadline:
                     current = await sync_to_async(room_version)(offer.pk)
-                    changed = current is not None and checks.version is not None and current != checks.version
+                    changed = (
+                        current is not None
+                        and checks.version is not None
+                        and current != checks.version
+                    )
                     rows = []
                     if checks.due(current, time.monotonic()):
                         rows = await sync_to_async(_room_updates)(

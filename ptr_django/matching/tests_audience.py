@@ -29,6 +29,7 @@ class AudienceDiscoveryTests(TestCase):
             creator, "audience-channel", "시청자 테스트 채널", prices={"PLANNED": 100000}
         )
         from compliance.test_factories import share
+
         share(self.channel, self.account)
         self.channel.avg_views = 10000
         self.channel.avg_views_at = timezone.now()
@@ -168,6 +169,7 @@ class AudienceDiscoveryTests(TestCase):
                 user, f"audience-channel-{index}", f"다른 채널 {index}", prices={"PLANNED": 100000}
             )
             from compliance.test_factories import share as grant_share
+
             grant_share(channel, self.account)
             channel.avg_views = 10000
             channel.avg_views_at = timezone.now()

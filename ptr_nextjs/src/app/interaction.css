@@ -3,19 +3,53 @@
   outline: none;
 }
 
-:is(button, a, input, textarea, select, summary, :where([tabindex]:not([tabindex="-1"]))):focus-visible {
+:is(
+  button,
+  a,
+  input,
+  textarea,
+  select,
+  summary,
+  :where([tabindex]:not([tabindex="-1"]))
+):focus-visible {
   box-shadow: var(--shadow-focus);
 }
 
-:is(.button.quiet, .button.danger, .select-trigger, .chip, .chat-icon-button, .chat-pin,
-  .chat-overview-filter, .chat-overview-more, .console-nav-item, .console-menu-button,
-  .console-account-trigger, .console-menu-item, .workspace-fold-toggle, .workspace-room-item,
-  .market-item, .inline-action, .text-action, .enrollment-link,
-  .report-disclosure-toggle, .info-button, .chat-menu-items button, .gate-account-trigger, .gate-account-menu button, summary):focus-visible {
+:is(
+  .button.quiet,
+  .button.danger,
+  .select-trigger,
+  .chip,
+  .chat-icon-button,
+  .chat-pin,
+  .chat-overview-filter,
+  .chat-overview-more,
+  .console-nav-item,
+  .console-menu-button,
+  .console-account-trigger,
+  .console-menu-item,
+  .workspace-fold-toggle,
+  .workspace-room-item,
+  .market-item,
+  .inline-action,
+  .text-action,
+  .enrollment-link,
+  .report-disclosure-toggle,
+  .info-button,
+  .chat-menu-items button,
+  .gate-account-trigger,
+  .gate-account-menu button,
+  summary
+):focus-visible {
   background-color: var(--control-focus-surface, var(--focus-surface));
 }
 
-:is(.tabs button, .discovery-views button, .segmented-option, .chat-overview-mobile-stages button):focus-visible {
+:is(
+  .tabs button,
+  .discovery-views button,
+  .segmented-option,
+  .chat-overview-mobile-stages button
+):focus-visible {
   background: var(--focus-surface);
   color: var(--ink);
   box-shadow: var(--shadow-focus);
@@ -40,7 +74,8 @@ a:not(.button):focus-visible {
 }
 
 input:where(:not([type="checkbox"]):not([type="radio"]):not([type="file"])):focus,
-textarea:focus, select:focus {
+textarea:focus,
+select:focus {
   background-color: var(--control-focus-surface, var(--focus-surface));
   box-shadow: var(--shadow-focus);
 }
@@ -68,10 +103,18 @@ textarea:focus, select:focus {
 .directory-card-head h3 a:focus-visible {
   box-shadow: none;
 }
-.chat-overview-card:has(.chat-overview-card-main:active) { background: var(--selection); }
+.chat-overview-card:has(.chat-overview-card-main:active) {
+  background: var(--selection);
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-overview-card, .button, .tabs button, .chip, input[type="checkbox"].check, .disclosure-caret, .select-caret {
+  .chat-overview-card,
+  .button,
+  .tabs button,
+  .chip,
+  input[type="checkbox"].check,
+  .disclosure-caret,
+  .select-caret {
     transition: none;
   }
 }
@@ -82,10 +125,19 @@ textarea:focus, select:focus {
     outline: 1px solid Highlight;
     outline-offset: -1px;
   }
-  .chat-overview-card-main:focus-visible { outline-offset: -3px; }
-  .file-field:has(input:focus-visible) { outline: 1px solid Highlight; outline-offset: -1px; }
+  .chat-overview-card-main:focus-visible {
+    outline-offset: -3px;
+  }
+  .file-field:has(input:focus-visible) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
   :is(.tabs button, .discovery-views button)[aria-selected="true"],
   .chat-overview-mobile-stages button[aria-selected="true"],
-  .discovery-views button[aria-pressed="true"], .chip[aria-pressed="true"],
-  .segmented-option[aria-checked="true"] { text-decoration: underline; text-underline-offset: 4px; }
+  .discovery-views button[aria-pressed="true"],
+  .chip[aria-pressed="true"],
+  .segmented-option[aria-checked="true"] {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
 }

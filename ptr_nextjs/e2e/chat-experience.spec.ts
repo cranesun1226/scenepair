@@ -5,50 +5,81 @@ async function room(page: Page, title: string) {
   const back = page.getByRole("button", { name: "협업 현황으로" });
   if (await back.isVisible()) await back.click();
   await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill(title);
-  if (title.includes("정산 완료")) { const history = page.getByRole("tab", { name: /완료·종료/ }); if (await history.isVisible()) await history.click(); }
+  if (title.includes("정산 완료")) {
+    const history = page.getByRole("tab", { name: /완료·종료/ });
+    if (await history.isVisible()) await history.click();
+  }
   await page.locator(".chat-overview-card-main:visible").filter({ hasText: title }).click();
   if (title.includes("정산 완료")) await expect(page.locator(".chat-closed")).toBeVisible();
   else await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
 }
 
 async function geometry(page: Page) {
-  return page.locator(".room-composer").evaluate(form => {
+  return page.locator(".room-composer").evaluate((form) => {
     const input = form.querySelector("textarea")!.getBoundingClientRect();
-    const buttons = Array.from(form.querySelectorAll("button")).map(button => button.getBoundingClientRect());
+    const buttons = Array.from(form.querySelectorAll("button")).map((button) =>
+      button.getBoundingClientRect(),
+    );
     return {
       overflow: document.documentElement.scrollWidth - innerWidth,
       height: input.height,
-      buttonSizes: buttons.map(rect => ({ width: rect.width, height: rect.height })),
-      gaps: buttons.map(rect => Math.abs(rect.y + rect.height / 2 - input.y - input.height / 2)),
+      buttonSizes: buttons.map((rect) => ({ width: rect.width, height: rect.height })),
+      gaps: buttons.map((rect) => Math.abs(rect.y + rect.height / 2 - input.y - input.height / 2)),
       bottom: form.getBoundingClientRect().bottom,
       dockBottom: form.closest(".chat-composer-dock")!.getBoundingClientRect().bottom,
-      viewportBottom: visualViewport ? visualViewport.height + visualViewport.offsetTop : innerHeight,
+      viewportBottom: visualViewport
+        ? visualViewport.height + visualViewport.offsetTop
+        : innerHeight,
     };
   });
 }
 
 test("두 역할의 입력 버튼은 모든 폭과 입력 길이에서 중앙 정렬된다", async ({ page }, info) => {
-  const widths = info.project.name === "desktop" ? [320, 360, 390, 430, 768, 920, 921, 1024, 1319, 1320, 1440, 1920] : [390, 1024];
+  const widths =
+    info.project.name === "desktop"
+      ? [320, 360, 390, 430, 768, 920, 921, 1024, 1319, 1320, 1440, 1920]
+      : [390, 1024];
   for (const login of [businessLogin, creatorLogin]) {
     await login(page);
     await room(page, "QA 조건 협의 · 양측 승인");
     for (const width of widths) {
       await page.setViewportSize({ width, height: 844 });
-      for (const text of ["안녕하세요", "협업 일정을 확인했습니다.\n배송일에 맞춰 촬영을 준비하겠습니다.", "상세 내용과 일정 확인\n".repeat(300).slice(0, 3000)]) {
+      for (const text of [
+        "안녕하세요",
+        "협업 일정을 확인했습니다.\n배송일에 맞춰 촬영을 준비하겠습니다.",
+        "상세 내용과 일정 확인\n".repeat(300).slice(0, 3000),
+      ]) {
         await page.getByRole("textbox", { name: "메시지 입력", exact: true }).fill(text);
-        await expect.poll(async () => (await geometry(page)).gaps.every(gap => gap <= 1)).toBe(true);
+        await expect
+          .poll(async () => (await geometry(page)).gaps.every((gap) => gap <= 1))
+          .toBe(true);
         const result = await geometry(page);
         expect(result.overflow).toBeLessThanOrEqual(1);
         expect(result.height).toBeLessThanOrEqual(193);
         for (const size of result.buttonSizes) expect(size).toEqual({ width: 44, height: 44 });
-        await expect.poll(async () => { const value = await geometry(page); return Math.abs(value.dockBottom - value.viewportBottom); }).toBeLessThanOrEqual(1);
+        await expect
+          .poll(async () => {
+            const value = await geometry(page);
+            return Math.abs(value.dockBottom - value.viewportBottom);
+          })
+          .toBeLessThanOrEqual(1);
         expect(result.bottom).toBeLessThanOrEqual(result.viewportBottom);
       }
     }
-    for (const viewport of [{ width: 844, height: 390 }, { width: 390, height: 460 }]) {
+    for (const viewport of [
+      { width: 844, height: 390 },
+      { width: 390, height: 460 },
+    ]) {
       await page.setViewportSize(viewport);
-      await expect.poll(async () => { const value = await geometry(page); return Math.abs(value.dockBottom - value.viewportBottom); }).toBeLessThanOrEqual(1);
-      await expect(page.getByRole("button", { name: "메시지 보내기", exact: true })).toBeInViewport();
+      await expect
+        .poll(async () => {
+          const value = await geometry(page);
+          return Math.abs(value.dockBottom - value.viewportBottom);
+        })
+        .toBeLessThanOrEqual(1);
+      await expect(
+        page.getByRole("button", { name: "메시지 보내기", exact: true }),
+      ).toBeInViewport();
       expect((await geometry(page)).overflow).toBeLessThanOrEqual(1);
     }
   }
@@ -62,7 +93,7 @@ test("협업의 줄바꿈·한글 조합·초안·실패 재시도가 일관된�
     const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
     const requests: Record<string, unknown>[] = [];
     const pattern = "**/room/messages/";
-    await page.route(pattern, async route => {
+    await page.route(pattern, async (route) => {
       requests.push(route.request().postDataJSON());
       await route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } });
     });
@@ -100,26 +131,52 @@ test("첨부와 오류 안내가 입력 행을 밀지 않고 파일 취소와 �
   await businessLogin(page);
   await room(page, "QA 조건 협의 · 양측 승인");
   let sequence = 0;
-  await page.route("**/room/files/", route => route.fulfill({ json: { file: { id: `preview-${++sequence}`, filename: `브랜드_제작_가이드_최종_${sequence}.pdf`, size: 2048 } } }));
+  await page.route("**/room/files/", (route) =>
+    route.fulfill({
+      json: {
+        file: {
+          id: `preview-${++sequence}`,
+          filename: `브랜드_제작_가이드_최종_${sequence}.pdf`,
+          size: 2048,
+        },
+      },
+    }),
+  );
   const fileInput = page.locator('.room-composer input[type="file"]');
   for (let i = 0; i < 5; i++) {
-    await fileInput.setInputFiles({ name: `guide-${i}.pdf`, mimeType: "application/pdf", buffer: Buffer.from("preview") });
+    await fileInput.setInputFiles({
+      name: `guide-${i}.pdf`,
+      mimeType: "application/pdf",
+      buffer: Buffer.from("preview"),
+    });
     await expect(page.locator(".composer-files li")).toHaveCount(i + 1);
   }
   await expect(page.getByRole("button", { name: "파일 첨부", exact: true })).toBeDisabled();
   await page.locator(".composer-files button").first().click();
   await expect(page.getByRole("button", { name: "파일 첨부", exact: true })).toBeEnabled();
-  await page.getByRole("textbox", { name: "메시지 입력", exact: true }).fill("가이드 확인 부탁드립니다.\n공개 일정을 함께 확인해 주세요.");
-  expect((await geometry(page)).gaps.every(gap => gap <= 1)).toBe(true);
-  await page.route("**/room/messages/", route => route.fulfill({ status: 400, json: { error: "VALIDATION_ERROR" } }));
+  await page
+    .getByRole("textbox", { name: "메시지 입력", exact: true })
+    .fill("가이드 확인 부탁드립니다.\n공개 일정을 함께 확인해 주세요.");
+  expect((await geometry(page)).gaps.every((gap) => gap <= 1)).toBe(true);
+  await page.route("**/room/messages/", (route) =>
+    route.fulfill({ status: 400, json: { error: "VALIDATION_ERROR" } }),
+  );
   await page.getByRole("button", { name: "메시지 보내기", exact: true }).click();
   await expect(page.locator(".chat-send-error")).toContainText("전송 실패");
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeEnabled();
-  expect((await geometry(page)).gaps.every(gap => gap <= 1)).toBe(true);
-  for (const viewport of [{ width: 390, height: 460 }, { width: 844, height: 390 }]) {
+  expect((await geometry(page)).gaps.every((gap) => gap <= 1)).toBe(true);
+  for (const viewport of [
+    { width: 390, height: 460 },
+    { width: 844, height: 390 },
+  ]) {
     await page.setViewportSize(viewport);
     await expect(page.getByRole("button", { name: "메시지 보내기", exact: true })).toBeInViewport();
-    await expect.poll(async () => { const value = await geometry(page); return Math.abs(value.dockBottom - value.viewportBottom); }).toBeLessThanOrEqual(1);
+    await expect
+      .poll(async () => {
+        const value = await geometry(page);
+        return Math.abs(value.dockBottom - value.viewportBottom);
+      })
+      .toBeLessThanOrEqual(1);
   }
   await page.getByRole("button", { name: "수정하기" }).click();
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeFocused();
@@ -135,11 +192,24 @@ test("두 역할에서 첨부 실패·재첨부는 본문과 기존 파일을 �
     let sends = 0;
     const upload = "**/room/files/";
     const messages = "**/room/messages/";
-    await page.route(messages, route => { sends++; return route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } }); });
-    await page.route(upload, route => ++count === 2
-      ? route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } })
-      : route.fulfill({ json: { file: { id: `attachment-${count}`, filename: `guide-${count}.pdf`, size: 2048 } } }));
-    const file = { name: "guide.pdf", mimeType: "application/pdf", buffer: Buffer.from("synthetic attachment") };
+    await page.route(messages, (route) => {
+      sends++;
+      return route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } });
+    });
+    await page.route(upload, (route) =>
+      ++count === 2
+        ? route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } })
+        : route.fulfill({
+            json: {
+              file: { id: `attachment-${count}`, filename: `guide-${count}.pdf`, size: 2048 },
+            },
+          }),
+    );
+    const file = {
+      name: "guide.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("synthetic attachment"),
+    };
     await input.fill("실패 후에도 유지할 미전송 본문");
     await fileInput.setInputFiles(file);
     await expect(page.locator(".composer-files li")).toHaveCount(1);
@@ -170,7 +240,9 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
   const active = page.getByRole("tab", { name: /진행 중/ });
   if (await active.isVisible()) await active.click();
   await room(page, "QA 초안 수정 · 의견 반영");
-  const action = page.getByRole("region", { name: "채팅방", exact: true }).getByRole("button", { name: "제출물 선택", exact: true });
+  const action = page
+    .getByRole("region", { name: "채팅방", exact: true })
+    .getByRole("button", { name: "제출물 선택", exact: true });
   await action.click();
   const dialog = page.getByRole("dialog", { name: "협업 관리", exact: true });
   await dialog.getByRole("button", { name: "초안 제출", exact: true }).click();
@@ -183,7 +255,10 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
   await expect(dialog).toHaveAttribute("aria-modal", "true");
   await expect(note).toHaveValue("작성 중인 제작 설명");
   await dialog.press("Escape");
-  await page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true }).getByRole("button", { name: "변경 버리기" }).click();
+  await page
+    .getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true })
+    .getByRole("button", { name: "변경 버리기" })
+    .click();
   await expect(dialog).not.toBeVisible();
   await expect(action).toBeFocused();
   await page.getByRole("button", { name: "대화 더보기" }).click();
@@ -197,13 +272,28 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
 test("대화 로딩이 끝나기 전에는 업무 버튼으로 다른 패널을 열지 않는다", async ({ page }) => {
   await creatorLogin(page);
   let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route(/\/api\/matching\/offers\/[^/]+\/room\/(?:\?.*)?$/, async route => { await gate; await route.continue(); });
-  await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill("QA 가이드 전달 · 인플루언서 확인");
-  await page.locator(".chat-overview-card-main:visible").filter({ hasText: "QA 가이드 전달 · 인플루언서 확인" }).click();
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/api\/matching\/offers\/[^/]+\/room\/(?:\?.*)?$/, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page
+    .getByRole("searchbox", { name: "협업 현황 검색" })
+    .fill("QA 가이드 전달 · 인플루언서 확인");
+  await page
+    .locator(".chat-overview-card-main:visible")
+    .filter({ hasText: "QA 가이드 전달 · 인플루언서 확인" })
+    .click();
   const action = page.getByRole("button", { name: "제작 가이드 확인", exact: true });
-  try { await expect(action).toBeDisabled(); await expect(page.locator(".chat-detail-panel .room-form")).toHaveCount(0); await expect(page.locator(".chat-detail-panel .management-context")).toHaveCount(0); }
-  finally { release(); }
+  try {
+    await expect(action).toBeDisabled();
+    await expect(page.locator(".chat-detail-panel .room-form")).toHaveCount(0);
+    await expect(page.locator(".chat-detail-panel .management-context")).toHaveCount(0);
+  } finally {
+    release();
+  }
   await expect(action).toBeEnabled();
   await action.click();
   await expect(page.getByRole("dialog", { name: "협업 관리", exact: true })).toBeVisible();
@@ -229,24 +319,54 @@ test("과거 대화를 읽을 때 새 메시지는 스크롤을 이동시키지 
   await businessLogin(page);
   const original = await page.evaluate(async () => {
     const { offers } = await (await fetch("/api/business/offers/")).json();
-    const offer = offers.find((item: { collaboration: { product_name: string } }) => item.collaboration.product_name === "QA 조건 협의 · 양측 승인");
+    const offer = offers.find(
+      (item: { collaboration: { product_name: string } }) =>
+        item.collaboration.product_name === "QA 조건 협의 · 양측 승인",
+    );
     return (await (await fetch(`/api/business/offers/${offer.id}/room/`)).json()).room;
   });
   let arrived = false;
-  const message = (id: number) => ({ id, mine: false, side: "creator", kind: "TEXT", text: `협업 대화 ${id}\n제작 일정을 함께 확인해 주세요.`, payload: {}, created_at: "2026-09-26T01:00:00Z" });
-  await page.route("**/room/read/", route => route.fulfill({ json: {} }));
-  await page.route(/\/room\/(?:\?.*)?$/, route => {
+  const message = (id: number) => ({
+    id,
+    mine: false,
+    side: "creator",
+    kind: "TEXT",
+    text: `협업 대화 ${id}\n제작 일정을 함께 확인해 주세요.`,
+    payload: {},
+    created_at: "2026-09-26T01:00:00Z",
+  });
+  await page.route("**/room/read/", (route) => route.fulfill({ json: {} }));
+  await page.route(/\/room\/(?:\?.*)?$/, (route) => {
     const after = new URL(route.request().url()).searchParams.has("after");
-    return route.fulfill({ json: { room: { ...original, has_more: false, last_read: 60, last_id: arrived ? 61 : 60, messages: after ? arrived ? [message(61)] : [] : Array.from({ length: 60 }, (_, index) => message(index + 1)) } } });
+    return route.fulfill({
+      json: {
+        room: {
+          ...original,
+          has_more: false,
+          last_read: 60,
+          last_id: arrived ? 61 : 60,
+          messages: after
+            ? arrived
+              ? [message(61)]
+              : []
+            : Array.from({ length: 60 }, (_, index) => message(index + 1)),
+        },
+      },
+    });
   });
   await room(page, "QA 조건 협의 · 양측 승인");
   const messages = page.locator(".room-messages");
-  await messages.evaluate(element => { element.scrollTop = 250; element.dispatchEvent(new Event("scroll")); });
-  const before = await messages.evaluate(element => element.scrollTop);
+  await messages.evaluate((element) => {
+    element.scrollTop = 250;
+    element.dispatchEvent(new Event("scroll"));
+  });
+  const before = await messages.evaluate((element) => element.scrollTop);
   arrived = true;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.getByRole("button", { name: "새 메시지", exact: true })).toBeVisible();
-  expect(Math.abs(await messages.evaluate(element => element.scrollTop) - before)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs((await messages.evaluate((element) => element.scrollTop)) - before),
+  ).toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: "새 메시지", exact: true }).click();
   await expect(page.locator(".room-bubble p").filter({ hasText: "협업 대화 61" })).toBeInViewport();
   await expect(page.getByRole("button", { name: "새 메시지", exact: true })).toHaveCount(0);
@@ -260,20 +380,26 @@ test("대화에서 협업 현황으로 돌아오면 검색과 목록 위치를 �
   const card = page.locator(".chat-overview-card-main:visible").nth(4);
   await card.scrollIntoViewIfNeeded();
   const main = page.locator(".workspace-main");
-  const position = await main.evaluate(element => element.scrollTop);
+  const position = await main.evaluate((element) => element.scrollTop);
   expect(position).toBeGreaterThan(0);
   await card.click();
   await expect(page.locator(".chat-main-header")).toBeVisible();
   await page.getByRole("button", { name: "협업 현황으로" }).click();
   await expect(page.getByRole("searchbox", { name: "협업 현황 검색" })).toHaveValue("QA");
-  await expect.poll(async () => Math.abs(await main.evaluate(element => element.scrollTop) - position)).toBeLessThanOrEqual(1);
+  await expect
+    .poll(async () => Math.abs((await main.evaluate((element) => element.scrollTop)) - position))
+    .toBeLessThanOrEqual(1);
   // 보드 카드뿐 아니라 PC 왼쪽 목록으로 연 대화에서도 복귀 위치를 보존한다.
   await page.setViewportSize({ width: 1280, height: 600 });
   await page.locator(".chat-overview-card-main:visible").nth(4).scrollIntoViewIfNeeded();
-  const railPosition = await main.evaluate(element => element.scrollTop);
+  const railPosition = await main.evaluate((element) => element.scrollTop);
   expect(railPosition).toBeGreaterThan(0);
   await page.locator(".workspace-room-item:visible").first().click();
   await expect(page.locator(".chat-main-header")).toBeVisible();
   await page.getByRole("button", { name: "협업 현황으로" }).click();
-  await expect.poll(async () => Math.abs(await main.evaluate(element => element.scrollTop) - railPosition)).toBeLessThanOrEqual(1);
+  await expect
+    .poll(async () =>
+      Math.abs((await main.evaluate((element) => element.scrollTop)) - railPosition),
+    )
+    .toBeLessThanOrEqual(1);
 });

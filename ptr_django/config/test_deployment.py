@@ -66,9 +66,12 @@ class ProductionSettingsTests(SimpleTestCase):
                 self.assertNotEqual(self.settings_process(**override).returncode, 0)
 
     def test_payment_recovery_requires_keys_when_new_payments_are_paused(self):
-        paused = {"TOSS_MODE": "test", "PAYMENTS_WRITE_ENABLED": "False",
-                  "PAYMENT_TOKEN_ENCRYPTION_KEY": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
-                  "TOSS_SECRET_KEY": "test_sk_synthetic"}
+        paused = {
+            "TOSS_MODE": "test",
+            "PAYMENTS_WRITE_ENABLED": "False",
+            "PAYMENT_TOKEN_ENCRYPTION_KEY": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+            "TOSS_SECRET_KEY": "test_sk_synthetic",
+        }
         result = self.settings_process(**paused)
         self.assertEqual(result.returncode, 0, result.stderr)
         for key in ("PAYMENT_TOKEN_ENCRYPTION_KEY", "TOSS_SECRET_KEY"):

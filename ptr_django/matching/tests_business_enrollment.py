@@ -15,19 +15,26 @@ from matching.tests_business_auth import EMAIL, PASSWORD, BusinessAuthTests
 SessionStore = import_module(settings.SESSION_ENGINE).SessionStore
 
 APPLICATION = {
-    "name": "테스트 광고주", "website": "https://example.com", "representative": "테스트 담당자",
+    "name": "테스트 광고주",
+    "website": "https://example.com",
+    "representative": "테스트 담당자",
     "contact_phone": "010-1234-5678",
-    "registration_number": "622-33-01831", "registered_representative": "합성 대표자",
+    "registration_number": "622-33-01831",
+    "registered_representative": "합성 대표자",
 }
 
 
 @override_settings(MATCHING_EMAIL_ENABLED=True, EMAIL_HOST="smtp.example.com")
 class BusinessEnrollmentTests(BusinessAuthTests):
     def apply(self, application=None):
-        return self.post("/api/business/auth/signup/", {
-            "email": EMAIL, "password": PASSWORD,
-            "application": APPLICATION if application is None else application,
-        })
+        return self.post(
+            "/api/business/auth/signup/",
+            {
+                "email": EMAIL,
+                "password": PASSWORD,
+                "application": APPLICATION if application is None else application,
+            },
+        )
 
     def test_application_is_saved_before_email_and_queues_once_after_verification(self):
         self.assertEqual(self.apply().status_code, 201)
@@ -103,7 +110,9 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         self.assertEqual(get_user_model().objects.count(), 0)
 
     def test_email_failure_rolls_back_application(self):
-        with patch("matching.business_auth.send_link", side_effect=RuntimeError("mail unavailable")):
+        with patch(
+            "matching.business_auth.send_link", side_effect=RuntimeError("mail unavailable")
+        ):
             self.assertEqual(self.apply().status_code, 503)
         self.assertEqual(BusinessAccount.objects.count(), 0)
 
@@ -123,11 +132,16 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         path = "/api/business/auth/enrollment/email/"
         other = Client(HTTP_HOST="localhost:3200")
         self.assertEqual(other.post(path).status_code, 403)
-        self.assertEqual(self.post(path, {"email": "new@example.com", "password": "wrong"}).status_code, 401)
-        self.assertEqual(self.post(path, {"email": "new@example.com", "password": PASSWORD}).status_code, 200)
-        self.assertIn("INVALID_VERIFY_LINK", self.brand.get(
-            "/api/business/auth/verify-email/", {"uid": uid, "token": token}
-        ).url)
+        self.assertEqual(
+            self.post(path, {"email": "new@example.com", "password": "wrong"}).status_code, 401
+        )
+        self.assertEqual(
+            self.post(path, {"email": "new@example.com", "password": PASSWORD}).status_code, 200
+        )
+        self.assertIn(
+            "INVALID_VERIFY_LINK",
+            self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token}).url,
+        )
         business = BusinessAccount.objects.get()
         self.assertEqual(business.login_email, "new@example.com")
         self.assertEqual(business.contact_phone, "01012345678")
@@ -139,9 +153,14 @@ class BusinessEnrollmentTests(BusinessAuthTests):
 
     def test_unverified_application_cannot_be_approved_in_admin(self):
         self.apply()
-        form = BusinessReviewForm(data={
-            "status": "REVIEW_APPROVED", "review_note": "전화 확인 완료", "login_email": EMAIL,
-        }, instance=BusinessAccount.objects.get())
+        form = BusinessReviewForm(
+            data={
+                "status": "REVIEW_APPROVED",
+                "review_note": "전화 확인 완료",
+                "login_email": EMAIL,
+            },
+            instance=BusinessAccount.objects.get(),
+        )
         self.assertFalse(form.is_valid())
         self.assertIn("이메일 확인", str(form.errors))
 
@@ -150,14 +169,23 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         uid, token = self.link_params("/api/business/auth/verify-email/")
         self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
         business = BusinessAccount.objects.get()
-        approved = BusinessReviewForm(data={
-            "status": "REVIEW_APPROVED", "review_note": "전화 확인 완료", "login_email": EMAIL,
-        }, instance=business)
+        approved = BusinessReviewForm(
+            data={
+                "status": "REVIEW_APPROVED",
+                "review_note": "전화 확인 완료",
+                "login_email": EMAIL,
+            },
+            instance=business,
+        )
         self.assertTrue(approved.is_valid())
-        changed = BusinessReviewForm(data={
-            "status": "REVIEW_APPROVED", "review_note": "전화 확인 완료",
-            "login_email": "fixed@example.com",
-        }, instance=business)
+        changed = BusinessReviewForm(
+            data={
+                "status": "REVIEW_APPROVED",
+                "review_note": "전화 확인 완료",
+                "login_email": "fixed@example.com",
+            },
+            instance=business,
+        )
         self.assertFalse(changed.is_valid())
         self.assertIn("이메일 확인", str(changed.errors))
 
@@ -169,9 +197,14 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         staff = get_user_model().objects.create_user(username="ops", is_staff=True)
         request = RequestFactory().post("/vhxnfjsqnwkehlwk!/")
         request.user = staff
-        form = BusinessReviewForm(data={
-            "status": "WAITLIST", "review_note": "주소 정정", "login_email": "fixed@example.com",
-        }, instance=business)
+        form = BusinessReviewForm(
+            data={
+                "status": "WAITLIST",
+                "review_note": "주소 정정",
+                "login_email": "fixed@example.com",
+            },
+            instance=business,
+        )
         self.assertTrue(form.is_valid())
         BusinessAdmin(BusinessAccount, AdminSite()).save_model(
             request, form.save(commit=False), form, True
@@ -182,9 +215,7 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         self.assertEqual(preference.email, "fixed@example.com")
         self.assertFalse(preference.email_verified)
         # 이전 주소로 발송한 링크는 새 주소의 소유 증명으로 재사용되지 않는다.
-        bounced = self.brand.get(
-            "/api/business/auth/verify-email/", {"uid": uid, "token": token}
-        )
+        bounced = self.brand.get("/api/business/auth/verify-email/", {"uid": uid, "token": token})
         self.assertIn("INVALID_VERIFY_LINK", bounced.url)
         self.assertEqual(
             self.post(
@@ -211,9 +242,14 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         self.apply()
         self.post("/api/business/auth/password-reset/", {"email": EMAIL})
         uid, token = self.link_params("/reset-password")
-        self.post("/api/business/auth/password-reset/confirm/", {
-            "uid": uid, "token": token, "new_password": "new-Q7wE2rT9yU4i",
-        })
+        self.post(
+            "/api/business/auth/password-reset/confirm/",
+            {
+                "uid": uid,
+                "token": token,
+                "new_password": "new-Q7wE2rT9yU4i",
+            },
+        )
         self.assertIsNone(self.brand.get("/api/business/auth/me/").json()["pending_enrollment"])
         self.assertEqual(self.post("/api/business/auth/enrollment/continue/", {}).status_code, 403)
 
@@ -228,9 +264,16 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         )
         self.assertIsNone(self.brand.get("/api/business/auth/me/").json()["pending_enrollment"])
         self.assertEqual(self.post("/api/business/auth/enrollment/continue/", {}).status_code, 403)
-        self.assertEqual(self.post("/api/business/auth/enrollment/email/", {
-            "email": "new@example.com", "password": PASSWORD,
-        }).status_code, 403)
+        self.assertEqual(
+            self.post(
+                "/api/business/auth/enrollment/email/",
+                {
+                    "email": "new@example.com",
+                    "password": PASSWORD,
+                },
+            ).status_code,
+            403,
+        )
 
     def test_enrollment_mutations_require_csrf(self):
         self.apply()
@@ -249,9 +292,17 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         BusinessAccount.objects.filter(pk=business.pk).update(
             status="NEEDS_INFO", review_note="광고주 사이트를 확인해 주세요."
         )
-        self.assertEqual(self.post("/api/business/waitlist/", {
-            **APPLICATION, "website": "https://updated.example.com", "contact_email": EMAIL,
-        }).status_code, 200)
+        self.assertEqual(
+            self.post(
+                "/api/business/waitlist/",
+                {
+                    **APPLICATION,
+                    "website": "https://updated.example.com",
+                    "contact_email": EMAIL,
+                },
+            ).status_code,
+            200,
+        )
         business.refresh_from_db()
         self.assertEqual(business.status, "WAITLIST")
         self.assertEqual(business.review_note, "")
@@ -272,11 +323,15 @@ class BusinessEnrollmentTests(BusinessAuthTests):
         self.assertEqual(self.post("/api/business/onboarding/complete/", {}).status_code, 403)
         business.status = "REVIEW_APPROVED"
         business.save()
-        self.assertTrue(self.brand.get("/api/business/auth/me/").json()["business"]["needs_onboarding"])
+        self.assertTrue(
+            self.brand.get("/api/business/auth/me/").json()["business"]["needs_onboarding"]
+        )
         self.assertEqual(self.post("/api/business/onboarding/complete/", {}).status_code, 200)
         business.refresh_from_db()
         started_at = business.started_at
         self.post("/api/business/onboarding/complete/", {})
         business.refresh_from_db()
         self.assertEqual(business.started_at, started_at)
-        self.assertFalse(self.brand.get("/api/business/auth/me/").json()["business"]["needs_onboarding"])
+        self.assertFalse(
+            self.brand.get("/api/business/auth/me/").json()["business"]["needs_onboarding"]
+        )

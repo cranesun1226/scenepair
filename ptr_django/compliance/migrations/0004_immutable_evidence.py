@@ -23,6 +23,7 @@ DROP TRIGGER compliance_supply_immutable ON compliance_supplypurchase;
 DROP FUNCTION compliance_immutable_history();
 """
 
+
 class Migration(migrations.Migration):
     dependencies = [("compliance", "0003_legaldocumentrevision_settlementrecord")]
     operations = [migrations.RunSQL(SQL, REVERSE)]

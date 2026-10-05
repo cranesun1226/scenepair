@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
-const password = process.env.QA_ACCOUNT_PASSWORD || readFileSync(resolve(__dirname, "../../.qa-password"), "utf8").trim();
+const password =
+  process.env.QA_ACCOUNT_PASSWORD ||
+  readFileSync(resolve(__dirname, "../../.qa-password"), "utf8").trim();
 if (password.length < 12) throw new Error("Run just qa-seed before browser tests.");
 export const businessUrl = process.env.QA_BUSINESS_URL || "http://localhost:3200";
 export const creatorUrl = process.env.QA_CREATOR_URL || "http://localhost:3100";
@@ -33,7 +35,10 @@ export async function creatorLogin(page: Page, username = "qa-local-creator-main
   }
 }
 
-export async function operatorLogin(page: Page, username: "qa-local-operator-manager" | "qa-local-operator-viewer") {
+export async function operatorLogin(
+  page: Page,
+  username: "qa-local-operator-manager" | "qa-local-operator-viewer",
+) {
   await page.goto(`${djangoUrl}/vhxnfjsqnwkehlwk!/login/`);
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
@@ -41,7 +46,9 @@ export async function operatorLogin(page: Page, username: "qa-local-operator-man
   await expect(page).toHaveURL(`${djangoUrl}/vhxnfjsqnwkehlwk!/security/mfa/`);
   const seed = process.env.QA_ADMIN_TOTP_SECRET;
   if (!seed) throw new Error("Run scripts/test-e2e to use isolated administrator MFA fixtures.");
-  const key = createHash("sha256").update(seed + username).digest();
+  const key = createHash("sha256")
+    .update(seed + username)
+    .digest();
   function token() {
     const counter = Buffer.alloc(8);
     counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
@@ -53,7 +60,7 @@ export async function operatorLogin(page: Page, username: "qa-local-operator-man
   await page.locator('input[type="submit"]').click();
   if (page.url().includes("/security/mfa/")) {
     // 앞선 테스트가 사용한 TOTP를 재사용하지 않고 다음 코드로 로그인한다.
-    await page.waitForTimeout(30100 - Date.now() % 30000);
+    await page.waitForTimeout(30100 - (Date.now() % 30000));
     await page.getByLabel("인증 코드 또는 복구 코드", { exact: true }).fill(token());
     await page.locator('input[type="submit"]').click();
   }
@@ -61,13 +68,15 @@ export async function operatorLogin(page: Page, username: "qa-local-operator-man
 }
 
 export async function openChat(page: Page, title: string) {
-  if (!await page.locator(".chat-panel input[aria-label='채팅 검색']").count()) {
+  if (!(await page.locator(".chat-panel input[aria-label='채팅 검색']").count())) {
     const chat = page.getByRole("navigation").getByRole("button", { name: "채팅", exact: true });
-    if (!await chat.isVisible()) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
+    if (!(await chat.isVisible()))
+      await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
     await chat.click();
   }
   await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
-  if (!await page.getByRole("searchbox", { name: "채팅 검색" }).isVisible()) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
+  if (!(await page.getByRole("searchbox", { name: "채팅 검색" }).isVisible()))
+    await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
   await page.getByRole("searchbox", { name: "채팅 검색" }).fill(title);
   const selected = page.locator(".workspace-room-item").filter({ hasText: title });
   await selected.click();

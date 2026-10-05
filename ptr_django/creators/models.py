@@ -210,6 +210,7 @@ class SyncJob(models.Model):
 
 class DiscoveryMetric(models.Model):
     """최근 공개 영상 표본의 공식 유형별 검색 색인. 구 채널 평균은 유지한다."""
+
     channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name="discovery_metrics")
     content_type = models.CharField(max_length=24)
     view_sum = models.PositiveBigIntegerField(default=0)
@@ -220,7 +221,11 @@ class DiscoveryMetric(models.Model):
     audience_available = models.BooleanField(default=False)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["channel", "content_type"], name="discovery_metric_type")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["channel", "content_type"], name="discovery_metric_type"
+            )
+        ]
 
 
 class DiscoveryAudience(models.Model):
@@ -231,7 +236,14 @@ class DiscoveryAudience(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["metric", "age_group", "gender"], name="discovery_audience_cell"),
-            models.CheckConstraint(condition=Q(percentage__gte=0, percentage__lte=100), name="discovery_audience_percent"),
+            models.UniqueConstraint(
+                fields=["metric", "age_group", "gender"], name="discovery_audience_cell"
+            ),
+            models.CheckConstraint(
+                condition=Q(percentage__gte=0, percentage__lte=100),
+                name="discovery_audience_percent",
+            ),
         ]
-        indexes = [models.Index(fields=["age_group", "gender", "metric"], name="discovery_audience_search")]
+        indexes = [
+            models.Index(fields=["age_group", "gender", "metric"], name="discovery_audience_search")
+        ]

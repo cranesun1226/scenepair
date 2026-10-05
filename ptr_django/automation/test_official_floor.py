@@ -1,0 +1,43 @@
+import io
+from unittest.mock import patch
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.db import connection
+from django.db.migrations.recorder import MigrationRecorder
+from django.test import TestCase, override_settings
+
+
+@override_settings(
+    ADVERTISER_RESEARCH_ENABLED=False,
+    YOUTUBE_DERIVED_TERMS_ACCEPTED=False,
+    YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False,
+)
+class OfficialFloorTests(TestCase):
+    def check(self, **mode):
+        output = io.StringIO()
+        call_command("official_source_check", stdout=output, **mode)
+        return output.getvalue().strip()
+
+    def test_code_and_schema_contracts_remain_required_with_collection_and_approval_off(self):
+        self.assertEqual(self.check(compatible=True), "official-review-v4")
+        self.assertEqual(self.check(schema_compatible=True), "official-review-schema-v2")
+
+    def test_code_contract_is_available_before_migration_but_schema_contract_fails(self):
+        MigrationRecorder(connection).migration_qs.filter(
+            app="advertiser_research",
+            name="0004_officialsourcecandidate_officialsourcereview_and_more",
+        ).delete()
+        self.assertEqual(self.check(compatible=True), "official-review-v4")
+        with self.assertRaises(CommandError):
+            self.check(schema_compatible=True)
+
+    def test_recorded_migration_with_missing_tables_does_not_pass_schema(self):
+        with patch.object(connection.introspection, "table_names", return_value=[]):
+            with self.assertRaises(CommandError):
+                self.check(schema_compatible=True)
+
+    def test_missing_columns_fail_closed(self):
+        with patch.object(connection.introspection, "get_table_description", return_value=[]):
+            with self.assertRaises(CommandError):
+                self.check(schema_compatible=True)

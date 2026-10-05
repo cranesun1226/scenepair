@@ -14,11 +14,11 @@ from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.test import override_settings
 
-from advertiser_research.models import OfficialSourceReview
-from advertiser_research.official_sources import register_draft, review_candidate, save_candidate
-from advertiser_research.test_official_sources import example, image
-from advertiser_research.test_profile_logos import profile_logo
-from advertiser_research.test_text_profiles import profile
+from automation.models import OfficialSourceReview
+from automation.official_sources import register_draft, review_candidate, save_candidate
+from automation.test_official_sources import example, image
+from automation.test_profile_logos import profile_logo
+from automation.test_text_profiles import profile
 from matching.advertisers import advertiser_data, visible_advertisers
 from matching.directory_services import transition_entries
 from matching.logo_candidates import transition_logo_candidates

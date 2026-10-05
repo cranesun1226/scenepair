@@ -4,24 +4,25 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0004_notification_target'),
+        ("matching", "0004_notification_target"),
     ]
 
     operations = [
         migrations.RemoveField(
-            model_name='contactpreference',
-            name='consented_at',
+            model_name="contactpreference",
+            name="consented_at",
         ),
         migrations.AddField(
-            model_name='collaborationprofile',
-            name='maximum_fee',
-            field=models.PositiveBigIntegerField(blank=True, null=True, verbose_name='최대 희망 보수(원)'),
+            model_name="collaborationprofile",
+            name="maximum_fee",
+            field=models.PositiveBigIntegerField(
+                blank=True, null=True, verbose_name="최대 희망 보수(원)"
+            ),
         ),
         migrations.AlterField(
-            model_name='campaign',
-            name='title',
-            field=models.CharField(blank=True, max_length=120, verbose_name='요청 제목'),
+            model_name="campaign",
+            name="title",
+            field=models.CharField(blank=True, max_length=120, verbose_name="요청 제목"),
         ),
     ]

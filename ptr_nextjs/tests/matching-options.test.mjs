@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cpvLabel, feeRangeLabel, feeWonLabel, pplTypeLabel } from "../src/lib/matching-options.ts";
-
-test("희망 PPL 유형 라벨을 찾고 모르는 값은 null을 반환한다", () => {
-  assert.equal(pplTypeLabel("BRANDED"), "브랜디드 PPL");
-  assert.equal(pplTypeLabel("SHORTS"), "쇼츠 PPL");
-  assert.equal(pplTypeLabel("BOGUS"), null);
-  assert.equal(pplTypeLabel(null), null);
-  assert.equal(pplTypeLabel(undefined), null);
-});
+import { cpvLabel, feeRangeLabel, feeWonLabel } from "../src/lib/matching-options.ts";
 
 test("단일 확정가는 양수만 표시하고 0 이하는 null을 반환한다", () => {
   assert.equal(feeWonLabel(1000000), "1,000,000원");

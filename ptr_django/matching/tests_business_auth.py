@@ -22,8 +22,10 @@ class BusinessAuthTests(TestCase):
     def post(self, path, data):
         if path == "/api/business/auth/signup/":
             from compliance.test_factories import legal_payload
+
             data = {"legal_acceptances": legal_payload(), "logo_authority_confirmed": True, **data}
             from .tests_required_logos import image_upload
+
             return self.brand.post(path, {"payload": json.dumps(data), "file": image_upload()})
         return self.brand.post(path, json.dumps(data), content_type="application/json")
 
@@ -62,12 +64,21 @@ class BusinessAuthTests(TestCase):
 
         from .models import BusinessLogo, OperationLog
         from .tests_required_logos import image_upload
-        data = {"legal_acceptances": legal_payload(), "email": EMAIL,
-                "password": PASSWORD, "logo_authority_confirmed": True}
-        response = self.brand.post("/api/business/auth/signup/", json.dumps(data), content_type="application/json")
+
+        data = {
+            "legal_acceptances": legal_payload(),
+            "email": EMAIL,
+            "password": PASSWORD,
+            "logo_authority_confirmed": True,
+        }
+        response = self.brand.post(
+            "/api/business/auth/signup/", json.dumps(data), content_type="application/json"
+        )
         self.assertEqual(response.status_code, 400, response.content)
         data["logo_authority_confirmed"] = False
-        response = self.brand.post("/api/business/auth/signup/", {"payload": json.dumps(data), "file": image_upload()})
+        response = self.brand.post(
+            "/api/business/auth/signup/", {"payload": json.dumps(data), "file": image_upload()}
+        )
         self.assertEqual(response.status_code, 400, response.content)
         self.assertFalse(BusinessAccount.objects.exists())
         self.assertFalse(BusinessLogo.objects.exists())
@@ -78,11 +89,21 @@ class BusinessAuthTests(TestCase):
     def test_signup_invalid_legal_acceptances_does_not_create_logo(self):
         from .models import BusinessLogo
         from .tests_required_logos import image_upload
-        response = self.brand.post("/api/business/auth/signup/", {
-            "payload": json.dumps({"email": EMAIL, "password": PASSWORD,
-                "logo_authority_confirmed": True, "legal_acceptances": []}),
-            "file": image_upload(),
-        })
+
+        response = self.brand.post(
+            "/api/business/auth/signup/",
+            {
+                "payload": json.dumps(
+                    {
+                        "email": EMAIL,
+                        "password": PASSWORD,
+                        "logo_authority_confirmed": True,
+                        "legal_acceptances": [],
+                    }
+                ),
+                "file": image_upload(),
+            },
+        )
         self.assertEqual(response.status_code, 400, response.content)
         self.assertFalse(BusinessAccount.objects.exists())
         self.assertFalse(BusinessLogo.objects.exists())
@@ -108,22 +129,16 @@ class BusinessAuthTests(TestCase):
 
     def test_verify_bad_link_and_wrong_surface(self):
         self.assertEqual(self.signup().status_code, 201)
-        bad = self.brand.get(
-            "/api/business/auth/verify-email/", {"uid": "bad", "token": "bad"}
-        )
+        bad = self.brand.get("/api/business/auth/verify-email/", {"uid": "bad", "token": "bad"})
         self.assertIn("INVALID_VERIFY_LINK", bad.url)
         creator = Client(HTTP_HOST="localhost:3100")
         denied = creator.get("/api/business/auth/verify-email/", {"uid": "x", "token": "y"})
         self.assertEqual(denied.status_code, 404)
-        self.assertFalse(
-            ContactPreference.objects.get().email_verified
-        )
+        self.assertFalse(ContactPreference.objects.get().email_verified)
 
     def test_verify_resend_and_unknown_email(self):
         self.assertEqual(self.signup().status_code, 201)
-        resend = self.post(
-            "/api/business/auth/verify-email/resend/", {"email": EMAIL}
-        )
+        resend = self.post("/api/business/auth/verify-email/resend/", {"email": EMAIL})
         self.assertEqual(resend.status_code, 200)
         self.assertEqual(len(mail.outbox), 2)
         unknown = self.post(
@@ -134,9 +149,7 @@ class BusinessAuthTests(TestCase):
 
     def test_login_requires_verified_email(self):
         self.assertEqual(self.signup().status_code, 201)
-        pending = self.post(
-            "/api/business/auth/login/", {"email": EMAIL, "password": PASSWORD}
-        )
+        pending = self.post("/api/business/auth/login/", {"email": EMAIL, "password": PASSWORD})
         self.assertEqual(pending.status_code, 403)
         self.assertEqual(pending.json()["error"], "EMAIL_NOT_VERIFIED")
         self.verified_user("second@brand.example.com")
@@ -171,18 +184,14 @@ class BusinessAuthTests(TestCase):
         user = self.verified_user()
         user.is_active = False
         user.save()
-        response = self.post(
-            "/api/business/auth/login/", {"email": EMAIL, "password": PASSWORD}
-        )
+        response = self.post("/api/business/auth/login/", {"email": EMAIL, "password": PASSWORD})
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json()["error"], "LOGIN_DISABLED")
 
     def test_login_without_password_sends_setup_link(self):
         user = get_user_model().objects.create_user(username="kakao_legacy")
         BusinessAccount.objects.create(user=user, login_email=EMAIL)
-        ContactPreference.objects.create(
-            user=user, email=EMAIL, email_verified=True
-        )
+        ContactPreference.objects.create(user=user, email=EMAIL, email_verified=True)
         response = self.post(
             "/api/business/auth/login/", {"email": EMAIL, "password": "anything-1"}
         )
@@ -197,9 +206,7 @@ class BusinessAuthTests(TestCase):
         self.assertEqual(confirm.status_code, 200)
         user.refresh_from_db()
         self.assertTrue(user.has_usable_password())
-        login = self.post(
-            "/api/business/auth/login/", {"email": EMAIL, "password": PASSWORD}
-        )
+        login = self.post("/api/business/auth/login/", {"email": EMAIL, "password": PASSWORD})
         self.assertEqual(login.status_code, 200)
 
     def test_login_rate_limit_after_failures(self):
@@ -210,30 +217,22 @@ class BusinessAuthTests(TestCase):
                 {"email": EMAIL, "password": "wrong-password-1"},
             )
             self.assertEqual(response.status_code, 401)
-        blocked = self.post(
-            "/api/business/auth/login/", {"email": EMAIL, "password": PASSWORD}
-        )
+        blocked = self.post("/api/business/auth/login/", {"email": EMAIL, "password": PASSWORD})
         self.assertEqual(blocked.status_code, 429)
         self.assertEqual(blocked.json()["error"], "RATE_LIMITED")
 
     def test_send_rate_limit(self):
         self.assertEqual(self.signup().status_code, 201)
         for _ in range(4):
-            response = self.post(
-                "/api/business/auth/verify-email/resend/", {"email": EMAIL}
-            )
+            response = self.post("/api/business/auth/verify-email/resend/", {"email": EMAIL})
             self.assertEqual(response.status_code, 200)
-        blocked = self.post(
-            "/api/business/auth/verify-email/resend/", {"email": EMAIL}
-        )
+        blocked = self.post("/api/business/auth/verify-email/resend/", {"email": EMAIL})
         self.assertEqual(blocked.status_code, 429)
         self.assertEqual(blocked.json()["error"], "RATE_LIMITED")
 
     def test_password_reset_roundtrip_and_bad_link(self):
         self.verified_user()
-        unknown = self.post(
-            "/api/business/auth/password-reset/", {"email": "nobody@example.com"}
-        )
+        unknown = self.post("/api/business/auth/password-reset/", {"email": "nobody@example.com"})
         self.assertEqual(unknown.status_code, 404)
         request = self.post("/api/business/auth/password-reset/", {"email": EMAIL})
         self.assertEqual(request.status_code, 200)
@@ -306,9 +305,7 @@ class BusinessAuthTests(TestCase):
         start = self.brand.post("/api/business/auth/kakao/start/")
         self.assertEqual(start.status_code, 302)
         self.assertIn("EMAIL_LOGIN_REQUIRED", start.url)
-        callback = self.brand.get(
-            "/api/business/auth/kakao/callback/", {"state": "x", "code": "x"}
-        )
+        callback = self.brand.get("/api/business/auth/kakao/callback/", {"state": "x", "code": "x"})
         self.assertEqual(callback.status_code, 302)
         self.assertIn("EMAIL_LOGIN_REQUIRED", callback.url)
         self.assertEqual(get_user_model().objects.count(), 0)

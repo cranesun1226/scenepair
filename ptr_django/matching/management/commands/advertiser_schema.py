@@ -30,13 +30,18 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options["billing_state"]:
             from billing.models import CreditEntry, PaymentOrder
-            required = CreditEntry.objects.exists() or PaymentOrder.objects.filter(
-                status__in=["CREATED", "CONFIRMING", "PAID", "REVIEW"]
-            ).exists()
+
+            required = (
+                CreditEntry.objects.exists()
+                or PaymentOrder.objects.filter(
+                    status__in=["CREATED", "CONFIRMING", "PAID", "REVIEW"]
+                ).exists()
+            )
             self.stdout.write("required" if required else "empty")
             return
         if options["billing_compatible"]:
             from billing.models import CreditEntry
+
             if CreditEntry._meta.db_table != "billing_creditentry":
                 raise CommandError("크레딧 원장과 호환되지 않는 코드입니다.")
             self.stdout.write("billing-compatible-v2")
@@ -63,12 +68,20 @@ class Command(BaseCommand):
             elif target == STAGES["expansion"]:
                 target = "0045_logo_validation_expansion"
             targets = [node for node in executor.loader.graph.leaf_nodes() if node[0] != "matching"]
-            if target == "0045_logo_validation_expansion" and ("advertiser_research", "0005_deleted_company_archive") not in applied:
+            if (
+                target == "0045_logo_validation_expansion"
+                and ("advertiser_research", "0005_deleted_company_archive") not in applied
+            ):
                 # 0005 depends on the transition-only archive. Expansion must keep
                 # accepting the old-slot account/logo fixtures before enforcement.
                 targets = [
-                    ("advertiser_research", "0004_officialsourcecandidate_officialsourcereview_and_more")
-                    if node[0] == "advertiser_research" else node for node in targets
+                    (
+                        "advertiser_research",
+                        "0004_officialsourcecandidate_officialsourcereview_and_more",
+                    )
+                    if node[0] == "advertiser_research"
+                    else node
+                    for node in targets
                 ]
             if ("matching", target) not in applied:
                 targets.append(("matching", target))

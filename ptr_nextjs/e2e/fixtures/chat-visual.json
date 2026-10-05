@@ -20,10 +20,7 @@
       "operator_note": "",
       "business_note": "",
       "expires_at": "2026-10-10T01:00:00Z",
-      "shared_fields": [
-        "summary",
-        "audience"
-      ],
+      "shared_fields": ["summary", "audience"],
       "reports": {
         "summary": {
           "rows": [
@@ -147,12 +144,7 @@
       "delivery_status": "NEGOTIATING",
       "delivered_at": "2026-09-25T01:00:00Z",
       "responded_at": null,
-      "available_ppl_types": [
-        "BRANDED",
-        "PLANNED",
-        "SIMPLE",
-        "SHORTS"
-      ]
+      "available_ppl_types": ["BRANDED", "PLANNED", "SIMPLE", "SHORTS"]
     },
     {
       "id": "2c6f6692-a6f2-4394-b790-ec0375d7572e",
@@ -174,10 +166,7 @@
       "operator_note": "",
       "business_note": "",
       "expires_at": "2026-10-10T01:00:00Z",
-      "shared_fields": [
-        "summary",
-        "audience"
-      ],
+      "shared_fields": ["summary", "audience"],
       "reports": {
         "summary": {
           "rows": [
@@ -301,12 +290,7 @@
       "delivery_status": "NEGOTIATING",
       "delivered_at": "2026-09-25T01:00:00Z",
       "responded_at": null,
-      "available_ppl_types": [
-        "BRANDED",
-        "PLANNED",
-        "SIMPLE",
-        "SHORTS"
-      ]
+      "available_ppl_types": ["BRANDED", "PLANNED", "SIMPLE", "SHORTS"]
     },
     {
       "id": "f56dfad3-8b58-46c2-8f02-2f516d8fedb4",
@@ -328,10 +312,7 @@
       "operator_note": "",
       "business_note": "",
       "expires_at": "2026-10-10T01:00:00Z",
-      "shared_fields": [
-        "summary",
-        "audience"
-      ],
+      "shared_fields": ["summary", "audience"],
       "reports": {
         "summary": {
           "rows": [
@@ -455,12 +436,7 @@
       "delivery_status": "NEGOTIATING",
       "delivered_at": "2026-09-25T01:00:00Z",
       "responded_at": null,
-      "available_ppl_types": [
-        "BRANDED",
-        "PLANNED",
-        "SIMPLE",
-        "SHORTS"
-      ]
+      "available_ppl_types": ["BRANDED", "PLANNED", "SIMPLE", "SHORTS"]
     },
     {
       "id": "6652fc0e-5882-4739-bd6d-6ddf7be88d51",
@@ -482,10 +458,7 @@
       "operator_note": "",
       "business_note": "",
       "expires_at": "2026-10-10T01:00:00Z",
-      "shared_fields": [
-        "summary",
-        "audience"
-      ],
+      "shared_fields": ["summary", "audience"],
       "reports": {
         "summary": {
           "rows": [
@@ -594,12 +567,7 @@
       "delivery_status": "NEGOTIATING",
       "delivered_at": "2026-09-25T01:00:00Z",
       "responded_at": null,
-      "available_ppl_types": [
-        "BRANDED",
-        "PLANNED",
-        "SIMPLE",
-        "SHORTS"
-      ]
+      "available_ppl_types": ["BRANDED", "PLANNED", "SIMPLE", "SHORTS"]
     },
     {
       "id": "8872ff3d-ddcf-4815-b031-097a9ddac0b8",
@@ -621,10 +589,7 @@
       "operator_note": "",
       "business_note": "",
       "expires_at": "2026-10-10T01:00:00Z",
-      "shared_fields": [
-        "summary",
-        "audience"
-      ],
+      "shared_fields": ["summary", "audience"],
       "reports": {
         "summary": {
           "rows": [
@@ -733,12 +698,7 @@
       "delivery_status": "NEGOTIATING",
       "delivered_at": "2026-09-25T01:00:00Z",
       "responded_at": null,
-      "available_ppl_types": [
-        "BRANDED",
-        "PLANNED",
-        "SIMPLE",
-        "SHORTS"
-      ]
+      "available_ppl_types": ["BRANDED", "PLANNED", "SIMPLE", "SHORTS"]
     }
   ],
   "room": {
@@ -796,10 +756,7 @@
       "operator_note": "",
       "business_note": "",
       "expires_at": "2026-10-10T01:00:00Z",
-      "shared_fields": [
-        "summary",
-        "audience"
-      ],
+      "shared_fields": ["summary", "audience"],
       "reports": {
         "summary": {
           "rows": [

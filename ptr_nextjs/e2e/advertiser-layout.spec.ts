@@ -4,13 +4,22 @@ import { businessLogin, businessUrl, openChat } from "./qa";
 async function expectAlignedWithContent(page: Page, selector: string) {
   await expect(page.locator(".console-main:visible .console-skeleton:visible")).toHaveCount(0);
   const target = selector.endsWith(":visible") ? selector : `${selector}:visible`;
-  const positions = await page.locator(target).first().evaluate(element => {
-    const content = element.closest(".console-content")!;
-    return { actual: element.getBoundingClientRect().left, expected: content.getBoundingClientRect().left + parseFloat(getComputedStyle(content).paddingLeft) };
-  });
+  const positions = await page
+    .locator(target)
+    .first()
+    .evaluate((element) => {
+      const content = element.closest(".console-content")!;
+      return {
+        actual: element.getBoundingClientRect().left,
+        expected:
+          content.getBoundingClientRect().left + parseFloat(getComputedStyle(content).paddingLeft),
+      };
+    });
   // 본문 자체에는 반응형 좌우 padding이 있으므로 첫 요소끼리 정렬을 비교한다.
   expect(Math.abs(positions.actual - positions.expected)).toBeLessThanOrEqual(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
 }
 
 test("advertiser tabs and chat share the same responsive frame", async ({ page }) => {
@@ -32,17 +41,23 @@ test("advertiser tabs and chat share the same responsive frame", async ({ page }
     await expect(page.getByRole("heading", { name: "QA 승인 광고주", exact: true })).toBeVisible();
     await expectAlignedWithContent(page, ".business-summary");
 
-    const companyInset = await page.locator(".console-content:visible").evaluate(element => getComputedStyle(element).paddingLeft);
+    const companyInset = await page
+      .locator(".console-content:visible")
+      .evaluate((element) => getComputedStyle(element).paddingLeft);
     await page.goto(`${businessUrl}/?tab=settings`);
     await expect(page.locator(".settings-groups > .section-header:visible")).toBeVisible();
     await expectAlignedWithContent(page, ".settings-groups > .section-header:visible");
     await expect(page.locator(".console-content:visible")).toHaveCSS("padding-left", companyInset);
-    await expect(page.locator(".console-content:visible")).toHaveCSS("padding-top", width >= 921 ? "40px" : width >= 768 ? "24px" : "16px");
-
+    await expect(page.locator(".console-content:visible")).toHaveCSS(
+      "padding-top",
+      width >= 921 ? "40px" : width >= 768 ? "24px" : "16px",
+    );
   }
 });
 
-test("advertiser chat keeps its composer at the bottom within an 800px conversation", async ({ page }) => {
+test("advertiser chat keeps its composer at the bottom within an 800px conversation", async ({
+  page,
+}) => {
   await businessLogin(page);
   await openChat(page, "QA 조건 협의 · 양측 승인");
   for (const width of [1440, 921, 920, 390, 320]) {
@@ -51,12 +66,19 @@ test("advertiser chat keeps its composer at the bottom within an 800px conversat
     await expect(async () => {
       const sizes = await page.evaluate(() => {
         const main = document.querySelector(".chat-main")!.getBoundingClientRect();
-        const composer = document.querySelector(".chat-main .room-composer")!.getBoundingClientRect();
+        const composer = document
+          .querySelector(".chat-main .room-composer")!
+          .getBoundingClientRect();
         const header = document.querySelector(".chat-main-header")!.getBoundingClientRect();
         const next = document.querySelector(".workspace-next-action")!.getBoundingClientRect();
         return {
           main: { left: main.left, right: main.right },
-          composer: { left: composer.left, right: composer.right, width: composer.width, bottom: composer.bottom },
+          composer: {
+            left: composer.left,
+            right: composer.right,
+            width: composer.width,
+            bottom: composer.bottom,
+          },
           header: { left: header.left },
           next: { left: next.left },
           overflow: document.documentElement.scrollWidth - innerWidth,
@@ -77,7 +99,9 @@ test("advertiser discovery keeps PPL types visible and labels accessible", async
   await page.goto(`${businessUrl}/?tab=creators`);
   const directory = page.getByRole("region", { name: "탐색" });
   await expect(directory.getByRole("heading", { name: "인플루언서 탐색" })).toBeVisible();
-  await expect(directory.getByText("협업 조건과 시청자 구성을 비교해 캠페인에 맞는 채널을 찾으세요.")).toHaveCount(0);
+  await expect(
+    directory.getByText("협업 조건과 시청자 구성을 비교해 캠페인에 맞는 채널을 찾으세요."),
+  ).toHaveCount(0);
   const search = directory.getByRole("search", { name: "검색 조건" });
   await expect(search.getByRole("textbox", { name: "검색" })).toBeVisible();
   await expect(search.getByRole("combobox", { name: /정렬/ })).toBeVisible();
@@ -86,9 +110,17 @@ test("advertiser discovery keeps PPL types visible and labels accessible", async
   await expect(ppl).toBeVisible();
   await ppl.click();
   await expect(ppl).toHaveAttribute("aria-pressed", "true");
-  await expect(directory.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".discovery-row")).toHaveCount(16);
+  await expect(
+    directory.getByRole("group", { name: "협업 가능 인플루언서 목록" }).locator(".discovery-row"),
+  ).toHaveCount(16);
   const filter = search.locator(".filter-toggle");
   if (await filter.isVisible()) await filter.click();
-  await expect(page.locator("#discovery-filter-panel").getByRole("spinbutton", { name: "광고비 최소", exact: true })).toBeVisible();
-  await expect(page.locator("#discovery-filter-panel").getByRole("checkbox", { name: "진행 중 제외" })).toBeVisible();
+  await expect(
+    page
+      .locator("#discovery-filter-panel")
+      .getByRole("spinbutton", { name: "광고비 최소", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.locator("#discovery-filter-panel").getByRole("checkbox", { name: "진행 중 제외" }),
+  ).toBeVisible();
 });

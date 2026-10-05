@@ -474,16 +474,36 @@ class DirectNegotiationTests(TestCase):
         payload = {"brief_due_at": first, "base_version": 0}
         self.assertEqual(self.propose_schedule(self.brand, offer.pk, payload).status_code, 201)
         # A replay or a second writer holding the same observed version creates nothing.
-        self.assertEqual(self.propose_schedule(self.creator, offer.pk, {**payload, "note": "재전송"}).status_code, 400)
+        self.assertEqual(
+            self.propose_schedule(
+                self.creator, offer.pk, {**payload, "note": "재전송"}
+            ).status_code,
+            400,
+        )
         self.assertEqual(offer.schedule_plans.count(), 1)
-        self.assertEqual(self.propose_schedule(self.brand, offer.pk, {**payload, "base_version": "bad", "note": "오류"}).status_code, 400)
-        self.assertEqual(self.propose_schedule(self.creator, offer.pk, {**payload, "base_version": 1, "note": "조정"}).status_code, 201)
+        self.assertEqual(
+            self.propose_schedule(
+                self.brand, offer.pk, {**payload, "base_version": "bad", "note": "오류"}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.propose_schedule(
+                self.creator, offer.pk, {**payload, "base_version": 1, "note": "조정"}
+            ).status_code,
+            201,
+        )
         # An acknowledgement for the superseded version cannot confirm the old plan.
         path = f"/api/business/offers/{offer.pk}/schedule/ack/"
         self.assertEqual(self.post(self.brand, path, {"version": 1}).status_code, 400)
         self.assertFalse(offer.schedule_plans.get(version=1).confirmed)
         # Legacy clients that omit the additive guard remain supported.
-        self.assertEqual(self.propose_schedule(self.brand, offer.pk, {"brief_due_at": first, "note": "기존 클라이언트"}).status_code, 201)
+        self.assertEqual(
+            self.propose_schedule(
+                self.brand, offer.pk, {"brief_due_at": first, "note": "기존 클라이언트"}
+            ).status_code,
+            201,
+        )
         self.assertEqual(offer.schedule_plans.count(), 3)
 
     def test_removed_share_withdrawal_keeps_selected_candidate(self):

@@ -34,10 +34,18 @@ export async function proxy(request: NextRequest) {
 
   const apiOrigin = (process.env.API_ORIGIN || "http://127.0.0.1:8100").replace(/\/$/, "");
   const started = performance.now();
-  const timed = (response: NextResponse) => { response.headers.append("Server-Timing", `auth;dur=${(performance.now() - started).toFixed(2)}`); return response; };
+  const timed = (response: NextResponse) => {
+    response.headers.append(
+      "Server-Timing",
+      `auth;dur=${(performance.now() - started).toFixed(2)}`,
+    );
+    return response;
+  };
   try {
     const upstream = await fetchUpstreamSession(
-      new URL(`${apiOrigin}/api/${endpoint}`), host, request.headers.get("cookie") || "",
+      new URL(`${apiOrigin}/api/${endpoint}`),
+      host,
+      request.headers.get("cookie") || "",
     );
     if (!upstream) return timed(next());
     headers.set(SESSION_HEADER, encodeSessionHeader(upstream.session));

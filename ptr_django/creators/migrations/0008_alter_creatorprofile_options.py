@@ -4,14 +4,13 @@ from django.db import migrations
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('creators', '0007_backfill_avg_views'),
+        ("creators", "0007_backfill_avg_views"),
     ]
 
     operations = [
         migrations.AlterModelOptions(
-            name='creatorprofile',
-            options={'verbose_name': '인플루언서 동의', 'verbose_name_plural': '인플루언서 동의'},
+            name="creatorprofile",
+            options={"verbose_name": "인플루언서 동의", "verbose_name_plural": "인플루언서 동의"},
         ),
     ]

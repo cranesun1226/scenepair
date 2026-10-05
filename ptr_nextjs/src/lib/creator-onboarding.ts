@@ -14,8 +14,8 @@ export function needsMatchingOnboarding(
 
 /** 온보딩 대상 채널. 선택 중이던 연결 채널은 유지하고 아니면 첫 연결 채널이다. */
 export function onboardingChannelId(channels: readonly Channel[], selected: string): string {
-  const connected = channels.filter(channel => channel.status === "CONNECTED");
-  if (connected.some(channel => channel.id === selected)) return selected;
+  const connected = channels.filter((channel) => channel.status === "CONNECTED");
+  if (connected.some((channel) => channel.id === selected)) return selected;
   return connected[0]?.id || "";
 }
 

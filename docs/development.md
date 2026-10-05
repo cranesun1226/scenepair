@@ -2,7 +2,7 @@
 
 독립 공식 캠페인 출처의 광고주 후보는 [공식 자료 후보 절차](official-advertiser-pipeline.md)를 따른다.
 
-명령은 저장소 루트에서 실행한다. 배포 절차는 [운영 안내](../deploy/README.md), 보조 도구 환경은 [별도 안내](../ptr_manage/README.md)를 사용한다.
+명령은 저장소 루트에서 실행한다. 배포 절차는 [운영 안내](../deploy/README.md), 보조 도구 환경은 [별도 안내](../ptr_django/automation/README.md)를 사용한다.
 
 ## 로컬 개발
 
@@ -32,6 +32,8 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 자동 E2E는 합성 QA 계정과 격리된 Chrome·Playwright Firefox·WebKit을 사용하며, 업무용 로그인 프로필의 사용자 데이터 디렉터리·쿠키·인증 상태를 가져오거나 초기화하지 않는다. 직접 사용하는 UX 검토는 [브라우저 선택 지침](../AGENTS.md#작업-경계)에 따라 지원 브라우저 inventory와 Chrome 프로필 UI에서 이메일이 `leehaksun@porturun.com`으로 확인된 기존 Chrome 프로필의 브라우저 ID를 명시해 수행한다. 표시 이름만으로 선택하지 않으며, 회사 프로필이 없거나 확인되지 않으면 개인 프로필로 대체하지 말고 미확인 범위를 보고한다. 최초 실행 전 `ptr_nextjs`에서 `pnpm install --frozen-lockfile`과 `pnpm exec playwright install firefox webkit`을 실행한다. 채팅 시각 기준은 macOS Chrome의 `e2e/chat-visual.spec.ts-snapshots`에 보관하며, 의도한 디자인 변경 시 `scripts/test-e2e chat-visual.spec.ts --update-snapshots`로 갱신한 뒤 이미지를 검토한다.
 
 `scripts/test-e2e`는 임시 Docker 프로젝트의 독립 DB·Redis·캐시와 기본 3300/3310/3320/18100 포트를 사용하고 종료 시 해당 환경만 정리한다. 공유 개발 DB의 기록과 설정을 변경하지 않는다.
+
+가입 필수 확인·콘솔 진입과 기존 결제 복구의 회귀 범위는 [가입 동의 게이트](signup-consent-gate.md)를 참고한다. 문서에 기록된 검사 결과는 당시 결과이며 현재 통합 상태의 검사를 대신하지 않는다.
 
 ## 변경에 맞는 검증
 

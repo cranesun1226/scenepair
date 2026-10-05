@@ -6,17 +6,24 @@ from datetime import timedelta
 from importlib import import_module
 from pathlib import Path
 
+from accounts import kakao
+from accounts.models import KakaoIdentity
+from creators.models import Channel, CreatorProfile, OAuthGrant, PendingConnection
+from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
 from django.core.cache import caches
 from django.utils import timezone
+from matching.models import (
+    AdvertisingCandidate,
+    CompanyAdvertisingEvidence,
+    CompanyDirectoryEntry,
+    ContactPreference,
+)
 
-from accounts import kakao
-from accounts.models import KakaoIdentity
-from advertiser_research.models import BrandSuggestion
-from creators.models import Channel, CreatorProfile, OAuthGrant, PendingConnection
-from matching.models import AdvertisingCandidate, CompanyAdvertisingEvidence, CompanyDirectoryEntry, ContactPreference
+# This fixture runs inside both historical and consolidated backend images.
+BrandSuggestion = apps.get_model("advertiser_research", "BrandSuggestion")
 
 assert os.environ["SMOKE_PROJECT"].startswith("porturun-smoke-")
 assert settings.KAKAO_ADMIN_KEY == "synthetic-recovery-admin"

@@ -18,11 +18,13 @@ from creators.models import Channel, CreatorProfile
 from creators.views import body, require_verified_creator
 
 from .advertiser_services import approved_business, deliver_to_member, expire_pending
+from .api import surface_api
 from .constants import MAX_PITCHES_PER_DAY
 from .discovery import open_offer_q, parse_page
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffer, OperationLog
 from .services import channel_participating, log
-from .views import clean_application_pitch, offer_data, surface_api
+from .validation import clean_application_pitch
+from .views import offer_data
 
 
 def visible_advertisers(*, summary=False):
@@ -32,24 +34,35 @@ def visible_advertisers(*, summary=False):
     if summary:
         # 영상 요약과 공식 발표 요약을 별도로 한 개씩 보존한다.
         now = timezone.now()
-        evidence = evidence.filter(
-            source="YOUTUBE", url__iregex=r"^https?://[^/?#@\s]+(?:[/?#]|$)"
-        ).alias(
-            _visible_published=Case(
-                When(
-                    Q(research_context__api_metadata_expires_at__lte=now)
-                    | Q(candidate__collected_at__lte=now - timedelta(days=30)),
-                    then=Value(None),
-                ),
-                default=F("published_on"), output_field=DateField(),
+        evidence = (
+            evidence.filter(source="YOUTUBE", url__iregex=r"^https?://[^/?#@\s]+(?:[/?#]|$)")
+            .alias(
+                _visible_published=Case(
+                    When(
+                        Q(research_context__api_metadata_expires_at__lte=now)
+                        | Q(candidate__collected_at__lte=now - timedelta(days=30)),
+                        then=Value(None),
+                    ),
+                    default=F("published_on"),
+                    output_field=DateField(),
+                )
             )
-        ).order_by(
-            F("_visible_published").desc(nulls_last=True), "-checked_on", "-pk"
-        ).only(
-            "entry_id", "source", "url", "title", "channel_name", "published_on", "checked_on",
-            "candidate_id", "candidate__collected_at", "research_context__evidence_id",
-            "research_context__timestamp_seconds", "research_context__api_metadata_expires_at",
-        )[:1]
+            .order_by(F("_visible_published").desc(nulls_last=True), "-checked_on", "-pk")
+            .only(
+                "entry_id",
+                "source",
+                "url",
+                "title",
+                "channel_name",
+                "published_on",
+                "checked_on",
+                "candidate_id",
+                "candidate__collected_at",
+                "research_context__evidence_id",
+                "research_context__timestamp_seconds",
+                "research_context__api_metadata_expires_at",
+            )[:1]
+        )
     return (
         CompanyDirectoryEntry.objects.filter(status="PUBLISHED")
         .filter(Q(linked_business=None) | Q(linked_business__user__is_active=True))
@@ -62,18 +75,49 @@ def visible_advertisers(*, summary=False):
                 queryset=evidence,
                 to_attr="list_evidence" if summary else None,
             ),
-            *([Prefetch("evidence", queryset=CompanyAdvertisingEvidence.objects.alias(
-                _official_payload=F("entry__official_source_candidate__approved_review__payload"),
-            ).filter(
-                source="OTHER", candidate=None,
-                entry__official_source_candidate__approved_review__isnull=False,
-                url=KT("_official_payload__campaign__source_url"),
-                title=Substr(KT("_official_payload__campaign__summary"), 1, 300),
-                checked_on=Cast(KT("_official_payload__campaign__checked_on"), DateField()),
-            ).filter(
-                Q(published_on=Cast(KT("_official_payload__campaign__published_on"), DateField()))
-                | Q(published_on__isnull=True, _official_payload__campaign__kind="BUSINESS_PROFILE", _official_payload__campaign__published_on=None),
-            ).select_related("entry__official_source_candidate__approved_review").defer("entry__official_source_candidate__logo", "entry__official_source_candidate__approved_review__logo").order_by("-published_on", "-checked_on", "-pk")[:1], to_attr="official_evidence")] if summary else []),
+            *(
+                [
+                    Prefetch(
+                        "evidence",
+                        queryset=CompanyAdvertisingEvidence.objects.alias(
+                            _official_payload=F(
+                                "entry__official_source_candidate__approved_review__payload"
+                            ),
+                        )
+                        .filter(
+                            source="OTHER",
+                            candidate=None,
+                            entry__official_source_candidate__approved_review__isnull=False,
+                            url=KT("_official_payload__campaign__source_url"),
+                            title=Substr(KT("_official_payload__campaign__summary"), 1, 300),
+                            checked_on=Cast(
+                                KT("_official_payload__campaign__checked_on"), DateField()
+                            ),
+                        )
+                        .filter(
+                            Q(
+                                published_on=Cast(
+                                    KT("_official_payload__campaign__published_on"), DateField()
+                                )
+                            )
+                            | Q(
+                                published_on__isnull=True,
+                                _official_payload__campaign__kind="BUSINESS_PROFILE",
+                                _official_payload__campaign__published_on=None,
+                            ),
+                        )
+                        .select_related("entry__official_source_candidate__approved_review")
+                        .defer(
+                            "entry__official_source_candidate__logo",
+                            "entry__official_source_candidate__approved_review__logo",
+                        )
+                        .order_by("-published_on", "-checked_on", "-pk")[:1],
+                        to_attr="official_evidence",
+                    )
+                ]
+                if summary
+                else []
+            ),
         )
     )
 
@@ -109,11 +153,15 @@ def evidence_data(evidence):
         query.append(("t", str(context.timestamp_seconds) + "s"))
         url = urlunsplit(parsed._replace(query=urlencode(query)))
     source_label = evidence.get_source_display()
-    official = getattr(evidence.entry, "official_source_candidate", None) if evidence.source == "OTHER" else None
+    official = (
+        getattr(evidence.entry, "official_source_candidate", None)
+        if evidence.source == "OTHER"
+        else None
+    )
     if evidence.source == "OTHER" and official and official.approved_review:
         payload = official.approved_review.payload
         if evidence.url == payload["campaign"]["source_url"] and evidence.candidate_id is None:
-            from advertiser_research.official_sources import campaign_label
+            from automation.official_sources import campaign_label
 
             source_label = campaign_label(payload)
     return {
@@ -139,9 +187,14 @@ def advertiser_data(entry, side="creator"):
         "account_linked": bool(entry.linked_business_id),
         "delivery_available": delivery_available,
         "eligible": not entry.linked_business_id or delivery_available,
-        "evidence": [evidence_data(evidence) for evidence in (
-            entry.list_evidence + entry.official_evidence if hasattr(entry, "list_evidence") else entry.evidence.all()
-        )],
+        "evidence": [
+            evidence_data(evidence)
+            for evidence in (
+                entry.list_evidence + entry.official_evidence
+                if hasattr(entry, "list_evidence")
+                else entry.evidence.all()
+            )
+        ],
     }
 
 
@@ -290,10 +343,13 @@ def pitch_view(request, advertiser_id):
         type(data["expected_delivery_available"]) is not bool
         or data["expected_delivery_available"] != bool(approved_business(entry))
     ):
-        return JsonResponse({
-            "error": "PROPOSAL_ROUTE_CHANGED",
-            "detail": "제안 접수 경로가 변경되었습니다. 경로를 다시 확인하고 전달에 동의해 주세요.",
-        }, status=409)
+        return JsonResponse(
+            {
+                "error": "PROPOSAL_ROUTE_CHANGED",
+                "detail": "제안 접수 경로가 변경되었습니다. 경로를 다시 확인하고 전달에 동의해 주세요.",
+            },
+            status=409,
+        )
     expire_pending(entry, channel)
     old = MatchOffer.objects.filter(open_offer_q(), advertiser=entry, channel=channel).first()
     if old:

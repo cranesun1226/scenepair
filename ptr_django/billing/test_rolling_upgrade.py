@@ -1,4 +1,5 @@
 """새 스키마에서도 이전 슬롯의 주문·환불 INSERT가 유지되어야 한다."""
+
 import uuid
 
 from django.contrib.auth import get_user_model
@@ -16,14 +17,22 @@ class RollingUpgradeTests(TestCase):
         user = get_user_model().objects.create_user(username="rolling-upgrade")
         business = BusinessAccount.objects.create(user=user, name="이전 슬롯")
         wallet = Wallet.objects.create(business=business)
-        old = MigrationExecutor(connection).loader.project_state(
-            [("billing", "0002_immutable_ledger")]
-        ).apps
+        old = (
+            MigrationExecutor(connection)
+            .loader.project_state([("billing", "0002_immutable_ledger")])
+            .apps
+        )
         order = old.get_model("billing", "PaymentOrder").objects.create(
-            wallet_id=wallet.pk, client_key=uuid.uuid4(), quantity=1, amount=1000,
+            wallet_id=wallet.pk,
+            client_key=uuid.uuid4(),
+            quantity=1,
+            amount=1000,
         )
         refund = old.get_model("billing", "Refund").objects.create(
-            order_id=order.pk, client_key=uuid.uuid4(), quantity=1, amount=1000,
+            order_id=order.pk,
+            client_key=uuid.uuid4(),
+            quantity=1,
+            amount=1000,
         )
         current = PaymentOrder.objects.get(pk=order.pk)
         self.assertEqual(current.manual_refunded_amount, 0)

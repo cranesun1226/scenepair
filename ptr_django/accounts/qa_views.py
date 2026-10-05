@@ -46,9 +46,9 @@ def local_qa_login(request):
     return HttpResponse(
         '<!doctype html><html lang="ko"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<title>로컬 QA 인플루언서 로그인</title>'
+        "<title>로컬 QA 인플루언서 로그인</title>"
         '<main style="max-width:28rem;margin:4rem auto;font:16px system-ui">'
-        '<h1>로컬 QA 인플루언서 로그인</h1>'
+        "<h1>로컬 QA 인플루언서 로그인</h1>"
         f'{notice}<form class="ph-no-capture" method="post"><input type="hidden" name="csrfmiddlewaretoken" value="{token}">'
         '<p><label>계정명<br><input name="username" autocomplete="username" required></label></p>'
         '<p><label>비밀번호<br><input name="password" type="password" autocomplete="current-password" required></label></p>'

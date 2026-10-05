@@ -12,7 +12,7 @@ import {
 } from "../src/lib/stamp.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const read = file => readFileSync(join(root, file), "utf8");
+const read = (file) => readFileSync(join(root, file), "utf8");
 const urls = { influencer: "http://localhost:3100", advertiser: "http://localhost:3200" };
 
 test("역할 힌트를 읽고 중복·손상 값을 버린다", () => {

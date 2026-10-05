@@ -39,8 +39,11 @@ class SecureActionsMixin:
     def get_actions(self, request):
         actions = super().get_actions(request)
         # 앞으로 추가되는 액션도 권한 표시를 빠뜨렸다고 조회자에게 열리지 않는다.
-        return {name: value for name, value in actions.items()
-                if hasattr(value[0], "allowed_permissions") or self.has_change_permission(request)}
+        return {
+            name: value
+            for name, value in actions.items()
+            if hasattr(value[0], "allowed_permissions") or self.has_change_permission(request)
+        }
 
 
 class OperationsAdmin(SecureActionsMixin, admin.ModelAdmin):
@@ -113,8 +116,12 @@ class ConfirmActionMixin:
                 if reason not in REASON_CODES:
                     error = "처리 사유를 선택해 주세요."
                 else:
-                    audit("sensitive_action", request=request, reason=reason,
-                          resource=f"{self.model._meta.label_lower}.{action_name}")
+                    audit(
+                        "sensitive_action",
+                        request=request,
+                        reason=reason,
+                        resource=f"{self.model._meta.label_lower}.{action_name}",
+                    )
             if not error:
                 return None
         preview_limit = 50

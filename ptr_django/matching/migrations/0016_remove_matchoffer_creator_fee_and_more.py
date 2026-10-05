@@ -4,9 +4,8 @@ from django.db import migrations
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0015_remove_collaborationprofile_availability_and_more'),
+        ("matching", "0015_remove_collaborationprofile_availability_and_more"),
     ]
 
     # 미배포 브랜치의 파괴적 삭제를 취소한다. 구 슬롯은 이 컬럼을 계속 사용한다.

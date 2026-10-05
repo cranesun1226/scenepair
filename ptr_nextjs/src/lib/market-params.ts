@@ -2,10 +2,6 @@
 
 export const MARKET_PARAM_KEYS = ["q", "ppl", "min", "max", "sort", "hide", "page"];
 
-/** 피드가 관리하는 키. 범위 밖 키는 읽지도 지우지도 않는다. */
-export const DISCOVER_PARAM_KEYS = ["q", "ppl", "min", "max", "sort", "hide", "page"];
-export const DISCOVERY_PARAM_KEYS = ["q", "ppl", "min", "max", "sort", "page"];
-
 export type MarketUrlState = {
   keyword: string;
   ppl: string[];
@@ -37,7 +33,10 @@ export function parseAmountParam(value: string | null): string {
 }
 
 /** 금액 범위. 최대가 최소보다 작으면 최대를 버린다. */
-export function parseRangeParams(minRaw: string | null, maxRaw: string | null): { min: string; max: string } {
+export function parseRangeParams(
+  minRaw: string | null,
+  maxRaw: string | null,
+): { min: string; max: string } {
   const min = parseAmountParam(minRaw);
   let max = parseAmountParam(maxRaw);
   if (min !== "" && max !== "" && Number(max) < Number(min)) max = "";
@@ -45,7 +44,11 @@ export function parseRangeParams(minRaw: string | null, maxRaw: string | null): 
 }
 
 /** 정렬. 허용 목록 밖이면 기본값. */
-export function parseOrderingParam(value: string | null, allowed: string[], fallback: string): string {
+export function parseOrderingParam(
+  value: string | null,
+  allowed: string[],
+  fallback: string,
+): string {
   const trimmed = (value || "").trim();
   return allowed.includes(trimmed) ? trimmed : fallback;
 }
@@ -62,7 +65,12 @@ export function parsePageParam(value: string | null): number {
 }
 
 /** URL에서 인플루언서 탐색 조건을 읽는다. */
-export function readMarketParams(search: URLSearchParams, orderings: string[], orderingFallback: string, pplCodes: string[]): MarketUrlState {
+export function readMarketParams(
+  search: URLSearchParams,
+  orderings: string[],
+  orderingFallback: string,
+  pplCodes: string[],
+): MarketUrlState {
   const { min, max } = parseRangeParams(search.get("min"), search.get("max"));
   return {
     keyword: parseKeywordParam(search.get("q")),
@@ -80,35 +88,31 @@ function setOrDelete(params: URLSearchParams, key: string, value: string) {
   else params.delete(key);
 }
 
-function composeParams(state: MarketUrlState, orderingFallback: string, includePage: boolean, keys: string[]): URLSearchParams {
+function composeParams(
+  state: MarketUrlState,
+  orderingFallback: string,
+  keys: string[],
+): URLSearchParams {
   const params = new URLSearchParams();
   if (keys.includes("q")) setOrDelete(params, "q", state.keyword);
   if (keys.includes("ppl")) for (const code of state.ppl) params.append("ppl", code);
   if (keys.includes("min")) setOrDelete(params, "min", state.min);
   if (keys.includes("max")) setOrDelete(params, "max", state.max);
-  if (keys.includes("sort")) setOrDelete(params, "sort", state.ordering === orderingFallback ? "" : state.ordering);
+  if (keys.includes("sort"))
+    setOrDelete(params, "sort", state.ordering === orderingFallback ? "" : state.ordering);
   if (keys.includes("hide")) setOrDelete(params, "hide", state.hideContacted ? "1" : "");
-  if (includePage && keys.includes("page")) setOrDelete(params, "page", state.page <= 1 ? "" : String(state.page));
+  if (keys.includes("page")) setOrDelete(params, "page", state.page <= 1 ? "" : String(state.page));
   return params;
 }
 
 /** 상태를 URL에 쓴다. 기본값은 생략하고 범위 밖 키는 손대지 않는다. */
-export function writeMarketParams(url: URL, state: MarketUrlState, orderingFallback: string, keys: string[] = MARKET_PARAM_KEYS): void {
+export function writeMarketParams(
+  url: URL,
+  state: MarketUrlState,
+  orderingFallback: string,
+  keys: string[] = MARKET_PARAM_KEYS,
+): void {
   for (const key of keys) url.searchParams.delete(key);
-  const composed = composeParams(state, orderingFallback, true, keys);
+  const composed = composeParams(state, orderingFallback, keys);
   composed.forEach((value, key) => url.searchParams.append(key, value));
-}
-
-/** 상태의 정규 직렬화. URL 비교·페이지 단독 변경 판정에 쓴다. */
-export function serializeMarketParams(state: MarketUrlState, orderingFallback: string, includePage = true, keys: string[] = MARKET_PARAM_KEYS): string {
-  return composeParams(state, orderingFallback, includePage, keys).toString();
-}
-
-/** URL에서 범위 안 탐색 파라미터만 골라 직렬화한다. */
-export function currentMarketParams(search: URLSearchParams, keys: string[] = MARKET_PARAM_KEYS): string {
-  const picked = new URLSearchParams();
-  for (const key of keys) {
-    for (const value of search.getAll(key)) picked.append(key, value);
-  }
-  return picked.toString();
 }

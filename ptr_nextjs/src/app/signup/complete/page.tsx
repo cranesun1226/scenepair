@@ -5,7 +5,11 @@ import { needsSignupCompletion, signupReturnTarget } from "@/lib/signup-routing"
 import { currentSurface } from "@/lib/surface";
 
 export const metadata = { robots: { index: false, follow: false } };
-export default async function Complete({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+export default async function Complete({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string }>;
+}) {
   const surface = await currentSurface();
   if (surface !== "influencer" && surface !== "advertiser") notFound();
   const role = surface === "advertiser" ? "business" : "creator";

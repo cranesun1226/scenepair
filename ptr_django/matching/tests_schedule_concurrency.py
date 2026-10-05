@@ -36,19 +36,28 @@ class ScheduleFixture:
         self.creator_user = get_user_model().objects.create_user(username="schedule-creator")
         member(self.creator_user)
         self.business = BusinessAccount.objects.create(
-            user=self.brand_user, name="격리 일정 기업", website="https://schedule.example.test",
-            representative="격리 담당자", status="REVIEW_APPROVED",
+            user=self.brand_user,
+            name="격리 일정 기업",
+            website="https://schedule.example.test",
+            representative="격리 담당자",
+            status="REVIEW_APPROVED",
         )
         CreatorProfile.objects.create(user=self.creator_user)
         self.channel = Channel.objects.create(
-            user=self.creator_user, youtube_id="synthetic-schedule-channel",
-            metadata={"title": "격리 일정 채널"}, status="CONNECTED",
+            user=self.creator_user,
+            youtube_id="synthetic-schedule-channel",
+            metadata={"title": "격리 일정 채널"},
+            status="CONNECTED",
             next_sync_at=timezone.now() + timedelta(days=100),
         )
         self.offer = MatchOffer.objects.create(
-            advertiser=advertiser_for(self.business), channel=self.channel,
-            status="CONFIRMED", proposed_fee_min=1000000, creator_fee=1000000,
-            ppl_type="PLANNED", share_consented_at=timezone.now(),
+            advertiser=advertiser_for(self.business),
+            channel=self.channel,
+            status="CONFIRMED",
+            proposed_fee_min=1000000,
+            creator_fee=1000000,
+            ppl_type="PLANNED",
+            share_consented_at=timezone.now(),
         )
         self.clients = {}
         self.sessions = {}
@@ -70,12 +79,14 @@ class ScheduleFixture:
         prefix = "business" if side == "business" else "matching"
         return (client or self.clients[side]).post(
             f"/api/{prefix}/offers/{self.offer.pk}/schedule/{action}/",
-            json.dumps(data), content_type="application/json",
+            json.dumps(data),
+            content_type="application/json",
         )
 
     def proposal(self, base=0):
         return {
-            "base_version": base, "note": "격리 일정 변경",
+            "base_version": base,
+            "note": "격리 일정 변경",
             "plan_due_at": (timezone.now() + timedelta(days=5)).isoformat(),
         }
 
@@ -91,7 +102,10 @@ class ScheduleVersionContractTests(ScheduleFixture, TestCase):
         data.pop("base_version")
         self.assertEqual(self.post("business", "propose", data).status_code, 201)
         self.assertEqual(self.post("creator", "propose", data).status_code, 201)
-        self.assertEqual(list(self.offer.schedule_plans.order_by("version").values_list("version", flat=True)), [1, 2])
+        self.assertEqual(
+            list(self.offer.schedule_plans.order_by("version").values_list("version", flat=True)),
+            [1, 2],
+        )
         effective, pending = self.effective_and_pending()
         self.assertIsNone(effective)
         self.assertEqual(pending["version"], 2)
@@ -108,7 +122,22 @@ class ScheduleVersionContractTests(ScheduleFixture, TestCase):
         self.assertEqual(Message.objects.filter(offer=self.offer).count(), messages)
 
     def test_malformed_or_negative_base_rejects_without_writes(self):
-        for value in (None, True, False, 0.0, 1.9, "", "invalid", "-1", " 0", "٠", "1" * 5000, {}, [], -1):
+        for value in (
+            None,
+            True,
+            False,
+            0.0,
+            1.9,
+            "",
+            "invalid",
+            "-1",
+            " 0",
+            "٠",
+            "1" * 5000,
+            {},
+            [],
+            -1,
+        ):
             with self.subTest(base_version=value):
                 response = self.post("business", "propose", self.proposal(value))
                 self.assertEqual(response.status_code, 400)
@@ -119,7 +148,10 @@ class ScheduleVersionContractTests(ScheduleFixture, TestCase):
     def test_ascii_digit_string_base_retains_integer_contract(self):
         self.assertEqual(self.post("business", "propose", self.proposal("0")).status_code, 201)
         self.assertEqual(self.post("creator", "propose", self.proposal("1")).status_code, 201)
-        self.assertEqual(list(self.offer.schedule_plans.order_by("version").values_list("version", flat=True)), [1, 2])
+        self.assertEqual(
+            list(self.offer.schedule_plans.order_by("version").values_list("version", flat=True)),
+            [1, 2],
+        )
 
 
 @skipUnless(connection.vendor == "postgresql", "PostgreSQL 실제 행 잠금 검증")
@@ -157,7 +189,10 @@ class ScheduleConcurrencyTests(ScheduleFixture, TransactionTestCase):
             finally:
                 close_old_connections()
 
-        with patch("matching.views.get_offer", side_effect=synchronized_get_offer), ThreadPoolExecutor(max_workers=2) as pool:
+        with (
+            patch("matching.views.get_offer", side_effect=synchronized_get_offer),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
             initial = pool.submit(request, "first", first)
             try:
                 self.assertTrue(locked.wait(5), "첫 요청이 협업 행을 잠가야 합니다.")
@@ -168,7 +203,10 @@ class ScheduleConcurrencyTests(ScheduleFixture, TransactionTestCase):
                 waiting = False
                 while time.monotonic() < deadline:
                     with connection.cursor() as cursor:
-                        cursor.execute("SELECT wait_event_type FROM pg_stat_activity WHERE pid = %s", [waiting_pid[0]])
+                        cursor.execute(
+                            "SELECT wait_event_type FROM pg_stat_activity WHERE pid = %s",
+                            [waiting_pid[0]],
+                        )
                         row = cursor.fetchone()
                     if row and row[0] == "Lock":
                         waiting = True
@@ -176,7 +214,9 @@ class ScheduleConcurrencyTests(ScheduleFixture, TransactionTestCase):
                     if following.done():
                         break
                     time.sleep(0.01)
-                self.assertTrue(waiting, "상대 요청은 첫 요청의 PostgreSQL 행 잠금을 기다려야 합니다.")
+                self.assertTrue(
+                    waiting, "상대 요청은 첫 요청의 PostgreSQL 행 잠금을 기다려야 합니다."
+                )
                 self.assertFalse(following.done())
             finally:
                 release.set()
@@ -185,12 +225,18 @@ class ScheduleConcurrencyTests(ScheduleFixture, TransactionTestCase):
     def seed_amendment(self):
         due = timezone.now() + timedelta(days=3)
         self.effective = SchedulePlan.objects.create(
-            offer=self.offer, version=1, plan_due_at=due,
-            business_approved_at=timezone.now(), creator_approved_at=timezone.now(),
+            offer=self.offer,
+            version=1,
+            plan_due_at=due,
+            business_approved_at=timezone.now(),
+            creator_approved_at=timezone.now(),
         )
         self.pending = SchedulePlan.objects.create(
-            offer=self.offer, version=2, plan_due_at=due + timedelta(days=1),
-            note="기한 조정", business_approved_at=timezone.now(),
+            offer=self.offer,
+            version=2,
+            plan_due_at=due + timedelta(days=1),
+            note="기한 조정",
+            business_approved_at=timezone.now(),
         )
 
     def test_same_base_simultaneous_proposals_create_only_one_new_version(self):

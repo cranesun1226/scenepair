@@ -1,71 +1,254 @@
 /* 스켈레톤은 최종 화면의 구조선·그리드를 사용한다. */
-.console-skeleton { width: 100%; min-width: 0; }
-.skeleton-block { display: block; width: min(100%, 140px); height: 12px; border-radius: 5px; background: var(--line); }
-.skeleton-title { width: min(100%, 180px); height: 18px; }
-.skeleton-short { width: min(100%, 72px); }
-.skeleton-number { height: 32px; }
-.skeleton-button { width: 116px; height: 44px; flex: none; }
-.skeleton-chart { width: 100%; height: 210px; }
-.skeleton-lines { display: grid; gap: 20px; padding-block: 16px; min-width: 0; }
-.skeleton-lines .skeleton-block { width: 100%; }
-.creator-skeleton .discovery-identity { width: 100%; }
-.console .creator-skeleton .discovery-avatar { height: 48px; width: 48px; flex-basis: 48px; border-radius: 50%; }
-.creator-skeleton .discovery-name { flex: 1; }
-.creator-skeleton .discovery-actions .skeleton-button:first-child { width: 90px; }
-.creator-skeleton .discovery-description { margin-top: 7px; }
-.console-skeleton .chat-overview-placeholder-main { min-height: 134px; padding: 12px; gap: 4px; }
-.console-skeleton .identity-avatar.skeleton-avatar { width: var(--avatar-size); height: var(--avatar-size); border-radius: 50%; }
-.console-skeleton .identity-avatar.company { border-radius: 10px; }
-.console-skeleton .check:checked { background: var(--line); border-color: var(--line); }
-.console-skeleton .check:checked::after { display: none; }
-.video-skeleton-list .video-thumbnail { width: 96px; height: 54px; flex: none; }
-.video-skeleton-list .video-mobile-meta { gap: 8px; }
-.chat-room-skeleton { display: flex; flex: 1; width: 100%; min-height: 240px; align-self: stretch; }
-.chat-room-skeleton .console-skeleton { display: flex; flex-direction: column; justify-content: space-between; flex: 1; max-width: 800px; margin-inline: auto; gap: 24px; }
-.skeleton-messages { display: grid; gap: 24px; padding-block: 24px; }
-.skeleton-bubble { width: min(65%, 300px); height: 64px; border-radius: var(--radius-lg); }
-.skeleton-bubble.mine { justify-self: end; }
-.skeleton-composer { width: 100%; height: 76px; }
+.console-skeleton {
+  width: 100%;
+  min-width: 0;
+}
+.skeleton-block {
+  display: block;
+  width: min(100%, 140px);
+  height: 12px;
+  border-radius: 5px;
+  background: var(--line);
+}
+.skeleton-title {
+  width: min(100%, 180px);
+  height: 18px;
+}
+.skeleton-short {
+  width: min(100%, 72px);
+}
+.skeleton-number {
+  height: 32px;
+}
+.skeleton-button {
+  width: 116px;
+  height: 44px;
+  flex: none;
+}
+.skeleton-chart {
+  width: 100%;
+  height: 210px;
+}
+.skeleton-lines {
+  display: grid;
+  gap: 20px;
+  padding-block: 16px;
+  min-width: 0;
+}
+.skeleton-lines .skeleton-block {
+  width: 100%;
+}
+.creator-skeleton .discovery-identity {
+  width: 100%;
+}
+.console .creator-skeleton .discovery-avatar {
+  height: 48px;
+  width: 48px;
+  flex-basis: 48px;
+  border-radius: 50%;
+}
+.creator-skeleton .discovery-name {
+  flex: 1;
+}
+.creator-skeleton .discovery-actions .skeleton-button:first-child {
+  width: 90px;
+}
+.creator-skeleton .discovery-description {
+  margin-top: 7px;
+}
+.console-skeleton .chat-overview-placeholder-main {
+  min-height: 134px;
+  padding: 12px;
+  gap: 4px;
+}
+.console-skeleton .identity-avatar.skeleton-avatar {
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  border-radius: 50%;
+}
+.console-skeleton .identity-avatar.company {
+  border-radius: 10px;
+}
+.console-skeleton .check:checked {
+  background: var(--line);
+  border-color: var(--line);
+}
+.console-skeleton .check:checked::after {
+  display: none;
+}
+.video-skeleton-list .video-thumbnail {
+  width: 96px;
+  height: 54px;
+  flex: none;
+}
+.video-skeleton-list .video-mobile-meta {
+  gap: 8px;
+}
+.chat-room-skeleton {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  min-height: 240px;
+  align-self: stretch;
+}
+.chat-room-skeleton .console-skeleton {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  max-width: 800px;
+  margin-inline: auto;
+  gap: 24px;
+}
+.skeleton-messages {
+  display: grid;
+  gap: 24px;
+  padding-block: 24px;
+}
+.skeleton-bubble {
+  width: min(65%, 300px);
+  height: 64px;
+  border-radius: var(--radius-lg);
+}
+.skeleton-bubble.mine {
+  justify-self: end;
+}
+.skeleton-composer {
+  width: 100%;
+  height: 76px;
+}
 @container (min-width: 601px) and (max-width: 850px) {
-  .creator-skeleton .discovery-actions .skeleton-button { width: 116px; }
+  .creator-skeleton .discovery-actions .skeleton-button {
+    width: 116px;
+  }
 }
 @container (max-width: 600px) {
-  .console .creator-skeleton .discovery-avatar { height: 42px; width: 42px; flex-basis: 42px; }
-  .creator-skeleton .discovery-description { margin-top: 4px; }
+  .console .creator-skeleton .discovery-avatar {
+    height: 42px;
+    width: 42px;
+    flex-basis: 42px;
+  }
+  .creator-skeleton .discovery-description {
+    margin-top: 4px;
+  }
 }
-@media (prefers-reduced-motion: reduce) { .skeleton-block { animation: none; } }
-@media (forced-colors: active) { .skeleton-block { background: GrayText; opacity: .3; animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .skeleton-block {
+    background: GrayText;
+    opacity: 0.3;
+    animation: none;
+  }
+}
 
-.loading-state { width: 100%; min-width: 0; }
-.skeleton-chat-avatar { width: 28px; height: 28px; flex: 0 0 28px; border-radius: 50%; }
-.skeleton-switch { width: 42px; height: 26px; flex: 0 0 42px; border-radius: var(--radius-pill); }
-.chat-sidebar-skeleton .workspace-room-row { display: flex; align-items: center; gap: 8px; padding: 12px; }
-.chat-sidebar-skeleton .skeleton-lines { flex: 1; gap: 8px; padding: 0; }
+.loading-state {
+  width: 100%;
+  min-width: 0;
+}
+.skeleton-chat-avatar {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 50%;
+}
+.skeleton-switch {
+  width: 42px;
+  height: 26px;
+  flex: 0 0 42px;
+  border-radius: var(--radius-pill);
+}
+.chat-sidebar-skeleton .workspace-room-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+}
+.chat-sidebar-skeleton .skeleton-lines {
+  flex: 1;
+  gap: 8px;
+  padding: 0;
+}
 /* Reserve the same responsive line boxes as the completed metric text. */
 .console-skeleton .metric .skeleton-number,
 .console-skeleton .metric-comparison .skeleton-block,
-.console-skeleton .metric-detail .skeleton-block { height: 1lh; }
-.console-skeleton .top-videos-list .video-thumbnail { height: 45px; }
-.console-skeleton .chart-readout { min-height: 21px; }
-.console-skeleton .chart-readout .skeleton-block { font-size: 16px; height: 1lh; }
-.console-skeleton .top-video-meta { min-height: 21px; }
-.console-skeleton .audience-summary .skeleton-block { height: 21px; }
-.console-skeleton .audience-composition-row .skeleton-block { width: 100%; }
-.console-skeleton .credit-balance .skeleton-number { display: inline-block; width: 130px; vertical-align: middle; }
+.console-skeleton .metric-detail .skeleton-block {
+  height: 1lh;
+}
+.console-skeleton .top-videos-list .video-thumbnail {
+  height: 45px;
+}
+.console-skeleton .chart-readout {
+  min-height: 21px;
+}
+.console-skeleton .chart-readout .skeleton-block {
+  font-size: 16px;
+  height: 1lh;
+}
+.console-skeleton .top-video-meta {
+  min-height: 21px;
+}
+.console-skeleton .audience-summary .skeleton-block {
+  height: 21px;
+}
+.console-skeleton .audience-composition-row .skeleton-block {
+  width: 100%;
+}
+.console-skeleton .credit-balance .skeleton-number {
+  display: inline-block;
+  width: 130px;
+  vertical-align: middle;
+}
 
-.skeleton-inline { display: inline-block; vertical-align: middle; }
-.loading-count { display: inline-flex; width: 3ch; height: 1em; vertical-align: middle; }
-.loading-count .skeleton-block { width: 100%; height: .65em; align-self: center; }
-.chat-overview-column h2 .loading-count, .chat-overview-mobile-stages .loading-count { width: 22px; }
+.skeleton-inline {
+  display: inline-block;
+  vertical-align: middle;
+}
+.loading-count {
+  display: inline-flex;
+  width: 3ch;
+  height: 1em;
+  vertical-align: middle;
+}
+.loading-count .skeleton-block {
+  width: 100%;
+  height: 0.65em;
+  align-self: center;
+}
+.chat-overview-column h2 .loading-count,
+.chat-overview-mobile-stages .loading-count {
+  width: 22px;
+}
 .chat-overview-column h2 .loading-count .skeleton-block,
-.chat-overview-mobile-stages .loading-count .skeleton-block { min-width: 0; height: .65em; padding: 0; border-radius: 3px; background: var(--line); }
+.chat-overview-mobile-stages .loading-count .skeleton-block {
+  min-width: 0;
+  height: 0.65em;
+  padding: 0;
+  border-radius: 3px;
+  background: var(--line);
+}
 
-.console-skeleton .audience-summary dd { width: 140px; max-width: 55%; }
-.credit-quote .console-skeleton dd, .console-skeleton .schedule-rows dd { width: 140px; max-width: 50%; }
+.console-skeleton .audience-summary dd {
+  width: 140px;
+  max-width: 55%;
+}
+.credit-quote .console-skeleton dd,
+.console-skeleton .schedule-rows dd {
+  width: 140px;
+  max-width: 50%;
+}
 
-.chat-room-skeleton > .loading-state { display: flex; flex: 1; }
+.chat-room-skeleton > .loading-state {
+  display: flex;
+  flex: 1;
+}
 
 /* Comparison labels commonly wrap on narrow two-column metric grids. */
 @container creator-channel (max-width: 360px) {
-  .creator-channel-view .metric-comparison { min-height: 2lh; }
+  .creator-channel-view .metric-comparison {
+    min-height: 2lh;
+  }
 }

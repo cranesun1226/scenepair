@@ -5,30 +5,69 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0017_remove_campaign_category_format'),
+        ("matching", "0017_remove_campaign_category_format"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='matchoffer',
-            name='ppl_type',
-            field=models.CharField(blank=True, choices=[('BRANDED', '브랜디드 PPL'), ('PLANNED', '기획 PPL'), ('SIMPLE', '단순 PPL'), ('SHORTS', '쇼츠 PPL')], max_length=16, null=True, verbose_name='PPL 유형'),
+            model_name="matchoffer",
+            name="ppl_type",
+            field=models.CharField(
+                blank=True,
+                choices=[
+                    ("BRANDED", "브랜디드 PPL"),
+                    ("PLANNED", "기획 PPL"),
+                    ("SIMPLE", "단순 PPL"),
+                    ("SHORTS", "쇼츠 PPL"),
+                ],
+                max_length=16,
+                null=True,
+                verbose_name="PPL 유형",
+            ),
         ),
         migrations.CreateModel(
-            name='CollaborationPrice',
+            name="CollaborationPrice",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('ppl_type', models.CharField(choices=[('BRANDED', '브랜디드 PPL'), ('PLANNED', '기획 PPL'), ('SIMPLE', '단순 PPL'), ('SHORTS', '쇼츠 PPL')], max_length=16, verbose_name='PPL 유형')),
-                ('amount', models.PositiveBigIntegerField(verbose_name='확정가(원)')),
-                ('updated_at', models.DateTimeField(auto_now=True, verbose_name='수정 시각')),
-                ('profile', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='prices', to='matching.collaborationprofile', verbose_name='협업 조건')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                (
+                    "ppl_type",
+                    models.CharField(
+                        choices=[
+                            ("BRANDED", "브랜디드 PPL"),
+                            ("PLANNED", "기획 PPL"),
+                            ("SIMPLE", "단순 PPL"),
+                            ("SHORTS", "쇼츠 PPL"),
+                        ],
+                        max_length=16,
+                        verbose_name="PPL 유형",
+                    ),
+                ),
+                ("amount", models.PositiveBigIntegerField(verbose_name="확정가(원)")),
+                ("updated_at", models.DateTimeField(auto_now=True, verbose_name="수정 시각")),
+                (
+                    "profile",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="prices",
+                        to="matching.collaborationprofile",
+                        verbose_name="협업 조건",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '유튜버 유형별 확정가',
-                'verbose_name_plural': '유튜버 유형별 확정가',
-                'constraints': [models.UniqueConstraint(fields=('profile', 'ppl_type'), name='one_price_per_ppl_type')],
+                "verbose_name": "유튜버 유형별 확정가",
+                "verbose_name_plural": "유튜버 유형별 확정가",
+                "constraints": [
+                    models.UniqueConstraint(
+                        fields=("profile", "ppl_type"), name="one_price_per_ppl_type"
+                    )
+                ],
             },
         ),
     ]

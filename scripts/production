@@ -418,7 +418,7 @@ start_research_collector() {
     (( (8#$collector_mode & 077) == 0 )) || { echo '수집 환경 파일 권한을 600 이하로 제한하세요.' >&2; return 1; }
     docker volume create "$DEPLOY_PROJECT-advertiser-research" >/dev/null
     "${release[@]}" --profile research run --rm --no-deps --entrypoint python advertiser-collector -c 'import pathlib,os; p=pathlib.Path("/state"); p.mkdir(exist_ok=True); assert os.access(p,os.W_OK)'
-    "${release[@]}" --profile research run --rm --no-deps --entrypoint python advertiser-collector -c 'import os; from server_worker import Remote, capabilities; assert Remote(os.environ["RESEARCH_API_ORIGIN"],os.environ["RESEARCH_API_TOKEN"]).post("ready",capabilities()) == {"ready": True}'
+    "${release[@]}" --profile research run --rm --no-deps --entrypoint python advertiser-collector -c 'import os; from automation.collector.server_worker import Remote, capabilities; assert Remote(os.environ["RESEARCH_API_ORIGIN"],os.environ["RESEARCH_API_TOKEN"]).post("ready",capabilities()) == {"ready": True}'
     "${release[@]}" --profile research up -d --wait advertiser-collector
     [[ "$(docker inspect -f '{{.Config.Image}}' "$name")" = "porturun-advertiser:$RELEASE_TAG" ]]
 }

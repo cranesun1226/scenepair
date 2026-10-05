@@ -338,7 +338,12 @@ def propose_schedule_plan(offer, user, side, data):
         raw_version = data["base_version"]
         if type(raw_version) is int and raw_version >= 0:
             base_version = raw_version
-        elif isinstance(raw_version, str) and len(raw_version) <= 10 and raw_version.isascii() and raw_version.isdigit():
+        elif (
+            isinstance(raw_version, str)
+            and len(raw_version) <= 10
+            and raw_version.isascii()
+            and raw_version.isdigit()
+        ):
             base_version = int(raw_version)
         else:
             raise ValidationError("일정안 버전을 확인해 주세요.")
@@ -797,7 +802,9 @@ def mark_read(offer, user, last_read_id):
     cursor, _ = RoomReadCursor.objects.get_or_create(**room_parent(offer), user=user)
     # 오래된 탭·느린 응답이 이미 읽은 위치를 되돌리지 않게 원자적으로 증가시킨다.
     target = min(requested, last_id)
-    changed = RoomReadCursor.objects.filter(pk=cursor.pk, last_read_id__lt=target).update(last_read_id=target)
+    changed = RoomReadCursor.objects.filter(pk=cursor.pk, last_read_id__lt=target).update(
+        last_read_id=target
+    )
     if changed and not isinstance(offer, InquiryThread):
         from .room_events import signal_after_commit
 
@@ -921,10 +928,16 @@ def room_state(offer, user, side, after=0, before=0, *, include_context=True):
     blocked = send_block_reason(offer, side)
     from billing.access import access_data, access_map
 
-    metrics_access = access_data(
-        offer.channel_id,
-        access_map(offer.business, [offer.channel_id]) if side == "business" and offer.business else {},
-    ) if side == "business" else {"state": "FREE", "expires_at": None}
+    metrics_access = (
+        access_data(
+            offer.channel_id,
+            access_map(offer.business, [offer.channel_id])
+            if side == "business" and offer.business
+            else {},
+        )
+        if side == "business"
+        else {"state": "FREE", "expires_at": None}
+    )
     result = {
         "last_read": cursor.last_read_id if cursor else 0,
         "peer_last_read": peer.last_read_id if peer else 0,
@@ -935,8 +948,14 @@ def room_state(offer, user, side, after=0, before=0, *, include_context=True):
         "progress": offer.progress,
         "progress_label": offer.get_progress_display(),
         "messages": [message_data(message, user) for message in messages],
-        "last_id": (messages[-1].id if messages else after) if after and not include_context else offer.messages.order_by("-id").values_list("id", flat=True).first() or 0,
-        "has_newer": bool(after and len(messages) == ROOM_CATCHUP_PAGE_SIZE and offer.messages.filter(id__gt=messages[-1].id).exists()),
+        "last_id": (messages[-1].id if messages else after)
+        if after and not include_context
+        else offer.messages.order_by("-id").values_list("id", flat=True).first() or 0,
+        "has_newer": bool(
+            after
+            and len(messages) == ROOM_CATCHUP_PAGE_SIZE
+            and offer.messages.filter(id__gt=messages[-1].id).exists()
+        ),
         "unread": unread_count(offer, user),
         "actions": available_actions(offer, side),
         "metrics_access": metrics_access,
@@ -948,16 +967,18 @@ def room_state(offer, user, side, after=0, before=0, *, include_context=True):
     if publication and metrics_access["state"] in {"LOCKED", "EXPIRED"}:
         publication["metrics"] = {}
         publication["metrics_at"] = None
-    result.update({
-        "brief": brief_data(latest_brief(offer)),
-        "briefs": [brief_data(brief) for brief in offer.briefs.order_by("-version")],
-        "submissions": [
-            submission_data(submission)
-            for submission in offer.submissions.prefetch_related("comments").order_by(
-                "kind", "version"
-            )
-        ],
-        "publication": publication,
-        "settlement": settlement_data(getattr(offer, "settlement", None)),
-    })
+    result.update(
+        {
+            "brief": brief_data(latest_brief(offer)),
+            "briefs": [brief_data(brief) for brief in offer.briefs.order_by("-version")],
+            "submissions": [
+                submission_data(submission)
+                for submission in offer.submissions.prefetch_related("comments").order_by(
+                    "kind", "version"
+                )
+            ],
+            "publication": publication,
+            "settlement": settlement_data(getattr(offer, "settlement", None)),
+        }
+    )
     return result

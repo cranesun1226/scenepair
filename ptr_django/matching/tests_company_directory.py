@@ -65,6 +65,7 @@ class CompanyDirectoryTests(TestCase):
             updated_by=self.manager,
         )
         from .test_factories import directory_logo
+
         directory_logo(self.entry)
         self.evidence = CompanyAdvertisingEvidence.objects.create(
             entry=self.entry,
@@ -115,7 +116,12 @@ class CompanyDirectoryTests(TestCase):
         self.assertNotIn("budget_min", item)
         transition_entries(self.manager, self.query(), "hide", "기업 요청")
         self.assertEqual(self.creator.get(path).json()["total"], 0)
-        self.assertEqual(OperationLog.objects.filter(directory_entry=self.entry, action__in=["미가입 기업 공개", "미가입 기업 비공개"]).count(), 2)
+        self.assertEqual(
+            OperationLog.objects.filter(
+                directory_entry=self.entry, action__in=["미가입 기업 공개", "미가입 기업 비공개"]
+            ).count(),
+            2,
+        )
 
     def test_bulk_publish_is_atomic_and_idempotent(self):
         missing = CompanyDirectoryEntry.objects.create(
@@ -222,7 +228,9 @@ class CompanyDirectoryTests(TestCase):
         self.assertTrue(self.entry.website)
 
     def test_old_mfa_session_can_save_company_and_publish_without_stepup(self):
-        store = import_module(settings.SESSION_ENGINE).SessionStore(self.admin.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+        store = import_module(settings.SESSION_ENGINE).SessionStore(
+            self.admin.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
+        )
         store["admin_auth"]["reauth"] = time.time() - settings.ADMIN_REAUTH_SECONDS - 1
         store.save()
         url = reverse("admin:matching_companydirectoryentry_change", args=[self.entry.pk])
@@ -230,10 +238,19 @@ class CompanyDirectoryTests(TestCase):
         preview = self.admin.get(self.url("publish"))
         self.assertNotContains(preview, "비밀번호")
         self.assertNotContains(preview, "인증 코드")
-        self.assertEqual(self.admin.post(self.url("publish"), {"confirm_action": "directory_publish"}).status_code, 302)
+        self.assertEqual(
+            self.admin.post(
+                self.url("publish"), {"confirm_action": "directory_publish"}
+            ).status_code,
+            302,
+        )
         self.entry.refresh_from_db()
         self.assertEqual(self.entry.status, "PUBLISHED")
-        self.assertTrue(OperationLog.objects.filter(directory_entry=self.entry, action="광고주 기업 수정").exists())
+        self.assertTrue(
+            OperationLog.objects.filter(
+                directory_entry=self.entry, action="광고주 기업 수정"
+            ).exists()
+        )
 
     def test_admin_bulk_action_uses_confirmation_and_locks_without_aggregate(self):
         url = reverse("admin:matching_companydirectoryentry_changelist")
@@ -245,7 +262,9 @@ class CompanyDirectoryTests(TestCase):
         self.assertEqual(self.entry.status, "PUBLISHED")
 
     def test_admin_logo_upload_and_nonpublic_logo_access(self):
-        CompanyDirectoryLogo.objects.filter(entry=self.entry).delete()  # Explicit private draft with no applied logo.
+        CompanyDirectoryLogo.objects.filter(
+            entry=self.entry
+        ).delete()  # Explicit private draft with no applied logo.
         output = io.BytesIO()
         Image.new("RGB", (8, 8), "red").save(output, format="PNG")
         data = self.form_data()

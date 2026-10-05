@@ -3,7 +3,14 @@ import test from "node:test";
 import { channelTitle, identityChannel, needsCreatorVerification } from "../src/lib/creator-api.ts";
 
 function channel(id, status, title) {
-  return { id, youtube_id: id, status, metadata_at: null, last_synced_at: null, metadata: { title } };
+  return {
+    id,
+    youtube_id: id,
+    status,
+    metadata_at: null,
+    last_synced_at: null,
+    metadata: { title },
+  };
 }
 
 test("대표 채널은 연결된 채널을 우선한다", () => {

@@ -119,7 +119,11 @@ def safe_properties(properties):
             if isinstance(value, str) and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,63}", value):
                 result[key] = value
         elif key == "ppl_types" and isinstance(value, list):
-            result[key] = [v for v in value if isinstance(v, str) and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,31}", v)]
+            result[key] = [
+                v
+                for v in value
+                if isinstance(v, str) and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,31}", v)
+            ]
     return result
 
 
@@ -133,6 +137,7 @@ def capture_event(
 ):
     """서버 이벤트를 찍는다. 클라이언트 설정이 없으면 조용히 건너뛴다."""
     from compliance.services import analytics_allowed
+
     if _client is None or not analytics_allowed(getattr(request, "user", None)):
         return False
     resolved = current_analytics_id(getattr(request, "user", None))
@@ -144,9 +149,7 @@ def capture_event(
         "role": role or role_for_request(request),
     }
     merged.update(safe_properties(properties))
-    _client.capture(
-        event, distinct_id=resolved, properties=merged, disable_geoip=True
-    )
+    _client.capture(event, distinct_id=resolved, properties=merged, disable_geoip=True)
     return True
 
 
@@ -157,6 +160,7 @@ def identify_current(user):
 
     resolved = analytics_id_for(user.pk, settings.POSTHOG_ID_SALT)
     from compliance.services import analytics_allowed
+
     if _client is not None and analytics_allowed(user):
         identify_context(resolved)
     return resolved
@@ -173,9 +177,12 @@ def posthog_request_filter(request):
     from config.admin_route import is_admin_path
 
     path = request.path
-    if is_admin_path(path) or path.startswith(("/api/health/", "/admin/", "/static/", "/internal/")):
+    if is_admin_path(path) or path.startswith(
+        ("/api/health/", "/admin/", "/static/", "/internal/")
+    ):
         return False
     from compliance.services import analytics_allowed
+
     return analytics_allowed(getattr(request, "user", None))
 
 
@@ -183,7 +190,11 @@ def posthog_tag_map(tags):
     """미들웨어 기본 태그에서 민감 정보를 제거한다."""
     from config.sentry import strip_query
 
-    safe = {key: tags[key] for key in ("$request_method", "$request_path", "$current_url") if key in tags}
+    safe = {
+        key: tags[key]
+        for key in ("$request_method", "$request_path", "$current_url")
+        if key in tags
+    }
     for key in ("$current_url", "$request_path"):
         if key in safe:
             safe[key] = strip_query(safe[key])

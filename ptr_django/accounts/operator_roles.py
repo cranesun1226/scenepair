@@ -34,13 +34,23 @@ def sync_operator_roles(sender=None, using="default", **kwargs):
             )
         )
 
-        viewer_permissions = viewer_permissions.exclude(content_type__app_label="matching", content_type__model__in=["block", "campaign", "campaignmessage", "campaignreadcursor"])
-        manager_permissions = manager_permissions.exclude(content_type__app_label="matching", content_type__model__in=["block", "campaign", "campaignmessage", "campaignreadcursor"])
+        viewer_permissions = viewer_permissions.exclude(
+            content_type__app_label="matching",
+            content_type__model__in=["block", "campaign", "campaignmessage", "campaignreadcursor"],
+        )
+        manager_permissions = manager_permissions.exclude(
+            content_type__app_label="matching",
+            content_type__model__in=["block", "campaign", "campaignmessage", "campaignreadcursor"],
+        )
 
         viewer, _ = Group.objects.using(using).get_or_create(name=OPERATIONS_VIEWER)
         manager, _ = Group.objects.using(using).get_or_create(name=OPERATIONS_MANAGER)
-        viewer_permissions = viewer_permissions.exclude(content_type__model__in=["admincredential", "adminauthlimit", "adminauditevent"])
-        manager_permissions = manager_permissions.exclude(content_type__model__in=["admincredential", "adminauthlimit", "adminauditevent"])
+        viewer_permissions = viewer_permissions.exclude(
+            content_type__model__in=["admincredential", "adminauthlimit", "adminauditevent"]
+        )
+        manager_permissions = manager_permissions.exclude(
+            content_type__model__in=["admincredential", "adminauthlimit", "adminauditevent"]
+        )
         viewer.permissions.set(viewer_permissions)
         manager.permissions.set(manager_permissions)
     except (OperationalError, ProgrammingError):

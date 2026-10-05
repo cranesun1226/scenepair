@@ -21,7 +21,7 @@ function stubFetch(response) {
 
 test.afterEach(() => {
   globalThis.fetch = realFetch;
-  // @ts-ignore 테스트 격리용 전역 정리
+  // 테스트 격리용 전역 정리
   delete globalThis.window;
 });
 
@@ -52,7 +52,9 @@ test("401 LOGIN_REQUIRED는 코드로 식별된다", async () => {
 test("HTML 에러 응답은 SyntaxError 대신 REQUEST_FAILED로 변환된다", async () => {
   stubFetch({
     ok: false,
-    json: async () => { throw new SyntaxError("Unexpected token"); },
+    json: async () => {
+      throw new SyntaxError("Unexpected token");
+    },
   });
   const error = await catchApiError();
   assert.equal(error.code, "REQUEST_FAILED");
@@ -89,8 +91,8 @@ test("카카오 콜백의 모든 사용자 복귀 상태를 구체적인 문구�
 test("로그인 필요 리다이렉트는 브라우저에서만 홈으로 보낸다", () => {
   assert.doesNotThrow(() => redirectHomeIfLoginRequired("LOGIN_REQUIRED"));
   const assigned = [];
-  // @ts-ignore 브라우저 location 모방
-  globalThis.window = { location: { assign: url => assigned.push(url) } };
+  // 테스트용 전역 창 설정: 브라우저 location 모방
+  globalThis.window = { location: { assign: (url) => assigned.push(url) } };
   redirectHomeIfLoginRequired("LOGIN_REQUIRED");
   redirectHomeIfLoginRequired("VERIFICATION_REQUIRED");
   assert.deepEqual(assigned, ["/"]);
@@ -99,7 +101,7 @@ test("로그인 필요 리다이렉트는 브라우저에서만 홈으로 보낸
 test("matchingApi는 공용 세션 만료 처리에 위임한다", () => {
   const source = readFileSync(join(root, "src/lib/matching-api.ts"), "utf8");
   assert.match(source, /redirectHomeIfLoginRequired\(code\)/);
-  assert.match(source, /new ApiError\(code/);
+  assert.match(source, /new\s+ApiError\(\s*code/);
 });
 
 test("양쪽 앱은 세션 만료 에러를 홈 이동으로 처리한다", () => {
@@ -108,4 +110,3 @@ test("양쪽 앱은 세션 만료 에러를 홈 이동으로 처리한다", () =
     assert.match(source, /isLoginRequired\(e(?:rr)?\)/);
   }
 });
-

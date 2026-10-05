@@ -32,13 +32,13 @@ export const viewport: Viewport = {
   colorScheme: "light",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{ children: React.ReactNode }>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ko">
       <body>
-        <a href="#main" className="skip-link">본문으로 건너뛰기</a>
+        <a href="#main" className="skip-link">
+          본문으로 건너뛰기
+        </a>
         {children}
         <PerformanceMetrics />
       </body>

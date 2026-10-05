@@ -1,4 +1,5 @@
 """추정 분류 없이 공식 유형과 동일 공개 영상 표본으로 탐색 지표를 수집한다."""
+
 import math
 from datetime import timedelta
 from decimal import Decimal
@@ -27,10 +28,18 @@ def collect_discovery(job, generation, token, end):
     start = end - timedelta(days=89)
     # 지원되는 공식 top-video 보고서에서만 콘텐츠 유형을 얻는다.
     try:
-        typed = normalize(google.analytics(
-            token, channel.youtube_id, start.isoformat(), end.isoformat(),
-            metrics="views", dimensions="video,creatorContentType", sort="-views", maxResults=200,
-        ))
+        typed = normalize(
+            google.analytics(
+                token,
+                channel.youtube_id,
+                start.isoformat(),
+                end.isoformat(),
+                metrics="views",
+                dimensions="video,creatorContentType",
+                sort="-views",
+                maxResults=200,
+            )
+        )
     except google.ProviderError:
         with transaction.atomic():
             locked = Channel.objects.select_for_update().filter(pk=channel.pk).first()
@@ -62,11 +71,17 @@ def collect_discovery(job, generation, token, end):
             try:
                 # 각 유형의 같은 공개 영상 표본에 한정한다. 서로 다른 유형의
                 # viewerPercentage를 합하거나 임의로 다시 정규화하지 않는다.
-                rows = normalize(google.analytics(
-                    token, channel.youtube_id, start.isoformat(), end.isoformat(),
-                    metrics="viewerPercentage", dimensions="ageGroup,gender",
-                    filters="video==" + ",".join(video_id for video_id, _ in cohort),
-                ))
+                rows = normalize(
+                    google.analytics(
+                        token,
+                        channel.youtube_id,
+                        start.isoformat(),
+                        end.isoformat(),
+                        metrics="viewerPercentage",
+                        dimensions="ageGroup,gender",
+                        filters="video==" + ",".join(video_id for video_id, _ in cohort),
+                    )
+                )
                 available = bool(rows)
             except google.ProviderError as exc:
                 failure = exc
@@ -79,7 +94,22 @@ def collect_discovery(job, generation, token, end):
                 available = False
                 break
             cell = (age, gender)
-            if age not in ("age13-17", "age18-24", "age25-34", "age35-44", "age45-54", "age55-64", "age65-") or gender not in ("male", "female", "user_specified") or cell in seen or not math.isfinite(pct) or not 0 <= pct <= 100:
+            if (
+                age
+                not in (
+                    "age13-17",
+                    "age18-24",
+                    "age25-34",
+                    "age35-44",
+                    "age45-54",
+                    "age55-64",
+                    "age65-",
+                )
+                or gender not in ("male", "female", "user_specified")
+                or cell in seen
+                or not math.isfinite(pct)
+                or not 0 <= pct <= 100
+            ):
                 available = False
                 break
             seen.add(cell)
@@ -98,14 +128,21 @@ def collect_discovery(job, generation, token, end):
         now = timezone.now()
         for kind, (cohort, cells, available) in results.items():
             metric = DiscoveryMetric.objects.create(
-                channel=locked, content_type=kind, view_sum=sum(views for _, views in cohort),
-                sample_count=len(cohort), generation=generation, collected_at=now,
-                audience_at=now, audience_available=available,
+                channel=locked,
+                content_type=kind,
+                view_sum=sum(views for _, views in cohort),
+                sample_count=len(cohort),
+                generation=generation,
+                collected_at=now,
+                audience_at=now,
+                audience_available=available,
             )
-            DiscoveryAudience.objects.bulk_create([
-                DiscoveryAudience(metric=metric, age_group=age, gender=gender, percentage=pct)
-                for age, gender, pct in cells
-            ])
+            DiscoveryAudience.objects.bulk_create(
+                [
+                    DiscoveryAudience(metric=metric, age_group=age, gender=gender, percentage=pct)
+                    for age, gender, pct in cells
+                ]
+            )
         for video in public:
             kinds = types.get(video.youtube_id, set())
             video.metadata["content_type"] = next(iter(kinds)) if len(kinds) == 1 else "UNSPECIFIED"

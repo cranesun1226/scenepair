@@ -106,11 +106,11 @@ x-next-container: &next-container
 
 services:
   advertiser-collector:
-    build: {context: ./ptr_manage/advertiser, target: runtime}
+    build: {context: ./ptr_django, dockerfile: automation/collector/Dockerfile, target: runtime}
     profiles: [research]
-    entrypoint: [python, server_worker.py]
+    entrypoint: [python, -m, automation.collector.server_worker]
     env_file:
-      - path: ${ADVERTISER_COLLECTOR_ENV_FILE:-./ptr_manage/advertiser/.env}
+      - path: ${ADVERTISER_COLLECTOR_ENV_FILE:-./ptr_django/automation/collector/.env}
         required: false
     environment:
       RESEARCH_API_ORIGIN: http://django:8000
@@ -195,7 +195,8 @@ services:
 
   advertiser-check:
     build:
-      context: ./ptr_manage/advertiser
+      context: ./ptr_django
+      dockerfile: automation/collector/Dockerfile
       target: test
     image: ${COMPOSE_PROJECT_NAME:-porturun}-advertiser-check
     profiles: [tools]

@@ -4,7 +4,12 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { guardNavigation, useGuardedHistory } from "./use-unsaved-changes";
 import { IdentityAvatar } from "./identity-avatar";
 import { Brand } from "@/components/brand";
-import { CONSOLE_NAV, consoleAllowedKeys, consoleTabMeta, type ConsoleRole } from "@/lib/console-nav";
+import {
+  CONSOLE_NAV,
+  consoleAllowedKeys,
+  consoleTabMeta,
+  type ConsoleRole,
+} from "@/lib/console-nav";
 import { isKeyboardActivation } from "@/lib/focus-origin";
 import { consumeNoticeParam } from "@/lib/url-notice";
 import { MENU_OPEN_EVENT, THREAD_EVENT } from "./use-url-tab";
@@ -19,23 +24,78 @@ export const APP_TAB_KEYS: Record<ConsoleRole, string[]> = {
 const ROLE_LABEL: Record<ConsoleRole, string> = { creator: "인플루언서", business: "광고주" };
 
 function NavIcon({ tabKey }: { tabKey: string }) {
-  const common = { width: 19, height: 19, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
+  const common = {
+    width: 19,
+    height: 19,
+    viewBox: "0 0 20 20",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.7,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    "aria-hidden": true,
+  } as const;
   switch (tabKey) {
     case "workspace":
-      return <svg {...common}><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h9A2.5 2.5 0 0 1 17 5.5v5a2.5 2.5 0 0 1-2.5 2.5H8l-3.4 2.8a.6.6 0 0 1-1-1L4.6 13H3.6A2.6 2.6 0 0 1 3 10.5Z" /></svg>;
+      return (
+        <svg {...common}>
+          <path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h9A2.5 2.5 0 0 1 17 5.5v5a2.5 2.5 0 0 1-2.5 2.5H8l-3.4 2.8a.6.6 0 0 1-1-1L4.6 13H3.6A2.6 2.6 0 0 1 3 10.5Z" />
+        </svg>
+      );
     case "requests":
-      return <svg {...common}><rect x="5" y="3" width="10" height="14" rx="1.6" /><path d="M8 7.5h4M8 10.2h4M8 12.8h2.6" /></svg>;
+      return (
+        <svg {...common}>
+          <rect x="5" y="3" width="10" height="14" rx="1.6" />
+          <path d="M8 7.5h4M8 10.2h4M8 12.8h2.6" />
+        </svg>
+      );
     case "market":
     case "creators":
-      return <svg {...common}><circle cx="10" cy="10" r="7.2" /><path d="m13.6 6.4-2.3 4.9-4.9 2.3 2.3-4.9Z" /></svg>;
+      return (
+        <svg {...common}>
+          <circle cx="10" cy="10" r="7.2" />
+          <path d="m13.6 6.4-2.3 4.9-4.9 2.3 2.3-4.9Z" />
+        </svg>
+      );
     case "channel":
-      return <svg {...common}><path d="M3 17h14" /><path d="M6.2 17v-3.4M10 17v-6M13.8 17V8.6" /></svg>;
+      return (
+        <svg {...common}>
+          <path d="M3 17h14" />
+          <path d="M6.2 17v-3.4M10 17v-6M13.8 17V8.6" />
+        </svg>
+      );
     case "company":
-      return <svg {...common}><rect x="4" y="3.5" width="12" height="13" rx="1.6" /><path d="M7.6 7h1.2M11.2 7h1.2M7.6 9.8h1.2M11.2 9.8h1.2" /><path d="M8.6 16.5v-3h2.8v3" /></svg>;
+      return (
+        <svg {...common}>
+          <rect x="4" y="3.5" width="12" height="13" rx="1.6" />
+          <path d="M7.6 7h1.2M11.2 7h1.2M7.6 9.8h1.2M11.2 9.8h1.2" />
+          <path d="M8.6 16.5v-3h2.8v3" />
+        </svg>
+      );
     case "settings":
-      return <svg {...common}><circle cx="10" cy="10" r="5" /><g fill="currentColor" stroke="none"><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(45 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(90 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(135 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(180 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(225 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(270 10 10)" /><rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(315 10 10)" /></g><circle cx="10" cy="10" r="1.7" /></svg>;
+      return (
+        <svg {...common}>
+          <circle cx="10" cy="10" r="5" />
+          <g fill="currentColor" stroke="none">
+            <rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" />
+            <rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(45 10 10)" />
+            <rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(90 10 10)" />
+            <rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(135 10 10)" />
+            <rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(180 10 10)" />
+            <rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(225 10 10)" />
+            <rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(270 10 10)" />
+            <rect x="9.1" y="2.5" width="1.8" height="2.6" rx="0.6" transform="rotate(315 10 10)" />
+          </g>
+          <circle cx="10" cy="10" r="1.7" />
+        </svg>
+      );
     default:
-      return <svg {...common}><circle cx="10" cy="10" r="2.6" /><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4" /></svg>;
+      return (
+        <svg {...common}>
+          <circle cx="10" cy="10" r="2.6" />
+          <path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4" />
+        </svg>
+      );
   }
 }
 
@@ -53,7 +113,18 @@ type AppChrome = {
 };
 
 /** 사이드바 하단 정체성 행: 채널명·광고주명을 앞에, 로그인 이름을 뒤에 둔다. */
-function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTriggerDetail, accountRef, accountMenuRef, accountButtonRef, firstMenuItemRef, onSelect }: {
+function AccountMenu({
+  chrome,
+  navigation,
+  menuOpen,
+  onMenuOpenChange,
+  onMenuTriggerDetail,
+  accountRef,
+  accountMenuRef,
+  accountButtonRef,
+  firstMenuItemRef,
+  onSelect,
+}: {
   chrome: AppChrome;
   navigation: AppChrome["navigation"];
   menuOpen: boolean;
@@ -67,24 +138,104 @@ function AccountMenu({ chrome, navigation, menuOpen, onMenuOpenChange, onMenuTri
 }) {
   const identity = chrome.identityName?.trim() || chrome.userName;
   const detail = identity === chrome.userName ? ROLE_LABEL[chrome.role] : chrome.userName;
-  return <div className="console-account" ref={accountRef}>
-    {menuOpen ? <AnchoredPopover anchor={accountRef} className="console-menu" role="menu" label="계정 메뉴" onDismiss={() => onMenuOpenChange(false)}><div ref={accountMenuRef} className="console-menu-items" onKeyDown={event => {
-      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-      event.preventDefault();
-      const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
-      const current = items.indexOf(document.activeElement as HTMLButtonElement);
-      const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-      items[next]?.focus();
-    }}>
-      {navigation ? <button ref={firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" onClick={event => { onMenuOpenChange(false); if (isKeyboardActivation(event.detail)) accountButtonRef.current?.focus(); onSelect("settings", event.detail); }}>설정</button> : null}
-      <button ref={navigation ? undefined : firstMenuItemRef} type="button" role="menuitem" className="console-menu-item" disabled={chrome.busy} onClick={() => guardNavigation(chrome.onLogout)}>로그아웃</button>
-    </div></AnchoredPopover> : null}
-    <button ref={accountButtonRef} type="button" className="console-account-trigger" disabled={chrome.ready === false} aria-haspopup="menu" aria-expanded={menuOpen} onClick={event => { onMenuTriggerDetail(event.detail); onMenuOpenChange(!menuOpen); }}>
-      <IdentityAvatar variant="compact" className="console-identity-avatar" src={chrome.avatarUrl} name={identity} company={chrome.role === "business"} />
-      <span className="console-user-name">{identity}<small>{detail}</small></span>
-      <svg className="console-account-chevron" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 5-5 5 5" /></svg>
-    </button>
-  </div>;
+  return (
+    <div className="console-account" ref={accountRef}>
+      {menuOpen ? (
+        <AnchoredPopover
+          anchor={accountRef}
+          className="console-menu"
+          role="menu"
+          label="계정 메뉴"
+          onDismiss={() => onMenuOpenChange(false)}
+        >
+          <div
+            ref={accountMenuRef}
+            className="console-menu-items"
+            onKeyDown={(event) => {
+              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const items = Array.from(
+                event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+              );
+              const current = items.indexOf(document.activeElement as HTMLButtonElement);
+              const next =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? items.length - 1
+                    : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) %
+                      items.length;
+              items[next]?.focus();
+            }}
+          >
+            {navigation ? (
+              <button
+                ref={firstMenuItemRef}
+                type="button"
+                role="menuitem"
+                className="console-menu-item"
+                onClick={(event) => {
+                  onMenuOpenChange(false);
+                  if (isKeyboardActivation(event.detail)) accountButtonRef.current?.focus();
+                  onSelect("settings", event.detail);
+                }}
+              >
+                설정
+              </button>
+            ) : null}
+            <button
+              ref={navigation ? undefined : firstMenuItemRef}
+              type="button"
+              role="menuitem"
+              className="console-menu-item"
+              disabled={chrome.busy}
+              onClick={() => guardNavigation(chrome.onLogout)}
+            >
+              로그아웃
+            </button>
+          </div>
+        </AnchoredPopover>
+      ) : null}
+      <button
+        ref={accountButtonRef}
+        type="button"
+        className="console-account-trigger"
+        disabled={chrome.ready === false}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={(event) => {
+          onMenuTriggerDetail(event.detail);
+          onMenuOpenChange(!menuOpen);
+        }}
+      >
+        <IdentityAvatar
+          variant="compact"
+          className="console-identity-avatar"
+          src={chrome.avatarUrl}
+          name={identity}
+          company={chrome.role === "business"}
+        />
+        <span className="console-user-name">
+          {identity}
+          <small>{detail}</small>
+        </span>
+        <svg
+          className="console-account-chevron"
+          width="16"
+          height="16"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.8}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m5 12.5 5-5 5 5" />
+        </svg>
+      </button>
+    </div>
+  );
 }
 
 /** 뒤로가기로 복원된 콘솔(bfcache)은 서버 기준으로 다시 그린다. */
@@ -109,14 +260,37 @@ export function useConsumeNotice(notice?: string) {
 
 /** 세션 조회가 실패해도 로그인 화면을 먼저 그리지 않는다. */
 export function SessionLoading({ error, label }: { error?: string; label: string }) {
-  return <main id="main" className="session-loading">
-    {error ? <div role="alert"><p>{error}</p><div className="session-loading-actions"><button type="button" className="button quiet" onClick={() => window.location.reload()}>다시 시도</button><a className="button quiet" href="/">홈으로</a></div></div>
-      : <p role="status">{label}</p>}
-  </main>;
+  return (
+    <main id="main" className="session-loading">
+      {error ? (
+        <div role="alert">
+          <p>{error}</p>
+          <div className="session-loading-actions">
+            <button type="button" className="button quiet" onClick={() => window.location.reload()}>
+              다시 시도
+            </button>
+            <a className="button quiet" href="/">
+              홈으로
+            </a>
+          </div>
+        </div>
+      ) : (
+        <p role="status">{label}</p>
+      )}
+    </main>
+  );
 }
 
 /** 좌측 내비·중앙 본문·우측 업무 레일. 다른 탭은 기존 2영역 셸을 유지한다. */
-export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, mobileHeader }: {
+export function AppShell({
+  alert,
+  status,
+  chrome,
+  panel,
+  children,
+  mainHomeUrl,
+  mobileHeader,
+}: {
   mainHomeUrl: string;
   /** undefined는 기본 메뉴 헤더, false는 본문의 헤더를 사용한다. */
   mobileHeader?: ReactNode;
@@ -129,7 +303,9 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
 }) {
   useGuardedHistory();
   const [interactive, setInteractive] = useState(false);
-  useEffect(() => { setInteractive(true); }, []);
+  useEffect(() => {
+    setInteractive(true);
+  }, []);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -146,7 +322,7 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
   const navigation = chrome?.navigation;
   const role = chrome?.role;
   /** 설정은 아바타 메뉴로만 진입한다. tab 키·URL은 그대로 둔다. */
-  const sections = role ? CONSOLE_NAV[role].filter(section => section.id !== "settings") : [];
+  const sections = role ? CONSOLE_NAV[role].filter((section) => section.id !== "settings") : [];
   const meta = role && navigation ? consoleTabMeta(role, navigation.value) : undefined;
   const searchFocusPending = useRef(false);
   const [contextHost, setContextHost] = useState<HTMLElement | null>(null);
@@ -173,7 +349,14 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!panel || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "k") return;
+      if (
+        !panel ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.shiftKey ||
+        event.altKey ||
+        event.key.toLowerCase() !== "k"
+      )
+        return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('input, textarea, [contenteditable="true"], dialog[open]')) return;
       event.preventDefault();
@@ -187,18 +370,37 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
     if (!sidebarOpen || window.matchMedia("(min-width: 921px)").matches) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = previous; };
+    return () => {
+      document.body.style.overflow = previous;
+    };
   }, [sidebarOpen]);
 
   useEffect(() => {
     if (!sidebarOpen) return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") { if (menuOpen) return; sidebarViaKeyboard.current = true; setSidebarOpen(false); return; }
+      if (event.key === "Escape") {
+        if (menuOpen) return;
+        sidebarViaKeyboard.current = true;
+        setSidebarOpen(false);
+        return;
+      }
       if (event.key !== "Tab") return;
-      const sidebarItems = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled])') || []);
-      const accountItems = Array.from(accountMenuRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || []);
-      const items = [...sidebarItems, ...accountItems, ...(scrimRef.current ? [scrimRef.current] : [])]
-        .filter(item => item.getClientRects().length > 0 && getComputedStyle(item).visibility !== "hidden");
+      const sidebarItems = Array.from(
+        sidebarRef.current?.querySelectorAll<HTMLElement>(
+          "a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled])",
+        ) || [],
+      );
+      const accountItems = Array.from(
+        accountMenuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") || [],
+      );
+      const items = [
+        ...sidebarItems,
+        ...accountItems,
+        ...(scrimRef.current ? [scrimRef.current] : []),
+      ].filter(
+        (item) =>
+          item.getClientRects().length > 0 && getComputedStyle(item).visibility !== "hidden",
+      );
       const first = items[0];
       const last = items.at(-1);
       if (event.shiftKey && document.activeElement === first) {
@@ -221,8 +423,12 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
 
   useEffect(() => {
     if (wasOpen.current && !sidebarOpen) {
-      if (sidebarViaKeyboard.current) (menuButtonRef.current || document.querySelector<HTMLButtonElement>(".chat-more-trigger"))?.focus();
-      else if (sidebarRef.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      if (sidebarViaKeyboard.current)
+        (
+          menuButtonRef.current || document.querySelector<HTMLButtonElement>(".chat-more-trigger")
+        )?.focus();
+      else if (sidebarRef.current?.contains(document.activeElement))
+        (document.activeElement as HTMLElement).blur();
       sidebarViaKeyboard.current = false;
     }
     wasOpen.current = sidebarOpen;
@@ -238,46 +444,85 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
 
   useEffect(() => {
     if (!menuOpen) return;
-    function onPointerDown(event: PointerEvent) { if (accountRef.current && !accountRef.current.contains(event.target as Node) && !accountMenuRef.current?.contains(event.target as Node)) setMenuOpen(false); }
-    function onKeyDown(event: KeyboardEvent) { if (event.key === "Escape") { setMenuOpen(false); accountButtonRef.current?.focus(); } }
+    function onPointerDown(event: PointerEvent) {
+      if (
+        accountRef.current &&
+        !accountRef.current.contains(event.target as Node) &&
+        !accountMenuRef.current?.contains(event.target as Node)
+      )
+        setMenuOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        accountButtonRef.current?.focus();
+      }
+    }
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onKeyDown); };
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [menuOpen]);
 
   // 패널에서 방을 고르면 모바일 드로어를 닫는다. 데스크톱 고정 패널에는 영향이 없다.
   // 채팅 메인의 목록 복귀는 반대로 드로어를 열어 방 목록을 보여준다.
   useEffect(() => {
-    function close() { setSidebarOpen(false); }
-    function open(event: Event) { sidebarViaKeyboard.current = (event as CustomEvent<{ keyboard: boolean }>).detail?.keyboard === true; setSidebarOpen(true); }
+    function close() {
+      setSidebarOpen(false);
+    }
+    function open(event: Event) {
+      sidebarViaKeyboard.current =
+        (event as CustomEvent<{ keyboard: boolean }>).detail?.keyboard === true;
+      setSidebarOpen(true);
+    }
     window.addEventListener(THREAD_EVENT, close);
     window.addEventListener(MENU_OPEN_EVENT, open);
-    return () => { window.removeEventListener(THREAD_EVENT, close); window.removeEventListener(MENU_OPEN_EVENT, open); };
+    return () => {
+      window.removeEventListener(THREAD_EVENT, close);
+      window.removeEventListener(MENU_OPEN_EVENT, open);
+    };
   }, []);
 
   useEffect(() => {
     const wideScreen = window.matchMedia("(min-width: 921px)");
     const onResize = () => {
       if (wideScreen.matches) setSidebarOpen(false);
-      else if (!sidebarOpen && sidebarRef.current?.contains(document.activeElement)) menuButtonRef.current?.focus();
+      else if (!sidebarOpen && sidebarRef.current?.contains(document.activeElement))
+        menuButtonRef.current?.focus();
     };
     wideScreen.addEventListener("change", onResize);
     return () => wideScreen.removeEventListener("change", onResize);
   }, [sidebarOpen]);
 
   if (!chrome) {
-    return <main id="main" className="console-entry">
-      <div className="console-entry-brand">
-        <a className="console-entry-home" href={`${mainHomeUrl}/?select=1`} aria-label="포투런 홈으로 이동">
-          <Brand variant="wordmark" className="console-entry-logo" decorative priority />
-        </a>
-      </div>
-      <div className="console-entry-body">
-        {alert ? <div role="alert" className="notice">{alert}</div> : null}
-        {status ? <div role="status" className="success-notice">{status}</div> : null}
-        {children}
-      </div>
-    </main>;
+    return (
+      <main id="main" className="console-entry">
+        <div className="console-entry-brand">
+          <a
+            className="console-entry-home"
+            href={`${mainHomeUrl}/?select=1`}
+            aria-label="포투런 홈으로 이동"
+          >
+            <Brand variant="wordmark" className="console-entry-logo" decorative priority />
+          </a>
+        </div>
+        <div className="console-entry-body">
+          {alert ? (
+            <div role="alert" className="notice">
+              {alert}
+            </div>
+          ) : null}
+          {status ? (
+            <div role="status" className="success-notice">
+              {status}
+            </div>
+          ) : null}
+          {children}
+        </div>
+      </main>
+    );
   }
 
   function select(key: string, detail = 1) {
@@ -287,45 +532,138 @@ export function AppShell({ alert, status, chrome, panel, children, mainHomeUrl, 
     navigation?.onChange(key);
   }
 
-  return <ConsoleContextHost value={contextHost}><div className={`console${contextRoute ? " console--with-context" : ""}`} data-console-role={chrome.role}>
-    <aside ref={sidebarRef} className={`console-sidebar${sidebarOpen ? " open" : ""}`} aria-label="콘솔 메뉴">
-      <div className="console-brand-row">
-        <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
-          <Brand variant="wordmark" className="console-brand-logo" decorative priority />
-        </a>
+  return (
+    <ConsoleContextHost value={contextHost}>
+      <div
+        className={`console${contextRoute ? " console--with-context" : ""}`}
+        data-console-role={chrome.role}
+      >
+        <aside
+          ref={sidebarRef}
+          className={`console-sidebar${sidebarOpen ? " open" : ""}`}
+          aria-label="콘솔 메뉴"
+        >
+          <div className="console-brand-row">
+            <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
+              <Brand variant="wordmark" className="console-brand-logo" decorative priority />
+            </a>
+          </div>
+          {navigation ? (
+            <nav
+              className={`console-nav${panel ? "" : " console-nav--fill"}`}
+              aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}
+            >
+              {sections.map((section) => (
+                <div className="console-nav-section" key={section.id}>
+                  <h2 className="visually-hidden">{section.label}</h2>
+                  {section.items.map((item, itemIndex) => {
+                    const active = navigation.value === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        ref={
+                          section.id === "collab" && itemIndex === 0 ? firstNavButtonRef : undefined
+                        }
+                        type="button"
+                        disabled={!interactive || chrome.ready === false}
+                        className="console-nav-item"
+                        aria-current={active ? "page" : undefined}
+                        onClick={(event) => select(item.key, event.detail)}
+                      >
+                        <NavIcon tabKey={item.key} />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </nav>
+          ) : null}
+          {panel ? <div className="console-panel-scroll">{panel}</div> : null}
+          <AccountMenu
+            chrome={interactive ? chrome : { ...chrome, ready: false }}
+            navigation={navigation}
+            menuOpen={menuOpen}
+            onMenuOpenChange={setMenuOpen}
+            onMenuTriggerDetail={(detail) => {
+              menuViaKeyboard.current = isKeyboardActivation(detail);
+            }}
+            accountRef={accountRef}
+            accountMenuRef={accountMenuRef}
+            accountButtonRef={accountButtonRef}
+            firstMenuItemRef={firstMenuItemRef}
+            onSelect={select}
+          />
+        </aside>
+        {sidebarOpen ? (
+          <button
+            ref={scrimRef}
+            type="button"
+            className="console-scrim"
+            aria-label="메뉴 닫기"
+            onClick={(event) => {
+              sidebarViaKeyboard.current = isKeyboardActivation(event.detail);
+              setSidebarOpen(false);
+            }}
+          />
+        ) : null}
+        <main id="main" className="console-main" inert={sidebarOpen}>
+          <h1 className="visually-hidden">Porturun {ROLE_LABEL[chrome.role]} 콘솔</h1>
+          {mobileHeader === undefined ? (
+            <div className="console-mininav">
+              <button
+                type="button"
+                disabled={!interactive}
+                ref={menuButtonRef}
+                className="console-menu-button"
+                aria-label="메뉴 열기"
+                aria-expanded={sidebarOpen}
+                onClick={(event) => {
+                  sidebarViaKeyboard.current = isKeyboardActivation(event.detail);
+                  setSidebarOpen(true);
+                }}
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.8}
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" />
+                </svg>
+              </button>
+              {meta ? <span className="console-mininav-title">{meta.label}</span> : null}
+            </div>
+          ) : (
+            mobileHeader
+          )}
+          <div className="console-content console-content--uniform">
+            {alert ? (
+              <div role="alert" className="notice">
+                {alert}
+              </div>
+            ) : null}
+            {status ? (
+              <div role="status" className="success-notice">
+                {status}
+              </div>
+            ) : null}
+            {children}
+          </div>
+        </main>
+        <aside
+          className="console-context-rail"
+          aria-label="우측 업무 패널"
+          inert={sidebarOpen}
+          ref={setContextHost}
+        />
       </div>
-      {navigation ? <nav className={`console-nav${panel ? "" : " console-nav--fill"}`} aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}>
-        {sections.map(section => <div className="console-nav-section" key={section.id}>
-          <h2 className="visually-hidden">{section.label}</h2>
-          {section.items.map((item, itemIndex) => {
-            const active = navigation.value === item.key;
-            return <button key={item.key} ref={section.id === "collab" && itemIndex === 0 ? firstNavButtonRef : undefined} type="button" disabled={!interactive || chrome.ready === false} className="console-nav-item" aria-current={active ? "page" : undefined} onClick={event => select(item.key, event.detail)}>
-              <NavIcon tabKey={item.key} />
-              <span>{item.label}</span>
-            </button>;
-          })}
-        </div>)}
-      </nav> : null}
-      {panel ? <div className="console-panel-scroll">{panel}</div> : null}
-      <AccountMenu chrome={interactive ? chrome : { ...chrome, ready: false }} navigation={navigation} menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} onMenuTriggerDetail={detail => { menuViaKeyboard.current = isKeyboardActivation(detail); }} accountRef={accountRef} accountMenuRef={accountMenuRef} accountButtonRef={accountButtonRef} firstMenuItemRef={firstMenuItemRef} onSelect={select} />
-    </aside>
-    {sidebarOpen ? <button ref={scrimRef} type="button" className="console-scrim" aria-label="메뉴 닫기" onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(false); }} /> : null}
-    <main id="main" className="console-main" inert={sidebarOpen}>
-      <h1 className="visually-hidden">Porturun {ROLE_LABEL[chrome.role]} 콘솔</h1>
-      {mobileHeader === undefined ? <div className="console-mininav">
-        <button type="button" disabled={!interactive} ref={menuButtonRef} className="console-menu-button" aria-label="메뉴 열기" aria-expanded={sidebarOpen} onClick={event => { sidebarViaKeyboard.current = isKeyboardActivation(event.detail); setSidebarOpen(true); }}>
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" /></svg>
-        </button>
-        {meta ? <span className="console-mininav-title">{meta.label}</span> : null}
-      </div> : mobileHeader}
-      <div className="console-content console-content--uniform">
-        {alert ? <div role="alert" className="notice">{alert}</div> : null}
-        {status ? <div role="status" className="success-notice">{status}</div> : null}
-        {children}
-      </div>
-    </main>
-    <aside className="console-context-rail" aria-label="우측 업무 패널" inert={sidebarOpen} ref={setContextHost} />
-  </div></ConsoleContextHost>;
+    </ConsoleContextHost>
+  );
 }
 
 /** 계정 요약, 알림과 계정 관리를 같은 순서로 제공한다. */

@@ -64,6 +64,7 @@ class AdvertiserTests(TestCase):
             CollaborationPrice.objects.create(profile=profile, ppl_type=code, amount=amount)
         self.creator = Client(HTTP_HOST="localhost:3100")
         from compliance.test_factories import member, share
+
         member(self.user)
         share(self.channel)
         self.creator.force_login(self.user)
@@ -79,6 +80,7 @@ class AdvertiserTests(TestCase):
             internal_note="PRIVATE NOTE",
         )
         from .test_factories import directory_logo
+
         directory_logo(self.entry)
         CompanyAdvertisingEvidence.objects.create(
             entry=self.entry,
@@ -120,6 +122,7 @@ class AdvertiserTests(TestCase):
             user=user, name=self.entry.name, website=self.entry.website, status="REVIEW_APPROVED"
         )
         from compliance.test_factories import verified
+
         verified(business)
         transition_entries(
             self.operator,
@@ -137,18 +140,28 @@ class AdvertiserTests(TestCase):
 
     def test_list_bounds_evidence_and_detail_preserves_all_sources(self):
         first = self.creator.get("/api/matching/advertisers/")
-        CompanyAdvertisingEvidence.objects.bulk_create([
-            CompanyAdvertisingEvidence(
-                entry=self.entry, source="YOUTUBE", url="https://youtu.be/ABCDEFGHIJK",
-                title="old evidence", published_on=timezone.localdate() - timedelta(days=60),
-            ) for _ in range(100)
-        ])
+        CompanyAdvertisingEvidence.objects.bulk_create(
+            [
+                CompanyAdvertisingEvidence(
+                    entry=self.entry,
+                    source="YOUTUBE",
+                    url="https://youtu.be/ABCDEFGHIJK",
+                    title="old evidence",
+                    published_on=timezone.localdate() - timedelta(days=60),
+                )
+                for _ in range(100)
+            ]
+        )
         CompanyAdvertisingEvidence.objects.create(
-            entry=self.entry, source="YOUTUBE", url="https://user:secret@example.com",
+            entry=self.entry,
+            source="YOUTUBE",
+            url="https://user:secret@example.com",
             published_on=timezone.localdate(),
         )
         CompanyAdvertisingEvidence.objects.create(
-            entry=self.entry, source="OTHER", url="https://example.com",
+            entry=self.entry,
+            source="OTHER",
+            url="https://example.com",
             published_on=timezone.localdate(),
         )
         response = self.creator.get("/api/matching/advertisers/")
@@ -160,19 +173,27 @@ class AdvertiserTests(TestCase):
         self.assertEqual(len(detail.json()["advertiser"]["evidence"]), 103)
 
     def test_list_latest_evidence_preserves_expiry_and_video_timestamp(self):
-        from advertiser_research.models import EvidenceContext
+        from automation.models import EvidenceContext
 
         candidate = AdvertisingCandidate.objects.create(
-            video_id="ABCDEFGHIJK", url="https://youtu.be/ABCDEFGHIJK",
+            video_id="ABCDEFGHIJK",
+            url="https://youtu.be/ABCDEFGHIJK",
         )
         evidence = CompanyAdvertisingEvidence.objects.create(
-            entry=self.entry, source="YOUTUBE", url="https://youtu.be/ABCDEFGHIJK?t=1",
-            title="expired metadata", channel_name="expired channel",
-            published_on=timezone.localdate(), candidate=candidate,
+            entry=self.entry,
+            source="YOUTUBE",
+            url="https://youtu.be/ABCDEFGHIJK?t=1",
+            title="expired metadata",
+            channel_name="expired channel",
+            published_on=timezone.localdate(),
+            candidate=candidate,
         )
         EvidenceContext.objects.create(
-            evidence=evidence, candidate=candidate, company=self.entry,
-            reviewed_at=timezone.now(), timestamp_seconds=45,
+            evidence=evidence,
+            candidate=candidate,
+            company=self.entry,
+            reviewed_at=timezone.now(),
+            timestamp_seconds=45,
             api_metadata_expires_at=timezone.now() - timedelta(seconds=1),
         )
         # 만료 후 숨겨진 게시일보다 제공 가능한 기존 게시일을 우선한다.
@@ -223,7 +244,12 @@ class AdvertiserTests(TestCase):
     def test_account_link_disclosure_without_private_business_identity(self):
         detail = self.creator.get(f"/api/matching/advertisers/{self.entry.pk}/")
         self.assertIs(detail.json()["advertiser"]["account_linked"], False)
-        self.assertIs(self.creator.get("/api/matching/advertisers/").json()["advertisers"][0]["account_linked"], False)
+        self.assertIs(
+            self.creator.get("/api/matching/advertisers/").json()["advertisers"][0][
+                "account_linked"
+            ],
+            False,
+        )
         self.member()
         detail = self.creator.get(f"/api/matching/advertisers/{self.entry.pk}/")
         self.assertIs(detail.json()["advertiser"]["account_linked"], True)
@@ -267,7 +293,12 @@ class AdvertiserTests(TestCase):
         self.channel.status = "PAUSED"
         self.channel.save(update_fields=["status"])
         # The account still passes the existing connected-channel verification gate.
-        Channel.objects.create(user=self.user, youtube_id="other-connected", status="CONNECTED", next_sync_at=timezone.now() + timedelta(days=100))
+        Channel.objects.create(
+            user=self.user,
+            youtube_id="other-connected",
+            status="CONNECTED",
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
         self.assertIs(self.creator.get(endpoint).json()["profile"]["eligible_for_pitch"], False)
 
     def test_member_pitch_is_delivered_without_unlinked_alert(self):
@@ -280,6 +311,7 @@ class AdvertiserTests(TestCase):
 
     def test_outbox_failure_rolls_back_proposal_and_activity(self):
         from unittest.mock import patch
+
         before = OperationLog.objects.count()
         with patch("matching.advertisers.log", side_effect=RuntimeError("synthetic rollback")):
             response = self.pitch()
@@ -341,8 +373,9 @@ class AdvertiserTests(TestCase):
         self.assertEqual(new.shared_fields, [])
         self.assertIsNotNone(new.delivery_consented_at)
         for enabled in (False, True):
-            with self.subTest(analytics_enabled=enabled), override_settings(
-                ADVERTISER_AUDIENCE_ENABLED=enabled
+            with (
+                self.subTest(analytics_enabled=enabled),
+                override_settings(ADVERTISER_AUDIENCE_ENABLED=enabled),
             ):
                 rows = business.get("/api/business/offers/").json()["offers"]
                 data = {item["id"]: item for item in rows}
@@ -555,6 +588,7 @@ class AdvertiserTests(TestCase):
             status="REVIEW_APPROVED",
         )
         from .test_factories import business_logo
+
         business_logo(wrong)
         with self.assertRaises(ValidationError):
             transition_entries(

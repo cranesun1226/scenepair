@@ -13,7 +13,7 @@
 | 에이전트의 작업 범위·Git·검토 규칙 | [AGENTS.md](AGENTS.md) |
 | 로컬 시작·QA 계정·이전 개발 DB 전환·검증 | [개발 안내](docs/development.md) |
 | 인프라 경계·배포·출시·보안·백업·복구 | [운영 안내](deploy/README.md) |
-| 광고주 조사·외부 API·Google Sheets | [보조 도구 안내](ptr_manage/README.md) |
+| 광고주 조사·외부 API·Google Sheets | [보조 도구 안내](ptr_django/automation/README.md) |
 
 ## 로컬 시작
 
@@ -31,7 +31,7 @@ just setup
 | --- | --- |
 | `ptr_nextjs` | 사용자에게 비교 정보·비용·진행 상태와 다음 행동을 전달 |
 | `ptr_django` | API·서비스 데이터·권한·동의·금융 기록·Admin·백그라운드 처리 |
-| `ptr_manage` | 외부 자료를 수집해 검수 후보를 제공하는 독립 도구 |
+| `ptr_django/automation` | 광고주 조사·검수와 외부 수집 자동화. 수집기는 전용 환경에서 실행 |
 | `deploy/ops` | 호스트 관측·암호화 백업·복원 검사·장애 알림 |
 
 하나의 Git 저장소에서 관리하되 실행 환경과 자격 증명의 경계는 유지한다. 세부 구조와 명령의 기준은 코드·설정·테스트다. 기존 보조 저장소 이력은 `archive/porturun-sub-20260927` 태그와 통합 커밋의 부모 이력에 보존되어 있다.

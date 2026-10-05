@@ -22,10 +22,12 @@ class OperationsAdminSite(AdminSite):
 
     def login(self, request, extra_context=None):
         from accounts.admin_auth_views import login_view
+
         return login_view(request)
 
     def password_change(self, request, extra_context=None):
         from accounts.admin_security import audit, require_recent_auth
+
         reauth = require_recent_auth(request, self)
         if reauth is not None:
             return reauth
@@ -36,6 +38,7 @@ class OperationsAdminSite(AdminSite):
 
     def get_urls(self):
         from accounts.admin_auth_views import logout_view, mfa_view, reauth_view
+
         return [
             path("security/mfa/", mfa_view, name="security_mfa"),
             path("security/reauth/", reauth_view, name="security_reauth"),
@@ -44,15 +47,13 @@ class OperationsAdminSite(AdminSite):
                 "operations/search/",
                 self.admin_view(self.search_view),
                 name="operations_search",
-            )
+            ),
         ] + super().get_urls()
 
     @staticmethod
     def _change_url(obj):
         opts = obj._meta
-        return reverse(
-            f"admin:{opts.app_label}_{opts.model_name}_change", args=[obj.pk]
-        )
+        return reverse(f"admin:{opts.app_label}_{opts.model_name}_change", args=[obj.pk])
 
     @staticmethod
     def _list_url(model, **params):
@@ -61,7 +62,7 @@ class OperationsAdminSite(AdminSite):
         return f"{url}?{urlencode(params)}" if params else url
 
     def _dashboard_context(self, request):
-        from advertiser_research.models import BrandSuggestion
+        from automation.models import BrandSuggestion
         from creators.models import Channel, OAuthGrant, SyncJob
         from matching.models import (
             BusinessAccount,
@@ -90,7 +91,16 @@ class OperationsAdminSite(AdminSite):
                     }
                 )
 
-        add("matching.view_companydirectoryentry", "미가입 기업 초안", CompanyDirectoryEntry.objects.filter(status="DRAFT", linked_business__isnull=True).count(), self._list_url(CompanyDirectoryEntry, status__exact="DRAFT"), "기업 정보와 광고 근거를 확인하고 공개", "primary")
+        add(
+            "matching.view_companydirectoryentry",
+            "미가입 기업 초안",
+            CompanyDirectoryEntry.objects.filter(
+                status="DRAFT", linked_business__isnull=True
+            ).count(),
+            self._list_url(CompanyDirectoryEntry, status__exact="DRAFT"),
+            "기업 정보와 광고 근거를 확인하고 공개",
+            "primary",
+        )
         add(
             "matching.view_businessaccount",
             "광고주 상담 대기",
@@ -99,9 +109,34 @@ class OperationsAdminSite(AdminSite):
             "신청 정보를 검토하고 승인 또는 보완 안내",
             "warning",
         )
-        add("advertiser_research.view_brandsuggestion", "광고주 발굴·검수", BrandSuggestion.objects.filter(Q(status__in=["NEW", "NEEDS_VIDEO", "NEEDS_COMPANY"]) | Q(recheck_required=True)).count(), reverse("admin:advertiser_discovery"), "유료 광고 관계와 공식 기업 확인", "primary")
-        add("matching.view_matchoffer", "기업 전달 대기", MatchOffer.objects.filter(closed_at=None, source="CREATOR_PITCHED", delivered_at=None).count(), self._list_url(MatchOffer, delivered_at__isempty="1"), "동의한 제안과 공개 채널 정보 전달", "primary")
-        add("matching.view_matchoffer", "후속 연락 시점 경과", MatchOffer.objects.filter(closed_at=None, next_update_at__lt=now).count(), self._list_url(MatchOffer, next_update_at__lt=now.isoformat()), "약속한 후속 연락 진행", "danger")
+        add(
+            "advertiser_research.view_brandsuggestion",
+            "광고주 발굴·검수",
+            BrandSuggestion.objects.filter(
+                Q(status__in=["NEW", "NEEDS_VIDEO", "NEEDS_COMPANY"]) | Q(recheck_required=True)
+            ).count(),
+            reverse("admin:advertiser_discovery"),
+            "유료 광고 관계와 공식 기업 확인",
+            "primary",
+        )
+        add(
+            "matching.view_matchoffer",
+            "기업 전달 대기",
+            MatchOffer.objects.filter(
+                closed_at=None, source="CREATOR_PITCHED", delivered_at=None
+            ).count(),
+            self._list_url(MatchOffer, delivered_at__isempty="1"),
+            "동의한 제안과 공개 채널 정보 전달",
+            "primary",
+        )
+        add(
+            "matching.view_matchoffer",
+            "후속 연락 시점 경과",
+            MatchOffer.objects.filter(closed_at=None, next_update_at__lt=now).count(),
+            self._list_url(MatchOffer, next_update_at__lt=now.isoformat()),
+            "약속한 후속 연락 진행",
+            "danger",
+        )
         add(
             "matching.view_submission",
             "제출물 검수 대기",
@@ -169,7 +204,13 @@ class OperationsAdminSite(AdminSite):
 
         summaries = []
         if request.user.has_perm("matching.view_matchoffer"):
-            summaries.append({"label": "진행 중 협업", "value": MatchOffer.objects.filter(status="CONFIRMED", closed_at=None).count(), "url": self._list_url(MatchOffer, status__exact="CONFIRMED")})
+            summaries.append(
+                {
+                    "label": "진행 중 협업",
+                    "value": MatchOffer.objects.filter(status="CONFIRMED", closed_at=None).count(),
+                    "url": self._list_url(MatchOffer, status__exact="CONFIRMED"),
+                }
+            )
         if request.user.has_perm("creators.view_channel"):
             summaries.append(
                 {
@@ -191,8 +232,9 @@ class OperationsAdminSite(AdminSite):
         recent_operations = []
         if request.user.has_perm("matching.view_operationlog"):
             recent_operations = list(
-                OperationLog.objects.select_related("actor", "offer", "business")
-                .order_by("-created_at")[:8]
+                OperationLog.objects.select_related("actor", "offer", "business").order_by(
+                    "-created_at"
+                )[:8]
             )
         return {
             "operations_queues": queues,
@@ -226,7 +268,15 @@ class OperationsAdminSite(AdminSite):
 
         if len(query) >= 2:
             if request.user.has_perm("matching.view_companydirectoryentry"):
-                append("광고주 기업", CompanyDirectoryEntry.objects.filter(Q(name__icontains=query) | Q(website__icontains=query)).order_by("-updated_at")[:8], lambda item: "가입 계정 연결" if item.linked_business_id else item.get_status_display())
+                append(
+                    "광고주 기업",
+                    CompanyDirectoryEntry.objects.filter(
+                        Q(name__icontains=query) | Q(website__icontains=query)
+                    ).order_by("-updated_at")[:8],
+                    lambda item: (
+                        "가입 계정 연결" if item.linked_business_id else item.get_status_display()
+                    ),
+                )
             User = get_user_model()
             if request.user.has_perm("auth.view_user"):
                 append(

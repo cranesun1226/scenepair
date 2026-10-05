@@ -27,6 +27,7 @@ from config.surfaces import host_matches_surface
 from creators.models import CreatorProfile
 from creators.views import body, error
 
+from .api import surface_api
 from .business_enrollment import (
     PENDING_KEY,
     email_is_verified,
@@ -34,10 +35,9 @@ from .business_enrollment import (
     queue_application,
     remember_enrollment,
 )
-from .forms import BusinessForm
+from .forms import BusinessForm, form_instance
 from .models import BusinessAccount, BusinessAuthAttempt, ContactPreference
 from .services import email_ready
-from .views import form_instance, surface_api
 
 LOGIN_LIMIT = 10
 LOGIN_WINDOW = timedelta(minutes=10)
@@ -94,12 +94,8 @@ def validate_business_password(password, user):
 
 
 def record_attempt(email, kind, success):
-    BusinessAuthAttempt.objects.create(
-        email_hash=digest(email), kind=kind, success=success
-    )
-    BusinessAuthAttempt.objects.filter(
-        created_at__lt=timezone.now() - timedelta(hours=25)
-    ).delete()
+    BusinessAuthAttempt.objects.create(email_hash=digest(email), kind=kind, success=success)
+    BusinessAuthAttempt.objects.filter(created_at__lt=timezone.now() - timedelta(hours=25)).delete()
 
 
 def limited(email, kind):
@@ -132,7 +128,12 @@ def user_for_uid(uid):
 
 def send_link(email, subject, intro, path, user, tokens):
     link = (
-        settings.ADVERTISER_SITE_URL + path + "?uid=" + uid_for(user) + "&token=" + tokens.make_token(user)
+        settings.ADVERTISER_SITE_URL
+        + path
+        + "?uid="
+        + uid_for(user)
+        + "&token="
+        + tokens.make_token(user)
     )
     send_mail(
         subject,
@@ -140,12 +141,6 @@ def send_link(email, subject, intro, path, user, tokens):
         settings.DEFAULT_FROM_EMAIL,
         [email],
     )
-
-
-def business_for(user):
-    if user is None:
-        return None
-    return BusinessAccount.objects.select_related("user").filter(user=user).first()
 
 
 def mark_verified(user, business):
@@ -171,9 +166,11 @@ def business_signup(request):
     if not email_ready():
         return error("EMAIL_UNAVAILABLE", 503)
     from .logo_integrity import owner_upload, registration_payload
+
     data = registration_payload(request)
     from compliance.content import REQUIRED
     from compliance.services import save_acceptances, validate_acceptances
+
     legal = validate_acceptances(data.get("legal_acceptances"), REQUIRED)
     content = owner_upload(request, data)
     email = normalize_email(data.get("email"))
@@ -187,9 +184,9 @@ def business_signup(request):
     if "application" in data:
         if not isinstance(data["application"], dict):
             raise ValidationError("광고주 정보를 확인해 주세요.")
-        business = form_instance(BusinessForm(
-            {**data["application"], "contact_email": email}, instance=business
-        ))
+        business = form_instance(
+            BusinessForm({**data["application"], "contact_email": email}, instance=business)
+        )
         business.consented_at = timezone.now()
     user.set_password(data["password"])
     try:
@@ -198,8 +195,10 @@ def business_signup(request):
             business.user = user
             business.save()
             from .models import BusinessLogo
+
             logo = BusinessLogo.objects.create(business=business, content=content)
             from .logo_integrity import record_owner_declaration
+
             record_owner_declaration(user, logo)
             save_acceptances(user, legal, REQUIRED)
     except IntegrityError:
@@ -222,8 +221,13 @@ def business_signup(request):
         role="business",
     )
     if "application" in data:
-        capture_event(request, "advertiser_application_submitted", distinct_id=identify_current(user),
-                      surface="advertiser", role="business")
+        capture_event(
+            request,
+            "advertiser_application_submitted",
+            distinct_id=identify_current(user),
+            surface="advertiser",
+            role="business",
+        )
     remember_enrollment(request, user)
     return JsonResponse({"ok": True}, status=201)
 
@@ -240,17 +244,29 @@ def business_verify_email(request):
         business = BusinessAccount.objects.select_for_update().filter(user=user).first()
         # 이메일 수정·비밀번호 변경과 경합해도 이전 소유 증명을 재사용하지 않는다.
         user.refresh_from_db()
-        if not business or not user.is_active or not verify_tokens.check_token(user, request.GET.get("token", "")):
+        if (
+            not business
+            or not user.is_active
+            or not verify_tokens.check_token(user, request.GET.get("token", ""))
+        ):
             return bounce("business", "INVALID_VERIFY_LINK")
         already_verified = email_is_verified(business)
         mark_verified(user, business)
         if not already_verified:
-            capture_event(request, "advertiser_email_verified", distinct_id=identify_current(user),
-                          surface="advertiser", role="business")
+            capture_event(
+                request,
+                "advertiser_email_verified",
+                distinct_id=identify_current(user),
+                surface="advertiser",
+                role="business",
+            )
         queue_application(request, business)
         pending = pending_business(request)
-        if not already_verified and pending and pending.pk == business.pk and (
-            not request.user.is_authenticated or request.user.pk == user.pk
+        if (
+            not already_verified
+            and pending
+            and pending.pk == business.pk
+            and (not request.user.is_authenticated or request.user.pk == user.pk)
         ):
             login(request, user)
             request.session.pop(PENDING_KEY, None)
@@ -269,7 +285,9 @@ def business_enrollment_continue(request):
         return error("INVALID_REQUEST", 409)
     login(request, business.user)
     request.session.pop(PENDING_KEY, None)
-    return JsonResponse({"stamp_url": stamp_url("business", "set", member_destination(business.user))})
+    return JsonResponse(
+        {"stamp_url": stamp_url("business", "set", member_destination(business.user))}
+    )
 
 
 @surface_api("business", authenticated=False)
@@ -314,8 +332,14 @@ def business_enrollment_email(request):
     record_attempt(previous_email, BusinessAuthAttempt.Kind.SEND, True)
     if email != previous_email:
         record_attempt(email, BusinessAuthAttempt.Kind.SEND, True)
-    send_link(email, "[포투런] 광고주 이메일 인증", "이메일을 확인하면 광고주 심사가 시작됩니다.",
-              "/api/business/auth/verify-email/", business.user, verify_tokens)
+    send_link(
+        email,
+        "[포투런] 광고주 이메일 인증",
+        "이메일을 확인하면 광고주 심사가 시작됩니다.",
+        "/api/business/auth/verify-email/",
+        business.user,
+        verify_tokens,
+    )
     remember_enrollment(request, business.user)
     return JsonResponse({"ok": True})
 
@@ -359,9 +383,10 @@ def business_login(request):
     user = business.user
     if not user.is_active:
         return error("LOGIN_DISABLED", 403)
-    if CreatorProfile.objects.filter(user=user).exists() or KakaoIdentity.objects.filter(
-        user=user, linked=True
-    ).exists():
+    if (
+        CreatorProfile.objects.filter(user=user).exists()
+        or KakaoIdentity.objects.filter(user=user, linked=True).exists()
+    ):
         return error("ACCOUNT_SEPARATED", 403)
     if not user.has_usable_password():
         # 카카오에서 넘어온 계정의 최초 비밀번호 설정을 메일로 유도한다.
@@ -400,7 +425,9 @@ def business_login(request):
         distinct_id=identify_current(user),
         role="business",
     )
-    return JsonResponse({"ok": True, "stamp_url": stamp_url("business", "set", member_destination(user))})
+    return JsonResponse(
+        {"ok": True, "stamp_url": stamp_url("business", "set", member_destination(user))}
+    )
 
 
 @surface_api("business", authenticated=False)
@@ -434,7 +461,9 @@ def business_password_reset(request):
 def business_password_reset_confirm(request):
     data = body(request)
     user = user_for_uid(data.get("uid", ""))
-    business = BusinessAccount.objects.select_for_update().filter(user=user).first() if user else None
+    business = (
+        BusinessAccount.objects.select_for_update().filter(user=user).first() if user else None
+    )
     if user:
         user.refresh_from_db()
     if (
@@ -451,8 +480,13 @@ def business_password_reset_confirm(request):
     already_verified = email_is_verified(business)
     mark_verified(user, business)
     if not already_verified:
-        capture_event(request, "advertiser_email_verified", distinct_id=identify_current(user),
-                      surface="advertiser", role="business")
+        capture_event(
+            request,
+            "advertiser_email_verified",
+            distinct_id=identify_current(user),
+            surface="advertiser",
+            role="business",
+        )
     queue_application(request, business)
     return JsonResponse({"ok": True})
 

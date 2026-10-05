@@ -40,11 +40,15 @@ class LogoCandidateTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.password = "synthetic-logo-workflow-password-987"
-        self.manager = User.objects.create_user(username="logo-review-manager", is_staff=True, password=self.password)
+        self.manager = User.objects.create_user(
+            username="logo-review-manager", is_staff=True, password=self.password
+        )
         self.manager.groups.add(Group.objects.get(name=OPERATIONS_MANAGER))
         self.viewer = User.objects.create_user(username="logo-review-viewer", is_staff=True)
         self.viewer.groups.add(Group.objects.get(name=OPERATIONS_VIEWER))
-        self.entry = CompanyDirectoryEntry.objects.create(name="후보 테스트 기업", website="https://brand.example.test")
+        self.entry = CompanyDirectoryEntry.objects.create(
+            name="후보 테스트 기업", website="https://brand.example.test"
+        )
         self.admin = Client()
         force_admin_login(self.admin, self.manager)
         self.viewer_client = Client()
@@ -64,26 +68,54 @@ class LogoCandidateTests(TestCase):
         return SimpleUploadedFile("wordmark.png", output.getvalue(), content_type="image/png")
 
     def candidate(self, **kwargs):
-        return CompanyLogoCandidate.objects.create(entry=self.entry, content=normalize_logo(self.image()), source_url="https://brand.example.test/logo.png", source_page_url=self.entry.website, created_by=self.manager, **kwargs)
+        return CompanyLogoCandidate.objects.create(
+            entry=self.entry,
+            content=normalize_logo(self.image()),
+            source_url="https://brand.example.test/logo.png",
+            source_page_url=self.entry.website,
+            created_by=self.manager,
+            **kwargs,
+        )
 
     def reviewed(self):
-        return self.candidate(rights_status="REVIEWED", rights_basis="테스트용 기업 식별 표시 사용 범위와 제한을 검토한 기록")
+        return self.candidate(
+            rights_status="REVIEWED",
+            rights_basis="테스트용 기업 식별 표시 사용 범위와 제한을 검토한 기록",
+        )
 
     def transition(self, candidate, action, actor=None):
-        return transition_logo_candidates(actor or self.manager, CompanyLogoCandidate.objects.filter(pk=candidate.pk), action)
+        return transition_logo_candidates(
+            actor or self.manager, CompanyLogoCandidate.objects.filter(pk=candidate.pk), action
+        )
 
     def form_data(self, candidate=None):
-        return {"entry": str(self.entry.pk), "source_url": "https://brand.example.test/logo.png", "source_page_url": self.entry.website, "rights_status": candidate.rights_status if candidate else "UNKNOWN", "rights_basis": candidate.rights_basis if candidate else "", "usage_conditions": "공개 재사용 허락 미확인"}
+        return {
+            "entry": str(self.entry.pk),
+            "source_url": "https://brand.example.test/logo.png",
+            "source_page_url": self.entry.website,
+            "rights_status": candidate.rights_status if candidate else "UNKNOWN",
+            "rights_basis": candidate.rights_basis if candidate else "",
+            "usage_conditions": "공개 재사용 허락 미확인",
+        }
 
     def application(self, candidate):
-        response = self.admin.post(self.changelist, {"action": "apply_candidates", "_selected_action": str(candidate.pk)})
+        response = self.admin.post(
+            self.changelist, {"action": "apply_candidates", "_selected_action": str(candidate.pk)}
+        )
         self.assertContains(response, "검수 후보를 로고에 적용")
-        return {"action": "apply_candidates", "confirm_action": "apply_candidates", "_selected_action": str(candidate.pk),
-                "application_token": response.context["application_token"], "operation_reason": "support"}
+        return {
+            "action": "apply_candidates",
+            "confirm_action": "apply_candidates",
+            "_selected_action": str(candidate.pk),
+            "application_token": response.context["application_token"],
+            "operation_reason": "support",
+        }
 
     def age_auth(self, field="reauth", seconds=None, client=None):
         browser = client or self.admin
-        store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+        store = import_module(settings.SESSION_ENGINE).SessionStore(
+            session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
+        )
         marker = store["admin_auth"]
         marker[field] = time.time() - (seconds or settings.ADMIN_REAUTH_SECONDS + 1)
         store["admin_auth"] = marker
@@ -91,11 +123,16 @@ class LogoCandidateTests(TestCase):
 
     def factor_data(self):
         credential = AdminCredential.objects.get(user=self.manager)
-        return {"password": self.password, "token": pyotp.TOTP(decrypt_secret(credential.secret)).now()}
+        return {
+            "password": self.password,
+            "token": pyotp.TOTP(decrypt_secret(credential.secret)).now(),
+        }
 
     def test_url_only_intake_never_fetches_or_publishes(self):
         with patch("requests.get") as fetch:
-            response = self.admin.post(reverse("admin:matching_companylogocandidate_add"), self.form_data())
+            response = self.admin.post(
+                reverse("admin:matching_companylogocandidate_add"), self.form_data()
+            )
         self.assertEqual(response.status_code, 302)
         fetch.assert_not_called()
         candidate = CompanyLogoCandidate.objects.get()
@@ -107,7 +144,10 @@ class LogoCandidateTests(TestCase):
             self.transition(candidate, "approve")
 
     def test_file_intake_preserves_wordmark_ratio_and_is_private(self):
-        response = self.admin.post(reverse("admin:matching_companylogocandidate_add"), {**self.form_data(), "image_file": self.image()})
+        response = self.admin.post(
+            reverse("admin:matching_companylogocandidate_add"),
+            {**self.form_data(), "image_file": self.image()},
+        )
         self.assertEqual(response.status_code, 302)
         candidate = CompanyLogoCandidate.objects.get()
         with Image.open(io.BytesIO(bytes(candidate.content))) as image:
@@ -134,7 +174,9 @@ class LogoCandidateTests(TestCase):
     def test_unconfirmed_and_restricted_rights_cannot_be_approved(self):
         for rights in ("UNKNOWN", "RESTRICTED"):
             with self.subTest(rights=rights):
-                candidate = self.candidate(rights_status=rights, usage_conditions="사용 조건·승낙 검토 대기")
+                candidate = self.candidate(
+                    rights_status=rights, usage_conditions="사용 조건·승낙 검토 대기"
+                )
                 with self.assertRaises(ValidationError):
                     self.transition(candidate, "approve")
                 candidate.refresh_from_db()
@@ -169,7 +211,10 @@ class LogoCandidateTests(TestCase):
     def test_apply_rechecks_image_and_rights_after_approval(self):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
-        for update in ({"rights_status": "RESTRICTED"}, {"rights_status": "REVIEWED", "content": b"invalid"}):
+        for update in (
+            {"rights_status": "RESTRICTED"},
+            {"rights_status": "REVIEWED", "content": b"invalid"},
+        ):
             CompanyLogoCandidate.objects.filter(pk=candidate.pk).update(**update)
             with self.assertRaises(ValidationError):
                 self.transition(candidate, "apply")
@@ -179,14 +224,28 @@ class LogoCandidateTests(TestCase):
         candidate = self.reviewed()
         with self.assertRaises(PermissionDenied):
             self.transition(candidate, "approve", self.viewer)
-        self.assertEqual(self.viewer_client.post(reverse("admin:matching_companylogocandidate_add"), self.form_data()).status_code, 403)
-        self.assertEqual(self.viewer_client.post(reverse("admin:matching_companylogocandidate_change", args=[candidate.pk]), self.form_data(candidate)).status_code, 403)
+        self.assertEqual(
+            self.viewer_client.post(
+                reverse("admin:matching_companylogocandidate_add"), self.form_data()
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.viewer_client.post(
+                reverse("admin:matching_companylogocandidate_change", args=[candidate.pk]),
+                self.form_data(candidate),
+            ).status_code,
+            403,
+        )
         self.assertNotContains(self.viewer_client.get(self.changelist), 'value="apply_candidates"')
 
     def test_edit_invalidates_previous_approval(self):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
-        response = self.admin.post(reverse("admin:matching_companylogocandidate_change", args=[candidate.pk]), self.form_data(candidate))
+        response = self.admin.post(
+            reverse("admin:matching_companylogocandidate_change", args=[candidate.pk]),
+            self.form_data(candidate),
+        )
         self.assertEqual(response.status_code, 302)
         candidate.refresh_from_db()
         self.assertEqual(candidate.status, "PENDING")
@@ -199,16 +258,45 @@ class LogoCandidateTests(TestCase):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
         first = CompanyLogoReview.objects.get(candidate=candidate)
-        original = (bytes(first.content), first.source_url, first.source_page_url, first.usage_conditions, first.rights_basis, first.reviewed_by_id, first.reviewed_at)
-        data = {**self.form_data(candidate), "source_url": "https://brand.example.test/new.png", "rights_basis": "변경 파일의 별도 검토 근거", "image_file": self.image((0, 0, 255, 255))}
-        self.assertEqual(self.admin.post(reverse("admin:matching_companylogocandidate_change", args=[candidate.pk]), data).status_code, 302)
+        original = (
+            bytes(first.content),
+            first.source_url,
+            first.source_page_url,
+            first.usage_conditions,
+            first.rights_basis,
+            first.reviewed_by_id,
+            first.reviewed_at,
+        )
+        data = {
+            **self.form_data(candidate),
+            "source_url": "https://brand.example.test/new.png",
+            "rights_basis": "변경 파일의 별도 검토 근거",
+            "image_file": self.image((0, 0, 255, 255)),
+        }
+        self.assertEqual(
+            self.admin.post(
+                reverse("admin:matching_companylogocandidate_change", args=[candidate.pk]), data
+            ).status_code,
+            302,
+        )
         candidate.refresh_from_db()
         self.assertIsNone(candidate.approved_review)
         with self.assertRaises(ValidationError):
             self.transition(candidate, "apply")
         self.transition(candidate, "approve")
         first.refresh_from_db()
-        self.assertEqual((bytes(first.content), first.source_url, first.source_page_url, first.usage_conditions, first.rights_basis, first.reviewed_by_id, first.reviewed_at), original)
+        self.assertEqual(
+            (
+                bytes(first.content),
+                first.source_url,
+                first.source_page_url,
+                first.usage_conditions,
+                first.rights_basis,
+                first.reviewed_by_id,
+                first.reviewed_at,
+            ),
+            original,
+        )
         self.assertEqual(candidate.reviews.count(), 2)
         second = candidate.reviews.exclude(pk=first.pk).get()
         self.assertNotEqual(bytes(second.content), original[0])
@@ -217,7 +305,13 @@ class LogoCandidateTests(TestCase):
         self.assertEqual(candidate.approved_review, second.pk)
         with self.assertRaises(ValidationError):
             first.save()
-        self.assertEqual(self.admin.post(reverse("admin:matching_companylogoreview_change", args=[first.pk]), {"rights_basis": "변조"}).status_code, 403)
+        self.assertEqual(
+            self.admin.post(
+                reverse("admin:matching_companylogoreview_change", args=[first.pk]),
+                {"rights_basis": "변조"},
+            ).status_code,
+            403,
+        )
         preview = reverse("admin:matching_companylogoreview_preview", args=[first.pk])
         self.assertEqual(Client().get(preview).status_code, 302)
         self.assertEqual(bytes(self.viewer_client.get(preview).content), original[0])
@@ -225,7 +319,9 @@ class LogoCandidateTests(TestCase):
     def test_changed_provenance_cannot_apply_against_an_old_review(self):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
-        CompanyLogoCandidate.objects.filter(pk=candidate.pk).update(source_url="https://brand.example.test/replaced.png")
+        CompanyLogoCandidate.objects.filter(pk=candidate.pk).update(
+            source_url="https://brand.example.test/replaced.png"
+        )
         with self.assertRaisesMessage(ValidationError, "승인 당시 검수 기록과 다릅니다"):
             self.transition(candidate, "apply")
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
@@ -245,9 +341,15 @@ class LogoCandidateTests(TestCase):
         self.assertEqual((first.status, second.status), ("APPLIED", "APPLIED"))
         self.assertEqual(bytes(logo.content), bytes(second.reviews.get().content))
         self.assertNotEqual(bytes(first.reviews.get().content), bytes(logo.content))
-        response = self.admin.get(reverse("admin:matching_companydirectorylogo_change", args=[logo.pk]))
-        self.assertContains(response, reverse("admin:matching_companylogocandidate_change", args=[second.pk]))
-        self.assertNotContains(response, reverse("admin:matching_companylogocandidate_change", args=[first.pk]))
+        response = self.admin.get(
+            reverse("admin:matching_companydirectorylogo_change", args=[logo.pk])
+        )
+        self.assertContains(
+            response, reverse("admin:matching_companylogocandidate_change", args=[second.pk])
+        )
+        self.assertNotContains(
+            response, reverse("admin:matching_companylogocandidate_change", args=[first.pk])
+        )
 
     def test_applied_record_cannot_be_edited_rejected_or_deleted(self):
         candidate = self.reviewed()
@@ -257,14 +359,25 @@ class LogoCandidateTests(TestCase):
             with self.assertRaises(ValidationError):
                 self.transition(candidate, action)
         for suffix in ("change", "delete"):
-            self.assertEqual(self.admin.post(reverse(f"admin:matching_companylogocandidate_{suffix}", args=[candidate.pk]), self.form_data(candidate)).status_code, 403)
+            self.assertEqual(
+                self.admin.post(
+                    reverse(f"admin:matching_companylogocandidate_{suffix}", args=[candidate.pk]),
+                    self.form_data(candidate),
+                ).status_code,
+                403,
+            )
         self.assertTrue(CompanyDirectoryLogo.objects.exists())
 
     def test_admin_apply_has_confirmation_and_operation_reason(self):
         candidate = self.reviewed()
         data = {"action": "approve_candidates", "_selected_action": str(candidate.pk)}
         self.assertContains(self.admin.post(self.changelist, data), "사용 범위 검토 후 적용 승인")
-        self.assertEqual(self.admin.post(self.changelist, {**data, "confirm_action": "approve_candidates"}).status_code, 302)
+        self.assertEqual(
+            self.admin.post(
+                self.changelist, {**data, "confirm_action": "approve_candidates"}
+            ).status_code,
+            302,
+        )
         data["action"] = "apply_candidates"
         self.assertContains(self.admin.post(self.changelist, data), "검수 후보를 로고에 적용")
         data = self.application(candidate)
@@ -280,12 +393,21 @@ class LogoCandidateTests(TestCase):
         self.transition(candidate, "approve")
         # 실제 HTTP 비밀번호·MFA 로그인으로 최근 인증이 로고 적용에 인정되는지 확인한다.
         self.admin.post(reverse("admin:logout"))
-        self.admin.post(reverse("admin:login"), {"username": self.manager.username, "password": self.password})
-        self.assertEqual(self.admin.post(reverse("admin:security_mfa"), {"token": self.factor_data()["token"]}).status_code, 302)
+        self.admin.post(
+            reverse("admin:login"), {"username": self.manager.username, "password": self.password}
+        )
+        self.assertEqual(
+            self.admin.post(
+                reverse("admin:security_mfa"), {"token": self.factor_data()["token"]}
+            ).status_code,
+            302,
+        )
         response = self.admin.post(self.apply_url, self.application(candidate))
         self.assertEqual(response.status_code, 302)
         self.assertEqual(AdminAuditEvent.objects.filter(event="reauth_succeeded").count(), 0)
-        self.assertEqual(AdminAuditEvent.objects.filter(event="sensitive_action", reason="support").count(), 1)
+        self.assertEqual(
+            AdminAuditEvent.objects.filter(event="sensitive_action", reason="support").count(), 1
+        )
 
     def test_old_mfa_session_applies_exact_selection_without_new_factor(self):
         first, second = self.reviewed(), self.reviewed()
@@ -298,7 +420,9 @@ class LogoCandidateTests(TestCase):
         second.refresh_from_db()
         self.assertEqual((first.status, second.status), ("APPLIED", "APPROVED"))
         self.assertFalse(AdminAuditEvent.objects.filter(event__startswith="reauth_").exists())
-        self.assertEqual(AdminAuditEvent.objects.filter(event="sensitive_action", reason="support").count(), 1)
+        self.assertEqual(
+            AdminAuditEvent.objects.filter(event="sensitive_action", reason="support").count(), 1
+        )
         self.assertEqual(OperationLog.objects.filter(action="검수 로고 적용").count(), 1)
 
     def test_replay_and_duplicate_submit_do_not_apply_or_audit_again(self):
@@ -321,20 +445,33 @@ class LogoCandidateTests(TestCase):
         self.age_auth()
         from .logo_application import sign_application
         from .logo_candidates import application_snapshot
+
         request = self.admin.get(self.changelist).wsgi_request
-        data["application_token"] = sign_application(request, application_snapshot(CompanyLogoCandidate.objects.filter(pk=first.pk)), "support")
+        data["application_token"] = sign_application(
+            request,
+            application_snapshot(CompanyLogoCandidate.objects.filter(pk=first.pk)),
+            "support",
+        )
         for update in (
-            {"_selected_action": str(second.pk)}, {"select_across": "1"},
-            {"operation_reason": "incident"}, {"action": "withdraw_member"},
+            {"_selected_action": str(second.pk)},
+            {"select_across": "1"},
+            {"operation_reason": "incident"},
+            {"action": "withdraw_member"},
             {"application_token": data["application_token"] + "broken"},
         ):
             with self.subTest(update=list(update)):
-                self.assertEqual(self.admin.post(self.apply_url, {**data, **update}).status_code, 403)
+                self.assertEqual(
+                    self.admin.post(self.apply_url, {**data, **update}).status_code, 403
+                )
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
         self.assertFalse(AdminAuditEvent.objects.filter(event="reauth_succeeded").exists())
 
     def test_changed_candidate_review_or_hash_cannot_use_the_old_confirmation(self):
-        for field, value in (("source_url", "https://brand.example.test/new.png"), ("content", b"changed"), ("approved_review", None)):
+        for field, value in (
+            ("source_url", "https://brand.example.test/new.png"),
+            ("content", b"changed"),
+            ("approved_review", None),
+        ):
             with self.subTest(field=field):
                 candidate = self.reviewed()
                 self.transition(candidate, "approve")
@@ -352,10 +489,16 @@ class LogoCandidateTests(TestCase):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
         data = self.application(candidate)
+
         def change_then_apply(*args, **kwargs):
-            CompanyLogoCandidate.objects.filter(pk=candidate.pk).update(source_page_url="https://changed.example.test")
+            CompanyLogoCandidate.objects.filter(pk=candidate.pk).update(
+                source_page_url="https://changed.example.test"
+            )
             return transition_logo_candidates(*args, **kwargs)
-        with patch("matching.directory_admin.transition_logo_candidates", side_effect=change_then_apply):
+
+        with patch(
+            "matching.directory_admin.transition_logo_candidates", side_effect=change_then_apply
+        ):
             self.assertEqual(self.admin.post(self.apply_url, data).status_code, 403)
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
         self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
@@ -376,7 +519,10 @@ class LogoCandidateTests(TestCase):
     def test_expired_idle_absolute_or_revoked_session_cannot_apply(self):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
-        for field, seconds in (("seen", settings.ADMIN_IDLE_SECONDS + 1), ("started", settings.ADMIN_ABSOLUTE_SECONDS + 1)):
+        for field, seconds in (
+            ("seen", settings.ADMIN_IDLE_SECONDS + 1),
+            ("started", settings.ADMIN_ABSOLUTE_SECONDS + 1),
+        ):
             force_admin_login(self.admin, self.manager)
             data = self.application(candidate)
             self.age_auth(field, seconds)
@@ -396,10 +542,17 @@ class LogoCandidateTests(TestCase):
         expired = self.admin.post(self.apply_url, data)
         self.assertEqual(expired.status_code, 302)
         self.assertContains(self.admin.get(expired.url), "운영 센터 로그인")
-        self.admin.post(reverse("admin:login"), {
-            "username": self.manager.username, "password": self.password, "next": self.apply_url,
-        })
-        resumed = self.admin.post(reverse("admin:security_mfa"), {"token": self.factor_data()["token"]}, follow=True)
+        self.admin.post(
+            reverse("admin:login"),
+            {
+                "username": self.manager.username,
+                "password": self.password,
+                "next": self.apply_url,
+            },
+        )
+        resumed = self.admin.post(
+            reverse("admin:security_mfa"), {"token": self.factor_data()["token"]}, follow=True
+        )
         self.assertEqual(resumed.redirect_chain, [(self.apply_url, 302), (self.changelist, 302)])
         self.assertContains(resumed, "이전 요청은 자동으로 적용되지 않습니다.")
         candidate.refresh_from_db()
@@ -408,22 +561,31 @@ class LogoCandidateTests(TestCase):
         self.assertFalse(AdminAuditEvent.objects.filter(event="sensitive_action").exists())
         # 재로그인으로 세션이 바뀌었으므로 이전 서명은 다시 사용하지 못한다.
         self.assertEqual(self.admin.post(self.apply_url, data).status_code, 403)
-        self.assertEqual(self.admin.post(self.apply_url, self.application(candidate)).status_code, 302)
+        self.assertEqual(
+            self.admin.post(self.apply_url, self.application(candidate)).status_code, 302
+        )
 
     def test_invalid_confirmation_has_safe_navigation_without_post_or_candidate_details(self):
         candidate = self.reviewed()
         self.transition(candidate, "approve")
         data = self.application(candidate)
-        for update in ({"application_token": data["application_token"] + "broken"}, {"action": "other"}):
+        for update in (
+            {"application_token": data["application_token"] + "broken"},
+            {"action": "other"},
+        ):
             with self.subTest(update=list(update)):
                 response = self.admin.post(self.apply_url, {**data, **update})
-                self.assertContains(response, "이 요청으로 적용된 로고는 없습니다.", status_code=403)
+                self.assertContains(
+                    response, "이 요청으로 적용된 로고는 없습니다.", status_code=403
+                )
                 self.assertContains(response, f'href="{self.changelist}"', status_code=403)
                 self.assertContains(response, "로고 후보 목록으로 돌아가기", status_code=403)
                 self.assertNotContains(response, '<form method="post"', status_code=403)
                 self.assertNotContains(response, data["application_token"], status_code=403)
                 self.assertContains(self.admin.get(self.changelist), self.entry.name)
-        CompanyLogoCandidate.objects.filter(pk=candidate.pk).update(source_url="https://changed.example.test/logo.png")
+        CompanyLogoCandidate.objects.filter(pk=candidate.pk).update(
+            source_url="https://changed.example.test/logo.png"
+        )
         stale = self.admin.post(self.apply_url, data)
         self.assertContains(stale, "로고 후보 목록으로 돌아가기", status_code=403)
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
@@ -435,7 +597,10 @@ class LogoCandidateTests(TestCase):
         issued = time.time()
         data = self.application(candidate)
         with patch("time.time", return_value=issued + settings.ADMIN_REAUTH_SECONDS + 1):
-            response = self.admin.post(self.changelist, {"action": "apply_candidates", "_selected_action": str(candidate.pk)})
+            response = self.admin.post(
+                self.changelist,
+                {"action": "apply_candidates", "_selected_action": str(candidate.pk)},
+            )
             self.assertNotContains(response, 'name="password"')
             self.assertNotContains(response, "인증 코드")
             self.assertNotContains(response, "5분")
@@ -459,14 +624,19 @@ class LogoCandidateTests(TestCase):
 
     def test_revocation_after_snapshot_prevents_final_application(self):
         from .logo_candidates import application_snapshot
+
         candidate = self.reviewed()
         self.transition(candidate, "approve")
         data = self.application(candidate)
+
         def snapshot_then_revoke(queryset):
             result = application_snapshot(queryset)
             revoke_sessions(self.manager, reason="incident")
             return result
-        with patch("matching.directory_admin.application_snapshot", side_effect=snapshot_then_revoke):
+
+        with patch(
+            "matching.directory_admin.application_snapshot", side_effect=snapshot_then_revoke
+        ):
             self.assertIn(self.admin.post(self.apply_url, data).status_code, (400, 403))
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
 
@@ -475,10 +645,17 @@ class LogoCandidateTests(TestCase):
 
         candidate = self.reviewed()
         self.transition(candidate, "approve")
-        current = CompanyDirectoryLogo.objects.create(entry=self.entry, content=normalize_logo(self.image()))
+        current = CompanyDirectoryLogo.objects.create(
+            entry=self.entry, content=normalize_logo(self.image())
+        )
         original_version = current.version
         original_fetch = QuerySet._fetch_all
-        for locked_model in (AdminCredential, CompanyDirectoryEntry, CompanyLogoCandidate, CompanyDirectoryLogo):
+        for locked_model in (
+            AdminCredential,
+            CompanyDirectoryEntry,
+            CompanyLogoCandidate,
+            CompanyDirectoryLogo,
+        ):
             with self.subTest(lock=locked_model.__name__):
                 force_admin_login(self.admin, self.manager)
                 issued = time.time()
@@ -489,7 +666,11 @@ class LogoCandidateTests(TestCase):
 
                 def fetch_after_wait(queryset):
                     result = original_fetch(queryset)
-                    if queryset.model is locked_model and queryset.query.select_for_update and not waited:
+                    if (
+                        queryset.model is locked_model
+                        and queryset.query.select_for_update
+                        and not waited
+                    ):
                         waited.append(True)
                         clock[0] = issued + settings.ADMIN_ABSOLUTE_SECONDS + 0.4
                     return result
@@ -528,7 +709,9 @@ class LogoCandidateTests(TestCase):
         with patch("time.time", side_effect=lambda: clock[0]):
             self.age_auth("started", settings.ADMIN_ABSOLUTE_SECONDS - 0.1)
             self.age_auth("seen", 1)
-            with patch.object(CompanyDirectoryLogo.objects, "update_or_create", side_effect=insert_then_delay):
+            with patch.object(
+                CompanyDirectoryLogo.objects, "update_or_create", side_effect=insert_then_delay
+            ):
                 response = self.admin.post(self.apply_url, data)
         self.assertEqual(response.status_code, 403)
         self.assertEqual(len(writes), 1)
@@ -560,7 +743,14 @@ class LogoCandidateTests(TestCase):
                         self.manager.groups.clear()
                     return result
 
-                with patch("time.time", side_effect=lambda: clock[0]), patch.object(CompanyDirectoryLogo.objects, "update_or_create", side_effect=write_then_change):
+                with (
+                    patch("time.time", side_effect=lambda: clock[0]),
+                    patch.object(
+                        CompanyDirectoryLogo.objects,
+                        "update_or_create",
+                        side_effect=write_then_change,
+                    ),
+                ):
                     self.assertEqual(self.admin.post(self.apply_url, data).status_code, 403)
                 self.assertFalse(CompanyDirectoryLogo.objects.exists())
                 candidate.refresh_from_db()
@@ -575,15 +765,30 @@ class LogoCandidateTests(TestCase):
         force_admin_login(browser, self.manager)
         browser.get(self.changelist)
         csrf = browser.cookies[settings.ADMIN_CSRF_COOKIE_NAME].value
-        response = browser.post(self.changelist, {"action": "apply_candidates", "_selected_action": str(candidate.pk), "csrfmiddlewaretoken": csrf})
-        data = {"action": "apply_candidates", "confirm_action": "apply_candidates", "_selected_action": str(candidate.pk), "operation_reason": "support", "application_token": response.context["application_token"]}
+        response = browser.post(
+            self.changelist,
+            {
+                "action": "apply_candidates",
+                "_selected_action": str(candidate.pk),
+                "csrfmiddlewaretoken": csrf,
+            },
+        )
+        data = {
+            "action": "apply_candidates",
+            "confirm_action": "apply_candidates",
+            "_selected_action": str(candidate.pk),
+            "operation_reason": "support",
+            "application_token": response.context["application_token"],
+        }
         self.assertRedirects(browser.get(self.apply_url), self.changelist)
         self.assertRedirects(browser.get(self.apply_url, data), self.changelist)
         self.assertEqual(browser.put(self.apply_url, data, HTTP_X_CSRFTOKEN=csrf).status_code, 405)
         self.assertEqual(self.viewer_client.get(self.apply_url).status_code, 403)
         self.assertEqual(browser.post(self.apply_url, data).status_code, 403)
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
-        self.assertEqual(browser.post(self.apply_url, {**data, "csrfmiddlewaretoken": csrf}).status_code, 302)
+        self.assertEqual(
+            browser.post(self.apply_url, {**data, "csrfmiddlewaretoken": csrf}).status_code, 302
+        )
 
     def test_multiple_candidates_for_same_entry_cannot_apply_as_batch(self):
         first, second = self.reviewed(), self.reviewed()
@@ -596,13 +801,19 @@ class LogoCandidateTests(TestCase):
     def test_invalid_member_rolls_back_whole_review_batch(self):
         first, second = self.reviewed(), self.candidate()
         with self.assertRaises(ValidationError):
-            transition_logo_candidates(self.manager, CompanyLogoCandidate.objects.filter(pk__in=[first.pk, second.pk]), "approve")
+            transition_logo_candidates(
+                self.manager,
+                CompanyLogoCandidate.objects.filter(pk__in=[first.pk, second.pk]),
+                "approve",
+            )
         self.assertFalse(CompanyLogoCandidate.objects.exclude(status="PENDING").exists())
         self.assertFalse(OperationLog.objects.exists())
         self.assertFalse(CompanyLogoReview.objects.exists())
 
     def test_rejected_candidate_preserves_source_and_existing_logo(self):
-        logo = CompanyDirectoryLogo.objects.create(entry=self.entry, content=normalize_logo(self.image()))
+        logo = CompanyDirectoryLogo.objects.create(
+            entry=self.entry, content=normalize_logo(self.image())
+        )
         candidate = self.candidate(rights_status="RESTRICTED")
         self.transition(candidate, "reject")
         candidate.refresh_from_db()
@@ -612,17 +823,32 @@ class LogoCandidateTests(TestCase):
         self.assertIsNotNone(logo.content)
 
     def test_form_rejects_untrusted_file_formats_and_sizes(self):
-        for upload in (SimpleUploadedFile("logo.svg", b"<svg/>", content_type="image/svg+xml"), SimpleUploadedFile("logo.png", b"x" * (2 * 1024 * 1024 + 1))):
+        for upload in (
+            SimpleUploadedFile("logo.svg", b"<svg/>", content_type="image/svg+xml"),
+            SimpleUploadedFile("logo.png", b"x" * (2 * 1024 * 1024 + 1)),
+        ):
             form = LogoCandidateForm(data=self.form_data(), files={"image_file": upload})
             self.assertFalse(form.is_valid())
             self.assertIn("image_file", form.errors)
 
     def test_source_urls_require_http_without_credentials(self):
-        for url in ("https://secret:password@brand.example.test/logo.png", "file:///tmp/logo.png", "javascript:alert(1)"):
+        for url in (
+            "https://secret:password@brand.example.test/logo.png",
+            "file:///tmp/logo.png",
+            "javascript:alert(1)",
+        ):
             form = LogoCandidateForm(data={**self.form_data(), "source_url": url})
             self.assertFalse(form.is_valid())
             self.assertIn("source_url", form.errors)
-        form = DirectoryEntryForm(data={"name": self.entry.name, "website": self.entry.website, "logo_source_url": "https://secret:password@brand.example.test/logo.png", "logo_source_page": self.entry.website}, files={"logo_upload": self.image()})
+        form = DirectoryEntryForm(
+            data={
+                "name": self.entry.name,
+                "website": self.entry.website,
+                "logo_source_url": "https://secret:password@brand.example.test/logo.png",
+                "logo_source_page": self.entry.website,
+            },
+            files={"logo_upload": self.image()},
+        )
         self.assertFalse(form.is_valid())
         self.assertTrue(form.non_field_errors())
 
@@ -636,21 +862,42 @@ class LogoApplicationConcurrencyTests(TransactionTestCase):
 
         if connection.vendor != "postgresql":
             self.skipTest("실제 INSERT 잠금 대기는 PostgreSQL에서 검증한다.")
-        manager = get_user_model().objects.create_superuser("insert-wait-logo-manager", "", "synthetic-password")
-        entry = CompanyDirectoryEntry.objects.create(name="생성 대기 기업", website="https://brand.example.test")
-        candidate = CompanyLogoCandidate.objects.create(
-            entry=entry, content=normalize_logo(LogoCandidateTests.image(self)),
-            source_url="https://brand.example.test/logo.png", source_page_url=entry.website,
-            created_by=manager, rights_status="REVIEWED", rights_basis="테스트 검수 근거",
+        manager = get_user_model().objects.create_superuser(
+            "insert-wait-logo-manager", "", "synthetic-password"
         )
-        transition_logo_candidates(manager, CompanyLogoCandidate.objects.filter(pk=candidate.pk), "approve")
+        entry = CompanyDirectoryEntry.objects.create(
+            name="생성 대기 기업", website="https://brand.example.test"
+        )
+        candidate = CompanyLogoCandidate.objects.create(
+            entry=entry,
+            content=normalize_logo(LogoCandidateTests.image(self)),
+            source_url="https://brand.example.test/logo.png",
+            source_page_url=entry.website,
+            created_by=manager,
+            rights_status="REVIEWED",
+            rights_basis="테스트 검수 근거",
+        )
+        transition_logo_candidates(
+            manager, CompanyLogoCandidate.objects.filter(pk=candidate.pk), "approve"
+        )
         browser = Client()
         force_admin_login(browser, manager)
         issued = time.time()
         with patch("time.time", return_value=issued):
-            response = browser.post(reverse("admin:matching_companylogocandidate_changelist"), {"action": "apply_candidates", "_selected_action": str(candidate.pk)})
-        data = {"action": "apply_candidates", "confirm_action": "apply_candidates", "_selected_action": str(candidate.pk), "operation_reason": "support", "application_token": response.context["application_token"]}
-        store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+            response = browser.post(
+                reverse("admin:matching_companylogocandidate_changelist"),
+                {"action": "apply_candidates", "_selected_action": str(candidate.pk)},
+            )
+        data = {
+            "action": "apply_candidates",
+            "confirm_action": "apply_candidates",
+            "_selected_action": str(candidate.pk),
+            "operation_reason": "support",
+            "application_token": response.context["application_token"],
+        }
+        store = import_module(settings.SESSION_ENGINE).SessionStore(
+            session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
+        )
         marker = store["admin_auth"]
         marker["started"] = issued
         marker["seen"] = issued + settings.ADMIN_ABSOLUTE_SECONDS - 0.1
@@ -670,7 +917,9 @@ class LogoApplicationConcurrencyTests(TransactionTestCase):
                 worker_ready.set()
                 client = Client()
                 client.cookies = browser.cookies.copy()
-                return client.post(reverse("admin:matching_companylogocandidate_apply_confirm"), data).status_code
+                return client.post(
+                    reverse("admin:matching_companylogocandidate_apply_confirm"), data
+                ).status_code
             finally:
                 close_old_connections()
 
@@ -678,18 +927,26 @@ class LogoApplicationConcurrencyTests(TransactionTestCase):
         with connection.cursor() as cursor:
             cursor.execute("""CREATE FUNCTION test_logo_insert_wait() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN PERFORM pg_advisory_xact_lock(327497201); RETURN NEW; END; $$""")
-            cursor.execute("CREATE TRIGGER test_logo_insert_wait BEFORE INSERT ON matching_companydirectorylogo FOR EACH ROW EXECUTE FUNCTION test_logo_insert_wait()")
+            cursor.execute(
+                "CREATE TRIGGER test_logo_insert_wait BEFORE INSERT ON matching_companydirectorylogo FOR EACH ROW EXECUTE FUNCTION test_logo_insert_wait()"
+            )
             cursor.execute("SELECT pg_advisory_lock(%s)", [lock_key])
         waited = False
         try:
-            with patch("time.time", side_effect=lambda: clock[0]), ThreadPoolExecutor(max_workers=1) as pool:
+            with (
+                patch("time.time", side_effect=lambda: clock[0]),
+                ThreadPoolExecutor(max_workers=1) as pool,
+            ):
                 future = pool.submit(submit)
                 try:
                     self.assertTrue(worker_ready.wait(timeout=5))
                     wait_until = time.monotonic() + 5
                     while time.monotonic() < wait_until:
                         with connection.cursor() as cursor:
-                            cursor.execute("SELECT wait_event_type, wait_event FROM pg_stat_activity WHERE pid = %s", [worker_pid[0]])
+                            cursor.execute(
+                                "SELECT wait_event_type, wait_event FROM pg_stat_activity WHERE pid = %s",
+                                [worker_pid[0]],
+                            )
                             waited = cursor.fetchone() == ("Lock", "advisory")
                         if waited:
                             break
@@ -702,7 +959,9 @@ class LogoApplicationConcurrencyTests(TransactionTestCase):
                 result = future.result(timeout=10)
         finally:
             with connection.cursor() as cursor:
-                cursor.execute("DROP TRIGGER test_logo_insert_wait ON matching_companydirectorylogo")
+                cursor.execute(
+                    "DROP TRIGGER test_logo_insert_wait ON matching_companydirectorylogo"
+                )
                 cursor.execute("DROP FUNCTION test_logo_insert_wait()")
         self.assertTrue(waited, "INSERT 안에서 실제 PostgreSQL 잠금 대기를 관찰해야 한다.")
         self.assertEqual(result, 403)
@@ -726,20 +985,41 @@ class LogoApplicationConcurrencyTests(TransactionTestCase):
 
         from django.db import close_old_connections
 
-        manager = get_user_model().objects.create_superuser("parallel-logo-manager", "", "synthetic-password")
-        entry = CompanyDirectoryEntry.objects.create(name="동시 적용 기업", website="https://brand.example.test")
-        candidate = CompanyLogoCandidate.objects.create(
-            entry=entry, content=normalize_logo(LogoCandidateTests.image(self)),
-            source_url="https://brand.example.test/logo.png", source_page_url=entry.website,
-            created_by=manager, rights_status="REVIEWED", rights_basis="테스트 검수 근거",
+        manager = get_user_model().objects.create_superuser(
+            "parallel-logo-manager", "", "synthetic-password"
         )
-        transition_logo_candidates(manager, CompanyLogoCandidate.objects.filter(pk=candidate.pk), "approve")
+        entry = CompanyDirectoryEntry.objects.create(
+            name="동시 적용 기업", website="https://brand.example.test"
+        )
+        candidate = CompanyLogoCandidate.objects.create(
+            entry=entry,
+            content=normalize_logo(LogoCandidateTests.image(self)),
+            source_url="https://brand.example.test/logo.png",
+            source_page_url=entry.website,
+            created_by=manager,
+            rights_status="REVIEWED",
+            rights_basis="테스트 검수 근거",
+        )
+        transition_logo_candidates(
+            manager, CompanyLogoCandidate.objects.filter(pk=candidate.pk), "approve"
+        )
         browser = Client()
         force_admin_login(browser, manager)
-        response = browser.post(reverse("admin:matching_companylogocandidate_changelist"), {"action": "apply_candidates", "_selected_action": str(candidate.pk)})
-        data = {"action": "apply_candidates", "confirm_action": "apply_candidates", "_selected_action": str(candidate.pk), "operation_reason": "support", "application_token": response.context["application_token"]}
+        response = browser.post(
+            reverse("admin:matching_companylogocandidate_changelist"),
+            {"action": "apply_candidates", "_selected_action": str(candidate.pk)},
+        )
+        data = {
+            "action": "apply_candidates",
+            "confirm_action": "apply_candidates",
+            "_selected_action": str(candidate.pk),
+            "operation_reason": "support",
+            "application_token": response.context["application_token"],
+        }
         if stale:
-            store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value)
+            store = import_module(settings.SESSION_ENGINE).SessionStore(
+                session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
+            )
             marker = store["admin_auth"]
             marker["reauth"] -= settings.ADMIN_REAUTH_SECONDS + 1
             store["admin_auth"] = marker
@@ -752,7 +1032,9 @@ class LogoApplicationConcurrencyTests(TransactionTestCase):
                 client = Client()
                 client.cookies = browser.cookies.copy()
                 barrier.wait(timeout=10)
-                return client.post(reverse("admin:matching_companylogocandidate_apply_confirm"), data).status_code
+                return client.post(
+                    reverse("admin:matching_companylogocandidate_apply_confirm"), data
+                ).status_code
             finally:
                 close_old_connections()
 

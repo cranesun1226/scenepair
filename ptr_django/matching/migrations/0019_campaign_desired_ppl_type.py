@@ -4,15 +4,25 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0018_matchoffer_creator_fee_matchoffer_ppl_type_and_more'),
+        ("matching", "0018_matchoffer_creator_fee_matchoffer_ppl_type_and_more"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='campaign',
-            name='desired_ppl_type',
-            field=models.CharField(blank=True, choices=[('BRANDED', '브랜디드 PPL'), ('PLANNED', '기획 PPL'), ('SIMPLE', '단순 PPL'), ('SHORTS', '쇼츠 PPL')], max_length=16, null=True, verbose_name='희망 PPL 유형'),
+            model_name="campaign",
+            name="desired_ppl_type",
+            field=models.CharField(
+                blank=True,
+                choices=[
+                    ("BRANDED", "브랜디드 PPL"),
+                    ("PLANNED", "기획 PPL"),
+                    ("SIMPLE", "단순 PPL"),
+                    ("SHORTS", "쇼츠 PPL"),
+                ],
+                max_length=16,
+                null=True,
+                verbose_name="희망 PPL 유형",
+            ),
         ),
     ]

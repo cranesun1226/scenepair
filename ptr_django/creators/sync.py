@@ -107,7 +107,12 @@ def enrich_top_videos(job, generation, token):
     if not current_channel(job, generation):
         return
     snapshots = list(MetricSnapshot.objects.filter(channel_id=job.channel_id, report="top_videos"))
-    ids = {str(row["video"]) for snapshot in snapshots for row in snapshot.payload.get("rows", []) if row.get("video")}
+    ids = {
+        str(row["video"])
+        for snapshot in snapshots
+        for row in snapshot.payload.get("rows", [])
+        if row.get("video")
+    }
     if not ids:
         return
     known = {
@@ -120,14 +125,16 @@ def enrich_top_videos(job, generation, token):
             fetched = google.data_api(
                 token, "videos", part="snippet,status", id=",".join(missing[:50])
             ).get("items", [])
-            known.update({
-                item["id"]: {
-                    "title": item.get("snippet", {}).get("title", ""),
-                    "published_at": item.get("snippet", {}).get("publishedAt"),
+            known.update(
+                {
+                    item["id"]: {
+                        "title": item.get("snippet", {}).get("title", ""),
+                        "published_at": item.get("snippet", {}).get("publishedAt"),
+                    }
+                    for item in fetched
+                    if item.get("status", {}).get("privacyStatus") == "public"
                 }
-                for item in fetched
-                if item.get("status", {}).get("privacyStatus") == "public"
-            })
+            )
         except google.ProviderError as exc:
             # 제목 조회 실패는 이미 성공한 분석 보고서를 실패로 바꾸지 않는다.
             logger.warning("top video metadata unavailable: %s", exc.code)
@@ -279,8 +286,12 @@ def collect(job):
                 partial = True
         # 평균 지표를 일별 평균으로 재계산하지 않고 직전 동기간 요약만 별도로 수집한다.
         # 현재 보고서의 실제 일별 범위에 맞춰 길이를 같게 하며, 실패해도 현재 수집을 보존한다.
-        previous_start = date.fromisoformat(actual_start) - timedelta(days=period) if actual_start else None
-        previous_end = date.fromisoformat(actual_end) - timedelta(days=period) if actual_end else None
+        previous_start = (
+            date.fromisoformat(actual_start) - timedelta(days=period) if actual_start else None
+        )
+        previous_end = (
+            date.fromisoformat(actual_end) - timedelta(days=period) if actual_end else None
+        )
         previous = {
             "source": "YOUTUBE_ANALYTICS",
             "scope": "CHANNEL",
@@ -296,9 +307,15 @@ def collect(job):
         }
         if previous_start and previous_end and current_channel(job, generation):
             try:
-                previous["rows"] = normalize(google.analytics(
-                    token, channel.youtube_id, previous_start.isoformat(), previous_end.isoformat(), metrics=METRICS
-                ))
+                previous["rows"] = normalize(
+                    google.analytics(
+                        token,
+                        channel.youtube_id,
+                        previous_start.isoformat(),
+                        previous_end.isoformat(),
+                        metrics=METRICS,
+                    )
+                )
                 previous["status"] = "AVAILABLE" if previous["rows"] else "EMPTY_OR_LIMITED"
                 store_report(job, generation, "previous_summary", period, previous, True)
             except google.ProviderError as exc:
@@ -314,6 +331,7 @@ def collect(job):
         from matching.audience import audience_ready
 
         from .discovery_metrics import collect_discovery, invalidate
+
         if public_error or not audience_ready(channel):
             invalidate(channel.pk)
         else:
@@ -333,6 +351,7 @@ def cleanup():
     ChannelAudienceSlice.objects.filter(collected_at__lte=threshold).delete()
     MetricSnapshot.objects.filter(collected_at__lte=threshold).delete()
     from .models import DiscoveryMetric
+
     DiscoveryMetric.objects.filter(collected_at__lte=threshold).delete()
     Video.objects.filter(fetched_at__lte=threshold).delete()
     Channel.objects.filter(metadata_at__lte=threshold).update(
@@ -375,6 +394,7 @@ def invalidate_grant(grant_id, current_job=None):
     Video.objects.filter(channel_id__in=affected).delete()
     MetricSnapshot.objects.filter(channel_id__in=affected).delete()
     from .models import DiscoveryMetric
+
     DiscoveryMetric.objects.filter(channel_id__in=affected).delete()
     from matching.models import ChannelAudienceSlice
 

@@ -7,34 +7,98 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0025_business_onboarding'),
+        ("matching", "0025_business_onboarding"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='OperatorAlert',
+            name="OperatorAlert",
             fields=[
-                ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False, verbose_name='알림 ID')),
-                ('event_key', models.CharField(max_length=180, unique=True, verbose_name='중복 방지 키')),
-                ('thread_key', models.CharField(db_index=True, max_length=80, verbose_name='스레드 키')),
-                ('kind', models.CharField(choices=[('BUSINESS_WAITLIST', '광고주 심사 대기'), ('BUSINESS_NEEDS_INFO', '광고주 보완 요청'), ('BUSINESS_RESUBMITTED', '광고주 보완 재제출'), ('BUSINESS_APPROVED', '광고주 승인 완료'), ('BUSINESS_STARTED', '광고주 첫 이용 시작')], max_length=32, verbose_name='알림 종류')),
-                ('occurred_at', models.DateTimeField(verbose_name='발생 시각')),
-                ('status', models.CharField(choices=[('PENDING', '발송 대기'), ('SENT', '발송 완료'), ('FAILED', '발송 실패')], default='PENDING', max_length=16, verbose_name='발송 상태')),
-                ('channel_id', models.CharField(blank=True, max_length=32, verbose_name='Slack 채널 ID')),
-                ('slack_ts', models.CharField(blank=True, max_length=32, verbose_name='Slack 메시지 ID')),
-                ('attempts', models.PositiveSmallIntegerField(default=0, verbose_name='발송 시도')),
-                ('next_attempt_at', models.DateTimeField(blank=True, null=True, verbose_name='다음 발송 시각')),
-                ('last_error_code', models.CharField(blank=True, max_length=80, verbose_name='마지막 오류 코드')),
-                ('sent_at', models.DateTimeField(blank=True, null=True, verbose_name='발송 시각')),
-                ('created_at', models.DateTimeField(auto_now_add=True, verbose_name='생성 시각')),
-                ('business', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='operator_alerts', to='matching.businessaccount', verbose_name='기업')),
+                (
+                    "id",
+                    models.UUIDField(
+                        default=uuid.uuid4,
+                        editable=False,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="알림 ID",
+                    ),
+                ),
+                (
+                    "event_key",
+                    models.CharField(max_length=180, unique=True, verbose_name="중복 방지 키"),
+                ),
+                (
+                    "thread_key",
+                    models.CharField(db_index=True, max_length=80, verbose_name="스레드 키"),
+                ),
+                (
+                    "kind",
+                    models.CharField(
+                        choices=[
+                            ("BUSINESS_WAITLIST", "광고주 심사 대기"),
+                            ("BUSINESS_NEEDS_INFO", "광고주 보완 요청"),
+                            ("BUSINESS_RESUBMITTED", "광고주 보완 재제출"),
+                            ("BUSINESS_APPROVED", "광고주 승인 완료"),
+                            ("BUSINESS_STARTED", "광고주 첫 이용 시작"),
+                        ],
+                        max_length=32,
+                        verbose_name="알림 종류",
+                    ),
+                ),
+                ("occurred_at", models.DateTimeField(verbose_name="발생 시각")),
+                (
+                    "status",
+                    models.CharField(
+                        choices=[
+                            ("PENDING", "발송 대기"),
+                            ("SENT", "발송 완료"),
+                            ("FAILED", "발송 실패"),
+                        ],
+                        default="PENDING",
+                        max_length=16,
+                        verbose_name="발송 상태",
+                    ),
+                ),
+                (
+                    "channel_id",
+                    models.CharField(blank=True, max_length=32, verbose_name="Slack 채널 ID"),
+                ),
+                (
+                    "slack_ts",
+                    models.CharField(blank=True, max_length=32, verbose_name="Slack 메시지 ID"),
+                ),
+                ("attempts", models.PositiveSmallIntegerField(default=0, verbose_name="발송 시도")),
+                (
+                    "next_attempt_at",
+                    models.DateTimeField(blank=True, null=True, verbose_name="다음 발송 시각"),
+                ),
+                (
+                    "last_error_code",
+                    models.CharField(blank=True, max_length=80, verbose_name="마지막 오류 코드"),
+                ),
+                ("sent_at", models.DateTimeField(blank=True, null=True, verbose_name="발송 시각")),
+                ("created_at", models.DateTimeField(auto_now_add=True, verbose_name="생성 시각")),
+                (
+                    "business",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="operator_alerts",
+                        to="matching.businessaccount",
+                        verbose_name="기업",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Slack 운영 알림',
-                'verbose_name_plural': 'Slack 운영 알림',
-                'indexes': [models.Index(fields=['status', 'next_attempt_at', 'created_at'], name='matching_op_status_60dc88_idx')],
+                "verbose_name": "Slack 운영 알림",
+                "verbose_name_plural": "Slack 운영 알림",
+                "indexes": [
+                    models.Index(
+                        fields=["status", "next_attempt_at", "created_at"],
+                        name="matching_op_status_60dc88_idx",
+                    )
+                ],
             },
         ),
     ]

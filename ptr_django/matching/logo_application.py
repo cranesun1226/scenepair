@@ -21,7 +21,9 @@ def require_application_session(request, credential=None):
         or not 0 <= now - marker.get("started", 0) < settings.ADMIN_ABSOLUTE_SECONDS
         or not 0 <= now - marker.get("seen", 0) < settings.ADMIN_IDLE_SECONDS
     ):
-        raise PermissionDenied("관리자 로그인 세션이 만료되었습니다. 다시 로그인하고 로고를 확인해 주세요.")
+        raise PermissionDenied(
+            "관리자 로그인 세션이 만료되었습니다. 다시 로그인하고 로고를 확인해 주세요."
+        )
     if credential is not None and (
         credential.confirmed_at is None
         or credential.version != marker.get("version")
@@ -34,13 +36,17 @@ def require_application_session(request, credential=None):
 
 def sign_application(request, snapshot, reason=""):
     require_application_session(request)
-    return signing.dumps({
-        "actor": request.user.pk,
-        "session": digest("logo-session", request.session.session_key),
-        "version": request.session["admin_auth"]["version"],
-        "snapshot": snapshot,
-        "reason": reason,
-    }, salt=SALT, compress=True)
+    return signing.dumps(
+        {
+            "actor": request.user.pk,
+            "session": digest("logo-session", request.session.session_key),
+            "version": request.session["admin_auth"]["version"],
+            "snapshot": snapshot,
+            "reason": reason,
+        },
+        salt=SALT,
+        compress=True,
+    )
 
 
 def read_application(request, token):
@@ -49,11 +55,15 @@ def read_application(request, token):
         # 별도 확인 타이머 대신 같은 MFA 세션의 원래 만료 시각을 사용한다.
         data = signing.loads(token, salt=SALT)
     except signing.BadSignature as exc:
-        raise PermissionDenied("로고 적용 확인이 유효하지 않습니다. 목록에서 다시 확인해 주세요.") from exc
+        raise PermissionDenied(
+            "로고 적용 확인이 유효하지 않습니다. 목록에서 다시 확인해 주세요."
+        ) from exc
     if (
         data["actor"] != request.user.pk
         or data["version"] != request.session["admin_auth"]["version"]
-        or not constant_time_compare(data["session"], digest("logo-session", request.session.session_key))
+        or not constant_time_compare(
+            data["session"], digest("logo-session", request.session.session_key)
+        )
     ):
         raise PermissionDenied("현재 운영자 로그인에서 확인한 로고 작업만 처리할 수 있습니다.")
     return data

@@ -8,16 +8,29 @@ def backfill_avg_views(apps, schema_editor):
     Channel = apps.get_model("creators", "Channel")
     Video = apps.get_model("creators", "Video")
     alias = schema_editor.connection.alias
-    ids = Channel.objects.using(alias).filter(avg_views_at__isnull=True).values_list("pk", flat=True)
+    ids = (
+        Channel.objects.using(alias).filter(avg_views_at__isnull=True).values_list("pk", flat=True)
+    )
     for channel_id in ids.iterator():
         with transaction.atomic(using=alias):
-            channel = Channel.objects.using(alias).select_for_update().filter(
-                pk=channel_id, status="CONNECTED", avg_views_at__isnull=True,
-            ).first()
+            channel = (
+                Channel.objects.using(alias)
+                .select_for_update()
+                .filter(
+                    pk=channel_id,
+                    status="CONNECTED",
+                    avg_views_at__isnull=True,
+                )
+                .first()
+            )
             if channel is None:
                 continue
             counts = []
-            for metadata in Video.objects.using(alias).filter(channel_id=channel_id).values_list("metadata", flat=True):
+            for metadata in (
+                Video.objects.using(alias)
+                .filter(channel_id=channel_id)
+                .values_list("metadata", flat=True)
+            ):
                 try:
                     count = int(metadata.get("view_count")) if isinstance(metadata, dict) else -1
                 except (TypeError, ValueError, OverflowError):

@@ -69,7 +69,11 @@ class CreatorProfileAdmin(ReadOnlyAdmin):
 
     @admin.display(description="동의 상태", ordering="consented_at")
     def consent_badge(self, obj):
-        return status_badge("동의 완료", "success") if obj.consented_at else status_badge("동의 전", "warning")
+        return (
+            status_badge("동의 완료", "success")
+            if obj.consented_at
+            else status_badge("동의 전", "warning")
+        )
 
 
 @admin.register(OAuthAttempt)
@@ -184,8 +188,16 @@ class OAuthGrantAdmin(ReadOnlyAdmin):
 
     @admin.display(description="토큰 보관 상태")
     def token_presence(self, obj):
-        access = status_badge("access 있음", "success") if obj.access_encrypted else status_badge("access 없음", "neutral")
-        refresh = status_badge("refresh 있음", "success") if obj.refresh_encrypted else status_badge("refresh 없음", "warning")
+        access = (
+            status_badge("access 있음", "success")
+            if obj.access_encrypted
+            else status_badge("access 없음", "neutral")
+        )
+        refresh = (
+            status_badge("refresh 있음", "success")
+            if obj.refresh_encrypted
+            else status_badge("refresh 없음", "warning")
+        )
         return format_html("{} {}", access, refresh)
 
     @admin.display(description="연결된 채널")
@@ -214,11 +226,19 @@ class PendingConnectionAdmin(ReadOnlyAdmin):
 
     @admin.display(description="암호화 payload")
     def payload_presence(self, obj):
-        return status_badge("암호화 보관", "success") if obj.payload_encrypted else status_badge("없음", "neutral")
+        return (
+            status_badge("암호화 보관", "success")
+            if obj.payload_encrypted
+            else status_badge("없음", "neutral")
+        )
 
     @admin.display(description="유효 상태")
     def expiry_badge(self, obj):
-        return status_badge("만료", "warning") if obj.expires_at <= timezone.now() else status_badge("유효", "success")
+        return (
+            status_badge("만료", "warning")
+            if obj.expires_at <= timezone.now()
+            else status_badge("유효", "success")
+        )
 
 
 @admin.register(Channel)
@@ -245,7 +265,16 @@ class ChannelAdmin(ConfirmActionMixin, ProtectedAdmin):
     fieldsets = [
         (
             "채널 식별",
-            {"fields": ["id", "channel_title", "user_link", "youtube_id", "status_display", "grant_link"]},
+            {
+                "fields": [
+                    "id",
+                    "channel_title",
+                    "user_link",
+                    "youtube_id",
+                    "status_display",
+                    "grant_link",
+                ]
+            },
         ),
         (
             "수집 상태",
@@ -263,7 +292,10 @@ class ChannelAdmin(ConfirmActionMixin, ProtectedAdmin):
                 ]
             },
         ),
-        ("원본 메타데이터", {"classes": ["collapse"], "fields": ["metadata_pretty", "metadata_at"]}),
+        (
+            "원본 메타데이터",
+            {"classes": ["collapse"], "fields": ["metadata_pretty", "metadata_at"]},
+        ),
     ]
     readonly_fields = [
         "id",
@@ -370,7 +402,9 @@ class ChannelAdmin(ConfirmActionMixin, ProtectedAdmin):
         if queued:
             self.message_user(request, f"{queued}개 채널의 동기화를 예약했습니다.")
 
-    @admin.action(description="선택한 채널 연결 중지·재연결 요구(확인 필요)", permissions=["change"])
+    @admin.action(
+        description="선택한 채널 연결 중지·재연결 요구(확인 필요)", permissions=["change"]
+    )
     def disconnect_channels(self, request, queryset):
         confirmation = self.confirm_action(
             request,
@@ -424,7 +458,15 @@ class MetricSnapshotAdmin(ReadOnlyAdmin):
     list_filter = ["report", "period", "collected_at"]
     search_fields = ["channel__metadata__title", "channel__youtube_id", "report"]
     date_hierarchy = "collected_at"
-    fields = ["id", "channel_link", "report", "period", "payload_status", "payload_pretty", "collected_at"]
+    fields = [
+        "id",
+        "channel_link",
+        "report",
+        "period",
+        "payload_status",
+        "payload_pretty",
+        "collected_at",
+    ]
     readonly_fields = fields
 
     def get_queryset(self, request):
@@ -447,7 +489,15 @@ class MetricSnapshotAdmin(ReadOnlyAdmin):
 
 @admin.register(DiscoveryMetric)
 class DiscoveryMetricAdmin(ReadOnlyAdmin):
-    list_display = ["channel", "content_type", "sample_count", "view_sum", "collected_at", "audience_available", "audience_at"]
+    list_display = [
+        "channel",
+        "content_type",
+        "sample_count",
+        "view_sum",
+        "collected_at",
+        "audience_available",
+        "audience_at",
+    ]
     list_filter = ["content_type", "audience_available"]
     list_select_related = ["channel"]
     readonly_fields = tuple(f.name for f in DiscoveryMetric._meta.fields)
@@ -462,7 +512,15 @@ class DiscoveryAudienceAdmin(ReadOnlyAdmin):
 
 @admin.register(SyncJob)
 class SyncJobAdmin(ProtectedAdmin):
-    list_display = ["short_id", "channel_link", "status_display", "attempts", "error_code", "run_at", "finished_at"]
+    list_display = [
+        "short_id",
+        "channel_link",
+        "status_display",
+        "attempts",
+        "error_code",
+        "run_at",
+        "finished_at",
+    ]
     list_filter = ["status", "error_code", "created_at"]
     search_fields = ["channel__metadata__title", "channel__youtube_id", "channel__user__username"]
     date_hierarchy = "created_at"
@@ -518,7 +576,9 @@ class SyncJobAdmin(ProtectedAdmin):
         seen = set()
         for job in queryset.select_related("channel"):
             if job.status not in [SyncJob.Status.FAILED, SyncJob.Status.PARTIAL]:
-                self.message_user(request, f"{job}: 실패·부분 작업이 아니어서 건너뛰었습니다.", messages.WARNING)
+                self.message_user(
+                    request, f"{job}: 실패·부분 작업이 아니어서 건너뛰었습니다.", messages.WARNING
+                )
                 continue
             if job.channel_id in seen:
                 continue
@@ -526,7 +586,9 @@ class SyncJobAdmin(ProtectedAdmin):
             try:
                 enqueue(job.channel_id)
             except (google.ProviderError, Channel.DoesNotExist) as exc:
-                self.message_user(request, f"{job.channel}: {getattr(exc, 'code', '재시도 실패')}", messages.ERROR)
+                self.message_user(
+                    request, f"{job.channel}: {getattr(exc, 'code', '재시도 실패')}", messages.ERROR
+                )
             else:
                 queued += 1
                 log(request.user, f"채널 동기화 재시도: {str(job.channel)[:80]}")

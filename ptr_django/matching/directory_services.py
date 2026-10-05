@@ -28,6 +28,7 @@ def ensure_business_advertiser(business):
     if not business.verified or not business.user.is_active:
         raise ValidationError("승인된 광고주 계정이 필요합니다.")
     from .logo_integrity import require_business_logo
+
     logo = require_business_logo(business)
     entry = CompanyDirectoryEntry(
         name=business.name,
@@ -58,11 +59,12 @@ def validate_publication(entry):
     if api_derived_entry(entry):
         require_advertiser_derivation()
     entry.full_clean()
-    from advertiser_research.official_sources import validate_official_publication
+    from automation.official_sources import validate_official_publication
 
     validate_official_publication(entry)
     if entry.logo_required:
         from .logo_integrity import LOGO_REQUIRED, validate_stored_logo
+
         logo = CompanyDirectoryLogo.objects.filter(entry=entry).first()
         if not logo:
             raise ValidationError(LOGO_REQUIRED)

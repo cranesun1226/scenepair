@@ -67,7 +67,9 @@ def influencer_api(auth=True):
             try:
                 response = view(request, *args, **kwargs)
             except ValidationError as exc:
-                response = JsonResponse({"error": "VALIDATION_ERROR", "detail": " ".join(exc.messages)}, status=400)
+                response = JsonResponse(
+                    {"error": "VALIDATION_ERROR", "detail": " ".join(exc.messages)}, status=400
+                )
             except (ValueError, json.JSONDecodeError):
                 response = error("INVALID_REQUEST")
             except Channel.DoesNotExist:
@@ -111,8 +113,13 @@ def bounce(code=None, destination="/"):
 @ensure_csrf_cookie
 def me(request):
     from compliance.services import legal_state
+
     user = request.user
-    authenticated = user.is_authenticated and user.is_active and CreatorProfile.objects.filter(user=user).exists()
+    authenticated = (
+        user.is_authenticated
+        and user.is_active
+        and CreatorProfile.objects.filter(user=user).exists()
+    )
     contact = {
         "email": "",
         "email_enabled": False,
@@ -131,9 +138,7 @@ def me(request):
             "email_available": email_ready(),
         }
     verified_count = (
-        Channel.objects.filter(user=user, status="CONNECTED").count()
-        if authenticated
-        else 0
+        Channel.objects.filter(user=user, status="CONNECTED").count() if authenticated else 0
     )
     matching_onboarded = (
         Channel.objects.filter(
@@ -157,9 +162,7 @@ def me(request):
     return JsonResponse(
         {
             "user": {"name": user.first_name or "인플루언서"} if authenticated else None,
-            "analytics_id": (
-                current_analytics_id(user) if authenticated else None
-            ),
+            "analytics_id": (current_analytics_id(user) if authenticated else None),
             "legal_state": legal_state(user) if authenticated else None,
             "verified": verified_count > 0,
             "verified_channel_count": verified_count,
@@ -187,9 +190,14 @@ def start(request):
     from compliance.content import DOCUMENTS
     from compliance.models import LegalAcceptance
     from compliance.services import require_member_legal
+
     require_member_legal(request.user)
     privacy = DOCUMENTS["privacy"]
-    if data.get("consent") != "yes" or data.get("privacy_version") != privacy["version"] or data.get("privacy_hash") != privacy["hash"]:
+    if (
+        data.get("consent") != "yes"
+        or data.get("privacy_version") != privacy["version"]
+        or data.get("privacy_hash") != privacy["hash"]
+    ):
         raise ValidationError("채널 읽기·수집 안내와 현재 개인정보처리방침을 확인해 주세요.")
     owner = request.user
     target = None
@@ -212,7 +220,13 @@ def start(request):
         target_channel=target,
         expires_at=timezone.now() + timedelta(minutes=10),
     )
-    LegalAcceptance.objects.create(user=owner, document="youtube", version=privacy["version"], content_hash=privacy["hash"], accepted=True)
+    LegalAcceptance.objects.create(
+        user=owner,
+        document="youtube",
+        version=privacy["version"],
+        content_hash=privacy["hash"],
+        accepted=True,
+    )
     authorization_url = google.authorization_url(state, challenge, nonce)
     if request.headers.get("Accept") == "application/json":
         return JsonResponse({"authorization_url": authorization_url})
@@ -291,9 +305,7 @@ def signout(request):
     PendingConnection.objects.filter(user=request.user).delete()
     capture_event(request, "auth_logged_out")
     logout(request)
-    return JsonResponse(
-        {"ok": True, "unstamp_url": accounts.stamp_url("creator", "remove")}
-    )
+    return JsonResponse({"ok": True, "unstamp_url": accounts.stamp_url("creator", "remove")})
 
 
 @influencer_api()
@@ -308,8 +320,14 @@ def pending(request):
     return JsonResponse(
         {
             "channels": [
-                {"youtube_id": item["id"], "title": item.get("snippet", {}).get("title", ""),
-                 "thumbnail": item.get("snippet", {}).get("thumbnails", {}).get("default", {}).get("url")}
+                {
+                    "youtube_id": item["id"],
+                    "title": item.get("snippet", {}).get("title", ""),
+                    "thumbnail": item.get("snippet", {})
+                    .get("thumbnails", {})
+                    .get("default", {})
+                    .get("url"),
+                }
                 for item in payload["items"]
             ]
         }
@@ -322,10 +340,16 @@ def pending(request):
 def confirm_connection(request):
     from compliance.content import DOCUMENTS
     from compliance.services import latest_acceptance, require_member_legal
+
     require_member_legal(request.user)
     consent = latest_acceptance(request.user, "youtube")
     privacy = DOCUMENTS["privacy"]
-    if not consent or not consent.accepted or consent.version != privacy["version"] or consent.content_hash != privacy["hash"]:
+    if (
+        not consent
+        or not consent.accepted
+        or consent.version != privacy["version"]
+        or consent.content_hash != privacy["hash"]
+    ):
         raise ValidationError("변경된 연동 안내를 확인한 뒤 다시 연결해 주세요.")
     selected = body(request).get("channel_ids")
     if (
@@ -358,13 +382,9 @@ def confirm_connection(request):
         except IntegrityError:
             return error("CHANNEL_CONFLICT", 409)
         # 채널 연결 확정 행위 자체가 읽기 전용 수집 동의로 처리된다.
-        CreatorProfile.objects.filter(user=request.user).update(
-            consented_at=timezone.now()
-        )
+        CreatorProfile.objects.filter(user=request.user).update(consented_at=timezone.now())
         connection.delete()
-        capture_event(
-            request, "creator_youtube_connected", {"channel_count": len(items)}
-        )
+        capture_event(request, "creator_youtube_connected", {"channel_count": len(items)})
     return JsonResponse({"ok": True})
 
 
@@ -376,7 +396,11 @@ def serialize_channel(channel):
         "metadata": channel.metadata,
         "metadata_at": channel.metadata_at,
         "last_synced_at": channel.last_synced_at,
-        **({"eligible_for_pitch": channel._eligible_for_pitch} if hasattr(channel, "_eligible_for_pitch") else {}),
+        **(
+            {"eligible_for_pitch": channel._eligible_for_pitch}
+            if hasattr(channel, "_eligible_for_pitch")
+            else {}
+        ),
         "has_offers": getattr(channel, "_has_offers", None)
         if getattr(channel, "_has_offers", None) is not None
         else channel.match_offers.exists(),
@@ -392,14 +416,21 @@ def channels(request):
         {
             "channels": [
                 serialize_channel(c)
-                for c in Channel.objects.filter(user=request.user).annotate(
+                for c in Channel.objects.filter(user=request.user)
+                .annotate(
                     _has_offers=Exists(MatchOffer.objects.filter(channel_id=OuterRef("pk"))),
-                    _eligible_for_pitch=Exists(CollaborationProfile.objects.filter(
-                        channel_id=OuterRef("pk"), channel__status="CONNECTED",
-                        channel__user__is_active=True, onboarded_at__isnull=False,
-                        consented_at__isnull=False, prices__isnull=False,
-                    )),
-                ).order_by("created_at")
+                    _eligible_for_pitch=Exists(
+                        CollaborationProfile.objects.filter(
+                            channel_id=OuterRef("pk"),
+                            channel__status="CONNECTED",
+                            channel__user__is_active=True,
+                            onboarded_at__isnull=False,
+                            consented_at__isnull=False,
+                            prices__isnull=False,
+                        )
+                    ),
+                )
+                .order_by("created_at")
             ]
         }
     )
@@ -430,15 +461,15 @@ def dashboard(request, channel_id):
     )
     if section:
         snapshots = snapshots.filter(report__in=sections[section])
-    reports = {
-        s.report: {**s.payload, "collected_at": s.collected_at}
-        for s in snapshots
-    }
+    reports = {s.report: {**s.payload, "collected_at": s.collected_at} for s in snapshots}
     previous = reports.pop("previous_summary", None)
     summary = reports.get("summary")
     if (
-        summary and previous and summary.get("status") == previous.get("status") == "AVAILABLE"
-        and summary.get("rows") and previous.get("rows")
+        summary
+        and previous
+        and summary.get("status") == previous.get("status") == "AVAILABLE"
+        and summary.get("rows")
+        and previous.get("rows")
         and summary.get("actual_start") == summary.get("requested_start")
         and summary.get("actual_end") == previous.get("comparison_for_end")
     ):
@@ -455,13 +486,26 @@ def dashboard(request, channel_id):
             "period": period,
             **({"section": section} if section else {}),
             "reports": reports,
-            **({"top_videos": [
-                {"youtube_id": video.youtube_id, "collected_at": video.fetched_at.isoformat(), **video.metadata}
-                for video in channel.videos.filter(
-                    youtube_id__in=[str(row.get("video", "")) for row in reports.get("top_videos", {}).get("rows", [])[:5]],
-                    fetched_at__gt=timezone.now() - timedelta(days=30),
-                )
-            ]} if section == "overview" else {}),
+            **(
+                {
+                    "top_videos": [
+                        {
+                            "youtube_id": video.youtube_id,
+                            "collected_at": video.fetched_at.isoformat(),
+                            **video.metadata,
+                        }
+                        for video in channel.videos.filter(
+                            youtube_id__in=[
+                                str(row.get("video", ""))
+                                for row in reports.get("top_videos", {}).get("rows", [])[:5]
+                            ],
+                            fetched_at__gt=timezone.now() - timedelta(days=30),
+                        )
+                    ]
+                }
+                if section == "overview"
+                else {}
+            ),
         }
     )
 
@@ -485,9 +529,7 @@ def videos(request, channel_id):
             Q(metadata__published_at__lt=published)
             | Q(metadata__published_at=published, youtube_id__lt=before)
         )
-    rows = list(
-        recent.order_by("-metadata__published_at", "-youtube_id")[: VIDEO_PAGE_SIZE + 1]
-    )
+    rows = list(recent.order_by("-metadata__published_at", "-youtube_id")[: VIDEO_PAGE_SIZE + 1])
     return JsonResponse(
         {
             "source": "YOUTUBE_DATA",

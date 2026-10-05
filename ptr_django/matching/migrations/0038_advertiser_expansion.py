@@ -8,175 +8,328 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0037_operationlog_reason_companydirectoryentry_and_more'),
+        ("matching", "0037_operationlog_reason_companydirectoryentry_and_more"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='companyadvertisingevidence',
-            name='channel_name',
-            field=models.CharField(blank=True, db_default='', default='', max_length=200, verbose_name='영상 채널명'),
+            model_name="companyadvertisingevidence",
+            name="channel_name",
+            field=models.CharField(
+                blank=True, db_default="", default="", max_length=200, verbose_name="영상 채널명"
+            ),
         ),
         migrations.AddField(
-            model_name='companyadvertisingevidence',
-            name='published_on',
-            field=models.DateField(blank=True, null=True, verbose_name='영상 게시일'),
+            model_name="companyadvertisingevidence",
+            name="published_on",
+            field=models.DateField(blank=True, null=True, verbose_name="영상 게시일"),
         ),
         migrations.AddField(
-            model_name='companyadvertisingevidence',
-            name='title',
-            field=models.CharField(blank=True, db_default='', default='', max_length=300, verbose_name='영상 제목'),
+            model_name="companyadvertisingevidence",
+            name="title",
+            field=models.CharField(
+                blank=True, db_default="", default="", max_length=300, verbose_name="영상 제목"
+            ),
         ),
         migrations.AddField(
-            model_name='companydirectoryentry',
-            name='contact',
-            field=models.CharField(blank=True, db_default='', default='', max_length=1000, verbose_name='운영 연락처'),
+            model_name="companydirectoryentry",
+            name="contact",
+            field=models.CharField(
+                blank=True, db_default="", default="", max_length=1000, verbose_name="운영 연락처"
+            ),
         ),
         migrations.AddField(
-            model_name='companydirectoryentry',
-            name='products',
-            field=models.TextField(blank=True, db_default='', default='', verbose_name='주요 사업·제품'),
+            model_name="companydirectoryentry",
+            name="products",
+            field=models.TextField(
+                blank=True, db_default="", default="", verbose_name="주요 사업·제품"
+            ),
         ),
         migrations.AddField(
-            model_name='inquirythread',
-            name='advertiser',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='inquiries', to='matching.companydirectoryentry'),
+            model_name="inquirythread",
+            name="advertiser",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="inquiries",
+                to="matching.companydirectoryentry",
+            ),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='advertiser',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='offers', to='matching.companydirectoryentry', verbose_name='광고주'),
+            model_name="matchoffer",
+            name="advertiser",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="offers",
+                to="matching.companydirectoryentry",
+                verbose_name="광고주",
+            ),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='closed_at',
-            field=models.DateTimeField(blank=True, db_index=True, null=True, verbose_name='제안 종료 시각'),
+            model_name="matchoffer",
+            name="closed_at",
+            field=models.DateTimeField(
+                blank=True, db_index=True, null=True, verbose_name="제안 종료 시각"
+            ),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='deliverables',
-            field=models.TextField(blank=True, db_default='', default='', verbose_name='산출물·필수 메시지'),
+            model_name="matchoffer",
+            name="deliverables",
+            field=models.TextField(
+                blank=True, db_default="", default="", verbose_name="산출물·필수 메시지"
+            ),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='delivered_at',
-            field=models.DateTimeField(blank=True, null=True, verbose_name='기업 전달 시각'),
+            model_name="matchoffer",
+            name="delivered_at",
+            field=models.DateTimeField(blank=True, null=True, verbose_name="기업 전달 시각"),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='delivery_consented_at',
-            field=models.DateTimeField(blank=True, null=True, verbose_name='기업 전달 동의 시각'),
+            model_name="matchoffer",
+            name="delivery_consented_at",
+            field=models.DateTimeField(blank=True, null=True, verbose_name="기업 전달 동의 시각"),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='next_update_at',
-            field=models.DateTimeField(blank=True, null=True, verbose_name='다음 연락 시점'),
+            model_name="matchoffer",
+            name="next_update_at",
+            field=models.DateTimeField(blank=True, null=True, verbose_name="다음 연락 시점"),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='operator',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='managed_offers', to=settings.AUTH_USER_MODEL, verbose_name='담당 운영자'),
+            model_name="matchoffer",
+            name="operator",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.SET_NULL,
+                related_name="managed_offers",
+                to=settings.AUTH_USER_MODEL,
+                verbose_name="담당 운영자",
+            ),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='product_name',
-            field=models.CharField(blank=True, db_default='', default='', max_length=120, verbose_name='브랜드·제품'),
+            model_name="matchoffer",
+            name="product_name",
+            field=models.CharField(
+                blank=True, db_default="", default="", max_length=120, verbose_name="브랜드·제품"
+            ),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='product_url',
-            field=models.URLField(blank=True, db_default='', default='', verbose_name='제품 URL'),
+            model_name="matchoffer",
+            name="product_url",
+            field=models.URLField(blank=True, db_default="", default="", verbose_name="제품 URL"),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='responded_at',
-            field=models.DateTimeField(blank=True, null=True, verbose_name='기업 응답 확인 시각'),
+            model_name="matchoffer",
+            name="responded_at",
+            field=models.DateTimeField(blank=True, null=True, verbose_name="기업 응답 확인 시각"),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='revisions',
-            field=models.PositiveSmallIntegerField(db_default=1, default=1, verbose_name='검수·수정 횟수'),
+            model_name="matchoffer",
+            name="revisions",
+            field=models.PositiveSmallIntegerField(
+                db_default=1, default=1, verbose_name="검수·수정 횟수"
+            ),
         ),
         migrations.AddField(
-            model_name='matchoffer',
-            name='rights',
-            field=models.TextField(blank=True, db_default='', default='', verbose_name='콘텐츠 활용 범위'),
+            model_name="matchoffer",
+            name="rights",
+            field=models.TextField(
+                blank=True, db_default="", default="", verbose_name="콘텐츠 활용 범위"
+            ),
         ),
         migrations.AddField(
-            model_name='operationlog',
-            name='offer',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='operation_logs', to='matching.matchoffer'),
+            model_name="operationlog",
+            name="offer",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="operation_logs",
+                to="matching.matchoffer",
+            ),
         ),
         migrations.AddField(
-            model_name='report',
-            name='advertiser',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='reports', to='matching.companydirectoryentry'),
+            model_name="report",
+            name="advertiser",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="reports",
+                to="matching.companydirectoryentry",
+            ),
         ),
         migrations.AlterField(
-            model_name='matchoffer',
-            name='campaign',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='offers', to='matching.campaign', verbose_name='이전 매칭 요청'),
+            model_name="matchoffer",
+            name="campaign",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.CASCADE,
+                related_name="offers",
+                to="matching.campaign",
+                verbose_name="이전 매칭 요청",
+            ),
         ),
         migrations.AlterField(
-            model_name='matchoffer',
-            name='expires_at',
-            field=models.DateTimeField(blank=True, null=True, verbose_name='제안 응답 기한'),
+            model_name="matchoffer",
+            name="expires_at",
+            field=models.DateTimeField(blank=True, null=True, verbose_name="제안 응답 기한"),
         ),
         migrations.AlterField(
-            model_name='report',
-            name='reported_user',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='received_reports', to=settings.AUTH_USER_MODEL, verbose_name='신고 대상'),
+            model_name="report",
+            name="reported_user",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.CASCADE,
+                related_name="received_reports",
+                to=settings.AUTH_USER_MODEL,
+                verbose_name="신고 대상",
+            ),
         ),
         migrations.CreateModel(
-            name='AdvertisingCandidate',
+            name="AdvertisingCandidate",
             fields=[
-                ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ('video_id', models.CharField(max_length=11, unique=True, verbose_name='영상 ID')),
-                ('url', models.URLField(max_length=1000, verbose_name='영상 URL')),
-                ('title', models.CharField(blank=True, max_length=300, verbose_name='영상 제목')),
-                ('channel_name', models.CharField(blank=True, max_length=200, verbose_name='채널명')),
-                ('published_on', models.DateField(blank=True, null=True, verbose_name='게시일')),
-                ('collected_at', models.DateTimeField(blank=True, null=True, verbose_name='수집 시각')),
-                ('estimated_advertisers', models.CharField(blank=True, max_length=1000, verbose_name='추정 광고주')),
-                ('excerpt', models.TextField(blank=True, verbose_name='근거 발췌')),
-                ('status', models.CharField(choices=[('NEW', '검수 대기'), ('REVIEWED', '검수 완료'), ('IGNORED', '제외')], default='NEW', max_length=12, verbose_name='검수 상태')),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('imported_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='imported_ad_candidates', to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.UUIDField(
+                        default=uuid.uuid4, editable=False, primary_key=True, serialize=False
+                    ),
+                ),
+                ("video_id", models.CharField(max_length=11, unique=True, verbose_name="영상 ID")),
+                ("url", models.URLField(max_length=1000, verbose_name="영상 URL")),
+                ("title", models.CharField(blank=True, max_length=300, verbose_name="영상 제목")),
+                (
+                    "channel_name",
+                    models.CharField(blank=True, max_length=200, verbose_name="채널명"),
+                ),
+                ("published_on", models.DateField(blank=True, null=True, verbose_name="게시일")),
+                (
+                    "collected_at",
+                    models.DateTimeField(blank=True, null=True, verbose_name="수집 시각"),
+                ),
+                (
+                    "estimated_advertisers",
+                    models.CharField(blank=True, max_length=1000, verbose_name="추정 광고주"),
+                ),
+                ("excerpt", models.TextField(blank=True, verbose_name="근거 발췌")),
+                (
+                    "status",
+                    models.CharField(
+                        choices=[
+                            ("NEW", "검수 대기"),
+                            ("REVIEWED", "검수 완료"),
+                            ("IGNORED", "제외"),
+                        ],
+                        default="NEW",
+                        max_length=12,
+                        verbose_name="검수 상태",
+                    ),
+                ),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "imported_by",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="imported_ad_candidates",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '광고 영상 검수 후보',
-                'verbose_name_plural': '광고 영상 검수 후보',
-                'ordering': ['-created_at', 'pk'],
+                "verbose_name": "광고 영상 검수 후보",
+                "verbose_name_plural": "광고 영상 검수 후보",
+                "ordering": ["-created_at", "pk"],
             },
         ),
         migrations.AddField(
-            model_name='companyadvertisingevidence',
-            name='candidate',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='evidence', to='matching.advertisingcandidate'),
+            model_name="companyadvertisingevidence",
+            name="candidate",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="evidence",
+                to="matching.advertisingcandidate",
+            ),
         ),
         migrations.CreateModel(
-            name='OutreachRecord',
+            name="OutreachRecord",
             fields=[
-                ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ('method', models.CharField(choices=[('EMAIL', '이메일'), ('PHONE', '전화'), ('FORM', '문의 폼'), ('OTHER', '기타')], max_length=12, verbose_name='연락 수단')),
-                ('contact', models.CharField(max_length=1000, verbose_name='실제 연락처')),
-                ('delivered_at', models.DateTimeField(blank=True, null=True, verbose_name='실제 전달 시각')),
-                ('responded_at', models.DateTimeField(blank=True, null=True, verbose_name='회신 확인 시각')),
-                ('response', models.TextField(blank=True, verbose_name='기업 회신·내부 메모')),
-                ('next_contact_at', models.DateTimeField(blank=True, null=True, verbose_name='다음 연락 시점')),
-                ('client_key', models.UUIDField(default=uuid.uuid4, editable=False, unique=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('advertiser', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='outreach_records', to='matching.companydirectoryentry', verbose_name='광고주')),
-                ('offer', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='outreach_records', to='matching.matchoffer', verbose_name='제안')),
-                ('recorded_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='outreach_records', to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.UUIDField(
+                        default=uuid.uuid4, editable=False, primary_key=True, serialize=False
+                    ),
+                ),
+                (
+                    "method",
+                    models.CharField(
+                        choices=[
+                            ("EMAIL", "이메일"),
+                            ("PHONE", "전화"),
+                            ("FORM", "문의 폼"),
+                            ("OTHER", "기타"),
+                        ],
+                        max_length=12,
+                        verbose_name="연락 수단",
+                    ),
+                ),
+                ("contact", models.CharField(max_length=1000, verbose_name="실제 연락처")),
+                (
+                    "delivered_at",
+                    models.DateTimeField(blank=True, null=True, verbose_name="실제 전달 시각"),
+                ),
+                (
+                    "responded_at",
+                    models.DateTimeField(blank=True, null=True, verbose_name="회신 확인 시각"),
+                ),
+                ("response", models.TextField(blank=True, verbose_name="기업 회신·내부 메모")),
+                (
+                    "next_contact_at",
+                    models.DateTimeField(blank=True, null=True, verbose_name="다음 연락 시점"),
+                ),
+                ("client_key", models.UUIDField(default=uuid.uuid4, editable=False, unique=True)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "advertiser",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="outreach_records",
+                        to="matching.companydirectoryentry",
+                        verbose_name="광고주",
+                    ),
+                ),
+                (
+                    "offer",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="outreach_records",
+                        to="matching.matchoffer",
+                        verbose_name="제안",
+                    ),
+                ),
+                (
+                    "recorded_by",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="outreach_records",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'verbose_name': '기업 연락 기록',
-                'verbose_name_plural': '기업 연락 기록',
-                'ordering': ['-created_at', 'pk'],
+                "verbose_name": "기업 연락 기록",
+                "verbose_name_plural": "기업 연락 기록",
+                "ordering": ["-created_at", "pk"],
             },
         ),
     ]

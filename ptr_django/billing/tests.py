@@ -24,16 +24,23 @@ from .unlocks import confirm_quote, make_quote
 
 # 정상 구매자 조건을 갖춘 기존 금융 회귀 검사. 실제 서비스에 우회 플래그를 두지 않는다.
 _create_order, _confirm_quote = create_order, confirm_quote
+
+
 def create_order(business, data):
     return _create_order(business, {"purchase": purchase_payload(), **data})
+
 
 def confirm_quote(business, user, quote_id):
     return _confirm_quote(business, user, quote_id, {"purchase": purchase_payload()})
 
+
 SETTINGS = {
-    "ADVERTISER_MONETIZATION_ENABLED": True, "ADVERTISER_AUDIENCE_ENABLED": True,
-    "PAYMENTS_WRITE_ENABLED": True, "TOSS_MODE": "test",
-    "TOSS_CLIENT_KEY": "test_ck_synthetic", "TOSS_SECRET_KEY": "test_sk_synthetic",
+    "ADVERTISER_MONETIZATION_ENABLED": True,
+    "ADVERTISER_AUDIENCE_ENABLED": True,
+    "PAYMENTS_WRITE_ENABLED": True,
+    "TOSS_MODE": "test",
+    "TOSS_CLIENT_KEY": "test_ck_synthetic",
+    "TOSS_SECRET_KEY": "test_sk_synthetic",
     "PAYMENT_TOKEN_ENCRYPTION_KEY": base64.urlsafe_b64encode(b"test" * 8).decode(),
 }
 
@@ -43,7 +50,13 @@ def setup_account(test):
     User = get_user_model()
     test.user = User.objects.create_user(username="credit-brand")
     test.creator = User.objects.create_user(username="credit-creator")
-    test.business = BusinessAccount.objects.create(user=test.user, name="크레딧 광고주", website="https://credits.example.com", status="REVIEW_APPROVED", consented_at=timezone.now())
+    test.business = BusinessAccount.objects.create(
+        user=test.user,
+        name="크레딧 광고주",
+        website="https://credits.example.com",
+        status="REVIEW_APPROVED",
+        consented_at=timezone.now(),
+    )
     verified(test.business)
     member(test.creator)
     CreatorProfile.objects.create(user=test.creator, consented_at=timezone.now())
@@ -51,34 +64,74 @@ def setup_account(test):
     test.channel = make_channel(test.creator, "첫 채널")
     test.client = Client(HTTP_HOST="localhost:3200")
     test.client.force_login(test.user)
-    test.client.cookies["porturun_business_session"] = test.client.cookies["porturun_influencer_session"].value
+    test.client.cookies["porturun_business_session"] = test.client.cookies[
+        "porturun_influencer_session"
+    ].value
 
 
 def make_channel(creator, title, fee=100000, views=10000):
     now = timezone.now()
-    channel = Channel.objects.create(user=creator, youtube_id=uuid.uuid4().hex, status="CONNECTED",
-        metadata={"title": title, "subscriber_count": "10000"}, data_generation=0, next_sync_at=now + timedelta(days=1))
-    profile = CollaborationProfile.objects.create(channel=channel, consented_at=now, onboarded_at=now,
-        analytics_consent_version="discovery-v2", analytics_consented_at=now)
+    channel = Channel.objects.create(
+        user=creator,
+        youtube_id=uuid.uuid4().hex,
+        status="CONNECTED",
+        metadata={"title": title, "subscriber_count": "10000"},
+        data_generation=0,
+        next_sync_at=now + timedelta(days=1),
+    )
+    profile = CollaborationProfile.objects.create(
+        channel=channel,
+        consented_at=now,
+        onboarded_at=now,
+        analytics_consent_version="discovery-v2",
+        analytics_consented_at=now,
+    )
     CollaborationPrice.objects.create(profile=profile, ppl_type="PLANNED", amount=fee)
-    metric = DiscoveryMetric.objects.create(channel=channel, content_type="VIDEO_ON_DEMAND", view_sum=views * 2,
-        sample_count=2, generation=0, collected_at=now, audience_at=now, audience_available=True)
-    cells = [("age18-24", "female", 10), ("age18-24", "male", 20),
-        ("age25-34", "female", 30), ("age25-34", "male", 40)]
-    cells += [(age, gender, 0) for age in ("age35-44", "age45-54", "age55-64", "age65-") for gender in ("female", "male")]
-    DiscoveryAudience.objects.bulk_create([
-        DiscoveryAudience(metric=metric, age_group=age, gender=gender, percentage=pct)
-        for age, gender, pct in cells
-    ])
+    metric = DiscoveryMetric.objects.create(
+        channel=channel,
+        content_type="VIDEO_ON_DEMAND",
+        view_sum=views * 2,
+        sample_count=2,
+        generation=0,
+        collected_at=now,
+        audience_at=now,
+        audience_available=True,
+    )
+    cells = [
+        ("age18-24", "female", 10),
+        ("age18-24", "male", 20),
+        ("age25-34", "female", 30),
+        ("age25-34", "male", 40),
+    ]
+    cells += [
+        (age, gender, 0)
+        for age in ("age35-44", "age45-54", "age55-64", "age65-")
+        for gender in ("female", "male")
+    ]
+    DiscoveryAudience.objects.bulk_create(
+        [
+            DiscoveryAudience(metric=metric, age_group=age, gender=gender, percentage=pct)
+            for age, gender, pct in cells
+        ]
+    )
     share(channel)
     return channel
 
 
 def payment(order, canceled=0):
-    return {"orderId": str(order.pk), "paymentKey": "synthetic-" + str(order.pk),
-        "totalAmount": order.amount, "currency": "KRW", "method": "카드",
-        "status": "CANCELED" if canceled == order.amount else "PARTIAL_CANCELED" if canceled else "DONE",
-        "cancels": [{"cancelAmount": canceled, "cancelStatus": "DONE"}] if canceled else []}
+    return {
+        "orderId": str(order.pk),
+        "paymentKey": "synthetic-" + str(order.pk),
+        "totalAmount": order.amount,
+        "currency": "KRW",
+        "method": "카드",
+        "status": "CANCELED"
+        if canceled == order.amount
+        else "PARTIAL_CANCELED"
+        if canceled
+        else "DONE",
+        "cancels": [{"cancelAmount": canceled, "cancelStatus": "DONE"}] if canceled else [],
+    }
 
 
 def fund(test, qty):
@@ -87,8 +140,17 @@ def fund(test, qty):
 
 
 def quote(test, mode="single", **extra):
-    return make_quote(test.business, test.user, {"client_key": str(uuid.uuid4()), "mode": mode,
-        "channel_ids": [str(test.channel.pk)], "filters": {}, **extra})
+    return make_quote(
+        test.business,
+        test.user,
+        {
+            "client_key": str(uuid.uuid4()),
+            "mode": mode,
+            "channel_ids": [str(test.channel.pk)],
+            "filters": {},
+            **extra,
+        },
+    )
 
 
 @override_settings(**SETTINGS)
@@ -124,10 +186,14 @@ class BillingTests(TestCase):
         second.refresh_from_db()
         self.assertEqual((first.remaining, second.remaining), (0, 10))
         expiry = ChannelAccess.objects.get(channel=self.channel).expires_at
-        self.assertEqual(confirm_quote(self.business, self.user, quote(self).pk)["charged_credits"], 0)
+        self.assertEqual(
+            confirm_quote(self.business, self.user, quote(self).pk)["charged_credits"], 0
+        )
         self.assertEqual(ChannelAccess.objects.get(channel=self.channel).expires_at, expiry)
         ChannelAccess.objects.filter(channel=self.channel).update(expires_at=timezone.now())
-        self.assertEqual(confirm_quote(self.business, self.user, quote(self).pk)["charged_credits"], 1)
+        self.assertEqual(
+            confirm_quote(self.business, self.user, quote(self).pk)["charged_credits"], 1
+        )
         other = make_channel(self.creator, "다른 채널")
         Wallet.objects.filter(pk=self.wallet.pk).update(balance=0)
         q = quote(self, mode="selected", channel_ids=[str(other.pk)])
@@ -139,8 +205,16 @@ class BillingTests(TestCase):
         fund(self, 20)
         q = quote(self)
         CollaborationPrice.objects.filter(profile__channel=self.channel).update(amount=90000)
-        retried = make_quote(self.business, self.user, {"client_key": str(q.client_key),
-            "mode": "single", "channel_ids": [str(self.channel.pk)], "filters": {}})
+        retried = make_quote(
+            self.business,
+            self.user,
+            {
+                "client_key": str(q.client_key),
+                "mode": "single",
+                "channel_ids": [str(self.channel.pk)],
+                "filters": {},
+            },
+        )
         self.assertEqual(retried.pk, q.pk)
         self.assertEqual(retried.selection, q.selection)
         with self.assertRaises(BillingError) as cm:
@@ -162,20 +236,29 @@ class BillingTests(TestCase):
     def test_refund_holds_unused_credits_then_finishes_once(self):
         order = fund(self, 10)
         confirm_quote(self.business, self.user, quote(self).pk)
-        refund = reserve_refund(self.business, order.pk, {"quantity": 4, "client_key": str(uuid.uuid4())})
+        refund = reserve_refund(
+            self.business, order.pk, {"quantity": 4, "client_key": str(uuid.uuid4())}
+        )
         self.wallet.refresh_from_db()
         self.assertEqual((self.wallet.balance, self.wallet.reserved), (5, 4))
         finish_refund(refund.pk, payment(order, 4000))
         finish_refund(refund.pk, payment(order, 4000))
         self.wallet.refresh_from_db()
         order.refresh_from_db()
-        self.assertEqual((self.wallet.balance, self.wallet.reserved, order.remaining, order.refunded_amount), (5, 0, 5, 4000))
+        self.assertEqual(
+            (self.wallet.balance, self.wallet.reserved, order.remaining, order.refunded_amount),
+            (5, 0, 5, 4000),
+        )
         with self.assertRaises(BillingError):
-            reserve_refund(self.business, order.pk, {"quantity": 6, "client_key": str(uuid.uuid4())})
+            reserve_refund(
+                self.business, order.pk, {"quantity": 6, "client_key": str(uuid.uuid4())}
+            )
 
     def test_external_cancel_freezes_wallet_and_unknown_refund_keeps_hold(self):
         order = fund(self, 10)
-        refund = reserve_refund(self.business, order.pk, {"quantity": 4, "client_key": str(uuid.uuid4())})
+        refund = reserve_refund(
+            self.business, order.pk, {"quantity": 4, "client_key": str(uuid.uuid4())}
+        )
         finish_refund(refund.pk, payment(order))
         refund.refresh_from_db()
         self.assertEqual(refund.status, Refund.Status.PENDING)
@@ -187,7 +270,13 @@ class BillingTests(TestCase):
     def test_order_recovery_after_approval_before_topup(self):
         order = create_order(self.business, {"quantity": 2, "client_key": str(uuid.uuid4())})
         from . import toss
-        with patch("billing.toss.confirm", side_effect=toss.ProviderFailure("PROVIDER_TIMEOUT", True)), patch("billing.toss.lookup", return_value=payment(order)):
+
+        with (
+            patch(
+                "billing.toss.confirm", side_effect=toss.ProviderFailure("PROVIDER_TIMEOUT", True)
+            ),
+            patch("billing.toss.lookup", return_value=payment(order)),
+        ):
             result = confirm_order(self.business, order.pk, payment(order)["paymentKey"], 2000)
         self.assertEqual(result.status, "PAID")
         self.assertEqual(CreditEntry.objects.get(order=order).delta, 2)
@@ -198,7 +287,12 @@ class BillingTests(TestCase):
             CreditEntry.objects.filter(order=order).update(delta=2)
         if connection.vendor == "postgresql":
             from django.db import DatabaseError, transaction
-            with self.assertRaises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
+
+            with (
+                self.assertRaises(DatabaseError),
+                transaction.atomic(),
+                connection.cursor() as cursor,
+            ):
                 cursor.execute("UPDATE billing_creditentry SET delta=2")
 
     def test_identical_search_before_after_and_expired_final_mask(self):
@@ -208,16 +302,25 @@ class BillingTests(TestCase):
         before = self.client.get(url)
         self.assertEqual(before.status_code, 200, before.content)
         before = before.json()
-        self.assertTrue(all(row["cpv"] is None and row["target_share"] is None for row in before["creators"]))
+        self.assertTrue(
+            all(row["cpv"] is None and row["target_share"] is None for row in before["creators"])
+        )
         confirm_quote(self.business, self.user, quote(self).pk)
         after = self.client.get(url).json()
         ChannelAccess.objects.filter(channel=self.channel).update(expires_at=timezone.now())
         expired = self.client.get(url).json()
+
         def key(data):
             return data["total"], [row["channel_id"] for row in data["creators"]]
+
         self.assertEqual(key(before), key(after))
         self.assertEqual(key(after), key(expired))
-        self.assertEqual(next(row for row in after["creators"] if row["channel_id"] == str(self.channel.pk))["target_share"], 40)
+        self.assertEqual(
+            next(row for row in after["creators"] if row["channel_id"] == str(self.channel.pk))[
+                "target_share"
+            ],
+            40,
+        )
         for route in ["creators/", "creator-channels/", f"creators/{self.channel.pk}/"]:
             response = self.client.get("/api/business/" + route).json()
             row = response.get("creator", response.get("creators", [{}])[0])
@@ -225,11 +328,21 @@ class BillingTests(TestCase):
             self.assertFalse(row.get("reports"))
 
     def test_same_price_row_ranges_representative_zero_missing_and_invalid(self):
-        CollaborationPrice.objects.create(profile=self.channel.collaboration, ppl_type="SHORTS", amount=50000)
-        DiscoveryMetric.objects.create(channel=self.channel, content_type="SHORTS", view_sum=1000,
-            sample_count=1, generation=0, collected_at=timezone.now())
+        CollaborationPrice.objects.create(
+            profile=self.channel.collaboration, ppl_type="SHORTS", amount=50000
+        )
+        DiscoveryMetric.objects.create(
+            channel=self.channel,
+            content_type="SHORTS",
+            view_sum=1000,
+            sample_count=1,
+            generation=0,
+            collected_at=timezone.now(),
+        )
+
         def query(raw):
             return list(representative_prices(self.user, QueryDict(raw))[0])
+
         self.assertEqual(query("fee_max=60000&cpv_max=20"), [])
         self.assertEqual(query("ordering=cpv_asc")[0].ppl_type, "PLANNED")
         self.assertEqual(query("ordering=cpv_desc")[0].ppl_type, "SHORTS")
@@ -240,7 +353,13 @@ class BillingTests(TestCase):
         self.assertEqual(zero._target_share, 0)
         self.assertIsNone(zero._target_cpv)
         self.assertEqual(len(query("subscriber_min=10000&subscriber_max=10000")), 1)
-        for raw in ["cpv_min=20&cpv_max=10", "cpv_min=NaN", "target_cpv_max=100", "age=invalid", "fee_min=-1"]:
+        for raw in [
+            "cpv_min=20&cpv_max=10",
+            "cpv_min=NaN",
+            "target_cpv_max=100",
+            "age=invalid",
+            "fee_min=-1",
+        ]:
             with self.assertRaises(ValidationError):
                 query(raw)
         self.channel.discovery_metrics.update(audience_available=False)
@@ -259,6 +378,7 @@ class BillingConcurrencyTests(TransactionTestCase):
                 return fn()
             finally:
                 close_old_connections()
+
         with ThreadPoolExecutor(max_workers=2) as pool:
             return list(pool.map(lambda _: work(), range(2)))
 
@@ -268,9 +388,11 @@ class BillingConcurrencyTests(TransactionTestCase):
         order = create_order(self.business, {"quantity": 10, "client_key": str(uuid.uuid4())})
         self.parallel(lambda: apply_payment(order.pk, payment(order)))
         quotes = [quote(self, mode="all"), quote(self, mode="all")]
+
         def unlock():
             q = quotes.pop()
             return confirm_quote(self.business, self.user, q.pk)
+
         results = self.parallel(unlock)
         self.assertEqual(sum(r["charged_credits"] for r in results), 1)
         self.wallet.refresh_from_db()
@@ -313,24 +435,30 @@ class BillingConcurrencyTests(TransactionTestCase):
             self.skipTest("실제 행 잠금은 PostgreSQL에서 검증한다.")
         order = fund(self, 1)
         q = quote(self)
+
         def spend():
             try:
                 confirm_quote(self.business, self.user, q.pk)
                 return "spend"
             except BillingError:
                 return "blocked"
+
         def refund():
             try:
-                reserve_refund(self.business, order.pk, {"quantity": 1, "client_key": str(uuid.uuid4())})
+                reserve_refund(
+                    self.business, order.pk, {"quantity": 1, "client_key": str(uuid.uuid4())}
+                )
                 return "refund"
             except BillingError:
                 return "blocked"
+
         def run(fn):
             close_old_connections()
             try:
                 return fn()
             finally:
                 close_old_connections()
+
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(run, [spend, refund]))
         self.assertEqual(results.count("blocked"), 1)

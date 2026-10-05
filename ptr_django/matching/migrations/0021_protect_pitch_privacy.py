@@ -33,16 +33,22 @@ def remove_pitch_guard(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('matching', '0020_preserve_legacy_slot_contract'),
+        ("matching", "0020_preserve_legacy_slot_contract"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.RunPython(install_pitch_guard, remove_pitch_guard),
         migrations.AddConstraint(
-            model_name='campaign',
-            constraint=models.CheckConstraint(condition=models.Q(models.Q(('origin', 'PITCH'), _negated=True), models.Q(('mode', 'DIRECT'), ('published_at__isnull', True)), _connector='OR'), name='matching_pitch_stays_private'),
+            model_name="campaign",
+            constraint=models.CheckConstraint(
+                condition=models.Q(
+                    models.Q(("origin", "PITCH"), _negated=True),
+                    models.Q(("mode", "DIRECT"), ("published_at__isnull", True)),
+                    _connector="OR",
+                ),
+                name="matching_pitch_stays_private",
+            ),
         ),
     ]

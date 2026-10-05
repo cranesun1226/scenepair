@@ -12,13 +12,19 @@ function environment(t) {
   return doc;
 }
 
-test("background refresh pauses while hidden and resumes immediately when visible", async t => {
+test("background refresh pauses while hidden and resumes immediately when visible", async (t) => {
   const doc = environment(t);
   let calls = 0;
-  const stop = startWorkspaceRefresh(async () => { calls++; });
-  t.after(() => { stop(); delete globalThis.document; delete globalThis.window; });
+  const stop = startWorkspaceRefresh(async () => {
+    calls++;
+  });
+  t.after(() => {
+    stop();
+    delete globalThis.document;
+    delete globalThis.window;
+  });
   t.mock.timers.tick(30000);
-  await new Promise(resolve => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(calls, 1);
   doc.visibilityState = "hidden";
   doc.dispatchEvent(new Event("visibilitychange"));
@@ -29,36 +35,49 @@ test("background refresh pauses while hidden and resumes immediately when visibl
   assert.equal(calls, 2);
 });
 
-test("slow refreshes never overlap and cleanup aborts the in-flight request", async t => {
+test("slow refreshes never overlap and cleanup aborts the in-flight request", async (t) => {
   const doc = environment(t);
   let calls = 0;
   let signal;
   let complete;
-  const stop = startWorkspaceRefresh(current => {
-    calls++; signal = current;
-    return new Promise(resolve => { complete = resolve; });
+  const stop = startWorkspaceRefresh((current) => {
+    calls++;
+    signal = current;
+    return new Promise((resolve) => {
+      complete = resolve;
+    });
   });
   t.mock.timers.tick(30000);
   t.mock.timers.tick(60000);
   doc.dispatchEvent(new Event("visibilitychange"));
   assert.equal(calls, 1);
   stop();
-  t.after(() => { delete globalThis.document; delete globalThis.window; });
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.window;
+  });
   assert.equal(signal.aborted, true);
   complete();
-  await new Promise(resolve => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
   doc.dispatchEvent(new Event("visibilitychange"));
   t.mock.timers.tick(30000);
   assert.equal(calls, 1);
 });
 
-test("failed refreshes retry without dropping existing content or leaking rejection", async t => {
+test("failed refreshes retry without dropping existing content or leaking rejection", async (t) => {
   environment(t);
   let calls = 0;
-  const stop = startWorkspaceRefresh(async () => { calls++; throw new Error("offline"); });
-  t.after(() => { stop(); delete globalThis.document; delete globalThis.window; });
+  const stop = startWorkspaceRefresh(async () => {
+    calls++;
+    throw new Error("offline");
+  });
+  t.after(() => {
+    stop();
+    delete globalThis.document;
+    delete globalThis.window;
+  });
   t.mock.timers.tick(30000);
-  await new Promise(resolve => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
   t.mock.timers.tick(30000);
   assert.equal(calls, 2);
 });

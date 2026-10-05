@@ -1,28 +1,104 @@
 /* 역제안은 모달·문의 화면 모두 실제 폼 너비에 맞춘다. */
-.creator-proposal { container: creator-proposal / inline-size; min-width: 0; }
-.creator-proposal .matching-form { gap: 20px; }
-.proposal-sender { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; color: var(--muted); font-size: var(--text-sm); }
-.proposal-sender strong { color: var(--ink); overflow-wrap: anywhere; }
-.creator-proposal .form-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px 16px; padding: 20px 0 0; }
+.creator-proposal {
+  container: creator-proposal / inline-size;
+  min-width: 0;
+}
+.creator-proposal .matching-form {
+  gap: 20px;
+}
+.proposal-sender {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.proposal-sender strong {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.creator-proposal .form-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px 16px;
+  padding: 20px 0 0;
+}
 .creator-proposal .matching-form label:not(.consent):not(.file-field),
-.creator-proposal .matching-form .select-field { gap: 8px; line-height: 1.5; }
-.creator-proposal .matching-form .select-label { margin: 0; font-size: inherit; line-height: inherit; }
-.creator-proposal .matching-form input:not([type="checkbox"]) { min-height: 44px; height: 44px; padding-block: 10px; line-height: 1.25; }
-.creator-proposal .exact-fee small { margin-top: -4px; }
-.creator-proposal .proposal-full-width { grid-column: 1 / -1; }
-.creator-proposal .proposal-actions { display: flex; flex-direction: column; gap: 4px; }
-.creator-proposal .proposal-actions .consent { margin: 0; min-height: 44px; align-items: center; }
-.creator-proposal .proposal-actions .consent input { margin: 0; }
-.creator-proposal .proposal-consent-notice { min-height: 1.7em; margin: 0; font-size: 12px; line-height: 1.7; }
-.creator-proposal .proposal-actions > .button { width: 100%; margin-top: 8px; }
-.creator-proposal .button.primary[aria-disabled="true"] { background: var(--neutral-soft); color: var(--muted); cursor: not-allowed; }
-.proposal-actions .unlinked-company-notice { padding: 12px; background: var(--neutral-soft); border-radius: var(--radius-md); font-size: var(--text-sm); line-height: 1.6; }
-.proposal-actions .unlinked-company-notice p { margin: 0; }
-.proposal-actions .unlinked-company-notice p + p { margin-top: 4px; }
+.creator-proposal .matching-form .select-field {
+  gap: 8px;
+  line-height: 1.5;
+}
+.creator-proposal .matching-form .select-label {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.creator-proposal .matching-form input:not([type="checkbox"]) {
+  min-height: 44px;
+  height: 44px;
+  padding-block: 10px;
+  line-height: 1.25;
+}
+.creator-proposal .exact-fee small {
+  margin-top: -4px;
+}
+.creator-proposal .proposal-full-width {
+  grid-column: 1 / -1;
+}
+.creator-proposal .proposal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.creator-proposal .proposal-actions .consent {
+  margin: 0;
+  min-height: 44px;
+  align-items: center;
+}
+.creator-proposal .proposal-actions .consent input {
+  margin: 0;
+}
+.creator-proposal .proposal-consent-notice {
+  min-height: 1.7em;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.creator-proposal .proposal-actions > .button {
+  width: 100%;
+  margin-top: 8px;
+}
+.creator-proposal .button.primary[aria-disabled="true"] {
+  background: var(--neutral-soft);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.proposal-actions .unlinked-company-notice {
+  padding: 12px;
+  background: var(--neutral-soft);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.proposal-actions .unlinked-company-notice p {
+  margin: 0;
+}
+.proposal-actions .unlinked-company-notice p + p {
+  margin-top: 4px;
+}
 @container creator-proposal (min-width: 600px) {
-  .creator-proposal .form-section { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .creator-proposal .proposal-actions > .button { width: 168px; align-self: flex-end; }
+  .creator-proposal .form-section {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .creator-proposal .proposal-actions > .button {
+    width: 168px;
+    align-self: flex-end;
+  }
 }
 @media (forced-colors: active) {
-  .creator-proposal .button.primary[aria-disabled="true"] { color: GrayText; background: Canvas; }
+  .creator-proposal .button.primary[aria-disabled="true"] {
+    color: GrayText;
+    background: Canvas;
+  }
 }

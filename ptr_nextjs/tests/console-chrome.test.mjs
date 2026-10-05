@@ -8,10 +8,12 @@ const globalsCss = readFileSync(new URL("../src/app/globals.css", import.meta.ur
 const chatCss = readFileSync(new URL("../src/app/chat.css", import.meta.url), "utf8");
 const consoleCss = readFileSync(new URL("../src/app/console.css", import.meta.url), "utf8");
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const read = file => readFileSync(join(root, file), "utf8");
+const read = (file) => readFileSync(join(root, file), "utf8");
 
 function ruleBlock(css, selector) {
-  const match = css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*{([^}]*)}`));
+  const match = css.match(
+    new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*{([^}]*)}`),
+  );
   assert.ok(match, `${selector} 규칙이 없다`);
   return match[1];
 }
@@ -25,7 +27,10 @@ function pixels(block, property) {
 test("탐색 스크롤 여백이 모바일 최소 내비를 피한다", () => {
   const margin = pixels(ruleBlock(globalsCss, ".creator-market"), "scroll-margin-top");
   const mininav = pixels(ruleBlock(consoleCss, ".console-mininav"), "min-height");
-  assert.ok(margin >= mininav + 8, `scroll-margin-top(${margin}px)이 최소 내비(${mininav}px)를 덮는다`);
+  assert.ok(
+    margin >= mininav + 8,
+    `scroll-margin-top(${margin}px)이 최소 내비(${mininav}px)를 덮는다`,
+  );
 });
 
 test("프로그램 포커스 전용 요소에는 링을 그리지 않는다", () => {
@@ -52,63 +57,78 @@ test("콘솔 셸은 상단바 없이 패널+메인 2영역으로 둔다", () => 
   assert.doesNotMatch(consoleCss, /bell-panel/);
   assert.doesNotMatch(globalsCss, /\.bell-/);
   assert.doesNotMatch(globalsCss, /notification-open/);
-  assert.match(shell, /panel\?: ReactNode/);
-  assert.match(chatCss, /\.chat-search input \{/);
-  assert.match(globalsCss, /\.collaboration-workspace \{[^}]*display: flex;/);
-  assert.match(chatCss, /\.workspace-fold-toggle \{/);
-  assert.match(chatCss, /\.fold-chevron \{/);
-  assert.match(chatCss, /\.chat-pin \{/);
+  assert.match(shell, /panel\?:\s+ReactNode/);
+  assert.match(chatCss, /\.chat-search\s+input\s+\{/);
+  assert.match(globalsCss, /\.collaboration-workspace\s+\{[^}]*display:\s+flex;/);
+  assert.match(chatCss, /\.workspace-fold-toggle\s+\{/);
+  assert.match(chatCss, /\.fold-chevron\s+\{/);
+  assert.match(chatCss, /\.chat-pin\s+\{/);
   const workspace = read("src/components/collaboration-workspace.tsx");
-  assert.match(workspace, /export function ChatPanelList/);
-  assert.match(workspace, /export function ChatMain/);
-  assert.match(read("src/components/use-url-tab.ts"), /export function useThreadId/);
-  assert.match(workspace, /chat-panel ph-no-capture/);
-  assert.match(workspace, /chat-main ph-no-capture/);
+  assert.match(workspace, /export\s+function\s+ChatPanelList/);
+  assert.match(workspace, /export\s+function\s+ChatMain/);
+  assert.match(read("src/components/use-url-tab.ts"), /export\s+function\s+useThreadId/);
+  assert.match(workspace, /chat-panel\s+ph-no-capture/);
+  assert.match(workspace, /chat-main\s+ph-no-capture/);
   assert.ok(workspace.includes("고정됨"), "고정 섹션이 없다");
-  assert.ok(read("src/components/use-chat-workspace.ts").includes("@/lib/chat-pins"), "핀 저장 헬퍼 연결이 없다");
+  assert.ok(
+    read("src/components/use-chat-workspace.ts").includes("@/lib/chat-pins"),
+    "핀 저장 헬퍼 연결이 없다",
+  );
   for (const file of ["src/components/business-app.tsx", "src/components/creator-app.tsx"]) {
     const source = read(file);
     assert.ok(source.includes("ChatPanelList"), `${file}이 패널을 내리지 않는다`);
-    assert.ok(source.includes("<ChatMain "), `${file}이 채팅 메인을 그리지 않는다`);
+    assert.ok(/<ChatMain\s/.test(source), `${file}이 채팅 메인을 그리지 않는다`);
     assert.doesNotMatch(source, /CollaborationWorkspace/);
   }
 });
 
 test("협업 현황 복귀와 간결한 도구 막대를 제공한다", () => {
   const workspace = read("src/components/collaboration-workspace.tsx");
-  assert.match(workspace, /function showOverview\(\)/);
-  assert.match(workspace, /url\.searchParams\.delete\("thread"\); url\.searchParams\.delete\("chatView"\)/);
+  assert.match(workspace, /function\s+showOverview\(\)/);
+  assert.match(
+    workspace,
+    /url\.searchParams\.delete\("thread"\);\s+url\.searchParams\.delete\("chatView"\)/,
+  );
   assert.match(workspace, /className="chat-overview-toolbar"/);
   assert.doesNotMatch(workspace, /chat-overview-views/);
   assert.doesNotMatch(workspace, /chat-overview-heading/);
-  assert.match(chatCss, /\.chat-overview-toolbar \{/);
-  assert.match(chatCss, /\.chat-overview-tools \{[^}]*align-items: center;/);
-  assert.match(chatCss, /\.chat-overview-return \{/);
+  assert.match(chatCss, /\.chat-overview-toolbar\s+\{/);
+  assert.match(chatCss, /\.chat-overview-tools\s+\{[^}]*align-items:\s+center;/);
+  assert.match(chatCss, /\.chat-overview-return\s+\{/);
 });
 
 test("패널 상태와 무관하게 셸 레이아웃이 깨지지 않는다", () => {
   const shell = read("src/components/app-shell.tsx");
-  assert.match(shell, /console-nav\$\{panel \? "" : " console-nav--fill"\}/);
-  assert.match(consoleCss, /\.console-nav--fill \{\s+flex: 1;\s+\}/);
+  assert.match(shell, /console-nav\$\{panel\s+\?\s+""\s+:\s+"\s+console-nav--fill"\}/);
+  assert.match(consoleCss, /\.console-nav--fill\s+\{\s+flex:\s+1;\s+\}/);
   assert.doesNotMatch(shell, /requestAnimationFrame\(/);
   assert.ok(shell.includes("searchFocusPending"), "채팅 검색 포커스 대기가 없다");
   assert.doesNotMatch(shell, /mininav-title">\{meta\.label\}<small>/);
-  assert.doesNotMatch(consoleCss, /\.console-mininav-title small \{/);
+  assert.doesNotMatch(consoleCss, /\.console-mininav-title\s+small\s+\{/);
   const workspace = read("src/components/collaboration-workspace.tsx");
-  assert.match(workspace, /<h3 className="workspace-section-title">\{title\}<\/h3>/);
-  assert.match(workspace, /addEventListener\("keydown", onEscapeCapture, true\)/);
-  assert.match(workspace, /queryRef\.current = "";\s+setQuery\(""\)/);
+  assert.match(workspace, /<h3\s+className="workspace-section-title">\{title\}<\/h3>/);
+  assert.match(workspace, /addEventListener\("keydown",\s+onEscapeCapture,\s+true\)/);
+  assert.match(workspace, /queryRef\.current\s+=\s+"";\s+setQuery\(""\)/);
 });
 
 test("채팅 메인 오류와 목록 복귀 버튼이 배치 구간에 맞는다", () => {
   const workspace = read("src/components/collaboration-workspace.tsx");
-  assert.match(workspace, /className="workspace-main"[\s\S]*?>\{error \? <div role="alert" className="notice">/);
-  assert.match(globalsCss, /@media \(min-width: 901px\) \{[\s\S]*?\.market-layout \.market-back \{ display: none; \}/);
+  assert.match(
+    workspace,
+    /className="workspace-main"[\s\S]*?>\s*\{error\s+\?\s*\(?\s*<div\s+role="alert"\s+className="notice">/,
+  );
+  assert.match(
+    globalsCss,
+    /@media\s+\(min-width:\s+901px\)\s+\{[\s\S]*?\.market-layout\s+\.market-back\s+\{\s+display:\s+none;\s+\}/,
+  );
 });
 
 test("사이드바 팝오버가 메인 콘텐츠 위로 올라온다", () => {
-  assert.match(consoleCss, /@media \(min-width: 921px\) \{[\s\S]*?\.console-sidebar \{[\s\S]*?z-index: 30;/);
-  assert.match(consoleCss, /\.console-menu \{[\s\S]*?z-index: 60;/);
+  assert.match(
+    consoleCss,
+    /@media\s+\(min-width:\s+921px\)\s+\{[\s\S]*?\.console-sidebar\s+\{[\s\S]*?z-index:\s+30;/,
+  );
+  assert.match(consoleCss, /\.console-menu\s+\{[\s\S]*?z-index:\s+60;/);
 });
 
 test("탐색 목록과 내 의뢰 화면이 공용 스크롤 여백을 공유한다", () => {
@@ -116,5 +136,5 @@ test("탐색 목록과 내 의뢰 화면이 공용 스크롤 여백을 공유한
     const source = readFileSync(new URL(`../src/components/${file}`, import.meta.url), "utf8");
     assert.ok(source.includes("creator-market"), `${file}이 공용 섹션 클래스를 쓰지 않는다`);
   }
-  assert.match(globalsCss, /\.creator-market \{[^}]*scroll-margin-top: 76px/);
+  assert.match(globalsCss, /\.creator-market\s+\{[^}]*scroll-margin-top:\s+76px/);
 });

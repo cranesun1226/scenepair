@@ -7,43 +7,66 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('billing', '0003_paymentorder_manual_refunded_amount_and_more'),
-        ('compliance', '0002_advertisingrecord_financialidentity'),
+        ("billing", "0003_paymentorder_manual_refunded_amount_and_more"),
+        ("compliance", "0002_advertisingrecord_financialidentity"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='LegalDocumentRevision',
+            name="LegalDocumentRevision",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('document', models.CharField(max_length=32)),
-                ('version', models.CharField(max_length=32)),
-                ('content_hash', models.CharField(max_length=64)),
-                ('content', models.JSONField()),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("document", models.CharField(max_length=32)),
+                ("version", models.CharField(max_length=32)),
+                ("content_hash", models.CharField(max_length=64)),
+                ("content", models.JSONField()),
             ],
             options={
-                'verbose_name': '공개 법률 문서 버전',
-                'verbose_name_plural': '공개 법률 문서 버전',
-                'default_permissions': ('view',),
-                'constraints': [models.UniqueConstraint(fields=('document', 'version'), name='legal_revision_version')],
+                "verbose_name": "공개 법률 문서 버전",
+                "verbose_name_plural": "공개 법률 문서 버전",
+                "default_permissions": ("view",),
+                "constraints": [
+                    models.UniqueConstraint(
+                        fields=("document", "version"), name="legal_revision_version"
+                    )
+                ],
             },
         ),
         migrations.CreateModel(
-            name='SettlementRecord',
+            name="SettlementRecord",
             fields=[
-                ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ('provider_reference', models.CharField(max_length=120, unique=True, verbose_name='PG 정산 증빙 참조')),
-                ('fee', models.PositiveIntegerField(verbose_name='PG 수수료')),
-                ('net_amount', models.IntegerField(verbose_name='PG 정산 금액')),
-                ('bank_amount', models.IntegerField(verbose_name='실제 입금 금액')),
-                ('settled_at', models.DateTimeField(verbose_name='정산일')),
-                ('order', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='settlements', to='billing.paymentorder')),
+                (
+                    "id",
+                    models.UUIDField(
+                        default=uuid.uuid4, editable=False, primary_key=True, serialize=False
+                    ),
+                ),
+                (
+                    "provider_reference",
+                    models.CharField(max_length=120, unique=True, verbose_name="PG 정산 증빙 참조"),
+                ),
+                ("fee", models.PositiveIntegerField(verbose_name="PG 수수료")),
+                ("net_amount", models.IntegerField(verbose_name="PG 정산 금액")),
+                ("bank_amount", models.IntegerField(verbose_name="실제 입금 금액")),
+                ("settled_at", models.DateTimeField(verbose_name="정산일")),
+                (
+                    "order",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="settlements",
+                        to="billing.paymentorder",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'PG·실입금 대사 자료',
-                'verbose_name_plural': 'PG·실입금 대사 자료',
+                "verbose_name": "PG·실입금 대사 자료",
+                "verbose_name_plural": "PG·실입금 대사 자료",
             },
         ),
     ]
