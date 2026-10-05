@@ -41,6 +41,12 @@ class Store:
         """)
         os.chmod(self.directory / "jobs.sqlite3", 0o600)
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.connection.close()
+
     @contextmanager
     def locked(self):
         with (self.directory / "run.lock").open("a") as lock:

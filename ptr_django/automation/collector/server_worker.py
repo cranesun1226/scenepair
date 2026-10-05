@@ -76,6 +76,16 @@ class Remote:
         raise RemoteFailure()
 
 
+def _api_failure_outcome(error):
+    """동일한 재개 가능 오류를 조사·보완 작업에서 같은 종료 상태로 보고한다."""
+    partial = error.reason in {
+        "budget_exhausted", "quotaExceeded", "dailyLimitExceeded",
+        "network_error", "temporary_api_error",
+    }
+    reason = "network_error" if error.reason == "temporary_api_error" else error.reason
+    return ("PARTIAL" if partial else "FAILED"), reason
+
+
 class Budget:
     def __init__(self, heartbeat, max_api=200, max_search=80, max_videos=1000, seconds=1800):
         self.heartbeat = heartbeat
@@ -281,18 +291,7 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
     except APIError as exc:
         if candidates:
             emit(export_bundle(store, run, candidates, proposed, logos))
-        return (
-            "PARTIAL"
-            if exc.reason
-            in {
-                "budget_exhausted",
-                "quotaExceeded",
-                "dailyLimitExceeded",
-                "network_error",
-                "temporary_api_error",
-            }
-            else "FAILED"
-        ), ("network_error" if exc.reason == "temporary_api_error" else exc.reason)
+        return _api_failure_outcome(exc)
 
 
 def capabilities():
@@ -320,10 +319,14 @@ def process(remote, job, directory, settings, client_factory=build_client):
             },
         )
         return
-    store = Store(Path(directory) / job["id"])
+    with Store(Path(directory) / job["id"]) as store:
+        _process_store(remote, job, store, settings, client_factory)
+
+
+def _process_store(remote, job, store, settings, client_factory):
+    """호출자가 소유한 저장소에서 잠금·전송·종료 처리를 수행한다."""
     credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
     checkpoint = job.get("checkpoint", {})
-    stats = {}
 
     def heartbeat(progress):
         response = remote.post(
@@ -447,9 +450,11 @@ def process(remote, job, directory, settings, client_factory=build_client):
                     emit,
                     os.getenv("YOUTUBE_EXTRACTION_APPROVED", "false").lower() == "true",
                 )
-            stats = budget.stats
         except Stopped:
             status, reason = "STOPPED", "operator_stopped"
+        except APIError as exc:
+            status, reason = _api_failure_outcome(exc)
+        stats = budget.stats
         remote.post(
             "finish",
             {**credentials, "status": status, "reason": reason, "stats": stats},

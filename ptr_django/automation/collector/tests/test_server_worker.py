@@ -371,3 +371,65 @@ def test_old_checkpoint_cannot_flush_outbox_even_if_job_options_are_new(tmp_path
     assert remote.calls[0][1]["reason"] == "policy_changed"
     retained = Store(tmp_path / job_id)
     assert retained.connection.execute("SELECT content FROM outbox WHERE id='legacy'").fetchone()[0] == b"\x01"
+
+
+@pytest.mark.parametrize(
+    "reason,status,reported",
+    [
+        ("budget_exhausted", "PARTIAL", "budget_exhausted"),
+        ("network_error", "PARTIAL", "network_error"),
+        ("temporary_api_error", "PARTIAL", "network_error"),
+        ("forbidden", "FAILED", "forbidden"),
+    ],
+)
+def test_enrichment_reports_known_api_failure(tmp_path, monkeypatch, reason, status, reported):
+    import uuid
+
+    from automation.collector import server_worker
+
+    remote = Remote()
+    job = {
+        "id": str(uuid.uuid4()), "lease_token": str(uuid.uuid4()),
+        "kind": "enrich", "options": {},
+        "enrichment": {"suggestions": [{"candidate": {}, "suggestion": {}, "website": ""}]},
+    }
+    monkeypatch.setattr(server_worker, "CompanyResearch", lambda *args, **kwargs: SimpleNamespace(
+        investigate=Mock(side_effect=APIError(reason)),
+    ))
+    process(remote, job, tmp_path, SimpleNamespace(youtube_api_key="synthetic"))
+    finish = [payload for op, payload in remote.calls if op == "finish"]
+    assert len(finish) == 1
+    assert (finish[0]["status"], finish[0]["reason"]) == (status, reported)
+    assert finish[0]["stats"]["api_calls"] == 0
+
+
+@pytest.mark.parametrize("fail_batch", [False, True])
+def test_worker_closes_store_after_success_or_transport_failure(tmp_path, monkeypatch, fail_batch):
+    import sqlite3
+    import uuid
+
+    from automation.collector import server_worker
+
+    opened = []
+
+    def open_store(directory):
+        store = Store(directory)
+        opened.append(store)
+        return store
+
+    monkeypatch.setattr(server_worker, "Store", open_store)
+    monkeypatch.setenv("YOUTUBE_EXTRACTION_APPROVED", "true")
+    remote = Remote()
+    remote.fail_batch = fail_batch
+    job = {
+        "id": str(uuid.uuid4()), "lease_token": str(uuid.uuid4()), "kind": "research",
+        "options": {"days": 30, "terms": ["식품"], "policy_version": 2},
+    }
+    if fail_batch:
+        with pytest.raises(RemoteFailure):
+            process(remote, job, tmp_path, SimpleNamespace(youtube_api_key="synthetic"), lambda _: API())
+    else:
+        process(remote, job, tmp_path, SimpleNamespace(youtube_api_key="synthetic"), lambda _: API())
+    assert len(opened) == 1
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        opened[0].connection.execute("SELECT 1")
