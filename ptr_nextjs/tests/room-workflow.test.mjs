@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { briefById, isNearBottom, latestSubmission, parseTimecode, prepareMessage, reviewTarget, submissionAction } from "../src/lib/room-workflow.ts";
+import { briefById, isNearBottom, latestSubmission, mergeRoomMessages, parseTimecode, prepareMessage, reviewTarget, submissionAction } from "../src/lib/room-workflow.ts";
 
 test("과거 가이드 카드와 구 버전 API의 현재 가이드는 정확한 버전을 연다", () => {
   const current = { id: 2, version: 2 };
@@ -37,4 +37,21 @@ test("검수 타임코드는 올바른 분·초와 서버 범위만 허용한다
   assert.equal(parseTimecode("1:02:03"), 3723);
   assert.equal(parseTimecode("83"), 83);
   for (const invalid of ["", "1:99", "-2", "NaN", "999999", "1::2", "2.5"]) assert.equal(parseTimecode(invalid), null);
+});
+
+
+test("새 메시지·응답 재시도·과거 페이지가 겹쳐도 한 번 표시하고 최신 응답을 쓴다", () => {
+  const first = { id: 1, text: "첫 메시지" };
+  const old = { id: 3, text: "이전 응답" };
+  const updated = { id: 3, text: "최신 응답" };
+  const page = [old, first];
+  const incoming = [{ id: 2, text: "중간 메시지" }, updated];
+  const merged = mergeRoomMessages(page, incoming, [updated]);
+  assert.deepEqual(merged.map(message => message.id), [1, 2, 3]);
+  assert.equal(merged[2], updated);
+  assert.deepEqual(page, [old, first]);
+  assert.deepEqual(incoming, [{ id: 2, text: "중간 메시지" }, updated]);
+  assert.equal(mergeRoomMessages([old], [updated])[0], updated);
+  assert.equal(mergeRoomMessages([updated], [old])[0], old);
+  assert.deepEqual(mergeRoomMessages(), []);
 });

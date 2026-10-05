@@ -1,4 +1,4 @@
-import type { Room, Submission } from "./matching-api";
+import type { Room, RoomMessage, Submission } from "./matching-api";
 
 /** 구 버전 서버가 과거 목록을 주지 않아도 현재 가이드 카드는 열 수 있다. */
 export function briefById(room: Pick<Room, "brief" | "briefs">, id: unknown) {
@@ -38,4 +38,9 @@ export type PendingMessage = { client_key: string; text: string; file_ids: strin
 export function prepareMessage(previous: PendingMessage | null, text: string, fileIds: string[], createKey: () => string): PendingMessage {
   if (previous) return previous;
   return { client_key: createKey(), text: text.trim(), file_ids: [...fileIds] };
+}
+
+/** 뒤에 받은 동일 ID 메시지를 우선하며 대화 순서와 기존 입력 배열을 보존한다. */
+export function mergeRoomMessages(...pages: RoomMessage[][]): RoomMessage[] {
+  return Array.from(new Map(pages.flat().map(message => [message.id, message])).values()).sort((a, b) => a.id - b.id);
 }

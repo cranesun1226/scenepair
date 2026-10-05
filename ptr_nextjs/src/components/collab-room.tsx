@@ -1,12 +1,13 @@
 "use client";
 
+import { BriefForm, SubmitForm, LiveForm, VerifyForm, SettleForm, LIVE_CHECKS } from "./collab-room-forms";
 import { ChatRoomLoading } from "./console-loading";
 import { createResizeObserver } from "./resize-observer";
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { ApiError, number, timestamp } from "@/lib/creator-api";
 import { matchingApi, type Offer, type ReviewComment, type Room, type RoomFile, type RoomMessage, type Submission } from "@/lib/matching-api";
-import { briefById, isNearBottom, parseTimecode, prepareMessage, reviewTarget, type PendingMessage } from "@/lib/room-workflow";
+import { briefById, isNearBottom, mergeRoomMessages, parseTimecode, prepareMessage, reviewTarget, type PendingMessage } from "@/lib/room-workflow";
 import { ReportButton } from "./safety-report";
 import { DisclosureSummary, Badge, EmptyState } from "./ui";
 import { ChatDetailPanel } from "./chat-detail-panel";
@@ -33,10 +34,7 @@ const SIDE_LABELS: Record<string, string> = { operator: "포투런", business: "
 const SUBMISSION_LABELS: Record<string, string> = { PLAN: "기획안", DRAFT: "초안" };
 const COMMENT_KINDS = [{ value: "REQUIRED", label: "필수 수정" }, { value: "SUGGESTION", label: "권고" }, { value: "QUESTION", label: "질문" }];
 const COMMENT_KIND_LABELS: Record<string, string> = { REQUIRED: "필수 수정", SUGGESTION: "권고", QUESTION: "질문" };
-const LIVE_CHECKS = [
-  { key: "paid_promotion", label: "유료 프로모션 표시" }, { key: "description_tag", label: "더보기란 광고 표기" },
-  { key: "pinned_comment", label: "고정댓글·링크" }, { key: "link_works", label: "링크 정상 동작" },
-];
+
 function secondsLabel(seconds: number | null) {
   return seconds == null ? "" : Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
 }
@@ -130,7 +128,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
       const fresh = data.room.messages.filter(message => !previous?.messages.some(old => old.id === message.id));
       summaryChanged ||= !!fresh.length || !!previous && previous.unread !== data.room.unread;
       contextChanged ||= !!previous && (fresh.some(message => message.kind !== "TEXT") || previous.progress !== data.room.progress || previous.open !== data.room.open || JSON.stringify(previous.actions) !== JSON.stringify(data.room.actions));
-      const messages = previous ? Array.from(new Map([...previous.messages, ...data.room.messages].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id) : data.room.messages;
+      const messages = previous ? mergeRoomMessages(previous.messages, data.room.messages) : data.room.messages;
       const next = { ...previous, ...data.room, messages, has_more: previous?.has_more ?? data.room.has_more };
       roomRef.current = next; setRoom(next); setError("");
       const fetched = data.room.messages.at(-1)?.id || 0;
@@ -141,7 +139,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
       const data = await matchingApi<{ room: Room }>(`${endpoint}?after=${roomRef.current?.messages.at(-1)?.id || 0}`, undefined, undefined, signal);
       if (signal.aborted || version !== mutationVersion.current || !activeRef.current) return;
       const previous = roomRef.current!;
-      const messages = [...new Map([...previous.messages, ...data.room.messages].map(message => [message.id, message])).values()].sort((a, b) => a.id - b.id);
+      const messages = mergeRoomMessages(previous.messages, data.room.messages);
       const next = { ...previous, ...data.room, messages, has_more: previous.has_more };
       roomRef.current = next; setRoom(next);
       await changedRef.current?.();
@@ -275,7 +273,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
     try {
       const result = await matchingApi<{ room: Room }>(endpoint + "progress/", csrf, { action, ...data });
       const previous = roomRef.current;
-      const messages = Array.from(new Map([...(previous?.messages || []), ...result.room.messages].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id);
+      const messages = mergeRoomMessages(previous?.messages || [], result.room.messages);
       const next = { ...result.room, messages, has_more: previous?.has_more ?? result.room.has_more };
       roomRef.current = next; setRoom(next);
       // 반영 체크는 검수 화면에서 계속 작업할 수 있다.
@@ -295,7 +293,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
       const result = await matchingApi<{ message: RoomMessage }>(endpoint + "messages/", csrf, message);
       const previous = roomRef.current;
       if (previous) {
-        const messages = Array.from(new Map([...previous.messages, result.message].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id);
+        const messages = mergeRoomMessages(previous.messages, [result.message]);
         const next = { ...previous, messages, last_id: Math.max(previous.last_id, result.message.id) };
         nearBottomRef.current = true; roomRef.current = next; setRoom(next);
       }
@@ -334,7 +332,7 @@ export function CollabRoom({ offer, side, csrf, onChanged, actionRef, header, in
       if (controller.signal.aborted || !activeRef.current || !roomRef.current) return;
       olderAnchor.current = { height: node.scrollHeight, top: node.scrollTop };
       const previous = roomRef.current!;
-      const messages = Array.from(new Map([...data.room.messages, ...previous.messages].map(item => [item.id, item])).values()).sort((a, b) => a.id - b.id);
+      const messages = mergeRoomMessages(data.room.messages, previous.messages);
       const next = { ...previous, messages, has_more: data.room.has_more };
       roomRef.current = next; setRoom(next);
     } catch (e) { if (!controller.signal.aborted) setError((e as Error).message); }
@@ -531,66 +529,4 @@ function CommentRow({ comment, canResolve, busy, onAct }: { comment: ReviewComme
     <span className="comment-text">{comment.text}</span>
     {canResolve ? <label className="comment-resolve" data-form-autosave><input type="checkbox" checked={comment.resolved} disabled={busy} onChange={e => onAct("resolve_comment", { comment_id: comment.id, resolved: e.target.checked })} /> 반영했어요</label> : comment.resolved ? <span className="comment-done">반영 표시됨</span> : null}
   </li>;
-}
-
-function BriefForm({ busy, onSubmit }: { busy: boolean; onSubmit: (data: Record<string, unknown>) => void }) {
-  const [keyPoints, setKeyPoints] = useState("");
-  const [required, setRequired] = useState("");
-  const [forbidden, setForbidden] = useState("");
-  const [notes, setNotes] = useState("");
-  return <form className="room-form" onSubmit={e => { e.preventDefault(); onSubmit({ key_points: keyPoints, required, forbidden, notes }); }}>
-    <h4>제작 가이드 전달</h4>
-    <label className="full-width">소구 포인트·필수 메시지 (필수)<textarea required maxLength={4000} rows={3} value={keyPoints} onChange={e => setKeyPoints(e.target.value)} placeholder="영상에서 꼭 전달할 메시지와 강조할 포인트" /></label>
-    <label className="full-width">필수 포함 요소 (선택)<textarea maxLength={2000} rows={2} value={required} onChange={e => setRequired(e.target.value)} placeholder="자막 표기, 제품 노출 방식, 링크·고정댓글 등" /></label>
-    <label className="full-width">금지 표현 (선택)<textarea maxLength={2000} rows={2} value={forbidden} onChange={e => setForbidden(e.target.value)} placeholder="사용하면 안 되는 표현이나 비교 대상" /></label>
-    <label className="full-width">일정·기타 안내 (선택)<textarea maxLength={2000} rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="희망 게시일, 검수 일정 등" /></label>
-    <div className="form-actions sticky-form-actions"><button className="button primary" type="submit" disabled={busy || !keyPoints.trim()}>가이드 전달</button></div>
-  </form>;
-}
-
-function SubmitForm({ kind, busy, onSubmit }: { kind: "PLAN" | "DRAFT"; busy: boolean; onSubmit: (data: Record<string, unknown>) => void }) {
-  const [url, setUrl] = useState("");
-  const [note, setNote] = useState("");
-  const plan = kind === "PLAN";
-  return <form className="room-form" onSubmit={e => { e.preventDefault(); onSubmit({ url, note }); }}>
-    <h4>{plan ? "기획안(콘티) 제출" : "초안 제출"}</h4>
-    <label className="full-width">{plan ? "기획안 링크 (필수)" : "일부공개 영상 링크 (필수)"}<input type="url" required maxLength={500} value={url} onChange={e => setUrl(e.target.value)} placeholder={plan ? "문서·슬라이드 링크" : "https://youtu.be/…"} /></label>
-    <label className="full-width">설명 (선택)<textarea maxLength={2000} rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder={plan ? "콘셉트·소구 포인트·구성 요약" : "영상 구성이나 확인 포인트"} /></label>
-    {plan ? null : <p className="small-muted">일부공개(unlisted) 링크로 제출해 주세요. 공개 전 수정할 수 있는 마지막 단계입니다.</p>}
-    <div className="form-actions sticky-form-actions"><button className="button primary" type="submit" disabled={busy || !url.trim()}>{plan ? "기획안 제출" : "초안 제출"}</button></div>
-  </form>;
-}
-
-function LiveForm({ busy, onSubmit }: { busy: boolean; onSubmit: (data: Record<string, unknown>) => void }) {
-  const [url, setUrl] = useState("");
-  const [publishedAt, setPublishedAt] = useState("");
-  return <form className="room-form" onSubmit={e => { e.preventDefault(); onSubmit({ url, published_at: publishedAt ? `${publishedAt}+09:00` : "" }); }}>
-    <h4>공개 링크 등록</h4>
-    <label className="full-width">공개된 영상 URL (필수)<input type="url" required maxLength={500} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://youtu.be/…" /></label>
-    <label>게시 시각 (KST, 선택)<input type="datetime-local" value={publishedAt} onChange={e => setPublishedAt(e.target.value)} /></label>
-    <div className="form-actions sticky-form-actions"><button className="button primary" type="submit" disabled={busy || !url.trim()}>등록</button></div>
-  </form>;
-}
-
-function VerifyForm({ busy, onSubmit }: { busy: boolean; onSubmit: (data: Record<string, unknown>) => void }) {
-  const [checks, setChecks] = useState<Record<string, boolean>>({});
-  return <form className="room-form" onSubmit={e => { e.preventDefault(); onSubmit({ checks }); }}>
-    <h4>공개 상태 확인</h4>
-    <p className="small-muted">영상을 열어 확인한 항목을 하나 이상 선택해 주세요. 확인하면 협업이 공개 단계로 기록됩니다.</p>
-    {LIVE_CHECKS.map(check => <label className="check-field" key={check.key}><input type="checkbox" checked={!!checks[check.key]} onChange={e => setChecks(prev => ({ ...prev, [check.key]: e.target.checked }))} /> {check.label}</label>)}
-    <div className="form-actions sticky-form-actions"><button className="button primary" type="submit" disabled={busy || !Object.values(checks).some(Boolean)}>확인 완료</button></div>
-  </form>;
-}
-
-function SettleForm({ busy, onSubmit }: { busy: boolean; onSubmit: (data: Record<string, unknown>) => void }) {
-  const [amount, setAmount] = useState("");
-  const [note, setNote] = useState("");
-  const value = amount.trim() ? Number(amount.replace(/,/g, "")) : undefined;
-  return <form className="room-form" onSubmit={e => { e.preventDefault(); if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) return; onSubmit({ amount: value, note }); }}>
-    <h4>지급 완료 보고</h4>
-    <label>지급액 (원, 선택)<input aria-invalid={value !== undefined && (!Number.isSafeInteger(value) || value <= 0)} aria-describedby="settlement-amount-hint" inputMode="numeric" maxLength={16} value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d]/g, ""))} placeholder="1500000" /><span id="settlement-amount-hint" className={value !== undefined && (!Number.isSafeInteger(value) || value <= 0) ? "field-error" : "small-muted"}>지급액을 입력할 때는 1원 이상의 정수로 입력해 주세요.</span></label>
-    <label className="full-width">메모 (선택)<textarea maxLength={1000} rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="지급 방법·일자 등 확인에 필요한 메모" /></label>
-    <p className="small-muted">실제 지급은 외부에서 진행되며, 여기서는 완료 사실만 기록합니다.</p>
-    <div className="form-actions sticky-form-actions"><button className="button primary" type="submit" disabled={busy}>지급 완료 보고</button></div>
-  </form>;
 }
