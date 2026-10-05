@@ -184,3 +184,16 @@
 .advertiser-placeholder-button { height: 44px; width: 100%; }
 @media (prefers-reduced-motion: reduce) { .advertiser-placeholder { animation: none; } }
 @media (forced-colors: active) { .advertiser-placeholder { background: CanvasText; opacity: .15; } }
+
+/* Advertiser search keeps the existing chat rail and uses the full result area. */
+.advertiser-discovery .discovery-list { gap: 10px; }
+.advertiser-discovery .discovery-row:is(.advertiser-row, .advertiser-skeleton) { padding: 16px; gap: 12px; }
+.advertiser-discovery .advertiser-products { -webkit-line-clamp: 2; }
+.advertiser-links .button { border-color: transparent; padding-inline: 6px; }
+.advertiser-detail { display: grid; gap: 16px; }
+.advertiser-detail p { margin: 0; overflow-wrap: anywhere; }
+.advertiser-detail-links { display: flex; flex-wrap: wrap; gap: 8px; }
+@container (min-width: 600px) {
+  .advertiser-discovery .discovery-toolbar { grid-template-columns: minmax(240px, 1fr) auto; }
+  .advertiser-discovery .discovery-toolbar > .select-field { grid-column: 1 / -1; width: min(100%, 280px); }
+}

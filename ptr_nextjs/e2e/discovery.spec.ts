@@ -50,7 +50,7 @@ for (const role of ["business", "creator"] as const) {
         expect(columns).toBe(marketBox.width >= 900 ? 2 : 1);
         const first = (await row.locator(".discovery-actions .button").boundingBox())!;
         for (const item of await market.locator("article.advertiser-row").all()) {
-          const action = (await item.getByRole("button").boundingBox())!;
+          const action = (await item.locator(".discovery-actions .button").boundingBox())!;
           const box = (await item.boundingBox())!;
           const inset = await item.evaluate(element => parseFloat(getComputedStyle(element).paddingRight) + parseFloat(getComputedStyle(element).borderRightWidth));
           expect(Math.abs(action.x + action.width - box.x - box.width + inset)).toBeLessThanOrEqual(1);
@@ -77,19 +77,10 @@ for (const role of ["business", "creator"] as const) {
         expect(links.y).toBeGreaterThanOrEqual(identity.y + identity.height);
         expect(Math.abs(links.x - identity.x)).toBeLessThanOrEqual(1);
         const search = (await market.locator(".market-keyword-search").boundingBox())!;
-        const filter = width <= 920 ? (await market.getByRole("button", { name: "필터", exact: true }).boundingBox())! : null;
-        const channel = (await market.getByRole("combobox", {name:/제안 채널/}).boundingBox())!;
-        if (marketBox.width < 860) {
-          expect(Math.abs(search.width - marketBox.width)).toBeLessThanOrEqual(1);
-          expect(channel.y).toBeGreaterThanOrEqual(search.y + search.height);
-          if (width <= 920) {
-            expect(Math.abs(channel.y - filter!.y)).toBeLessThanOrEqual(1);
-            expect(filter!.x + filter!.width).toBeLessThanOrEqual(channel.x);
-          }
-        } else {
-          expect(Math.abs(channel.y - search.y)).toBeLessThanOrEqual(1);
-          expect(search.width).toBeLessThanOrEqual(420);
-        }
+        const filter = (await market.getByRole("checkbox", { name: "진행 중 제외", exact: true }).boundingBox())!;
+        expect(filter.y).toBeGreaterThanOrEqual(search.y);
+        await expect(market.getByRole("button", { name: "필터", exact: true })).toHaveCount(0);
+        await expect(market.locator(".chat-detail-panel")).toHaveCount(0);
         await page.screenshot({ path: info.outputPath(`advertisers-${width}.png`), fullPage: true });
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
@@ -210,4 +201,53 @@ test("channel discovery retains four PPL types, prices, CPV and audience filters
   await expect(page.getByRole("spinbutton", { name: "광고비 최소", exact: true })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "진행 중 제외" })).toBeVisible();
   await expect(page.locator(".campaign-picker")).toHaveCount(0);
+});
+
+
+test("advertiser search details and proposal preserve the result context without sending", async ({ page }, info) => {
+  await creatorLogin(page);
+  await page.goto(`${creatorUrl}/?tab=market`);
+  const market = page.locator(".advertiser-discovery");
+  const search = market.getByRole("textbox", { name: "기업 검색" });
+  await search.fill("QA");
+  await market.getByRole("button", { name: "검색", exact: true }).click();
+  await expect(page).toHaveURL(/q=QA/);
+  await search.fill("QA 승인");
+  await market.getByRole("button", { name: "검색", exact: true }).click();
+  await expect(page).toHaveURL(/q=QA/);
+  await market.getByRole("checkbox", { name: "진행 중 제외", exact: true }).check();
+  await expect(page).toHaveURL(/hide=1/);
+  await market.getByRole("button", { name: "초기화", exact: true }).click();
+  await expect(search).toHaveValue("");
+  await expect(market.getByRole("checkbox", { name: "진행 중 제외", exact: true })).not.toBeChecked();
+  const row = market.locator(".advertiser-row").filter({ has: page.getByRole("button", { name: "제안하기", exact: true }) }).first();
+  await expect(row).toBeVisible();
+  const resultsUrl = page.url();
+  await row.scrollIntoViewIfNeeded();
+  const scrollBefore = await page.evaluate(() => ({ window: window.scrollY, main: document.querySelector(".console-main")?.scrollTop || 0 }));
+  await row.getByRole("button", { name: /상세 보기/ }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page).toHaveURL(/advertiser=/);
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(page.url()).toBe(resultsUrl);
+  expect(await page.evaluate(() => ({ window: window.scrollY, main: document.querySelector(".console-main")?.scrollTop || 0 }))).toEqual(scrollBefore);
+  await page.goForward();
+  await expect(page.getByRole("button", { name: "검색 결과로 돌아가기" })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "제안하기", exact: true }).click();
+  await expect(page.getByText(/제안 수신:/)).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(page.getByRole("button", { name: "검색 결과로 돌아가기" })).toBeVisible();
+  await page.getByRole("button", { name: "검색 결과로 돌아가기" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await row.getByRole("button", { name: "제안하기", exact: true }).click();
+  await expect(page.getByText(/제안 수신:/)).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "제안하기", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("checkbox")).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("proposal-recipient.png"), fullPage: true });
+  await page.getByRole("dialog").getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await row.getByRole("button", { name: "제안하기", exact: true }).click();
+  await expect(page.getByText(/제안 수신:/)).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "제안하기", exact: true })).toBeVisible();
 });

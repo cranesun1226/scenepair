@@ -3,7 +3,6 @@ import { useContext } from "react";
 import { ConsoleLoadingContext } from "./console-loading-context";
 import { Select } from "./ui";
 import { LoadingCount } from "./loading-state";
-import { DiscoveryFilterLoading } from "./discovery-filter-loading";
 
 /** 청크·API 로딩 모두 최종 탐색의 프레임과 반응형 행을 사용한다. */
 export function AdvertiserPlaceholderRows() {
@@ -21,10 +20,10 @@ export function AdvertiserDiscoveryLoading() {
     <div className="discovery-panel-layout"><div className="discovery-panel-results">
     <div className="discovery-toolbar" aria-hidden="true" inert>
       <div className="market-keyword-search"><label className="filter-keyword"><span className="sr-only">기업 검색</span><input disabled placeholder="기업명·사업·제품 검색" /></label><button className="button quiet" type="button" disabled>검색</button></div>
-      <button className="button quiet filter-toggle context-panel-trigger context-mobile-only" type="button" disabled>필터</button>
+      <div className="advertiser-contact-filter"><label className="consent"><input className="check" type="checkbox" disabled /><span>진행 중 제외</span></label></div>
       {proposalChannelPicker ? <Select label="제안 채널" hideLabel inlineLabel="제안 채널" value="" options={[]} onChange={() => {}} disabled placeholder="" /> : null}
     </div>
     <div className="discovery-list advertiser-list-loading"><AdvertiserPlaceholderRows /></div>
-    </div><DiscoveryFilterLoading /></div>
+    </div></div>
   </section>;
 }
