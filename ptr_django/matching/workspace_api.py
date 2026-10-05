@@ -27,6 +27,7 @@ from django.views.decorators.http import require_GET
 
 from config.performance import JsonResponse
 
+from .api import surface_api
 from .collaboration_state import (
     EXPIRING_OFFER_STATUSES,
     closed_offer_q,
@@ -51,7 +52,6 @@ from .views import (
     get_offer,
     offer_data,
     require_console_access,
-    surface_api,
 )
 from .workspace import offer_next_action, schedule_data
 

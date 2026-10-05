@@ -18,11 +18,13 @@ from creators.models import Channel, CreatorProfile
 from creators.views import body, require_verified_creator
 
 from .advertiser_services import approved_business, deliver_to_member, expire_pending
+from .api import surface_api
 from .constants import MAX_PITCHES_PER_DAY
 from .discovery import open_offer_q, parse_page
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffer, OperationLog
 from .services import channel_participating, log
-from .views import clean_application_pitch, offer_data, surface_api
+from .validation import clean_application_pitch
+from .views import offer_data
 
 
 def visible_advertisers(*, summary=False):

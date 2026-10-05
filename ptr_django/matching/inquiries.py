@@ -19,6 +19,7 @@ from creators.models import Channel, CreatorProfile
 from creators.views import body
 
 from . import rooms
+from .api import surface_api
 from .constants import APPLICATION_REVIEW_DAYS, MAX_BUSINESS_PROPOSALS_PER_DAY, PPL_TYPES
 from .discovery import open_offer_q
 from .models import (
@@ -35,7 +36,7 @@ from .services import (
     channel_participating,
     log,
 )
-from .views import business_offer_access_q, get_offer, require_console_access, surface_api
+from .views import business_offer_access_q, get_offer, require_console_access
 
 
 def active_q():

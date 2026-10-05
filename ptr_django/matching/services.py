@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from creators.models import Channel
 
+from .constants import SHARED_FIELDS as SHARED_FIELDS
 from .models import (
     CollaborationProfile,
     ContactPreference,
@@ -21,7 +22,6 @@ from .models import (
 from .validation import clean_fee_range
 
 VISIBLE_OFFERS = {"APPLIED", "INTERESTED", "SELECTED", "CONFIRMED"}
-SHARED_FIELDS = {"summary", "audience"}
 
 
 def notify(user, surface, text, target=""):

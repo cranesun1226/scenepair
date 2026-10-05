@@ -27,6 +27,7 @@ from config.surfaces import host_matches_surface
 from creators.models import CreatorProfile
 from creators.views import body, error
 
+from .api import surface_api
 from .business_enrollment import (
     PENDING_KEY,
     email_is_verified,
@@ -34,10 +35,9 @@ from .business_enrollment import (
     queue_application,
     remember_enrollment,
 )
-from .forms import BusinessForm
+from .forms import BusinessForm, form_instance
 from .models import BusinessAccount, BusinessAuthAttempt, ContactPreference
 from .services import email_ready
-from .views import form_instance, surface_api
 
 LOGIN_LIMIT = 10
 LOGIN_WINDOW = timedelta(minutes=10)
@@ -140,12 +140,6 @@ def send_link(email, subject, intro, path, user, tokens):
         settings.DEFAULT_FROM_EMAIL,
         [email],
     )
-
-
-def business_for(user):
-    if user is None:
-        return None
-    return BusinessAccount.objects.select_related("user").filter(user=user).first()
 
 
 def mark_verified(user, business):

@@ -5,7 +5,6 @@ import json
 import time
 import uuid
 from datetime import timedelta
-from functools import wraps
 from importlib import import_module
 from types import SimpleNamespace
 
@@ -43,11 +42,9 @@ from django.views.decorators.http import (
 
 from accounts import kakao
 from accounts import views as accounts
-from billing.errors import BillingError
 from config.analytics import capture_event, current_analytics_id
 from config.performance import JsonResponse
 from config.surfaces import host_matches_surface
-from creators import google
 from creators.models import Channel, CreatorProfile, MetricSnapshot
 from creators.views import (
     VerificationRequired,
@@ -58,6 +55,7 @@ from creators.views import (
 )
 
 from . import rooms
+from .api import surface_api
 from .audience import (
     CONSENT_VERSION,
     audience_ready,
@@ -87,7 +85,7 @@ from .discovery import (
     parse_ppl_types,
     price_contains_q,
 )
-from .forms import BusinessForm, clean_ppl_prices
+from .forms import BusinessForm, clean_ppl_prices, form_instance
 from .models import (
     BusinessAccount,
     ChannelAudienceSlice,
@@ -105,7 +103,6 @@ from .models import (
     Settlement,
 )
 from .services import (
-    SHARED_FIELDS,
     VISIBLE_OFFERS,
     channel_discoverable,
     channel_listed,
@@ -120,65 +117,17 @@ from .services import (
     participating_channel_ids,
 )
 from .slack import queue_business_alert
-from .validation import clean_amount, clean_fee_range
+from .validation import (
+    clean_application_pitch,
+    clean_exact_fee,
+    clean_fee_range,
+    clean_ppl_type,
+)
 from .workspace import (
     current_schedule_plans,
     offer_next_action,
     schedule_state,
 )
-
-
-def surface_api(side, authenticated=True, cache_control="private, no-store"):
-    def decorator(view):
-        @wraps(view)
-        def wrapped(request, *args, **kwargs):
-            expected = (
-                settings.ADVERTISER_SITE_URL if side == "business" else settings.INFLUENCER_SITE_URL
-            )
-            if not host_matches_surface(request.get_host(), expected):
-                return error("WRONG_SURFACE", 404)
-            model = BusinessAccount if side == "business" else CreatorProfile
-            if authenticated and (
-                not request.user.is_authenticated
-                or not request.user.is_active
-                or not model.objects.filter(user=request.user).exists()
-            ):
-                return error("LOGIN_REQUIRED", 401)
-            try:
-                response = view(request, *args, **kwargs)
-            except BillingError as exc:
-                response = JsonResponse({"error": exc.code, "detail": exc.detail}, status=exc.status)
-            except ValidationError as exc:
-                response = JsonResponse(
-                    {
-                        "error": "VALIDATION_ERROR",
-                        "detail": " ".join(exc.messages),
-                        **(
-                            {"field_errors": exc.message_dict}
-                            if hasattr(exc, "message_dict")
-                            else {}
-                        ),
-                    },
-                    status=400,
-                )
-            except (ValueError, TypeError, json.JSONDecodeError):
-                response = error("INVALID_REQUEST")
-            except ObjectDoesNotExist:
-                response = error("NOT_FOUND", 404)
-            except google.ProviderError as exc:
-                response = error(exc.code, 400)
-            except VerificationRequired:
-                response = error("VERIFICATION_REQUIRED", 403)
-            except Exception:
-                response = error("INTERNAL_ERROR", 503)
-            response["Cache-Control"] = (
-                cache_control if response.status_code < 400 else "private, no-store"
-            )
-            return response
-
-        return wrapped
-
-    return decorator
 
 
 def removed_feature_view(side, methods=("POST",)):
@@ -190,17 +139,6 @@ def removed_feature_view(side, methods=("POST",)):
         return error("FEATURE_REMOVED", 410)
 
     return view
-
-
-def form_instance(form):
-    if not form.is_valid():
-        raise ValidationError(
-            {
-                field: [str(message) for message in messages]
-                for field, messages in form.errors.items()
-            }
-        )
-    return form.save(commit=False)
 
 
 def require_verified_business(user):
@@ -951,46 +889,6 @@ def propose_creator(request):
         },
     )
     return JsonResponse({"offer": offer_data(offer, "business", request.user)}, status=201)
-
-
-def clean_exact_fee(data, label):
-    return clean_amount(data.get("creator_fee"), f"{label} 확정가")
-
-
-def clean_ppl_type(data):
-    """지원·응답의 PPL 유형을 검증한다."""
-    code = str(data.get("ppl_type", "")).strip()
-    if code not in PPL_TYPES:
-        raise ValidationError("PPL 유형을 선택해 주세요.") from None
-    return code
-
-
-def clean_optional_ppl_type(data):
-    """광고주 제안의 진입 유형 참조를 검증한다. 비어 있으면 None이다."""
-    code = str(data.get("ppl_type", "") or "").strip()
-    if not code:
-        return None
-    if code not in PPL_TYPES:
-        raise ValidationError("PPL 유형을 확인해 주세요.") from None
-    return code
-
-
-def clean_application_pitch(data):
-    """지원·지원 수정의 보수·유형·아이디어·일정·공유 항목을 검증한다."""
-    fee = clean_exact_fee(data, "희망 보수")
-    ppl_type = clean_ppl_type(data)
-    idea = str(data.get("idea", "")).strip()
-    schedule = str(data.get("available_schedule", "") or "").strip()
-    fields = data.get("shared_fields", [])
-    if (
-        not idea
-        or len(idea) > 5000
-        or len(schedule) > 300
-        or not isinstance(fields, list)
-        or not set(fields).issubset(SHARED_FIELDS)
-    ):
-        raise ValidationError("희망 보수·유형·아이디어와 올바른 공유 항목을 입력해 주세요.")
-    return fee, ppl_type, idea, schedule, fields
 
 
 @surface_api("creator")

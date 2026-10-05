@@ -1,8 +1,5 @@
 """광고주 요청과 협업 조건이 공유하는 선택형 분류와 검증."""
 
-import re
-from datetime import date
-
 # 인플루언서가 유형별로 단일 확정가를 등록하는 PPL 분류. 프런트 `matching-options.ts`와 동일하게 유지한다.
 PPL_TYPES = {
     "BRANDED": {
@@ -35,46 +32,4 @@ MAX_MESSAGES_PER_MINUTE = 20
 # 인플루언서 지원의 광고주 검토 기한.
 APPLICATION_REVIEW_DAYS = 14
 
-# 협업 가능 일정과 게시 희망 일정은 표시 문자열로 저장한다.
-AVAILABILITY_LABELS = {"상시 가능", "제안별 협의"}
-SCHEDULE_RANGE = re.compile(r"^(\d{4}-\d{2}-\d{2}) ~ (\d{4}-\d{2}-\d{2})$")
-SCHEDULE_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
-
-def join_list(items):
-    return ", ".join(dict.fromkeys(items))
-
-
-def valid_availability(value):
-    """상시 가능·협의 또는 `시작일 ~ 종료일` 범위만 허용한다."""
-    value = str(value or "").strip()
-    if value in AVAILABILITY_LABELS:
-        return True
-    match = SCHEDULE_RANGE.fullmatch(value)
-    if not match:
-        return False
-    try:
-        start, end = date.fromisoformat(match.group(1)), date.fromisoformat(match.group(2))
-    except ValueError:
-        return False
-    return start <= end
-
-
-def valid_schedule(value):
-    """협의·특정일·기간 지정 표현만 허용한다."""
-    value = str(value or "").strip()
-    if value in {"협의", "상시 가능"}:
-        return True
-    if SCHEDULE_DATE.fullmatch(value):
-        try:
-            date.fromisoformat(value)
-            return True
-        except ValueError:
-            return False
-    match = SCHEDULE_RANGE.fullmatch(value)
-    if not match:
-        return False
-    try:
-        return date.fromisoformat(match.group(1)) <= date.fromisoformat(match.group(2))
-    except ValueError:
-        return False
+SHARED_FIELDS = {"summary", "audience"}

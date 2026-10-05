@@ -9,8 +9,9 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
+from matching.api import surface_api
 from matching.models import BusinessAccount
-from matching.views import body, require_verified_business, surface_api
+from matching.views import body, require_verified_business
 
 from .access import wallet_for
 from .models import PaymentOrder, Refund, WebhookNotice

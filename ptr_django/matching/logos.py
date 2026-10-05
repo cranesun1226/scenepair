@@ -10,9 +10,10 @@ from django.http import HttpResponse, JsonResponse
 from django.utils.http import quote_etag
 from django.views.decorators.http import require_GET, require_POST
 
+from .api import surface_api
 from .models import BusinessAccount, BusinessLogo, CompanyDirectoryLogo
 from .services import log
-from .views import require_console_access, surface_api
+from .views import require_console_access
 
 
 def logo_url(business, side="creator"):

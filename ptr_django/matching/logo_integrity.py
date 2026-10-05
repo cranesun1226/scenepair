@@ -6,7 +6,6 @@ import json
 import warnings
 
 from django.core.exceptions import ValidationError
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
 from django.utils.crypto import salted_hmac
 from PIL import Image, UnidentifiedImageError
@@ -64,11 +63,6 @@ def require_business_logo(business):
         raise ValidationError(LOGO_REQUIRED)
     validate_stored_logo(logo.content)
     return logo
-
-
-def validated_upload(content):
-    """Internal adapters must explicitly declare the actual decoded image MIME."""
-    return SimpleUploadedFile("logo.webp", bytes(content), content_type="image/webp")
 
 
 def record_owner_declaration(actor, logo):

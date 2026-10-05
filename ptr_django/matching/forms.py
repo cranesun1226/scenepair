@@ -58,3 +58,14 @@ def clean_ppl_prices(raw):
             raise ValidationError("PPL 유형을 확인해 주세요.")
         prices[code] = clean_amount(value, f"{PPL_TYPES[code]['label']} 확정가")
     return prices
+
+
+def form_instance(form):
+    if not form.is_valid():
+        raise ValidationError(
+            {
+                field: [str(message) for message in messages]
+                for field, messages in form.errors.items()
+            }
+        )
+    return form.save(commit=False)

@@ -2,6 +2,8 @@
 
 from django.core.exceptions import ValidationError
 
+from .constants import PPL_TYPES, SHARED_FIELDS
+
 MAX_EXACT_AMOUNT = 2**53 - 1
 
 
@@ -29,3 +31,33 @@ def clean_fee_range(data, prefix, label):
     if fee_min == 0 and fee_max in (None, 0):
         raise ValidationError(f"{label}을 입력해 주세요.")
     return fee_min, fee_max
+
+
+def clean_exact_fee(data, label):
+    return clean_amount(data.get("creator_fee"), f"{label} 확정가")
+
+
+def clean_ppl_type(data):
+    """지원·응답의 PPL 유형을 검증한다."""
+    code = str(data.get("ppl_type", "")).strip()
+    if code not in PPL_TYPES:
+        raise ValidationError("PPL 유형을 선택해 주세요.") from None
+    return code
+
+
+def clean_application_pitch(data):
+    """지원·지원 수정의 보수·유형·아이디어·일정·공유 항목을 검증한다."""
+    fee = clean_exact_fee(data, "희망 보수")
+    ppl_type = clean_ppl_type(data)
+    idea = str(data.get("idea", "")).strip()
+    schedule = str(data.get("available_schedule", "") or "").strip()
+    fields = data.get("shared_fields", [])
+    if (
+        not idea
+        or len(idea) > 5000
+        or len(schedule) > 300
+        or not isinstance(fields, list)
+        or not set(fields).issubset(SHARED_FIELDS)
+    ):
+        raise ValidationError("희망 보수·유형·아이디어와 올바른 공유 항목을 입력해 주세요.")
+    return fee, ppl_type, idea, schedule, fields
