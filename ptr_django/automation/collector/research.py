@@ -16,6 +16,7 @@ from automation.collector.research_bundle import export_bundle
 from automation.collector.research_detector import suggestions
 from automation.collector.research_store import Store, stamp, utcnow
 from automation.collector.youtube_client import build_client
+from automation.research_defaults import RESEARCH_TERMS
 
 
 class APIError(Exception):
@@ -486,9 +487,7 @@ def main(args, settings):
                         - timedelta(days=7),
                     )
                 run = store.new_run(since, until, args.output or directory / "exports")
-                terms = json.loads(
-                    (Path(__file__).parent / "research_terms.json").read_text()
-                )
+                terms = RESEARCH_TERMS
                 start_jobs(store, run, terms)
                 channels_file = Path(args.channels_file)
                 if not channels_file.is_absolute():

@@ -7,8 +7,8 @@ COPY automation/collector/pyproject.toml automation/collector/uv.lock ./automati
 RUN useradd --create-home app && mkdir /state && chown app:app /app /state
 
 FROM base AS sources
-COPY automation/__init__.py automation/ppl_policy.py automation/ppl_samples.json ./automation/
-COPY automation/collector/*.py automation/collector/research_terms.json automation/collector/channels.txt.example ./automation/collector/
+COPY automation/__init__.py automation/ppl_policy.py automation/ppl_samples.json automation/research_defaults.py ./automation/
+COPY automation/collector/*.py automation/collector/channels.txt.example ./automation/collector/
 
 FROM sources AS test
 RUN uv sync --frozen --project automation/collector

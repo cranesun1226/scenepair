@@ -22,23 +22,8 @@ from .bundles import import_bundle, read_bundle, research_url
 from .models import BrandSuggestion, CollectionBatch, CollectionJob, CollectorState
 from .ppl_policy import POLICY_VERSION
 from .ppl_policy import REASONS as FILTER_REASONS
+from .research_defaults import RESEARCH_TERMS as TERMS
 
-TERMS = [
-    "화장품",
-    "패션",
-    "식품",
-    "건강",
-    "가전",
-    "앱",
-    "게임",
-    "자동차",
-    "여행",
-    "교육",
-    "금융",
-    "반려동물",
-    "육아",
-    "취미",
-]
 LEASE_SECONDS = 180
 REASONS = {
     "",

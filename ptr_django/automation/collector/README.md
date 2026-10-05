@@ -66,7 +66,7 @@ API HUB는 `https://naverapihub.apigw.ntruss.com/search/v1/webkr`와 `X-NCP-APIG
 
 ### 수집과 공식 기업 확인
 
-`research_terms.json`의 14개 업종에 유료 프로모션 필터 검색과 `유료광고`·`협찬` 텍스트 검색을 적용한다.
+부모 패키지 `automation/research_defaults.py`의 14개 기본 업종을 Django와 공유하며, `유료광고`·`paid sponsorship` 텍스트 검색을 적용한다.
 처음에는 90일을 30일 구간으로 순회하고, 다음 완료 작업부터는 7일을 겹쳐 수집한다.
 채널 전체 업로드 자동 확장은 하지 않는다. 수동 CLI의 명시적 채널 입력만 별도로 지원한다. 영상 상세는 50개씩 조회한다.
 검색 요청은 재시도를 포함해 실행당 기본 80회(`--search-call-budget 1~80`)로 제한한다.

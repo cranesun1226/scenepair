@@ -23,4 +23,3 @@ staticfiles
 **/channels.txt
 
 **/collector/*.json
-!automation/collector/research_terms.json

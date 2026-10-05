@@ -2,6 +2,7 @@
 !automation/
 !automation/__init__.py
 !automation/ppl_policy.py
+!automation/research_defaults.py
 !automation/ppl_samples.json
 !automation/collector/
 !automation/collector/**
@@ -21,4 +22,3 @@
 **/channels.txt
 
 **/collector/*.json
-!automation/collector/research_terms.json
