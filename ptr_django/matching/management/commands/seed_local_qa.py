@@ -16,6 +16,7 @@ from django.utils import timezone
 from accounts.admin_security import encrypt_secret
 from accounts.models import AdminCredential, WithdrawalRecord
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
+from automation.models import CollectionJob
 from creators.models import (
     Channel,
     CreatorProfile,
@@ -119,6 +120,13 @@ class Command(BaseCommand):
                 )
                 CollaborationProfile.objects.create(channel=onboarding_channel)
             self._scenarios(business, channel, users, now)
+            # 종료된 합성 보강 결과만 준비한다. 작업자가 실행할 대기/활성 작업은 만들지 않는다.
+            for status, reason in [(CollectionJob.Status.PARTIAL, "budget_exhausted"), (CollectionJob.Status.FAILED, "forbidden")]:
+                CollectionJob.objects.update_or_create(
+                    requested_by=users["operator"], kind="enrich",
+                    options={"qa_fixture": "enrichment-error", "case": reason},
+                    defaults={"status": status, "reason": reason, "active_key": None, "stats": {"api_calls": 3, "search_calls": 0, "videos": 1}},
+                )
             entry = CompanyDirectoryEntry.objects.create(
                 name="QA 조사 브랜드",
                 website="https://example.test/researched-brand",

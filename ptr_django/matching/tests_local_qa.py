@@ -10,6 +10,7 @@ from django.core.management.base import CommandError
 from django.test import Client, TestCase, override_settings
 
 from accounts.services import withdraw_user
+from automation.models import CollectionJob
 from config.admin_test_utils import force_admin_login
 from creators.models import Channel
 
@@ -24,6 +25,19 @@ class LocalQaTests(TestCase):
     def seed(self):
         with patch.dict("os.environ", {"QA_ACCOUNT_PASSWORD": self.password}):
             call_command("seed_local_qa", stdout=io.StringIO())
+
+    def test_enrichment_error_fixtures_are_terminal_inactive_and_repeatable(self):
+        self.seed()
+        self.seed()
+        jobs = CollectionJob.objects.filter(options__qa_fixture="enrichment-error")
+        self.assertEqual(set(jobs.values_list("status", "reason")), {("PARTIAL", "budget_exhausted"), ("FAILED", "forbidden")})
+        self.assertEqual(jobs.count(), 2)
+        self.assertFalse(jobs.exclude(active_key=None).exists())
+        self.assertFalse(jobs.exclude(lease_token=None).exists())
+        from automation.collection import clean_stats
+        for job in jobs:
+            self.assertEqual(clean_stats(job.stats), job.stats)
+            self.assertEqual(job.stats, {"api_calls": 3, "search_calls": 0, "videos": 1})
 
     def test_seed_clears_only_alerts_for_qa_owned_offers(self):
         from django.utils import timezone
