@@ -3,12 +3,16 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { needsMatchingOnboarding, onboardingChannelId, onboardingProfileReady } from "../src/lib/creator-onboarding.ts";
+import {
+  needsMatchingOnboarding,
+  onboardingChannelId,
+  onboardingProfileReady,
+} from "../src/lib/creator-onboarding.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const read = file => readFileSync(join(root, file), "utf8");
+const read = (file) => readFileSync(join(root, file), "utf8");
 
-const session = overrides => ({
+const session = (overrides) => ({
   user: { name: "인플루언서" },
   verified: true,
   verified_channel_count: 1,
@@ -25,10 +29,25 @@ const channel = (id, status) => ({ id, status, metadata: {} });
 
 test("온보딩 화면은 인증된 미등록자에게만 콘솔 준비 후 표시된다", () => {
   assert.equal(needsMatchingOnboarding(session({}), { ready: true, connecting: false }), true);
-  assert.equal(needsMatchingOnboarding(session({ matching_onboarded: true }), { ready: true, connecting: false }), false);
-  assert.equal(needsMatchingOnboarding(session({ matching_setup: true }), { ready: true, connecting: false }), false);
-  assert.equal(needsMatchingOnboarding(session({ user: null }), { ready: true, connecting: false }), false);
-  assert.equal(needsMatchingOnboarding(session({ verified: false }), { ready: true, connecting: false }), false);
+  assert.equal(
+    needsMatchingOnboarding(session({ matching_onboarded: true }), {
+      ready: true,
+      connecting: false,
+    }),
+    false,
+  );
+  assert.equal(
+    needsMatchingOnboarding(session({ matching_setup: true }), { ready: true, connecting: false }),
+    false,
+  );
+  assert.equal(
+    needsMatchingOnboarding(session({ user: null }), { ready: true, connecting: false }),
+    false,
+  );
+  assert.equal(
+    needsMatchingOnboarding(session({ verified: false }), { ready: true, connecting: false }),
+    false,
+  );
   assert.equal(needsMatchingOnboarding(session({}), { ready: false, connecting: false }), false);
   assert.equal(needsMatchingOnboarding(session({}), { ready: true, connecting: true }), false);
   assert.equal(needsMatchingOnboarding(undefined, { ready: true, connecting: false }), false);
@@ -52,11 +71,11 @@ test("조건을 불러온 채널과 선택 채널이 같을 때만 저장을 허
 
 test("조건 등록은 별도 화면이며 실패 복구와 계정 이동을 제공한다", () => {
   const source = read("src/components/creator-onboarding.tsx");
-  assert.match(source, /EnrollmentLayout role="creator" step=\{2\}/);
+  assert.match(source, /EnrollmentLayout\s+role="creator"\s+step=\{2\}/);
   assert.match(source, /ph-no-capture/);
   assert.match(source, /PplPriceRows/);
-  assert.match(source, /onboardingProfileReady\(channelId, profileChannelId\)/);
-  assert.match(source, /다시 불러오기/);
+  assert.match(source, /onboardingProfileReady\(channelId,\s+profileChannelId\)/);
+  assert.match(source, /다시\s+불러오기/);
   assert.match(source, /GateAccountActions/);
   assert.doesNotMatch(source, /<dialog|useDialog/);
 });
@@ -64,8 +83,8 @@ test("조건 등록은 별도 화면이며 실패 복구와 계정 이동을 제
 test("인플루언서는 온보딩 완료 후 탐색으로 이동한다", () => {
   const source = read("src/components/creator-app.tsx");
   assert.match(source, /needsMatchingOnboarding\(session/);
-  assert.match(source, /onboardingChannelId\(channels, selected\)/);
-  assert.match(source, /showOnboarding \? <CreatorOnboarding/);
-  assert.match(source, /!showOnboarding && !connecting/);
-  assert.match(source, /async function refreshSession\(\)[\s\S]*?setTab\("market"\)/);
+  assert.match(source, /onboardingChannelId\(channels,\s+selected\)/);
+  assert.match(source, /showOnboarding\s+\?\s*\(?\s*<CreatorOnboarding/);
+  assert.match(source, /!showOnboarding\s+&&\s+!connecting/);
+  assert.match(source, /async\s+function\s+refreshSession\(\)[\s\S]*?setTab\("market"\)/);
 });

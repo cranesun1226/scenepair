@@ -7,8 +7,12 @@ export async function generateMetadata(): Promise<Metadata> {
   return { robots: { index: false, follow: false } };
 }
 
-export default async function ResetPasswordPage({ searchParams }: { searchParams: Promise<{ uid?: string; token?: string }> }) {
-  if (await currentSurface() !== "advertiser") notFound();
+export default async function ResetPasswordPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ uid?: string; token?: string }>;
+}) {
+  if ((await currentSurface()) !== "advertiser") notFound();
   const { uid, token } = await searchParams;
   return <ResetPasswordForm mainHomeUrl={SURFACE_URLS.main} uid={uid} token={token} />;
 }

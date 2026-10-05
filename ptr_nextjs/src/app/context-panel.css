@@ -1,113 +1,488 @@
 /* 기존 콘솔 토큰과 좌측 목록의 여백을 공유하는 우측 업무 영역. */
-.chat-detail-panel { flex-basis: 320px; width: 320px; max-width: 34%; margin-left: 20px; }
-.chat-detail-panel--modal { width: min(420px, 100%); max-width: 100%; margin: 0; }
-.chat-detail-heading { min-height: 76px; padding: 12px 16px; }
-.chat-tool-body { padding: 20px 16px max(20px, env(safe-area-inset-bottom)); scrollbar-gutter: stable; }
-.chat-detail-panel--modal { overscroll-behavior: contain; }
-.collaboration-phase { padding: 14px; border-radius: var(--radius-lg); background: var(--neutral-soft); }
-.collaboration-phase > strong { display: block; margin-top: 4px; font-size: 18px; }
-.collaboration-phase p { margin: 8px 0 4px; font-weight: 600; }
-.collaboration-phase small { color: var(--muted); line-height: 1.6; }
-.collaboration-schedule.workspace-context-section { padding-top: 0; }
-.schedule-view-toggle { display: flex; gap: 4px; padding: 4px; margin: 16px 0; border-radius: var(--radius-lg); background: var(--neutral-soft); }
-.schedule-view-toggle button { flex: 1; min-height: 44px; border: 0; border-radius: var(--radius-md); background: transparent; font: inherit; color: var(--muted); cursor: pointer; }
-.schedule-view-toggle button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; }
-.schedule-agenda { list-style: none; padding: 0; margin: 16px 0; }
-.schedule-event { display: flex; gap: 12px; position: relative; padding: 0 0 20px; }
-.schedule-event:not(:last-child)::before { content: ""; position: absolute; top: 14px; bottom: 0; left: 4px; width: 1px; background: var(--line); }
-.schedule-event-dot { flex: none; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface); }
-.schedule-event--completed .schedule-event-dot { background: var(--brand); border-color: var(--brand); }
-.schedule-event--overdue .schedule-event-dot { background: var(--warn-soft); border-color: var(--warn); }
-.schedule-event--pending .schedule-event-dot { border-style: dashed; }
-.schedule-event > div { flex: 1; min-width: 0; }
-.schedule-event-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; justify-content: space-between; }
-.schedule-event-heading strong { font-size: 13px; }
-.schedule-event-heading span, .schedule-event small { font-size: 12px; color: var(--muted); }
-.schedule-event--overdue .schedule-event-heading span { color: var(--warn); }
-.schedule-event time, .schedule-event small { display: block; margin-top: 4px; }
-.schedule-event time { font-size: 13px; }
-.schedule-proposal { overflow-wrap: anywhere; }
-.schedule-effective { margin-top: 20px; }
-.schedule-effective h4 { font-size: 14px; }
-.schedule-month { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.schedule-month strong { font-size: 14px; }
-.schedule-month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; margin-top: 10px; }
-.schedule-weekday { padding: 8px 0; text-align: center; font-size: 12px; color: var(--muted); }
-.schedule-day { min-height: 44px; min-width: 0; padding: 5px 0; display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; border-radius: var(--radius-sm); color: var(--ink); background: transparent; font: inherit; font-size: 12px; cursor: pointer; }
-.schedule-day.outside { color: var(--muted); }
-.schedule-day[aria-current="date"] > span:first-child { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
-.schedule-day[aria-pressed="true"] { background: var(--brand-soft); }
-.schedule-day-markers { display: flex; gap: 3px; min-height: 5px; }
-.schedule-day-markers i, .schedule-legend i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; }
-.schedule-calendar i.effective { background: var(--ink); }
-.schedule-calendar i.pending { border: 1px solid var(--muted); }
-.schedule-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); }
-.schedule-legend span { display: flex; align-items: center; gap: 5px; }
-.schedule-selected { margin: 16px 0; padding: 14px; background: var(--neutral-soft); border-radius: var(--radius-lg); font-size: 13px; }
-.schedule-selected p { display: flex; flex-wrap: wrap; gap: 4px 8px; }
-.schedule-selected small { flex-basis: 100%; }
-.discovery-panel-layout { display: flex; align-items: stretch; min-width: 0; gap: 0; }
-.discovery-panel-results { flex: 1; min-width: 0; container-type: inline-size; }
-.discovery-panel-layout > .chat-detail-panel:not(.chat-detail-panel--modal) { align-self: flex-start; position: sticky; top: 20px; max-height: calc(100dvh - 40px); }
-.chat-tool-body .discovery-filter-body { display: flex; flex-direction: column; gap: 24px; padding: 0; }
-.chat-tool-body .fee-range { width: 100%; max-width: 100%; }
-.chat-tool-body .fee-range legend { flex-basis: 100%; float: none; }
-.chat-tool-body .fee-range .range-inputs { width: 100%; min-width: 0; flex-basis: 100%; }
-.chat-tool-body .discovery-target { display: flex; flex-direction: column; gap: 12px; }
-.chat-tool-body .discovery-numeric-filters { display: flex; flex-direction: column; }
-.chat-tool-body .discovery-applied { margin: 16px 0; }
-.chat-tool-body .discovery-filter-panel { border: 0; padding: 0; }
-.advertiser-discovery .advertiser-placeholder-button { width: 104px; }
-@container (max-width: 599px) { .advertiser-discovery .advertiser-placeholder-button { width: 100%; } }
-@media (max-width: 640px) { .chat-detail-panel--modal { width: 100%; } .schedule-form { display: flex; flex-direction: column; } }
-@media (prefers-reduced-motion: no-preference) { .chat-detail-panel--modal[open] { animation: context-panel-enter .18s ease-out; } @keyframes context-panel-enter { from { transform: translateX(20px); opacity: .5; } to { transform: translateX(0); opacity: 1; } } }
-@media (forced-colors: active) { .schedule-day[aria-pressed="true"], .schedule-view-toggle button[aria-pressed="true"] { outline: 1px solid Highlight; } .schedule-event-dot, .schedule-day-markers i { background: Canvas; border: 1px solid CanvasText; } }
+.chat-detail-panel {
+  flex-basis: 320px;
+  width: 320px;
+  max-width: 34%;
+  margin-left: 20px;
+}
+.chat-detail-panel--modal {
+  width: min(420px, 100%);
+  max-width: 100%;
+  margin: 0;
+}
+.chat-detail-heading {
+  min-height: 76px;
+  padding: 12px 16px;
+}
+.chat-tool-body {
+  padding: 20px 16px max(20px, env(safe-area-inset-bottom));
+  scrollbar-gutter: stable;
+}
+.chat-detail-panel--modal {
+  overscroll-behavior: contain;
+}
+.collaboration-phase {
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--neutral-soft);
+}
+.collaboration-phase > strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 18px;
+}
+.collaboration-phase p {
+  margin: 8px 0 4px;
+  font-weight: 600;
+}
+.collaboration-phase small {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.collaboration-schedule.workspace-context-section {
+  padding-top: 0;
+}
+.schedule-view-toggle {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin: 16px 0;
+  border-radius: var(--radius-lg);
+  background: var(--neutral-soft);
+}
+.schedule-view-toggle button {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+.schedule-view-toggle button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+.schedule-agenda {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0;
+}
+.schedule-event {
+  display: flex;
+  gap: 12px;
+  position: relative;
+  padding: 0 0 20px;
+}
+.schedule-event:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: var(--line);
+}
+.schedule-event-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+}
+.schedule-event--completed .schedule-event-dot {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.schedule-event--overdue .schedule-event-dot {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+}
+.schedule-event--pending .schedule-event-dot {
+  border-style: dashed;
+}
+.schedule-event > div {
+  flex: 1;
+  min-width: 0;
+}
+.schedule-event-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  justify-content: space-between;
+}
+.schedule-event-heading strong {
+  font-size: 13px;
+}
+.schedule-event-heading span,
+.schedule-event small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.schedule-event--overdue .schedule-event-heading span {
+  color: var(--warn);
+}
+.schedule-event time,
+.schedule-event small {
+  display: block;
+  margin-top: 4px;
+}
+.schedule-event time {
+  font-size: 13px;
+}
+.schedule-proposal {
+  overflow-wrap: anywhere;
+}
+.schedule-effective {
+  margin-top: 20px;
+}
+.schedule-effective h4 {
+  font-size: 14px;
+}
+.schedule-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.schedule-month strong {
+  font-size: 14px;
+}
+.schedule-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  margin-top: 10px;
+}
+.schedule-weekday {
+  padding: 8px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.schedule-day {
+  min-height: 44px;
+  min-width: 0;
+  padding: 5px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.schedule-day.outside {
+  color: var(--muted);
+}
+.schedule-day[aria-current="date"] > span:first-child {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.schedule-day[aria-pressed="true"] {
+  background: var(--brand-soft);
+}
+.schedule-day-markers {
+  display: flex;
+  gap: 3px;
+  min-height: 5px;
+}
+.schedule-day-markers i,
+.schedule-legend i {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.schedule-calendar i.effective {
+  background: var(--ink);
+}
+.schedule-calendar i.pending {
+  border: 1px solid var(--muted);
+}
+.schedule-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.schedule-legend span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.schedule-selected {
+  margin: 16px 0;
+  padding: 14px;
+  background: var(--neutral-soft);
+  border-radius: var(--radius-lg);
+  font-size: 13px;
+}
+.schedule-selected p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.schedule-selected small {
+  flex-basis: 100%;
+}
+.discovery-panel-layout {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  gap: 0;
+}
+.discovery-panel-results {
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+}
+.discovery-panel-layout > .chat-detail-panel:not(.chat-detail-panel--modal) {
+  align-self: flex-start;
+  position: sticky;
+  top: 20px;
+  max-height: calc(100dvh - 40px);
+}
+.chat-tool-body .discovery-filter-body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 0;
+}
+.chat-tool-body .fee-range {
+  width: 100%;
+  max-width: 100%;
+}
+.chat-tool-body .fee-range legend {
+  flex-basis: 100%;
+  float: none;
+}
+.chat-tool-body .fee-range .range-inputs {
+  width: 100%;
+  min-width: 0;
+  flex-basis: 100%;
+}
+.chat-tool-body .discovery-target {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.chat-tool-body .discovery-numeric-filters {
+  display: flex;
+  flex-direction: column;
+}
+.chat-tool-body .discovery-applied {
+  margin: 16px 0;
+}
+.chat-tool-body .discovery-filter-panel {
+  border: 0;
+  padding: 0;
+}
+.advertiser-discovery .advertiser-placeholder-button {
+  width: 104px;
+}
+@container (max-width: 599px) {
+  .advertiser-discovery .advertiser-placeholder-button {
+    width: 100%;
+  }
+}
+@media (max-width: 640px) {
+  .chat-detail-panel--modal {
+    width: 100%;
+  }
+  .schedule-form {
+    display: flex;
+    flex-direction: column;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-detail-panel--modal[open] {
+    animation: context-panel-enter 0.18s ease-out;
+  }
+  @keyframes context-panel-enter {
+    from {
+      transform: translateX(20px);
+      opacity: 0.5;
+    }
+    to {
+      transform: translateX(0);
+      opacity: 1;
+    }
+  }
+}
+@media (forced-colors: active) {
+  .schedule-day[aria-pressed="true"],
+  .schedule-view-toggle button[aria-pressed="true"] {
+    outline: 1px solid Highlight;
+  }
+  .schedule-event-dot,
+  .schedule-day-markers i {
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+}
 
 /* 좌측 navigation와 같은 앱 셸의 오른쪽 레일. 내부 목록/card 너비와 분리한다. */
-.console-context-rail { min-width: 0; }
-.console-context-rail .chat-detail-panel--rail:not(.chat-detail-panel--modal) { width: 100%; max-width: none; height: 100dvh; margin: 0; border: 0; }
-.console-context-rail .chat-detail-heading { min-height: 70px; padding: 18px 14px 8px; }
-.console-context-rail .chat-detail-heading h2 { padding-inline: 4px; }
-.console-context-rail .chat-tool-body { min-height: 0; flex: 1; padding: 14px 14px max(14px, env(safe-area-inset-bottom)); }
-.console-context-rail .chat-detail-panel--modal .chat-detail-heading { min-height: 76px; padding: 12px 16px; }
-.discovery-panel-layout { display: block; }
-@media (min-width: 921px) {
-  .console--with-context { grid-template-columns: 248px minmax(0, 1fr) 248px; height: 100dvh; overflow: hidden; }
-  .console--with-context .console-main { height: 100dvh; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-  .console--with-context .console-content { max-width: none; padding: 18px 24px 32px; }
-  .console--with-context .console-content:has(> .chat-main) { padding-bottom: 0; }
-  .console--with-context .console-context-rail { position: sticky; top: 0; height: 100dvh; background: var(--console-sidebar-bg); border-left: 1px solid var(--console-line); overflow: hidden; }
-  .console:not(.console--with-context) .console-context-rail { display: none; }
-  .console .context-mobile-only, .console .chat-main-header .context-mobile-only { display: none; }
+.console-context-rail {
+  min-width: 0;
 }
-@media (max-width: 920px) { .console-context-rail { width: 0; height: 0; } }
+.console-context-rail .chat-detail-panel--rail:not(.chat-detail-panel--modal) {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  margin: 0;
+  border: 0;
+}
+.console-context-rail .chat-detail-heading {
+  min-height: 70px;
+  padding: 18px 14px 8px;
+}
+.console-context-rail .chat-detail-heading h2 {
+  padding-inline: 4px;
+}
+.console-context-rail .chat-tool-body {
+  min-height: 0;
+  flex: 1;
+  padding: 14px 14px max(14px, env(safe-area-inset-bottom));
+}
+.console-context-rail .chat-detail-panel--modal .chat-detail-heading {
+  min-height: 76px;
+  padding: 12px 16px;
+}
+.discovery-panel-layout {
+  display: block;
+}
+@media (min-width: 921px) {
+  .console--with-context {
+    grid-template-columns: 248px minmax(0, 1fr) 248px;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .console--with-context .console-main {
+    height: 100dvh;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .console--with-context .console-content {
+    max-width: none;
+    padding: 18px 24px 32px;
+  }
+  .console--with-context .console-content:has(> .chat-main) {
+    padding-bottom: 0;
+  }
+  .console--with-context .console-context-rail {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    background: var(--console-sidebar-bg);
+    border-left: 1px solid var(--console-line);
+    overflow: hidden;
+  }
+  .console:not(.console--with-context) .console-context-rail {
+    display: none;
+  }
+  .console .context-mobile-only,
+  .console .chat-main-header .context-mobile-only {
+    display: none;
+  }
+}
+@media (max-width: 920px) {
+  .console-context-rail {
+    width: 0;
+    height: 0;
+  }
+}
 
 /* 레일 안에서는 제목·내용·구분선이 같은 시작선을 사용한다. */
-.console-context-rail .chat-detail-heading { padding: 18px 18px; }
-.console-context-rail .chat-detail-heading h2 { padding: 0; }
-.console-context-rail .chat-tool-body { padding: 16px 18px max(24px, env(safe-area-inset-bottom)); }
-.console-context-rail .management-section { padding-block: 16px; }
-.console-context-rail .management-section:first-child { padding-top: 0; }
-.console-context-rail .management-section h3 { margin-bottom: 12px; }
-.console-context-rail .chat-tool-body .workspace-context-section { padding: 0; border-top: 0; }
-.console-context-rail .management-section > summary { padding-right: 0; }
-.console-context-rail .management-section[open] > summary { margin-bottom: 12px; }
-.console-context-rail .discovery-filter-body { margin: 0; background: transparent; gap: 20px; }
-.console-context-rail .discovery-target { flex: none; align-items: stretch; flex-wrap: nowrap; }
-.console-context-rail .discovery-target .select-field { flex-direction: column; align-items: stretch; gap: 8px; }
-.console-context-rail .discovery-target .select-trigger { width: 100%; }
-.console-context-rail .fee-range legend { margin-bottom: 8px; }
+.console-context-rail .chat-detail-heading {
+  padding: 18px 18px;
+}
+.console-context-rail .chat-detail-heading h2 {
+  padding: 0;
+}
+.console-context-rail .chat-tool-body {
+  padding: 16px 18px max(24px, env(safe-area-inset-bottom));
+}
+.console-context-rail .management-section {
+  padding-block: 16px;
+}
+.console-context-rail .management-section:first-child {
+  padding-top: 0;
+}
+.console-context-rail .management-section h3 {
+  margin-bottom: 12px;
+}
+.console-context-rail .chat-tool-body .workspace-context-section {
+  padding: 0;
+  border-top: 0;
+}
+.console-context-rail .management-section > summary {
+  padding-right: 0;
+}
+.console-context-rail .management-section[open] > summary {
+  margin-bottom: 12px;
+}
+.console-context-rail .discovery-filter-body {
+  margin: 0;
+  background: transparent;
+  gap: 20px;
+}
+.console-context-rail .discovery-target {
+  flex: none;
+  align-items: stretch;
+  flex-wrap: nowrap;
+}
+.console-context-rail .discovery-target .select-field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.console-context-rail .discovery-target .select-trigger {
+  width: 100%;
+}
+.console-context-rail .fee-range legend {
+  margin-bottom: 8px;
+}
 .console-context-rail .chat-tool-body > .button,
-.console-context-rail .discovery-filter-body > .button { width: 100%; margin-top: 20px; }
+.console-context-rail .discovery-filter-body > .button {
+  width: 100%;
+  margin-top: 20px;
+}
 @media (min-width: 921px) {
-  .console-context-rail .fee-range .range-inputs { grid-template-columns: minmax(0, 1fr); }
+  .console-context-rail .fee-range .range-inputs {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .console-context-rail .chat-tool-body .workspace-context-section p,
-  .console-context-rail .chat-tool-body .workspace-context-section .detail-list { font-size: 13px; }
+  .console-context-rail .chat-tool-body .workspace-context-section .detail-list {
+    font-size: 13px;
+  }
 }
 
-.console-context-rail .discovery-filter-body > .consent { align-self: stretch; justify-content: flex-start; }
+.console-context-rail .discovery-filter-body > .consent {
+  align-self: stretch;
+  justify-content: flex-start;
+}
 
 /* 모바일 시트의 필터는 본문 시작선에 맞추고 짧은 안내를 한 그룹으로 읽게 한다. */
-.chat-detail-panel--modal .discovery-filter-body { align-items: stretch; gap: 12px; }
-.chat-detail-panel--modal .discovery-filter-body > .small-muted { margin: 0; }
-.chat-detail-panel--modal .discovery-filter-body > .button { margin-top: 4px; }
+.chat-detail-panel--modal .discovery-filter-body {
+  align-items: stretch;
+  gap: 12px;
+}
+.chat-detail-panel--modal .discovery-filter-body > .small-muted {
+  margin: 0;
+}
+.chat-detail-panel--modal .discovery-filter-body > .button {
+  margin-top: 4px;
+}

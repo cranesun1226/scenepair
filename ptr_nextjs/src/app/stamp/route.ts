@@ -15,7 +15,8 @@ export async function GET(request: NextRequest) {
     params.get("action") || "",
   );
   const next = params.get("next") || "";
-  const destination = roles !== null && isStampTarget(next, SURFACE_URLS) ? next : `${SURFACE_URLS.main}/`;
+  const destination =
+    roles !== null && isStampTarget(next, SURFACE_URLS) ? next : `${SURFACE_URLS.main}/`;
   const response = NextResponse.redirect(destination, 302);
   response.headers.set("Cache-Control", "private, no-store");
   if (roles === null) return response;

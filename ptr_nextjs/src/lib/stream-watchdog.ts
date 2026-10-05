@@ -2,13 +2,23 @@
 export function startStreamWatchdog(onStale: () => void, timeout = 15000) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
-  const clear = () => { clearTimeout(timer); timer = undefined; };
+  const clear = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
   return {
     touch() {
       clear();
-      if (!stopped) timer = setTimeout(() => { timer = undefined; if (!stopped) onStale(); }, timeout);
+      if (!stopped)
+        timer = setTimeout(() => {
+          timer = undefined;
+          if (!stopped) onStale();
+        }, timeout);
     },
     clear,
-    stop() { stopped = true; clear(); },
+    stop() {
+      stopped = true;
+      clear();
+    },
   };
 }

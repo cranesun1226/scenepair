@@ -8,7 +8,23 @@ import {
 } from "../src/lib/sentry.ts";
 
 test("성능 트레이스에는 사용자·SQL·객체 경로·입력·본문이 남지 않는다", () => {
-  const event = scrubSentryEvent({ type: "transaction", transaction: "GET /api/matching/offers/11111111-1111-1111-1111-111111111111/", user: { id: "private" }, request: { url: "/api/x/123/?query=private", data: "private", headers: { Cookie: "private" } }, breadcrumbs: [{ message: "private" }], extra: { note: "private" }, spans: [{ op: "db", description: "SELECT private", data: { sql: "private" } }, { op: "resource.img", description: "https://example.test/private-channel-image", data: { channel: "private" } }], measurements: { "api.duration": { value: 12, unit: "millisecond" } } });
+  const event = scrubSentryEvent({
+    type: "transaction",
+    transaction: "GET /api/matching/offers/11111111-1111-1111-1111-111111111111/",
+    user: { id: "private" },
+    request: { url: "/api/x/123/?query=private", data: "private", headers: { Cookie: "private" } },
+    breadcrumbs: [{ message: "private" }],
+    extra: { note: "private" },
+    spans: [
+      { op: "db", description: "SELECT private", data: { sql: "private" } },
+      {
+        op: "resource.img",
+        description: "https://example.test/private-channel-image",
+        data: { channel: "private" },
+      },
+    ],
+    measurements: { "api.duration": { value: 12, unit: "millisecond" } },
+  });
   assert.doesNotMatch(JSON.stringify(event), /private|11111111|123/);
   assert.equal(event.spans[0].description, "DB query");
   assert.equal(event.measurements["api.duration"].value, 12);
@@ -17,7 +33,14 @@ test("성능 트레이스에는 사용자·SQL·객체 경로·입력·본문이
 test("payment keys are scrubbed from HTTP spans and request bodies", () => {
   const event = scrubSentryEvent({
     request: { data: { payment_key: "private-key" } },
-    spans: [{ data: { "http.url": "https://api.tosspayments.com/v1/payments/private-key/cancel?token=private-token" } }],
+    spans: [
+      {
+        data: {
+          "http.url":
+            "https://api.tosspayments.com/v1/payments/private-key/cancel?token=private-token",
+        },
+      },
+    ],
     exception: { values: [{ value: "GET https://api.tosspayments.com/v1/payments/private-key" }] },
   });
   assert.equal(JSON.stringify(event).includes("private-key"), false);
@@ -33,7 +56,10 @@ test("URL 쿼리와 민감 헤더·쿠키를 지운다", () => {
     stripQuery("https://app.example.com/cb/#access_token=secret"),
     "https://app.example.com/cb/#[REDACTED]",
   );
-  assert.equal(stripQuery("https://app.example.com/x/#section"), "https://app.example.com/x/#section");
+  assert.equal(
+    stripQuery("https://app.example.com/x/#section"),
+    "https://app.example.com/x/#section",
+  );
   const event = scrubSentryEvent({
     request: {
       url: "https://app.example.com/connect/?code=secret",

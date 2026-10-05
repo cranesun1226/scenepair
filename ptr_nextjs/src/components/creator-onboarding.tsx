@@ -13,7 +13,15 @@ import { GateAccountActions } from "./gate-account";
 import { Select } from "./ui";
 
 /** 채널 연결 다음의 독립된 마지막 가입 단계. 저장 후 탐색으로 이어진다. */
-export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelChange, onSaved, onLogout }: {
+export function CreatorOnboarding({
+  channels,
+  channelId,
+  csrf,
+  busy,
+  onChannelChange,
+  onSaved,
+  onLogout,
+}: {
   channels: Channel[];
   channelId: string;
   csrf: string;
@@ -33,30 +41,53 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
   const [analyticsConsented, setAnalyticsConsented] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
 
-  const protection = useUnsavedChanges(!loading && (JSON.stringify(prices) !== JSON.stringify(savedPrices) || consentChecked), saving);
+  const protection = useUnsavedChanges(
+    !loading && (JSON.stringify(prices) !== JSON.stringify(savedPrices) || consentChecked),
+    saving,
+  );
 
   // 이전에 등록한 확정가가 있으면 미리 채워 바로 수정할 수 있게 한다.
   useEffect(() => {
     if (!channelId) {
-      setPrices({}); setProfileChannelId(""); setLoading(false);
+      setPrices({});
+      setProfileChannelId("");
+      setLoading(false);
       return;
     }
     const controller = new AbortController();
     // 채널이 바뀌는 동안 앞 채널의 가격을 감추고 현재 채널이 로드된 경우에만 제출한다.
-    setLoading(true); setError(""); setPrices({}); setProfileChannelId("");
-    void matchingApi<{ profile: Collaboration }>(`matching/channels/${channelId}/profile/`, undefined, undefined, controller.signal)
-      .then(result => {
+    setLoading(true);
+    setError("");
+    setPrices({});
+    setProfileChannelId("");
+    void matchingApi<{ profile: Collaboration }>(
+      `matching/channels/${channelId}/profile/`,
+      undefined,
+      undefined,
+      controller.signal,
+    )
+      .then((result) => {
         if (!controller.signal.aborted) {
-          const values = Object.fromEntries(Object.entries(result.profile.prices || {}).map(([code, amount]) => [code, String(amount)]));
-          setPrices(values); setSavedPrices(values);
+          const values = Object.fromEntries(
+            Object.entries(result.profile.prices || {}).map(([code, amount]) => [
+              code,
+              String(amount),
+            ]),
+          );
+          setPrices(values);
+          setSavedPrices(values);
           setAnalyticsEnabled(result.profile.analytics_enabled);
           setAnalyticsConsented(result.profile.analytics_consented);
           setConsentChecked(false);
           setProfileChannelId(channelId);
         }
       })
-      .catch(e => { if (!controller.signal.aborted) setError((e as Error).message); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .catch((e) => {
+        if (!controller.signal.aborted) setError((e as Error).message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
     return () => controller.abort();
   }, [channelId, profileRetry, csrf]);
 
@@ -66,35 +97,123 @@ export function CreatorOnboarding({ channels, channelId, csrf, busy, onChannelCh
     const payload: Record<string, number> = {};
     for (const [code, raw] of Object.entries(prices)) payload[code] = Number(raw);
     const invalid = validatePplPrices(payload);
-    if (invalid) { setError(invalid); return; }
-    setSaving(true); setError("");
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    setSaving(true);
+    setError("");
     try {
-      await matchingApi(`matching/channels/${channelId}/profile/save/`, csrf, { prices: payload, analytics_consent: analyticsEnabled && consentChecked });
-      setSavedPrices({ ...prices }); setConsentChecked(false);
+      await matchingApi(`matching/channels/${channelId}/profile/save/`, csrf, {
+        prices: payload,
+        analytics_consent: analyticsEnabled && consentChecked,
+      });
+      setSavedPrices({ ...prices });
+      setConsentChecked(false);
       await onSaved();
-    } catch (e) { setError((e as Error).message); }
-    finally { setSaving(false); }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
   }
 
-  const options = channels.filter(channel => channel.status === "CONNECTED").map(channel => ({ value: channel.id, label: channelTitle(channel) }));
+  const options = channels
+    .filter((channel) => channel.status === "CONNECTED")
+    .map((channel) => ({ value: channel.id, label: channelTitle(channel) }));
   const profileReady = onboardingProfileReady(channelId, profileChannelId);
-  return <EnrollmentLayout role="creator" step={2}>
-    <div className="ph-no-capture">
-      <span className="enrollment-status enrollment-status--success">채널 연결 완료</span>
-      <h1>협업 조건을 등록해 주세요</h1>
-      <p className="enrollment-description">시작 전 마지막 단계예요. 제공하는 광고 유형과 확정가를 1개 이상 등록해 주세요. 가격은 나중에 변경할 수 있어요.</p>
-        {options.length > 1 ? <Select id="onboarding-channel" label="조건을 등록할 채널" value={channelId} disabled={saving} onChange={onChannelChange} options={options} /> : null}
-        {error && profileReady ? <div role="alert" className="notice">{error}</div> : null}
-        {!channelId ? <div className="failure-state" role="alert"><p>연결된 채널을 확인하지 못했습니다.</p><div className="empty-actions"><button type="button" className="button primary" onClick={() => window.location.reload()}>다시 불러오기</button></div></div>
-          : loading || (!profileReady && !error) ? <LoadingState label="협업 조건을 불러오고 있습니다…"><div className="enrollment-form"><PplPriceRows value={{}} onChange={() => {}} disabled /><button className="button primary enrollment-primary" disabled>조건 저장하고 광고주 둘러보기</button></div></LoadingState>
-          : !profileReady ? <div className="failure-state" role="alert"><p>현재 채널의 조건을 불러오지 못했습니다. {error} 다시 시도해 주세요.</p><div className="empty-actions"><button type="button" className="button primary" onClick={() => setProfileRetry(value => value + 1)}>다시 불러오기</button></div></div>
-          : <form className="matching-form enrollment-form" onSubmit={save}>
+  return (
+    <EnrollmentLayout role="creator" step={2}>
+      <div className="ph-no-capture">
+        <span className="enrollment-status enrollment-status--success">채널 연결 완료</span>
+        <h1>협업 조건을 등록해 주세요</h1>
+        <p className="enrollment-description">
+          시작 전 마지막 단계예요. 제공하는 광고 유형과 확정가를 1개 이상 등록해 주세요. 가격은
+          나중에 변경할 수 있어요.
+        </p>
+        {options.length > 1 ? (
+          <Select
+            id="onboarding-channel"
+            label="조건을 등록할 채널"
+            value={channelId}
+            disabled={saving}
+            onChange={onChannelChange}
+            options={options}
+          />
+        ) : null}
+        {error && profileReady ? (
+          <div role="alert" className="notice">
+            {error}
+          </div>
+        ) : null}
+        {!channelId ? (
+          <div className="failure-state" role="alert">
+            <p>연결된 채널을 확인하지 못했습니다.</p>
+            <div className="empty-actions">
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => window.location.reload()}
+              >
+                다시 불러오기
+              </button>
+            </div>
+          </div>
+        ) : loading || (!profileReady && !error) ? (
+          <LoadingState label="협업 조건을 불러오고 있습니다…">
+            <div className="enrollment-form">
+              <PplPriceRows value={{}} onChange={() => {}} disabled />
+              <button className="button primary enrollment-primary" disabled>
+                조건 저장하고 광고주 둘러보기
+              </button>
+            </div>
+          </LoadingState>
+        ) : !profileReady ? (
+          <div className="failure-state" role="alert">
+            <p>현재 채널의 조건을 불러오지 못했습니다. {error} 다시 시도해 주세요.</p>
+            <div className="empty-actions">
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => setProfileRetry((value) => value + 1)}
+              >
+                다시 불러오기
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form className="matching-form enrollment-form" onSubmit={save}>
             <PplPriceRows value={prices} onChange={setPrices} disabled={saving} />
-            {analyticsEnabled && !analyticsConsented ? <label className="consent analytics-optin"><input type="checkbox" className="check" checked={consentChecked} onChange={event => setConsentChecked(event.target.checked)} /><span>인증된 광고주가 최근 성과와 90일 연령·성별·국가별 집계 통계를 탐색과 제안에서 확인하는 데 동의합니다. 협업 설정에서 언제든 중단할 수 있습니다.</span></label> : null}
-            <button className="button primary enrollment-primary" type="submit" disabled={saving || busy}>{saving ? "저장 중…" : "조건 저장하고 광고주 둘러보기"}</button>
-          </form>}
-      {protection.dialog}
-      <GateAccountActions csrf={csrf} busy={busy || saving} onLogout={() => protection.request(onLogout)} />
-    </div>
-  </EnrollmentLayout>;
+            {analyticsEnabled && !analyticsConsented ? (
+              <label className="consent analytics-optin">
+                <input
+                  type="checkbox"
+                  className="check"
+                  checked={consentChecked}
+                  onChange={(event) => setConsentChecked(event.target.checked)}
+                />
+                <span>
+                  인증된 광고주가 최근 성과와 90일 연령·성별·국가별 집계 통계를 탐색과 제안에서
+                  확인하는 데 동의합니다. 협업 설정에서 언제든 중단할 수 있습니다.
+                </span>
+              </label>
+            ) : null}
+            <button
+              className="button primary enrollment-primary"
+              type="submit"
+              disabled={saving || busy}
+            >
+              {saving ? "저장 중…" : "조건 저장하고 광고주 둘러보기"}
+            </button>
+          </form>
+        )}
+        {protection.dialog}
+        <GateAccountActions
+          csrf={csrf}
+          busy={busy || saving}
+          onLogout={() => protection.request(onLogout)}
+        />
+      </div>
+    </EnrollmentLayout>
+  );
 }

@@ -13,11 +13,43 @@ import {
 } from "../src/lib/posthog.ts";
 
 test("성능 이벤트는 식별자·URL·입력을 버리고 수치와 고정 화면 분류만 보낸다", () => {
-  const event = sanitizePostHogEvent({ event: "web_vital", properties: { distinct_id: "private-user", $session_id: "private-session", $current_url: "/?thread=private", channel_id: "private-channel", input: "private-message", metric: "LCP", value: 123, device: "mobile" } });
-  assert.deepEqual(event.properties, { distinct_id: "porturun.performance", $process_person_profile: false, metric: "LCP", value: 123, device: "mobile" });
+  const event = sanitizePostHogEvent({
+    event: "web_vital",
+    properties: {
+      distinct_id: "private-user",
+      $session_id: "private-session",
+      $current_url: "/?thread=private",
+      channel_id: "private-channel",
+      input: "private-message",
+      metric: "LCP",
+      value: 123,
+      device: "mobile",
+    },
+  });
+  assert.deepEqual(event.properties, {
+    distinct_id: "porturun.performance",
+    $process_person_profile: false,
+    metric: "LCP",
+    value: 123,
+    device: "mobile",
+  });
   assert.doesNotMatch(JSON.stringify(event), /private/);
-  const canary = sanitizePostHogEvent({ event: "console_panel_ready", properties: { panel: "private-channel", surface: "private-user", phase: "private-input", device: "private-device", metric: "private-message", value: Number.NaN, duration_ms: Infinity } });
-  assert.deepEqual(canary.properties, { distinct_id: "porturun.performance", $process_person_profile: false });
+  const canary = sanitizePostHogEvent({
+    event: "console_panel_ready",
+    properties: {
+      panel: "private-channel",
+      surface: "private-user",
+      phase: "private-input",
+      device: "private-device",
+      metric: "private-message",
+      value: Number.NaN,
+      duration_ms: Infinity,
+    },
+  });
+  assert.deepEqual(canary.properties, {
+    distinct_id: "porturun.performance",
+    $process_person_profile: false,
+  });
 });
 
 test("URL 쿼리를 흔적만 남기고 지운다", () => {
@@ -25,7 +57,10 @@ test("URL 쿼리를 흔적만 남기고 지운다", () => {
     stripPostHogQuery("https://app.example.com/connect/?code=secret&next=/"),
     "https://app.example.com/connect/?[REDACTED]",
   );
-  assert.equal(stripPostHogQuery("https://app.example.com/plain/"), "https://app.example.com/plain/");
+  assert.equal(
+    stripPostHogQuery("https://app.example.com/plain/"),
+    "https://app.example.com/plain/",
+  );
   assert.equal(
     stripPostHogQuery("https://app.example.com/cb/#access_token=secret"),
     "https://app.example.com/cb/#[REDACTED]",
@@ -43,8 +78,15 @@ test("전송 직전에 쿼리를 지우고 자동 요소·자유 입력·순차 
     properties: {
       $current_url: "https://app.example.com/connect/?code=secret",
       $referrer: "https://app.example.com/start/?code=secret",
-      $elements: [{ tag_name: "a", href: "https://app.example.com/x/?token=t" }, { tag_name: "button" }],
-      email: "private@example.com", input: "private message", channel_id: 123, $title: "private name", $utm_campaign: "private campaign",
+      $elements: [
+        { tag_name: "a", href: "https://app.example.com/x/?token=t" },
+        { tag_name: "button" },
+      ],
+      email: "private@example.com",
+      input: "private message",
+      channel_id: 123,
+      $title: "private name",
+      $utm_campaign: "private campaign",
     },
   });
   assert.equal(event.properties.$current_url, "https://app.example.com/connect/?[REDACTED]");

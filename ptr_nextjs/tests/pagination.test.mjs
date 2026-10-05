@@ -7,7 +7,10 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("양쪽 탐색의 페이지 이동은 목록 상단으로 스크롤하고 건수에 포커스한다", () => {
-  for (const file of ["src/components/company-list.tsx", "src/components/creator-channel-list.tsx"]) {
+  for (const file of [
+    "src/components/company-list.tsx",
+    "src/components/creator-channel-list.tsx",
+  ]) {
     const source = readFileSync(join(root, file), "utf8");
     assert.match(source, /function goPage\(page: number\)/);
     assert.match(source, /sectionRef\.current\?\.scrollIntoView\(\{ block: "start" \}\)/);
@@ -17,9 +20,15 @@ test("양쪽 탐색의 페이지 이동은 목록 상단으로 스크롤하고 �
 });
 
 test("현재 검색 조건의 목록을 유지하며 새 결과 대기 상태를 알린다", () => {
-  for (const file of ["src/components/company-list.tsx", "src/components/creator-channel-list.tsx"]) {
+  for (const file of [
+    "src/components/company-list.tsx",
+    "src/components/creator-channel-list.tsx",
+  ]) {
     const source = readFileSync(join(root, file), "utf8");
-    assert.match(source, /aria-busy=\{!error && \(loading(?: \|\| waiting)? \|\| !currentResults\)\}/);
+    assert.match(
+      source,
+      /aria-busy=\{!error && \(loading(?: \|\| waiting)? \|\| !currentResults\)\}/,
+    );
     assert.match(source, /role="status"/);
     assert.match(source, /불러오는 중/);
   }
@@ -35,7 +44,6 @@ test("채팅 목록은 섹션별로 끊어 보여주고 제한 밖 선택은 펼
   assert.match(source, /workspace\.load\("sidebar", section as WorkspaceGroup, true\)/);
   assert.match(source, /index \+ 1/);
 });
-
 
 test("콘솔은 알림 종 없이 채팅으로 안내를 확인한다", () => {
   const shared = readFileSync(join(root, "src/components/matching-shared.tsx"), "utf8");

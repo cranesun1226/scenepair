@@ -33,7 +33,10 @@ export function parseAmountParam(value: string | null): string {
 }
 
 /** 금액 범위. 최대가 최소보다 작으면 최대를 버린다. */
-export function parseRangeParams(minRaw: string | null, maxRaw: string | null): { min: string; max: string } {
+export function parseRangeParams(
+  minRaw: string | null,
+  maxRaw: string | null,
+): { min: string; max: string } {
   const min = parseAmountParam(minRaw);
   let max = parseAmountParam(maxRaw);
   if (min !== "" && max !== "" && Number(max) < Number(min)) max = "";
@@ -41,7 +44,11 @@ export function parseRangeParams(minRaw: string | null, maxRaw: string | null): 
 }
 
 /** 정렬. 허용 목록 밖이면 기본값. */
-export function parseOrderingParam(value: string | null, allowed: string[], fallback: string): string {
+export function parseOrderingParam(
+  value: string | null,
+  allowed: string[],
+  fallback: string,
+): string {
   const trimmed = (value || "").trim();
   return allowed.includes(trimmed) ? trimmed : fallback;
 }
@@ -58,7 +65,12 @@ export function parsePageParam(value: string | null): number {
 }
 
 /** URL에서 인플루언서 탐색 조건을 읽는다. */
-export function readMarketParams(search: URLSearchParams, orderings: string[], orderingFallback: string, pplCodes: string[]): MarketUrlState {
+export function readMarketParams(
+  search: URLSearchParams,
+  orderings: string[],
+  orderingFallback: string,
+  pplCodes: string[],
+): MarketUrlState {
   const { min, max } = parseRangeParams(search.get("min"), search.get("max"));
   return {
     keyword: parseKeywordParam(search.get("q")),
@@ -76,20 +88,30 @@ function setOrDelete(params: URLSearchParams, key: string, value: string) {
   else params.delete(key);
 }
 
-function composeParams(state: MarketUrlState, orderingFallback: string, keys: string[]): URLSearchParams {
+function composeParams(
+  state: MarketUrlState,
+  orderingFallback: string,
+  keys: string[],
+): URLSearchParams {
   const params = new URLSearchParams();
   if (keys.includes("q")) setOrDelete(params, "q", state.keyword);
   if (keys.includes("ppl")) for (const code of state.ppl) params.append("ppl", code);
   if (keys.includes("min")) setOrDelete(params, "min", state.min);
   if (keys.includes("max")) setOrDelete(params, "max", state.max);
-  if (keys.includes("sort")) setOrDelete(params, "sort", state.ordering === orderingFallback ? "" : state.ordering);
+  if (keys.includes("sort"))
+    setOrDelete(params, "sort", state.ordering === orderingFallback ? "" : state.ordering);
   if (keys.includes("hide")) setOrDelete(params, "hide", state.hideContacted ? "1" : "");
   if (keys.includes("page")) setOrDelete(params, "page", state.page <= 1 ? "" : String(state.page));
   return params;
 }
 
 /** 상태를 URL에 쓴다. 기본값은 생략하고 범위 밖 키는 손대지 않는다. */
-export function writeMarketParams(url: URL, state: MarketUrlState, orderingFallback: string, keys: string[] = MARKET_PARAM_KEYS): void {
+export function writeMarketParams(
+  url: URL,
+  state: MarketUrlState,
+  orderingFallback: string,
+  keys: string[] = MARKET_PARAM_KEYS,
+): void {
   for (const key of keys) url.searchParams.delete(key);
   const composed = composeParams(state, orderingFallback, keys);
   composed.forEach((value, key) => url.searchParams.append(key, value));

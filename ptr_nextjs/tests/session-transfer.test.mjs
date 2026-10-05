@@ -51,10 +51,10 @@ test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
   assert.equal(asCreatorSession({ ...creator, kakao_configured: "yes" }), null);
   assert.equal(asCreatorSession({ ...creator, matching_onboarded: undefined }), null);
   assert.equal(asCreatorSession({ ...creator, matching_setup: undefined }), null);
-  assert.deepEqual(
-    asCreatorSession({ ...creator, analytics_id: "opaque-id" }),
-    { ...creator, analytics_id: "opaque-id" },
-  );
+  assert.deepEqual(asCreatorSession({ ...creator, analytics_id: "opaque-id" }), {
+    ...creator,
+    analytics_id: "opaque-id",
+  });
   assert.equal(asCreatorSession({ ...creator, analytics_id: 7 }), null);
   assert.equal(asCreatorSession(null), null);
 
@@ -69,10 +69,10 @@ test("세션 형태가 아니면 SSR 초기값으로 쓰지 않는다", () => {
     contact: { email: "", email_enabled: false, email_verified: false, email_available: false },
   };
   assert.deepEqual(asBusinessSession(business), business);
-  assert.deepEqual(
-    asBusinessSession({ ...business, analytics_id: null }),
-    { ...business, analytics_id: null },
-  );
+  assert.deepEqual(asBusinessSession({ ...business, analytics_id: null }), {
+    ...business,
+    analytics_id: null,
+  });
   assert.equal(asBusinessSession({ ...business, business: "이름" }), null);
   assert.equal(asBusinessSession({ ...business, oauth_configured: 1 }), null);
   assert.equal(asBusinessSession({ ...business, password_auth: undefined }), null);
@@ -87,7 +87,9 @@ test("Django Set-Cookie를 응답 쿠키 옵션으로 옮긴다", () => {
     value: "abc123",
     options: { path: "/", sameSite: "lax" },
   });
-  const secure = parseSetCookie("porturun_business_session=xyz; Expires=Wed, 21 Oct 2030 07:28:00 GMT; Max-Age=3600; HttpOnly; Secure; SameSite=Strict; Path=/");
+  const secure = parseSetCookie(
+    "porturun_business_session=xyz; Expires=Wed, 21 Oct 2030 07:28:00 GMT; Max-Age=3600; HttpOnly; Secure; SameSite=Strict; Path=/",
+  );
   assert.equal(secure?.name, "porturun_business_session");
   assert.equal(secure?.options.httpOnly, true);
   assert.equal(secure?.options.secure, true);

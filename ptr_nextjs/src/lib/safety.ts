@@ -11,7 +11,8 @@ export const REPORT_REASONS = [
 export const REPORT_DETAIL_LIMIT = 1000;
 
 export function validateReportInput({ reason, detail }: { reason: string; detail: string }) {
-  if (!REPORT_REASONS.some(reason_ => reason_.value === reason)) return "신고 사유를 선택해 주세요.";
+  if (!REPORT_REASONS.some((reason_) => reason_.value === reason))
+    return "신고 사유를 선택해 주세요.";
   if (detail.trim().length > REPORT_DETAIL_LIMIT) return "신고 내용은 1000자 이하로 입력해 주세요.";
   return "";
 }
@@ -25,18 +26,20 @@ export const APPLICATION_LIMITS = { idea: 5000, schedule: 300 };
 
 export function validateFeeRange(feeMin: number, feeMax: number | null, label: string) {
   if (!Number.isSafeInteger(feeMin) || feeMin < 0) return `${label} 최소 금액을 입력해 주세요.`;
-  if (feeMax !== null && (!Number.isSafeInteger(feeMax) || feeMax < feeMin)) return `${label} 최대 금액은 최소 금액 이상으로 입력해 주세요.`;
+  if (feeMax !== null && (!Number.isSafeInteger(feeMax) || feeMax < feeMin))
+    return `${label} 최대 금액은 최소 금액 이상으로 입력해 주세요.`;
   if (feeMin === 0 && (feeMax === null || feeMax === 0)) return `${label}을 입력해 주세요.`;
   return "";
 }
 
 export function validateExactFee(fee: number, label: string) {
-  if (!Number.isSafeInteger(fee) || fee <= 0) return `${label} 확정가를 1원 이상으로 입력해 주세요.`;
+  if (!Number.isSafeInteger(fee) || fee <= 0)
+    return `${label} 확정가를 1원 이상으로 입력해 주세요.`;
   return "";
 }
 
 export function validatePplType(pplType: string) {
-  if (!PPL_TYPES.some(type => type.value === pplType)) return "PPL 유형을 선택해 주세요.";
+  if (!PPL_TYPES.some((type) => type.value === pplType)) return "PPL 유형을 선택해 주세요.";
   return "";
 }
 
@@ -52,24 +55,47 @@ export function validatePplPrices(prices: Record<string, number>) {
   return "";
 }
 
-export function validateApplicationInput({ fee, pplType, idea, schedule, sharedFields }: { fee: number; pplType: string; idea: string; schedule: string; sharedFields: string[] }) {
+export function validateApplicationInput({
+  fee,
+  pplType,
+  idea,
+  schedule,
+  sharedFields,
+}: {
+  fee: number;
+  pplType: string;
+  idea: string;
+  schedule: string;
+  sharedFields: string[];
+}) {
   const feeError = validateExactFee(fee, "희망 보수");
   if (feeError) return feeError;
   const typeError = validatePplType(pplType);
   if (typeError) return typeError;
-  if (!idea.trim() || idea.trim().length > APPLICATION_LIMITS.idea) return "콘텐츠 아이디어를 1~5000자로 입력해 주세요.";
-  if (schedule.trim().length > APPLICATION_LIMITS.schedule) return "가능 일정은 300자 이하로 입력해 주세요.";
-  const allowed = new Set(SHARED_DATA_OPTIONS.map(option => option.value));
-  if (!sharedFields.every(field => allowed.has(field))) return "공유 항목을 확인해 주세요.";
+  if (!idea.trim() || idea.trim().length > APPLICATION_LIMITS.idea)
+    return "콘텐츠 아이디어를 1~5000자로 입력해 주세요.";
+  if (schedule.trim().length > APPLICATION_LIMITS.schedule)
+    return "가능 일정은 300자 이하로 입력해 주세요.";
+  const allowed = new Set(SHARED_DATA_OPTIONS.map((option) => option.value));
+  if (!sharedFields.every((field) => allowed.has(field))) return "공유 항목을 확인해 주세요.";
   return "";
 }
 
 export const PROPOSAL_LIMITS = { note: 5000 };
 
-export function validateProposalInput({ feeMin, feeMax, note }: { feeMin: number; feeMax: number | null; note: string }) {
+export function validateProposalInput({
+  feeMin,
+  feeMax,
+  note,
+}: {
+  feeMin: number;
+  feeMax: number | null;
+  note: string;
+}) {
   const feeError = validateFeeRange(feeMin, feeMax, "제안 보수");
   if (feeError) return feeError;
-  if (!note.trim() || note.trim().length > PROPOSAL_LIMITS.note) return "제안 메시지를 1~5000자로 입력해 주세요.";
+  if (!note.trim() || note.trim().length > PROPOSAL_LIMITS.note)
+    return "제안 메시지를 1~5000자로 입력해 주세요.";
   return "";
 }
 
@@ -81,7 +107,9 @@ export function validateTermsInput(text: string) {
   return "";
 }
 
-export function creatorReputationLabel(reputation: { completed_collabs: number; active_collabs: number } | null) {
+export function creatorReputationLabel(
+  reputation: { completed_collabs: number; active_collabs: number } | null,
+) {
   if (!reputation) return "";
   return `완료한 협업 ${reputation.completed_collabs}건 · 진행 중 ${reputation.active_collabs}건`;
 }
@@ -90,7 +118,8 @@ export function creatorReputationLabel(reputation: { completed_collabs: number; 
 export function normalizeWaitlistPhone(raw: string) {
   const digits = raw.replace(/\D/g, "");
   const compact = raw.replace(/[\s-]/g, "");
-  const local = compact.startsWith("+82") && digits.startsWith("82") ? `0${digits.slice(2)}` : digits;
+  const local =
+    compact.startsWith("+82") && digits.startsWith("82") ? `0${digits.slice(2)}` : digits;
   return /^0\d{8,10}$/.test(local) ? local : "";
 }
 
@@ -103,7 +132,15 @@ function isHttpUrl(value: string) {
   }
 }
 
-export const SCHEDULE_FIELDS = ["brief_due_at", "plan_due_at", "plan_review_due_at", "draft_due_at", "draft_review_due_at", "publication_due_at", "settlement_due_at"];
+export const SCHEDULE_FIELDS = [
+  "brief_due_at",
+  "plan_due_at",
+  "plan_review_due_at",
+  "draft_due_at",
+  "draft_review_due_at",
+  "publication_due_at",
+  "settlement_due_at",
+];
 
 export function validateScheduleInput(dates: Record<string, string>) {
   const picked: number[] = [];
@@ -121,24 +158,47 @@ export function validateScheduleInput(dates: Record<string, string>) {
   return "";
 }
 
-export type BusinessApplication = { name: string; website: string; representative: string; contact_phone: string; registration_number?: string; registered_representative?: string };
-export const EMPTY_APPLICATION: BusinessApplication = { name: "", website: "", representative: "", contact_phone: "", registration_number: "", registered_representative: "" };
+export type BusinessApplication = {
+  name: string;
+  website: string;
+  representative: string;
+  contact_phone: string;
+  registration_number?: string;
+  registered_representative?: string;
+};
+export const EMPTY_APPLICATION: BusinessApplication = {
+  name: "",
+  website: "",
+  representative: "",
+  contact_phone: "",
+  registration_number: "",
+  registered_representative: "",
+};
 export type ApplicationErrors = Partial<Record<keyof BusinessApplication, string>>;
 
 export function applicationErrors(value: BusinessApplication): ApplicationErrors {
   const errors: ApplicationErrors = {};
-  if (!value.name.trim() || value.name.trim().length > 120) errors.name = "광고주명을 1~120자로 입력해 주세요.";
-  if (!value.representative.trim() || value.representative.trim().length > 80) errors.representative = "담당자 이름을 1~80자로 입력해 주세요.";
-  if (!isHttpUrl(value.website) || value.website.length > 200) errors.website = "https://로 시작하는 광고주 사이트 주소를 입력해 주세요.";
-  if (!normalizeWaitlistPhone(value.contact_phone)) errors.contact_phone = "연락 가능한 전화번호를 입력해 주세요. 예: 010-1234-5678";
-  if (!/^\d{3}-?\d{2}-?\d{5}$/.test(value.registration_number || "")) errors.registration_number = "사업자등록번호 10자리를 입력해 주세요.";
-  if (!value.registered_representative?.trim()) errors.registered_representative = "등록증의 대표자 이름을 입력해 주세요.";
+  if (!value.name.trim() || value.name.trim().length > 120)
+    errors.name = "광고주명을 1~120자로 입력해 주세요.";
+  if (!value.representative.trim() || value.representative.trim().length > 80)
+    errors.representative = "담당자 이름을 1~80자로 입력해 주세요.";
+  if (!isHttpUrl(value.website) || value.website.length > 200)
+    errors.website = "https://로 시작하는 광고주 사이트 주소를 입력해 주세요.";
+  if (!normalizeWaitlistPhone(value.contact_phone))
+    errors.contact_phone = "연락 가능한 전화번호를 입력해 주세요. 예: 010-1234-5678";
+  if (!/^\d{3}-?\d{2}-?\d{5}$/.test(value.registration_number || ""))
+    errors.registration_number = "사업자등록번호 10자리를 입력해 주세요.";
+  if (!value.registered_representative?.trim())
+    errors.registered_representative = "등록증의 대표자 이름을 입력해 주세요.";
   return errors;
 }
 
 export function phoneLabel(phone: string): string {
   const digits = normalizeWaitlistPhone(phone);
   if (digits.length === 11) return `${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7)}`;
-  if (digits.startsWith("02")) return `${digits.slice(0, 2)}-${digits.slice(2, -4)}-${digits.slice(-4)}`;
-  return digits.length === 10 ? `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}` : phone;
+  if (digits.startsWith("02"))
+    return `${digits.slice(0, 2)}-${digits.slice(2, -4)}-${digits.slice(-4)}`;
+  return digits.length === 10
+    ? `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`
+    : phone;
 }

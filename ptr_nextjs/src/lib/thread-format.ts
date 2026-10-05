@@ -44,18 +44,34 @@ export const EXPIRING_OFFER_STATUSES = ["APPLIED", "SENT", "COUNTER", "INTERESTE
 /** 좌측 패널의 대화 단계. 고정 대화는 이 단계보다 먼저 표시한다. */
 export type ChatSectionKey = "active" | "before" | "history";
 
-type ChatSectionOfferLike = { status: string; expires_at: string | null; closed_at?: string | null; room?: { has_text_message: boolean; progress?: string } | null };
+type ChatSectionOfferLike = {
+  status: string;
+  expires_at: string | null;
+  closed_at?: string | null;
+  room?: { has_text_message: boolean; progress?: string } | null;
+};
 
 /** 종료를 우선하고, 조건이 확정된 협업만 진행 중으로 배정한다. 대화 자체는 진행 전에도 자유롭다. */
 export function chatSectionKey(offer: ChatSectionOfferLike, now = Date.now()): ChatSectionKey {
-  const expiredOffer = EXPIRING_OFFER_STATUSES.includes(offer.status) &&
-    !!offer.expires_at && new Date(offer.expires_at).getTime() <= now;
-  if (!!offer.closed_at || offer.room?.progress === "SETTLED" || CLOSED_OFFER_STATUSES.includes(offer.status) || expiredOffer) return "history";
+  const expiredOffer =
+    EXPIRING_OFFER_STATUSES.includes(offer.status) &&
+    !!offer.expires_at &&
+    new Date(offer.expires_at).getTime() <= now;
+  if (
+    !!offer.closed_at ||
+    offer.room?.progress === "SETTLED" ||
+    CLOSED_OFFER_STATUSES.includes(offer.status) ||
+    expiredOffer
+  )
+    return "history";
   return offer.status === "CONFIRMED" ? "active" : "before";
 }
 
 /** 지난 대화의 결과는 개별 협업의 확정 여부로 구분한다. */
-export function offerHistoryResult(offer: { status: string; room?: { progress: string } | null }): "완료" | "중단" | "무산" {
+export function offerHistoryResult(offer: {
+  status: string;
+  room?: { progress: string } | null;
+}): "완료" | "중단" | "무산" {
   if (offer.status !== "CONFIRMED") return "무산";
   return offer.room?.progress === "SETTLED" ? "완료" : "중단";
 }
@@ -65,14 +81,27 @@ type OfferRefLike = { status: string; expires_at: string | null };
 /** 목록에서 접촉 중으로 취급할 제안. 기한이 지난 기한형 상태는 다시 제안할 수 있다. */
 export function isOpenOfferRef(ref: OfferRefLike | null | undefined, now = Date.now()): boolean {
   if (!ref || CLOSED_OFFER_STATUSES.includes(ref.status)) return false;
-  if (EXPIRING_OFFER_STATUSES.includes(ref.status) && ref.expires_at && new Date(ref.expires_at).getTime() <= now) return false;
+  if (
+    EXPIRING_OFFER_STATUSES.includes(ref.status) &&
+    ref.expires_at &&
+    new Date(ref.expires_at).getTime() <= now
+  )
+    return false;
   return true;
 }
 
-type PitchOfferLike = { status: string; source: string; expires_at: string | null; closed_at?: string | null };
+type PitchOfferLike = {
+  status: string;
+  source: string;
+  expires_at: string | null;
+  closed_at?: string | null;
+};
 
 /** 수락 전 역제안인지 확인한다. */
-export function isPitchPending(offer: PitchOfferLike | null | undefined, now = Date.now()): boolean {
+export function isPitchPending(
+  offer: PitchOfferLike | null | undefined,
+  now = Date.now(),
+): boolean {
   if (!offer || offer.source !== "CREATOR_PITCHED") return false;
   if (!!offer.closed_at || HISTORY_STATUSES.includes(offer.status)) return false;
   if (!PITCH_PENDING_STATUSES.includes(offer.status)) return false;
@@ -80,7 +109,10 @@ export function isPitchPending(offer: PitchOfferLike | null | undefined, now = D
 }
 
 /** 응답 기한을 목록 뱃지에 쓸 D-day로 바꾼다. 기한이 없으면 null. */
-export function dDay(expiresAt: string | null | undefined, now = Date.now()): { label: string; urgent: boolean } | null {
+export function dDay(
+  expiresAt: string | null | undefined,
+  now = Date.now(),
+): { label: string; urgent: boolean } | null {
   if (!expiresAt) return null;
   const target = new Date(expiresAt).getTime();
   if (Number.isNaN(target)) return null;

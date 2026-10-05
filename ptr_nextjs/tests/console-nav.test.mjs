@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CONSOLE_DEFAULT_TAB, CONSOLE_HIDDEN_TABS, CONSOLE_NAV, TAB_SELECTION_PARAMS, consoleAllowedKeys, consoleTabKeys, consoleTabMeta, isConsoleTab, pruneSelectionsForTab } from "../src/lib/console-nav.ts";
+import {
+  CONSOLE_DEFAULT_TAB,
+  CONSOLE_HIDDEN_TABS,
+  CONSOLE_NAV,
+  TAB_SELECTION_PARAMS,
+  consoleAllowedKeys,
+  consoleTabKeys,
+  consoleTabMeta,
+  isConsoleTab,
+  pruneSelectionsForTab,
+} from "../src/lib/console-nav.ts";
 
 test("양 역할의 기본 탭은 채팅이다", () => {
   assert.deepEqual(CONSOLE_DEFAULT_TAB, { creator: "workspace", business: "workspace" });
@@ -10,12 +20,18 @@ test("양 역할의 기본 탭은 채팅이다", () => {
 
 test("기존 서비스 탭이 사이드바에 빠짐없이 담긴다", () => {
   assert.deepEqual(consoleTabKeys("creator"), ["workspace", "market", "channel", "settings"]);
-  assert.deepEqual(consoleTabKeys("business"), ["workspace", "creators", "company", "credits", "settings"]);
+  assert.deepEqual(consoleTabKeys("business"), [
+    "workspace",
+    "creators",
+    "company",
+    "credits",
+    "settings",
+  ]);
 });
 
 test("섹션 안에서 탭 키가 중복되지 않는다", () => {
   for (const role of ["creator", "business"]) {
-    const keys = CONSOLE_NAV[role].flatMap(section => section.items.map(item => item.key));
+    const keys = CONSOLE_NAV[role].flatMap((section) => section.items.map((item) => item.key));
     assert.equal(new Set(keys).size, keys.length);
     for (const section of CONSOLE_NAV[role]) {
       assert.ok(section.label.length > 0);
@@ -43,10 +59,15 @@ test("레거시 의뢰 키는 사이드바 없이 URL로만 허용된다", () =>
 });
 
 test("양 역할의 섹션은 메인·설정으로 나뉜다", () => {
-  assert.deepEqual(CONSOLE_NAV["creator"].map(section => section.items.length), [3, 1]);
-  assert.deepEqual(CONSOLE_NAV["business"].map(section => section.items.length), [4, 1]);
+  assert.deepEqual(
+    CONSOLE_NAV["creator"].map((section) => section.items.length),
+    [3, 1],
+  );
+  assert.deepEqual(
+    CONSOLE_NAV["business"].map((section) => section.items.length),
+    [4, 1],
+  );
 });
-
 
 test("모든 탭의 선택 소유권이 등록되어 있다", () => {
   for (const role of ["creator", "business"]) {
@@ -57,9 +78,14 @@ test("모든 탭의 선택 소유권이 등록되어 있다", () => {
 });
 
 test("탭 전환 정리는 대상 탭 소유 선택만 남긴다", () => {
-  const url = new URL("https://console.test/?tab=workspace&thread=offer:1&chatView=list&request=2&opportunity=company:3&advertiser=company-uuid&creator=4:BRANDED&channelTab=videos");
+  const url = new URL(
+    "https://console.test/?tab=workspace&thread=offer:1&chatView=list&request=2&opportunity=company:3&advertiser=company-uuid&creator=4:BRANDED&channelTab=videos",
+  );
   assert.equal(pruneSelectionsForTab(url, "creator", "market"), true);
-  assert.equal(url.search, "?tab=workspace&opportunity=company%3A3&advertiser=company-uuid&channelTab=videos");
+  assert.equal(
+    url.search,
+    "?tab=workspace&opportunity=company%3A3&advertiser=company-uuid&channelTab=videos",
+  );
   assert.equal(pruneSelectionsForTab(url, "creator", "market"), false);
   assert.equal(pruneSelectionsForTab(url, "creator", "workspace"), true);
   assert.equal(url.searchParams.has("advertiser"), false);

@@ -16,7 +16,16 @@ test("YouTube 채널 ID는 경로 구성요소로 인코딩한다", () => {
   assert.equal(youtubeChannelUrl(""), null);
 });
 
-const evidence = (updates = {}) => ({ source: "YOUTUBE", source_label: "YouTube 영상", url: "https://www.youtube.com/watch?v=ABCDEFGHIJK", title: "제품 사용기", channel_name: "리뷰 채널", published_on: null, checked_on: "2026-09-28", ...updates });
+const evidence = (updates = {}) => ({
+  source: "YOUTUBE",
+  source_label: "YouTube 영상",
+  url: "https://www.youtube.com/watch?v=ABCDEFGHIJK",
+  title: "제품 사용기",
+  channel_name: "리뷰 채널",
+  published_on: null,
+  checked_on: "2026-09-28",
+  ...updates,
+});
 
 test("최근 PPL은 확인일보다 게시일을 우선하고 원본 순서를 보존한다", () => {
   const older = evidence({ published_on: "2026-08-01" });
@@ -34,11 +43,20 @@ test("게시일이 없거나 같으면 확인일을 비교하고 완전히 같�
   const first = evidence({ published_on: "2026-09-01" });
   const same = evidence({ published_on: "2026-09-01" });
   assert.equal(latestPplVideo([first, same]), first);
-  assert.equal(latestPplVideo([evidence({ published_on: "2026-09-01", checked_on: "2026-09-02" }), first]), first);
+  assert.equal(
+    latestPplVideo([evidence({ published_on: "2026-09-01", checked_on: "2026-09-02" }), first]),
+    first,
+  );
 });
 
 test("PPL 링크는 YouTube 근거의 안전한 외부 주소만 선택한다", () => {
-  const invalid = [evidence({ source: "TRANSPARENCY" }), evidence({ source: "OTHER" }), evidence({ url: "javascript:alert(1)" }), evidence({ url: "https://user:secret@example.com" }), evidence({ url: "/relative" })];
+  const invalid = [
+    evidence({ source: "TRANSPARENCY" }),
+    evidence({ source: "OTHER" }),
+    evidence({ url: "javascript:alert(1)" }),
+    evidence({ url: "https://user:secret@example.com" }),
+    evidence({ url: "/relative" }),
+  ];
   assert.equal(latestPplVideo(invalid), null);
   const valid = evidence();
   assert.equal(latestPplVideo([...invalid, valid]), valid);

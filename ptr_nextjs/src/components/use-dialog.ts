@@ -17,18 +17,28 @@ export function useDialog(open: boolean, belowExistingModals = false, restoreFoc
       previousOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
     }
-    const above = belowExistingModals ? Array.from(document.querySelectorAll<HTMLDialogElement>("dialog:modal")).filter(node => node !== dialog) : [];
+    const above = belowExistingModals
+      ? Array.from(document.querySelectorAll<HTMLDialogElement>("dialog:modal")).filter(
+          (node) => node !== dialog,
+        )
+      : [];
     dialog.showModal();
     // A responsive parent must stay below an already open confirmation.
     // Re-enter existing dialogs in their original order without changing their state.
-    for (const node of above) { node.close(); node.showModal(); }
+    for (const node of above) {
+      node.close();
+      node.showModal();
+    }
     if (above.length && origin?.isConnected) origin.focus({ preventScroll: true });
     return () => {
       dialog.close();
       if (--modalCount === 0) document.body.style.overflow = previousOverflow;
       // Restore after removal and inert cleanup as well as native close.
       // Responsive parents restore their resize target synchronously instead.
-      if (restoreFocus) requestAnimationFrame(() => { if (origin?.isConnected) origin.focus({ preventScroll: true }); });
+      if (restoreFocus)
+        requestAnimationFrame(() => {
+          if (origin?.isConnected) origin.focus({ preventScroll: true });
+        });
     };
   }, [open, belowExistingModals, restoreFocus]);
   return ref;

@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { businessUrl, creatorUrl, djangoUrl, operatorLogin } from "./qa";
 
-test("admin route is proxied on both portals and retired paths stay hidden", async ({ request }) => {
+test("admin route is proxied on both portals and retired paths stay hidden", async ({
+  request,
+}) => {
   for (const origin of [djangoUrl, creatorUrl, businessUrl]) {
     for (const oldPath of ["/admin", "/admin/", "/admin/login/"]) {
       const response = await request.get(`${origin}${oldPath}`, { maxRedirects: 0 });
@@ -20,10 +22,14 @@ test("admin route is proxied on both portals and retired paths stay hidden", asy
 
 test("CSV preview validates rows and blocks import without provider approval", async ({ page }) => {
   await operatorLogin(page, "qa-local-operator-manager");
-  const csv = Buffer.from("\ufeffvideoId,영상URL,영상제목,추정광고주,게시일\nCSVTEST0001,https://youtu.be/CSVTEST0001,CSV 검수 영상,,2026-09-01\nINVALID,https://example.test/video,잘못된 행,가 / 나,bad\n");
+  const csv = Buffer.from(
+    "\ufeffvideoId,영상URL,영상제목,추정광고주,게시일\nCSVTEST0001,https://youtu.be/CSVTEST0001,CSV 검수 영상,,2026-09-01\nINVALID,https://example.test/video,잘못된 행,가 / 나,bad\n",
+  );
   async function preview() {
     await page.goto(`${djangoUrl}/vhxnfjsqnwkehlwk!/matching/advertisingcandidate/import/`);
-    await page.locator('input[type="file"]').setInputFiles({ name: "review.csv", mimeType: "text/csv", buffer: csv });
+    await page
+      .locator('input[type="file"]')
+      .setInputFiles({ name: "review.csv", mimeType: "text/csv", buffer: csv });
     await page.getByRole("button", { name: "미리보기" }).click();
     await expect(page.locator("#content table")).toContainText("미상");
     await expect(page.locator("#content table")).toContainText("영상 ID를 확인");
@@ -33,7 +39,9 @@ test("CSV preview validates rows and blocks import without provider approval", a
   await expect(page.locator("#content")).toContainText("제공자 승인 범위가 확인되지 않았습니다");
   await page.goto(`${djangoUrl}/vhxnfjsqnwkehlwk!/matching/advertisingcandidate/?q=CSVTEST0001`);
   await expect(page.locator("#result_list tbody tr")).toHaveCount(0);
-  await page.goto(`${djangoUrl}/vhxnfjsqnwkehlwk!/matching/companydirectoryentry/?q=CSV%20검수%20기업`);
+  await page.goto(
+    `${djangoUrl}/vhxnfjsqnwkehlwk!/matching/companydirectoryentry/?q=CSV%20검수%20기업`,
+  );
   await expect(page.locator("#result_list tbody tr")).toHaveCount(0);
 });
 
@@ -63,7 +71,8 @@ for (const [role, username] of [
       await page.goto(`${listUrl}?q=${encodeURIComponent(term)}`);
       await page.locator("#result_list tbody tr").first().locator("a:visible").first().click();
       await expect(page.locator("#content")).toContainText(term);
-      if (model === "businessaccount") await expect(page.locator(".field-directory_registered_at .readonly")).not.toHaveText("-");
+      if (model === "businessaccount")
+        await expect(page.locator(".field-directory_registered_at .readonly")).not.toHaveText("-");
       if (role === "viewer") {
         await expect(page.locator('input[name="_save"]')).toHaveCount(0);
         await expect(page.locator('input[name="_delete"]')).toHaveCount(0);

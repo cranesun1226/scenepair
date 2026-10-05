@@ -15,18 +15,25 @@ const SENSITIVE_PARAM_PATTERN =
   "code|state|token|access_token|refresh_token|id_token|client_secret|password|paymentKey|payment_key|orderId|client_key|secret_key";
 const SENSITIVE_PARAM_RE = new RegExp(`([?&#](?:${SENSITIVE_PARAM_PATTERN})=)[^&#\\s"']*`, "gi");
 const QUERY_RE = /\?[^#\s]*/;
-const PAYMENT_PATH_RE = /(api\.tosspayments\.com\/v1\/payments\/)(?!orders\/|confirm(?:[/?\s]|$))[^/?#\s]+/g;
+const PAYMENT_PATH_RE =
+  /(api\.tosspayments\.com\/v1\/payments\/)(?!orders\/|confirm(?:[/?\s]|$))[^/?#\s]+/g;
 // `#section` 같은 앵커는 살리고 `#access_token=...` 같은 토큰 프래그먼트만 지운다.
 const FRAGMENT_TOKEN_RE = /#[^#\s]*=[^#\s]*/;
 const OBJECT_PATH_RE = /(?<=\/)(?:[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|\d+)(?=\/|[?\s]|$)/g;
-const performanceRoute = (value: string) => stripQuery(value).replace(OBJECT_PATH_RE, ":id").split("?")[0];
+const performanceRoute = (value: string) =>
+  stripQuery(value).replace(OBJECT_PATH_RE, ":id").split("?")[0];
 
 export function stripQuery(value: string): string {
-  return value.replace(PAYMENT_PATH_RE, `$1${SENTRY_REDACTED}`).replace(QUERY_RE, `?${SENTRY_REDACTED}`).replace(FRAGMENT_TOKEN_RE, `#${SENTRY_REDACTED}`);
+  return value
+    .replace(PAYMENT_PATH_RE, `$1${SENTRY_REDACTED}`)
+    .replace(QUERY_RE, `?${SENTRY_REDACTED}`)
+    .replace(FRAGMENT_TOKEN_RE, `#${SENTRY_REDACTED}`);
 }
 
 export function redactSensitiveParams(value: string): string {
-  return value.replace(PAYMENT_PATH_RE, `$1${SENTRY_REDACTED}`).replace(SENSITIVE_PARAM_RE, `$1${SENTRY_REDACTED}`);
+  return value
+    .replace(PAYMENT_PATH_RE, `$1${SENTRY_REDACTED}`)
+    .replace(SENSITIVE_PARAM_RE, `$1${SENTRY_REDACTED}`);
 }
 
 /** @sentry/core의 TransactionEvent와 같은 구조. */
@@ -57,28 +64,61 @@ export function scrubSentryEvent<T extends SentryEvent>(event: T): T {
   for (const crumb of event.breadcrumbs ?? []) {
     if (typeof crumb.message === "string") crumb.message = redactSensitiveParams(crumb.message);
     for (const key of ["url", "http.url", "url.full", "http.target"]) {
-      if (crumb.data && typeof crumb.data[key] === "string") crumb.data[key] = stripQuery(crumb.data[key]);
+      if (crumb.data && typeof crumb.data[key] === "string")
+        crumb.data[key] = stripQuery(crumb.data[key]);
     }
   }
   if (event.user?.ip_address) delete event.user.ip_address;
   if (typeof event.transaction === "string") event.transaction = stripQuery(event.transaction);
   for (const span of event.spans ?? []) {
-    if (span.op?.startsWith("db")) { span.description = "DB query"; span.data = {}; }
-    else if (typeof span.description === "string") span.description = event.type === "transaction" ? span.op || "operation" : stripQuery(span.description);
+    if (span.op?.startsWith("db")) {
+      span.description = "DB query";
+      span.data = {};
+    } else if (typeof span.description === "string")
+      span.description =
+        event.type === "transaction" ? span.op || "operation" : stripQuery(span.description);
     for (const key of ["url", "http.url", "url.full", "http.target"]) {
       const spanUrl = (span.data as Record<string, unknown> | undefined)?.[key];
-      if (typeof spanUrl === "string" && span.data) (span.data as Record<string, unknown>)[key] = stripQuery(spanUrl);
+      if (typeof spanUrl === "string" && span.data)
+        (span.data as Record<string, unknown>)[key] = stripQuery(spanUrl);
     }
   }
   if (event.type === "transaction") {
-    delete event.user; delete event.breadcrumbs; delete event.extra; delete event.tags;
+    delete event.user;
+    delete event.breadcrumbs;
+    delete event.extra;
+    delete event.tags;
     if (event.transaction) event.transaction = performanceRoute(event.transaction);
-    if (event.request) event.request = { url: performanceRoute(event.request.url || ""), method: event.request.method };
-    event.spans = event.spans?.map(span => {
-      return { span_id: span.span_id, parent_span_id: span.parent_span_id, trace_id: span.trace_id, op: span.op, description: span.description, start_timestamp: span.start_timestamp, timestamp: span.timestamp, status: span.status, data: {} };
+    if (event.request)
+      event.request = {
+        url: performanceRoute(event.request.url || ""),
+        method: event.request.method,
+      };
+    event.spans = event.spans?.map((span) => {
+      return {
+        span_id: span.span_id,
+        parent_span_id: span.parent_span_id,
+        trace_id: span.trace_id,
+        op: span.op,
+        description: span.description,
+        start_timestamp: span.start_timestamp,
+        timestamp: span.timestamp,
+        status: span.status,
+        data: {},
+      };
     });
     const trace = event.contexts?.trace;
-    event.contexts = trace ? { trace: { trace_id: trace.trace_id, span_id: trace.span_id, parent_span_id: trace.parent_span_id, op: trace.op, status: trace.status } } : undefined;
+    event.contexts = trace
+      ? {
+          trace: {
+            trace_id: trace.trace_id,
+            span_id: trace.span_id,
+            parent_span_id: trace.parent_span_id,
+            op: trace.op,
+            status: trace.status,
+          },
+        }
+      : undefined;
   }
   return event;
 }

@@ -5,7 +5,10 @@ function isLoopback(hostname: string) {
 }
 
 /** 요청 Host가 역할별 서비스 주소에 해당하는지 판별한다. */
-export function surfaceForHost(host: string | null, urls: Record<Surface, string>): Surface | "unknown" {
+export function surfaceForHost(
+  host: string | null,
+  urls: Record<Surface, string>,
+): Surface | "unknown" {
   if (!host) return "unknown";
 
   let request: URL;
@@ -17,9 +20,10 @@ export function surfaceForHost(host: string | null, urls: Record<Surface, string
 
   return (Object.entries(urls).find(([, value]) => {
     const surface = new URL(value);
-    return surface.port === request.port && (
-      surface.hostname.toLowerCase() === request.hostname.toLowerCase()
-      || (isLoopback(surface.hostname) && isLoopback(request.hostname))
+    return (
+      surface.port === request.port &&
+      (surface.hostname.toLowerCase() === request.hostname.toLowerCase() ||
+        (isLoopback(surface.hostname) && isLoopback(request.hostname)))
     );
   })?.[0] || "unknown") as Surface | "unknown";
 }

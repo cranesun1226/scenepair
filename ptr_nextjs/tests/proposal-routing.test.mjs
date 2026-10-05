@@ -20,9 +20,25 @@ const hook = registerHooks({
     return next(specifier, context);
   },
   load(url, context, next) {
-    if (url.endsWith("/legal-content.json")) return { format: "module", shortCircuit: true, source: "export default " + readFileSync(new URL(url), "utf8") };
-    if (url.endsWith(".tsx") && url.includes("/src/")) return { format: "module", shortCircuit: true,
-      source: swc.transformSync(readFileSync(new URL(url), "utf8"), { jsc: { parser: { syntax: "typescript", tsx: true }, transform: { react: { runtime: "automatic" } }, target: "es2022" }, module: { type: "es6" } }).code };
+    if (url.endsWith("/legal-content.json"))
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: "export default " + readFileSync(new URL(url), "utf8"),
+      };
+    if (url.endsWith(".tsx") && url.includes("/src/"))
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: swc.transformSync(readFileSync(new URL(url), "utf8"), {
+          jsc: {
+            parser: { syntax: "typescript", tsx: true },
+            transform: { react: { runtime: "automatic" } },
+            target: "es2022",
+          },
+          module: { type: "es6" },
+        }).code,
+      };
     return next(url, context);
   },
 });
@@ -35,32 +51,50 @@ const { RequiredLegalForm } = await import("../src/components/legal-required.tsx
 const { missingSignupDocuments, signupAcceptances } = await import("../src/lib/legal.ts");
 
 test("미연결 기업의 조사 출처와 Porturun 접수·연결 흐름을 렌더링한다", () => {
-  const markup = renderToStaticMarkup(createElement(UnlinkedCompanyNotice, { accountLinked: false }));
+  const markup = renderToStaticMarkup(
+    createElement(UnlinkedCompanyNotice, { accountLinked: false }),
+  );
   assert.match(markup, /가입 계정 미연결 · 운영팀 조사/);
   assert.match(markup, /현재 협업 의사는 확인되지/);
   assert.match(markup, /Porturun이 접수·검토하고 기업 연결/);
-  const proposal = renderToStaticMarkup(createElement(UnlinkedCompanyNotice, { accountLinked: false, proposal: true }));
+  const proposal = renderToStaticMarkup(
+    createElement(UnlinkedCompanyNotice, { accountLinked: false, proposal: true }),
+  );
   assert.match(proposal, /접수는 기업 전달을 뜻하지 않으며/);
   assert.match(proposal, /현재 협업 의사는 확인되지/);
   assert.match(proposal, /가입·회신·협업을 보장하지/);
-  for (const accountLinked of [true, undefined]) assert.equal(renderToStaticMarkup(createElement(UnlinkedCompanyNotice, { accountLinked })), "");
+  for (const accountLinked of [true, undefined])
+    assert.equal(renderToStaticMarkup(createElement(UnlinkedCompanyNotice, { accountLinked })), "");
 });
 
 test("실제 역제안 폼은 운영 접수 동의와 버튼을 표시하고 가입 회사 동작을 보존한다", () => {
-  const base = { side: "creator", csrf: "synthetic", channelId: "synthetic", channelName: "QA 제안 채널", onChanged: async () => {}, onOpenThread: () => {} };
-  const external = renderToStaticMarkup(createElement(ProposalForm, { ...base, accountLinked: false, deliveryAvailable: false }));
+  const base = {
+    side: "creator",
+    csrf: "synthetic",
+    channelId: "synthetic",
+    channelName: "QA 제안 채널",
+    onChanged: async () => {},
+    onOpenThread: () => {},
+  };
+  const external = renderToStaticMarkup(
+    createElement(ProposalForm, { ...base, accountLinked: false, deliveryAvailable: false }),
+  );
   assert.match(external, /가입 계정 미연결/);
   assert.match(external, /Porturun이 제안 내용과 공개 채널 정보를 검토/);
   assert.match(external, />제안하기<\/button>/);
   assert.match(external, /제안 수신: Porturun 운영팀/);
   assert.match(external, /제안 채널.*QA 제안 채널/);
   assert.match(external, /type="checkbox"/);
-  const member = renderToStaticMarkup(createElement(ProposalForm, { ...base, accountLinked: true, deliveryAvailable: true }));
+  const member = renderToStaticMarkup(
+    createElement(ProposalForm, { ...base, accountLinked: true, deliveryAvailable: true }),
+  );
   assert.doesNotMatch(member, /가입 계정 미연결/);
   assert.match(member, /제안 내용과 공개 채널 정보를 이 기업에 전달하는 데 동의합니다/);
   assert.match(member, />제안하기<\/button>/);
   assert.match(member, /제안 수신: 선택한 기업의 연결된 광고주 계정/);
-  const business = renderToStaticMarkup(createElement(ProposalForm, { ...base, side: "business", accountLinked: false }));
+  const business = renderToStaticMarkup(
+    createElement(ProposalForm, { ...base, side: "business", accountLinked: false }),
+  );
   assert.doesNotMatch(business, /가입 계정 미연결/);
   assert.match(business, /제안 보내기/);
   assert.equal(proposalDeliveryConsent(undefined), proposalDeliveryConsent(false));
@@ -72,7 +106,9 @@ test("약관만 갱신된 기존 계정은 연령·선택 동의를 다시 수�
   const documents = missingSignupDocuments(state.required);
   assert.deepEqual(documents, ["terms"]);
   assert.deepEqual(Object.keys(signupAcceptances(documents)), ["terms"]);
-  const markup = renderToStaticMarkup(createElement(RequiredLegalForm, { csrf: "synthetic", state, onChanged() {} }));
+  const markup = renderToStaticMarkup(
+    createElement(RequiredLegalForm, { csrf: "synthetic", state, onChanged() {} }),
+  );
   assert.match(markup, /terms_accepted/);
   assert.doesNotMatch(markup, /age_confirmed|name="analytics"/);
   assert.doesNotMatch(markup, /checked=""/);
@@ -80,5 +116,4 @@ test("약관만 갱신된 기존 계정은 연령·선택 동의를 다시 수�
   assert.match(signup, /age_confirmed/);
   assert.match(signup, /terms_accepted/);
   assert.doesNotMatch(signup, /checked=""/);
-
 });
