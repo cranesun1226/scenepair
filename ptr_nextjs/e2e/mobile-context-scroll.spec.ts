@@ -1,3 +1,4 @@
+import { artifactDirectory } from "./artifacts";
 import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "./qa";
 
@@ -79,7 +80,7 @@ for (const role of ["creator", "business"] as const) {
         ).toBeInViewport({ ratio: 1 });
       }
       await page.screenshot({
-        path: `../output/playwright/mobile-scroll-${role}-${width}-${info.project.name}.png`,
+        path: `${artifactDirectory}/mobile-scroll-${role}-${width}-${info.project.name}.png`,
       });
       await page.keyboard.press("Escape");
       await expect(panel).not.toBeVisible();
@@ -137,7 +138,7 @@ for (const role of ["creator", "business"] as const) {
       await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
     }
     await page.screenshot({
-      path: `../output/playwright/mobile-scroll-chat-${role}-${info.project.name}.png`,
+      path: `${artifactDirectory}/mobile-scroll-chat-${role}-${info.project.name}.png`,
     });
     await page.keyboard.press("Escape");
     await expect(panel).not.toBeVisible();

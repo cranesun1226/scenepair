@@ -1,5 +1,5 @@
+import { artifactDirectory } from "./artifacts";
 import { expect, test } from "@playwright/test";
-import { resolve } from "node:path";
 import { businessUrl } from "./qa";
 
 // Read-only signup UI checks: no real signup, owner assertion or external upload.
@@ -27,7 +27,7 @@ test("brand-logo requirement preserves separate legal checkboxes on desktop and 
       )
       .toBe(true);
     await page.screenshot({
-      path: resolve(__dirname, `../../output/official-pipeline/required-logo-signup-${width}.png`),
+      path: `${artifactDirectory}/required-logo-signup-${width}.png`,
       fullPage: true,
     });
     await expect(page.locator(".legal-signup").getByRole("checkbox")).toHaveCount(2);

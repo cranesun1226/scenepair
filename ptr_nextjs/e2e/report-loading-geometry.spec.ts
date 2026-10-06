@@ -1,10 +1,11 @@
+import { artifactDirectory } from "./artifacts";
 import { expect, test } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { creatorLogin, creatorUrl } from "./qa";
 
 test("성과 지표의 로딩 줄 높이는 완료 화면의 차트 제목 위치를 유지한다", async ({ page }) => {
   await creatorLogin(page);
-  mkdirSync("../output/playwright", { recursive: true });
+  mkdirSync(artifactDirectory, { recursive: true });
   const results = [];
   for (const width of [320, 375, 768, 1227, 1536]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -76,13 +77,13 @@ test("성과 지표의 로딩 줄 높이는 완료 화면의 차트 제목 위�
       });
     const before = await measure();
     if (width === 1536)
-      await page.screenshot({ path: "../output/playwright/report-loading-1536.png" });
+      await page.screenshot({ path: `${artifactDirectory}/report-loading-1536.png` });
     release();
     await expect(page.locator(".metric-grid:visible .skeleton-number")).toHaveCount(0);
     await expect(page.locator(".metric-grid:visible .metric strong").first()).toContainText("9");
     const after = await measure();
     if (width === 1536)
-      await page.screenshot({ path: "../output/playwright/report-final-1536.png" });
+      await page.screenshot({ path: `${artifactDirectory}/report-final-1536.png` });
     // Isolate the report geometry from independent sync-status updates above it.
     const result = {
       width,
@@ -97,5 +98,5 @@ test("성과 지표의 로딩 줄 높이는 완료 화면의 차트 제목 위�
     expect.soft(after.overflow).toBe(false);
     await page.unrouteAll({ behavior: "wait" });
   }
-  writeFileSync("../output/playwright/report-geometry.json", JSON.stringify(results, null, 2));
+  writeFileSync(`${artifactDirectory}/report-geometry.json`, JSON.stringify(results, null, 2));
 });
