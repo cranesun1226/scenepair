@@ -9,15 +9,21 @@ export function EnrollmentLayout({
   step,
   children,
   compact = false,
+  accountCreated = false,
 }: {
   role: "business" | "creator";
   step: number;
   children: ReactNode;
   compact?: boolean;
+  accountCreated?: boolean;
 }) {
   const id = useId();
   const business = role === "business";
-  const steps = business ? BUSINESS_STEPS : CREATOR_STEPS;
+  const steps = business
+    ? accountCreated
+      ? ["계정 가입", "광고주 정보", "전화 심사"]
+      : BUSINESS_STEPS
+    : CREATOR_STEPS;
   return (
     <section
       className={`enrollment ${compact ? "enrollment--compact" : ""} role-entry--${business ? "business" : "creator"}`}
@@ -46,7 +52,9 @@ export function EnrollmentLayout({
           <p className="enrollment-description">
             {business ? (
               <>
-                가입과 광고주 확인 신청을 한 번에.
+                {accountCreated
+                  ? "계정 가입 후 광고주 정보를 등록하세요."
+                  : "계정과 광고주 정보를 등록하세요."}
                 <br />
                 운영진이 담당자 번호로 직접 연락드립니다.
               </>
@@ -72,12 +80,14 @@ export function EnrollmentLayout({
                     {
                       (business
                         ? [
-                            "계정과 광고주 정보를 한 번에 입력",
-                            "메일의 링크로 계정 소유 확인",
+                            "계정 인증과 가입 확인",
+                            accountCreated
+                              ? "기업과 담당자 정보 등록"
+                              : "메일의 링크로 계정 소유 확인",
                             "운영진의 전화 확인 후 이용 시작",
                           ]
                         : [
-                            "카카오로 가입과 로그인을 한 번에",
+                            "계정 인증 후 시작",
                             "본인의 채널 확인",
                             "제공하는 광고 유형과 가격 설정",
                           ])[index]

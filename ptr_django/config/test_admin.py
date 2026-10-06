@@ -15,7 +15,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.admin import KakaoIdentityAdmin, MemberAdmin
-from accounts.models import KakaoIdentity
+from accounts.models import (
+    ConsoleTicket,
+    EmailIdentity,
+    EntryAttempt,
+    EntryLimit,
+    KakaoIdentity,
+    VerifiedPhone,
+)
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
 from config.admin_test_utils import force_admin_login, verified_admin_request
 from creators.admin import ChannelAdmin, OAuthGrantAdmin, SyncJobAdmin
@@ -152,6 +159,61 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
             and model._meta.model_name not in {"admincredential", "adminauthlimit"}
         ]
         self.assertEqual(missing, [])
+
+    def test_entry_auth_admin_is_readonly_and_hides_credentials(self):
+        client = Client()
+        force_admin_login(client, self.operator)
+        expiry = timezone.now() + timedelta(minutes=5)
+        objects = [
+            EmailIdentity.objects.create(user=self.creator_user, email="private-login@example.com"),
+            VerifiedPhone.objects.create(user=self.creator_user, phone="+821098765432"),
+            EntryAttempt.objects.create(
+                email="private-pending@example.com",
+                phone="+821087654321",
+                password_hash="private-password-hash",
+                email_code="private-email-code",
+                phone_code="private-phone-code",
+                auth_hash="private-auth-hash",
+                kakao_subject="private-kakao-subject",
+                expires_at=expiry,
+            ),
+            EntryLimit.objects.create(key="synthetic-limit-key"),
+            ConsoleTicket.objects.create(
+                user=self.creator_user,
+                token_hash="private-ticket-hash",
+                state_hash="private-state-hash",
+                auth_hash="private-ticket-auth",
+                role="creator",
+                expires_at=expiry,
+            ),
+        ]
+        secrets = [
+            "private-login@example.com",
+            "+821098765432",
+            "private-pending@example.com",
+            "+821087654321",
+            "private-password-hash",
+            "private-email-code",
+            "private-phone-code",
+            "private-auth-hash",
+            "private-kakao-subject",
+            "private-ticket-hash",
+            "private-state-hash",
+            "private-ticket-auth",
+        ]
+        for obj in objects:
+            with self.subTest(model=obj._meta.label):
+                handler = admin.site._registry[type(obj)]
+                request = self.request()
+                self.assertFalse(handler.has_add_permission(request))
+                self.assertFalse(handler.has_change_permission(request, obj))
+                self.assertFalse(handler.has_delete_permission(request, obj))
+                response = client.get(
+                    reverse(f"admin:accounts_{obj._meta.model_name}_change", args=[obj.pk])
+                )
+                self.assertEqual(response.status_code, 200)
+                for secret in secrets:
+                    self.assertNotContains(response, secret)
 
     def test_core_objects_cannot_be_deleted_from_admin(self):
         for model in [BusinessAccount, MatchOffer, Channel, OperationLog]:

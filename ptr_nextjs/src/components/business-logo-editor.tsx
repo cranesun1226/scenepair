@@ -79,7 +79,9 @@ export function BusinessLogoEditor({
       >
         {busy ? "처리 중…" : business.logo_url ? "로고 변경" : "로고 등록"}
       </button>
-      <p>사용 권한이 있는 기업 로고 필수 · PNG, JPEG, WebP · 최대 2MB · 삭제 대신 교체</p>
+      <p className="field-hint">
+        PNG, JPEG, WebP · 최대 2MB. 등록한 로고는 다른 로고로 변경할 수 있습니다.
+      </p>
       {error ? (
         <p className="notice" role="alert">
           {error}

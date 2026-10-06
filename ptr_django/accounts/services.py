@@ -32,6 +32,9 @@ WITHDRAWN_PREFIX = "withdrawn:"
 
 
 def invalidate_sessions(user_id):
+    from .models import ConsoleTicket
+
+    ConsoleTicket.objects.filter(user_id=user_id).delete()
     # 전수 스캔이라 세션이 크게 늘면 유저별 세션 목록으로 교체한다.
     # cached_db 세션은 DB 행과 캐시 항목을 함께 지워야 로그아웃이 즉시 반영된다.
     store = import_module(settings.SESSION_ENGINE).SessionStore()
@@ -76,6 +79,12 @@ def unlink_cleanup(user, withdrawing=False):
 
 def anonymize_for_withdrawal(user):
     """탈퇴 추가 정리. 알림·문서·광고주 식별 정보를 지우고 거래 골격만 남긴다."""
+    from .models import ConsoleTicket, EmailIdentity, EntryAttempt, VerifiedPhone
+
+    EmailIdentity.objects.filter(user=user).delete()
+    VerifiedPhone.objects.filter(user=user).delete()
+    EntryAttempt.objects.filter(user=user).delete()
+    ConsoleTicket.objects.filter(user=user).delete()
     KakaoAttempt.objects.filter(user=user).delete()
     Notification.objects.filter(user=user).delete()
     QuickPhrase.objects.filter(user=user).delete()

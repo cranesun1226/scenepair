@@ -1,3 +1,4 @@
+import { artifactDirectory } from "./artifacts";
 import { expect, test, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { businessLogin, creatorLogin, creatorUrl, openChat } from "./qa";
@@ -85,20 +86,20 @@ for (const role of ["business", "creator"] as const) {
         0,
       );
       writeFileSync(
-        `../output/playwright/rail-${role}-${width}-bounds.json`,
+        `${artifactDirectory}/rail-${role}-${width}-bounds.json`,
         JSON.stringify(b, null, 2),
       );
-      await page.screenshot({ path: `../output/playwright/rail-${role}-${width}.png` });
+      await page.screenshot({ path: `${artifactDirectory}/rail-${role}-${width}.png` });
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(panel).not.toBeVisible();
-    await page.screenshot({ path: `../output/playwright/rail-${role}-390-default.png` });
+    await page.screenshot({ path: `${artifactDirectory}/rail-${role}-390-default.png` });
     const trigger = page.getByRole("button", { name: "필터", exact: true });
     await trigger.click();
     await expect(panel).toBeVisible();
     await expect(panel).toHaveAttribute("aria-modal", "true");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    await page.screenshot({ path: `../output/playwright/rail-${role}-390.png` });
+    await page.screenshot({ path: `${artifactDirectory}/rail-${role}-390.png` });
     await page.keyboard.press("Escape");
     await expect(panel).not.toBeVisible();
     await expect(trigger).toBeFocused();
@@ -117,7 +118,7 @@ test("협업방은 중앙 대화와 셸 우측 조건·일정을 기본 표시�
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
   const panel = page.locator(".chat-detail-panel");
   await expect(panel.getByRole("button", { name: "월 달력", exact: true })).not.toBeVisible();
-  await page.screenshot({ path: "../output/playwright/rail-chat-1440-default.png" });
+  await page.screenshot({ path: `${artifactDirectory}/rail-chat-1440-default.png` });
   await panel
     .locator("summary")
     .filter({ hasText: /^일정$/ })
@@ -133,18 +134,18 @@ test("협업방은 중앙 대화와 셸 우측 조건·일정을 기본 표시�
     await expect(page.getByRole("button", { name: "협업 관리", exact: true })).not.toBeVisible();
     expect((await page.locator(".chat-conversation").boundingBox())!.width).toBeGreaterThan(700);
     writeFileSync(
-      `../output/playwright/rail-chat-${width}-bounds.json`,
+      `${artifactDirectory}/rail-chat-${width}-bounds.json`,
       JSON.stringify(b, null, 2),
     );
-    await page.screenshot({ path: `../output/playwright/rail-chat-${width}.png` });
+    await page.screenshot({ path: `${artifactDirectory}/rail-chat-${width}.png` });
   }
   await page.getByRole("textbox", { name: "메시지 입력", exact: true }).focus();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(panel).not.toBeVisible();
-  await page.screenshot({ path: "../output/playwright/rail-chat-390-default.png" });
+  await page.screenshot({ path: `${artifactDirectory}/rail-chat-390-default.png` });
   await page.getByRole("button", { name: "협업 관리", exact: true }).click();
   await expect(panel).toBeVisible();
-  await page.screenshot({ path: "../output/playwright/rail-chat-390.png" });
+  await page.screenshot({ path: `${artifactDirectory}/rail-chat-390.png` });
 });
 
 test("새 제안의 지연된 상대 응답은 권한 초기화 뒤 레일과 폼을 다시 채우지 않는다", async ({

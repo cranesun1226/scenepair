@@ -12,7 +12,7 @@ x-django-environment: &django-environment
   DB_JIT: ${DB_JIT:-False}
   REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
   ALLOWED_HOSTS: localhost,127.0.0.1,django,next
-  CSRF_TRUSTED_ORIGINS: http://localhost:3100,http://localhost:3200
+  CSRF_TRUSTED_ORIGINS: http://localhost:3000,http://localhost:3100,http://localhost:3200
   PUBLIC_SITE_URL: http://localhost:3000
   INFLUENCER_SITE_URL: http://localhost:3100
   ADVERTISER_SITE_URL: http://localhost:3200
@@ -25,6 +25,13 @@ x-django-environment: &django-environment
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
   YOUTUBE_TOKEN_ENCRYPTION_KEY: ${YOUTUBE_TOKEN_ENCRYPTION_KEY:-}
+  UNIFIED_AUTH_ENABLED: ${UNIFIED_AUTH_ENABLED:-false}
+  SMS_ENABLED: ${SMS_ENABLED:-false}
+  SMS_DAILY_LIMIT: ${SMS_DAILY_LIMIT:-100}
+  SENS_ACCESS_KEY: ${SENS_ACCESS_KEY:-}
+  SENS_SECRET_KEY: ${SENS_SECRET_KEY:-}
+  SENS_SERVICE_ID: ${SENS_SERVICE_ID:-}
+  SENS_SENDER_NUMBER: ${SENS_SENDER_NUMBER:-}
   MATCHING_EMAIL_ENABLED: ${MATCHING_EMAIL_ENABLED:-False}
   ADVERTISER_AUDIENCE_ENABLED: ${ADVERTISER_AUDIENCE_ENABLED:-False}
   ADVERTISER_MONETIZATION_ENABLED: ${ADVERTISER_MONETIZATION_ENABLED:-False}
@@ -106,6 +113,7 @@ x-next-container: &next-container
       NEXT_PUBLIC_SITE_URL: http://localhost:3000
   image: ${COMPOSE_PROJECT_NAME:-porturun}-next-development
   environment:
+    UNIFIED_AUTH_ENABLED: ${UNIFIED_AUTH_ENABLED:-false}
     API_ORIGIN: http://django:8000
     NEXT_PUBLIC_SITE_URL: http://localhost:3000
     PUBLIC_SITE_URL: http://localhost:3000
@@ -202,10 +210,37 @@ services:
   django-check:
     <<: *django-container
     profiles: [tools]
+    # 검사에서 로컬 운영 연동값을 사용해 외부 발송하지 않는다.
+    environment:
+      <<: *django-environment
+      # 기존 경로는 기본 비활성 상태로, 통합 인증은 테스트별 override로 검사한다.
+      UNIFIED_AUTH_ENABLED: "False"
+      SENTRY_DSN: ""
+      PRODUCT_ANALYTICS_ENABLED: "False"
+      POSTHOG_PROJECT_API_KEY: ""
+      MATCHING_EMAIL_ENABLED: "False"
+      EMAIL_HOST: ""
+      EMAIL_HOST_USER: ""
+      EMAIL_HOST_PASSWORD: ""
+      SLACK_NOTIFICATIONS_ENABLED: "False"
+      SLACK_PROPOSAL_NOTIFICATIONS_ENABLED: "False"
+      SLACK_BOT_TOKEN: ""
+      SMS_ENABLED: "False"
+      SENS_ACCESS_KEY: ""
+      SENS_SECRET_KEY: ""
 
   next-check:
     <<: *next-container
     profiles: [tools]
+    environment:
+      SENTRY_DSN: ""
+      NEXT_PUBLIC_SENTRY_DSN: ""
+      NEXT_PUBLIC_POSTHOG_KEY: ""
+      API_ORIGIN: http://django:8000
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      PUBLIC_SITE_URL: http://localhost:3000
+      INFLUENCER_SITE_URL: http://localhost:3100
+      ADVERTISER_SITE_URL: http://localhost:3200
 
   advertiser-check:
     <<: *django-container

@@ -1,9 +1,10 @@
+import { artifactDirectory } from "./artifacts";
 import { expect, test } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 
 const phase = process.env.QA_EVIDENCE_PHASE || "after";
-const output = "../output/playwright";
+const output = artifactDirectory;
 
 test("footer groups retain tap areas without repeated mobile rows", async ({ page }) => {
   mkdirSync(output, { recursive: true });

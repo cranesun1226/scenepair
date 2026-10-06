@@ -59,6 +59,7 @@ export type CreatorContact = {
   email_available: boolean;
 };
 export type CreatorSession = {
+  unified_auth?: boolean;
   legal_state?: import("./legal").LegalState;
   user: { name: string } | null;
   analytics_id?: string | null;

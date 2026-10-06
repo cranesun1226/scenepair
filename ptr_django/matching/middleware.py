@@ -12,6 +12,10 @@ def is_business(request):
     return host_matches_surface(request.get_host(), settings.ADVERTISER_SITE_URL)
 
 
+def is_main(request):
+    return host_matches_surface(request.get_host(), settings.PUBLIC_SITE_URL)
+
+
 def rename_cookie(response, source, target):
     if source in response.cookies:
         original = response.cookies[source]
@@ -30,6 +34,11 @@ class SurfaceSessionMiddleware(SessionMiddleware):
                     settings.ADMIN_SESSION_COOKIE_NAME, ""
                 ),
             }
+        elif is_main(request):
+            request.COOKIES = {
+                **request.COOKIES,
+                settings.SESSION_COOKIE_NAME: request.COOKIES.get("porturun_entry_session", ""),
+            }
         elif is_business(request):
             request.COOKIES = {
                 **request.COOKIES,
@@ -45,6 +54,8 @@ class SurfaceSessionMiddleware(SessionMiddleware):
             )
             if settings.ADMIN_SESSION_COOKIE_NAME in response.cookies:
                 response.cookies[settings.ADMIN_SESSION_COOKIE_NAME]["path"] = "/" + ADMIN_PATH
+        elif is_main(request):
+            rename_cookie(response, settings.SESSION_COOKIE_NAME, "porturun_entry_session")
         elif is_business(request):
             rename_cookie(response, settings.SESSION_COOKIE_NAME, "porturun_business_session")
         return response
@@ -59,6 +70,11 @@ class SurfaceCsrfMiddleware(MiddlewareMixin):
                 **request.COOKIES,
                 settings.CSRF_COOKIE_NAME: request.COOKIES.get(settings.ADMIN_CSRF_COOKIE_NAME, ""),
             }
+        elif is_main(request):
+            request.COOKIES = {
+                **request.COOKIES,
+                settings.CSRF_COOKIE_NAME: request.COOKIES.get("porturun_entry_csrf", ""),
+            }
         elif is_business(request):
             request.COOKIES = {
                 **request.COOKIES,
@@ -70,6 +86,8 @@ class SurfaceCsrfMiddleware(MiddlewareMixin):
             rename_cookie(response, settings.CSRF_COOKIE_NAME, settings.ADMIN_CSRF_COOKIE_NAME)
             if settings.ADMIN_CSRF_COOKIE_NAME in response.cookies:
                 response.cookies[settings.ADMIN_CSRF_COOKIE_NAME]["path"] = "/" + ADMIN_PATH
+        elif is_main(request):
+            rename_cookie(response, settings.CSRF_COOKIE_NAME, "porturun_entry_csrf")
         elif is_business(request):
             rename_cookie(response, settings.CSRF_COOKIE_NAME, "porturun_business_csrf")
         return response

@@ -57,6 +57,30 @@ active_slot() {
     printf 'legacy\n'
 }
 
+require_auth_compatible_slot() {
+    local slot="$1" source="${2:-$old_slot}" schema required enabled source_name
+    source_name="$DEPLOY_PROJECT-$source-django-1"
+    [[ "$source" != legacy ]] || source_name="$DEPLOY_PROJECT-django-1"
+    # 이전 코드의 명령·모델에 의존하지 않고 공용 DB의 인증 상태를 확인한다.
+    schema=$("${base[@]}" exec -T postgres psql -U porturun -d porturun -v ON_ERROR_STOP=1 -Atqc "SELECT to_regclass('accounts_emailidentity') IS NOT NULL") || return 1
+    case "$schema" in
+        t) required=$("${base[@]}" exec -T postgres psql -U porturun -d porturun -v ON_ERROR_STOP=1 -Atqc "SELECT EXISTS(SELECT 1 FROM accounts_emailidentity) OR EXISTS(SELECT 1 FROM accounts_kakaoidentity k JOIN matching_businessaccount b ON b.user_id=k.user_id)") || return 1 ;;
+        f) required=f ;;
+        *) echo '통합 인증 DB 상태를 확인할 수 없습니다.' >&2; return 1 ;;
+    esac
+    # 구버전에도 존재하는 환경 파서로 활성 플래그를 읽는다. 명령 부재를 비활성으로 오인하지 않는다.
+    enabled=$(docker exec "$source_name" python -c 'import environ; print("enabled" if environ.Env().bool("UNIFIED_AUTH_ENABLED", default=False) else "disabled")') || return 1
+    [[ "$enabled" = enabled || "$enabled" = disabled ]] || return 1
+    # 활성화 순간부터 구 슬롯 복귀를 막아 확인 직후 신규 가입과의 경합도 방지한다.
+    if [[ "$required" = f && "$enabled" != enabled ]]; then return 0; fi
+    [[ "$required" = t || "$required" = f ]] || return 1
+    [[ "$(docker exec "$DEPLOY_PROJECT-$slot-django-1" python manage.py unified_auth_check --compatible 2>/dev/null || true)" = unified-auth-v1 ]] &&
+        [[ "$(docker exec "$DEPLOY_PROJECT-$slot-next-1" node scripts/check-auth-contract.mjs 2>/dev/null || true)" = unified-auth-v1 ]] || {
+        echo '통합 인증이 활성화되었거나 신규 계정이 있어 통합 인증을 지원하는 Django·Next 슬롯으로만 복귀할 수 있습니다.' >&2
+        return 1
+    }
+}
+
 purpose_protected() {
     local slot="$1" name="$DEPLOY_PROJECT-$1-django-1"
     [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
@@ -441,6 +465,11 @@ rollback_on_error() {
     local result=$?
     trap - EXIT
     if (( result != 0 )) && [[ "${cutover_started:-0}" = 1 ]]; then
+        if ! require_auth_compatible_slot "$old_slot" "$new_slot"; then
+            fail_closed_recovery || true
+            echo '인증 비호환 슬롯으로 자동 복귀하지 않습니다. 점검 상태에서 호환 릴리스를 다시 배포하세요.' >&2
+            exit "$result"
+        fi
         if [[ "${legacy_app_stopped:-0}" = 1 ]] && "${base[@]}" exec -T postgres psql -U porturun -d porturun -Atqc "SELECT EXISTS(SELECT 1 FROM django_migrations WHERE app='matching' AND name='0039_advertiser_transition')" | grep -qx t; then
             fail_closed_recovery || true
             echo '전환 스키마가 적용되어 구 캠페인 코드로 복귀할 수 없습니다. 점검 상태에서 호환 릴리스를 다시 배포하세요.' >&2
@@ -587,6 +616,7 @@ deploy() {
     "${release[@]}" --profile research build advertiser-collector
     "${release[@]}" run --rm --no-deps gateway nginx -t
     "${release[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
+    "${release[@]}" run --rm --no-deps django python manage.py unified_auth_check
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_collection_check --purpose-guard | grep -qx advertiser-purpose-guard-v1
     "${release[@]}" run --rm --no-deps django python manage.py official_source_check --compatible | grep -qx official-review-v4
     backup
@@ -596,9 +626,22 @@ deploy() {
     quiesce_legacy_writer
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --check-legacy-empty
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --migrate-stage "$stage" --check-legacy-empty
+    "${release[@]}" run --rm --no-deps django python manage.py unified_auth_check
     "${release[@]}" run --rm --no-deps django python manage.py official_source_check --schema-compatible | grep -qx official-review-schema-v2
     "${release[@]}" run --rm --no-deps django python manage.py business_readiness_check --gate-if-live --record-advertising
     "${release[@]}" up -d --wait --wait-timeout 180 django next gateway
+    require_auth_compatible_slot "$new_slot" "$new_slot" || return 1
+    # 기존 보호 슬롯은 전환 직전까지 가입을 받을 수 있으므로 그 활성 상태도 유지한다.
+    if [[ "${legacy_app_stopped:-0}" != 1 ]]; then
+        local auth_source_name="$DEPLOY_PROJECT-$old_slot-django-1" auth_source_status
+        [[ "$old_slot" != legacy ]] || auth_source_name="$DEPLOY_PROJECT-django-1"
+        if container_present "$auth_source_name"; then
+            require_auth_compatible_slot "$new_slot" "$old_slot" || return 1
+        else
+            auth_source_status=$?
+            [[ "$auth_source_status" = 1 ]] || return 1
+        fi
+    fi
     "${release[@]}" exec -T gateway wget -q -O - http://127.0.0.1:8080/api/health/ | python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status":"ok"}'
 
     host_values=$("${base[@]}" config --format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["services"]["caddy"]["environment"]; print("\t".join((e["SITE_HOST"], e["INFLUENCER_HOST"], e["ADVERTISER_HOST"])))')
@@ -643,6 +686,7 @@ rollback() {
     [[ "$new_slot" = legacy || "$new_slot" = blue || "$new_slot" = green ]] || { echo '이전 슬롯 기록이 잘못되었습니다.' >&2; exit 1; }
     # 관리자 MFA·권한 보호 이전의 코드는 주소·세션 경계도 되돌리므로 차단한다.
     [[ "$new_slot" = blue || "$new_slot" = green ]] || { echo '관리자 보안 이전 legacy 슬롯으로 rollback할 수 없습니다.' >&2; exit 1; }
+    require_auth_compatible_slot "$new_slot" "$old_slot" || return 1
     if [[ "$recovery" != --restricted ]]; then
         require_protected_slot "$new_slot"
         require_collector_image "$new_slot"

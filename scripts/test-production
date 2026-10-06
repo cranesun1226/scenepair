@@ -3,9 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 workspace=$(mktemp -d)
-# Docker에 bind mount할 파일만 Desktop가 항상 공유하는 저장소 경로에 둔다.
-# trap이 정상·실패 종료 모두에서 제거하며 git/docker 빌드 컨텍스트에서는 제외한다.
-mount_workspace=$(mktemp -d "$PWD/.porturun-smoke.XXXXXX")
+# Docker Desktop에서 공유되는 OS 임시 경로에 bind mount 파일을 둔다.
+# 저장소 밖에서 생성하고 정상·실패 종료 모두에서 제거한다.
+mount_workspace=$(mktemp -d /tmp/porturun-smoke.XXXXXX)
 export DEPLOY_ENV_FILE="$workspace/test.env"
 export RELEASE_TAG="$(git rev-parse HEAD)"
 export DEPLOY_PROJECT="porturun-smoke-$(date +%s)-$$"
@@ -72,6 +72,7 @@ release_down() {
     docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.release.yml -p "$DEPLOY_PROJECT-$1" --profile workers --profile research down --remove-orphans >/dev/null 2>&1 || true
 }
 cleanup() {
+    docker rm -f "$DEPLOY_PROJECT-auth-mail" >/dev/null 2>&1 || true
     release_down blue
     release_down green
     "${base[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
@@ -332,6 +333,48 @@ python3 -c 'import json,sys; assert json.loads(sys.argv[1])["preserve"] == json.
 scripts/production rollback
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_FIXTURE_STAGE=assert "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertisers.py
+scripts/production verify
+# 통합 인증을 실제 운영 이미지·HTTPS 프록시에서 확인한다. 메일은 내부 sink만 사용한다.
+docker run --detach --rm --user root --name "$DEPLOY_PROJECT-auth-mail" \
+    --network "$PRODUCTION_NETWORK" \
+    --label "com.docker.compose.project=$DEPLOY_PROJECT-auth-mail" \
+    --label "com.docker.compose.service=smtp-sink" \
+    -v "$PWD/deploy/smoke_auth_mail.py:/smoke_auth_mail.py:ro" \
+    -v "$mount_workspace:/state" \
+    "porturun-django:$RELEASE_TAG" python /smoke_auth_mail.py >/dev/null
+cat >> "$DEPLOY_ENV_FILE" <<ENV
+UNIFIED_AUTH_ENABLED=True
+SMS_ENABLED=false
+MATCHING_EMAIL_ENABLED=True
+EMAIL_HOST=$DEPLOY_PROJECT-auth-mail
+EMAIL_PORT=1025
+EMAIL_USE_TLS=False
+EMAIL_USE_SSL=False
+DEFAULT_FROM_EMAIL=synthetic@example.com
+ENV
+scripts/production deploy transition
+if scripts/production rollback; then
+    echo '실패: 통합 인증 활성화 후 비활성 슬롯 복귀를 허용함' >&2; exit 1
+fi
+cat >> "$DEPLOY_ENV_FILE" <<ENV
+UNIFIED_AUTH_ENABLED=false
+ENV
+if scripts/production deploy transition; then
+    echo '실패: 활성 슬롯이 가입을 받는 동안 비활성 배포를 허용함' >&2; exit 1
+fi
+[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
+cat >> "$DEPLOY_ENV_FILE" <<ENV
+UNIFIED_AUTH_ENABLED=True
+ENV
+echo '가입 경합 인증 비활성 배포 차단 통과'
+export DEPLOY_SLOT=green SMOKE_AUTH_MAIL_FILE="$mount_workspace/auth-mail.json"
+python3 deploy/smoke_unified_auth.py
+if docker exec -e UNIFIED_AUTH_ENABLED=false "$DEPLOY_PROJECT-green-django-1" python manage.py unified_auth_check; then
+    echo '실패: 신규 인증 계정이 있는데 인증 비활성화를 허용함' >&2; exit 1
+fi
+# 두 슬롯이 인증을 지원하게 갱신한 뒤 정상 복귀가 가능해야 한다.
+scripts/production deploy transition
+scripts/production rollback
 scripts/production verify
 COMPOSE_PROJECT_NAME="$DEPLOY_PROJECT-ops" docker compose --profile tools build operations-check
 docker run --rm --network none --user root \

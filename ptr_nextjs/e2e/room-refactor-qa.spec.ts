@@ -1,3 +1,4 @@
+import { artifactDirectory } from "./artifacts";
 import { expect, test } from "@playwright/test";
 import {
   businessLogin,
@@ -8,7 +9,7 @@ import {
   operatorLogin,
 } from "./qa";
 
-const artifacts = "../output/playwright/room-refactor";
+const artifacts = `${artifactDirectory}/room-refactor`;
 
 test("핀 이관 실패는 로컬 기록을 남기고 다음 진입에서 재시도한다", async ({ page }) => {
   await businessLogin(page);
