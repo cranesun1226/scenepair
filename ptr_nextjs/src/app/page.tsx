@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { HomeAuth } from "@/components/home-auth";
+import { unifiedAuthEnabled } from "@/lib/auth-config";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
@@ -28,7 +29,7 @@ export default async function Home({
   if (surface === "influencer" || surface === "advertiser") {
     const session =
       surface === "influencer" ? await getCreatorSession() : await getBusinessSession();
-    if (process.env.UNIFIED_AUTH_ENABLED === "true" && session && !session.user && !params.notice)
+    if (unifiedAuthEnabled() && session && !session.user && !params.notice)
       redirect(SURFACE_URLS.main);
     if (needsSignupCompletion(session))
       redirect(
@@ -61,7 +62,7 @@ export default async function Home({
         notice={params.notice}
       />
     );
-  if (process.env.UNIFIED_AUTH_ENABLED === "true") {
+  if (unifiedAuthEnabled()) {
     return (
       <>
         <PostHogSync analyticsId={null} surface="main" role={null} />
