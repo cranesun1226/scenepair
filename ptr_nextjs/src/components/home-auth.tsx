@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { signupAcceptances } from "@/lib/legal";
 import { LegalSignup } from "./legal-signup";
+import { enrollmentValidation } from "@/lib/enrollment-validation";
 
 type Destination = { role: "creator" | "business"; url: string };
 type Stage =
@@ -299,7 +300,14 @@ export function HomeAuth({ notice }: { notice?: string }) {
         </>
       ) : null}
       {step !== "authenticated" ? (
-        <form className="matching-form enrollment-form" onSubmit={(event) => void submit(event)}>
+        <form
+          className="matching-form enrollment-form"
+          onSubmit={(event) => void submit(event)}
+          onInvalid={(event) => {
+            const message = enrollmentValidation(event);
+            if (message) setError(message);
+          }}
+        >
           {step === "entry" || step === "reset" ? (
             <label htmlFor="entry-email">
               이메일 주소

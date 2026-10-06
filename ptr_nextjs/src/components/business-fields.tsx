@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { ApplicationErrors, BusinessApplication } from "@/lib/safety";
 
 export function BusinessFields({
@@ -13,6 +13,7 @@ export function BusinessFields({
   errors?: ApplicationErrors;
 }) {
   const prefix = useId();
+  const [invalid, setInvalid] = useState<ApplicationErrors>({});
   const fields = [
     {
       key: "registration_number",
@@ -71,7 +72,7 @@ export function BusinessFields({
       <div className="form-grid">
         {fields.map((field) => {
           const id = `${prefix}-${field.key}`;
-          const error = errors[field.key];
+          const error = errors[field.key] || invalid[field.key];
           return (
             <label
               className={
@@ -96,7 +97,23 @@ export function BusinessFields({
                 aria-describedby={
                   error ? `${id}-error` : field.key === "contact_phone" ? `${id}-hint` : undefined
                 }
-                onChange={(e) => onChange({ ...value, [field.key]: e.target.value })}
+                onInvalid={(event) => {
+                  event.preventDefault();
+                  setInvalid((current) => ({
+                    ...current,
+                    [field.key]:
+                      field.type === "url"
+                        ? "https://로 시작하는 사이트 주소를 입력해 주세요."
+                        : `${field.label} 항목을 입력해 주세요.`,
+                  }));
+                  const first =
+                    event.currentTarget.form?.querySelector<HTMLInputElement>("input:invalid");
+                  if (first?.type !== "file") first?.focus();
+                }}
+                onChange={(e) => {
+                  setInvalid((current) => ({ ...current, [field.key]: undefined }));
+                  onChange({ ...value, [field.key]: e.target.value });
+                }}
               />
               {error ? (
                 <span id={`${id}-error`} className="field-error">

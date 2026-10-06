@@ -2771,9 +2771,10 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 .sr-only {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
+  width: 1px !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
   margin: -1px;
   overflow: hidden;
   clip: rect(0, 0, 0, 0);

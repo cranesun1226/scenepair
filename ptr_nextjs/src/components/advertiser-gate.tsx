@@ -15,6 +15,7 @@ import {
 } from "@/lib/safety";
 import { GateAccountActions } from "./gate-account";
 import { BusinessFields } from "./business-fields";
+import { enrollmentValidation } from "@/lib/enrollment-validation";
 import { EnrollmentLayout, EnrollmentLegal } from "./enrollment-layout";
 import { useWorkspaceRefresh } from "./use-workspace-refresh";
 
@@ -212,7 +213,14 @@ export function AdvertiserWaitlistGate({
             </details>
           </>
         ) : (
-          <form className="matching-form enrollment-form" onSubmit={submit}>
+          <form
+            className="matching-form enrollment-form"
+            onSubmit={submit}
+            onInvalid={(event) => {
+              const message = enrollmentValidation(event);
+              if (message) setError(message);
+            }}
+          >
             {!business.logo_url ? (
               <BusinessLogoField
                 file={logo}

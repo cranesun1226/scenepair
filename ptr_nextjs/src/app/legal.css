@@ -21,8 +21,16 @@
   gap: 8px;
   margin-block: 10px;
 }
-.matching-form.enrollment-form .enrollment-fieldset.legal-signup > label {
+.matching-form.enrollment-form .enrollment-fieldset.legal-signup label {
   flex-direction: row;
+}
+.legal-signup-field {
+  display: grid;
+  gap: 6px;
+}
+.legal-signup .legal-signup-field > label,
+.legal-signup-field > .field-error {
+  margin: 0;
 }
 .legal-signup .check {
   flex: 0 0 auto;

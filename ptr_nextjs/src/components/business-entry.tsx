@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/creator-api";
 import { matchingApi, type BusinessSession } from "@/lib/matching-api";
 import { applicationErrors, EMPTY_APPLICATION, type ApplicationErrors } from "@/lib/safety";
 import { BusinessFields } from "./business-fields";
+import { enrollmentValidation } from "@/lib/enrollment-validation";
 import { BusinessLogoField } from "./business-logo-field";
 import { LegalSignup } from "./legal-signup";
 import { signupAcceptances } from "@/lib/legal";
@@ -299,7 +300,15 @@ export function BusinessEntry({
             </p>
           </>
         ) : (
-          <form ref={formRef} className="matching-form enrollment-form" onSubmit={submit}>
+          <form
+            ref={formRef}
+            className="matching-form enrollment-form"
+            onSubmit={submit}
+            onInvalid={(event) => {
+              const message = enrollmentValidation(event);
+              if (message) setError(message);
+            }}
+          >
             <fieldset className="enrollment-fieldset">
               {signup ? <legend>계정 정보</legend> : null}
               <label htmlFor="business-email">

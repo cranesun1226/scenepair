@@ -126,6 +126,44 @@
 .enrollment-form {
   gap: 20px;
 }
+.business-logo-upload {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.business-logo-preview {
+  display: grid;
+  place-items: center;
+  flex: 0 0 72px;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-md);
+  background: var(--neutral-soft);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow: hidden;
+}
+.business-logo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.business-logo-selection {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.business-logo-filename {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.business-logo-upload + .field-error {
+  margin: 0;
+}
 .enrollment-fieldset {
   border: 0;
   padding: 0;
