@@ -26,6 +26,7 @@ env:
     @if [[ -f .env ]]; then \
         echo ".env가 이미 존재합니다."; \
     else \
+        umask 077; \
         cp .env.example .env; \
         echo ".env를 생성했습니다."; \
     fi
