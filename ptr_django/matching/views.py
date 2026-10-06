@@ -213,6 +213,7 @@ def business_me(request):
             }
             if pending
             else None,
+            "unified_auth": settings.UNIFIED_AUTH_ENABLED,
             "csrf_token": get_token(request),
             "oauth_configured": kakao.configured(),
             "password_auth": True,

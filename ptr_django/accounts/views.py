@@ -267,6 +267,8 @@ def callback(request):
                     existing.unlinked_at = None
                     existing.save(update_fields=["linked", "unlinked_at"])
             else:
+                if settings.UNIFIED_AUTH_ENABLED:
+                    return HttpResponseRedirect(settings.PUBLIC_SITE_URL + "/?notice=AUTH_RETRY")
                 terms = kakao.validate_signup_terms(identity.get("signup_terms"))
                 # 표시 이름은 최초 가입 때만 저장하고 이후 로그인에서 갱신하지 않는다.
                 user = get_user_model().objects.create_user(

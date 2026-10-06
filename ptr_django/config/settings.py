@@ -356,3 +356,13 @@ init_sentry(
     release=SENTRY_RELEASE,
     traces_sample_rate=SENTRY_TRACES_SAMPLE_RATE,
 )
+
+# 홈 가입 인증: SENS 실발송은 발신번호 등록과 운영 설정 후에만 활성화한다.
+SMS_ENABLED = env.bool("SMS_ENABLED", default=False)
+SMS_DAILY_LIMIT = env.int("SMS_DAILY_LIMIT", default=100)
+SENS_ACCESS_KEY = env("SENS_ACCESS_KEY", default="")
+SENS_SECRET_KEY = env("SENS_SECRET_KEY", default="")
+SENS_SERVICE_ID = env("SENS_SERVICE_ID", default="")
+SENS_SENDER_NUMBER = env("SENS_SENDER_NUMBER", default="")
+
+UNIFIED_AUTH_ENABLED = env.bool("UNIFIED_AUTH_ENABLED", default=False)
