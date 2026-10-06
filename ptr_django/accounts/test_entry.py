@@ -78,22 +78,24 @@ class EntryTests(TestCase):
         self.post("role", {"role": role})
         return self.post("complete", {"role": role, "legal_acceptances": legal_payload()})
 
-    def test_signup_both_roles_require_email_phone_and_explicit_terms(self):
+    @override_settings(
+        SMS_ENABLED=False, SENS_ACCESS_KEY="", SENS_SECRET_KEY="", SENS_SERVICE_ID=""
+    )
+    def test_signup_both_roles_require_email_and_explicit_terms_without_sms(self):
         for role in ["creator", "business"]:
             with self.subTest(role=role):
                 self.client = Client(HTTP_HOST="localhost:3000")
                 self.begin()
-                self.assertEqual(self.complete(role).status_code, 400)
-                self.assertFalse(get_user_model().objects.exists())
-                self.phone()
                 self.assertEqual(self.post("complete", {"role": role}).status_code, 400)
+                self.assertFalse(get_user_model().objects.exists())
                 response = self.complete(role)
                 self.assertEqual(response.status_code, 200, response.content)
                 user = EmailIdentity.objects.get(email=EMAIL).user
                 self.assertTrue(user.check_password(PASSWORD))
-                self.assertTrue(
-                    VerifiedPhone.objects.filter(user=user, phone="+821012345678").exists()
-                )
+                self.assertFalse(VerifiedPhone.objects.filter(user=user).exists())
+                contact = ContactPreference.objects.get(user=user)
+                self.assertTrue(contact.email_verified)
+                self.assertEqual((contact.phone, contact.phone_source), ("", ""))
                 if role == "business":
                     account = BusinessAccount.objects.get(user=user)
                     self.assertEqual(account.status, "UNVERIFIED")
@@ -102,6 +104,39 @@ class EntryTests(TestCase):
                     self.assertTrue(CreatorProfile.objects.filter(user=user).exists())
                 self.assertEqual(self.complete(role).status_code, 400)
                 get_user_model().objects.all().delete()
+
+    def test_signup_rejects_unverified_identity_even_with_terms_and_claimed_phone(self):
+        self.post("email/start", {"email": EMAIL})
+        response = self.post(
+            "complete",
+            {"role": "creator", "phone": "01012345678", "legal_acceptances": legal_payload()},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(get_user_model().objects.exists())
+
+    def test_signup_does_not_store_unverified_phone_from_attempt_or_request(self):
+        self.begin()
+        with patch("accounts.entry.sms.send_code", return_value=True):
+            self.post("phone/send", {"phone": "01012345678"})
+        response = self.post(
+            "complete", {"phone": "01087654321", "legal_acceptances": legal_payload()}
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        contact = ContactPreference.objects.get()
+        self.assertEqual((contact.phone, contact.phone_source), ("", ""))
+        self.assertFalse(VerifiedPhone.objects.exists())
+
+    def test_signup_preserves_sms_verified_phone_from_previous_signup_screen(self):
+        self.begin()
+        self.phone()
+        response = self.post(
+            "complete", {"phone": "01087654321", "legal_acceptances": legal_payload()}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.complete().status_code, 200)
+        contact = ContactPreference.objects.get()
+        self.assertEqual((contact.phone, contact.phone_source), ("+821012345678", "sms"))
+        self.assertTrue(VerifiedPhone.objects.filter(phone=contact.phone).exists())
 
     def test_email_login_existing_roles_and_wrong_password_never_creates_account(self):
         for role in ["creator", "business"]:
@@ -167,7 +202,7 @@ class EntryTests(TestCase):
         with patch("accounts.entry.sms.send_code", return_value=False):
             self.assertEqual(self.post("phone/send", {"phone": "01012345678"}).status_code, 503)
         self.assertFalse(self.pending().phone_code)
-        self.assertEqual(self.complete().status_code, 400)
+        self.assertIsNone(self.pending().phone_verified_at)
         with override_settings(SMS_ENABLED=False), patch("accounts.entry.sms.send_code") as send:
             self.assertEqual(self.post("phone/send", {"phone": "01012345678"}).status_code, 503)
             send.assert_not_called()
@@ -184,7 +219,6 @@ class EntryTests(TestCase):
 
     def test_bridge_is_browser_bound_role_bound_one_use_and_rotates_session(self):
         self.begin()
-        self.phone()
         self.complete()
         console = Client(HTTP_HOST="localhost:3100")
         start = console.get("/api/auth/entry/start/")
@@ -202,7 +236,6 @@ class EntryTests(TestCase):
 
     def test_bridge_rejects_password_change_and_disabled_user(self):
         self.begin()
-        self.phone()
         self.complete()
         console = Client(HTTP_HOST="localhost:3100")
         start = console.get("/api/auth/entry/start/")
@@ -242,27 +275,43 @@ class EntryTests(TestCase):
         self.assertEqual(self.post("email/verify", {"code": "000000"}).status_code, 400)
         self.assertFalse(get_user_model().objects.exists())
 
-    def test_kakao_new_identity_waits_for_role_phone_and_terms(self):
-        start = self.post("kakao/start")
-        state = parse_qs(urlsplit(start.url).query)["state"][0]
-        identity = {
-            "subject_hash": "a" * 64,
-            "name": "합성 회원",
-            "email": "",
-            "phone": "",
-            "signup_terms": [],
-        }
-        with patch("accounts.entry.kakao.exchange_code", return_value=identity):
-            response = self.client.get(
-                "/api/entry/kakao/callback/", {"state": state, "code": "synthetic"}
-            )
-        self.assertEqual(response.status_code, 302)
-        self.assertFalse(get_user_model().objects.exists())
-        self.assertEqual(self.post("role", {"role": "business"}).status_code, 200)
-        self.phone()
-        self.assertEqual(self.complete("business").status_code, 200)
-        self.assertTrue(KakaoIdentity.objects.filter(user__businessaccount__isnull=False).exists())
-        self.assertFalse(EmailIdentity.objects.exists())
+    @override_settings(
+        SMS_ENABLED=False, SENS_ACCESS_KEY="", SENS_SECRET_KEY="", SENS_SERVICE_ID=""
+    )
+    def test_kakao_new_identity_requires_role_and_terms_without_sms_or_email(self):
+        for role in ("creator", "business"):
+            with self.subTest(role=role):
+                self.client = Client(HTTP_HOST="localhost:3000")
+                start = self.post("kakao/start")
+                state = parse_qs(urlsplit(start.url).query)["state"][0]
+                identity = {
+                    "subject_hash": "a" * 64,
+                    "name": "합성 회원",
+                    "email": "",
+                    "phone": "",
+                    "signup_terms": [],
+                }
+                with patch("accounts.entry.kakao.exchange_code", return_value=identity):
+                    response = self.client.get(
+                        "/api/entry/kakao/callback/", {"state": state, "code": "synthetic"}
+                    )
+                self.assertEqual(response.status_code, 302)
+                self.assertFalse(get_user_model().objects.exists())
+                self.assertEqual(
+                    self.post("complete", {"legal_acceptances": legal_payload()}).status_code, 400
+                )
+                self.assertEqual(self.post("role", {"role": role}).status_code, 200)
+                self.assertEqual(self.post("complete").status_code, 400)
+                self.assertEqual(self.complete(role).status_code, 200)
+                self.assertFalse(VerifiedPhone.objects.exists())
+                contact = ContactPreference.objects.get()
+                self.assertFalse(contact.email_verified)
+                self.assertEqual((contact.phone, contact.phone_source), ("", ""))
+                user = KakaoIdentity.objects.get().user
+                profile = CreatorProfile if role == "creator" else BusinessAccount
+                self.assertTrue(profile.objects.filter(user=user).exists())
+                self.assertFalse(EmailIdentity.objects.exists())
+                get_user_model().objects.all().delete()
 
     def test_existing_kakao_business_and_creator_do_not_need_signup(self):
         for role in ("creator", "business"):
@@ -299,7 +348,7 @@ class EntryTests(TestCase):
         with override_settings(UNIFIED_AUTH_ENABLED=False):
             self.assertEqual(self.client.get("/api/entry/me/").status_code, 404)
 
-    def test_legacy_signup_cannot_bypass_sms_when_enabled(self):
+    def test_legacy_signup_cannot_bypass_unified_auth_when_enabled(self):
         response = Client(HTTP_HOST="localhost:3200").post(
             "/api/business/auth/signup/", "{}", content_type="application/json"
         )
@@ -378,7 +427,6 @@ class EntryTests(TestCase):
 
     def test_signup_attempt_removed_on_completion_and_cancel(self):
         self.begin()
-        self.phone()
         self.complete()
         self.assertFalse(EntryAttempt.objects.exists())
         self.post("restart")

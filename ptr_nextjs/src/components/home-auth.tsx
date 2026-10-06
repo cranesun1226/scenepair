@@ -18,19 +18,13 @@ type Stage =
 type AuthState = {
   step?: Stage;
   email?: string;
-  phone?: string;
   role?: string;
-  phone_verified?: boolean;
-  phone_sent?: boolean;
   email_retry_after?: number;
-  phone_retry_after?: number;
   email_expires_in?: number;
-  phone_expires_in?: number;
   csrf_token?: string;
   destinations?: Destination[];
   pending?: AuthState | null;
   kakao_configured?: boolean;
-  sms_configured?: boolean;
 };
 const TITLES: Record<Stage, string> = {
   entry: "포투런 시작하기",
@@ -43,7 +37,7 @@ const TITLES: Record<Stage, string> = {
   new_password: "새 비밀번호 설정",
   authenticated: "콘솔로 이동합니다",
 };
-const EMPTY_TIMERS = { emailRetry: 0, phoneRetry: 0, emailExpiry: 0, phoneExpiry: 0 };
+const EMPTY_TIMERS = { emailRetry: 0, emailExpiry: 0 };
 const secondsLeft = (deadline: number, now: number) =>
   Math.max(0, Math.ceil((deadline - now) / 1000));
 const codeTime = (seconds: number) =>
@@ -53,15 +47,10 @@ export function HomeAuth({ notice }: { notice?: string }) {
   const [step, setStep] = useState<Stage>("entry");
   const [csrf, setCsrf] = useState("");
   const [kakao, setKakao] = useState(false);
-  const [sms, setSms] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState("");
-  const [phone, setPhone] = useState("");
-  const [phoneCode, setPhoneCode] = useState("");
-  const [phoneSent, setPhoneSent] = useState(false);
-  const [phoneVerified, setPhoneVerified] = useState(false);
   const [role, setRole] = useState("");
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [busy, setBusy] = useState(false);
@@ -86,17 +75,12 @@ export function HomeAuth({ notice }: { notice?: string }) {
     }
     if (state.step) setStep(state.step);
     if (state.email !== undefined) setEmail(state.email);
-    if (state.phone !== undefined) setPhone(state.phone.replace(/^\+82/, "0"));
     if (state.role !== undefined) setRole(state.role);
-    if (state.phone_verified !== undefined) setPhoneVerified(state.phone_verified);
-    if (state.phone_sent !== undefined) setPhoneSent(state.phone_sent);
     const at = Date.now();
     setNow(at);
     setTimers({
       emailRetry: at + (state.email_retry_after || 0) * 1000,
-      phoneRetry: at + (state.phone_retry_after || 0) * 1000,
       emailExpiry: at + (state.email_expires_in || 0) * 1000,
-      phoneExpiry: at + (state.phone_expires_in || 0) * 1000,
     });
   }
 
@@ -147,7 +131,6 @@ export function HomeAuth({ notice }: { notice?: string }) {
         if (controller.signal.aborted) return;
         setCsrf(state.csrf_token || "");
         setKakao(Boolean(state.kakao_configured));
-        setSms(Boolean(state.sms_configured));
         apply(state.destinations?.length ? state : state.pending || {});
       })
       .catch((e) => {
@@ -192,10 +175,6 @@ export function HomeAuth({ notice }: { notice?: string }) {
       setStep("entry");
       setPassword("");
       setCode("");
-      setPhone("");
-      setPhoneCode("");
-      setPhoneVerified(false);
-      setPhoneSent(false);
       setRole("");
       setTimers(EMPTY_TIMERS);
     });
@@ -211,7 +190,7 @@ export function HomeAuth({ notice }: { notice?: string }) {
         reset: ["password-reset", { email }],
         new_password: ["password-reset/confirm", { password }],
         role: ["role", { role }],
-        signup: ["complete", { phone, legal_acceptances: signupAcceptances() }],
+        signup: ["complete", { legal_acceptances: signupAcceptances() }],
       };
       const route = routes[step];
       if (!route) return;
@@ -224,9 +203,7 @@ export function HomeAuth({ notice }: { notice?: string }) {
   const disabled = busy || loading || !csrf;
   const passwordStep = ["password", "create_password", "new_password"].includes(step);
   const emailRetry = secondsLeft(timers.emailRetry, now);
-  const phoneRetry = secondsLeft(timers.phoneRetry, now);
   const emailExpiry = secondsLeft(timers.emailExpiry, now);
-  const phoneExpiry = secondsLeft(timers.phoneExpiry, now);
   const description =
     step === "entry"
       ? "로그인과 회원가입을 한 번에"
@@ -239,7 +216,7 @@ export function HomeAuth({ notice }: { notice?: string }) {
             : step === "role"
               ? "선택한 역할에 맞는 콘솔로 안내해 드려요."
               : step === "signup"
-                ? "휴대폰 인증과 필수 확인을 마치면 가입이 완료됩니다."
+                ? "필수 약관을 확인하고 동의하면 가입이 완료됩니다."
                 : step === "reset"
                   ? "가입한 이메일에 인증번호를 보내드려요."
                   : "이용할 콘솔을 선택해 주세요.";
@@ -452,109 +429,6 @@ export function HomeAuth({ notice }: { notice?: string }) {
                   역할 변경
                 </button>
               </p>
-              <label htmlFor="entry-phone">
-                휴대폰 번호
-                <input
-                  id="entry-phone"
-                  type="tel"
-                  name="phone"
-                  autoComplete="tel"
-                  placeholder="010-1234-5678"
-                  maxLength={16}
-                  required
-                  value={phone}
-                  disabled={disabled || phoneVerified || phoneSent}
-                  onChange={(event) => setPhone(event.target.value)}
-                />
-              </label>
-              {phoneVerified ? (
-                <p className="success-notice" role="status">
-                  휴대폰 인증 완료
-                </p>
-              ) : (
-                <>
-                  <p className="field-hint">
-                    계정 확인을 위해 인증 문자를 보내드립니다.{" "}
-                    <a href="/privacy" target="_blank" rel="noreferrer">
-                      휴대폰 정보 처리 안내
-                    </a>
-                  </p>
-                  {phoneSent ? (
-                    <>
-                      <label htmlFor="entry-phone-code">
-                        문자 인증번호
-                        <input
-                          id="entry-phone-code"
-                          name="phone_code"
-                          inputMode="numeric"
-                          autoComplete="one-time-code"
-                          maxLength={6}
-                          value={phoneCode}
-                          disabled={disabled}
-                          onChange={(event) => setPhoneCode(event.target.value.replace(/\D/g, ""))}
-                          aria-describedby="phone-code-expiry"
-                        />
-                      </label>
-                      <p id="phone-code-expiry" className="field-hint">
-                        {phoneExpiry
-                          ? `유효시간 ${codeTime(phoneExpiry)}`
-                          : "인증번호가 만료됐습니다. 다시 받아 주세요."}
-                      </p>
-                      <button
-                        type="button"
-                        className="button quiet"
-                        disabled={disabled || !/^\d{6}$/.test(phoneCode) || !phoneExpiry}
-                        onClick={() =>
-                          void run(async () => {
-                            apply(await api("phone/verify", { code: phoneCode }));
-                            setPhoneCode("");
-                          })
-                        }
-                      >
-                        인증번호 확인
-                      </button>
-                    </>
-                  ) : null}
-                  <button
-                    type="button"
-                    className={phoneSent ? "enrollment-link" : "button quiet"}
-                    disabled={disabled || !sms || phoneRetry > 0 || !phone}
-                    onClick={() =>
-                      void run(async () => {
-                        apply(await api("phone/send", { phone }));
-                        setPhoneCode("");
-                        setInfo("인증 문자를 요청했습니다. 받은 번호를 입력해 주세요.");
-                      })
-                    }
-                  >
-                    {phoneRetry
-                      ? `${phoneRetry}초 후 재발송`
-                      : phoneSent
-                        ? "인증번호 다시 받기"
-                        : "문자 인증번호 받기"}
-                  </button>
-                  {!sms ? (
-                    <p className="notice" role="status">
-                      휴대폰 인증을 준비 중입니다. 준비가 끝나면 가입을 완료할 수 있습니다.
-                    </p>
-                  ) : null}
-                </>
-              )}
-              {phoneSent || phoneVerified ? (
-                <button
-                  className="enrollment-link"
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => {
-                    setPhoneSent(false);
-                    setPhoneVerified(false);
-                    setPhoneCode("");
-                    setInfo("");
-                  }}
-                >
-                  번호 수정
-                </button>
-              ) : null}
               <LegalSignup />
               <p className="field-hint">
                 {role === "business"
@@ -566,10 +440,7 @@ export function HomeAuth({ notice }: { notice?: string }) {
           <button
             className="button primary enrollment-primary"
             disabled={
-              disabled ||
-              (step === "signup" && !phoneVerified) ||
-              (step === "role" && !role) ||
-              (step === "email_code" && !emailExpiry)
+              disabled || (step === "role" && !role) || (step === "email_code" && !emailExpiry)
             }
             type="submit"
           >

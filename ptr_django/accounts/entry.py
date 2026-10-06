@@ -544,19 +544,24 @@ def complete(request):
         with transaction.atomic():
             attempt = attempt_for(request, lock=True)
             role = attempt.role
-            if data.get("phone") and kakao.normalize_phone(data["phone"]) != attempt.phone:
+            if (
+                attempt.phone_verified_at
+                and data.get("phone")
+                and kakao.normalize_phone(data["phone"]) != attempt.phone
+            ):
                 raise EntryError("변경한 휴대폰 번호를 다시 인증해 주세요.")
             if (
                 role not in ("creator", "business")
                 or attempt.purpose != "signup"
                 or attempt.user_id
-                or not attempt.phone_verified_at
                 or not (attempt.kakao_subject or (attempt.email_verified and attempt.password_hash))
             ):
-                raise EntryError("계정과 휴대폰 인증을 먼저 완료해 주세요.")
+                raise EntryError("계정 인증을 먼저 완료해 주세요.")
             # 이메일 연락처가 같다는 이유로 다른 인증 수단의 계정을 자동 연결하지 않는다.
             if not attempt.kakao_subject and resolve_email(attempt.email)[0]:
                 raise EntryError("이미 가입된 이메일입니다. 처음부터 다시 로그인해 주세요.", 409)
+            # 이전 가입 화면에서 완료한 SMS 확인만 보존한다. 미확인 번호는 저장하지 않는다.
+            phone = attempt.phone if attempt.phone_verified_at else ""
             user = get_user_model().objects.create(
                 username="member_" + uuid.uuid4().hex,
                 first_name=attempt.name,
@@ -576,18 +581,19 @@ def complete(request):
                     user=user,
                     login_email=attempt.email if not attempt.kakao_subject else "",
                     contact_email=attempt.email,
-                    contact_phone=attempt.phone,
+                    contact_phone=phone,
                 )
             ContactPreference.objects.create(
                 user=user,
                 email=attempt.email,
-                email_verified=bool(attempt.email),
-                phone=attempt.phone,
-                phone_source="sms",
+                email_verified=attempt.email_verified,
+                phone=phone,
+                phone_source="sms" if phone else "",
             )
-            VerifiedPhone.objects.create(
-                user=user, phone=attempt.phone, verified_at=attempt.phone_verified_at
-            )
+            if phone:
+                VerifiedPhone.objects.create(
+                    user=user, phone=phone, verified_at=attempt.phone_verified_at
+                )
             save_acceptances(user, legal, REQUIRED)
             attempt.delete()
     except IntegrityError:
