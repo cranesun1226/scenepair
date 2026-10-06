@@ -248,6 +248,7 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
         identity = KakaoIdentity.objects.create(user=target, subject_hash="b" * 64)
         request = self.request({"confirm_action": "manual_unlink"})
         request.user = operator
+        verified_admin_request(request)
 
         member_admin = MemberAdmin(get_user_model(), AdminSite())
         self.assertFalse(member_admin.can_run_member_action(request, target))

@@ -4,15 +4,13 @@ import ipaddress
 import secrets
 import time
 import unicodedata
-from urllib.parse import urlencode
 
 import pyotp
 from cryptography.fernet import Fernet
 from django.conf import settings
 from django.contrib.auth import logout
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.template.response import TemplateResponse
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.deprecation import MiddlewareMixin
@@ -199,35 +197,37 @@ def mark_verified(request, credential):
         "version": credential.version,
         "started": now,
         "seen": now,
-        "reauth": now,
+        "reauth": now,  # 이전 슬롯의 세션 형식 호환용. 현재 코드는 최근 인증을 요구하지 않는다.
     }
     request.session.set_expiry(settings.ADMIN_IDLE_SECONDS)
     request.admin_verified = True
 
 
-def recent_auth(request):
-    state = getattr(request, "session", {}).get("admin_auth", {})
-    return bool(
-        getattr(request, "admin_verified", False)
-        and 0 <= time.time() - state.get("reauth", 0) < settings.ADMIN_REAUTH_SECONDS
-    )
-
-
-def require_recent_auth(request, admin_site):
-    if recent_auth(request):
-        return None
-    return TemplateResponse(
-        request,
-        "admin/security_required.html",
-        {
-            **admin_site.each_context(request),
-            "title": "본인 확인이 필요합니다",
-            "reauth_url": reverse("admin:security_reauth")
-            + "?"
-            + urlencode({"next": request.get_full_path()}),
-        },
-        status=403,
-    )
+def require_admin_session(request, credential=None):
+    """최초 MFA로 발급한 세션의 만료·철회를 검사하며 추가 인증을 요구하지 않는다."""
+    marker = request.session.get("admin_auth", {})
+    user = request.user
+    now = time.time()
+    if (
+        not getattr(request, "admin_verified", False)
+        or not user.is_authenticated
+        or not user.is_active
+        or not user.is_staff
+        or not 0 <= now - marker.get("started", 0) < settings.ADMIN_ABSOLUTE_SECONDS
+        or not 0 <= now - marker.get("seen", 0) < settings.ADMIN_IDLE_SECONDS
+    ):
+        raise PermissionDenied("관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.")
+    if credential is None:
+        credential = AdminCredential.objects.select_related("user").filter(user=user).first()
+    if (
+        credential is None
+        or credential.confirmed_at is None
+        or credential.version != marker.get("version")
+        or credential.user_id != user.pk
+        or not credential.user.is_active
+        or not credential.user.is_staff
+    ):
+        raise PermissionDenied("현재 관리자 로그인으로 처리할 수 없습니다.")
 
 
 def revoke_sessions(user, *, request=None, reason="", event="sessions_revoked"):

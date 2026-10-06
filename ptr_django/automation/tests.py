@@ -380,7 +380,7 @@ class ResearchTests(TestCase):
         store = import_module(settings.SESSION_ENGINE).SessionStore(
             browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
         )
-        store["admin_auth"]["reauth"] = time.time() - settings.ADMIN_REAUTH_SECONDS - 1
+        store["admin_auth"]["reauth"] = time.time() - (5 * 60) - 1
         store.save()
         url = reverse("admin:advertiser_discovery") + "?candidate=" + str(row.pk)
         data = {

@@ -1,37 +1,17 @@
 """검수 로고 적용 확인을 현재 MFA 로그인과 선택한 증빙에 묶는다."""
 
-import time
-
-from django.conf import settings
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.utils.crypto import constant_time_compare
 
-from accounts.admin_security import digest
+from accounts.admin_security import digest, require_admin_session
 
 SALT = "porturun.logo-application.v2"
 
 
 def require_application_session(request, credential=None):
-    """추가 최근 인증 대신 기존 MFA 세션의 만료·철회를 잠금 대기 후에도 검사한다."""
-    marker = request.session.get("admin_auth", {})
-    now = time.time()
-    if (
-        not getattr(request, "admin_verified", False)
-        or not 0 <= now - marker.get("started", 0) < settings.ADMIN_ABSOLUTE_SECONDS
-        or not 0 <= now - marker.get("seen", 0) < settings.ADMIN_IDLE_SECONDS
-    ):
-        raise PermissionDenied(
-            "관리자 로그인 세션이 만료되었습니다. 다시 로그인하고 로고를 확인해 주세요."
-        )
-    if credential is not None and (
-        credential.confirmed_at is None
-        or credential.version != marker.get("version")
-        or credential.user_id != request.user.pk
-        or not credential.user.is_active
-        or not credential.user.is_staff
-    ):
-        raise PermissionDenied("현재 관리자 로그인으로 처리할 수 없습니다.")
+    """잠금 대기 후에도 최초 MFA 세션의 만료·철회를 공통 경계로 검사한다."""
+    require_admin_session(request, credential)
 
 
 def sign_application(request, snapshot, reason=""):

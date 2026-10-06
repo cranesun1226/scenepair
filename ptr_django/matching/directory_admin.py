@@ -17,7 +17,7 @@ from django.utils.html import format_html, format_html_join
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_http_methods
 
-from accounts.admin_security import REASON_CODES, audit, require_recent_auth
+from accounts.admin_security import REASON_CODES, audit, require_admin_session
 from accounts.models import AdminCredential
 from compliance.advertiser_policy import advertiser_write
 from config.admin_mixins import (
@@ -464,9 +464,7 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
         from .directory_removal import removal_snapshot, require_removal_manager, sign_removal
 
         require_removal_manager(request.user)
-        response = require_recent_auth(request, self.admin_site)
-        if response is not None:
-            return response
+        require_admin_session(request)
         if request.POST.get("select_across", "0") != "0":
             raise PermissionDenied("삭제 대상은 목록에서 개별 선택해 주세요.")
         try:
@@ -494,9 +492,7 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
         from .directory_removal import read_removal, remove_confirmed, require_removal_manager
 
         require_removal_manager(request.user)
-        response = require_recent_auth(request, self.admin_site)
-        if response is not None:
-            return response
+        require_admin_session(request)
         token = request.POST.get("removal_token", "")
         data = read_removal(request, token)
         if (

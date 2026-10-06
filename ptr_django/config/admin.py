@@ -26,11 +26,9 @@ class OperationsAdminSite(AdminSite):
         return login_view(request)
 
     def password_change(self, request, extra_context=None):
-        from accounts.admin_security import audit, require_recent_auth
+        from accounts.admin_security import audit, require_admin_session
 
-        reauth = require_recent_auth(request, self)
-        if reauth is not None:
-            return reauth
+        require_admin_session(request)
         response = super().password_change(request, extra_context)
         if request.method == "POST" and response.status_code == 302:
             audit("password_changed", request=request, subject=request.user.pk)

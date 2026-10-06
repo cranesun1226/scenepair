@@ -571,7 +571,7 @@ class ReviewRegressionTests(TestCase):
                 self.assertEqual(result.status, "REVIEW")
         self.assertFalse(CreditEntry.objects.exists())
 
-    def test_admin_refund_recovery_requires_recent_factor_and_reason(self):
+    def test_old_mfa_session_admin_refund_recovery_still_requires_reason(self):
         from importlib import import_module
 
         from django.conf import settings
@@ -591,6 +591,7 @@ class ReviewRegressionTests(TestCase):
         session = import_module(settings.SESSION_ENGINE).SessionStore(
             self.client.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
         )
+        session["admin_auth"]["started"] -= 301
         session["admin_auth"]["reauth"] = 0
         session.save()
         data = {
@@ -602,9 +603,8 @@ class ReviewRegressionTests(TestCase):
         url = reverse("admin:billing_refund_changelist")
         with patch("billing.admin.process_refund") as process:
             response = self.client.post(url, data)
-        self.assertEqual(response.status_code, 403, response.content)
-        process.assert_not_called()
-        force_admin_login(self.client, operator)
+        self.assertEqual(response.status_code, 302, response.content)
+        process.assert_called_once_with(refund.pk)
         with patch("billing.admin.process_refund") as process:
             response = self.client.post(url, {**data, "operation_reason": ""})
         self.assertEqual(response.status_code, 200, response.content)

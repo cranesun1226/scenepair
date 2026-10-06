@@ -9,7 +9,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 from django.utils.crypto import constant_time_compare
 
-from accounts.admin_security import digest, recent_auth
+from accounts.admin_security import digest
 from accounts.models import AdminCredential
 from automation.models import OfficialSourceCandidate
 from automation.official_sources import fingerprint as source_fingerprint
@@ -137,8 +137,6 @@ def removal_snapshot(ids, *, lock=False):
 def sign_removal(request, snapshot):
     require_removal_manager(request.user)
     require_application_session(request)
-    if not recent_auth(request):
-        raise PermissionDenied("기업 삭제에는 최근 본인 확인이 필요합니다.")
     return signing.dumps(
         {
             "actor": request.user.pk,
@@ -196,8 +194,6 @@ def remove_confirmed(request, token, reason):
         require_application_session(request, credential)
         require_removal_manager(actor)
         read_removal(request, token)
-        if not recent_auth(request):
-            raise PermissionDenied("본인 확인이 만료되었습니다. 다시 확인해 주세요.")
         return actor
 
     actor = guard()

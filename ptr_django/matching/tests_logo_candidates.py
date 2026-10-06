@@ -117,7 +117,7 @@ class LogoCandidateTests(TestCase):
             session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
         )
         marker = store["admin_auth"]
-        marker[field] = time.time() - (seconds or settings.ADMIN_REAUTH_SECONDS + 1)
+        marker[field] = time.time() - (seconds or (5 * 60) + 1)
         store["admin_auth"] = marker
         store.save()
 
@@ -596,7 +596,7 @@ class LogoCandidateTests(TestCase):
         self.transition(candidate, "approve")
         issued = time.time()
         data = self.application(candidate)
-        with patch("time.time", return_value=issued + settings.ADMIN_REAUTH_SECONDS + 1):
+        with patch("time.time", return_value=issued + (5 * 60) + 1):
             response = self.admin.post(
                 self.changelist,
                 {"action": "apply_candidates", "_selected_action": str(candidate.pk)},
@@ -1021,7 +1021,7 @@ class LogoApplicationConcurrencyTests(TransactionTestCase):
                 session_key=browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
             )
             marker = store["admin_auth"]
-            marker["reauth"] -= settings.ADMIN_REAUTH_SECONDS + 1
+            marker["reauth"] -= (5 * 60) + 1
             store["admin_auth"] = marker
             store.save()
         barrier = Barrier(2)

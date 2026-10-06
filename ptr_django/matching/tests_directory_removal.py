@@ -176,7 +176,7 @@ class DirectoryRemovalTests(RemovalFixtures, TestCase):
         with self.assertRaises(ValidationError):
             removal_snapshot([self.entry.pk])
 
-    def test_signature_actor_session_version_and_recent_auth(self):
+    def test_signature_actor_session_version_and_old_mfa_session(self):
         token = self.token()
         with self.assertRaises(PermissionDenied):
             read_removal(self.request, token + "invalid")
@@ -185,13 +185,34 @@ class DirectoryRemovalTests(RemovalFixtures, TestCase):
             read_removal(self.request, token)
         self.request.session["admin_auth"]["version"] -= 1
         self.request.session["admin_auth"]["reauth"] -= 301
-        with self.assertRaises(PermissionDenied):
-            remove_confirmed(self.request, token, "합성 삭제")
+        remove_confirmed(self.request, token, "합성 삭제")
+        self.assertFalse(CompanyDirectoryEntry.objects.exists())
+
+    def test_target_confirmation_signature_still_expires_after_five_minutes(self):
+        token = self.token()
+        with patch("django.core.signing.time.time", return_value=time.time() + 301):
+            with self.assertRaises(PermissionDenied):
+                remove_confirmed(self.request, token, "합성 삭제")
         self.assertTrue(CompanyDirectoryEntry.objects.exists())
+        self.assertFalse(CompanyDirectoryDeletion.objects.exists())
 
     def test_late_session_expiry_rolls_back_all_deletion_and_handoff(self):
         token = self.token()
-        with patch("matching.directory_removal.recent_auth", side_effect=[True, True, False]):
+        from accounts.admin_security import require_admin_session
+
+        calls = 0
+
+        def expire_at_final_guard(request, credential=None):
+            nonlocal calls
+            calls += 1
+            if calls == 6:
+                request.session["admin_auth"]["seen"] -= settings.ADMIN_IDLE_SECONDS + 1
+            require_admin_session(request, credential)
+
+        with patch(
+            "matching.directory_removal.require_application_session",
+            side_effect=expire_at_final_guard,
+        ):
             with self.assertRaises(PermissionDenied):
                 remove_confirmed(self.request, token, "합성 삭제")
         self.candidate.refresh_from_db()
@@ -233,6 +254,12 @@ class DirectoryRemovalTests(RemovalFixtures, TestCase):
 
     def test_admin_exact_preview_and_confirmation_only(self):
         force_admin_login(self.client, self.actor)
+        session = import_module(settings.SESSION_ENGINE).SessionStore(
+            self.client.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
+        )
+        session["admin_auth"]["started"] = time.time() - 301
+        session["admin_auth"]["reauth"] = 0
+        session.save()
         listing = reverse("admin:matching_companydirectoryentry_changelist")
         response = self.client.post(
             listing,
