@@ -231,7 +231,7 @@ class CompanyDirectoryTests(TestCase):
         store = import_module(settings.SESSION_ENGINE).SessionStore(
             self.admin.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
         )
-        store["admin_auth"]["reauth"] = time.time() - settings.ADMIN_REAUTH_SECONDS - 1
+        store["admin_auth"]["reauth"] = time.time() - (5 * 60) - 1
         store.save()
         url = reverse("admin:matching_companydirectoryentry_change", args=[self.entry.pk])
         self.assertEqual(self.admin.post(url, self.form_data()).status_code, 302)

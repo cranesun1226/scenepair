@@ -1,10 +1,13 @@
 import json
+import time
 import uuid
 from csv import DictReader
 from datetime import timedelta
+from importlib import import_module
 from io import StringIO
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.management import call_command
@@ -352,6 +355,12 @@ class ComplianceBoundaryTests(TestCase):
         proof.refresh_from_db()
         self.assertIsNone(proof.verified_at)
         force_admin_login(browser, operator)
+        session = import_module(settings.SESSION_ENGINE).SessionStore(
+            browser.cookies[settings.ADMIN_SESSION_COOKIE_NAME].value
+        )
+        session["admin_auth"]["started"] = time.time() - 301
+        session["admin_auth"]["reauth"] = 0
+        session.save()
         preview = {key: value for key, value in data.items() if key != "confirm_action"}
         self.assertEqual(browser.post(endpoint, preview).status_code, 200)
         proof.refresh_from_db()

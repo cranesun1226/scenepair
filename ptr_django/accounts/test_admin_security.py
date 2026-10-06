@@ -87,17 +87,27 @@ class AdminSecurityTests(TestCase):
         self.assertFalse(AdminAuditEvent.objects.filter(event="reauth_succeeded").exists())
         self.assertRedirects(self.client.get(url, {"next": "https://evil.invalid"}), self.index)
 
-    def test_stale_login_still_requires_reauth_form(self):
+    def test_old_login_compatibility_route_does_not_request_or_consume_factor(self):
         self.password_login()
         self.factor()
         store = self.admin_session()
         marker = store["admin_auth"]
-        marker["reauth"] -= settings.ADMIN_REAUTH_SECONDS + 1
+        marker["started"] -= 301
+        marker["reauth"] = 0  # 이전 슬롯이 저장한 시각은 추가 인증 조건이 아니다.
         store["admin_auth"] = marker
         store.save()
-        response = self.client.get(reverse("admin:security_reauth"))
-        self.assertContains(response, "현재 비밀번호")
-        self.assertContains(response, "인증 코드 또는 복구 코드")
+        before = dict(marker)
+        credential = AdminCredential.objects.get(user=self.user)
+        last_step = credential.last_step
+        destination = reverse("admin:auth_user_changelist")
+        response = self.client.get(reverse("admin:security_reauth"), {"next": destination})
+        self.assertRedirects(response, destination, fetch_redirect_response=False)
+        after = self.admin_session()["admin_auth"]
+        self.assertEqual(after["started"], before["started"])
+        self.assertEqual(after["reauth"], 0)
+        credential.refresh_from_db()
+        self.assertEqual(credential.last_step, last_step)
+        self.assertFalse(AdminAuditEvent.objects.filter(event__startswith="reauth_").exists())
 
     def test_staff_portal_cookie_cannot_authenticate_admin(self):
         self.client.force_login(self.user)
@@ -277,10 +287,11 @@ class AdminSecurityTests(TestCase):
         victim.refresh_from_db()
         self.assertTrue(victim.is_active)
 
-    def test_sensitive_action_requires_recent_mfa_and_reason(self):
+    def test_old_mfa_session_sensitive_action_still_requires_reason(self):
         self.user.is_superuser = True
         self.user.save()
-        force_admin_login(self.client, self.user)
+        self.password_login()
+        self.factor()
         victim = get_user_model().objects.create_user(username="victim")
         url = reverse("admin:auth_user_changelist")
         payload = {
@@ -293,19 +304,71 @@ class AdminSecurityTests(TestCase):
             invalidation.assert_not_called()
             store = self.admin_session()
             state = store["admin_auth"]
-            state["reauth"] -= settings.ADMIN_REAUTH_SECONDS + 1
+            state["started"] -= 301
+            state["reauth"] = 0
             store["admin_auth"] = state
             store.save()
             payload["operation_reason"] = "incident"
-            self.assertEqual(self.client.post(url, payload).status_code, 403)
-            invalidation.assert_not_called()
-            response = self.client.post(
-                reverse("admin:security_reauth"),
-                {"password": self.password, "token": pyotp.TOTP(self.secret).now(), "next": url},
-            )
-            self.assertRedirects(response, url)
             self.assertEqual(self.client.post(url, payload).status_code, 302)
             invalidation.assert_called_once_with(victim.pk)
+
+    def test_sensitive_post_rejects_missing_mfa_expired_revoked_and_csrf(self):
+        self.user.is_superuser = True
+        self.user.save()
+        victim = get_user_model().objects.create_user(username="protected-victim")
+        url = reverse("admin:auth_user_changelist")
+        payload = {
+            "action": "force_logout",
+            "_selected_action": str(victim.pk),
+            "confirm_action": "force_logout",
+            "operation_reason": "incident",
+        }
+        with patch("accounts.admin.invalidate_sessions") as invalidation:
+            self.password_login()
+            self.assertEqual(self.client.post(url, payload).status_code, 302)
+            for field, age in (
+                ("seen", settings.ADMIN_IDLE_SECONDS),
+                ("started", settings.ADMIN_ABSOLUTE_SECONDS),
+                ("version", 1),
+            ):
+                with self.subTest(field=field):
+                    force_admin_login(self.client, self.user)
+                    store = self.admin_session()
+                    marker = store["admin_auth"]
+                    marker[field] -= age + 1
+                    store["admin_auth"] = marker
+                    store.save()
+                    self.assertEqual(self.client.post(url, payload).status_code, 302)
+            csrf_client = Client(enforce_csrf_checks=True)
+            force_admin_login(csrf_client, self.user)
+            self.assertEqual(csrf_client.post(url, payload).status_code, 403)
+            invalidation.assert_not_called()
+
+    def test_old_mfa_session_password_change_keeps_current_password_validation(self):
+        self.password_login()
+        self.factor()
+        store = self.admin_session()
+        marker = store["admin_auth"]
+        marker["started"] -= 301
+        marker["reauth"] = 0
+        store["admin_auth"] = marker
+        store.save()
+        url = reverse("admin:password_change")
+        self.assertEqual(self.client.get(url).status_code, 200)
+        new_password = "changed-operating-password-987"
+        payload = {
+            "old_password": "wrong",
+            "new_password1": new_password,
+            "new_password2": new_password,
+        }
+        self.assertEqual(self.client.post(url, payload).status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(self.password))
+        payload["old_password"] = self.password
+        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(new_password))
+        self.assertTrue(AdminAuditEvent.objects.filter(event="password_changed").exists())
 
     def test_audit_contains_no_raw_login_or_ip_and_alerts_deduplicate(self):
         self.client.post(
@@ -492,7 +555,7 @@ class AdminSecurityTests(TestCase):
             self.assertNotContains(response, target.password)
             self.assertNotContains(response, "pbkdf2_sha256")
 
-    def test_privilege_change_requires_reason_and_reauth_then_revokes_target(self):
+    def test_old_mfa_session_privilege_change_requires_reason_and_revokes_target(self):
         self.user.is_superuser = True
         self.user.save()
         target = get_user_model().objects.create_user(username="privilege-target", is_staff=True)
@@ -514,14 +577,11 @@ class AdminSecurityTests(TestCase):
         self.assertFalse(target.is_superuser)
         store = self.admin_session()
         state = store["admin_auth"]
-        state["reauth"] -= settings.ADMIN_REAUTH_SECONDS + 1
+        state["started"] -= 301
+        state["reauth"] = 0
         store["admin_auth"] = state
         store.save()
         data["operation_reason"] = "policy"
-        self.assertEqual(self.client.post(url, data).status_code, 200)
-        target.refresh_from_db()
-        self.assertFalse(target.is_superuser)
-        force_admin_login(self.client, self.user)
         response = self.client.post(url, data)
         self.assertEqual(response.status_code, 302, getattr(response, "context", None))
         target.refresh_from_db()

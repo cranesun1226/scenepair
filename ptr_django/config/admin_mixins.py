@@ -101,7 +101,7 @@ class ConfirmActionMixin:
         danger=True,
         force_preview=False,
     ):
-        from accounts.admin_security import REASON_CODES, REASONS, audit, require_recent_auth
+        from accounts.admin_security import REASON_CODES, REASONS, audit, require_admin_session
 
         if not self.has_change_permission(request):
             raise PermissionDenied
@@ -110,9 +110,7 @@ class ConfirmActionMixin:
         error = ""
         if request.POST.get("confirm_action") == action_name and not force_preview:
             if sensitive:
-                reauth = require_recent_auth(request, self.admin_site)
-                if reauth is not None:
-                    return reauth
+                require_admin_session(request)
                 if reason not in REASON_CODES:
                     error = "처리 사유를 선택해 주세요."
                 else:

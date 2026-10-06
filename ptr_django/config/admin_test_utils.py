@@ -41,7 +41,13 @@ def force_admin_login(client, user):
 
 def verified_admin_request(request):
     stamp = time.time()
-    request.session = {"admin_auth": {"started": stamp, "seen": stamp, "reauth": stamp}}
+    credential, _ = AdminCredential.objects.get_or_create(
+        user=request.user,
+        defaults={"secret": encrypt_secret(pyotp.random_base32()), "confirmed_at": timezone.now()},
+    )
+    request.session = {
+        "admin_auth": {"started": stamp, "seen": stamp, "version": credential.version}
+    }
     request.admin_verified = True
     post = request.POST.copy()
     post.setdefault("operation_reason", "support")

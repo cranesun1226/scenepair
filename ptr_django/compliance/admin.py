@@ -5,7 +5,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from accounts.admin_security import recent_auth
+from accounts.admin_security import require_admin_session
 from billing.services import process_refund
 from billing.toss import ProviderFailure
 from config.admin_mixins import ConfirmActionMixin, ProtectedAdmin, ReadOnlyAdmin
@@ -36,8 +36,7 @@ class SensitiveAdmin(ConfirmActionMixin, ProtectedAdmin):
             self.has_change_permission(request, obj) if change else self.has_add_permission(request)
         ):
             raise PermissionDenied
-        if not recent_auth(request):
-            raise PermissionDenied("최근 MFA 재인증 후 처리해 주세요.")
+        require_admin_session(request)
         super().save_model(request, obj, form, change)
 
 

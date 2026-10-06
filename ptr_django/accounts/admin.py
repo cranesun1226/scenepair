@@ -22,7 +22,7 @@ from config.admin_mixins import (
 )
 from matching.services import log
 
-from .admin_security import REASONS, recent_auth, require_recent_auth, revoke_sessions
+from .admin_security import REASONS, require_admin_session, revoke_sessions
 from .models import AdminAuditEvent, KakaoAttempt, KakaoIdentity, WithdrawalRecord
 from .services import apply_kakao_unlink, invalidate_sessions, withdraw_user
 
@@ -44,8 +44,7 @@ class MemberSecurityForm(UserChangeForm):
             request = self.security_request
             if not request.user.has_perm("accounts.manage_operator_access"):
                 raise forms.ValidationError("운영자 권한 관리 권한이 필요합니다.")
-            if not recent_auth(request):
-                raise forms.ValidationError("민감 작업 본인 확인을 먼저 완료해 주세요.")
+            require_admin_session(request)
             if not data.get("operation_reason"):
                 self.add_error("operation_reason", "처리 사유를 선택해 주세요.")
             if self.instance.pk == request.user.pk:
@@ -101,11 +100,7 @@ class MemberAdmin(SecureActionsMixin, ConfirmActionMixin, BaseUserAdmin):
                     "보안 변경 사유",
                     {
                         "fields": ("password_change_link", "operation_reason"),
-                        "description": format_html(
-                            '<a href="{}?next={}">민감 작업 본인 확인</a> 후 권한·계정 상태를 변경할 수 있습니다.',
-                            reverse("admin:security_reauth"),
-                            request.path,
-                        ),
+                        "description": "권한·계정 상태 변경에는 처리 사유가 필요합니다.",
                     },
                 )
             )
@@ -184,9 +179,7 @@ class MemberAdmin(SecureActionsMixin, ConfirmActionMixin, BaseUserAdmin):
             "accounts.manage_operator_access"
         ):
             raise PermissionDenied
-        reauth = require_recent_auth(request, self.admin_site)
-        if reauth is not None:
-            return reauth
+        require_admin_session(request)
         response = super().user_change_password(request, id, form_url)
         if request.method == "POST" and response.status_code == 302:
             target = self.get_object(request, id)
