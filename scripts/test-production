@@ -3,9 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 workspace=$(mktemp -d)
-# Docker에 bind mount할 파일만 Desktop가 항상 공유하는 저장소 경로에 둔다.
-# trap이 정상·실패 종료 모두에서 제거하며 git/docker 빌드 컨텍스트에서는 제외한다.
-mount_workspace=$(mktemp -d "$PWD/.porturun-smoke.XXXXXX")
+# Docker Desktop에서 공유되는 OS 임시 경로에 bind mount 파일을 둔다.
+# 저장소 밖에서 생성하고 정상·실패 종료 모두에서 제거한다.
+mount_workspace=$(mktemp -d /tmp/porturun-smoke.XXXXXX)
 export DEPLOY_ENV_FILE="$workspace/test.env"
 export RELEASE_TAG="$(git rev-parse HEAD)"
 export DEPLOY_PROJECT="porturun-smoke-$(date +%s)-$$"

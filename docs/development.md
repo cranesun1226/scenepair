@@ -51,4 +51,4 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 작업 중에는 영향받는 검사를 선택한다. 문서만 바꿨다면 링크·명령·설정과의 일치 여부를 확인하고, UI는 해당 사용자 흐름과 접근성을 확인한다. 스키마 변경은 `makemigrations --check --dry-run`과 구버전 호환성을 확인한다. 상태·권한·운영 흐름 변경에는 Django Admin도 포함한다. PR 전 필수 검사는 루트 [AGENTS.md](../AGENTS.md)를 따른다.
 
-`just check`의 백엔드 단계는 개발 PostgreSQL·Redis를 시작하고 Django 테스트 DB를 사용하므로, 모든 명령이 완전 격리되거나 외부 접근이 없다고 가정하지 않는다. 동시 작업은 별도 worktree와 테스트 환경을 사용한다. 검사 통과 후에는 새 변경이나 실패가 있을 때 영향받는 검사를 다시 실행한다.
+`just check`의 백엔드 단계는 개발 PostgreSQL·Redis를 시작하고 Django 테스트 DB를 사용하므로, 모든 명령이 완전 격리되거나 외부 접근이 없다고 가정하지 않는다. 검사 전용 컨테이너는 메일·Slack·SMS 발송과 Sentry·제품 분석을 비활성화한다. 동시 작업은 별도 worktree와 테스트 환경을 사용한다. 검사 통과 후에는 새 변경이나 실패가 있을 때 영향받는 검사를 다시 실행한다.
