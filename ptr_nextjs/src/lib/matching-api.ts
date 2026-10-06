@@ -41,6 +41,7 @@ export type ContactInfo = {
   email_available: boolean;
 };
 export type BusinessSession = {
+  unified_auth?: boolean;
   legal_state?: LegalState;
   user: { name: string } | null;
   analytics_id?: string | null;

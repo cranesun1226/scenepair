@@ -620,6 +620,8 @@ function BusinessAccount({
       />
       {!session.user ? (
         <BusinessEntry
+          unified={session.unified_auth}
+          mainHomeUrl={mainHomeUrl}
           csrf={session.csrf_token}
           enrollment={session.pending_enrollment}
           notice={notice}

@@ -17,10 +17,14 @@ const MODES = ["signup", "login", "reset", "verify"];
 /** 계정·광고주 신청을 한 번에 제출하고 인증 후 같은 신청으로 이어간다. */
 export function BusinessEntry({
   csrf,
+  unified = false,
+  mainHomeUrl,
   enrollment,
   notice,
 }: {
   csrf: string;
+  unified?: boolean;
+  mainHomeUrl?: string;
   enrollment?: BusinessSession["pending_enrollment"];
   notice?: string;
 }) {
@@ -216,6 +220,16 @@ export function BusinessEntry({
       ? "가입한 비밀번호를 입력하면 주소를 수정할 수 있어요."
       : "이메일을 확인하면 광고주 심사가 시작됩니다. 제출한 광고주 정보는 다시 입력하지 않아도 돼요.",
   };
+  if (unified && !pending)
+    return (
+      <EnrollmentLayout role="business" step={0} compact>
+        <h1>포투런 시작하기</h1>
+        <p>카카오 또는 이메일로 로그인하고 가입하세요.</p>
+        <a className="button primary" href={mainHomeUrl}>
+          로그인 · 가입하기
+        </a>
+      </EnrollmentLayout>
+    );
   return (
     <div className="ph-no-capture">
       <EnrollmentLayout

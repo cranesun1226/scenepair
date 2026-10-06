@@ -108,7 +108,7 @@ export function AdvertiserWaitlistGate({
   const needsInfo = business.status === "NEEDS_INFO";
   return (
     <div className="ph-no-capture">
-      <EnrollmentLayout role="business" step={2}>
+      <EnrollmentLayout role="business" step={editing ? 1 : 2} accountCreated>
         <span className={`enrollment-status${needsInfo ? " enrollment-status--warning" : ""}`}>
           {needsInfo
             ? "정보 보완 필요"
@@ -298,7 +298,7 @@ export function AdvertiserWelcome({
 }) {
   return (
     <div className="ph-no-capture">
-      <EnrollmentLayout role="business" step={3}>
+      <EnrollmentLayout role="business" step={3} accountCreated>
         <span className="enrollment-status enrollment-status--success">광고주 확인 완료</span>
         <h1>이제 협업을 시작해 볼까요?</h1>
         <p className="enrollment-description">
