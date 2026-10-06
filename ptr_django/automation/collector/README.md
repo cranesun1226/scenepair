@@ -44,13 +44,13 @@ just advertiser --mode purge
 
 ### API 설정과 이용 범위
 
-조사에는 수집기 `.env`의 `YOUTUBE_API_KEY`를 사용한다. 공식 사이트 발견에는 별도 네이버 애플리케이션의
-`NAVER_SEARCH_CLIENT_ID`·`NAVER_SEARCH_CLIENT_SECRET`이 필요하다. 웹서비스의 DB·배포 설정이나
-클라우드 계정의 메인 Access Key를 이 환경 파일에 넣지 않는다.
+조사에는 루트 `.env`(운영은 `production.env`)의 수집 전용 `YOUTUBE_API_KEY`를 사용한다. 공식 사이트 발견에는 별도 네이버 애플리케이션의
+`NAVER_SEARCH_CLIENT_ID`·`NAVER_SEARCH_CLIENT_SECRET`이 필요하다. 수집기 프로세스에는
+`just advertiser`와 Compose가 수집 값과 후보 등록 토큰만 전달한다. 클라우드 계정의 메인 Access Key를 수집 값으로 쓰지 않는다.
 
 2026-07-31부터 검색 API 신규 신청은 [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub)에서 한다.
 네이버 클라우드 콘솔 → NAVER API HUB → Application 등록에서 **웹문서**만 선택한다.
-서비스 이용 신청·약관 확인 후 발급되는 Application의 Client ID·Client Secret을 수집기 `.env`에 저장하고
+서비스 이용 신청·약관 확인 후 발급되는 Application의 Client ID·Client Secret을 루트 `.env`에 저장하고
 `NAVER_SEARCH_PROVIDER=api_hub`를 설정한다. 파일 권한은 600으로 유지하며 키를 로그·Git·결과 묶음에 넣지 않는다.
 API HUB는 `https://naverapihub.apigw.ntruss.com/search/v1/webkr`와 `X-NCP-APIGW-API-KEY-ID`·`X-NCP-APIGW-API-KEY`를 사용한다.
 기존 개발자센터 키는 `NAVER_SEARCH_PROVIDER=developers`로 지정해야 하며, provider 미지정 시 구형 동작을 유지한다.
@@ -88,9 +88,9 @@ robots 규칙, 공개 IP 확인, DNS 고정 연결과 리다이렉트 재검증�
 JavaScript 사이트만 아래처럼 브라우저를 설치하고 `RESEARCH_BROWSER=true`로 설정할 수 있다.
 
 ```bash
-uv run --frozen --project ptr_django/automation/collector playwright install chromium
+uv run --frozen --project ptr_django playwright install chromium
 # Linux에서는 playwright install --with-deps chromium 사용
-# 컨테이너 선택 설치: docker build --target browser -f ptr_django/automation/collector/Dockerfile -t advertiser-browser ptr_django
+# 컨테이너 선택 설치: docker build --target browser -t advertiser-browser ptr_django
 ```
 
 브라우저 요청도 공개 주소 검사 HTTP를 통해 중계하며 POST·WebSocket은 차단한다.

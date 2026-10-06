@@ -6,9 +6,11 @@
 
 기존 `advertiser_research` Django 소스와 `ptr_manage` 수집 소스는 이 `automation` 패키지로 통합했다. Django 설정은 `automation.apps.AutomationConfig`를 사용한다. 앱 label은 `advertiser_research`로 유지하므로 기존 DB 테이블·migration 이력·권한·Admin URL과 내부 API는 그대로 사용한다. collector는 `python -m automation.collector.server_worker`로 별도 프로세스에서 실행하며 Django 설정을 초기화하지 않는다. PPL 판정과 검토 표본은 부모 패키지의 단일 원본을 공유한다.
 
-로컬 전환 시 수집 전용 `.env`·인증 파일·`research-data`를 `ptr_django/automation/collector`로 함께 이동하고 파일 권한과 기존 값을 보존한다. 절대 경로가 이전 위치를 가리키면 `GOOGLE_CREDENTIALS_JSON`·`RESEARCH_DATA_DIR` 등 해당 경로만 새 위치로 맞춘다. 대상 파일이 이미 있으면 덮어쓰지 말고 충돌을 먼저 확인한다. `just setup-automation`은 이동한 `.env`를 보존하며 잠금 의존성을 설치한다. 웹서비스 환경 파일을 복사하지 않는다. 기존 SQLite에 저장된 절대 출력 경로가 있으면 함께 검토하고, 서버 `/state` 볼륨은 변경하지 않는다.
+수집기는 Django와 같은 `ptr_django/pyproject.toml`·`uv.lock`·Docker 이미지를 사용한다. 운영 수집기 이미지는 backend와 같은 빌드를 `porturun-advertiser:<SHA>`로 태깅한다. 코드 경계는 유지한다. collector 모듈은 Django를 가져오지 않으며 서비스 DB에 직접 접근하지 않고 내부 API로만 후보를 등록한다.
 
-수집기 Docker 빌드는 `ptr_django`를 context로 사용하고 `automation/collector/Dockerfile`을 지정한다. 전용 Docker ignore는 Django 코드·로컬 설정·인증·연구 데이터를 수집기 이미지에서 제외하며, Django 이미지도 수집기 로컬 설정과 데이터를 제외한다.
+환경 값도 하나로 관리한다. 로컬은 루트 `.env`, 운영은 `production.env`의 광고주 발굴 수집기 항목을 사용한다. `just advertiser`와 Compose는 그 중 수집 값과 후보 등록 토큰(`ADVERTISER_RESEARCH_TOKEN`을 수집기 안에서 `RESEARCH_API_TOKEN`으로 전달)만 수집 프로세스에 넘긴다. DB·관리자·결제 값은 전달하지 않는다. Docker 빌드는 로컬 설정·인증 파일·연구 데이터를 이미지에서 제외한다.
+
+이전의 `ptr_django/automation/collector/.env`가 남아 있으면 값을 루트 `.env`의 같은 이름 항목으로 옮긴 뒤 파일을 삭제한다. `RESEARCH_API_TOKEN`은 `ADVERTISER_RESEARCH_TOKEN`과 같은 값이므로 옮기지 않는다. 인증 파일과 `research-data`는 기존 위치에 둔다.
 
 ## 실행 방식 선택
 
@@ -34,7 +36,7 @@ just advertiser --help
 
 기존 시트 모드의 `--dry-run`도 YouTube API를 호출한다. Google Sheets 연결·기록만 생략하며 옵션을 빼면 시트에 기록한다. 실제 수집·외부 쓰기는 요청된 실행 범위에 포함될 때 수행한다. `purge`는 네트워크 없이 만료 파일을 삭제하므로 단순 검증 명령으로 사용하지 않는다.
 
-웹서비스 루트 `.env`와 수집기 `automation/collector/.env`는 각각 관리한다. `just setup-automation`와 `just advertiser`는 웹서비스 환경값을 제외하고 실행에 필요한 값만 `uv`에 전달한다. 환경변수 지정도 지원한다. 서비스 DB·Django·관리자·배포 자격 증명은 수집기에 제공하지 않는다.
+`just setup-automation`은 `ptr_django` 의존성을 동기화한다. `just advertiser`는 루트 `.env` 중 실행에 필요한 값만 `uv`에 전달한다. 환경변수 지정도 지원한다. 서비스 DB·Django·관리자·배포 자격 증명은 수집기에 제공하지 않는다.
 
 Google 인증 파일과 `.gcloud`는 Git과 Docker 빌드에서 제외한다. 인증 파일 상대 경로는 `automation/collector/` 기준이며 절대 경로도 지원한다. 실패 출력에도 토큰·인증 파일 내용·비밀 쿼리를 남기지 않는다. worktree 이동 시 `.venv`는 재생성하고 환경·인증 파일을 자동 복사하지 않는다.
 
@@ -44,10 +46,10 @@ Google 인증 파일과 `.gcloud`는 Git과 Docker 빌드에서 제외한다. �
 just check-automation
 ```
 
-잠금 파일로 만든 Docker 테스트 이미지에서 모의 외부 API·합성 인증값으로 검사한다. 실행 컨테이너에는 네트워크·환경 파일·Google 인증 파일을 제공하지 않는다. 로컬 테스트는 다음 명령도 사용할 수 있다. PR 전 공통 검사는 루트 지침을 따른다.
+Django 개발 이미지에서 모의 외부 API·합성 인증값으로 검사한다. 실행 컨테이너에는 네트워크·환경 파일·Google 인증 파일을 제공하지 않는다. 로컬 테스트는 다음 명령도 사용할 수 있다. PR 전 공통 검사는 루트 지침을 따른다.
 
 ```bash
-PYTHONPATH=ptr_django uv run --frozen --project ptr_django/automation/collector python -m pytest ptr_django/automation/collector/tests -q
+PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m pytest ptr_django/automation/collector/tests -q
 ```
 
 현재 시트 중복 검사는 조회 후 추가 방식이므로 동일 시트의 실제 실행을 겹치지 않는다. 정기 실행·다중 호스트 운영을 추가할 때는 단일 실행, 중복·재시도, 시간 제한과 실패 관측을 함께 설계한다.

@@ -4,7 +4,7 @@
 
 조회 시점 기준 **한국 인기 동영상**(YouTube `chart=mostPopular`, `regionCode=KR`)의
 제목+설명란에서 유료광고 고지 문구를 찾아내고, 추정 광고주와 함께
-수집기 `.env`의 `SPREADSHEET_ID`로 지정한 Google Sheet에 등록합니다. 실행 전 대상 시트와 탭을 확인합니다.
+루트 `.env`의 `SPREADSHEET_ID`로 지정한 Google Sheet에 등록합니다. 실행 전 대상 시트와 탭을 확인합니다.
 
 > 기존 시트 모드는 크리에이터가 기재한 고지 문구(유료광고/협찬/제공 등)를 사용하므로,
 > 시트의 `추정광고주` 컬럼은 후보이며 검수가 필요할 수 있습니다.
@@ -43,7 +43,7 @@ CLOUDSDK_CONFIG="$PWD/.gcloud" gcloud auth application-default login \
 
 `gcloud`는 실행 환경의 설치 경로를 확인해 사용합니다. 특정 개발자의 Mac 경로에 의존하지 않습니다. Python 경로 지정이 필요한 환경에서는 `CLOUDSDK_PYTHON`에 준비한 가상환경의 Python을 지정합니다.
 
-로그인을 완료한 뒤 `.env`에 다음 값을 설정합니다.
+로그인을 완료한 뒤 루트 `.env`에 다음 값을 설정합니다. 상대 경로는 `ptr_django/automation/collector/` 기준입니다.
 
 ```dotenv
 GOOGLE_CREDENTIALS_JSON=./.gcloud/application_default_credentials.json
@@ -59,16 +59,16 @@ Git에서 제외되며 다른 사람과 공유하면 안 됩니다.
 
 ## 설치
 
-Python 3.12와 `uv.lock`을 기준으로 실행합니다. 저장소 루트에서 준비하면
-전용 `.venv`를 생성하고 `.env`가 없을 때만 예시 파일을 복사합니다.
+Django와 같은 `ptr_django/pyproject.toml`·`uv.lock`을 기준으로 실행합니다. 저장소 루트에서 준비하면
+`ptr_django/.venv`를 동기화하고 루트 `.env`가 없을 때만 예시 파일을 복사합니다.
 
 ```bash
 just setup-manage
 ```
 
-`ptr_django/automation/collector/.env`에 API 키와 인증 경로를 설정합니다.
-기존 환경 파일을 예시 파일로 덮어쓰지 않습니다. 이 도구는 루트 Git 저장소에서
-관리하며 웹서비스와 의존성·환경 파일을 공유하지 않습니다.
+루트 `.env`의 광고주 발굴 수집기 항목에 API 키와 인증 경로를 설정합니다.
+기존 환경 파일을 예시 파일로 덮어쓰지 않습니다. `just advertiser`는 루트 `.env` 중
+수집 값과 후보 등록 토큰만 수집 프로세스에 전달합니다.
 
 ## 실행
 
@@ -93,7 +93,7 @@ just advertiser --mode channels --channels-file channels.txt
 별도 검증용 탭에 실제 기록하도록 요청받았다면 다음처럼 이름을 지정합니다. 아래 명령은 외부 기록을 수행하며 일반 테스트 명령이 아닙니다.
 
 ```bash
-SHEET_NAME="API 연결 테스트" uv run --frozen --project ptr_django/automation/collector python ptr_django/automation/collector/main.py --max-results 50
+SHEET_NAME="API 연결 테스트" just advertiser --max-results 50
 ```
 
 ## 기록과 재실행
