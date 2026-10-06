@@ -108,6 +108,7 @@ services:
         SENTRY_PROJECT: ${SENTRY_PROJECT:-}
       secrets: [sentry_auth_token]
     environment:
+      UNIFIED_AUTH_ENABLED: ${UNIFIED_AUTH_ENABLED:-false}
       API_ORIGIN: http://${BACKEND_HOST}:8000
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
