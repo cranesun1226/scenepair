@@ -38,6 +38,8 @@ def subject_hash(subject):
 
 
 def callback_uri(surface):
+    if surface == "main":
+        return settings.PUBLIC_SITE_URL + "/api/entry/kakao/callback/"
     base = settings.ADVERTISER_SITE_URL if surface == "business" else settings.INFLUENCER_SITE_URL
     return base + ("/api/business" if surface == "business" else "/api") + "/auth/kakao/callback/"
 

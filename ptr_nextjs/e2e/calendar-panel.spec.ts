@@ -1,10 +1,11 @@
+import { artifactDirectory } from "./artifacts";
 import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl } from "./qa";
 import type { Offer, Room, SchedulePlan } from "../src/lib/matching-api";
 
 test.use({ timezoneId: "America/Los_Angeles", locale: "ko-KR" });
 const fixtureTitle = "QA 가이드 전달 · 인플루언서 확인";
-const screenshots = "../output/playwright";
+const screenshots = artifactDirectory;
 function plan(version = 1): SchedulePlan {
   return {
     version,

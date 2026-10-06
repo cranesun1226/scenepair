@@ -20,6 +20,8 @@ _SENSITIVE_HEADERS = frozenset(
         "authorization",
         "proxy-authorization",
         "x-csrftoken",
+        "x-ncp-iam-access-key",
+        "x-ncp-apigw-signature-v2",
     }
 )
 _SENSITIVE_PARAMS = (

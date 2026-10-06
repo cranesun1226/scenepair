@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { HomeAuth } from "@/components/home-auth";
+import { unifiedAuthEnabled } from "@/lib/auth-config";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
@@ -27,6 +29,8 @@ export default async function Home({
   if (surface === "influencer" || surface === "advertiser") {
     const session =
       surface === "influencer" ? await getCreatorSession() : await getBusinessSession();
+    if (unifiedAuthEnabled() && session && !session.user && !params.notice)
+      redirect(SURFACE_URLS.main);
     if (needsSignupCompletion(session))
       redirect(
         signupCompletionUrl(
@@ -58,6 +62,28 @@ export default async function Home({
         notice={params.notice}
       />
     );
+  if (unifiedAuthEnabled()) {
+    return (
+      <>
+        <PostHogSync analyticsId={null} surface="main" role={null} />
+        <main id="main" className="entry-page entry-page--auth">
+          <link rel="preconnect" href={SURFACE_URLS.influencer} />
+          <link rel="preconnect" href={SURFACE_URLS.advertiser} />
+          <section className="entry-message">
+            <Brand variant="combined" className="entry-logo" priority />
+            <h1>PPL 매칭 서비스</h1>
+            <p>
+              인플루언서와 광고주를 연결합니다.
+              <br />
+              파트너 탐색부터 조건 협의, 진행 관리까지.
+            </p>
+          </section>
+          <HomeAuth notice={params.notice} />
+        </main>
+        <MainFooter />
+      </>
+    );
+  }
   // 단일 역할 힌트만 자동 이동한다. 겸업·없음·손상은 선택 화면이 기본이다.
   if (!params.select) {
     const roles = parseStampRoles((await cookies()).get(STAMP_COOKIE)?.value);

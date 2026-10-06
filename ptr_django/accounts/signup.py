@@ -13,6 +13,8 @@ COMPLETION_PATH = "/signup/complete"
 # 인증·복구·개인정보 권리는 가입 보완 중에도 이용할 수 있다.
 ACCOUNT_PATHS = frozenset(
     {
+        "/api/auth/entry/start/",
+        "/api/auth/entry/finish/",
         "/api/auth/kakao/start/",
         "/api/auth/kakao/callback/",
         "/api/auth/logout/",

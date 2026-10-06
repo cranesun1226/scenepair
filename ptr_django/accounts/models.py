@@ -122,3 +122,59 @@ class AdminAuditEvent(models.Model):
         ordering = ("-created_at",)
         verbose_name = "운영 보안 감사"
         verbose_name_plural = "운영 보안 감사"
+
+
+class EmailIdentity(models.Model):
+    """연락처와 분리된, 소유 확인을 마친 로그인 이메일."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    email = models.EmailField(unique=True, max_length=254)
+    verified_at = models.DateTimeField(default=timezone.now)
+
+
+class EntryAttempt(models.Model):
+    """가입 전 인증 상태. 브라우저 세션에 보관한 UUID로만 접근한다."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    email = models.EmailField(blank=True, max_length=254)
+    password_hash = models.CharField(max_length=256, blank=True)
+    kakao_subject = models.CharField(max_length=64, blank=True)
+    name = models.CharField(max_length=150, blank=True)
+    signup_terms = models.JSONField(default=list)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.CASCADE)
+    auth_hash = models.CharField(max_length=128, blank=True)
+    purpose = models.CharField(max_length=16, default="signup")
+    role = models.CharField(max_length=16, blank=True)
+    email_code = models.CharField(max_length=64, blank=True)
+    email_verified = models.BooleanField(default=False)
+    phone = models.CharField(max_length=16, blank=True)
+    phone_code = models.CharField(max_length=64, blank=True)
+    phone_verified_at = models.DateTimeField(null=True)
+    email_tries = models.PositiveSmallIntegerField(default=0)
+    phone_tries = models.PositiveSmallIntegerField(default=0)
+    email_sent_at = models.DateTimeField(null=True)
+    phone_sent_at = models.DateTimeField(null=True)
+    expires_at = models.DateTimeField(db_index=True)
+    consumed = models.BooleanField(default=False)
+
+
+class EntryLimit(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    window_at = models.DateTimeField(default=timezone.now)
+    count = models.PositiveIntegerField(default=0)
+
+
+class ConsoleTicket(models.Model):
+    token_hash = models.CharField(max_length=64, unique=True)
+    state_hash = models.CharField(max_length=64)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    auth_hash = models.CharField(max_length=128)
+    role = models.CharField(max_length=16)
+    expires_at = models.DateTimeField(db_index=True)
+    consumed = models.BooleanField(default=False)
+
+
+class VerifiedPhone(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    phone = models.CharField(max_length=16)
+    verified_at = models.DateTimeField(default=timezone.now)

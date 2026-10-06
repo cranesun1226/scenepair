@@ -8,6 +8,7 @@ import unittest
 
 PRODUCTION = Path(__file__).with_name("production")
 FUNCTIONS = (
+    "require_auth_compatible_slot",
     "active_slot", "deploy", "select_slot", "contract_preflight", "require_compatible_slot",
     "protected_slot", "require_protected_slot", "require_collector_image", "old_worker_name",
     "publish_route", "write_route", "container_present", "stop_container_if_present",
@@ -35,6 +36,12 @@ synthetic_fail() {
 }
 synthetic_base() {
     printf 'base %s\n' "$*" >> "$CASE_ROOT/trace"
+    if [[ "$*" = *accounts_emailidentity* ]]; then
+        synthetic_fail auth_state && return 42
+        if [[ "$*" = *to_regclass* ]]; then printf 't\n';
+        elif [[ "${AUTH_REQUIRED:-0}" = 1 ]]; then printf 't\n'; else printf 'f\n'; fi
+        return 0
+    fi
     if [[ "$*" = 'exec -T caddy cat /data/active-slot' ]]; then
         synthetic_fail slot_read && return 42
         [[ "$SLOT_RECORD" != missing ]] || return 1
@@ -86,7 +93,16 @@ synthetic_base() {
 docker() {
     printf 'docker %s\n' "$*" >> "$CASE_ROOT/trace"
     if [[ "$1" = exec ]]; then
-        if [[ "$*" = *'advertiser_schema --compatible'* ]]; then
+        if [[ "$*" = *'environ.Env().bool'* ]]; then
+            synthetic_fail auth_probe && return 42
+            if [[ "${AUTH_ENABLED:-0}" = 1 ]]; then printf 'enabled\n'; else printf 'disabled\n'; fi
+        elif [[ "$*" = *'unified_auth_check --compatible'* ]]; then
+            synthetic_fail auth_backend && return 42
+            printf 'unified-auth-v1\n'
+        elif [[ "$*" = *'check-auth-contract.mjs'* ]]; then
+            synthetic_fail auth_frontend && return 42
+            printf 'unified-auth-v1\n'
+        elif [[ "$*" = *'advertiser_schema --compatible'* ]]; then
             synthetic_fail schema && return 42
             printf 'advertiser-compatible-v1\n'
         else printf '/synthetic-admin\n'; fi
@@ -141,6 +157,31 @@ def actual_functions():
 
 
 class RecoveryRoutingTests(unittest.TestCase):
+    def test_authentication_probe_uses_the_actual_legacy_container(self):
+        result, files = self.run_case("AUTH_ENABLED=1; require_auth_compatible_slot blue legacy")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("docker exec synthetic-django-1 python -c", files["trace"])
+
+    def test_authentication_recovery_requires_both_slot_contracts(self):
+        for requirement in ("AUTH_REQUIRED=1", "AUTH_ENABLED=1"):
+            for failure in ("auth_backend", "auth_frontend", "auth_state", "auth_probe"):
+                with self.subTest(requirement=requirement, failure=failure):
+                    result, _ = self.run_case(
+                        requirement + "; if require_auth_compatible_slot blue green; then exit 99; fi",
+                        failure,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+        result, _ = self.run_case("AUTH_REQUIRED=1; require_auth_compatible_slot blue green")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_authentication_incompatible_automatic_recovery_keeps_maintenance(self):
+        result, files = self.run_case(
+            "AUTH_ENABLED=1; set +e; (exit 7); rollback_on_error", "auth_backend"
+        )
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertEqual(files["published-mode"], "maintenance\n")
+        self.assertNotIn("docker start", files["trace"])
+
     def run_case(self, command, failure="none", once=False, running=True, filesystem=None,
                  topology="release", slot_record="missing", caddy_present=True):
         with tempfile.TemporaryDirectory() as work:

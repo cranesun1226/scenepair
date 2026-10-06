@@ -163,6 +163,10 @@ def mark_verified(user, business):
 @transaction.atomic
 def business_signup(request):
     """검증된 기업 로고를 포함한 가입 신청을 원자적으로 저장한다."""
+    if settings.UNIFIED_AUTH_ENABLED:
+        return JsonResponse(
+            {"error": "SIGNUP_MOVED", "detail": "홈에서 가입을 시작해 주세요."}, status=409
+        )
     if not email_ready():
         return error("EMAIL_UNAVAILABLE", 503)
     from .logo_integrity import owner_upload, registration_payload

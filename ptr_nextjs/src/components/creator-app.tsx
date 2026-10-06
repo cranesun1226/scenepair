@@ -814,7 +814,12 @@ export function CreatorApp({
           analyticsAllowed={session.legal_state?.analytics_allowed}
         />
         {!session.user ? (
-          <RoleEntry csrf={session.csrf_token} configured={session.kakao_configured} />
+          <RoleEntry
+            mainHomeUrl={mainHomeUrl}
+            csrf={session.csrf_token}
+            configured={session.kakao_configured}
+            unified={session.unified_auth}
+          />
         ) : !ready ? (
           session.verified && !connecting ? (
             <ConsolePanelLoading

@@ -147,6 +147,11 @@ def withdraw_privacy(user):
 @transaction.atomic
 def purge_expired(now=None):
     now = now or timezone.now()
+    from accounts.models import ConsoleTicket, EntryAttempt, EntryLimit
+
+    EntryAttempt.objects.filter(expires_at__lte=now).delete()
+    ConsoleTicket.objects.filter(expires_at__lte=now).delete()
+    EntryLimit.objects.filter(window_at__lte=now - timedelta(days=2)).delete()
     hold_users = held_users().values("pk")
     # 사용자 행부터 잠가 새 환불·탈퇴·법적 보존 처리가 들어오는 순서를 맞춘다.
     identities = (

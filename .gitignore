@@ -17,7 +17,6 @@ test-results/
 playwright-report/
 .playwright-mcp/
 .playwright-cli/
-output/playwright/
 .porturun-smoke.*/
 .DS_Store
 *.tsbuildinfo

@@ -23,11 +23,68 @@ from config.admin_mixins import (
 from matching.services import log
 
 from .admin_security import REASONS, require_admin_session, revoke_sessions
-from .models import AdminAuditEvent, KakaoAttempt, KakaoIdentity, WithdrawalRecord
+from .models import (
+    AdminAuditEvent,
+    ConsoleTicket,
+    EmailIdentity,
+    EntryAttempt,
+    EntryLimit,
+    KakaoAttempt,
+    KakaoIdentity,
+    VerifiedPhone,
+    WithdrawalRecord,
+)
 from .services import apply_kakao_unlink, invalidate_sessions, withdraw_user
 
 User = get_user_model()
 admin.site.unregister(User)
+
+
+@admin.register(EmailIdentity)
+class EmailIdentityAdmin(ReadOnlyAdmin):
+    list_display = fields = ("user", "masked_email", "verified_at")
+    readonly_fields = fields
+    list_select_related = ("user",)
+    search_fields = ("user__username",)
+
+    @admin.display(description="로그인 이메일")
+    def masked_email(self, obj):
+        local, _, domain = obj.email.partition("@")
+        return f"{local[:1]}***@{domain}"
+
+
+@admin.register(VerifiedPhone)
+class VerifiedPhoneAdmin(ReadOnlyAdmin):
+    list_display = fields = ("user", "masked_phone", "verified_at")
+    readonly_fields = fields
+    list_select_related = ("user",)
+    search_fields = ("user__username",)
+
+    @admin.display(description="인증 휴대폰")
+    def masked_phone(self, obj):
+        return "***-****-" + obj.phone[-4:]
+
+
+@admin.register(EntryAttempt)
+class EntryAttemptAdmin(ReadOnlyAdmin):
+    list_display = ("id", "purpose", "role", "email_verified", "phone_verified_at", "expires_at")
+    fields = (*list_display, "email_tries", "phone_tries", "email_sent_at", "phone_sent_at")
+    readonly_fields = fields
+    list_filter = ("purpose", "role", "email_verified")
+
+
+@admin.register(EntryLimit)
+class EntryLimitAdmin(ReadOnlyAdmin):
+    list_display = fields = ("window_at", "count")
+    readonly_fields = fields
+
+
+@admin.register(ConsoleTicket)
+class ConsoleTicketAdmin(ReadOnlyAdmin):
+    list_display = fields = ("id", "user", "role", "expires_at", "consumed")
+    readonly_fields = fields
+    list_select_related = ("user",)
+    list_filter = ("role", "consumed")
 
 
 SECURITY_FIELDS = {"is_staff", "is_superuser", "is_active", "groups", "user_permissions"}

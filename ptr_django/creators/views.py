@@ -169,6 +169,7 @@ def me(request):
             "matching_onboarded": matching_onboarded,
             "matching_setup": matching_setup,
             "contact": contact,
+            "unified_auth": settings.UNIFIED_AUTH_ENABLED,
             "csrf_token": get_token(request),
             "oauth_configured": google.configured(),
             "kakao_configured": kakao.configured(),
