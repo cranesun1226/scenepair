@@ -410,12 +410,7 @@ start_research_collector() {
         return
     fi
     select_slot "$slot"
-    local collector_env collector_mode
-    # Compose resolves env_file by default; read the configured path without resolving it.
-    collector_env=$("${release[@]}" --profile research config --no-env-resolution --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["advertiser-collector"]["env_file"][0]["path"])')
-    [[ -f "$collector_env" ]] || { echo '수집 전용 환경 파일이 없습니다.' >&2; return 1; }
-    collector_mode=$(stat -c %a "$collector_env" 2>/dev/null || stat -f %Lp "$collector_env")
-    (( (8#$collector_mode & 077) == 0 )) || { echo '수집 환경 파일 권한을 600 이하로 제한하세요.' >&2; return 1; }
+    # 수집 값은 운영 환경 파일에서 읽으며 파일 권한은 배포 시작 시 확인한다.
     docker volume create "$DEPLOY_PROJECT-advertiser-research" >/dev/null
     "${release[@]}" --profile research run --rm --no-deps --entrypoint python advertiser-collector -c 'import pathlib,os; p=pathlib.Path("/state"); p.mkdir(exist_ok=True); assert os.access(p,os.W_OK)'
     "${release[@]}" --profile research run --rm --no-deps --entrypoint python advertiser-collector -c 'import os; from automation.collector.server_worker import Remote, capabilities; assert Remote(os.environ["RESEARCH_API_ORIGIN"],os.environ["RESEARCH_API_TOKEN"]).post("ready",capabilities()) == {"ready": True}'

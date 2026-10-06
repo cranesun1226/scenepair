@@ -116,7 +116,7 @@ format-frontend: env
     {{ compose }} --profile tools build next-check
     {{ compose }} --profile tools run --rm --no-deps --user "$(id -u):$(id -g)" --volume "$(pwd)/ptr_nextjs:/workspace" --workdir /workspace next-check /app/node_modules/.bin/prettier --write .
 
-setup-automation:
+setup-automation: env
     python3 ptr_django/automation/collector/cli.py setup
 
 # 기존 명령 이름은 로컬 스크립트 호환을 위해 유지한다.

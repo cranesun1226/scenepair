@@ -4,8 +4,9 @@ from unittest.mock import Mock
 
 import google.auth.exceptions
 import pytest
-from automation.collector import config, sheets_client
 from google.auth import impersonated_credentials
+
+from automation.collector import config, sheets_client
 
 
 def test_impersonated_credentials_open_only_the_requested_sheet(tmp_path, monkeypatch):
@@ -100,15 +101,13 @@ def test_unexpected_impersonation_source_is_rejected(tmp_path, monkeypatch, endp
     authorize.assert_not_called()
 
 
-def test_generic_auth_path_takes_precedence_and_legacy_env_is_supported(tmp_path, monkeypatch):
-    env_file = tmp_path / ".env"
-    env_file.write_text("")
+def test_generic_auth_path_takes_precedence_and_legacy_env_is_supported(monkeypatch):
     monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "legacy-key.json")
     monkeypatch.setenv("GOOGLE_CREDENTIALS_JSON", "new-adc.json")
-    assert config.load_settings(env_file).credentials_path() == config.BASE_DIR / "new-adc.json"
+    assert config.load_settings().credentials_path() == config.BASE_DIR / "new-adc.json"
 
     monkeypatch.setenv("GOOGLE_CREDENTIALS_JSON", "  ")
-    assert config.load_settings(env_file).credentials_path() == config.BASE_DIR / "legacy-key.json"
+    assert config.load_settings().credentials_path() == config.BASE_DIR / "legacy-key.json"
 
 
 def test_credentials_directory_is_rejected(tmp_path):

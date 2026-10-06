@@ -50,15 +50,35 @@ def test_launcher_preserves_arguments_without_forwarding_service_secrets(tmp_pat
     assert observed["service_keys"] == []
 
 
-def test_setup_creates_private_config_and_preserves_existing_values(tmp_path, monkeypatch):
-    (tmp_path / ".env.example").write_text("YOUTUBE_API_KEY=example\n")
-    monkeypatch.setattr(cli, "BASE_DIR", tmp_path)
+def test_launcher_reuses_django_research_token_as_the_only_shared_secret(tmp_path):
+    executable = tmp_path / "uv"
+    executable.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os\n"
+        "print(json.dumps({'token': os.getenv('RESEARCH_API_TOKEN'), "
+        "'django_token': os.getenv('ADVERTISER_RESEARCH_TOKEN')}))\n"
+    )
+    executable.chmod(0o700)
+    environment = dict(os.environ, PATH=str(tmp_path) + os.pathsep + os.environ["PATH"])
+    environment.pop("RESEARCH_API_TOKEN", None)
+    environment["ADVERTISER_RESEARCH_TOKEN"] = "synthetic-research-token"
+    result = subprocess.run(
+        [sys.executable, str(Path(cli.__file__)), "advertiser", "--help"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(result.stdout) == {"token": "synthetic-research-token", "django_token": None}
+
+
+def test_setup_syncs_backend_project_without_creating_collector_config(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli, "BACKEND_DIR", tmp_path)
     monkeypatch.setattr(sys, "argv", ["cli.py", "setup"])
-    monkeypatch.setattr(cli.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(cli.subprocess, "run", lambda command, **kwargs: calls.append(command))
 
     cli.main()
-    config = tmp_path / ".env"
-    assert config.stat().st_mode & 0o777 == 0o600
-    config.write_text("YOUTUBE_API_KEY=existing-value\n")
-    cli.main()
-    assert config.read_text() == "YOUTUBE_API_KEY=existing-value\n"
+    assert calls == [["uv", "sync", "--frozen", "--project", str(tmp_path)]]
+    assert not any(tmp_path.iterdir())

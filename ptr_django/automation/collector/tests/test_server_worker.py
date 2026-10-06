@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+
 from automation.collector.research import APIError
 from automation.collector.research_store import Store, utcnow
 from automation.collector.server_worker import (

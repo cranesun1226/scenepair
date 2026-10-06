@@ -1,12 +1,10 @@
-"""환경변수 기반 설정 로딩."""
+"""환경변수 기반 설정 로딩. 값은 루트 .env(just) 또는 Compose 환경에서 받는다."""
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
 from pathlib import Path
-
-from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_SPREADSHEET_ID = "1f6Hqc44UwiM08FHVvGJA_hxDENVg_0rgpstAw6iNZl4"
@@ -29,11 +27,10 @@ class Settings:
         return p
 
 
-def load_settings(env_path: str | Path | None = None) -> Settings:
-    load_dotenv(dotenv_path=env_path or (BASE_DIR / ".env"))
+def load_settings() -> Settings:
     return Settings(
         youtube_api_key=os.getenv("YOUTUBE_API_KEY", "").strip(),
-        spreadsheet_id=os.getenv("SPREADSHEET_ID", DEFAULT_SPREADSHEET_ID).strip(),
+        spreadsheet_id=os.getenv("SPREADSHEET_ID", "").strip() or DEFAULT_SPREADSHEET_ID,
         sheet_name=os.getenv("SHEET_NAME", "").strip(),
         google_service_account_json=(
             os.getenv("GOOGLE_CREDENTIALS_JSON", "").strip()

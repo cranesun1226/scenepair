@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+
 from automation.collector import (
     advertiser_policy,
     main,
