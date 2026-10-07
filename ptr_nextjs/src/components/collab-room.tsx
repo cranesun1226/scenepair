@@ -279,7 +279,7 @@ export function CollabRoom({
           {
             briefs: [...(previous?.briefs || []), ...(data.room.briefs || [])],
             submissions: [...(previous?.submissions || []), ...(data.room.submissions || [])],
-            history: previous?.history ?? data.room.history,
+            history: data.room.history ?? previous?.history,
           },
         );
         roomRef.current = next;
@@ -304,7 +304,7 @@ export function CollabRoom({
           {
             briefs: [...(previous.briefs || []), ...(data.room.briefs || [])],
             submissions: [...previous.submissions, ...data.room.submissions],
-            history: previous.history ?? data.room.history,
+            history: data.room.history ?? previous.history,
           },
         );
         roomRef.current = next;
@@ -606,7 +606,7 @@ export function CollabRoom({
         {
           briefs: [...(previous?.briefs || []), ...(result.room.briefs || [])],
           submissions: [...(previous?.submissions || []), ...result.room.submissions],
-          history: previous?.history ?? result.room.history,
+          history: result.room.history ?? previous?.history,
         },
       );
       roomRef.current = next;

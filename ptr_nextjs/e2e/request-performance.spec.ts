@@ -39,10 +39,13 @@ test("작업 이력 페이지와 오래된 메시지 카드의 상세를 이어�
   const oldBrief = { ...brief, id: 1, version: 1, key_points: "오래된 가이드 내용" };
   const oldSubmission = { ...submission, id: 1, version: 1, note: "오래된 초안 내용" };
   let paged = false;
+  let refreshed = false;
+  let refreshedCursor: string | null = null;
   await page.route("**/room/read/", (route) => route.fulfill({ json: {} }));
   await page.route(/\/room\/(?:\?.*)?$/, (route) => {
     const params = new URL(route.request().url()).searchParams;
     if (params.get("context_only") === "1") {
+      if (refreshed) refreshedCursor = params.get("brief_before");
       return route.fulfill({
         json: {
           context: {
@@ -58,10 +61,10 @@ test("작업 이력 페이지와 오래된 메시지 카드의 상세를 이어�
       json: {
         room: {
           ...fixture.room.room,
-          brief,
-          briefs: [brief],
+          brief: refreshed ? { ...brief, id: 60, version: 60 } : brief,
+          briefs: [refreshed ? { ...brief, id: 60, version: 60 } : brief],
           submissions: [submission],
-          history: { brief_before: 11, submission_before: 11 },
+          history: { brief_before: refreshed ? 41 : 11, submission_before: 11 },
           actions: [],
           has_more: false,
           last_id: 1,
@@ -98,4 +101,9 @@ test("작업 이력 페이지와 오래된 메시지 카드의 상세를 이어�
   await expect(
     page.getByRole("button", { name: "이전 작업 기록 더 보기", exact: true }),
   ).toHaveCount(0);
+  // Hidden-tab catch-up must restore the new page cursor even after old history was exhausted.
+  refreshed = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByRole("button", { name: "이전 작업 기록 더 보기", exact: true }).click();
+  await expect.poll(() => refreshedCursor).toBe("41");
 });
