@@ -52,3 +52,15 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 작업 중에는 영향받는 검사를 선택한다. 문서만 바꿨다면 링크·명령·설정과의 일치 여부를 확인하고, UI는 해당 사용자 흐름과 접근성을 확인한다. 스키마 변경은 `makemigrations --check --dry-run`과 구버전 호환성을 확인한다. 상태·권한·운영 흐름 변경에는 Django Admin도 포함한다. PR 전 필수 검사는 루트 [AGENTS.md](../AGENTS.md)를 따른다.
 
 `just check`의 백엔드 단계는 개발 PostgreSQL·Redis를 시작하고 Django 테스트 DB를 사용하므로, 모든 명령이 완전 격리되거나 외부 접근이 없다고 가정하지 않는다. 검사 전용 컨테이너는 메일·Slack·SMS 발송과 Sentry·제품 분석을 비활성화한다. 동시 작업은 별도 worktree와 테스트 환경을 사용한다. 검사 통과 후에는 새 변경이나 실패가 있을 때 영향받는 검사를 다시 실행한다.
+
+## 프론트엔드 의존성 보안 패치
+
+`ptr_nextjs/package.json`은 `source-map-js`를 수정 버전 1.2.2로 고정한다.
+수정 릴리스가 없는 `braces` 3.0.3의 CVE-2026-93687은 pnpm 패치로 문자열 파싱의 AST 중첩 깊이를 100으로 제한한다.
+중괄호·소괄호를 함께 제한하며 정상 glob, 이스케이프, 깊이 경계와 공격 입력은 `dependency-security.test.mjs`에서 검증한다.
+외부에서 만든 AST 객체를 직접 `compile`·`expand`에 전달하는 사용은 이 방어 범위에 포함되지 않는다. 앱의 사용자 입력을 glob 패턴으로 전달하지 않는다.
+
+패치는 `ptr_nextjs/patches/`와 잠금 파일에 함께 보관하고 Docker도 `pnpm install --frozen-lockfile` 전에 복사한다.
+공식 수정 버전이 나오면 일반 설치·검사·빌드를 통과한 뒤 로컬 패치를 제거한다.
+GitHub의 버전 기반 `braces` 경고는 패치를 인식하지 못할 수 있으므로 무시·해제하지 않고 별도로 추적한다.
+운영 환경 파일에 보안 검사를 끄는 옵션을 추가하지 않으며 운영 반영은 새 프론트엔드 이미지 배포로 수행한다.

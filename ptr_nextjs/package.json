@@ -39,5 +39,13 @@
     "prettier": "^3.9.9",
     "sharp": "0.35.4",
     "typescript": "~6.0.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "source-map-js": "1.2.2"
+    },
+    "patchedDependencies": {
+      "braces@3.0.3": "patches/braces@3.0.3.patch"
+    }
   }
 }
