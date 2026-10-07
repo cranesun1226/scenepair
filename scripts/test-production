@@ -162,7 +162,7 @@ docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" "$DEPLOY_PROJECT-blue-django-1
 docker stop "$DEPLOY_PROJECT-blue-advertiser-collector-1" >/dev/null
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_RESEARCH_STAGE=seed "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertiser_collection.py
 docker run --rm -i --network "$PRODUCTION_NETWORK" \
-    -e SMOKE_PROJECT="$DEPLOY_PROJECT" \
+    -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e RESEARCH_API_ORIGIN="http://$BACKEND_HOST:8000" -e RESEARCH_DATA_DIR=/state \
     -e YOUTUBE_API_KEY=synthetic-smoke-key -e NAVER_SEARCH_APPROVED=false -e RESEARCH_API_TOKEN="$research_token" \
     -v "$DEPLOY_PROJECT-advertiser-research:/state" --entrypoint python "porturun-advertiser:$RELEASE_TAG" < deploy/smoke_advertiser_worker.py
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_RESEARCH_STAGE=assert "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertiser_collection.py
