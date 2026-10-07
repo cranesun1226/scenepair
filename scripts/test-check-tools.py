@@ -221,6 +221,9 @@ import json, os, pathlib, sys
 record = {"tool": pathlib.Path(sys.argv[0]).name, "args": sys.argv[1:],
           "project": os.environ.get("COMPOSE_PROJECT_NAME"),
           "ports": [os.environ.get(key) for key in ("QA_SITE_PORT", "QA_CREATOR_PORT", "QA_BUSINESS_PORT", "QA_API_PORT")],
+          "unified_auth": os.environ.get("QA_UNIFIED_AUTH"),
+          "home_auth": os.environ.get("QA_HOME_AUTH_URL"),
+          "advertiser_auth": os.environ.get("QA_ADVERTISER_HOME_AUTH_URL"),
           "credential": "TOSS_SECRET_KEY" in os.environ}
 with (pathlib.Path(os.environ["DOCKER_CONFIG"]) / "trace.jsonl").open("a") as output:
     output.write(json.dumps(record) + "\\n")
@@ -242,6 +245,7 @@ with (pathlib.Path(os.environ["DOCKER_CONFIG"]) / "trace.jsonl").open("a") as ou
                     "PATH": str(root) + os.pathsep + os.environ["PATH"],
                     "DOCKER_CONFIG": str(root),
                     "E2E_SHARDS": "2",
+                    "QA_UNIFIED_AUTH": "True",
                     "TOSS_SECRET_KEY": "private-token",
                 },
                 capture_output=True,
@@ -257,6 +261,10 @@ with (pathlib.Path(os.environ["DOCKER_CONFIG"]) / "trace.jsonl").open("a") as ou
             self.assertTrue(all(not call["credential"] for call in calls))
             tests = [call for call in calls if call["tool"] == "pnpm"]
             self.assertEqual(len(tests), 2)
+            self.assertTrue(all(call["unified_auth"] == "True" for call in calls))
+            for call in tests:
+                self.assertEqual(call["home_auth"], "http://localhost:" + call["ports"][0])
+                self.assertEqual(call["advertiser_auth"], "http://localhost:" + call["ports"][2])
             self.assertEqual(len({call["project"] for call in tests}), 2)
             self.assertEqual(len({port for call in tests for port in call["ports"]}), 8)
             self.assertTrue(any("--shard=1/2" in call["args"] for call in tests))

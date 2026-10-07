@@ -8,7 +8,7 @@ const password =
   readFileSync(resolve(__dirname, "../../.qa-password"), "utf8").trim();
 if (password.length < 12) throw new Error("Run just qa-seed before browser tests.");
 export const businessUrl = process.env.QA_BUSINESS_URL || "http://localhost:3200";
-export const creatorUrl = process.env.QA_CREATOR_URL || "http://localhost:3100";
+export const creatorUrl = process.env.QA_CREATOR_URL || "http://localhost:3000";
 export const djangoUrl = process.env.QA_DJANGO_URL || "http://localhost:8100";
 
 export async function businessLogin(page: Page, username = "qa-local-business-main") {

@@ -72,7 +72,13 @@ export function ResetPasswordForm({
   return (
     <AppShell mainHomeUrl={mainHomeUrl}>
       <div className="ph-no-capture">
-        <EnrollmentLayout role="business" step={0} compact>
+        <EnrollmentLayout
+          role="business"
+          step={0}
+          compact
+          headline={["비밀번호를", "새로 만들어요"]}
+          lead="새 비밀번호로 바로 로그인할 수 있어요."
+        >
           <h1>{invalidLink ? "재설정 링크를 다시 받아 주세요" : "새 비밀번호를 설정하세요"}</h1>
           <p className="enrollment-description">
             {invalidLink

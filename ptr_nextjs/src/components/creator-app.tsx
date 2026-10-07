@@ -882,12 +882,17 @@ export function CreatorApp({
               <div className="setup-notice">{message("OAUTH_NOT_CONFIGURED")}</div>
             ) : null}
             {connecting ? (
-              <EnrollmentLayout role="creator" step={1}>
+              <EnrollmentLayout
+                role="creator"
+                step={1}
+                headline={["어떤 채널로", "시작할까요?"]}
+                lead="다른 채널은 나중에 더 연결할 수 있어요."
+              >
                 <div className="ph-no-capture">
-                  <h1>연결할 채널을 확인해 주세요</h1>
+                  <span className="enrollment-status">채널 {pending.length}개를 찾았어요</span>
+                  <h1>연결할 채널을 골라 주세요</h1>
                   <p className="enrollment-description">
-                    선택한 채널의 데이터를 읽기 전용으로 연결합니다. 다른 채널은 나중에 추가할 수
-                    있어요.
+                    고른 채널의 정보만 읽기 전용으로 가져와요.
                   </p>
                   {pending.map((c) => (
                     <label className="channel-choice" key={c.youtube_id}>
@@ -907,6 +912,7 @@ export function CreatorApp({
                       <IdentityAvatar src={c.thumbnail} name={c.title} />
                       <span>
                         <strong>{c.title}</strong>
+                        <small>YouTube</small>
                       </span>
                     </label>
                   ))}
@@ -917,7 +923,7 @@ export function CreatorApp({
                       void act("channels/connection/confirm/", { channel_ids: checked }, true)
                     }
                   >
-                    {busy ? "연결 중…" : "선택한 채널 연결"}
+                    {busy ? "연결 중…" : "선택한 채널 연결하기"}
                   </button>
                   <div className="enrollment-secondary">
                     <a className="enrollment-link" href="/">

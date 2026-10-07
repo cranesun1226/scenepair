@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { KakaoSymbol } from "./kakao-symbol";
 import { LegalNotice } from "./ui";
 import { LegalSignup } from "./legal-signup";
 
@@ -41,12 +42,7 @@ export function KakaoLogin({
         )}
         <LegalNotice />
         <button className="button kakao-button" disabled={!configured || !csrf} type="submit">
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M12 3C6.5 3 2 6.5 2 10.8c0 2.8 1.9 5.2 4.7 6.6l-1 3.7c-.1.3.2.5.5.3l4.3-2.9h1.5c5.5 0 10-3.5 10-7.7S17.5 3 12 3Z"
-            />
-          </svg>
+          <KakaoSymbol />
           {signup ? "카카오로 가입하기" : "카카오로 로그인"}
         </button>
         {!configured ? (

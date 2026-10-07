@@ -14,8 +14,13 @@ export COMPOSE_PROJECT_NAME="${PORTURUN_E2E_PROJECT:-porturun-e2e-$(date +%s)-$$
 export QA_ACCOUNT_PASSWORD="${QA_ACCOUNT_PASSWORD:-$(openssl rand -hex 24)}"
 export QA_ADMIN_TOTP_SECRET="${QA_ADMIN_TOTP_SECRET:-$(openssl rand -hex 32)}"
 export QA_SITE_URL="http://localhost:${QA_SITE_PORT:-3300}"
-export QA_CREATOR_URL="http://localhost:${QA_CREATOR_PORT:-3310}"
+export QA_CREATOR_URL="$QA_SITE_URL"
+export QA_LEGACY_CREATOR_URL="http://localhost:${QA_CREATOR_PORT:-3310}"
 export QA_BUSINESS_URL="http://localhost:${QA_BUSINESS_PORT:-3320}"
+if [[ "${QA_UNIFIED_AUTH:-False}" = True ]]; then
+    export QA_HOME_AUTH_URL="$QA_SITE_URL"
+    export QA_ADVERTISER_HOME_AUTH_URL="$QA_BUSINESS_URL"
+fi
 export QA_DJANGO_URL="http://localhost:${QA_API_PORT:-18100}"
 # 외부 API·메일 자격 증명이 없는 빈 환경 파일을 사용한다.
 touch "$workspace/empty.env"
@@ -42,4 +47,4 @@ if [[ "${PORTURUN_E2E_READY:-0}" != 1 ]]; then
 fi
 [[ "${PORTURUN_E2E_PREPARE_ONLY:-0}" != 1 ]] || exit 0
 cd ptr_nextjs
-pnpm test:e2e "$@"
+pnpm test:e2e --output "$workspace/browser-results" "$@"

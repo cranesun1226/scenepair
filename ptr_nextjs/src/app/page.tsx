@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BusinessLanding, CREATOR_HOME_TITLE, CreatorLanding } from "@/components/creator-landing";
 import { HomeAuth } from "@/components/home-auth";
 import { unifiedAuthEnabled } from "@/lib/auth-config";
 import { cookies } from "next/headers";
@@ -10,12 +11,12 @@ import { PostHogSync } from "@/components/posthog-sync";
 import { getBusinessSession, getCreatorSession } from "@/lib/server-session";
 import { needsSignupCompletion, signupCompletionUrl } from "@/lib/signup-routing";
 import { STAMP_COOKIE, parseStampRoles } from "@/lib/stamp";
-import { currentSurface, SURFACE_URLS } from "@/lib/surface";
+import { currentSurface, influencerMain, isPublicSurface, SURFACE_URLS } from "@/lib/surface";
 import { publicPageMetadata, SITE_DESCRIPTION } from "@/lib/site";
 
 export async function generateMetadata(): Promise<Metadata> {
-  if ((await currentSurface()) !== "main") return { robots: { index: false, follow: false } };
-  return publicPageMetadata("포투런 | 인플루언서와 광고주의 협업", SITE_DESCRIPTION, "/");
+  if (!(await isPublicSurface())) return { robots: { index: false, follow: false } };
+  return publicPageMetadata(CREATOR_HOME_TITLE, SITE_DESCRIPTION, "/");
 }
 
 export default async function Home({
@@ -29,8 +30,15 @@ export default async function Home({
   if (surface === "influencer" || surface === "advertiser") {
     const session =
       surface === "influencer" ? await getCreatorSession() : await getBusinessSession();
-    if (unifiedAuthEnabled() && session && !session.user && !params.notice)
+    if (unifiedAuthEnabled() && !session?.user && !influencerMain && !params.notice)
       redirect(SURFACE_URLS.main);
+    if (unifiedAuthEnabled() && !session?.user && influencerMain) {
+      return surface === "influencer" ? (
+        <CreatorLanding notice={params.notice} />
+      ) : (
+        <BusinessLanding notice={params.notice} />
+      );
+    }
     if (needsSignupCompletion(session))
       redirect(
         signupCompletionUrl(
@@ -57,7 +65,7 @@ export default async function Home({
     return (
       <BusinessConsole
         initialTab={params.tab}
-        mainHomeUrl={SURFACE_URLS.main}
+        mainHomeUrl={influencerMain ? SURFACE_URLS.advertiser : SURFACE_URLS.main}
         initialSession={(await getBusinessSession()) || undefined}
         notice={params.notice}
       />

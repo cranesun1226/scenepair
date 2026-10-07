@@ -19,10 +19,10 @@ x-backend: &backend
     DEBUG: "False"
     TRUST_PROXY: "True"
     PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://${SITE_HOST:?SITE_HOST가 필요합니다}}
-    INFLUENCER_SITE_URL: ${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}}
+    INFLUENCER_SITE_URL: ${INFLUENCER_SITE_URL:-${PUBLIC_SITE_URL:-https://${SITE_HOST}}}
     ADVERTISER_SITE_URL: ${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
     ALLOWED_HOSTS: ${SITE_HOST},${INFLUENCER_HOST:-influencer.porturun.com},${ADVERTISER_HOST:-advertiser.porturun.com},localhost,127.0.0.1,${BACKEND_HOST:?BACKEND_HOST가 필요합니다}
-    CSRF_TRUSTED_ORIGINS: ${PUBLIC_SITE_URL:-https://${SITE_HOST}},${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}},${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
+    CSRF_TRUSTED_ORIGINS: ${PUBLIC_SITE_URL:-https://${SITE_HOST}},${INFLUENCER_SITE_URL:-${PUBLIC_SITE_URL:-https://${SITE_HOST}}},${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
     DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY가 필요합니다}
     ADMIN_MFA_ENCRYPTION_KEY: ${ADMIN_MFA_ENCRYPTION_KEY:?ADMIN_MFA_ENCRYPTION_KEY가 필요합니다}
     ADMIN_SECURITY_ALERTS_ENABLED: ${ADMIN_SECURITY_ALERTS_ENABLED:-True}
@@ -100,7 +100,7 @@ services:
       args:
         NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://${SITE_HOST:?SITE_HOST가 필요합니다}}
         PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://${SITE_HOST:?SITE_HOST가 필요합니다}}
-        INFLUENCER_SITE_URL: ${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}}
+        INFLUENCER_SITE_URL: ${INFLUENCER_SITE_URL:-${PUBLIC_SITE_URL:-https://${SITE_HOST}}}
         ADVERTISER_SITE_URL: ${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
         API_ORIGIN: http://${BACKEND_HOST:?BACKEND_HOST가 필요합니다}:8000
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
@@ -122,8 +122,9 @@ services:
       SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-}
       POSTHOG_HOST: ${POSTHOG_HOST:-}
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://${SITE_HOST}}
-      INFLUENCER_SITE_URL: ${INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}}
+      INFLUENCER_SITE_URL: ${INFLUENCER_SITE_URL:-${PUBLIC_SITE_URL:-https://${SITE_HOST}}}
       ADVERTISER_SITE_URL: ${ADVERTISER_SITE_URL:-https://${ADVERTISER_HOST:-advertiser.porturun.com}}
+      LEGACY_INFLUENCER_SITE_URL: ${LEGACY_INFLUENCER_SITE_URL:-https://${INFLUENCER_HOST:-influencer.porturun.com}}
     networks:
       production:
         aliases: ["${FRONTEND_HOST:?FRONTEND_HOST가 필요합니다}"]

@@ -50,7 +50,7 @@ test("스탬프 복귀 주소는 두 콘솔로만 허용한다", () => {
 
 test("스탬프 라우트는 메인에서만 쿠키를 찍고 복귀한다", () => {
   const source = read("src/app/stamp/route.ts");
-  assert.match(source, /surfaceForHost\(.*\) !== "main"/);
+  assert.match(source, /hostMatchesUrl\(request.headers.get\("host"\), SURFACE_URLS.main\)/);
   assert.match(source, /STAMP_COOKIE/);
   assert.match(source, /STAMP_MAX_AGE/);
   assert.match(source, /httpOnly: true/);

@@ -8,8 +8,8 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 | 서비스 | 주소 |
 | --- | --- |
-| 메인·역할 선택 | http://localhost:3000/ |
-| 인플루언서 | http://localhost:3100/ |
+| 메인·인플루언서 | http://localhost:3000/ |
+| 이전 인플루언서 화면 주소 → 메인으로 이동 | http://localhost:3100/ |
 | 광고주 | http://localhost:3200/ |
 | Django 상태 확인 | http://localhost:8100/api/health/ |
 
@@ -45,7 +45,9 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 자동 E2E는 합성 QA 계정과 격리된 Chrome·Playwright Firefox·WebKit을 사용하며, 업무용 로그인 프로필의 사용자 데이터 디렉터리·쿠키·인증 상태를 가져오거나 초기화하지 않는다. 직접 사용하는 UX 검토는 [브라우저 선택 지침](../AGENTS.md#작업-경계)에 따라 지원 브라우저 inventory와 Chrome 프로필 UI에서 이메일이 `leehaksun@porturun.com`으로 확인된 기존 Chrome 프로필의 브라우저 ID를 명시해 수행한다. 표시 이름만으로 선택하지 않으며, 회사 프로필이 없거나 확인되지 않으면 개인 프로필로 대체하지 말고 미확인 범위를 보고한다. 최초 실행 전 `ptr_nextjs`에서 `pnpm install --frozen-lockfile`과 `pnpm exec playwright install firefox webkit`을 실행한다. 채팅 시각 기준은 macOS Chrome의 `e2e/chat-visual.spec.ts-snapshots`에 보관하며, 의도한 디자인 변경 시 `scripts/test-e2e chat-visual.spec.ts --update-snapshots`로 갱신한 뒤 이미지를 검토한다.
 
-`scripts/test-e2e`는 임시 Docker 프로젝트의 독립 DB·Redis·캐시와 기본 3300/3310/3320/18100 포트를 사용하고 종료 시 해당 환경만 정리한다. 공유 개발 DB의 기록과 설정을 변경하지 않는다.
+`QA_UNIFIED_AUTH=True scripts/test-e2e home-signup.spec.ts --project desktop`은 두 역할 홈의 통합 가입 화면을 합성 응답으로 검사한다. 외부 메일·카카오는 호출하지 않는다.
+
+`scripts/test-e2e`는 임시 Docker 프로젝트의 독립 DB·Redis·캐시와 기본 인플루언서 3300/이전 화면 주소 3310/광고주 3320/API 18100 포트를 사용하고 종료 시 해당 환경만 정리한다. 공유 개발 DB의 기록과 설정을 변경하지 않는다.
 
 `E2E_SHARDS=2 just test-e2e core-flow.spec.ts creator-layout.spec.ts --project=desktop`처럼 실행하면 파일 단위로 테스트를 두 조각에 나눠 병렬 검증한다. 각 조각은 독립 DB·Redis·캐시·합성 계정·임시 포트를 쓰고 기본 브라우저 worker는 1개로 유지하므로 기존 시나리오가 공유 계정을 동시에 수정하지 않는다. 파일 내부의 실행 순서는 유지한다. 기본값은 1이며 최대 4개까지 지정할 수 있다. 여러 조각의 로그는 출력된 OS 임시 경로에 보관한다. 도구 이미지는 worktree별로 한 번 빌드하고 재사용하므로 실행마다 새 이미지 태그가 쌓이지 않는다.
 

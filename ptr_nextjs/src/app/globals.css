@@ -698,17 +698,17 @@ strong {
   letter-spacing: 0;
 }
 
+/* 하단: 약관 링크 → 사업자 정보 → 저작권. 세 줄 모두 왼쪽 정렬, 같은 간격을 쓴다. */
 .site-footer {
   width: min(1120px, calc(100% - 48px));
   margin-inline: auto;
-  padding-block: 24px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: start;
-  gap: 16px 32px;
+  padding-block: var(--space-6) var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   color: var(--muted);
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .error-page {
@@ -782,66 +782,54 @@ button:disabled {
   opacity: 0.48;
   cursor: not-allowed;
 }
-.site-footer-company,
-.site-footer-support,
-.site-footer nav {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-}
-.site-footer-heading {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 600;
-}
-.site-footer-company .site-footer-heading {
-  margin-bottom: 8px;
-}
-.site-footer-copyright {
-  grid-column: 1 / -1;
-  font-size: 12px;
-}
-.site-footer nav {
-  gap: 0;
-}
 .site-footer-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 16px;
+  gap: 0 var(--space-5);
 }
-.site-footer nav a {
+.site-footer-links a {
+  color: var(--body);
   white-space: nowrap;
+}
+.site-footer-links .site-footer-privacy {
+  color: var(--ink);
+  font-weight: 700;
 }
 .site-footer a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: var(--control-height);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-.site-footer-support .business-identity-contact {
+/* 각 항목 앞에 얇은 세로선을 두고, 줄 맨 앞에 오는 선은 바깥 상자에서 잘라 낸다. */
+.site-footer-info {
+  overflow: hidden;
+}
+.site-footer-info p {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 16px;
-  font-size: 13px;
+  margin: 0 0 0 calc(var(--space-4) * -1 - 1px);
+  line-height: 1.7;
 }
-@media (min-width: 641px) and (max-width: 959px) {
-  .site-footer {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .site-footer nav,
-  .site-footer-support {
-    grid-column: 2;
-  }
-  .site-footer-copyright {
-    grid-column: 1;
-    grid-row: 2;
-    align-self: end;
-  }
+.site-footer-info span {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: calc(var(--space-4) + 1px);
+}
+.site-footer-info span::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--space-2) * -1 - 1px);
+  width: 1px;
+  height: 10px;
+  background: var(--line-strong);
+}
+.site-footer-copyright {
+  font-size: var(--text-xs);
 }
 .entry-page,
 .document-page {
@@ -1750,12 +1738,6 @@ td a {
   }
   .site-footer {
     width: calc(100% - 32px);
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-  .site-footer nav {
-    align-items: flex-start;
-    font-size: 12px;
   }
   .notice,
   .setup-notice,
@@ -4591,8 +4573,4 @@ dialog::backdrop {
 .console[data-console-role="creator"] .creator-channel-view .channel-summary {
   margin-bottom: 24px;
   padding-bottom: 0;
-}
-
-.site-footer-support .business-contact-separator {
-  display: none;
 }

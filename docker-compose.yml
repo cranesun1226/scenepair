@@ -14,7 +14,7 @@ x-django-environment: &django-environment
   ALLOWED_HOSTS: localhost,127.0.0.1,django,next
   CSRF_TRUSTED_ORIGINS: http://localhost:3000,http://localhost:3100,http://localhost:3200
   PUBLIC_SITE_URL: http://localhost:3000
-  INFLUENCER_SITE_URL: http://localhost:3100
+  INFLUENCER_SITE_URL: http://localhost:3000
   ADVERTISER_SITE_URL: http://localhost:3200
   KAKAO_APP_ID: ${KAKAO_APP_ID:-}
   KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
@@ -44,6 +44,7 @@ x-django-environment: &django-environment
   YOUTUBE_DERIVED_TERMS_ACCEPTED: ${YOUTUBE_DERIVED_TERMS_ACCEPTED:-False}
   YOUTUBE_ADVERTISER_DERIVATION_APPROVED: ${YOUTUBE_ADVERTISER_DERIVATION_APPROVED:-False}
   YOUTUBE_PAID_SHARING_APPROVED: ${YOUTUBE_PAID_SHARING_APPROVED:-False}
+  MATCHING_MAX_PITCHES_PER_DAY: ${MATCHING_MAX_PITCHES_PER_DAY:-10}
   DISCOVERY_ACCOUNT_RATE: ${DISCOVERY_ACCOUNT_RATE:-60}
   DISCOVERY_IP_RATE: ${DISCOVERY_IP_RATE:-240}
   DISCOVERY_REPEAT_RATE: ${DISCOVERY_REPEAT_RATE:-20}
@@ -110,8 +111,9 @@ x-next-container: &next-container
     API_ORIGIN: http://django:8000
     NEXT_PUBLIC_SITE_URL: http://localhost:3000
     PUBLIC_SITE_URL: http://localhost:3000
-    INFLUENCER_SITE_URL: http://localhost:3100
+    INFLUENCER_SITE_URL: http://localhost:3000
     ADVERTISER_SITE_URL: http://localhost:3200
+    LEGACY_INFLUENCER_SITE_URL: http://localhost:3100
     SENTRY_DSN: ${SENTRY_DSN:-}
     SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
     SENTRY_RELEASE: ${SENTRY_RELEASE:-}
@@ -206,6 +208,8 @@ services:
     # 검사에서 로컬 운영 연동값을 사용해 외부 발송하지 않는다.
     environment:
       <<: *django-environment
+      # 구형 세 진입점 회귀 fixture와 신규 도메인 override를 함께 검사한다.
+      INFLUENCER_SITE_URL: http://localhost:3100
       # 기존 경로는 기본 비활성 상태로, 통합 인증은 테스트별 override로 검사한다.
       UNIFIED_AUTH_ENABLED: "False"
       SENTRY_DSN: ""
@@ -232,7 +236,7 @@ services:
       API_ORIGIN: http://django:8000
       NEXT_PUBLIC_SITE_URL: http://localhost:3000
       PUBLIC_SITE_URL: http://localhost:3000
-      INFLUENCER_SITE_URL: http://localhost:3100
+      INFLUENCER_SITE_URL: http://localhost:3000
       ADVERTISER_SITE_URL: http://localhost:3200
 
   advertiser-check:

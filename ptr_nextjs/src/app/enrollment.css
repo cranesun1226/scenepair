@@ -14,30 +14,10 @@
 .console-entry-body > .success-notice {
   width: 100%;
 }
-.enrollment {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
-  gap: clamp(40px, 7vw, 96px);
-  margin: 0 auto;
-  width: 100%;
-  align-items: start;
-}
-.enrollment-intro {
-  padding-top: 16px;
-  min-width: 0;
-}
 .enrollment-eyebrow {
   margin: 0 0 20px;
   color: var(--muted);
   font-size: var(--text-sm);
-}
-.enrollment-intro h2 {
-  font-size: clamp(30px, 3.4vw, 40px);
-  line-height: 1.35;
-  font-weight: 700;
-  letter-spacing: -0.045em;
-  margin: 0 0 24px;
-  word-break: keep-all;
 }
 .enrollment-description {
   color: var(--muted);
@@ -45,63 +25,6 @@
   line-height: 1.8;
   margin: 0 0 28px;
   word-break: keep-all;
-}
-.enrollment-intro > .enrollment-description {
-  font-size: var(--text-lg);
-}
-.enrollment-steps {
-  list-style: none;
-  padding: 0;
-  margin: 28px 0;
-  display: grid;
-  gap: 16px;
-}
-.enrollment-steps li {
-  display: flex;
-  gap: 12px;
-  color: var(--muted);
-  align-items: start;
-  font-size: var(--text-md);
-}
-.enrollment-steps li > span {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  border-radius: var(--radius-pill);
-  background: var(--neutral-soft);
-  font-size: var(--text-sm);
-}
-.enrollment-steps li > div {
-  padding-top: 4px;
-}
-.enrollment-steps li[aria-current="step"] {
-  color: var(--ink);
-  font-weight: 650;
-}
-.enrollment-steps li[aria-current="step"] > span {
-  background: var(--brand);
-}
-.enrollment-steps li.complete > span {
-  color: var(--success);
-  background: var(--success-soft);
-}
-.enrollment-steps small {
-  display: block;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  font-weight: 400;
-  line-height: 1.65;
-  margin-top: 5px;
-}
-.enrollment-footnote {
-  border-top: 1px solid var(--line);
-  padding-top: 20px;
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: 1.7;
 }
 .enrollment-panel {
   min-width: 0;
@@ -118,10 +41,6 @@
 .enrollment-panel .notice,
 .enrollment-panel .success-notice {
   margin-block: 16px;
-}
-.enrollment--compact {
-  display: block;
-  max-width: 420px;
 }
 .enrollment-form {
   gap: 20px;
@@ -495,41 +414,6 @@
     align-content: start;
     padding-block: clamp(40px, 12svh, 112px) 40px;
   }
-  .enrollment {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-    max-width: 480px;
-  }
-  .enrollment-intro {
-    padding-top: 0;
-  }
-  .enrollment-eyebrow,
-  .enrollment-intro h2,
-  .enrollment-intro > .enrollment-description {
-    display: none;
-  }
-  .enrollment-steps {
-    display: flex;
-    justify-content: space-between;
-    margin: 0;
-    gap: 8px;
-  }
-  .enrollment-steps li {
-    gap: 6px;
-    font-size: var(--text-xs);
-    align-items: center;
-  }
-  .enrollment-steps li > span {
-    width: 24px;
-    height: 24px;
-    font-size: var(--text-xs);
-  }
-  .enrollment-steps li > div {
-    padding: 0;
-  }
-  .enrollment-steps small {
-    display: none;
-  }
   .enrollment-panel {
     padding-top: 0;
   }
@@ -561,9 +445,6 @@
   }
   .console-entry-body {
     padding-block: 28px 32px;
-  }
-  .enrollment {
-    gap: 20px;
   }
   .enrollment-description {
     margin-bottom: 20px;
@@ -625,6 +506,12 @@
 }
 .home-auth .kakao-button {
   width: 100%;
+  border-radius: var(--radius-xl);
+  color: var(--kakao-label);
+}
+.home-auth .kakao-symbol {
+  flex: none;
+  color: var(--kakao-symbol);
 }
 .home-auth-divider {
   text-align: center;
@@ -692,5 +579,627 @@
 @media (max-width: 420px) {
   .home-auth-roles {
     grid-template-columns: 1fr;
+  }
+}
+
+/* 가입 후 콘솔 전 화면: 홈과 같은 어두운 면(제목·진행 단계)과 밝은 입력 면.
+   작은 화면에서는 어두운 면이 위쪽 머리말이 되고 진행 단계는 막대로 줄어든다. */
+.console-entry:has(.enrollment--split) .console-entry-brand {
+  display: none;
+}
+.console-entry:has(.enrollment--split) .console-entry-body {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+.console-entry:has(.enrollment--split) .console-entry-body > :is(.notice, .success-notice) {
+  width: auto;
+  margin: var(--space-4);
+}
+.enrollment.enrollment--split {
+  --entry-side: clamp(340px, 32vw, 460px);
+  display: grid;
+  grid-template-columns: var(--entry-side) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "intro main"
+    "foot main";
+  width: 100%;
+  min-height: 100dvh;
+  margin: 0;
+}
+.enrollment--split :is(.enrollment-intro, .enrollment-foot) {
+  --focus-surface: var(--focus-surface-on-ink);
+  --shadow-focus: var(--shadow-focus-on-ink);
+  background: var(--ink-deep);
+  color: var(--on-ink);
+}
+.enrollment--split .enrollment-intro {
+  grid-area: intro;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-8) var(--space-10) 0;
+  overflow: hidden;
+}
+.enrollment--split .enrollment-intro::before {
+  content: "";
+  position: absolute;
+  inset: auto -40% -10% -20%;
+  height: 70%;
+  background: radial-gradient(closest-side, var(--brand-glow), transparent 70%);
+  pointer-events: none;
+}
+.enrollment-intro > * {
+  position: relative;
+}
+.enrollment-brand {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: var(--control-height);
+  border-radius: var(--radius-md);
+}
+.enrollment-brand .brand {
+  gap: var(--space-2);
+}
+.enrollment-brand .brand-symbol {
+  width: 28px;
+}
+.enrollment-brand .brand-wordmark {
+  width: 100px;
+}
+.enrollment-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-12) 0 var(--space-4);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  color: var(--brand);
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+.enrollment-badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 20%, transparent);
+}
+.enrollment-headline {
+  margin: 0;
+  font-size: clamp(30px, 2.9vw, 40px);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.045em;
+}
+.enrollment-headline em {
+  font-style: normal;
+  color: var(--brand);
+}
+.enrollment-lead {
+  margin: var(--space-3) 0 0;
+  color: var(--on-ink-muted);
+  font-size: var(--text-lg);
+  line-height: 1.6;
+}
+.enrollment-steps {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-10) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.enrollment-steps li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--on-ink-muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+.enrollment-steps li > span[aria-hidden] {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--on-ink-line);
+  border-radius: 50%;
+  font-size: var(--text-sm);
+  transition:
+    background var(--motion-quick),
+    box-shadow var(--motion-quick);
+}
+.enrollment-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 34px;
+  left: 15.5px;
+  width: 1px;
+  height: 12px;
+  background: var(--on-ink-line);
+}
+.enrollment-steps li.complete > span[aria-hidden] {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.enrollment-steps li.complete:not(:last-child)::after {
+  background: var(--brand);
+}
+.enrollment-steps li[aria-current="step"] {
+  color: var(--on-ink);
+}
+.enrollment-steps li[aria-current="step"] > span[aria-hidden] {
+  border-color: var(--on-ink);
+  background: var(--on-ink);
+  color: var(--ink);
+  box-shadow: 0 0 0 5px var(--on-ink-line);
+}
+.enrollment-aside {
+  margin-top: auto;
+  padding-block: var(--space-10) var(--space-6);
+}
+.enrollment--split .enrollment-foot {
+  grid-area: foot;
+  padding: var(--space-6) var(--space-10) var(--space-8);
+}
+.enrollment-foot .business-identity {
+  color: var(--on-ink-muted);
+}
+.enrollment-foot a {
+  color: inherit;
+}
+.enrollment--split .enrollment-main {
+  grid-area: main;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: var(--space-12) var(--space-8);
+  background: var(--surface);
+}
+.enrollment--split .enrollment-panel {
+  width: min(100%, 520px);
+  padding: 0;
+  animation: enrollment-in 0.5s var(--ease-out) backwards;
+}
+@keyframes enrollment-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.enrollment--split .enrollment-panel h1 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.04em;
+}
+.enrollment--split .enrollment-description {
+  margin: var(--space-3) 0 var(--space-8);
+  font-size: var(--text-lg);
+  line-height: 1.6;
+}
+.enrollment--split .enrollment-status {
+  margin-bottom: var(--space-4);
+  padding: var(--space-1) var(--space-3);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+.enrollment--split .enrollment-status--warning {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.enrollment--split :is(.enrollment-primary, .youtube-button, .kakao-button),
+.enrollment--split .legal-required-form .button.primary {
+  width: 100%;
+  min-height: 56px;
+  border-radius: var(--radius-xl);
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+.enrollment--split .youtube-button svg {
+  width: 22px;
+  height: 22px;
+}
+.enrollment--split .enrollment-primary:not(:disabled):hover {
+  transform: translateY(-2px);
+}
+.enrollment--split .enrollment-primary {
+  transition:
+    transform var(--motion-quick) var(--ease-out),
+    background var(--motion-quick);
+}
+.enrollment--split .oauth-form .action-consent {
+  padding: var(--space-4);
+  border-radius: var(--radius-xl);
+  background: var(--neutral-soft);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.enrollment--split .gate-account {
+  margin-top: var(--space-8);
+}
+
+/* 채널 연결: 신뢰 포인트 */
+.enrollment-trust {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  list-style: none;
+}
+.enrollment-trust li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-2xl);
+  background: var(--neutral-soft);
+}
+.enrollment-trust-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-lg);
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.enrollment-trust strong {
+  display: block;
+  color: var(--ink);
+  font-size: 15px;
+}
+.enrollment-trust small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+/* 채널 선택: 선택한 카드는 연한 브랜드 면으로 구분한다. */
+.enrollment--split .channel-choice {
+  min-height: 72px;
+  margin: 0 0 var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-2xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-raise);
+  cursor: pointer;
+  transition: background var(--motion-quick);
+}
+.enrollment--split .channel-choice:has(input:checked) {
+  background: var(--brand-soft);
+}
+.enrollment--split .channel-choice strong {
+  display: block;
+  font-size: var(--text-lg);
+}
+.enrollment--split .channel-choice small {
+  margin-top: 0;
+  font-size: var(--text-sm);
+}
+.enrollment--split .channel-choice + .enrollment-primary {
+  margin-top: var(--space-4);
+}
+
+/* 단가 등록: 형식마다 켜고 끄는 카드와 큰 금액 칸 */
+.ppl-price-rows--cards .ppl-price-grid {
+  gap: var(--space-2);
+}
+.enrollment .ppl-price-rows--cards .ppl-price-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-top: 0;
+  border-radius: var(--radius-2xl);
+  background: var(--neutral-soft);
+  transition:
+    background var(--motion-quick),
+    box-shadow var(--motion-quick);
+}
+.enrollment .ppl-price-rows--cards .ppl-price-row[data-enabled] {
+  background: var(--surface);
+  box-shadow: var(--shadow-raise);
+}
+.ppl-price-rows--cards .ppl-price-info {
+  display: grid;
+}
+.ppl-price-rows--cards .ppl-price-row .consent {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  cursor: pointer;
+}
+.ppl-price-rows--cards .ppl-price-row .ppl-type-description {
+  margin: -6px 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+/* 체크박스를 켜고 끄는 스위치 모양으로 보인다(의미는 체크박스 그대로). */
+.ppl-price-rows--cards input[type="checkbox"].check {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--line-strong);
+}
+.ppl-price-rows--cards input[type="checkbox"].check::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  transform: none;
+  transition: transform 0.25s var(--ease-out);
+}
+.ppl-price-rows--cards input[type="checkbox"].check:checked {
+  background: var(--action);
+}
+.ppl-price-rows--cards input[type="checkbox"].check:checked::after {
+  transform: translateX(18px);
+}
+.enrollment .ppl-price-rows--cards .ppl-price-input {
+  flex-basis: auto;
+  max-width: none;
+}
+.enrollment-form .ppl-price-rows--cards .money-input input {
+  min-height: 56px;
+  font-size: 22px;
+  font-weight: 800 !important;
+  letter-spacing: -0.02em;
+}
+
+/* 단가 미리보기(어두운 면) */
+.enrollment-preview-tag {
+  margin: 0 0 var(--space-3);
+  color: var(--on-ink-muted);
+  font-size: var(--text-xs);
+}
+.enrollment-preview-card {
+  padding: var(--space-4);
+  border-radius: var(--radius-2xl);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+  transform: rotate(-2deg);
+}
+.enrollment-preview-who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-weight: 700;
+}
+.enrollment-preview-card ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.enrollment-preview-card li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--neutral-soft);
+  font-size: var(--text-md);
+  animation: enrollment-in 0.3s var(--ease-out) backwards;
+}
+.enrollment-preview-card li b {
+  font-variant-numeric: tabular-nums;
+}
+.enrollment-preview-empty {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* 광고주 확인 진행 */
+.enrollment--split .enrollment-receipt {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-2xl);
+}
+.enrollment--split .enrollment-receipt .enrollment-phone {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.enrollment-timeline {
+  display: grid;
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  list-style: none;
+}
+.enrollment-timeline li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  color: var(--muted);
+  font-size: 15px;
+}
+.enrollment-timeline strong {
+  color: var(--ink);
+}
+.enrollment-timeline li > span[aria-hidden] {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--on-brand);
+  font-size: var(--text-xs);
+}
+.enrollment-timeline li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 32px;
+  left: 10.5px;
+  width: 1px;
+  height: 14px;
+  background: var(--line-strong);
+}
+.enrollment-timeline li.complete > span[aria-hidden] {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+.enrollment-timeline li[aria-current="step"] > span[aria-hidden] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 4px var(--brand-soft);
+}
+.enrollment-timeline li[aria-current="step"] > span[aria-hidden]::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink);
+  animation: enrollment-pulse 1.4s ease-in-out infinite;
+}
+@keyframes enrollment-pulse {
+  50% {
+    opacity: 0.4;
+    transform: scale(0.6);
+  }
+}
+.enrollment-burst {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin-bottom: var(--space-5);
+  border-radius: 50%;
+  background: var(--brand);
+  color: var(--on-brand);
+  animation: enrollment-burst 0.6s var(--ease-out) 0.15s backwards;
+}
+.enrollment-burst .landing-icon {
+  width: 34px;
+  height: 34px;
+  stroke-width: 3;
+}
+@keyframes enrollment-burst {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@media (max-width: 899px) {
+  .enrollment.enrollment--split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    grid-template-areas:
+      "intro"
+      "main"
+      "foot";
+    min-height: 100dvh;
+    align-content: start;
+  }
+  .enrollment--split .enrollment-intro {
+    padding: var(--space-4) var(--space-4) var(--space-6);
+  }
+  .enrollment-badge {
+    margin-top: var(--space-6);
+  }
+  .enrollment-headline {
+    font-size: 28px;
+  }
+  .enrollment-lead {
+    font-size: var(--text-md);
+  }
+  /* 진행 단계는 세 칸 막대와 이름으로 줄인다. */
+  .enrollment-steps {
+    display: flex;
+    gap: var(--space-2);
+    margin-top: var(--space-5);
+  }
+  .enrollment-steps li {
+    flex: 1;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+  }
+  .enrollment-steps li > span[aria-hidden] {
+    width: 100%;
+    height: 4px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--on-ink-line);
+    font-size: 0;
+  }
+  .enrollment-steps li.complete > span[aria-hidden],
+  .enrollment-steps li[aria-current="step"] > span[aria-hidden] {
+    background: var(--brand);
+    box-shadow: none;
+  }
+  .enrollment-steps li:not(:last-child)::after,
+  .enrollment-aside {
+    display: none;
+  }
+  .enrollment--split .enrollment-main {
+    align-items: flex-start;
+    padding: var(--space-6) var(--space-4) var(--space-10);
+  }
+  .enrollment--split .enrollment-panel h1 {
+    font-size: 26px;
+  }
+  .enrollment--split .enrollment-description {
+    margin-bottom: var(--space-6);
+    font-size: var(--text-md);
+  }
+  .enrollment--split .enrollment-foot {
+    --focus-surface: var(--focus-surface-default);
+    --shadow-focus: var(--shadow-focus-default);
+    padding: var(--space-5) var(--space-4) var(--space-8);
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+  }
+  .enrollment-foot .business-identity {
+    color: var(--muted);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .enrollment--split .enrollment-panel,
+  .enrollment-preview-card li,
+  .enrollment-burst,
+  .enrollment-timeline li > span[aria-hidden]::after {
+    animation: none;
+  }
+  .enrollment--split .enrollment-primary:not(:disabled):hover {
+    transform: none;
   }
 }

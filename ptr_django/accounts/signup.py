@@ -112,7 +112,8 @@ class SignupGateMiddleware(MiddlewareMixin):
         if request.path == SESSION_PATHS[side] and request.method == "GET":
             response = pending_session(request, side, state)
         elif (
-            request.path in ACCOUNT_PATHS
+            request.path.startswith("/api/entry/")
+            or request.path in ACCOUNT_PATHS
             or request.path == "/api/legal/"
             or request.path.startswith("/api/legal/documents/")
         ):
