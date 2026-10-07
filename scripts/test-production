@@ -264,7 +264,7 @@ docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=seed "$D
 SMOKE_UNLINK_FIXTURE=1 python3 deploy/smoke_read_only_recovery.py
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=check "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_recovery_unlink.py
 if scripts/production verify; then echo '실패: 읽기 전용 복구를 보호된 릴리스로 검증함' >&2; exit 1; fi
-if scripts/production purpose-baseline; then echo '실패: 옛 슬롯을 보호 baseline으로 검증함' >&2; exit 1; fi
+if scripts/production official-baseline; then echo '실패: 옛 슬롯을 보호 baseline으로 검증함' >&2; exit 1; fi
 if scripts/production deploy transition; then echo '실패: bootstrap 승인 없이 첫 관문 전환을 허용함' >&2; exit 1; fi
 # 로컬 CA를 신뢰하지 않는 기존 공개 검사로 실제 cutover 후 실패를 유발한다.
 # production failure/rollback 코드를 우회하는 test-only hook은 사용하지 않는다.
@@ -284,9 +284,9 @@ done
 echo "옛 backend 첫 전환 실패/읽기 전용 복구 통과: $old_sha; worker 재개 없음"
 scripts/production deploy transition --bootstrap-restricted
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
-if scripts/production purpose-baseline; then echo '실패: 옛 rollback 슬롯이 남은 baseline을 허용함' >&2; exit 1; fi
+if scripts/production official-baseline; then echo '실패: 옛 rollback 슬롯이 남은 baseline을 허용함' >&2; exit 1; fi
 scripts/production deploy transition
-scripts/production purpose-baseline
+scripts/production official-baseline
 scripts/production rollback
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
 scripts/production official-baseline
@@ -308,7 +308,7 @@ for slot in blue green; do
 done
 echo '보호 슬롯의 이전 읽기 전용 상태 유지/worker 미재개 통과'
 scripts/production deploy transition
-scripts/production purpose-baseline
+scripts/production official-baseline
 scripts/production rollback
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
 scripts/production verify

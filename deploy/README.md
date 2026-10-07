@@ -300,7 +300,7 @@ Caddy와 두 backend, 두 슬롯의 worker를 중지하여 이전 제한 없는 
 
 첫 배포 성공만으로 보호된 rollback 준비 완료가 아니다. 이전 슬롯에 관문이 없으면 일반
 rollback은 계속 거부한다. 관문 릴리스를 한 번 더 `deploy transition`하여 두 슬롯을 준비하고
-`scripts/production purpose-baseline`에서 두 backend/worker 이미지 전체 SHA·스키마 호환과
+`scripts/production official-baseline`에서 두 backend/worker 이미지 전체 SHA·스키마 호환과
 목적별 표식·gateway 건강 상태·protected 경로를 확인한다. 현재 PR147을 포함한 운영 main에 이 관문을 통합한 병합 main을
 baseline으로 확보한 뒤 후속 릴리스를 전환하면 서로 다른 보호 SHA로 복귀할 수 있다.
 실제 main 병합/릴리스 순서와 보호 baseline SHA는 부모의 출시 결정 사항이다.
@@ -308,7 +308,7 @@ baseline으로 확보한 뒤 후속 릴리스를 전환하면 서로 다른 보�
 가용성 복구에 관문 없는 이전 슬롯이 필요하면 `scripts/production rollback --restricted`를
 명시적으로 선택할 수 있다. 기존 MFA/스키마/금융 호환 검사는 그대로 적용하며 모든 worker와
 일반 HTTP 쓰기/운영 센터가 중지된다. 위의 인증된 계정 callback 예외는 유지한다. 신규 연락·로그인 POST·결제/환불 요청 등 쓰기 기능도 복구되지
-않는다. 이 상태는 보호된 전체 서비스 롤백이 아니며 `verify`/`purpose-baseline`은 성공하지 않는다.
+않는다. 이 상태는 보호된 전체 서비스 롤백이 아니며 `verify`/`official-baseline`은 성공하지 않는다.
 복귀 후 관문 릴리스를 전진 배포하여 기능을 복원한다. 상태 파일은 `/data/advertiser-route-mode`의
 `protected`, `restricted`, `maintenance`이며 (`--read-only`·`--bootstrap-read-only`는 과거 인자의 호환 별칭) 지원 판단은 실제 코드 표식으로 다시 검사한다.
 
@@ -349,7 +349,7 @@ PR146의 인증된 계정 callback 예외·503/연결 차단·worker 중지 실�
 backend SHA의 별도 수집기 이미지와 일치해야 한다. 비활성 수집기의 중지된 구 이미지
 컨테이너는 새 슬롯 배포에서만 퇴역하며 공유 연구 볼륨은 보존한다. 실패 복귀의 worker
 재개도 backend/worker 이미지 일치를 먼저 검사한다.
-기존 `purpose-baseline`도 같은 강화된 검사를 실행한다. 이전 슬롯이 부족하면 부모가
+기존 `official-baseline`도 같은 강화된 검사를 실행한다. 이전 슬롯이 부족하면 부모가
 명시적으로 선택한 `rollback --restricted`만 가능하며, 일반 기능/검수/worker는 복원되지 않는다.
 
 혼합 API 출처도 기업·공식 자료·로고 검증과 출처 이력을 유지한다. 별도 제공자 목적 승인 검사는 사용하지 않는다.

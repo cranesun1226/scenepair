@@ -527,7 +527,7 @@ require_collector_image() {
     fi
 }
 
-purpose_baseline() {
+official_baseline() {
     local slot image tag
     [[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = protected ]] || { echo '읽기 전용/점검 복구는 보호된 baseline 완료가 아닙니다.' >&2; return 1; }
     for slot in blue green; do
@@ -745,9 +745,9 @@ case "${1:-help}" in
     backup) "${base[@]}" up -d --wait postgres; backup ;;
     check) "${base[@]}" config --quiet; select_slot blue; "${release[@]}" config --quiet ;;
     status) "${base[@]}" ps; slot=$(active_slot); if [[ "$slot" = blue || "$slot" = green ]]; then select_slot "$slot"; "${release[@]}" --profile workers ps; fi ;;
-    purpose-baseline|official-baseline) purpose_baseline ;;
+    official-baseline) official_baseline ;;
     verify) slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 슬롯이 없습니다.' >&2; exit 1; }; tag=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1"); tag="${tag#porturun-django:}"; verify_release "$slot" "$tag"; host_values=$("${base[@]}" config --format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["services"]["caddy"]["environment"]; print("\t".join((e["SITE_HOST"], e["INFLUENCER_HOST"], e["ADVERTISER_HOST"])))'); IFS=$'\t' read -r site_host influencer_host advertiser_host <<< "$host_values"; RELEASE_TAG="$tag" public_check ;;
     logs) shift; if [[ "${1:-}" = caddy || "${1:-}" = postgres ]]; then "${base[@]}" logs --tail=100 "$@"; else slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" --profile workers logs --tail=100 "$@"; fi ;;
     manage) shift; slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" exec django python manage.py "$@" ;;
-    *) echo '사용법: scripts/production {expand|deploy [transition|contract] [--bootstrap-restricted]|rollback [--restricted]|purpose-baseline|official-baseline|backup|check|status|verify|logs [서비스]|manage 명령}' >&2; exit 1 ;;
+    *) echo '사용법: scripts/production {expand|deploy [transition|contract] [--bootstrap-restricted]|rollback [--restricted]|official-baseline|backup|check|status|verify|logs [서비스]|manage 명령}' >&2; exit 1 ;;
 esac

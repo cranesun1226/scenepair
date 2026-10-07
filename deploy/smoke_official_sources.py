@@ -1,4 +1,4 @@
-"""Isolated smoke only: official workflow works with API approvals OFF.
+"""Isolated smoke only: official workflow works with collection disabled.
 
 No remote sources, real candidate intake, owner permission claim or production run.
 """
@@ -31,8 +31,7 @@ from matching.models import (
 )
 
 assert os.environ["SMOKE_PROJECT"].startswith("porturun-smoke-")
-with override_settings(ADVERTISER_RESEARCH_ENABLED=False,
-                       YOUTUBE_DERIVED_TERMS_ACCEPTED=False):
+with override_settings(ADVERTISER_RESEARCH_ENABLED=False):
     actor = get_user_model().objects.get(username="smoke-research")
     payload = example(brand="격리 공식 검수 가상 브랜드", operator="격리 합성 법인",
                       website="https://isolated-official.example.com")
@@ -45,13 +44,6 @@ with override_settings(ADVERTISER_RESEARCH_ENABLED=False,
     transition_logo_candidates(actor, logos, "apply")
     entries = CompanyDirectoryEntry.objects.filter(pk=entry.pk)
     assert transition_entries(actor, entries, "publish") == 1
-    try:
-        CompanyAdvertisingEvidence.objects.create(entry=entry, source="YOUTUBE",
-            url="https://www.youtube.com/watch?v=ABCDEFGHIJK")
-    except ValidationError:
-        pass
-    else:
-        raise AssertionError("API approval OFF must block mixed source")
     assert entry.evidence.count() == 1 and entry.evidence.get().source == "OTHER"
     changed = copy.deepcopy(payload)
     changed["fields"]["description"]["value"] = "격리 공식 출처 수정; 재검수 대기"
@@ -114,4 +106,4 @@ with override_settings(ADVERTISER_RESEARCH_ENABLED=False,
     transition_logo_candidates(actor, new_logos, "approve")
     transition_logo_candidates(actor, new_logos, "apply")
     transition_entries(actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish")
-print("공식 검수 격리 smoke: API/수집 OFF에서 순수 공식 흐름, 혼합 쓰기 거부, 변경 시 비공개/승인 무효화 통과")
+print("공식 검수 격리 smoke: 수집 OFF에서 순수 공식 흐름, 변경 시 비공개/승인 무효화 통과")
