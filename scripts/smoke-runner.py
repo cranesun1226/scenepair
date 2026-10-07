@@ -1,6 +1,7 @@
 """Start deployment smoke tests without inheriting service credentials."""
 
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -30,7 +31,13 @@ def main():
         PORTURUN_SMOKE_TIMED="1", PORTURUN_TIMING_FILE=str(evidence / "timings.jsonl")
     )
     print(f"Smoke metrics: {env['PORTURUN_TIMING_FILE']}", flush=True)
-    result = subprocess.run(
+    interrupted = None
+    def terminate(signum, _frame):
+        nonlocal interrupted
+        interrupted = signum
+        raise KeyboardInterrupt
+    previous = signal.signal(signal.SIGTERM, terminate)
+    process = subprocess.Popen(
         [
             sys.executable,
             str(ROOT / "scripts/time-step"),
@@ -41,8 +48,16 @@ def main():
         ],
         cwd=ROOT,
         env=env,
-        check=False,
-    ).returncode
+    )
+    try:
+        result = process.wait()
+    except KeyboardInterrupt:
+        process.send_signal(interrupted or signal.SIGINT)
+        # The timed shell owns Docker cleanup; keep the lock until it finishes.
+        process.wait()
+        result = 128 + (interrupted or signal.SIGINT)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
     return result if result >= 0 else 128 - result
 
 

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,12 @@ MODES = (
 def main():
     if os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1":
         os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/test-lock.py"), "--", sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+    interrupted = None
+    def terminate(signum, _frame):
+        nonlocal interrupted
+        interrupted = signum
+        raise KeyboardInterrupt
+    previous = signal.signal(signal.SIGTERM, terminate)
     started = time.perf_counter()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=MODES)
@@ -230,7 +237,7 @@ def main():
     except subprocess.CalledProcessError as error:
         result = error.returncode if error.returncode > 0 else 128 - error.returncode
     except KeyboardInterrupt:
-        result = 130
+        result = 128 + (interrupted or signal.SIGINT)
     finally:
         # Only the disposable project's DB/Redis volumes are removed; the external
         # Next cache and tool images are retained across checks in this worktree.
@@ -252,6 +259,7 @@ def main():
         except OSError:
             print("[timing] Could not write metrics file", file=sys.stderr)
         print(f"[timing] check.{args.mode}: {elapsed:.3f}s (exit={result})", flush=True)
+    signal.signal(signal.SIGTERM, previous)
     return result
 
 

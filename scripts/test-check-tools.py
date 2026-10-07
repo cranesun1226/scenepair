@@ -174,8 +174,6 @@ class E2EShardTests(unittest.TestCase):
 
         def run(command, **kwargs):
             calls.append(command)
-            if "e2e.prepare-2" in command:
-                raise subprocess.CalledProcessError(42, command)
             return subprocess.CompletedProcess(command, 0)
 
         output = io.StringIO()
@@ -194,8 +192,14 @@ class E2EShardTests(unittest.TestCase):
             ),
             contextlib.redirect_stdout(output),
         ):
+            first = unittest.mock.Mock(args=["e2e.prepare-1"])
+            first.wait.return_value = 0
+            second = unittest.mock.Mock(args=["e2e.prepare-2"])
+            second.wait.return_value = 42
+            start.side_effect = [first, second]
             self.assertEqual(main(), 42)
-        start.assert_not_called()
+        self.assertEqual(start.call_count, 2)
+        self.assertTrue(all("e2e.prepare-" in " ".join(call.args[0]) for call in start.call_args_list))
         self.assertEqual(sum("down" in call for call in calls), 2)
         match = re.search(
             r"E2E evidence: (/tmp/porturun-e2e-metrics-[^\n]+)", output.getvalue()

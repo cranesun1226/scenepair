@@ -1,6 +1,7 @@
 """Exercise actual inter-process serialization and cancellation without Docker."""
 
 from pathlib import Path
+import os
 import signal
 import subprocess
 import sys
@@ -52,6 +53,54 @@ class TestLockTests(unittest.TestCase):
         while not path.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         self.assertTrue(path.exists(), f"Timed out waiting for {path.name}")
+
+    def test_e2e_term_waits_for_detached_shards_before_releasing_lock(self):
+        release = self.root / "release"
+        docker = self.root / "docker"
+        docker.write_text(f"#!{sys.executable}\n")
+        docker.chmod(0o700)
+        pnpm = self.root / "pnpm"
+        pnpm.write_text(f"#!{sys.executable}\n" + """
+import os, signal, time
+from pathlib import Path
+root = Path(os.environ["DOCKER_CONFIG"])
+project = os.environ["COMPOSE_PROJECT_NAME"]
+def clean(signum, frame):
+    (root / (project + ".cleaning")).touch()
+    deadline = time.monotonic() + 10
+    while not (root / "release").exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    (root / (project + ".done")).touch()
+    raise SystemExit(143)
+signal.signal(signal.SIGTERM, clean)
+(root / (project + ".ready")).touch()
+time.sleep(20)
+""")
+        pnpm.chmod(0o700)
+        parent = subprocess.Popen(
+            [sys.executable, "-c", RUNNER, str(HELPER), str(self.lock),
+             sys.executable, str(HELPER.with_name("e2e-runner.py")), "--project=desktop"],
+            env={**os.environ, "PATH": str(self.root) + os.pathsep + os.environ["PATH"],
+                 "DOCKER_CONFIG": str(self.root), "E2E_SHARDS": "2"},
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        self.children.append(parent)
+        try:
+            deadline = time.monotonic() + 10
+            while len(list(self.root.glob("*.ready"))) < 2 and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(len(list(self.root.glob("*.ready"))), 2)
+            parent.send_signal(signal.SIGTERM)
+            deadline = time.monotonic() + 5
+            while len(list(self.root.glob("*.cleaning"))) < 2 and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(len(list(self.root.glob("*.cleaning"))), 2)
+            self.assertEqual(self.start("pass").wait(timeout=5), 75)
+        finally:
+            release.touch()
+        self.assertEqual(parent.wait(timeout=10), 143)
+        self.assertEqual(len(list(self.root.glob("*.done"))), 2)
+        self.assertEqual(self.start("pass").wait(timeout=5), 0)
 
     def test_parallel_attempt_is_rejected_before_command_runs(self):
         ready = self.root / "ready"
