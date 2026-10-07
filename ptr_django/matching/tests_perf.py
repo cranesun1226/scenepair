@@ -20,9 +20,7 @@ from .tests_discovery import make_business, make_channel
 @override_settings(MATCHING_EMAIL_ENABLED=False)
 class ListQueryBudgetTests(TestCase):
     def setUp(self):
-        from compliance.test_factories import advertiser_derivation
 
-        advertiser_derivation(self)
         User = get_user_model()
         self.buser = User.objects.create_user(username="list-business")
         self.cuser = User.objects.create_user(username="list-creator")

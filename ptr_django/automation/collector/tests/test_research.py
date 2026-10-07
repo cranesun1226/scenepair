@@ -151,14 +151,14 @@ def test_windows_budget_duplicate_pages_and_resume(tmp_path):
 
     api = API(respond)
     with store.locked():
-        paths = perform(store, run, api, fake_researcher(), budget=1, extraction=True)
+        paths = perform(store, run, api, fake_researcher(), budget=1)
     assert not run["complete"]
     assert len([call for call in api.calls if call[0] == "search"]) == 1
     assert not any(name in {"channels", "playlistItems"} for name, _ in api.calls)
     with zipfile.ZipFile(paths[0]) as bundle:
         assert len(bundle.read("candidates.jsonl").decode().splitlines()) == 1
     with store.locked():
-        perform(store, run, api, fake_researcher(), budget=80, extraction=True)
+        perform(store, run, api, fake_researcher(), budget=80)
     assert run["complete"]
     assert len([call for call in api.calls if call[0] == "search"]) == 6
     assert all(
@@ -193,10 +193,10 @@ def test_quota_resume_reuses_discovered_page(tmp_path):
         return {"items": []}  # 비공개/삭제 영상 tombstone
 
     api = API(respond)
-    perform(store, run, api, fake_researcher(), extraction=True)
+    perform(store, run, api, fake_researcher())
     assert run["errors"][0]["reason"] == "quotaExceeded"
     failed[0] = False
-    paths = perform(store, run, api, fake_researcher(), extraction=True)
+    paths = perform(store, run, api, fake_researcher())
     assert run["complete"]
     assert len([name for name, _ in api.calls if name == "search"]) == 1
     with zipfile.ZipFile(paths[0]) as bundle:

@@ -49,7 +49,6 @@ def profile_logo(use_review="CONTEXTUAL_ASSESSMENT"):
 @override_settings(
     ADVERTISER_RESEARCH_ENABLED=False,
     YOUTUBE_DERIVED_TERMS_ACCEPTED=False,
-    YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False,
     YOUTUBE_PAID_SHARING_APPROVED=False,
 )
 class ProfileLogoTests(TestCase):

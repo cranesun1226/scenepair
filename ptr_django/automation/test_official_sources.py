@@ -12,12 +12,11 @@ from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import RequestFactory, TestCase
 from django.utils import timezone
 from PIL import Image
 
 from accounts.operator_roles import OPERATIONS_MANAGER, OPERATIONS_VIEWER, sync_operator_roles
-from compliance.test_factories import advertiser_derivation
 from config.admin_test_utils import force_admin_login
 from matching.advertisers import advertiser_data, visible_advertisers
 from matching.directory_admin import CompanyDirectoryAdmin
@@ -200,7 +199,6 @@ class OfficialSourceTests(TestCase):
 
     def test_entry_or_evidence_tamper_cannot_publish_and_mixed_source_is_preserved(self):
         candidate, entry = self.applied()
-        advertiser_derivation(self)
         video = AdvertisingCandidate.objects.create(
             video_id="ABCDEFGHIJK", url="https://www.youtube.com/watch?v=ABCDEFGHIJK"
         )
@@ -414,24 +412,6 @@ class OfficialSourceTests(TestCase):
         )
         self.assertEqual(OfficialSourceReview.objects.count(), 1)
 
-    def test_mixed_origin_is_held_after_source_deletion(self):
-        candidate, entry = self.applied()
-        advertiser_derivation(self)
-        evidence = CompanyAdvertisingEvidence.objects.create(
-            entry=entry, source="OTHER", url="https://www.youtube-nocookie.com./embed/ABCDEFGHIJK"
-        )
-        self.enterContext(override_settings(YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False))
-        with self.assertRaises(ValidationError):
-            transition_entries(
-                self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish"
-            )
-        evidence.delete()
-        with self.assertRaises(ValidationError):
-            transition_entries(
-                self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish"
-            )
-        self.assertTrue(entry.operation_logs.filter(action="YouTube 광고 근거 출처 보존").exists())
-
     def test_changed_logo_usage_conditions_do_not_satisfy_official_review(self):
         candidate = self.ready()
         entry, _ = register_draft(self.actor, candidate.pk, expected_revision=candidate.revision)
@@ -443,61 +423,3 @@ class OfficialSourceTests(TestCase):
             transition_entries(
                 self.actor, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish"
             )
-
-    def test_integrated_evidence_save_cannot_shadow_purpose_guard(self):
-        candidate, entry = self.applied()
-        with override_settings(
-            YOUTUBE_DERIVED_TERMS_ACCEPTED=False, YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False
-        ):
-            with self.assertRaises(ValidationError):
-                CompanyAdvertisingEvidence.objects.create(
-                    entry=entry, source="YOUTUBE", url="https://www.youtube.com/watch?v=ABCDEFGHIJK"
-                )
-        self.assertEqual(entry.evidence.count(), 1)
-        self.assertEqual(entry.evidence.get().source, "OTHER")
-
-    def test_linked_mixed_official_refresh_review_register_are_atomic_when_approval_off(self):
-        candidate, entry = self.applied()
-        advertiser_derivation(self)
-        evidence = CompanyAdvertisingEvidence.objects.create(
-            entry=entry, source="YOUTUBE", url="https://youtu.be/ABCDEFGHIJK"
-        )
-        evidence.delete()  # Durable origin survives deletion.
-        candidate = review_candidate(
-            self.actor,
-            candidate.pk,
-            expected_revision=candidate.revision,
-            approve=True,
-            reason="합성 승인 ON 상태에서 연결 후보 재검수",
-        )
-        before = OfficialSourceReview.objects.count()
-        evidence_count, logo_count = (
-            entry.evidence.count(),
-            CompanyLogoCandidate.objects.filter(entry=entry).count(),
-        )
-        changed = copy.deepcopy(candidate.payload)
-        changed["fields"]["description"]["value"] = "승인 OFF 중 혼합 내용 갱신"
-        with override_settings(YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False):
-            for operation in (
-                lambda: save_candidate(self.actor, changed, expected_revision=candidate.revision),
-                lambda: review_candidate(
-                    self.actor,
-                    candidate.pk,
-                    expected_revision=candidate.revision,
-                    approve=True,
-                    reason="혼합 후보 승인 시도",
-                ),
-                lambda: register_draft(
-                    self.actor, candidate.pk, expected_revision=candidate.revision
-                ),
-            ):
-                with self.subTest(operation=operation), self.assertRaises(ValidationError):
-                    operation()
-        candidate.refresh_from_db()
-        entry.refresh_from_db()
-        self.assertEqual(candidate.status, "READY")
-        self.assertEqual(entry.evidence.count(), evidence_count)
-        self.assertEqual(CompanyLogoCandidate.objects.filter(entry=entry).count(), logo_count)
-        self.assertEqual(candidate.payload["fields"]["description"]["value"], entry.description)
-        self.assertEqual(OfficialSourceReview.objects.count(), before)
-        self.assertEqual(entry.status, "DRAFT")

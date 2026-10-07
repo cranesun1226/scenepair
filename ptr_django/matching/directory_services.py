@@ -54,10 +54,6 @@ def require_directory_manager(actor):
 
 
 def validate_publication(entry):
-    from compliance.advertiser_policy import api_derived_entry, require_advertiser_derivation
-
-    if api_derived_entry(entry):
-        require_advertiser_derivation()
     entry.full_clean()
     from automation.official_sources import validate_official_publication
 

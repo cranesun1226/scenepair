@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from compliance.advertiser_policy import advertiser_write, require_advertiser_derivation
+from compliance.advertiser_policy import advertiser_write
 from matching.directory_services import require_directory_manager
 from matching.models import (
     CompanyAdvertisingEvidence,
@@ -33,17 +33,6 @@ def review_brand(actor, suggestion_id, values, new_company=None):
     suggestion = BrandSuggestion.objects.select_for_update().get(pk=suggestion_id)
     if "expected_revision" in values and suggestion.revision != values["expected_revision"]:
         raise ValidationError("다른 검수 결과가 저장되었습니다. 화면을 새로 열어 확인해 주세요.")
-    if values.get("status") == "IGNORED":
-        # 제외는 정리 작업이다. 함께 전달된 파생 내용의 변경은 허용하지 않는다.
-        for key, value in values.items():
-            if key in {"status", "review_note", "expected_revision"}:
-                continue
-            if hasattr(suggestion, key) and getattr(suggestion, key) != value:
-                require_advertiser_derivation()
-        if new_company or values.get("apply_company_details") or values.get("adopt_logo_candidate"):
-            require_advertiser_derivation()
-    else:
-        require_advertiser_derivation()
     previous_company_id = suggestion.company_id
     for key in [
         "brand",

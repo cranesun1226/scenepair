@@ -12,11 +12,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from compliance.advertiser_policy import (
-    advertiser_derivation_allowed,
-    advertiser_write,
-    require_advertiser_derivation,
-)
+from compliance.advertiser_policy import advertiser_write
 from matching.directory_services import transition_entries
 from matching.directory_validation import company_dedup_key
 from matching.logo_integrity import validate_stored_logo
@@ -53,7 +49,7 @@ from .models import (
 
 
 def enabled():
-    return settings.ADVERTISER_AUTOMATIC_ENABLED and advertiser_derivation_allowed()
+    return settings.ADVERTISER_AUTOMATIC_ENABLED
 
 
 @transaction.atomic
@@ -130,7 +126,6 @@ def ingest(job, body):
     if not enabled() or job.kind != "automatic" or job.options.get("version") != VERSION:
         raise ValidationError("자동 조사 기능이 비활성 상태입니다.")
     require_manager(job.requested_by)
-    require_advertiser_derivation()
     payload = body["result"]
     if (
         not isinstance(payload, dict)

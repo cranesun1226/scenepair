@@ -163,9 +163,7 @@ class Store:
         return (json.loads(row[0]), row[1]) if row else None
 
     def save_proposal(self, result, fingerprint, logo, fetched_at):
-        from automation.collector import advertiser_policy
 
-        advertiser_policy.require_server_approval()
         expires = (datetime.fromisoformat(fetched_at) + timedelta(days=30)).isoformat()
         self.connection.execute(
             "INSERT OR REPLACE INTO proposals VALUES (?,?,?,?,?)",

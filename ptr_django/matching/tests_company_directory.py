@@ -39,9 +39,7 @@ from .tests_discovery import make_business, make_channel
 @override_settings(MATCHING_EMAIL_ENABLED=False)
 class CompanyDirectoryTests(TestCase):
     def setUp(self):
-        from compliance.test_factories import advertiser_derivation
 
-        advertiser_derivation(self)
         User = get_user_model()
         self.manager = User.objects.create_user(username="directory-manager", is_staff=True)
         self.manager.groups.add(Group.objects.get(name=OPERATIONS_MANAGER))

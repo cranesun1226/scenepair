@@ -32,8 +32,7 @@ from matching.models import (
 
 assert os.environ["SMOKE_PROJECT"].startswith("porturun-smoke-")
 with override_settings(ADVERTISER_RESEARCH_ENABLED=False,
-                       YOUTUBE_DERIVED_TERMS_ACCEPTED=False,
-                       YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False):
+                       YOUTUBE_DERIVED_TERMS_ACCEPTED=False):
     actor = get_user_model().objects.get(username="smoke-research")
     payload = example(brand="격리 공식 검수 가상 브랜드", operator="격리 합성 법인",
                       website="https://isolated-official.example.com")

@@ -58,14 +58,7 @@ PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m pytest ptr_
 수집값은 검수 후보이며 사람이 확인한 값을 재실행으로 덮어쓰지 않는다. 도구가 Django 모듈을 가져와 서비스 DB를 직접 수정하거나 후보를 자동 공개하지 않는다. 공개·권한·검수의 의미는 [서비스 판단 기준](../../docs/product.md)을 따른다.
 
 
-### 광고주 파생 사용 승인 확인
+### 수집기 실행 경계
 
-CLI의 research/enrich, 직접 연구 실행/후보 생성/로컬 제안 저장/ZIP 작성은 내부 서버의 목적별 승인 응답을 확인한다.
-루트 `.env` 또는 `production.env`의 `RESEARCH_API_ORIGIN`과 후보 등록 토큰을 사용한다. 도구에는 서비스 DB,
-Admin 또는 웹 비밀값을 전달하지 않는다. `/internal/advertiser-research/v1/approval/` 응답에서
-`advertiser_derivation.approved === true`이고 범위가 `advertiser-relationships:v1`이어야 한다.
-불명확한 응답·연결 실패·서버 기능 OFF는 모두 중지한다. worker의 추출 플래그 true만으로는
-허용되지 않으며 현재 서버 승인 기록/플래그를 별도로 확인한다. 서버 플래그는 기본 OFF다.
-purge는 보존/삭제 점검을 위해 유지한다. 서버 승인 응답 사이에 일어나는 철회를 원자적으로 막는다고 주장하지 않는다.
-
-단위 검사에서는 모의 서버·API만 사용하며 실제 제공자 승인이나 수집을 실행하지 않는다.
+광고주 관계의 별도 목적 승인 조회는 사용하지 않는다. 수집기는 후보 등록 토큰으로 내부 API를 호출하며 서비스 DB·Admin·웹 비밀값을 받지 않는다. 실행 설정, 후보 검증, 담당자 권한, 공식 기업·로고 검증과 보존 기한은 유지한다.
+단위 검사에서는 모의 서버·API만 사용하며 실제 수집을 실행하지 않는다.

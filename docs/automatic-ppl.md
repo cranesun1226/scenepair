@@ -25,10 +25,11 @@ LLM은 UTC 날짜 기준 하루 100회, 검색 tool은 최대 20회다. 검색 �
 기본값은 비활성이다. 개발 검증은 합성 응답과 격리 DB로 수행하며 실제 수집·과금·공개를 실행하지 않는다.
 
 - 서버: `ADVERTISER_RESEARCH_ENABLED=true`, `ADVERTISER_AUTOMATIC_ENABLED=true`, `ADVERTISER_AUTOMATIC_ACTOR_ID=<수집·기업 관리 권한 운영자 ID>`.
-- 제공자 목적 승인: 기존 `YOUTUBE_DERIVED_TERMS_ACCEPTED`, `YOUTUBE_ADVERTISER_DERIVATION_APPROVED`, 유효한 목적 범위 승인 기록을 실제로 충족해야 한다. 키 저장이 승인을 대신하지 않는다.
 - 수집기: `YOUTUBE_API_KEY`, 후보 등록 토큰, `RESEARCH_OPENAI_API_KEY`, 승인 후 `RESEARCH_LLM_APPROVED=true`. 서비스 DB·관리자 인증정보는 전달하지 않는다.
 - SVG·CSS 대체 로고: `RESEARCH_BROWSER=true`와 Chromium 포함 이미지. [수집기 안내](../ptr_django/automation/collector/README.md)를 따른다.
 - 자동 공개: `ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=true`. 수집만 켜면 비공개 초안으로 누적한다.
 - 조정: `ADVERTISER_AUTOMATIC_LOOKBACK_DAYS`, `ADVERTISER_AUTOMATIC_MIN_VIEWS`, `RESEARCH_LLM_DAILY_CALLS`, `RESEARCH_LLM_DAILY_SEARCH_CALLS`.
 
 자동 수집 플래그를 끄면 진행 작업의 heartbeat·결과 접수도 차단한다. 기존 Admin 수집 작업 화면에서 개별 작업을 중단할 수 있다. 예약·작업·감사는 Django가 소유하며 collector는 내부 API로만 접수한다.
+
+YouTube 광고주 관계 추출·출력·공개 목적의 별도 승인 조회·설정 관문은 사용하지 않는다. 수집기 인증, 담당자 권한, 기업 근거·로고 검증, 보존 기한과 공개 설정은 유지한다.

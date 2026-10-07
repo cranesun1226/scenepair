@@ -41,10 +41,8 @@ KAKAO_IDENTITY_HMAC_KEY=synthetic-recovery-hmac-at-least-32-characters
 POSTGRES_PASSWORD=$(openssl rand -hex 32)
 ADVERTISER_RESEARCH_ENABLED=True
 YOUTUBE_DERIVED_TERMS_ACCEPTED=True
-YOUTUBE_ADVERTISER_DERIVATION_APPROVED=True
 ADVERTISER_RESEARCH_TOKEN=$research_token
 YOUTUBE_API_KEY=synthetic-smoke-key
-YOUTUBE_EXTRACTION_APPROVED=false
 NAVER_SEARCH_APPROVED=false
 ENV
 
@@ -165,7 +163,6 @@ docker stop "$DEPLOY_PROJECT-blue-advertiser-collector-1" >/dev/null
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_RESEARCH_STAGE=seed "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertiser_collection.py
 docker run --rm -i --network "$PRODUCTION_NETWORK" \
     -e YOUTUBE_API_KEY=synthetic-smoke-key -e NAVER_SEARCH_APPROVED=false -e RESEARCH_API_TOKEN="$research_token" \
-    -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e RESEARCH_API_ORIGIN=http://django-blue:8000 -e RESEARCH_DATA_DIR=/state -e YOUTUBE_EXTRACTION_APPROVED=true \
     -v "$DEPLOY_PROJECT-advertiser-research:/state" --entrypoint python "porturun-advertiser:$RELEASE_TAG" < deploy/smoke_advertiser_worker.py
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_RESEARCH_STAGE=assert "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertiser_collection.py
 docker start "$DEPLOY_PROJECT-blue-advertiser-collector-1" >/dev/null
@@ -241,11 +238,6 @@ done
 echo '옛 슬롯 원본 지문 및 현재 정리/모델 동일·부모 UI39 계정 handler 기준 확인'
 [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --enabled)" = enabled ]]
 [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --policy)" = 2 ]]
-if [[ "$old_sha" != a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb ]]; then
-    [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --purpose-guard)" = advertiser-purpose-guard-v1 ]]
-else
-    ! docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --purpose-guard >/dev/null 2>&1
-fi
 if [[ "$old_sha" = e86cd8e697f8f7839ff86229f0d77a1831138f2e || "$old_sha" = 40d7a3740e8b583c4884fa8f8227effb5724a9f0 ]]; then
     [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py official_source_check --compatible)" = official-review-v2 ]]
 elif [[ "$old_sha" = 39c51d116102d0661d91ba75206cf0b1d488d2ec ]]; then
@@ -296,7 +288,7 @@ scripts/production purpose-baseline
 scripts/production rollback
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
 scripts/production official-baseline
-echo "두 슬롯 목적별+공식 검수 보호 baseline 확보 후 정상 rollback 통과: $old_sha"
+echo "두 슬롯 공식 검수 보호 baseline 확보 후 정상 rollback 통과: $old_sha"
 done
 # 보호 코드라도 이전 경로가 읽기 전용이면 실패 복귀 때 쓰기를 다시 열지 않는다.
 scripts/production rollback --restricted

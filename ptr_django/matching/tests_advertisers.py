@@ -40,9 +40,7 @@ from .services import housekeeping
 @override_settings(MATCHING_EMAIL_ENABLED=False)
 class AdvertiserTests(TestCase):
     def setUp(self):
-        from compliance.test_factories import advertiser_derivation
 
-        advertiser_derivation(self)
         self.user = get_user_model().objects.create_user(username="creator")
         CreatorProfile.objects.create(user=self.user, consented_at=timezone.now())
         self.channel = Channel.objects.create(

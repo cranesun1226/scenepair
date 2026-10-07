@@ -101,32 +101,3 @@ def share(channel, business=None, scopes=None):
         content_hash=doc["hash"],
         expires_at=timezone.now() + timedelta(days=30),
     )
-
-
-def advertiser_derivation(test_case):
-    """격리 회귀 검사 전용 목적별 승인. 실제 제공자 승인 증거가 아니다."""
-    from django.test import override_settings
-
-    from .advertiser_policy import ADVERTISER_SCOPE
-
-    test_case.enterContext(
-        override_settings(
-            YOUTUBE_DERIVED_TERMS_ACCEPTED=True, YOUTUBE_ADVERTISER_DERIVATION_APPROVED=True
-        )
-    )
-    reviewer, _ = get_user_model().objects.get_or_create(
-        username="compliance-test-reviewer", defaults={"is_staff": True}
-    )
-    ReleaseApproval.objects.update_or_create(
-        kind="YOUTUBE",
-        defaults={
-            "policy_hash": POLICY_HASH,
-            "decision": ReleaseApproval.Decision.SATISFIED,
-            "evidence_reference": "synthetic-advertiser-test-only",
-            "scope": ADVERTISER_SCOPE,
-            "approved_at": timezone.now(),
-            "reviewed_by": reviewer,
-            "expires_at": None,
-            "revoked_at": None,
-        },
-    )

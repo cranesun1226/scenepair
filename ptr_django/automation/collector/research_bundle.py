@@ -7,11 +7,8 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from automation.collector import advertiser_policy
-
 
 def export_bundle(store, run, candidates, suggestions, logos=None):
-    advertiser_policy.require_server_approval()
     output = Path(run["output"]).resolve()
     if not output.is_relative_to(store.directory):
         raise ValueError(
@@ -53,7 +50,6 @@ def export_bundle(store, run, candidates, suggestions, logos=None):
 
 
 def write_part(store, run, output, candidates, suggestions, logos, part, parts):
-    advertiser_policy.require_server_approval()
     content = {
         name: "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in records).encode()
         for name, records in [

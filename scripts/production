@@ -81,19 +81,8 @@ require_auth_compatible_slot() {
     }
 }
 
-purpose_protected() {
-    local slot="$1" name="$DEPLOY_PROJECT-$1-django-1"
-    [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
-    [[ "$(docker exec "$name" python manage.py advertiser_collection_check --purpose-guard 2>/dev/null || true)" = advertiser-purpose-guard-v1 ]]
-}
-
-require_purpose_protected() {
-    purpose_protected "$1" || { echo '목적별 광고주 관문을 지원하지 않는 슬롯입니다. 일반 배포/rollback 대상으로 사용할 수 없습니다.' >&2; return 1; }
-}
-
-# Both are code contracts, not owner permission or provider approval. A purpose-only
-# predecessor cannot enforce official snapshots, so use the existing restricted
-# recovery boundary until both deployment slots support this floor.
+# Official review code and schema contracts protect both deployment slots.
+# Incompatible predecessors use the restricted recovery boundary.
 official_protected() {
     local slot="$1" name="$DEPLOY_PROJECT-$1-django-1"
     [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
@@ -101,11 +90,10 @@ official_protected() {
 }
 
 protected_slot() {
-    purpose_protected "$1" && official_protected "$1" && require_official_schema "$1"
+    official_protected "$1" && require_official_schema "$1"
 }
 
 require_protected_slot() {
-    require_purpose_protected "$1" || return 1
     official_protected "$1" || { echo '공식 자료 검수 관문을 지원하지 않는 슬롯입니다. 일반 배포/rollback 대상으로 사용할 수 없습니다.' >&2; return 1; }
     require_official_schema "$1" || return 1
 }
@@ -550,7 +538,7 @@ purpose_baseline() {
         image=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1") || return 1
         tag="${image#porturun-django:}"
         [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || return 1
-        echo "보호 baseline: $slot $tag advertiser-purpose-guard-v1 official-review-v4 official-review-schema-v2"
+        echo "보호 baseline: $slot $tag official-review-v4 official-review-schema-v2"
     done
 }
 
@@ -599,7 +587,7 @@ deploy() {
         [[ "$old_slot" != legacy ]] || old_app="$DEPLOY_PROJECT-django-1"
         if container_present "$old_app"; then
             if [[ "$bootstrap" != --bootstrap-restricted ]]; then
-                echo '기존 슬롯에 목적별/공식 검수 관문이 모두 있지 않습니다. 첫 전환의 제한 복구를 승인한 경우에만 deploy transition --bootstrap-restricted를 사용하세요.' >&2
+                echo '기존 슬롯에 공식 검수 관문이 없습니다. 첫 전환의 제한 복구를 승인한 경우에만 deploy transition --bootstrap-restricted를 사용하세요.' >&2
                 return 1
             fi
         else
@@ -617,7 +605,6 @@ deploy() {
     "${release[@]}" run --rm --no-deps gateway nginx -t
     "${release[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
     "${release[@]}" run --rm --no-deps django python manage.py unified_auth_check
-    "${release[@]}" run --rm --no-deps django python manage.py advertiser_collection_check --purpose-guard | grep -qx advertiser-purpose-guard-v1
     "${release[@]}" run --rm --no-deps django python manage.py official_source_check --compatible | grep -qx official-review-v4
     backup
     old_workers_stopped=0
@@ -738,7 +725,7 @@ rollback() {
         for service in youtube-worker matching-worker; do
             docker start "$(new_worker_name "$service")" >/dev/null
         done
-        # 목적별 관문을 검사한 슬롯의 worker만 재개한다.
+        # 공식 검수 관문을 검사한 슬롯의 worker만 재개한다.
         local restored_collector="$DEPLOY_PROJECT-$new_slot-advertiser-collector-1"
         if docker container inspect "$restored_collector" >/dev/null 2>&1 && [[ "$(docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_collection_check --enabled 2>/dev/null || true)" = enabled && "$(docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_collection_check --policy 2>/dev/null || true)" = 2 ]]; then
             docker start "$restored_collector" >/dev/null

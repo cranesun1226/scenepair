@@ -11,7 +11,6 @@ from django.test import TestCase, override_settings
 @override_settings(
     ADVERTISER_RESEARCH_ENABLED=False,
     YOUTUBE_DERIVED_TERMS_ACCEPTED=False,
-    YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False,
 )
 class OfficialFloorTests(TestCase):
     def check(self, **mode):

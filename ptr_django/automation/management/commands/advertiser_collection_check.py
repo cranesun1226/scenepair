@@ -8,14 +8,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--enabled", action="store_true")
         parser.add_argument("--policy", action="store_true")
-        parser.add_argument("--purpose-guard", action="store_true")
 
     def handle(self, *args, **options):
-        if options["purpose_guard"]:
-            from compliance.advertiser_policy import PURPOSE_GUARD_CAPABILITY
-
-            self.stdout.write(PURPOSE_GUARD_CAPABILITY)
-            return
         if options["policy"]:
             from automation.ppl_policy import POLICY_VERSION
 

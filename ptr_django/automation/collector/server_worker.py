@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from automation.collector import advertiser_policy, config
+from automation.collector import config
 from automation.collector.company_research import CompanyResearch
 from automation.collector.research import APIError, details, execute, start_jobs
 from automation.collector.research_bundle import export_bundle
@@ -148,11 +148,8 @@ class LimitedClient:
         return resource
 
 
-def collect(store, run, client, researcher, budget, emit, extraction=False):
+def collect(store, run, client, researcher, budget, emit):
     """페이지별 작업을 순환하며 완료 페이지를 즉시 전달한다."""
-    advertiser_policy.require_server_approval()
-    if not extraction:
-        return "FAILED", "extraction_not_approved"
     if run.get("policy_version") != POLICY_VERSION:
         return "FAILED", "policy_changed"
     run["complete"] = False
@@ -248,7 +245,7 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
                         value == reason for value in run["screened"].values()
                     )
                 store.save_run(run)
-                detected = suggestions(record, extraction)
+                detected = suggestions(record, True)
                 if not detected:
                     store.forget_video(record["video_id"])
                 else:
@@ -300,14 +297,12 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
 def capabilities():
     return {
         "policy_version": POLICY_VERSION,
-        "extraction_approved": os.getenv("YOUTUBE_EXTRACTION_APPROVED", "false").lower() == "true",
         "automatic_ready": bool(os.getenv("RESEARCH_OPENAI_API_KEY", ""))
         and os.getenv("RESEARCH_LLM_APPROVED", "false").lower() == "true",
     }
 
 
 def process(remote, job, directory, settings, client_factory=build_client):
-    advertiser_policy.require_server_approval(remote)
     if job["kind"] == "automatic":
         from automation.collector.automatic_worker import run_automatic
 
@@ -344,19 +339,14 @@ def process(remote, job, directory, settings, client_factory=build_client):
                 "finish", {**credentials, "status": status, "reason": reason, "stats": budget.stats}
             )
         return
-    if job["kind"] == "research" and (
-        job["options"].get("policy_version") != POLICY_VERSION
-        or not capabilities()["extraction_approved"]
-    ):
+    if job["kind"] == "research" and (job["options"].get("policy_version") != POLICY_VERSION):
         remote.post(
             "finish",
             {
                 "job_id": job["id"],
                 "lease_token": job["lease_token"],
                 "status": "FAILED",
-                "reason": "policy_changed"
-                if job["options"].get("policy_version") != POLICY_VERSION
-                else "extraction_not_approved",
+                "reason": "policy_changed",
             },
         )
         return
@@ -491,7 +481,6 @@ def _process_store(remote, job, store, settings, client_factory):
                     researcher,
                     budget,
                     emit,
-                    os.getenv("YOUTUBE_EXTRACTION_APPROVED", "false").lower() == "true",
                 )
         except Stopped:
             status, reason = "STOPPED", "operator_stopped"
