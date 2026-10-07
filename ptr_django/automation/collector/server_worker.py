@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import threading
 import time
 import uuid
 import zipfile
@@ -36,6 +37,40 @@ class RemoteFailure(Exception):
 
 class Stopped(Exception):
     pass
+
+
+class LeaseHeartbeat:
+    """긴 외부 요청 중에도 임대를 갱신한다. 저장소는 주 스레드만 접근한다."""
+
+    def __init__(self, callback, stats, interval=30):
+        self.callback, self.stats, self.interval = callback, stats, interval
+        self.lock = threading.Lock()
+        self.stopped = threading.Event()
+        self.failure = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self.stopped.set()
+        # 진행 중인 내부 요청을 finish보다 먼저 끝낸다. 요청 자체는 제한 시간이 있다.
+        self.thread.join()
+
+    def __call__(self, stats, checkpoint=None):
+        with self.lock:
+            if self.failure is not None:
+                raise self.failure
+            self.callback(dict(stats), checkpoint)
+
+    def _run(self):
+        while not self.stopped.wait(self.interval):
+            try:
+                self(self.stats)
+            except Exception as exc:
+                self.failure = exc
+                return
 
 
 class Remote:
@@ -322,19 +357,22 @@ def process(remote, job, directory, settings, client_factory=build_client):
 
         budget = Budget(heartbeat)
         with Store(Path(directory) / "automatic") as store, store.locked():
-            try:
-                status, reason = run_automatic(
-                    remote,
-                    job,
-                    store,
-                    LimitedClient(client_factory(settings.youtube_api_key), budget),
-                    budget,
-                    heartbeat,
-                )
-            except Stopped:
-                status, reason = "STOPPED", "operator_stopped"
-            except APIError as exc:
-                status, reason = _api_failure_outcome(exc)
+            with LeaseHeartbeat(heartbeat, budget.stats) as pulse:
+                budget.heartbeat = pulse
+                try:
+                    status, reason = run_automatic(
+                        remote,
+                        job,
+                        store,
+                        LimitedClient(client_factory(settings.youtube_api_key), budget),
+                        budget,
+                        pulse,
+                    )
+                    pulse(budget.stats)
+                except Stopped:
+                    status, reason = "STOPPED", "operator_stopped"
+                except APIError as exc:
+                    status, reason = _api_failure_outcome(exc)
             remote.post(
                 "finish", {**credentials, "status": status, "reason": reason, "stats": budget.stats}
             )

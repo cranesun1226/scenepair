@@ -4,7 +4,6 @@ import base64
 import re
 import uuid
 from datetime import timedelta
-from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -31,6 +30,7 @@ from .automatic_contract import (
     canonical,
     fingerprint,
     identity,
+    korean_video,
     official_host_matches,
     valid_video,
     validate_relations,
@@ -79,6 +79,7 @@ def schedule_if_due():
         "version": VERSION,
         "days": settings.ADVERTISER_AUTOMATIC_LOOKBACK_DAYS,
         "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
+        "target_language": settings.ADVERTISER_AUTOMATIC_TARGET_LANGUAGE,
     }
     CollectionJob.objects.create(
         requested_by=actor, kind="automatic", options=options, checkpoint=checkpoint
@@ -215,6 +216,8 @@ def ingest(job, body):
             or relation["kind"] != "PAID"
             or not result
             or record.get("views", 0) < job.options["min_views"]
+            or job.options.get("target_language", "ko") == "ko"
+            and not korean_video(record)
         ):
             continue
         checked = validate_company(relation["brand"], result)
@@ -284,36 +287,19 @@ def ingest(job, body):
                 "active": True,
             },
         )
-        # 공식 사용 조건을 원문과 대조한다. 모델 판단만으로 허락을 만들지 않는다.
-        rights = logo.get("rights", {})
-        permission = bool(
-            rights.get("excerpt")
-            and rights.get("scope") == "FACTUAL_DIRECTORY_IDENTIFICATION"
-            and isinstance(rights.get("verified_text"), str)
-            and len(rights["verified_text"]) <= 40000
-            and rights["excerpt"] in rights["verified_text"]
-        )
-        if permission:
-            research_url(rights["url"])
-            if (urlsplit(rights["url"]).hostname or "").removeprefix("www.") != (
-                urlsplit(result["website"]).hostname or ""
-            ).removeprefix("www.") or parsed_time(
-                rights["checked_at"]
-            ) <= timezone.now() - timedelta(days=30):
-                raise ValidationError("로고 사용 근거의 출처·기한을 확인해 주세요.")
-            if not CompanyDirectoryLogo.objects.filter(entry=entry).exists():
-                CompanyDirectoryLogo.objects.create(entry=entry, content=content)
-            if (
-                settings.ADVERTISER_AUTOMATIC_PUBLISH_ENABLED
-                and entry.status == "DRAFT"
-                and not hasattr(entry, "official_source_candidate")
-            ):
-                transition_entries(
-                    job.requested_by,
-                    CompanyDirectoryEntry.objects.filter(pk=entry.pk),
-                    "publish",
-                    reason="자동 PPL 공식 근거·로고 검증",
-                )
+        if not CompanyDirectoryLogo.objects.filter(entry=entry).exists():
+            CompanyDirectoryLogo.objects.create(entry=entry, content=content)
+        if (
+            settings.ADVERTISER_AUTOMATIC_PUBLISH_ENABLED
+            and entry.status == "DRAFT"
+            and not hasattr(entry, "official_source_candidate")
+        ):
+            transition_entries(
+                job.requested_by,
+                CompanyDirectoryEntry.objects.filter(pk=entry.pk),
+                "publish",
+                reason="자동 PPL 공식 근거·로고 검증",
+            )
         completed += 1
     reason = payload.get("reason", "")
     if candidate.status == AdvertisingCandidate.Status.IGNORED:

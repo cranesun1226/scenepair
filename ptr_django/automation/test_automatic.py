@@ -38,7 +38,7 @@ class AutomaticTests(TestCase):
             requested_by=self.operator, kind="automatic", options={"version": 1, "min_views": 10000}
         )
 
-    def payload(self, video_id="ABCDEFGHIJK", permission=True):
+    def payload(self, video_id="ABCDEFGHIJK"):
         now = timezone.now().isoformat()
         buffer = io.BytesIO()
         Image.new("RGBA", (30, 20), "blue").save(buffer, "WEBP")
@@ -78,15 +78,6 @@ class AutomaticTests(TestCase):
                         "logo": {
                             "url": "https://brand.example/logo.png",
                             "source_url": "https://brand.example",
-                            "rights": {
-                                "url": "https://brand.example/terms",
-                                "excerpt": "기업 목록에 로고를 사용할 수 있습니다.",
-                                "verified_text": "기업 목록에 로고를 사용할 수 있습니다.",
-                                "scope": "FACTUAL_DIRECTORY_IDENTIFICATION",
-                                "checked_at": now,
-                            }
-                            if permission
-                            else {},
                         },
                     },
                     "logo_base64": base64.b64encode(buffer.getvalue()).decode(),
@@ -141,10 +132,10 @@ class AutomaticTests(TestCase):
         with self.assertRaises(ValidationError):
             ingest(self.job, body)
 
-    def test_actual_logo_without_permission_kept_private(self):
-        ingest(self.job, self.payload(permission=False))
-        self.assertEqual(CompanyDirectoryEntry.objects.get(name="법인A").status, "DRAFT")
-        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+    def test_verified_official_logo_is_applied_without_extra_use_basis(self):
+        ingest(self.job, self.payload())
+        self.assertEqual(CompanyDirectoryEntry.objects.get(name="법인A").status, "PUBLISHED")
+        self.assertTrue(CompanyDirectoryLogo.objects.exists())
 
     def test_fabricated_proof_rejected_atomically(self):
         body = self.payload()
@@ -204,7 +195,7 @@ class AutomaticTests(TestCase):
         self.assertEqual(AutomaticObservation.objects.get().reason, "operator_ignored")
 
     def spelling_payload(self, video_id="ABCDEFGHIJK", official="VT Cosmetics"):
-        payload = self.payload(video_id=video_id, permission=False)
+        payload = self.payload(video_id=video_id)
         record = payload["result"]["record"]
         record["description"] = "VT코스메틱의 유료광고를 포함합니다."
         item = payload["result"]["relations"][0]
@@ -248,3 +239,19 @@ class AutomaticTests(TestCase):
         self.assertEqual(jobs.count(), 2)
         self.assertEqual(jobs.get(active_key=1).checkpoint, self.job.checkpoint)
         self.assertGreater(AutomaticSchedule.objects.get().next_run_at, timezone.now())
+
+    @override_settings(ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=False)
+    def test_logo_saved_while_publication_remains_disabled(self):
+        ingest(self.job, self.payload())
+        self.assertEqual(CompanyDirectoryEntry.objects.get(name="법인A").status, "DRAFT")
+        self.assertTrue(CompanyDirectoryLogo.objects.exists())
+
+    def test_unrelated_brand_paid_disclosure_is_rejected_atomically(self):
+        body = self.payload()
+        text = "다른브랜드의 유료광고를 포함합니다.\n브랜드A는 개인적으로 구매했습니다."
+        body["result"]["record"]["description"] = text
+        body["result"]["relations"][0]["relation"]["excerpt"] = text
+        with self.assertRaises(ValidationError):
+            ingest(self.job, body)
+        self.assertFalse(AutomaticEvidence.objects.exists())
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())

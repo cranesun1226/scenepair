@@ -86,6 +86,8 @@ def video_record(item, discovery):
         "channel_name": snippet.get("channelTitle", ""),
         "title": snippet.get("title", ""),
         "description": snippet.get("description", ""),
+        "default_audio_language": snippet.get("defaultAudioLanguage", ""),
+        "default_language": snippet.get("defaultLanguage", ""),
         "published_on": snippet.get("publishedAt", "")[:10],
         "published_at": snippet.get("publishedAt", ""),
         "paid_promotion": paid if isinstance(paid, bool) else None,

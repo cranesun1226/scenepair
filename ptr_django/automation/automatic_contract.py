@@ -148,17 +148,32 @@ def validate_relations(record, relations):
             raise ValueError("ungrounded_relation")
         # API의 유료 표시만으로 제품 제공/언급을 유료 협찬으로 승격하지 않는다.
         if item["kind"] == "PAID":
-            from automation.ppl_policy import classify
+            from automation.ppl_policy import NEGATIVE, REFERENCE, SELF
 
-            decision = classify({field: excerpt})
-            named_support = re.search(
-                r"(?m)^\s*(?:제작비|광고비)\s*(?:지원|제공)\s*[:：]\s*"
-                + re.escape(brand)
+            target = re.escape(brand)
+            # 브랜드가 같은 원문의 유료 고지에 직접 연결되어야 한다.
+            # 인접한 다른 브랜드의 구매·제품 제공 문장을 광고주로 승격하지 않는다.
+            linked = re.compile(
+                r"(?<![\w])(?:[\[【(]\s*)?"
+                + target
+                + r"(?:\s*[\]】)])?(?:의|와의|과의)\s*(?:부분\s*)?유료\s*(?:광고|협찬)"
+                + r"|(?<![\w])"
+                + target
+                + r"(?:으로부터|로부터|에서)\s*(?:광고비|제작비|금전적\s*대가)(?:를|을)?\s*(?:받|지원|제공)"
+                + r"|paid\s+(?:partnership|sponsorship|advertisement)\s+(?:with|by|from)\s+"
+                + target
+                + r"(?=$|[\s,.;!?])"
+                + r"|^\s*(?:제작비|광고비)\s*(?:지원|제공)\s*[:：]\s*"
+                + target
                 + r"\s*$",
-                excerpt,
                 re.I,
             )
-            if not decision["allowed"] and not named_support:
+            units = re.finditer(r"[^\n!?。]+(?:[!?。]|$)", excerpt)
+            if not any(
+                linked.search(unit.group())
+                and not any(pattern.search(unit.group()) for pattern in (NEGATIVE, REFERENCE, SELF))
+                for unit in units
+            ):
                 raise ValueError("missing_paid_proof")
     return relations
 
@@ -174,3 +189,13 @@ def valid_video(record):
         and type(record.get("views")) is int
         and record["views"] >= 0
     )
+
+
+def korean_video(record):
+    """선언된 음성 언어를 우선하고 없으면 제목·설명의 한글 비중을 확인한다."""
+    language = record.get("default_audio_language") or record.get("default_language")
+    if language:
+        return isinstance(language, str) and language.lower().split("-")[0] == "ko"
+    title = record.get("title", "")
+    description = record.get("description", "")
+    return bool(re.search(r"[가-힣]", title)) or len(re.findall(r"[가-힣]", description)) >= 30

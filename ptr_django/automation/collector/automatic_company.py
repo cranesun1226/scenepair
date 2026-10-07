@@ -11,33 +11,72 @@ class AutomaticCompanyResearch:
     def __init__(self, llm, http=None, browser=True):
         self.llm, self.http, self.browser = llm, http or PublicHTTP(), browser
 
-    def investigate(self, brand):
+    def investigate(self, brand, context=None):
         import time
 
-        self.http.deadline = time.monotonic() + 120
-        proposal = self.llm.discover(brand)
-        if not all(
-            proposal.get(key)
-            for key in ("legal_name", "website", "source_url", "brand_excerpt", "legal_excerpt")
-        ):
+        self.http.deadline = time.monotonic() + 240
+        feedback = None
+        for attempt in range(3):
+            try:
+                proposal = (
+                    self.llm.discover(brand)
+                    if feedback is None and not context
+                    else self.llm.discover(brand, feedback=feedback, context=context)
+                )
+                return self._investigate(brand, proposal)
+            except LLMError as exc:
+                if (
+                    str(exc)
+                    not in {
+                        "uncited_company",
+                        "company_unidentified",
+                        "company_proof_mismatch",
+                        "company_identity_mismatch",
+                        "company_domain_mismatch",
+                    }
+                    or attempt == 2
+                ):
+                    raise
+                feedback = {
+                    "reason": str(exc),
+                    "instruction": "이전 실패를 수정하고 한국어 공식 사이트의 상점명·회사 정보·운영 법인 원문을 찾는다. 이전 페이지에 근거가 없으면 같은 페이지를 반복하지 않는다.",
+                }
+        raise LLMError("company_unidentified")
+
+    def _investigate(self, brand, proposal):
+        if not proposal.get("website") or not proposal.get("source_url"):
             raise LLMError("company_unidentified")
-        final, html = self.http.html(proposal["source_url"])
-        if not official_host_matches(final, proposal["website"]):
+        if not official_host_matches(proposal["source_url"], proposal["website"]):
             raise LLMError("company_domain_mismatch")
+        original_website, original_source = proposal["website"], proposal["source_url"]
+        final, html = self.http.html(original_source)
         fields, _, pages, urls, text = parse_page(final, html)
         documents = [{"url": final, "text": text, "checked_at": stamp()}]
-        if proposal["website"] != final:
-            home, home_html = self.http.html(proposal["website"])
-            if not official_host_matches(home, proposal["website"]):
-                raise LLMError("company_domain_mismatch")
+        if original_website != original_source:
+            home, home_html = self.http.html(original_website)
             _, _, home_pages, home_urls, home_text = parse_page(home, home_html)
             pages.extend(home_pages)
             urls.extend(home_urls)
             documents.append({"url": home, "text": home_text, "checked_at": stamp()})
+        else:
+            home = final
+        # 인용 출처와 홈페이지가 함께 같은 최종 공식 호스트로 이동한 경우만 연결한다.
+        if not official_host_matches(final, home):
+            raise LLMError("company_domain_mismatch")
+        proposal["website"] = home
+        proposal["source_url"] = final
+        if home != original_website or final != original_source:
+            proposal["discovered_website"] = original_website
+            proposal["discovered_source_url"] = original_source
         # 직접 가져온 공식 원문에서 다시 추출한다. 검색 응답의 해설은 발췌로 저장하지 않는다.
-        if not brand_identity_matches(brand, proposal) or any(
-            canonical(proposal[key]) not in canonical(text)
-            for key in ("brand_excerpt", "legal_excerpt")
+        if (
+            not brand_identity_matches(brand, proposal)
+            or canonical(proposal.get("legal_name", ""))
+            not in canonical(proposal.get("legal_excerpt", ""))
+            or any(
+                not proposal.get(key) or canonical(proposal[key]) not in canonical(text)
+                for key in ("brand_excerpt", "legal_excerpt")
+            )
         ):
             checked = self.llm.verify_company(brand, documents)
             if (
@@ -86,7 +125,9 @@ class AutomaticCompanyResearch:
                         **proposal,
                         "brand": brand,
                         "checked_at": stamp(),
-                        "proof_text": text[:40000],
+                        "proof_text": (
+                            proposal["brand_excerpt"] + "\n" + proposal["legal_excerpt"]
+                        ),
                         "products": fields.get("products", [])[:20],
                         "logo": {
                             "url": url,

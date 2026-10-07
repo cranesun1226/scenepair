@@ -125,7 +125,7 @@ class ResearchLLM:
                         if a.get("type") == "url_citation"
                     )
             return value, sources
-        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             # 공급자의 오류 본문/요청/키/제목을 예외와 로그에 넣지 않는다. 과금 불명확 요청은 즉시 반복하지 않는다.
             raise LLMError("llm_request_failed") from None
 
@@ -152,16 +152,66 @@ class ResearchLLM:
                     checked.append(item)
                     seen.add(key)
             if items and not checked:
-                raise ValueError
+                return self.repair_relations(record)
             return checked
         except (ValueError, KeyError, TypeError):
             raise LLMError("ungrounded_relations") from None
 
-    def discover(self, brand):
+    def repair_relations(self, record):
+        """발췌 불일치는 실제 원문 구간 선택으로 한 번만 보완한다."""
+        fields = {
+            key: [
+                record.get(key, "")[offset : offset + 900]
+                for offset in range(0, min(len(record.get(key, "")), 16000), 700)
+            ]
+            for key in ("title", "description")
+        }
+        item_schema = object_schema(
+            {
+                **{key: TEXT for key in ("brand", "product", "kind", "source_field")},
+                "segment": {"type": "integer"},
+            }
+        )
+        value, _ = self.ask(
+            "이전 광고 관계 발췌가 원문과 일치하지 않아 보완한다. 제공한 원문 구간의 0부터 시작하는 번호 segment를 선택한다. "
+            "브랜드는 선택 구간에 등장하는 정확한 표기다. kind는 PAID/PRODUCT_GIFT/AFFILIATE/UNKNOWN이며 해당 브랜드의 명시적 관계만 판정한다. "
+            "다른 브랜드의 유료 관계를 옮기지 않는다. 일반 언급·개인 구매는 제외한다. 유료 표시만으로 PAID를 만들지 않는다. "
+            "발췌 문장을 쓰지 않고 source_field와 segment를 반환한다. 모르면 빈 relations를 반환한다.",
+            {"segments": fields},
+            object_schema({"relations": {"type": "array", "items": item_schema, "maxItems": 10}}),
+        )
+        try:
+            items = value["relations"]
+            if not isinstance(items, list) or len(items) > 10:
+                raise ValueError
+            checked, seen = [], set()
+            for item in items:
+                try:
+                    index = item["segment"]
+                    if type(index) is not int or index < 0:
+                        raise ValueError
+                    relation = {
+                        key: item[key] for key in ("brand", "product", "kind", "source_field")
+                    }
+                    relation["excerpt"] = fields[item["source_field"]][index]
+                    validate_relations(record, [relation])
+                    key = canonical(relation["brand"])
+                    if key not in seen:
+                        checked.append(relation)
+                        seen.add(key)
+                except (KeyError, TypeError, ValueError, IndexError):
+                    continue
+            if items and not checked:
+                raise ValueError
+            return checked
+        except (KeyError, TypeError, ValueError):
+            raise LLMError("ungrounded_relations") from None
+
+    def discover(self, brand, feedback=None, context=None):
         value, sources = self.ask(
             "브랜드의 공식 홈페이지와 운영 법인을 조사한다. official_brand는 공식 원문에 실제 등장하는 전체 브랜드 표기를 그대로 반환한다. 상점명·브랜드명 표기를 우선하고 소셜 계정 아이디나 제품명에서 브랜드 일부를 잘라내지 않는다. 리셀러·마켓·동명 브랜드는 제외한다. "
             "공식 페이지에서 브랜드–운영 기업 관계와 법인명을 확인한다. 한국어 브랜드는 해당 표기가 실제로 나오는 한국어 공식 페이지를 우선한다. 법인명은 원문 그대로 반환하고 주식회사 같은 말을 추가하지 않는다. 발췌에는 해설이나 인용 부호를 추가하지 않는다. source_url은 검색 도구가 실제 반환한 출처 또는 열람 URL을 경로까지 그대로 복사한다. 홈페이지 주소로 바꾸거나 URL을 재구성하지 않는다.",
-            {"brand": brand},
+            {"brand": brand, "previous_failure": feedback or {}, "video_context": context or {}},
             COMPANY,
             search=True,
         )
@@ -170,27 +220,76 @@ class ResearchLLM:
         return value
 
     def verify_company(self, brand, documents):
+        # 모델은 구간을 선택하고 발췌는 코드가 원문에서 복사한다.
+        prepared = []
+        for document in documents[:4]:
+            text = document["text"]
+            windows = [(0, text[:11000])]
+            if len(text) > 11000:
+                windows = [(0, text[:6500]), (max(6500, len(text) - 4500), text[-4500:])]
+            segments = []
+            for start, window in windows:
+                for offset in range(0, len(window), 700):
+                    segments.append(
+                        {"text": window[offset : offset + 900], "offset": start + offset}
+                    )
+            prepared.append({"url": document["url"], "segments": segments})
+        schema = object_schema(
+            {
+                "document": {"type": "integer"},
+                "brand_segment": {"type": "integer"},
+                "legal_segment": {"type": "integer"},
+                "official_brand": TEXT,
+                "legal_name": TEXT,
+            }
+        )
         value, _ = self.ask(
-            "검색 요약을 사용하지 않고 제공한 공식 페이지 원문만 검증한다. 브랜드–운영 기업 관계와 정확한 운영 법인명을 찾는다. "
-            "brand_excerpt와 legal_excerpt는 같은 페이지의 연속된 원문을 줄바꿈·기호까지 그대로 복사한다. "
-            "official_brand는 brand_excerpt 안에 독립된 전체 이름으로 실제 등장하는 상점명·브랜드명 표기다. VT COSMETICS_kr 같은 소셜 계정명 일부를 잘라내지 않는다. VT코스메틱 입력에는 원문에 독립된 브이티코스메틱 상점명이 있으면 그 표기를 우선한다. 입력 brand와 공백·구분 기호, 대문자 약칭의 글자 이름, Cosmetics/코스메틱 차이만 허용한다. 임의 번역·유사 이름·브랜드 변경은 제외한다. legal_name은 legal_excerpt에 실제 있는 표기를 사용하고 법인 형태를 확장하지 않는다. "
-            "source_url은 제공한 페이지 중 하나다. 각 페이지의 brand_spellings는 실제 본문에 독립적으로 등장하고 입력과 제한된 표기 규칙으로 일치한 후보다. official_brand를 고를 때 그 원문 표기를 사용하고, brand_excerpt는 해당 표기가 실제 포함된 연속된 원문을 복사한다. 후보 목록 자체는 운영 법인 근거가 아니며 본문의 브랜드–법인 관계를 확인해야 한다. 근거가 부족하면 빈 값을 반환한다.",
+            "공식 본문의 구간 번호를 선택하여 브랜드–운영 법인 관계를 검증한다. 검색 해설은 사용하지 않는다. "
+            "document는 documents의 0부터 시작하는 번호다. brand_segment와 legal_segment도 해당 문서 segments의 0부터 시작하는 번호다. "
+            "official_brand와 legal_name은 선택 구간에 실제 있는 원문 이름을 그대로 복사한다. 같은 문서에서 운영 법인임을 확인한다. "
+            "상점명·회사 정보·사업자 고지·운영 회사 표기를 우선한다. 소셜 계정명 일부·제품명·대표자명·리셀러 회사는 제외한다. "
+            "brand_spellings는 본문에 실제 있는 동등 표기 후보다. 후보 자체는 운영 법인 근거가 아니다. "
+            "판단할 수 없으면 document/brand_segment/legal_segment를 -1, 이름을 빈 문자열로 반환한다.",
             {
                 "brand": brand,
                 "documents": [
                     {
                         "url": d["url"],
-                        "text": d["text"][:24000],
-                        "brand_spellings": source_brand_spellings(brand, d["text"][:24000]),
+                        "segments": [x["text"] for x in d["segments"]],
+                        "brand_spellings": source_brand_spellings(
+                            brand, " ".join(x["text"] for x in d["segments"])
+                        ),
                     }
-                    for d in documents[:2]
+                    for d in prepared
                 ],
             },
-            COMPANY,
+            schema,
         )
-        if value.get("source_url") not in {d["url"] for d in documents}:
-            raise LLMError("company_proof_mismatch")
-        return value
+        try:
+            indexes = [value[key] for key in ("document", "brand_segment", "legal_segment")]
+            if any(type(i) is not int or i < 0 for i in indexes):
+                raise ValueError
+            document = prepared[indexes[0]]
+            brand_segment = document["segments"][indexes[1]]["text"]
+            legal_segment = document["segments"][indexes[2]]["text"]
+            result = {
+                "source_url": document["url"],
+                "official_brand": value["official_brand"],
+                "legal_name": value["legal_name"],
+                "brand_excerpt": brand_segment,
+                "legal_excerpt": legal_segment,
+            }
+            from automation.automatic_contract import brand_identity_matches
+
+            if (
+                not brand_identity_matches(brand, result)
+                or not result["legal_name"]
+                or canonical(result["legal_name"]) not in canonical(legal_segment)
+            ):
+                raise ValueError
+            return result
+        except (ValueError, IndexError, KeyError, TypeError):
+            raise LLMError("company_proof_mismatch") from None
 
     def logo(self, brand, blob):
         value, _ = self.ask(

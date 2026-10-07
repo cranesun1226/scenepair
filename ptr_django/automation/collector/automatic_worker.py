@@ -4,14 +4,16 @@ import base64
 import json
 import os
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 
-from automation.automatic_contract import MODEL, VERSION, canonical, fingerprint
+from automation.automatic_contract import MODEL, VERSION, canonical, fingerprint, korean_video
 from automation.collector.automatic_company import AutomaticCompanyResearch
 from automation.collector.automatic_llm import LLMError, ResearchLLM
 from automation.collector.research import APIError, details, execute
 from automation.collector.research_http import FetchError
 from automation.collector.research_store import stamp, utcnow
+
+CACHE_VERSION = 2
 
 
 class AutomaticBudgetExceeded(Exception):
@@ -52,6 +54,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         raise LLMError("llm_policy_not_approved")
     cache = AutomaticCache(store)
     options = job["options"]
+    if options.get("target_language", "ko") not in {"ko", "all"}:
+        raise LLMError("invalid_language")
     checkpoint = job.get("checkpoint", {})
     if checkpoint:
         try:
@@ -61,10 +65,14 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     if not checkpoint:
         now = utcnow()
         watermark = cache.get("watermark")
-        days = min(options["days"], 7) if watermark else options["days"]
-        run = store.new_run(now - timedelta(days=days), now, store.directory / "exports")
+        since = now - timedelta(days=options["days"])
+        if watermark and watermark.get("covered_until"):
+            # 완료 시각 대신 실제 검색한 상한부터 재개하고 경계를 하루 겹친다.
+            covered = datetime.fromisoformat(watermark["covered_until"])
+            since = min(now, covered) - timedelta(days=1)
+        run = store.new_run(since, now, store.directory / "exports")
         # 한 날짜 구간을 모두 읽고 다음 구간으로 이동한다. 첫 페이지를 반복하지 않는다.
-        until, since = now, now - timedelta(days=days)
+        until = now
         while until > since:
             beginning = max(since, until - timedelta(days=1))
             store.save_job(
@@ -92,6 +100,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     if run.get("automatic_version", VERSION) != VERSION:
         raise LLMError("policy_changed")
     run["automatic_version"] = VERSION
+    run["algorithm_version"] = CACHE_VERSION
     credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
     budget.stats.update(llm_calls=0, llm_search_calls=0, completed=0, held=0)
     day_key = "budget:" + utcnow().date().isoformat()
@@ -120,10 +129,18 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         outbox = page.get("outbox")
         if not outbox:
             return
+        if page.get("outbox_algorithm") != CACHE_VERSION:
+            # 이전 알고리즘의 결과는 새 서버에 반복 전송하지 않고 같은 원문을 재평가한다.
+            page.pop("outbox", None)
+            page.pop("outbox_algorithm", None)
+            store.save_job(run["id"], page)
+            return
+        budget.check()
         counts = remote.post("automatic-results", {**credentials, **outbox})
         for key in ("completed", "held"):
             budget.stats[key] += counts.get(key, 0)
         page.pop("outbox", None)
+        page.pop("outbox_algorithm", None)
         page["index"] = page.get("index", 0) + 1
         store.save_job(run["id"], page)
 
@@ -182,12 +199,20 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                         result["reason"] = (
                             "unavailable" if not record.get("available") else "paid_marker_removed"
                         )
+                    elif options.get("target_language", "ko") == "ko" and not korean_video(record):
+                        result["reason"] = "outside_language"
                     elif record["views"] < options["min_views"]:
                         result["reason"] = "below_views"
                     else:
                         try:
                             relation_key = "relations:" + fingerprint(
-                                [record.get("title"), record.get("description"), MODEL, VERSION]
+                                [
+                                    record.get("title"),
+                                    record.get("description"),
+                                    MODEL,
+                                    VERSION,
+                                    CACHE_VERSION,
+                                ]
                             )
                             relations = cache.get(relation_key)
                             if relations is None:
@@ -202,11 +227,23 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                 result["relations"].append(item)
                                 try:
                                     if relation["kind"] == "PAID":
-                                        company_key = "company:" + canonical(relation["brand"])
+                                        context = {
+                                            "title": record.get("title", "")[:500],
+                                            "advertising_excerpt": relation["excerpt"],
+                                        }
+                                        company_key = "company:" + fingerprint(
+                                            [
+                                                canonical(relation["brand"]),
+                                                context,
+                                                MODEL,
+                                                CACHE_VERSION,
+                                            ]
+                                        )
                                         cached = cache.get(company_key)
                                         if cached is None:
                                             company, blob = researcher.investigate(
-                                                relation["brand"]
+                                                relation["brand"],
+                                                context=context,
                                             )
                                             cached = {
                                                 "company": company,
@@ -217,12 +254,29 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                                 cached,
                                                 days=30,
                                             )
-                                        item.update(cached)
+                                        if "held_reason" in cached:
+                                            result["reason"] = cached["held_reason"]
+                                        else:
+                                            item.update(cached)
                                 except (LLMError, FetchError) as exc:
                                     result["reason"] = str(exc)
+                                    if relation["kind"] == "PAID":
+                                        cache.set(
+                                            company_key,
+                                            {"held_reason": str(exc)},
+                                            days=1 / 24
+                                            if str(exc)
+                                            in {
+                                                "llm_request_failed",
+                                                "network_error",
+                                                "dns_timeout",
+                                            }
+                                            else 1,
+                                        )
                         except (LLMError, FetchError) as exc:
                             result["reason"] = str(exc)
                     page["outbox"] = {"key": str(uuid.uuid4()), "result": result}
+                    page["outbox_algorithm"] = CACHE_VERSION
                     store.save_job(run["id"], page)
                     transmit(page)
                     heartbeat(budget.stats, {"run_id": run["id"]})
@@ -240,8 +294,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     break
         run["complete"] = True
         store.save_run(run)
-        cache.set("watermark", {"completed_at": stamp()})
+        cache.set("watermark", {"covered_until": run["until"]}, days=3650)
         return "COMPLETE", ""
     except AutomaticBudgetExceeded:
         store.save_run(run)
         return "PARTIAL", "budget_exhausted"
+    finally:
+        llm.client.close()
+        researcher.http.client.close()

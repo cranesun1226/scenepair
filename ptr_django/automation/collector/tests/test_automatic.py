@@ -10,7 +10,7 @@ from PIL import Image
 from automation.automatic_contract import validate_relations
 from automation.collector.automatic_company import AutomaticCompanyResearch
 from automation.collector.automatic_llm import LLMError, ResearchLLM
-from automation.collector.automatic_worker import AutomaticCache, run_automatic
+from automation.collector.automatic_worker import CACHE_VERSION, AutomaticCache, run_automatic
 from automation.collector.research_store import Store, stamp, utcnow
 
 
@@ -260,6 +260,7 @@ def test_unknown_delivery_outcome_replays_same_receipt(tmp_path, monkeypatch):
                 "records": [],
                 "index": 0,
                 "outbox": outbox,
+                "outbox_algorithm": CACHE_VERSION,
             },
         )
         job = {
@@ -483,3 +484,382 @@ def test_source_spellings_are_actual_complete_names_and_not_social_handles():
 
     text = "VTcosmetics 운영 법인. VT COSMETICS_kr 계정. BT Cosmetics는 다른 회사. 상점명 브이티코스메틱 대표"
     assert set(source_brand_spellings("VT코스메틱", text)) == {"VTcosmetics", "브이티코스메틱"}
+
+
+@pytest.mark.parametrize(
+    "language,title,description,allowed",
+    [
+        ("ko-KR", "English title", "", True),
+        ("en", "한글 자막", "", False),
+        ("", "한국어 제목", "", True),
+        ("", "English", "설명" * 20, True),
+        ("", "English", "안녕", False),
+    ],
+)
+def test_korean_video_filter_respects_declared_audio(language, title, description, allowed):
+    from automation.automatic_contract import korean_video
+
+    assert (
+        korean_video(
+            {"default_audio_language": language, "title": title, "description": description}
+        )
+        is allowed
+    )
+
+
+@pytest.mark.parametrize(
+    "selection,valid",
+    [
+        ({"document": 0, "brand_segment": 0, "legal_segment": 0}, True),
+        ({"document": -1, "brand_segment": 0, "legal_segment": 0}, False),
+        ({"document": 0, "brand_segment": 99, "legal_segment": 0}, False),
+        ({"document": False, "brand_segment": 0, "legal_segment": 0}, False),
+    ],
+)
+def test_company_proof_uses_exact_source_segments(selection, valid):
+    llm = ResearchLLM("synthetic", lambda search: None)
+    llm.ask = Mock(
+        return_value=({**selection, "official_brand": "브랜드A", "legal_name": "법인A"}, set())
+    )
+    original = "브랜드A 운영 법인A & 원문 기호"
+    documents = [{"url": "https://brand.example/about", "text": original}]
+    if valid:
+        value = llm.verify_company("브랜드A", documents)
+        assert value["brand_excerpt"] == original
+        assert value["legal_excerpt"] == original
+        assert value["source_url"] == documents[0]["url"]
+    else:
+        with pytest.raises(LLMError, match="company_proof_mismatch"):
+            llm.verify_company("브랜드A", documents)
+    llm.client.close()
+
+
+def test_company_proof_can_select_footer_without_rewriting_excerpt():
+    llm = ResearchLLM("synthetic", lambda search: None)
+    text = "메뉴 내용 " * 4000 + "브랜드A 운영 법인A"
+
+    def answer(instructions, data, schema):
+        segments = data["documents"][0]["segments"]
+        index = next(i for i, t in enumerate(segments) if "브랜드A 운영 법인A" in t)
+        return {
+            "document": 0,
+            "brand_segment": index,
+            "legal_segment": index,
+            "official_brand": "브랜드A",
+            "legal_name": "법인A",
+        }, set()
+
+    llm.ask = answer
+    value = llm.verify_company("브랜드A", [{"url": "https://brand.example/about", "text": text}])
+    assert value["brand_excerpt"] in text
+    assert "브랜드A 운영 법인A" in value["brand_excerpt"]
+    llm.client.close()
+
+
+def test_company_feedback_retry_is_bounded_and_uses_failure_reason():
+    llm = Mock()
+    llm.discover.side_effect = [
+        LLMError("uncited_company"),
+        LLMError("uncited_company"),
+        LLMError("uncited_company"),
+    ]
+    http = Mock()
+    with pytest.raises(LLMError, match="uncited_company"):
+        AutomaticCompanyResearch(llm, http=http).investigate("브랜드A")
+    assert llm.discover.call_count == 3
+    assert llm.discover.call_args.kwargs["feedback"]["reason"] == "uncited_company"
+    http.html.assert_not_called()
+
+
+def test_unrelated_source_is_rejected_before_fetch():
+    llm, http = Mock(), Mock()
+    llm.discover.return_value = {
+        "website": "https://brand.example/",
+        "source_url": "https://unrelated.example/about",
+    }
+    with pytest.raises(LLMError, match="company_domain_mismatch"):
+        AutomaticCompanyResearch(llm, http=http).investigate("브랜드A")
+    http.html.assert_not_called()
+
+
+def test_joint_official_redirect_keeps_original_discovery_and_verifies_final_host():
+    llm, http = Mock(), Mock()
+    llm.discover.return_value = {
+        "website": "https://old.example/",
+        "source_url": "https://old.example/about",
+        "brand_excerpt": "브랜드A 운영 법인A",
+        "legal_name": "법인A",
+        "legal_excerpt": "법인A",
+    }
+    http.html.side_effect = [
+        ("https://new.example/about", "<p>브랜드A 운영 법인A</p>"),
+        ("https://new.example/", "<p>브랜드A 운영 법인A</p>"),
+    ]
+    research = AutomaticCompanyResearch(llm, http=http, browser=False)
+    # No logo is present: reaching this stage proves the paired redirect was accepted.
+    with pytest.raises(LLMError, match="logo_unavailable"):
+        research.investigate("브랜드A")
+    proposal = llm.discover.return_value
+    assert proposal["website"] == "https://new.example/"
+    assert proposal["source_url"] == "https://new.example/about"
+    assert proposal["discovered_source_url"] == "https://old.example/about"
+
+
+def test_automatic_language_filter_does_not_call_llm(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    llm = Mock()
+    monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
+    remote, budget = Mock(), Mock()
+    budget.stats = {}
+    remote.post.return_value = {"held": 1}
+    with Store(tmp_path) as store:
+        run = store.new_run(utcnow() - timedelta(days=1), utcnow(), tmp_path / "exports")
+        store.save_job(
+            run["id"],
+            {
+                "key": "refresh:language",
+                "done": False,
+                "records": [{**record(), "default_audio_language": "en"}],
+                "next_token": None,
+                "index": 0,
+            },
+        )
+        job = {
+            "id": "job",
+            "lease_token": "lease",
+            "options": {"version": 1, "days": 1, "min_views": 1},
+            "checkpoint": {"run_id": run["id"]},
+        }
+        assert (
+            run_automatic(remote, job, store, Mock(), budget, lambda *args: None)[0] == "COMPLETE"
+        )
+    llm.relations.assert_not_called()
+    assert remote.post.call_args.args[1]["result"]["reason"] == "outside_language"
+
+
+def test_repeated_failed_brand_is_investigated_only_once_per_day(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    llm = Mock()
+    llm.relations.return_value = [relation()]
+    research = Mock()
+    research.investigate.side_effect = LLMError("company_unidentified")
+    monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
+    monkeypatch.setattr(
+        "automation.collector.automatic_worker.AutomaticCompanyResearch",
+        lambda *args, **kwargs: research,
+    )
+    remote, budget = Mock(), Mock()
+    budget.stats = {}
+    remote.post.return_value = {"held": 1}
+    with Store(tmp_path) as store:
+        run = store.new_run(utcnow() - timedelta(days=1), utcnow(), tmp_path / "exports")
+        store.save_job(
+            run["id"],
+            {
+                "key": "refresh:cache",
+                "done": False,
+                "records": [record(), {**record(), "video_id": "LMNOPQRSTUV"}],
+                "next_token": None,
+                "index": 0,
+            },
+        )
+        job = {
+            "id": "job",
+            "lease_token": "lease",
+            "options": {"version": 1, "days": 1, "min_views": 1},
+            "checkpoint": {"run_id": run["id"]},
+        }
+        assert (
+            run_automatic(remote, job, store, Mock(), budget, lambda *args: None)[0] == "COMPLETE"
+        )
+    research.investigate.assert_called_once_with(
+        "브랜드A",
+        context={"title": record()["title"], "advertising_excerpt": relation()["excerpt"]},
+    )
+    assert remote.post.call_count == 2
+
+
+def test_ungrounded_relation_can_be_repaired_once_by_source_segment():
+    llm = ResearchLLM("synthetic", lambda search: None)
+    llm.ask = Mock(
+        side_effect=[
+            ({"relations": [{**relation(), "excerpt": "모델이 바꾼 문장"}]}, set()),
+            (
+                {
+                    "relations": [
+                        {
+                            "brand": "브랜드A",
+                            "product": "제품",
+                            "kind": "PAID",
+                            "source_field": "description",
+                            "segment": 0,
+                        }
+                    ]
+                },
+                set(),
+            ),
+        ]
+    )
+    result = llm.relations(record())
+    assert result[0]["excerpt"] == record()["description"]
+    assert llm.ask.call_count == 2
+    llm.client.close()
+
+
+def test_repair_does_not_promote_product_gift_to_paid():
+    video = {**record(), "description": "브랜드A의 제품을 무상 제공받았습니다."}
+    llm = ResearchLLM("synthetic", lambda search: None)
+    llm.ask = Mock(
+        return_value=(
+            {
+                "relations": [
+                    {
+                        "brand": "브랜드A",
+                        "product": "제품",
+                        "kind": "PAID",
+                        "source_field": "description",
+                        "segment": 0,
+                    }
+                ]
+            },
+            set(),
+        )
+    )
+    with pytest.raises(LLMError, match="ungrounded_relations"):
+        llm.repair_relations(video)
+    llm.client.close()
+
+
+@pytest.mark.parametrize("brand", ["B브랜드", "C브랜드"])
+def test_paid_disclosure_cannot_confirm_adjacent_unpaid_brand(brand):
+    text = "A브랜드의 유료광고를 포함합니다.\nB브랜드는 개인적으로 구매했습니다.\nC브랜드 제품을 무상 제공받았습니다."
+    with pytest.raises(ValueError, match="missing_paid_proof"):
+        validate_relations(
+            {**record(), "description": text}, [{**relation(), "brand": brand, "excerpt": text}]
+        )
+
+
+def test_paid_brand_with_spaces_and_brackets_is_directly_linked():
+    text = "이 영상은 [프로젝트 프로덕트]의 부분 유료 광고가 포함되어 있습니다."
+    assert validate_relations(
+        {**record(), "description": text},
+        [{**relation(), "brand": "프로젝트 프로덕트", "excerpt": text}],
+    )
+
+
+def test_same_name_in_different_context_has_separate_company_cache(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    llm, research, remote, budget = Mock(), Mock(), Mock(), Mock()
+    llm.relations.return_value = [relation()]
+    research.investigate.side_effect = LLMError("company_unidentified")
+    remote.post.return_value = {"held": 1}
+    budget.stats = {}
+    monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
+    monkeypatch.setattr(
+        "automation.collector.automatic_worker.AutomaticCompanyResearch",
+        lambda *args, **kwargs: research,
+    )
+    with Store(tmp_path) as store:
+        run = store.new_run(utcnow() - timedelta(days=1), utcnow(), tmp_path / "exports")
+        store.save_job(
+            run["id"],
+            {
+                "key": "refresh:contexts",
+                "done": False,
+                "records": [
+                    record(),
+                    {**record(), "title": "동명 화장품 후기", "video_id": "LMNOPQRSTUV"},
+                ],
+                "next_token": None,
+                "index": 0,
+            },
+        )
+        job = {
+            "id": "job",
+            "lease_token": "lease",
+            "options": {"days": 1, "min_views": 1},
+            "checkpoint": {"run_id": run["id"]},
+        }
+        assert (
+            run_automatic(remote, job, store, Mock(), budget, lambda *args: None)[0] == "COMPLETE"
+        )
+    assert research.investigate.call_count == 2
+
+
+def test_watermark_tracks_covered_boundary_not_delayed_completion(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    remote, client, budget = Mock(), Mock(), Mock()
+    remote.post.return_value = {}
+    budget.stats = {}
+    client.search.return_value.list.return_value.execute.return_value = {"items": []}
+    monkeypatch.setattr(ResearchLLM, "relations", lambda *args: [])
+    boundary = utcnow() - timedelta(days=12)
+    with Store(tmp_path) as store:
+        cache = AutomaticCache(store)
+        cache.set("watermark", {"covered_until": boundary.isoformat()})
+        job = {"id": "job", "lease_token": "lease", "options": {"days": 7, "min_views": 1}}
+        assert (
+            run_automatic(remote, job, store, client, budget, lambda *args: None)[0] == "COMPLETE"
+        )
+        ranges = [call.kwargs for call in client.search.return_value.list.call_args_list]
+        assert (
+            min(row["publishedAfter"] for row in ranges)
+            == (boundary - timedelta(days=1)).isoformat()
+        )
+        assert cache.get("watermark")["covered_until"] > boundary.isoformat()
+
+
+def test_lease_heartbeat_runs_during_blocked_external_call_and_propagates_stop():
+    import threading
+
+    from automation.collector.server_worker import LeaseHeartbeat, Stopped
+
+    renewed = threading.Event()
+
+    def renew(stats, checkpoint=None):
+        renewed.set()
+        raise Stopped()
+
+    with LeaseHeartbeat(renew, {}, interval=0.01) as pulse:
+        assert renewed.wait(1)
+        with pytest.raises(Stopped):
+            pulse({})
+
+
+def test_previous_algorithm_outbox_is_recomputed_from_original_record(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    llm, remote, budget = Mock(), Mock(), Mock()
+    llm.relations.return_value = []
+    remote.post.return_value = {"held": 1}
+    budget.stats = {}
+    monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
+    with Store(tmp_path) as store:
+        run = store.new_run(utcnow() - timedelta(days=1), utcnow(), tmp_path / "exports")
+        store.save_job(
+            run["id"],
+            {
+                "key": "refresh:old",
+                "done": False,
+                "records": [record()],
+                "index": 0,
+                "next_token": None,
+                "outbox": {
+                    "key": "old-key",
+                    "result": {"relations": [{"relation": {**relation(), "brand": "wrong-brand"}}]},
+                },
+            },
+        )
+        job = {
+            "id": "job",
+            "lease_token": "lease",
+            "options": {"days": 1, "min_views": 1},
+            "checkpoint": {"run_id": run["id"]},
+        }
+        assert (
+            run_automatic(remote, job, store, Mock(), budget, lambda *args: None)[0] == "COMPLETE"
+        )
+    llm.relations.assert_called_once()
+    assert llm.relations.call_args.args[0]["video_id"] == "ABCDEFGHIJK"
+    payload = remote.post.call_args.args[1]
+    assert payload["key"] != "old-key"
+    assert payload["result"]["relations"] == []
