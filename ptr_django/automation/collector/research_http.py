@@ -203,6 +203,10 @@ class PublicHTTP:
         return final, response.text
 
     def rendered(self, url):
+        final, html, _ = self.rendered_assets(url)
+        return final, html
+
+    def rendered_assets(self, url):
         """브라우저의 모든 요청도 DNS 고정 HTTP로 중계한다. POST/WS는 차단한다."""
         from playwright.sync_api import sync_playwright
 
@@ -250,10 +254,32 @@ class PublicHTTP:
                 page.goto(url, wait_until="networkidle", timeout=self.remaining() * 1000)
                 text = page.content()
                 final = page.url
+                assets = []
+                # URL만 있는 SVG, inline SVG, CSS/텍스트 로고도 실제 렌더링한 요소를 확보한다.
+                for element in page.locator(
+                    'header img, header svg, [class*="logo"], [id*="logo"], img[alt*="logo"], img[alt*="로고"]'
+                ).all()[:12]:
+                    self.remaining()
+                    if not element.is_visible():
+                        continue
+                    box = element.bounding_box()
+                    if (
+                        not box
+                        or box["width"] < 8
+                        or box["height"] < 8
+                        or box["width"] > 1200
+                        or box["height"] > 400
+                    ):
+                        continue
+                    blob = element.screenshot(type="png", timeout=self.remaining() * 1000)
+                    if len(blob) <= 2 * 1024 * 1024:
+                        assets.append(blob)
+                    if len(assets) >= 5:
+                        break
                 browser.close()
                 if len(text.encode()) > 2 * 1024 * 1024:
                     raise FetchError("response_too_large")
-                return final, text
+                return final, text, assets
         except FetchError:
             raise
         except Exception:

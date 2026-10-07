@@ -28,7 +28,20 @@ from .views import offer_data
 
 
 def visible_advertisers(*, summary=False):
-    evidence = CompanyAdvertisingEvidence.objects.select_related("research_context", "candidate")
+    evidence = (
+        CompanyAdvertisingEvidence.objects.select_related(
+            "research_context", "candidate", "automatic_context__brand"
+        )
+        .filter(
+            Q(automatic_context__isnull=True)
+            | Q(
+                automatic_context__active=True,
+                automatic_context__expires_at__gt=timezone.now(),
+                automatic_context__brand__expires_at__gt=timezone.now(),
+            )
+        )
+        .order_by(F("published_on").desc(nulls_last=True), "-checked_on", "-pk")
+    )
     if not summary:
         evidence = evidence.select_related("entry__official_source_candidate__approved_review")
     if summary:
@@ -61,6 +74,12 @@ def visible_advertisers(*, summary=False):
                 "research_context__evidence_id",
                 "research_context__timestamp_seconds",
                 "research_context__api_metadata_expires_at",
+                "automatic_context__evidence_id",
+                "automatic_context__brand_id",
+                "automatic_context__product",
+                "automatic_context__expires_at",
+                "automatic_context__brand__id",
+                "automatic_context__brand__brand",
             )[:1]
         )
     return (
@@ -133,6 +152,7 @@ def logo_url(entry, side="creator"):
 
 def evidence_data(evidence):
     context = getattr(evidence, "research_context", None)
+    automatic = getattr(evidence, "automatic_context", None)
     candidate = evidence.candidate
     expired = bool(
         context
@@ -172,6 +192,15 @@ def evidence_data(evidence):
         "channel_name": "" if expired else evidence.channel_name,
         "published_on": None if expired else evidence.published_on,
         "checked_on": evidence.checked_on,
+        **(
+            {
+                "brand": automatic.brand.brand if not expired else "",
+                "product": automatic.product if not expired else "",
+                "verification": "AUTOMATIC",
+            }
+            if automatic
+            else {}
+        ),
     }
 
 

@@ -1,0 +1,220 @@
+import base64
+import io
+import json
+import uuid
+from datetime import timedelta
+
+from django.core.exceptions import ValidationError
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from PIL import Image
+
+from matching.advertisers import advertiser_data, visible_advertisers
+from matching.models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, CompanyDirectoryLogo
+
+from .automatic_services import ingest, schedule_if_due
+from .collection import report_capabilities
+from .models import (
+    AutomaticBrand,
+    AutomaticDecision,
+    AutomaticEvidence,
+    AutomaticObservation,
+    AutomaticSchedule,
+    CollectionJob,
+)
+from .tests import ResearchTests
+
+
+@override_settings(
+    ADVERTISER_AUTOMATIC_ENABLED=True,
+    ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=True,
+    ADVERTISER_RESEARCH_ENABLED=True,
+)
+class AutomaticTests(TestCase):
+    def setUp(self):
+        ResearchTests.setUp(self)
+        self.job = CollectionJob.objects.create(
+            requested_by=self.operator, kind="automatic", options={"version": 1, "min_views": 10000}
+        )
+
+    def payload(self, video_id="ABCDEFGHIJK", permission=True):
+        now = timezone.now().isoformat()
+        buffer = io.BytesIO()
+        Image.new("RGBA", (30, 20), "blue").save(buffer, "WEBP")
+        proof = "브랜드A 운영 법인A"
+        result = {
+            "version": 1,
+            "model": "gpt-6-luna",
+            "record": {
+                "video_id": video_id,
+                "url": "https://www.youtube.com/watch?v=" + video_id,
+                "available": True,
+                "paid_promotion": True,
+                "views": 20000,
+                "fetched_at": now,
+                "title": "새로운 하루",
+                "description": "브랜드A의 유료광고를 포함합니다.",
+                "channel_name": "채널A",
+                "published_on": "2026-09-01",
+            },
+            "relations": [
+                {
+                    "relation": {
+                        "brand": "브랜드A",
+                        "product": "제품A",
+                        "kind": "PAID",
+                        "source_field": "description",
+                        "excerpt": "브랜드A의 유료광고를 포함합니다.",
+                    },
+                    "company": {
+                        "legal_name": "법인A",
+                        "website": "https://brand.example",
+                        "source_url": "https://brand.example/about",
+                        "brand_excerpt": proof,
+                        "legal_excerpt": "법인A",
+                        "proof_text": proof,
+                        "checked_at": now,
+                        "logo": {
+                            "url": "https://brand.example/logo.png",
+                            "source_url": "https://brand.example",
+                            "rights": {
+                                "url": "https://brand.example/terms",
+                                "excerpt": "기업 목록에 로고를 사용할 수 있습니다.",
+                                "verified_text": "기업 목록에 로고를 사용할 수 있습니다.",
+                                "scope": "FACTUAL_DIRECTORY_IDENTIFICATION",
+                                "checked_at": now,
+                            }
+                            if permission
+                            else {},
+                        },
+                    },
+                    "logo_base64": base64.b64encode(buffer.getvalue()).decode(),
+                }
+            ],
+            "reason": "",
+        }
+        return {"key": str(uuid.uuid4()), "result": result}
+
+    def test_two_videos_accumulate_under_one_company_and_logo(self):
+        self.assertEqual(ingest(self.job, self.payload())["completed"], 1)
+        self.assertEqual(ingest(self.job, self.payload("LMNOPQRSTUV"))["completed"], 1)
+        company = CompanyDirectoryEntry.objects.get(name="법인A")
+        self.assertEqual(company.status, "PUBLISHED")
+        self.assertEqual(company.evidence.count(), 2)
+        self.assertEqual(CompanyDirectoryLogo.objects.filter(entry=company).count(), 1)
+        detail = advertiser_data(visible_advertisers().get(pk=company.pk))
+        self.assertEqual(len(detail["evidence"]), 2)
+        self.assertEqual(detail["evidence"][0]["brand"], "브랜드A")
+        self.assertEqual(detail["evidence"][0]["product"], "제품A")
+
+    @override_settings(ADVERTISER_RESEARCH_TOKEN="synthetic-auto-token-0123456789abcdef")
+    def test_internal_lease_and_result_endpoint(self):
+        token = "Bearer synthetic-auto-token-0123456789abcdef"
+        response = self.client.post(
+            "/internal/advertiser-research/v1/claim/",
+            json.dumps({"policy_version": 2, "extraction_approved": True, "automatic_ready": True}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=token,
+        )
+        self.assertEqual(response.status_code, 200)
+        owned = response.json()
+        body = {**self.payload(), "job_id": owned["id"], "lease_token": owned["lease_token"]}
+        for _ in range(2):
+            response = self.client.post(
+                "/internal/advertiser-research/v1/automatic-results/",
+                json.dumps(body),
+                content_type="application/json",
+                HTTP_AUTHORIZATION=token,
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["completed"], 1)
+        self.assertEqual(AutomaticDecision.objects.count(), 1)
+
+    def test_replay_does_not_duplicate_and_changed_receipt_rejected(self):
+        body = self.payload()
+        ingest(self.job, body)
+        ingest(self.job, body)
+        self.assertEqual(AutomaticEvidence.objects.count(), 1)
+        self.assertEqual(AutomaticDecision.objects.count(), 1)
+        body["result"]["reason"] = "changed"
+        with self.assertRaises(ValidationError):
+            ingest(self.job, body)
+
+    def test_actual_logo_without_permission_kept_private(self):
+        ingest(self.job, self.payload(permission=False))
+        self.assertEqual(CompanyDirectoryEntry.objects.get(name="법인A").status, "DRAFT")
+        self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
+    def test_fabricated_proof_rejected_atomically(self):
+        body = self.payload()
+        body["result"]["relations"][0]["company"]["legal_excerpt"] = "다른 법인"
+        with self.assertRaises(ValidationError):
+            ingest(self.job, body)
+        self.assertFalse(AutomaticObservation.objects.exists())
+        self.assertFalse(CompanyAdvertisingEvidence.objects.exists())
+
+    def test_removed_paid_marker_deactivates_existing_evidence(self):
+        body = self.payload()
+        ingest(self.job, body)
+        body = self.payload()
+        body["result"]["record"]["paid_promotion"] = False
+        body["result"]["relations"] = []
+        ingest(self.job, body)
+        self.assertFalse(AutomaticEvidence.objects.get().active)
+        company = visible_advertisers().get(name="법인A")
+        self.assertEqual(advertiser_data(company)["evidence"], [])
+
+    def test_expired_machine_evidence_not_displayed(self):
+        ingest(self.job, self.payload())
+        AutomaticEvidence.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(advertiser_data(visible_advertisers().get(name="법인A"))["evidence"], [])
+
+    def test_disabled_gate_blocks_machine_write(self):
+        with override_settings(ADVERTISER_AUTOMATIC_ENABLED=False):
+            with self.assertRaises(ValidationError):
+                ingest(self.job, self.payload())
+
+    def test_expiry_clears_raw_copies_and_preserves_audit(self):
+        ingest(self.job, self.payload())
+        past = timezone.now() - timedelta(seconds=1)
+        AutomaticEvidence.objects.update(expires_at=past)
+        AutomaticObservation.objects.update(expires_at=past)
+        AutomaticBrand.objects.update(expires_at=past)
+        call_command("expire_advertiser_research", stdout=io.StringIO())
+        self.assertEqual(AutomaticObservation.objects.get().payload, {})
+        self.assertEqual(AutomaticEvidence.objects.get().excerpt, "")
+        self.assertEqual(bytes(AutomaticBrand.objects.get().logo), b"")
+        self.assertEqual(AutomaticDecision.objects.count(), 1)
+
+    def test_human_exclusion_and_edited_title_are_preserved(self):
+        from matching.models import AdvertisingCandidate
+
+        candidate = AdvertisingCandidate.objects.create(
+            video_id="ABCDEFGHIJK",
+            url="https://www.youtube.com/watch?v=ABCDEFGHIJK",
+            title="사람이 편집한 제목",
+            status="IGNORED",
+        )
+        self.assertEqual(ingest(self.job, self.payload())["held"], 1)
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.title, "사람이 편집한 제목")
+        self.assertEqual(candidate.status, "IGNORED")
+        self.assertFalse(AutomaticEvidence.objects.exists())
+        self.assertEqual(AutomaticObservation.objects.get().reason, "operator_ignored")
+
+    def test_schedule_once_per_day_and_resume_partial(self):
+        self.job.active_key = None
+        self.job.status = "PARTIAL"
+        self.job.checkpoint = {"run_id": str(uuid.uuid4())}
+        self.job.save()
+        report_capabilities(
+            {"policy_version": 2, "extraction_approved": True, "automatic_ready": True}
+        )
+        with override_settings(ADVERTISER_AUTOMATIC_ACTOR_ID=self.operator.pk):
+            schedule_if_due()
+            schedule_if_due()
+        jobs = CollectionJob.objects.filter(kind="automatic")
+        self.assertEqual(jobs.count(), 2)
+        self.assertEqual(jobs.get(active_key=1).checkpoint, self.job.checkpoint)
+        self.assertGreater(AutomaticSchedule.objects.get().next_run_at, timezone.now())

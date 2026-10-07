@@ -80,6 +80,7 @@ def report_capabilities(body):
         defaults={
             "policy_version": version,
             "extraction_approved": approved,
+            "automatic_ready": body.get("automatic_ready") is True,
             "seen_at": timezone.now(),
         },
     )
@@ -196,6 +197,21 @@ def claim():
         return None
     if job.kind == "research" and not collector_readiness()[0]:
         return None
+    if job.kind == "automatic":
+        from .automatic_contract import VERSION
+        from .automatic_services import enabled
+
+        if (
+            not enabled()
+            or not CollectorState.objects.filter(
+                pk=1, automatic_ready=True, seen_at__gt=now - timedelta(seconds=240)
+            ).exists()
+        ):
+            return None
+        if job.options.get("version") != VERSION:
+            job.status, job.reason, job.active_key = "FAILED", "policy_changed", None
+            job.save()
+            return None
     try:
         require_manager(job.requested_by)
     except PermissionDenied:
@@ -258,6 +274,11 @@ def owned_job(body):
     ):
         raise ValidationError("작업 점유가 만료되었습니다.")
     require_manager(job.requested_by)
+    if job.kind == "automatic":
+        from .automatic_services import enabled
+
+        if not enabled():
+            raise ValidationError("자동 수집이 중지되었습니다.")
     return job
 
 
@@ -272,6 +293,10 @@ def clean_stats(value):
         "finished_jobs",
         "channels",
         "ppl_videos",
+        "llm_calls",
+        "llm_search_calls",
+        "completed",
+        "held",
         *("rejected_" + reason for reason in FILTER_REASONS),
     }
     if not isinstance(value, dict) or any(
@@ -316,10 +341,24 @@ def internal_view(request, operation):
             )
         if operation == "claim":
             report_capabilities(body)
+            import io
+
+            from django.core.cache import cache
+            from django.core.management import call_command
+
+            if cache.add("automatic-ppl:expiry", True, timeout=3600):
+                call_command("expire_advertiser_research", stdout=io.StringIO())
+            from .automatic_services import schedule_if_due
+
+            schedule_if_due()
             value = claim()
             return JsonResponse(value or {}, status=200 if value else 204)
         with advertiser_write():
             job = owned_job(body)
+            if operation == "automatic-results":
+                from .automatic_services import ingest
+
+                return JsonResponse(ingest(job, body))
             if operation == "heartbeat":
                 report_capabilities(body)
                 checkpoint = body.get("checkpoint", job.checkpoint)
@@ -386,5 +425,6 @@ def internal_view(request, operation):
         TypeError,
         KeyError,
         CollectionJob.DoesNotExist,
+        IntegrityError,
     ):
         return JsonResponse({"error": "invalid_or_expired"}, status=409)

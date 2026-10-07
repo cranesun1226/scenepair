@@ -93,13 +93,14 @@ def video_record(item, discovery):
         "fetched_at": stamp(),
         "discovery": discovery,
         "available": True,
+        "views": int((item.get("statistics") or {}).get("viewCount", 0)),
     }
 
 
 def details(client, ids, discovery):
     response = execute(
         client.videos().list(
-            part="snippet,contentDetails,paidProductPlacementDetails", id=",".join(ids)
+            part="snippet,contentDetails,paidProductPlacementDetails,statistics", id=",".join(ids)
         )
     )
     records = [

@@ -20,7 +20,13 @@ from matching.models import CompanyDirectoryEntry
 
 from . import official_admin  # noqa: F401
 from .bundles import import_bundle, read_bundle
-from .models import BrandSuggestion, CollectionJob
+from .models import (
+    AutomaticBrand,
+    AutomaticDecision,
+    AutomaticObservation,
+    BrandSuggestion,
+    CollectionJob,
+)
 from .services import review_brand
 
 
@@ -526,3 +532,25 @@ class CollectionJobAdmin(ReadOnlyAdmin):
     list_display = ["id", "kind", "status", "requested_by", "created_at", "updated_at"]
     list_filter = ["status", "kind"]
     exclude = ["lease_token"]
+
+
+@admin.register(AutomaticDecision)
+class AutomaticDecisionAdmin(ReadOnlyAdmin):
+    list_display = ["candidate", "state", "reason", "model", "policy_version", "checked_at"]
+    list_filter = ["state", "reason", "policy_version"]
+    list_select_related = ["candidate"]
+
+
+@admin.register(AutomaticObservation)
+class AutomaticObservationAdmin(ReadOnlyAdmin):
+    list_display = ["candidate", "state", "reason", "checked_at", "expires_at"]
+    list_filter = ["state", "reason"]
+    list_select_related = ["candidate"]
+
+
+@admin.register(AutomaticBrand)
+class AutomaticBrandAdmin(ReadOnlyAdmin):
+    list_display = ["brand", "company", "website", "verified_at", "expires_at"]
+    search_fields = ["brand", "company__name"]
+    list_select_related = ["company"]
+    exclude = ["logo"]

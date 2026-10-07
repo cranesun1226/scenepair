@@ -129,6 +129,10 @@ class Store:
 
     def purge(self):
         cutoff = (utcnow() - timedelta(days=30)).isoformat()
+        if self.connection.execute(
+            "SELECT name FROM sqlite_master WHERE name='automatic_cache'"
+        ).fetchone():
+            self.connection.execute("DELETE FROM automatic_cache WHERE expires<=?", (stamp(),))
         self.connection.execute("DELETE FROM videos WHERE fetched_at<=?", (cutoff,))
         self.connection.execute("DELETE FROM proposals WHERE expires_at<=?", (stamp(),))
         stale_runs = [

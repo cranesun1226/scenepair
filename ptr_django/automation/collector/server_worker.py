@@ -301,11 +301,49 @@ def capabilities():
     return {
         "policy_version": POLICY_VERSION,
         "extraction_approved": os.getenv("YOUTUBE_EXTRACTION_APPROVED", "false").lower() == "true",
+        "automatic_ready": bool(os.getenv("RESEARCH_OPENAI_API_KEY", ""))
+        and os.getenv("RESEARCH_LLM_APPROVED", "false").lower() == "true",
     }
 
 
 def process(remote, job, directory, settings, client_factory=build_client):
     advertiser_policy.require_server_approval(remote)
+    if job["kind"] == "automatic":
+        from automation.collector.automatic_worker import run_automatic
+
+        credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
+        checkpoint = job.get("checkpoint", {})
+
+        def heartbeat(stats, value=None):
+            if value:
+                checkpoint.update(value)
+            response = remote.post(
+                "heartbeat",
+                {**credentials, **capabilities(), "checkpoint": checkpoint, "stats": stats},
+            )
+            Path("/tmp/collector-progress").write_text(str(time.time()))
+            if response.get("stop"):
+                raise Stopped()
+
+        budget = Budget(heartbeat)
+        with Store(Path(directory) / "automatic") as store, store.locked():
+            try:
+                status, reason = run_automatic(
+                    remote,
+                    job,
+                    store,
+                    LimitedClient(client_factory(settings.youtube_api_key), budget),
+                    budget,
+                    heartbeat,
+                )
+            except Stopped:
+                status, reason = "STOPPED", "operator_stopped"
+            except APIError as exc:
+                status, reason = _api_failure_outcome(exc)
+            remote.post(
+                "finish", {**credentials, "status": status, "reason": reason, "stats": budget.stats}
+            )
+        return
     if job["kind"] == "research" and (
         job["options"].get("policy_version") != POLICY_VERSION
         or not capabilities()["extraction_approved"]

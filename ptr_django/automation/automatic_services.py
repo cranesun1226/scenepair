@@ -1,0 +1,355 @@
+"""기계 판정의 서버 검증·기업 누적·공개. 사람 검수 필드를 기계로 채우지 않는다."""
+
+import base64
+import re
+import uuid
+from datetime import timedelta
+from urllib.parse import urlsplit
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from compliance.advertiser_policy import (
+    advertiser_derivation_allowed,
+    advertiser_write,
+    require_advertiser_derivation,
+)
+from matching.directory_services import transition_entries
+from matching.directory_validation import company_dedup_key
+from matching.logo_integrity import validate_stored_logo
+from matching.models import (
+    AdvertisingCandidate,
+    CompanyAdvertisingEvidence,
+    CompanyDirectoryEntry,
+    CompanyDirectoryLogo,
+    OperationLog,
+)
+
+from .automatic_contract import (
+    MODEL,
+    VERSION,
+    canonical,
+    fingerprint,
+    identity,
+    valid_video,
+    validate_relations,
+)
+from .bundles import parsed_time, research_url
+from .collection import require_manager
+from .models import (
+    AutomaticBrand,
+    AutomaticDecision,
+    AutomaticEvidence,
+    AutomaticObservation,
+    AutomaticSchedule,
+    CollectionBatch,
+    CollectionJob,
+    CollectorState,
+    VideoSnapshot,
+)
+
+
+def enabled():
+    return settings.ADVERTISER_AUTOMATIC_ENABLED and advertiser_derivation_allowed()
+
+
+@transaction.atomic
+def schedule_if_due():
+    if not enabled():
+        return
+    state = CollectorState.objects.filter(
+        pk=1, automatic_ready=True, seen_at__gt=timezone.now() - timedelta(seconds=240)
+    ).first()
+    if not state:
+        return
+    schedule, _ = AutomaticSchedule.objects.get_or_create(pk=1)
+    schedule = AutomaticSchedule.objects.select_for_update().get(pk=schedule.pk)
+    now = timezone.now()
+    if schedule.next_run_at > now or CollectionJob.objects.filter(active_key=1).exists():
+        return
+    actor = get_user_model().objects.filter(pk=settings.ADVERTISER_AUTOMATIC_ACTOR_ID).first()
+    if actor is None:
+        return
+    require_manager(actor)
+    # 하루에 한 예산만 사용한다. 부분 수집은 다음 예약 때 같은 체크포인트로 재개한다.
+    prior = CollectionJob.objects.filter(kind="automatic").order_by("-created_at").first()
+    checkpoint = prior.checkpoint if prior and prior.status in {"PARTIAL", "FAILED"} else {}
+    options = {
+        "version": VERSION,
+        "days": settings.ADVERTISER_AUTOMATIC_LOOKBACK_DAYS,
+        "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
+    }
+    CollectionJob.objects.create(
+        requested_by=actor, kind="automatic", options=options, checkpoint=checkpoint
+    )
+    schedule.next_run_at = now + timedelta(hours=24)
+    schedule.last_started_at = now
+    schedule.save()
+
+
+def validate_company(brand, result):
+    if not isinstance(result, dict):
+        raise ValidationError("기업 조사 형식을 확인해 주세요.")
+    for key, limit in (
+        ("legal_name", 120),
+        ("website", 1000),
+        ("source_url", 1000),
+        ("brand_excerpt", 1000),
+        ("legal_excerpt", 1000),
+        ("proof_text", 40000),
+    ):
+        if not isinstance(result.get(key), str) or not 0 < len(result[key]) <= limit:
+            raise ValidationError("기업 공식 근거가 부족합니다.")
+    research_url(result["website"])
+    research_url(result["source_url"])
+
+    def host(url):
+        return (urlsplit(url).hostname or "").removeprefix("www.")
+
+    if host(result["website"]) != host(result["source_url"]):
+        raise ValidationError("공식 도메인 관계를 확인해 주세요.")
+    proof = canonical(result["proof_text"])
+    if (
+        any(canonical(result[k]) not in proof for k in ("brand_excerpt", "legal_excerpt"))
+        or canonical(brand) not in canonical(result["brand_excerpt"])
+        or canonical(result["legal_name"]) not in canonical(result["legal_excerpt"])
+    ):
+        raise ValidationError("기업 원문과 제안이 일치하지 않습니다.")
+    checked = parsed_time(result["checked_at"])
+    if checked <= timezone.now() - timedelta(days=30):
+        raise ValidationError("기업 원문이 만료되었습니다.")
+    return checked
+
+
+@transaction.atomic
+@advertiser_write()
+def ingest(job, body):
+    if not enabled() or job.kind != "automatic" or job.options.get("version") != VERSION:
+        raise ValidationError("자동 조사 기능이 비활성 상태입니다.")
+    require_manager(job.requested_by)
+    require_advertiser_derivation()
+    payload = body["result"]
+    if (
+        not isinstance(payload, dict)
+        or payload.get("version") != VERSION
+        or payload.get("model") != MODEL
+    ):
+        raise ValidationError("자동 판정 계약이 다릅니다.")
+    digest = fingerprint(payload)
+    key = uuid.UUID(body["key"])
+    receipt = CollectionBatch.objects.filter(job=job, key=key).first()
+    if receipt:
+        if receipt.digest != digest:
+            raise ValidationError("재전송 내용이 다릅니다.")
+        return receipt.counts
+    record = payload["record"]
+    if (
+        not isinstance(record, dict)
+        or not isinstance(record.get("video_id"), str)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{11}", record["video_id"])
+        or record.get("url") != "https://www.youtube.com/watch?v=" + record["video_id"]
+    ):
+        raise ValidationError("영상 식별자가 올바르지 않습니다.")
+    refresh = AdvertisingCandidate.objects.filter(video_id=record["video_id"]).exists()
+    if not valid_video(record) and not refresh:
+        raise ValidationError("영상 표시·조회수를 확인해 주세요.")
+    for field, limit in (
+        ("title", 300),
+        ("description", 10000),
+        ("channel_name", 200),
+        ("channel_id", 64),
+    ):
+        if not isinstance(record.get(field, ""), str) or len(record.get(field, "")) > limit:
+            raise ValidationError("영상 원문 크기를 확인해 주세요.")
+    fetched = parsed_time(record["fetched_at"])
+    if fetched <= timezone.now() - timedelta(days=30):
+        raise ValidationError("영상 원문이 만료되었습니다.")
+    relations = payload.get("relations", [])
+    if not isinstance(relations, list) or not valid_video(record) and relations:
+        raise ValidationError("유효하지 않은 영상에 광고주를 연결할 수 없습니다.")
+    try:
+        validate_relations(record, [r["relation"] for r in relations])
+    except (ValueError, KeyError, TypeError):
+        raise ValidationError("광고 관계 원문이 일치하지 않습니다.") from None
+    if len(relations) > 10:
+        raise ValidationError("광고 관계가 너무 많습니다.")
+    candidate, created = AdvertisingCandidate.objects.get_or_create(
+        video_id=record["video_id"],
+        defaults={"url": record["url"], "imported_by": job.requested_by},
+    )
+    candidate = AdvertisingCandidate.objects.select_for_update().get(pk=candidate.pk)
+    old = VideoSnapshot.objects.filter(candidate=candidate).first()
+    if old and old.fetched_at > fetched:
+        counts = {"preserved": 1}
+        CollectionBatch.objects.create(job=job, key=key, digest=digest, counts=counts)
+        return counts
+    expires = fetched + timedelta(days=30)
+    # 사람이 편집한 값은 보존하고 기계 관측과 API 원문을 갱신한다.
+    machine_owned = created or bool(
+        old and old.automatic_created and hasattr(candidate, "automatic_observation")
+    )
+    if machine_owned and candidate.status == AdvertisingCandidate.Status.NEW:
+        for field in ("title", "channel_name", "published_on"):
+            setattr(
+                candidate, field, record.get(field) or (None if field == "published_on" else "")
+            )
+    candidate.collected_at = fetched
+    candidate.full_clean()
+    candidate.save()
+    VideoSnapshot.objects.update_or_create(
+        candidate=candidate,
+        defaults={
+            "channel_id": record.get("channel_id", ""),
+            "paid_promotion": record.get("paid_promotion"),
+            "fetched_at": fetched,
+            "expires_at": expires,
+            "available": record.get("available", False),
+            "payload": record,
+            "automatic_created": machine_owned,
+            "collection_job": job,
+        },
+    )
+    AutomaticEvidence.objects.filter(candidate=candidate).update(active=False)
+    completed = 0
+    for item in relations:
+        relation, result = item["relation"], item.get("company")
+        if (
+            candidate.status == AdvertisingCandidate.Status.IGNORED
+            or relation["kind"] != "PAID"
+            or not result
+            or record.get("views", 0) < job.options["min_views"]
+        ):
+            continue
+        checked = validate_company(relation["brand"], result)
+        logo = result.get("logo", {})
+        if not item.get("logo_base64"):
+            continue
+        content = base64.b64decode(item["logo_base64"], validate=True)
+        validate_stored_logo(content)
+        research_url(logo["url"])
+        research_url(logo["source_url"])
+        company_key = identity(result["legal_name"], result["website"])
+        brand_key = fingerprint([company_key, canonical(relation["brand"])])
+        brand = AutomaticBrand.objects.select_for_update().filter(identity_key=brand_key).first()
+        if brand:
+            entry = CompanyDirectoryEntry.objects.select_for_update().get(pk=brand.company_id)
+        else:
+            dedup = company_dedup_key(result["legal_name"], result["website"])
+            entry = (
+                CompanyDirectoryEntry.objects.select_for_update().filter(dedup_key=dedup).first()
+            )
+            if entry is None:
+                entry = CompanyDirectoryEntry(
+                    name=result["legal_name"],
+                    website=result["website"],
+                    created_by=job.requested_by,
+                    updated_by=job.requested_by,
+                )
+                entry.full_clean()
+                entry.save()
+        brand, _ = AutomaticBrand.objects.update_or_create(
+            identity_key=brand_key,
+            defaults={
+                "brand": relation["brand"],
+                "company": entry,
+                "website": result["website"],
+                "payload": result,
+                "logo": content,
+                "verified_at": checked,
+                "expires_at": checked + timedelta(days=30),
+            },
+        )
+        previous = AutomaticEvidence.objects.filter(candidate=candidate, brand=brand).first()
+        evidence = (
+            previous.evidence
+            if previous
+            else CompanyAdvertisingEvidence(
+                entry=entry, candidate=candidate, url=candidate.url, source="YOUTUBE"
+            )
+        )
+        evidence.title, evidence.channel_name, evidence.published_on = (
+            record.get("title", ""),
+            record.get("channel_name", ""),
+            record.get("published_on") or None,
+        )
+        evidence.checked_on = fetched.date()
+        evidence.full_clean()
+        evidence.save()
+        AutomaticEvidence.objects.update_or_create(
+            candidate=candidate,
+            brand=brand,
+            defaults={
+                "evidence": evidence,
+                "product": relation["product"],
+                "excerpt": relation["excerpt"],
+                "verified_at": fetched,
+                "expires_at": expires,
+                "active": True,
+            },
+        )
+        # 공식 사용 조건을 원문과 대조한다. 모델 판단만으로 허락을 만들지 않는다.
+        rights = logo.get("rights", {})
+        permission = bool(
+            rights.get("excerpt")
+            and rights.get("scope") == "FACTUAL_DIRECTORY_IDENTIFICATION"
+            and isinstance(rights.get("verified_text"), str)
+            and len(rights["verified_text"]) <= 40000
+            and rights["excerpt"] in rights["verified_text"]
+        )
+        if permission:
+            research_url(rights["url"])
+            if (urlsplit(rights["url"]).hostname or "").removeprefix("www.") != (
+                urlsplit(result["website"]).hostname or ""
+            ).removeprefix("www.") or parsed_time(
+                rights["checked_at"]
+            ) <= timezone.now() - timedelta(days=30):
+                raise ValidationError("로고 사용 근거의 출처·기한을 확인해 주세요.")
+            if not CompanyDirectoryLogo.objects.filter(entry=entry).exists():
+                CompanyDirectoryLogo.objects.create(entry=entry, content=content)
+            if (
+                settings.ADVERTISER_AUTOMATIC_PUBLISH_ENABLED
+                and entry.status == "DRAFT"
+                and not hasattr(entry, "official_source_candidate")
+            ):
+                transition_entries(
+                    job.requested_by,
+                    CompanyDirectoryEntry.objects.filter(pk=entry.pk),
+                    "publish",
+                    reason="자동 PPL 공식 근거·로고 검증",
+                )
+        completed += 1
+    reason = payload.get("reason", "")
+    if candidate.status == AdvertisingCandidate.Status.IGNORED:
+        reason = "operator_ignored"
+    if not isinstance(reason, str) or len(reason) > 64:
+        raise ValidationError("자동 보류 사유가 올바르지 않습니다.")
+    state = "VERIFIED" if completed else "HELD"
+    clean_payload = {
+        **payload,
+        "relations": [{k: v for k, v in r.items() if k != "logo_base64"} for r in relations],
+    }
+    AutomaticObservation.objects.update_or_create(
+        candidate=candidate,
+        defaults={
+            "state": state,
+            "reason": reason,
+            "digest": digest,
+            "payload": clean_payload,
+            "checked_at": fetched,
+            "expires_at": expires,
+        },
+    )
+    OperationLog.objects.create(
+        actor=job.requested_by,
+        action="자동 PPL 판정",
+        reason=f"v{VERSION} · {state} · {completed}건",
+    )
+    counts = {"completed": completed, "held": int(not completed)}
+    receipt = CollectionBatch.objects.create(job=job, key=key, digest=digest, counts=counts)
+    AutomaticDecision.objects.create(
+        receipt=receipt, candidate=candidate, state=state, reason=reason, checked_at=fetched
+    )
+    return counts

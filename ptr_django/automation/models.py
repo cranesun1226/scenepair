@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class VideoSnapshot(models.Model):
@@ -171,10 +172,84 @@ class CollectorState(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     policy_version = models.PositiveSmallIntegerField(default=0)
     extraction_approved = models.BooleanField(default=False)
+    automatic_ready = models.BooleanField(default=False)
     seen_at = models.DateTimeField()
 
     class Meta:
         default_permissions = ()
+
+
+class AutomaticSchedule(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    next_run_at = models.DateTimeField(default=timezone.now)
+    last_started_at = models.DateTimeField(null=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class AutomaticBrand(models.Model):
+    """브랜드와 운영 법인 연결. 회원/기업 소유권을 자동 추정하지 않는다."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    identity_key = models.CharField(max_length=64, unique=True)
+    brand = models.CharField(max_length=120)
+    company = models.ForeignKey(
+        "matching.CompanyDirectoryEntry", on_delete=models.PROTECT, related_name="automatic_brands"
+    )
+    website = models.URLField(max_length=1000)
+    payload = models.JSONField(default=dict)
+    logo = models.BinaryField(null=True)
+    verified_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+
+
+class AutomaticEvidence(models.Model):
+    evidence = models.OneToOneField(
+        "matching.CompanyAdvertisingEvidence",
+        on_delete=models.CASCADE,
+        related_name="automatic_context",
+    )
+    candidate = models.ForeignKey("matching.AdvertisingCandidate", on_delete=models.PROTECT)
+    brand = models.ForeignKey(AutomaticBrand, on_delete=models.PROTECT)
+    product = models.CharField(max_length=300, blank=True)
+    excerpt = models.TextField()
+    model = models.CharField(max_length=64, default="gpt-6-luna")
+    policy_version = models.PositiveIntegerField(default=1)
+    verified_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["candidate", "brand"], name="automatic_one_video_brand")
+        ]
+
+
+class AutomaticDecision(models.Model):
+    """원문을 장기 보관하지 않는 판정 감사 이력."""
+
+    receipt = models.OneToOneField(CollectionBatch, on_delete=models.PROTECT)
+    candidate = models.ForeignKey("matching.AdvertisingCandidate", on_delete=models.PROTECT)
+    state = models.CharField(max_length=24)
+    reason = models.CharField(max_length=64, blank=True)
+    model = models.CharField(max_length=64, default="gpt-6-luna")
+    policy_version = models.PositiveIntegerField(default=1)
+    checked_at = models.DateTimeField()
+
+
+class AutomaticObservation(models.Model):
+    candidate = models.OneToOneField(
+        "matching.AdvertisingCandidate",
+        on_delete=models.CASCADE,
+        related_name="automatic_observation",
+    )
+    state = models.CharField(max_length=24, default="HELD")
+    reason = models.CharField(max_length=64, blank=True)
+    digest = models.CharField(max_length=64)
+    payload = models.JSONField(default=dict)
+    checked_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
 
 
 class OfficialSourceCandidate(models.Model):
