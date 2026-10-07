@@ -51,8 +51,11 @@
   /* 면: 최소 내비 반투명 (뒤 배경을 살짝 비추는 고정 바) */
   --surface-veil: rgb(255 255 255 / 0.92);
 
-  /* 상호작용: 선의 굵기 대신 면과 부드러운 깊이로 상태를 구분한다. */
-  --focus-surface: #edf2e5;
+  /* 상호작용: 선의 굵기 대신 면과 부드러운 깊이로 상태를 구분한다.
+     어두운 면은 아래 on-ink 값으로 바꾸고, 그 안의 밝은 카드는 default 값으로 되돌린다. */
+  --focus-surface-default: #edf2e5;
+  --focus-surface: var(--focus-surface-default);
+  --focus-surface-on-ink: rgb(255 255 255 / 0.12);
 
   /* 반경 */
   --radius-sm: 6px;
@@ -82,8 +85,34 @@
   /* 그림자 */
   --shadow-pop: 0 8px 32px rgb(0 0 0 / 0.1);
   --shadow-card: none;
-  --shadow-focus: 0 2px 12px rgb(0 0 0 / 0.16), 0 4px 8px rgb(0 0 0 / 0.08);
+  --shadow-focus-default: 0 2px 12px rgb(0 0 0 / 0.16), 0 4px 8px rgb(0 0 0 / 0.08);
+  --shadow-focus: var(--shadow-focus-default);
+  --shadow-focus-on-ink: 0 0 0 4px rgb(212 248 132 / 0.28), 0 6px 18px rgb(0 0 0 / 0.4);
 
   /* 터치 대상 최소 높이 */
   --control-height: 44px;
+
+  /* 홈 소개 화면 전용 표현. 콘솔 업무 화면에는 쓰지 않는다. */
+  --ink-deep: #0f0f0f;
+  --on-ink: #ffffff;
+  --on-ink-muted: #b5b5b5;
+  --on-ink-line: rgb(255 255 255 / 0.12);
+  --on-ink-soft: rgb(255 255 255 / 0.06);
+  --brand-ink: #3b5a0a;
+  --brand-glow: rgb(212 248 132 / 0.16);
+  --text-display: clamp(40px, 6vw, 76px);
+  --text-headline: clamp(28px, 4vw, 48px);
+  --text-amount: clamp(36px, 4.6vw, 56px);
+  --text-lead: clamp(17px, 1.6vw, 20px);
+  --text-title: 18px;
+  --radius-2xl: 20px;
+  --radius-3xl: 28px;
+  --space-10: 40px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --shadow-float: 0 24px 60px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.2);
+  --shadow-raise: 0 12px 32px rgb(23 23 23 / 0.08), 0 2px 6px rgb(23 23 23 / 0.05);
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --motion-quick: 200ms;
+  --motion-reveal: 700ms;
 }

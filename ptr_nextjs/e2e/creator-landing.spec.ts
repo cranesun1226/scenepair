@@ -1,7 +1,18 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const home = process.env.QA_HOME_AUTH_URL;
+const advertiserHome = process.env.QA_ADVERTISER_HOME_AUTH_URL;
 test.skip(!home, "Requires isolated influencer main runtime");
+
+const ready = { csrf_token: "synthetic-csrf", kakao_configured: true };
+async function stubEntry(page: Page, body: object = ready) {
+  await page.route("**/api/entry/me/", (route) => route.fulfill({ json: body }));
+}
+const kakaoStart = (page: Page) =>
+  page.locator("#start").getByRole("button", { name: "카카오 로그인" });
+// Safari on macOS uses Option-Tab to include buttons in keyboard navigation.
+const tabKey = (browserName: string) =>
+  browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 
 for (const stage of ["entry", "signup", "error"] as const) {
   test(`creator landing fits devices and enlarged text during ${stage}`, async ({ page }) => {
@@ -9,16 +20,14 @@ for (const stage of ["entry", "signup", "error"] as const) {
       if (stage === "error") return route.fulfill({ status: 503, json: {} });
       await route.fulfill({
         json: {
-          csrf_token: "synthetic-csrf",
-          kakao_configured: true,
+          ...ready,
           pending: stage === "signup" ? { step: "signup", role: "creator" } : null,
         },
       });
     });
     await page.goto(home!);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("조건은 내가 정해요");
-    if (stage === "entry")
-      await expect(page.getByRole("button", { name: "카카오 로그인" })).toBeEnabled();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("포투런에 맡기세요");
+    if (stage === "entry") await expect(kakaoStart(page)).toBeEnabled();
     if (stage === "signup")
       await expect(page.getByRole("heading", { name: "가입을 마무리해 주세요" })).toBeVisible();
     if (stage === "error")
@@ -27,13 +36,13 @@ for (const stage of ["entry", "signup", "error"] as const) {
       await page.setViewportSize({ width, height: 900 });
       const geometry = await page.evaluate(() => {
         const root = document.documentElement;
-        const hero = document.querySelector(".creator-landing-hero")!;
-        const [copy, art] = [...hero.children].map((element) => element.getBoundingClientRect());
+        const hero = document.querySelector(".landing-hero")!;
+        const [copy, story] = [...hero.children].map((element) => element.getBoundingClientRect());
         return {
           overflow: root.scrollWidth - root.clientWidth,
           overlap:
-            Math.min(copy.right, art.right) > Math.max(copy.left, art.left) + 1 &&
-            Math.min(copy.bottom, art.bottom) > Math.max(copy.top, art.top) + 1,
+            Math.min(copy.right, story.right) > Math.max(copy.left, story.left) + 1 &&
+            Math.min(copy.bottom, story.bottom) > Math.max(copy.top, story.top) + 1,
         };
       });
       expect(geometry.overflow, `${stage} horizontal overflow at ${width}`).toBeLessThanOrEqual(1);
@@ -43,7 +52,7 @@ for (const stage of ["entry", "signup", "error"] as const) {
     await page.evaluate(() => {
       const elements = [
         ...document.querySelectorAll<HTMLElement>(
-          ".creator-landing p, .creator-landing h1, .creator-landing h2, .creator-landing h3, .creator-landing a, .creator-landing dt, .creator-landing dd, .creator-landing label, .creator-landing button",
+          ".landing-header a, .landing p, .landing h1, .landing h2, .landing h3, .landing a, .landing li, .landing label, .landing button, .landing summary",
         ),
       ];
       const sizes = elements.map((element) =>
@@ -65,21 +74,15 @@ for (const stage of ["entry", "signup", "error"] as const) {
   });
 }
 
-test("home navigation and keyboard focus reach real authentication", async ({
-  page,
-  browserName,
-}) => {
-  await page.route("**/api/entry/me/", (route) =>
-    route.fulfill({ json: { csrf_token: "synthetic-csrf", kakao_configured: true } }),
-  );
+test("home navigation and start actions focus the real sign-in control", async ({ page }) => {
+  await stubEntry(page);
   await page.goto(home!);
-  await page.getByRole("link", { name: "로그인 · 시작하기" }).click();
-  await expect(page).toHaveURL(/#start$/);
-  // Safari on macOS uses Option-Tab to include buttons in keyboard navigation.
-  await page.keyboard.press(
-    browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab",
-  );
-  await expect(page.getByRole("button", { name: "카카오 로그인" })).toBeFocused();
+  await expect(kakaoStart(page)).toBeEnabled();
+  for (const name of ["무료로 시작", "이 단가로 시작하기", "무료로 시작하기"]) {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.getByRole("link", { name, exact: true }).click();
+    await expect(kakaoStart(page), `${name} moves focus to Kakao login`).toBeFocused();
+  }
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
@@ -104,16 +107,16 @@ test("failed authentication can retry without enabling login before loading fini
     await new Promise<void>((resolve) => {
       finishLoading = resolve;
     });
-    await route.fulfill({ json: { csrf_token: "synthetic-csrf", kakao_configured: true } });
+    await route.fulfill({ json: ready });
   });
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto(home!);
   await page.getByRole("button", { name: "다시 불러오기" }).click();
   await expect(page.getByText("로그인 상태를 확인하고 있습니다…")).toBeVisible();
-  await expect(page.getByRole("button", { name: "카카오 로그인" })).toBeDisabled();
+  await expect(kakaoStart(page)).toBeDisabled();
   await expect.poll(() => Boolean(finishLoading)).toBe(true);
   finishLoading!();
-  await expect(page.getByRole("button", { name: "카카오 로그인" })).toBeEnabled();
+  await expect(kakaoStart(page)).toBeEnabled();
   await expect(page.locator(".home-auth").getByRole("alert")).toHaveCount(0);
 });
 
@@ -121,46 +124,127 @@ test("initial keyboard order starts at skip link and preserves top navigation", 
   page,
   browserName,
 }) => {
-  await page.route("**/api/entry/me/", (route) =>
-    route.fulfill({ json: { csrf_token: "synthetic-csrf", kakao_configured: true } }),
-  );
+  await stubEntry(page);
   await page.goto(home!);
-  await expect(page.getByRole("button", { name: "카카오 로그인" })).toBeEnabled();
+  await expect(kakaoStart(page)).toBeEnabled();
   expect(await page.evaluate(() => document.activeElement?.id)).not.toBe("home-auth-title");
-  const key = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
-  for (const name of [
-    "본문으로 건너뛰기",
-    "포투런 홈",
-    "협업 시작 방법",
-    "로그인 · 시작하기",
-    "카카오 로그인",
-  ]) {
-    await page.keyboard.press(key);
-    await expect(
-      page.getByRole(name === "카카오 로그인" ? "button" : "link", { name, exact: true }),
-    ).toBeFocused();
+  for (const [role, name] of [
+    ["link", "본문으로 건너뛰기"],
+    ["link", "포투런 홈"],
+    ["link", "로그인"],
+    ["link", "무료로 시작"],
+    ["button", "카카오 로그인"],
+  ] as const) {
+    await page.keyboard.press(tabKey(browserName));
+    await expect(page.getByRole(role, { name, exact: true }).first()).toBeFocused();
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const link of await page.locator(".creator-landing-nav nav a").all())
+  for (const link of await page.locator(".landing-header-nav a").all())
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(page.locator("#how-it-works ol > li")).toHaveCount(4);
-  await expect(page.locator(".creator-landing-art")).toBeHidden();
+  await expect(page.locator("#how-it-works ol > li")).toHaveCount(3);
+  await expect(page.locator(".landing-story")).toBeVisible();
   expect(
-    await page
-      .getByRole("button", { name: "카카오 로그인" })
-      .evaluate((button) => button.getBoundingClientRect().width),
+    await kakaoStart(page).evaluate((button) => button.getBoundingClientRect().width),
   ).toBeLessThanOrEqual(400);
   await expect(page.locator(".home-auth").getByRole("link", { name: "이용약관" })).toHaveCount(0);
+});
+
+test("hero story plays once within five seconds and stays still for reduced motion", async ({
+  page,
+}) => {
+  await stubEntry(page);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(home!);
+  const running = () =>
+    page.evaluate(
+      () =>
+        document.getAnimations().filter((animation) => animation.playState === "running").length,
+    );
+  await page.waitForFunction(
+    () => document.getAnimations().every((animation) => animation.playState !== "running"),
+    null,
+    { timeout: 5_000 },
+  );
+  await page.getByRole("button", { name: "예시 화면 다시 보기" }).click();
+  await expect.poll(running).toBeGreaterThan(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await expect(kakaoStart(page)).toBeEnabled();
+  expect(await running()).toBe(0);
+  await expect(page.getByRole("button", { name: "예시 화면 다시 보기" })).toBeHidden();
+  await expect(page.locator("[data-reveal='pending']")).toHaveCount(0);
+});
+
+test("price demo updates the preview from type and amount controls", async ({ page }) => {
+  await stubEntry(page);
+  await page.goto(home!);
+  await page.locator("label").filter({ hasText: "쇼츠 PPL" }).click();
+  await expect(page.getByRole("radio", { name: /쇼츠 PPL/ })).toBeChecked();
+  const slider = page.getByRole("slider", { name: "희망 단가" });
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "100만원");
+  await expect(page.locator(".landing-demo-kind")).toContainText("쇼츠 PPL");
+  await expect(page.locator(".landing-demo-amount")).toContainText("1,000,000");
+});
+
+test("budget demo marks example channels within the budget", async ({ page }) => {
+  test.skip(!advertiserHome, "Requires isolated advertiser home runtime");
+  await stubEntry(page);
+  await page.goto(advertiserHome!);
+  const count = page.locator(".landing-demo-count");
+  await expect(count).toContainText("2곳");
+  const slider = page.getByRole("slider", { name: "PPL 예산" });
+  await slider.focus();
+  await page.keyboard.press("Home");
+  await expect(count).toContainText("0곳");
+  await page.keyboard.press("End");
+  await expect(count).toContainText("4곳");
+  await page.getByRole("link", { name: "이 예산으로 시작하기" }).click();
+  await expect(page.getByLabel("이메일 주소", { exact: true })).toBeFocused();
+});
+
+test("mobile start bar follows only while the start panel is out of view", async ({ page }) => {
+  let starts = 0;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubEntry(page);
+  await page.route("**/api/entry/kakao/start/", (route) => {
+    starts++;
+    return route.fulfill({ contentType: "text/html", body: "<p>synthetic</p>" });
+  });
+  await page.goto(home!);
+  await expect(kakaoStart(page)).toBeEnabled();
+  const bar = page.locator("[data-landing-sticky]");
+  await expect(bar).toHaveAttribute("data-visible", "false");
+  await page.locator(".landing-demo").scrollIntoViewIfNeeded();
+  await expect(bar).toHaveAttribute("data-visible", "true");
+  await page.locator("footer").scrollIntoViewIfNeeded();
+  await expect(bar).toHaveAttribute("data-visible", "false");
+  await page.locator(".landing-demo").scrollIntoViewIfNeeded();
+  await expect(bar).toHaveAttribute("data-visible", "true");
+  await bar.getByRole("button", { name: "카카오 로그인" }).click();
+  await expect.poll(() => starts).toBe(1);
+});
+
+test("mobile start bar stays hidden while signup is pending", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubEntry(page, { ...ready, pending: { step: "signup", role: "creator" } });
+  await page.goto(home!);
+  await expect(page.getByRole("heading", { name: "가입을 마무리해 주세요" })).toBeVisible();
+  await page.locator(".landing-demo").scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  await expect(page.locator("[data-landing-sticky]")).toHaveAttribute("data-visible", "false");
+  await expect(page.locator(".landing-auth-hint")).toBeHidden();
 });
 
 for (const role of ["creator", "business"] as const) {
   test(`${role} home has aligned content and footer, readable steps and login errors`, async ({
     page,
   }) => {
-    const target = role === "creator" ? home! : process.env.QA_ADVERTISER_HOME_AUTH_URL!;
-    await page.route("**/api/entry/me/", (route) =>
-      route.fulfill({ json: { csrf_token: "synthetic-csrf", kakao_configured: true } }),
-    );
+    const target = role === "creator" ? home! : advertiserHome!;
+    test.skip(!target, "Requires isolated role home runtime");
+    await stubEntry(page);
     await page.goto(`${target}?notice=ENTRY_ROLE_MISMATCH`);
     await expect(page.locator(".home-auth").getByRole("alert")).toContainText(
       role === "creator" ? "광고주" : "인플루언서",
@@ -171,11 +255,11 @@ for (const role of ["creator", "business"] as const) {
     for (const width of [320, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       const dimensions = await page.evaluate(() => ({
-        main: document.querySelector("main")!.getBoundingClientRect().left,
+        content: document.querySelector(".landing-hero")!.getBoundingClientRect().left,
         footer: document.querySelector("footer")!.getBoundingClientRect().left,
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       }));
-      expect(dimensions.main).toBe(dimensions.footer);
+      expect(dimensions.content).toBe(dimensions.footer);
       expect(dimensions.overflow).toBeLessThanOrEqual(1);
     }
     await page.setViewportSize({ width: 390, height: 844 });

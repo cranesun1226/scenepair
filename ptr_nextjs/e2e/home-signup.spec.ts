@@ -50,7 +50,8 @@ for (const provider of ["email", "kakao"] as const) {
           await page.getByLabel("새 비밀번호", { exact: true }).fill("Synthetic!Password123");
           await page.getByRole("button", { name: "계속하기", exact: true }).click();
         }
-        await expect(page.getByRole("radio")).toHaveCount(0);
+        // 역할은 도메인으로 고정된다. 홈 단가 데모의 형식 선택은 가입 패널 밖에 있다.
+        await expect(page.locator(".home-auth").getByRole("radio")).toHaveCount(0);
         await expect(page.getByRole("button", { name: "역할 변경" })).toHaveCount(0);
         await expect(
           page.getByRole("link", {

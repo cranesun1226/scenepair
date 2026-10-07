@@ -1,19 +1,24 @@
 import Image from "next/image";
 import symbol from "../../public/brand/symbol-color.png";
+import symbolLime from "../../public/brand/symbol-lime.png";
 import wordmark from "../../public/brand/wordmark.webp";
+import wordmarkReverse from "../../public/brand/wordmark-reverse.png";
 
-/** 병기는 별도 이미지를 합성하지 않고 CSS로 비례와 간격을 관리한다. */
+/** 병기는 별도 이미지를 합성하지 않고 CSS로 비례와 간격을 관리한다. 어두운 면에는 reverse를 쓴다. */
 export function Brand({
   variant,
+  tone = "default",
   className = "",
   decorative = false,
   priority = false,
 }: {
   variant: "symbol" | "wordmark" | "combined";
+  tone?: "default" | "reverse";
   className?: string;
   decorative?: boolean;
   priority?: boolean;
 }) {
+  const reverse = tone === "reverse";
   return (
     <span
       className={`brand brand--${variant} ${className}`}
@@ -22,10 +27,22 @@ export function Brand({
       aria-hidden={decorative || undefined}
     >
       {variant !== "wordmark" ? (
-        <Image src={symbol} alt="" className="brand-symbol" sizes="48px" priority={priority} />
+        <Image
+          src={reverse ? symbolLime : symbol}
+          alt=""
+          className="brand-symbol"
+          sizes="48px"
+          priority={priority}
+        />
       ) : null}
       {variant !== "symbol" ? (
-        <Image src={wordmark} alt="" className="brand-wordmark" sizes="160px" priority={priority} />
+        <Image
+          src={reverse ? wordmarkReverse : wordmark}
+          alt=""
+          className="brand-wordmark"
+          sizes="160px"
+          priority={priority}
+        />
       ) : null}
     </span>
   );

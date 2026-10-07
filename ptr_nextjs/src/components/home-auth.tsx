@@ -50,10 +50,13 @@ export function HomeAuth({
   notice,
   fixedRole,
   alternateServiceUrl,
+  variant,
 }: {
   notice?: string;
   fixedRole?: "creator" | "business";
   alternateServiceUrl?: string;
+  /** 홈 소개 화면은 첫 단계의 제목·설명을 화면 문구로 대신하고 시작 버튼만 보인다. */
+  variant?: "landing";
 }) {
   const [step, setStep] = useState<Stage>("entry");
   const [csrf, setCsrf] = useState("");
@@ -213,6 +216,7 @@ export function HomeAuth({
     });
   }
   const disabled = busy || loading || !csrf;
+  const landingEntry = variant === "landing" && step === "entry";
   const passwordStep = ["password", "create_password", "new_password"].includes(step);
   const emailRetry = secondsLeft(timers.emailRetry, now);
   const emailExpiry = secondsLeft(timers.emailExpiry, now);
@@ -241,20 +245,28 @@ export function HomeAuth({
       className="home-auth enrollment-panel ph-no-capture"
       aria-labelledby="home-auth-title"
       aria-busy={busy || loading}
+      data-step={step}
     >
       {!fixedRole && (step === "role" || step === "signup") ? (
         <p className="enrollment-eyebrow">
           {step === "role" ? "1 / 2 · 역할 선택" : "2 / 2 · 가입 확인"}
         </p>
       ) : null}
-      <h2 id="home-auth-title" ref={heading} tabIndex={-1}>
+      <h2
+        id="home-auth-title"
+        ref={heading}
+        tabIndex={-1}
+        className={landingEntry ? "visually-hidden" : undefined}
+      >
         {step === "entry" && fixedRole
           ? `${fixedRole === "creator" ? "인플루언서" : "광고주"}로 시작하기`
           : step === "role" && fixedRole
             ? "가입할 서비스를 확인해 주세요"
             : TITLES[step]}
       </h2>
-      <p className="enrollment-description">{description}</p>
+      <p className={`enrollment-description${landingEntry ? " visually-hidden" : ""}`}>
+        {description}
+      </p>
       {passwordStep || step === "email_code" ? (
         <p className="home-auth-identity">
           <span>{email}</span>
@@ -544,7 +556,7 @@ export function HomeAuth({
           처음으로 돌아가기
         </button>
       ) : null}
-      {step === "entry" && fixedRole ? (
+      {landingEntry ? null : step === "entry" && fixedRole ? (
         <p className="enrollment-legal">새 계정은 가입 단계에서 필수 약관을 확인하고 동의해요.</p>
       ) : (
         <p className="enrollment-legal">

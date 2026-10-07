@@ -16,7 +16,7 @@ import { publicPageMetadata, SITE_DESCRIPTION } from "@/lib/site";
 
 export async function generateMetadata(): Promise<Metadata> {
   if (!(await isPublicSurface())) return { robots: { index: false, follow: false } };
-  return publicPageMetadata(`포투런 | ${CREATOR_HOME_TITLE}`, SITE_DESCRIPTION, "/");
+  return publicPageMetadata(CREATOR_HOME_TITLE, SITE_DESCRIPTION, "/");
 }
 
 export default async function Home({
