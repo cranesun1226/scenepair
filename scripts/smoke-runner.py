@@ -49,6 +49,7 @@ def main():
         ],
         cwd=ROOT,
         env=env,
+        start_new_session=True,
     )
     try:
         result = process.wait()
