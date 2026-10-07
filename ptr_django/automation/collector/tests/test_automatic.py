@@ -961,3 +961,44 @@ def test_lazy_logo_in_named_container_uses_actual_asset_first():
         '<div class="brand-logo"><img src="/placeholder.png" data-src="/brandmark.webp"></div>',
     )
     assert urls == ["https://brand.example/brandmark.webp", "https://brand.example/placeholder.png"]
+
+
+def test_browser_timeout_kills_owned_group_without_credentials(monkeypatch):
+    import subprocess
+
+    from automation.collector.research_http import FetchError, PublicHTTP
+
+    monkeypatch.setenv("RESEARCH_OPENAI_API_KEY", "synthetic-do-not-forward")
+    monkeypatch.setenv("RESEARCH_API_TOKEN", "synthetic-do-not-forward")
+    process = Mock(pid=1234)
+    process.communicate.side_effect = [subprocess.TimeoutExpired("browser", 90), (b"", b"")]
+    popen = Mock(return_value=process)
+    kill = Mock()
+    monkeypatch.setattr("automation.collector.research_http.subprocess.Popen", popen)
+    monkeypatch.setattr("automation.collector.research_http.os.killpg", kill)
+    http = PublicHTTP()
+    with pytest.raises(FetchError, match="browser_time_limit"):
+        http.rendered_assets("https://brand.example/")
+    assert "RESEARCH_OPENAI_API_KEY" not in popen.call_args.kwargs["env"]
+    assert "RESEARCH_API_TOKEN" not in popen.call_args.kwargs["env"]
+    assert popen.call_args.kwargs["start_new_session"] is True
+    kill.assert_called_once()
+    http.client.close()
+
+
+def test_browser_interruption_cleans_owned_group(monkeypatch):
+    from automation.collector.research_http import PublicHTTP
+
+    process = Mock(pid=1234)
+    process.communicate.side_effect = KeyboardInterrupt
+    kill = Mock()
+    monkeypatch.setattr(
+        "automation.collector.research_http.subprocess.Popen", Mock(return_value=process)
+    )
+    monkeypatch.setattr("automation.collector.research_http.os.killpg", kill)
+    http = PublicHTTP()
+    with pytest.raises(KeyboardInterrupt):
+        http.rendered_assets("https://brand.example/")
+    kill.assert_called_once()
+    process.wait.assert_called_once_with(timeout=5)
+    http.client.close()

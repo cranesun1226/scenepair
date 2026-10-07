@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import ipaddress
+import json
+import os
+import signal
 import socket
+import subprocess
+import sys
 import time
 from queue import Empty, Queue
 from threading import BoundedSemaphore, Thread
@@ -207,7 +212,59 @@ class PublicHTTP:
         return final, html
 
     def rendered_assets(self, url):
+        """브라우저 라이브러리 내부 대기도 별도 프로세스에서 제한한다."""
+        from pathlib import Path
+
+        budget = min(90, max(0, self.deadline - time.monotonic())) if self.deadline else 90
+        if budget <= 0:
+            raise FetchError("company_time_limit")
+        env = {
+            key: os.environ[key]
+            for key in ("PATH", "HOME", "PLAYWRIGHT_BROWSERS_PATH")
+            if key in os.environ
+        }
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        process = subprocess.Popen(
+            [sys.executable, "-m", "automation.collector.browser_capture"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            output, _ = process.communicate(
+                json.dumps({"url": url, "seconds": budget, "parent_pid": os.getpid()}).encode(),
+                timeout=budget,
+            )
+        except subprocess.TimeoutExpired:
+            raise FetchError("browser_time_limit") from None
+        finally:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=5)
+        try:
+            import base64
+
+            if process.returncode or len(output) > 16 * 1024 * 1024:
+                raise ValueError
+            result = json.loads(output)
+            if result.get("error"):
+                raise FetchError(result["error"])
+            return (
+                result["url"],
+                result["html"],
+                [base64.b64decode(x, validate=True) for x in result["images"]],
+            )
+        except (ValueError, KeyError, TypeError):
+            raise FetchError("browser_failed") from None
+
+    def _rendered_assets(self, url):
         """브라우저의 모든 요청도 DNS 고정 HTTP로 중계한다. POST/WS는 차단한다."""
+        from playwright.sync_api import TimeoutError as BrowserTimeout
         from playwright.sync_api import sync_playwright
 
         if not self.allowed(url):
@@ -260,7 +317,13 @@ class PublicHTTP:
                 context.route("**/*", route_request)
                 context.route_web_socket("**/*", lambda websocket: websocket.close())
                 page = context.new_page()
-                page.goto(url, wait_until="networkidle", timeout=self.remaining() * 1000)
+                page.goto(url, wait_until="domcontentloaded", timeout=self.remaining() * 1000)
+                try:
+                    page.locator(
+                        '[class*="logo" i]:visible:not([class*="logoff" i]), [id*="logo" i]:visible, img[alt*="logo" i]:visible'
+                    ).first.wait_for(state="visible", timeout=min(3, self.remaining()) * 1000)
+                except BrowserTimeout:
+                    pass
                 text = page.content()
                 final = page.url
                 assets = []

@@ -13,7 +13,7 @@ from automation.collector.research import APIError, details, execute
 from automation.collector.research_http import FetchError
 from automation.collector.research_store import stamp, utcnow
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 
 
 class AutomaticBudgetExceeded(Exception):
