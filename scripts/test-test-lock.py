@@ -102,6 +102,48 @@ time.sleep(20)
         self.assertEqual(len(list(self.root.glob("*.done"))), 2)
         self.assertEqual(self.start("pass").wait(timeout=5), 0)
 
+    def test_check_term_waits_for_active_timed_command(self):
+        ready = self.root / "ready"
+        cleaning = self.root / "cleaning"
+        release = self.root / "release"
+        done = self.root / "done"
+        docker = self.root / "docker"
+        docker.write_text(f"#!{sys.executable}\n" + """
+import os, signal, sys, time
+from pathlib import Path
+root = Path(os.environ["DOCKER_CONFIG"])
+if "build" in sys.argv:
+    def clean(signum, frame):
+        (root / "cleaning").touch()
+        deadline = time.monotonic() + 10
+        while not (root / "release").exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        (root / "done").touch()
+        raise SystemExit(143)
+    signal.signal(signal.SIGTERM, clean)
+    (root / "ready").touch()
+    time.sleep(20)
+""")
+        docker.chmod(0o700)
+        parent = subprocess.Popen(
+            [sys.executable, "-c", RUNNER, str(HELPER), str(self.lock),
+             sys.executable, str(HELPER.with_name("check")), "backend"],
+            env={**os.environ, "PATH": str(self.root) + os.pathsep + os.environ["PATH"],
+                 "DOCKER_CONFIG": str(self.root)},
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        self.children.append(parent)
+        try:
+            self.wait_file(ready)
+            parent.send_signal(signal.SIGTERM)
+            self.wait_file(cleaning)
+            self.assertEqual(self.start("pass").wait(timeout=5), 75)
+        finally:
+            release.touch()
+        self.assertEqual(parent.wait(timeout=10), 143)
+        self.assertTrue(done.exists())
+        self.assertEqual(self.start("pass").wait(timeout=5), 0)
+
     def test_parallel_attempt_is_rejected_before_command_runs(self):
         ready = self.root / "ready"
         done = self.root / "done"

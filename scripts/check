@@ -83,12 +83,21 @@ def main():
     print(f"Check metrics: {env['PORTURUN_TIMING_FILE']}", flush=True)
 
     def run(label, command):
-        subprocess.run(
+        process = subprocess.Popen(
             [sys.executable, str(ROOT / "scripts/time-step"), label, *command],
             cwd=ROOT,
             env=env,
-            check=True,
+            start_new_session=True,
         )
+        try:
+            code = process.wait()
+        except KeyboardInterrupt:
+            if process.poll() is None:
+                os.killpg(process.pid, interrupted or signal.SIGINT)
+            process.wait()
+            raise
+        if code:
+            raise subprocess.CalledProcessError(code, command)
 
     def container(label, service, command):
         run(label, [*compose, "run", "--rm", "--no-deps", "-T", service, *command])
