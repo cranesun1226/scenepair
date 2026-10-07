@@ -245,7 +245,11 @@ def validate_relations(record, relations):
             denial = re.compile(
                 r"유료\s*(?:광고|협찬|프로모션)(?:이|가|은|는)?\s*(?:아니|아닙|아닌|없|포함하지)|(?:대가|제작비|광고비).{0,40}(?:받은\s*(?:적\s*없|(?:것|게)(?:은|이)?\s*(?:아니|아닙|아닌))|받지\s*(?:않|못)|지급되지|지원되지|제공되지|없이|(?:받|지원|제공|지급)(?:을|할|받을)\s*(?:예정|계획))"
             )
-            units = re.finditer(r"[^\n!?。]+(?:[!?。]|$)", excerpt)
+            offset = source.find(excerpt)
+            beginning = source.rfind("\n", 0, offset) + 1
+            ending = source.find("\n", offset + len(excerpt))
+            context = source[beginning : ending if ending >= 0 else len(source)]
+            units = re.finditer(r"[^\n!?。]+(?:[!?。]|$)", context)
             if not any(
                 linked.search(unit.group())
                 and not any(

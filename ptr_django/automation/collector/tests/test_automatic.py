@@ -729,8 +729,7 @@ def test_repair_does_not_promote_product_gift_to_paid():
             set(),
         )
     )
-    with pytest.raises(LLMError, match="ungrounded_relations"):
-        llm.repair_relations(video)
+    assert llm.repair_relations(video)[0]["kind"] == "UNKNOWN"
     llm.client.close()
 
 

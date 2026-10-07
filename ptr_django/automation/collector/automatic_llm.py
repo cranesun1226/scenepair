@@ -60,15 +60,17 @@ RELATION_GUIDANCE = (
 
 def grounded_relation(record, item):
     """부분 발췌도 같은 실제 원문 문장의 유료 고지를 함께 검증한다."""
-    validate_relations(record, [item]) if item.get("kind") != "PAID" else None
+    candidate = {**item, "kind": "UNKNOWN"}
+    validate_relations(record, [candidate])
     source = relation_source(record, item.get("source_field", ""))
-    excerpts = [item.get("excerpt", "")]
+    excerpts = []
     if source:
         excerpts.extend(
             line
             for line in source.splitlines()
             if item.get("excerpt") and item["excerpt"] in line and len(line) <= 1000
         )
+    excerpts.append(item.get("excerpt", ""))
     for excerpt in excerpts:
         paid = {**item, "kind": "PAID", "excerpt": excerpt}
         try:
@@ -76,6 +78,8 @@ def grounded_relation(record, item):
         except (ValueError, KeyError, TypeError):
             continue
         return paid
+    if item.get("kind") == "PAID":
+        return candidate
     validate_relations(record, [item])
     return item
 
