@@ -1,5 +1,8 @@
 """공식 원문 대조와 실제 로고 확보. LLM URL 응답을 완료로 취급하지 않는다."""
 
+import re
+from urllib.parse import urlsplit
+
 from automation.automatic_contract import (
     brand_identity_matches,
     canonical,
@@ -101,7 +104,21 @@ class AutomaticCompanyResearch:
         if not official_host_matches(proposal["source_url"], proposal["website"]):
             raise LLMError("company_domain_mismatch")
         original_website, original_source = proposal["website"], proposal["source_url"]
-        final, html = self.http.html(original_source)
+        try:
+            final, html = self.http.html(original_source)
+        except FetchError as exc:
+            if original_source == original_website or str(exc) not in {
+                "robots_disallowed",
+                "http_403",
+                "http_404",
+            }:
+                raise
+            # 차단된 페이지를 우회하지 않는다. 독립적으로 허용된 공식 홈페이지를 조사한다.
+            final, html = self.http.html(original_website)
+            proposal["source_fallback_reason"] = str(exc)
+            original_source = original_website
+            for key in ("brand_excerpt", "legal_excerpt", "_proof_snapshot"):
+                proposal.pop(key, None)
         fields, _, pages, urls, text = parse_page(final, html)
         documents = [{"url": final, "text": text, "checked_at": stamp()}]
         if original_website != original_source:
@@ -141,14 +158,24 @@ class AutomaticCompanyResearch:
                 for key in ("brand_excerpt", "legal_excerpt")
             )
         ):
-            try:
-                checked = self.llm.verify_company(brand, documents)
-            except LLMError as exc:
-                if str(exc) != "company_proof_mismatch":
-                    raise
+
+            def additional_documents():
                 # 실제 공식 페이지가 링크한 회사·약관 원문만 추가 조사한다.
                 initial_document_count = len(documents)
-                for page in list(dict.fromkeys(pages))[:6]:
+                ranked = sorted(
+                    dict.fromkeys(pages),
+                    key=lambda url: (
+                        not bool(
+                            re.search(
+                                r"company|about|business|terms|privacy|회사|사업자|약관",
+                                urlsplit(url).path,
+                                re.I,
+                            )
+                        ),
+                        urlsplit(url).path.count("/"),
+                    ),
+                )
+                for page in ranked[:8]:
                     if len(documents) >= 4 or len(documents) - initial_document_count >= 2:
                         break
                     if page in {d["url"] for d in documents} or not official_host_matches(
@@ -167,7 +194,12 @@ class AutomaticCompanyResearch:
                             urls.extend(linked_logos)
                     except FetchError:
                         continue
-                if len(documents) == initial_document_count:
+                return len(documents) > initial_document_count
+
+            try:
+                checked = self.llm.verify_company(brand, documents)
+            except LLMError as exc:
+                if str(exc) != "company_proof_mismatch" or not additional_documents():
                     raise
                 checked = self.llm.verify_company(brand, documents)
             if (

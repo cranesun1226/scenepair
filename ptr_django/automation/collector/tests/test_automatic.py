@@ -1,7 +1,7 @@
 import io
 import json
 from datetime import timedelta
-from unittest.mock import ANY, Mock
+from unittest.mock import ANY, Mock, call
 
 import httpx
 import pytest
@@ -1242,3 +1242,64 @@ def test_changed_official_body_does_not_reuse_old_proof():
         )
     llm.verify_company.assert_called_once()
     http.fetch.assert_not_called()
+
+
+def test_company_proof_in_middle_of_long_official_body_is_available():
+    llm = ResearchLLM("synthetic", lambda search: None)
+    text = "메뉴 내용 " * 3000 + "브랜드A 운영 주식회사 법인A" + " 상품 목록" * 3000
+
+    def answer(instructions, data, schema):
+        segments = data["documents"][0]["segments"]
+        index = next(i for i, t in enumerate(segments) if "브랜드A 운영 주식회사 법인A" in t)
+        assert sum(len(s) for s in segments) < 13000
+        return {
+            "document": 0,
+            "brand_segment": index,
+            "legal_segment": index,
+            "official_brand": "브랜드A",
+            "legal_name": "주식회사 법인A",
+        }, set()
+
+    llm.ask = answer
+    result = llm.verify_company("브랜드A", [{"url": "https://brand.example/terms", "text": text}])
+    assert result["legal_excerpt"] in text
+    llm.client.close()
+
+
+def test_blocked_source_can_use_independently_allowed_home():
+    llm, http = Mock(), Mock()
+    home = "https://brand.example"
+    http.html.side_effect = [
+        FetchError("robots_disallowed"),
+        (home, '<p>가온 운영 가온법인</p><img alt="logo" src="/logo.png">'),
+    ]
+    llm.verify_company.return_value = {
+        "source_url": home,
+        "official_brand": "가온",
+        "legal_name": "가온법인",
+        "brand_excerpt": "가온 운영 가온법인",
+        "legal_excerpt": "가온법인",
+    }
+    image = io.BytesIO()
+    Image.new("RGB", (30, 20), "blue").save(image, "PNG")
+    http.fetch.return_value = (home + "/logo.png", httpx.Response(200, content=image.getvalue()))
+    llm.logo.return_value = True
+    result, _ = AutomaticCompanyResearch(llm, http=http, browser=False)._investigate(
+        "가온", {"website": home, "source_url": home + "/blocked", "brand_excerpt": "과거 근거"}
+    )
+    assert result["source_url"] == home
+    assert result["source_fallback_reason"] == "robots_disallowed"
+    assert http.html.call_args_list == [call(home + "/blocked"), call(home)]
+    llm.verify_company.assert_called_once()
+
+
+def test_blocked_source_and_home_remain_blocked():
+    llm, http = Mock(), Mock()
+    http.html.side_effect = FetchError("robots_disallowed")
+    with pytest.raises(FetchError, match="robots_disallowed"):
+        AutomaticCompanyResearch(llm, http=http)._investigate(
+            "가온",
+            {"website": "https://brand.example", "source_url": "https://brand.example/terms"},
+        )
+    assert http.html.call_count == 2
+    llm.verify_company.assert_not_called()

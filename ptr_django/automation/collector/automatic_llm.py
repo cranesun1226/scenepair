@@ -310,7 +310,7 @@ class ResearchLLM:
 
     def discover(self, brand, feedback=None, context=None):
         value, sources = self.ask(
-            "브랜드의 공식 홈페이지와 운영 법인을 조사한다. 이전 실패의 URL은 반복하지 말고 다른 접근 가능한 공식 페이지·사업자 고지·브랜드 소개를 찾는다. 접근 제한은 우회하지 않는다. 상품 홈페이지와 회사 정보가 다른 하위 도메인이면 근거 페이지를 포함하는 실제 공식 회사 홈페이지를 조사한다. "
+            "브랜드의 공식 홈페이지와 운영 법인을 조사한다. 이전 실패의 URL은 반복하지 말고 다른 접근 가능한 공식 페이지·사업자 고지·브랜드 소개를 찾는다. 접근 제한은 우회하지 않는다. 상품 홈페이지와 회사 정보의 도메인이 다르면 운영 기업의 공식 홈페이지를 website로 선택하고 그 호스트 안에서 브랜드와 운영 주체를 함께 증명하는 제품 소개·약관 페이지를 source_url로 선택한다. 공식 출처에 없는 관계는 추정하지 않는다. 정부·공공기관은 기업 법인명이 아니라 원문에 적힌 공식 운영 기관명을 반환할 수 있다. "
             "회사와 브랜드의 관계는 공식 원문으로 증명해야 하며 유사한 도메인만으로 동일 기업이라고 추정하지 않는다. "
             "브랜드 뒤에 한국어 조사가 붙어도 이름 자체는 동일할 수 있다. 예를 들어 가온이 만드는 제품의 브랜드 표기는 가온이며, 가온스포츠는 다른 이름이다. 예시는 원칙 설명이다. "
             "브랜드의 공식 홈페이지와 운영 법인을 조사한다. official_brand는 공식 원문에 실제 등장하는 전체 브랜드 표기를 그대로 반환한다. 상점명·브랜드명 표기를 우선하고 소셜 계정 아이디나 제품명에서 브랜드 일부를 잘라내지 않는다. 리셀러·마켓·동명 브랜드는 제외한다. "
@@ -337,7 +337,29 @@ class ResearchLLM:
             text = document["text"]
             windows = [(0, text[:11000])]
             if len(text) > 11000:
-                windows = [(0, text[:6500]), (max(6500, len(text) - 4500), text[-4500:])]
+                # 메뉴가 긴 공식 페이지도 중간의 운영 주체·약관 근거를 놓치지 않는다.
+                # 실제 원문 구간만 전달하며 브랜드 이름 자체를 법인 근거로 쓰지 않는다.
+                import re
+
+                starts = [0, max(0, len(text) - 2400)]
+                pattern = r"운영|법인|상호|회사명|사업자|주식회사|㈜|대표이사|operat(?:ed|or)|legal|corporation|company|contract|agreement|LLC|L\.L\.C"
+                anchors = [m.start() for m in re.finditer(pattern, text, re.I)]
+                brand_hits = [m.start() for m in re.finditer(re.escape(brand), text, re.I)]
+                from bisect import bisect_left
+
+                def distance(pos):
+                    index = bisect_left(brand_hits, pos)
+                    nearby = brand_hits[max(0, index - 1) : index + 1]
+                    return min((abs(pos - b) for b in nearby), default=pos)
+
+                anchors.sort(key=distance)
+                for pos in anchors:
+                    start = max(0, min(len(text) - 2400, pos - 600))
+                    if all(abs(start - previous) >= 1200 for previous in starts):
+                        starts.append(start)
+                    if len(starts) == 4:
+                        break
+                windows = [(start, text[start : start + 2400]) for start in sorted(starts)]
             segments = []
             for start, window in windows:
                 for offset in range(0, len(window), 700):
