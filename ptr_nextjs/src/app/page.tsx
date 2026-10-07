@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CreatorLanding } from "@/components/creator-landing";
+import { BusinessLanding, CREATOR_HOME_TITLE, CreatorLanding } from "@/components/creator-landing";
 import { HomeAuth } from "@/components/home-auth";
 import { unifiedAuthEnabled } from "@/lib/auth-config";
 import { cookies } from "next/headers";
@@ -16,7 +16,7 @@ import { publicPageMetadata, SITE_DESCRIPTION } from "@/lib/site";
 
 export async function generateMetadata(): Promise<Metadata> {
   if (!(await isPublicSurface())) return { robots: { index: false, follow: false } };
-  return publicPageMetadata("포투런 | 내 채널에 맞는 광고 협업", SITE_DESCRIPTION, "/");
+  return publicPageMetadata(`포투런 | ${CREATOR_HOME_TITLE}`, SITE_DESCRIPTION, "/");
 }
 
 export default async function Home({
@@ -33,43 +33,10 @@ export default async function Home({
     if (unifiedAuthEnabled() && !session?.user && !influencerMain && !params.notice)
       redirect(SURFACE_URLS.main);
     if (unifiedAuthEnabled() && !session?.user && influencerMain) {
-      const creator = surface === "influencer";
-      if (creator) return <CreatorLanding notice={params.notice} />;
-      return (
-        <>
-          <PostHogSync analyticsId={null} surface={surface} role={null} />
-          <main id="main" className="entry-page entry-page--auth">
-            <section className="entry-message">
-              <Brand variant="combined" className="entry-logo" priority />
-              <p className="enrollment-status">
-                {creator ? "인플루언서를 위한 포투런" : "포투런 광고주 서비스"}
-              </p>
-              <h1>
-                {creator
-                  ? "내 채널에 맞는 광고 협업을 시작하세요"
-                  : "브랜드에 맞는 인플루언서를 만나세요"}
-              </h1>
-              <p>
-                {creator
-                  ? "YouTube 채널을 연결하고 협업 조건을 등록하세요. 광고주를 탐색하고 제안부터 대화, 진행 관리까지 이어갈 수 있습니다."
-                  : "채널과 협업 조건을 비교하고, 제안부터 대화와 진행 관리까지 한곳에서 이어가세요."}
-              </p>
-              <p className="field-hint">
-                {creator
-                  ? "인플루언서는 무료로 이용합니다. 채널 분석의 광고주 제공 범위는 직접 선택합니다."
-                  : "기업 확인 후 협업을 시작할 수 있습니다. 채널 이용권의 비용과 제공 범위는 상품 안내에서 확인하세요."}
-              </p>
-              <a
-                className="enrollment-link"
-                href={creator ? SURFACE_URLS.advertiser : SURFACE_URLS.influencer}
-              >
-                {creator ? "광고주 서비스를 찾으시나요?" : "인플루언서 서비스로 이동"} →
-              </a>
-            </section>
-            <HomeAuth notice={params.notice} fixedRole={creator ? "creator" : "business"} />
-          </main>
-          <MainFooter />
-        </>
+      return surface === "influencer" ? (
+        <CreatorLanding notice={params.notice} />
+      ) : (
+        <BusinessLanding notice={params.notice} />
       );
     }
     if (needsSignupCompletion(session))

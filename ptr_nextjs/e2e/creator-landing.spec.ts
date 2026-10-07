@@ -16,7 +16,7 @@ for (const stage of ["entry", "signup", "error"] as const) {
       });
     });
     await page.goto(home!);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("PPL 수익 기회");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("조건은 내가 정해요");
     if (stage === "entry")
       await expect(page.getByRole("button", { name: "카카오로 계속하기" })).toBeEnabled();
     if (stage === "signup")
@@ -116,3 +116,73 @@ test("failed authentication can retry without enabling login before loading fini
   await expect(page.getByRole("button", { name: "카카오로 계속하기" })).toBeEnabled();
   await expect(page.locator(".home-auth").getByRole("alert")).toHaveCount(0);
 });
+
+test("initial keyboard order starts at skip link and preserves top navigation", async ({
+  page,
+  browserName,
+}) => {
+  await page.route("**/api/entry/me/", (route) =>
+    route.fulfill({ json: { csrf_token: "synthetic-csrf", kakao_configured: true } }),
+  );
+  await page.goto(home!);
+  await expect(page.getByRole("button", { name: "카카오로 계속하기" })).toBeEnabled();
+  expect(await page.evaluate(() => document.activeElement?.id)).not.toBe("home-auth-title");
+  const key = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  for (const name of [
+    "본문으로 건너뛰기",
+    "포투런 홈",
+    "협업 시작 방법",
+    "로그인 · 시작하기",
+    "카카오로 계속하기",
+  ]) {
+    await page.keyboard.press(key);
+    await expect(
+      page.getByRole(name === "카카오로 계속하기" ? "button" : "link", { name, exact: true }),
+    ).toBeFocused();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const link of await page.locator(".creator-landing-nav nav a").all())
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(page.locator("#how-it-works ol > li")).toHaveCount(4);
+  await expect(page.locator(".creator-landing-art")).toBeHidden();
+  expect(
+    await page
+      .getByRole("button", { name: "카카오로 계속하기" })
+      .evaluate((button) => button.getBoundingClientRect().width),
+  ).toBeLessThanOrEqual(400);
+  await expect(page.locator(".home-auth").getByRole("link", { name: "이용약관" })).toHaveCount(0);
+});
+
+for (const role of ["creator", "business"] as const) {
+  test(`${role} home has aligned content and footer, readable steps and login errors`, async ({
+    page,
+  }) => {
+    const target = role === "creator" ? home! : process.env.QA_ADVERTISER_HOME_AUTH_URL!;
+    await page.route("**/api/entry/me/", (route) =>
+      route.fulfill({ json: { csrf_token: "synthetic-csrf", kakao_configured: true } }),
+    );
+    await page.goto(`${target}?notice=ENTRY_ROLE_MISMATCH`);
+    await expect(page.locator(".home-auth").getByRole("alert")).toContainText(
+      role === "creator" ? "광고주" : "인플루언서",
+    );
+    await expect(
+      page.locator(".home-auth").getByRole("link", { name: /서비스로 이동/ }),
+    ).toBeVisible();
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const dimensions = await page.evaluate(() => ({
+        main: document.querySelector("main")!.getBoundingClientRect().left,
+        footer: document.querySelector("footer")!.getBoundingClientRect().left,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }));
+      expect(dimensions.main).toBe(dimensions.footer);
+      expect(dimensions.overflow).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({
+      path: `/tmp/porturun-home-fix-${role}-${test.info().project.name}.png`,
+      fullPage: true,
+    });
+  });
+}
