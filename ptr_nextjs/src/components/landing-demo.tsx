@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { PPL_TYPES } from "@/lib/matching-options";
 import { LandingIcon, revealOrder } from "./landing-parts";
 import type { StoryTone } from "./landing-story";
@@ -129,6 +129,7 @@ function AmountRange({
         step={1}
         value={index}
         aria-valuetext={shortWon(AMOUNTS[index])}
+        style={{ "--range-fill": `${(index / (AMOUNTS.length - 1)) * 100}%` } as CSSProperties}
         onChange={(event) => onChange(Number(event.target.value))}
       />
       <p className="landing-demo-range-scale" aria-hidden="true">

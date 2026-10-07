@@ -15,7 +15,8 @@ export function LandingMotion() {
     const auth = start.querySelector(".home-auth");
     const entryStep = () => !auth || auth.getAttribute("data-step") === "entry";
 
-    // 가입·로그인 상태는 HomeAuth 하나가 관리한다. 다른 시작 버튼은 그 패널로 초점을 옮긴다.
+    // 가입·로그인 상태는 HomeAuth 하나가 관리한다. 카카오가 준비되지 않았거나 이메일로 시작하는
+    // 홈이면 다른 시작 버튼은 그 패널로 초점을 옮긴다.
     const focusStart = () => {
       const target =
         (entryStep()
@@ -34,7 +35,8 @@ export function LandingMotion() {
       );
       if (!trigger || !shell.contains(trigger)) return;
       event.preventDefault();
-      if (trigger.hasAttribute("data-landing-kakao") && entryStep()) {
+      // 카카오로 시작하는 홈은 모든 시작 버튼이 같은 카카오 로그인·가입 요청을 보낸다.
+      if (entryStep()) {
         const kakao = start.querySelector<HTMLButtonElement>(".kakao-button[type='submit']");
         if (kakao && !kakao.disabled) {
           kakao.click();

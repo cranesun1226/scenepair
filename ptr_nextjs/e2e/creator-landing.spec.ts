@@ -74,27 +74,53 @@ for (const stage of ["entry", "signup", "error"] as const) {
   });
 }
 
-test("home navigation and start actions focus the real sign-in control", async ({ page }) => {
+test("every start action begins Kakao login and signup directly", async ({ page }) => {
+  let starts = 0;
   await stubEntry(page);
-  await page.goto(home!);
-  await expect(kakaoStart(page)).toBeEnabled();
-  for (const name of ["무료로 시작", "이 단가로 시작하기", "무료로 시작하기"]) {
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.route("**/api/entry/kakao/start/", (route) => {
+    starts++;
+    return route.fulfill({ contentType: "text/html", body: "<p>synthetic</p>" });
+  });
+  for (const name of [
+    "로그인",
+    "무료로 시작",
+    "이 단가로 시작하기",
+    "이제 브랜드에 제안하고, 받은 제안에 답하면 돼요",
+    "무료로 시작하기",
+  ]) {
+    const before = starts;
+    await page.goto(home!);
+    await expect(kakaoStart(page)).toBeEnabled();
     await page.getByRole("link", { name, exact: true }).click();
-    await expect(kakaoStart(page), `${name} moves focus to Kakao login`).toBeFocused();
+    await expect.poll(() => starts, `${name} starts Kakao login`).toBe(before + 1);
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.goto(home!);
   await page.screenshot({
     path: `/tmp/porturun-landing-${test.info().project.name}-desktop.png`,
     fullPage: true,
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
     path: `/tmp/porturun-landing-${test.info().project.name}-mobile.png`,
     fullPage: true,
   });
+});
+
+test("start actions fall back to the sign-in panel while Kakao is unavailable", async ({
+  page,
+}) => {
+  let starts = 0;
+  await stubEntry(page, { csrf_token: "synthetic-csrf", kakao_configured: false });
+  await page.route("**/api/entry/kakao/start/", (route) => {
+    starts++;
+    return route.fulfill({ contentType: "text/html", body: "<p>synthetic</p>" });
+  });
+  await page.goto(home!);
+  await expect(page.getByText("카카오 로그인을 준비 중입니다.")).toBeVisible();
+  await page.getByRole("link", { name: "무료로 시작하기", exact: true }).click();
+  await expect(page.locator("#start")).toBeFocused();
+  expect(starts).toBe(0);
 });
 
 test("failed authentication can retry without enabling login before loading finishes", async ({

@@ -724,13 +724,62 @@
   color: var(--muted);
   font-weight: 600;
 }
+/* 바깥 면 없이 선과 손잡이만 보인다. 키보드 초점은 손잡이의 빛 번짐으로 표시한다. */
 .landing-demo-range input[type="range"] {
+  --range-fill: 0%;
   width: 100%;
   height: var(--control-height);
   margin: var(--space-1) 0 0;
-  border-radius: var(--radius-pill);
   background: transparent;
-  accent-color: var(--action);
+  appearance: none;
+  cursor: pointer;
+}
+.landing-demo-range input[type="range"]:focus {
+  background: transparent;
+  box-shadow: none;
+}
+.landing-demo-range input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    to right,
+    var(--action) var(--range-fill),
+    var(--line-strong) var(--range-fill)
+  );
+}
+.landing-demo-range input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--line-strong);
+}
+.landing-demo-range input[type="range"]::-moz-range-progress {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--action);
+}
+.landing-demo-range input[type="range"]::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--action);
+  appearance: none;
+  transition: box-shadow var(--motion-quick);
+}
+.landing-demo-range input[type="range"]::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--action);
+  transition: box-shadow var(--motion-quick);
+}
+.landing-demo-range input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--brand) 70%, transparent);
+}
+.landing-demo-range input[type="range"]:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--brand) 70%, transparent);
 }
 .landing-demo-range-scale {
   color: var(--muted);
@@ -902,6 +951,9 @@
 }
 /* 다음 구간의 라임 블록이 유일한 강조가 되도록 단계 안내는 회색 면에 둔다. */
 .landing-steps-next {
+  color: var(--ink);
+  text-decoration: none;
+  transition: background var(--motion-quick);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -912,6 +964,11 @@
   background: var(--neutral-soft);
   font-size: var(--text-title);
   font-weight: 700;
+}
+.landing-steps-next:hover,
+.landing-shell a.landing-steps-next:focus-visible {
+  background: var(--line);
+  text-decoration: none;
 }
 .landing-steps-next .landing-icon {
   flex: none;
@@ -936,6 +993,49 @@
 .landing-final .landing-cta {
   width: min(100%, 360px);
   margin: var(--space-8) auto 0;
+}
+
+/* 하단 정보: 세 열의 머리말·줄 높이·간격을 같게 맞춘다. */
+.landing-shell .site-footer {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-8);
+  align-items: start;
+  padding-block: var(--space-10) var(--space-8);
+  font-size: var(--text-sm);
+}
+.landing-shell .site-footer :is(.site-footer-company, nav, .site-footer-support) {
+  grid-column: auto;
+  gap: 0;
+}
+.landing-shell .site-footer-heading,
+.landing-shell .site-footer-company .site-footer-heading {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-md);
+  line-height: 28px;
+}
+.landing-shell
+  .site-footer
+  :is(.business-identity, .site-footer-links, .business-identity-contact) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  font-size: var(--text-sm) !important;
+  line-height: 28px;
+}
+.landing-shell .site-footer a {
+  min-height: 28px;
+  font-size: var(--text-sm);
+}
+.landing-shell .site-footer .business-contact-separator {
+  display: none;
+}
+.landing-shell .site-footer-copyright {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+  font-size: var(--text-xs);
 }
 
 /* 모바일 고정 시작 버튼: 시작 패널·마지막 안내·푸터가 보이지 않을 때만 나타난다. */
@@ -1026,7 +1126,19 @@
     color: var(--kakao-symbol);
   }
 }
+@media (max-width: 959px) {
+  .landing-shell .site-footer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .landing-shell .site-footer-company {
+    grid-column: 1 / -1;
+  }
+}
 @media (max-width: 639px) {
+  .landing-shell .site-footer {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+  }
   .landing-section {
     padding-block: var(--space-16);
   }

@@ -37,7 +37,7 @@ type LandingContent = {
 // 예시 화면은 업종명과 가상 금액으로만 구성해 실제 기업·로고·채널처럼 보이지 않게 한다.
 const CONTENT: Record<Role, LandingContent> = {
   creator: {
-    badge: "Port U Run",
+    badge: "인플루언서",
     title: ["PPL 영업,", "포투런에 맡기세요"],
     lead: ["PPL 하는 브랜드 찾기부터 제안·협의까지.", "단가는 내가 정해요."],
     navStart: "무료로 시작",
@@ -95,7 +95,7 @@ const CONTENT: Record<Role, LandingContent> = {
     },
   },
   business: {
-    badge: "Port U Run",
+    badge: "광고주",
     title: ["PPL 할 유튜버,", "단가 보고 고르세요"],
     lead: ["인플루언서가 직접 정한 PPL 단가를 비교하고,", "제안부터 협의까지 한곳에서."],
     navStart: "시작하기",
@@ -321,10 +321,10 @@ function ServiceLanding({ role, notice }: { role: Role; notice?: string }) {
                 </li>
               ))}
             </ol>
-            <p className="landing-steps-next" data-reveal="" style={revealOrder(5)}>
+            <a href="#start" className="landing-steps-next" data-reveal="" style={revealOrder(5)}>
               {content.stepsNext}
               <LandingIcon name="arrow" />
-            </p>
+            </a>
           </div>
         </section>
 
