@@ -140,6 +140,12 @@ export type Settlement = {
   reported_at: string | null;
   confirmed_at: string | null;
 };
+export type RoomContext = {
+  briefs: Brief[];
+  submissions: Submission[];
+  history?: { brief_before: number | null; submission_before: number | null };
+};
+
 export type Room = {
   open: boolean;
   can_send?: boolean;
@@ -157,6 +163,7 @@ export type Room = {
   actions: string[];
   brief: Brief | null;
   briefs?: Brief[];
+  history?: RoomContext["history"];
   submissions: Submission[];
   publication: Publication | null;
   settlement: Settlement | null;

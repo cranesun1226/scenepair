@@ -229,3 +229,73 @@ class WorkspaceBenchmark(tests_perf.ListQueryBudgetTests):
         path = os.environ.get("PERFORMANCE_REPORT_PATH")
         if path:
             Path(path).write_text(json.dumps(report, indent=2))
+
+
+@skipUnless(os.environ.get("PERFORMANCE_BENCHMARK") == "1", "별도 대표 데이터 성능 검사")
+class RequestPathBenchmark(tests_perf.ListQueryBudgetTests):
+    def test_current_requests(self):
+        from .models import Brief, Submission
+
+        for index in range(1, 1000):
+            self.add_offer(index)
+        offer = self.offers[0]
+        Message.objects.bulk_create(
+            [
+                Message(offer=offer, author=self.cuser, side="creator", text="대표 메시지")
+                for _ in range(50000)
+            ],
+            batch_size=1000,
+        )
+        Brief.objects.bulk_create(
+            [
+                Brief(offer=offer, version=i, created_by_side="business", notes="대표 가이드" * 100)
+                for i in range(1, 501)
+            ]
+        )
+        Submission.objects.bulk_create(
+            [
+                Submission(
+                    offer=offer,
+                    version=i,
+                    kind="DRAFT",
+                    note="대표 제출 메모" * 100,
+                    status="CHANGES_REQUESTED",
+                )
+                for i in range(1, 501)
+            ]
+        )
+        with connection.cursor() as cursor:
+            cursor.execute("ANALYZE")
+        report = []
+        for name, path in (
+            ("workspace", "/api/business/workspace/"),
+            ("counts_only", "/api/business/workspace/?counts_only=1"),
+            ("room_full_legacy", f"/api/business/offers/{offer.pk}/room/"),
+            ("room_paged", f"/api/business/offers/{offer.pk}/room/?history=paged"),
+            (
+                "room_incremental",
+                f"/api/business/offers/{offer.pk}/room/?include_context=0&after=999999999",
+            ),
+        ):
+            times = []
+            for _ in range(10):
+                started = perf_counter()
+                response = self.business_client.get(path)
+                times.append((perf_counter() - started) * 1000)
+                self.assertEqual(response.status_code, 200)
+            with CaptureQueriesContext(connection) as queries:
+                response = self.business_client.get(path)
+            row = {
+                "endpoint": name,
+                "p50_ms": round(statistics.median(times), 2),
+                "max_ms": round(max(times), 2),
+                "sql_queries": len(queries),
+                "response_bytes": len(response.content),
+                "timing": response.headers.get("Server-Timing"),
+                "execution_plans": execution_plans(queries.captured_queries),
+            }
+            report.append(row)
+            print("PERF " + json.dumps(row))
+        path = os.environ.get("PERFORMANCE_REPORT_PATH")
+        if path:
+            Path(path).write_text(json.dumps(report, indent=2))

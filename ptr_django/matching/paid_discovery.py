@@ -23,11 +23,11 @@ from django.db.models import (
 )
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast, RowNumber
-from django.http import JsonResponse
 from django.utils import timezone
 
 from billing.access import access_data, access_map, mask_metrics
 from billing.limits import check_search_limit
+from config.performance import JsonResponse
 from creators.models import DiscoveryAudience
 
 from .audience import (

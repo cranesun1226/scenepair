@@ -1,4 +1,4 @@
-import type { Room, RoomMessage, Submission } from "./matching-api";
+import type { Room, RoomContext, RoomMessage, Submission } from "./matching-api";
 
 /** 구 버전 서버가 과거 목록을 주지 않아도 현재 가이드 카드는 열 수 있다. */
 export function briefById(room: Pick<Room, "brief" | "briefs">, id: unknown) {
@@ -64,4 +64,22 @@ export function mergeRoomMessages(...pages: RoomMessage[][]): RoomMessage[] {
   return Array.from(new Map(pages.flat().map((message) => [message.id, message])).values()).sort(
     (a, b) => a.id - b.id,
   );
+}
+
+/** 과거 페이지를 유지하고 같은 기록은 뒤에 받은 검수 상태로 갱신한다. */
+export function mergeRoomContext(room: Room, context: Partial<RoomContext>): Room {
+  return {
+    ...room,
+    briefs: Array.from(
+      new Map(
+        [...(room.briefs || []), ...(context.briefs || [])].map((row) => [row.id, row]),
+      ).values(),
+    ),
+    submissions: Array.from(
+      new Map(
+        [...(room.submissions || []), ...(context.submissions || [])].map((row) => [row.id, row]),
+      ).values(),
+    ),
+    history: context.history ?? room.history,
+  };
 }

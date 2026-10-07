@@ -416,8 +416,16 @@ def mutation_view(side, action):
     @surface_api(side)
     @require_POST
     @sensitive_post_parameters()
-    @transaction.atomic
     def view(request, inquiry_id):
+        prepared = None
+        if action == "files":
+            require_console_access(request.user, side)
+            get_inquiry(request, inquiry_id, side)
+            prepared = rooms.prepare_file(request.FILES.get("file"))
+        return mutate(request, inquiry_id, prepared)
+
+    @transaction.atomic
+    def mutate(request, inquiry_id, prepared):
         require_console_access(request.user, side)
         inquiry = get_inquiry(request, inquiry_id, side, lock=True)
         parent = (
@@ -429,7 +437,7 @@ def mutation_view(side, action):
             return JsonResponse(
                 {
                     "file": rooms.file_data(
-                        rooms.store_file(parent, request.user, request.FILES.get("file"))
+                        rooms.store_prepared_file(parent, request.user, prepared)
                     )
                 },
                 status=201,

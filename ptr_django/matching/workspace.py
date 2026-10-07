@@ -51,7 +51,16 @@ def schedule_state(offer, side):
             cached = [plan for plan in cached if plan.created_at >= offer.share_consented_at]
         plans = sorted(cached, key=lambda plan: plan.version, reverse=True)
     else:
-        plans = list(current_schedule_plans(offer).order_by("-version"))
+        query = current_schedule_plans(offer).order_by("-version")
+        latest = query.first()
+        effective = (
+            latest
+            if latest is None or latest.confirmed
+            else query.filter(
+                business_approved_at__isnull=False, creator_approved_at__isnull=False
+            ).first()
+        )
+        plans = [plan for plan in (latest, effective) if plan is not None]
     effective = next((plan for plan in plans if plan.confirmed), None)
     pending = plans[0] if plans and not plans[0].confirmed else None
     return schedule_data(effective, side), schedule_data(pending, side)
@@ -62,6 +71,8 @@ def action(label, actor, due_at=None, key=""):
 
 
 def _latest_brief(offer):
+    if hasattr(offer, "_room_latest_brief"):
+        return offer._room_latest_brief
     cached = _cached_list(offer, "briefs")
     if cached is not None:
         return max(cached, key=lambda brief: brief.version, default=None)
