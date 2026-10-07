@@ -33,7 +33,7 @@
 
 운영 설정은 `PUBLIC_SITE_URL=INFLUENCER_SITE_URL=https://porturun.com`, `ADVERTISER_SITE_URL=https://advertiser.porturun.com`으로 맞춘다. 기존 `INFLUENCER_HOST`와 `LEGACY_INFLUENCER_SITE_URL`은 이전 인플루언서 주소로 유지한다. 이전 화면 링크는 새 슬롯의 Next 프록시에서 307로 이동하며 경로·탭을 보존하고 인증 code·state·token·uid는 전달하지 않는다. 이전 호스트의 API는 역할 호스트 검증을 통과하지 못하므로 예전 세션·진행 중 OAuth는 새 홈에서 다시 시작해야 한다. 쿠키를 도메인 사이에서 복사하거나 공유하지 않는다.
 
-YouTube 제공자에도 새 `${INFLUENCER_SITE_URL}/api/auth/youtube/callback/`을 등록하고 실제 승인 계정으로 채널 연결·재연결을 확인한다. 기존 callback은 이전 슬롯 복귀 동안 유지한다. 카카오·Google 콘솔 변경과 실제 로그인 확인은 이 코드 변경만으로 완료되지 않는다.
+Google OAuth 클라이언트에도 새 `${INFLUENCER_SITE_URL}/api/auth/google/callback/`을 등록하고 실제 승인 계정으로 YouTube 채널 연결·재연결을 확인한다. callback 경로는 `ptr_django/creators/google.py`의 `callback_uri()`를 따른다. 기존 callback은 이전 슬롯 복귀 동안 유지한다. 카카오·Google 콘솔 변경과 실제 로그인 확인은 이 코드 변경만으로 완료되지 않는다.
 
 기존 세 진입점 URL 설정도 지원한다. 이전 슬롯 rollback은 그 슬롯이 생성될 때의 URL 환경과 프록시를 유지하며, 공통 Caddy 호스트를 강제로 리다이렉트하지 않는다. 새 환경을 과거 코드 컨테이너에 덮어씌워 재생성하지 않는다. 배포 전 실제 환경 파일에 예전 `INFLUENCER_SITE_URL`이 남았는지 확인하고 두 런타임·빌드 설정을 함께 맞춘다. 이번 변경에는 DB 마이그레이션이 없다.
 
