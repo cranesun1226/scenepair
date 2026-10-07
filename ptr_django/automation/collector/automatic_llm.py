@@ -5,7 +5,7 @@ import json
 
 import httpx
 
-from automation.automatic_contract import MODEL, validate_relations
+from automation.automatic_contract import MODEL, canonical, validate_relations
 
 
 class LLMError(Exception):
@@ -104,6 +104,9 @@ class ResearchLLM:
             sources = set()
             for item in output:
                 if item.get("type") == "web_search_call":
+                    action = item.get("action", {})
+                    if action.get("type") in {"open_page", "find_in_page"} and action.get("url"):
+                        sources.add(action["url"])
                     sources.update(
                         s["url"]
                         for s in item.get("action", {}).get("sources", [])
@@ -124,19 +127,34 @@ class ResearchLLM:
         value, _ = self.ask(
             "영상의 광고주 브랜드별 관계를 추출한다. kind는 PAID, PRODUCT_GIFT, AFFILIATE, UNKNOWN 중 하나다. "
             "PAID는 해당 브랜드에 대한 유료광고/유료협찬/제작비 지급이 명시된 경우만 쓴다. 유료 표시만으로 PAID를 추정하지 않는다. "
-            "브랜드와 관계가 함께 있는 정확한 원문 excerpt와 title/description source_field를 반환한다. 일반 언급·후원 요청·개인 구매는 제외한다.",
+            "브랜드와 관계가 함께 있는 연속된 원문 excerpt와 title/description source_field를 반환한다. 원문의 줄바꿈·띄어쓰기·기호를 그대로 복사한다. brand도 excerpt 안에 실제 등장하는 표기를 그대로 사용하며 이름을 정규화하거나 번역하지 않는다. 브랜드당 한 관계만 반환한다. 제작비 지원 : 브랜드 같은 명시적 지원 표기도 PAID다. 일반 언급·후원 요청·개인 구매는 제외한다.",
             {key: record.get(key, "") for key in ("title", "description")},
             object_schema({"relations": {"type": "array", "items": RELATION, "maxItems": 10}}),
         )
         try:
-            return validate_relations(record, value["relations"])
+            items = value["relations"]
+            if not isinstance(items, list) or len(items) > 10:
+                raise ValueError
+            checked, seen = [], set()
+            for item in items:
+                try:
+                    validate_relations(record, [item])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                key = canonical(item["brand"])
+                if key not in seen:
+                    checked.append(item)
+                    seen.add(key)
+            if items and not checked:
+                raise ValueError
+            return checked
         except (ValueError, KeyError, TypeError):
             raise LLMError("ungrounded_relations") from None
 
     def discover(self, brand):
         value, sources = self.ask(
             "브랜드의 공식 홈페이지와 운영 법인을 조사한다. 리셀러·마켓·동명 브랜드는 제외한다. "
-            "공식 페이지에서 브랜드–운영 기업 관계와 법인명을 확인한 원문을 반환한다. source_url은 실제 검색하거나 열람한 공식 URL이다.",
+            "공식 페이지에서 브랜드–운영 기업 관계와 법인명을 확인한다. 한국어 브랜드는 해당 표기가 실제로 나오는 한국어 공식 페이지를 우선한다. 법인명은 원문 그대로 반환하고 주식회사 같은 말을 추가하지 않는다. 발췌에는 해설이나 인용 부호를 추가하지 않는다. source_url은 검색 도구가 실제 반환한 출처 또는 열람 URL을 경로까지 그대로 복사한다. 홈페이지 주소로 바꾸거나 URL을 재구성하지 않는다.",
             {"brand": brand},
             COMPANY,
             search=True,
@@ -145,9 +163,25 @@ class ResearchLLM:
             raise LLMError("uncited_company")
         return value
 
+    def verify_company(self, brand, documents):
+        value, _ = self.ask(
+            "검색 요약을 사용하지 않고 제공한 공식 페이지 원문만 검증한다. 브랜드–운영 기업 관계와 정확한 운영 법인명을 찾는다. "
+            "brand_excerpt와 legal_excerpt는 같은 페이지의 연속된 원문을 줄바꿈·기호까지 그대로 복사한다. "
+            "brand_excerpt에는 입력 brand 표기가 그대로 있어야 한다. legal_name은 legal_excerpt에 실제 있는 표기를 사용하고 법인 형태를 확장하지 않는다. "
+            "source_url은 제공한 페이지 중 하나다. 근거가 부족하면 빈 값을 반환한다.",
+            {
+                "brand": brand,
+                "documents": [{"url": d["url"], "text": d["text"][:24000]} for d in documents[:2]],
+            },
+            COMPANY,
+        )
+        if value.get("source_url") not in {d["url"] for d in documents}:
+            raise LLMError("company_proof_mismatch")
+        return value
+
     def logo(self, brand, blob):
         value, _ = self.ask(
-            "제공한 후보 이미지가 이 브랜드의 식별 로고인지 확인한다. 제품 사진·광고 배너·빈 이미지·심하게 잘린 로고는 false다. 허락 여부는 판단하지 않는다.",
+            "제공한 후보 이미지가 이 브랜드의 식별 로고인지 확인한다. 제품 사진·광고 배너·빈 이미지·심하게 잘린 로고는 false다. ",
             {"brand": brand},
             object_schema({"matches": {"type": "boolean"}}),
             images=[blob],

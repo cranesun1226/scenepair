@@ -125,7 +125,7 @@ def test_company_discovery_requires_search_and_preserves_call_limit():
     assert requests[0]["max_tool_calls"] == 2
 
 
-def test_company_logo_file_and_rights_are_separate():
+def test_company_logo_file_without_usage_evidence():
     image = io.BytesIO()
     Image.new("RGB", (30, 20), "blue").save(image, "PNG")
     llm = Mock()
@@ -149,7 +149,8 @@ def test_company_logo_file_and_rights_are_separate():
     )
     company, blob = AutomaticCompanyResearch(llm, http=http, browser=False).investigate("브랜드A")
     assert blob.startswith(b"RIFF")
-    assert company["logo"]["rights"] == {}
+    assert "rights" not in company["logo"]
+    llm.ask.assert_not_called()
     assert company["logo"]["method"] == "download"
 
 
@@ -162,6 +163,7 @@ def test_company_hallucinated_excerpt_is_rejected_before_logo_fetch():
         "brand_excerpt": "브랜드A 운영 법인A",
         "legal_excerpt": "법인A",
     }
+    llm.verify_company.return_value = dict(llm.discover.return_value)
     http.html.return_value = ("https://brand.example", "없는 내용")
     with pytest.raises(LLMError, match="company_proof_mismatch"):
         AutomaticCompanyResearch(llm, http=http).investigate("브랜드A")
@@ -281,3 +283,109 @@ def test_unknown_delivery_outcome_replays_same_receipt(tmp_path, monkeypatch):
             if call.args[0] == "automatic-results"
         ]
         assert sent == ["stable-receipt", "stable-receipt"]
+
+
+def test_named_production_support_is_paid_but_negation_is_not():
+    item = {**relation(), "brand": "기관A", "excerpt": "제작비 지원 : 기관A"}
+    video = {**record(), "description": item["excerpt"]}
+    assert validate_relations(video, [item]) == [item]
+    negative = {**item, "excerpt": "제작비 지원 없음 : 기관A"}
+    with pytest.raises(ValueError, match="missing_paid_proof"):
+        validate_relations({**video, "description": negative["excerpt"]}, [negative])
+
+
+def test_invalid_relation_does_not_discard_valid_brand_and_duplicates_are_removed():
+    good = relation()
+    bad = {**good, "brand": "원문에없는브랜드"}
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [
+                            {
+                                "type": "output_text",
+                                "text": json.dumps({"relations": [bad, good, good]}),
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+
+    llm = ResearchLLM(
+        "synthetic", lambda search: None, httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    assert llm.relations(record()) == [good]
+
+
+def test_official_host_allows_subdomain_but_rejects_lookalike_and_parent():
+    from automation.automatic_contract import official_host_matches
+
+    assert official_host_matches("https://kr.brand.example/terms", "https://www.brand.example")
+    assert not official_host_matches("https://evilbrand.example", "https://brand.example")
+    assert not official_host_matches("https://brand.example.evil.test", "https://brand.example")
+    assert not official_host_matches("https://brand.example", "https://kr.brand.example")
+
+
+def test_opened_official_page_counts_as_search_provenance():
+    url = "https://brand.example/about"
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "output": [
+                    {"type": "web_search_call", "action": {"type": "open_page", "url": url}},
+                    {
+                        "type": "message",
+                        "content": [
+                            {"type": "output_text", "text": json.dumps({"source_url": url})}
+                        ],
+                    },
+                ],
+            },
+        )
+
+    llm = ResearchLLM(
+        "synthetic", lambda search: None, httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    assert llm.discover("브랜드A")["source_url"] == url
+
+
+def test_search_summary_is_replaced_only_by_verified_official_excerpt():
+    image = io.BytesIO()
+    Image.new("RGB", (30, 20), "blue").save(image, "PNG")
+    llm, http = Mock(), Mock()
+    llm.discover.return_value = {
+        "legal_name": "법인A",
+        "website": "https://brand.example",
+        "source_url": "https://brand.example",
+        "brand_excerpt": "검색 요약으로 쓴 설명",
+        "legal_excerpt": "검색 요약 법인A",
+    }
+    llm.verify_company.return_value = {
+        "legal_name": "법인A",
+        "source_url": "https://brand.example",
+        "brand_excerpt": "브랜드A 운영 법인A",
+        "legal_excerpt": "법인A",
+    }
+    llm.logo.return_value = True
+    llm.ask.return_value = ({"permission": {"url": "", "excerpt": ""}}, set())
+    http.html.return_value = (
+        "https://brand.example",
+        '<p>브랜드A 운영 법인A</p><img alt="logo" src="/logo.png">',
+    )
+    http.fetch.return_value = (
+        "https://brand.example/logo.png",
+        httpx.Response(200, content=image.getvalue()),
+    )
+    result, blob = AutomaticCompanyResearch(llm, http=http, browser=False).investigate("브랜드A")
+    assert result["brand_excerpt"] == "브랜드A 운영 법인A"
+    assert result["brand_excerpt"] in result["proof_text"]
+    llm.verify_company.assert_called_once()

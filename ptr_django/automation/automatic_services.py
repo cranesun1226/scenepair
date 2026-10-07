@@ -30,6 +30,7 @@ from .automatic_contract import (
     canonical,
     fingerprint,
     identity,
+    official_host_matches,
     valid_video,
     validate_relations,
 )
@@ -102,10 +103,7 @@ def validate_company(brand, result):
     research_url(result["website"])
     research_url(result["source_url"])
 
-    def host(url):
-        return (urlsplit(url).hostname or "").removeprefix("www.")
-
-    if host(result["website"]) != host(result["source_url"]):
+    if not official_host_matches(result["source_url"], result["website"]):
         raise ValidationError("공식 도메인 관계를 확인해 주세요.")
     proof = canonical(result["proof_text"])
     if (

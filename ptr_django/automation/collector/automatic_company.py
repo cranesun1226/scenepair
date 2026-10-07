@@ -1,10 +1,6 @@
 """공식 원문 대조와 실제 로고 확보. LLM URL 응답을 완료로 취급하지 않는다."""
 
-from urllib.parse import urlsplit
-
-from bs4 import BeautifulSoup
-
-from automation.automatic_contract import canonical
+from automation.automatic_contract import canonical, official_host_matches
 from automation.collector.automatic_llm import LLMError
 from automation.collector.company_research import parse_page, raster_logo
 from automation.collector.research_http import FetchError, PublicHTTP
@@ -25,35 +21,51 @@ class AutomaticCompanyResearch:
             for key in ("legal_name", "website", "source_url", "brand_excerpt", "legal_excerpt")
         ):
             raise LLMError("company_unidentified")
-        origin = urlsplit(proposal["website"]).hostname
         final, html = self.http.html(proposal["source_url"])
-        if canonical(urlsplit(final).hostname or "").removeprefix("www.") != canonical(
-            origin or ""
-        ).removeprefix("www."):
+        if not official_host_matches(final, proposal["website"]):
             raise LLMError("company_domain_mismatch")
         fields, _, pages, urls, text = parse_page(final, html)
-        # 검색 요약을 사실 원문으로 저장하지 않는다. 직접 조회한 페이지와 재대조한다.
-        normalized = canonical(text)
-        for key in ("brand_excerpt", "legal_excerpt"):
-            if canonical(proposal[key]) not in normalized:
-                raise LLMError("company_proof_mismatch")
-        if canonical(brand) not in canonical(proposal["brand_excerpt"]) or canonical(
-            proposal["legal_name"]
-        ) not in canonical(proposal["legal_excerpt"]):
-            raise LLMError("company_identity_mismatch")
         documents = [{"url": final, "text": text, "checked_at": stamp()}]
         if proposal["website"] != final:
             home, home_html = self.http.html(proposal["website"])
-            if (urlsplit(home).hostname or "").removeprefix("www.") != (origin or "").removeprefix(
-                "www."
-            ):
+            if not official_host_matches(home, proposal["website"]):
                 raise LLMError("company_domain_mismatch")
             _, _, home_pages, home_urls, home_text = parse_page(home, home_html)
             pages.extend(home_pages)
             urls.extend(home_urls)
             documents.append({"url": home, "text": home_text, "checked_at": stamp()})
-        # 명시적인 사용 조건도 사실과 같은 방식으로 원문에서 추출한다.
-        rights = self._rights(documents, pages, origin)
+        # 직접 가져온 공식 원문에서 다시 추출한다. 검색 응답의 해설은 발췌로 저장하지 않는다.
+        if any(
+            canonical(proposal[key]) not in canonical(text)
+            for key in ("brand_excerpt", "legal_excerpt")
+        ):
+            checked = self.llm.verify_company(brand, documents)
+            if (
+                not isinstance(checked, dict)
+                or checked.get("source_url") not in {d["url"] for d in documents}
+                or not all(
+                    isinstance(checked.get(key), str) and checked[key]
+                    for key in ("legal_name", "brand_excerpt", "legal_excerpt")
+                )
+            ):
+                raise LLMError("company_proof_mismatch")
+            proposal.update(
+                {
+                    key: checked[key]
+                    for key in ("legal_name", "source_url", "brand_excerpt", "legal_excerpt")
+                }
+            )
+            text = next(d["text"] for d in documents if d["url"] == proposal["source_url"])
+        normalized = canonical(text)
+        if any(
+            not proposal.get(key) or canonical(proposal[key]) not in normalized
+            for key in ("brand_excerpt", "legal_excerpt")
+        ):
+            raise LLMError("company_proof_mismatch")
+        if canonical(brand) not in canonical(proposal["brand_excerpt"]) or canonical(
+            proposal["legal_name"]
+        ) not in canonical(proposal["legal_excerpt"]):
+            raise LLMError("company_identity_mismatch")
         candidates = []
         for url in list(dict.fromkeys(urls))[:5]:
             try:
@@ -78,7 +90,6 @@ class AutomaticCompanyResearch:
                             "url": url,
                             "source_url": proposal["website"],
                             "method": method,
-                            "rights": rights,
                         },
                     }, blob
             return None
@@ -97,37 +108,3 @@ class AutomaticCompanyResearch:
             except (FetchError, ValueError, OSError):
                 pass
         raise LLMError("logo_unavailable")
-
-    def _rights(self, documents, pages, origin):
-        from automation.collector.automatic_llm import PROOF, object_schema
-
-        # 브랜드 자료/미디어킷/사용 조건 페이지도 제한된 범위에서 확인한다.
-        for url in list(dict.fromkeys(pages))[:4]:
-            if (urlsplit(url).hostname or "").removeprefix("www.") != (origin or "").removeprefix(
-                "www."
-            ):
-                continue
-            try:
-                final, html = self.http.html(url)
-                text = BeautifulSoup(html, "html.parser").get_text(" ", strip=True)
-                documents.append({"url": final, "text": text[:16000], "checked_at": stamp()})
-            except FetchError:
-                continue
-        value, _ = self.llm.ask(
-            "공식 원문에 로고를 외부 사실형 기업 목록에서 사용할 수 있다는 명시적 사용 허락이 있을 때만 URL과 정확한 문장을 추출한다. "
-            "미디어킷 존재·이미지 공개·저작권 표기만으로 허락을 만들지 않는다. 용도 제한이나 금지가 있으면 빈 값으로 반환한다.",
-            {"documents": [{"url": d["url"], "text": d["text"][:12000]} for d in documents[:5]]},
-            object_schema({"permission": PROOF}),
-        )
-        proof = value.get("permission", {})
-        if proof.get("excerpt") and any(
-            d["url"] == proof.get("url") and proof["excerpt"] in d["text"] for d in documents
-        ):
-            document = next(d for d in documents if d["url"] == proof["url"])
-            return {
-                **proof,
-                "verified_text": document["text"][:40000],
-                "checked_at": stamp(),
-                "scope": "FACTUAL_DIRECTORY_IDENTIFICATION",
-            }
-        return {}

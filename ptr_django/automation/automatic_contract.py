@@ -20,6 +20,13 @@ def fingerprint(value):
     ).hexdigest()
 
 
+def official_host_matches(url, website):
+    """공식 사이트의 동일 호스트와 하위 도메인만 허용한다."""
+    host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+    root = (urlsplit(website).hostname or "").lower().removeprefix("www.")
+    return bool(root and "." in root and (host == root or host.endswith("." + root)))
+
+
 def identity(legal_name, website):
     host = (urlsplit(website).hostname or "").lower().removeprefix("www.")
     return fingerprint([canonical(legal_name), host])
@@ -59,7 +66,14 @@ def validate_relations(record, relations):
             from automation.ppl_policy import classify
 
             decision = classify({field: excerpt})
-            if not decision["allowed"]:
+            named_support = re.search(
+                r"(?m)^\s*(?:제작비|광고비)\s*(?:지원|제공)\s*[:：]\s*"
+                + re.escape(brand)
+                + r"\s*$",
+                excerpt,
+                re.I,
+            )
+            if not decision["allowed"] and not named_support:
                 raise ValueError("missing_paid_proof")
     return relations
 

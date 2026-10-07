@@ -195,7 +195,7 @@ class PublicHTTP:
     def html(self, url):
         if not self.allowed(url):
             raise FetchError("robots_disallowed")
-        final, response = self.fetch(url, check_robots=True)
+        final, response = self.fetch(url, limit=4 * 1024 * 1024, check_robots=True)
         if not self.allowed(final):
             raise FetchError("robots_disallowed")
         if "html" not in response.headers.get("content-type", ""):

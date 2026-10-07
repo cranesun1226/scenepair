@@ -559,3 +559,21 @@ def test_search_credentials_do_not_enable_unreviewed_usage(monkeypatch):
     client_factory.assert_not_called()
     with pytest.raises(ValueError, match="NAVER_SEARCH_PROVIDER"):
         CompanyResearch(provider="https://unknown.example/")
+
+
+def test_html_has_separate_bounded_page_limit():
+    http = PublicHTTP()
+    from unittest.mock import Mock
+
+    http.allowed = Mock(return_value=True)
+    http.fetch = Mock(
+        return_value=(
+            "https://brand.example/",
+            httpx.Response(200, headers={"content-type": "text/html"}, text="<p>Brand</p>"),
+        )
+    )
+    assert http.html("https://brand.example/")[1] == "<p>Brand</p>"
+    http.fetch.assert_called_once_with(
+        "https://brand.example/", limit=4 * 1024 * 1024, check_robots=True
+    )
+    http.client.close()

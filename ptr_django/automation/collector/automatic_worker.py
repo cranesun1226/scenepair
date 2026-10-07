@@ -195,6 +195,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                 cache.set(relation_key, relations)
                             if not relations:
                                 result["reason"] = "advertiser_unidentified"
+                            elif not any(r["kind"] == "PAID" for r in relations):
+                                result["reason"] = "relationship_unconfirmed"
                             for relation in relations:
                                 item = {"relation": relation}
                                 result["relations"].append(item)
@@ -210,11 +212,10 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                                 "company": company,
                                                 "logo_base64": base64.b64encode(blob).decode(),
                                             }
-                                            # 사용 근거 없는 로고는 다음 날 보완 조사한다.
                                             cache.set(
                                                 company_key,
                                                 cached,
-                                                days=30 if company["logo"].get("rights") else 1,
+                                                days=30,
                                             )
                                         item.update(cached)
                                 except (LLMError, FetchError) as exc:
