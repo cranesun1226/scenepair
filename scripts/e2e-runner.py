@@ -69,6 +69,12 @@ def main():
     logs = []
     children = []
     status = 0
+    def run_setup(command, **kwargs):
+        process = subprocess.Popen(command, start_new_session=True, **kwargs)
+        preparations.append(process)
+        code = process.wait()
+        if code:
+            raise subprocess.CalledProcessError(code, command)
     try:
         # Build once, then run the same source snapshot in independent projects.
         compose = [
@@ -83,7 +89,7 @@ def main():
             "-p",
             f"porturun-e2e-build-{fingerprint}",
         ]
-        subprocess.run(
+        run_setup(
             [
                 "docker",
                 "volume",
@@ -94,9 +100,8 @@ def main():
             ],
             cwd=ROOT,
             env=env,
-            check=True,
         )
-        subprocess.run(
+        run_setup(
             [
                 sys.executable,
                 str(ROOT / "scripts/time-step"),
@@ -108,7 +113,6 @@ def main():
             ],
             cwd=ROOT,
             env=env,
-            check=True,
         )
         ports = available_ports(shards * len(PORTS)) if shards > 1 else []
         for index in range(1, shards + 1):
@@ -186,11 +190,7 @@ def main():
             if job.poll() is None:
                 os.killpg(job.pid, signal.SIGTERM)
         for job in [*preparations, *jobs]:
-            try:
-                job.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                os.killpg(job.pid, signal.SIGKILL)
-                job.wait()
+            job.wait()
         status = 128 + (interrupted or signal.SIGINT)
     finally:
         # Also clean runtimes prepared before another shard failed or was cancelled.

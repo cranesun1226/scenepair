@@ -103,6 +103,12 @@ time.sleep(20)
         self.assertEqual(self.start("pass").wait(timeout=5), 0)
 
     def test_check_term_waits_for_active_timed_command(self):
+        self.assert_timed_cancellation("check", ["backend"])
+
+    def test_e2e_term_waits_for_initial_image_build(self):
+        self.assert_timed_cancellation("e2e-runner.py", ["--project=desktop"])
+
+    def assert_timed_cancellation(self, entrypoint, arguments):
         ready = self.root / "ready"
         cleaning = self.root / "cleaning"
         release = self.root / "release"
@@ -127,7 +133,7 @@ if "build" in sys.argv:
         docker.chmod(0o700)
         parent = subprocess.Popen(
             [sys.executable, "-c", RUNNER, str(HELPER), str(self.lock),
-             sys.executable, str(HELPER.with_name("check")), "backend"],
+             sys.executable, str(HELPER.with_name(entrypoint)), *arguments],
             env={**os.environ, "PATH": str(self.root) + os.pathsep + os.environ["PATH"],
                  "DOCKER_CONFIG": str(self.root)},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
