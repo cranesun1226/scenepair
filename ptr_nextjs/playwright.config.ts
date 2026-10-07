@@ -27,13 +27,14 @@ export default defineConfig({
     },
     {
       name: "console-firefox",
-      testMatch: /(console-polish|ui-refactor|advertiser-proposals|popover-layout)\.spec\.ts/,
+      testMatch:
+        /(console-polish|ui-refactor|advertiser-proposals|popover-layout|funnel-layout)\.spec\.ts/,
       use: { browserName: "firefox", viewport: { width: 1440, height: 900 } },
     },
     {
       name: "console-webkit",
       testMatch:
-        /(console-polish|ui-refactor|advertiser-proposals|mobile-console|mobile-context-scroll|popover-layout)\.spec\.ts/,
+        /(console-polish|ui-refactor|advertiser-proposals|mobile-console|mobile-context-scroll|popover-layout|funnel-layout)\.spec\.ts/,
       use: {
         browserName: "webkit",
         viewport: { width: 390, height: 844 },

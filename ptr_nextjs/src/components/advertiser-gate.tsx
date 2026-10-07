@@ -17,6 +17,7 @@ import { GateAccountActions } from "./gate-account";
 import { BusinessFields } from "./business-fields";
 import { enrollmentValidation } from "@/lib/enrollment-validation";
 import { EnrollmentLayout, EnrollmentLegal } from "./enrollment-layout";
+import { LandingIcon } from "./landing-parts";
 import { useWorkspaceRefresh } from "./use-workspace-refresh";
 
 export type WaitlistProfile = BusinessApplication & { contact_email: string };
@@ -109,7 +110,29 @@ export function AdvertiserWaitlistGate({
   const needsInfo = business.status === "NEEDS_INFO";
   return (
     <div className="ph-no-capture">
-      <EnrollmentLayout role="business" step={editing ? 1 : 2} accountCreated>
+      <EnrollmentLayout
+        role="business"
+        step={editing ? 1 : 2}
+        accountCreated
+        headline={
+          !editing
+            ? ["신청이", "잘 접수됐어요"]
+            : needsInfo
+              ? ["조금만", "보완해 주세요"]
+              : business.status === "WAITLIST"
+                ? ["신청 정보를", "고칠 수 있어요"]
+                : ["가입 완료!", "브랜드를 알려 주세요"]
+        }
+        lead={
+          !editing
+            ? "곧 운영진이 전화로 연락드려요."
+            : needsInfo
+              ? "보완하면 이어서 확인해요."
+              : business.status === "WAITLIST"
+                ? "저장하면 바로 반영돼요."
+                : "확인을 마치면 인플루언서를 단가와 함께 볼 수 있어요."
+        }
+      >
         <span className={`enrollment-status${needsInfo ? " enrollment-status--warning" : ""}`}>
           {needsInfo
             ? "정보 보완 필요"
@@ -123,19 +146,15 @@ export function AdvertiserWaitlistGate({
               ? "이 정보만 확인해 주세요"
               : business.status === "WAITLIST"
                 ? "신청 정보 수정"
-                : "광고주 정보를 알려주세요"
-            : "신청이 잘 접수됐어요"}
+                : "광고주 정보를 알려 주세요"
+            : "운영진 연락을 기다려 주세요"}
         </h1>
         <p className="enrollment-description">
-          {needsInfo ? (
-            "기존 신청에 필요한 내용을 보완하면 이어서 검토합니다."
-          ) : (
-            <>
-              등록한 담당자 번호로 운영진이 연락드립니다.
-              <br />
-              전화로 심사·승인 안내를 진행합니다.
-            </>
-          )}
+          {needsInfo
+            ? "기존 신청에 필요한 내용을 보완하면 이어서 검토합니다."
+            : editing
+              ? "담당자 번호로 운영진이 직접 연락드려요."
+              : "이 화면을 닫아도 신청은 그대로 유지돼요."}
         </p>
         {error ? (
           <div role="alert" className="notice">
@@ -151,7 +170,7 @@ export function AdvertiserWaitlistGate({
         {!editing ? (
           <>
             <div className="enrollment-receipt">
-              <span>연락드릴 담당자 번호</span>
+              <span>연락드릴 번호</span>
               <strong className="enrollment-phone">{phoneLabel(business.contact_phone)}</strong>
               <span>
                 {business.name} · {business.representative}
@@ -165,6 +184,25 @@ export function AdvertiserWaitlistGate({
                 </small>
               ) : null}
             </div>
+            <ol className="enrollment-timeline" aria-label="광고주 확인 진행">
+              <li className="complete">
+                <span aria-hidden="true">✓</span>
+                <span>
+                  <strong>신청 접수</strong>
+                  <span className="visually-hidden"> 완료</span>
+                </span>
+              </li>
+              <li aria-current="step">
+                <span aria-hidden="true" />
+                <span>
+                  <strong>전화 확인</strong> · 담당자 번호로 연락드려요
+                </span>
+              </li>
+              <li>
+                <span aria-hidden="true" />
+                <span>승인 후 인플루언서 탐색 시작</span>
+              </li>
+            </ol>
             <button
               type="button"
               className="button primary enrollment-primary"
@@ -192,9 +230,6 @@ export function AdvertiserWaitlistGate({
                 신청 정보·전화번호 수정
               </button>
             </div>
-            <p className="field-hint">
-              이 화면을 닫아도 신청은 유지됩니다. 다시 로그인하면 진행 상태를 확인할 수 있어요.
-            </p>
             <details className="enrollment-details">
               <DisclosureSummary>제출한 광고주 정보</DisclosureSummary>
               <dl className="detail-list">
@@ -306,19 +341,21 @@ export function AdvertiserWelcome({
 }) {
   return (
     <div className="ph-no-capture">
-      <EnrollmentLayout role="business" step={3} accountCreated>
+      <EnrollmentLayout
+        role="business"
+        step={3}
+        accountCreated
+        headline={["확인이", "끝났어요"]}
+        lead="이제 단가를 보고 채널을 고를 수 있어요."
+      >
+        <span className="enrollment-burst" aria-hidden="true">
+          <LandingIcon name="check" />
+        </span>
         <span className="enrollment-status enrollment-status--success">광고주 확인 완료</span>
         <h1>이제 협업을 시작해 볼까요?</h1>
         <p className="enrollment-description">
-          {business.name}의 이용 승인이 완료됐어요.
-          <br />
-          브랜드에 맞는 인플루언서를 만나보세요.
+          {business.name}의 이용 승인이 완료됐어요. PPL 단가가 공개된 인플루언서를 둘러보세요.
         </p>
-        <div className="enrollment-receipt">
-          <span>시작할 수 있는 일</span>
-          <strong>인플루언서 탐색과 협업 제안</strong>
-          <p>채널을 살펴보고 조건에 맞는 상대를 찾아보세요.</p>
-        </div>
         <button
           type="button"
           className="button primary enrollment-primary"

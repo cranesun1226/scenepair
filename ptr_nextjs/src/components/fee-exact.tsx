@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { PPL_TYPES, feeWonLabel } from "@/lib/matching-options";
 
 export function ExactFeeInput({
@@ -53,11 +53,13 @@ function PplMoneyInput({
   label,
   raw,
   disabled,
+  autoFocus,
   onChange,
 }: {
   label: string;
   raw: string;
   disabled?: boolean;
+  autoFocus?: boolean;
   onChange: (value: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -71,6 +73,8 @@ function PplMoneyInput({
           type="text"
           inputMode="numeric"
           autoComplete="off"
+          // 형식을 막 켰을 때만 금액 칸으로 이어서 입력하게 한다.
+          autoFocus={autoFocus}
           placeholder="금액 입력"
           disabled={disabled}
           value={formatted}
@@ -103,12 +107,17 @@ export function PplPriceRows({
   value,
   onChange,
   disabled,
+  variant,
 }: {
   value: Record<string, string>;
   onChange: (value: Record<string, string>) => void;
   disabled?: boolean;
+  /** 가입 단계는 형식마다 카드로 켜고 끈다. 콘솔 설정은 기본 표를 쓴다. */
+  variant?: "cards";
 }) {
+  const [focusCode, setFocusCode] = useState("");
   function toggle(code: string, enabled: boolean) {
+    setFocusCode(enabled ? code : "");
     if (enabled) onChange({ ...value, [code]: value[code] || "" });
     else {
       const next = { ...value };
@@ -119,7 +128,7 @@ export function PplPriceRows({
   function row(type: (typeof PPL_TYPES)[number]) {
     const enabled = type.value in value;
     return (
-      <div className="ppl-price-row" key={type.value}>
+      <div className="ppl-price-row" key={type.value} data-enabled={enabled || undefined}>
         <div className="ppl-price-info">
           <label className="consent">
             <input
@@ -138,6 +147,7 @@ export function PplPriceRows({
             label={type.label}
             raw={value[type.value]}
             disabled={disabled}
+            autoFocus={focusCode === type.value}
             onChange={(amount) => onChange({ ...value, [type.value]: amount })}
           />
         ) : null}
@@ -145,7 +155,7 @@ export function PplPriceRows({
     );
   }
   return (
-    <fieldset className="ppl-price-rows">
+    <fieldset className={`ppl-price-rows${variant ? ` ppl-price-rows--${variant}` : ""}`}>
       <legend className="sr-only">유형별 확정가</legend>
       <div className="ppl-price-grid">{PPL_TYPES.map(row)}</div>
     </fieldset>

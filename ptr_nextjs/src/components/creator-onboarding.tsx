@@ -3,6 +3,7 @@
 import { useUnsavedChanges } from "./use-unsaved-changes";
 import { useEffect, useState } from "react";
 import { channelTitle, type Channel } from "@/lib/creator-api";
+import { PPL_TYPES, feeWonLabel } from "@/lib/matching-options";
 import { onboardingProfileReady } from "@/lib/creator-onboarding";
 import { matchingApi, type Collaboration } from "@/lib/matching-api";
 import { validatePplPrices } from "@/lib/safety";
@@ -10,6 +11,7 @@ import { LoadingState } from "./loading-state";
 import { PplPriceRows } from "./fee-exact";
 import { EnrollmentLayout } from "./enrollment-layout";
 import { GateAccountActions } from "./gate-account";
+import { IdentityAvatar } from "./identity-avatar";
 import { Select } from "./ui";
 
 /** 채널 연결 다음의 독립된 마지막 가입 단계. 저장 후 탐색으로 이어진다. */
@@ -123,14 +125,19 @@ export function CreatorOnboarding({
     .map((channel) => ({ value: channel.id, label: channelTitle(channel) }));
   const profileReady = onboardingProfileReady(channelId, profileChannelId);
   return (
-    <EnrollmentLayout role="creator" step={2}>
+    <EnrollmentLayout
+      role="creator"
+      step={2}
+      headline={["마지막 단계,", "단가는 내가 정해요"]}
+      lead="하나만 등록해도 바로 시작할 수 있어요."
+      aside={
+        <PricePreview channel={channels.find((item) => item.id === channelId)} prices={prices} />
+      }
+    >
       <div className="ph-no-capture">
         <span className="enrollment-status enrollment-status--success">채널 연결 완료</span>
-        <h1>협업 조건을 등록해 주세요</h1>
-        <p className="enrollment-description">
-          시작 전 마지막 단계예요. 제공하는 광고 유형과 확정가를 1개 이상 등록해 주세요. 가격은
-          나중에 변경할 수 있어요.
-        </p>
+        <h1>PPL 형식별 단가를 정해 주세요</h1>
+        <p className="enrollment-description">등록 후에도 언제든 바꿀 수 있어요.</p>
         {options.length > 1 ? (
           <Select
             id="onboarding-channel"
@@ -162,9 +169,9 @@ export function CreatorOnboarding({
         ) : loading || (!profileReady && !error) ? (
           <LoadingState label="협업 조건을 불러오고 있습니다…">
             <div className="enrollment-form">
-              <PplPriceRows value={{}} onChange={() => {}} disabled />
+              <PplPriceRows value={{}} onChange={() => {}} disabled variant="cards" />
               <button className="button primary enrollment-primary" disabled>
-                조건 저장하고 광고주 둘러보기
+                저장하고 광고주 둘러보기
               </button>
             </div>
           </LoadingState>
@@ -183,7 +190,7 @@ export function CreatorOnboarding({
           </div>
         ) : (
           <form className="matching-form enrollment-form" onSubmit={save}>
-            <PplPriceRows value={prices} onChange={setPrices} disabled={saving} />
+            <PplPriceRows value={prices} onChange={setPrices} disabled={saving} variant="cards" />
             {analyticsEnabled && !analyticsConsented ? (
               <label className="consent analytics-optin">
                 <input
@@ -198,12 +205,15 @@ export function CreatorOnboarding({
                 </span>
               </label>
             ) : null}
+            <p className="field-hint">
+              저장하면 채널명·이미지와 등록한 단가가 인증된 광고주의 탐색에 표시돼요.
+            </p>
             <button
               className="button primary enrollment-primary"
               type="submit"
               disabled={saving || busy}
             >
-              {saving ? "저장 중…" : "조건 저장하고 광고주 둘러보기"}
+              {saving ? "저장 중…" : "저장하고 광고주 둘러보기"}
             </button>
           </form>
         )}
@@ -215,5 +225,34 @@ export function CreatorOnboarding({
         />
       </div>
     </EnrollmentLayout>
+  );
+}
+
+/** 입력 중인 단가가 광고주 탐색에서 어떻게 보이는지 미리 보여 준다. */
+function PricePreview({ channel, prices }: { channel?: Channel; prices: Record<string, string> }) {
+  const title = channel ? channelTitle(channel) : "내 채널";
+  const rows = PPL_TYPES.filter((type) => Number(prices[type.value]) > 0);
+  return (
+    <div className="enrollment-preview">
+      <p className="enrollment-preview-tag">광고주에게 이렇게 보여요</p>
+      <div className="enrollment-preview-card">
+        <p className="enrollment-preview-who">
+          <IdentityAvatar src={channel?.metadata.thumbnail} name={title} variant="compact" />
+          <span>{title}</span>
+        </p>
+        {rows.length ? (
+          <ul>
+            {rows.map((type) => (
+              <li key={type.value}>
+                <span>{type.label}</span>
+                <b>{feeWonLabel(prices[type.value])}</b>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="enrollment-preview-empty">단가를 등록하면 여기에 보여요</p>
+        )}
+      </div>
+    </div>
   );
 }

@@ -20,7 +20,7 @@ test("첫 협업 조건 저장 후에는 작성 보호창 없이 광고주 탐�
   await page.setViewportSize(phones[0]);
   await creatorLogin(page, `qa-local-creator-onboarding-${browser}`);
   await expect(
-    page.getByRole("heading", { name: "협업 조건을 등록해 주세요", exact: true }),
+    page.getByRole("heading", { name: "PPL 형식별 단가를 정해 주세요", exact: true }),
   ).toBeVisible();
   let sessionReads = 0,
     channelReads = 0;
@@ -30,7 +30,7 @@ test("첫 협업 조건 저장 후에는 작성 보호창 없이 광고주 탐�
     if (path === "/api/auth/me/") sessionReads++;
     if (path === "/api/channels/") channelReads++;
   });
-  const save = page.getByRole("button", { name: "조건 저장하고 광고주 둘러보기", exact: true });
+  const save = page.getByRole("button", { name: "저장하고 광고주 둘러보기", exact: true });
   await save.tap();
   await expect(page.locator(".enrollment [role=alert]")).toContainText("1개 이상");
   await page.getByRole("checkbox", { name: "기획 PPL", exact: true }).check();
