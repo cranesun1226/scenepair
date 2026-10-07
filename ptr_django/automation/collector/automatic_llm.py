@@ -14,7 +14,9 @@ from automation.automatic_contract import (
 
 
 class LLMError(Exception):
-    pass
+    def __init__(self, reason, feedback=None):
+        super().__init__(reason)
+        self.feedback = feedback or {}
 
 
 def object_schema(properties):
@@ -247,7 +249,14 @@ class ResearchLLM:
             search=True,
         )
         if value.get("source_url") not in sources:
-            raise LLMError("uncited_company")
+            raise LLMError(
+                "uncited_company",
+                {
+                    "website": value.get("website", ""),
+                    "source_url": value.get("source_url", ""),
+                    "cited_urls": sorted(sources)[:8],
+                },
+            )
         return value
 
     def verify_company(self, brand, documents):

@@ -13,9 +13,9 @@ from automation.collector.research import APIError, details, execute
 from automation.collector.research_http import FetchError
 from automation.collector.research_store import stamp, utcnow
 
-CACHE_VERSION = 5
+CACHE_VERSION = 7
 RELATION_VERSION = 1
-COMPANY_VERSION = 1
+COMPANY_VERSION = 2
 
 
 def relation_retention_days(record):
@@ -273,6 +273,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                                         "source_url",
                                                         "legal_name",
                                                         "official_brand",
+                                                        "_proof_snapshot",
                                                     )
                                                     if key in company
                                                 },

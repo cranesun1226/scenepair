@@ -1,6 +1,11 @@
 """공식 원문 대조와 실제 로고 확보. LLM URL 응답을 완료로 취급하지 않는다."""
 
-from automation.automatic_contract import brand_identity_matches, canonical, official_host_matches
+from automation.automatic_contract import (
+    brand_identity_matches,
+    canonical,
+    fingerprint,
+    official_host_matches,
+)
 from automation.collector.automatic_llm import LLMError
 from automation.collector.company_research import parse_page, raster_logo
 from automation.collector.research_http import FetchError, PublicHTTP
@@ -80,6 +85,7 @@ class AutomaticCompanyResearch:
                         "reason": str(exc),
                         "website": proposal.get("website", ""),
                         "source_url": proposal.get("source_url", ""),
+                        **getattr(exc, "feedback", {}),
                     }
                 )
                 feedback = {
@@ -114,6 +120,17 @@ class AutomaticCompanyResearch:
         if home != original_website or final != original_source:
             proposal["discovered_website"] = original_website
             proposal["discovered_source_url"] = original_source
+        snapshot = proposal.pop("_proof_snapshot", {})
+        if isinstance(snapshot, dict) and snapshot.get("digest") == fingerprint(text):
+            for key in ("brand_excerpt", "legal_excerpt"):
+                bounds = snapshot.get(key, [])
+                if (
+                    isinstance(bounds, (list, tuple))
+                    and len(bounds) == 2
+                    and all(type(i) is int for i in bounds)
+                    and 0 <= bounds[0] < bounds[1] <= len(text)
+                ):
+                    proposal[key] = text[bounds[0] : bounds[1]]
         # 직접 가져온 공식 원문에서 다시 추출한다. 검색 응답의 해설은 발췌로 저장하지 않는다.
         if (
             not brand_identity_matches(brand, proposal)
@@ -124,7 +141,35 @@ class AutomaticCompanyResearch:
                 for key in ("brand_excerpt", "legal_excerpt")
             )
         ):
-            checked = self.llm.verify_company(brand, documents)
+            try:
+                checked = self.llm.verify_company(brand, documents)
+            except LLMError as exc:
+                if str(exc) != "company_proof_mismatch":
+                    raise
+                # 실제 공식 페이지가 링크한 회사·약관 원문만 추가 조사한다.
+                initial_document_count = len(documents)
+                for page in list(dict.fromkeys(pages))[:6]:
+                    if len(documents) >= 4 or len(documents) - initial_document_count >= 2:
+                        break
+                    if page in {d["url"] for d in documents} or not official_host_matches(
+                        page, home
+                    ):
+                        continue
+                    try:
+                        actual, body = self.http.html(page)
+                        if not official_host_matches(actual, home):
+                            continue
+                        _, _, _, linked_logos, content = parse_page(actual, body)
+                        if actual not in {d["url"] for d in documents}:
+                            documents.append(
+                                {"url": actual, "text": content, "checked_at": stamp()}
+                            )
+                            urls.extend(linked_logos)
+                    except FetchError:
+                        continue
+                if len(documents) == initial_document_count:
+                    raise
+                checked = self.llm.verify_company(brand, documents)
             if (
                 not isinstance(checked, dict)
                 or checked.get("source_url") not in {d["url"] for d in documents}
@@ -153,6 +198,13 @@ class AutomaticCompanyResearch:
             proposal["legal_name"]
         ) not in canonical(proposal["legal_excerpt"]):
             raise LLMError("company_identity_mismatch")
+        snapshot = {"digest": fingerprint(text)}
+        for key in ("brand_excerpt", "legal_excerpt"):
+            start = text.find(proposal[key])
+            if start < 0:
+                snapshot = {}
+                break
+            snapshot[key] = [start, start + len(proposal[key])]
         candidates = []
         for url in list(dict.fromkeys(urls))[:5]:
             try:
@@ -170,6 +222,7 @@ class AutomaticCompanyResearch:
                     return {
                         **proposal,
                         "brand": brand,
+                        "_proof_snapshot": snapshot,
                         "checked_at": stamp(),
                         "proof_text": (
                             proposal["brand_excerpt"] + "\n" + proposal["legal_excerpt"]

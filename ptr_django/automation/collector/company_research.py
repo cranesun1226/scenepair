@@ -129,11 +129,15 @@ def parse_page(url, html):
                 )
                 sources.append(source(url, "contacts", target, label))
         if re.search(
-            r"회사|소개|About|제품|Product|문의|Contact|브랜드|미디어|보도|캠페인",
+            r"회사|소개|About|제품|Product|문의|Contact|브랜드|미디어|보도|캠페인|사업자|이용약관|개인정보|Terms|Privacy",
             label,
             re.I,
         ):
-            pages.append(urljoin(url, href))
+            target = urljoin(url, href)
+            if re.search(r"회사|소개|사업자|이용약관|개인정보|About|Terms|Privacy", label, re.I):
+                pages.insert(0, target)
+            else:
+                pages.append(target)
         # 공식몰이 제품명을 링크 본문에 직접 표시한 경우만 사용한다.
         product_path = urlsplit(href).path
         if label and (

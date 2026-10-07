@@ -1125,3 +1125,118 @@ def test_resumed_record_cannot_extend_relation_retention():
     )
     assert relation_retention_days({"fetched_at": (utcnow() - timedelta(days=31)).isoformat()}) == 0
     assert relation_retention_days({}) == 0
+
+
+def test_uncited_discovery_keeps_actual_search_sources_for_retry():
+    llm = ResearchLLM("synthetic", lambda search: None)
+    llm.ask = Mock(
+        return_value=(
+            {"website": "https://brand.example", "source_url": "https://brand.example/guessed"},
+            {"https://brand.example/about"},
+        )
+    )
+    with pytest.raises(LLMError) as error:
+        llm.discover("가온")
+    assert error.value.feedback["cited_urls"] == ["https://brand.example/about"]
+    assert str(error.value) == "uncited_company"
+    llm.client.close()
+
+
+def test_official_linked_terms_can_supply_missing_company_proof():
+    llm, http = Mock(), Mock()
+    home, terms = "https://brand.example", "https://brand.example/terms"
+    llm.verify_company.side_effect = [
+        LLMError("company_proof_mismatch"),
+        {
+            "source_url": terms,
+            "official_brand": "가온",
+            "legal_name": "가온법인",
+            "brand_excerpt": "가온 운영 가온법인",
+            "legal_excerpt": "가온법인",
+        },
+    ]
+    http.html.side_effect = [
+        (home, '<a href="/terms">이용약관</a>'),
+        (terms, '<p>가온 운영 가온법인</p><img alt="logo" src="/logo.png">'),
+    ]
+    image = io.BytesIO()
+    Image.new("RGB", (30, 20), "blue").save(image, "PNG")
+    http.fetch.return_value = (home + "/logo.png", httpx.Response(200, content=image.getvalue()))
+    llm.logo.return_value = True
+    result, _ = AutomaticCompanyResearch(llm, http=http, browser=False)._investigate(
+        "가온", {"website": home, "source_url": home}
+    )
+    assert result["source_url"] == terms
+    assert llm.verify_company.call_count == 2
+
+
+def test_unrelated_linked_site_is_not_company_proof():
+    llm, http = Mock(), Mock()
+    http.html.return_value = (
+        "https://brand.example",
+        '<a href="https://other.example/terms">이용약관</a>',
+    )
+    llm.verify_company.side_effect = LLMError("company_proof_mismatch")
+    with pytest.raises(LLMError, match="company_proof_mismatch"):
+        AutomaticCompanyResearch(llm, http=http)._investigate(
+            "가온", {"website": "https://brand.example", "source_url": "https://brand.example"}
+        )
+    http.html.assert_called_once()
+
+
+def test_unchanged_official_body_reuses_proof_but_rechecks_logo():
+    llm, http = Mock(), Mock()
+    home = "https://brand.example"
+    text = "가온 운영 가온법인"
+    http.html.return_value = (home, "<p>" + text + '</p><img alt="logo" src="/logo.png">')
+    image = io.BytesIO()
+    Image.new("RGB", (30, 20), "blue").save(image, "PNG")
+    http.fetch.return_value = (home + "/logo.png", httpx.Response(200, content=image.getvalue()))
+    llm.logo.return_value = True
+    research = AutomaticCompanyResearch(llm, http=http, browser=False)
+    company, _ = research._investigate(
+        "가온",
+        {
+            "website": home,
+            "source_url": home,
+            "legal_name": "가온법인",
+            "official_brand": "가온",
+            "brand_excerpt": text,
+            "legal_excerpt": "가온법인",
+        },
+    )
+    pointer = {
+        k: company[k]
+        for k in ("website", "source_url", "legal_name", "official_brand", "_proof_snapshot")
+    }
+    research.investigate("가온", verified_source=pointer)
+    llm.verify_company.assert_not_called()
+    llm.discover.assert_not_called()
+    assert llm.logo.call_count == 2
+    assert "가온 운영" not in json.dumps(pointer["_proof_snapshot"], ensure_ascii=False)
+
+
+def test_changed_official_body_does_not_reuse_old_proof():
+    from automation.automatic_contract import fingerprint
+
+    llm, http = Mock(), Mock()
+    home = "https://brand.example"
+    http.html.return_value = (home, "<p>가온 운영 새법인</p>")
+    llm.verify_company.side_effect = LLMError("company_proof_mismatch")
+    with pytest.raises(LLMError, match="company_proof_mismatch"):
+        AutomaticCompanyResearch(llm, http=http)._investigate(
+            "가온",
+            {
+                "website": home,
+                "source_url": home,
+                "official_brand": "가온",
+                "legal_name": "옛법인",
+                "_proof_snapshot": {
+                    "digest": fingerprint("가온 운영 옛법인"),
+                    "brand_excerpt": [0, 9],
+                    "legal_excerpt": [6, 9],
+                },
+            },
+        )
+    llm.verify_company.assert_called_once()
+    http.fetch.assert_not_called()
