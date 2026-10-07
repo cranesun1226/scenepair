@@ -31,6 +31,7 @@ async function geometry(page: Page, selector: string): Promise<PageGeometry> {
 
 test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임을 사용한다", async ({ page }) => {
   await creatorLogin(page);
+  const content = page.locator(".console-content:visible");
 
   for (const width of [1440, 921, 920, 768, 767, 640, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
@@ -38,32 +39,31 @@ test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임�
     const expectedTop = width >= 921 ? 40 : width >= 768 ? 24 : 16;
 
     await page.goto(`${creatorUrl}/?tab=workspace`);
-    await expect(page.locator(".chat-overview > .section-header")).toBeVisible();
+    await expect(content.locator(".chat-overview > .section-header")).toBeVisible();
     const overview = await geometry(page, ".chat-overview > .section-header");
 
     await page.goto(`${creatorUrl}/?tab=market`);
-    await expect(page.locator(".creator-market > .section-header")).toBeVisible();
+    await expect(content.locator(".creator-market > .section-header")).toBeVisible();
     const market = await geometry(page, ".creator-market > .section-header");
 
     await page.goto(`${creatorUrl}/?tab=channel&channelTab=overview`);
-    await expect(
-      page.locator(".console-content .creator-channel-view .channel-summary:visible"),
-    ).toBeVisible();
+    await expect(content.locator(".creator-channel-view .channel-summary:visible")).toBeVisible();
     const channel = await geometry(page, ".creator-channel-view .channel-summary");
 
     await page.goto(`${creatorUrl}/?tab=settings`);
-    await expect(page.locator(".settings-groups > .section-header")).toBeVisible();
+    await expect(content.locator(".settings-groups > .section-header")).toBeVisible();
     const settings = await geometry(page, ".settings-groups > .section-header");
 
     await page.goto(`${creatorUrl}/?tab=workspace`);
-    if (await page.locator(".chat-overview-mobile-stages").isVisible())
-      await page.getByRole("tab", { name: /^진행 전/ }).click();
-    await page
+    await expect(content.locator(".chat-overview > .section-header")).toBeVisible();
+    if (await content.locator(".chat-overview-mobile-stages:visible").isVisible())
+      await content.getByRole("tab", { name: /^진행 전/ }).click();
+    await content
       .locator(".chat-overview-card-main:visible")
       .filter({ hasText: "QA 조건 협의 · 양측 승인" })
       .click();
-    await expect(page.locator(".chat-main-header")).toBeVisible();
-    await expect(page.locator(".room-composer")).toBeVisible();
+    await expect(content.locator(".chat-main-header")).toBeVisible();
+    await expect(content.locator(".room-composer")).toBeVisible();
     const room = await geometry(page, ".chat-main-header");
 
     for (const [name, actual, hasContext] of [
@@ -90,14 +90,14 @@ test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임�
       expect(actual.overflow, label).toBeLessThanOrEqual(1);
     }
 
-    const roomLayout = await page.evaluate(() => {
-      const messages = document
+    const roomLayout = await content.evaluate((element) => {
+      const messages = element
         .querySelector<HTMLElement>(".room-messages")!
         .getBoundingClientRect();
-      const composer = document
+      const composer = element
         .querySelector<HTMLElement>(".room-composer")!
         .getBoundingClientRect();
-      const dock = document
+      const dock = element
         .querySelector<HTMLElement>(".chat-composer-dock")!
         .getBoundingClientRect();
       return {
