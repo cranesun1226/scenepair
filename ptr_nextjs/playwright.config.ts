@@ -16,6 +16,16 @@ export default defineConfig({
   },
   projects: [
     {
+      name: "landing-firefox",
+      testMatch: /creator-landing\.spec\.ts/,
+      use: { browserName: "firefox" },
+    },
+    {
+      name: "landing-webkit",
+      testMatch: /creator-landing\.spec\.ts/,
+      use: { browserName: "webkit" },
+    },
+    {
       name: "console-firefox",
       testMatch: /(console-polish|ui-refactor|advertiser-proposals|popover-layout)\.spec\.ts/,
       use: { browserName: "firefox", viewport: { width: 1440, height: 900 } },
