@@ -2,6 +2,10 @@
 # 격리된 볼륨/포트에서 확장·전환·제거 배포와 슬롯 전환·백업 복원을 확인한다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Serialize shared ports and image tags across local worktrees.
+if [[ "${PORTURUN_TEST_LOCK_HELD:-}" != 1 ]]; then
+    exec python3 scripts/test-lock.py -- bash "$0" "$@"
+fi
 workspace=$(mktemp -d)
 # Docker Desktop에서 공유되는 OS 임시 경로에 bind mount 파일을 둔다.
 # 저장소 밖에서 생성하고 정상·실패 종료 모두에서 제거한다.

@@ -88,12 +88,14 @@ db-shell:
 migrate:
     {{ compose }} exec django python manage.py migrate
 
-test-backend: env
+[private]
+test-backend-unlocked: env
     {{ compose }} up --detach --build --wait --remove-orphans postgres redis
     {{ compose }} --profile tools build django-check
     {{ compose }} --profile tools run --rm --no-deps django-check python manage.py test
 
-check-backend: env
+[private]
+check-backend-unlocked: env
     {{ compose }} up --detach --build --wait --remove-orphans postgres redis
     {{ compose }} --profile tools build django-check
     {{ compose }} --profile tools run --rm --no-deps django-check python manage.py check
@@ -101,7 +103,8 @@ check-backend: env
     {{ compose }} --profile tools run --rm --no-deps django-check ruff check .
     {{ compose }} --profile tools run --rm --no-deps django-check ruff format --check .
 
-check-frontend: env
+[private]
+check-frontend-unlocked: env
     {{ compose }} --profile tools build next-check
     {{ compose }} --profile tools run --rm --no-deps next-check pnpm lint
     {{ compose }} --profile tools run --rm --no-deps next-check pnpm format:check
@@ -128,14 +131,17 @@ setup-manage: setup-automation
 advertiser *args:
     python3 ptr_django/automation/collector/cli.py advertiser "$@"
 
-check-automation:
+[private]
+check-automation-unlocked:
     {{ compose }} --profile tools build advertiser-check
     {{ compose }} --profile tools run --rm --no-deps advertiser-check
 
 check-manage: check-automation
 
-check-operations:
+[private]
+check-operations-unlocked:
     python3 scripts/test-production-routing.py
+    python3 scripts/test-test-lock.py
     {{ compose }} --profile tools build operations-check
     {{ compose }} --profile tools run --rm --no-deps operations-check
 
@@ -145,4 +151,23 @@ check-legal:
 check-ppl-policy:
     python3 scripts/sync-ppl-policy --check
 
-check: check-legal check-ppl-policy config check-backend test-backend check-frontend check-automation check-operations
+[private]
+check-unlocked: check-legal check-ppl-policy config check-backend-unlocked test-backend-unlocked check-frontend-unlocked check-automation-unlocked check-operations-unlocked
+
+check:
+    python3 scripts/test-lock.py -- just check-unlocked
+
+test-backend:
+    python3 scripts/test-lock.py -- just test-backend-unlocked
+
+check-backend:
+    python3 scripts/test-lock.py -- just check-backend-unlocked
+
+check-frontend:
+    python3 scripts/test-lock.py -- just check-frontend-unlocked
+
+check-automation:
+    python3 scripts/test-lock.py -- just check-automation-unlocked
+
+check-operations:
+    python3 scripts/test-lock.py -- just check-operations-unlocked
