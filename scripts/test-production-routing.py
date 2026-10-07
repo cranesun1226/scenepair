@@ -138,10 +138,8 @@ docker() {
     if [[ "$1" = start ]]; then return 0; fi
     return 1
 }
-purpose_protected() { return 1; }
-official_protected() { synthetic_fail official && return 42; return 0; }
+official_protected() { [[ "$1" != legacy ]] || return 1; synthetic_fail official && return 42; return 0; }
 require_official_schema() { synthetic_fail official_schema && return 42; return 0; }
-require_purpose_protected() { synthetic_fail purpose && return 42; return 0; }
 restore_old_workers() { printf 'restore_old_workers\n' >> "$CASE_ROOT/trace"; }
 stop_old_workers() { stop_slot_workers "$old_slot"; }
 check_prerequisites() { printf 'check_prerequisites\n' >> "$CASE_ROOT/trace"; }
@@ -380,16 +378,16 @@ class RecoveryRoutingTests(unittest.TestCase):
                 self.assertNotIn("docker compose", files["trace"])
 
     def test_contract_preflight_schema_or_inventory_error_propagates_inside_condition(self):
-        for point in ("schema", "purpose", "official", "official_schema", "list"):
+        for point in ("schema", "official", "official_schema", "list"):
             result, files = self.run_case("if contract_preflight; then exit 99; fi", point)
             self.assertEqual(result.returncode, 0, result.stderr)
             if point == "schema":
                 self.assertNotIn("docker inspect", files["trace"])
 
-    def test_combined_floor_rejects_purpose_only_before_route_or_build(self):
+    def test_official_floor_rejects_unprotected_slot_before_route_or_build(self):
         for command in (
             'if write_route gateway-blue protected; then exit 99; fi',
-            'purpose_protected() { return 0; }; if deploy transition; then exit 99; fi',
+            'if deploy transition; then exit 99; fi',
         ):
             result, files = self.run_case(command, 'official', slot_record='blue')
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -398,9 +396,9 @@ class RecoveryRoutingTests(unittest.TestCase):
             self.assertNotIn('docker compose', files.get('trace', ''))
             self.assertNotIn('docker stop', files.get('trace', ''))
 
-    def test_combined_predicate_requires_both_capabilities(self):
-        for purpose, official, expected in ((0,0,0),(0,1,1),(1,0,1),(1,1,1)):
-            command = f'purpose_protected() {{ return {purpose}; }}; official_protected() {{ return {official}; }}; protected_slot blue'
+    def test_protected_predicate_requires_official_capability(self):
+        for official, expected in ((0, 0), (1, 1)):
+            command = f'official_protected() {{ return {official}; }}; protected_slot blue'
             result, _ = self.run_case(command)
             self.assertEqual(result.returncode, expected, result.stderr)
 
