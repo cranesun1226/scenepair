@@ -78,6 +78,7 @@ class ResearchLLM:
         if search:
             payload.update(
                 tools=[{"type": "web_search"}],
+                tool_choice="required",
                 max_tool_calls=2,
                 include=["web_search_call.action.sources"],
             )

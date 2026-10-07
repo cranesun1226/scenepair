@@ -95,6 +95,36 @@ def test_search_company_requires_returned_source():
         llm.discover("브랜드A")
 
 
+def test_company_discovery_requires_search_and_preserves_call_limit():
+    requests = []
+    url = "https://brand.example/about"
+
+    def handler(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "output": [
+                    {"type": "web_search_call", "action": {"sources": [{"url": url}]}},
+                    {
+                        "type": "message",
+                        "content": [
+                            {"type": "output_text", "text": json.dumps({"source_url": url})}
+                        ],
+                    },
+                ],
+            },
+        )
+
+    llm = ResearchLLM(
+        "synthetic", lambda search: None, httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    assert llm.discover("브랜드A")["source_url"] == url
+    assert requests[0]["tool_choice"] == "required"
+    assert requests[0]["max_tool_calls"] == 2
+
+
 def test_company_logo_file_and_rights_are_separate():
     image = io.BytesIO()
     Image.new("RGB", (30, 20), "blue").save(image, "PNG")
