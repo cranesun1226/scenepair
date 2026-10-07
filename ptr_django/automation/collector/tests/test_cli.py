@@ -16,7 +16,7 @@ def test_launcher_preserves_arguments_without_forwarding_service_secrets(tmp_pat
         "'search_provider': os.getenv('NAVER_SEARCH_PROVIDER'), "
         "'search_approved': os.getenv('NAVER_SEARCH_APPROVED'), "
         "'service_keys': sorted(k for k in os.environ if k in "
-        "{'DJANGO_SECRET_KEY', 'DATABASE_URL', 'GOOGLE_CLIENT_SECRET', 'SLACK_BOT_TOKEN'})}))\n"
+        "{'DJANGO_SECRET_KEY', 'DATABASE_URL', 'GOOGLE_CLIENT_SECRET', 'SLACK_BOT_TOKEN', 'SPREADSHEET_ID', 'GOOGLE_CREDENTIALS_JSON', 'GOOGLE_SERVICE_ACCOUNT_JSON'})}))\n"
     )
     executable.chmod(0o700)
     environment = dict(os.environ)
@@ -24,6 +24,9 @@ def test_launcher_preserves_arguments_without_forwarding_service_secrets(tmp_pat
         {
             "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
             "SHEET_NAME": "검증용 시트",
+            "SPREADSHEET_ID": "synthetic-sheet",
+            "GOOGLE_CREDENTIALS_JSON": "/missing/adc.json",
+            "GOOGLE_SERVICE_ACCOUNT_JSON": "/missing/service-account.json",
             "NAVER_SEARCH_PROVIDER": "api_hub",
             "NAVER_SEARCH_APPROVED": "false",
             "DJANGO_SECRET_KEY": "synthetic-django-secret",
@@ -44,7 +47,7 @@ def test_launcher_preserves_arguments_without_forwarding_service_secrets(tmp_pat
     observed = json.loads(result.stdout)
     assert observed["arguments"][-2:] == ["--query", query]
     assert "automation.collector.main" in observed["arguments"]
-    assert observed["sheet"] == "검증용 시트"
+    assert observed["sheet"] is None
     assert observed["search_provider"] == "api_hub"
     assert observed["search_approved"] == "false"
     assert observed["service_keys"] == []

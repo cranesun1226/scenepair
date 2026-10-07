@@ -5,12 +5,10 @@ import pytest
 
 from automation.collector import (
     advertiser_policy,
-    main,
     research,
     research_bundle,
     research_detector,
     server_worker,
-    sheets_client,
 )
 from automation.collector.research_store import Store
 
@@ -67,29 +65,6 @@ def test_direct_derivation_and_export_calls_fail_before_side_effects(entrypoint)
         entrypoint()
 
 
-def test_legacy_dry_run_is_held_before_youtube_or_output(monkeypatch, capsys):
-    monkeypatch.setattr(main, "parse_args", lambda: SimpleNamespace(mode="search", dry_run=True))
-    monkeypatch.setattr(main.config, "load_settings", lambda: SimpleNamespace())
-    collect = Mock(side_effect=AssertionError("YouTube call forbidden"))
-    monkeypatch.setattr(main, "collect", collect)
-    with pytest.raises(SystemExit, match="내부 API"):
-        main.main()
-    collect.assert_not_called()
-    assert capsys.readouterr().out == ""
-
-
-def test_sheets_write_is_held_but_existing_raw_ids_can_be_read():
-    sheet = Mock()
-    sheet.col_values.return_value = ["videoId", "TEST0000000"]
-    assert sheets_client.get_existing_video_ids(sheet) == {"TEST0000000"}
-    with pytest.raises(ValueError):
-        sheets_client.append_rows(sheet, [["synthetic derived brand"]])
-    with pytest.raises(ValueError):
-        sheets_client.ensure_headers(sheet)
-    sheet.append_rows.assert_not_called()
-    sheet.update.assert_not_called()
-
-
 def test_purge_and_raw_record_conversion_remain_available(tmp_path, monkeypatch):
     monkeypatch.setenv("RESEARCH_DATA_DIR", str(tmp_path))
     research.main(SimpleNamespace(mode="purge", dry_run=False), SimpleNamespace())
@@ -97,41 +72,3 @@ def test_purge_and_raw_record_conversion_remain_available(tmp_path, monkeypatch)
         {"id": "TEST0000000", "snippet": {"title": "synthetic raw title"}}, {}
     )
     assert record["title"] == "synthetic raw title"
-
-
-@pytest.mark.parametrize("revoke_during", ["collect", "extract"])
-def test_legacy_revocation_during_work_blocks_derivation_or_output(
-    monkeypatch, capsys, revoke_during
-):
-    approved = {"value": True}
-
-    def require():
-        if not approved["value"]:
-            raise ValueError("목적별 승인 철회")
-
-    def collect(*args):
-        if revoke_during == "collect":
-            approved["value"] = False
-        return [
-            {"videoId": "RACE0000001", "title": "합성 유료광고", "description": "합성 유료광고"}
-        ]
-
-    def extract(*args):
-        approved["value"] = False
-        return ["노출되면 안 되는 파생 브랜드"]
-
-    monkeypatch.setattr(main, "parse_args", lambda: SimpleNamespace(mode="search", dry_run=True))
-    monkeypatch.setattr(main.config, "load_settings", lambda: SimpleNamespace())
-    monkeypatch.setattr(main.config, "validate_for_collect", lambda _: None)
-    monkeypatch.setattr(main.advertiser_policy, "require_server_approval", require)
-    monkeypatch.setattr(main, "collect", collect)
-    monkeypatch.setattr(main, "is_paid_ad", lambda *args: (True, ["유료광고"]))
-    detector = Mock(side_effect=extract)
-    monkeypatch.setattr(main, "extract_advertisers", detector)
-    with pytest.raises(ValueError, match="승인 철회"):
-        main.main()
-    output = capsys.readouterr().out
-    assert "파생 브랜드" not in output
-    assert "[판별]" not in output
-    if revoke_during == "collect":
-        detector.assert_not_called()

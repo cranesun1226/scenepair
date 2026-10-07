@@ -45,7 +45,7 @@ def test_argument_validation_does_not_import_external_clients():
             sys.executable,
             "-c",
             "import sys; from automation.collector.arguments import parse_args; "
-            "assert parse_args(['--mode', 'search', '--query', 'example']).query == 'example'; "
+            "assert parse_args(['--mode', 'research']).mode == 'research'; "
             "assert not any(n.split('.')[0] in "
             "{'django', 'google', 'gspread', 'httpx', 'dotenv', 'playwright'} "
             "for n in sys.modules)",

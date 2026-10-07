@@ -20,7 +20,6 @@ dependencies = [
   "segno>=1.6,<2",
   # automation.collector 수집기 전용. 웹 요청 경로에서는 가져오지 않는다.
   "google-api-python-client>=2.0.0,<3",
-  "gspread>=6.0.0,<7",
   "httpx>=0.28,<1",
   "beautifulsoup4>=4.13,<5",
   "playwright>=1.50,<2",

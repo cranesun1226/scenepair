@@ -123,7 +123,7 @@ setup-automation: env
 # 기존 명령 이름은 로컬 스크립트 호환을 위해 유지한다.
 setup-manage: setup-automation
 
-# --dry-run도 YouTube API를 호출한다. 옵션을 생략하면 설정한 시트에 기록한다.
+# 실행 모드를 명시한다. 검증은 --help 또는 check-automation을 사용한다.
 [positional-arguments]
 advertiser *args:
     python3 ptr_django/automation/collector/cli.py advertiser "$@"
