@@ -7,11 +7,11 @@ services:
       - "127.0.0.1:${QA_API_PORT:-18100}:8000"
     environment:
       PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
-      INFLUENCER_SITE_URL: http://localhost:${QA_CREATOR_PORT:-3310}
+      INFLUENCER_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
       ADVERTISER_SITE_URL: http://localhost:${QA_BUSINESS_PORT:-3320}
-      CSRF_TRUSTED_ORIGINS: http://localhost:${QA_CREATOR_PORT:-3310},http://localhost:${QA_BUSINESS_PORT:-3320}
+      CSRF_TRUSTED_ORIGINS: http://localhost:${QA_SITE_PORT:-3300},http://localhost:${QA_BUSINESS_PORT:-3320}
       SMS_ENABLED: "False"
-      UNIFIED_AUTH_ENABLED: "False"
+      UNIFIED_AUTH_ENABLED: ${QA_UNIFIED_AUTH:-False}
       SENS_ACCESS_KEY: ""
       SENS_SECRET_KEY: ""
       KAKAO_REST_API_KEY: ""
@@ -30,11 +30,12 @@ services:
     healthcheck:
       start_period: 90s
     environment:
-      UNIFIED_AUTH_ENABLED: "False"
+      UNIFIED_AUTH_ENABLED: ${QA_UNIFIED_AUTH:-False}
       NEXT_PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
       PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
-      INFLUENCER_SITE_URL: http://localhost:${QA_CREATOR_PORT:-3310}
+      INFLUENCER_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
       ADVERTISER_SITE_URL: http://localhost:${QA_BUSINESS_PORT:-3320}
+      LEGACY_INFLUENCER_SITE_URL: http://localhost:${QA_CREATOR_PORT:-3310}
       SENTRY_DSN: ""
       NEXT_PUBLIC_SENTRY_DSN: ""
       NEXT_PUBLIC_POSTHOG_KEY: ""

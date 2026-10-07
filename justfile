@@ -9,7 +9,7 @@ default:
 setup: doctor env hooks up
     @echo ""
     @echo "Porturun 개발 환경이 준비되었습니다."
-    @echo "메인: http://localhost:3000 · 인플루언서: http://localhost:3100 · 광고주: http://localhost:3200"
+    @echo "인플루언서: http://localhost:3000 · 광고주: http://localhost:3200 (이전 3100 화면 주소는 메인으로 이동)"
     @echo "API 상태: http://localhost:${DJANGO_HOST_PORT:-8100}/api/health/"
 
 doctor:

@@ -343,6 +343,8 @@ docker run --detach --rm --user root --name "$DEPLOY_PROJECT-auth-mail" \
     -v "$mount_workspace:/state" \
     "porturun-django:$RELEASE_TAG" python /smoke_auth_mail.py >/dev/null
 cat >> "$DEPLOY_ENV_FILE" <<ENV
+INFLUENCER_SITE_URL=https://localhost:${SMOKE_HTTPS_PORT:-19443}
+LEGACY_INFLUENCER_SITE_URL=https://influencer.localhost:${SMOKE_HTTPS_PORT:-19443}
 UNIFIED_AUTH_ENABLED=True
 SMS_ENABLED=false
 MATCHING_EMAIL_ENABLED=True

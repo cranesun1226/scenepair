@@ -73,7 +73,7 @@ class Browser:
         return json.loads(raw) if raw.startswith(b"{") else raw, location
 
     def enter_console(self, role):
-        host = "influencer.localhost" if role == "creator" else "advertiser.localhost"
+        host = "localhost" if role == "creator" else "advertiser.localhost"
         _, location = self.request(host, "/api/auth/entry/start/", expected=302)
         for _ in range(2):
             url = urlsplit(location)
@@ -87,9 +87,9 @@ class Browser:
         session_path = "/api/auth/me/" if role == "creator" else "/api/business/auth/me/"
         session, _ = self.request(host, session_path)
         assert session["user"] and session["unified_auth"]
-        hub, _ = self.request("localhost", "/api/entry/me/")
+        hub, _ = self.request(host, "/api/entry/me/")
         assert not hub["destinations"]
-        other = "advertiser.localhost" if role == "creator" else "influencer.localhost"
+        other = "advertiser.localhost" if role == "creator" else "localhost"
         other_path = "/api/business/auth/me/" if role == "creator" else "/api/auth/me/"
         other_session, _ = self.request(other, other_path)
         assert not other_session["user"]
@@ -101,23 +101,29 @@ class Browser:
 
 for provider in ("email", "kakao"):
     for role in ("creator", "business"):
+        if (role == "creator") != (provider == "kakao"):
+            continue
         browser = Browser()
-        home, _ = browser.request("localhost", "/")
-        assert "포투런 시작하기" in home.decode()
-        state, _ = browser.request("localhost", "/api/entry/me/")
+        entry_host = "localhost" if role == "creator" else "advertiser.localhost"
+        entry_cookie = "porturun_entry_session" if role == "creator" else "porturun_business_entry_session"
+        home, _ = browser.request(entry_host, "/")
+        assert ("인플루언서로 시작하기" if role == "creator" else "광고주로 시작하기") in home.decode()
+        state, _ = browser.request(entry_host, "/api/entry/me/")
         csrf = state["csrf_token"]
-        browser.request("localhost", "/api/entry/role/", {"role": role}, expected=403)
+        forbidden = "/api/entry/email/start/" if role == "creator" else "/api/entry/kakao/start/"
+        browser.request(entry_host, forbidden, {}, csrf, expected=403)
+        browser.request(entry_host, "/api/entry/role/", {"role": role}, expected=403)
         if provider == "email":
             address = f"auth-smoke-{role}@example.com"
-            browser.request("localhost", "/api/entry/email/start/", {"email": address}, csrf)
+            browser.request(entry_host, "/api/entry/email/start/", {"email": address}, csrf)
             message = email.message_from_string(json.loads(mail_file.read_text())[address], policy=policy.default)
             code = re.search(r"(?<!\d)\d{6}(?!\d)", message.get_body(preferencelist=("plain",)).get_content()).group()
-            browser.request("localhost", "/api/entry/email/verify/", {"code": code}, csrf)
-            browser.request("localhost", "/api/entry/email/password/", {"password": password}, csrf)
+            browser.request(entry_host, "/api/entry/email/verify/", {"code": code}, csrf)
+            browser.request(entry_host, "/api/entry/email/password/", {"password": password}, csrf)
         else:
             # Supply only the provider-confirmed identity; signup and bridge use real HTTP.
-            browser.request("localhost", "/api/entry/kakao/start/", {}, csrf, expected=302)
-            session_key = browser.cookies["localhost"]["porturun_entry_session"]
+            browser.request(entry_host, "/api/entry/kakao/start/", {}, csrf, expected=302)
+            session_key = browser.cookies[entry_host][entry_cookie]
             subject = f"synthetic-auth-smoke-{role}"
             shell(f'''
 from importlib import import_module
@@ -126,25 +132,26 @@ from django.utils import timezone
 from datetime import timedelta
 from accounts.models import EntryAttempt
 s = import_module(settings.SESSION_ENGINE).SessionStore({session_key!r})
-a = EntryAttempt.objects.create(kakao_subject={subject!r}, expires_at=timezone.now()+timedelta(minutes=15))
+a = EntryAttempt.objects.create(role={role!r}, kakao_subject={subject!r}, expires_at=timezone.now()+timedelta(minutes=15))
 s["entry_attempt"] = str(a.pk)
 s.save()
 ''')
-        browser.request("localhost", "/api/entry/role/", {"role": role}, csrf)
-        browser.request("localhost", "/api/entry/complete/", {}, csrf, expected=400)
-        completed, _ = browser.request("localhost", "/api/entry/complete/", {"legal_acceptances": legal}, csrf)
+        other_role = "business" if role == "creator" else "creator"
+        browser.request(entry_host, "/api/entry/role/", {"role": other_role}, csrf, expected=400)
+        browser.request(entry_host, "/api/entry/complete/", {}, csrf, expected=400)
+        completed, _ = browser.request(entry_host, "/api/entry/complete/", {"legal_acceptances": legal}, csrf)
         assert completed["step"] == "authenticated"
         browser.enter_console(role)
-        state, _ = browser.request("localhost", "/api/entry/me/")
+        state, _ = browser.request(entry_host, "/api/entry/me/")
         csrf = state["csrf_token"]
         if provider == "email":
-            browser.request("localhost", "/api/entry/email/start/", {"email": address}, csrf)
-            state, _ = browser.request("localhost", "/api/entry/email/", {"email": address, "password": password}, csrf)
+            browser.request(entry_host, "/api/entry/email/start/", {"email": address}, csrf)
+            state, _ = browser.request(entry_host, "/api/entry/email/", {"email": address, "password": password}, csrf)
             assert state["step"] == "authenticated"
         else:
             # Equivalent to a successful provider response for the same Kakao subject.
-            browser.request("localhost", "/api/entry/kakao/start/", {}, csrf, expected=302)
-            session_key = browser.cookies["localhost"]["porturun_entry_session"]
+            browser.request(entry_host, "/api/entry/kakao/start/", {}, csrf, expected=302)
+            session_key = browser.cookies[entry_host][entry_cookie]
             shell(f'''
 from importlib import import_module
 from accounts.models import KakaoIdentity
@@ -157,6 +164,8 @@ s["_auth_user_hash"] = u.get_session_auth_hash()
 s.save()
 ''')
         browser.enter_console(role)
+        _, legacy = browser.request("influencer.localhost", "/?tab=channel", expected=307)
+        assert legacy == f"https://localhost:{port}/?tab=channel"
         print(f"통합 인증 HTTPS 가입·로그아웃·재로그인·역할 쿠키 분리 통과: {provider} {role}")
 
 assert shell('''
