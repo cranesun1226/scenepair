@@ -149,8 +149,9 @@ test("initial keyboard order starts at skip link and preserves top navigation", 
   await expect(page.locator(".home-auth").getByRole("link", { name: "이용약관" })).toHaveCount(0);
 });
 
-test("hero story plays once within five seconds and stays still for reduced motion", async ({
+test("hero story repeats on a timer, pauses from the keyboard and stays still for reduced motion", async ({
   page,
+  browserName,
 }) => {
   await stubEntry(page);
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -160,18 +161,25 @@ test("hero story plays once within five seconds and stays still for reduced moti
       () =>
         document.getAnimations().filter((animation) => animation.playState === "running").length,
     );
+  // 한 번 재생은 5초 안에 끝나고, 잠시 완성된 장면을 보인 뒤 처음부터 다시 재생한다.
   await page.waitForFunction(
     () => document.getAnimations().every((animation) => animation.playState !== "running"),
     null,
     { timeout: 5_000 },
   );
-  await page.getByRole("button", { name: "예시 화면 다시 보기" }).click();
-  await expect.poll(running).toBeGreaterThan(0);
+  await expect.poll(running, { timeout: 8_000 }).toBeGreaterThan(0);
+  await kakaoStart(page).focus();
+  await page.keyboard.press(tabKey(browserName));
+  await expect(page.getByRole("button", { name: "예시 움직임 멈추기" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".landing-story")).toHaveAttribute("data-paused", "");
+  await expect(page.getByRole("button", { name: "예시 움직임 다시 켜기" })).toBeFocused();
+  await expect.poll(running).toBe(0);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
   await expect(kakaoStart(page)).toBeEnabled();
   expect(await running()).toBe(0);
-  await expect(page.getByRole("button", { name: "예시 화면 다시 보기" })).toBeHidden();
+  await expect(page.locator(".landing-story-pause")).toBeHidden();
   await expect(page.locator("[data-reveal='pending']")).toHaveCount(0);
 });
 

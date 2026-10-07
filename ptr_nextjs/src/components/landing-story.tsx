@@ -55,10 +55,49 @@ function Odometer({ value, start }: { value: number; start: number }) {
   );
 }
 
-/** 첫 화면 예시. 5초 안에 한 번 재생하고 다시 보기로만 반복한다. */
+// 한 번 재생(약 4.3초)한 뒤 완성된 화면을 잠시 보여 주고, 사라졌다가 처음부터 다시 재생한다.
+const CYCLE_MS = 8000;
+const EXIT_MS = 450;
+
+/** 첫 화면 예시. 화면에 보일 때만 반복하고, 키보드로 멈출 수 있다. 동작 감소 설정에서는 멈춘 화면이다. */
 export function LandingStory({ story }: { story: Story }) {
   const [run, setRun] = useState(0);
+  const [paused, setPaused] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // 새 장면이 그려진 뒤 사라짐 표시를 거둬 다음 재생이 바로 보이게 한다.
+    delete root.current?.dataset.exiting;
+  }, [run]);
+
+  useEffect(() => {
+    const element = root.current;
+    if (!element || paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let visible = true;
+    let timer = 0;
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+    });
+    observer.observe(element);
+    // 화면 밖·숨긴 탭·마우스를 올린 동안에는 다음 반복을 미룬다.
+    const tick = () => {
+      if (!visible || document.hidden || element.matches(":hover")) {
+        timer = window.setTimeout(tick, 1000);
+        return;
+      }
+      element.dataset.exiting = "";
+      timer = window.setTimeout(() => {
+        setRun((value) => value + 1);
+        timer = window.setTimeout(tick, CYCLE_MS);
+      }, EXIT_MS);
+    };
+    timer = window.setTimeout(tick, CYCLE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+      delete element.dataset.exiting;
+    };
+  }, [paused]);
 
   useEffect(() => {
     const element = root.current;
@@ -88,21 +127,15 @@ export function LandingStory({ story }: { story: Story }) {
   }, []);
 
   return (
-    <div className="landing-story" ref={root}>
-      <div className="landing-story-meta">
-        <button
-          type="button"
-          className="landing-story-replay"
-          aria-label="예시 화면 다시 보기"
-          onClick={() => setRun((value) => value + 1)}
-        >
-          <LandingIcon name="replay" />
-          다시 보기
-        </button>
-        <span className="landing-story-tag" aria-hidden="true">
-          예시 화면
-        </span>
-      </div>
+    <div className="landing-story" ref={root} data-paused={paused ? "" : undefined}>
+      {/* 자동 반복을 멈추는 수단. 키보드 초점이 닿을 때만 보인다. */}
+      <button
+        type="button"
+        className="landing-story-pause"
+        onClick={() => setPaused((value) => !value)}
+      >
+        {paused ? "예시 움직임 다시 켜기" : "예시 움직임 멈추기"}
+      </button>
       <div key={run} className="landing-story-stage" role="img" aria-label={story.summary}>
         <div className="landing-story-layer landing-story-layer--list">
           <div className="landing-story-card landing-story-list" style={delay(0.05)}>
