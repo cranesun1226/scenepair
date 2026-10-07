@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { entryNotice } from "@/lib/entry-notice";
 import { signupAcceptances } from "@/lib/legal";
 import { LegalSignup } from "./legal-signup";
 import { enrollmentValidation } from "@/lib/enrollment-validation";
@@ -47,9 +48,11 @@ const codeTime = (seconds: number) =>
 export function HomeAuth({
   notice,
   fixedRole,
+  alternateServiceUrl,
 }: {
   notice?: string;
   fixedRole?: "creator" | "business";
+  alternateServiceUrl?: string;
 }) {
   const [step, setStep] = useState<Stage>("entry");
   const [csrf, setCsrf] = useState("");
@@ -63,13 +66,12 @@ export function HomeAuth({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
-  const [error, setError] = useState(
-    notice ? "로그인을 완료하지 못했습니다. 다시 시도해 주세요." : "",
-  );
+  const [error, setError] = useState(entryNotice(notice, fixedRole));
   const [info, setInfo] = useState("");
   const [timers, setTimers] = useState(EMPTY_TIMERS);
   const [now, setNow] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef<Stage>("entry");
   const running = useRef(false);
 
   function apply(state: AuthState) {
@@ -153,6 +155,8 @@ export function HomeAuth({
     };
   }, [retry]);
   useEffect(() => {
+    if (previousStep.current === step) return;
+    previousStep.current = step;
     heading.current?.focus();
   }, [step]);
   useEffect(() => {
@@ -213,7 +217,11 @@ export function HomeAuth({
   const emailExpiry = secondsLeft(timers.emailExpiry, now);
   const description =
     step === "entry"
-      ? "로그인과 회원가입을 한 번에"
+      ? fixedRole === "creator"
+        ? "카카오 계정으로 가입과 로그인을 함께 해요."
+        : fixedRole === "business"
+          ? "이메일 주소로 가입하거나 로그인해요."
+          : "가입한 방식으로 로그인하거나 새 계정을 만들어요."
       : step === "password"
         ? "가입한 계정의 비밀번호를 입력해 주세요."
         : step === "create_password" || step === "new_password"
@@ -263,6 +271,11 @@ export function HomeAuth({
         <p className="notice" role="alert">
           {error}
         </p>
+      ) : null}
+      {error && notice === "ENTRY_ROLE_MISMATCH" && alternateServiceUrl ? (
+        <a className="enrollment-link" href={alternateServiceUrl}>
+          {fixedRole === "business" ? "인플루언서 서비스로 이동" : "광고주 서비스로 이동"}
+        </a>
       ) : null}
       {info ? (
         <p className="success-notice" role="status">
@@ -529,9 +542,13 @@ export function HomeAuth({
           처음으로 돌아가기
         </button>
       ) : null}
-      <p className="enrollment-legal">
-        <a href="/terms">이용약관</a> · <a href="/privacy">개인정보처리방침</a>
-      </p>
+      {step === "entry" && fixedRole ? (
+        <p className="enrollment-legal">새 계정은 가입 단계에서 필수 약관을 확인하고 동의해요.</p>
+      ) : (
+        <p className="enrollment-legal">
+          <a href="/terms">이용약관</a> · <a href="/privacy">개인정보처리방침</a>
+        </p>
+      )}
     </section>
   );
 }

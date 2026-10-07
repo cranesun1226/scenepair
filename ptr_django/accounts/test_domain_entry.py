@@ -241,3 +241,52 @@ class DomainEntryTests(TestCase):
                 result = self.post(browser, "complete", {"legal_acceptances": legal_payload()})
                 self.assertEqual(result.status_code, 400)
                 self.assertFalse(get_user_model().objects.exists())
+
+    def test_kakao_failures_return_actionable_codes_without_provider_details(self):
+        from .kakao import ProviderError
+
+        for provider_code, expected in [
+            ("KAKAO_UNAVAILABLE", "KAKAO_UNAVAILABLE"),
+            ("KAKAO_TERMS_REQUIRED", "KAKAO_TERMS_REQUIRED"),
+            ("private-provider-detail", "KAKAO_UNAVAILABLE"),
+        ]:
+            with self.subTest(provider_code=provider_code):
+                browser = self.browser("creator")
+                start = self.post(browser, "kakao/start")
+                state = parse_qs(urlsplit(start.url).query)["state"][0]
+                with patch(
+                    "accounts.entry.kakao.exchange_code", side_effect=ProviderError(provider_code)
+                ):
+                    response = browser.get(
+                        "/api/entry/kakao/callback/", {"state": state, "code": "synthetic"}
+                    )
+                self.assertEqual(parse_qs(urlsplit(response.url).query)["notice"], [expected])
+                self.assertNotIn("private-provider-detail", response.url)
+                self.assertNotIn("_auth_user_id", browser.session)
+
+    def test_kakao_cancel_and_wrong_role_have_distinct_next_actions(self):
+        browser = self.browser("creator")
+        start = self.post(browser, "kakao/start")
+        state = parse_qs(urlsplit(start.url).query)["state"][0]
+        with patch("accounts.entry.kakao.exchange_code") as exchange:
+            response = browser.get(
+                "/api/entry/kakao/callback/", {"state": state, "error": "access_denied"}
+            )
+            exchange.assert_not_called()
+        self.assertEqual(parse_qs(urlsplit(response.url).query)["notice"], ["KAKAO_CANCELLED"])
+        replay = browser.get(
+            "/api/entry/kakao/callback/", {"state": state, "error": "access_denied"}
+        )
+        self.assertEqual(parse_qs(urlsplit(replay.url).query)["notice"], ["AUTH_RETRY"])
+        user = self.member("business")
+        self.creator_login(browser, user)
+        # creator_login reads /me after the redirect; inspect the callback separately.
+        start = self.post(browser, "kakao/start")
+        state = parse_qs(urlsplit(start.url).query)["state"][0]
+        identity = {"subject_hash": "a" * 64}
+        with patch("accounts.entry.kakao.exchange_code", return_value=identity):
+            response = browser.get(
+                "/api/entry/kakao/callback/", {"state": state, "code": "synthetic"}
+            )
+        self.assertEqual(parse_qs(urlsplit(response.url).query)["notice"], ["ENTRY_ROLE_MISMATCH"])
+        self.assertNotIn("_auth_user_id", browser.session)

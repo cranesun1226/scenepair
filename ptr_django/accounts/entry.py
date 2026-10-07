@@ -683,8 +683,8 @@ def kakao_start(request):
 @require_GET
 @sensitive_variables()
 def kakao_callback(request):
-    def failed():
-        return HttpResponseRedirect(entry_base(request) + "/?notice=AUTH_RETRY")
+    def failed(code="AUTH_RETRY"):
+        return HttpResponseRedirect(entry_base(request) + "/?notice=" + code)
 
     with transaction.atomic():
         attempt = (
@@ -706,8 +706,12 @@ def kakao_callback(request):
             return failed()
         attempt.consumed = True
         attempt.save(update_fields=["consumed"])
-    if request.GET.get("error") or not request.GET.get("code"):
-        return failed()
+    if request.GET.get("error"):
+        return failed(
+            "KAKAO_CANCELLED" if request.GET["error"] == "access_denied" else "KAKAO_UNAVAILABLE"
+        )
+    if not request.GET.get("code"):
+        return failed("INVALID_OAUTH_RESPONSE")
     try:
         identity = kakao.exchange_code(request.GET["code"], entry_kakao_surface(request))
         with transaction.atomic():
@@ -721,7 +725,7 @@ def kakao_callback(request):
                 if not existing.user.is_active or (
                     existing.unlinked_at and attempt.created_at <= existing.unlinked_at
                 ):
-                    return failed()
+                    return failed("ACCOUNT_UNAVAILABLE")
                 require_entry_role(request, existing.user)
                 existing.linked, existing.unlinked_at = True, None
                 existing.save(update_fields=["linked", "unlinked_at"])
@@ -737,7 +741,17 @@ def kakao_callback(request):
                     expires_at=timezone.now() + TTL,
                 )
                 remember(request, pending)
-    except (kakao.ProviderError, EntryError, IntegrityError):
+    except kakao.ProviderError as error:
+        allowed = {
+            "KAKAO_UNAVAILABLE",
+            "KAKAO_TERMS_REQUIRED",
+            "KAKAO_SIGNUP_NOT_CONFIGURED",
+            "INVALID_KAKAO_IDENTITY",
+        }
+        return failed(error.code if error.code in allowed else "KAKAO_UNAVAILABLE")
+    except EntryError as error:
+        return failed("ENTRY_ROLE_MISMATCH" if error.status == 403 else "AUTH_RETRY")
+    except IntegrityError:
         return failed()
     return HttpResponseRedirect(entry_base(request) + "/?auth=continue")
 
