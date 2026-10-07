@@ -28,6 +28,7 @@ import {
   type Offer,
   type ReviewComment,
   type Room,
+  type RoomContext,
   type RoomFile,
   type RoomMessage,
   type Submission,
@@ -36,6 +37,7 @@ import {
   briefById,
   isNearBottom,
   mergeRoomMessages,
+  mergeRoomContext,
   parseTimecode,
   prepareMessage,
   reviewTarget,
@@ -240,7 +242,7 @@ export function CollabRoom({
       let summaryChanged = false;
       for (;;) {
         const previous = roomRef.current;
-        const params = new URLSearchParams();
+        const params = new URLSearchParams({ history: "paged" });
         if (cursor) params.set("after", String(cursor));
         if (previous) params.set("include_context", "0");
         const data = await matchingApi<{ room: Room }>(
@@ -267,12 +269,19 @@ export function CollabRoom({
         const messages = previous
           ? mergeRoomMessages(previous.messages, data.room.messages)
           : data.room.messages;
-        const next = {
-          ...previous,
-          ...data.room,
-          messages,
-          has_more: previous?.has_more ?? data.room.has_more,
-        };
+        const next = mergeRoomContext(
+          {
+            ...previous,
+            ...data.room,
+            messages,
+            has_more: previous?.has_more ?? data.room.has_more,
+          },
+          {
+            briefs: [...(previous?.briefs || []), ...(data.room.briefs || [])],
+            submissions: [...(previous?.submissions || []), ...(data.room.submissions || [])],
+            history: previous?.history ?? data.room.history,
+          },
+        );
         roomRef.current = next;
         setRoom(next);
         setError("");
@@ -282,7 +291,7 @@ export function CollabRoom({
       }
       if (contextChanged) {
         const data = await matchingApi<{ room: Room }>(
-          `${endpoint}?after=${roomRef.current?.messages.at(-1)?.id || 0}`,
+          `${endpoint}?history=paged&after=${roomRef.current?.messages.at(-1)?.id || 0}`,
           undefined,
           undefined,
           signal,
@@ -290,7 +299,14 @@ export function CollabRoom({
         if (signal.aborted || version !== mutationVersion.current || !activeRef.current) return;
         const previous = roomRef.current!;
         const messages = mergeRoomMessages(previous.messages, data.room.messages);
-        const next = { ...previous, ...data.room, messages, has_more: previous.has_more };
+        const next = mergeRoomContext(
+          { ...previous, ...data.room, messages, has_more: previous.has_more },
+          {
+            briefs: [...(previous.briefs || []), ...(data.room.briefs || [])],
+            submissions: [...previous.submissions, ...data.room.submissions],
+            history: previous.history ?? data.room.history,
+          },
+        );
         roomRef.current = next;
         setRoom(next);
         await changedRef.current?.();
@@ -480,7 +496,66 @@ export function CollabRoom({
     setTarget(id);
     setForm(key === "manage" || key === "overview" ? "" : key);
     setError("");
+    const current = roomRef.current;
+    if (
+      id &&
+      current &&
+      ((key === "brief" && !briefById(current, id)) ||
+        (["review", "submission"].includes(key) &&
+          !current.submissions.some((row) => row.id === id)))
+    ) {
+      void loadContext(
+        new URLSearchParams({
+          brief_before: "0",
+          submission_before: "0",
+          [key === "brief" ? "brief_id" : "submission_id"]: String(id),
+        }),
+        false,
+      );
+    }
   }
+  async function loadContext(params: URLSearchParams, advance: boolean) {
+    const version = mutationVersion.current;
+    setBusy(true);
+    try {
+      params.set("context_only", "1");
+      const data = await matchingApi<{ context?: RoomContext; room?: Room }>(
+        `${endpoint}?${params}`,
+      );
+      if (!activeRef.current || version !== mutationVersion.current || !roomRef.current) return;
+      const context = data.context ?? data.room;
+      if (!context) throw new Error("작업 기록을 불러오지 못했습니다. 다시 시도해 주세요.");
+      const next = mergeRoomContext(roomRef.current, {
+        ...context,
+        history: advance ? context.history : roomRef.current.history,
+      });
+      roomRef.current = next;
+      setRoom(next);
+    } catch (e) {
+      if (activeRef.current && version === mutationVersion.current) setError((e as Error).message);
+    } finally {
+      if (activeRef.current) setBusy(false);
+    }
+  }
+  const historyButton =
+    room?.history && (room.history.brief_before || room.history.submission_before) ? (
+      <button
+        type="button"
+        className="button quiet"
+        disabled={busy}
+        onClick={() =>
+          void loadContext(
+            new URLSearchParams({
+              brief_before: String(room.history?.brief_before ?? 0),
+              submission_before: String(room.history?.submission_before ?? 0),
+            }),
+            true,
+          )
+        }
+      >
+        {busy ? "기록을 불러오는 중…" : "이전 작업 기록 더 보기"}
+      </button>
+    ) : null;
   useImperativeHandle(
     actionRef,
     () => ({
@@ -518,14 +593,22 @@ export function CollabRoom({
       const result = await matchingApi<{ room: Room }>(endpoint + "progress/", csrf, {
         action,
         ...data,
+        history: "paged",
       });
       const previous = roomRef.current;
       const messages = mergeRoomMessages(previous?.messages || [], result.room.messages);
-      const next = {
-        ...result.room,
-        messages,
-        has_more: previous?.has_more ?? result.room.has_more,
-      };
+      const next = mergeRoomContext(
+        {
+          ...result.room,
+          messages,
+          has_more: previous?.has_more ?? result.room.has_more,
+        },
+        {
+          briefs: [...(previous?.briefs || []), ...(result.room.briefs || [])],
+          submissions: [...(previous?.submissions || []), ...result.room.submissions],
+          history: previous?.history ?? result.room.history,
+        },
+      );
       roomRef.current = next;
       setRoom(next);
       // 반영 체크는 검수 화면에서 계속 작업할 수 있다.
@@ -925,6 +1008,7 @@ export function CollabRoom({
           ].includes(form) ? (
             <>
               <RoomState room={displayedRoom} side={side} busy={busy} onAct={act} expanded />
+              {!target ? historyButton : null}
               {["acknowledge_brief", "confirm_settlement"].includes(form) &&
               room.actions.includes(form) ? (
                 <button
@@ -1024,6 +1108,7 @@ export function CollabRoom({
                     ))}
                 </div>
                 <RoomState room={room} side={side} busy={busy} onAct={act} expanded />
+                {historyButton}
                 {!room.brief &&
                 !room.submissions.length &&
                 !room.publication &&
@@ -1150,9 +1235,22 @@ function CardMessage({
           </button>
         </>
       ) : null}
-      {brief ? (
-        <button type="button" className="button quiet" onClick={() => onOpen("brief", brief.id)}>
-          가이드 v{brief.version} 보기
+      {!submission && typeof message.payload.submission_id === "number" ? (
+        <button
+          type="button"
+          className="button quiet"
+          onClick={() => onOpen("submission", message.payload.submission_id as number)}
+        >
+          {card === "review" ? "검수 의견 보기" : "제출물 보기"}
+        </button>
+      ) : null}
+      {brief || typeof message.payload.brief_id === "number" ? (
+        <button
+          type="button"
+          className="button quiet"
+          onClick={() => onOpen("brief", brief?.id ?? (message.payload.brief_id as number))}
+        >
+          {brief ? `가이드 v${brief.version} 보기` : "이전 가이드 보기"}
         </button>
       ) : null}
       {url ? (
