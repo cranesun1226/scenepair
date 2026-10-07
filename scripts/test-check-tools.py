@@ -82,7 +82,7 @@ class TimingTests(unittest.TestCase):
 
 
 class CheckIsolationTests(unittest.TestCase):
-    def run_backend(self, context):
+    def run_backend(self, context, processes="4"):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             docker = root / "docker"
@@ -110,7 +110,7 @@ if os.environ["DOCKER_CONTEXT"] == "fail" and "regular" in sys.argv:
                     "DOCKER_CONFIG": str(root),
                     "DOCKER_CONTEXT": context,
                     "TOSS_SECRET_KEY": "private-token",
-                    "CHECK_TEST_PROCESSES": "4",
+                    "CHECK_TEST_PROCESSES": processes,
                 },
                 capture_output=True,
                 text=True,
@@ -131,6 +131,15 @@ if os.environ["DOCKER_CONTEXT"] == "fail" and "regular" in sys.argv:
                     path.unlink()
                 metrics_dir.rmdir()
             return result, calls
+
+    def test_serial_mode_runs_the_whole_suite_once(self):
+        result, calls = self.run_backend("pass", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tests = [call["args"] for call in calls if "--group" in call["args"]]
+        self.assertEqual(len(tests), 1)
+        self.assertEqual(tests[0][tests[0].index("--group") + 1], "all")
+        self.assertIn("accounts.test_entry", tests[0])
+        self.assertIn("down", calls[-1]["args"])
 
     def test_targeted_groups_use_one_image_build_and_do_not_inherit_credentials(self):
         result, calls = self.run_backend("pass")

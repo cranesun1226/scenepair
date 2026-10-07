@@ -38,7 +38,7 @@ def main():
     if args.labels and args.mode != "backend":
         parser.error("Test labels are supported only in backend mode")
     try:
-        processes = int(os.environ.get("CHECK_TEST_PROCESSES", "4"))
+        processes = int(os.environ.get("CHECK_TEST_PROCESSES", "1"))
         if not 1 <= processes <= 8:
             raise ValueError
     except ValueError:
@@ -157,23 +157,30 @@ def main():
                 "--testrunner",
                 "config.test_runner.GroupedDiscoverRunner",
             ]
-            container(
-                "backend.regular",
-                "django-check",
-                [
-                    *command,
-                    "--group",
-                    "regular",
-                    "--parallel",
-                    str(processes),
-                    *args.labels,
-                ],
-            )
-            container(
-                "backend.transaction",
-                "django-check",
-                [*command, "--group", "transaction", "--parallel", "1", *args.labels],
-            )
+            if processes == 1:
+                container(
+                    "backend.test",
+                    "django-check",
+                    [*command, "--group", "all", "--parallel", "1", *args.labels],
+                )
+            else:
+                container(
+                    "backend.regular",
+                    "django-check",
+                    [
+                        *command,
+                        "--group",
+                        "regular",
+                        "--parallel",
+                        str(processes),
+                        *args.labels,
+                    ],
+                )
+                container(
+                    "backend.transaction",
+                    "django-check",
+                    [*command, "--group", "transaction", "--parallel", "1", *args.labels],
+                )
         if frontend:
             command = ["node", "scripts/check.mjs"]
             if args.mode in ("full", "frontend"):
