@@ -328,6 +328,7 @@ LOGGING = {
     "filters": {"remove_query": {"()": "creators.logging.RemoveQueryString"}},
     "handlers": {"safe_console": {"class": "logging.StreamHandler", "filters": ["remove_query"]}},
     "loggers": {
+        "uvicorn.access": {"handlers": ["safe_console"], "level": "INFO", "propagate": False},
         "django.server": {"handlers": ["safe_console"], "level": "INFO", "propagate": False},
         "django.request": {"handlers": ["safe_console"], "level": "WARNING", "propagate": False},
         "django.security": {"handlers": ["safe_console"], "level": "WARNING", "propagate": False},

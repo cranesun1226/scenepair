@@ -175,3 +175,20 @@ assert not VerifiedPhone.objects.exists()
 assert not ContactPreference.objects.filter(user__username__startswith="member_").exclude(phone="").exists()
 print("ok")
 ''') == "ok"
+
+# Gunicorn's access-logformat is not used by Uvicorn's ASGI access logger.
+# Check the running production image, without ever printing request log bodies.
+Browser().request("localhost", "/api/health/?code=synthetic-access-log-canary")
+for _ in range(20):
+    logs = subprocess.run(
+        ["docker", "logs", "--since", "1m", backend],
+        text=True, capture_output=True, check=True,
+    )
+    access = logs.stdout + logs.stderr
+    assert "synthetic-access-log-canary" not in access, "ASGI request query was logged"
+    if re.search(r"^GET 200$", access, re.MULTILINE):
+        break
+    time.sleep(0.1)
+else:
+    raise AssertionError("Production ASGI access log was not verified")
+print("운영 ASGI 접근 로그 보호 통과: HTTP 메서드·상태만 기록, 쿼리·요청 원문 제외")

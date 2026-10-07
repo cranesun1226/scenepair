@@ -23,6 +23,8 @@ LIMIT 20;
 
 API의 `Server-Timing`은 전체 처리(`app`), DB 실행(`db`), JSON 직렬화(`serialize`)를 밀리초로 구분한다. SSR 세션 확인은 HTML 응답의 `auth`로 확인한다. Sentry 트레이스에는 라우트 템플릿·시간·쿼리 수·상태·응답 크기만 남기며 SQL·바인딩·사용자·본문을 제거한다. 브라우저의 `console_panel_painted`, `console_panel_ready`, `web_vital`은 고정 화면명과 시간·LCP·INP·CLS·기기 구분만 수집한다. PostHog 가명 식별자가 연결되는 이벤트를 익명 자료로 설명하지 않는다. 선택 동의와 실제 처리업체 근거는 [과금·개인정보 운영](commerce.md#동의-철회파기복구)을 따른다. URL 쿼리와 개인·채널 식별자는 성능 이벤트에 넣지 않는다. PostHog SDK는 첫 페인트 뒤에 준비하고 식별·리셋·초기 이벤트의 순서를 유지한다.
 
+운영 ASGI 접근 로그는 HTTP 메서드와 응답 상태만 기록하며 URL·IP·쿼리 원문은 남기지 않는다. 처리 시간은 위 `Server-Timing`과 수치 관측으로 확인한다.
+
 `/api/{business|matching}/workspace/`는 요약·필터·커서 페이지를 제공한다. 구 목록 API와 파라미터 없는 대화방·대시보드 응답은 이전 클라이언트와 rollback을 위해 유지한다. 대화 목록은 가시적인 채팅 화면에서 30초마다, 활성 문의방은 5초마다 확인한다. 숨겨진 탭은 조회·SSE를 중단하고 복귀 시 증분 조회한다. 재사용 자료는 현재 세션의 메모리에만 두며 로그아웃·권한 오류·동의 철회·열람 만료 시 보호된 상태를 폐기한다.
 
 대표 데이터 측정은 외부 자격 증명이 없는 별도 PostgreSQL 17 프로젝트와 Django 테스트 DB에서 `PERFORMANCE_BENCHMARK=1 python manage.py test matching.tests_workspace_benchmark.WorkspaceBenchmark.test_representative_data`로 실행한다. `PERFORMANCE_REPORT_PATH`를 지정하면 화면명·건수·처리 시간·SQL 수·메시지 객체 적재량·Python peak 메모리·응답 크기만 JSON으로 저장한다. 운영 DB에 테스트 자료를 넣지 않는다.

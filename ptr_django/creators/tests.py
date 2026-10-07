@@ -1,10 +1,12 @@
 """외부 호출 없이 OAuth 경계·소유권·동기화 복구와 삭제를 검증한다."""
 
 import base64
+import io
 import json
 import logging
 import threading
 import uuid
+from contextlib import ExitStack
 from datetime import timedelta
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
@@ -1055,6 +1057,37 @@ class CreatorTests(TestCase):
         self.assertNotIn("synthetic-private", record.getMessage())
         self.assertNotIn("synthetic-state", record.getMessage())
         self.assertIn("/api/auth/google/callback/", record.getMessage())
+
+    def test_production_asgi_access_log_contains_only_method_and_status(self):
+        output = io.StringIO()
+        logger = logging.getLogger("uvicorn.access")
+        with ExitStack() as stack:
+            for handler in logger.handlers:
+                stack.enter_context(patch.object(handler, "stream", output))
+            logger.info(
+                '%s - "%s %s HTTP/%s" %d',
+                "203.0.113.1:12345",
+                "GET",
+                "/api/auth/google/callback/?code=synthetic-private&state=synthetic-state",
+                "1.1",
+                302,
+            )
+        self.assertEqual(output.getvalue().strip(), "GET 302")
+
+    def test_unknown_asgi_access_log_format_does_not_expose_payload(self):
+        from .logging import RemoveQueryString
+
+        record = logging.LogRecord(
+            "uvicorn.access",
+            logging.INFO,
+            "",
+            1,
+            "OAuth payload: %s",
+            ({"code": "synthetic-private"},),
+            None,
+        )
+        RemoveQueryString().filter(record)
+        self.assertEqual(record.getMessage(), "ASGI request")
 
     def test_unexpected_oauth_failure_does_not_render_tokens_in_debug(self):
         state = self.begin()["state"][0]
