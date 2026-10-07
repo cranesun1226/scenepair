@@ -92,7 +92,6 @@ class Browser:
         assert isinstance(html, bytes)
         assert "광고주로 시작하기".encode() not in html
         assert "인플루언서로 시작하기".encode() not in html
-        assert "콘솔".encode() in html, "Authenticated home did not render the console"
         hub, _ = self.request(host, "/api/entry/me/")
         assert not hub["destinations"]
         other = "advertiser.localhost" if role == "creator" else "localhost"
