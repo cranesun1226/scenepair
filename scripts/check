@@ -36,6 +36,7 @@ def main():
         nonlocal interrupted
         interrupted = signum
         raise KeyboardInterrupt
+    previous_int = signal.getsignal(signal.SIGINT)
     previous = signal.signal(signal.SIGTERM, terminate)
     started = time.perf_counter()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -92,6 +93,8 @@ def main():
         try:
             code = process.wait()
         except KeyboardInterrupt:
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
             if process.poll() is None:
                 os.killpg(process.pid, interrupted or signal.SIGINT)
             process.wait()
@@ -269,6 +272,7 @@ def main():
             print("[timing] Could not write metrics file", file=sys.stderr)
         print(f"[timing] check.{args.mode}: {elapsed:.3f}s (exit={result})", flush=True)
     signal.signal(signal.SIGTERM, previous)
+    signal.signal(signal.SIGINT, previous_int)
     return result
 
 

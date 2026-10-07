@@ -26,7 +26,12 @@ def run(command, lock_path):
         # A surviving child keeps the lock after an unexpected parent termination.
         child = subprocess.Popen(command, env=environment, start_new_session=True, pass_fds=(fd,))
 
+        forwarded = False
         def forward(signum, _frame):
+            nonlocal forwarded
+            if forwarded:
+                return
+            forwarded = True
             if child.poll() is None:
                 try:
                     os.killpg(child.pid, signum)

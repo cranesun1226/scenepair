@@ -42,6 +42,7 @@ def main():
         nonlocal interrupted
         interrupted = signum
         raise KeyboardInterrupt
+    previous_int = signal.getsignal(signal.SIGINT)
     previous = signal.signal(signal.SIGTERM, terminate)
     try:
         shards = int(os.environ.get("E2E_SHARDS", "1"))
@@ -186,6 +187,8 @@ def main():
     except subprocess.CalledProcessError as error:
         status = error.returncode
     except KeyboardInterrupt:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         for job in [*preparations, *jobs]:
             if job.poll() is None:
                 os.killpg(job.pid, signal.SIGTERM)
@@ -220,6 +223,7 @@ def main():
             log.close()
         print(f"E2E evidence: {evidence}", flush=True)
         signal.signal(signal.SIGTERM, previous)
+        signal.signal(signal.SIGINT, previous_int)
     return status if status >= 0 else 128 - status
 
 

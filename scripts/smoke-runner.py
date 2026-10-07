@@ -36,6 +36,7 @@ def main():
         nonlocal interrupted
         interrupted = signum
         raise KeyboardInterrupt
+    previous_int = signal.getsignal(signal.SIGINT)
     previous = signal.signal(signal.SIGTERM, terminate)
     process = subprocess.Popen(
         [
@@ -52,12 +53,15 @@ def main():
     try:
         result = process.wait()
     except KeyboardInterrupt:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         process.send_signal(interrupted or signal.SIGINT)
         # The timed shell owns Docker cleanup; keep the lock until it finishes.
         process.wait()
         result = 128 + (interrupted or signal.SIGINT)
     finally:
         signal.signal(signal.SIGTERM, previous)
+        signal.signal(signal.SIGINT, previous_int)
     return result if result >= 0 else 128 - result
 
 

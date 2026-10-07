@@ -95,6 +95,10 @@ time.sleep(20)
             while len(list(self.root.glob("*.cleaning"))) < 2 and time.monotonic() < deadline:
                 time.sleep(0.02)
             self.assertEqual(len(list(self.root.glob("*.cleaning"))), 2)
+            parent.send_signal(signal.SIGTERM)
+            parent.send_signal(signal.SIGINT)
+            time.sleep(0.1)
+            self.assertIsNone(parent.poll())
             self.assertEqual(self.start("pass").wait(timeout=5), 75)
         finally:
             release.touch()
@@ -143,6 +147,10 @@ if "build" in sys.argv:
             self.wait_file(ready)
             parent.send_signal(signal.SIGTERM)
             self.wait_file(cleaning)
+            parent.send_signal(signal.SIGTERM)
+            parent.send_signal(signal.SIGINT)
+            time.sleep(0.1)
+            self.assertIsNone(parent.poll())
             self.assertEqual(self.start("pass").wait(timeout=5), 75)
         finally:
             release.touch()
