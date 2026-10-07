@@ -73,8 +73,9 @@ qa-seed:
 upgrade-local-advertisers: env
     scripts/upgrade-local-advertisers
 
-test-e2e:
-    scripts/test-e2e
+[positional-arguments]
+test-e2e *args:
+    scripts/test-e2e "$@"
 
 django-shell:
     {{ compose }} exec django bash
@@ -88,29 +89,18 @@ db-shell:
 migrate:
     {{ compose }} exec django python manage.py migrate
 
-[private]
-test-backend-unlocked: env
-    {{ compose }} up --detach --build --wait --remove-orphans postgres redis
-    {{ compose }} --profile tools build django-check
-    {{ compose }} --profile tools run --rm --no-deps django-check python manage.py test
+[positional-arguments]
+test-backend *labels:
+    scripts/check backend "$@"
 
-[private]
-check-backend-unlocked: env
-    {{ compose }} up --detach --build --wait --remove-orphans postgres redis
-    {{ compose }} --profile tools build django-check
-    {{ compose }} --profile tools run --rm --no-deps django-check python manage.py check
-    {{ compose }} --profile tools run --rm --no-deps django-check python manage.py makemigrations --check --dry-run
-    {{ compose }} --profile tools run --rm --no-deps django-check ruff check .
-    {{ compose }} --profile tools run --rm --no-deps django-check ruff format --check .
+check-backend:
+    scripts/check backend-static
 
-[private]
-check-frontend-unlocked: env
-    {{ compose }} --profile tools build next-check
-    {{ compose }} --profile tools run --rm --no-deps next-check pnpm lint
-    {{ compose }} --profile tools run --rm --no-deps next-check pnpm format:check
-    {{ compose }} --profile tools run --rm --no-deps next-check pnpm typecheck
-    {{ compose }} --profile tools run --rm --no-deps next-check pnpm test:unit
-    {{ compose }} --profile tools run --rm --no-deps next-check pnpm build
+check-frontend:
+    scripts/check frontend
+
+check-frontend-fast:
+    scripts/check frontend-fast
 
 format-backend: env
     {{ compose }} --profile tools build django-check
@@ -131,19 +121,13 @@ setup-manage: setup-automation
 advertiser *args:
     python3 ptr_django/automation/collector/cli.py advertiser "$@"
 
-[private]
-check-automation-unlocked:
-    {{ compose }} --profile tools build advertiser-check
-    {{ compose }} --profile tools run --rm --no-deps advertiser-check
+check-automation:
+    scripts/check automation
 
 check-manage: check-automation
 
-[private]
-check-operations-unlocked:
-    python3 scripts/test-production-routing.py
-    python3 scripts/test-test-lock.py
-    {{ compose }} --profile tools build operations-check
-    {{ compose }} --profile tools run --rm --no-deps operations-check
+check-operations:
+    scripts/check operations
 
 check-docs:
     python3 scripts/check-docs.py
@@ -154,23 +138,11 @@ check-legal:
 check-ppl-policy:
     python3 scripts/sync-ppl-policy --check
 
-[private]
-check-unlocked: check-docs check-legal check-ppl-policy config check-backend-unlocked test-backend-unlocked check-frontend-unlocked check-automation-unlocked check-operations-unlocked
+check-fast:
+    scripts/check fast
 
 check:
-    python3 scripts/test-lock.py -- just check-unlocked
+    scripts/check full
 
-test-backend:
-    python3 scripts/test-lock.py -- just test-backend-unlocked
-
-check-backend:
-    python3 scripts/test-lock.py -- just check-backend-unlocked
-
-check-frontend:
-    python3 scripts/test-lock.py -- just check-frontend-unlocked
-
-check-automation:
-    python3 scripts/test-lock.py -- just check-automation-unlocked
-
-check-operations:
-    python3 scripts/test-lock.py -- just check-operations-unlocked
+test-production-current:
+    scripts/test-production --current

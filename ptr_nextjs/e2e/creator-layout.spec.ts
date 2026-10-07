@@ -7,75 +7,111 @@ type PageGeometry = {
   right: number;
   top: number;
   overflow: number;
+  contextWidth: number;
 };
 
 async function geometry(page: Page, selector: string): Promise<PageGeometry> {
-  return page.evaluate((targetSelector) => {
-    const frame = document.querySelector<HTMLElement>(".console-content")!.getBoundingClientRect();
-    const target = document.querySelector<HTMLElement>(targetSelector)!.getBoundingClientRect();
-    return {
-      frameWidth: frame.width,
-      left: target.left - frame.left,
-      right: frame.right - target.right,
-      top: target.top - frame.top,
-      overflow: document.documentElement.scrollWidth - window.innerWidth,
-    };
-  }, selector);
+  let result: PageGeometry | null = null;
+  await expect
+    .poll(async () => {
+      // Select and measure in one browser task: streaming may detach a locator
+      // between its resolution and a separate element evaluation.
+      result = await page.evaluate((targetSelector) => {
+        const element = Array.from(
+          document.querySelectorAll<HTMLElement>(`.console-content ${targetSelector}`),
+        ).find((target) => target.getBoundingClientRect().width > 0);
+        const container = element?.closest<HTMLElement>(".console-content");
+        if (!element || !container) return null;
+        const frame = container.getBoundingClientRect();
+        const target = element.getBoundingClientRect();
+        return {
+          frameWidth: frame.width,
+          left: target.left - frame.left,
+          right: frame.right - target.right,
+          top: target.top - frame.top,
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          contextWidth:
+            container
+              .closest(".console")
+              ?.querySelector<HTMLElement>(".console-context-rail")
+              ?.getBoundingClientRect().width ?? 0,
+        };
+      }, selector);
+      return result;
+    })
+    .not.toBeNull();
+  return result!;
 }
 
-test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화면 폭마다 일치한다", async ({ page }) => {
+test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임을 사용한다", async ({ page }) => {
   await creatorLogin(page);
+  const content = page.locator(".console-content:visible");
 
   for (const width of [1440, 921, 920, 768, 767, 640, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    const expectedFrameWidth = Math.min(1120, width - (width >= 921 ? 248 : 0));
     const expectedInset = width >= 921 ? 40 : width >= 640 ? 24 : 16;
     const expectedTop = width >= 921 ? 40 : width >= 768 ? 24 : 16;
 
     await page.goto(`${creatorUrl}/?tab=workspace`);
-    await expect(page.locator(".chat-overview > .section-header")).toBeVisible();
+    await expect(content.locator(".chat-overview > .section-header")).toBeVisible();
     const overview = await geometry(page, ".chat-overview > .section-header");
 
     await page.goto(`${creatorUrl}/?tab=market`);
-    await expect(page.locator(".creator-market > .section-header")).toBeVisible();
+    await expect(content.locator(".creator-market > .section-header")).toBeVisible();
     const market = await geometry(page, ".creator-market > .section-header");
 
     await page.goto(`${creatorUrl}/?tab=channel&channelTab=overview`);
-    await expect(page.locator(".creator-channel-view .channel-summary")).toBeVisible();
+    await expect(content.locator(".creator-channel-view .channel-summary:visible")).toBeVisible();
     const channel = await geometry(page, ".creator-channel-view .channel-summary");
 
     await page.goto(`${creatorUrl}/?tab=settings`);
-    await expect(page.locator(".settings-groups > .section-header")).toBeVisible();
+    await expect(content.locator(".settings-groups > .section-header")).toBeVisible();
     const settings = await geometry(page, ".settings-groups > .section-header");
 
     await page.goto(`${creatorUrl}/?tab=workspace`);
-    if (await page.locator(".chat-overview-mobile-stages").isVisible())
-      await page.getByRole("tab", { name: /^진행 전/ }).click();
-    await page
+    await expect(content.locator(".chat-overview > .section-header")).toBeVisible();
+    if (await content.locator(".chat-overview-mobile-stages:visible").isVisible())
+      await content.getByRole("tab", { name: /^진행 전/ }).click();
+    await content
       .locator(".chat-overview-card-main:visible")
       .filter({ hasText: "QA 조건 협의 · 양측 승인" })
       .click();
-    await expect(page.locator(".chat-main-header")).toBeVisible();
-    await expect(page.locator(".room-composer")).toBeVisible();
+    await expect(content.locator(".chat-main-header")).toBeVisible();
+    await expect(content.locator(".room-composer")).toBeVisible();
     const room = await geometry(page, ".chat-main-header");
 
-    for (const actual of [overview, market, channel, settings, room]) {
-      const top = actual === room && width <= 920 ? 0 : expectedTop;
-      expect(Math.abs(actual.frameWidth - expectedFrameWidth)).toBeLessThanOrEqual(1);
-      expect(Math.abs(actual.left - expectedInset)).toBeLessThanOrEqual(1);
-      expect(Math.abs(actual.right - expectedInset)).toBeLessThanOrEqual(1);
-      expect(Math.abs(actual.top - top)).toBeLessThanOrEqual(1);
-      expect(actual.overflow).toBeLessThanOrEqual(1);
+    for (const [name, actual, hasContext] of [
+      ["workspace", overview, true],
+      ["market", market, true],
+      ["channel", channel, false],
+      ["settings", settings, false],
+      ["room", room, true],
+    ] as const) {
+      const contextDesktop = hasContext && width >= 921;
+      const frameWidth = contextDesktop
+        ? width - 248 * 2
+        : Math.min(1120, width - (width >= 921 ? 248 : 0));
+      const inset = contextDesktop ? 24 : expectedInset;
+      const top = contextDesktop ? 18 : name === "room" && width <= 920 ? 0 : expectedTop;
+      const label = `${name} at ${width}px`;
+      expect(Math.abs(actual.frameWidth - frameWidth), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(actual.contextWidth - (contextDesktop ? 248 : 0)), label).toBeLessThanOrEqual(
+        1,
+      );
+      expect(Math.abs(actual.left - inset), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(actual.right - inset), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(actual.top - top), label).toBeLessThanOrEqual(1);
+      expect(actual.overflow, label).toBeLessThanOrEqual(1);
     }
 
-    const roomLayout = await page.evaluate(() => {
-      const messages = document
+    const roomLayout = await content.evaluate((element) => {
+      const messages = element
         .querySelector<HTMLElement>(".room-messages")!
         .getBoundingClientRect();
-      const composer = document
+      const composer = element
         .querySelector<HTMLElement>(".room-composer")!
         .getBoundingClientRect();
-      const dock = document
+      const dock = element
         .querySelector<HTMLElement>(".chat-composer-dock")!
         .getBoundingClientRect();
       return {

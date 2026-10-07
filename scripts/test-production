@@ -2,10 +2,19 @@
 # 격리된 볼륨/포트에서 확장·전환·제거 배포와 슬롯 전환·백업 복원을 확인한다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# Serialize shared ports and image tags across local worktrees.
+# Serialize suites across worktrees before building or reserving ports.
 if [[ "${PORTURUN_TEST_LOCK_HELD:-}" != 1 ]]; then
     exec python3 scripts/test-lock.py -- bash "$0" "$@"
 fi
+mode="${1:---full}"
+[[ $# -le 1 && ( "$mode" = --full || "$mode" = --current ) ]] || { echo '사용법: scripts/test-production [--full|--current]' >&2; exit 2; }
+if [[ "${PORTURUN_SMOKE_TIMED:-0}" != 1 ]]; then
+    exec python3 scripts/smoke-runner.py "$mode"
+fi
+if [[ "$mode" = --current ]]; then
+    echo '개발용 현재 버전 스모크: 과거 버전 호환성 검사는 제외됩니다. PR 전에는 기본 전체 검사를 실행하세요.'
+fi
+export OPERATIONS_CHECK_IMAGE="porturun-smoke-$(printf '%s' "$PWD" | shasum -a 256 | cut -c1-12)-operations"
 workspace=$(mktemp -d)
 # Docker Desktop에서 공유되는 OS 임시 경로에 bind mount 파일을 둔다.
 # 저장소 밖에서 생성하고 정상·실패 종료 모두에서 제거한다.
@@ -212,10 +221,12 @@ for service in youtube-worker matching-worker advertiser-collector; do
 done
 # 실제 no-purpose a22와 purpose-only9db backend/worker 원본으로 두 보호 기준을 각각 검사한다.
 # 프론트/gateway와 합성 데이터는 유지한다. 옛 backend를 새 태그로 위장하지 않는다.
-for old_sha in a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb 9dbcb7df7a0c2c30fd734a3a37a7a7d66286dab2 39c51d116102d0661d91ba75206cf0b1d488d2ec e86cd8e697f8f7839ff86229f0d77a1831138f2e 40d7a3740e8b583c4884fa8f8227effb5724a9f0; do
+historical_shas=(a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb 9dbcb7df7a0c2c30fd734a3a37a7a7d66286dab2 39c51d116102d0661d91ba75206cf0b1d488d2ec e86cd8e697f8f7839ff86229f0d77a1831138f2e 40d7a3740e8b583c4884fa8f8227effb5724a9f0)
+if [[ "$mode" = --full ]]; then
+for old_sha in "${historical_shas[@]}"; do
 mkdir -p "$mount_workspace/old-source/$old_sha"
 git archive "$old_sha" ptr_django | tar -x -C "$mount_workspace/old-source/$old_sha"
-docker build --target production -t "porturun-django:$old_sha" "$mount_workspace/old-source/$old_sha/ptr_django"
+scripts/time-step smoke.historical-build docker build --target production -t "porturun-django:$old_sha" "$mount_workspace/old-source/$old_sha/ptr_django"
 export DEPLOY_SLOT=blue BACKEND_HOST=django-blue FRONTEND_HOST=next-blue GATEWAY_HOST=gateway-blue
 old_release=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.release.yml -p "$DEPLOY_PROJECT-blue")
 RELEASE_TAG="$old_sha" "${old_release[@]}" up -d --no-build --no-deps --wait django
@@ -302,6 +313,7 @@ scripts/production rollback
 scripts/production official-baseline
 echo "두 슬롯 목적별+공식 검수 보호 baseline 확보 후 정상 rollback 통과: $old_sha"
 done
+fi
 # 보호 코드라도 이전 경로가 읽기 전용이면 실패 복귀 때 쓰기를 다시 열지 않는다.
 scripts/production rollback --restricted
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
@@ -384,5 +396,5 @@ COMPOSE_PROJECT_NAME="$DEPLOY_PROJECT-ops" docker compose --profile tools build 
 docker run --rm --network none --user root \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -e OPS_SMOKE_PROJECT="$DEPLOY_PROJECT" \
-    "$DEPLOY_PROJECT-ops-operations-check" python -m tests.integration
+    "$OPERATIONS_CHECK_IMAGE" python -m tests.integration
 echo '운영 스모크 통과: 확장·전환·제거·보존 지문·세 단계 백업 복원·호환 rollback·HTTPS·worker 단일 실행'

@@ -1,0 +1,24 @@
+# 검사 환경은 개발 DB·자격 증명을 공유하지 않는다.
+services:
+  postgres:
+    ports: !override []
+  django-check:
+    image: ${CHECK_IMAGE_PREFIX:?}-django
+  advertiser-check:
+    image: ${CHECK_IMAGE_PREFIX:?}-django
+  next-check:
+    image: ${CHECK_IMAGE_PREFIX:?}-next
+    network_mode: none
+    volumes:
+      - check_next_cache:/app/.next/cache
+  operations-check:
+    image: ${CHECK_IMAGE_PREFIX:?}-operations
+
+networks:
+  default:
+    internal: true
+
+volumes:
+  check_next_cache:
+    external: true
+    name: ${CHECK_CACHE_VOLUME:?}
