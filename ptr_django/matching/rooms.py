@@ -203,10 +203,8 @@ def clean_filename(name):
     return cleaned[:120] or "첨부자료"
 
 
-def store_file(offer, user, upload):
-    """첨부 자료의 형식·크기·내용을 확인해 방에 보관한다."""
-    if not room_open(offer):
-        raise ValidationError("대화를 남길 수 있는 협업이 아닙니다.")
+def prepare_file(upload):
+    """파일 읽기·형식 검사는 대화방 잠금을 잡기 전에 끝낸다."""
     if not upload or not upload.size or upload.size > FILE_LIMIT:
         raise ValidationError("10MB 이하의 파일을 첨부해 주세요.")
     filename = clean_filename(upload.name)
@@ -232,15 +230,27 @@ def store_file(offer, user, upload):
         content_type = "text/plain; charset=utf-8"
     else:
         raise ValidationError("파일 내용이 확장자와 일치하지 않습니다.")
+    return {
+        "filename": filename,
+        "content_type": content_type,
+        "content": content,
+        "size": len(content),
+    }
+
+
+def store_file(offer, user, upload):
+    return store_prepared_file(offer, user, prepare_file(upload))
+
+
+def store_prepared_file(offer, user, prepared):
+    if not room_open(offer):
+        raise ValidationError("대화를 남길 수 있는 협업이 아닙니다.")
     if offer.files.count() >= 100:
         raise ValidationError("협업방당 첨부 자료는 100개까지 보관합니다.")
     return RoomFile.objects.create(
         **room_parent(offer),
         uploader=user,
-        filename=filename,
-        content_type=content_type,
-        content=content,
-        size=len(content),
+        **prepared,
     )
 
 
@@ -411,6 +421,11 @@ def set_progress(offer, progress):
 
 
 def latest_brief(offer):
+    if hasattr(offer, "_room_latest_brief"):
+        return offer._room_latest_brief
+    cached = getattr(offer, "_prefetched_objects_cache", {}).get("briefs")
+    if cached is not None:
+        return max(cached, key=lambda brief: brief.version, default=None)
     return offer.briefs.order_by("-version").first()
 
 
@@ -433,7 +448,8 @@ def share_brief(offer, user, side, data):
         fields[key] = value
     if not any(fields.values()):
         raise ValidationError("전달할 가이드 내용을 입력해 주세요.")
-    version = (latest_brief(offer).version if latest_brief(offer) else 0) + 1
+    previous = latest_brief(offer)
+    version = (previous.version if previous else 0) + 1
     brief = Brief.objects.create(
         offer=offer, version=version, created_by=user, created_by_side=side, **fields
     )
@@ -905,7 +921,72 @@ ROOM_PAGE_SIZE = 50
 ROOM_CATCHUP_PAGE_SIZE = 200
 
 
-def room_state(offer, user, side, after=0, before=0, *, include_context=True):
+ROOM_CONTEXT_PAGE_SIZE = 20
+
+
+def context_page(
+    offer,
+    *,
+    brief_before=None,
+    submission_before=None,
+    brief_id=None,
+    submission_id=None,
+    messages=(),
+):
+    """작업 기록은 페이지로 읽되 현재 작업과 화면의 메시지 카드 대상은 함께 제공한다."""
+
+    def page(manager, before, target):
+        if target is not None:
+            return list(manager.filter(pk=target)), None
+        query = manager.all()
+        if before is not None:
+            query = query.filter(pk__lt=before)
+        rows = list(query.order_by("-pk")[: ROOM_CONTEXT_PAGE_SIZE + 1])
+        return rows[:ROOM_CONTEXT_PAGE_SIZE], rows[ROOM_CONTEXT_PAGE_SIZE - 1].pk if len(
+            rows
+        ) > ROOM_CONTEXT_PAGE_SIZE else None
+
+    briefs, brief_cursor = page(offer.briefs, brief_before, brief_id)
+    submissions, submission_cursor = page(offer.submissions, submission_before, submission_id)
+    brief_ids = {
+        m.payload.get("brief_id") for m in messages if type(m.payload.get("brief_id")) is int
+    }
+    submission_ids = {
+        m.payload.get("submission_id")
+        for m in messages
+        if type(m.payload.get("submission_id")) is int
+    }
+    if submission_before is None and submission_id is None:
+        for kind in Submission.Kind:
+            latest = offer.submissions.filter(kind=kind).order_by("-version").first()
+            if latest:
+                submissions.append(latest)
+    briefs = {row.pk: row for row in briefs}
+    submissions = {row.pk: row for row in submissions}
+    briefs.update({row.pk: row for row in offer.briefs.filter(pk__in=brief_ids - briefs.keys())})
+    submissions.update(
+        {
+            row.pk: row
+            for row in offer.submissions.filter(pk__in=submission_ids - submissions.keys())
+        }
+    )
+    from django.db.models import prefetch_related_objects
+
+    prefetch_related_objects(list(submissions.values()), "comments")
+    return {
+        "briefs": [
+            brief_data(row)
+            for row in sorted(briefs.values(), key=lambda row: row.version, reverse=True)
+        ],
+        "submissions": [
+            submission_data(row)
+            for row in sorted(submissions.values(), key=lambda row: (row.kind, row.version))
+        ],
+        "history": {"brief_before": brief_cursor, "submission_before": submission_cursor},
+    }
+
+
+def room_state(offer, user, side, after=0, before=0, *, include_context=True, paged_context=False):
     """대화방 화면에 필요한 진행 객체·메시지·읽음 정보를 한 번에 돌려준다."""
     if before:
         messages = list(offer.messages.filter(id__lt=before).order_by("-id")[:ROOM_PAGE_SIZE])[::-1]
@@ -916,7 +997,6 @@ def room_state(offer, user, side, after=0, before=0, *, include_context=True):
     else:
         messages = list(offer.messages.order_by("-id")[:ROOM_PAGE_SIZE])[::-1]
         has_more = offer.messages.filter(id__lt=messages[0].id).exists() if messages else False
-    cursor = RoomReadCursor.objects.filter(offer=offer, user=user).first()
     peer_id = (
         offer.channel.user_id
         if side == "business"
@@ -924,7 +1004,13 @@ def room_state(offer, user, side, after=0, before=0, *, include_context=True):
         if offer.business
         else None
     )
-    peer = RoomReadCursor.objects.filter(offer=offer, user_id=peer_id).first()
+    cursors = {
+        row.user_id: row
+        for row in RoomReadCursor.objects.filter(offer=offer, user_id__in=[user.pk, peer_id])
+    }
+    cursor, peer = cursors.get(user.pk), cursors.get(peer_id)
+    last_read = cursor.last_read_id if cursor else 0
+    offer._room_latest_brief = latest_brief(offer)
     blocked = send_block_reason(offer, side)
     from billing.access import access_data, access_map
 
@@ -956,7 +1042,7 @@ def room_state(offer, user, side, after=0, before=0, *, include_context=True):
             and len(messages) == ROOM_CATCHUP_PAGE_SIZE
             and offer.messages.filter(id__gt=messages[-1].id).exists()
         ),
-        "unread": unread_count(offer, user),
+        "unread": offer.messages.filter(id__gt=last_read).exclude(author=user).count(),
         "actions": available_actions(offer, side),
         "metrics_access": metrics_access,
     }
@@ -967,9 +1053,10 @@ def room_state(offer, user, side, after=0, before=0, *, include_context=True):
     if publication and metrics_access["state"] in {"LOCKED", "EXPIRED"}:
         publication["metrics"] = {}
         publication["metrics_at"] = None
-    result.update(
-        {
-            "brief": brief_data(latest_brief(offer)),
+    context = (
+        context_page(offer, messages=messages)
+        if paged_context
+        else {
             "briefs": [brief_data(brief) for brief in offer.briefs.order_by("-version")],
             "submissions": [
                 submission_data(submission)
@@ -977,6 +1064,12 @@ def room_state(offer, user, side, after=0, before=0, *, include_context=True):
                     "kind", "version"
                 )
             ],
+        }
+    )
+    result.update(
+        {
+            "brief": brief_data(latest_brief(offer)),
+            **context,
             "publication": publication,
             "settlement": settlement_data(getattr(offer, "settlement", None)),
         }
