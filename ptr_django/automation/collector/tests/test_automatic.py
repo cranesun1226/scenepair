@@ -1337,3 +1337,33 @@ def test_rendered_company_page_cannot_change_to_unrelated_domain():
             "가온", {"website": "https://brand.example", "source_url": "https://brand.example"}
         )
     llm.verify_company.assert_not_called()
+
+
+def test_joint_official_redirect_can_render_new_host_without_rejecting_old_host():
+    llm, http = Mock(), Mock()
+    old, new = "https://old.example", "https://new.example"
+    http.html.side_effect = [
+        (new + "/about", '<script src="/app.js"></script>'),
+        (new, "<p>가온 운영 가온법인</p>"),
+    ]
+    http.rendered.return_value = (
+        new + "/about",
+        '<p>가온 운영 가온법인</p><img alt="logo" src="/logo.png">',
+    )
+    llm.verify_company.return_value = {
+        "source_url": new + "/about",
+        "official_brand": "가온",
+        "legal_name": "가온법인",
+        "brand_excerpt": "가온 운영 가온법인",
+        "legal_excerpt": "가온법인",
+    }
+    image = io.BytesIO()
+    Image.new("RGB", (30, 20), "blue").save(image, "PNG")
+    http.fetch.return_value = (new + "/logo.png", httpx.Response(200, content=image.getvalue()))
+    llm.logo.return_value = True
+    result, _ = AutomaticCompanyResearch(llm, http=http)._investigate(
+        "가온", {"website": old, "source_url": old + "/about"}
+    )
+    assert result["website"] == new
+    assert result["source_url"] == new + "/about"
+    http.rendered.assert_called_once_with(new + "/about")

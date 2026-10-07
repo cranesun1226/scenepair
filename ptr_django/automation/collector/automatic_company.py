@@ -124,7 +124,7 @@ class AutomaticCompanyResearch:
         def populated_page(url, body, content):
             if self.browser and len(content) < 120 and re.search(r"<script\b", body, re.I):
                 rendered, rendered_html = self.http.rendered(url)
-                if not official_host_matches(rendered, original_website):
+                if not official_host_matches(rendered, url):
                     raise LLMError("company_domain_mismatch")
                 return rendered, rendered_html
             return url, body
