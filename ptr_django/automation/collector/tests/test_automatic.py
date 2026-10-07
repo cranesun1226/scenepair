@@ -1303,3 +1303,37 @@ def test_blocked_source_and_home_remain_blocked():
         )
     assert http.html.call_count == 2
     llm.verify_company.assert_not_called()
+
+
+def test_sparse_script_page_uses_safe_rendered_original_for_company_proof():
+    llm, http = Mock(), Mock()
+    home = "https://brand.example"
+    http.html.return_value = (home, '<div id="root"></div><script src="/app.js"></script>')
+    http.rendered.return_value = (home, '<p>가온 운영 가온법인</p><img alt="logo" src="/logo.png">')
+    llm.verify_company.return_value = {
+        "source_url": home,
+        "official_brand": "가온",
+        "legal_name": "가온법인",
+        "brand_excerpt": "가온 운영 가온법인",
+        "legal_excerpt": "가온법인",
+    }
+    image = io.BytesIO()
+    Image.new("RGB", (30, 20), "blue").save(image, "PNG")
+    http.fetch.return_value = (home + "/logo.png", httpx.Response(200, content=image.getvalue()))
+    llm.logo.return_value = True
+    result, _ = AutomaticCompanyResearch(llm, http=http)._investigate(
+        "가온", {"website": home, "source_url": home}
+    )
+    assert result["legal_name"] == "가온법인"
+    http.rendered.assert_called_once_with(home)
+
+
+def test_rendered_company_page_cannot_change_to_unrelated_domain():
+    llm, http = Mock(), Mock()
+    http.html.return_value = ("https://brand.example", '<script src="/app.js"></script>')
+    http.rendered.return_value = ("https://other.example", "가온 운영 가온법인")
+    with pytest.raises(LLMError, match="company_domain_mismatch"):
+        AutomaticCompanyResearch(llm, http=http)._investigate(
+            "가온", {"website": "https://brand.example", "source_url": "https://brand.example"}
+        )
+    llm.verify_company.assert_not_called()

@@ -120,10 +120,27 @@ class AutomaticCompanyResearch:
             for key in ("brand_excerpt", "legal_excerpt", "_proof_snapshot"):
                 proposal.pop(key, None)
         fields, _, pages, urls, text = parse_page(final, html)
+
+        def populated_page(url, body, content):
+            if self.browser and len(content) < 120 and re.search(r"<script\b", body, re.I):
+                rendered, rendered_html = self.http.rendered(url)
+                if not official_host_matches(rendered, original_website):
+                    raise LLMError("company_domain_mismatch")
+                return rendered, rendered_html
+            return url, body
+
+        populated, populated_html = populated_page(final, html, text)
+        if populated_html != html or populated != final:
+            final, html = populated, populated_html
+            fields, _, pages, urls, text = parse_page(final, html)
         documents = [{"url": final, "text": text, "checked_at": stamp()}]
         if original_website != original_source:
             home, home_html = self.http.html(original_website)
             _, _, home_pages, home_urls, home_text = parse_page(home, home_html)
+            populated, populated_html = populated_page(home, home_html, home_text)
+            if populated != home or populated_html != home_html:
+                home, home_html = populated, populated_html
+                _, _, home_pages, home_urls, home_text = parse_page(home, home_html)
             pages.extend(home_pages)
             urls.extend(home_urls)
             documents.append({"url": home, "text": home_text, "checked_at": stamp()})
