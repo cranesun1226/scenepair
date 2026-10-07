@@ -145,6 +145,9 @@ check-operations-unlocked:
     {{ compose }} --profile tools build operations-check
     {{ compose }} --profile tools run --rm --no-deps operations-check
 
+check-docs:
+    python3 scripts/check-docs.py
+
 check-legal:
     python3 scripts/sync-legal-content --check
 
@@ -152,7 +155,7 @@ check-ppl-policy:
     python3 scripts/sync-ppl-policy --check
 
 [private]
-check-unlocked: check-legal check-ppl-policy config check-backend-unlocked test-backend-unlocked check-frontend-unlocked check-automation-unlocked check-operations-unlocked
+check-unlocked: check-docs check-legal check-ppl-policy config check-backend-unlocked test-backend-unlocked check-frontend-unlocked check-automation-unlocked check-operations-unlocked
 
 check:
     python3 scripts/test-lock.py -- just check-unlocked
