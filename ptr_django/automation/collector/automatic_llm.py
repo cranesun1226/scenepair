@@ -43,6 +43,18 @@ COMPANY = object_schema(
 )
 
 
+RELATION_GUIDANCE = (
+    "관계는 특정 단어 하나가 아니라 지급 주체, 대가의 형태, 제작 목적을 함께 판단한다. "
+    "PAID는 해당 브랜드가 광고비·제작비·경제적 대가를 지급했다는 명시적 원문이 필요하다. "
+    "예를 들어 '가온 브랜드로부터 제품 및 경제적 대가를 지원받았다'는 금전 지급, "
+    "'나래 제품을 무상 제공받았다'는 제품 제공, 판매 수수료는 AFFILIATE다. "
+    "이 예시는 표현 유형 설명이며 브랜드 목록이나 완전한 문구 목록이 아니다. 비슷한 표현에도 같은 원칙을 적용한다. "
+    "영상 전체의 유료 표시, 할인·구매 링크, 장비 크레딧만으로 특정 브랜드를 PAID로 연결하지 않는다. "
+    "브랜드가 여러 개면 각 브랜드의 근거를 분리한다. 상품·행사명과 비용 지급 주체를 구분한다. "
+    "관계가 유력하지만 지급 형태가 불명확하면 UNKNOWN으로 보존하고, 확인되지 않은 사실을 덧붙이지 않는다. "
+)
+
+
 class ResearchLLM:
     def __init__(self, key, reserve, client=None):
         self.key, self.reserve = key, reserve
@@ -131,7 +143,8 @@ class ResearchLLM:
 
     def relations(self, record):
         value, _ = self.ask(
-            "영상의 광고주 브랜드별 관계를 추출한다. kind는 PAID, PRODUCT_GIFT, AFFILIATE, UNKNOWN 중 하나다. "
+            RELATION_GUIDANCE
+            + "영상의 광고주 브랜드별 관계를 추출한다. kind는 PAID, PRODUCT_GIFT, AFFILIATE, UNKNOWN 중 하나다. "
             "PAID는 해당 브랜드에 대한 유료광고/유료협찬/제작비 지급이 명시된 경우만 쓴다. 유료 표시만으로 PAID를 추정하지 않는다. "
             "브랜드와 관계가 함께 있는 연속된 원문 excerpt와 title/description source_field를 반환한다. 원문의 줄바꿈·띄어쓰기·기호를 그대로 복사한다. brand도 excerpt 안에 실제 등장하는 표기를 그대로 사용하며 이름을 정규화하거나 번역하지 않는다. 브랜드당 한 관계만 반환한다. 제작비 지원 : 브랜드 같은 명시적 지원 표기도 PAID다. 일반 언급·후원 요청·개인 구매는 제외한다.",
             {key: record.get(key, "") for key in ("title", "description")},
@@ -173,7 +186,8 @@ class ResearchLLM:
             }
         )
         value, _ = self.ask(
-            "이전 광고 관계 발췌가 원문과 일치하지 않아 보완한다. 제공한 원문 구간의 0부터 시작하는 번호 segment를 선택한다. "
+            RELATION_GUIDANCE
+            + "이전 광고 관계 발췌가 원문과 일치하지 않아 보완한다. 제공한 원문 구간의 0부터 시작하는 번호 segment를 선택한다. "
             "브랜드는 선택 구간에 등장하는 정확한 표기다. kind는 PAID/PRODUCT_GIFT/AFFILIATE/UNKNOWN이며 해당 브랜드의 명시적 관계만 판정한다. "
             "다른 브랜드의 유료 관계를 옮기지 않는다. 일반 언급·개인 구매는 제외한다. 유료 표시만으로 PAID를 만들지 않는다. "
             "발췌 문장을 쓰지 않고 source_field와 segment를 반환한다. 모르면 빈 relations를 반환한다.",
@@ -209,6 +223,9 @@ class ResearchLLM:
 
     def discover(self, brand, feedback=None, context=None):
         value, sources = self.ask(
+            "브랜드의 공식 홈페이지와 운영 법인을 조사한다. 이전 실패의 URL은 반복하지 말고 다른 접근 가능한 공식 페이지·사업자 고지·브랜드 소개를 찾는다. 접근 제한은 우회하지 않는다. 상품 홈페이지와 회사 정보가 다른 하위 도메인이면 근거 페이지를 포함하는 실제 공식 회사 홈페이지를 조사한다. "
+            "회사와 브랜드의 관계는 공식 원문으로 증명해야 하며 유사한 도메인만으로 동일 기업이라고 추정하지 않는다. "
+            "브랜드 뒤에 한국어 조사가 붙어도 이름 자체는 동일할 수 있다. 예를 들어 가온이 만드는 제품의 브랜드 표기는 가온이며, 가온스포츠는 다른 이름이다. 예시는 원칙 설명이다. "
             "브랜드의 공식 홈페이지와 운영 법인을 조사한다. official_brand는 공식 원문에 실제 등장하는 전체 브랜드 표기를 그대로 반환한다. 상점명·브랜드명 표기를 우선하고 소셜 계정 아이디나 제품명에서 브랜드 일부를 잘라내지 않는다. 리셀러·마켓·동명 브랜드는 제외한다. "
             "공식 페이지에서 브랜드–운영 기업 관계와 법인명을 확인한다. 한국어 브랜드는 해당 표기가 실제로 나오는 한국어 공식 페이지를 우선한다. 법인명은 원문 그대로 반환하고 주식회사 같은 말을 추가하지 않는다. 발췌에는 해설이나 인용 부호를 추가하지 않는다. source_url은 검색 도구가 실제 반환한 출처 또는 열람 URL을 경로까지 그대로 복사한다. 홈페이지 주소로 바꾸거나 URL을 재구성하지 않는다.",
             {"brand": brand, "previous_failure": feedback or {}, "video_context": context or {}},

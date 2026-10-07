@@ -144,20 +144,14 @@ def parse_page(url, html):
             if urlsplit(product_url).hostname == urlsplit(url).hostname:
                 data.setdefault("products", []).append(label[:200])
                 sources.append(source(product_url, "products", label[:200]))
-    for img in soup.find_all("img", src=True):
-        if re.search(
-            r"logo|로고",
-            " ".join(
-                [
-                    str(img.get("alt", "")),
-                    str(img.get("class", "")),
-                    str(img.get("id", "")),
-                    urlsplit(img["src"]).path,
-                ]
-            ),
-            re.I,
-        ):
-            logo_urls.append(urljoin(url, img["src"]))
+    for img in soup.find_all("img"):
+        ancestor = img.find_parent(attrs={"class": re.compile(r"logo", re.I)})
+        hints = " ".join(str(img.get(k, "")) for k in ("alt", "class", "id", "src", "data-src"))
+        if ancestor or re.search(r"logo|로고", hints, re.I):
+            for attr in ("data-src", "data-original", "src"):
+                value = img.get(attr)
+                if isinstance(value, str) and value and not value.startswith("data:"):
+                    logo_urls.append(urljoin(url, value))
     for anchor in soup.find_all("a", href=True):
         if re.search(r"youtube\.com/watch|youtu\.be/", anchor["href"]):
             text += "\n" + anchor.parent.get_text(" ", strip=True) + " " + anchor["href"]

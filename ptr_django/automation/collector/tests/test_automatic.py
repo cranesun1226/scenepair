@@ -863,3 +863,101 @@ def test_previous_algorithm_outbox_is_recomputed_from_original_record(tmp_path, 
     payload = remote.post.call_args.args[1]
     assert payload["key"] != "old-key"
     assert payload["result"]["relations"] == []
+
+
+@pytest.mark.parametrize(
+    "excerpt",
+    [
+        "‘가온’ 브랜드로부터 제품 및 경제적 대가를 지원받아 제작되었습니다.",
+        '"가온"으로부터 경제적 대가를 제공받았습니다.',
+        "가온에서 제작비를 지원받아 제작되었습니다.",
+    ],
+)
+def test_financial_disclosure_variations_remain_grounded(excerpt):
+    video = record()
+    video["description"] = excerpt
+    item = {**relation(), "brand": "가온", "excerpt": excerpt}
+    assert validate_relations(video, [item]) == [item]
+    with pytest.raises(ValueError):
+        validate_relations(video, [{**item, "brand": "다른기업"}])
+
+
+@pytest.mark.parametrize(
+    "excerpt",
+    [
+        "가온 브랜드로부터 제품만 지원받았습니다.",
+        "가온의 할인 링크입니다. 나래의 유료광고를 포함합니다.",
+        "가온에게 판매 수수료를 받았습니다.",
+        "가온에서 경제적 대가를 받은 적 없습니다.",
+        "가온 브랜드로부터 제품 및 경제적 대가를 지원받은 것은 아닙니다.",
+        "가온 브랜드로부터 경제적 대가를 지원받지 못했습니다.",
+        "가온으로부터 경제적 대가를 지원받을 예정입니다.",
+        "가온 브랜드로부터 경제적 대가를 받을 예정입니다.",
+        "가온 브랜드로부터 경제적 대가를 받은 게 아닙니다.",
+    ],
+)
+def test_nonfinancial_or_other_brand_disclosures_are_not_paid(excerpt):
+    video = record()
+    video["description"] = excerpt
+    with pytest.raises(ValueError):
+        validate_relations(video, [{**relation(), "brand": "가온", "excerpt": excerpt}])
+
+
+@pytest.mark.parametrize(
+    "excerpt", ["가온이 만드는 공간", "가온의 공식 제품", "가온에서 만나요", "가온 공식몰"]
+)
+def test_korean_brand_particles_are_not_different_brands(excerpt):
+    from automation.automatic_contract import brand_identity_matches, source_brand_spellings
+
+    assert brand_identity_matches("가온", {"official_brand": "가온", "brand_excerpt": excerpt})
+    assert "가온" in source_brand_spellings("가온", excerpt)
+
+
+@pytest.mark.parametrize("excerpt", ["가온스포츠 공식몰", "슈퍼가온", "가온_kr", "가온나라 공식몰"])
+def test_brand_prefixes_are_not_promoted_to_exact_identity(excerpt):
+    from automation.automatic_contract import brand_identity_matches
+
+    assert not brand_identity_matches("가온", {"official_brand": "가온", "brand_excerpt": excerpt})
+
+
+def test_blocked_official_source_is_researched_again_with_previous_urls():
+    from automation.collector.research_http import FetchError
+
+    llm, http = Mock(), Mock()
+    first = {"website": "https://brand.example/", "source_url": "https://brand.example/blocked"}
+    second = {"website": "https://brand.example/", "source_url": "https://brand.example/open"}
+    llm.discover.side_effect = [first, second]
+    research = AutomaticCompanyResearch(llm, http=http, browser=False)
+    research._investigate = Mock(
+        side_effect=[FetchError("robots_disallowed"), ({"verified": True}, b"logo")]
+    )
+    assert research.investigate("가온") == ({"verified": True}, b"logo")
+    feedback = llm.discover.call_args.kwargs["feedback"]
+    assert feedback["failures"][0]["source_url"] == first["source_url"]
+    assert research._investigate.call_count == 2
+
+
+def test_identical_failed_source_is_not_fetched_repeatedly():
+    from automation.collector.research_http import FetchError
+
+    llm, http = Mock(), Mock()
+    llm.discover.return_value = {
+        "website": "https://brand.example/",
+        "source_url": "https://brand.example/blocked",
+    }
+    research = AutomaticCompanyResearch(llm, http=http, browser=False)
+    research._investigate = Mock(side_effect=FetchError("http_403"))
+    with pytest.raises(LLMError, match="http_403"):
+        research.investigate("가온")
+    assert research._investigate.call_count == 1
+    assert llm.discover.call_count == 3
+
+
+def test_lazy_logo_in_named_container_uses_actual_asset_first():
+    from automation.collector.company_research import parse_page
+
+    _, _, _, urls, _ = parse_page(
+        "https://brand.example/",
+        '<div class="brand-logo"><img src="/placeholder.png" data-src="/brandmark.webp"></div>',
+    )
+    assert urls == ["https://brand.example/brandmark.webp", "https://brand.example/placeholder.png"]

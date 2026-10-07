@@ -16,15 +16,29 @@ class AutomaticCompanyResearch:
 
         self.http.deadline = time.monotonic() + 240
         feedback = None
+        failures = []
         for attempt in range(3):
+            proposal = {}
             try:
                 proposal = (
                     self.llm.discover(brand)
                     if feedback is None and not context
                     else self.llm.discover(brand, feedback=feedback, context=context)
                 )
+                previous = next(
+                    (
+                        failure
+                        for failure in failures
+                        if failure["source_url"]
+                        and failure["source_url"] == proposal.get("source_url")
+                        and failure["website"] == proposal.get("website")
+                    ),
+                    None,
+                )
+                if previous:
+                    raise LLMError(previous["reason"])
                 return self._investigate(brand, proposal)
-            except LLMError as exc:
+            except (LLMError, FetchError) as exc:
                 if (
                     str(exc)
                     not in {
@@ -33,11 +47,23 @@ class AutomaticCompanyResearch:
                         "company_proof_mismatch",
                         "company_identity_mismatch",
                         "company_domain_mismatch",
+                        "robots_disallowed",
+                        "http_403",
+                        "http_404",
+                        "logo_unavailable",
                     }
                     or attempt == 2
                 ):
                     raise
+                failures.append(
+                    {
+                        "reason": str(exc),
+                        "website": proposal.get("website", ""),
+                        "source_url": proposal.get("source_url", ""),
+                    }
+                )
                 feedback = {
+                    "failures": failures,
                     "reason": str(exc),
                     "instruction": "이전 실패를 수정하고 한국어 공식 사이트의 상점명·회사 정보·운영 법인 원문을 찾는다. 이전 페이지에 근거가 없으면 같은 페이지를 반복하지 않는다.",
                 }

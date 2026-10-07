@@ -59,6 +59,14 @@ def brand_spelling(value, *, read_acronym=False):
     return value.casefold()
 
 
+def brand_boundary(brand):
+    """독립 표기와 한국어 조사를 허용하되 다른 이름의 접두사는 제외한다."""
+    suffix = r"(?!\w)"
+    if re.search(r"[가-힣]$", brand):
+        suffix = r"(?=(?:으로부터|로부터|에서는|에서|에게|으로|부터|까지|은|는|이|가|을|를|의|와|과|로|도|만)?(?:$|[^\w]))"
+    return r"(?<!\w)" + re.escape(canonical(brand)) + suffix
+
+
 def brand_identity_matches(brand, result):
     """공식 원문 표기와 영상 표기를 연결한다. 임의 별칭·유사도는 인정하지 않는다."""
     excerpt = result.get("brand_excerpt", "")
@@ -72,9 +80,7 @@ def brand_identity_matches(brand, result):
         isinstance(official, str)
         and 0 < len(official.strip()) <= 120
         and bool(brand.strip())
-        and bool(
-            re.search(r"(?<!\w)" + re.escape(canonical(official)) + r"(?!\w)", canonical(excerpt))
-        )
+        and bool(re.search(brand_boundary(official), canonical(excerpt)))
         and (
             brand_spelling(brand) == brand_spelling(official)
             or brand_spelling(brand, read_acronym=True)
@@ -86,6 +92,12 @@ def brand_identity_matches(brand, result):
 def source_brand_spellings(brand, text):
     """실제 본문에서 검증 규칙에 맞는 독립 표기만 원문 그대로 추린다."""
     spellings = []
+    for match in re.finditer(brand_boundary(brand), text, re.I):
+        value = match[0]
+        if value not in spellings:
+            spellings.append(value)
+            if len(spellings) == 10:
+                return spellings
     for words in range(1, 4):
         pattern = r"(?<!\w)[A-Za-z가-힣]+(?:[ .·-]+[A-Za-z가-힣]+){" + str(words - 1) + r"}(?!\w)"
         for match in re.finditer(pattern, text):
@@ -151,15 +163,17 @@ def validate_relations(record, relations):
             from automation.ppl_policy import NEGATIVE, REFERENCE, SELF
 
             target = re.escape(brand)
+            reference = (
+                r"(?<![\w])(?:[\[【(‘\'\"“]\s*)?" + target + r"(?:\s*[\]】)’\'\"”])?(?:\s*브랜드)?"
+            )
             # 브랜드가 같은 원문의 유료 고지에 직접 연결되어야 한다.
             # 인접한 다른 브랜드의 구매·제품 제공 문장을 광고주로 승격하지 않는다.
             linked = re.compile(
-                r"(?<![\w])(?:[\[【(]\s*)?"
-                + target
-                + r"(?:\s*[\]】)])?(?:의|와의|과의)\s*(?:부분\s*)?유료\s*(?:광고|협찬)"
-                + r"|(?<![\w])"
-                + target
-                + r"(?:으로부터|로부터|에서)\s*(?:광고비|제작비|금전적\s*대가)(?:를|을)?\s*(?:받|지원|제공)"
+                reference
+                + r"(?:의|와의|과의)\s*(?:부분\s*)?유료\s*(?:광고|협찬)"
+                + r"|"
+                + reference
+                + r"(?:으로부터|로부터|에서|에게)\s*(?:제품\s*(?:및|과|와)\s*)?(?:광고비|제작비|(?:금전적|경제적)\s*대가)(?:를|을)?\s*(?:받|지원|제공)"
                 + r"|paid\s+(?:partnership|sponsorship|advertisement)\s+(?:with|by|from)\s+"
                 + target
                 + r"(?=$|[\s,.;!?])"
@@ -168,10 +182,15 @@ def validate_relations(record, relations):
                 + r"\s*$",
                 re.I,
             )
+            denial = re.compile(
+                r"(?:대가|제작비|광고비).{0,40}(?:받은\s*(?:적\s*없|(?:것|게)(?:은|이)?\s*(?:아니|아닙|아닌))|받지\s*(?:않|못)|지급되지|지원되지|제공되지|없이|(?:받|지원|제공|지급)(?:을|할|받을)\s*(?:예정|계획))"
+            )
             units = re.finditer(r"[^\n!?。]+(?:[!?。]|$)", excerpt)
             if not any(
                 linked.search(unit.group())
-                and not any(pattern.search(unit.group()) for pattern in (NEGATIVE, REFERENCE, SELF))
+                and not any(
+                    pattern.search(unit.group()) for pattern in (NEGATIVE, REFERENCE, SELF, denial)
+                )
                 for unit in units
             ):
                 raise ValueError("missing_paid_proof")

@@ -223,17 +223,26 @@ class PublicHTTP:
                 )
                 context = browser.new_context(service_workers="block")
                 requests = 0
+                transferred = 0
 
                 def route_request(route):
-                    nonlocal requests
+                    nonlocal requests, transferred
                     requests += 1
-                    if route.request.method != "GET" or requests > 40:
+                    if (
+                        route.request.method != "GET"
+                        or requests > 120
+                        or transferred >= 32 * 1024 * 1024
+                    ):
                         route.abort()
                         return
                     try:
                         if not self.allowed(route.request.url):
                             raise FetchError("robots_disallowed")
                         _, response = self.fetch(route.request.url, check_robots=True)
+                        transferred += len(response.content)
+                        if transferred > 32 * 1024 * 1024:
+                            route.abort()
+                            return
                         # 압축 해제된 body에 원래 압축/길이 헤더를 붙이지 않는다.
                         headers = {
                             k: v
@@ -256,9 +265,12 @@ class PublicHTTP:
                 final = page.url
                 assets = []
                 # URL만 있는 SVG, inline SVG, CSS/텍스트 로고도 실제 렌더링한 요소를 확보한다.
-                for element in page.locator(
-                    'header img, header svg, [class*="logo"], [id*="logo"], img[alt*="logo"], img[alt*="로고"]'
-                ).all()[:12]:
+                primary = page.locator(
+                    '[class*="logo" i]:not([class*="logoff" i]), [id*="logo" i], [df-banner-code="logo"], img[alt*="logo" i], img[alt*="로고"]'
+                ).all()[:24]
+                secondary = page.locator("header img, header svg").all()[:8]
+                seen = set()
+                for element in primary + secondary:
                     self.remaining()
                     if not element.is_visible():
                         continue
@@ -273,6 +285,9 @@ class PublicHTTP:
                         continue
                     blob = element.screenshot(type="png", timeout=self.remaining() * 1000)
                     if len(blob) <= 2 * 1024 * 1024:
+                        if blob in seen:
+                            continue
+                        seen.add(blob)
                         assets.append(blob)
                     if len(assets) >= 5:
                         break
