@@ -506,20 +506,37 @@ export function CompanyList({
                     공식 사이트 ↗
                   </a>
                 ) : null}
-                {detail.evidence
-                  .filter((item) => safeExternalUrl(item.url))
-                  .map((item, index) => (
-                    <a
-                      key={index}
-                      className="button quiet"
-                      href={safeExternalUrl(item.url)!}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {item.title || item.source_label} ↗
-                    </a>
-                  ))}
               </div>
+              {detail.evidence.length ? (
+                <section aria-label="확인된 광고 이력">
+                  <h3>확인된 광고 이력</h3>
+                  <p className="small-muted">
+                    발견한 이력을 게시일순으로 표시합니다. 전체 집행 내역이나 현재 모집을 뜻하지
+                    않습니다.
+                  </p>
+                  <ul>
+                    {detail.evidence
+                      .filter((item) => safeExternalUrl(item.url))
+                      .map((item) => (
+                        <li key={`${item.url}:${item.brand || ""}`}>
+                          <a
+                            href={safeExternalUrl(item.url)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {item.title || item.source_label} ↗
+                          </a>
+                          <p className="small-muted">
+                            {[item.published_on, item.channel_name, item.brand, item.product]
+                              .filter(Boolean)
+                              .join(" · ")}
+                            {item.verification === "AUTOMATIC" ? " · 공개 근거 자동 확인" : ""}
+                          </p>
+                        </li>
+                      ))}
+                  </ul>
+                </section>
+              ) : null}
               <div className="form-actions">
                 <button className="button quiet" onClick={closeDetails}>
                   검색 결과로 돌아가기
