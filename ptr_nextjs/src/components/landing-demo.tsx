@@ -15,6 +15,13 @@ const AMOUNTS = [
   100000, 200000, 300000, 500000, 700000, 1000000, 1500000, 2000000, 3000000, 5000000, 7000000,
   10000000,
 ];
+// 열 배가 되는 구간마다 같은 폭을 배정한다.
+const PRICE_AMOUNTS = [
+  ...[100000, 1000000, 10000000].flatMap((unit) =>
+    Array.from({ length: 9 }, (_, index) => unit * (index + 1)),
+  ),
+  100000000,
+];
 // 광고주 데모의 가상 채널. 실제 채널·단가가 아니며 화면에도 예시로 표시한다.
 const EXAMPLE_CHANNELS: {
   name: string;
@@ -50,7 +57,11 @@ const EXAMPLE_CHANNELS: {
 
 const won = (value: number) => value.toLocaleString("ko-KR");
 const shortWon = (value: number) =>
-  value % 10000 === 0 ? `${won(value / 10000)}만원` : `${won(value)}원`;
+  value === 100000000
+    ? "1억원"
+    : value % 10000 === 0
+      ? `${won(value / 10000)}만원`
+      : `${won(value)}원`;
 const typeLabel = (type: string) => PPL_TYPES.find((item) => item.value === type)?.label || "";
 
 /** 바뀐 금액까지 짧게 올라간다. 표시는 직접 갱신해 React가 중간값을 다시 그리지 않는다. */
@@ -109,7 +120,9 @@ function AmountRange({
   label,
   index,
   onChange,
+  amounts = AMOUNTS,
 }: {
+  amounts?: number[];
   label: string;
   index: number;
   onChange: (index: number) => void;
@@ -119,22 +132,26 @@ function AmountRange({
     <div className="landing-demo-range">
       <p className="landing-demo-range-head">
         <label htmlFor={id}>{label}</label>
-        <output htmlFor={id}>{shortWon(AMOUNTS[index])}</output>
+        <output htmlFor={id}>{shortWon(amounts[index])}</output>
       </p>
       <input
         id={id}
         type="range"
         min={0}
-        max={AMOUNTS.length - 1}
+        max={amounts.length - 1}
         step={1}
         value={index}
-        aria-valuetext={shortWon(AMOUNTS[index])}
-        style={{ "--range-fill": `${(index / (AMOUNTS.length - 1)) * 100}%` } as CSSProperties}
+        aria-valuetext={shortWon(amounts[index])}
+        style={{ "--range-fill": `${(index / (amounts.length - 1)) * 100}%` } as CSSProperties}
         onChange={(event) => onChange(Number(event.target.value))}
       />
       <p className="landing-demo-range-scale" aria-hidden="true">
-        <span>{shortWon(AMOUNTS[0])}</span>
-        <span>{shortWon(AMOUNTS[AMOUNTS.length - 1])}</span>
+        {(amounts === PRICE_AMOUNTS
+          ? [100000, 1000000, 10000000, 100000000]
+          : [amounts[0], amounts[amounts.length - 1]]
+        ).map((amount) => (
+          <span key={amount}>{shortWon(amount)}</span>
+        ))}
       </p>
     </div>
   );
@@ -142,7 +159,7 @@ function AmountRange({
 
 function PriceDemo() {
   const [type, setType] = useState("PLANNED");
-  const [index, setIndex] = useState(3);
+  const [index, setIndex] = useState(4);
   return (
     <>
       <div className="landing-demo-controls">
@@ -161,12 +178,16 @@ function PriceDemo() {
         </h2>
         <div data-reveal="" style={revealOrder(2)}>
           <PplTypePicker value={type} onChange={setType} />
-          <AmountRange label="희망 단가" index={index} onChange={setIndex} />
+          <AmountRange
+            amounts={PRICE_AMOUNTS}
+            label="희망 단가"
+            index={index}
+            onChange={setIndex}
+          />
         </div>
       </div>
       <div className="landing-demo-preview" data-reveal="" style={revealOrder(2)}>
         <div className="landing-demo-card">
-          <p className="landing-demo-tag">제안 카드 미리보기</p>
           <p className="landing-demo-me">
             <span className="landing-demo-avatar" aria-hidden="true">
               나
@@ -180,7 +201,7 @@ function PriceDemo() {
             {typeLabel(type)} · {PPL_HINTS[type]}
           </p>
           <p className="landing-demo-amount">
-            <AmountCounter value={AMOUNTS[index]} />
+            <AmountCounter value={PRICE_AMOUNTS[index]} />
             <small>원</small>
           </p>
           <p className="landing-demo-chip">등록 후에도 바꿀 수 있어요</p>

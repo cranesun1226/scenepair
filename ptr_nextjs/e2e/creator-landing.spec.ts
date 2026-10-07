@@ -236,19 +236,32 @@ test("hero story repeats on a timer, pauses from the keyboard and stays still fo
   await expect(page.locator("[data-reveal='pending']")).toHaveCount(0);
 });
 
-test("price demo updates the preview from type and amount controls", async ({ page }) => {
-  await stubEntry(page);
-  await page.goto(home!);
-  await page.locator("label").filter({ hasText: "쇼츠 PPL" }).click();
-  await expect(page.getByRole("radio", { name: /쇼츠 PPL/ })).toBeChecked();
-  const slider = page.getByRole("slider", { name: "희망 단가" });
-  await slider.focus();
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowRight");
-  await expect(slider).toHaveAttribute("aria-valuetext", "100만원");
-  await expect(page.locator(".landing-demo-kind")).toContainText("쇼츠 PPL");
-  await expect(page.locator(".landing-demo-amount")).toContainText("1,000,000");
-});
+for (const width of [390, 1440]) {
+  test(`price demo updates the preview from type and amount controls at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await stubEntry(page);
+    await page.goto(home!);
+    await page.locator("label").filter({ hasText: "쇼츠 PPL" }).click();
+    await expect(page.getByRole("radio", { name: /쇼츠 PPL/ })).toBeChecked();
+    const slider = page.getByRole("slider", { name: "희망 단가" });
+    await slider.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveAttribute("aria-valuetext", "70만원");
+    await expect(page.locator(".landing-demo-kind")).toContainText("쇼츠 PPL");
+    await expect(page.locator(".landing-demo-amount")).toContainText("700,000");
+    await expect(page.getByText("제안 카드 미리보기", { exact: true })).toHaveCount(0);
+    await page.keyboard.press("End");
+    await expect(slider).toHaveAttribute("aria-valuetext", "1억원");
+    await expect(page.locator(".landing-demo-amount")).toContainText("100,000,000");
+    await page.keyboard.press("Home");
+    await expect(slider).toHaveAttribute("aria-valuetext", "10만원");
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveAttribute("aria-valuetext", "20만원");
+  });
+}
 
 test("budget demo marks example channels within the budget", async ({ page }) => {
   test.skip(!advertiserHome, "Requires isolated advertiser home runtime");
