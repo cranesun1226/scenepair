@@ -50,7 +50,13 @@ test("작업 이력 페이지와 오래된 메시지 카드의 상세를 이어�
         json: {
           context: {
             briefs: [oldBrief],
-            submissions: params.has("brief_id") ? [] : [oldSubmission],
+            submissions: params.has("brief_id")
+              ? []
+              : [
+                  refreshed
+                    ? { ...oldSubmission, note: "상대방 검수 후 갱신된 초안" }
+                    : oldSubmission,
+                ],
             history: { brief_before: null, submission_before: null },
           },
         },
@@ -63,12 +69,28 @@ test("작업 이력 페이지와 오래된 메시지 카드의 상세를 이어�
           ...fixture.room.room,
           brief: refreshed ? { ...brief, id: 60, version: 60 } : brief,
           briefs: [refreshed ? { ...brief, id: 60, version: 60 } : brief],
-          submissions: [submission],
+          submissions:
+            refreshed && params.get("after") === "1" && params.get("include_context") !== "0"
+              ? [submission, { ...oldSubmission, note: "상대방 검수 후 갱신된 초안" }]
+              : [submission],
           history: { brief_before: refreshed ? 41 : 11, submission_before: 11 },
           actions: [],
           has_more: false,
-          last_id: 1,
+          last_id: refreshed ? 2 : 1,
           messages: [
+            ...(refreshed
+              ? [
+                  {
+                    id: 2,
+                    kind: "CARD",
+                    side: "creator",
+                    mine: false,
+                    text: "과거 제출물 검수",
+                    payload: { card: "review", submission_id: 1 },
+                    created_at: "2026-10-07T01:00:00Z",
+                  },
+                ]
+              : []),
             {
               id: 1,
               kind: "CARD",
@@ -78,7 +100,9 @@ test("작업 이력 페이지와 오래된 메시지 카드의 상세를 이어�
               payload: { card: "brief", brief_id: 1 },
               created_at: "2026-10-07T00:00:00Z",
             },
-          ],
+          ]
+            .sort((a, b) => a.id - b.id)
+            .filter((message) => message.id > Number(params.get("after") || 0)),
         },
       },
     });
@@ -106,4 +130,5 @@ test("작업 이력 페이지와 오래된 메시지 카드의 상세를 이어�
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.getByRole("button", { name: "이전 작업 기록 더 보기", exact: true }).click();
   await expect.poll(() => refreshedCursor).toBe("41");
+  await expect(page.getByText("상대방 검수 후 갱신된 초안", { exact: true })).toBeVisible();
 });
