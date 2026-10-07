@@ -28,6 +28,8 @@ services:
       SENTRY_DSN: ""
       POSTHOG_PROJECT_API_KEY: ""
   next:
+    volumes:
+      - e2e_build_cache:/app/.next/cache
     command: sh -c "CI=true pnpm install --frozen-lockfile && pnpm build && pnpm exec next start --hostname 0.0.0.0 --port 3000"
     healthcheck:
       start_period: 90s
@@ -46,3 +48,8 @@ services:
       - "127.0.0.1:${QA_SITE_PORT:-3300}:3000"
       - "127.0.0.1:${QA_CREATOR_PORT:-3310}:3100"
       - "127.0.0.1:${QA_BUSINESS_PORT:-3320}:3200"
+
+volumes:
+  e2e_build_cache:
+    external: true
+    name: ${E2E_BUILD_CACHE_VOLUME:?E2E_BUILD_CACHE_VOLUME is set by scripts/test-e2e}

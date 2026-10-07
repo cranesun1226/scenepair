@@ -1051,11 +1051,16 @@ def business_offer_access_q(prefix=""):
     ) | Q(**{f"{prefix}source": "BUSINESS_SOURCED", f"{prefix}status__in": ["SENT", "COUNTER"]})
 
 
-def get_offer(request, offer_id, side, lock=False):
+def get_offer(request, offer_id, side, lock=False, *, detail=False):
     query = MatchOffer.objects.select_for_update(of=("self",)) if lock else MatchOffer.objects
-    query = query.select_related("advertiser__logo", "channel__user").defer(
-        "advertiser__logo__content"
-    )
+    query = query.select_related(
+        "advertiser__logo",
+        "advertiser__linked_business__user",
+        "channel__user",
+        "channel__collaboration",
+    ).defer("advertiser__logo__content")
+    if detail:
+        query = query.select_related("publication", "settlement")
     if side == "business":
         require_verified_business(request.user)
         return query.get(
@@ -1742,12 +1747,35 @@ def room_view(side):
     @require_GET
     def view(request, offer_id):
         require_console_access(request.user, side)
-        offer = get_offer(request, offer_id, side)
+        offer = get_offer(request, offer_id, side, detail=request.GET.get("context_only") != "1")
+        if request.GET.get("context_only") == "1":
+
+            def context_number(name):
+                raw = request.GET.get(name)
+                if raw is None:
+                    return None
+                value = int(raw)
+                if not 0 <= value <= 9223372036854775807:
+                    raise ValidationError("작업 기록 위치를 확인해 주세요.")
+                return value
+
+            return JsonResponse(
+                {
+                    "context": rooms.context_page(
+                        offer,
+                        brief_before=context_number("brief_before"),
+                        submission_before=context_number("submission_before"),
+                        brief_id=context_number("brief_id"),
+                        submission_id=context_number("submission_id"),
+                    )
+                }
+            )
         try:
             after = max(0, int(request.GET.get("after", 0)))
             before = max(0, int(request.GET.get("before", 0)))
         except (TypeError, ValueError):
             after = before = 0
+        offer._room_latest_brief = rooms.latest_brief(offer)
         return JsonResponse(
             {
                 # 증분 조회는 대화 상태만 보내고 제안 정보는 첫 로드에만 담는다.
@@ -1763,6 +1791,7 @@ def room_view(side):
                     after,
                     before,
                     include_context=request.GET.get("include_context") != "0",
+                    paged_context=request.GET.get("history") == "paged",
                 ),
             }
         )
@@ -1831,7 +1860,7 @@ def room_progress_view(side):
         offer = get_offer(request, offer_id, side, lock=True)
         data = body(request)
         progress_action = str(data.get("action", ""))
-        rooms.apply_action(offer, request.user, side, progress_action, data)
+        result = rooms.apply_action(offer, request.user, side, progress_action, data)
         if progress_action in {
             "share_brief",
             "acknowledge_brief",
@@ -1855,7 +1884,15 @@ def room_progress_view(side):
                 else "settlement_confirmed",
                 {"amount": amount, "offer_id": offer.pk},
             )
-        return JsonResponse({"room": rooms.room_state(offer, request.user, side)})
+        paged = data.get("history") == "paged"
+        state = rooms.room_state(offer, request.user, side, paged_context=paged)
+        if paged and progress_action == "resolve_comment":
+            if not any(item["id"] == result.submission_id for item in state["submissions"]):
+                submission = offer.submissions.prefetch_related("comments").get(
+                    pk=result.submission_id
+                )
+                state["submissions"].append(rooms.submission_data(submission))
+        return JsonResponse({"room": state})
 
     return view
 
@@ -1863,11 +1900,13 @@ def room_progress_view(side):
 def room_file_upload_view(side):
     @surface_api(side)
     @require_POST
-    @transaction.atomic
     def view(request, offer_id):
         require_console_access(request.user, side)
-        offer = get_offer(request, offer_id, side, lock=True)
-        item = rooms.store_file(offer, request.user, request.FILES.get("file"))
+        get_offer(request, offer_id, side)
+        prepared = rooms.prepare_file(request.FILES.get("file"))
+        with transaction.atomic():
+            offer = get_offer(request, offer_id, side, lock=True)
+            item = rooms.store_prepared_file(offer, request.user, prepared)
         return JsonResponse({"file": rooms.file_data(item)}, status=201)
 
     return view

@@ -5,6 +5,7 @@ import {
   isNearBottom,
   latestSubmission,
   mergeRoomMessages,
+  mergeRoomContext,
   parseTimecode,
   prepareMessage,
   reviewTarget,
@@ -69,4 +70,27 @@ test("새 메시지·응답 재시도·과거 페이지가 겹쳐도 한 번 표
   assert.equal(mergeRoomMessages([old], [updated])[0], updated);
   assert.equal(mergeRoomMessages([updated], [old])[0], old);
   assert.deepEqual(mergeRoomMessages(), []);
+});
+
+test("과거 기록 페이지는 현재 작업과 검수 갱신을 유지하며 중복을 합친다", () => {
+  const room = {
+    brief: { id: 5 },
+    briefs: [{ id: 5 }],
+    submissions: [{ id: 3, status: "SUBMITTED" }],
+    history: { brief_before: 4, submission_before: 2 },
+  };
+  const next = mergeRoomContext(room, {
+    briefs: [{ id: 1 }],
+    submissions: [{ id: 1 }, { id: 3, status: "APPROVED" }],
+    history: { brief_before: null, submission_before: null },
+  });
+  assert.equal(next.brief, room.brief);
+  assert.deepEqual(
+    next.briefs.map((row) => row.id),
+    [5, 1],
+  );
+  assert.equal(next.submissions.length, 2);
+  assert.equal(next.submissions.find((row) => row.id === 3).status, "APPROVED");
+  assert.equal(next.history.brief_before, null);
+  assert.equal(room.submissions[0].status, "SUBMITTED");
 });

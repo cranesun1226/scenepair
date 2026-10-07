@@ -14,10 +14,10 @@ from django.db.models import (
     Count,
     Exists,
     F,
+    FilteredRelation,
     OuterRef,
     Q,
     Subquery,
-    Sum,
     Value,
     When,
 )
@@ -330,6 +330,19 @@ def queries(user, side, params):
     return offers, inquiries
 
 
+def total_unread(query, user, parent):
+    """허용된 방의 메시지를 한 번 집계한다. 방마다 COUNT 서브쿼리를 실행하지 않는다."""
+    cursor_path = f"{parent}__read_cursors"
+    return (
+        Message.objects.filter(**{f"{parent}__in": query.order_by().values("pk")})
+        .exclude(author=user)
+        .alias(_reader=FilteredRelation(cursor_path, condition=Q(**{f"{cursor_path}__user": user})))
+        .annotate(_last_read=Coalesce(F("_reader__last_read_id"), 0))
+        .filter(id__gt=F("_last_read"))
+        .count()
+    )
+
+
 def summaries(candidates, user, side):
     offer_ids = [item["pk"] for item in candidates if item["_kind"] == "offer"]
     inquiry_ids = [item["pk"] for item in candidates if item["_kind"] == "inquiry"]
@@ -532,16 +545,13 @@ def workspace_view(side):
         counts = {group: 0 for group in GROUPS}
         if mode == "sidebar":
             counts["pinned"] = 0
-        unread = 0
+        unread = total_unread(offers, request.user, "offer") + total_unread(
+            inquiries, request.user, "inquiry"
+        )
         for query in (offers, inquiries):
-            for row in (
-                query.order_by()
-                .values("_group", "_pinned")
-                .annotate(total=Count("pk"), unread=Sum("_unread"))
-            ):
+            for row in query.order_by().values("_group", "_pinned").annotate(total=Count("pk")):
                 key = "pinned" if mode == "sidebar" and row["_pinned"] else row["_group"]
                 counts[key] += row["total"]
-                unread += row["unread"] or 0
         if params.get("counts_only") == "1":
             return JsonResponse({"counts": counts, "unread": unread})
         group = params.get("group")
