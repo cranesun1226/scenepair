@@ -995,49 +995,6 @@
   margin: var(--space-8) auto 0;
 }
 
-/* 하단 정보: 세 열의 머리말·줄 높이·간격을 같게 맞춘다. */
-.landing-shell .site-footer {
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-8);
-  align-items: start;
-  padding-block: var(--space-10) var(--space-8);
-  font-size: var(--text-sm);
-}
-.landing-shell .site-footer :is(.site-footer-company, nav, .site-footer-support) {
-  grid-column: auto;
-  gap: 0;
-}
-.landing-shell .site-footer-heading,
-.landing-shell .site-footer-company .site-footer-heading {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-md);
-  line-height: 28px;
-}
-.landing-shell
-  .site-footer
-  :is(.business-identity, .site-footer-links, .business-identity-contact) {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0;
-  font-size: var(--text-sm) !important;
-  line-height: 28px;
-}
-.landing-shell .site-footer a {
-  min-height: 28px;
-  font-size: var(--text-sm);
-}
-.landing-shell .site-footer .business-contact-separator {
-  display: none;
-}
-.landing-shell .site-footer-copyright {
-  grid-column: 1 / -1;
-  grid-row: auto;
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--line);
-  font-size: var(--text-xs);
-}
-
 /* 모바일 고정 시작 버튼: 시작 패널·마지막 안내·푸터가 보이지 않을 때만 나타난다. */
 .landing-sticky {
   display: none;
@@ -1126,19 +1083,7 @@
     color: var(--kakao-symbol);
   }
 }
-@media (max-width: 959px) {
-  .landing-shell .site-footer {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .landing-shell .site-footer-company {
-    grid-column: 1 / -1;
-  }
-}
 @media (max-width: 639px) {
-  .landing-shell .site-footer {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-6);
-  }
   .landing-section {
     padding-block: var(--space-16);
   }
