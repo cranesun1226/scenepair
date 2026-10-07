@@ -17,6 +17,22 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 `just up`·`just stop`으로 개발 서비스를 켜고 끈다. `just check`는 백엔드·프런트엔드 검사와 테스트, production build, 운영 보조 도구·백업·알림 도구의 외부 연결 없는 테스트를 실행한다.
 
+일상 개발에서는 다음 명령으로 피드백 범위를 줄인다. 빠른 검사는 전체 릴리스 검사를 대신하지 않는다.
+
+| 명령 | 검사 범위 |
+| --- | --- |
+| `just check-fast` | 정책 동기화, Django 설정·마이그레이션·Ruff, 프런트엔드 lint·포맷·타입·단위 테스트 |
+| `just test-backend accounts.test_entry` | 지정한 Django 모듈·클래스·메서드만 검사 |
+| `just check-frontend-fast` | 프런트엔드 검사, production build 제외 |
+| `just test-production-current` | 현재 코드의 배포·백업 복원·HTTPS·rollback·인증, 과거 버전 5개 제외 |
+| `just check`와 `scripts/test-production` | PR 전 필수 전체 검사와 과거 버전 복구 검증 |
+
+`scripts/check`는 매 실행마다 외부 네트워크가 차단된 독립 Compose 프로젝트와 DB·Redis를 만들며, 개발 `.env`의 서비스 자격 증명을 전달하지 않는다. 종료 시 그 프로젝트의 데이터 볼륨을 제거한다. 일반 Django 테스트는 최대 4개 프로세스로 실행하고, 실제 트랜잭션·마이그레이션·동시성 테스트는 별도 단계에서 순차 실행한다. 각 프로세스는 독립 테스트 DB와 Redis DB를 사용한다. 두 단계 사이에서는 이번 실행에서 만든 테스트 DB를 `--keepdb`로 재사용해 초기 마이그레이션을 반복하지 않는다. 다음 실행이나 다른 작업의 DB를 재사용하지 않는다. 자원이 적거나 순차 실행과 비교하려면 `CHECK_TEST_PROCESSES=1 just test-backend`를 사용한다. 두 그룹의 합집합은 전체 테스트이며 테스트를 생략하지 않는다.
+
+검사 이미지는 worktree별 고정 이름으로 재사용한다. 프런트엔드 검사들은 한 컨테이너에서 실행하며 `.next/cache`만 전용 외부 캐시 볼륨에 보존한다. 검사 DB·세션은 그 캐시에 보관하지 않는다. BuildKit은 pnpm·uv 다운로드와 production Next 빌드 캐시도 재사용한다. 슬롯별 API 주소·공개 주소·릴리스 값은 계속 빌드 계약에 포함되므로 운영 이미지를 임의로 다른 슬롯·환경에 재사용하지 않는다.
+
+검사와 배포 명령은 단계별 소요 시간과 종료 코드를 출력한다. `scripts/check`, `scripts/test-e2e`, `scripts/test-production`은 OS 임시 디렉터리에 `timings.jsonl`을 남기고 경로를 출력한다. 원본 명령 인자·환경 값은 시간 기록에 넣지 않는다. 개별 운영 명령의 시간 기록이 필요하면 저장소 밖의 절대 경로로 `PORTURUN_TIMING_FILE`을 지정한다.
+
 `.env.example`에 항목이 추가되면 기존 `.env`의 값을 보존하며 누락된 항목만 반영한다. 운영 비밀값을 로컬로 복사하지 않는다. 환경 값을 수정한 뒤에는 `just up`으로 컨테이너를 다시 만들고 이미지를 빌드한다. `just restart`는 변경된 환경 값을 반영하지 않는다. 광고주 시청자 분석은 로컬도 `ADVERTISER_AUDIENCE_ENABLED=false`가 기본이며, 해당 기능을 검증할 때만 켠 뒤 검증 후 원래 값으로 돌린다.
 
 이전 캠페인 QA 데이터가 있는 개발 DB에서는 광고주 전환의 보호 검사로 `just up`이 중단될 수 있다. `just upgrade-local-advertisers`로 원본 DB와 `.env`를 `.local-backups/`에 백업하고, 별도 DB에 실제 복원한 뒤 구형 QA 협업을 정리한다. 계정·채널·네 가지 PPL 단가·OAuth·분석·동의 지문이 모두 같고 마이그레이션이 완료된 경우에만 `.env`의 `POSTGRES_DB`를 새 DB로 바꾼다. 이후 `just up`으로 시작한다. 원본 DB는 같은 PostgreSQL 볼륨에 그대로 남으며, QA 외 캠페인이나 미이관 문의가 있으면 자동 전환을 거부한다. 기존 승인 계정의 기업명·사이트가 부족하면 원본 정보를 유지한 비공개 기업으로 연결한다. 백업에는 비밀 설정과 개인정보가 있으므로 로컬에서만 보관한다.
@@ -32,6 +48,10 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 자동 E2E는 합성 QA 계정과 격리된 Chrome·Playwright Firefox·WebKit을 사용하며, 업무용 로그인 프로필의 사용자 데이터 디렉터리·쿠키·인증 상태를 가져오거나 초기화하지 않는다. 직접 사용하는 UX 검토는 [브라우저 선택 지침](../AGENTS.md#작업-경계)에 따라 지원 브라우저 inventory와 Chrome 프로필 UI에서 이메일이 `leehaksun@porturun.com`으로 확인된 기존 Chrome 프로필의 브라우저 ID를 명시해 수행한다. 표시 이름만으로 선택하지 않으며, 회사 프로필이 없거나 확인되지 않으면 개인 프로필로 대체하지 말고 미확인 범위를 보고한다. 최초 실행 전 `ptr_nextjs`에서 `pnpm install --frozen-lockfile`과 `pnpm exec playwright install firefox webkit`을 실행한다. 채팅 시각 기준은 macOS Chrome의 `e2e/chat-visual.spec.ts-snapshots`에 보관하며, 의도한 디자인 변경 시 `scripts/test-e2e chat-visual.spec.ts --update-snapshots`로 갱신한 뒤 이미지를 검토한다.
 
 `scripts/test-e2e`는 임시 Docker 프로젝트의 독립 DB·Redis·캐시와 기본 3300/3310/3320/18100 포트를 사용하고 종료 시 해당 환경만 정리한다. 공유 개발 DB의 기록과 설정을 변경하지 않는다.
+
+`E2E_SHARDS=2 just test-e2e core-flow.spec.ts creator-layout.spec.ts --project=desktop`처럼 실행하면 파일 단위로 테스트를 두 조각에 나눠 병렬 검증한다. 각 조각은 독립 DB·Redis·캐시·합성 계정·임시 포트를 쓰고 기본 브라우저 worker는 1개로 유지하므로 기존 시나리오가 공유 계정을 동시에 수정하지 않는다. 파일 내부의 실행 순서는 유지한다. 기본값은 1이며 최대 4개까지 지정할 수 있다. 여러 조각의 로그는 출력된 OS 임시 경로에 보관한다. 도구 이미지는 worktree별로 한 번 빌드하고 재사용하므로 실행마다 새 이미지 태그가 쌓이지 않는다.
+
+각 환경의 production build·시드는 순차 준비하고 브라우저 테스트만 병렬 실행해 동시 빌드의 메모리 경쟁을 줄인다. `.next/cache`의 컴파일 캐시는 worktree별 외부 볼륨에 재사용하지만 각 환경의 빌드 결과·DB·Redis·세션은 공유하지 않는다.
 
 가입 필수 확인·콘솔 진입과 기존 결제 복구의 회귀 범위는 [가입 동의 게이트](signup-consent-gate.md)를 참고한다. 문서에 기록된 검사 결과는 당시 결과이며 현재 통합 상태의 검사를 대신하지 않는다.
 
@@ -51,7 +71,7 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 작업 중에는 영향받는 검사를 선택한다. 문서만 바꿨다면 링크·명령·설정과의 일치 여부를 확인하고, UI는 해당 사용자 흐름과 접근성을 확인한다. 스키마 변경은 `makemigrations --check --dry-run`과 구버전 호환성을 확인한다. 상태·권한·운영 흐름 변경에는 Django Admin도 포함한다. PR 전 필수 검사는 루트 [AGENTS.md](../AGENTS.md)를 따른다.
 
-`just check`의 백엔드 단계는 개발 PostgreSQL·Redis를 시작하고 Django 테스트 DB를 사용하므로, 모든 명령이 완전 격리되거나 외부 접근이 없다고 가정하지 않는다. 검사 전용 컨테이너는 메일·Slack·SMS 발송과 Sentry·제품 분석을 비활성화한다. 동시 작업은 별도 worktree와 테스트 환경을 사용한다. 검사 통과 후에는 새 변경이나 실패가 있을 때 영향받는 검사를 다시 실행한다.
+`just check`의 백엔드 단계는 격리 PostgreSQL·Redis와 Django 테스트 DB를 사용한다. 검사 전용 컨테이너는 메일·Slack·SMS 발송과 Sentry·제품 분석을 비활성화하고 외부 네트워크도 차단한다. 이미지·의존성 설치는 Docker 빌드 단계에서 네트워크를 사용할 수 있다. 동시 작업은 별도 worktree와 테스트 환경을 사용한다. 검사 통과 후에는 새 변경이나 실패가 있을 때 영향받는 검사를 다시 실행한다.
 
 ## 프론트엔드 의존성 보안 패치
 
