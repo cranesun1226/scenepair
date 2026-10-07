@@ -107,6 +107,33 @@ test("every start action begins Kakao login and signup directly", async ({ page 
   });
 });
 
+test("returning with the back button re-enables Kakao login", async ({ page }) => {
+  await stubEntry(page);
+  await page.goto(home!);
+  await expect(kakaoStart(page)).toBeEnabled();
+  // 카카오로 이동하기 직전 상태: 앱의 제출 처리는 실행하되 실제 이동만 막는다.
+  await page.evaluate(() => window.addEventListener("submit", (event) => event.preventDefault()));
+  await kakaoStart(page).click();
+  await expect(kakaoStart(page)).toBeDisabled();
+  // 뒤로 가기 캐시에서 복원된 페이지와 같은 pageshow(persisted) 이벤트.
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+  await expect(kakaoStart(page)).toBeEnabled();
+  let starts = 0;
+  await page.route("**/api/entry/kakao/start/", (route) => {
+    starts++;
+    return route.fulfill({ contentType: "text/html", body: "<p>synthetic</p>" });
+  });
+  await page.goto(home!);
+  await page.getByRole("link", { name: "무료로 시작하기", exact: true }).click();
+  await expect.poll(() => starts).toBe(1);
+  await page.goBack();
+  await expect(kakaoStart(page)).toBeEnabled();
+  await page.getByRole("link", { name: "무료로 시작", exact: true }).click();
+  await expect.poll(() => starts).toBe(2);
+});
+
 test("start actions fall back to the sign-in panel while Kakao is unavailable", async ({
   page,
 }) => {

@@ -159,6 +159,20 @@ export function HomeAuth({
     };
   }, [retry]);
   useEffect(() => {
+    // 카카오 등 외부로 이동했다가 뒤로 가기로 돌아오면 브라우저가 이동 직전의 처리 중 상태를
+    // 그대로 복원한다(bfcache). 버튼을 다시 쓸 수 있게 풀고 로그인 상태를 새로 확인한다.
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      running.current = false;
+      setBusy(false);
+      setError("");
+      setLoading(true);
+      setRetry((value) => value + 1);
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
+  useEffect(() => {
     if (previousStep.current === step) return;
     previousStep.current = step;
     heading.current?.focus();
