@@ -39,6 +39,8 @@ scripts/test-production
 
 `just check`는 백엔드 검사·테스트와 프론트엔드 타입체크·단위 테스트·production build, 네트워크와 인증 파일이 없는 보조 도구·운영 백업 테스트를 실행한다. `scripts/test-production`은 실제 배포 명령으로 HTTPS, 백업 복원, 슬롯 전환, rollback을 격리된 Docker 환경에서 검사한다. 새 운영 백업 도구도 해당 테스트 DB를 dump하고, 네트워크가 없는 임시 PostgreSQL에 복원한 뒤 암호화·다운로드 검증·복호화 후 재복원을 확인한다. merge commit으로 병합한 `main`의 전체 SHA만 배포한다.
 
+개발 중에는 `just check-fast`, 변경한 테스트를 지정한 `just test-backend`, `scripts/test-production --current`를 사용할 수 있다. `--current`는 과거 버전 5개의 호환성·제한 복구 반복만 제외하며 현재 버전의 백업 복원·슬롯 전환·rollback·HTTPS·worker·통합 인증 검사는 유지한다. PR 전에는 옵션 없는 `scripts/test-production` 또는 `--full`로 과거 버전까지 검증한다. 기본 전체 관문을 빠른 검사 결과로 대체하지 않는다. 실행 단계의 시간·종료 코드는 화면과 OS 임시 디렉터리의 `timings.jsonl`에 기록하며 명령 인자·비밀 환경 값은 기록하지 않는다.
+
 `automation.collector`의 수동 보조 도구는 웹서비스 운영 환경을 공유하지 않는다. Admin 요청용 광고주 수집기만 전용 환경 파일·공유 작업 볼륨을 가진 별도 서비스로 슬롯 전환에 연동한다. 보조 도구 실행은 [별도 안내](../ptr_django/automation/README.md)를 따르고, 웹서비스 환경 파일이나 DB·배포 자격 증명을 재사용하지 않는다. 정기 실행을 추가할 때는 단일 실행 보장과 실패 관측을 별도로 검증한다.
 
 구현 완료만으로 push·PR 공개·병합·운영 배포가 승인된 것은 아니며 현재 사용자 승인 범위를 확인한다. 최종 변경 상태의 검사 결과, 전체 HEAD SHA와 작업 트리 상태, 독립 검토 및 사람의 QA 결과·미확인 범위를 기록한다. 변경이 추가되면 영향받는 검사와 검토를 갱신한다. 승인된 경우 검증한 작업 브랜치를 push하고 `main`을 대상으로 PR을 만든다. PR에는 변경 내용, 검사 결과, 마이그레이션과 환경 설정 영향을 기록한다. 병합 직전에 원격 `main`과 PR head를 다시 확인하고, 검사한 head를 `--match-head-commit`으로 지정해 `gh pr merge <PR 번호> --merge --match-head-commit <검사한 전체 SHA>`로 병합한다. squash·rebase 병합은 사용하지 않는다. 병합 후 `git fetch origin`으로 받은 `origin/main`의 전체 SHA를 배포 대상으로 고정한다.

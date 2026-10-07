@@ -1,0 +1,43 @@
+"""Start deployment smoke tests without inheriting service credentials."""
+
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from check_environment import check_environment
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) == 2 else "--full"
+    if len(sys.argv) > 2 or mode not in ("--full", "--current"):
+        print("Usage: scripts/test-production [--full|--current]", file=sys.stderr)
+        return 2
+    evidence = Path(tempfile.mkdtemp(prefix="porturun-smoke-metrics-", dir="/tmp"))
+    env = check_environment(
+        ("SMOKE_HTTP_PORT", "SMOKE_HTTPS_PORT", "SMOKE_DEFAULT_HTTPS")
+    )
+    env.update(
+        PORTURUN_SMOKE_TIMED="1", PORTURUN_TIMING_FILE=str(evidence / "timings.jsonl")
+    )
+    print(f"Smoke metrics: {env['PORTURUN_TIMING_FILE']}", flush=True)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/time-step"),
+            f"smoke.{mode[2:]}",
+            "bash",
+            str(ROOT / "scripts/test-production"),
+            mode,
+        ],
+        cwd=ROOT,
+        env=env,
+        check=False,
+    ).returncode
+    return result if result >= 0 else 128 - result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

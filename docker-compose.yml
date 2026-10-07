@@ -86,7 +86,7 @@ x-django-container: &django-container
   build:
     context: ./ptr_django
     target: development
-  image: ${COMPOSE_PROJECT_NAME:-porturun}-django-development
+  image: ${DEVELOPMENT_IMAGE_PREFIX:-${COMPOSE_PROJECT_NAME:-porturun}}-django-development
   environment: *django-environment
   init: true
 
@@ -104,7 +104,7 @@ x-next-container: &next-container
     target: development
     args:
       NEXT_PUBLIC_SITE_URL: http://localhost:3000
-  image: ${COMPOSE_PROJECT_NAME:-porturun}-next-development
+  image: ${DEVELOPMENT_IMAGE_PREFIX:-${COMPOSE_PROJECT_NAME:-porturun}}-next-development
   environment:
     UNIFIED_AUTH_ENABLED: ${UNIFIED_AUTH_ENABLED:-false}
     API_ORIGIN: http://django:8000
@@ -247,7 +247,7 @@ services:
   operations-check:
     build:
       context: ./deploy/ops
-    image: ${COMPOSE_PROJECT_NAME:-porturun}-operations-check
+    image: ${OPERATIONS_CHECK_IMAGE:-${COMPOSE_PROJECT_NAME:-porturun}-operations-check}
     profiles: [tools]
     init: true
     network_mode: none
