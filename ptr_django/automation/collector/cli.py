@@ -1,4 +1,4 @@
-"""루트 dotenv에서 웹서비스 비밀값을 전달하지 않는 로컬 실행 진입점."""
+"""루트 .env 중 수집에 필요한 값만 전달하는 로컬 실행 진입점."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+BACKEND_DIR = Path(__file__).resolve().parents[2]
 RUNTIME_ENVIRONMENT = {
     "PATH",
     "HOME",
@@ -27,13 +27,6 @@ RUNTIME_ENVIRONMENT = {
 }
 COLLECTOR_ENVIRONMENT = {
     "YOUTUBE_API_KEY",
-    "SPREADSHEET_ID",
-    "SHEET_NAME",
-    "GOOGLE_CREDENTIALS_JSON",
-    "GOOGLE_SERVICE_ACCOUNT_JSON",
-    "REGION_CODE",
-    "MAX_RESULTS",
-    "MAX_PAGES",
     "RESEARCH_API_ORIGIN",
     "RESEARCH_API_TOKEN",
     "RESEARCH_DATA_DIR",
@@ -58,19 +51,17 @@ def main() -> None:
         if options:
             raise SystemExit("setup은 추가 옵션을 받지 않습니다.")
         subprocess.run(
-            ["uv", "sync", "--frozen", "--project", str(BASE_DIR)],
+            ["uv", "sync", "--frozen", "--project", str(BACKEND_DIR)],
             env=environment,
             check=True,
         )
-        try:
-            with (BASE_DIR / ".env").open("xb") as target:
-                os.chmod(target.fileno(), 0o600)
-                target.write((BASE_DIR / ".env.example").read_bytes())
-        except FileExistsError:
-            pass
         return
+    # Django와 같은 후보 등록 토큰을 쓰되 수집기에는 이 값만 전달한다.
+    token = os.environ.get("RESEARCH_API_TOKEN") or os.environ.get("ADVERTISER_RESEARCH_TOKEN")
+    if token:
+        environment["RESEARCH_API_TOKEN"] = token
     # Resolve the backend package even when invoked from another working directory.
-    environment["PYTHONPATH"] = str(BASE_DIR.parents[1])
+    environment["PYTHONPATH"] = str(BACKEND_DIR)
     os.execvpe(
         "uv",
         [
@@ -78,7 +69,7 @@ def main() -> None:
             "run",
             "--frozen",
             "--project",
-            str(BASE_DIR),
+            str(BACKEND_DIR),
             "python",
             "-m",
             "automation.collector.main",

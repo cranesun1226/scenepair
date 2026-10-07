@@ -69,6 +69,19 @@ x-django-environment: &django-environment
   SLACK_PROPOSAL_NOTIFICATIONS_ENABLED: ${SLACK_PROPOSAL_NOTIFICATIONS_ENABLED:-False}
   SLACK_PROPOSAL_CHANNEL_ID: ${SLACK_PROPOSAL_CHANNEL_ID:-}
 
+# 수집기는 Django 이미지를 쓰되 루트 .env 중 수집 값과 후보 등록 토큰만 받는다.
+x-collector-environment: &collector-environment
+  YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+  NAVER_SEARCH_PROVIDER: ${NAVER_SEARCH_PROVIDER:-api_hub}
+  NAVER_SEARCH_CLIENT_ID: ${NAVER_SEARCH_CLIENT_ID:-}
+  NAVER_SEARCH_CLIENT_SECRET: ${NAVER_SEARCH_CLIENT_SECRET:-}
+  NAVER_SEARCH_APPROVED: ${NAVER_SEARCH_APPROVED:-false}
+  YOUTUBE_EXTRACTION_APPROVED: ${YOUTUBE_EXTRACTION_APPROVED:-false}
+  RESEARCH_BROWSER: ${RESEARCH_BROWSER:-false}
+  RESEARCH_API_TOKEN: ${ADVERTISER_RESEARCH_TOKEN:-}
+  RESEARCH_API_ORIGIN: http://django:8000
+  RESEARCH_DATA_DIR: /state
+
 x-django-container: &django-container
   build:
     context: ./ptr_django
@@ -114,17 +127,11 @@ x-next-container: &next-container
 
 services:
   advertiser-collector:
-    build: {context: ./ptr_django, dockerfile: automation/collector/Dockerfile, target: runtime}
+    <<: *django-container
     profiles: [research]
     entrypoint: [python, -m, automation.collector.server_worker]
-    env_file:
-      - path: ${ADVERTISER_COLLECTOR_ENV_FILE:-./ptr_django/automation/collector/.env}
-        required: false
-    environment:
-      RESEARCH_API_ORIGIN: http://django:8000
-      RESEARCH_DATA_DIR: /state
+    environment: *collector-environment
     volumes: [advertiser_research_data:/state]
-    init: true
     restart: unless-stopped
 
   postgres:
@@ -229,17 +236,13 @@ services:
       ADVERTISER_SITE_URL: http://localhost:3200
 
   advertiser-check:
-    build:
-      context: ./ptr_django
-      dockerfile: automation/collector/Dockerfile
-      target: test
-    image: ${COMPOSE_PROJECT_NAME:-porturun}-advertiser-check
+    <<: *django-container
     profiles: [tools]
-    init: true
     network_mode: none
     environment:
       NAVER_SEARCH_PROVIDER: api_hub
       NAVER_SEARCH_APPROVED: "false"
+    command: [python, -m, pytest, automation/collector/tests, -q, -p, "no:cacheprovider"]
 
   operations-check:
     build:

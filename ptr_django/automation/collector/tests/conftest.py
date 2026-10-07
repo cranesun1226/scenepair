@@ -25,7 +25,7 @@ def bulldog_video():
 
 @pytest.fixture(autouse=True)
 def synthetic_derivation_approval(request, monkeypatch):
-    # Existing feature tests contain only synthetic APIs/Sheets. Gate tests exercise OFF.
+    # Existing feature tests contain only synthetic APIs. Gate tests exercise OFF.
     if request.module.__name__.endswith("test_policy_gate"):
         return
     from automation.collector import advertiser_policy

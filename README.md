@@ -13,7 +13,7 @@
 | 에이전트의 작업 범위·Git·검토 규칙 | [AGENTS.md](AGENTS.md) |
 | 로컬 시작·QA 계정·이전 개발 DB 전환·검증 | [개발 안내](docs/development.md) |
 | 인프라 경계·배포·출시·보안·백업·복구 | [운영 안내](deploy/README.md) |
-| 광고주 조사·외부 API·Google Sheets | [보조 도구 안내](ptr_django/automation/README.md) |
+| 광고주 조사·외부 API·후보 검수 | [보조 도구 안내](ptr_django/automation/README.md) |
 
 ## 로컬 시작
 

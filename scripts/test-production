@@ -18,16 +18,9 @@ else
     export HTTPS_BIND="127.0.0.1:${SMOKE_HTTPS_PORT:-19443}"
 fi
 export BACKUP_DIR="$workspace/backups"
-export ADVERTISER_COLLECTOR_ENV_FILE="$workspace/collector.env"
 export SMOKE_INSECURE_TLS=1
 umask 077
 research_token=$(openssl rand -hex 32)
-cat > "$ADVERTISER_COLLECTOR_ENV_FILE" <<ENV
-YOUTUBE_API_KEY=synthetic-smoke-key
-RESEARCH_API_TOKEN=$research_token
-YOUTUBE_EXTRACTION_APPROVED=false
-NAVER_SEARCH_APPROVED=false
-ENV
 cat > "$DEPLOY_ENV_FILE" <<ENV
 SITE_HOST=localhost
 INFLUENCER_HOST=influencer.localhost
@@ -50,6 +43,9 @@ ADVERTISER_RESEARCH_ENABLED=True
 YOUTUBE_DERIVED_TERMS_ACCEPTED=True
 YOUTUBE_ADVERTISER_DERIVATION_APPROVED=True
 ADVERTISER_RESEARCH_TOKEN=$research_token
+YOUTUBE_API_KEY=synthetic-smoke-key
+YOUTUBE_EXTRACTION_APPROVED=false
+NAVER_SEARCH_APPROVED=false
 ENV
 
 base=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -p "$DEPLOY_PROJECT")
@@ -167,7 +163,8 @@ docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" "$DEPLOY_PROJECT-blue-django-1
 # 실제 내부 HTTP와 모의 외부 API를 잇는다. 독립 수집기를 멈춰 테스트 작업 점유를 격리한다.
 docker stop "$DEPLOY_PROJECT-blue-advertiser-collector-1" >/dev/null
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_RESEARCH_STAGE=seed "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertiser_collection.py
-docker run --rm -i --network "$PRODUCTION_NETWORK" --env-file "$ADVERTISER_COLLECTOR_ENV_FILE" \
+docker run --rm -i --network "$PRODUCTION_NETWORK" \
+    -e YOUTUBE_API_KEY=synthetic-smoke-key -e NAVER_SEARCH_APPROVED=false -e RESEARCH_API_TOKEN="$research_token" \
     -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e RESEARCH_API_ORIGIN=http://django-blue:8000 -e RESEARCH_DATA_DIR=/state -e YOUTUBE_EXTRACTION_APPROVED=true \
     -v "$DEPLOY_PROJECT-advertiser-research:/state" --entrypoint python "porturun-advertiser:$RELEASE_TAG" < deploy/smoke_advertiser_worker.py
 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_RESEARCH_STAGE=assert "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertiser_collection.py

@@ -1,4 +1,5 @@
 import pytest
+
 from automation.collector.ad_detector import (  # noqa: E402
     evidence_excerpt,
     extract_advertisers,

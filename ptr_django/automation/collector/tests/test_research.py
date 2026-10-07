@@ -8,13 +8,14 @@ from unittest.mock import MagicMock, Mock
 
 import httpx
 import pytest
+from PIL import Image
+
 from automation.collector.company_research import CompanyResearch, parse_page, raster_logo
 from automation.collector.research import APIError, details, perform, start_jobs, video_record
 from automation.collector.research_bundle import export_bundle
 from automation.collector.research_detector import suggestions
 from automation.collector.research_http import FetchError, PublicHTTP, public_target
 from automation.collector.research_store import Store, stamp, utcnow
-from PIL import Image
 
 
 def record(description="", paid=None):

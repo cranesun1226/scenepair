@@ -26,6 +26,7 @@ env:
     @if [[ -f .env ]]; then \
         echo ".env가 이미 존재합니다."; \
     else \
+        umask 077; \
         cp .env.example .env; \
         echo ".env를 생성했습니다."; \
     fi
@@ -116,13 +117,13 @@ format-frontend: env
     {{ compose }} --profile tools build next-check
     {{ compose }} --profile tools run --rm --no-deps --user "$(id -u):$(id -g)" --volume "$(pwd)/ptr_nextjs:/workspace" --workdir /workspace next-check /app/node_modules/.bin/prettier --write .
 
-setup-automation:
+setup-automation: env
     python3 ptr_django/automation/collector/cli.py setup
 
 # 기존 명령 이름은 로컬 스크립트 호환을 위해 유지한다.
 setup-manage: setup-automation
 
-# --dry-run도 YouTube API를 호출한다. 옵션을 생략하면 설정한 시트에 기록한다.
+# 실행 모드를 명시한다. 검증은 --help 또는 check-automation을 사용한다.
 [positional-arguments]
 advertiser *args:
     python3 ptr_django/automation/collector/cli.py advertiser "$@"

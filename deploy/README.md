@@ -214,16 +214,17 @@ API의 `Server-Timing`은 전체 처리(`app`), DB 실행(`db`), JSON 직렬화(
 
 `ADVERTISER_RESEARCH_ENABLED=False` 상태로 확장 스키마·검수 화면·내부 API를 먼저 배포한다.
 `ADVERTISER_RESEARCH_TOKEN`에는 새 수집 전용 무작위 인증값(32자 이상)을 설정한다. DB·관리자 비밀번호를 재사용하지 않는다.
-`/etc/porturun/advertiser-collector.env`를 권한 600으로 만들고 별도의 YouTube 수집 키, 기존 정책 승인 옵션과
-동일한 수집 전용 인증값 `RESEARCH_API_TOKEN`을 저장한다. 웹서비스 production.env를 수집기에 전달하지 않는다.
-배포 환경의 `ADVERTISER_COLLECTOR_ENV_FILE`은 이 파일의 절대 경로로 지정한다. 토큰·API 키는 로그·Git·채팅에 출력하지 않는다.
+수집 값(별도의 YouTube 수집 키, 네이버 검색 키, 기존 정책 승인 옵션)은 `production.env`의 광고주 발굴 수집기 항목에 저장한다.
+`compose.release.yml`은 이 값과 `ADVERTISER_RESEARCH_TOKEN`만 수집기 컨테이너에 전달하며 DB·관리자·결제 값은 넘기지 않는다.
+이전 `/etc/porturun/advertiser-collector.env`를 쓰던 서버는 배포 전에 값을 `production.env`로 옮기고(`RESEARCH_API_TOKEN` 제외),
+`ADVERTISER_COLLECTOR_ENV_FILE` 항목을 지운다. 이전 파일은 rollback 기간 동안 권한 600으로 보관한다. 토큰·API 키는 로그·Git·채팅에 출력하지 않는다.
 
 검수 기능은 기존 관리자 MFA·운영 관리자 그룹을 사용한다. 기능 비활성 상태에서도 기존 후보 검수는 가능하다.
 내부 API `/internal/advertiser-research/v1/`은 전용 토큰을 요구하고 모든 공개 Nginx 경로에서 404로 차단된다.
 수집기는 해당 릴리스의 Django 내부 주소만 사용하며 기계 토큰으로 확정·제외·기업 공개를 실행할 수 없다.
 
 격리 검사 후 병합된 main의 전체 SHA로 배포한다. 설정과 공식 API 승인 범위를 확인한 뒤 기능을 true로 설정하고 같은 배포 절차를 실행한다.
-배포 스크립트는 이전 수집기를 중지한 후 새 슬롯의 전용 이미지와 내부 API 인증을 확인하고 시작한다.
+배포 스크립트는 이전 수집기를 중지한 후 새 슬롯의 수집기 이미지와 내부 API 인증을 확인하고 시작한다.
 일반 rollback은 복귀 슬롯의 `advertiser-purpose-guard-v1` 지원을 먼저 검사한다. 수집기의 enabled/PPL 버전 2만으로 목적별 관문을 보장하지 않는다. 관문 없는 구버전은 일반 rollback에서 거부하며 아래의 명시적 제한 복구만 가능하다.
 공유 이름의 `${DEPLOY_PROJECT}-advertiser-research` 볼륨은 슬롯 교체·rollback 중 삭제하지 않는다.
 `ADVERTISER_RESEARCH_ENABLED=False`로 다시 배포하면 새 수집을 끄고 기존 후보·검수 결과는 보존한다.

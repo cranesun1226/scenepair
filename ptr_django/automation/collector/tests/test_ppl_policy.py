@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from automation.collector.research_detector import suggestions
 from automation.ppl_policy import POLICY_VERSION, classify
 

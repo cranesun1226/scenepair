@@ -4,7 +4,6 @@
 
 - 평소 운영: [Admin 발굴](#운영-admin에서-광고주-발굴)
 - 수동 조사·복구: [독립 조사와 검수](#독립-조사와-admin-검수)
-- 별도 시트 작업: [기존 Google Sheets 수집](sheets.md)
 
 ## 운영 Admin에서 광고주 발굴
 
@@ -23,7 +22,7 @@
 공식 사이트를 입력하고 **공식 사이트 보완 조사**를 누르면 별도 작업으로 기업 제안이 자동 반영된다. 공식 기업 정보와 사람 검수값은 구분한다.
 재수집·재전송은 기존 검수값을 덮어쓰지 않고 원문 변경은 재검수 표시로 남긴다. 동시에 다른 검수가 저장되면 다시 화면을 열어야 한다.
 
-수집기 전용 환경 파일에는 YouTube/네이버 수집 설정과 `RESEARCH_API_TOKEN`만 저장한다. DB·Django·관리자·배포 자격 증명은 넣지 않는다.
+수집기는 루트 `.env` 또는 운영 `production.env`에서 YouTube/네이버 수집 설정과 후보 등록 토큰만 전달받는다. DB·Django·관리자·배포 자격 증명은 수집기 프로세스에 전달하지 않는다.
 `RESEARCH_API_ORIGIN`은 내부 Django 주소이며 운영 Compose가 활성 슬롯 주소를 지정한다. `RESEARCH_DATA_DIR=/state` 작업 볼륨은 슬롯 간 유지된다.
 승인 설정이 false이면 자동 브랜드 추출·네이버 검색을 실행하지 않는다. 공식 사이트 지정 보완 조사는 네이버 없이 가능하다.
 수집을 하지 않는 동안에도 worker가 시간마다 API 원문·만료 ZIP·전송 대기 자료를 정리한다.
@@ -32,7 +31,7 @@
 ## 독립 조사와 Admin 검수
 
 `research`와 `enrich`는 독립 SQLite 작업 저장소와 검수 ZIP만 사용한다.
-Google Sheets·웹서비스 DB·유료 AI에는 연결하지 않는다. 아래 기존 시트 모드는 계속 사용할 수 있다.
+Google Sheets 연동은 제거했다. 웹서비스 DB·유료 AI에는 연결하지 않는다. 운영 후보 등록은 내부 API를 사용하고, 수동 조사 결과는 Admin에서 검수 ZIP으로 가져온다.
 
 ```bash
 just setup-automation
@@ -44,13 +43,13 @@ just advertiser --mode purge
 
 ### API 설정과 이용 범위
 
-조사에는 수집기 `.env`의 `YOUTUBE_API_KEY`를 사용한다. 공식 사이트 발견에는 별도 네이버 애플리케이션의
-`NAVER_SEARCH_CLIENT_ID`·`NAVER_SEARCH_CLIENT_SECRET`이 필요하다. 웹서비스의 DB·배포 설정이나
-클라우드 계정의 메인 Access Key를 이 환경 파일에 넣지 않는다.
+조사에는 루트 `.env`(운영은 `production.env`)의 수집 전용 `YOUTUBE_API_KEY`를 사용한다. 공식 사이트 발견에는 별도 네이버 애플리케이션의
+`NAVER_SEARCH_CLIENT_ID`·`NAVER_SEARCH_CLIENT_SECRET`이 필요하다. 수집기 프로세스에는
+`just advertiser`와 Compose가 수집 값과 후보 등록 토큰만 전달한다. 클라우드 계정의 메인 Access Key를 수집 값으로 쓰지 않는다.
 
 2026-07-31부터 검색 API 신규 신청은 [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub)에서 한다.
 네이버 클라우드 콘솔 → NAVER API HUB → Application 등록에서 **웹문서**만 선택한다.
-서비스 이용 신청·약관 확인 후 발급되는 Application의 Client ID·Client Secret을 수집기 `.env`에 저장하고
+서비스 이용 신청·약관 확인 후 발급되는 Application의 Client ID·Client Secret을 루트 `.env`에 저장하고
 `NAVER_SEARCH_PROVIDER=api_hub`를 설정한다. 파일 권한은 600으로 유지하며 키를 로그·Git·결과 묶음에 넣지 않는다.
 API HUB는 `https://naverapihub.apigw.ntruss.com/search/v1/webkr`와 `X-NCP-APIGW-API-KEY-ID`·`X-NCP-APIGW-API-KEY`를 사용한다.
 기존 개발자센터 키는 `NAVER_SEARCH_PROVIDER=developers`로 지정해야 하며, provider 미지정 시 구형 동작을 유지한다.
@@ -88,9 +87,9 @@ robots 규칙, 공개 IP 확인, DNS 고정 연결과 리다이렉트 재검증�
 JavaScript 사이트만 아래처럼 브라우저를 설치하고 `RESEARCH_BROWSER=true`로 설정할 수 있다.
 
 ```bash
-uv run --frozen --project ptr_django/automation/collector playwright install chromium
+uv run --frozen --project ptr_django playwright install chromium
 # Linux에서는 playwright install --with-deps chromium 사용
-# 컨테이너 선택 설치: docker build --target browser -f ptr_django/automation/collector/Dockerfile -t advertiser-browser ptr_django
+# 컨테이너 선택 설치: docker build --target browser -t advertiser-browser ptr_django
 ```
 
 브라우저 요청도 공개 주소 검사 HTTP를 통해 중계하며 POST·WebSocket은 차단한다.
@@ -133,9 +132,12 @@ Admin에서 가져온 원문은 `python manage.py expire_advertiser_research`로
 검색 기간·작업 완료 여부·부분 수집 범위를 함께 보고하고 전수 수집으로 표현하지 않는다.
 자동 테스트의 합성 표본은 이 실제 검증을 대신하지 않는다.
 
-## 기존 Google Sheets 수집
+## 이전 Sheets 작업 정리
 
-별도 [시트 수집·인증 절차](sheets.md)를 사용한다. 이 모드는 설정한 시트에 실제 기록하며 서버 조사와 별도다.
+구형 `most_popular`·`search`·`channels` 모드와 `--dry-run`은 실행 전에 거부한다.
+인기 영상 기반 시트 작업은 운영 Admin 발굴 또는 `--mode research`로 전환한다.
+추가 채널 목록은 `research --channels-file <파일>`로 지정한다.
+기존 시트 데이터와 인증 파일은 자동 삭제·가져오기를 하지 않는다. Sheets 환경 설정은 더 이상 필요하지 않다.
 
 ## 개발 검증
 
@@ -143,7 +145,6 @@ Admin에서 가져온 원문은 `python manage.py expire_advertiser_research`로
 just check-automation
 ```
 
-테스트 컨테이너는 네트워크와 실제 API 키·서비스계정 없이 실행합니다.
-광고 판별 회귀 테스트와 함께 모의 YouTube API·워크시트로 인기 영상,
-검색, 채널 수집부터 시트 기록까지 검증합니다. 동일 데이터 재실행,
-수집·기존 ID 조회 실패, dry-run, CLI 입력값 검증도 포함합니다.
+테스트 컨테이너는 네트워크와 실제 API 키 없이 실행한다.
+광고 판별·서버 후보 등록·재시도·검수값 보존·ZIP 복구를 모의 API로 검증한다.
+제거한 시트 명령의 실행 차단, 수집기 환경 경계와 CLI 입력값 검증도 포함한다.
