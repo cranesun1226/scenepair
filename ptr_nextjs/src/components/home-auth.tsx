@@ -44,7 +44,13 @@ const secondsLeft = (deadline: number, now: number) =>
 const codeTime = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-export function HomeAuth({ notice }: { notice?: string }) {
+export function HomeAuth({
+  notice,
+  fixedRole,
+}: {
+  notice?: string;
+  fixedRole?: "creator" | "business";
+}) {
   const [step, setStep] = useState<Stage>("entry");
   const [csrf, setCsrf] = useState("");
   const [kakao, setKakao] = useState(false);
@@ -52,7 +58,7 @@ export function HomeAuth({ notice }: { notice?: string }) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState("");
-  const [role, setRole] = useState("");
+  const [role, setRole] = useState(fixedRole || "");
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -176,7 +182,7 @@ export function HomeAuth({ notice }: { notice?: string }) {
       setStep("entry");
       setPassword("");
       setCode("");
-      setRole("");
+      setRole(fixedRole || "");
       setTimers(EMPTY_TIMERS);
     });
   }
@@ -227,13 +233,17 @@ export function HomeAuth({ notice }: { notice?: string }) {
       aria-labelledby="home-auth-title"
       aria-busy={busy || loading}
     >
-      {step === "role" || step === "signup" ? (
+      {!fixedRole && (step === "role" || step === "signup") ? (
         <p className="enrollment-eyebrow">
           {step === "role" ? "1 / 2 · 역할 선택" : "2 / 2 · 가입 확인"}
         </p>
       ) : null}
       <h2 id="home-auth-title" ref={heading} tabIndex={-1}>
-        {TITLES[step]}
+        {step === "entry" && fixedRole
+          ? `${fixedRole === "creator" ? "인플루언서" : "광고주"}로 시작하기`
+          : step === "role" && fixedRole
+            ? "가입할 서비스를 확인해 주세요"
+            : TITLES[step]}
       </h2>
       <p className="enrollment-description">{description}</p>
       {passwordStep || step === "email_code" ? (
@@ -274,7 +284,7 @@ export function HomeAuth({ notice }: { notice?: string }) {
           다시 불러오기
         </button>
       ) : null}
-      {step === "entry" ? (
+      {step === "entry" && fixedRole !== "business" ? (
         <>
           <form
             method="post"
@@ -296,10 +306,10 @@ export function HomeAuth({ notice }: { notice?: string }) {
               <p className="field-hint">카카오 로그인을 준비 중입니다.</p>
             ) : null}
           </form>
-          <p className="home-auth-divider">또는</p>
+          {!fixedRole ? <p className="home-auth-divider">또는</p> : null}
         </>
       ) : null}
-      {step !== "authenticated" ? (
+      {step !== "authenticated" && !(step === "entry" && fixedRole === "creator") ? (
         <form
           className="matching-form enrollment-form"
           onSubmit={(event) => void submit(event)}
@@ -391,7 +401,9 @@ export function HomeAuth({ notice }: { notice?: string }) {
               </p>
             </>
           ) : null}
-          {step === "role" ? (
+          {step === "role" && fixedRole ? (
+            <p>{fixedRole === "creator" ? "인플루언서" : "광고주"}로 가입합니다.</p>
+          ) : step === "role" ? (
             <fieldset className="enrollment-fieldset">
               <legend className="visually-hidden">이용할 역할</legend>
               <div className="home-auth-roles">
@@ -424,18 +436,20 @@ export function HomeAuth({ notice }: { notice?: string }) {
             <>
               <p className="home-auth-identity">
                 <span>{role === "creator" ? "인플루언서" : "광고주"}로 가입</span>
-                <button
-                  className="enrollment-link"
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => {
-                    setStep("role");
-                    setError("");
-                    setInfo("");
-                  }}
-                >
-                  역할 변경
-                </button>
+                {!fixedRole ? (
+                  <button
+                    className="enrollment-link"
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      setStep("role");
+                      setError("");
+                      setInfo("");
+                    }}
+                  >
+                    역할 변경
+                  </button>
+                ) : null}
               </p>
               <LegalSignup />
               <p className="field-hint">

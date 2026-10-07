@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { fetchUpstreamSession } from "./lib/upstream-session";
 
-import { surfaceForHost, type Surface } from "./lib/surface-host";
+import { legacySurfaceRedirect, surfaceForHost, type Surface } from "./lib/surface-host";
 import {
   SESSION_HEADER,
   encodeSessionHeader,
@@ -13,11 +13,17 @@ import {
 
 const SURFACE_URLS: Record<Surface, string> = {
   main: process.env.PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
-  influencer: process.env.INFLUENCER_SITE_URL || "http://localhost:3100",
+  influencer:
+    process.env.INFLUENCER_SITE_URL ||
+    process.env.PUBLIC_SITE_URL ||
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    "http://localhost:3000",
   advertiser: process.env.ADVERTISER_SITE_URL || "http://localhost:3200",
 };
 
-export const config = { matcher: ["/", "/connect", "/signup/complete"] };
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|api/|static/|phx-relay/|sentry-tunnel).*)"],
+};
 
 /**
  * 역할 진입점의 첫 화면을 SSR로 완성하기 위해 세션을 미리 조회한다.
@@ -29,6 +35,19 @@ export async function proxy(request: NextRequest) {
   const next = () => NextResponse.next({ request: { headers } });
   if (request.method !== "GET") return next();
   const host = request.headers.get("host");
+  const legacyTarget = legacySurfaceRedirect(
+    host,
+    request.nextUrl.pathname + request.nextUrl.search,
+    SURFACE_URLS,
+    process.env.LEGACY_INFLUENCER_SITE_URL || "http://localhost:3100",
+  );
+  if (legacyTarget) {
+    const response = NextResponse.redirect(legacyTarget, 307);
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    return response;
+  }
+  if (!["/", "/connect", "/signup/complete"].includes(request.nextUrl.pathname)) return next();
   const endpoint = host ? sessionEndpointForSurface(surfaceForHost(host, SURFACE_URLS)) : null;
   if (!endpoint || !host) return next();
 

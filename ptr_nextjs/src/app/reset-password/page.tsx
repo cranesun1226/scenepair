@@ -14,5 +14,5 @@ export default async function ResetPasswordPage({
 }) {
   if ((await currentSurface()) !== "advertiser") notFound();
   const { uid, token } = await searchParams;
-  return <ResetPasswordForm mainHomeUrl={SURFACE_URLS.main} uid={uid} token={token} />;
+  return <ResetPasswordForm mainHomeUrl={SURFACE_URLS.advertiser} uid={uid} token={token} />;
 }

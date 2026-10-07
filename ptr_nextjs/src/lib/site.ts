@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 export const SITE_NAME_KO = "포투런";
 export const SITE_NAME_LATIN = "Porturun";
 export const SITE_DESCRIPTION =
-  "인플루언서와 광고주의 협업을 연결하는 포투런. 채널 성과를 확인하고 광고주에 역제안하고 협업을 진행하세요.";
+  "인플루언서를 위한 광고 협업 플랫폼 포투런. YouTube 채널과 협업 조건을 등록하고 광고주 탐색부터 제안, 대화와 진행 관리까지 이어가세요.";
 export const SITE_ORIGIN = new URL(
   process.env.PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
 );

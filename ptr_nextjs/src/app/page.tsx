@@ -10,12 +10,12 @@ import { PostHogSync } from "@/components/posthog-sync";
 import { getBusinessSession, getCreatorSession } from "@/lib/server-session";
 import { needsSignupCompletion, signupCompletionUrl } from "@/lib/signup-routing";
 import { STAMP_COOKIE, parseStampRoles } from "@/lib/stamp";
-import { currentSurface, SURFACE_URLS } from "@/lib/surface";
+import { currentSurface, influencerMain, isPublicSurface, SURFACE_URLS } from "@/lib/surface";
 import { publicPageMetadata, SITE_DESCRIPTION } from "@/lib/site";
 
 export async function generateMetadata(): Promise<Metadata> {
-  if ((await currentSurface()) !== "main") return { robots: { index: false, follow: false } };
-  return publicPageMetadata("포투런 | 인플루언서와 광고주의 협업", SITE_DESCRIPTION, "/");
+  if (!(await isPublicSurface())) return { robots: { index: false, follow: false } };
+  return publicPageMetadata("포투런 | 내 채널에 맞는 광고 협업", SITE_DESCRIPTION, "/");
 }
 
 export default async function Home({
@@ -29,8 +29,47 @@ export default async function Home({
   if (surface === "influencer" || surface === "advertiser") {
     const session =
       surface === "influencer" ? await getCreatorSession() : await getBusinessSession();
-    if (unifiedAuthEnabled() && session && !session.user && !params.notice)
+    if (unifiedAuthEnabled() && !session?.user && !influencerMain && !params.notice)
       redirect(SURFACE_URLS.main);
+    if (unifiedAuthEnabled() && !session?.user && influencerMain) {
+      const creator = surface === "influencer";
+      return (
+        <>
+          <PostHogSync analyticsId={null} surface={surface} role={null} />
+          <main id="main" className="entry-page entry-page--auth">
+            <section className="entry-message">
+              <Brand variant="combined" className="entry-logo" priority />
+              <p className="enrollment-status">
+                {creator ? "인플루언서를 위한 포투런" : "포투런 광고주 서비스"}
+              </p>
+              <h1>
+                {creator
+                  ? "내 채널에 맞는 광고 협업을 시작하세요"
+                  : "브랜드에 맞는 인플루언서를 만나세요"}
+              </h1>
+              <p>
+                {creator
+                  ? "YouTube 채널을 연결하고 협업 조건을 등록하세요. 광고주를 탐색하고 제안부터 대화, 진행 관리까지 이어갈 수 있습니다."
+                  : "채널과 협업 조건을 비교하고, 제안부터 대화와 진행 관리까지 한곳에서 이어가세요."}
+              </p>
+              <p className="field-hint">
+                {creator
+                  ? "인플루언서는 무료로 이용합니다. 채널 분석의 광고주 제공 범위는 직접 선택합니다."
+                  : "기업 확인 후 협업을 시작할 수 있습니다. 채널 이용권의 비용과 제공 범위는 상품 안내에서 확인하세요."}
+              </p>
+              <a
+                className="enrollment-link"
+                href={creator ? SURFACE_URLS.advertiser : SURFACE_URLS.influencer}
+              >
+                {creator ? "광고주 서비스를 찾으시나요?" : "인플루언서 서비스로 이동"} →
+              </a>
+            </section>
+            <HomeAuth notice={params.notice} fixedRole={creator ? "creator" : "business"} />
+          </main>
+          <MainFooter />
+        </>
+      );
+    }
     if (needsSignupCompletion(session))
       redirect(
         signupCompletionUrl(
@@ -57,7 +96,7 @@ export default async function Home({
     return (
       <BusinessConsole
         initialTab={params.tab}
-        mainHomeUrl={SURFACE_URLS.main}
+        mainHomeUrl={influencerMain ? SURFACE_URLS.advertiser : SURFACE_URLS.main}
         initialSession={(await getBusinessSession()) || undefined}
         notice={params.notice}
       />
