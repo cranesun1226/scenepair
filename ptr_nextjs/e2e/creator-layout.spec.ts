@@ -11,7 +11,7 @@ type PageGeometry = {
 };
 
 async function geometry(page: Page, selector: string): Promise<PageGeometry> {
-  return page.locator(`${selector}:visible`).evaluate((element) => {
+  return page.locator(`.console-content ${selector}:visible`).evaluate((element) => {
     const frame = element.closest<HTMLElement>(".console-content")!.getBoundingClientRect();
     const target = element.getBoundingClientRect();
     return {
@@ -46,7 +46,9 @@ test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임�
     const market = await geometry(page, ".creator-market > .section-header");
 
     await page.goto(`${creatorUrl}/?tab=channel&channelTab=overview`);
-    await expect(page.locator(".creator-channel-view .channel-summary:visible")).toBeVisible();
+    await expect(
+      page.locator(".console-content .creator-channel-view .channel-summary:visible"),
+    ).toBeVisible();
     const channel = await geometry(page, ".creator-channel-view .channel-summary");
 
     await page.goto(`${creatorUrl}/?tab=settings`);
