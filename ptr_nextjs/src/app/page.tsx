@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CreatorLanding } from "@/components/creator-landing";
 import { HomeAuth } from "@/components/home-auth";
 import { unifiedAuthEnabled } from "@/lib/auth-config";
 import { cookies } from "next/headers";
@@ -33,6 +34,7 @@ export default async function Home({
       redirect(SURFACE_URLS.main);
     if (unifiedAuthEnabled() && !session?.user && influencerMain) {
       const creator = surface === "influencer";
+      if (creator) return <CreatorLanding notice={params.notice} />;
       return (
         <>
           <PostHogSync analyticsId={null} surface={surface} role={null} />
