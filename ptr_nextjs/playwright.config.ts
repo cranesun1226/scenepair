@@ -1,7 +1,9 @@
 import { defineConfig } from "@playwright/test";
+import { artifactDirectory } from "./e2e/artifacts";
 
 export default defineConfig({
   testDir: "./e2e",
+  outputDir: process.env.E2E_ARTIFACT_DIRECTORY || artifactDirectory,
   fullyParallel: false,
   workers: 1,
   timeout: 90_000,

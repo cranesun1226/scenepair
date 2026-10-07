@@ -73,8 +73,9 @@ qa-seed:
 upgrade-local-advertisers: env
     scripts/upgrade-local-advertisers
 
-test-e2e:
-    scripts/test-e2e
+[positional-arguments]
+test-e2e *args:
+    scripts/test-e2e "$@"
 
 django-shell:
     {{ compose }} exec django bash
@@ -88,26 +89,18 @@ db-shell:
 migrate:
     {{ compose }} exec django python manage.py migrate
 
-test-backend: env
-    {{ compose }} up --detach --build --wait --remove-orphans postgres redis
-    {{ compose }} --profile tools build django-check
-    {{ compose }} --profile tools run --rm --no-deps django-check python manage.py test
+[positional-arguments]
+test-backend *labels:
+    scripts/check backend "$@"
 
-check-backend: env
-    {{ compose }} up --detach --build --wait --remove-orphans postgres redis
-    {{ compose }} --profile tools build django-check
-    {{ compose }} --profile tools run --rm --no-deps django-check python manage.py check
-    {{ compose }} --profile tools run --rm --no-deps django-check python manage.py makemigrations --check --dry-run
-    {{ compose }} --profile tools run --rm --no-deps django-check ruff check .
-    {{ compose }} --profile tools run --rm --no-deps django-check ruff format --check .
+check-backend:
+    scripts/check backend-static
 
-check-frontend: env
-    {{ compose }} --profile tools build next-check
-    {{ compose }} --profile tools run --rm --no-deps next-check pnpm lint
-    {{ compose }} --profile tools run --rm --no-deps next-check pnpm format:check
-    {{ compose }} --profile tools run --rm --no-deps next-check pnpm typecheck
-    {{ compose }} --profile tools run --rm --no-deps next-check pnpm test:unit
-    {{ compose }} --profile tools run --rm --no-deps next-check pnpm build
+check-frontend:
+    scripts/check frontend
+
+check-frontend-fast:
+    scripts/check frontend-fast
 
 format-backend: env
     {{ compose }} --profile tools build django-check
@@ -129,15 +122,15 @@ advertiser *args:
     python3 ptr_django/automation/collector/cli.py advertiser "$@"
 
 check-automation:
-    {{ compose }} --profile tools build advertiser-check
-    {{ compose }} --profile tools run --rm --no-deps advertiser-check
+    scripts/check automation
 
 check-manage: check-automation
 
 check-operations:
-    python3 scripts/test-production-routing.py
-    {{ compose }} --profile tools build operations-check
-    {{ compose }} --profile tools run --rm --no-deps operations-check
+    scripts/check operations
+
+check-docs:
+    python3 scripts/check-docs.py
 
 check-legal:
     python3 scripts/sync-legal-content --check
@@ -145,4 +138,11 @@ check-legal:
 check-ppl-policy:
     python3 scripts/sync-ppl-policy --check
 
-check: check-legal check-ppl-policy config check-backend test-backend check-frontend check-automation check-operations
+check-fast:
+    scripts/check fast
+
+check:
+    scripts/check full
+
+test-production-current:
+    scripts/test-production --current
