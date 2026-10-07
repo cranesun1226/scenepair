@@ -4,6 +4,8 @@ WORKDIR /app
 RUN npm install -g pnpm@10.29.3
 RUN pnpm config set store-dir /pnpm/store
 COPY package.json pnpm-lock.yaml ./
+# pnpm 잠금 설치에서 보안 패치도 반드시 적용한다.
+COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 
 FROM deps AS development

@@ -1,0 +1,34 @@
+diff --git a/lib/parse.js b/lib/parse.js
+index 3a6988e629f52aee6609dc5ec290a5e9ff47cecb..f5896f707756b296bf67bb87708867eef12d270a 100644
+--- a/lib/parse.js
++++ b/lib/parse.js
+@@ -2,6 +2,9 @@
+ 
+ const stringify = require('./stringify');
+ 
++// Bound every recursive AST walker, including parenthesis nodes (CVE-2026-93687).
++const MAX_AST_DEPTH = 100;
++
+ /**
+  * Constants
+  */
+@@ -144,6 +147,9 @@ const parse = (input, options = {}) => {
+ 
+     if (value === CHAR_LEFT_PARENTHESES) {
+       block = push({ type: 'paren', nodes: [] });
++      if (stack.length > MAX_AST_DEPTH) {
++        throw new SyntaxError(`Pattern nesting exceeds max depth (${MAX_AST_DEPTH})`);
++      }
+       stack.push(block);
+       push({ type: 'text', value });
+       continue;
+@@ -210,6 +216,9 @@ const parse = (input, options = {}) => {
+       };
+ 
+       block = push(brace);
++      if (stack.length > MAX_AST_DEPTH) {
++        throw new SyntaxError(`Pattern nesting exceeds max depth (${MAX_AST_DEPTH})`);
++      }
+       stack.push(block);
+       push({ type: 'open', value });
+       continue;
