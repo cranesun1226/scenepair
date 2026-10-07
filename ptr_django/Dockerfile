@@ -13,14 +13,14 @@ COPY pyproject.toml uv.lock ./
 
 FROM base AS development
 
-RUN uv sync --frozen
+RUN --mount=type=cache,id=porturun-uv,target=/root/.cache/uv,sharing=locked uv sync --frozen
 COPY . .
 EXPOSE 8000
 CMD ["uvicorn", "config.asgi:application", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
 FROM base AS production
 
-RUN uv sync --frozen --no-dev
+RUN --mount=type=cache,id=porturun-uv,target=/root/.cache/uv,sharing=locked uv sync --frozen --no-dev
 COPY . .
 RUN DEBUG=False DJANGO_SECRET_KEY=build-only-placeholder-key-with-more-than-fifty-characters-0000 \
     ADMIN_MFA_ENCRYPTION_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \

@@ -3,6 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Keep timing outside the recovery traps and never print command arguments.
+if [[ "${PORTURUN_PRODUCTION_TIMED:-0}" != 1 ]]; then
+    action="${1:-usage}"
+    case "$action" in expand|deploy|rollback|purpose-baseline|official-baseline|backup|check|status|verify|logs|manage) ;; *) action=usage ;; esac
+    exec scripts/time-step "production.$action" env PORTURUN_PRODUCTION_TIMED=1 bash scripts/production "$@"
+fi
+
 : "${DEPLOY_ENV_FILE:?운영 환경 파일의 절대 경로가 필요합니다}"
 [[ "$DEPLOY_ENV_FILE" = /* && -f "$DEPLOY_ENV_FILE" ]] || { echo '환경 파일의 절대 경로를 확인하세요.' >&2; exit 1; }
 export RELEASE_TAG="${RELEASE_TAG:-$(git rev-parse HEAD)}"
@@ -317,7 +324,7 @@ backup() {
     available_bytes=$(df -Pk "$BACKUP_DIR" | awk 'NR==2 {print $4 * 1024}')
     (( available_bytes > database_bytes * 2 )) || { echo '백업 디스크 여유 공간이 부족합니다.' >&2; exit 1; }
     destination=$(mktemp -d "$BACKUP_DIR/$(date -u +%Y%m%dT%H%M%SZ)-$RELEASE_TAG-XXXXXX")
-    if ! "${base[@]}" exec -T postgres pg_dump -U porturun -d porturun -Fc > "$destination/database.dump"; then
+    if ! scripts/time-step production.backup-dump "${base[@]}" exec -T postgres pg_dump -U porturun -d porturun -Fc > "$destination/database.dump"; then
         rm -rf "$destination"
         return 1
     fi
@@ -354,7 +361,7 @@ public_check() {
         CHECK_SKIP_RELEASE_HEADER="${SKIP_RELEASE_HEADER:-0}" \
         CHECK_RESOLVE_IP="$( [[ "$DEPLOY_PROJECT" = porturun-smoke-* ]] && printf 127.0.0.1 || true )" \
         CHECK_INSECURE_TLS="$( [[ "${SMOKE_INSECURE_TLS:-0}" = 1 && "$DEPLOY_PROJECT" = porturun-smoke-* ]] && printf 1 || printf 0 )" \
-        scripts/check-public
+        scripts/time-step production.public-check scripts/check-public
 }
 
 verify_release() {
@@ -575,7 +582,7 @@ expand() {
     check_prerequisites
     "${base[@]}" up -d --wait postgres redis
     select_slot blue
-    "${release[@]}" build django
+    scripts/time-step production.build-backend "${release[@]}" build django
     backup
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --migrate-stage expansion --check-legacy-empty
     echo '확장 완료: 공개 경로와 실행 중 슬롯은 유지됩니다.'
@@ -612,8 +619,9 @@ deploy() {
     [[ "$old_slot" = blue ]] && new_slot=green
     select_slot "$new_slot"
     "${release[@]}" config --quiet
-    "${release[@]}" build django next
-    "${release[@]}" --profile research build advertiser-collector
+    # Django and collector have the same build target; one BuildKit invocation
+    # shares their work while preserving the distinct image contracts.
+    scripts/time-step production.build "${release[@]}" --profile research build django next advertiser-collector
     "${release[@]}" run --rm --no-deps gateway nginx -t
     "${release[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
     "${release[@]}" run --rm --no-deps django python manage.py unified_auth_check
@@ -625,11 +633,11 @@ deploy() {
     if ! protected_slot "$old_slot"; then bootstrap_read_only; fi
     quiesce_legacy_writer
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --check-legacy-empty
-    "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --migrate-stage "$stage" --check-legacy-empty
+    scripts/time-step production.migrate "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --migrate-stage "$stage" --check-legacy-empty
     "${release[@]}" run --rm --no-deps django python manage.py unified_auth_check
     "${release[@]}" run --rm --no-deps django python manage.py official_source_check --schema-compatible | grep -qx official-review-schema-v2
     "${release[@]}" run --rm --no-deps django python manage.py business_readiness_check --gate-if-live --record-advertising
-    "${release[@]}" up -d --wait --wait-timeout 180 django next gateway
+    scripts/time-step production.start "${release[@]}" up -d --wait --wait-timeout 180 django next gateway
     require_auth_compatible_slot "$new_slot" "$new_slot" || return 1
     # 기존 보호 슬롯은 전환 직전까지 가입을 받을 수 있으므로 그 활성 상태도 유지한다.
     if [[ "${legacy_app_stopped:-0}" != 1 ]]; then
