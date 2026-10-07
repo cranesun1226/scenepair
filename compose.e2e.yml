@@ -20,6 +20,8 @@ services:
       GOOGLE_CLIENT_ID: ""
       GOOGLE_CLIENT_SECRET: ""
       MATCHING_EMAIL_ENABLED: "False"
+      # 모든 브라우저 검사가 같은 QA 인플루언서로 역제안하므로 하루 상한을 늘린다.
+      MATCHING_MAX_PITCHES_PER_DAY: "1000"
       SLACK_NOTIFICATIONS_ENABLED: "False"
       SLACK_PROPOSAL_NOTIFICATIONS_ENABLED: "False"
       ADVERTISER_AUDIENCE_ENABLED: "True"
