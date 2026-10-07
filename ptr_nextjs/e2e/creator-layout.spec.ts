@@ -11,9 +11,9 @@ type PageGeometry = {
 };
 
 async function geometry(page: Page, selector: string): Promise<PageGeometry> {
-  return page.evaluate((targetSelector) => {
-    const frame = document.querySelector<HTMLElement>(".console-content")!.getBoundingClientRect();
-    const target = document.querySelector<HTMLElement>(targetSelector)!.getBoundingClientRect();
+  return page.locator(`${selector}:visible`).evaluate((element) => {
+    const frame = element.closest<HTMLElement>(".console-content")!.getBoundingClientRect();
+    const target = element.getBoundingClientRect();
     return {
       frameWidth: frame.width,
       left: target.left - frame.left,
@@ -21,10 +21,12 @@ async function geometry(page: Page, selector: string): Promise<PageGeometry> {
       top: target.top - frame.top,
       overflow: document.documentElement.scrollWidth - window.innerWidth,
       contextWidth:
-        document.querySelector<HTMLElement>(".console-context-rail")?.getBoundingClientRect()
-          .width ?? 0,
+        element
+          .closest(".console")
+          ?.querySelector<HTMLElement>(".console-context-rail")
+          ?.getBoundingClientRect().width ?? 0,
     };
-  }, selector);
+  });
 }
 
 test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임을 사용한다", async ({ page }) => {
@@ -44,7 +46,7 @@ test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임�
     const market = await geometry(page, ".creator-market > .section-header");
 
     await page.goto(`${creatorUrl}/?tab=channel&channelTab=overview`);
-    await expect(page.locator(".creator-channel-view .channel-summary")).toBeVisible();
+    await expect(page.locator(".creator-channel-view .channel-summary:visible")).toBeVisible();
     const channel = await geometry(page, ".creator-channel-view .channel-summary");
 
     await page.goto(`${creatorUrl}/?tab=settings`);
