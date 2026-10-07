@@ -1018,6 +1018,29 @@
   }
 }
 @media (min-width: 960px) {
+  .landing-demo-card--price {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+  }
+  .landing-demo-card--price .landing-demo-me {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .landing-demo-card--price .landing-demo-chip {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    margin: 0;
+  }
+  .landing-demo-card--price .landing-demo-kind,
+  .landing-demo-card--price .landing-demo-amount,
+  .landing-demo-card--price .landing-cta {
+    grid-column: 1 / -1;
+  }
+  .landing-demo-card--price .landing-cta {
+    margin-top: var(--space-6);
+  }
   .landing-header {
     position: sticky;
     top: 0;

@@ -187,7 +187,7 @@ function PriceDemo() {
         </div>
       </div>
       <div className="landing-demo-preview" data-reveal="" style={revealOrder(2)}>
-        <div className="landing-demo-card">
+        <div className="landing-demo-card landing-demo-card--price">
           <p className="landing-demo-me">
             <span className="landing-demo-avatar" aria-hidden="true">
               나
