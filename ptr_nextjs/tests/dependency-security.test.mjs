@@ -61,3 +61,20 @@ test("source-map-js handles huge indexed offsets without walking billions of lin
   const node = sourceMap.SourceNode.fromStringWithSourceMap("x", consumer);
   assert.equal(node.toString(), "x");
 });
+
+test("sharp uses patched librsvg and preserves SVG to PNG conversion", async () => {
+  const sharp = require("sharp");
+  const [major, minor, patch] = sharp.versions.rsvg.split(".").map(Number);
+  assert.ok(major > 2 || (major === 2 && (minor > 63 || (minor === 63 && patch >= 2))));
+  const image = await sharp(
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="red"/></svg>',
+    ),
+  )
+    .png()
+    .toBuffer();
+  const metadata = await sharp(image).metadata();
+  assert.equal(metadata.format, "png");
+  assert.equal(metadata.width, 1);
+  assert.equal(metadata.height, 1);
+});

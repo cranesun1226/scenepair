@@ -56,6 +56,7 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 ## 프론트엔드 의존성 보안 패치
 
 `ptr_nextjs/package.json`은 `source-map-js`를 수정 버전 1.2.2로 고정한다.
+`sharp`는 librsvg 취약점 수정이 포함된 0.35.5를 사용하며, 실제 librsvg 2.63.2 이상과 SVG→PNG 변환을 검사한다.
 수정 릴리스가 없는 `braces` 3.0.3의 CVE-2026-93687은 pnpm 패치로 문자열 파싱의 AST 중첩 깊이를 100으로 제한한다.
 중괄호·소괄호를 함께 제한하며 정상 glob, 이스케이프, 깊이 경계와 공격 입력은 `dependency-security.test.mjs`에서 검증한다.
 외부에서 만든 AST 객체를 직접 `compile`·`expand`에 전달하는 사용은 이 방어 범위에 포함되지 않는다. 앱의 사용자 입력을 glob 패턴으로 전달하지 않는다.
