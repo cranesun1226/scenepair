@@ -58,10 +58,10 @@ if ADVERTISER_RESEARCH_ENABLED and len(ADVERTISER_RESEARCH_TOKEN) < 32:
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list(
     "CSRF_TRUSTED_ORIGINS",
-    default=["http://localhost:3100"],
+    default=["http://localhost:3000", "http://localhost:3200"],
 )
 PUBLIC_SITE_URL = env("PUBLIC_SITE_URL", default="http://localhost:3000").rstrip("/")
-INFLUENCER_SITE_URL = env("INFLUENCER_SITE_URL", default="http://localhost:3100").rstrip("/")
+INFLUENCER_SITE_URL = env("INFLUENCER_SITE_URL", default=PUBLIC_SITE_URL).rstrip("/")
 ADVERTISER_SITE_URL = env("ADVERTISER_SITE_URL", default="http://localhost:3200").rstrip("/")
 KAKAO_APP_ID = env("KAKAO_APP_ID", default="")
 KAKAO_REST_API_KEY = env("KAKAO_REST_API_KEY", default="")
@@ -135,16 +135,11 @@ if not DEBUG:
         if not role_url.startswith("https://"):
             raise ImproperlyConfigured("운영 역할별 진입점에는 HTTPS가 필요합니다.")
 
-if (
-    len(
-        {
-            urlsplit(url).netloc
-            for url in [PUBLIC_SITE_URL, INFLUENCER_SITE_URL, ADVERTISER_SITE_URL]
-        }
-    )
-    != 3
-):
-    raise ImproperlyConfigured("메인·인플루언서·광고주 진입점을 서로 다르게 설정하세요.")
+if urlsplit(ADVERTISER_SITE_URL).netloc in {
+    urlsplit(PUBLIC_SITE_URL).netloc,
+    urlsplit(INFLUENCER_SITE_URL).netloc,
+}:
+    raise ImproperlyConfigured("광고주 진입점은 메인·인플루언서와 다르게 설정하세요.")
 
 INSTALLED_APPS = [
     "config.apps.OperationsAdminConfig",

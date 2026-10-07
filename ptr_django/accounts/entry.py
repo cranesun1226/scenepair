@@ -21,7 +21,7 @@ from django.utils.crypto import constant_time_compare, salted_hmac
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_POST
 
-from config.surfaces import host_matches_surface
+from config.surfaces import entry_role, host_matches_surface, influencer_main_enabled
 from creators.models import CreatorProfile
 from matching.business_auth import mark_verified, normalize_email, validate_business_password
 from matching.business_enrollment import email_is_verified, queue_application
@@ -58,9 +58,26 @@ def protected(main=True):
         def wrapped(request, *args, **kwargs):
             if not settings.UNIFIED_AUTH_ENABLED:
                 return JsonResponse({"error": "NOT_FOUND"}, status=404)
-            if main and not host_matches_surface(request.get_host(), settings.PUBLIC_SITE_URL):
+            if main and not (
+                host_matches_surface(request.get_host(), settings.PUBLIC_SITE_URL)
+                or entry_role(request) == "business"
+            ):
                 return JsonResponse({"error": "WRONG_SURFACE"}, status=404)
             try:
+                role = entry_role(request)
+                email_views = {
+                    "email_start",
+                    "email_continue",
+                    "create_password",
+                    "email_resend",
+                    "email_verify",
+                    "password_reset",
+                    "reset_confirm",
+                }
+                if (role == "creator" and view.__name__ in email_views) or (
+                    role == "business" and view.__name__ in {"kakao_start", "kakao_callback"}
+                ):
+                    raise EntryError("이 서비스에서 사용할 수 없는 로그인 방식입니다.", 403)
                 response = view(request, *args, **kwargs)
             except EntryError as exc:
                 response = JsonResponse(
@@ -122,11 +139,31 @@ def console_base(role):
     return settings.ADVERTISER_SITE_URL if role == "business" else settings.INFLUENCER_SITE_URL
 
 
-def destinations(user):
+def destinations(user, request):
     return [
         {"role": role, "url": console_base(role) + "/api/auth/entry/start/"}
         for role in user_roles(user)
+        if not entry_role(request) or role == entry_role(request)
     ]
+
+
+def require_entry_role(request, user):
+    role = entry_role(request)
+    if role and not has_surface_role(user, role):
+        service = "광고주" if role == "creator" else "인플루언서"
+        raise EntryError(f"이 계정은 {service} 서비스에서 로그인해 주세요.", 403)
+
+
+def entry_base(request):
+    return (
+        settings.ADVERTISER_SITE_URL
+        if entry_role(request) == "business"
+        else settings.PUBLIC_SITE_URL
+    )
+
+
+def entry_kakao_surface(request):
+    return "entry-business" if entry_role(request) == "business" else "main"
 
 
 def resolve_email(email):
@@ -194,6 +231,7 @@ def attempt_state(attempt):
 def authenticated(request, user):
     if not user.is_active or not user_roles(user):
         raise EntryError("이 계정으로 로그인할 수 없습니다.", 403)
+    require_entry_role(request, user)
     login(request, user)
     pending = request.session.pop(PENDING, None)
     if pending:
@@ -201,7 +239,7 @@ def authenticated(request, user):
     return JsonResponse(
         {
             "step": "authenticated",
-            "destinations": destinations(user),
+            "destinations": destinations(user, request),
             "csrf_token": get_token(request),
         }
     )
@@ -218,10 +256,12 @@ def me(request):
     return JsonResponse(
         {
             "csrf_token": get_token(request),
-            "kakao_configured": kakao.configured(),
+            "kakao_configured": entry_role(request) != "business" and kakao.configured(),
             "sms_configured": sms.configured(),
             "pending": pending,
-            "destinations": destinations(request.user) if request.user.is_authenticated else [],
+            "destinations": destinations(request.user, request)
+            if request.user.is_authenticated
+            else [],
         }
     )
 
@@ -264,6 +304,7 @@ def email_start(request):
     throttle("email-send:" + email, 5)
     attempt = EntryAttempt.objects.create(
         email=email,
+        role=entry_role(request) or "",
         user=user if user and user.is_active else None,
         auth_hash=user.get_session_auth_hash() if user else "",
         purpose="reset" if user else "signup",
@@ -303,6 +344,8 @@ def select_role(request):
     role = body(request).get("role")
     if role not in ("creator", "business"):
         raise EntryError("이용할 역할을 선택해 주세요.")
+    if entry_role(request) and role != entry_role(request):
+        raise EntryError("가입할 서비스에서 다시 시작해 주세요.")
     with transaction.atomic():
         attempt = attempt_for(request, lock=True)
         if (
@@ -331,6 +374,7 @@ def email_continue(request):
     if user:
         if not user.is_active or not user.check_password(password):
             raise EntryError("이메일과 비밀번호를 확인해 주세요.", 401)
+        require_entry_role(request, user)
         if verified:
             return authenticated(request, user)
     else:
@@ -364,6 +408,7 @@ def password_reset(request):
     # 등록 여부에 관계없이 같은 단계와 응답. 알 수 없는 주소로는 발송하지 않는다.
     attempt = EntryAttempt.objects.create(
         email=email,
+        role=entry_role(request) or "",
         user=user if user and user.is_active else None,
         auth_hash=user.get_session_auth_hash() if user else "",
         purpose="reset",
@@ -428,6 +473,7 @@ def email_verify(request):
             raise EntryError("계정 정보가 변경됐습니다. 처음부터 다시 시작해 주세요.")
         if attempt.purpose == "reset":
             return JsonResponse({"step": "new_password"})
+        require_entry_role(request, user)
         business = BusinessAccount.objects.filter(user=user).first()
         if business:
             with transaction.atomic():
@@ -451,6 +497,7 @@ def reset_confirm(request):
         if attempt.purpose != "reset" or not attempt.email_verified or not attempt.user_id:
             raise EntryError("이메일 인증을 먼저 완료해 주세요.")
         user = get_user_model().objects.select_for_update().get(pk=attempt.user_id)
+        require_entry_role(request, user)
         if not user.is_active or not constant_time_compare(
             attempt.auth_hash, user.get_session_auth_hash()
         ):
@@ -552,6 +599,9 @@ def complete(request):
                 raise EntryError("변경한 휴대폰 번호를 다시 인증해 주세요.")
             if (
                 role not in ("creator", "business")
+                or (entry_role(request) and role != entry_role(request))
+                or (entry_role(request) == "creator" and not attempt.kakao_subject)
+                or (entry_role(request) == "business" and attempt.kakao_subject)
                 or attempt.purpose != "signup"
                 or attempt.user_id
                 or not (attempt.kakao_subject or (attempt.email_verified and attempt.password_hash))
@@ -623,10 +673,10 @@ def kakao_start(request):
     KakaoAttempt.objects.create(
         state_hash=digest(state),
         browser_hash=digest(browser),
-        surface="main",
+        surface=entry_kakao_surface(request),
         expires_at=timezone.now() + timedelta(minutes=10),
     )
-    return HttpResponseRedirect(kakao.authorization_url(state, "main"))
+    return HttpResponseRedirect(kakao.authorization_url(state, entry_kakao_surface(request)))
 
 
 @protected()
@@ -634,14 +684,14 @@ def kakao_start(request):
 @sensitive_variables()
 def kakao_callback(request):
     def failed():
-        return HttpResponseRedirect(settings.PUBLIC_SITE_URL + "/?notice=AUTH_RETRY")
+        return HttpResponseRedirect(entry_base(request) + "/?notice=AUTH_RETRY")
 
     with transaction.atomic():
         attempt = (
             KakaoAttempt.objects.select_for_update()
             .filter(
                 state_hash=digest(request.GET.get("state", "")),
-                surface="main",
+                surface=entry_kakao_surface(request),
                 consumed=False,
                 expires_at__gt=timezone.now(),
             )
@@ -659,7 +709,7 @@ def kakao_callback(request):
     if request.GET.get("error") or not request.GET.get("code"):
         return failed()
     try:
-        identity = kakao.exchange_code(request.GET["code"], "main")
+        identity = kakao.exchange_code(request.GET["code"], entry_kakao_surface(request))
         with transaction.atomic():
             existing = (
                 KakaoIdentity.objects.select_for_update()
@@ -672,11 +722,13 @@ def kakao_callback(request):
                     existing.unlinked_at and attempt.created_at <= existing.unlinked_at
                 ):
                     return failed()
+                require_entry_role(request, existing.user)
                 existing.linked, existing.unlinked_at = True, None
                 existing.save(update_fields=["linked", "unlinked_at"])
                 authenticated(request, existing.user)
             else:
                 pending = EntryAttempt.objects.create(
+                    role=entry_role(request) or "",
                     kakao_subject=identity["subject_hash"],
                     name=identity["name"],
                     email=identity["email"],
@@ -687,7 +739,7 @@ def kakao_callback(request):
                 remember(request, pending)
     except (kakao.ProviderError, EntryError, IntegrityError):
         return failed()
-    return HttpResponseRedirect(settings.PUBLIC_SITE_URL + "/?auth=continue")
+    return HttpResponseRedirect(entry_base(request) + "/?auth=continue")
 
 
 @protected(main=False)
@@ -702,7 +754,9 @@ def bridge_start(request):
         "expires": (timezone.now() + timedelta(minutes=2)).timestamp(),
     }
     return HttpResponseRedirect(
-        settings.PUBLIC_SITE_URL + "/api/entry/bridge/?" + urlencode({"role": role, "state": state})
+        (console_base(role) if influencer_main_enabled() else settings.PUBLIC_SITE_URL)
+        + "/api/entry/bridge/?"
+        + urlencode({"role": role, "state": state})
     )
 
 
@@ -712,8 +766,10 @@ def bridge_issue(request):
     role, state = request.GET.get("role"), request.GET.get("state", "")
     if role not in ("creator", "business") or not re.fullmatch(r"[A-Za-z0-9_-]{64}", state):
         raise EntryError("다시 로그인해 주세요.")
+    if entry_role(request) and role != entry_role(request):
+        raise EntryError("로그인할 서비스를 확인해 주세요.", 403)
     if not has_surface_role(request.user, role) or not has_entry_identity(request.user):
-        return HttpResponseRedirect(settings.PUBLIC_SITE_URL + "/")
+        return HttpResponseRedirect(entry_base(request) + "/")
     token = secrets.token_urlsafe(48)
     ConsoleTicket.objects.create(
         token_hash=digest(token),

@@ -122,7 +122,9 @@ def csrf_failure(request, reason=""):
     side = surface(request)
     if side is None or is_admin_path(request.path):
         return default_failure(request, reason)
-    if request.headers.get("X-CSRFToken"):
+    if request.headers.get("X-CSRFToken") or (
+        request.path.startswith("/api/entry/") and request.path != "/api/entry/kakao/start/"
+    ):
         response = JsonResponse({"error": "CSRF_EXPIRED"}, status=403)
         response["Cache-Control"] = "private, no-store"
         return response

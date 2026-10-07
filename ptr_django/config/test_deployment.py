@@ -55,6 +55,13 @@ class ProductionSettingsTests(SimpleTestCase):
         result = self.settings_process()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_influencer_main_is_allowed_but_advertiser_collision_is_rejected(self):
+        self.assertEqual(
+            self.settings_process(INFLUENCER_SITE_URL="https://app.example.com").returncode, 0
+        )
+        for url in ("https://app.example.com", "https://influencer.app.example.com"):
+            self.assertNotEqual(self.settings_process(ADVERTISER_SITE_URL=url).returncode, 0)
+
     def test_insecure_production_settings_are_rejected(self):
         for override in [
             {"PUBLIC_SITE_URL": "http://app.example.com"},
