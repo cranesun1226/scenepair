@@ -1860,7 +1860,7 @@ def room_progress_view(side):
         offer = get_offer(request, offer_id, side, lock=True)
         data = body(request)
         progress_action = str(data.get("action", ""))
-        rooms.apply_action(offer, request.user, side, progress_action, data)
+        result = rooms.apply_action(offer, request.user, side, progress_action, data)
         if progress_action in {
             "share_brief",
             "acknowledge_brief",
@@ -1884,13 +1884,15 @@ def room_progress_view(side):
                 else "settlement_confirmed",
                 {"amount": amount, "offer_id": offer.pk},
             )
-        return JsonResponse(
-            {
-                "room": rooms.room_state(
-                    offer, request.user, side, paged_context=data.get("history") == "paged"
+        paged = data.get("history") == "paged"
+        state = rooms.room_state(offer, request.user, side, paged_context=paged)
+        if paged and progress_action == "resolve_comment":
+            if not any(item["id"] == result.submission_id for item in state["submissions"]):
+                submission = offer.submissions.prefetch_related("comments").get(
+                    pk=result.submission_id
                 )
-            }
-        )
+                state["submissions"].append(rooms.submission_data(submission))
+        return JsonResponse({"room": state})
 
     return view
 

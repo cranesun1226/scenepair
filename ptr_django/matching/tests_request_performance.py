@@ -8,7 +8,7 @@ from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 
 from . import rooms
-from .models import Brief, InquiryThread, Message, RoomReadCursor, Submission
+from .models import Brief, InquiryThread, Message, ReviewComment, RoomReadCursor, Submission
 from .tests_rooms import RoomTests
 from .tests_workspace import WorkspaceTests
 from .workspace_api import queries, total_unread
@@ -114,6 +114,38 @@ class RoomContextTests(TestCase):
             ).status_code,
             200,
         )
+
+    def test_resolving_old_comment_returns_updated_submission_in_paged_response(self):
+        submissions = Submission.objects.bulk_create(
+            [
+                Submission(offer=self.offer, kind="DRAFT", version=i, status="CHANGES_REQUESTED")
+                for i in range(1, 26)
+            ]
+        )
+        comment = ReviewComment.objects.create(submission=submissions[0], text="과거 수정 요청")
+        initial = self.room(self.creator, business=False, history="paged").json()["room"]
+        self.assertNotIn(submissions[0].pk, {item["id"] for item in initial["submissions"]})
+        for resolved in (True, False):
+            response = self.creator.post(
+                f"/api/matching/offers/{self.offer.pk}/room/progress/",
+                {
+                    "action": "resolve_comment",
+                    "comment_id": comment.pk,
+                    "resolved": resolved,
+                    "history": "paged",
+                },
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 200, response.content)
+            row = next(
+                item
+                for item in response.json()["room"]["submissions"]
+                if item["id"] == submissions[0].pk
+            )
+            self.assertEqual(row["comments"][0]["resolved"], resolved)
+            self.assertLessEqual(
+                len(response.json()["room"]["submissions"]), rooms.ROOM_CONTEXT_PAGE_SIZE + 1
+            )
 
     def test_current_message_card_includes_old_target(self):
         briefs = Brief.objects.bulk_create(
