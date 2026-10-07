@@ -389,3 +389,97 @@ def test_search_summary_is_replaced_only_by_verified_official_excerpt():
     assert result["brand_excerpt"] == "브랜드A 운영 법인A"
     assert result["brand_excerpt"] in result["proof_text"]
     llm.verify_company.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "video_brand,official_brand",
+    [
+        ("VT코스메틱", "VT Cosmetics"),
+        ("vt코스메틱", "VT Cosmetics"),
+        ("VT코스메틱", "브이티코스메틱"),
+        ("브이티 코스메틱", "VT COSMETICS"),
+        ("브랜드-A", "브랜드 A"),
+    ],
+)
+def test_official_brand_spelling_matches_without_changing_video_brand(video_brand, official_brand):
+    from automation.automatic_contract import brand_identity_matches
+
+    assert brand_identity_matches(
+        video_brand,
+        {"official_brand": official_brand, "brand_excerpt": official_brand + " 운영 회사"},
+    )
+
+
+@pytest.mark.parametrize(
+    "video_brand,official_brand,excerpt",
+    [
+        ("VT코스메틱", "BT Cosmetics", "BT Cosmetics 운영 회사"),
+        ("VT코스메틱", "VT COSMETICS", "VT COSMETICS_kr"),
+        ("VT코스메틱", "브이티코스메틱스", "브이티코스메틱스 운영 회사"),
+        ("VT코스메틱", "브이티코스메틱", "공식 이름 없음"),
+        ("VT코스메틱", "브이티코스메틱", "브이티코스메틱스 운영 회사"),
+        ("애플", "Apple", "Apple 운영 회사"),
+        ("VT", "VT Cosmetics", "VT Cosmetics 운영 회사"),
+    ],
+)
+def test_unproven_or_different_brand_spelling_is_rejected(video_brand, official_brand, excerpt):
+    from automation.automatic_contract import brand_identity_matches
+
+    assert not brand_identity_matches(
+        video_brand, {"official_brand": official_brand, "brand_excerpt": excerpt}
+    )
+
+
+def test_collector_verifies_official_spelling_before_logo():
+    image = io.BytesIO()
+    Image.new("RGB", (30, 20), "blue").save(image, "PNG")
+    llm, http = Mock(), Mock()
+    proposal = {
+        "legal_name": "법인A",
+        "website": "https://brand.example",
+        "source_url": "https://brand.example",
+        "official_brand": "브이티코스메틱",
+        "brand_excerpt": "브이티코스메틱 운영 법인A",
+        "legal_excerpt": "법인A",
+    }
+    llm.discover.return_value = proposal
+    llm.logo.return_value = True
+    http.html.return_value = (
+        "https://brand.example",
+        '<p>브이티코스메틱 운영 법인A</p><img alt="logo" src="/logo.png">',
+    )
+    http.fetch.return_value = (
+        "https://brand.example/logo.png",
+        httpx.Response(200, content=image.getvalue()),
+    )
+    result, blob = AutomaticCompanyResearch(llm, http=http, browser=False).investigate("VT코스메틱")
+    assert result["brand"] == "VT코스메틱"
+    assert result["official_brand"] == "브이티코스메틱"
+    llm.logo.assert_called_once_with("브이티코스메틱", blob)
+    llm.verify_company.assert_not_called()
+
+
+def test_collector_rejects_different_official_brand_before_logo():
+    llm, http = Mock(), Mock()
+    proposal = {
+        "legal_name": "법인A",
+        "website": "https://brand.example",
+        "source_url": "https://brand.example",
+        "official_brand": "BT Cosmetics",
+        "brand_excerpt": "BT Cosmetics 운영 법인A",
+        "legal_excerpt": "법인A",
+    }
+    llm.discover.return_value = proposal
+    llm.verify_company.return_value = proposal
+    http.html.return_value = ("https://brand.example", "<p>BT Cosmetics 운영 법인A</p>")
+    with pytest.raises(LLMError, match="company_identity_mismatch"):
+        AutomaticCompanyResearch(llm, http=http, browser=False).investigate("VT코스메틱")
+    llm.logo.assert_not_called()
+    http.fetch.assert_not_called()
+
+
+def test_source_spellings_are_actual_complete_names_and_not_social_handles():
+    from automation.automatic_contract import source_brand_spellings
+
+    text = "VTcosmetics 운영 법인. VT COSMETICS_kr 계정. BT Cosmetics는 다른 회사. 상점명 브이티코스메틱 대표"
+    assert set(source_brand_spellings("VT코스메틱", text)) == {"VTcosmetics", "브이티코스메틱"}

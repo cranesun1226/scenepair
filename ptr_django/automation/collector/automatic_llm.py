@@ -5,7 +5,12 @@ import json
 
 import httpx
 
-from automation.automatic_contract import MODEL, canonical, validate_relations
+from automation.automatic_contract import (
+    MODEL,
+    canonical,
+    source_brand_spellings,
+    validate_relations,
+)
 
 
 class LLMError(Exception):
@@ -29,6 +34,7 @@ PROOF = object_schema({key: TEXT for key in ("url", "excerpt")})
 COMPANY = object_schema(
     {
         "legal_name": TEXT,
+        "official_brand": TEXT,
         "website": TEXT,
         "brand_excerpt": TEXT,
         "legal_excerpt": TEXT,
@@ -153,7 +159,7 @@ class ResearchLLM:
 
     def discover(self, brand):
         value, sources = self.ask(
-            "브랜드의 공식 홈페이지와 운영 법인을 조사한다. 리셀러·마켓·동명 브랜드는 제외한다. "
+            "브랜드의 공식 홈페이지와 운영 법인을 조사한다. official_brand는 공식 원문에 실제 등장하는 전체 브랜드 표기를 그대로 반환한다. 상점명·브랜드명 표기를 우선하고 소셜 계정 아이디나 제품명에서 브랜드 일부를 잘라내지 않는다. 리셀러·마켓·동명 브랜드는 제외한다. "
             "공식 페이지에서 브랜드–운영 기업 관계와 법인명을 확인한다. 한국어 브랜드는 해당 표기가 실제로 나오는 한국어 공식 페이지를 우선한다. 법인명은 원문 그대로 반환하고 주식회사 같은 말을 추가하지 않는다. 발췌에는 해설이나 인용 부호를 추가하지 않는다. source_url은 검색 도구가 실제 반환한 출처 또는 열람 URL을 경로까지 그대로 복사한다. 홈페이지 주소로 바꾸거나 URL을 재구성하지 않는다.",
             {"brand": brand},
             COMPANY,
@@ -167,11 +173,18 @@ class ResearchLLM:
         value, _ = self.ask(
             "검색 요약을 사용하지 않고 제공한 공식 페이지 원문만 검증한다. 브랜드–운영 기업 관계와 정확한 운영 법인명을 찾는다. "
             "brand_excerpt와 legal_excerpt는 같은 페이지의 연속된 원문을 줄바꿈·기호까지 그대로 복사한다. "
-            "brand_excerpt에는 입력 brand 표기가 그대로 있어야 한다. legal_name은 legal_excerpt에 실제 있는 표기를 사용하고 법인 형태를 확장하지 않는다. "
-            "source_url은 제공한 페이지 중 하나다. 근거가 부족하면 빈 값을 반환한다.",
+            "official_brand는 brand_excerpt 안에 독립된 전체 이름으로 실제 등장하는 상점명·브랜드명 표기다. VT COSMETICS_kr 같은 소셜 계정명 일부를 잘라내지 않는다. VT코스메틱 입력에는 원문에 독립된 브이티코스메틱 상점명이 있으면 그 표기를 우선한다. 입력 brand와 공백·구분 기호, 대문자 약칭의 글자 이름, Cosmetics/코스메틱 차이만 허용한다. 임의 번역·유사 이름·브랜드 변경은 제외한다. legal_name은 legal_excerpt에 실제 있는 표기를 사용하고 법인 형태를 확장하지 않는다. "
+            "source_url은 제공한 페이지 중 하나다. 각 페이지의 brand_spellings는 실제 본문에 독립적으로 등장하고 입력과 제한된 표기 규칙으로 일치한 후보다. official_brand를 고를 때 그 원문 표기를 사용하고, brand_excerpt는 해당 표기가 실제 포함된 연속된 원문을 복사한다. 후보 목록 자체는 운영 법인 근거가 아니며 본문의 브랜드–법인 관계를 확인해야 한다. 근거가 부족하면 빈 값을 반환한다.",
             {
                 "brand": brand,
-                "documents": [{"url": d["url"], "text": d["text"][:24000]} for d in documents[:2]],
+                "documents": [
+                    {
+                        "url": d["url"],
+                        "text": d["text"][:24000],
+                        "brand_spellings": source_brand_spellings(brand, d["text"][:24000]),
+                    }
+                    for d in documents[:2]
+                ],
             },
             COMPANY,
         )

@@ -203,6 +203,36 @@ class AutomaticTests(TestCase):
         self.assertFalse(AutomaticEvidence.objects.exists())
         self.assertEqual(AutomaticObservation.objects.get().reason, "operator_ignored")
 
+    def spelling_payload(self, video_id="ABCDEFGHIJK", official="VT Cosmetics"):
+        payload = self.payload(video_id=video_id, permission=False)
+        record = payload["result"]["record"]
+        record["description"] = "VT코스메틱의 유료광고를 포함합니다."
+        item = payload["result"]["relations"][0]
+        item["relation"].update(brand="VT코스메틱", excerpt=record["description"])
+        proof = official + " 운영 법인A"
+        item["company"].update(official_brand=official, brand_excerpt=proof, proof_text=proof)
+        return payload
+
+    def test_official_spelling_accumulates_videos_on_same_company(self):
+        ingest(self.job, self.spelling_payload())
+        ingest(self.job, self.spelling_payload(video_id="LMNOPQRSTUV", official="브이티코스메틱"))
+        self.assertEqual(CompanyDirectoryEntry.objects.filter(name="법인A").count(), 1)
+        self.assertEqual(AutomaticBrand.objects.count(), 1)
+        self.assertEqual(AutomaticEvidence.objects.count(), 2)
+        self.assertEqual(AutomaticBrand.objects.get().brand, "VT코스메틱")
+
+    def test_wrong_official_spelling_rejected_atomically(self):
+        with self.assertRaises(ValidationError):
+            ingest(self.job, self.spelling_payload(official="BT Cosmetics"))
+        self.assertFalse(AutomaticEvidence.objects.exists())
+        self.assertFalse(CompanyDirectoryEntry.objects.filter(name="법인A").exists())
+
+    def test_unquoted_official_spelling_rejected(self):
+        payload = self.spelling_payload()
+        payload["result"]["relations"][0]["company"]["official_brand"] = "브이티코스메틱"
+        with self.assertRaises(ValidationError):
+            ingest(self.job, payload)
+
     def test_schedule_once_per_day_and_resume_partial(self):
         self.job.active_key = None
         self.job.status = "PARTIAL"

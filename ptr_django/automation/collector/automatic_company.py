@@ -1,6 +1,6 @@
 """공식 원문 대조와 실제 로고 확보. LLM URL 응답을 완료로 취급하지 않는다."""
 
-from automation.automatic_contract import canonical, official_host_matches
+from automation.automatic_contract import brand_identity_matches, canonical, official_host_matches
 from automation.collector.automatic_llm import LLMError
 from automation.collector.company_research import parse_page, raster_logo
 from automation.collector.research_http import FetchError, PublicHTTP
@@ -35,7 +35,7 @@ class AutomaticCompanyResearch:
             urls.extend(home_urls)
             documents.append({"url": home, "text": home_text, "checked_at": stamp()})
         # 직접 가져온 공식 원문에서 다시 추출한다. 검색 응답의 해설은 발췌로 저장하지 않는다.
-        if any(
+        if not brand_identity_matches(brand, proposal) or any(
             canonical(proposal[key]) not in canonical(text)
             for key in ("brand_excerpt", "legal_excerpt")
         ):
@@ -49,6 +49,8 @@ class AutomaticCompanyResearch:
                 )
             ):
                 raise LLMError("company_proof_mismatch")
+            if "official_brand" in checked:
+                proposal["official_brand"] = checked["official_brand"]
             proposal.update(
                 {
                     key: checked[key]
@@ -62,7 +64,7 @@ class AutomaticCompanyResearch:
             for key in ("brand_excerpt", "legal_excerpt")
         ):
             raise LLMError("company_proof_mismatch")
-        if canonical(brand) not in canonical(proposal["brand_excerpt"]) or canonical(
+        if not brand_identity_matches(brand, proposal) or canonical(
             proposal["legal_name"]
         ) not in canonical(proposal["legal_excerpt"]):
             raise LLMError("company_identity_mismatch")
@@ -79,7 +81,7 @@ class AutomaticCompanyResearch:
 
         def accepted(items):
             for blob, url, method in items:
-                if self.llm.logo(brand, blob):
+                if self.llm.logo(proposal.get("official_brand") or brand, blob):
                     return {
                         **proposal,
                         "brand": brand,

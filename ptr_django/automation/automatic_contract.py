@@ -14,6 +14,91 @@ def canonical(value):
     return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
+def brand_spelling(value, *, read_acronym=False):
+    """띄어쓰기·구분 기호와 제한된 대문자 약칭/코스메틱 표기만 비교한다."""
+    value = unicodedata.normalize("NFKC", value).strip()
+    value = re.sub(r"[\s._·-]+", "", value)
+    value = re.sub(r"(?:cosmetics?|코스메틱)$", "코스메틱", value, flags=re.I)
+    # 단어 전체를 번역하지 않는다. 대문자 2~6자 약칭만 고정된 글자 이름으로 읽는다.
+    acronym = re.fullmatch(r"([A-Z]{2,6})(코스메틱)?", value)
+    if read_acronym and acronym:
+        letters = dict(
+            zip(
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                (
+                    "에이",
+                    "비",
+                    "씨",
+                    "디",
+                    "이",
+                    "에프",
+                    "지",
+                    "에이치",
+                    "아이",
+                    "제이",
+                    "케이",
+                    "엘",
+                    "엠",
+                    "엔",
+                    "오",
+                    "피",
+                    "큐",
+                    "알",
+                    "에스",
+                    "티",
+                    "유",
+                    "브이",
+                    "더블유",
+                    "엑스",
+                    "와이",
+                    "제트",
+                ),
+            )
+        )
+        value = "".join(letters[c] for c in acronym[1]) + (acronym[2] or "")
+    return value.casefold()
+
+
+def brand_identity_matches(brand, result):
+    """공식 원문 표기와 영상 표기를 연결한다. 임의 별칭·유사도는 인정하지 않는다."""
+    excerpt = result.get("brand_excerpt", "")
+    if not isinstance(excerpt, str) or not isinstance(brand, str):
+        return False
+    # 이전 조사 결과는 기존의 원문 표기 일치 규칙을 유지한다.
+    if "official_brand" not in result:
+        return canonical(brand) in canonical(excerpt)
+    official = result["official_brand"]
+    return (
+        isinstance(official, str)
+        and 0 < len(official.strip()) <= 120
+        and bool(brand.strip())
+        and bool(
+            re.search(r"(?<!\w)" + re.escape(canonical(official)) + r"(?!\w)", canonical(excerpt))
+        )
+        and (
+            brand_spelling(brand) == brand_spelling(official)
+            or brand_spelling(brand, read_acronym=True)
+            == brand_spelling(official, read_acronym=True)
+        )
+    )
+
+
+def source_brand_spellings(brand, text):
+    """실제 본문에서 검증 규칙에 맞는 독립 표기만 원문 그대로 추린다."""
+    spellings = []
+    for words in range(1, 4):
+        pattern = r"(?<!\w)[A-Za-z가-힣]+(?:[ .·-]+[A-Za-z가-힣]+){" + str(words - 1) + r"}(?!\w)"
+        for match in re.finditer(pattern, text):
+            value = match[0]
+            if value not in spellings and brand_identity_matches(
+                brand, {"official_brand": value, "brand_excerpt": value}
+            ):
+                spellings.append(value)
+                if len(spellings) == 10:
+                    return spellings
+    return spellings
+
+
 def fingerprint(value):
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, ensure_ascii=False).encode()

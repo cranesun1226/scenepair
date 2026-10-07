@@ -27,6 +27,7 @@ from matching.models import (
 from .automatic_contract import (
     MODEL,
     VERSION,
+    brand_identity_matches,
     canonical,
     fingerprint,
     identity,
@@ -108,7 +109,7 @@ def validate_company(brand, result):
     proof = canonical(result["proof_text"])
     if (
         any(canonical(result[k]) not in proof for k in ("brand_excerpt", "legal_excerpt"))
-        or canonical(brand) not in canonical(result["brand_excerpt"])
+        or not brand_identity_matches(brand, result)
         or canonical(result["legal_name"]) not in canonical(result["legal_excerpt"])
     ):
         raise ValidationError("기업 원문과 제안이 일치하지 않습니다.")
