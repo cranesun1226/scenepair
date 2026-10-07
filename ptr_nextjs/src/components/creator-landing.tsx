@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Fragment, type ReactNode } from "react";
+import { Fragment } from "react";
 import { Brand } from "./brand";
 import { HomeAuth } from "./home-auth";
 import { KakaoSymbol } from "./kakao-symbol";
@@ -19,7 +19,6 @@ type LandingContent = {
   badge: string;
   title: [string, string];
   lead: [string, string];
-  hint: string;
   navStart: string;
   story: Story;
   split: {
@@ -32,17 +31,15 @@ type LandingContent = {
   };
   steps: [string, string][];
   stepsNext: string;
-  faq: [string, ReactNode][];
-  final: { title: string; cta: string; fine: string };
+  final: { title: string; cta: string };
 };
 
-// 예시 화면의 기업·채널·금액은 가상의 값이며 화면에 "예시 화면"으로 표시한다.
+// 예시 화면은 업종명과 가상 금액으로만 구성해 실제 기업·로고·채널처럼 보이지 않게 한다.
 const CONTENT: Record<Role, LandingContent> = {
   creator: {
-    badge: "인플루언서는 무료",
+    badge: "Port U Run",
     title: ["PPL 영업,", "포투런에 맡기세요"],
     lead: ["PPL 하는 브랜드 찾기부터 제안·협의까지.", "단가는 내가 정해요."],
-    hint: "처음이면 바로 가입돼요 · 이용료 없음",
     navStart: "무료로 시작",
     story: {
       summary:
@@ -92,39 +89,15 @@ const CONTENT: Record<Role, LandingContent> = {
       ["단가 등록", "PPL 형식별로 정해요"],
     ],
     stepsNext: "이제 브랜드에 제안하고, 받은 제안에 답하면 돼요",
-    faq: [
-      ["정말 무료예요?", "네. 인플루언서는 가입부터 제안·협의까지 이용료가 없어요."],
-      [
-        "수익이 보장되나요?",
-        "협업 성사와 수익은 보장되지 않아요. 보수와 지급 조건은 광고주와 직접 정하고, 포투런은 광고비를 보관하거나 정산하지 않아요.",
-      ],
-      [
-        "가입 안 한 브랜드에도 제안할 수 있나요?",
-        "네. 포투런이 제안을 접수해 브랜드 연결을 추진해요. 브랜드의 회신이나 협업 여부까지 보장하지는 않아요.",
-      ],
-      [
-        "내 채널 분석이 다 공개되나요?",
-        "아니요. 비공개 분석은 내가 고른 광고주·항목·기간에만 제공돼요.",
-      ],
-      [
-        "이메일로 가입한 계정이 있어요",
-        <>
-          인플루언서 서비스는 카카오 로그인으로 이용해요. 기존 계정은{" "}
-          <a href="mailto:leehaksun@porturun.com">계정 이용 문의</a>로 알려 주세요.
-        </>,
-      ],
-    ],
     final: {
       title: "다음 영상엔\nPPL을 넣어 보세요",
       cta: "무료로 시작하기",
-      fine: "협업 성사와 수익은 보장되지 않아요 · 보수와 지급은 광고주와 직접 정해요",
     },
   },
   business: {
-    badge: "광고주 PPL 섭외",
+    badge: "Port U Run",
     title: ["PPL 할 유튜버,", "단가 보고 고르세요"],
     lead: ["인플루언서가 직접 정한 PPL 단가를 비교하고,", "제안부터 협의까지 한곳에서."],
-    hint: "처음이면 이메일 인증 후 바로 가입돼요",
     navStart: "시작하기",
     story: {
       summary:
@@ -174,32 +147,9 @@ const CONTENT: Record<Role, LandingContent> = {
       ["탐색·제안", "단가 보고 채널 선택"],
     ],
     stepsNext: "확인이 끝나면 인플루언서를 탐색하고 제안할 수 있어요",
-    faq: [
-      [
-        "비용이 드나요?",
-        <>
-          가입은 무료예요. 채널 분석 열람과 새 제안에는 채널 이용권(크레딧)이 필요하고, 기존 대화와
-          받은 제안의 응답은 무료예요. 금액과 환불 기준은 <a href="/pricing">상품·환불 안내</a>에서
-          확인하세요.
-        </>,
-      ],
-      [
-        "광고 성과가 보장되나요?",
-        "협업 성사와 광고 성과는 보장되지 않아요. 제작·보수·저작권 계약은 인플루언서와 직접 정해요.",
-      ],
-      [
-        "광고주 확인은 왜 필요한가요?",
-        "광고주 정보와 로고를 확인한 뒤 인플루언서 탐색을 시작해요. 크레딧 구매에는 사업자·대표자 확인이 필요해요.",
-      ],
-      [
-        "채널 분석은 어디까지 보이나요?",
-        "인플루언서가 제공에 동의하고 플랫폼이 허용한 범위만 보여요. 일부 지표는 제공되지 않을 수 있어요.",
-      ],
-    ],
     final: {
       title: "다음 PPL 채널,\n포투런에서 찾으세요",
       cta: "이메일로 시작하기",
-      fine: "협업 성사와 광고 성과는 보장되지 않아요 · 제작·보수 계약은 당사자가 정해요",
     },
   },
 };
@@ -267,7 +217,6 @@ function ServiceLanding({ role, notice }: { role: Role; notice?: string }) {
                   alternateServiceUrl={alternateUrl}
                   variant="landing"
                 />
-                <p className="landing-auth-hint">{content.hint}</p>
               </div>
             </div>
             <LandingStory story={content.story} />
@@ -379,37 +328,6 @@ function ServiceLanding({ role, notice }: { role: Role; notice?: string }) {
           </div>
         </section>
 
-        <section className="landing-section" aria-labelledby="landing-faq-title">
-          <div className="landing-wrap landing-faq">
-            <div>
-              <p className="landing-kicker" data-reveal="">
-                자주 묻는 질문
-              </p>
-              <h2
-                id="landing-faq-title"
-                className="landing-heading"
-                data-reveal=""
-                style={revealOrder(1)}
-              >
-                궁금한 점,
-                <br />
-                미리 확인하세요
-              </h2>
-            </div>
-            <div className="landing-faq-list" data-reveal="" style={revealOrder(2)}>
-              {content.faq.map(([question, answer]) => (
-                <details key={question}>
-                  <summary>
-                    {question}
-                    <span className="landing-faq-mark" aria-hidden="true" />
-                  </summary>
-                  <p>{answer}</p>
-                </details>
-              ))}
-            </div>
-          </div>
-        </section>
-
         <div className="landing-wrap">
           <section
             className="landing-final"
@@ -424,7 +342,6 @@ function ServiceLanding({ role, notice }: { role: Role; notice?: string }) {
               {content.final.cta}
               <LandingIcon name="arrow" />
             </a>
-            <p>{content.final.fine}</p>
           </section>
         </div>
       </main>

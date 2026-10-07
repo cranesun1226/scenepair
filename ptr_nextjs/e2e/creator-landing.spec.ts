@@ -52,7 +52,7 @@ for (const stage of ["entry", "signup", "error"] as const) {
     await page.evaluate(() => {
       const elements = [
         ...document.querySelectorAll<HTMLElement>(
-          ".landing-header a, .landing p, .landing h1, .landing h2, .landing h3, .landing a, .landing li, .landing label, .landing button, .landing summary",
+          ".landing-header a, .landing p, .landing h1, .landing h2, .landing h3, .landing a, .landing li, .landing label, .landing button",
         ),
       ];
       const sizes = elements.map((element) =>
@@ -235,7 +235,6 @@ test("mobile start bar stays hidden while signup is pending", async ({ page }) =
   await page.locator(".landing-demo").scrollIntoViewIfNeeded();
   await page.waitForTimeout(500);
   await expect(page.locator("[data-landing-sticky]")).toHaveAttribute("data-visible", "false");
-  await expect(page.locator(".landing-auth-hint")).toBeHidden();
 });
 
 for (const role of ["creator", "business"] as const) {

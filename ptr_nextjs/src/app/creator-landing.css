@@ -177,14 +177,6 @@
 .landing-auth .home-auth:not([data-step="entry"]) .enrollment-link {
   color: var(--ink);
 }
-.landing-auth-hint {
-  margin: var(--space-3) 0 0;
-  color: var(--on-ink-muted);
-  font-size: var(--text-md);
-}
-.landing-auth:has(.home-auth:not([data-step="entry"])) .landing-auth-hint {
-  display: none;
-}
 
 /* 첫 화면 예시: 5초 안에 한 번 재생한다. */
 .landing-story {
@@ -913,80 +905,27 @@
   color: var(--muted);
   font-size: var(--text-md);
 }
+/* 다음 구간의 라임 블록이 유일한 강조가 되도록 단계 안내는 회색 면에 둔다. */
 .landing-steps-next {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  margin: var(--space-5) 0 0;
-  padding: var(--space-5) var(--space-6);
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6);
   border-radius: var(--radius-3xl);
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--neutral-soft);
   font-size: var(--text-title);
   font-weight: 700;
 }
 .landing-steps-next .landing-icon {
   flex: none;
-}
-
-/* 자주 묻는 질문 */
-.landing-faq {
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-  gap: var(--space-12);
-}
-.landing-faq-list details {
-  border-bottom: 1px solid var(--line);
-}
-.landing-faq-list summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  min-height: var(--control-height);
-  padding: var(--space-5) var(--space-1);
-  border-radius: var(--radius-md);
-  font-size: var(--text-title);
-  font-weight: 700;
-  list-style: none;
-  cursor: pointer;
-}
-.landing-faq-list summary::-webkit-details-marker {
-  display: none;
-}
-.landing-faq-mark {
-  position: relative;
-  flex: none;
-  width: 28px;
-  height: 28px;
+  width: 40px;
+  height: 40px;
+  padding: var(--space-2);
   border-radius: 50%;
-  background: var(--neutral-soft);
-  transition: transform var(--motion-quick) var(--ease-out);
-}
-.landing-faq-mark::before,
-.landing-faq-mark::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 12px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--ink);
-  transform: translate(-50%, -50%);
-}
-.landing-faq-mark::after {
-  transform: translate(-50%, -50%) rotate(90deg);
-}
-.landing-faq-list details[open] .landing-faq-mark {
-  transform: rotate(45deg);
-}
-.landing-faq-list details p {
-  margin: 0 var(--space-1) var(--space-5);
-  color: var(--body);
-  font-size: var(--text-lg);
-  line-height: 1.7;
+  background: var(--brand);
+  color: var(--on-brand);
 }
 
 /* 마지막 안내 */
@@ -1002,11 +941,6 @@
 .landing-final .landing-cta {
   width: min(100%, 360px);
   margin: var(--space-8) auto 0;
-}
-.landing-final p {
-  margin: var(--space-4) 0 0;
-  color: var(--brand-ink);
-  font-size: var(--text-md);
 }
 
 /* 모바일 고정 시작 버튼: 시작 패널·마지막 안내·푸터가 보이지 않을 때만 나타난다. */
@@ -1046,8 +980,7 @@
 @media (max-width: 959px) {
   .landing-hero,
   .landing-split,
-  .landing-demo,
-  .landing-faq {
+  .landing-demo {
     grid-template-columns: minmax(0, 1fr);
   }
   .landing-hero {
@@ -1056,9 +989,6 @@
   }
   .landing-demo {
     gap: var(--space-10);
-  }
-  .landing-faq {
-    gap: var(--space-8);
   }
   .landing-story {
     width: 100%;
@@ -1153,10 +1083,6 @@
   .landing-step-number {
     flex: none;
     margin: 0;
-  }
-  .landing-steps-next {
-    flex-direction: column;
-    align-items: flex-start;
   }
   .landing-final {
     padding: var(--space-12) var(--space-5);
