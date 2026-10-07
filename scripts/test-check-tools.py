@@ -174,13 +174,11 @@ class E2EShardTests(unittest.TestCase):
 
         def run(command, **kwargs):
             calls.append(command)
-            if "e2e.prepare-2" in command:
-                raise subprocess.CalledProcessError(42, command)
             return subprocess.CompletedProcess(command, 0)
 
         output = io.StringIO()
         with (
-            patch.dict(os.environ, {"E2E_SHARDS": "2"}),
+            patch.dict(os.environ, {"E2E_SHARDS": "2", "PORTURUN_TEST_LOCK_HELD": "1"}),
             patch("sys.argv", ["e2e-runner.py"]),
             patch("subprocess.run", side_effect=run),
             patch("subprocess.Popen") as start,
@@ -194,8 +192,18 @@ class E2EShardTests(unittest.TestCase):
             ),
             contextlib.redirect_stdout(output),
         ):
+            first = unittest.mock.Mock(args=["e2e.prepare-1"])
+            first.wait.return_value = 0
+            second = unittest.mock.Mock(args=["e2e.prepare-2"])
+            second.wait.return_value = 42
+            volume = unittest.mock.Mock()
+            volume.wait.return_value = 0
+            build = unittest.mock.Mock()
+            build.wait.return_value = 0
+            start.side_effect = [volume, build, first, second]
             self.assertEqual(main(), 42)
-        start.assert_not_called()
+        self.assertEqual(start.call_count, 4)
+        self.assertTrue(all("e2e.prepare-" in " ".join(call.args[0]) for call in start.call_args_list[-2:]))
         self.assertEqual(sum("down" in call for call in calls), 2)
         match = re.search(
             r"E2E evidence: (/tmp/porturun-e2e-metrics-[^\n]+)", output.getvalue()

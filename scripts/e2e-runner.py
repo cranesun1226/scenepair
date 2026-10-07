@@ -31,6 +31,19 @@ def available_ports(count):
 
 
 def main():
+    if os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1":
+        os.execv(
+            sys.executable,
+            [sys.executable, str(ROOT / "scripts/test-lock.py"), "--",
+             sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]],
+        )
+    interrupted = None
+    def terminate(signum, _frame):
+        nonlocal interrupted
+        interrupted = signum
+        raise KeyboardInterrupt
+    previous_int = signal.getsignal(signal.SIGINT)
+    previous = signal.signal(signal.SIGTERM, terminate)
     try:
         shards = int(os.environ.get("E2E_SHARDS", "1"))
         if not 1 <= shards <= 4:
@@ -53,9 +66,16 @@ def main():
     )
     print(f"E2E evidence: {evidence}", flush=True)
     jobs = []
+    preparations = []
     logs = []
     children = []
     status = 0
+    def run_setup(command, **kwargs):
+        process = subprocess.Popen(command, start_new_session=True, **kwargs)
+        preparations.append(process)
+        code = process.wait()
+        if code:
+            raise subprocess.CalledProcessError(code, command)
     try:
         # Build once, then run the same source snapshot in independent projects.
         compose = [
@@ -70,7 +90,7 @@ def main():
             "-p",
             f"porturun-e2e-build-{fingerprint}",
         ]
-        subprocess.run(
+        run_setup(
             [
                 "docker",
                 "volume",
@@ -81,9 +101,8 @@ def main():
             ],
             cwd=ROOT,
             env=env,
-            check=True,
         )
-        subprocess.run(
+        run_setup(
             [
                 sys.executable,
                 str(ROOT / "scripts/time-step"),
@@ -95,7 +114,6 @@ def main():
             ],
             cwd=ROOT,
             env=env,
-            check=True,
         )
         ports = available_ports(shards * len(PORTS)) if shards > 1 else []
         for index in range(1, shards + 1):
@@ -122,7 +140,7 @@ def main():
         if shards > 1:
             for index, (child_env, arguments, output) in enumerate(children, 1):
                 print(f"Preparing E2E shard {index}/{shards}", flush=True)
-                subprocess.run(
+                preparation = subprocess.Popen(
                     [
                         sys.executable,
                         str(ROOT / "scripts/time-step"),
@@ -135,8 +153,12 @@ def main():
                     env={**child_env, "PORTURUN_E2E_PREPARE_ONLY": "1"},
                     stdout=output,
                     stderr=subprocess.STDOUT if output else None,
-                    check=True,
+                    start_new_session=True,
                 )
+                preparations.append(preparation)
+                code = preparation.wait()
+                if code:
+                    raise subprocess.CalledProcessError(code, preparation.args)
         for index, (child_env, arguments, output) in enumerate(children, 1):
             if shards > 1:
                 child_env["PORTURUN_E2E_READY"] = "1"
@@ -165,16 +187,14 @@ def main():
     except subprocess.CalledProcessError as error:
         status = error.returncode
     except KeyboardInterrupt:
-        for job in jobs:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        for job in [*preparations, *jobs]:
             if job.poll() is None:
                 os.killpg(job.pid, signal.SIGTERM)
-        for job in jobs:
-            try:
-                job.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                os.killpg(job.pid, signal.SIGKILL)
-                job.wait()
-        status = 130
+        for job in [*preparations, *jobs]:
+            job.wait()
+        status = 128 + (interrupted or signal.SIGINT)
     finally:
         # Also clean runtimes prepared before another shard failed or was cancelled.
         for child_env, _, _ in children:
@@ -202,6 +222,8 @@ def main():
         for log in logs:
             log.close()
         print(f"E2E evidence: {evidence}", flush=True)
+        signal.signal(signal.SIGTERM, previous)
+        signal.signal(signal.SIGINT, previous_int)
     return status if status >= 0 else 128 - status
 
 

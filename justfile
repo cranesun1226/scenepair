@@ -129,6 +129,9 @@ check-manage: check-automation
 check-operations:
     scripts/check operations
 
+check-docs:
+    python3 scripts/check-docs.py
+
 check-legal:
     python3 scripts/sync-legal-content --check
 

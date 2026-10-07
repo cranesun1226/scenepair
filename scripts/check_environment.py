@@ -3,6 +3,7 @@
 import os
 
 DOCKER_ENV = (
+    "PORTURUN_TEST_LOCK_HELD",
     "PATH",
     "HOME",
     "TMPDIR",

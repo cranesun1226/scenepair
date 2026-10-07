@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,15 @@ MODES = (
 
 
 def main():
+    if os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1":
+        os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/test-lock.py"), "--", sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+    interrupted = None
+    def terminate(signum, _frame):
+        nonlocal interrupted
+        interrupted = signum
+        raise KeyboardInterrupt
+    previous_int = signal.getsignal(signal.SIGINT)
+    previous = signal.signal(signal.SIGTERM, terminate)
     started = time.perf_counter()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=MODES)
@@ -74,12 +84,23 @@ def main():
     print(f"Check metrics: {env['PORTURUN_TIMING_FILE']}", flush=True)
 
     def run(label, command):
-        subprocess.run(
+        process = subprocess.Popen(
             [sys.executable, str(ROOT / "scripts/time-step"), label, *command],
             cwd=ROOT,
             env=env,
-            check=True,
+            start_new_session=True,
         )
+        try:
+            code = process.wait()
+        except KeyboardInterrupt:
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            if process.poll() is None:
+                os.killpg(process.pid, interrupted or signal.SIGINT)
+            process.wait()
+            raise
+        if code:
+            raise subprocess.CalledProcessError(code, command)
 
     def container(label, service, command):
         run(label, [*compose, "run", "--rm", "--no-deps", "-T", service, *command])
@@ -101,6 +122,7 @@ def main():
     result = 0
     try:
         if args.mode in ("full", "fast"):
+            run("docs.links", [sys.executable, "scripts/check-docs.py"])
             run(
                 "policy.legal",
                 [sys.executable, "scripts/sync-legal-content", "--check"],
@@ -221,12 +243,13 @@ def main():
                 "operations.routing",
                 [sys.executable, "scripts/test-production-routing.py"],
             )
+            run("checks.lock", [sys.executable, "scripts/test-test-lock.py"])
             run("checks.contracts", [sys.executable, "scripts/test-check-tools.py"])
             container("operations.test", "operations-check", [])
     except subprocess.CalledProcessError as error:
         result = error.returncode if error.returncode > 0 else 128 - error.returncode
     except KeyboardInterrupt:
-        result = 130
+        result = 128 + (interrupted or signal.SIGINT)
     finally:
         # Only the disposable project's DB/Redis volumes are removed; the external
         # Next cache and tool images are retained across checks in this worktree.
@@ -248,6 +271,8 @@ def main():
         except OSError:
             print("[timing] Could not write metrics file", file=sys.stderr)
         print(f"[timing] check.{args.mode}: {elapsed:.3f}s (exit={result})", flush=True)
+    signal.signal(signal.SIGTERM, previous)
+    signal.signal(signal.SIGINT, previous_int)
     return result
 
 
