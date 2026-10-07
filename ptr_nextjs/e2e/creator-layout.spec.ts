@@ -11,22 +11,36 @@ type PageGeometry = {
 };
 
 async function geometry(page: Page, selector: string): Promise<PageGeometry> {
-  return page.locator(`.console-content ${selector}:visible`).evaluate((element) => {
-    const frame = element.closest<HTMLElement>(".console-content")!.getBoundingClientRect();
-    const target = element.getBoundingClientRect();
-    return {
-      frameWidth: frame.width,
-      left: target.left - frame.left,
-      right: frame.right - target.right,
-      top: target.top - frame.top,
-      overflow: document.documentElement.scrollWidth - window.innerWidth,
-      contextWidth:
-        element
-          .closest(".console")
-          ?.querySelector<HTMLElement>(".console-context-rail")
-          ?.getBoundingClientRect().width ?? 0,
-    };
-  });
+  let result: PageGeometry | null = null;
+  await expect
+    .poll(async () => {
+      // Select and measure in one browser task: streaming may detach a locator
+      // between its resolution and a separate element evaluation.
+      result = await page.evaluate((targetSelector) => {
+        const element = Array.from(
+          document.querySelectorAll<HTMLElement>(`.console-content ${targetSelector}`),
+        ).find((target) => target.getBoundingClientRect().width > 0);
+        const container = element?.closest<HTMLElement>(".console-content");
+        if (!element || !container) return null;
+        const frame = container.getBoundingClientRect();
+        const target = element.getBoundingClientRect();
+        return {
+          frameWidth: frame.width,
+          left: target.left - frame.left,
+          right: frame.right - target.right,
+          top: target.top - frame.top,
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          contextWidth:
+            container
+              .closest(".console")
+              ?.querySelector<HTMLElement>(".console-context-rail")
+              ?.getBoundingClientRect().width ?? 0,
+        };
+      }, selector);
+      return result;
+    })
+    .not.toBeNull();
+  return result!;
 }
 
 test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임을 사용한다", async ({ page }) => {
