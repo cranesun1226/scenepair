@@ -70,9 +70,9 @@ Admin의 **공식 자료 광고주 후보**에서 JSON과 원본 출처 로고 �
 
 광고주 관계의 별도 목적 승인 검사 없이 기업·공식 자료·로고 검증과 출처 이력을 유지한다.
 
-**확장 테이블 호환은 공개 정책 호환이 아니다.** 배포 스크립트는 이제 purpose 코드·official 코드·official 확장 스키마를 모두 지원하는 슬롯만 protected 경로/일반 rollback/worker 복원/verify/contract 대상으로 허용한다. `official_source_check --compatible`은 코드 계약이고 `--schema-compatible`은 마이그레이션 이력과 실제 두 테이블/컬럼 검사다. 이 표식은 권리자·제공자 승인이나 후보 공개 승인이 아니다.
+배포 스크립트는 공식 자료 검증과 자동 광고 근거의 활성·만료 처리를 지원하는 슬롯만 protected 경로·일반 rollback·worker 복원·verify·contract 대상으로 허용한다. `official_source_check --compatible`은 `official-review-v5` 코드 계약이고, `--schema-compatible`은 `official-review-schema-v3` 마이그레이션 이력과 실제 공식·자동화 테이블/컬럼 검사다.
 
-목적 관문만 있는 현재9db에서 최초 전환은 기본 deploy로 build 전에 거부된다. 부모가 제한 전환을 승인한 경우에만 기존 `--bootstrap-restricted` 경로로 양쪽 worker 중지·기존 HTTP drain을 거친다. 첫 성공 뒤에도 목적 관문만 있는 이전 슬롯으로 일반 rollback할 수 없으며, 새 보호 main을 두 슬롯에 준비해 `official-baseline`을 통과해야 한다. 실패 복귀도 backend/worker/존재하는 수집기 이미지 SHA가 맞아야 재개한다. 부족한 슬롯은 명시적 제한 복구로만 사용한다. 세부 절차와 인증 callback 예외는 [운영 보호 기준](../deploy/README.md#공식-출처-검수-보호-기준-추가)을 따른다.
+v4 이하 슬롯에서 최초 전환은 기본 deploy로 build 전에 거부된다. 제한 전환을 승인한 경우 기존 `--bootstrap-restricted` 경로로 양쪽 worker 중지·기존 HTTP drain을 거친다. 첫 성공 뒤에도 부족한 이전 슬롯으로 일반 rollback할 수 없으며, 검토된 병합 main을 두 슬롯에 준비해 `official-baseline`을 통과해야 한다. 실패 복귀도 backend·worker·존재하는 수집기 이미지 SHA가 맞아야 재개한다. 부족한 슬롯은 명시적 제한 복구로만 사용한다. 세부 절차와 인증 callback 예외는 [운영 보호 기준](../deploy/README.md#공식-출처-검수-보호-기준-추가)을 따른다.
 
 실제 병합 main 배포·양 슬롯 baseline·후보별 검수·로고 적용/공개는 부모의 출시 조율 사항이다. 격리 스모크/합성 승인/원본 이미지 연구가 운영 허가를 대신하지 않는다.
 
