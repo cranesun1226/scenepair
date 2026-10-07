@@ -11,6 +11,7 @@ from automation.automatic_contract import validate_relations
 from automation.collector.automatic_company import AutomaticCompanyResearch
 from automation.collector.automatic_llm import LLMError, ResearchLLM
 from automation.collector.automatic_worker import CACHE_VERSION, AutomaticCache, run_automatic
+from automation.collector.research_http import FetchError
 from automation.collector.research_store import Store, stamp, utcnow
 
 
@@ -672,6 +673,7 @@ def test_repeated_failed_brand_is_investigated_only_once_per_day(tmp_path, monke
         assert (
             run_automatic(remote, job, store, Mock(), budget, lambda *args: None)[0] == "COMPLETE"
         )
+    llm.relations.assert_called_once()
     research.investigate.assert_called_once_with(
         "브랜드A",
         context={"title": record()["title"], "advertising_excerpt": relation()["excerpt"]},
@@ -1002,3 +1004,124 @@ def test_browser_interruption_cleans_owned_group(monkeypatch):
     kill.assert_called_once()
     process.wait.assert_called_once_with(timeout=5)
     http.client.close()
+
+
+def test_unknown_with_direct_paid_evidence_is_consistent():
+    from automation.collector.automatic_llm import grounded_relation
+
+    assert grounded_relation(record(), {**relation(), "kind": "UNKNOWN"})["kind"] == "PAID"
+    video = {**record(), "description": "브랜드A 제품을 무상 제공받았습니다."}
+    assert (
+        grounded_relation(
+            video, {**relation(), "kind": "UNKNOWN", "excerpt": video["description"]}
+        )["kind"]
+        == "UNKNOWN"
+    )
+
+
+def test_verified_source_is_rechecked_without_discovery():
+    llm, http = Mock(), Mock()
+    research = AutomaticCompanyResearch(llm, http=http)
+    proposal = {"website": "https://brand.example", "source_url": "https://brand.example/about"}
+    research._investigate = Mock(return_value=({**proposal, "checked_at": stamp()}, b"image"))
+    research.investigate("가온", context={"title": "후기"}, verified_source=proposal)
+    research._investigate.assert_called_once_with("가온", proposal)
+    llm.discover.assert_not_called()
+
+
+def test_changed_verified_source_falls_back_with_failure_evidence():
+    llm, http = Mock(), Mock()
+    research = AutomaticCompanyResearch(llm, http=http)
+    proposal = {"website": "https://brand.example", "source_url": "https://brand.example/old"}
+    fresh = {"website": "https://brand.example", "source_url": "https://brand.example/new"}
+    llm.discover.return_value = fresh
+    research._investigate = Mock(
+        side_effect=[LLMError("company_proof_mismatch"), (fresh, b"image")]
+    )
+    assert research.investigate("가온", verified_source=proposal) == (fresh, b"image")
+    assert (
+        llm.discover.call_args.kwargs["feedback"]["failures"][0]["source_url"]
+        == proposal["source_url"]
+    )
+
+
+def test_transient_verified_source_failure_does_not_replace_identity():
+    llm, http = Mock(), Mock()
+    research = AutomaticCompanyResearch(llm, http=http)
+    research._investigate = Mock(side_effect=FetchError("network_error"))
+    with pytest.raises(FetchError, match="network_error"):
+        research.investigate("가온", verified_source={"website": "https://brand.example"})
+    llm.discover.assert_not_called()
+
+
+def test_expired_company_reuses_source_but_changed_context_does_not(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    llm, research, remote, budget = Mock(), Mock(), Mock(), Mock()
+    llm.relations.return_value = [relation()]
+    company = {
+        "website": "https://brand.example",
+        "source_url": "https://brand.example/about",
+        "proof_text": "임시 원문",
+        "logo": {"url": "https://brand.example/logo.png"},
+    }
+    research.investigate.return_value = (company, b"image")
+    budget.stats = {}
+    monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
+    monkeypatch.setattr(
+        "automation.collector.automatic_worker.AutomaticCompanyResearch",
+        lambda *args, **kwargs: research,
+    )
+    with Store(tmp_path) as store:
+
+        def transmit(*args):
+            # Fresh proof cache expiry simulates passage of thirty days, not source expiry.
+            store.connection.execute("DELETE FROM automatic_cache WHERE key LIKE 'company:%'")
+            store.connection.commit()
+            return {"completed": 1}
+
+        remote.post.side_effect = transmit
+        run = store.new_run(utcnow() - timedelta(days=1), utcnow(), tmp_path / "exports")
+        store.save_job(
+            run["id"],
+            {
+                "key": "refresh:reuse",
+                "done": False,
+                "records": [
+                    record(),
+                    {**record(), "video_id": "LMNOPQRSTUV"},
+                    {**record(), "video_id": "ZYXWVUTSRQP", "title": "동명 다른 브랜드"},
+                ],
+                "next_token": None,
+                "index": 0,
+            },
+        )
+        job = {
+            "id": "job",
+            "lease_token": "lease",
+            "options": {"days": 1, "min_views": 1},
+            "checkpoint": {"run_id": run["id"]},
+        }
+        assert (
+            run_automatic(remote, job, store, Mock(), budget, lambda *args: None)[0] == "COMPLETE"
+        )
+    calls = research.investigate.call_args_list
+    assert len(calls) == 3
+    assert "verified_source" not in calls[0].kwargs
+    assert calls[1].kwargs["verified_source"] == {
+        "website": company["website"],
+        "source_url": company["source_url"],
+    }
+    assert "verified_source" not in calls[2].kwargs
+    assert llm.relations.call_count == 2
+
+
+def test_resumed_record_cannot_extend_relation_retention():
+    from automation.collector.automatic_worker import relation_retention_days
+
+    assert (
+        0.99
+        < relation_retention_days({"fetched_at": (utcnow() - timedelta(days=29)).isoformat()})
+        <= 1
+    )
+    assert relation_retention_days({"fetched_at": (utcnow() - timedelta(days=31)).isoformat()}) == 0
+    assert relation_retention_days({}) == 0

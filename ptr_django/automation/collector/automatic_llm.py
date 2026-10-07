@@ -55,6 +55,20 @@ RELATION_GUIDANCE = (
 )
 
 
+def grounded_relation(record, item):
+    """명시적 유료 원문은 동일 검증기로 판정하고 불명확한 관계는 유지한다."""
+    if item.get("kind") == "UNKNOWN":
+        paid = {**item, "kind": "PAID"}
+        try:
+            validate_relations(record, [paid])
+        except (ValueError, KeyError, TypeError):
+            pass
+        else:
+            return paid
+    validate_relations(record, [item])
+    return item
+
+
 class ResearchLLM:
     def __init__(self, key, reserve, client=None):
         self.key, self.reserve = key, reserve
@@ -157,7 +171,7 @@ class ResearchLLM:
             checked, seen = [], set()
             for item in items:
                 try:
-                    validate_relations(record, [item])
+                    item = grounded_relation(record, item)
                 except (ValueError, KeyError, TypeError):
                     continue
                 key = canonical(item["brand"])
@@ -208,7 +222,7 @@ class ResearchLLM:
                         key: item[key] for key in ("brand", "product", "kind", "source_field")
                     }
                     relation["excerpt"] = fields[item["source_field"]][index]
-                    validate_relations(record, [relation])
+                    relation = grounded_relation(record, relation)
                     key = canonical(relation["brand"])
                     if key not in seen:
                         checked.append(relation)

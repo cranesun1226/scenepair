@@ -11,12 +11,32 @@ class AutomaticCompanyResearch:
     def __init__(self, llm, http=None, browser=True):
         self.llm, self.http, self.browser = llm, http or PublicHTTP(), browser
 
-    def investigate(self, brand, context=None):
+    def investigate(self, brand, context=None, verified_source=None):
         import time
 
         self.http.deadline = time.monotonic() + 240
         feedback = None
         failures = []
+        if verified_source:
+            try:
+                # 저장한 출처도 현재 공식 원문과 이미지에 다시 대조한다.
+                return self._investigate(brand, dict(verified_source))
+            except (LLMError, FetchError) as exc:
+                if str(exc) in {
+                    "network_error",
+                    "dns_timeout",
+                    "company_time_limit",
+                    "llm_request_failed",
+                }:
+                    raise
+                failures.append(
+                    {
+                        "reason": str(exc),
+                        "website": verified_source.get("website", ""),
+                        "source_url": verified_source.get("source_url", ""),
+                    }
+                )
+                feedback = {"failures": failures, "reason": str(exc)}
         for attempt in range(3):
             proposal = {}
             try:

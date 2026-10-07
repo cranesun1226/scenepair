@@ -13,7 +13,18 @@ from automation.collector.research import APIError, details, execute
 from automation.collector.research_http import FetchError
 from automation.collector.research_store import stamp, utcnow
 
-CACHE_VERSION = 4
+CACHE_VERSION = 5
+RELATION_VERSION = 1
+COMPANY_VERSION = 1
+
+
+def relation_retention_days(record):
+    """재개된 페이지도 실제 API 수집 시각부터 30일만 원문을 보관한다."""
+    try:
+        fetched = datetime.fromisoformat(record["fetched_at"])
+        return max(0, min(30, (fetched + timedelta(days=30) - utcnow()).total_seconds() / 86400))
+    except (KeyError, TypeError, ValueError):
+        return 0
 
 
 class AutomaticBudgetExceeded(Exception):
@@ -211,13 +222,17 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                     record.get("description"),
                                     MODEL,
                                     VERSION,
-                                    CACHE_VERSION,
+                                    RELATION_VERSION,
                                 ]
                             )
                             relations = cache.get(relation_key)
                             if relations is None:
                                 relations = llm.relations(record)
-                                cache.set(relation_key, relations)
+                            # 현재 API 원문이 동일할 때만 수명을 갱신한다. 원문 없는 과거 판정은 30일 뒤 정리된다.
+                            if relations is not None:
+                                cache.set(
+                                    relation_key, relations, days=relation_retention_days(record)
+                                )
                             if not relations:
                                 result["reason"] = "advertiser_unidentified"
                             elif not any(r["kind"] == "PAID" for r in relations):
@@ -236,14 +251,32 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                                 canonical(relation["brand"]),
                                                 context,
                                                 MODEL,
-                                                CACHE_VERSION,
+                                                COMPANY_VERSION,
                                             ]
                                         )
                                         cached = cache.get(company_key)
                                         if cached is None:
+                                            source_key = "verified-source:" + company_key
+                                            source = cache.get(source_key)
+                                            kwargs = {"context": context}
+                                            if source:
+                                                kwargs["verified_source"] = source
                                             company, blob = researcher.investigate(
-                                                relation["brand"],
-                                                context=context,
+                                                relation["brand"], **kwargs
+                                            )
+                                            cache.set(
+                                                source_key,
+                                                {
+                                                    key: company[key]
+                                                    for key in (
+                                                        "website",
+                                                        "source_url",
+                                                        "legal_name",
+                                                        "official_brand",
+                                                    )
+                                                    if key in company
+                                                },
+                                                days=365,
                                             )
                                             cached = {
                                                 "company": company,
