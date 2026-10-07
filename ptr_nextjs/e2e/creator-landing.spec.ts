@@ -18,7 +18,7 @@ for (const stage of ["entry", "signup", "error"] as const) {
     await page.goto(home!);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("조건은 내가 정해요");
     if (stage === "entry")
-      await expect(page.getByRole("button", { name: "카카오로 계속하기" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "카카오 로그인" })).toBeEnabled();
     if (stage === "signup")
       await expect(page.getByRole("heading", { name: "가입을 마무리해 주세요" })).toBeVisible();
     if (stage === "error")
@@ -79,7 +79,7 @@ test("home navigation and keyboard focus reach real authentication", async ({
   await page.keyboard.press(
     browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab",
   );
-  await expect(page.getByRole("button", { name: "카카오로 계속하기" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "카카오 로그인" })).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
@@ -110,10 +110,10 @@ test("failed authentication can retry without enabling login before loading fini
   await page.goto(home!);
   await page.getByRole("button", { name: "다시 불러오기" }).click();
   await expect(page.getByText("로그인 상태를 확인하고 있습니다…")).toBeVisible();
-  await expect(page.getByRole("button", { name: "카카오로 계속하기" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "카카오 로그인" })).toBeDisabled();
   await expect.poll(() => Boolean(finishLoading)).toBe(true);
   finishLoading!();
-  await expect(page.getByRole("button", { name: "카카오로 계속하기" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "카카오 로그인" })).toBeEnabled();
   await expect(page.locator(".home-auth").getByRole("alert")).toHaveCount(0);
 });
 
@@ -125,7 +125,7 @@ test("initial keyboard order starts at skip link and preserves top navigation", 
     route.fulfill({ json: { csrf_token: "synthetic-csrf", kakao_configured: true } }),
   );
   await page.goto(home!);
-  await expect(page.getByRole("button", { name: "카카오로 계속하기" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "카카오 로그인" })).toBeEnabled();
   expect(await page.evaluate(() => document.activeElement?.id)).not.toBe("home-auth-title");
   const key = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
   for (const name of [
@@ -133,11 +133,11 @@ test("initial keyboard order starts at skip link and preserves top navigation", 
     "포투런 홈",
     "협업 시작 방법",
     "로그인 · 시작하기",
-    "카카오로 계속하기",
+    "카카오 로그인",
   ]) {
     await page.keyboard.press(key);
     await expect(
-      page.getByRole(name === "카카오로 계속하기" ? "button" : "link", { name, exact: true }),
+      page.getByRole(name === "카카오 로그인" ? "button" : "link", { name, exact: true }),
     ).toBeFocused();
   }
   await page.setViewportSize({ width: 390, height: 844 });
@@ -147,7 +147,7 @@ test("initial keyboard order starts at skip link and preserves top navigation", 
   await expect(page.locator(".creator-landing-art")).toBeHidden();
   expect(
     await page
-      .getByRole("button", { name: "카카오로 계속하기" })
+      .getByRole("button", { name: "카카오 로그인" })
       .evaluate((button) => button.getBoundingClientRect().width),
   ).toBeLessThanOrEqual(400);
   await expect(page.locator(".home-auth").getByRole("link", { name: "이용약관" })).toHaveCount(0);

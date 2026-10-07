@@ -38,6 +38,9 @@
   --kakao: #fee500;
   --kakao-deep: #f4dc00;
   --on-kakao: #191919;
+  /* 카카오 로그인 디자인 가이드: 심볼 #000000, 레이블 #000000 85% */
+  --kakao-symbol: #000000;
+  --kakao-label: rgb(0 0 0 / 0.85);
   --youtube: #d40000;
   --youtube-deep: #bd0000;
   --on-youtube: #fff;

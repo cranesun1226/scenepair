@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { entryNotice } from "@/lib/entry-notice";
 import { signupAcceptances } from "@/lib/legal";
+import { KakaoSymbol } from "./kakao-symbol";
 import { LegalSignup } from "./legal-signup";
 import { enrollmentValidation } from "@/lib/enrollment-validation";
 
@@ -313,7 +314,8 @@ export function HomeAuth({
           >
             <input type="hidden" name="csrfmiddlewaretoken" value={csrf} />
             <button className="button kakao-button" type="submit" disabled={disabled || !kakao}>
-              카카오로 계속하기
+              <KakaoSymbol />
+              카카오 로그인
             </button>
             {!loading && !kakao ? (
               <p className="field-hint">카카오 로그인을 준비 중입니다.</p>

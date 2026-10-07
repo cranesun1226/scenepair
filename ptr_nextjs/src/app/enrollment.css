@@ -625,6 +625,12 @@
 }
 .home-auth .kakao-button {
   width: 100%;
+  border-radius: var(--radius-xl);
+  color: var(--kakao-label);
+}
+.home-auth .kakao-symbol {
+  flex: none;
+  color: var(--kakao-symbol);
 }
 .home-auth-divider {
   text-align: center;

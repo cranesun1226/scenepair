@@ -93,7 +93,7 @@ for (const role of ["creator", "business"] as const) {
         name: role === "creator" ? "인플루언서로 시작하기" : "광고주로 시작하기",
       }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "카카오로 계속하기", exact: true })).toHaveCount(
+    await expect(page.getByRole("button", { name: "카카오 로그인", exact: true })).toHaveCount(
       role === "creator" ? 1 : 0,
     );
     await expect(page.getByLabel("이메일 주소", { exact: true })).toHaveCount(
