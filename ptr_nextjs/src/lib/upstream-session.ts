@@ -1,17 +1,18 @@
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
-/** Node fetch는 Host를 덮어쓸 수 없으므로 역할·쿠키 판별에 필요한 원래 Host를 HTTP 요청으로 전달한다. */
+/** 역할 Host·쿠키와 공개 주소의 TLS 종료 정보를 내부 HTTP 조회에도 보존한다. */
 export function fetchUpstreamSession(
   url: URL,
   host: string,
   cookie: string,
   timeoutMs = 2500,
+  publicProtocol: "http" | "https" = url.protocol === "https:" ? "https" : "http",
 ): Promise<{ session: unknown; setCookies: string[] } | null> {
   return new Promise((resolve) => {
     const request = url.protocol === "https:" ? httpsRequest : httpRequest;
     const req = request(url, {
-      headers: { host, cookie, accept: "application/json" },
+      headers: { host, cookie, accept: "application/json", "x-forwarded-proto": publicProtocol },
     });
     // 헤더뿐 아니라 응답 본문 수신까지 제한한다.
     const timeout = setTimeout(

@@ -87,6 +87,11 @@ class Browser:
         session_path = "/api/auth/me/" if role == "creator" else "/api/business/auth/me/"
         session, _ = self.request(host, session_path)
         assert session["user"] and session["unified_auth"]
+        # API authentication alone misses SSR redirects on the internal HTTP hop.
+        html, _ = self.request(host, "/")
+        assert isinstance(html, bytes)
+        assert "광고주로 시작하기".encode() not in html
+        assert "인플루언서로 시작하기".encode() not in html
         hub, _ = self.request(host, "/api/entry/me/")
         assert not hub["destinations"]
         other = "advertiser.localhost" if role == "creator" else "localhost"

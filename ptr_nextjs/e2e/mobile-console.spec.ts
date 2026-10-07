@@ -389,8 +389,19 @@ for (const role of ["business", "creator"] as const) {
     const filter = page.getByRole("button", { name: /^필터/ });
     await filter.scrollIntoViewIfNeeded();
     await settleLayout(page);
-    const top = await page.evaluate(() => scrollY);
+    // WebKit may finish scrolling the touch target immediately before pointerdown.
+    // Capture the user's actual tap position before the handler opens the modal.
+    await filter.evaluate((button) => {
+      button.addEventListener(
+        "pointerdown",
+        () => button.setAttribute("data-qa-tap-scroll", String(scrollY)),
+        { once: true },
+      );
+    });
     await filter.tap();
+    const tapScroll = await filter.getAttribute("data-qa-tap-scroll");
+    expect(tapScroll).not.toBeNull();
+    const top = Number(tapScroll);
     await expect(page.locator(".fee-range input").first()).toBeInViewport();
     await expectPosition(page, top);
     expect(

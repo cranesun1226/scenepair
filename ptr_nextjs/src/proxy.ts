@@ -48,8 +48,9 @@ export async function proxy(request: NextRequest) {
     return response;
   }
   if (!["/", "/connect", "/signup/complete"].includes(request.nextUrl.pathname)) return next();
-  const endpoint = host ? sessionEndpointForSurface(surfaceForHost(host, SURFACE_URLS)) : null;
-  if (!endpoint || !host) return next();
+  const surface = host ? surfaceForHost(host, SURFACE_URLS) : "unknown";
+  const endpoint = sessionEndpointForSurface(surface);
+  if (!endpoint || !host || surface === "unknown") return next();
 
   const apiOrigin = (process.env.API_ORIGIN || "http://127.0.0.1:8100").replace(/\/$/, "");
   const started = performance.now();
@@ -65,6 +66,8 @@ export async function proxy(request: NextRequest) {
       new URL(`${apiOrigin}/api/${endpoint}`),
       host,
       request.headers.get("cookie") || "",
+      2500,
+      new URL(SURFACE_URLS[surface]).protocol === "https:" ? "https" : "http",
     );
     if (!upstream) return timed(next());
     headers.set(SESSION_HEADER, encodeSessionHeader(upstream.session));
