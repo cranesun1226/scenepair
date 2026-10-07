@@ -385,12 +385,20 @@ for (const role of ["business", "creator"] as const) {
     await expect(retry).toHaveCount(0);
     await expect(page.locator(".discovery .empty-state")).toBeVisible();
     if (role === "creator") return;
-    await page.getByRole("button", { name: /^필터/ }).tap();
+    // Touching retry may scroll it into view. The sheet must preserve that position.
+    const filter = page.getByRole("button", { name: /^필터/ });
+    await filter.scrollIntoViewIfNeeded();
+    await settleLayout(page);
+    const top = await page.evaluate(() => scrollY);
+    await filter.tap();
     await expect(page.locator(".fee-range input").first()).toBeInViewport();
-    await expectPosition(page, 0);
+    await expectPosition(page, top);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThanOrEqual(1);
+    await page.getByRole("button", { name: "탐색 조건 닫기", exact: true }).tap();
+    await expect(filter).toBeFocused();
+    await expectPosition(page, top);
   });
 
   test(`${role} 대화 입력은 화면이 짧아지거나 회전해도 전송 버튼과 함께 보인다`, async ({
