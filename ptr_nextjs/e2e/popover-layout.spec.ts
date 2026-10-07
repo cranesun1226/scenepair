@@ -355,7 +355,7 @@ test("채널·역제안·첫 조건 등록의 모든 선택 목록은 긴 채널
     );
     await inspectSelect(page, page.locator("#advertiser-channel"));
     const row = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
-    await row.getByRole("button", { name: "포투런에 제안 접수", exact: true }).click();
+    await row.getByRole("button", { name: "제안하기", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: /역제안/ });
     const type = dialog.getByRole("combobox");
     await inspectSelect(page, type);
