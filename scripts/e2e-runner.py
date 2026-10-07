@@ -57,7 +57,7 @@ def main():
     fingerprint = hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
     evidence = Path(tempfile.mkdtemp(prefix="porturun-e2e-metrics-", dir="/tmp"))
     (evidence / "empty.env").touch(mode=0o600)
-    env = check_environment((*PORTS, "PLAYWRIGHT_BROWSERS_PATH"))
+    env = check_environment((*PORTS, "PLAYWRIGHT_BROWSERS_PATH", "QA_UNIFIED_AUTH"))
     env.update(
         PORTURUN_E2E_SANITIZED="1",
         DEVELOPMENT_IMAGE_PREFIX=f"porturun-e2e-{fingerprint}",
