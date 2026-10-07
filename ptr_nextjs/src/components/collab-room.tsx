@@ -238,13 +238,14 @@ export function CollabRoom({
       if (!activeRef.current || actingRef.current || sendingRef.current) return;
       const version = mutationVersion.current;
       let cursor = roomRef.current?.messages.at(-1)?.id || 0;
+      const contextAfter = cursor;
       let contextChanged = false;
       let summaryChanged = false;
       for (;;) {
         const previous = roomRef.current;
         const params = new URLSearchParams({ history: "paged" });
         if (cursor) params.set("after", String(cursor));
-        if (previous) params.set("include_context", "0");
+        if (previous && cursor === contextAfter) params.set("include_context", "0");
         const data = await matchingApi<{ room: Room }>(
           `${endpoint}?${params}`,
           undefined,
@@ -291,7 +292,7 @@ export function CollabRoom({
       }
       if (contextChanged) {
         const data = await matchingApi<{ room: Room }>(
-          `${endpoint}?history=paged&after=${roomRef.current?.messages.at(-1)?.id || 0}`,
+          `${endpoint}?history=paged&after=${contextAfter}`,
           undefined,
           undefined,
           signal,
