@@ -142,3 +142,14 @@ def test_partial_failure_preserves_good_and_repaired_relations():
     assert llm.classify_relations(record()) == [relation()]
     llm.repair_relations.assert_called_once()
     llm.client.close()
+
+
+def test_partial_support_excerpt_uses_same_original_paid_sentence():
+    from automation.collector.automatic_llm import grounded_relation
+
+    text = "브랜드A의 지원을 받아 제작되었으며 유료 광고를 포함합니다."
+    item = {**relation(), "kind": "SUPPORT", "excerpt": "브랜드A의 지원을 받아 제작되었으며"}
+    result = grounded_relation({**record(), "description": text}, item)
+    assert result["kind"] == "PAID" and result["excerpt"] == text
+    text = "브랜드A의 지원을 받아 제작되었으며 브랜드B의 유료 광고를 포함합니다."
+    assert grounded_relation({**record(), "description": text}, item)["kind"] == "SUPPORT"

@@ -15,13 +15,13 @@ from automation.automatic_contract import (
     relationship_attributes,
 )
 from automation.collector.automatic_company import AutomaticCompanyResearch
-from automation.collector.automatic_llm import LLMError, ResearchLLM
+from automation.collector.automatic_llm import LLMError, ResearchLLM, grounded_relation
 from automation.collector.relationship_sources import supplement
 from automation.collector.research import APIError, details, execute
 from automation.collector.research_http import FetchError
 from automation.collector.research_store import stamp, utcnow
 
-CACHE_VERSION = 8
+CACHE_VERSION = 9
 RELATION_VERSION = 2
 COMPANY_VERSION = 2
 
@@ -296,6 +296,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                 )
                                 result["initial_candidate_count"] = len(candidates)
                                 result["relationship_version"] = RELATION_VERSION
+                            relations = [grounded_relation(record, r) for r in relations]
                             # 현재 API 원문이 동일할 때만 수명을 갱신한다. 원문 없는 과거 판정은 30일 뒤 정리된다.
                             if relations is not None:
                                 cache.set(

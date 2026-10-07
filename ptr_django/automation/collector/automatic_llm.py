@@ -59,15 +59,23 @@ RELATION_GUIDANCE = (
 
 
 def grounded_relation(record, item):
-    """명시적 유료 원문은 동일 검증기로 판정하고 불명확한 관계는 유지한다."""
-    if item.get("kind") == "UNKNOWN":
-        paid = {**item, "kind": "PAID"}
+    """부분 발췌도 같은 실제 원문 문장의 유료 고지를 함께 검증한다."""
+    validate_relations(record, [item]) if item.get("kind") != "PAID" else None
+    source = relation_source(record, item.get("source_field", ""))
+    excerpts = [item.get("excerpt", "")]
+    if source:
+        excerpts.extend(
+            line
+            for line in source.splitlines()
+            if item.get("excerpt") and item["excerpt"] in line and len(line) <= 1000
+        )
+    for excerpt in excerpts:
+        paid = {**item, "kind": "PAID", "excerpt": excerpt}
         try:
             validate_relations(record, [paid])
         except (ValueError, KeyError, TypeError):
-            pass
-        else:
-            return paid
+            continue
+        return paid
     validate_relations(record, [item])
     return item
 
