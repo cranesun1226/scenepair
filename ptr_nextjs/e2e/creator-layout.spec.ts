@@ -7,6 +7,7 @@ type PageGeometry = {
   right: number;
   top: number;
   overflow: number;
+  contextWidth: number;
 };
 
 async function geometry(page: Page, selector: string): Promise<PageGeometry> {
@@ -19,16 +20,18 @@ async function geometry(page: Page, selector: string): Promise<PageGeometry> {
       right: frame.right - target.right,
       top: target.top - frame.top,
       overflow: document.documentElement.scrollWidth - window.innerWidth,
+      contextWidth:
+        document.querySelector<HTMLElement>(".console-context-rail")?.getBoundingClientRect()
+          .width ?? 0,
     };
   }, selector);
 }
 
-test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화면 폭마다 일치한다", async ({ page }) => {
+test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임을 사용한다", async ({ page }) => {
   await creatorLogin(page);
 
   for (const width of [1440, 921, 920, 768, 767, 640, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    const expectedFrameWidth = Math.min(1120, width - (width >= 921 ? 248 : 0));
     const expectedInset = width >= 921 ? 40 : width >= 640 ? 24 : 16;
     const expectedTop = width >= 921 ? 40 : width >= 768 ? 24 : 16;
 
@@ -59,13 +62,28 @@ test("인플루언서 채팅·탐색·채널·대화의 본문 프레임이 화�
     await expect(page.locator(".room-composer")).toBeVisible();
     const room = await geometry(page, ".chat-main-header");
 
-    for (const actual of [overview, market, channel, settings, room]) {
-      const top = actual === room && width <= 920 ? 0 : expectedTop;
-      expect(Math.abs(actual.frameWidth - expectedFrameWidth)).toBeLessThanOrEqual(1);
-      expect(Math.abs(actual.left - expectedInset)).toBeLessThanOrEqual(1);
-      expect(Math.abs(actual.right - expectedInset)).toBeLessThanOrEqual(1);
-      expect(Math.abs(actual.top - top)).toBeLessThanOrEqual(1);
-      expect(actual.overflow).toBeLessThanOrEqual(1);
+    for (const [name, actual, hasContext] of [
+      ["workspace", overview, true],
+      ["market", market, true],
+      ["channel", channel, false],
+      ["settings", settings, false],
+      ["room", room, true],
+    ] as const) {
+      const contextDesktop = hasContext && width >= 921;
+      const frameWidth = contextDesktop
+        ? width - 248 * 2
+        : Math.min(1120, width - (width >= 921 ? 248 : 0));
+      const inset = contextDesktop ? 24 : expectedInset;
+      const top = contextDesktop ? 18 : name === "room" && width <= 920 ? 0 : expectedTop;
+      const label = `${name} at ${width}px`;
+      expect(Math.abs(actual.frameWidth - frameWidth), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(actual.contextWidth - (contextDesktop ? 248 : 0)), label).toBeLessThanOrEqual(
+        1,
+      );
+      expect(Math.abs(actual.left - inset), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(actual.right - inset), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(actual.top - top), label).toBeLessThanOrEqual(1);
+      expect(actual.overflow, label).toBeLessThanOrEqual(1);
     }
 
     const roomLayout = await page.evaluate(() => {
