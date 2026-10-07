@@ -5,7 +5,15 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 from django.db.migrations.recorder import MigrationRecorder
 
-from automation.models import OfficialSourceCandidate, OfficialSourceReview
+from automation.models import (
+    AutomaticBrand,
+    AutomaticDecision,
+    AutomaticEvidence,
+    AutomaticObservation,
+    AutomaticSchedule,
+    OfficialSourceCandidate,
+    OfficialSourceReview,
+)
 
 
 class Command(BaseCommand):
@@ -19,7 +27,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options["compatible"]:
             # Pre-migration code contract; schema is checked separately afterwards.
-            self.stdout.write("official-review-v4")
+            self.stdout.write("official-review-v5")
             return
         recorder = MigrationRecorder(connection)
         if (
@@ -30,9 +38,21 @@ class Command(BaseCommand):
             ).exists()
         ):
             raise CommandError("공식 검수 확장 마이그레이션이 확인되지 않았습니다.")
+        if not recorder.migration_qs.filter(
+            app="advertiser_research", name="0007_automatic_decision_audit"
+        ).exists():
+            raise CommandError("자동 광고 근거·판정 감사 마이그레이션이 확인되지 않았습니다.")
         with connection.cursor() as cursor:
             tables = set(connection.introspection.table_names(cursor))
-            for model in (OfficialSourceCandidate, OfficialSourceReview):
+            for model in (
+                OfficialSourceCandidate,
+                OfficialSourceReview,
+                AutomaticBrand,
+                AutomaticEvidence,
+                AutomaticDecision,
+                AutomaticObservation,
+                AutomaticSchedule,
+            ):
                 table = model._meta.db_table
                 if table not in tables:
                     raise CommandError("공식 검수 테이블이 확인되지 않았습니다.")
@@ -43,4 +63,4 @@ class Command(BaseCommand):
                 if not {field.column for field in model._meta.local_fields}.issubset(columns):
                     raise CommandError("공식 검수 컬럼이 확인되지 않았습니다.")
         call_command("advertiser_logo_check", schema_compatible=True, stdout=io.StringIO())
-        self.stdout.write("official-review-schema-v2")
+        self.stdout.write("official-review-schema-v3")

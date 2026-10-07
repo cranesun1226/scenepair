@@ -402,6 +402,9 @@ contract 대상이 아니다. 승인된 제한 전환 후 같은 병합 main SHA
 
 ## 광고주 로고 필수 보호 기준
 
-현재 보호 경로·일반 rollback·worker 복원·verify·contract는 `official-review-v4` 및 `official-review-schema-v2`를 요구한다. 앞의 v2/v3 설명은 이전 출시 기록이다. `advertiser_logo_check --schema-compatible`은 실제 필드·지연 trigger·검증 키 일치를 읽기 전용으로 검사하며, `--backfill-status`는 기존 보완 대상과 새 완료/공개 결함을 분리한다. 이 검사가 이미지 사용 승인이나 브랜드 인증을 대신하지 않는다.
+현재 보호 경로·일반 rollback·worker 복원·verify·contract는 `official-review-v5` 및 `official-review-schema-v3`를 요구한다. 앞의 v2/v3 설명은 이전 출시 기록이다. `advertiser_logo_check --schema-compatible`은 실제 필드·지연 trigger·검증 키 일치를 읽기 전용으로 검사하며, `--backfill-status`는 기존 보완 대상과 새 완료/공개 결함을 분리한다. 이 검사가 이미지 사용 승인이나 브랜드 인증을 대신하지 않는다.
 
 확장은 0045의 호환 필드부터 적용하며 0046의 로고 필수 관문과 0047의 계약 병합은 역마이그레이션하지 않는다. 이전 슬롯은 이 관문을 지원하지 않으므로 부모가 조율한 제한 최초 전환과 동일 SHA 양 슬롯 baseline이 필요하다. 기존 공개 상태·로고 바이트·환경·동의·회계 기록을 보존한다. 파생 검증 키 불일치나 기존 손상 이미지는 전환을 중단하며 비밀값을 임의 교체하지 않는다. [자세한 경계와 운영 제한](../docs/advertiser-logo-enforcement.md)을 따른다.
+
+
+자동 PPL 확장 이후 보호 코드 계약은 자동 광고 근거의 활성·만료 처리를 포함하고, 스키마 계약은 `advertiser_research.0007_automatic_decision_audit`와 자동화 테이블의 실제 컬럼을 확인한다. v4 슬롯에서 첫 전환할 때도 기존 제한 복구 절차를 사용한다. 자동 수집 플래그가 꺼져 있어도 이미 저장한 자동 근거의 보호가 필요하므로 호환 검사를 생략하지 않는다.
