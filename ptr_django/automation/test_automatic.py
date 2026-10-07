@@ -255,3 +255,43 @@ class AutomaticTests(TestCase):
             ingest(self.job, body)
         self.assertFalse(AutomaticEvidence.objects.exists())
         self.assertFalse(CompanyDirectoryLogo.objects.exists())
+
+    def test_creator_comment_proof_requires_current_owner_and_time(self):
+        body = self.payload()
+        result = body["result"]
+        result["record"]["channel_id"] = "owner-channel"
+        source = {
+            "kind": "creator_comment",
+            "text": "브랜드A의 유료광고를 포함합니다.",
+            "author_channel_id": "viewer-channel",
+            "video_id": "ABCDEFGHIJK",
+            "checked_at": timezone.now().isoformat(),
+        }
+        result["record"]["supplemental_sources"] = [source]
+        result["relations"][0]["relation"]["source_field"] = "creator_comment:0"
+        with self.assertRaises(ValidationError):
+            ingest(self.job, body)
+        source["author_channel_id"] = "owner-channel"
+        source["checked_at"] = (timezone.now() - timedelta(days=31)).isoformat()
+        with self.assertRaises(ValidationError):
+            ingest(self.job, body)
+        source["checked_at"] = timezone.now().isoformat()
+        ingest(self.job, body)
+        self.assertEqual(
+            AutomaticObservation.objects.get().payload["relations"][0]["relationship"],
+            {"relation": "ADVERTISEMENT", "compensation": "MONEY"},
+        )
+
+    def test_support_is_stored_without_company_promotion(self):
+        body = self.payload()
+        item = body["result"]["relations"][0]
+        item["relation"]["kind"] = "SUPPORT"
+        item["relationship"] = {"compensation": "MONEY"}
+        ingest(self.job, body)
+        self.assertEqual(
+            AutomaticObservation.objects.get().payload["relations"][0]["relationship"][
+                "compensation"
+            ],
+            "UNSPECIFIED",
+        )
+        self.assertFalse(AutomaticEvidence.objects.exists())

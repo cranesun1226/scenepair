@@ -6,15 +6,23 @@ import os
 import uuid
 from datetime import datetime, timedelta
 
-from automation.automatic_contract import MODEL, VERSION, canonical, fingerprint, korean_video
+from automation.automatic_contract import (
+    MODEL,
+    VERSION,
+    canonical,
+    fingerprint,
+    korean_video,
+    relationship_attributes,
+)
 from automation.collector.automatic_company import AutomaticCompanyResearch
 from automation.collector.automatic_llm import LLMError, ResearchLLM
+from automation.collector.relationship_sources import supplement
 from automation.collector.research import APIError, details, execute
 from automation.collector.research_http import FetchError
 from automation.collector.research_store import stamp, utcnow
 
-CACHE_VERSION = 7
-RELATION_VERSION = 1
+CACHE_VERSION = 8
+RELATION_VERSION = 2
 COMPANY_VERSION = 2
 
 
@@ -218,6 +226,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                         try:
                             relation_key = "relations:" + fingerprint(
                                 [
+                                    record.get("video_id"),
+                                    record.get("channel_id"),
                                     record.get("title"),
                                     record.get("description"),
                                     MODEL,
@@ -225,20 +235,103 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                     RELATION_VERSION,
                                 ]
                             )
-                            relations = cache.get(relation_key)
+                            supplemental_queried = False
+                            cached_relations = cache.get(relation_key)
+                            relations = None
+                            if isinstance(cached_relations, dict):
+                                relations = cached_relations["relations"]
+                                record["supplemental_sources"] = cached_relations.get(
+                                    "supplemental_sources", []
+                                )
+                                result.update(cached_relations.get("diagnostics", {}))
+                                if record["supplemental_sources"]:
+                                    current, errors = supplement(record, client)
+                                    supplemental_queried = True
+
+                                    def stable(sources):
+                                        return [
+                                            {k: v for k, v in source.items() if k != "checked_at"}
+                                            for source in sources
+                                        ]
+
+                                    if stable(current) != stable(record["supplemental_sources"]):
+                                        relations = None
+                                    record["supplemental_sources"] = current
+                                    result["supplemental_diagnostics"] = {
+                                        "sources": len(current),
+                                        "errors": errors,
+                                    }
                             if relations is None:
                                 relations = llm.relations(record)
+                                result["initial_relations"] = relations
+                                candidates = (
+                                    list(getattr(llm, "last_candidates", []))
+                                    if isinstance(getattr(llm, "last_candidates", []), list)
+                                    else []
+                                )
+                                if (
+                                    not any(r["kind"] == "PAID" for r in relations)
+                                    and not supplemental_queried
+                                ):
+                                    sources, errors = supplement(record, client)
+                                    result["supplemental_diagnostics"] = {
+                                        "sources": len(sources),
+                                        "errors": errors,
+                                    }
+                                    if sources:
+                                        record["supplemental_sources"] = sources
+                                        previous = relations
+                                        relations = llm.relations(record)
+                                        names = {canonical(r["brand"]) for r in relations}
+                                        relations = (
+                                            relations
+                                            + [
+                                                r
+                                                for r in previous
+                                                if canonical(r["brand"]) not in names
+                                            ]
+                                        )[:10]
+                                result["candidate_count"] = len(
+                                    {canonical(r["brand"]) for r in relations}
+                                )
+                                result["initial_candidate_count"] = len(candidates)
+                                result["relationship_version"] = RELATION_VERSION
                             # 현재 API 원문이 동일할 때만 수명을 갱신한다. 원문 없는 과거 판정은 30일 뒤 정리된다.
                             if relations is not None:
                                 cache.set(
-                                    relation_key, relations, days=relation_retention_days(record)
+                                    relation_key,
+                                    {
+                                        "relations": relations,
+                                        "supplemental_sources": record.get(
+                                            "supplemental_sources", []
+                                        ),
+                                        "diagnostics": {
+                                            k: result[k]
+                                            for k in (
+                                                "candidate_count",
+                                                "supplemental_diagnostics",
+                                                "relationship_version",
+                                                "initial_relations",
+                                            )
+                                            if k in result
+                                        },
+                                    },
+                                    days=min(
+                                        relation_retention_days(record),
+                                        1 / 24
+                                        if not any(r["kind"] == "PAID" for r in relations)
+                                        else 30,
+                                    ),
                                 )
                             if not relations:
                                 result["reason"] = "advertiser_unidentified"
                             elif not any(r["kind"] == "PAID" for r in relations):
                                 result["reason"] = "relationship_unconfirmed"
                             for relation in relations:
-                                item = {"relation": relation}
+                                item = {
+                                    "relation": relation,
+                                    "relationship": relationship_attributes(relation["kind"]),
+                                }
                                 result["relations"].append(item)
                                 try:
                                     if relation["kind"] == "PAID":

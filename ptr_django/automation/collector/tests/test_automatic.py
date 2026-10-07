@@ -200,6 +200,7 @@ def test_wrong_downloaded_logo_falls_back_to_rendered_element():
 
 
 def test_no_keywords_search_and_durable_outbox(tmp_path, monkeypatch):
+    monkeypatch.setattr("automation.collector.automatic_worker.supplement", lambda *args: ([], []))
     remote, client, budget = Mock(), Mock(), Mock()
     remote.post.return_value = {}
     budget.stats = {"api_calls": 0, "search_calls": 0, "videos": 0}
@@ -673,7 +674,7 @@ def test_repeated_failed_brand_is_investigated_only_once_per_day(tmp_path, monke
         assert (
             run_automatic(remote, job, store, Mock(), budget, lambda *args: None)[0] == "COMPLETE"
         )
-    llm.relations.assert_called_once()
+    assert llm.relations.call_count == 2
     research.investigate.assert_called_once_with(
         "브랜드A",
         context={"title": record()["title"], "advertising_excerpt": relation()["excerpt"]},
@@ -702,6 +703,7 @@ def test_ungrounded_relation_can_be_repaired_once_by_source_segment():
             ),
         ]
     )
+    llm.candidates = Mock(return_value=[relation()])
     result = llm.relations(record())
     assert result[0]["excerpt"] == record()["description"]
     assert llm.ask.call_count == 2
@@ -829,6 +831,7 @@ def test_lease_heartbeat_runs_during_blocked_external_call_and_propagates_stop()
 
 
 def test_previous_algorithm_outbox_is_recomputed_from_original_record(tmp_path, monkeypatch):
+    monkeypatch.setattr("automation.collector.automatic_worker.supplement", lambda *args: ([], []))
     monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
     llm, remote, budget = Mock(), Mock(), Mock()
     llm.relations.return_value = []
@@ -1112,7 +1115,7 @@ def test_expired_company_reuses_source_but_changed_context_does_not(tmp_path, mo
         "source_url": company["source_url"],
     }
     assert "verified_source" not in calls[2].kwargs
-    assert llm.relations.call_count == 2
+    assert llm.relations.call_count == 3
 
 
 def test_resumed_record_cannot_extend_relation_retention():

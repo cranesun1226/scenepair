@@ -32,6 +32,7 @@ from .automatic_contract import (
     identity,
     korean_video,
     official_host_matches,
+    relationship_attributes,
     valid_video,
     validate_relations,
 )
@@ -162,6 +163,17 @@ def ingest(job, body):
     fetched = parsed_time(record["fetched_at"])
     if fetched <= timezone.now() - timedelta(days=30):
         raise ValidationError("영상 원문이 만료되었습니다.")
+    sources = record.get("supplemental_sources", [])
+    if not isinstance(sources, list) or len(sources) > 4:
+        raise ValidationError("보완 원문 크기를 확인해 주세요.")
+    from .automatic_contract import relation_source
+
+    for index, source in enumerate(sources):
+        if (
+            not isinstance(source, dict)
+            or relation_source(record, str(source.get("kind")) + ":" + str(index)) is None
+        ):
+            raise ValidationError("보완 원문 출처를 확인해 주세요.")
     relations = payload.get("relations", [])
     if not isinstance(relations, list) or not valid_video(record) and relations:
         raise ValidationError("유효하지 않은 영상에 광고주를 연결할 수 없습니다.")
@@ -309,7 +321,13 @@ def ingest(job, body):
     state = "VERIFIED" if completed else "HELD"
     clean_payload = {
         **payload,
-        "relations": [{k: v for k, v in r.items() if k != "logo_base64"} for r in relations],
+        "relations": [
+            {
+                **{k: v for k, v in r.items() if k not in {"logo_base64", "relationship"}},
+                "relationship": relationship_attributes(r["relation"]["kind"]),
+            }
+            for r in relations
+        ],
     }
     AutomaticObservation.objects.update_or_create(
         candidate=candidate,

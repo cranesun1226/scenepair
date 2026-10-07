@@ -8,6 +8,7 @@ import httpx
 from automation.automatic_contract import (
     MODEL,
     canonical,
+    relation_source,
     source_brand_spellings,
     validate_relations,
 )
@@ -157,13 +158,57 @@ class ResearchLLM:
             # 공급자의 오류 본문/요청/키/제목을 예외와 로그에 넣지 않는다. 과금 불명확 요청은 즉시 반복하지 않는다.
             raise LLMError("llm_request_failed") from None
 
+    def candidates(self, record):
+        data = {key: record.get(key, "") for key in ("title", "description")}
+        for index, source in enumerate(record.get("supplemental_sources", [])):
+            field = source["kind"] + ":" + str(index)
+            text = relation_source(record, field)
+            if text is not None:
+                data[field] = text
+        value, _ = self.ask(
+            "광고/협업 가능성이 있는 브랜드·지원기관·제품 후보만 넓게 회수한다. 지급 형태는 이 단계에서 판단하지 않는다. "
+            "구매안내·구독자혜택·행사경품·광고상품 목록·제작지원·장소제공도 후보다. 일반 뉴스 인물·장비목록·후원 요청은 제외한다. "
+            "제품을 법인으로 번역하지 않고 실제 표기를 brand에 쓴다. 각 후보의 연속된 원문 excerpt와 source_field를 정확히 복사한다. "
+            "kind는 UNKNOWN이다. 예시는 표현 유형일 뿐 고정 브랜드나 완전한 문구 목록이 아니다.",
+            data,
+            object_schema({"relations": {"type": "array", "items": RELATION, "maxItems": 10}}),
+        )
+        candidates = []
+        for item in value.get("relations", []):
+            try:
+                item = {**item, "kind": "UNKNOWN"}
+                validate_relations(record, [item])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if canonical(item["brand"]) not in {canonical(x["brand"]) for x in candidates}:
+                candidates.append(item)
+        return candidates[:10]
+
     def relations(self, record):
+        candidates = self.candidates(record)
+        self.last_candidates = candidates
+        if not candidates:
+            return []
+        self.current_candidates = candidates
+        checked = self.classify_relations(record)
+        names = {canonical(x["brand"]) for x in checked}
+        return (checked + [x for x in candidates if canonical(x["brand"]) not in names])[:10]
+
+    def classify_relations(self, record):
         value, _ = self.ask(
             RELATION_GUIDANCE
-            + "영상의 광고주 브랜드별 관계를 추출한다. kind는 PAID, PRODUCT_GIFT, AFFILIATE, UNKNOWN 중 하나다. "
+            + "영상의 광고주 브랜드별 관계를 추출한다. kind는 PAID, PRODUCT_GIFT, AFFILIATE, SUPPORT, VENUE_GIFT, SELF_PROMO, UNKNOWN 중 하나다. 협찬·제작지원은 SUPPORT, 장소·서비스 제공은 VENUE_GIFT, 자체판매는 SELF_PROMO다. 소비자 혜택과 제작자 대가를 구분한다.  "
             "PAID는 해당 브랜드에 대한 유료광고/유료협찬/제작비 지급이 명시된 경우만 쓴다. 유료 표시만으로 PAID를 추정하지 않는다. "
-            "브랜드와 관계가 함께 있는 연속된 원문 excerpt와 title/description source_field를 반환한다. 원문의 줄바꿈·띄어쓰기·기호를 그대로 복사한다. brand도 excerpt 안에 실제 등장하는 표기를 그대로 사용하며 이름을 정규화하거나 번역하지 않는다. 브랜드당 한 관계만 반환한다. 제작비 지원 : 브랜드 같은 명시적 지원 표기도 PAID다. 일반 언급·후원 요청·개인 구매는 제외한다.",
-            {key: record.get(key, "") for key in ("title", "description")},
+            "브랜드와 관계가 함께 있는 연속된 원문 excerpt를 반환한다. source_field는 title/description 또는 보완 원문의 creator_comment:N/linked_page:N이다. linked_page는 브랜드 식별용이며 PAID 근거로 쓰지 않는다. 원문의 줄바꿈·띄어쓰기·기호를 그대로 복사한다. brand도 excerpt 안에 실제 등장하는 표기를 그대로 사용하며 이름을 정규화하거나 번역하지 않는다. 브랜드당 한 관계만 반환한다. 제작비 지원 : 브랜드 같은 명시적 지원 표기도 PAID다. 일반 언급·후원 요청·개인 구매는 제외한다.",
+            {
+                "title": record.get("title", ""),
+                "description": record.get("description", ""),
+                "candidates": getattr(self, "current_candidates", []),
+                "supplemental_sources": {
+                    x["kind"] + ":" + str(i): x["text"]
+                    for i, x in enumerate(record.get("supplemental_sources", []))
+                },
+            },
             object_schema({"relations": {"type": "array", "items": RELATION, "maxItems": 10}}),
         )
         try:
@@ -171,17 +216,26 @@ class ResearchLLM:
             if not isinstance(items, list) or len(items) > 10:
                 raise ValueError
             checked, seen = [], set()
+            failed = False
             for item in items:
                 try:
                     item = grounded_relation(record, item)
                 except (ValueError, KeyError, TypeError):
+                    failed = True
                     continue
                 key = canonical(item["brand"])
                 if key not in seen:
                     checked.append(item)
                     seen.add(key)
-            if items and not checked:
-                return self.repair_relations(record)
+            if failed:
+                try:
+                    repaired = self.repair_relations(record)
+                except LLMError:
+                    repaired = []
+                for item in repaired:
+                    if canonical(item["brand"]) not in seen:
+                        checked.append(item)
+                        seen.add(canonical(item["brand"]))
             return checked
         except (ValueError, KeyError, TypeError):
             raise LLMError("ungrounded_relations") from None
@@ -195,6 +249,11 @@ class ResearchLLM:
             ]
             for key in ("title", "description")
         }
+        for index, source in enumerate(record.get("supplemental_sources", [])):
+            field = source["kind"] + ":" + str(index)
+            text = relation_source(record, field)
+            if text is not None:
+                fields[field] = [text[offset : offset + 900] for offset in range(0, len(text), 700)]
         item_schema = object_schema(
             {
                 **{key: TEXT for key in ("brand", "product", "kind", "source_field")},
@@ -204,7 +263,7 @@ class ResearchLLM:
         value, _ = self.ask(
             RELATION_GUIDANCE
             + "이전 광고 관계 발췌가 원문과 일치하지 않아 보완한다. 제공한 원문 구간의 0부터 시작하는 번호 segment를 선택한다. "
-            "브랜드는 선택 구간에 등장하는 정확한 표기다. kind는 PAID/PRODUCT_GIFT/AFFILIATE/UNKNOWN이며 해당 브랜드의 명시적 관계만 판정한다. "
+            "브랜드는 선택 구간에 등장하는 정확한 표기다. kind는 PAID/PRODUCT_GIFT/AFFILIATE/SUPPORT/VENUE_GIFT/SELF_PROMO/UNKNOWN이며 해당 브랜드의 명시적 관계만 판정한다. "
             "다른 브랜드의 유료 관계를 옮기지 않는다. 일반 언급·개인 구매는 제외한다. 유료 표시만으로 PAID를 만들지 않는다. "
             "발췌 문장을 쓰지 않고 source_field와 segment를 반환한다. 모르면 빈 relations를 반환한다.",
             {"segments": fields},

@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 VERSION = 1
@@ -129,6 +130,51 @@ def identity(legal_name, website):
     return fingerprint([canonical(legal_name), host])
 
 
+def relation_source(record, field):
+    if field in {"title", "description"}:
+        return record.get(field, "")
+    match = re.fullmatch(r"(creator_comment|linked_page):(\d+)", field)
+    if not match:
+        return None
+    sources = record.get("supplemental_sources", [])
+    index = int(match[2])
+    if not isinstance(sources, list) or len(sources) > 4 or index >= len(sources):
+        return None
+    source = sources[index]
+    if not isinstance(source, dict) or source.get("kind") != match[1]:
+        return None
+    try:
+        checked = datetime.fromisoformat(source["checked_at"])
+        now = datetime.now(timezone.utc)
+        if checked.tzinfo is None or not now - timedelta(days=30) < checked <= now + timedelta(
+            minutes=5
+        ):
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    text = source.get("text")
+    if not isinstance(text, str) or len(text) > 2000:
+        return None
+    if match[1] == "creator_comment":
+        if not record.get("channel_id") or source.get("author_channel_id") != record["channel_id"]:
+            return None
+        if source.get("video_id") != record.get("video_id"):
+            return None
+    return text
+
+
+def relationship_attributes(kind):
+    return {
+        "PAID": {"relation": "ADVERTISEMENT", "compensation": "MONEY"},
+        "PRODUCT_GIFT": {"relation": "SUPPORT", "compensation": "PRODUCT"},
+        "VENUE_GIFT": {"relation": "SUPPORT", "compensation": "SERVICE_OR_VENUE"},
+        "SUPPORT": {"relation": "SUPPORT", "compensation": "UNSPECIFIED"},
+        "AFFILIATE": {"relation": "AFFILIATE", "compensation": "COMMISSION"},
+        "SELF_PROMO": {"relation": "SELF_PROMO", "compensation": "UNSPECIFIED"},
+        "UNKNOWN": {"relation": "UNCONFIRMED", "compensation": "UNSPECIFIED"},
+    }[kind]
+
+
 def validate_relations(record, relations):
     if not isinstance(relations, list) or len(relations) > 10:
         raise ValueError("invalid_relations")
@@ -151,15 +197,26 @@ def validate_relations(record, relations):
         if key in seen:
             raise ValueError("duplicate_brand")
         seen.add(key)
-        if item["kind"] not in {"PAID", "PRODUCT_GIFT", "AFFILIATE", "UNKNOWN"}:
+        if item["kind"] not in {
+            "PAID",
+            "PRODUCT_GIFT",
+            "AFFILIATE",
+            "SUPPORT",
+            "VENUE_GIFT",
+            "SELF_PROMO",
+            "UNKNOWN",
+        }:
             raise ValueError("invalid_kind")
         field, excerpt = item["source_field"], item["excerpt"]
-        if field not in {"title", "description"} or not excerpt or len(excerpt) > 1000:
+        source = relation_source(record, field)
+        if source is None or not excerpt or len(excerpt) > 1000:
             raise ValueError("invalid_proof")
-        if excerpt not in record.get(field, "") or brand.casefold() not in excerpt.casefold():
+        if excerpt not in source or brand.casefold() not in excerpt.casefold():
             raise ValueError("ungrounded_relation")
         # API의 유료 표시만으로 제품 제공/언급을 유료 협찬으로 승격하지 않는다.
         if item["kind"] == "PAID":
+            if field.startswith("linked_page:"):
+                raise ValueError("link_is_not_payment_proof")
             from automation.ppl_policy import NEGATIVE, REFERENCE, SELF
 
             target = re.escape(brand)
@@ -170,10 +227,13 @@ def validate_relations(record, relations):
             # 인접한 다른 브랜드의 구매·제품 제공 문장을 광고주로 승격하지 않는다.
             linked = re.compile(
                 reference
-                + r"(?:의|와의|과의)\s*(?:부분\s*)?유료\s*(?:광고|협찬)"
+                + r"(?:의|와의|과의)?\s*(?:부분\s*)?유료\s*(?:광고|협찬|프로모션)"
                 + r"|"
                 + reference
                 + r"(?:으로부터|로부터|에서|에게)\s*(?:제품\s*(?:및|과|와)\s*)?(?:광고비|제작비|(?:금전적|경제적)\s*대가)(?:를|을)?\s*(?:받|지원|제공)"
+                + r"|"
+                + reference
+                + r"의\s*지원을\s*받아\s*제작되(?:었으며|었고|어)\s*유료\s*광고"
                 + r"|paid\s+(?:partnership|sponsorship|advertisement)\s+(?:with|by|from)\s+"
                 + target
                 + r"(?=$|[\s,.;!?])"
@@ -183,7 +243,7 @@ def validate_relations(record, relations):
                 re.I,
             )
             denial = re.compile(
-                r"(?:대가|제작비|광고비).{0,40}(?:받은\s*(?:적\s*없|(?:것|게)(?:은|이)?\s*(?:아니|아닙|아닌))|받지\s*(?:않|못)|지급되지|지원되지|제공되지|없이|(?:받|지원|제공|지급)(?:을|할|받을)\s*(?:예정|계획))"
+                r"유료\s*(?:광고|협찬|프로모션)(?:이|가|은|는)?\s*(?:아니|아닙|아닌|없|포함하지)|(?:대가|제작비|광고비).{0,40}(?:받은\s*(?:적\s*없|(?:것|게)(?:은|이)?\s*(?:아니|아닙|아닌))|받지\s*(?:않|못)|지급되지|지원되지|제공되지|없이|(?:받|지원|제공|지급)(?:을|할|받을)\s*(?:예정|계획))"
             )
             units = re.finditer(r"[^\n!?。]+(?:[!?。]|$)", excerpt)
             if not any(
