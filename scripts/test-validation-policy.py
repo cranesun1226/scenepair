@@ -35,6 +35,8 @@ class ValidationPolicyTests(unittest.TestCase):
             "ptr_django/matching/migrations/0999_schema.py",
             "ptr_django/accounts/views.py",
             "ptr_django/config/admin_mixins.py",
+            "ptr_django/matching/middleware.py",
+            "ptr_django/config/surfaces.py",
             "ptr_django/matching/workspace_api.py",
             "ptr_django/matching/views.py",
             "ptr_django/billing/services.py",
@@ -44,8 +46,6 @@ class ValidationPolicyTests(unittest.TestCase):
             "compose.release.yml",
             "scripts/production",
             "scripts/test-production",
-            "scripts/verify-release",
-            "scripts/check",
             "unclassified/source.rs",
         ]:
             with self.subTest(path=path):
@@ -58,6 +58,69 @@ class ValidationPolicyTests(unittest.TestCase):
 
     def test_test_files_do_not_inherit_runtime_auth_risk(self):
         self.assertEqual(choose(["ptr_django/accounts/test_entry.py"])[1], "release")
+
+    def test_ordinary_app_changes_select_only_that_app_and_shared_config_keeps_all(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args):
+                return (
+                    subprocess.check_output(["git", *args], cwd=root).decode().strip()
+                )
+
+            git("init", "-q")
+            git("config", "user.name", "Synthetic")
+            git("config", "user.email", "synthetic@example.test")
+            source = root / "ptr_django/matching/constants.py"
+            source.parent.mkdir(parents=True)
+            source.write_text("VALUE = 1\n")
+            git("add", ".")
+            git("commit", "-qm", "baseline")
+            base = git("rev-parse", "HEAD")
+            source.write_text("VALUE = 2\n")
+            self.assertEqual(
+                plan(root, base)["commands"], [["scripts/check", "backend", "matching"]]
+            )
+            shared = root / "ptr_django/config/performance.py"
+            shared.parent.mkdir()
+            shared.write_text("VALUE = 1\n")
+            self.assertEqual(
+                plan(root, base)["commands"], [["scripts/check", "backend"]]
+            )
+
+    def test_new_or_removed_authorization_checks_cannot_hide_in_an_ordinary_module(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args):
+                return (
+                    subprocess.check_output(["git", *args], cwd=root).decode().strip()
+                )
+
+            git("init", "-q")
+            git("config", "user.name", "Synthetic")
+            git("config", "user.email", "synthetic@example.test")
+            source = root / "ptr_django/config/performance.py"
+            source.parent.mkdir(parents=True)
+            source.write_text("VALUE = 1\n")
+            git("add", ".")
+            git("commit", "-qm", "ordinary")
+            base = git("rev-parse", "HEAD")
+            source.write_text("VALUE = 2\n")
+            self.assertEqual(plan(root, base)["check"], "backend")
+            source.write_text(
+                "def access(request): return request.user.is_authenticated\n"
+            )
+            self.assertEqual(plan(root, base)["smoke"], "full")
+            git("add", ".")
+            git("commit", "-qm", "access")
+            protected = git("rev-parse", "HEAD")
+            source.write_text("def access(request): return True\n")
+            self.assertEqual(plan(root, protected)["smoke"], "full")
 
     def test_whole_branch_dirty_renames_and_untracked_inputs_are_included(self):
         with tempfile.TemporaryDirectory() as directory:

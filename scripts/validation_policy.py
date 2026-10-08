@@ -60,6 +60,8 @@ def sensitive(path):
             or path
             in (
                 "ptr_django/matching/workspace_api.py",
+                "ptr_django/matching/middleware.py",
+                "ptr_django/config/surfaces.py",
                 "ptr_django/matching/views.py",
                 "ptr_django/matching/api.py",
                 "ptr_django/matching/inquiries.py",
@@ -79,11 +81,8 @@ def sensitive(path):
     ):
         return not testing
     if path.startswith(("deploy/product/", ".env", "scripts/production")) or path in (
-        "scripts/check",
         "scripts/smoke-runner.py",
         "scripts/test-production",
-        "scripts/verify-release",
-        "scripts/validation_policy.py",
         "compose.release.yml",
         "compose.production.yml",
         "docker-compose.yml",
@@ -115,6 +114,42 @@ def sensitive(path):
     )
 
 
+# Inspect current and prior source as well as names: removing an access check is
+# still a security change, and future modules need not be named "auth".
+SECURITY_MARKERS = re.compile(
+    r"\b(?:PermissionDenied|has_perm|is_authenticated|is_superuser|is_staff|"
+    r"require_[a-z_]*(?:access|permission|verified|auth)[a-z_]*|"
+    r"[A-Z_]*(?:SESSION|CSRF)_COOKIE[A-Z_]*)\b|request\.user|"
+    r"(?i:csrf|session_cookie|entry_cookie)"
+)
+
+
+def source_security_boundary(root, base, paths):
+    for name in paths:
+        path = Path(name)
+        if (
+            not name.startswith("ptr_django/")
+            or name.startswith("ptr_django/automation/collector/")
+            or path.suffix != ".py"
+            or path.name.startswith("test_")
+            or path.name == "tests.py"
+            or "tests" in path.parts
+        ):
+            continue
+        current = root / path
+        if current.is_file() and SECURITY_MARKERS.search(
+            current.read_text(errors="replace")
+        ):
+            return True
+        try:
+            previous = git(root, "show", base + ":" + name)
+        except subprocess.CalledProcessError:
+            continue  # A new file has no previous source.
+        if SECURITY_MARKERS.search(previous):
+            return True
+    return False
+
+
 def choose(paths):
     if not paths or all(p.endswith(".md") for p in paths):
         return "docs", "none", "문서 변경"
@@ -125,6 +160,8 @@ def choose(paths):
         return "automation", "none", "수집 보조 도구만 변경"
     if all(p.startswith("ptr_nextjs/") for p in code):
         return "frontend", "release", "일반 프런트엔드 변경"
+    if any(p.startswith("ptr_django/automation/") for p in code):
+        return "full", "release", "Django와 수집기가 공유하는 보조 도구 변경"
     if all(p.startswith("ptr_django/") for p in code):
         return "backend", "release", "일반 백엔드 변경"
     known = (
@@ -146,6 +183,12 @@ def plan(root=ROOT, base=None):
     state = source_state(root)
     paths = changed_paths(root, baseline)
     check, smoke, reason = choose(paths)
+    if smoke != "full" and source_security_boundary(root, baseline, paths):
+        check, smoke, reason = (
+            "full",
+            "full",
+            "인증·권한·세션을 다루는 백엔드 모듈 변경",
+        )
     commands = {
         "docs": ["python3", "scripts/check-docs.py"],
         "automation": ["scripts/check", "automation"],
@@ -154,6 +197,18 @@ def plan(root=ROOT, base=None):
         "full": ["scripts/check", "full"],
     }
     command = commands[check][:]
+    if check == "backend":
+        areas = sorted(
+            {
+                Path(p).parts[1]
+                for p in paths
+                if p.startswith("ptr_django/") and not p.endswith(".md")
+            }
+        )
+        if set(areas).issubset(
+            {"accounts", "billing", "compliance", "creators", "matching"}
+        ):
+            command.extend(areas)
     if check == "full" and smoke != "none":
         command.append("--build-in-smoke")
     return {
