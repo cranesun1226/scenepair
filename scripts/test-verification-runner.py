@@ -57,7 +57,14 @@ class VerificationRunnerTests(unittest.TestCase):
                     CheckEvidence=Mock(return_value=evidence),
                 ),
                 patch.dict(
-                    os.environ, PORTURUN_TEST_LOCK_HELD="1", PORTURUN_TEST_LOCK_FDS=""
+                    os.environ,
+                    PORTURUN_TEST_LOCK_HELD="1",
+                    PORTURUN_TEST_LOCK_SCOPE="global",
+                    PORTURUN_TEST_LOCK_FDS="",
+                    PLAYWRIGHT_BROWSERS_PATH="/tmp/synthetic-browsers",
+                    CHECK_TEST_PROCESSES="2",
+                    SMOKE_HTTPS_PORT="19999",
+                    TOSS_SECRET_KEY="synthetic-private-token",
                 ),
                 patch("sys.argv", args),
                 contextlib.redirect_stdout(io.StringIO()),
