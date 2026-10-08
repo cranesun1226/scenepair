@@ -545,7 +545,10 @@ test("대화에서 돌아오면 탐색 검색·페이지·스크롤을 복원한
   await expect(page).toHaveURL(/tab=workspace/);
   await page.goBack();
   await expect(page.locator(".advertiser-row")).toHaveCount(20);
-  await expect(page.getByLabel("기업 검색")).toHaveValue("QA");
+  // 스트리밍 중 숨겨진 서버 사본이 아니라 보이는 검색창의 값을 확인한다.
+  await expect(page.locator(".advertiser-discovery:visible").getByLabel("기업 검색")).toHaveValue(
+    "QA",
+  );
   await expect.poll(async () => Math.abs((await scrollTop()) - top)).toBeLessThanOrEqual(2);
   const filter = page.getByRole("button", { name: "필터", exact: true });
   if (await filter.isVisible()) await filter.click();

@@ -99,12 +99,8 @@ for (const role of ["business", "creator"] as const) {
       await expect(
         page.locator(role === "business" ? ".creator-row" : ".advertiser-row").first(),
       ).toBeVisible();
+      // 광고주 탐색도 최근 PPL 확인순·새로 공개된 순 정렬을 제공한다.
       const sort = page.getByRole("combobox", { name: /정렬/ });
-      if (role === "creator") {
-        await expect(sort).toHaveCount(0);
-        await expectPosition(page, 0);
-        continue;
-      }
       await sort.tap();
       await expect(page.getByRole("listbox")).toBeInViewport();
       await expectPosition(page, 0);

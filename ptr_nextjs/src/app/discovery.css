@@ -715,7 +715,9 @@
 .advertiser-name {
   align-self: flex-start;
   max-width: 100%;
-  padding: 0;
+  /* 글자 크기는 그대로 두고 누르는 영역만 44px로 넓힌다. */
+  padding: 10px 0;
+  margin-block: -10px;
   border: 0;
   background: none;
   color: var(--ink);

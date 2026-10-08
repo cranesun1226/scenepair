@@ -77,9 +77,13 @@ export async function operatorLogin(
 
 /** 문서를 다시 읽지 않고 사이드바에서 채팅 보드를 연다. 좁은 화면은 메뉴를 먼저 연다. */
 export async function showCreatorChat(page: Page) {
-  const chat = page.getByRole("navigation").getByRole("button", { name: "채팅", exact: true });
-  if (!(await chat.isVisible()))
+  // 좁은 화면의 사이드바는 메뉴를 열어야 조작할 수 있다.
+  if ((page.viewportSize()?.width || 1440) < 921)
     await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
+  const chat = page
+    .getByRole("navigation")
+    .getByRole("button", { name: "채팅", exact: true })
+    .and(page.locator(":enabled"));
   await chat.click();
   await expect(page.locator(".chat-overview").first()).toBeVisible();
 }
