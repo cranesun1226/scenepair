@@ -32,16 +32,19 @@
 
 ### 검사와 릴리스
 
-운영 릴리스와 인증·권한·금융·DB·배포·공통 테스트 실행 경로 변경은 로컬 Docker 환경에서 다음 검사를 모두 통과시킨다. 그 밖의 PR은 [변경별 검사 기준](../docs/development.md#변경에-맞는-검증)을 따른다. 두 명령은 동시에 실행하지 않는다.
+검사는 [변경별 검사 기준](../docs/development.md#변경에-맞는-검증)으로 자동 선택한다. 모든 운영 릴리스의 두 전체 검사 요구와 고정된 과거 5개 버전 매트릭스는 폐지한다. 운영의 실제 직전 배포 SHA를 기준으로 계획을 확인한 뒤 한 번 실행한다.
 
 ```bash
-just check
-scripts/test-production
+scripts/verify-release --base <직전 배포 전체 SHA> --plan
+scripts/verify-release --base <직전 배포 전체 SHA>
+# Git 밖의 운영 설정도 바뀐 경우 두 명령에 --runtime-config를 추가한다.
 ```
 
-`just check`는 백엔드 검사·테스트와 프론트엔드 타입체크·단위 테스트·production build, 네트워크와 인증 파일이 없는 보조 도구·운영 백업 테스트를 실행한다. `scripts/test-production`은 실제 배포 명령으로 HTTPS, 백업 복원, 슬롯 전환, rollback을 격리된 Docker 환경에서 검사한다. 새 운영 백업 도구도 해당 테스트 DB를 dump하고, 네트워크가 없는 임시 PostgreSQL에 복원한 뒤 암호화·다운로드 검증·복호화 후 재복원을 확인한다. merge commit으로 병합한 `main`의 전체 SHA만 배포한다.
+일반 프런트엔드는 빠른 정적·단위 검사와 일반 릴리스 스모크·관련 E2E를 사용한다. 일반 백엔드는 백엔드 정적·단위 검사와 일반 릴리스 스모크를 사용한다. DB·인증·권한·금융·배포 호환성 경계·릴리스 검사 실행 경로, 분류되지 않은 코드와 운영 환경 변경에만 전체 서비스 검사와 확장 스모크를 요구한다. 수집 보조 도구·문서만의 변경은 서비스 스모크와 웹서비스 배포를 자동 요구하지 않는다. 판별 결과와 관련 QA를 확인하며, 검증한 내용·환경·이미지가 같은 결과는 재사용하고 추가 변경에 영향을 받는 검사만 갱신한다.
 
-개발 중에는 `just check-fast`, 변경한 테스트를 지정한 `just test-backend`, `scripts/test-production --current`를 사용할 수 있다. `--current`는 과거 버전 5개의 호환성·제한 복구 반복만 제외하며 현재 버전의 백업 복원·슬롯 전환·rollback·HTTPS·worker·통합 인증 검사는 유지한다. PR 전에는 옵션 없는 `scripts/test-production` 또는 `--full`로 과거 버전까지 검증한다. 기본 전체 관문을 빠른 검사 결과로 대체하지 않는다. 배포 전 검사 4개와 마이그레이션 직후 검사 3개는 각각 `release_check preflight`, `release_check migrated`로 한 Django 프로세스에서 실행한다. 기존 검사 순서와 계약 불일치·인증·실결제 실패 조건을 유지하며 migration·cutover·rollback 시점의 실행 슬롯 보호 검사는 계속 새로 확인한다. 시작 중인 앱·gateway·수집기는 1초 간격으로 준비 상태를 확인하고 정상 실행 시 기존 healthcheck 간격·실패 임계값을 유지한다. `start_interval`을 지원하는 Docker Engine 25 이상과 기존 Compose override 구문을 지원하는 Compose v2가 필요하다. 실행 단계의 시간·종료 코드는 화면과 OS 임시 디렉터리의 `timings.jsonl`에 기록하며 명령 인자·비밀 환경 값은 기록하지 않는다.
+`scripts/test-production`은 변경별 자동 선택만 제공한다. 일반 스모크는 격리 Docker 환경에서 현재와 실제 이전 SHA 하나의 이미지, 백업 복원·HTTPS·슬롯 전환·왕복 rollback·worker를 검사한다. 확장 스모크도 두 버전만 사용하며 확장/제거 DB 복원·제한 복구·인증 전환 실패·암호화 백업 복구를 한 번 추가한다. 이전 SHA는 임시 경로에 Git archive로 추출해 실제 소스로 빌드하고 원본 지문을 확인한다. 새 보호 관문과 호환되지 않는 이전 버전은 일반 rollback 성공으로 취급하지 않으며 확장 검사와 제한 복구 절차가 필요하다. 배포 자체의 환경·승인·백업·공개 응답·worker 검증은 모든 릴리스에서 유지한다. 전체 검사 안의 별도 production build는 통합 실행에서 생략하고 뒤따르는 스모크의 실제 슬롯 이미지 빌드로 확인해 같은 컴파일을 반복하지 않는다. merge commit으로 병합한 `main`의 전체 SHA만 배포한다.
+
+배포 전 검사 4개와 마이그레이션 직후 검사 3개는 각각 `release_check preflight`, `release_check migrated`로 한 Django 프로세스에서 실행한다. 기존 검사 순서와 계약 불일치·인증·실결제 실패 조건을 유지하며 migration·cutover·rollback 시점의 실행 슬롯 보호 검사는 계속 새로 확인한다. 시작 중인 앱·gateway·수집기는 1초 간격으로 준비 상태를 확인하고 정상 실행 시 기존 healthcheck 간격·실패 임계값을 유지한다. `start_interval`을 지원하는 Docker Engine 25 이상과 기존 Compose override 구문을 지원하는 Compose v2가 필요하다. 시간·종료 코드는 화면과 OS 임시 디렉터리의 `timings.jsonl`에 기록하며 명령 인자·비밀 환경 값은 기록하지 않는다.
 
 `automation.collector`는 별도 프로세스·서비스로 실행한다. 환경 원본은 공통 파일로 관리하되 Compose와 CLI는 수집 값·후보 등록 토큰만 전달하고 DB·관리자·결제 자격 증명은 넘기지 않는다. Admin 요청용 수집기는 공유 연구 볼륨을 보존하며 슬롯 전환에 연동한다. 실행·환경 경계는 [보조 도구 안내](../ptr_django/automation/README.md)를 따른다. 정기 실행을 추가할 때는 단일 실행 보장과 실패 관측을 별도로 검증한다.
 
