@@ -76,8 +76,18 @@ PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m pytest ptr_
 PYTHONPATH=ptr_django python -m automation.collector.video_evidence_review /tmp/sample.json --transcripts /tmp/transcripts --output /tmp/review.json
 ```
 
-`RESEARCH_OPENAI_API_KEY` 환경변수를 사용하며 최대 영상당 한 번의 유료 API 요청을 한다.
+`RESEARCH_OPENAI_API_KEY` 환경변수를 사용하며 최대 영상당 두 번의 유료 API 요청을 한다.
 출력은 `REVIEW_PROPOSAL` 또는 `UNRESOLVED`, 사람 QA는 `UNREVIEWED`다.
 브랜드가 인용 구간에 존재하는지 검증하지만 관계 의미의 정답을 보장하지 않는다.
 광고 고지와 현금 수령은 별개이며 `PAID`의 기본 보상 형태는 `UNSPECIFIED`다.
 구매 링크·할인만으로 수수료 관계를 승인하지 않는다. 관계 캐시 버전은 3이며 이전 결과를 재사용하지 않는다.
+
+광고 연결 검수는 대상 구간·광고 고지 구간·연결 문맥을 별도로 저장한다.
+명시적 광고 고지를 우선 검색하므로 영상 후반의 고지도 검색 예산에 포함한다.
+서로 떨어진 구간은 직접 고지 또는 명시적인 영상 홍보 범위·협업 문맥으로만 연결 제안을 만든다.
+경품·비교 제품·장비 언급은 같은 영상에 있다는 이유로 광고 대상에 포함하지 않는다.
+세 역할의 원문 출처·발췌를 검증하고, 줄바꿈·자막 시간 표시만 다른 인용은 실제 원문으로 복원한다.
+부정 고지를 잘라낸 발췌는 거절한다. 문장을 재작성하거나 바꾼 인용은 복원하지 않는다.
+2차 반증 검수에서 모호한 연결은 `unresolved_links`에 보존한다.
+2차 응답 누락·API 오류가 발생해도 1차의 원문 검증된 근거를 `verification_failed`로 보존한다.
+현재 결과는 검수 제안이며 기존 서비스 후보 확정·공개 경로와 연결되지 않는다.
