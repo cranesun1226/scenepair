@@ -17,7 +17,14 @@
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix --max-warnings=0",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "build:product": "node scripts/product-app.mjs build",
+    "build:creator": "node scripts/product-app.mjs build creator",
+    "start:creator": "node scripts/product-app.mjs start creator",
+    "dev:creator": "node scripts/product-app.mjs dev creator",
+    "build:advertiser": "node scripts/product-app.mjs build advertiser",
+    "start:advertiser": "node scripts/product-app.mjs start advertiser",
+    "dev:advertiser": "node scripts/product-app.mjs dev advertiser"
   },
   "dependencies": {
     "@sentry/nextjs": "^10.75.0",

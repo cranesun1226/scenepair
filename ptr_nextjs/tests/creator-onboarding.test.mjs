@@ -81,7 +81,7 @@ test("조건 등록은 별도 화면이며 실패 복구와 계정 이동을 제
 });
 
 test("인플루언서는 온보딩 완료 후 탐색으로 이동한다", () => {
-  const source = read("src/components/creator-app.tsx");
+  const source = read("src/products/creator/app.tsx");
   assert.match(source, /needsMatchingOnboarding\(session/);
   assert.match(source, /onboardingChannelId\(channels,\s+selected\)/);
   assert.match(source, /showOnboarding\s+\?\s*\(?\s*<CreatorOnboarding/);

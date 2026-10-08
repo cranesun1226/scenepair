@@ -7,37 +7,44 @@ import { matchingApi, type BusinessSession } from "@/lib/matching-api";
 import { needsBusinessVerification } from "@/lib/session-transfer";
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { safeExternalUrl } from "@/lib/external-links";
-import { AdvertiserWaitlistGate, AdvertiserWelcome, type WaitlistProfile } from "./advertiser-gate";
-import { guardNavigation, useUnsavedChanges } from "./use-unsaved-changes";
-import { usePanelPerformance } from "./use-panel-performance";
-import { BusinessEntry } from "./business-entry";
-import { IdentityAvatar } from "./identity-avatar";
-import { BusinessFields } from "./business-fields";
+import {
+  AdvertiserWaitlistGate,
+  AdvertiserWelcome,
+  type WaitlistProfile,
+} from "@/components/advertiser-gate";
+import { guardNavigation, useUnsavedChanges } from "@/components/use-unsaved-changes";
+import { usePanelPerformance } from "@/components/use-panel-performance";
+import { BusinessEntry } from "@/components/business-entry";
+import { IdentityAvatar } from "@/components/identity-avatar";
+import { BusinessFields } from "@/components/business-fields";
 import { applicationErrors } from "@/lib/safety";
-import { BusinessLogoEditor } from "./business-logo-editor";
+import { BusinessLogoEditor } from "@/components/business-logo-editor";
 import {
   APP_TAB_KEYS,
   AppShell,
   SessionLoading,
   useBfcacheReload,
   useConsumeNotice,
-} from "./app-shell";
+} from "@/components/app-shell";
 import dynamic from "next/dynamic";
-import { useChatWorkspace } from "./use-chat-workspace";
-const ChatMain = dynamic(() => import("./collaboration-workspace").then((m) => m.ChatMain), {
-  loading: ChatMainLoading,
-});
+import { useChatWorkspace } from "@/components/use-chat-workspace";
+const ChatMain = dynamic(
+  () => import("@/components/collaboration-workspace").then((m) => m.ChatMain),
+  {
+    loading: ChatMainLoading,
+  },
+);
 const ChatPanelList = dynamic(
-  () => import("./collaboration-workspace").then((m) => m.ChatPanelList),
+  () => import("@/components/collaboration-workspace").then((m) => m.ChatPanelList),
   { loading: ChatSidebarLoading },
 );
 // 기본 탭이 아닌 무거운 패널·모달은 별도 청크로 나눠 초기 JS를 줄인다.
 const CreatorChannelList = dynamic(
-  () => import("./creator-channel-list").then((module) => module.CreatorChannelList),
+  () => import("@/components/creator-channel-list").then((module) => module.CreatorChannelList),
   { loading: CreatorDiscoveryLoading },
 );
 const CreditWalletPanel = dynamic(
-  () => import("./credit-wallet").then((module) => module.CreditWalletPanel),
+  () => import("@/components/credit-wallet").then((module) => module.CreditWalletPanel),
   { loading: CreditWalletLoading },
 );
 import {
@@ -47,16 +54,17 @@ import {
   SettingsLoading,
   ConsolePanelLoading,
   CreatorDiscoveryLoading,
-} from "./console-loading";
-import { Badge, LoadingBlock, LegalNotice, SectionHeader } from "./ui";
+} from "@/components/console-loading";
+import { Badge, LoadingBlock, LegalNotice, SectionHeader } from "@/components/ui";
 
-import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "./use-url-tab";
-import { PostHogSync } from "./posthog-sync";
+import { writeProductTab } from "@/lib/product-routing";
+import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "@/components/use-url-tab";
+import { PostHogSync } from "@/components/posthog-sync";
 import { needsSignupCompletion } from "@/lib/signup-routing";
-import { SignupCompletion } from "./signup-completion";
+import { SignupCompletion } from "@/components/signup-completion";
 import { pruneSelectionsForTab } from "@/lib/console-nav";
 
-const SettingsGroups = dynamic(() => import("./settings-groups").then((m) => m.SettingsGroups), {
+const AdvertiserSettings = dynamic(() => import("./settings").then((m) => m.AdvertiserSettings), {
   loading: SettingsLoading,
 });
 
@@ -151,6 +159,7 @@ function BusinessAccount({
   const [session, setSession] = useState<BusinessSession | undefined>(initialSession);
   const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.business, CONSOLE_DEFAULT_TAB.business, {
     pruneSelections: "business",
+    product: "advertiser",
     initial: initialTab,
   });
   /** 이전 의뢰 링크는 채팅 목록으로 연결한다. */
@@ -194,21 +203,27 @@ function BusinessAccount({
   }
 
   useEffect(() => {
+    if (initialSession) return;
     const controller = new AbortController();
-    void reload(controller.signal, initialSession)
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message);
+    void matchingApi<BusinessSession>("business/auth/me/", undefined, undefined, controller.signal)
+      .then((me) => {
+        if (!controller.signal.aborted) {
+          setSession(me);
+          onSessionScope(me);
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setError(error.message);
       })
       .finally(() => {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [initialSession]);
+  }, [initialSession, onSessionScope]);
 
   useEffect(() => {
     if (!session?.business || editingInfo) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 편집 중인 입력은 보존하고 서버의 최신 회사 정보를 입력 초깃값으로 반영한다.
     setName(session.business.name);
     setWebsite(session.business.pending_website || session.business.website);
     setRepresentative(session.business.representative);
@@ -438,10 +453,9 @@ function BusinessAccount({
     setSuccess("");
     const url = new URL(window.location.href);
     // 채팅 탭 안의 방 갈아타기는 히스토리를 늘리지 않는다. 첫 진입만 push한다.
-    const roomSwitch =
-      url.searchParams.get("tab") === "workspace" && url.searchParams.has("thread");
+    const roomSwitch = tab === "workspace" && url.searchParams.has("thread");
     url.searchParams.set("thread", id);
-    url.searchParams.set("tab", "workspace");
+    writeProductTab(url, "advertiser", "workspace");
     pruneSelectionsForTab(url, "business", "workspace");
     if (roomSwitch) window.history.replaceState(window.history.state, "", url);
     else pushUrlOnce(url);
@@ -770,10 +784,19 @@ function BusinessAccount({
             </div>
           ) : null}
           {displayTab === "settings" ? (
-            <SettingsGroups
+            <AdvertiserSettings
               key={session.csrf_token}
-              side="business"
               csrf={session.csrf_token}
+              legalState={session.legal_state}
+              onLegalChanged={() => {
+                clearApiReads();
+                void matchingApi<BusinessSession>("business/auth/me/")
+                  .then((me) => {
+                    setSession(me);
+                    onSessionScope(me);
+                  })
+                  .catch((error) => setError(message(error.message)));
+              }}
               contact={session.contact}
               userName={session.user.name}
               busy={busy || emailBusy}

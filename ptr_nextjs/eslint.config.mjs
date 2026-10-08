@@ -17,7 +17,7 @@ export default defineConfig([
     files: [
       "src/app/error.tsx",
       "src/components/app-shell.tsx",
-      "src/components/creator-app.tsx",
+      "src/products/creator/app.tsx",
       "src/components/creator-channel-list.tsx",
       "src/components/legal-document.tsx",
       "src/components/payment-return.tsx",
@@ -28,9 +28,9 @@ export default defineConfig([
   {
     // Auth mutations require a fresh document, clearing protected client state.
     files: [
-      "src/components/business-app.tsx",
+      "src/products/advertiser/app.tsx",
       "src/components/business-entry.tsx",
-      "src/components/creator-app.tsx",
+      "src/products/creator/app.tsx",
       "src/components/gate-account.tsx",
       "src/lib/creator-api.ts",
     ],
@@ -47,6 +47,8 @@ export default defineConfig([
   },
   globalIgnores([
     ".next/**",
+    "apps/*/.next/**",
+    "apps/*/next-env.d.ts",
     "out/**",
     "build/**",
     "next-env.d.ts",

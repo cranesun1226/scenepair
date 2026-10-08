@@ -124,8 +124,11 @@ test("진입·연결·분석 동기화는 시각 요소 없이 계약을 유지�
   assert.match(home, /SURFACE_URLS\.influencer/);
   assert.match(home, /SURFACE_URLS\.advertiser/);
   const connect = read("src/app/connect/page.tsx");
-  assert.match(connect, /currentSurface\(\)\)?\s+!==\s+"influencer"/);
-  assert.match(connect, /CreatorConsole[^>]*\s+connecting/);
+  assert.match(
+    read("src/products/creator/session.ts"),
+    /currentSurface\(\)\)?\s+!==\s+"influencer"/,
+  );
+  assert.match(connect, /CreatorWorkspace[^>]*\s+connecting/);
   const sync = read("src/components/posthog-sync.tsx");
   assert.match(sync, /return\s+null;/);
   assert.match(sync, /withAnalytics/);

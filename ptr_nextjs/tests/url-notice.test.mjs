@@ -33,7 +33,7 @@ test("이전 탐색 상세 URL은 해당 캠페인·광고주·채널 목록으�
 });
 
 test("양쪽 콘솔의 메인 탭은 전환 시 선택을 정리한다", () => {
-  for (const file of ["src/components/creator-app.tsx", "src/components/business-app.tsx"]) {
+  for (const file of ["src/products/creator/app.tsx", "src/products/advertiser/app.tsx"]) {
     const source = readFileSync(join(root, file), "utf8");
     assert.match(source, /pruneSelections/);
     assert.match(source, /pushUrlOnce/);
@@ -41,7 +41,7 @@ test("양쪽 콘솔의 메인 탭은 전환 시 선택을 정리한다", () => {
 });
 
 test("채널 탭은 선택 채널과 분석 기간을 URL에 둔다", () => {
-  const source = readFileSync(join(root, "src/components/creator-app.tsx"), "utf8");
+  const source = readFileSync(join(root, "src/products/creator/app.tsx"), "utf8");
   assert.match(source, /get\("channel"\)/);
   assert.match(source, /get\("period"\)/);
   assert.match(source, /parseCreatorPeriod/);
@@ -56,7 +56,7 @@ test("뒤로가기 복원과 notice 소비를 공용 훅으로 연결한다", ()
   assert.match(shell, /event\.persisted/);
   assert.match(shell, /useConsumeNotice/);
   assert.match(shell, /replaceState/);
-  for (const file of ["src/components/creator-app.tsx", "src/components/business-app.tsx"]) {
+  for (const file of ["src/products/creator/app.tsx", "src/products/advertiser/app.tsx"]) {
     const source = readFileSync(join(root, file), "utf8");
     assert.match(source, /useBfcacheReload\(\);/);
     assert.match(source, /useConsumeNotice\(notice\);/);

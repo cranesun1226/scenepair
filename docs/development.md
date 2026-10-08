@@ -37,6 +37,25 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 전환 전 개발 상태로 돌아가야 하면 서비스를 끄고 해당 백업의 `development.env.before`를 `.env`로 복원한 뒤 이전 캠페인 코드로 시작한다. 현재 코드는 이전 DB의 캠페인을 읽지 못하므로 코드와 설정을 함께 맞춰야 한다. `just reset`이나 DB 역마이그레이션으로 복구하지 않는다.
 
+## 제품별 프론트엔드
+
+인플루언서와 광고주는 독립된 Next 앱으로 실행·빌드한다. 도구와 의존성 잠금은 `ptr_nextjs`에서 함께 관리한다.
+
+| 제품 | 앱·경로 소유 | 화면·흐름 소유 | 실행 | 빌드 |
+| --- | --- | --- | --- | --- |
+| 인플루언서 | `ptr_nextjs/apps/creator` | `ptr_nextjs/src/products/creator` | `pnpm dev:creator` (3000) | `pnpm build:creator` |
+| 광고주 | `ptr_nextjs/apps/advertiser` | `ptr_nextjs/src/products/advertiser` | `pnpm dev:advertiser` (3200) | `pnpm build:advertiser` |
+
+위 명령은 `ptr_nextjs`에서 실행한다. 제품 앱은 `UNIFIED_AUTH_ENABLED=True`인 Django에 연결한다. 로컬 기본 API는 8100이며 다른 API를 쓰면 **빌드 전부터** `API_ORIGIN`을 맞춘다. `PUBLIC_SITE_URL`과 `INFLUENCER_SITE_URL`은 인플루언서 주소, `ADVERTISER_SITE_URL`은 광고주 주소로 지정한다. 제품 앱의 프록시는 다른 제품 Host의 요청을 거절하며, API의 최종 역할·소유권 검증은 Django가 수행한다.
+
+각 앱의 `/`는 소개, `/login`·`/signup`은 인증, `/console`은 협업, `/console/discover`는 상대 탐색, `/settings`는 계정 설정이다. 채널·단가 관리는 인플루언서 `/console/channels`, 회사·크레딧은 광고주 `/console/company`·`/console/credits`가 소유한다. 새 URL 안에서는 패널 전환과 뒤로가기를 같은 문서에서 처리한다. 인증·필수 약관을 거치면 허용된 같은 제품 경로로 복귀한다.
+
+`ptr_nextjs/src/components`는 화면 조각, `src/lib`는 순수 규칙·API 계약·세션 전달을 공유한다. 제품 전체 화면은 `src/products`에서 소유한다. Django 계정·권한·기업·채널·협업·금융 원장은 그대로 사용하며 이메일이 같다는 이유로 계정을 연결하지 않는다. YouTube 연결과 카카오 로그인, 광고주 회사 정보와 담당자 로그인은 각각 별도 관리한다. 현재 회원 탈퇴는 계정 전체에 적용되며 다른 서비스가 연결된 계정도 함께 종료된다. 서비스별 탈퇴나 조직 멤버십은 구현된 기능으로 표현하지 않는다.
+
+기존 `pnpm dev`·`pnpm build`와 Compose는 호스트별로 두 제품 경로를 연결하는 통합 런타임을 유지한다. 내부 `/product-surfaces/*` 주소는 직접 접근할 수 없다. 기존 세 진입점과 루트 `?tab=` 주소도 복귀 기간 동안 지원한다. 루트에서 새 콘솔로 이동할 때 채널·대화 선택을 보존한다.
+
+같은 `ptr_nextjs/Dockerfile`에 `--build-arg WEB_PRODUCT=creator` 또는 `advertiser`를 전달하면 해당 앱만 담은 독립 실행 이미지를 만든다. 기본값 `compat`은 기존 통합 이미지다. 앱별 `.next/standalone`과 정적 자산을 런타임으로 묶고 공통 아이콘 원본을 빌드 시 복사한다. 두 이미지를 운영에서 동시에 실행하려면 역할별 프론트엔드 서비스와 도메인 프록시 배선을 추가해야 한다. 이 구조 변경만으로 운영 분리 배포가 완료된 것은 아니다.
+
 ## 로컬 QA
 
 `just qa-seed`는 `qa-local-*` 사용자 여덟 명과 역할별 시나리오를 준비한다. 채널 연결 후 첫 협업 조건을 등록하는 인플루언서 계정도 포함한다. 처음 실행하면 저장소 루트의 `.qa-password`에 전용 비밀번호가 생성된다. 로컬 터미널에서만 확인하고 채팅이나 화면 캡처에 붙여 넣지 않는다.

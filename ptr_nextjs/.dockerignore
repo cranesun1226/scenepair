@@ -6,3 +6,7 @@ node_modules
 .env
 .env.*
 .git
+
+apps/*/.next
+apps/*/node_modules
+runtime
