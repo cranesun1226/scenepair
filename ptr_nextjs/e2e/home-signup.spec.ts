@@ -58,7 +58,7 @@ for (const provider of ["email", "kakao"] as const) {
           }
           await route.fulfill({ json: response });
         });
-        await page.goto(target!);
+        await page.goto(new URL("/login?next=%2Fconsole", target!).href);
         if (provider === "email") {
           await page.getByLabel("이메일 주소", { exact: true }).fill("member@example.com");
           await page.getByRole("button", { name: "이메일로 계속하기", exact: true }).click();

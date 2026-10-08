@@ -2,7 +2,22 @@ import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { creatorLogin, creatorUrl } from "./qa";
+import { businessUrl, creatorLogin, creatorUrl } from "./qa";
+
+test("통합 인증을 끈 제품 로그인은 기존 인증 진입을 유지한다", async ({ page }) => {
+  test.skip(process.env.QA_UNIFIED_AUTH === "True", "기존 인증 호환 환경 검사");
+  const entryReads: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/entry/")) entryReads.push(request.url());
+  });
+  await page.goto(`${creatorUrl}/connect`);
+  await expect(page).toHaveURL(/\/login\?next=/);
+  await expect(page.locator('form[action="/api/auth/kakao/start/"]')).toBeVisible();
+  await page.goto(`${businessUrl}/login?auth=login`);
+  await expect(page.getByRole("heading", { name: "광고주 로그인", exact: true })).toBeVisible();
+  await expect(page.getByLabel("이메일", { exact: true })).toBeEnabled();
+  expect(entryReads).toEqual([]);
+});
 
 for (const width of [390, 1440]) {
   test(`채널 조회가 늦어도 탐색과 콘솔 메뉴를 사용할 수 있다 ${width}px`, async ({ page }) => {

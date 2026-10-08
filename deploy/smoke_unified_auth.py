@@ -88,7 +88,9 @@ class Browser:
         session, _ = self.request(host, session_path)
         assert session["user"] and session["unified_auth"]
         # API authentication alone misses SSR redirects on the internal HTTP hop.
-        html, _ = self.request(host, "/")
+        _, location = self.request(host, "/", expected=307)
+        assert urlsplit(location).path == "/console"
+        html, _ = self.request(host, "/console")
         assert isinstance(html, bytes)
         assert "광고주로 시작하기".encode() not in html
         assert "인플루언서로 시작하기".encode() not in html
