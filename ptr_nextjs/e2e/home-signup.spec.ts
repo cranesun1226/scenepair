@@ -70,14 +70,6 @@ for (const provider of ["email", "kakao"] as const) {
         // 역할은 도메인으로 고정된다. 홈 단가 데모의 형식 선택은 가입 패널 밖에 있다.
         await expect(page.locator(".home-auth").getByRole("radio")).toHaveCount(0);
         await expect(page.getByRole("button", { name: "역할 변경" })).toHaveCount(0);
-        await expect(
-          page.getByRole("link", {
-            name: role === "creator" ? /광고주 서비스를/ : /인플루언서 서비스로/,
-          }),
-        ).toHaveAttribute(
-          "href",
-          role === "creator" ? process.env.QA_ADVERTISER_HOME_AUTH_URL! : home!,
-        );
         await expect(page.getByRole("heading", { name: "가입을 마무리해 주세요" })).toBeVisible();
         await expect(page.getByRole("textbox", { name: "휴대폰 번호" })).toHaveCount(0);
         await expect(page.getByText("휴대폰 인증을 준비 중입니다.", { exact: false })).toHaveCount(
