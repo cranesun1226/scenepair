@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -17,6 +18,7 @@ def main():
         return 2
     label = sys.argv[1]
     started = time.perf_counter()
+    started_at = datetime.now(timezone.utc).isoformat()
     process = None
     interrupted = None
 
@@ -57,9 +59,11 @@ def main():
                 raise ValueError("Timing file must be absolute")
             if path.resolve().is_relative_to(Path(__file__).resolve().parent.parent):
                 raise ValueError("Timing evidence must be outside the repository")
-            record = (
-                json.dumps({"stage": label, "seconds": elapsed, "exit": result}) + "\n"
-            )
+            data = {"stage": label, "seconds": elapsed, "exit": result, "started_at": started_at, "finished_at": datetime.now(timezone.utc).isoformat()}
+            run_id = os.environ.get("PORTURUN_RUN_ID", "")
+            if re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", run_id):
+                data["run_id"] = run_id
+            record = json.dumps(data) + "\n"
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
                 os.write(fd, record.encode())

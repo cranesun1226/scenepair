@@ -17,7 +17,15 @@ ENV NEXT_TELEMETRY_DISABLED=1
 EXPOSE 3000
 CMD ["pnpm", "dev"]
 
-FROM development AS builder
+# Production compilation depends on shipped source, not browser/unit tests.
+FROM deps AS builder
+
+ARG NEXT_PUBLIC_SITE_URL=http://localhost:3000
+ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL NEXT_TELEMETRY_DISABLED=1
+COPY next.config.ts tsconfig.json ./
+COPY src ./src
+COPY public ./public
+COPY scripts/check-preload-manifest.mjs scripts/check-auth-contract.mjs ./scripts/
 
 ARG API_ORIGIN=http://django:8000
 ENV API_ORIGIN=$API_ORIGIN
