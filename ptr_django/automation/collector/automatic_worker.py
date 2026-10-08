@@ -171,10 +171,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         budget.stats["llm_search_calls"] += 2 if search else 0
         heartbeat(budget.stats, {"run_id": run["id"]})
 
+    transcript_limit = max(0, min(1000, int(os.getenv("RESEARCH_TRANSCRIPT_DAILY_CALLS", "30"))))
+
     def reserve_transcript():
         budget.check()
-        limit = max(0, min(1000, int(os.getenv("RESEARCH_TRANSCRIPT_DAILY_CALLS", "30"))))
-        if daily.get("transcripts", 0) >= limit:
+        if daily.get("transcripts", 0) >= transcript_limit:
             raise AutomaticBudgetExceeded
         daily["transcripts"] = daily.get("transcripts", 0) + 1
         cache.set(day_key, daily, days=2)
@@ -380,7 +381,9 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                     transcript_fetch = None
                                     key = os.getenv("RESEARCH_TRANSCRIPT_API_KEY", "")
                                     provider = os.getenv("RESEARCH_TRANSCRIPT_PROVIDER", "youtube")
-                                    if provider == "youtube" or (provider == "supadata" and key):
+                                    if transcript_limit and (
+                                        provider == "youtube" or (provider == "supadata" and key)
+                                    ):
 
                                         def fetch_source(value):
                                             return (

@@ -1416,3 +1416,59 @@ def test_refresh_feed_cursor_loop_is_rejected_without_llm_calls(tmp_path, monkey
     with Store(tmp_path) as store, pytest.raises(LLMError, match="invalid_refresh_feed"):
         run_automatic(remote, job, store, Mock(), budget, lambda *args: None)
     assert remote.post.call_count == 2
+
+
+def test_zero_transcript_budget_skips_fetch_and_continues_to_next_video(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    monkeypatch.setenv("RESEARCH_TRANSCRIPT_PROVIDER", "youtube")
+    monkeypatch.setenv("RESEARCH_TRANSCRIPT_DAILY_CALLS", "0")
+    monkeypatch.setenv("RESEARCH_BROWSER", "false")
+    client = Mock()
+    client.commentThreads.return_value.list.return_value.execute.return_value = {"items": []}
+    llm, remote, budget = Mock(), Mock(), Mock()
+    llm.relations.return_value = []
+    budget.stats = {}
+    remote.post.return_value = {"held": 1}
+    monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
+    fetch = Mock(side_effect=AssertionError("disabled transcript must not be fetched"))
+    monkeypatch.setattr("automation.collector.automatic_worker.fetch_free_transcript", fetch)
+    monkeypatch.setattr(
+        "automation.collector.promotion_review.review_promotions",
+        lambda *args: {"findings": [], "status": "UNRESOLVED"},
+    )
+    monkeypatch.setattr(
+        "automation.collector.relationship_fallback.review_links",
+        lambda *args: {"findings": [], "status": "UNRESOLVED"},
+    )
+    with Store(tmp_path) as store:
+        run = store.new_run(utcnow() - timedelta(days=1), utcnow(), tmp_path / "exports")
+        store.save_job(
+            run["id"],
+            {
+                "key": "refresh:no-transcript",
+                "done": False,
+                "records": [
+                    {**record(), "description": "오늘 영상 소개입니다."},
+                    {**record(), "video_id": "LMNOPQRSTUV", "description": "다음 영상입니다."},
+                ],
+                "next_token": None,
+                "index": 0,
+            },
+        )
+        job = {
+            "id": "job",
+            "lease_token": "lease",
+            "options": {"version": 1, "days": 1, "min_views": 1, "video_links_version": 2},
+            "checkpoint": {"run_id": run["id"]},
+        }
+        assert run_automatic(remote, job, store, client, budget, lambda *args: None) == (
+            "COMPLETE",
+            "",
+        )
+        assert store.jobs(run["id"])[0]["done"] is True
+    fetch.assert_not_called()
+    assert remote.post.call_count == 2
+    assert {c.args[1]["result"]["record"]["video_id"] for c in remote.post.call_args_list} == {
+        "ABCDEFGHIJK",
+        "LMNOPQRSTUV",
+    }
