@@ -212,6 +212,46 @@ sys.exit(main())
         self.assertTrue(done.exists())
         self.assertEqual(self.start("pass").wait(timeout=5), 0)
 
+
+    def start_scoped(self, global_lock, worktree_lock, scope, program):
+        code = RUNNER.replace("module.run(sys.argv[3:], Path(sys.argv[2]))", "module.run(sys.argv[5:], Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])")
+        process = subprocess.Popen(
+            [sys.executable, "-c", code, str(HELPER), str(global_lock), str(worktree_lock), scope, sys.executable, "-c", program],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        self.children.append(process)
+        return process
+
+    def test_only_independent_checkout_static_checks_can_overlap_heavy_suites(self):
+        ready = self.root / "ready"
+        release = self.root / "release"
+        global_lock = self.root / "global.lock"
+        first_lock = self.root / "checkout-a.lock"
+        second_lock = self.root / "checkout-b.lock"
+        heavy = self.start_scoped(global_lock, first_lock, "global", f"from pathlib import Path; import time; Path({str(ready)!r}).touch();\nwhile not Path({str(release)!r}).exists(): time.sleep(0.02)")
+        try:
+            self.wait_file(ready)
+            self.assertEqual(self.start_scoped(global_lock, first_lock, "worktree", "pass").wait(timeout=5), 75)
+            self.assertEqual(self.start_scoped(global_lock, second_lock, "global", "pass").wait(timeout=5), 75)
+            self.assertEqual(self.start_scoped(global_lock, second_lock, "worktree", "pass").wait(timeout=5), 0)
+        finally:
+            release.touch()
+        self.assertEqual(heavy.wait(timeout=5), 0)
+        self.assertEqual(self.start_scoped(global_lock, first_lock, "global", "pass").wait(timeout=5), 0)
+
+    def test_static_checkout_lock_also_blocks_heavy_suite_in_that_checkout(self):
+        ready = self.root / "ready"
+        release = self.root / "release"
+        global_lock = self.root / "global.lock"
+        checkout_lock = self.root / "checkout.lock"
+        static = self.start_scoped(global_lock, checkout_lock, "worktree", f"from pathlib import Path; import time; Path({str(ready)!r}).touch();\nwhile not Path({str(release)!r}).exists(): time.sleep(0.02)")
+        try:
+            self.wait_file(ready)
+            self.assertEqual(self.start_scoped(global_lock, checkout_lock, "global", "pass").wait(timeout=5), 75)
+        finally:
+            release.touch()
+        self.assertEqual(static.wait(timeout=5), 0)
+
     def test_parallel_attempt_is_rejected_before_command_runs(self):
         ready = self.root / "ready"
         done = self.root / "done"

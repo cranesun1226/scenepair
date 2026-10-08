@@ -1,6 +1,7 @@
 """Shard browser tests across independent DB/Redis/cache/port environments."""
 
 import hashlib
+import json
 import os
 import secrets
 import signal
@@ -65,7 +66,7 @@ def main():
         PORTURUN_TIMING_FILE=str(evidence / "timings.jsonl"),
         E2E_BUILD_CACHE_VOLUME=f"porturun-e2e-{fingerprint}-next-cache",
     )
-    evidence_record = CheckEvidence(ROOT, evidence, "e2e", env, {"shards": shards, "unified_auth": env.get("QA_UNIFIED_AUTH") == "True"})
+    evidence_record = CheckEvidence(ROOT, evidence, "e2e", env, {"shards": shards, "unified_auth": env.get("QA_UNIFIED_AUTH") == "True", "selection_sha256": hashlib.sha256(json.dumps(sys.argv[1:]).encode()).hexdigest()})
     print(f"E2E evidence: {evidence}", flush=True)
     jobs = []
     preparations = []

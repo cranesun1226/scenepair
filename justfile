@@ -93,6 +93,9 @@ migrate:
 test-backend *labels:
     scripts/check backend "$@"
 
+check-backend-lint:
+    scripts/check backend-lint
+
 check-backend:
     scripts/check backend-static
 

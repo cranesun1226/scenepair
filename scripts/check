@@ -22,6 +22,7 @@ MODES = (
     "fast",
     "backend",
     "backend-static",
+    "backend-lint",
     "frontend",
     "frontend-fast",
     "automation",
@@ -30,8 +31,11 @@ MODES = (
 
 
 def main():
-    if os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1":
-        os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/test-lock.py"), "--", sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+    # These two modes have no shared DB/ports/release tags and own their tool
+    # images and caches per checkout. All runtime/build suites stay serialized.
+    scope = "worktree" if sys.argv[1:2] in (["frontend-fast"], ["backend-lint"]) else "global"
+    if os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1" or scope == "global" and os.environ.get("PORTURUN_TEST_LOCK_SCOPE") == "worktree":
+        os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/test-lock.py"), "--scope", scope, "--", sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
     interrupted = None
     def terminate(signum, _frame):
         nonlocal interrupted
@@ -68,7 +72,7 @@ def main():
         CHECK_CACHE_VOLUME=cache,
         PORTURUN_TIMING_FILE=str(evidence / "timings.jsonl"),
     )
-    evidence_record = CheckEvidence(ROOT, evidence, f"check.{args.mode}", env, {"processes": processes, "targeted": bool(args.labels)})
+    evidence_record = CheckEvidence(ROOT, evidence, f"check.{args.mode}", env, {"processes": processes, "targeted": bool(args.labels), "selection_sha256": hashlib.sha256(json.dumps(args.labels).encode()).hexdigest(), "lock_scope": scope})
     compose = [
         "docker",
         "compose",
@@ -110,7 +114,7 @@ def main():
     def shell(label, service, commands):
         container(label, service, ["sh", "-ec", "\n".join(commands)])
 
-    backend = args.mode in ("full", "fast", "backend", "backend-static")
+    backend = args.mode in ("full", "fast", "backend", "backend-static", "backend-lint")
     frontend = args.mode in ("full", "fast", "frontend", "frontend-fast")
     automation = args.mode in ("full", "automation")
     operations = args.mode in ("full", "operations")
@@ -146,7 +150,7 @@ def main():
         # advertiser-check uses exactly the same source and target as django-check.
         run("images.build", [*compose, "build", *images])
         evidence_record.images([f"{prefix}-{name}" for name in ("django", "next", "operations") if f"{name}-check" in images])
-        if backend:
+        if backend and args.mode != "backend-lint":
             run(
                 "database.start",
                 [
@@ -160,7 +164,9 @@ def main():
                     "redis",
                 ],
             )
-        if backend and args.mode != "backend":
+        if args.mode == "backend-lint":
+            shell("backend.lint", "django-check", ["ruff check .", "ruff format --check ."])
+        elif backend and args.mode != "backend":
             shell(
                 "backend.static",
                 "django-check",

@@ -56,6 +56,9 @@ class CheckEvidence:
             },
             # Callers supply only bounded, non-secret execution options.
             "options": options or {},
+            "environment_sha256": hashlib.sha256(
+                json.dumps(environment, sort_keys=True).encode()
+            ).hexdigest(),
             "images": {},
         }
         self.environment = environment
