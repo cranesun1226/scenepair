@@ -24,14 +24,11 @@ export async function businessLogin(page: Page, username = "qa-local-business-ma
   }
 }
 
-/**
- * 인플루언서 첫 화면은 홈이다. 기존 협업 시나리오는 채팅에서 시작하므로 기본값은 채팅으로 이동한다.
- * 첫 화면 자체를 검사할 때는 landing: "home"을 넘긴다.
- */
+/** 인플루언서 첫 화면은 홈이다. 채팅 보드에서 시작하는 시나리오는 showCreatorChat을 함께 쓴다. */
 export async function creatorLogin(
   page: Page,
   username = "qa-local-creator-main",
-  { landing = "chat" }: { landing?: "chat" | "home" } = {},
+  { landing = "home" }: { landing?: "chat" | "home" } = {},
 ) {
   await page.goto(`${creatorUrl}/api/qa/login/`);
   await page.locator('input[name="username"]').fill(username);
@@ -40,12 +37,7 @@ export async function creatorLogin(
   await expect(page).toHaveURL(`${creatorUrl}/`);
   if (username === "qa-local-creator-main") {
     await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
-    if (landing === "chat") {
-      await expect(page.getByRole("heading", { name: "오늘의 PPL" })).toBeVisible();
-      // 이전 기본 화면과 같은 루트 문서에서 채팅 탭을 연다.
-      await page.goto(`${creatorUrl}/?tab=workspace`);
-      await expect(page.locator(".chat-overview, .workspace-room").first()).toBeVisible();
-    }
+    if (landing === "chat") await showCreatorChat(page);
   }
 }
 
@@ -79,6 +71,16 @@ export async function operatorLogin(
     await page.locator('input[type="submit"]').click();
   }
   await expect(page).toHaveURL(`${djangoUrl}/vhxnfjsqnwkehlwk!/`);
+}
+
+/** 문서를 다시 읽지 않고 사이드바에서 채팅 보드를 연다. 좁은 화면은 메뉴를 먼저 연다. */
+export async function showCreatorChat(page: Page) {
+  await expect(page.getByRole("heading", { name: "오늘의 PPL" })).toBeVisible();
+  const chat = page.getByRole("navigation").getByRole("button", { name: "채팅", exact: true });
+  if (!(await chat.isVisible()))
+    await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
+  await chat.click();
+  await expect(page.locator(".chat-overview").first()).toBeVisible();
 }
 
 export async function openChat(page: Page, title: string) {

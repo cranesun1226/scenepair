@@ -264,7 +264,9 @@ for (const role of ["business", "creator"] as const) {
     test.setTimeout(240000);
     page.setDefaultTimeout(15000);
     await page.setViewportSize(phones[0]);
-    await (role === "business" ? businessLogin(page) : creatorLogin(page));
+    await (role === "business"
+      ? businessLogin(page)
+      : creatorLogin(page, undefined, { landing: "chat" }));
     const origin = role === "business" ? businessUrl : creatorUrl;
     async function menu() {
       await expect(page.locator(".chat-overview-card:visible").first()).toBeVisible();
