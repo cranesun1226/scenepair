@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 // Run with `pnpm generate:brand` from ptr_nextjs. This packages the approved
-// PNG masters into browser assets; edit source masters, not generated outputs.
+// SVG symbol and PNG wordmark masters into browser assets; edit masters, not outputs.
 const root = fileURLToPath(new URL("../", import.meta.url));
 const out = path.join(root, "public/brand");
 const app = path.join(root, "src/app");
@@ -13,21 +13,23 @@ const wordmark = await sharp(path.join(root, "assets/brand/wordmark-source.png")
   .trim()
   .png()
   .toBuffer();
-const symbol = await sharp(path.join(root, "assets/brand/symbol-ink-source.png"))
+// One vector silhouette is shared by color, ink, lime, and every app icon.
+const colorSymbol = await sharp(path.join(root, "assets/brand/symbol-source.svg"), { density: 288 })
   .trim()
+  .resize({ width: 2048 })
   .png()
   .toBuffer();
-const colorSymbol = await sharp(path.join(root, "assets/brand/symbol-source.png"))
-  .trim()
-  .png()
-  .toBuffer();
+const symbol = await tint(colorSymbol, [23, 23, 23], 2048);
+// Retain the established PNG master paths for consumers outside the web app.
+await writeFile(path.join(root, "assets/brand/symbol-source.png"), colorSymbol);
+await writeFile(path.join(root, "assets/brand/symbol-ink-source.png"), symbol);
 const symbolColor = await sharp(colorSymbol).resize({ width: 512 }).png().toBuffer();
 await sharp(wordmark).resize({ width: 960 }).png().toFile(path.join(out, "wordmark.png"));
 await sharp(wordmark)
   .resize({ width: 640 })
   .webp({ lossless: true })
   .toFile(path.join(out, "wordmark.webp"));
-await sharp(symbol).resize({ width: 512 }).png().toFile(path.join(out, "symbol-ink.png"));
+await writeFile(path.join(out, "symbol-ink.png"), await tint(colorSymbol, [23, 23, 23], 512));
 // Standard one-color/reversed derivatives keep the exact source alpha silhouette.
 async function tint(input, rgb, width) {
   const { data, info } = await sharp(input)
@@ -43,7 +45,7 @@ async function tint(input, rgb, width) {
   return sharp(data, { raw: info }).png().toBuffer();
 }
 await writeFile(path.join(out, "wordmark-reverse.png"), await tint(wordmark, [255, 255, 255], 960));
-await writeFile(path.join(out, "symbol-lime.png"), await tint(symbol, [212, 248, 132], 512));
+await writeFile(path.join(out, "symbol-lime.png"), await tint(colorSymbol, [212, 248, 132], 512));
 await writeFile(path.join(out, "symbol-color.png"), symbolColor);
 await writeFile(path.join(out, "symbol-transparent.png"), symbolColor);
 
@@ -89,7 +91,7 @@ for (const size of [192, 512]) {
   // Keep the established public filenames as aliases for existing installs and bookmarks.
   await writeFile(path.join(out, `icon-${size}.png`), circle);
 }
-// Full-bleed white background plus the two-color mark inside the Android/Chrome OS safe area.
+// Full-bleed white background plus the three-color mark inside the Android/Chrome OS safe area.
 await writeFile(path.join(out, "icon-maskable-512.png"), await maskableIcon(512));
 // Apple recommends an opaque icon; iOS/iPadOS applies the final circular or rounded mask.
 await writeFile(
@@ -129,4 +131,4 @@ await sharp({ create: { width: 1200, height: 630, channels: 3, background: "#fff
   .composite([{ input: shareWordmark, gravity: "centre" }])
   .png()
   .toFile(path.join(out, "social-card.png"));
-console.log("Brand assets generated from approved PNG masters.");
+console.log("Brand assets generated from SVG symbol and PNG wordmark masters.");
