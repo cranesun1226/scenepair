@@ -121,6 +121,7 @@ test("채널 연결 후보 조회 중에도 선택 화면을 유지하고 기존
 });
 
 test("필수 동의 복구 후 같은 문서에서 서버 확인을 거쳐 콘솔로 복귀한다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await creatorLogin(page);
   // 서버 HTML이 보이는 것만으로는 이벤트 처리기가 준비됐다고 판단하지 않는다.
   await page.getByRole("button", { name: "탐색", exact: true }).click();
@@ -164,7 +165,7 @@ test("가입 완료 전용 화면은 최신 동의로 새 문서 없이 복귀�
     !project?.startsWith("porturun-e2e-") || !password,
     "격리 E2E 프로젝트에서만 QA 계정을 만듭니다.",
   );
-  const username = "qa-local-creator-transition-complete";
+  const username = `qa-local-creator-transition-${test.info().project.name}-${test.info().retry}`;
   const emptyEnv = test.info().outputPath("empty.env");
   writeFileSync(emptyEnv, "", { mode: 0o600 });
   execFileSync(
