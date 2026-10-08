@@ -91,7 +91,7 @@ for (const size of [192, 512]) {
   // Keep the established public filenames as aliases for existing installs and bookmarks.
   await writeFile(path.join(out, `icon-${size}.png`), circle);
 }
-// Full-bleed white background plus the three-color mark inside the Android/Chrome OS safe area.
+// Full-bleed white background plus the two-color mark inside the Android/Chrome OS safe area.
 await writeFile(path.join(out, "icon-maskable-512.png"), await maskableIcon(512));
 // Apple recommends an opaque icon; iOS/iPadOS applies the final circular or rounded mask.
 await writeFile(
