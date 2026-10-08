@@ -1,0 +1,142 @@
+import { expect, test } from "@playwright/test";
+import { creatorLogin, creatorUrl } from "./qa";
+
+for (const width of [390, 1440]) {
+  test(`채널 조회가 늦어도 탐색과 콘솔 메뉴를 사용할 수 있다 ${width}px`, async ({ page }) => {
+    await creatorLogin(page);
+    await page.setViewportSize({ width, height: 900 });
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/channels/", async (route) => {
+      const response = await route.fetch();
+      await hold;
+      await route.fulfill({ response });
+    });
+    try {
+      await page.goto(`${creatorUrl}/?tab=market`);
+      await expect(
+        page.locator(".console-mininav:visible, .console-nav:visible").first(),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("status").filter({ hasText: "제안할 채널을 확인" }),
+      ).toBeVisible();
+      await expect(page.locator(".discovery-count")).not.toContainText("불러오");
+      await expect(page.locator(".discovery-count .loading-count")).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "YouTube 채널 연결", exact: true }),
+      ).toHaveCount(0);
+      await expect(page.getByPlaceholder("기업명·사업·제품 검색")).toBeEnabled();
+    } finally {
+      release();
+    }
+    await expect(page.getByRole("status").filter({ hasText: "제안할 채널을 확인" })).toHaveCount(0);
+  });
+}
+
+test("온보딩 대상은 채널 조회 중에도 가입 설정 화면을 유지한다", async ({ page }) => {
+  await creatorLogin(page, "qa-local-creator-onboarding-layout");
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/channels/", async (route) => {
+    const response = await route.fetch();
+    await hold;
+    await route.fulfill({ response });
+  });
+  try {
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "PPL 형식별 단가를 정해 주세요", exact: true }),
+    ).toBeVisible();
+    await expect(page.locator(".console-mininav, .console-nav")).toHaveCount(0);
+    await expect(page.getByText("연결된 채널을 확인하지 못했습니다.")).toHaveCount(0);
+    await expect(page.locator(".enrollment-form button.enrollment-primary")).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("checkbox", { name: "기획 PPL", exact: true })).toBeEnabled();
+});
+
+test("채널 조회 실패는 탐색을 막지 않고 다시 조회할 수 있다", async ({ page }) => {
+  await creatorLogin(page);
+  let reads = 0;
+  let failing = true;
+  await page.route("**/api/channels/", (route) => {
+    reads++;
+    return failing
+      ? route.fulfill({ status: 503, json: { detail: "합성 채널 조회 실패" } })
+      : route.continue();
+  });
+  await page.goto(`${creatorUrl}/?tab=market`);
+  const retry = page.getByRole("button", { name: "채널 다시 불러오기", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(page.getByPlaceholder("기업명·사업·제품 검색")).toBeEnabled();
+  await expect(page.locator(".discovery-count .loading-count")).toHaveCount(0);
+  failing = false;
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: /제안 채널/ })).toBeVisible();
+  expect(reads).toBeGreaterThanOrEqual(2);
+});
+
+test("채널 연결 후보 조회 중에도 선택 화면을 유지하고 기존 채널은 조회하지 않는다", async ({
+  page,
+}) => {
+  await creatorLogin(page, "qa-local-creator-empty");
+  let channelReads = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/channels/") channelReads++;
+  });
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/channels/connection/", async (route) => {
+    await hold;
+    await route.fulfill({
+      json: { channels: [{ youtube_id: "UCsynthetic", title: "합성 연결 후보", thumbnail: "" }] },
+    });
+  });
+  try {
+    await page.goto(`${creatorUrl}/connect`);
+    await expect(
+      page.getByRole("heading", { name: "연결할 채널을 골라 주세요", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("채널 0개를 찾았어요")).toHaveCount(0);
+    await expect(page.locator(".console-mininav, .console-nav")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "선택한 채널 연결하기", exact: true }),
+    ).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("checkbox", { name: /합성 연결 후보/ })).toBeChecked();
+  expect(channelReads).toBe(0);
+});
+
+test("필수 동의 복구 후 같은 문서에서 서버 확인을 거쳐 콘솔로 복귀한다", async ({ page }) => {
+  await creatorLogin(page);
+  const me = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
+  let reads = 0;
+  await page.route("**/api/auth/me/", (route) => {
+    reads++;
+    return route.fulfill({
+      json:
+        reads === 1
+          ? { ...me, legal_state: { ...me.legal_state, required: ["age", "terms"] } }
+          : me,
+    });
+  });
+  await page.evaluate(() => {
+    (window as Window & { entryMarker?: string }).entryMarker = "same-document";
+    window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: "SIGNUP_REQUIRED" }));
+  });
+  await expect(page.locator(".legal-required-form")).toBeVisible();
+  await page.locator('input[name="age_confirmed"]').check();
+  await page.locator('input[name="terms_accepted"]').check();
+  // The isolated QA account already accepted these documents; this is an idempotent server write.
+  await page.getByRole("button", { name: "확인하고 계속하기", exact: true }).click();
+  await expect(page.locator(".legal-required-form")).toHaveCount(0);
+  await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toBeVisible();
+  expect(await page.evaluate(() => (window as Window & { entryMarker?: string }).entryMarker)).toBe(
+    "same-document",
+  );
+  expect(reads).toBe(2);
+});

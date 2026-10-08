@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, isLoginRequired, message } from "@/lib/creator-api";
 import { clearApiReads } from "@/lib/api-read";
 import { matchingApi, type BusinessSession } from "@/lib/matching-api";
@@ -111,6 +111,9 @@ export function BusinessApp(props: BusinessAppProps) {
       window.removeEventListener("porturun:access-reset", verify);
     };
   }, []);
+  const onSessionScope = useCallback((next: BusinessSession) => {
+    setActiveSession((previous) => (previous?.csrf_token === next.csrf_token ? previous : next));
+  }, []);
   if (rechecking || sessionError)
     return (
       <>
@@ -121,8 +124,6 @@ export function BusinessApp(props: BusinessAppProps) {
         />
       </>
     );
-  const onSessionScope = (next: BusinessSession) =>
-    setActiveSession((previous) => (previous?.csrf_token === next.csrf_token ? previous : next));
   return (
     <BusinessAccount
       key={activeSession?.csrf_token || "session-pending"}
@@ -535,10 +536,18 @@ function BusinessAccount({
     </form>
   );
 
+  const completeSignup = useCallback(async () => {
+    const me = await matchingApi<BusinessSession>("business/auth/me/");
+    if (!me.user || needsSignupCompletion(me)) throw new Error("가입 상태를 다시 확인해 주세요.");
+    onSessionScope(me);
+    setSession(me);
+  }, [onSessionScope]);
+
   if (needsSignupCompletion(session))
     return (
       <SignupCompletion
         role="business"
+        onCompleted={completeSignup}
         initialSession={session}
         next={
           typeof window === "undefined" ? "/" : window.location.pathname + window.location.search

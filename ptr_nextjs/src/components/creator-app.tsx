@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   api,
@@ -261,32 +261,33 @@ export function CreatorApp({
         setChannelError("");
         if (needsSignupCompletion(me)) return;
         if (me.user) {
-          await Promise.all([
-            api<{ channels: Channel[] }>("channels/", undefined, undefined, controller.signal).then(
-              (list) => {
-                if (!controller.signal.aborted) {
-                  setChannelsReady(true);
-                  setChannels(list.channels);
-                  setSelected(
-                    readCreatorChannel(new URLSearchParams(window.location.search), list.channels),
-                  );
-                }
-              },
-            ),
-            connecting
-              ? api<{ channels: typeof pending }>(
-                  "channels/connection/",
-                  undefined,
-                  undefined,
-                  controller.signal,
-                ).then((connection) => {
-                  if (!controller.signal.aborted) {
-                    setPending(connection.channels);
-                    setChecked(connection.channels.map((c) => c.youtube_id));
-                  }
-                })
-              : Promise.resolve(),
-          ]);
+          if (connecting) {
+            const connection = await api<{ channels: typeof pending }>(
+              "channels/connection/",
+              undefined,
+              undefined,
+              controller.signal,
+            );
+            if (!controller.signal.aborted) {
+              setPending(connection.channels);
+              setChecked(connection.channels.map((c) => c.youtube_id));
+              setChannelsReady(true);
+            }
+          } else {
+            const list = await api<{ channels: Channel[] }>(
+              "channels/",
+              undefined,
+              undefined,
+              controller.signal,
+            );
+            if (!controller.signal.aborted) {
+              setChannelsReady(true);
+              setChannels(list.channels);
+              setSelected(
+                readCreatorChannel(new URLSearchParams(window.location.search), list.channels),
+              );
+            }
+          }
         } else setChannelsReady(true);
       } catch (err) {
         if (!controller.signal.aborted) {
@@ -724,11 +725,20 @@ export function CreatorApp({
     setSession(await api<Session>("auth/me/"));
     afterFormSaved(() => setTab("market"));
   }
+  const completeSignup = useCallback(async () => {
+    const me = await api<Session>("auth/me/");
+    if (!me.user || needsSignupCompletion(me)) throw new Error("가입 상태를 다시 확인해 주세요.");
+    setSession(me);
+    setSignupRequired(false);
+    // 동의 gate 때문에 시작되지 않았거나 취소된 채널 조회도 재개한다.
+    setChannelRetry((v) => v + 1);
+  }, []);
 
   if (signupRequired || needsSignupCompletion(session))
     return (
       <SignupCompletion
         role="creator"
+        onCompleted={completeSignup}
         initialSession={
           signupRequired && session ? { ...session, legal_state: undefined } : session
         }
@@ -749,7 +759,7 @@ export function CreatorApp({
     );
   const gated = needsCreatorVerification(session);
   const showOnboarding = needsMatchingOnboarding(session, {
-    ready: ready && channelsReady,
+    ready,
     connecting,
   });
   function manageActions(c: Channel) {
@@ -832,10 +842,23 @@ export function CreatorApp({
           ) : (
             <LoadingBlock tall label="콘솔을 불러오고 있습니다…" />
           )
-        ) : !channelsReady &&
-          (["channel", "market"].includes(tab) ||
-            connecting ||
-            needsMatchingOnboarding(session, { ready, connecting })) ? (
+        ) : showOnboarding ? (
+          <CreatorOnboarding
+            channels={channels}
+            channelId={onboardingChannelId(channels, selected)}
+            channelsLoading={!channelsReady}
+            channelError={channelError}
+            onRetryChannels={() => {
+              setChannelError("");
+              setChannelRetry((v) => v + 1);
+            }}
+            csrf={session.csrf_token}
+            busy={busy}
+            onChannelChange={changeChannel}
+            onSaved={refreshSession}
+            onLogout={() => void act("auth/logout/", {}, true)}
+          />
+        ) : !channelsReady && !gated && !connecting && tab === "channel" ? (
           channelError ? (
             <div className="notice" role="alert">
               {channelError}
@@ -858,16 +881,6 @@ export function CreatorApp({
               onCloseManage={() => replaceSub(detailReturn.current)}
             />
           )
-        ) : showOnboarding ? (
-          <CreatorOnboarding
-            channels={channels}
-            channelId={onboardingChannelId(channels, selected)}
-            csrf={session.csrf_token}
-            busy={busy}
-            onChannelChange={changeChannel}
-            onSaved={refreshSession}
-            onLogout={() => void act("auth/logout/", {}, true)}
-          />
         ) : gated && !connecting ? (
           <CreatorVerificationGate
             csrf={session.csrf_token}
@@ -889,11 +902,30 @@ export function CreatorApp({
                 lead="다른 채널은 나중에 더 연결할 수 있어요."
               >
                 <div className="ph-no-capture">
-                  <span className="enrollment-status">채널 {pending.length}개를 찾았어요</span>
+                  {channelsReady ? (
+                    <span className="enrollment-status">채널 {pending.length}개를 찾았어요</span>
+                  ) : null}
                   <h1>연결할 채널을 골라 주세요</h1>
                   <p className="enrollment-description">
                     고른 채널의 정보만 읽기 전용으로 가져와요.
                   </p>
+                  {channelError ? (
+                    <div className="notice" role="alert">
+                      {channelError}
+                      <button
+                        type="button"
+                        className="inline-action"
+                        onClick={() => {
+                          setChannelError("");
+                          setChannelRetry((v) => v + 1);
+                        }}
+                      >
+                        다시 불러오기
+                      </button>
+                    </div>
+                  ) : !channelsReady ? (
+                    <LoadingBlock label="연결할 채널을 확인하고 있습니다…" />
+                  ) : null}
                   {pending.map((c) => (
                     <label className="channel-choice" key={c.youtube_id}>
                       <input
@@ -918,7 +950,7 @@ export function CreatorApp({
                   ))}
                   <button
                     className="button primary enrollment-primary"
-                    disabled={busy || !checked.length}
+                    disabled={busy || !channelsReady || !!channelError || !checked.length}
                     onClick={() =>
                       void act("channels/connection/confirm/", { channel_ids: checked }, true)
                     }
@@ -953,6 +985,12 @@ export function CreatorApp({
                   <CompanyList
                     key={session.csrf_token}
                     channels={channels}
+                    channelsLoading={!channelsReady}
+                    channelError={channelError}
+                    onRetryChannels={() => {
+                      setChannelError("");
+                      setChannelRetry((v) => v + 1);
+                    }}
                     selectedChannel={selected}
                     csrf={session.csrf_token}
                     onChanged={loadWorkspace}

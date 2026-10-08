@@ -11,6 +11,20 @@ for (const provider of ["email", "kakao"] as const) {
         await page.setViewportSize({ width, height: 1000 });
         const target = role === "business" ? process.env.QA_ADVERTISER_HOME_AUTH_URL : home;
         test.skip(!target, "역할별 통합 인증 런타임이 필요합니다.");
+        const destination = new URL("/synthetic-console", target!).href;
+        const snapshots: { step: string; busy: boolean; leaving: boolean }[] = [];
+        await page.exposeFunction("recordEntry", (snapshot: (typeof snapshots)[number]) =>
+          snapshots.push(snapshot),
+        );
+        let entered!: () => void;
+        const started = new Promise<void>((resolve) => (entered = resolve));
+        let release!: () => void;
+        const hold = new Promise<void>((resolve) => (release = resolve));
+        await page.route(destination, async (route) => {
+          entered();
+          await hold;
+          await route.fulfill({ contentType: "text/html", body: "<main>작업 콘솔</main>" });
+        });
         let completions = 0;
         let phoneRequests = 0;
         await page.route("**/api/entry/**", async (route) => {
@@ -37,7 +51,7 @@ for (const provider of ["email", "kakao"] as const) {
             const body = route.request().postDataJSON();
             expect(body).not.toHaveProperty("phone");
             expect(body.legal_acceptances).toBeTruthy();
-            response = { step: "authenticated" };
+            response = { step: "authenticated", destinations: [{ role, url: destination }] };
           }
           await route.fulfill({ json: response });
         });
@@ -72,8 +86,39 @@ for (const provider of ["email", "kakao"] as const) {
         expect(completions).toBe(0);
         await page.locator('input[name="age_confirmed"]').check();
         await page.locator('input[name="terms_accepted"]').check();
-        await complete.click();
-        await expect(page.getByRole("heading", { name: "콘솔로 이동합니다" })).toBeVisible();
+        await page.evaluate(() => {
+          const panel = document.querySelector<HTMLElement>(".home-auth")!;
+          const record = (leaving = false) =>
+            (
+              window as unknown as Window & {
+                recordEntry: (value: object) => Promise<void>;
+              }
+            ).recordEntry({
+              step: panel.dataset.step,
+              busy: panel.getAttribute("aria-busy") === "true",
+              leaving,
+            });
+          new MutationObserver(() => void record()).observe(panel, {
+            attributes: true,
+            attributeFilter: ["data-step", "aria-busy"],
+          });
+          window.addEventListener("beforeunload", () => void record(true));
+        });
+        await complete.click({ noWaitAfter: true });
+        try {
+          await started;
+          await expect
+            .poll(() =>
+              snapshots.some(
+                (snapshot) => snapshot.leaving && snapshot.step === "signup" && snapshot.busy,
+              ),
+            )
+            .toBe(true);
+        } finally {
+          release();
+        }
+        await expect(page.getByText("작업 콘솔", { exact: true })).toBeVisible();
+        expect(snapshots.some((snapshot) => snapshot.step === "authenticated")).toBe(false);
         expect(completions).toBe(1);
         expect(phoneRequests).toBe(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(

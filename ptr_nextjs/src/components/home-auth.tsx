@@ -38,7 +38,7 @@ const TITLES: Record<Stage, string> = {
   signup: "가입을 마무리해 주세요",
   reset: "비밀번호 재설정",
   new_password: "새 비밀번호 설정",
-  authenticated: "콘솔로 이동합니다",
+  authenticated: "이용할 서비스를 선택해 주세요",
 };
 const EMPTY_TIMERS = { emailRetry: 0, emailExpiry: 0 };
 const secondsLeft = (deadline: number, now: number) =>
@@ -77,15 +77,24 @@ export function HomeAuth({
   const heading = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef<Stage>("entry");
   const running = useRef(false);
+  const navigating = useRef(false);
 
   function apply(state: AuthState) {
     if (state.csrf_token) setCsrf(state.csrf_token);
     if (state.destinations?.length) {
+      if (state.destinations.length === 1) {
+        // 도메인별 세션 전달은 유지하되 이동이 끝날 때까지 현재 폼을 유지한다.
+        navigating.current = true;
+        setBusy(true);
+        window.location.assign(state.destinations[0].url);
+        return;
+      }
       setDestinations(state.destinations);
       setStep("authenticated");
-      if (state.destinations.length === 1) window.location.assign(state.destinations[0].url);
       return;
     }
+    if (state.step === "authenticated")
+      throw new Error("이용할 서비스를 확인하지 못했습니다. 다시 로그인해 주세요.");
     if (state.step) setStep(state.step);
     if (state.email !== undefined) setEmail(state.email);
     if (state.role !== undefined) setRole(state.role);
@@ -164,6 +173,7 @@ export function HomeAuth({
     const restore = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       running.current = false;
+      navigating.current = false;
       setBusy(false);
       setError("");
       setLoading(true);
@@ -193,8 +203,10 @@ export function HomeAuth({
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      running.current = false;
-      setBusy(false);
+      if (!navigating.current) {
+        running.current = false;
+        setBusy(false);
+      }
     }
   }
   async function restart() {
@@ -224,6 +236,7 @@ export function HomeAuth({
       const route = routes[step];
       if (!route) return;
       apply(await api(...route));
+      if (navigating.current) return;
       setPassword("");
       setShowPassword(false);
       setCode("");

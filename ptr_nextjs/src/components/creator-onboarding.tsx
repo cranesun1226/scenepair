@@ -18,6 +18,9 @@ import { Select } from "./ui";
 export function CreatorOnboarding({
   channels,
   channelId,
+  channelsLoading = false,
+  channelError,
+  onRetryChannels,
   csrf,
   busy,
   onChannelChange,
@@ -26,6 +29,9 @@ export function CreatorOnboarding({
 }: {
   channels: Channel[];
   channelId: string;
+  channelsLoading?: boolean;
+  channelError?: string;
+  onRetryChannels?: () => void;
   csrf: string;
   busy: boolean;
   onChannelChange: (channelId: string) => void;
@@ -153,7 +159,23 @@ export function CreatorOnboarding({
             {error}
           </div>
         ) : null}
-        {!channelId ? (
+        {channelError ? (
+          <div className="failure-state" role="alert">
+            <p>{channelError}</p>
+            <button type="button" className="button primary" onClick={onRetryChannels}>
+              다시 불러오기
+            </button>
+          </div>
+        ) : channelsLoading || loading || (channelId && !profileReady && !error) ? (
+          <LoadingState label="협업 조건을 불러오고 있습니다…">
+            <div className="enrollment-form">
+              <PplPriceRows value={{}} onChange={() => {}} disabled variant="cards" />
+              <button className="button primary enrollment-primary" disabled>
+                저장하고 광고주 둘러보기
+              </button>
+            </div>
+          </LoadingState>
+        ) : !channelId ? (
           <div className="failure-state" role="alert">
             <p>연결된 채널을 확인하지 못했습니다.</p>
             <div className="empty-actions">
@@ -166,15 +188,6 @@ export function CreatorOnboarding({
               </button>
             </div>
           </div>
-        ) : loading || (!profileReady && !error) ? (
-          <LoadingState label="협업 조건을 불러오고 있습니다…">
-            <div className="enrollment-form">
-              <PplPriceRows value={{}} onChange={() => {}} disabled variant="cards" />
-              <button className="button primary enrollment-primary" disabled>
-                저장하고 광고주 둘러보기
-              </button>
-            </div>
-          </LoadingState>
         ) : !profileReady ? (
           <div className="failure-state" role="alert">
             <p>현재 채널의 조건을 불러오지 못했습니다. {error} 다시 시도해 주세요.</p>

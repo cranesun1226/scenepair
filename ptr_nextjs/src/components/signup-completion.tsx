@@ -1,15 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { matchingApi } from "@/lib/matching-api";
 import type { LegalState } from "@/lib/legal";
-import {
-  needsSignupCompletion,
-  signupCompletionUrl,
-  signupReturnTarget,
-} from "@/lib/signup-routing";
+import { needsSignupCompletion, signupReturnTarget } from "@/lib/signup-routing";
 import { clearApiReads } from "@/lib/api-read";
-import { SessionLoading } from "./app-shell";
+import { enterConsole } from "@/lib/enter-console";
 import { EnrollmentLayout } from "./enrollment-layout";
 import { RequiredLegalForm } from "./legal-required";
 import { LoadingBlock } from "./ui";
@@ -20,29 +16,30 @@ type SignupSession = {
   legal_state?: LegalState | null;
 };
 
-export function SignupRedirect() {
-  useEffect(() => {
-    window.location.replace(signupCompletionUrl(window.location.pathname + window.location.search));
-  }, []);
-  return <SessionLoading label="가입 확인 화면으로 이동하고 있습니다…" />;
-}
-
 export function SignupCompletion({
   role,
   initialSession,
   next,
+  onCompleted,
 }: {
   role: "creator" | "business";
   initialSession?: SignupSession;
   next?: string;
+  /** 콘솔 내부의 동의 복구는 같은 앱에서 최신 세션을 확인하고 계속한다. */
+  onCompleted?: () => Promise<void>;
 }) {
   const [session, setSession] = useState(initialSession);
+  const hasInitialRequirements = useRef(
+    Boolean(initialSession?.user && initialSession.legal_state?.required.length),
+  );
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const endpoint = role === "business" ? "business/auth/me/" : "auth/me/";
   const target = signupReturnTarget(next);
   useEffect(() => {
+    // 서버에서 확인한 가입 상태는 다시 조회하지 않는다.
+    if (retry === 0 && hasInitialRequirements.current) return;
     const controller = new AbortController();
     clearApiReads();
     void matchingApi<SignupSession>(endpoint, undefined, undefined, controller.signal)
@@ -53,8 +50,7 @@ export function SignupCompletion({
           return;
         }
         if (!needsSignupCompletion(me)) {
-          window.location.replace(target);
-          return;
+          return onCompleted ? onCompleted() : enterConsole(target);
         }
         setSession(me);
         setError("");
@@ -63,7 +59,7 @@ export function SignupCompletion({
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [endpoint, target, retry]);
+  }, [endpoint, target, retry, onCompleted]);
   async function logout() {
     if (!session || leaving) return;
     setLeaving(true);
@@ -111,10 +107,20 @@ export function SignupCompletion({
             <RequiredLegalForm
               csrf={session.csrf_token}
               state={session.legal_state}
-              onChanged={(state) => {
+              onChanged={async (state) => {
                 clearApiReads();
+                if (!state.required.length) {
+                  setLeaving(true);
+                  try {
+                    if (onCompleted) await onCompleted();
+                    else await enterConsole(target);
+                  } catch (e) {
+                    setLeaving(false);
+                    throw e;
+                  }
+                  return;
+                }
                 setSession({ ...session, legal_state: state });
-                if (!state.required.length) window.location.replace(target);
               }}
             />
           ) : error ? null : (
