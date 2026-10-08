@@ -62,3 +62,22 @@ PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m pytest ptr_
 
 광고주 관계의 별도 목적 승인 조회는 사용하지 않는다. 수집기는 후보 등록 토큰으로 내부 API를 호출하며 서비스 DB·Admin·웹 비밀값을 받지 않는다. 실행 설정, 후보 검증, 담당자 권한, 공식 기업·로고 검증과 보존 기한은 유지한다.
 단위 검사에서는 모의 서버·API만 사용하며 실제 수집을 실행하지 않는다.
+
+
+### 영상 내부 근거 검수
+
+`automation.collector.video_evidence_review`는 공개되지 않은 검수 제안을 만드는 별도 도구다.
+100개 이하의 `records` JSON과 같은 영상 ID의 YouTube 기본 자막 내보내기 파일을 입력한다.
+설명과 자막에서 고지·지원·수수료·판매 표현을 검색하고 실제 구간, 줄 번호, 타임스탬프를 보존한다.
+영상 간 정보를 섞지 않으며 자동 자막의 오인식, 접근 실패, 검색 한도 초과는 미확인 범위다.
+공식 홈페이지의 기업 정보는 지급 근거로 사용하지 않는다. 이 도구는 서비스 DB를 사용하거나 후보를 확정·공개하지 않는다.
+
+```sh
+PYTHONPATH=ptr_django python -m automation.collector.video_evidence_review /tmp/sample.json --transcripts /tmp/transcripts --output /tmp/review.json
+```
+
+`RESEARCH_OPENAI_API_KEY` 환경변수를 사용하며 최대 영상당 한 번의 유료 API 요청을 한다.
+출력은 `REVIEW_PROPOSAL` 또는 `UNRESOLVED`, 사람 QA는 `UNREVIEWED`다.
+브랜드가 인용 구간에 존재하는지 검증하지만 관계 의미의 정답을 보장하지 않는다.
+광고 고지와 현금 수령은 별개이며 `PAID`의 기본 보상 형태는 `UNSPECIFIED`다.
+구매 링크·할인만으로 수수료 관계를 승인하지 않는다. 관계 캐시 버전은 3이며 이전 결과를 재사용하지 않는다.

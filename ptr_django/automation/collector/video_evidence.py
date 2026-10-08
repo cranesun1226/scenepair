@@ -1,0 +1,103 @@
+"""검수용 영상 내부 근거 검색. 서비스 후보 확정·공개 경로와 분리한다."""
+
+import re
+
+SIGNAL = re.compile(
+    r"광고|협찬|지원|제공|수수료|커미션|할인|쿠폰|핫딜|무상|sponsor|commission", re.I
+)
+SEGMENT = re.compile(r"^\[(\d+:\d+(?::\d+)?)\] (.+)$")
+CONTACT = re.compile(r"https?://\S+|[\w.+-]+@[\w.-]+\.[a-zA-Z]+")
+
+
+def retrieve_evidence(record, transcript="", *, limit=16):
+    """동일 영상의 원문만 검색하고 모델에 보낼 연락처·링크는 가린다.
+
+    자동 자막은 오인식 가능한 검수 자료다. 검색 결과 없음은 광고 없음이 아니다.
+    모델이 만든 인용을 저장하지 않고 선택한 실제 구간을 되돌려준다.
+    """
+    if not 1 <= limit <= 24:
+        raise ValueError("invalid_evidence_limit")
+    video_id = record["video_id"]
+    documents = [("description", record.get("description", ""), False)]
+    if transcript:
+        header, _, body = transcript.partition("\n\n")
+        if f"Video ID: {video_id}" not in header.splitlines() or not header.startswith(
+            "YouTube transcript\n"
+        ):
+            raise ValueError("transcript_video_mismatch")
+        documents.append(("native_transcript", body, True))
+    chunks = []
+    oversize = 0
+    for source, text, asr in documents:
+        lines = text.splitlines()
+        anchors = [i for i, line in enumerate(lines) if SIGNAL.search(line)]
+        covered = set()
+        for i in anchors:
+            start, end = max(0, i - 6), min(len(lines), i + 18)
+            if i in covered:
+                continue
+            covered.update(range(start, end))
+            raw = "\n".join(lines[start:end])
+            if len(raw) > 3000:
+                oversize += 1
+                continue
+            times = [m[1] for line in lines[start:end] if (m := SEGMENT.match(line))]
+            chunks.append(
+                {
+                    "id": f"{source}:{start}:{end}",
+                    "video_id": video_id,
+                    "source": source,
+                    "line_start": start + 1,
+                    "line_end": end,
+                    "start_time": times[0] if times else "",
+                    "end_time": times[-1] if times else "",
+                    "auto_generated": asr,
+                    "text": CONTACT.sub("[연락처·링크 생략]", raw),
+                }
+            )
+    # 자동 자막에도 같은 고지 표현 검색을 적용한다.
+    pools = [[c for c in chunks if c["source"] == source] for source, _, _ in documents]
+    selected = []
+    while any(pools) and len(selected) < limit:
+        for pool in pools:
+            if pool and len(selected) < limit:
+                selected.append(pool.pop(0))
+    return {
+        "video_id": video_id,
+        "transcript_available": bool(transcript),
+        "retrieval_truncated": len(chunks) > limit or bool(oversize),
+        "oversize_chunks_skipped": oversize,
+        "chunks": selected,
+        "absence_is_not_negative": True,
+    }
+
+
+def ground_review(bundle, result):
+    """LLM 결론은 제안으로 보관하고 존재하지 않는 출처는 거절한다."""
+    chunks = {c["id"]: c for c in bundle["chunks"]}
+    findings = result.get("findings")
+    if not isinstance(findings, list) or len(findings) > 10:
+        raise ValueError("invalid_review")
+    grounded = []
+    for item in findings:
+        if item.get("source_id") not in chunks or item.get("relation") not in {
+            "ADVERTISEMENT",
+            "SUPPORT",
+            "AFFILIATE",
+            "COMMERCIAL_SEGMENT",
+            "UNRESOLVED",
+        }:
+            raise ValueError("invalid_review_source")
+        evidence = chunks[item["source_id"]]
+        brand = item.get("brand", "")
+        if not brand or brand.casefold() not in evidence["text"].casefold():
+            raise ValueError("ungrounded_review_brand")
+        grounded.append({**item, "evidence": evidence, "compensation": "UNSPECIFIED"})
+    return {
+        "video_id": bundle["video_id"],
+        "status": "REVIEW_PROPOSAL" if grounded else "UNRESOLVED",
+        "human_qa": "UNREVIEWED",
+        "findings": grounded,
+        "transcript_available": bundle["transcript_available"],
+        "retrieval_truncated": bundle["retrieval_truncated"],
+    }
