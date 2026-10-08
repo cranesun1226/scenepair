@@ -172,7 +172,7 @@ class CollectorState(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     policy_version = models.PositiveSmallIntegerField(default=0)
     extraction_approved = models.BooleanField(default=False)
-    automatic_ready = models.BooleanField(default=False)
+    automatic_ready = models.BooleanField(default=False, db_default=False)
     seen_at = models.DateTimeField()
 
     class Meta:

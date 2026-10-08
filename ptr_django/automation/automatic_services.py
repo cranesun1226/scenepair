@@ -80,6 +80,7 @@ def schedule_if_due():
     options = {
         "version": VERSION,
         "video_links_version": 2,
+        "refresh_feed_version": 1,
         "days": settings.ADVERTISER_AUTOMATIC_LOOKBACK_DAYS,
         "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
         "target_language": settings.ADVERTISER_AUTOMATIC_TARGET_LANGUAGE,

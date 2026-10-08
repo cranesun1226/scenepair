@@ -332,6 +332,8 @@ def collect(store, run, client, researcher, budget, emit):
 def capabilities():
     return {
         "policy_version": POLICY_VERSION,
+        "video_links_version": 2,
+        "refresh_feed_version": 1,
         "automatic_ready": bool(os.getenv("RESEARCH_OPENAI_API_KEY", ""))
         and os.getenv("RESEARCH_LLM_APPROVED", "false").lower() == "true",
     }

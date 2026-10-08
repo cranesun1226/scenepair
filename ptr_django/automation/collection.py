@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import re
 import secrets
 import uuid
 from datetime import timedelta
@@ -64,6 +65,17 @@ def collector_readiness():
     return True, ""
 
 
+def supports_automatic(body):
+    return (
+        isinstance(body, dict)
+        and body.get("automatic_ready") is True
+        and type(body.get("video_links_version")) is int
+        and body["video_links_version"] == 2
+        and type(body.get("refresh_feed_version")) is int
+        and body["refresh_feed_version"] == 1
+    )
+
+
 def report_capabilities(body):
     version = body.get("policy_version")
     if type(version) is not int or not 0 <= version <= 10000:
@@ -72,7 +84,7 @@ def report_capabilities(body):
         pk=1,
         defaults={
             "policy_version": version,
-            "automatic_ready": body.get("automatic_ready") is True,
+            "automatic_ready": supports_automatic(body),
             "seen_at": timezone.now(),
         },
     )
@@ -171,7 +183,7 @@ def public_job(job):
 
 @transaction.atomic
 @advertiser_write()
-def claim():
+def claim(automatic_capabilities=None):
     now = timezone.now()
     job = CollectionJob.objects.select_for_update(skip_locked=True).filter(active_key=1).first()
     if not job or job.status == "RUNNING" and job.lease_until and job.lease_until > now:
@@ -188,7 +200,8 @@ def claim():
         from .automatic_services import enabled
 
         if (
-            not enabled()
+            not supports_automatic(automatic_capabilities)
+            or not enabled()
             or not CollectorState.objects.filter(
                 pk=1, automatic_ready=True, seen_at__gt=now - timedelta(seconds=240)
             ).exists()
@@ -208,6 +221,8 @@ def claim():
         job.status, job.active_key, job.reason = "STOPPED", None, "operator_stopped"
         job.save()
         return None
+    if job.kind == "automatic":
+        job.options.update(video_links_version=2, refresh_feed_version=1)
     job.status, job.lease_token = "RUNNING", uuid.uuid4()
     job.lease_until = now + timedelta(seconds=LEASE_SECONDS)
     job.save()
@@ -293,7 +308,15 @@ def clean_stats(value):
 
 @csrf_exempt
 def internal_view(request, operation):
-    if operation not in {"ready", "claim", "heartbeat", "batches", "automatic-results", "finish"}:
+    if operation not in {
+        "ready",
+        "claim",
+        "heartbeat",
+        "batches",
+        "automatic-results",
+        "refresh-videos",
+        "finish",
+    }:
         return JsonResponse({"error": "not_found"}, status=404)
     token = settings.ADVERTISER_RESEARCH_TOKEN
     if not settings.ADVERTISER_RESEARCH_ENABLED or len(token) < 32:
@@ -325,10 +348,29 @@ def internal_view(request, operation):
             from .automatic_services import schedule_if_due
 
             schedule_if_due()
-            value = claim()
+            value = claim(body)
             return JsonResponse(value or {}, status=200 if value else 204)
         with advertiser_write():
             job = owned_job(body)
+            if operation == "refresh-videos":
+                if job.kind != "automatic":
+                    raise ValidationError("자동 갱신 작업을 확인해 주세요.")
+                cursor = body.get("cursor", "")
+                if (
+                    not isinstance(cursor, str)
+                    or cursor
+                    and not re.fullmatch(r"[A-Za-z0-9_-]{11}", cursor)
+                ):
+                    raise ValidationError("갱신 커서를 확인해 주세요.")
+                from matching.models import AdvertisingCandidate
+
+                query = AdvertisingCandidate.objects.filter(automatic_observation__isnull=False)
+                if cursor:
+                    query = query.filter(video_id__gt=cursor)
+                ids = list(query.order_by("video_id").values_list("video_id", flat=True)[:51])
+                return JsonResponse(
+                    {"video_ids": ids[:50], "next_cursor": ids[49] if len(ids) > 50 else ""}
+                )
             if operation == "automatic-results":
                 from .automatic_services import ingest
 

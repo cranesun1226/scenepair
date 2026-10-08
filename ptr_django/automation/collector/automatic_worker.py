@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import re
 import uuid
 from datetime import datetime, timedelta
 
@@ -112,6 +113,31 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             until = beginning
         # 이미 발견한 영상도 갱신한다. 조회수 미달·보류·삭제·변경을 모두 재평가한다.
         retained = [row[0] for row in store.connection.execute("SELECT id FROM videos")]
+        if options.get("refresh_feed_version") == 1:
+            cursor, seen, cursors = "", set(retained), set()
+            while True:
+                budget.check()
+                page = remote.post(
+                    "refresh-videos",
+                    {"job_id": job["id"], "lease_token": job["lease_token"], "cursor": cursor},
+                )
+                ids, next_cursor = page.get("video_ids"), page.get("next_cursor")
+                if not isinstance(ids, list) or len(ids) > 50 or not isinstance(next_cursor, str):
+                    raise LLMError("invalid_refresh_feed")
+                if any(
+                    not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", v) for v in ids
+                ):
+                    raise LLMError("invalid_refresh_feed")
+                for video_id in ids:
+                    if video_id not in seen:
+                        seen.add(video_id)
+                        retained.append(video_id)
+                if not next_cursor:
+                    break
+                if not ids or next_cursor != ids[-1] or next_cursor in cursors:
+                    raise LLMError("invalid_refresh_feed")
+                cursors.add(next_cursor)
+                cursor = next_cursor
         for offset in range(0, len(retained), 50):
             store.save_job(
                 run["id"],

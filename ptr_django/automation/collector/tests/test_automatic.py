@@ -1367,3 +1367,52 @@ def test_joint_official_redirect_can_render_new_host_without_rejecting_old_host(
     assert result["website"] == new
     assert result["source_url"] == new + "/about"
     http.rendered.assert_called_once_with(new + "/about")
+
+
+def test_empty_worker_volume_restores_expired_server_video_ids(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    remote, client, budget = Mock(), Mock(), Mock()
+    budget.stats = {}
+
+    def post(operation, payload):
+        if operation == "refresh-videos":
+            return {"video_ids": ["ABCDEFGHIJK"], "next_cursor": ""}
+        return {"held": 1}
+
+    remote.post.side_effect = post
+    client.search.return_value.list.return_value.execute.return_value = {"items": []}
+    client.videos.return_value.list.return_value.execute.return_value = {"items": []}
+    job = {
+        "id": "test",
+        "lease_token": "lease",
+        "options": {"days": 1, "min_views": 10000, "refresh_feed_version": 1},
+    }
+    with Store(tmp_path) as store, store.locked():
+        assert run_automatic(remote, job, store, client, budget, lambda *args: None) == (
+            "COMPLETE",
+            "",
+        )
+        assert client.videos.return_value.list.call_args_list[0].kwargs["id"] == "ABCDEFGHIJK"
+        transmitted = next(
+            c.args[1]["result"]
+            for c in remote.post.call_args_list
+            if c.args[0] == "automatic-results"
+        )
+        assert transmitted["record"]["video_id"] == "ABCDEFGHIJK"
+        assert transmitted["reason"] == "unavailable"
+        assert budget.stats["llm_calls"] == 0
+
+
+def test_refresh_feed_cursor_loop_is_rejected_without_llm_calls(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    remote, budget = Mock(), Mock()
+    budget.stats = {}
+    remote.post.return_value = {"video_ids": ["ABCDEFGHIJK"], "next_cursor": "ABCDEFGHIJK"}
+    job = {
+        "id": "test",
+        "lease_token": "lease",
+        "options": {"days": 1, "min_views": 10000, "refresh_feed_version": 1},
+    }
+    with Store(tmp_path) as store, pytest.raises(LLMError, match="invalid_refresh_feed"):
+        run_automatic(remote, job, store, Mock(), budget, lambda *args: None)
+    assert remote.post.call_count == 2

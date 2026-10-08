@@ -251,7 +251,15 @@ class AutomaticTests(TestCase):
         token = "Bearer synthetic-auto-token-0123456789abcdef"
         response = self.client.post(
             "/internal/advertiser-research/v1/claim/",
-            json.dumps({"policy_version": 2, "extraction_approved": True, "automatic_ready": True}),
+            json.dumps(
+                {
+                    "policy_version": 2,
+                    "extraction_approved": True,
+                    "automatic_ready": True,
+                    "video_links_version": 2,
+                    "refresh_feed_version": 1,
+                }
+            ),
             content_type="application/json",
             HTTP_AUTHORIZATION=token,
         )
@@ -426,7 +434,13 @@ class AutomaticTests(TestCase):
         self.job.checkpoint = {"run_id": str(uuid.uuid4())}
         self.job.save()
         report_capabilities(
-            {"policy_version": 2, "extraction_approved": True, "automatic_ready": True}
+            {
+                "policy_version": 2,
+                "extraction_approved": True,
+                "automatic_ready": True,
+                "video_links_version": 2,
+                "refresh_feed_version": 1,
+            }
         )
         with override_settings(ADVERTISER_AUTOMATIC_ACTOR_ID=self.operator.pk):
             schedule_if_due()
