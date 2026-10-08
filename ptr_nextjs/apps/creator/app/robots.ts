@@ -1,21 +1,5 @@
 import { SURFACE_URLS } from "@/lib/surface";
+import { publicRobots } from "@/lib/seo";
 export default function robots() {
-  return {
-    rules: {
-      userAgent: "*",
-      allow: "/",
-      disallow: [
-        "/api/",
-        "/console",
-        "/settings",
-        "/onboarding",
-        "/login",
-        "/signup",
-        "/connect",
-        "/payments",
-        "/reset-password",
-      ],
-    },
-    sitemap: new URL("/sitemap.xml", SURFACE_URLS.influencer).toString(),
-  };
+  return publicRobots(SURFACE_URLS.influencer);
 }

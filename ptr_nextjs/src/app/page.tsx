@@ -13,6 +13,7 @@ import { needsSignupCompletion, signupCompletionUrl } from "@/lib/signup-routing
 import { STAMP_COOKIE, parseStampRoles } from "@/lib/stamp";
 import { currentSurface, influencerMain, isPublicSurface, SURFACE_URLS } from "@/lib/surface";
 import { publicPageMetadata, SITE_DESCRIPTION } from "@/lib/site";
+import { HomeStructuredData } from "@/components/home-structured-data";
 
 export async function generateMetadata(): Promise<Metadata> {
   if (!(await isPublicSurface())) return { robots: { index: false, follow: false } };
@@ -73,6 +74,7 @@ export default async function Home({
   if (unifiedAuthEnabled()) {
     return (
       <>
+        <HomeStructuredData origin={SURFACE_URLS.main} />
         <PostHogSync analyticsId={null} surface="main" role={null} />
         <main id="main" className="entry-page entry-page--auth">
           <link rel="preconnect" href={SURFACE_URLS.influencer} />
@@ -100,6 +102,7 @@ export default async function Home({
   }
   return (
     <>
+      <HomeStructuredData origin={SURFACE_URLS.main} />
       <PostHogSync analyticsId={null} surface="main" role={null} />
       <main id="main" className="entry-page">
         <link rel="preconnect" href={SURFACE_URLS.influencer} />

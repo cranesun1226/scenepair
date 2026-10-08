@@ -1,4 +1,5 @@
 import { SURFACE_URLS } from "@/lib/surface";
+import { publicSitemap } from "@/lib/seo";
 export default function sitemap() {
-  return ["/"].map((path) => ({ url: new URL(path, SURFACE_URLS.influencer).toString() }));
+  return publicSitemap(SURFACE_URLS.influencer, SURFACE_URLS.main);
 }

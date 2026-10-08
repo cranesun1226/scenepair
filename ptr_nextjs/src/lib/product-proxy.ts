@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { productForSurface, productPagePath, type Product } from "./product-routing";
 import { unifiedAuthEnabled } from "./auth-config";
+import { legacyPublicRedirectStatus } from "./seo";
 
 import { fetchUpstreamSession } from "./upstream-session";
 
@@ -58,7 +59,10 @@ export async function productProxy(request: NextRequest, product?: Product) {
     process.env.LEGACY_INFLUENCER_SITE_URL || "http://localhost:3100",
   );
   if (legacyTarget) {
-    const response = NextResponse.redirect(legacyTarget, 307);
+    const response = NextResponse.redirect(
+      legacyTarget,
+      legacyPublicRedirectStatus(request.nextUrl.pathname + request.nextUrl.search),
+    );
     response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
     return response;
