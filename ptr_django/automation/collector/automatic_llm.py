@@ -2,6 +2,7 @@
 
 import base64
 import json
+import time
 
 import httpx
 
@@ -90,6 +91,7 @@ def grounded_relation(record, item):
 class ResearchLLM:
     def __init__(self, key, reserve, client=None):
         self.key, self.reserve = key, reserve
+        self.calls = []
         self.client = client or httpx.Client(timeout=90, trust_env=False)
 
     def ask(self, instructions, data, schema, *, search=False, images=()):
@@ -132,6 +134,9 @@ class ResearchLLM:
                 max_tool_calls=2,
                 include=["web_search_call.action.sources"],
             )
+        measurement = {"api": "responses", "model": MODEL, "search": search, "status": "FAILED"}
+        self.calls.append(measurement)
+        started = time.monotonic()
         try:
             response = self.client.post(
                 "https://api.openai.com/v1/responses",
@@ -168,10 +173,13 @@ class ResearchLLM:
                         for a in part.get("annotations", [])
                         if a.get("type") == "url_citation"
                     )
+            measurement.update(status="COMPLETE", usage=result.get("usage", {}))
             return value, sources
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             # 공급자의 오류 본문/요청/키/제목을 예외와 로그에 넣지 않는다. 과금 불명확 요청은 즉시 반복하지 않는다.
             raise LLMError("llm_request_failed") from None
+        finally:
+            measurement["seconds"] = round(time.monotonic() - started, 3)
 
     def candidates(self, record):
         data = {key: record.get(key, "") for key in ("title", "description")}
