@@ -16,20 +16,22 @@ from django.utils import timezone
 from compliance.advertiser_policy import advertiser_write
 from matching.models import AdvertisingCandidate, CompanyDirectoryEntry
 
-from .collection import TERMS, collector_readiness, control_job, require_manager, start_job
+from .collection import collector_readiness, control_job, require_manager, start_job
 from .models import BrandSuggestion, CollectionJob
 from .ppl_policy import POLICY_VERSION
 from .services import review_brand
 
 
-class StartForm(forms.Form):
-    days = forms.IntegerField(label="최근 기간(일)", min_value=1, max_value=90, initial=30)
-    terms = forms.MultipleChoiceField(
-        label="업종",
-        choices=[(t, t) for t in TERMS],
-        initial=TERMS,
-        widget=forms.CheckboxSelectMultiple,
-    )
+def automatic_status():
+    from .automatic_services import enabled
+    from .models import AutomaticSchedule
+
+    schedule = AutomaticSchedule.objects.filter(pk=1).first()
+    return {
+        "enabled": enabled(),
+        "next_run_at": schedule.next_run_at if schedule else None,
+        "last_started_at": schedule.last_started_at if schedule else None,
+    }
 
 
 def workspace_view(request):
@@ -66,18 +68,13 @@ def workspace_view(request):
             selected = get_object_or_404(base, pk=request.GET["candidate"])
         except (ValueError, ValidationError):
             raise Http404 from None
-    form, start_form, error = None, StartForm(), ""
+    form, error = None, ""
     if request.method == "POST":
         require_manager(request.user)
         action = request.POST.get("action")
         try:
             with advertiser_write():
-                if action == "start":
-                    start_form = StartForm(request.POST)
-                    if start_form.is_valid():
-                        start_job(request.user, **start_form.cleaned_data)
-                        return HttpResponseRedirect(reverse("admin:advertiser_discovery"))
-                elif action in {"stop", "resume"}:
+                if action in {"stop", "resume"}:
                     control_job(request.user, request.POST.get("job"), action)
                     return HttpResponseRedirect(reverse("admin:advertiser_discovery"))
                 elif selected and action == "add_brand":
@@ -224,16 +221,15 @@ def workspace_view(request):
     ready, readiness_reason = collector_readiness()
     jobs = list(CollectionJob.objects.all()[:5])
     for job in jobs:
-        job.can_resume = job.kind != "research" or (
-            job.options.get("policy_version") == POLICY_VERSION and ready
-        )
+        # 업종 키워드 수동 수집은 종료되어 이전 작업을 이어가지 않는다.
+        job.can_resume = job.kind != "research"
         job.legacy_policy = (
             job.kind == "research" and job.options.get("policy_version") != POLICY_VERSION
         )
     context = {
         **admin.site.each_context(request),
         "title": "광고주 발굴·검수",
-        "start_form": start_form,
+        "automatic": automatic_status(),
         "form": form,
         "selected": selected,
         "details": details,

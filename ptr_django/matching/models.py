@@ -579,10 +579,12 @@ class CollaborationProfile(models.Model):
     )
     # 구 배포 슬롯의 롤백 호환용 저장 컬럼. 현재 노출 판정에는 사용하지 않는다.
     available = models.BooleanField("매칭 참여", default=False)
-    # 이전 배포 슬롯의 읽기·쓰기와 롤백을 위해 보존한다. 공개 API에서는 사용하지 않는다.
-    categories = models.CharField("이전 협업 가능 업종", max_length=300, blank=True, editable=False)
+    # 업종 분류는 폐기했다. DB 기본값으로 이전 슬롯과 쓰기 호환을 유지한 뒤 후속 릴리스에서 컬럼을 삭제한다.
+    categories = models.CharField(
+        "이전 협업 가능 업종", max_length=300, blank=True, editable=False, db_default=""
+    )
     excluded_categories = models.CharField(
-        "이전 제외 업종", max_length=300, blank=True, editable=False
+        "이전 제외 업종", max_length=300, blank=True, editable=False, db_default=""
     )
     formats = models.CharField("이전 콘텐츠 형식", max_length=120, blank=True, editable=False)
     availability = models.CharField("이전 가능 일정", max_length=300, blank=True, editable=False)

@@ -181,12 +181,12 @@ class AdvertiserPolicyTests(TestCase):
         self.assertEqual(ensure_business_advertiser(business).status, "PUBLISHED")
 
     def test_collection_and_publication_need_no_purpose_approval_record(self):
-        from automation.collection import claim, collector_readiness, start_job
+        from automation.collection import claim, collector_readiness
         from compliance.models import ReleaseApproval
 
         self.assertFalse(ReleaseApproval.objects.filter(kind="YOUTUBE").exists())
         self.assertTrue(collector_readiness()[0])
-        job = start_job(self.operator)
+        job = research_fixtures.legacy_research_job(self.operator)
         self.assertEqual(claim()["id"], str(job.pk))
         entry = CompanyDirectoryEntry.objects.get(pk=self.historical[0])
         entry.status = "DRAFT"

@@ -46,6 +46,18 @@ FIRST = str(uuid.uuid5(uuid.NAMESPACE_URL, VIDEO_ID + ":brand-a"))
 SECOND = str(uuid.uuid5(uuid.NAMESPACE_URL, VIDEO_ID + ":brand-b"))
 
 
+def legacy_research_job(actor):
+    """자동 경로 전환 전에 발급된 업종 키워드 수동 작업. 이미 발급된 작업은 수집기가 끝까지 처리한다."""
+    from .models import CollectionJob
+    from .ppl_policy import POLICY_VERSION
+
+    return CollectionJob.objects.create(
+        requested_by=actor,
+        kind="research",
+        options={"days": 30, "terms": ["식품"], "policy_version": POLICY_VERSION},
+    )
+
+
 def bundle_bytes(
     description="유료광고 포함", brands=2, fetched=None, available=True, logo=False, strict=False
 ):
