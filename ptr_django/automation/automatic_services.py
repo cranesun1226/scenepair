@@ -78,7 +78,7 @@ def schedule_if_due():
     checkpoint = prior.checkpoint if prior and prior.status in {"PARTIAL", "FAILED"} else {}
     options = {
         "version": VERSION,
-        "video_links_version": 1,
+        "video_links_version": 2,
         "days": settings.ADVERTISER_AUTOMATIC_LOOKBACK_DAYS,
         "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
         "target_language": settings.ADVERTISER_AUTOMATIC_TARGET_LANGUAGE,
@@ -179,13 +179,18 @@ def ingest(job, body):
         from .video_link_contract import checked_link
 
         if (
-            job.options.get("video_links_version") != 1
+            job.options.get("video_links_version") not in {1, 2}
             or not isinstance(record["video_links"], list)
             or len(record["video_links"]) > 6
         ):
             raise ValidationError("영상 연결 계약이 다릅니다.")
         try:
             for index in range(len(record["video_links"])):
+                if (
+                    record["video_links"][index].get("link_basis") == "VIDEO_FLAG_PROMOTION"
+                    and job.options.get("video_links_version") != 2
+                ):
+                    raise ValueError("unsupported_promotion_contract")
                 checked_link(record, index)
         except (ValueError, TypeError, KeyError, AttributeError):
             raise ValidationError("영상 연결 원문이 일치하지 않습니다.") from None

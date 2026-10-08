@@ -6,6 +6,13 @@ from automation.video_evidence import ground_review, retrieve_evidence
 
 
 def checked_link(record, index):
+    links = record.get("video_links")
+    if not isinstance(links, list) or not 0 <= index < len(links) <= 6:
+        raise ValueError("invalid_video_link")
+    from automation.promotion_contract import BASIS, checked_promotion
+
+    if isinstance(links[index], dict) and links[index].get("link_basis") == BASIS:
+        return checked_promotion(record, links[index])
     sources = record.get("transcript_source")
     transcript = ""
     if sources is not None:

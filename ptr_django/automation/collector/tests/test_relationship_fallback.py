@@ -165,7 +165,7 @@ def test_worker_link_candidate_reaches_company_and_logo_research(tmp_path, monke
         lambda self, value: [{**relation(), "kind": "UNKNOWN", "excerpt": value["description"]}],
     )
 
-    def refine(video, relations, llm, fetch):
+    def refine(video, relations, llm, fetch, *, infer_promotions=False):
         text = (
             "YouTube transcript\nVideo ID: ABCDEFGHIJK\n\n[0:01] 이 영상은 유료 홍보 콘텐츠입니다."
         )

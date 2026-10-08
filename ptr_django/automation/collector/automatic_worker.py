@@ -27,8 +27,8 @@ from automation.collector.transcript_source import (
     fetch_transcript,
 )
 
-CACHE_VERSION = 15
-RELATION_VERSION = 5
+CACHE_VERSION = 16
+RELATION_VERSION = 6
 COMPANY_VERSION = 3
 
 
@@ -347,7 +347,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                         else 30,
                                     ),
                                 )
-                            if options.get("video_links_version") == 1 and not any(
+                            if options.get("video_links_version") in {1, 2} and not any(
                                 r["kind"] == "PAID" for r in relations
                             ):
                                 try:
@@ -370,7 +370,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                         )
 
                                     relations, link_review = refine_relationships(
-                                        record, relations, llm, transcript_fetch
+                                        record,
+                                        relations,
+                                        llm,
+                                        transcript_fetch,
+                                        infer_promotions=options.get("video_links_version") == 2,
                                     )
                                     if (
                                         transcript_fetch is not None

@@ -8,11 +8,25 @@ from automation.video_evidence import retrieve_evidence
 from automation.video_link_contract import checked_link
 
 
-def refine_relationships(record, relations, llm, transcript_fetch=None):
+def refine_relationships(record, relations, llm, transcript_fetch=None, *, infer_promotions=False):
     if any(r["kind"] == "PAID" for r in relations):
         return relations, {"status": "not_needed"}
     record["candidate_brands"] = [r["brand"] for r in relations[:10]]
-    review = review_links(llm, retrieve_evidence(record))
+    review = None
+    promotion_review = None
+    if infer_promotions:
+        from automation.collector.promotion_review import review_promotions
+
+        try:
+            review = review_promotions(llm, record)
+        except LLMError as exc:
+            review = {"findings": [], "promotion_review_failed": True, "reason": str(exc)}
+        promotion_review = dict(review)
+    if not review or not review["findings"]:
+        promotion_failed = bool(review and review.get("promotion_review_failed"))
+        review = review_links(llm, retrieve_evidence(record))
+        if promotion_failed:
+            review["promotion_review_failed"] = True
     advertisements = [f for f in review["findings"] if f["relation"] == "ADVERTISEMENT"]
     if not advertisements and transcript_fetch is not None:
         try:
@@ -27,6 +41,8 @@ def refine_relationships(record, relations, llm, transcript_fetch=None):
             except (LLMError, ValueError):
                 review["transcript_status"] = "transcript_review_failed"
             advertisements = [f for f in review["findings"] if f["relation"] == "ADVERTISEMENT"]
+    if promotion_review is not None:
+        review["promotion_review"] = promotion_review
     record["video_links"] = []
     recovered = []
     for candidate in advertisements[:6]:

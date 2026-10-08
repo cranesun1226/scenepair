@@ -110,7 +110,7 @@ class AutomaticTests(TestCase):
             "bridge_source_id": source_id,
             "bridge_excerpt": quote,
             "link_basis": "DIRECT",
-            "verification": {"verdict": "SUPPORTED"},
+            "verification": {"verdict": "SUPPORTED", "role": "PROMOTED_TARGET"},
         }
         video["video_links"] = [finding]
         _, excerpt = checked_link(video, 0)
@@ -126,6 +126,64 @@ class AutomaticTests(TestCase):
         self.assertEqual(observation.state, "HELD")
         self.assertEqual(observation.reason, "relationship_review_required")
         self.assertEqual(observation.payload["record"]["video_links"][0]["brand"], "브랜드A")
+
+    def promotion_payload(self):
+        from automation.promotion_contract import BASIS
+        from automation.video_link_contract import checked_link
+
+        body = self.payload()
+        video = body["result"]["record"]
+        quote = "브랜드A 인터넷 가입 혜택을 확인해 보세요!"
+        url = "https://brand.example/join"
+        video["description"] = quote + "\n" + url
+        video["video_links"] = [
+            {
+                "brand": "브랜드A",
+                "relation": "ADVERTISEMENT",
+                "link_basis": BASIS,
+                "promotion_proof": {
+                    "source_field": "description",
+                    "link_source_field": "description",
+                    "excerpt": quote,
+                    "url": url,
+                },
+                "verification": {"verdict": "SUPPORTED", "role": "PROMOTED_TARGET"},
+            }
+        ]
+        _, excerpt = checked_link(video, 0)
+        body["result"]["relations"][0]["relation"].update(
+            kind="AD_LINK",
+            source_field="video_link:0",
+            excerpt=excerpt,
+        )
+        return body
+
+    def test_paid_flag_promotion_candidate_saves_company_and_logo_without_extra_disclosure(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        counts = ingest(self.job, self.promotion_payload())
+        self.assertEqual(counts["completed"], 0)
+        company = CompanyDirectoryEntry.objects.get(name="법인A")
+        self.assertEqual(company.status, "DRAFT")
+        self.assertTrue(CompanyDirectoryLogo.objects.filter(entry=company).exists())
+        self.assertFalse(AutomaticEvidence.objects.get().active)
+        self.assertEqual(AutomaticObservation.objects.get().state, "HELD")
+
+    def test_old_job_cannot_accept_new_promotion_contract(self):
+        self.job.options["video_links_version"] = 1
+        self.job.save()
+        with self.assertRaises(ValidationError):
+            ingest(self.job, self.promotion_payload())
+        self.assertFalse(CompanyDirectoryEntry.objects.filter(name="법인A").exists())
+
+    def test_promotion_candidate_revalidates_original_link_before_writing(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        body = self.promotion_payload()
+        body["result"]["record"]["description"] = "브랜드A 인터넷 가입 혜택을 확인해 보세요!"
+        with self.assertRaises(ValidationError):
+            ingest(self.job, body)
+        self.assertFalse(CompanyDirectoryEntry.objects.filter(name="법인A").exists())
 
     def test_video_link_cannot_be_smuggled_as_paid(self):
         body = self.payload()

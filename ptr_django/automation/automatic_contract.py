@@ -262,7 +262,8 @@ def validate_relations(record, relations):
             reference = (
                 r"(?<![\w])(?:[\[【(‘\'\"“]\s*)?" + target + r"(?:\s*[\]】)’\'\"”])?(?:\s*브랜드)?"
             )
-            # 브랜드가 같은 원문의 유료 고지에 직접 연결되어야 한다.
+            # 직접 고지 형식 PAID로 제출한 관계의 원문을 검증한다.
+            # 고지 없는 광고주 후보는 별도 AD_LINK 계약에서 검증한다.
             # 인접한 다른 브랜드의 구매·제품 제공 문장을 광고주로 승격하지 않는다.
             linked = re.compile(
                 reference
