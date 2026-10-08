@@ -241,16 +241,14 @@ for source in accounts/views.py accounts/services.py creators/views.py creators/
     expected=$(git show "$old_sha:ptr_django/$source" | shasum -a 256 | awk '{print $1}')
     actual=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python -c 'import hashlib,pathlib,sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$source")
     [[ "$actual" = "$expected" ]]
-    if [[ "$source" = accounts/views.py ]]; then
-        # Parent UI39 changed signup destination/surface-role and redirect sanitization.
-        # Pin its reviewed source separately; every old image still matches its OWN source.
-        ui_expected=$(git show "39ca640c7d0aadbb6b0743f0d2dda9dd3c1918b3:ptr_django/$source" | shasum -a 256 | awk '{print $1}')
-        [[ "$(shasum -a 256 "ptr_django/$source" | awk '{print $1}')" = "$ui_expected" ]]
-    else
-        [[ "$(shasum -a 256 "ptr_django/$source" | awk '{print $1}')" = "$expected" ]]
-    fi
+    # Old and current images each match their own committed source.
+    # Domain/auth changes on main legitimately differ from historical handlers.
+    current_expected=$(git show "$RELEASE_TAG:ptr_django/$source" | shasum -a 256 | awk '{print $1}')
+    current_actual=$(docker exec "$DEPLOY_PROJECT-green-django-1" python -c 'import hashlib,pathlib,sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$source")
+    [[ "$current_actual" = "$current_expected" ]]
+    [[ "$(shasum -a 256 "ptr_django/$source" | awk '{print $1}')" = "$current_expected" ]]
 done
-echo '옛 슬롯 원본 지문 및 현재 정리/모델 동일·부모 UI39 계정 handler 기준 확인'
+echo '과거·현재 슬롯의 계정·크리에이터 파일을 각각 해당 커밋 원본과 대조 확인'
 [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --enabled)" = enabled ]]
 [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --policy)" = 2 ]]
 if [[ "$old_sha" = d0a3b01ef88e2c9476b715a65d6e543f44cf07b3 ]]; then
