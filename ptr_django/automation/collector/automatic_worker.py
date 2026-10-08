@@ -21,9 +21,13 @@ from automation.collector.relationship_sources import supplement
 from automation.collector.research import APIError, details, execute
 from automation.collector.research_http import FetchError
 from automation.collector.research_store import stamp, utcnow
-from automation.collector.transcript_source import fetch_free_transcript, fetch_transcript
+from automation.collector.transcript_source import (
+    CachedTranscript,
+    fetch_free_transcript,
+    fetch_transcript,
+)
 
-CACHE_VERSION = 13
+CACHE_VERSION = 14
 RELATION_VERSION = 4
 COMPANY_VERSION = 3
 
@@ -345,33 +349,29 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                     provider = os.getenv("RESEARCH_TRANSCRIPT_PROVIDER", "youtube")
                                     if provider == "youtube" or (provider == "supadata" and key):
 
-                                        def transcript_fetch(value):
-                                            source_key = "transcript:" + fingerprint(
-                                                [
-                                                    provider,
-                                                    value["video_id"],
-                                                    value.get("channel_id"),
-                                                ]
+                                        def fetch_source(value):
+                                            return (
+                                                fetch_free_transcript(value, reserve_transcript)
+                                                if provider == "youtube"
+                                                else fetch_transcript(
+                                                    value, key, reserve_transcript
+                                                )
                                             )
-                                            source = cache.get(source_key)
-                                            if source is None:
-                                                source = (
-                                                    fetch_free_transcript(value, reserve_transcript)
-                                                    if provider == "youtube"
-                                                    else fetch_transcript(
-                                                        value, key, reserve_transcript
-                                                    )
-                                                )
-                                                cache.set(
-                                                    source_key,
-                                                    source,
-                                                    days=min(1, relation_retention_days(value)),
-                                                )
-                                            return source
+
+                                        transcript_fetch = CachedTranscript(
+                                            cache, fetch_source, provider
+                                        )
 
                                     relations, link_review = refine_relationships(
                                         record, relations, llm, transcript_fetch
                                     )
+                                    if (
+                                        transcript_fetch is not None
+                                        and transcript_fetch.last_status
+                                    ):
+                                        link_review["transcript_collection"] = (
+                                            transcript_fetch.last_status
+                                        )
                                     result["video_link_review"] = link_review
                                 except (LLMError, ValueError) as exc:
                                     result["video_link_review"] = {

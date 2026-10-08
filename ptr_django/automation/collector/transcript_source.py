@@ -10,7 +10,26 @@ from automation.collector.research_store import stamp
 
 
 class TranscriptUnavailable(Exception):
-    pass
+    def __init__(self, reason):
+        # 공급자 예외 문구에는 영상 URL 등이 들어갈 수 있어 코드만 보존한다.
+        super().__init__(reason if reason in TRANSCRIPT_REASONS else "transcript_request_failed")
+
+
+TRANSCRIPT_REASONS = {
+    "invalid_video_id",
+    "transcript_not_configured",
+    "transcript_unavailable",
+    "transcript_not_found",
+    "transcript_disabled",
+    "transcript_video_unavailable",
+    "transcript_ip_blocked",
+    "transcript_request_failed",
+    "transcript_deadline",
+    "transcript_too_large",
+    "transcript_outside_language",
+    "invalid_transcript",
+    "invalid_transcript_source",
+}
 
 
 def fetch_transcript(record, key, reserve, client=None):
@@ -161,11 +180,13 @@ def _fetch_free_transcript(record, reserve, api=None):
             "text": text,
         }
     except YouTubeTranscriptApiException as exc:
-        code = (
-            "transcript_ip_blocked"
-            if type(exc).__name__ in {"RequestBlocked", "IpBlocked"}
-            else "transcript_unavailable"
-        )
+        code = {
+            "RequestBlocked": "transcript_ip_blocked",
+            "IpBlocked": "transcript_ip_blocked",
+            "TranscriptsDisabled": "transcript_disabled",
+            "NoTranscriptFound": "transcript_not_found",
+            "VideoUnavailable": "transcript_video_unavailable",
+        }.get(type(exc).__name__, "transcript_request_failed")
         raise TranscriptUnavailable(code) from None
     except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
         raise TranscriptUnavailable("transcript_request_failed") from None
@@ -220,3 +241,69 @@ def fetch_free_transcript(record, reserve, api=None):
         raise TranscriptUnavailable("transcript_deadline") from None
     except (subprocess.CalledProcessError, ValueError, TypeError):
         raise TranscriptUnavailable("transcript_request_failed") from None
+
+
+class CachedTranscript:
+    """성공·자막 미제공·일시 실패를 구분하고 재개 시 대기 기한 이후 재시도한다."""
+
+    def __init__(self, cache, fetch, provider="youtube", now=None):
+        from automation.collector.research_store import utcnow
+
+        self.cache, self.fetch, self.provider = cache, fetch, provider
+        self.now = now or utcnow
+        self.last_status = {}
+
+    def __call__(self, record):
+        from datetime import datetime, timedelta
+
+        from automation.automatic_contract import fingerprint
+
+        video_id = record.get("video_id", "")
+        if not isinstance(video_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+            raise TranscriptUnavailable("invalid_video_id")
+        key = "transcript-v2:" + fingerprint([self.provider, video_id])
+        now = self.now()
+        entry = self.cache.get(key) or {}
+        if entry.get("state") == "SUCCESS":
+            self.last_status = {"state": "SUCCESS", "cache_hit": True}
+            return entry["source"]
+        cooldown = self.cache.get("transcript-cooldown:" + self.provider) or {}
+        hold = cooldown or entry
+        if hold.get("retry_at") and now < datetime.fromisoformat(hold["retry_at"]):
+            self.last_status = {**hold, "cache_hit": True}
+            raise TranscriptUnavailable(hold["reason"])
+        attempts = min(10, entry.get("attempts", 0) + 1)
+        try:
+            source = self.fetch(record)
+        except TranscriptUnavailable as exc:
+            reason = str(exc)
+            permanent = reason in {
+                "transcript_disabled",
+                "transcript_not_found",
+                "transcript_video_unavailable",
+                "transcript_outside_language",
+                "invalid_transcript",
+                "invalid_transcript_source",
+                "transcript_too_large",
+                "invalid_video_id",
+                "transcript_not_configured",
+            }
+            seconds = (
+                21600
+                if reason == "transcript_ip_blocked"
+                else (86400 if permanent else min(1800, 60 * 2 ** (attempts - 1)))
+            )
+            entry = {
+                "state": "UNAVAILABLE" if permanent else "RETRY_PENDING",
+                "reason": reason,
+                "attempts": attempts,
+                "retry_at": (now + timedelta(seconds=seconds)).isoformat(),
+            }
+            self.cache.set(key, entry, days=2)
+            if reason == "transcript_ip_blocked":
+                self.cache.set("transcript-cooldown:" + self.provider, entry, days=seconds / 86400)
+            self.last_status = {**entry, "cache_hit": False}
+            raise
+        self.cache.set(key, {"state": "SUCCESS", "source": source}, days=1)
+        self.last_status = {"state": "SUCCESS", "cache_hit": False}
+        return source
