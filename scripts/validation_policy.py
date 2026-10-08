@@ -61,6 +61,11 @@ def sensitive(path):
     ):
         return not testing
     if path.startswith(("deploy/product/", ".env", "scripts/production")) or path in (
+        "scripts/check",
+        "scripts/smoke-runner.py",
+        "scripts/test-production",
+        "scripts/verify-release",
+        "scripts/validation_policy.py",
         "compose.release.yml",
         "compose.production.yml",
         "docker-compose.yml",
@@ -102,6 +107,8 @@ def choose(paths):
         return "automation", "none", "수집 보조 도구만 변경"
     if all(p.startswith("ptr_nextjs/") for p in code):
         return "frontend", "release", "일반 프런트엔드 변경"
+    if all(p.startswith("ptr_django/") for p in code):
+        return "backend", "release", "일반 백엔드 변경"
     known = (
         "ptr_django/",
         "ptr_nextjs/",
@@ -125,8 +132,12 @@ def plan(root=ROOT, base=None):
         "docs": ["python3", "scripts/check-docs.py"],
         "automation": ["scripts/check", "automation"],
         "frontend": ["scripts/check", "frontend-fast"],
+        "backend": ["scripts/check", "backend"],
         "full": ["scripts/check", "full"],
     }
+    command = commands[check][:]
+    if check == "full" and smoke != "none":
+        command.append("--build-in-smoke")
     return {
         "policy_version": 1,
         "base": baseline,
@@ -135,6 +146,11 @@ def plan(root=ROOT, base=None):
         "check": check,
         "smoke": smoke,
         "reason": reason,
-        "commands": [commands[check]],
+        "commands": [command],
+        "e2e": any(
+            p.startswith("ptr_nextjs/")
+            or p in ("compose.e2e.yml", "scripts/e2e-runner.py", "scripts/test-e2e")
+            for p in paths
+        ),
         "previous_sha": baseline if smoke != "none" else None,
     }

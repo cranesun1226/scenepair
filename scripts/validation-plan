@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import subprocess
 
 from validation_policy import plan
 
@@ -13,5 +14,5 @@ parser.add_argument(
 args = parser.parse_args()
 try:
     print(json.dumps(plan(base=args.base), ensure_ascii=False, indent=2))
-except (ValueError, OSError) as error:
+except (ValueError, OSError, subprocess.CalledProcessError) as error:
     parser.error(str(error))

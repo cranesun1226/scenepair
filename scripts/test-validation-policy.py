@@ -24,13 +24,13 @@ class ValidationPolicyTests(unittest.TestCase):
             ("frontend", "release"),
         )
         self.assertEqual(
-            choose(["scripts/smoke-runner.py", "scripts/test-production", "AGENTS.md"])[
-                :2
-            ],
+            choose(
+                ["scripts/test-lock.py", "scripts/test-check-tools.py", "AGENTS.md"]
+            )[:2],
             ("full", "release"),
         )
 
-    def test_sensitive_boundaries_and_unknown_files_keep_full_history(self):
+    def test_sensitive_boundaries_and_unknown_files_use_extended_checks(self):
         for path in [
             "ptr_django/matching/migrations/0999_schema.py",
             "ptr_django/accounts/views.py",
@@ -40,10 +40,18 @@ class ValidationPolicyTests(unittest.TestCase):
             "ptr_nextjs/src/app/api/session/route.ts",
             "compose.release.yml",
             "scripts/production",
+            "scripts/test-production",
+            "scripts/verify-release",
+            "scripts/check",
             "unclassified/source.rs",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(choose([path, "docs/development.md"])[1], "full")
+
+    def test_general_backend_does_not_run_unrelated_frontend_suites(self):
+        self.assertEqual(
+            choose(["ptr_django/matching/views.py"])[:2], ("backend", "release")
+        )
 
     def test_test_files_do_not_inherit_runtime_auth_risk(self):
         self.assertEqual(choose(["ptr_django/accounts/test_entry.py"])[1], "release")
