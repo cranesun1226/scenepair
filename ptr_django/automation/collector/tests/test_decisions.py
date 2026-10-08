@@ -239,3 +239,155 @@ def test_metadata_fast_path_does_not_send_full_native_to_decisions():
     ]
     decisions.ask.assert_not_called()
     responses.ask.assert_not_called()
+
+
+def test_disclosure_reselected_from_later_segment_and_counterchecked():
+    from automation.collector.decision_review import classify_candidates
+    from automation.video_evidence import retrieve_evidence
+
+    record = {
+        **row(),
+        "description": "브랜드A 할인 안내\n브랜드A와 홍보 협업\n이 영상은 유료 광고를 포함합니다.",
+    }
+    bundle = retrieve_evidence(record)
+    key = bundle["chunks"][0]["id"]
+    bad = {
+        **proposal(),
+        "source_id": key,
+        "disclosure_source_id": key,
+        "bridge_source_id": key,
+        "target_excerpt": "브랜드A 할인 안내",
+        "disclosure_excerpt": "브랜드A 할인 안내",
+        "bridge_excerpt": "브랜드A와 홍보 협업",
+        "link_basis": "EXPLICIT_SCOPE",
+    }
+    fixed = {**bad, "disclosure_excerpt": "이 영상은 유료 광고를 포함합니다."}
+    responses = Mock()
+    responses.ask.side_effect = [
+        ({"candidates": [fixed]}, set()),
+        ({"checks": [{"index": 0, "verdict": "SUPPORTED", "reason": "명시적 홍보 범위"}]}, set()),
+    ]
+    result = classify_candidates(responses, fake_decisions(), record, "", {}, bundle, [bad], [], {})
+    assert result["findings"][0]["reason"] == "disclosure_reselected"
+    assert result["findings"][0]["compensation"] == "UNSPECIFIED"
+    assert not result["unresolved_links"]
+    assert responses.ask.call_count == 2
+
+
+def test_reselection_cannot_invent_brand_or_skip_countercheck():
+    from automation.collector.decision_review import repair_candidates
+    from automation.video_evidence import retrieve_evidence
+
+    responses = Mock()
+    responses.ask.return_value = ({"candidates": [{**proposal(), "brand": "새로운브랜드"}]}, set())
+    recovered, _ = repair_candidates(responses, retrieve_evidence(row()), [proposal()])
+    assert recovered == []
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("42:22 새로운브랜드 PPL", True),
+        ("두 번째 광고 하나 듣고 이어갈게요", True),
+        ("요즘 광고 산업이 어렵습니다", False),
+        ("광고 문의 연락처", False),
+        ("새로운브랜드 할인 쿠폰", False),
+    ],
+)
+def test_disclosure_patterns_are_not_general_commercial_mentions(text, expected):
+    from automation.video_evidence import has_disclosure
+
+    assert has_disclosure(text) is expected
+
+
+def test_repair_windows_are_internal_and_not_sent_to_initial_extraction():
+    responses = Mock()
+    responses.candidates.return_value = []
+    responses.ask.return_value = ({"candidates": [proposal()]}, set())
+    review_decisions(responses, fake_decisions(), row())
+    assert "repair_windows" not in responses.ask.call_args.args[1]
+
+
+def test_model_bundle_bounds_long_sources_without_copying_repair_corpus():
+    from automation.collector.decision_review import model_bundle
+
+    bundle = {
+        "chunks": [{"id": str(i), "text": "x" * 2400} for i in range(28)],
+        "repair_windows": ["x" * 150000],
+    }
+    data = model_bundle(bundle)
+    assert "repair_windows" not in data
+    assert sum(len(c["text"]) for c in data["chunks"]) <= 40000
+
+
+@pytest.mark.parametrize(
+    "text", ["가온 소개입니다. 이 영상은 광고를 포함하지 않습니다.", "가온 PPL은 아닙니다."]
+)
+def test_clipped_negative_plain_ad_and_ppl_cannot_become_ad(text):
+    from automation.video_evidence import ground_review
+
+    chunk = {"id": "source", "video_id": "abcdefghijk", "text": text, "source": "description"}
+    excerpt = "이 영상은 광고를 포함" if "영상" in text else "가온 PPL"
+    finding = {
+        "brand": "가온",
+        "source_id": "source",
+        "target_excerpt": "가온",
+        "disclosure_source_id": "source",
+        "disclosure_excerpt": excerpt,
+        "bridge_source_id": "source",
+        "bridge_excerpt": "가온",
+        "link_basis": "DIRECT",
+        "relation": "ADVERTISEMENT",
+    }
+    with pytest.raises(ValueError):
+        ground_review(
+            {
+                "video_id": "abcdefghijk",
+                "chunks": [chunk],
+                "transcript_available": False,
+                "retrieval_truncated": False,
+            },
+            {"findings": [finding]},
+        )
+
+
+def test_direct_paid_disclosure_corrects_product_target_quote_without_new_names():
+    from automation.collector.decision_review import explicit_candidate
+    from automation.video_evidence import retrieve_evidence
+
+    record = {
+        **row(),
+        "description": "이 영상은 '브랜드A'의 유료광고를 포함하고 있습니다\n제품X 소개",
+    }
+    bundle = retrieve_evidence(record)
+    key = bundle["chunks"][0]["id"]
+    candidate = {
+        **proposal(),
+        "source_id": key,
+        "target_excerpt": "제품X 소개",
+        "disclosure_source_id": key,
+        "disclosure_excerpt": "이 영상은 '브랜드A'의 유료광고를 포함하고 있습니다",
+        "bridge_source_id": key,
+    }
+    fixed = explicit_candidate(bundle, candidate)
+    assert fixed["brand"] == "브랜드A"
+    assert "브랜드A" in fixed["target_excerpt"]
+    assert fixed["link_basis"] == "DIRECT"
+
+
+def test_ad_segment_with_split_caption_timestamps_is_detected():
+    from automation.video_evidence import has_disclosure
+
+    assert has_disclosure("[67:02] 광고 하나\n[67:04] 듣고 이야기를 이어갑니다")
+
+
+def test_model_view_cap_updates_persisted_retrieval_metadata():
+    from automation.collector.decision_review import model_bundle
+
+    bundle = {
+        "chunks": [{"id": str(i), "text": "x" * 3000} for i in range(20)],
+        "retrieval_truncated": False,
+    }
+    model_bundle(bundle)
+    assert bundle["retrieval_truncated"] is True
+    assert len(bundle["model_views"][0]["chunk_ids"]) == 13

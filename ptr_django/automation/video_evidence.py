@@ -3,12 +3,27 @@
 import re
 
 SIGNAL = re.compile(
-    r"광고|협찬|지원|제공|수수료|커미션|할인|쿠폰|핫딜|무상|홍보|협업|콜라보|sponsor|commission",
+    r"광고|협찬|지원|제공|수수료|커미션|할인|쿠폰|핫딜|무상|홍보|협업|콜라보|\bPPL\b|sponsor|commission",
     re.I,
 )
 DISCLOSURE = re.compile(
     r"#광고|유료\s*(?:광고|홍보|협찬)|제작비|광고비|paid\s+(?:promotion|partnership)", re.I
 )
+PPL_LABEL = re.compile(
+    r"^(?:\[\d+:\d+(?::\d+)?\]\s*)?(?:\d+:\d+(?::\d+)?\s+)?[^\n]{1,60}\s+PPL\s*$", re.I | re.M
+)
+AD_SEGMENT = re.compile(
+    r"(?:이|해당)\s*(?:영상|방송)[^\n]{0,80}광고\s*(?:입니다|영상|를\s*포함)|(?:첫|두|세)\s*번째\s*광고|광고\s*(?:하나|잠깐)\s*(?:듣|보)|PPL\s*(?:을|이|를)\s*(?:포함|진행)",
+    re.I,
+)
+
+
+def has_disclosure(text):
+    # PPL 단독 언급·업계 이야기 대신 라벨/진행 고지를 검색 후보로 삼는다.
+    text = re.sub(r"(?m)^\[\d+:\d+(?::\d+)?\] ", "", text)
+    return bool(DISCLOSURE.search(text) or PPL_LABEL.search(text) or AD_SEGMENT.search(text))
+
+
 SEGMENT = re.compile(r"^\[(\d+:\d+(?::\d+)?)\] (.+)$")
 CONTACT = re.compile(r"https?://\S+|[\w.+-]+@[\w.-]+\.[a-zA-Z]+")
 
@@ -75,7 +90,7 @@ def retrieve_evidence(record, transcript="", *, limit=16):
         lines = text.splitlines()
         anchors = sorted(
             (i for i, line in enumerate(lines) if SIGNAL.search(line)),
-            key=lambda i: (not bool(DISCLOSURE.search(lines[i])), i),
+            key=lambda i: (not has_disclosure(lines[i]), i),
         )
         covered = set()
         for i in anchors:
@@ -98,7 +113,7 @@ def retrieve_evidence(record, transcript="", *, limit=16):
                     "start_time": times[0] if times else "",
                     "end_time": times[-1] if times else "",
                     "auto_generated": asr,
-                    "disclosure_candidate": bool(DISCLOSURE.search(raw)),
+                    "disclosure_candidate": has_disclosure(raw),
                     "text": CONTACT.sub("[연락처·링크 생략]", raw),
                 }
             )
@@ -164,8 +179,7 @@ def ground_review(bundle, result):
             if item.get("link_basis") not in {"DIRECT", "EXPLICIT_SCOPE", "NONE"}:
                 raise ValueError("invalid_link_basis")
             if item["relation"] == "ADVERTISEMENT" and (
-                item["link_basis"] == "NONE"
-                or not DISCLOSURE.search(proofs["disclosure"]["excerpt"])
+                item["link_basis"] == "NONE" or not has_disclosure(proofs["disclosure"]["excerpt"])
             ):
                 raise ValueError("missing_link_disclosure")
             if item["relation"] == "ADVERTISEMENT":
@@ -182,7 +196,7 @@ def ground_review(bundle, result):
                 context = text[beginning : ending if ending >= 0 else len(text)]
                 context = re.sub(r"(?m)^\[\d+:\d+(?::\d+)?\] ", "", context)
                 if re.search(
-                    r"(?:유료\s*(?:광고|홍보|협찬)|광고)\s*(?:가|이|는|은)?\s*(?:아니|아닙|아닌|없|포함하지)",
+                    r"(?:유료\s*(?:광고|홍보|협찬)|광고|PPL)\s*(?:가|이|는|은|을|를)?\s*(?:아니|아닙|아닌|없|포함하지)",
                     context,
                 ):
                     raise ValueError("negated_link_disclosure")

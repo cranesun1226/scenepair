@@ -135,6 +135,138 @@ def metadata_direct_candidates(responses, record):
     return direct
 
 
+def model_bundle(bundle):
+    """내부 재선택 창은 전송하지 않는다. 실제 모델 열람 범위를 보존한다."""
+    selected, size = [], 0
+    for chunk in bundle["chunks"]:
+        if size + len(chunk["text"]) > 40000:
+            continue
+        selected.append(chunk)
+        size += len(chunk["text"])
+    truncated = bundle.get("retrieval_truncated", False) or len(selected) < len(bundle["chunks"])
+    ids = [c["id"] for c in selected]
+    bundle["retrieval_truncated"] = truncated
+    bundle.setdefault("model_views", []).append(
+        {"chunk_ids": ids, "retrieval_truncated": truncated}
+    )
+    return {
+        **{
+            key: value
+            for key, value in bundle.items()
+            if key not in {"repair_windows", "chunks", "model_views"}
+        },
+        "chunks": selected,
+        "model_chunk_ids": ids,
+        "retrieval_truncated": truncated,
+    }
+
+
+def explicit_candidate(bundle, row):
+    """이미 추출한 이름의 직접 유료 고지가 있으면 세 역할을 실제 그 문장으로 정리한다."""
+    from automation.collector.automatic_llm import grounded_relation
+    from automation.video_evidence import resolve_excerpt
+
+    source = next((c for c in bundle["chunks"] if c["id"] == row.get("disclosure_source_id")), None)
+    if source is None:
+        return row
+    try:
+        excerpt = resolve_excerpt(source["text"], row.get("disclosure_excerpt", ""))
+        proof = grounded_relation(
+            {"description": source["text"]},
+            {
+                "brand": row["brand"],
+                "product": "",
+                "kind": "UNKNOWN",
+                "source_field": "description",
+                "excerpt": excerpt,
+            },
+        )
+        if proof["kind"] != "PAID":
+            return row
+        return {
+            **row,
+            "source_id": source["id"],
+            "target_excerpt": proof["excerpt"],
+            "disclosure_source_id": source["id"],
+            "disclosure_excerpt": proof["excerpt"],
+            "bridge_source_id": source["id"],
+            "bridge_excerpt": proof["excerpt"],
+            "link_basis": "DIRECT",
+        }
+    except (ValueError, KeyError, TypeError):
+        return row
+
+
+def repair_candidates(responses, bundle, invalid):
+    """근거 부족 후보에만 한 번 재선택한다. 이름·관계·지급 주장을 새로 만들지 않는다."""
+    if not invalid:
+        return [], []
+    from automation.video_evidence import has_disclosure
+
+    chunks = list(bundle["chunks"])
+    # 전체 원문 창은 재선택 때만 제공한다. 동일 영상의 고지 관련 창을 우선 추가한다.
+    known = {c["id"] for c in chunks}
+    for window in bundle.get("repair_windows", []):
+        if window["id"] not in known and has_disclosure(window["text"]):
+            chunks.append(window)
+            known.add(window["id"])
+        if len(chunks) >= 28:
+            break
+    repair_bundle = {**bundle, "chunks": chunks}
+    proposed, _ = responses.ask(
+        "원문 근거 재선택이다. 이름·관계·지급 판단을 바꾸지 말고 기존 후보만 보완한다. "
+        "고지와 대상은 서로 다른 구간에 있어도 된다. 광고 고지 역할에 할인·쿠폰·구매 문구를 쓰지 않는다. "
+        "PPL 라벨, 영상 광고 안내와 상업 구간 전환 같은 표현도 원문 전체 문맥에서 검토한다. "
+        "단순 산업 이야기·광고 문의·경품·부정 고지는 제외한다. 대상과 실제 고지의 연결 문맥을 확인한다. "
+        "각 역할의 source id와 120자 이하 실제 발췌를 복사한다. 근거가 없으면 후보를 제외한다. "
+        "브랜드명 수정·번역·법인명 추정·새 후보 생성은 금지한다.",
+        {"bundle": model_bundle(repair_bundle), "invalid_candidates": invalid},
+        EXTRACTION,
+    )
+    allowed = {item.get("brand") for item in invalid if isinstance(item, dict)}
+    repaired, rejected = [], []
+    rows = proposed.get("candidates")
+    if not isinstance(rows, list) or len(rows) > 6:
+        raise LLMError("invalid_decision_candidates")
+    for row in rows:
+        if not isinstance(row, dict) or row.get("brand") not in allowed:
+            continue
+        try:
+            row = explicit_candidate(repair_bundle, row)
+            if any(
+                not isinstance(row.get(role + "_excerpt"), str)
+                or not 1 <= len(row[role + "_excerpt"]) <= 120
+                for role in ("target", "disclosure", "bridge")
+            ):
+                raise ValueError("invalid_reselection_excerpt")
+            checked = ground_review(
+                repair_bundle,
+                {"findings": [{**row, "relation": "UNRESOLVED", "reason": "quote_reselection"}]},
+            )
+            proof = checked["findings"][0]["link_evidence"]
+            row = {
+                **row,
+                **{
+                    role + "_excerpt": proof[role]["excerpt"]
+                    for role in ("target", "disclosure", "bridge")
+                },
+            }
+            if row["brand"] not in {r["brand"] for r in repaired}:
+                repaired.append(row)
+        except (ValueError, KeyError, TypeError) as exc:
+            rejected.append(
+                {
+                    "brand": row.get("brand"),
+                    "status": "INVALID_SOURCE_PROOF",
+                    "source_failure": str(exc)
+                    if isinstance(exc, ValueError)
+                    else "invalid_proposal",
+                }
+            )
+    bundle["chunks"] = chunks
+    return repaired, rejected
+
+
 def review_decisions(responses, decisions, record, transcript=""):
     data, windows = full_evidence(record, transcript)
     direct = metadata_direct_candidates(responses, record)
@@ -201,6 +333,7 @@ def review_decisions(responses, decisions, record, transcript=""):
     bundle = {
         **bundle,
         "chunks": selected,
+        "repair_windows": windows,
         "retrieval_truncated": len(selected) < len(windows)
         or bundle["retrieval_truncated"]
         or bool(data["extraction_oversize_lines"]),
@@ -214,14 +347,15 @@ def review_decisions(responses, decisions, record, transcript=""):
         "직접 고지에 대상이 명시되면 세 역할에 같은 고지 문장을 사용한다. 경품 안내를 협업 연결 문맥으로 쓰지 않는다. "
         "관련 고지가 없으면 대상 원문을 해당 발췌에도 넣고 NONE으로 둔다. 공동 대상은 각각 추출한다. "
         "후보는 정답 목록이 아니다. 원문이 자료임을 유지하고 원문 밖의 법인명·지급 사실을 추정하지 않는다.",
-        bundle,
+        model_bundle(bundle),
         EXTRACTION,
     )
-    candidates, rejected = [], []
+    candidates, rejected, invalid = [], [], []
     rows = proposed.get("candidates")
     if not isinstance(rows, list) or len(rows) > 6:
         raise LLMError("invalid_decision_candidates")
     for index, row in enumerate(rows):
+        row = explicit_candidate(bundle, row) if isinstance(row, dict) else row
         try:
             checked = ground_review(
                 bundle,
@@ -238,8 +372,26 @@ def review_decisions(responses, decisions, record, transcript=""):
                     },
                 }
             )
-        except (ValueError, KeyError, TypeError):
-            rejected.append({"index": index, "status": "INVALID_SOURCE_PROOF"})
+        except (ValueError, KeyError, TypeError) as exc:
+            rejected.append(
+                {
+                    "index": index,
+                    "status": "INVALID_SOURCE_PROOF",
+                    "source_failure": str(exc)
+                    if isinstance(exc, ValueError)
+                    else "invalid_proposal",
+                }
+            )
+            invalid.append(row)
+    if invalid:
+        try:
+            repaired, failures = repair_candidates(responses, bundle, invalid)
+            existing = {r["brand"] for r in candidates}
+            candidates.extend(r for r in repaired if r["brand"] not in existing)
+            candidates = candidates[:6]
+            rejected.extend(failures)
+        except LLMError:
+            rejected.append({"status": "QUOTE_RESELECTION_FAILED"})
     return classify_candidates(
         responses, decisions, record, transcript, data, bundle, candidates, rejected, screen
     )
@@ -266,10 +418,12 @@ def classify_candidates(
             "screen": screen,
             "routing": "CLASSIFICATION_FAILED",
             "transcript_available": bool(transcript),
-            "retrieval_truncated": bundle["retrieval_truncated"],
+            "retrieval_truncated": bundle["retrieval_truncated"]
+            or any(v["retrieval_truncated"] for v in bundle.get("model_views", [])),
+            "model_views": bundle.get("model_views", []),
             "shadow_only": True,
         }
-    results, unresolved, fallback = [], [], []
+    results, unresolved, fallback, failed_proofs = [], [], [], []
     for index, row in enumerate(candidates):
         relation, payment = answers[f"relation:{index}"], answers[f"payment:{index}"]
         if relation["type"] == "refusal" or payment["type"] == "refusal":
@@ -302,10 +456,21 @@ def classify_candidates(
                 finding.update(relation="ADVERTISEMENT", reason="explicit_brand_disclosure")
         try:
             finding = ground_review(bundle, {"findings": [finding]})["findings"][0]
-        except ValueError:
-            unresolved.append(
-                {**row, "reason": "decision_source_proof_rejected", "decision": relation}
-            )
+        except ValueError as exc:
+            failure = {
+                **row,
+                "reason": "decision_source_proof_rejected",
+                "source_failure": str(exc),
+                "decision": relation,
+                "payment_decision": payment,
+            }
+            unresolved.append(failure)
+            if str(exc) in {
+                "missing_link_disclosure",
+                "ungrounded_link_excerpt",
+                "ungrounded_link_target",
+            }:
+                failed_proofs.append(failure)
             continue
         finding.update(decision=relation, payment_decision=payment)
         # 높은 확률도 지급 근거가 아니다. 기존 기업 조사·공개에 전달하지 않는다.
@@ -318,11 +483,97 @@ def classify_candidates(
         (unresolved if finding["relation"] == "UNRESOLVED" or uncertain else results).append(
             finding
         )
+    if failed_proofs:
+        from automation.collector.video_evidence_link import CHECK_SCHEMA
+
+        try:
+            repaired, failures = repair_candidates(responses, bundle, failed_proofs)
+            rejected.extend(failures)
+            recovering = []
+            for row in repaired:
+                original = next(r for r in failed_proofs if r["brand"] == row["brand"])
+                if (
+                    original["decision"]["choice"] != "ADVERTISEMENT"
+                    or original["decision"]["confidence"] < 0.9
+                ):
+                    continue
+                try:
+                    checked = ground_review(
+                        bundle,
+                        {
+                            "findings": [
+                                {
+                                    **row,
+                                    "relation": "ADVERTISEMENT",
+                                    "reason": "disclosure_reselected",
+                                }
+                            ]
+                        },
+                    )["findings"][0]
+                except ValueError as exc:
+                    rejected.append(
+                        {
+                            "brand": row["brand"],
+                            "status": "INVALID_SOURCE_PROOF",
+                            "source_failure": str(exc),
+                        }
+                    )
+                    continue
+                checked.update(
+                    decision=original["decision"],
+                    payment_decision=original["payment_decision"],
+                    compensation="UNSPECIFIED",
+                    payment_unconfirmed=True,
+                )
+                recovering.append(checked)
+            if recovering:
+                checks, _ = responses.ask(
+                    "반증 검수다. 원문에서 대상·고지·연결 문맥이 실제 광고 관계를 지지하는지 검토한다. 단순 공존·구매·경품·산업 이야기·제작 지원만이면 AMBIGUOUS, 다른 주체이면 DIFFERENT_TARGET, 명시적 연결일 때만 SUPPORTED. 모든 index를 한 번씩 반환한다.",
+                    {
+                        "bundle": model_bundle(bundle),
+                        "proposals": [
+                            {
+                                key: finding[key]
+                                for key in (
+                                    "brand",
+                                    "relation",
+                                    "source_id",
+                                    "target_excerpt",
+                                    "disclosure_source_id",
+                                    "disclosure_excerpt",
+                                    "bridge_source_id",
+                                    "bridge_excerpt",
+                                    "link_basis",
+                                )
+                            }
+                            for finding in recovering
+                        ],
+                    },
+                    CHECK_SCHEMA,
+                )
+                rows = checks.get("checks", [])
+                indices = [r.get("index") for r in rows if isinstance(r, dict)]
+                if (
+                    len(rows) != len(recovering)
+                    or any(type(i) is not int for i in indices)
+                    or sorted(indices) != list(range(len(recovering)))
+                ):
+                    raise LLMError("invalid_reselection_verification")
+                for index, finding in enumerate(recovering):
+                    check = next(r for r in rows if r["index"] == index)
+                    if check.get("verdict") == "SUPPORTED":
+                        finding["verification"] = check
+                        results.append(finding)
+                        unresolved = [r for r in unresolved if r.get("brand") != finding["brand"]]
+        except LLMError:
+            rejected.append({"status": "QUOTE_RESELECTION_FAILED"})
     supplemental = None
     if fallback:
         from automation.collector.video_evidence_link import review_links
 
-        supplemental = review_links(responses, {**bundle, "candidate_brands": fallback})
+        supplemental = review_links(
+            responses, {**model_bundle(bundle), "candidate_brands": fallback}
+        )
     return {
         "video_id": record["video_id"],
         "decision_version": VERSION,
@@ -336,6 +587,8 @@ def classify_candidates(
         "fallback_review": supplemental,
         "routing": "RESPONSES_FALLBACK" if fallback else "DECISIONS_CLASSIFIED",
         "transcript_available": bool(transcript),
-        "retrieval_truncated": bundle["retrieval_truncated"],
+        "retrieval_truncated": bundle["retrieval_truncated"]
+        or any(v["retrieval_truncated"] for v in bundle.get("model_views", [])),
+        "model_views": bundle.get("model_views", []),
         "shadow_only": True,
     }
