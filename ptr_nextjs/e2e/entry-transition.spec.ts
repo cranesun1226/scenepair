@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { creatorLogin, creatorUrl } from "./qa";
 
 for (const width of [390, 1440]) {
@@ -147,4 +150,69 @@ test("필수 동의 복구 후 같은 문서에서 서버 확인을 거쳐 콘�
     "same-document",
   );
   expect(reads).toBe(2);
+});
+
+test("가입 완료 전용 화면은 최신 동의로 새 문서 없이 복귀한다", async ({ page }) => {
+  const project = process.env.COMPOSE_PROJECT_NAME;
+  const password = process.env.QA_ACCOUNT_PASSWORD;
+  test.skip(
+    !project?.startsWith("porturun-e2e-") || !password,
+    "격리 E2E 프로젝트에서만 QA 계정을 만듭니다.",
+  );
+  const username = "qa-local-creator-transition-complete";
+  const emptyEnv = test.info().outputPath("empty.env");
+  writeFileSync(emptyEnv, "", { mode: 0o600 });
+  execFileSync(
+    "docker",
+    [
+      "compose",
+      "--env-file",
+      emptyEnv,
+      "-f",
+      "docker-compose.yml",
+      "-f",
+      "compose.e2e.yml",
+      "-p",
+      project!,
+      "exec",
+      "-T",
+      "-e",
+      "QA_ACCOUNT_PASSWORD",
+      "django",
+      "python",
+      "manage.py",
+      "shell",
+    ],
+    {
+      cwd: resolve(process.cwd(), ".."),
+      input: `import os\nfrom django.contrib.auth import get_user_model\nfrom creators.models import CreatorProfile\nuser = get_user_model().objects.create_user(username="${username}", password=os.environ["QA_ACCOUNT_PASSWORD"])\nCreatorProfile.objects.create(user=user)\n`,
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
+  let sessionReads = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/auth/me/") sessionReads++;
+  });
+  await page.goto(`${creatorUrl}/api/qa/login/`);
+  await page.locator('input[name="username"]').fill(username);
+  await page.locator('input[name="password"]').fill(password!);
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await expect(page).toHaveURL(/\/signup\/complete\?/);
+  await expect(page.locator(".legal-required-form")).toBeVisible();
+  expect(sessionReads).toBe(0);
+  await page.evaluate(() => {
+    (window as Window & { entryMarker?: string }).entryMarker = "same-document";
+  });
+  await page.locator('input[name="age_confirmed"]').check();
+  await page.locator('input[name="terms_accepted"]').check();
+  await page.getByRole("button", { name: "확인하고 계속하기", exact: true }).click();
+  await expect(page).toHaveURL(`${creatorUrl}/`);
+  await expect(
+    page.getByRole("heading", { name: "내 YouTube 채널을 연결하세요", exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => (window as Window & { entryMarker?: string }).entryMarker)).toBe(
+    "same-document",
+  );
+  const me = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
+  expect(me.legal_state.required).toEqual([]);
 });
