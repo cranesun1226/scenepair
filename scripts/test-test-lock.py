@@ -185,6 +185,8 @@ from pathlib import Path
 sys.path.insert(0, {str(HELPER.parent)!r})
 main = runpy.run_path({str(HELPER.with_name('smoke-runner.py'))!r})['main']
 main.__globals__['ROOT'] = Path({str(self.root)!r})
+from unittest.mock import Mock
+main.__globals__['CheckEvidence'] = Mock(return_value=Mock(document={{'source': {{'head': 'synthetic'}}}}, finish=lambda result: result))
 sys.argv = ['smoke-runner.py', '--full']
 sys.exit(main())
 """

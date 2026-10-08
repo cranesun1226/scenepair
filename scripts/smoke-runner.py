@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from check_environment import check_environment
+from check_evidence import CheckEvidence
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -30,6 +31,7 @@ def main():
     env.update(
         PORTURUN_SMOKE_TIMED="1", PORTURUN_TIMING_FILE=str(evidence / "timings.jsonl")
     )
+    evidence_record = CheckEvidence(ROOT, evidence, f"smoke.{mode[2:]}", env)
     print(f"Smoke metrics: {env['PORTURUN_TIMING_FILE']}", flush=True)
     interrupted = None
     def terminate(signum, _frame):
@@ -63,7 +65,9 @@ def main():
     finally:
         signal.signal(signal.SIGTERM, previous)
         signal.signal(signal.SIGINT, previous_int)
-    return result if result >= 0 else 128 - result
+    tag = evidence_record.document["source"]["head"]
+    evidence_record.images([f"porturun-django:{tag}", f"porturun-advertiser:{tag}", f"porturun-next:{tag}-blue", f"porturun-next:{tag}-green"])
+    return evidence_record.finish(result if result >= 0 else 128 - result)
 
 
 if __name__ == "__main__":

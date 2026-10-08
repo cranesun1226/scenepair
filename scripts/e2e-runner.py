@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from check_environment import check_environment
+from check_evidence import CheckEvidence
 
 ROOT = Path(__file__).resolve().parent.parent
 PORTS = ("QA_SITE_PORT", "QA_CREATOR_PORT", "QA_BUSINESS_PORT", "QA_API_PORT")
@@ -64,6 +65,7 @@ def main():
         PORTURUN_TIMING_FILE=str(evidence / "timings.jsonl"),
         E2E_BUILD_CACHE_VOLUME=f"porturun-e2e-{fingerprint}-next-cache",
     )
+    evidence_record = CheckEvidence(ROOT, evidence, "e2e", env, {"shards": shards, "unified_auth": env.get("QA_UNIFIED_AUTH") == "True"})
     print(f"E2E evidence: {evidence}", flush=True)
     jobs = []
     preparations = []
@@ -115,6 +117,7 @@ def main():
             cwd=ROOT,
             env=env,
         )
+        evidence_record.images([f"porturun-e2e-{fingerprint}-django-development", f"porturun-e2e-{fingerprint}-next-development"])
         ports = available_ports(shards * len(PORTS)) if shards > 1 else []
         for index in range(1, shards + 1):
             child_env = {
@@ -224,7 +227,7 @@ def main():
         print(f"E2E evidence: {evidence}", flush=True)
         signal.signal(signal.SIGTERM, previous)
         signal.signal(signal.SIGINT, previous_int)
-    return status if status >= 0 else 128 - status
+    return evidence_record.finish(status if status >= 0 else 128 - status)
 
 
 if __name__ == "__main__":

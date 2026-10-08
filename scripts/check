@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from check_environment import check_environment
+from check_evidence import CheckEvidence
 
 ROOT = Path(__file__).resolve().parent.parent
 MODES = (
@@ -67,6 +68,7 @@ def main():
         CHECK_CACHE_VOLUME=cache,
         PORTURUN_TIMING_FILE=str(evidence / "timings.jsonl"),
     )
+    evidence_record = CheckEvidence(ROOT, evidence, f"check.{args.mode}", env, {"processes": processes, "targeted": bool(args.labels)})
     compose = [
         "docker",
         "compose",
@@ -143,6 +145,7 @@ def main():
             )
         # advertiser-check uses exactly the same source and target as django-check.
         run("images.build", [*compose, "build", *images])
+        evidence_record.images([f"{prefix}-{name}" for name in ("django", "next", "operations") if f"{name}-check" in images])
         if backend:
             run(
                 "database.start",
@@ -220,6 +223,8 @@ def main():
                     f"{evidence}:/metrics",
                     "-e",
                     "PORTURUN_TIMING_FILE=/metrics/timings.jsonl",
+                    "-e",
+                    f"PORTURUN_RUN_ID={env['PORTURUN_RUN_ID']}",
                     "next-check",
                     *command,
                 ],
@@ -262,6 +267,7 @@ def main():
             print(f"Cleanup failed; project: {project}", file=sys.stderr)
             if result == 0:
                 result = 1
+        result = evidence_record.finish(result)
         print(f"Check metrics: {env['PORTURUN_TIMING_FILE']}", flush=True)
         elapsed = round(time.perf_counter() - started, 3)
         record = {"stage": f"check.{args.mode}", "seconds": elapsed, "exit": result}

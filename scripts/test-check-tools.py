@@ -1,6 +1,7 @@
 """Check failure propagation, cleanup and credential isolation without Docker."""
 
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -81,6 +82,37 @@ class TimingTests(unittest.TestCase):
             self.assertNotIn("private-token", evidence)
 
 
+
+class EvidenceTests(unittest.TestCase):
+    def test_source_changes_fail_closed_and_environment_secrets_are_not_saved(self):
+        spec = importlib.util.spec_from_file_location("check_evidence", ROOT / "scripts/check_evidence.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "Synthetic"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "synthetic@example.test"], check=True)
+            (repo / "source.py").write_text("original\n")
+            (repo / ".gitignore").write_text(".env\n")
+            (repo / ".env").write_text("API_TOKEN=private-token\n")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "synthetic"], check=True)
+            evidence = module.CheckEvidence(repo, root, "synthetic", {"API_TOKEN": "private-token"})
+            self.assertEqual(evidence.finish(0), 0)
+            document = json.loads(evidence.path.read_text())
+            self.assertFalse(document["source"]["dirty"])
+            self.assertEqual(evidence.path.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn("private-token", evidence.path.read_text())
+            (repo / ".env").write_text("API_TOKEN=other-private-token\n")
+            self.assertEqual(evidence.finish(0), 0)
+            (repo / "source.py").write_text("modified\n")
+            self.assertEqual(evidence.finish(0), 1)
+            self.assertTrue(json.loads(evidence.path.read_text())["source_changed"])
+            self.assertEqual(evidence.finish(42), 42)
+
 class CheckIsolationTests(unittest.TestCase):
     def run_backend(self, context, processes="4"):
         with tempfile.TemporaryDirectory() as directory:
@@ -109,6 +141,8 @@ if os.environ["DOCKER_CONTEXT"] == "fail" and "regular" in sys.argv:
                     "PATH": str(root) + os.pathsep + os.environ["PATH"],
                     "DOCKER_CONFIG": str(root),
                     "DOCKER_CONTEXT": context,
+                    # These commands use fake Docker only; no shared resources.
+                    "PORTURUN_TEST_LOCK_HELD": "1",
                     "TOSS_SECRET_KEY": "private-token",
                     "CHECK_TEST_PROCESSES": processes,
                 },
@@ -185,6 +219,7 @@ class E2EShardTests(unittest.TestCase):
             patch.dict(
                 main.__globals__,
                 {
+                    "CheckEvidence": unittest.mock.Mock(return_value=unittest.mock.Mock(finish=lambda result: result)),
                     "available_ports": lambda count: list(
                         map(str, range(12000, 12000 + count))
                     )
@@ -245,6 +280,7 @@ with (pathlib.Path(os.environ["DOCKER_CONFIG"]) / "trace.jsonl").open("a") as ou
                     "PATH": str(root) + os.pathsep + os.environ["PATH"],
                     "DOCKER_CONFIG": str(root),
                     "E2E_SHARDS": "2",
+                    "PORTURUN_TEST_LOCK_HELD": "1",
                     "QA_UNIFIED_AUTH": "True",
                     "TOSS_SECRET_KEY": "private-token",
                 },
