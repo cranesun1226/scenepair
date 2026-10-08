@@ -34,6 +34,9 @@ class ValidationPolicyTests(unittest.TestCase):
         for path in [
             "ptr_django/matching/migrations/0999_schema.py",
             "ptr_django/accounts/views.py",
+            "ptr_django/config/admin_mixins.py",
+            "ptr_django/matching/workspace_api.py",
+            "ptr_django/matching/views.py",
             "ptr_django/billing/services.py",
             "ptr_django/matching/models.py",
             "ptr_nextjs/src/lib/auth-config.ts",
@@ -50,7 +53,7 @@ class ValidationPolicyTests(unittest.TestCase):
 
     def test_general_backend_does_not_run_unrelated_frontend_suites(self):
         self.assertEqual(
-            choose(["ptr_django/matching/views.py"])[:2], ("backend", "release")
+            choose(["ptr_django/config/performance.py"])[:2], ("backend", "release")
         )
 
     def test_test_files_do_not_inherit_runtime_auth_risk(self):

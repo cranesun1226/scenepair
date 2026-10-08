@@ -14,6 +14,20 @@ from check_environment import check_environment
 from check_evidence import CheckEvidence
 from validation_policy import ROOT, plan
 
+RUNNER_ENV = (
+    "CHECK_TEST_PROCESSES",
+    "E2E_SHARDS",
+    "PLAYWRIGHT_BROWSERS_PATH",
+    "QA_SITE_PORT",
+    "QA_CREATOR_PORT",
+    "QA_BUSINESS_PORT",
+    "QA_API_PORT",
+    "QA_UNIFIED_AUTH",
+    "SMOKE_HTTP_PORT",
+    "SMOKE_HTTPS_PORT",
+    "SMOKE_DEFAULT_HTTPS",
+)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -72,7 +86,7 @@ def main():
         json.dumps(selected, ensure_ascii=False, indent=2) + "\n"
     )
     (directory / "plan.json").chmod(0o600)
-    environment = check_environment()
+    environment = check_environment(RUNNER_ENV)
     evidence = CheckEvidence(
         ROOT,
         directory,

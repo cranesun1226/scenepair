@@ -25,9 +25,11 @@ class VerificationRunnerTests(unittest.TestCase):
                 path = root / "scripts" / name
                 path.write_text(
                     "#!/usr/bin/env python3\n"
-                    "import json, sys\n"
+                    "import json, os, sys\n"
                     f"with open({str(log)!r}, 'a') as output:\n"
                     "    output.write(json.dumps(sys.argv) + '\\n')\n"
+                    f"with open({str(root / 'options.json')!r}, 'w') as output:\n"
+                    "    json.dump({key: os.environ.get(key) for key in ('PLAYWRIGHT_BROWSERS_PATH', 'CHECK_TEST_PROCESSES', 'SMOKE_HTTPS_PORT', 'TOSS_SECRET_KEY')}, output)\n"
                     f"sys.exit({7 if fail_check and name == 'check' else 0})\n"
                 )
                 path.chmod(0o755)
@@ -66,6 +68,11 @@ class VerificationRunnerTests(unittest.TestCase):
                 if log.exists()
                 else []
             )
+            evidence.observed_env = (
+                json.loads((root / "options.json").read_text())
+                if (root / "options.json").exists()
+                else {}
+            )
             return result, calls, evidence
 
     def test_failed_check_prevents_smoke_and_browser_execution(self):
@@ -95,6 +102,19 @@ class VerificationRunnerTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(calls[0][1:], ["full", "--build-in-smoke"])
         self.assertIn("--runtime-config", calls[1])
+
+    def test_supported_non_secret_options_survive_without_service_credentials(self):
+        result, _, evidence = self.invoke()
+        self.assertEqual(result, 0)
+        self.assertEqual(
+            evidence.observed_env,
+            {
+                "PLAYWRIGHT_BROWSERS_PATH": "/tmp/synthetic-browsers",
+                "CHECK_TEST_PROCESSES": "2",
+                "SMOKE_HTTPS_PORT": "19999",
+                "TOSS_SECRET_KEY": None,
+            },
+        )
 
     def test_docs_do_not_run_service_or_browser(self):
         result, calls, _ = self.invoke(docs=True)

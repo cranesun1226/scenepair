@@ -51,6 +51,24 @@ def sensitive(path):
     parts = Path(path).parts
     if "migrations" in parts or Path(path).name in ("models.py", "settings.py"):
         return True
+    if (
+        path.startswith("ptr_django/")
+        and not testing
+        and (
+            Path(path).name
+            in ("admin.py", "admin_mixins.py", "business_auth.py", "role_split.py")
+            or path
+            in (
+                "ptr_django/matching/workspace_api.py",
+                "ptr_django/matching/views.py",
+                "ptr_django/matching/api.py",
+                "ptr_django/matching/inquiries.py",
+                "ptr_django/matching/directory_admin.py",
+                "ptr_django/matching/operations_admin.py",
+            )
+        )
+    ):
+        return True
     if path.startswith(
         (
             "ptr_django/accounts/",
