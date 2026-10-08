@@ -8,6 +8,7 @@ import { LandingMotion } from "./landing-motion";
 import { LandingIcon, revealOrder, type LandingIconName } from "./landing-parts";
 import { LandingStory, type Story } from "./landing-story";
 import { MainFooter } from "./main-footer";
+import { HomeStructuredData } from "./home-structured-data";
 import { PostHogSync } from "./posthog-sync";
 import { SURFACE_URLS } from "@/lib/surface";
 import "@/app/creator-landing.css";
@@ -54,6 +55,7 @@ export function ServiceLanding({
   const alternateUrl = creator ? SURFACE_URLS.advertiser : SURFACE_URLS.influencer;
   return (
     <div className="landing-shell" data-landing="">
+      <HomeStructuredData origin={creator ? SURFACE_URLS.influencer : SURFACE_URLS.advertiser} />
       <PostHogSync analyticsId={null} surface={creator ? "influencer" : "advertiser"} role={null} />
       <LandingMotion />
       <header className="landing-header">

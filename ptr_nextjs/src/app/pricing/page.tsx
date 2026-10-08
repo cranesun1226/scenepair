@@ -1,6 +1,11 @@
 import { legalContent } from "@/lib/legal";
 import { MainFooter } from "@/components/main-footer";
-export const metadata = { title: "상품·환불 안내 | 포투런" };
+import { publicPageMetadata } from "@/lib/site";
+export const metadata = publicPageMetadata(
+  "이용 요금·상품·환불 안내 | 포투런",
+  "인플루언서는 무료입니다. 광고주 크레딧은 부가세 포함 1,000원이며 채널 이용권은 168시간입니다. 제공 범위와 환불 조건을 확인하세요.",
+  "/pricing",
+);
 export default function Pricing() {
   return (
     <>
