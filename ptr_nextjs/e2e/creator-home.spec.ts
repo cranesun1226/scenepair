@@ -95,7 +95,8 @@ test("홈 이전의 대화 주소와 채팅 경로는 채팅을 연다", async (
     "page",
   );
   await page.getByRole("button", { name: "홈", exact: true }).click();
-  await expect(page).toHaveURL(`${creatorUrl}/console`);
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/console");
+  await expect(page.getByRole("region", { name: "홈" })).toBeVisible();
 });
 
 test("홈 집계가 실패해도 다시 불러올 수 있다", async ({ page }) => {

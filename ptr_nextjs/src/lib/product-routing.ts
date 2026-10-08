@@ -41,9 +41,13 @@ export function productPathTab(product: Product, path: string): string | undefin
   return Object.entries(TABS[product]).find(([, value]) => value === path)?.[0];
 }
 
-/** 홈 이전에 발송한 인플루언서 대화 링크(`/console?thread=`)는 계속 채팅으로 연다. */
+/** 홈 이전에 발송한 인플루언서 대화 링크(`/console?thread=`, `/?thread=`)는 계속 채팅으로 연다. */
 export function productLocationTab(product: Product, url: URL): string | undefined {
-  if (product === "creator" && url.pathname === "/console" && url.searchParams.has("thread"))
+  if (
+    product === "creator" &&
+    ["/", "/console"].includes(url.pathname) &&
+    url.searchParams.has("thread")
+  )
     return "workspace";
   return productPathTab(product, url.pathname);
 }

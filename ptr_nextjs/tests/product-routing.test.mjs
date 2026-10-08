@@ -72,6 +72,11 @@ test("인플루언서 홈은 /console, 채팅은 /console/chat이며 이전 대�
     "workspace",
   );
   assert.equal(
+    productLocationTab("creator", new URL("https://local.test/?thread=offer:synthetic")),
+    "workspace",
+  );
+  assert.equal(productLocationTab("creator", new URL("https://local.test/")), undefined);
+  assert.equal(
     productLocationTab("advertiser", new URL("https://local.test/console?thread=offer:synthetic")),
     "workspace",
   );

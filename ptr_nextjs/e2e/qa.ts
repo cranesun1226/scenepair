@@ -42,7 +42,8 @@ export async function creatorLogin(
     await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
     if (landing === "chat") {
       await expect(page.getByRole("heading", { name: "오늘의 PPL" })).toBeVisible();
-      await page.goto(`${creatorUrl}/console/chat`);
+      // 이전 기본 화면과 같은 루트 문서에서 채팅 탭을 연다.
+      await page.goto(`${creatorUrl}/?tab=workspace`);
       await expect(page.locator(".chat-overview, .workspace-room").first()).toBeVisible();
     }
   }
