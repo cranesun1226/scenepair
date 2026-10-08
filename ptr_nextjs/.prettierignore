@@ -8,3 +8,6 @@ playwright-report/
 test-results/
 # Generated from Django's canonical content by scripts/sync-legal-content.
 src/lib/legal-content.json
+
+apps/*/.next/
+apps/*/next-env.d.ts

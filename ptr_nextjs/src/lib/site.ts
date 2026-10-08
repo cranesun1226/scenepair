@@ -8,9 +8,14 @@ export const SITE_ORIGIN = new URL(
   process.env.PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
 );
 
-export function publicPageMetadata(title: string, description: string, path: string): Metadata {
-  const url = new URL(path, SITE_ORIGIN).toString();
-  const image = new URL("/brand/social-card.png", SITE_ORIGIN).toString();
+export function publicPageMetadata(
+  title: string,
+  description: string,
+  path: string,
+  origin: URL = SITE_ORIGIN,
+): Metadata {
+  const url = new URL(path, origin).toString();
+  const image = new URL("/brand/social-card.png", origin).toString();
 
   return {
     title,

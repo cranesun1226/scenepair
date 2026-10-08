@@ -207,7 +207,14 @@ export function redirectHomeIfLoginRequired(code: string): void {
     ["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "ACCESS_DENIED", "SIGNUP_REQUIRED"].includes(code)
   )
     resetProtectedState(code);
-  if (code === "LOGIN_REQUIRED" && typeof window !== "undefined") window.location.assign("/");
+  if (code === "LOGIN_REQUIRED" && typeof window !== "undefined") {
+    const path = window.location.pathname || "/";
+    const productPage =
+      path.startsWith("/console") || path === "/settings" || path.startsWith("/onboarding");
+    window.location.assign(
+      productPage ? `/login?${new URLSearchParams({ next: path + window.location.search })}` : "/",
+    );
+  }
   // 열린 콘솔은 세션을 다시 확인해 같은 문서에서 동의 폼을 표시한다.
   // 이전 요청의 늦은 거절이 이미 시작한 새 문서 탐색을 취소하지 않는다.
 }

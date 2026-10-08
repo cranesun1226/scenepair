@@ -55,7 +55,9 @@ Google OAuth 클라이언트에도 새 `${INFLUENCER_SITE_URL}/api/auth/google/c
 
 가입 완료 여부를 현재 `LegalAcceptance`의 최신 수락·버전·내용 지문으로 판정한다. 별도 완료 플래그나 동의 backfill을 만들지 않는다. 필수 문서가 남으면 로그인 세션은 유지하고 `/signup/complete`에서 누락 문서만 직접 확인하도록 한다. 회사·채널·연락처·분석 식별자를 이 단계의 세션 응답에 포함하지 않는다. 필수 확인을 마친 뒤 기존 콘솔의 역할 검증·채널 연결·조건 등록·기업 심사는 그대로 수행한다.
 
-`Home`, `/connect`, 초기 콘솔 청크 및 클라이언트 세션 로딩에서 가입 확인을 먼저 판정한다. 서버 `SignupGateMiddleware`는 실제 역할을 가진 활성 회원의 업무 API를 각 요청에서 검사하고 미완료이면 `403 SIGNUP_REQUIRED`를 반환한다. YouTube HTML 연결·콜백은 완료 화면으로 이동하며 JSON 요청은 같은 오류로 차단한다. 클라이언트는 보호 데이터 캐시를 지우고 완료 경로로 이동한다. 콘솔 진입 전에 필수 확인을 완료한다.
+`Home`, `/connect` 및 클라이언트 세션 로딩에서 가입 확인을 먼저 판정한다. 서버 `SignupGateMiddleware`는 실제 역할을 가진 활성 회원의 업무 API를 각 요청에서 검사하고 미완료이면 `403 SIGNUP_REQUIRED`를 반환한다. YouTube HTML 연결·콜백은 완료 화면으로 이동하며 JSON 요청은 같은 오류로 차단한다. 클라이언트는 보호 데이터 캐시를 지우고 필수 확인 폼을 표시한다. 콘솔 진입 전에 필수 확인을 완료한다.
+
+단일 역할의 로그인·가입 완료 뒤에는 현재 폼의 처리 상태를 유지하며 세션 전달 경로로 바로 이동한다. 별도의 이동 안내 화면을 표시하지 않고 도메인별 쿠키·티켓 검증은 유지한다. 완료 전용 화면에서 필수 동의를 저장하면 서버 액션으로 이전 라우트 캐시를 폐기하고 같은 역할 주소에 클라이언트 라우팅으로 복귀한다. 해당 GET의 서버 세션·동의 검증은 유지하며, 응답이 올 때까지 기존 폼의 처리 상태를 유지한다. 콘솔 안의 동의 복구는 역할별 세션을 다시 검증한 뒤 같은 앱에서 계속한다. 기본 콘솔은 서버 응답부터 렌더링하며 무거운 본문 패널만 코드 분할한다. 인플루언서 온보딩은 세션으로 먼저 판정하고, 탐색 목록은 채널 조회와 동시에 불러오되 제안은 채널이 준비된 뒤에만 허용한다.
 
 ## 동의 경계
 
@@ -90,4 +92,4 @@ Google OAuth 클라이언트에도 새 `${INFLUENCER_SITE_URL}/api/auth/google/c
 
 `accounts.test_signup_gate`, `accounts.tests`, `matching.tests_business_auth`, `compliance.test_boundaries`와 `billing.test_boundaries`에서 누락·철회·버전·지문, 역할·CSRF, 동시 제출, 기존 주문 복구와 신규 거래 차단을 검사한다. 제공자는 합성 응답을 사용한다.
 
-프런트 회귀는 `signup-routing.test.mjs`, `api-errors.test.mjs`, `proposal-routing.test.mjs`, `session-transfer.test.mjs` 및 `e2e/advertiser-proposals.spec.ts`에서 완료 전용 경로·보호 데이터 미노출·누락 문서 제출·복귀 위치를 확인한다. 전체 검사와 실제 제공자 QA는 [개발 안내](development.md#변경에-맞는-검증)를 따른다.
+프런트 회귀는 `signup-routing.test.mjs`, `api-errors.test.mjs`, `proposal-routing.test.mjs`, `session-transfer.test.mjs` 및 `e2e/advertiser-proposals.spec.ts`에서 완료 전용 경로·보호 데이터 미노출·누락 문서 제출·복귀 위치를 확인한다. `e2e/home-signup.spec.ts`와 `e2e/entry-transition.spec.ts`는 완료 직후 폼 유지, 지연된 채널 조회 중 탐색·온보딩, 동의 복구 후 같은 문서에서의 복귀를 확인한다. 전체 검사와 실제 제공자 QA는 [개발 안내](development.md#변경에-맞는-검증)를 따른다.

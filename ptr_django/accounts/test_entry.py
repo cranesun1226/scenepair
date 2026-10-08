@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.core import mail
-from django.test import Client, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from compliance.test_factories import legal_payload
@@ -215,6 +215,34 @@ class EntryTests(TestCase):
         EntryAttempt.objects.update(phone_sent_at=timezone.now() - timedelta(minutes=6))
         self.assertEqual(
             self.post("phone/verify", {"code": send.call_args.args[1]}).status_code, 400
+        )
+
+    def test_bridge_returns_directly_to_requested_product_page(self):
+        self.begin()
+        self.complete()
+        console = Client(HTTP_HOST="localhost:3100")
+        start = console.get(
+            "/api/auth/entry/start/", {"next": "/console/discover?thread=synthetic&notice=stale"}
+        )
+        issued = self.client.get(urlsplit(start.url).path + "?" + urlsplit(start.url).query)
+        response = console.get(urlsplit(issued.url).path + "?" + urlsplit(issued.url).query)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            parse_qs(urlsplit(response.url).query)["next"],
+            ["http://localhost:3100/console/discover?thread=synthetic"],
+        )
+
+    def test_kakao_cancel_retains_product_return_target(self):
+        response = self.client.post(
+            "/api/entry/kakao/start/", {"next": "/console/channels?channelTab=manage"}
+        )
+        state = parse_qs(urlsplit(response.url).query)["state"][0]
+        cancelled = self.client.get(
+            "/api/entry/kakao/callback/", {"state": state, "error": "access_denied"}
+        )
+        self.assertEqual(urlsplit(cancelled.url).path, "/login")
+        self.assertEqual(
+            parse_qs(urlsplit(cancelled.url).query)["next"], ["/console/channels?channelTab=manage"]
         )
 
     def test_bridge_is_browser_bound_role_bound_one_use_and_rotates_session(self):
@@ -503,3 +531,30 @@ class EntryTests(TestCase):
         response = browser.get("/api/auth/entry/finish/", {"token": "late-ticket"})
         self.assertEqual(response.status_code, 400)
         self.assertIsNone(browser.get("/api/auth/me/").json()["user"])
+
+
+class ProductRoutesTests(SimpleTestCase):
+    def test_role_return_targets_keep_product_boundary(self):
+        from .product_routes import product_return_target
+        from .signup import completion_url
+
+        self.assertEqual(
+            product_return_target("creator", "/console/channels?channelTab=manage&notice=stale"),
+            "/console/channels?channelTab=manage",
+        )
+        self.assertEqual(product_return_target("business", "/console/credits"), "/console/credits")
+        for role, foreign in [("creator", "/console/company"), ("business", "/onboarding/channel")]:
+            self.assertEqual(product_return_target(role, foreign), "/console")
+            for value in [
+                "//evil.test",
+                "/\\evil.test",
+                "https://evil.test",
+                "/login",
+                "/signup/complete",
+                "/api/auth/me/",
+            ]:
+                self.assertEqual(product_return_target(role, value), "/console")
+        self.assertEqual(
+            parse_qs(urlsplit(completion_url("/console/discover?thread=synthetic")).query)["next"],
+            ["/console/discover?thread=synthetic"],
+        )

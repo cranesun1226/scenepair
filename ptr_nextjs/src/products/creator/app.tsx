@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   api,
@@ -16,20 +16,27 @@ import {
   type Dashboard,
   type Video,
 } from "@/lib/creator-api";
+import { clearApiReads } from "@/lib/api-read";
 import { matchingApi } from "@/lib/matching-api";
-const AudienceReports = dynamic(() => import("./creator-reports").then((m) => m.AudienceReports), {
-  loading: () => <ChannelReportsLoading audience />,
-});
+const AudienceReports = dynamic(
+  () => import("@/components/creator-reports").then((m) => m.AudienceReports),
+  {
+    loading: () => <ChannelReportsLoading audience />,
+  },
+);
 const PerformanceReports = dynamic(
-  () => import("./creator-channel-performance").then((m) => m.PerformanceReports),
+  () => import("@/components/creator-channel-performance").then((m) => m.PerformanceReports),
   { loading: () => <ChannelReportsLoading /> },
 );
-const PublicVideos = dynamic(() => import("./creator-channel-videos").then((m) => m.PublicVideos), {
-  loading: PublicVideosLoading,
-});
-import { CreatorOnboarding } from "./creator-onboarding";
-import { ConsoleLoadingContext } from "./console-loading-context";
-import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
+const PublicVideos = dynamic(
+  () => import("@/components/creator-channel-videos").then((m) => m.PublicVideos),
+  {
+    loading: PublicVideosLoading,
+  },
+);
+import { CreatorOnboarding } from "@/components/creator-onboarding";
+import { ConsoleLoadingContext } from "@/components/console-loading-context";
+import { AdvertiserDiscoveryLoading } from "@/components/advertiser-discovery-loading";
 import {
   ChatMainLoading,
   ChatSidebarLoading,
@@ -38,47 +45,62 @@ import {
   ChannelReportsLoading,
   CollaborationSettingsLoading,
   ConsolePanelLoading,
-} from "./console-loading";
+} from "@/components/console-loading";
 // 기본 탭이 아닌 무거운 패널은 별도 청크로 나눠 초기 JS를 줄인다.
-const CompanyList = dynamic(() => import("./company-list").then((module) => module.CompanyList), {
-  loading: AdvertiserDiscoveryLoading,
-});
+const CompanyList = dynamic(
+  () => import("@/components/company-list").then((module) => module.CompanyList),
+  {
+    loading: AdvertiserDiscoveryLoading,
+  },
+);
 const CreatorMatching = dynamic(
-  () => import("./creator-matching").then((module) => module.CreatorMatching),
+  () => import("@/components/creator-matching").then((module) => module.CreatorMatching),
   { loading: CollaborationSettingsLoading },
 );
-import { EnrollmentLayout } from "./enrollment-layout";
-import { useChatWorkspace } from "./use-chat-workspace";
-const ChatMain = dynamic(() => import("./collaboration-workspace").then((m) => m.ChatMain), {
-  loading: ChatMainLoading,
-});
+import { EnrollmentLayout } from "@/components/enrollment-layout";
+import { useChatWorkspace } from "@/components/use-chat-workspace";
+const ChatMain = dynamic(
+  () => import("@/components/collaboration-workspace").then((m) => m.ChatMain),
+  {
+    loading: ChatMainLoading,
+  },
+);
 const ChatPanelList = dynamic(
-  () => import("./collaboration-workspace").then((m) => m.ChatPanelList),
+  () => import("@/components/collaboration-workspace").then((m) => m.ChatPanelList),
   { loading: ChatSidebarLoading },
 );
 import { CONSOLE_DEFAULT_TAB } from "@/lib/console-nav";
 import { needsMatchingOnboarding, onboardingChannelId } from "@/lib/creator-onboarding";
 import { parseCreatorPeriod, readCreatorChannel } from "@/lib/creator-preferences";
-import { CreatorVerificationGate } from "./creator-gate";
-import { afterFormSaved, guardNavigation } from "./use-unsaved-changes";
-import { usePanelPerformance } from "./use-panel-performance";
-import { RoleEntry } from "./role-entry";
-import { OAuthForm } from "./youtube-connect";
+import { CreatorVerificationGate } from "@/components/creator-gate";
+import { afterFormSaved, guardNavigation } from "@/components/use-unsaved-changes";
+import { usePanelPerformance } from "@/components/use-panel-performance";
+import { RoleEntry } from "@/components/role-entry";
+import { OAuthForm } from "@/components/youtube-connect";
 import {
   APP_TAB_KEYS,
   AppShell,
   SessionLoading,
   useBfcacheReload,
   useConsumeNotice,
-} from "./app-shell";
-import { EmptyState, LoadingBlock, Modal, Segmented, Select, Tabs, TabPanel } from "./ui";
+} from "@/components/app-shell";
+import {
+  EmptyState,
+  LoadingBlock,
+  Modal,
+  Segmented,
+  Select,
+  Tabs,
+  TabPanel,
+} from "@/components/ui";
 
-import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "./use-url-tab";
-import { IdentityAvatar } from "./identity-avatar";
-import { PostHogSync } from "./posthog-sync";
+import { writeProductTab } from "@/lib/product-routing";
+import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "@/components/use-url-tab";
+import { IdentityAvatar } from "@/components/identity-avatar";
+import { PostHogSync } from "@/components/posthog-sync";
 import { needsSignupCompletion } from "@/lib/signup-routing";
-import { SignupCompletion } from "./signup-completion";
-import { DataSharing } from "./data-sharing";
+import { SignupCompletion } from "@/components/signup-completion";
+import { DataSharing } from "@/components/data-sharing";
 import { pruneSelectionsForTab } from "@/lib/console-nav";
 import { channelEvent, type ChannelEventProperties } from "@/lib/channel-analytics";
 import { startVisibleRefresh } from "@/lib/refresh-loop";
@@ -107,7 +129,7 @@ function analyticsChannelSection(next: string): ChannelSection | null {
   }
 }
 
-const SettingsGroups = dynamic(() => import("./settings-groups").then((m) => m.SettingsGroups), {
+const CreatorSettings = dynamic(() => import("./settings").then((m) => m.CreatorSettings), {
   loading: SettingsLoading,
 });
 
@@ -131,7 +153,9 @@ export function CreatorApp({
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selected, setSelected] = useState("");
   const selectedRef = useRef(selected);
-  selectedRef.current = selected;
+  useLayoutEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
   const [channelsReady, setChannelsReady] = useState(false);
   const [channelError, setChannelError] = useState("");
   const [channelRetry, setChannelRetry] = useState(0);
@@ -143,6 +167,7 @@ export function CreatorApp({
   });
   const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.creator, CONSOLE_DEFAULT_TAB.creator, {
     pruneSelections: "creator",
+    product: "creator",
     initial: initialTab,
   });
   const [sub, setSub, replaceSub] = useUrlTab(
@@ -179,6 +204,7 @@ export function CreatorApp({
   const accountGeneration = useRef(0);
   const accountScope = useRef(session?.csrf_token);
   useLayoutEffect(() => {
+    const generation = accountGeneration;
     const clear = (event?: Event) => {
       accountGeneration.current++;
       dashboards.current.clear();
@@ -205,7 +231,7 @@ export function CreatorApp({
     }
     window.addEventListener("porturun:access-reset", clear);
     return () => {
-      accountGeneration.current++;
+      generation.current++;
       window.removeEventListener("porturun:access-reset", clear);
     };
   }, [session?.csrf_token]);
@@ -261,32 +287,33 @@ export function CreatorApp({
         setChannelError("");
         if (needsSignupCompletion(me)) return;
         if (me.user) {
-          await Promise.all([
-            api<{ channels: Channel[] }>("channels/", undefined, undefined, controller.signal).then(
-              (list) => {
-                if (!controller.signal.aborted) {
-                  setChannelsReady(true);
-                  setChannels(list.channels);
-                  setSelected(
-                    readCreatorChannel(new URLSearchParams(window.location.search), list.channels),
-                  );
-                }
-              },
-            ),
-            connecting
-              ? api<{ channels: typeof pending }>(
-                  "channels/connection/",
-                  undefined,
-                  undefined,
-                  controller.signal,
-                ).then((connection) => {
-                  if (!controller.signal.aborted) {
-                    setPending(connection.channels);
-                    setChecked(connection.channels.map((c) => c.youtube_id));
-                  }
-                })
-              : Promise.resolve(),
-          ]);
+          if (connecting) {
+            const connection = await api<{ channels: typeof pending }>(
+              "channels/connection/",
+              undefined,
+              undefined,
+              controller.signal,
+            );
+            if (!controller.signal.aborted) {
+              setPending(connection.channels);
+              setChecked(connection.channels.map((c) => c.youtube_id));
+              setChannelsReady(true);
+            }
+          } else {
+            const list = await api<{ channels: Channel[] }>(
+              "channels/",
+              undefined,
+              undefined,
+              controller.signal,
+            );
+            if (!controller.signal.aborted) {
+              setChannelsReady(true);
+              setChannels(list.channels);
+              setSelected(
+                readCreatorChannel(new URLSearchParams(window.location.search), list.channels),
+              );
+            }
+          }
         } else setChannelsReady(true);
       } catch (err) {
         if (!controller.signal.aborted) {
@@ -300,7 +327,7 @@ export function CreatorApp({
     }
     void initialize();
     return () => controller.abort();
-  }, [connecting, initialSession, channelRetry, session?.csrf_token]);
+  }, [connecting, initialSession, channelRetry, session]);
 
   // 브라우저 뒤로·앞으로 이동으로 복원된 선호를 UI에도 반영한다.
   useEffect(() => {
@@ -334,6 +361,7 @@ export function CreatorApp({
 
   useEffect(() => {
     if (!selected || connecting || tab !== "channel" || !["overview", "audience"].includes(sub)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 패널을 떠나면 이전 요청의 로딩 표시를 즉시 해제한다.
       setLoading(false);
       return;
     }
@@ -387,6 +415,7 @@ export function CreatorApp({
     const controller = new AbortController();
     const generation = accountGeneration.current;
     const cached = videoCache.current.get(selected);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 채널별 캐시를 요청 시작과 함께 표시해 이전 채널 화면을 남기지 않는다.
     setDataError("");
     setVideoChannel(selected);
     setVideos(cached?.videos || []);
@@ -624,10 +653,9 @@ export function CreatorApp({
     setError("");
     const url = new URL(window.location.href);
     // 채팅 탭 안의 방 갈아타기는 히스토리를 늘리지 않는다. 첫 진입만 push한다.
-    const roomSwitch =
-      url.searchParams.get("tab") === "workspace" && url.searchParams.has("thread");
+    const roomSwitch = tab === "workspace" && url.searchParams.has("thread");
     url.searchParams.set("thread", id);
-    url.searchParams.set("tab", "workspace");
+    writeProductTab(url, "creator", "workspace");
     pruneSelectionsForTab(url, "creator", "workspace");
     if (roomSwitch) window.history.replaceState(window.history.state, "", url);
     else pushUrlOnce(url);
@@ -724,11 +752,20 @@ export function CreatorApp({
     setSession(await api<Session>("auth/me/"));
     afterFormSaved(() => setTab("market"));
   }
+  const completeSignup = useCallback(async () => {
+    const me = await api<Session>("auth/me/");
+    if (!me.user || needsSignupCompletion(me)) throw new Error("가입 상태를 다시 확인해 주세요.");
+    setSession(me);
+    setSignupRequired(false);
+    // 동의 gate 때문에 시작되지 않았거나 취소된 채널 조회도 재개한다.
+    setChannelRetry((v) => v + 1);
+  }, []);
 
   if (signupRequired || needsSignupCompletion(session))
     return (
       <SignupCompletion
         role="creator"
+        onCompleted={completeSignup}
         initialSession={
           signupRequired && session ? { ...session, legal_state: undefined } : session
         }
@@ -749,7 +786,7 @@ export function CreatorApp({
     );
   const gated = needsCreatorVerification(session);
   const showOnboarding = needsMatchingOnboarding(session, {
-    ready: ready && channelsReady,
+    ready,
     connecting,
   });
   function manageActions(c: Channel) {
@@ -832,10 +869,23 @@ export function CreatorApp({
           ) : (
             <LoadingBlock tall label="콘솔을 불러오고 있습니다…" />
           )
-        ) : !channelsReady &&
-          (["channel", "market"].includes(tab) ||
-            connecting ||
-            needsMatchingOnboarding(session, { ready, connecting })) ? (
+        ) : showOnboarding ? (
+          <CreatorOnboarding
+            channels={channels}
+            channelId={onboardingChannelId(channels, selected)}
+            channelsLoading={!channelsReady}
+            channelError={channelError}
+            onRetryChannels={() => {
+              setChannelError("");
+              setChannelRetry((v) => v + 1);
+            }}
+            csrf={session.csrf_token}
+            busy={busy}
+            onChannelChange={changeChannel}
+            onSaved={refreshSession}
+            onLogout={() => void act("auth/logout/", {}, true)}
+          />
+        ) : !channelsReady && !gated && !connecting && tab === "channel" ? (
           channelError ? (
             <div className="notice" role="alert">
               {channelError}
@@ -858,16 +908,6 @@ export function CreatorApp({
               onCloseManage={() => replaceSub(detailReturn.current)}
             />
           )
-        ) : showOnboarding ? (
-          <CreatorOnboarding
-            channels={channels}
-            channelId={onboardingChannelId(channels, selected)}
-            csrf={session.csrf_token}
-            busy={busy}
-            onChannelChange={changeChannel}
-            onSaved={refreshSession}
-            onLogout={() => void act("auth/logout/", {}, true)}
-          />
         ) : gated && !connecting ? (
           <CreatorVerificationGate
             csrf={session.csrf_token}
@@ -889,11 +929,30 @@ export function CreatorApp({
                 lead="다른 채널은 나중에 더 연결할 수 있어요."
               >
                 <div className="ph-no-capture">
-                  <span className="enrollment-status">채널 {pending.length}개를 찾았어요</span>
+                  {channelsReady ? (
+                    <span className="enrollment-status">채널 {pending.length}개를 찾았어요</span>
+                  ) : null}
                   <h1>연결할 채널을 골라 주세요</h1>
                   <p className="enrollment-description">
                     고른 채널의 정보만 읽기 전용으로 가져와요.
                   </p>
+                  {channelError ? (
+                    <div className="notice" role="alert">
+                      {channelError}
+                      <button
+                        type="button"
+                        className="inline-action"
+                        onClick={() => {
+                          setChannelError("");
+                          setChannelRetry((v) => v + 1);
+                        }}
+                      >
+                        다시 불러오기
+                      </button>
+                    </div>
+                  ) : !channelsReady ? (
+                    <LoadingBlock label="연결할 채널을 확인하고 있습니다…" />
+                  ) : null}
                   {pending.map((c) => (
                     <label className="channel-choice" key={c.youtube_id}>
                       <input
@@ -918,7 +977,7 @@ export function CreatorApp({
                   ))}
                   <button
                     className="button primary enrollment-primary"
-                    disabled={busy || !checked.length}
+                    disabled={busy || !channelsReady || !!channelError || !checked.length}
                     onClick={() =>
                       void act("channels/connection/confirm/", { channel_ids: checked }, true)
                     }
@@ -936,8 +995,8 @@ export function CreatorApp({
               <>
                 {tab === "workspace" ? (
                   <ChatMain
-                    channels={channels}
                     side="creator"
+                    channels={channels}
                     workspace={chatWorkspace}
                     csrf={session.csrf_token}
                     onChanged={loadWorkspace}
@@ -953,6 +1012,12 @@ export function CreatorApp({
                   <CompanyList
                     key={session.csrf_token}
                     channels={channels}
+                    channelsLoading={!channelsReady}
+                    channelError={channelError}
+                    onRetryChannels={() => {
+                      setChannelError("");
+                      setChannelRetry((v) => v + 1);
+                    }}
                     selectedChannel={selected}
                     csrf={session.csrf_token}
                     onChanged={loadWorkspace}
@@ -1274,10 +1339,16 @@ export function CreatorApp({
                   </div>
                 ) : null}
                 {tab === "settings" ? (
-                  <SettingsGroups
+                  <CreatorSettings
                     key={session.csrf_token}
-                    side="creator"
                     csrf={session.csrf_token}
+                    legalState={session.legal_state}
+                    onLegalChanged={() => {
+                      clearApiReads();
+                      void api<Session>("auth/me/")
+                        .then(setSession)
+                        .catch((error) => setError(message(error.message)));
+                    }}
                     contact={session.contact}
                     userName={session.user.name}
                     busy={busy || emailBusy}

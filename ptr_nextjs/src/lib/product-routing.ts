@@ -1,0 +1,90 @@
+export type Product = "creator" | "advertiser";
+export type EntryParams = Record<string, string | undefined>;
+
+export function productQuery(params: EntryParams) {
+  const search = new URLSearchParams(
+    Object.entries(params).filter(
+      (entry): entry is [string, string] =>
+        typeof entry[1] === "string" && !["next", "auth", "select", "tab"].includes(entry[0]),
+    ),
+  );
+  return search.size ? `?${search}` : "";
+}
+
+const TABS = {
+  creator: {
+    workspace: "/console",
+    market: "/console/discover",
+    channel: "/console/channels",
+    settings: "/settings",
+  },
+  advertiser: {
+    workspace: "/console",
+    creators: "/console/discover",
+    company: "/console/company",
+    credits: "/console/credits",
+    settings: "/settings",
+  },
+} as const;
+
+export function productForSurface(surface: string): Product | null {
+  return surface === "influencer" ? "creator" : surface === "advertiser" ? "advertiser" : null;
+}
+
+export function productTabPath(product: Product, tab: string): string {
+  const paths: Record<string, string> = TABS[product];
+  return Object.hasOwn(paths, tab) ? paths[tab] : "/console";
+}
+
+export function productPathTab(product: Product, path: string): string | undefined {
+  return Object.entries(TABS[product]).find(([, value]) => value === path)?.[0];
+}
+
+/** 호스트마다 실페이지를 분리하고 공개 URL에는 내부 제품 경로를 노출하지 않는다. */
+export function productPagePath(product: Product, path: string): string | null {
+  if (["/", "/login", "/signup", "/onboarding"].includes(path) || productPathTab(product, path))
+    return `/product-surfaces/${product}${path === "/" ? "" : path}`;
+  if (product === "creator" && path === "/onboarding/channel")
+    return `/product-surfaces/creator${path}`;
+  return null;
+}
+
+export function productReturnTarget(product: Product, value?: string | null): string {
+  if (
+    typeof value !== "string" ||
+    !value ||
+    value.length > 500 ||
+    /[\\\r\n]|%(?:5c|0a|0d)/i.test(value) ||
+    !value.startsWith("/") ||
+    value.startsWith("//")
+  )
+    return "/console";
+  let url: URL;
+  try {
+    url = new URL(value, "https://porturun.invalid");
+  } catch {
+    return "/console";
+  }
+  if (url.origin !== "https://porturun.invalid") return "/console";
+  if (
+    !productPathTab(product, url.pathname) &&
+    ![
+      "/onboarding",
+      ...(product === "creator" ? ["/onboarding/channel", "/connect"] : ["/payments/return"]),
+    ].includes(url.pathname)
+  )
+    return "/console";
+  if (url.pathname === "/onboarding/channel" && product !== "creator") return "/console";
+  url.searchParams.delete("notice");
+  url.hash = "";
+  return url.pathname + url.search;
+}
+
+/** 같은 제품 안에서는 문서를 다시 읽지 않고 패널과 주소만 바꾼다. */
+export function writeProductTab(url: URL, product: Product, tab: string) {
+  if (url.pathname === "/" || url.pathname === "/connect") url.searchParams.set("tab", tab);
+  else {
+    url.pathname = productTabPath(product, tab);
+    url.searchParams.delete("tab");
+  }
+}

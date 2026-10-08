@@ -105,7 +105,7 @@ test("matchingApi는 공용 세션 만료 처리에 위임한다", () => {
 });
 
 test("양쪽 앱은 세션 만료 에러를 홈 이동으로 처리한다", () => {
-  for (const file of ["src/components/creator-app.tsx", "src/components/business-app.tsx"]) {
+  for (const file of ["src/products/creator/app.tsx", "src/products/advertiser/app.tsx"]) {
     const source = readFileSync(join(root, file), "utf8");
     assert.match(source, /isLoginRequired\(e(?:rr)?\)/);
   }

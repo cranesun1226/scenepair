@@ -21,10 +21,10 @@ test("네이티브 카카오 시작 폼은 이중 제출을 막는다", () => {
 });
 
 test("설정은 로그아웃과 회원 탈퇴만 병기한다", () => {
-  const shell = read("src/components/settings-groups.tsx");
+  const shell = read("src/components/account-controls.tsx");
   assert.doesNotMatch(shell, /모든 기기에서 로그아웃/);
   assert.match(shell, /회원 탈퇴/);
-  for (const file of ["src/components/creator-app.tsx", "src/components/business-app.tsx"]) {
+  for (const file of ["src/products/creator/app.tsx", "src/products/advertiser/app.tsx"]) {
     const source = read(file);
     assert.doesNotMatch(source, /account\/logout-everywhere\//);
     assert.doesNotMatch(source, /onLogoutEverywhere/);

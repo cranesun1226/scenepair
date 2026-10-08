@@ -74,7 +74,7 @@ test("콘솔 셸은 상단바 없이 패널+메인 2영역으로 둔다", () => 
     read("src/components/use-chat-workspace.ts").includes("@/lib/chat-pins"),
     "핀 저장 헬퍼 연결이 없다",
   );
-  for (const file of ["src/components/business-app.tsx", "src/components/creator-app.tsx"]) {
+  for (const file of ["src/products/advertiser/app.tsx", "src/products/creator/app.tsx"]) {
     const source = read(file);
     assert.ok(source.includes("ChatPanelList"), `${file}이 패널을 내리지 않는다`);
     assert.ok(/<ChatMain\s/.test(source), `${file}이 채팅 메인을 그리지 않는다`);

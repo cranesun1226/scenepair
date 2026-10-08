@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { entryNotice } from "@/lib/entry-notice";
 import { signupAcceptances } from "@/lib/legal";
+import { productReturnTarget } from "@/lib/product-routing";
 import { KakaoSymbol } from "./kakao-symbol";
 import { LegalSignup } from "./legal-signup";
 import { enrollmentValidation } from "@/lib/enrollment-validation";
@@ -38,7 +39,7 @@ const TITLES: Record<Stage, string> = {
   signup: "가입을 마무리해 주세요",
   reset: "비밀번호 재설정",
   new_password: "새 비밀번호 설정",
-  authenticated: "콘솔로 이동합니다",
+  authenticated: "이용할 서비스를 선택해 주세요",
 };
 const EMPTY_TIMERS = { emailRetry: 0, emailExpiry: 0 };
 const secondsLeft = (deadline: number, now: number) =>
@@ -51,8 +52,10 @@ export function HomeAuth({
   fixedRole,
   alternateServiceUrl,
   variant,
+  next,
 }: {
   notice?: string;
+  next?: string;
   fixedRole?: "creator" | "business";
   alternateServiceUrl?: string;
   /** 홈 소개 화면은 첫 단계의 제목·설명을 화면 문구로 대신하고 시작 버튼만 보인다. */
@@ -77,25 +80,51 @@ export function HomeAuth({
   const heading = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef<Stage>("entry");
   const running = useRef(false);
+  const navigating = useRef(false);
 
-  function apply(state: AuthState) {
-    if (state.csrf_token) setCsrf(state.csrf_token);
-    if (state.destinations?.length) {
-      setDestinations(state.destinations);
-      setStep("authenticated");
-      if (state.destinations.length === 1) window.location.assign(state.destinations[0].url);
-      return;
-    }
-    if (state.step) setStep(state.step);
-    if (state.email !== undefined) setEmail(state.email);
-    if (state.role !== undefined) setRole(state.role);
-    const at = Date.now();
-    setNow(at);
-    setTimers({
-      emailRetry: at + (state.email_retry_after || 0) * 1000,
-      emailExpiry: at + (state.email_expires_in || 0) * 1000,
-    });
-  }
+  const destinationUrl = useCallback(
+    (destination: Destination) => {
+      if (!fixedRole) return destination.url;
+      const url = new URL(destination.url, window.location.origin);
+      if (url.pathname === "/api/auth/entry/start/")
+        url.searchParams.set(
+          "next",
+          productReturnTarget(destination.role === "creator" ? "creator" : "advertiser", next),
+        );
+      return url.toString();
+    },
+    [fixedRole, next],
+  );
+
+  const apply = useCallback(
+    (state: AuthState) => {
+      if (state.csrf_token) setCsrf(state.csrf_token);
+      if (state.destinations?.length) {
+        if (state.destinations.length === 1) {
+          // 도메인별 세션 전달은 유지하되 이동이 끝날 때까지 현재 폼을 유지한다.
+          navigating.current = true;
+          setBusy(true);
+          window.location.assign(destinationUrl(state.destinations[0]));
+          return;
+        }
+        setDestinations(state.destinations);
+        setStep("authenticated");
+        return;
+      }
+      if (state.step === "authenticated")
+        throw new Error("이용할 서비스를 확인하지 못했습니다. 다시 로그인해 주세요.");
+      if (state.step) setStep(state.step);
+      if (state.email !== undefined) setEmail(state.email);
+      if (state.role !== undefined) setRole(state.role);
+      const at = Date.now();
+      setNow(at);
+      setTimers({
+        emailRetry: at + (state.email_retry_after || 0) * 1000,
+        emailExpiry: at + (state.email_expires_in || 0) * 1000,
+      });
+    },
+    [destinationUrl],
+  );
 
   async function api(path: string, data: object): Promise<AuthState> {
     const controller = new AbortController();
@@ -157,13 +186,14 @@ export function HomeAuth({
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [retry]);
+  }, [retry, apply]);
   useEffect(() => {
     // 카카오 등 외부로 이동했다가 뒤로 가기로 돌아오면 브라우저가 이동 직전의 처리 중 상태를
     // 그대로 복원한다(bfcache). 버튼을 다시 쓸 수 있게 풀고 로그인 상태를 새로 확인한다.
     const restore = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       running.current = false;
+      navigating.current = false;
       setBusy(false);
       setError("");
       setLoading(true);
@@ -193,8 +223,10 @@ export function HomeAuth({
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      running.current = false;
-      setBusy(false);
+      if (!navigating.current) {
+        running.current = false;
+        setBusy(false);
+      }
     }
   }
   async function restart() {
@@ -224,6 +256,7 @@ export function HomeAuth({
       const route = routes[step];
       if (!route) return;
       apply(await api(...route));
+      if (navigating.current) return;
       setPassword("");
       setShowPassword(false);
       setCode("");
@@ -339,6 +372,9 @@ export function HomeAuth({
             }}
           >
             <input type="hidden" name="csrfmiddlewaretoken" value={csrf} />
+            {fixedRole === "creator" ? (
+              <input type="hidden" name="next" value={productReturnTarget("creator", next)} />
+            ) : null}
             <button className="button kakao-button" type="submit" disabled={disabled || !kakao}>
               <KakaoSymbol />
               카카오 로그인
@@ -555,7 +591,7 @@ export function HomeAuth({
         </form>
       ) : (
         destinations.map((destination) => (
-          <a key={destination.role} className="button primary" href={destination.url}>
+          <a key={destination.role} className="button primary" href={destinationUrl(destination)}>
             {destination.role === "creator" ? "인플루언서" : "광고주"} 콘솔로 이동
           </a>
         ))

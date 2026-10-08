@@ -44,7 +44,9 @@ PAYMENT_RECOVERY = re.compile(
 def completion_url(target="/"):
     target = sanitize_next(target) or "/"
     # 가입 경로를 복귀 대상으로 삼으면 완료 후에도 같은 화면을 반복한다.
-    if target.split("?", 1)[0] not in {"/", "/connect", "/payments/return"}:
+    from .product_routes import RETURN_PATHS
+
+    if target.split("?", 1)[0] not in RETURN_PATHS:
         target = "/"
     return COMPLETION_PATH + "?" + urlencode({"next": target})
 

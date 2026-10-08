@@ -24,7 +24,7 @@ test("분석 기간 URL 선호를 검증하고 기본값으로 복구한다", ()
 });
 
 test("브라우저 뒤로·앞으로 이동은 채널과 기간 선호를 다시 읽는다", () => {
-  const source = readFileSync(join(root, "src/components/creator-app.tsx"), "utf8");
+  const source = readFileSync(join(root, "src/products/creator/app.tsx"), "utf8");
   assert.match(source, /function syncPreferencesFromUrl\(\)/);
   assert.match(source, /window\.addEventListener\("popstate", syncPreferencesFromUrl\)/);
   assert.match(source, /setPeriod\(parseCreatorPeriod\(search\.get\("period"\)\)\)/);

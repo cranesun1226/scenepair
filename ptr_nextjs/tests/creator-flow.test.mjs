@@ -72,7 +72,7 @@ test("인플루언서 선택자는 하드코딩 색 대신 토큰을 쓴다", ()
 
 test("인플루언서 화면은 공용 머리말·빈 상태를 재사용한다", () => {
   for (const file of [
-    "src/components/creator-app.tsx",
+    "src/products/creator/app.tsx",
     "src/components/creator-matching.tsx",
     "src/components/creator-channel-list.tsx",
     "src/components/company-list.tsx",
