@@ -276,6 +276,7 @@ for (const section of ["overview", "videos"] as const) {
     );
     const alert = page.locator(".console-main:visible").getByRole("alert").first();
     await expect(data.first()).toBeVisible();
+    await expect(page.locator(".console-content:visible .console-skeleton:visible")).toHaveCount(0);
     await expect.poll(() => statuses).toBeGreaterThan(0);
     const baselineResponse = page.waitForResponse((response) =>
       /\/sync\/status\/$/.test(new URL(response.url()).pathname),
@@ -300,6 +301,7 @@ for (const section of ["overview", "videos"] as const) {
     denied = false;
     await alert.getByRole("button", { name: "다시 불러오기", exact: true }).click();
     await expect(data.first()).toBeVisible();
+    await expect(page.locator(".console-content:visible .console-skeleton:visible")).toHaveCount(0);
     await expect(alert).toHaveCount(0);
     await expect(page).toHaveURL(url);
     await expect.poll(() => statuses, { timeout: 3000 }).toBeGreaterThan(suspendedStatuses);
