@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Run the selected validation plan once under the existing shared-resource lock."""
+
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from check_environment import check_environment
+from check_evidence import CheckEvidence
+from validation_policy import ROOT, plan
+
+RUNNER_ENV = (
+    "CHECK_TEST_PROCESSES",
+    "E2E_SHARDS",
+    "PLAYWRIGHT_BROWSERS_PATH",
+    "QA_SITE_PORT",
+    "QA_CREATOR_PORT",
+    "QA_BUSINESS_PORT",
+    "QA_API_PORT",
+    "QA_UNIFIED_AUTH",
+    "SMOKE_HTTP_PORT",
+    "SMOKE_HTTPS_PORT",
+    "SMOKE_DEFAULT_HTTPS",
+)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--base", help="full SHA of the previous deployed or validated version"
+    )
+    parser.add_argument(
+        "--plan", action="store_true", help="print only; no Docker or lock"
+    )
+    parser.add_argument(
+        "--runtime-config", action="store_true", help="runtime settings also changed"
+    )
+    args = parser.parse_args()
+    try:
+        selected = plan(ROOT, args.base)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    if args.runtime_config:
+        selected.update(
+            check="full",
+            smoke="full",
+            reason="운영 환경 변경",
+            commands=[["scripts/check", "full", "--build-in-smoke"]],
+            previous_sha=selected["base"],
+        )
+    print(json.dumps(selected, ensure_ascii=False, indent=2), flush=True)
+    if args.plan:
+        return 0
+    if (
+        os.environ.get("PORTURUN_TEST_LOCK_HELD") == "1"
+        and os.environ.get("PORTURUN_TEST_LOCK_SCOPE") == "worktree"
+        and (selected["smoke"] != "none" or selected["e2e"])
+    ):
+        parser.error("릴리스 런타임 검사는 worktree 잠금만으로 실행할 수 없습니다.")
+    if (
+        selected["smoke"] != "none"
+        or selected["e2e"]
+        or selected["check"] not in ("docs", "frontend")
+    ) and os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1":
+        tail = [] if args.base else ["--base", selected["base"]]
+        os.execv(
+            sys.executable,
+            [
+                sys.executable,
+                str(ROOT / "scripts/test-lock.py"),
+                "--wait",
+                "--",
+                sys.executable,
+                str(Path(__file__).resolve()),
+                *sys.argv[1:],
+                *tail,
+            ],
+        )
+    directory = Path(tempfile.mkdtemp(prefix="porturun-validation-", dir="/tmp"))
+    (directory / "plan.json").write_text(
+        json.dumps(selected, ensure_ascii=False, indent=2) + "\n"
+    )
+    (directory / "plan.json").chmod(0o600)
+    environment = check_environment(RUNNER_ENV)
+    evidence = CheckEvidence(
+        ROOT,
+        directory,
+        "validation",
+        environment,
+        {
+            "plan": selected,
+            "runtime_config_changed": args.runtime_config,
+            "release_eligible": selected["smoke"] != "none"
+            and not selected["source"]["dirty"],
+        },
+    )
+    commands = selected["commands"][:]
+    if selected["smoke"] != "none":
+        commands.append(
+            [
+                "scripts/test-production",
+                "--base",
+                selected["base"],
+            ]
+        )
+        if args.runtime_config:
+            commands[-1].append("--runtime-config")
+    if selected["e2e"]:
+        commands.append(
+            [
+                "scripts/test-e2e",
+                "core-flow.spec.ts",
+                "--project=desktop",
+                "--trace",
+                "retain-on-failure",
+                "--output",
+                str(directory / "browser-results"),
+            ]
+        )
+    interrupted = None
+
+    def terminate(signum, _frame):
+        nonlocal interrupted
+        interrupted = signum
+        raise KeyboardInterrupt
+
+    previous = {s: signal.signal(s, terminate) for s in (signal.SIGINT, signal.SIGTERM)}
+    child = None
+    result = 0
+    # Inherit the lock into each runner as well as retaining it in this parent.
+    fds = tuple(
+        int(value)
+        for value in environment.get("PORTURUN_TEST_LOCK_FDS", "").split(",")
+        if value.isdigit() and int(value) > 2
+    )
+    try:
+        for index, command in enumerate(commands, 1):
+            print(f"검사 {index}/{len(commands)}: " + command[0], flush=True)
+            child = subprocess.Popen(
+                command, cwd=ROOT, env=environment, start_new_session=True, pass_fds=fds
+            )
+            result = child.wait()
+            if result:
+                break
+    except OSError:
+        print("검사 프로세스를 시작할 수 없습니다.", file=sys.stderr)
+        result = 1
+    except KeyboardInterrupt:
+        for signum in previous:
+            signal.signal(signum, signal.SIG_IGN)
+        if child and child.poll() is None:
+            child.send_signal(interrupted or signal.SIGINT)
+            child.wait()
+        result = 128 + (interrupted or signal.SIGINT)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+    result = evidence.finish(result if result >= 0 else 128 - result)
+    print("검증 계획·결과: " + str(directory), flush=True)
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

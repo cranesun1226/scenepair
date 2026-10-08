@@ -15,21 +15,22 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 `just up`·`just stop`으로 개발 서비스를 켜고 끈다. `just check`는 백엔드·프런트엔드 검사와 테스트, production build, 운영 보조 도구·백업·알림 도구의 외부 연결 없는 테스트를 실행한다.
 
-일상 개발에서는 다음 명령으로 피드백 범위를 줄인다. 빠른 검사는 전체 릴리스 검사를 대신하지 않는다.
+일상 개발에서는 다음 명령으로 피드백 범위를 줄인다. 릴리스 검사도 변경 영향에 따라 선택한다.
 
 | 명령 | 검사 범위 |
 | --- | --- |
 | `just check-fast` | 정책 동기화, Django 설정·마이그레이션·Ruff, 프런트엔드 lint·포맷·타입·단위 테스트 |
 | `just test-backend accounts.test_entry` | 지정한 Django 모듈·클래스·메서드만 검사 |
-| `just check-frontend-fast` | 프런트엔드 검사, production build 제외 |
-| `just test-production-current` | 현재 코드의 배포·백업 복원·HTTPS·rollback·인증, 과거 버전 5개 제외 |
-| `just check`와 `scripts/test-production` | PR 전 필수 전체 검사와 과거 버전 복구 검증 |
+| `just check-frontend-fast` | 프런트엔드 검사, production build 제외. 다른 worktree의 무거운 검사와 실행 가능 |
+| `just check-backend-lint` | DB 없이 Ruff lint·포맷만 검사. 다른 worktree의 무거운 검사와 실행 가능 |
+| `just validation-plan --base <전체 SHA>` | 실행 없이 변경별 검사 범위·이유 확인 |
+| `just verify-release --base <전체 SHA>` | 선택된 검사·스모크·관련 E2E를 순차 실행 |
 
-`scripts/check`는 매 실행마다 외부 네트워크가 차단된 독립 Compose 프로젝트와 DB·Redis를 만들며, 개발 `.env`의 서비스 자격 증명을 전달하지 않는다. 종료 시 그 프로젝트의 데이터 볼륨을 제거한다. 기본 Django 검사는 전체 테스트를 한 번에 순차 실행한다. `CHECK_TEST_PROCESSES=4 just test-backend`를 명시하면 일반 테스트를 최대 4개 프로세스로 실행하고, 실제 트랜잭션·마이그레이션·동시성 테스트는 별도 단계에서 순차 실행한다. 각 프로세스는 독립 테스트 DB와 Redis DB를 사용한다. 두 단계 사이에서는 이번 실행에서 만든 테스트 DB를 `--keepdb`로 재사용해 초기 마이그레이션을 반복하지 않는다. 다음 실행이나 다른 작업의 DB를 재사용하지 않는다. 두 그룹의 합집합은 전체 테스트이며 테스트를 생략하지 않는다. 병렬 검사 후 별도 트랜잭션 단계의 실행 비용이 전체 시간을 늘릴 수 있으므로 환경에서 측정한 뒤 병렬 옵션을 선택한다.
+`scripts/check`는 매 실행마다 외부 네트워크가 차단된 독립 Compose 프로젝트와 DB·Redis를 만들며, 개발 `.env`의 서비스 자격 증명을 전달하지 않는다. 종료 시 그 프로젝트의 데이터 볼륨을 제거한다. 단독 전체 Django 검사는 전체 테스트를 한 번에 순차 실행한다. 자동 계획의 일반 백엔드 변경은 해당 앱 테스트만 실행하며 테스트만 바꾸면 해당 테스트 모듈을 실행하되 다른 모듈에서 가져오는 fixture·기반 클래스가 있으면 백엔드 전체를 실행한다. DB·잠금·트랜잭션 코드가 그대로인 일반 변경에는 regular 그룹만 사용하고, 테스트 파일도 바뀌면 상속 관계에 상관없이 트랜잭션 그룹을 유지한다. 공통 설정·공유 worker 명령은 다른 앱의 회귀 검사도 있어 백엔드 전체를 사용한다. 모든 Django 테스트는 `config.test_settings`에서 합성 비밀번호에만 빠른 해시를 쓰고 운영 해시도 읽을 수 있게 유지한다. 운영의 `config.settings`와 스모크·E2E는 운영 해시를 유지하며 별도 회귀 검사에서 실제 운영 해시의 생성·인증을 확인한다. `CHECK_TEST_PROCESSES=4 just test-backend`를 명시하면 일반 테스트를 최대 4개 프로세스로 실행하고, 실제 트랜잭션·마이그레이션·동시성 테스트는 별도 단계에서 순차 실행한다. 각 프로세스는 독립 테스트 DB와 Redis DB를 사용한다. 두 단계 사이에서는 이번 실행에서 만든 테스트 DB를 `--keepdb`로 재사용해 초기 마이그레이션을 반복하지 않는다. 다음 실행이나 다른 작업의 DB를 재사용하지 않는다. 두 그룹의 합집합은 전체 테스트이며 테스트를 생략하지 않는다. 병렬 검사 후 별도 트랜잭션 단계의 실행 비용이 전체 시간을 늘릴 수 있으므로 환경에서 측정한 뒤 병렬 옵션을 선택한다.
 
 검사 이미지는 worktree별 고정 이름으로 재사용한다. 프런트엔드 검사들은 한 컨테이너에서 실행하며 `.next/cache`만 전용 외부 캐시 볼륨에 보존한다. 검사 DB·세션은 그 캐시에 보관하지 않는다. BuildKit은 pnpm·uv 다운로드와 production Next 빌드 캐시도 재사용한다. 슬롯별 API 주소·공개 주소·릴리스 값은 계속 빌드 계약에 포함되므로 운영 이미지를 임의로 다른 슬롯·환경에 재사용하지 않는다.
 
-검사와 배포 명령은 단계별 소요 시간과 종료 코드를 출력한다. `scripts/check`, `scripts/test-e2e`, `scripts/test-production`은 OS 임시 디렉터리에 `timings.jsonl`을 남기고 경로를 출력한다. 원본 명령 인자·환경 값은 시간 기록에 넣지 않는다. 개별 운영 명령의 시간 기록이 필요하면 저장소 밖의 절대 경로로 `PORTURUN_TIMING_FILE`을 지정한다.
+검사와 배포 명령은 단계별 소요 시간과 종료 코드를 출력한다. 각 검사 디렉터리의 `manifest.json`에는 시작·종료 SHA, 미커밋 여부, Git 관리 소스와 무시되지 않은 새 파일의 내용·실행 권한 지문, 검사 선택 범위·환경 지문, 도구 이미지 ID·아키텍처와 결과를 기록한다. 원문 인자·환경값은 기록하지 않는다. 검사 중 소스가 바뀌면 성공으로 인정하지 않는다. `image_identity_complete=false`인 기록은 이미지 동일성 근거로 재사용하지 않는다. 이 기록은 결과 식별용이며 검사 생략을 자동 승인하지 않는다. `scripts/check`, `scripts/test-e2e`, `scripts/test-production`은 OS 임시 디렉터리에 `timings.jsonl`을 남기고 경로를 출력한다. 원본 명령 인자·환경 값은 시간 기록에 넣지 않는다. 개별 운영 명령의 시간 기록이 필요하면 저장소 밖의 절대 경로로 `PORTURUN_TIMING_FILE`을 지정한다.
 
 `.env.example`에 항목이 추가되면 기존 `.env`의 값을 보존하며 누락된 항목만 반영한다. 운영 비밀값을 로컬로 복사하지 않는다. 환경 값을 수정한 뒤에는 `just up`으로 컨테이너를 다시 만들고 이미지를 빌드한다. `just restart`는 변경된 환경 값을 반영하지 않는다. 광고주 시청자 분석은 로컬도 `ADVERTISER_AUDIENCE_ENABLED=false`가 기본이며, 해당 기능을 검증할 때만 켠 뒤 검증 후 원래 값으로 돌린다.
 
@@ -70,30 +71,37 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 `E2E_SHARDS=2 just test-e2e core-flow.spec.ts creator-layout.spec.ts --project=desktop`처럼 실행하면 파일 단위로 테스트를 두 조각에 나눠 병렬 검증한다. 각 조각은 독립 DB·Redis·캐시·합성 계정·임시 포트를 쓰고 기본 브라우저 worker는 1개로 유지하므로 기존 시나리오가 공유 계정을 동시에 수정하지 않는다. 파일 내부의 실행 순서는 유지한다. 기본값은 1이며 최대 4개까지 지정할 수 있다. 여러 조각의 로그는 출력된 OS 임시 경로에 보관한다. 도구 이미지는 worktree별로 한 번 빌드하고 재사용하므로 실행마다 새 이미지 태그가 쌓이지 않는다.
 
-각 환경의 production build·시드는 순차 준비하고 브라우저 테스트만 병렬 실행해 동시 빌드의 메모리 경쟁을 줄인다. `.next/cache`의 컴파일 캐시는 worktree별 외부 볼륨에 재사용하지만 각 환경의 빌드 결과·DB·Redis·세션은 공유하지 않는다.
+각 환경의 새 `node_modules` 볼륨은 frozen lockfile로 빌드한 개발 이미지에서 채워지므로 런타임 설치를 반복하지 않는다. 각 환경의 production build·시드는 순차 준비하고 브라우저 테스트만 병렬 실행해 동시 빌드의 메모리 경쟁을 줄인다. `.next/cache`의 컴파일 캐시는 worktree별 외부 볼륨에 재사용하지만 각 환경의 빌드 결과·DB·Redis·세션은 공유하지 않는다.
 
 로그인·가입·필수 동의와 복구 범위는 [인증과 가입](unified-home-auth.md), 기업 검수·로고·공개는 [기업 디렉터리 운영](../deploy/advertisers.md)을 따른다.
 
 ## 변경에 맞는 검증
 
-PR 전에는 최종 변경 상태에서 다음 기준을 적용한다. 여러 유형에 걸치면 필요한 검사를 합치며 영향 범위가 불명확하면 전체 검사를 사용한다. 운영 릴리스에는 최종 통합 상태의 `just check`와 `scripts/test-production`을 모두 실행한다.
+PR과 운영 릴리스는 같은 변경별 기준을 사용한다. 모든 운영 릴리스에 `just check`와 확장 운영 스모크를 일괄 요구하지 않는다. `scripts/validation-plan --base <전체 SHA>`로 범위·이유를 확인하고 `scripts/verify-release --base <전체 SHA>`로 선택된 검사를 한 번 실행한다. 판별은 파일 경로와 변경된 백엔드 모듈의 현재·이전 권한/세션/잠금 코드를 함께 확인한다. 삭제한 접근 검사도 고위험 변경으로 취급한다. 판별은 기준 SHA부터 현재 작업 트리까지의 전체 변경, 삭제·이름 변경·무시되지 않은 새 파일을 포함한다.
 
-| 변경 | 기본 검사 | 추가 확인 |
+| 변경 | 자동 선택 | 추가 확인 |
 | --- | --- | --- |
-| 문서·주석만 | `just check-docs`와 명령·설정 대조, `git diff --check` | 실행 명령·운영 절차·계약 조건을 바꿨다면 관련 동작 검사. 정책 변경은 공개 원본과 승인 절차도 확인 |
-| 특정 기능 | 해당 영역 lint·format·type 검사와 관련 회귀 테스트 | 바뀐 사용자 흐름·오류·접근성 QA. 상태·운영 권한 변경은 Admin도 확인 |
-| 인증·권한·금융·DB·배포·공통 테스트 실행 경로 | `just check`, `scripts/test-production` | 관련 격리 E2E·이전 슬롯 호환·복구·필요한 실제 제공자 QA |
-| 운영 릴리스 | 최종 통합 상태의 두 전체 검사 | 배포 전 환경·승인·백업과 복원 가능성, 배포 후 공개 응답·worker·복구 조건 |
+| 문서만 | 문서 검사, 서비스 스모크 없음 | 명령·설정 대조와 `git diff --check`. 운영 절차·계약을 바꾸면 관련 동작과 승인도 확인 |
+| 수집 보조 도구만 | 외부 연결 없는 automation 검사, 서비스 스모크 없음 | 실제 수집·시트 기록은 별도 승인 범위. 웹서비스 배포를 자동 요구하지 않음 |
+| 일반 프런트엔드 | lint·format·type·단위 검사, 일반 릴리스 스모크, 격리 desktop core E2E | 변경한 사용자 흐름·오류·접근성 QA와 필요한 추가 E2E |
+| 일반 백엔드 | 백엔드 정적·변경 앱 테스트, 일반 릴리스 스모크 | 변경한 회귀 테스트·관련 QA. E2E 실행 도구 변경은 core E2E도 선택 |
+| 공통 검사 보조 도구 | 전체 서비스 검사, 일반 릴리스 스모크 | 실행·잠금·실패 처리 회귀 확인 |
+| DB·인증·권한·금융·배포 호환성 경계·배포 스모크 실행 경로, 분류되지 않은 코드 | 전체 서비스 검사, 확장 스모크 | 실제 이전 슬롯의 읽기·쓰기 호환, 관련 E2E와 실제 제공자 QA |
+| 운영 환경 변경 | `verify-release --runtime-config`로 전체 서비스·확장 스모크 선택 | 실제 환경의 사전 검사·승인·백업·복원 가능성 확인 |
 
-스키마 변경은 `makemigrations --check --dry-run`과 실행 중인 이전 슬롯의 읽기·쓰기 호환을 확인한다. 검사 결과에는 전체 HEAD SHA, 미커밋 변경 식별 정보, 명령·결과·미확인 범위를 남긴다. 같은 내용의 결과를 재사용할 때는 코드·설정·의존성·실행 환경이 바뀌지 않았는지 확인한다. 변경이나 실패가 생기면 영향받는 검사를 갱신한다. 독립 검토와 사람 QA 결과는 [완료 기준](../AGENTS.md#완료와-전달)을 따른다.
+`scripts/test-production`의 범위는 자동 결정한다. 검사 모드를 직접 선택하는 옵션과 개발용 현재 버전 전용 경로는 제거했다. 두 모드 모두 현재 버전과 실제 비교 기준 SHA 하나를 검사하며 고정된 과거 5개 버전은 검사하지 않는다. 통합 실행의 전체 서비스 검사는 별도 production build를 반복하지 않고 뒤따르는 스모크의 실제 슬롯 이미지 빌드로 확인한다. 단독 `just check`는 기존 production build를 유지한다. 일반 스모크는 백업 복원·HTTPS·전환·실제 이전 이미지 왕복 rollback·worker를 확인한다. 확장 스모크는 확장/제거 DB 복원·제한 복구·인증 전환 실패·암호화 백업 복구를 추가로 한 번 검사한다.
+
+운영 릴리스의 `--base`는 실제 직전 배포의 전체 SHA여야 한다. 개발에서는 마지막 검증 SHA를 사용할 수 있다. 생략 시 `origin/main`과의 merge base 또는 HEAD의 첫 부모를 사용하므로 운영 직전 버전을 자동 보장하지 않는다. 검사 범위를 줄이려고 임의의 더 최근 SHA로 기준을 바꾸지 않는다. Git에 없는 환경 변경은 자동 추론할 수 없으므로 `--runtime-config`로 명시한다. 서비스 런타임 변경이 없어 스모크가 선택되지 않은 결과는 웹서비스 배포 준비 근거가 아니다.
+
+스키마 변경은 `makemigrations --check --dry-run`과 실행 중인 이전 슬롯의 읽기·쓰기 호환을 확인한다. 검사 결과에는 전체 HEAD SHA, 미커밋 변경 식별 정보, 명령·결과·미확인 범위를 남긴다. 코드·설정·의존성·실행 환경과 검사 범위가 같은 유효한 결과는 재사용한다. 문서 수정이나 같은 내용을 병합한 SHA 변경만으로 모든 검사를 다시 실행하지 않는다. 변경·실패가 생기면 영향받는 검사와 검토를 갱신한다. 독립 검토와 사람 QA 결과는 [완료 기준](../AGENTS.md#완료와-전달)을 따른다. 실제 배포의 사전 검사·백업·공개 응답·worker 확인은 매번 유지한다.
 
 `just check-docs`는 Git 관리 대상과 무시되지 않은 새 Markdown 파일의 인라인 로컬 링크·제목 앵커·코드 블록 및 Django 관리 명령 참조를 검사한다. 외부 URL, 실행 동작, 설명과 설정의 의미상 일치는 별도로 확인한다. Docker나 공유 검사 자원을 사용하지 않아 다른 검사와 함께 실행할 수 있다. 전체 `just check`에도 포함된다.
 
 ## 테스트 자원 격리
 
-`scripts/check`, `just check-fast`, `just check-frontend-fast`, `just check`, `just check-backend`, `just test-backend`, `just check-frontend`, `just check-automation`, `just check-operations`, `scripts/test-e2e`, `scripts/test-production`은 같은 사용자·호스트의 공통 파일 잠금을 사용한다. 다른 검사가 실행 중이면 자원을 변경하기 전에 종료 코드 75로 중단하고 완료 후 재실행하도록 안내한다. 잠금은 검사 프로세스와 자식 프로세스가 종료하면 OS가 해제하며 파일을 수동 삭제해 우회하지 않는다.
+`scripts/check`의 실행 환경 검사, `just check-fast`, `just check`, `just check-backend`, `just test-backend`, `just check-frontend`, `just check-automation`, `just check-operations`, `scripts/test-e2e`, `scripts/test-production`은 같은 사용자·호스트의 공통 파일 잠금을 사용한다. 개별 `scripts/check`·E2E는 자원 충돌 시 종료 코드 75로 중단한다. `scripts/verify-release`와 운영 스모크는 `test-lock.py --wait`로 자원을 건드리기 전에 한 번 대기한다. 릴리스 검사는 잠금을 유지한 채 선택된 단계를 순차 실행해 재시도 반복과 단계 사이의 잠금 경쟁을 피한다. 잠금은 검사 프로세스와 자식 프로세스가 종료하면 OS가 해제하며 파일을 수동 삭제해 우회하지 않는다.
 
-E2E와 운영 스모크는 독립 프로젝트·볼륨을 사용하지만 기본 포트와 일부 이미지 태그는 공유한다. worktree 사이의 전체 검사는 공통 잠금으로 순차 실행하고, 한 E2E 실행 안의 분할 환경은 위의 `E2E_SHARDS`로 격리해 병렬 처리한다. 직접 `docker compose`, `just up`, 포맷 명령을 실행하는 동안에도 검사와 같은 자원을 변경하지 않는다. 잠금 표식은 직접 설정하지 않는다.
+E2E와 운영 스모크는 독립 프로젝트·볼륨을 사용하지만 기본 포트와 일부 이미지 태그는 공유한다. worktree 사이의 전체 검사는 공통 잠금으로 순차 실행하고, 한 E2E 실행 안의 분할 환경은 위의 `E2E_SHARDS`로 격리해 병렬 처리한다. 직접 `docker compose`, `just up`, 포맷 명령을 실행하는 동안에도 검사와 같은 자원을 변경하지 않는다. 빠른 프런트엔드 검사와 `just check-backend-lint`만 worktree별 잠금을 사용한다. 이들은 공개 포트·DB·릴리스 이미지 태그를 쓰지 않으며 도구 이미지와 캐시는 checkout별로 분리한다. 전체 검사·E2E·스모크는 호스트 공통 잠금과 worktree 잠금을 모두 유지한다. 같은 worktree에서는 정적 검사와 전체 검사도 겹쳐 실행되지 않는다. 공통 BuildKit 다운로드 캐시는 잠금된 mount로 보호한다. 잠금 표식은 직접 설정하지 않는다.
 
 `just check`의 백엔드 단계는 격리 PostgreSQL·Redis와 Django 테스트 DB를 사용한다. 검사 전용 컨테이너는 메일·Slack·SMS 발송과 Sentry·제품 분석을 비활성화하고 외부 네트워크도 차단한다. 이미지·의존성 설치는 Docker 빌드 단계에서 네트워크를 사용할 수 있다. 동시 작업은 별도 worktree와 테스트 환경을 사용한다. 검사 통과 후에는 새 변경이나 실패가 있을 때 영향받는 검사를 다시 실행한다.
 

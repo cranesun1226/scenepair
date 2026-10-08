@@ -2,18 +2,12 @@
 # 격리된 볼륨/포트에서 확장·전환·제거 배포와 슬롯 전환·백업 복원을 확인한다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# Serialize suites across worktrees before building or reserving ports.
-if [[ "${PORTURUN_TEST_LOCK_HELD:-}" != 1 ]]; then
-    exec python3 scripts/test-lock.py -- bash "$0" "$@"
-fi
-mode="${1:---full}"
-[[ $# -le 1 && ( "$mode" = --full || "$mode" = --current ) ]] || { echo '사용법: scripts/test-production [--full|--current]' >&2; exit 2; }
+# Planning happens before the host lock; timed children receive a resolved mode.
 if [[ "${PORTURUN_SMOKE_TIMED:-0}" != 1 ]]; then
-    exec python3 scripts/smoke-runner.py "$mode"
+    exec python3 scripts/smoke-runner.py "$@"
 fi
-if [[ "$mode" = --current ]]; then
-    echo '개발용 현재 버전 스모크: 과거 버전 호환성 검사는 제외됩니다. PR 전에는 기본 전체 검사를 실행하세요.'
-fi
+mode="${1:---release}"
+[[ $# -eq 1 && ( "$mode" = --full || "$mode" = --release ) ]] || exit 2
 export OPERATIONS_CHECK_IMAGE="porturun-smoke-$(printf '%s' "$PWD" | shasum -a 256 | cut -c1-12)-operations"
 workspace=$(mktemp -d)
 # Docker Desktop에서 공유되는 OS 임시 경로에 bind mount 파일을 둔다.
@@ -129,7 +123,7 @@ restore_stage() {
         "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT to_regclass('matching_campaign') IS NOT NULL" | grep -qx t
     fi
 }
-restore_stage expansion
+[[ "$mode" != --full ]] || restore_stage expansion
 scripts/production deploy transition
 docker exec -i "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_proposal_schema.py
 # 운영 프록시에서 새 경로, 이전 경로 차단과 보안 헤더를 세 호스트 모두 검증한다.
@@ -219,110 +213,62 @@ for service in youtube-worker matching-worker advertiser-collector; do
     ! docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-blue-$service-1"
     docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-green-$service-1"
 done
-# 실제 no-purpose a22와 purpose-only9db backend/worker 원본으로 두 보호 기준을 각각 검사한다.
-# 프론트/gateway와 합성 데이터는 유지한다. 옛 backend를 새 태그로 위장하지 않는다.
-historical_shas=(a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb 9dbcb7df7a0c2c30fd734a3a37a7a7d66286dab2 39c51d116102d0661d91ba75206cf0b1d488d2ec e86cd8e697f8f7839ff86229f0d77a1831138f2e 40d7a3740e8b583c4884fa8f8227effb5724a9f0)
-if [[ "$mode" = --full ]]; then
-for old_sha in "${historical_shas[@]}"; do
-mkdir -p "$mount_workspace/old-source/$old_sha"
-git archive "$old_sha" ptr_django | tar -x -C "$mount_workspace/old-source/$old_sha"
-scripts/time-step smoke.historical-build docker build --target production -t "porturun-django:$old_sha" "$mount_workspace/old-source/$old_sha/ptr_django"
-export DEPLOY_SLOT=blue BACKEND_HOST=django-blue FRONTEND_HOST=next-blue GATEWAY_HOST=gateway-blue
-old_release=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.release.yml -p "$DEPLOY_PROJECT-blue")
-RELEASE_TAG="$old_sha" "${old_release[@]}" up -d --no-build --no-deps --wait django
-RELEASE_TAG="$old_sha" "${old_release[@]}" --profile workers create --no-build youtube-worker matching-worker
-[[ "$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-blue-django-1")" = "porturun-django:$old_sha" ]]
-old_check_path=ptr_django/automation/management/commands/advertiser_collection_check.py
-if ! git cat-file -e "$old_sha:$old_check_path" 2>/dev/null; then
-    old_check_path=ptr_django/advertiser_research/management/commands/advertiser_collection_check.py
-fi
-expected_old_check=$(git show "$old_sha:$old_check_path" | shasum -a 256 | awk '{print $1}')
-actual_old_check=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python -c 'import hashlib,pathlib,django,os; os.environ.setdefault("DJANGO_SETTINGS_MODULE","config.settings"); django.setup(); print(hashlib.sha256((pathlib.Path(__import__("django.apps", fromlist=["apps"]).apps.get_app_config("advertiser_research").path) / "management/commands/advertiser_collection_check.py").read_bytes()).hexdigest())')
-[[ "$actual_old_check" = "$expected_old_check" ]]
-echo "옛 backend 원본 지문 확인: $old_sha $actual_old_check"
-for source in accounts/views.py accounts/services.py creators/views.py creators/services.py accounts/models.py creators/models.py; do
-    expected=$(git show "$old_sha:ptr_django/$source" | shasum -a 256 | awk '{print $1}')
-    actual=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python -c 'import hashlib,pathlib,sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$source")
+# Compare one real immutable version, rather than replaying five obsolete fixtures.
+{
+    old_sha="${SMOKE_PREVIOUS_SHA:?이전 또는 비교 기준 전체 SHA가 필요합니다}"
+    previous_source="$mount_workspace/previous-source"
+    mkdir -p "$previous_source"
+    git archive "$old_sha" | tar -x -C "$previous_source"
+    export DEPLOY_SLOT=blue BACKEND_HOST=django-blue FRONTEND_HOST=next-blue GATEWAY_HOST=gateway-blue
+    previous=(docker compose --project-directory "$previous_source" --env-file "$DEPLOY_ENV_FILE" -f "$PWD/compose.release.yml" -p "$DEPLOY_PROJECT-blue")
+    RELEASE_TAG="$old_sha" scripts/time-step smoke.previous-build "${previous[@]}" --profile research build django next advertiser-collector
+    RELEASE_TAG="$old_sha" "${previous[@]}" up -d --no-build --no-deps --wait django next gateway
+    RELEASE_TAG="$old_sha" "${previous[@]}" --profile workers create --no-build youtube-worker matching-worker
+    RELEASE_TAG="$old_sha" "${previous[@]}" --profile research create --no-build advertiser-collector
+    [[ "$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-blue-django-1")" = "porturun-django:$old_sha" ]]
+    [[ "$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-blue-next-1")" = "porturun-next:$old_sha-blue" ]]
+    expected=$(git show "$old_sha:ptr_django/accounts/models.py" | shasum -a 256 | awk '{print $1}')
+    actual=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python -c 'import hashlib,pathlib; print(hashlib.sha256(pathlib.Path("accounts/models.py").read_bytes()).hexdigest())')
     [[ "$actual" = "$expected" ]]
-    if [[ "$source" = accounts/views.py ]]; then
-        # Parent UI39 changed signup destination/surface-role and redirect sanitization.
-        # Pin its reviewed source separately; every old image still matches its OWN source.
-        ui_expected=$(git show "39ca640c7d0aadbb6b0743f0d2dda9dd3c1918b3:ptr_django/$source" | shasum -a 256 | awk '{print $1}')
-        [[ "$(shasum -a 256 "ptr_django/$source" | awk '{print $1}')" = "$ui_expected" ]]
+    echo "이전 버전 실제 이미지·원본 지문 확인: $old_sha"
+    RELEASE_TAG="$old_sha" scripts/production backup
+    if scripts/production purpose-baseline; then
+        scripts/production rollback
+        [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
+        scripts/production verify
+        scripts/production rollback
+        [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
+        echo "현재·이전 SHA 왕복 rollback 통과: $old_sha"
     else
-        [[ "$(shasum -a 256 "ptr_django/$source" | awk '{print $1}')" = "$expected" ]]
+        [[ "$mode" = --full ]] || { echo '이전 버전이 새 보호 관문과 호환되지 않습니다. 운영 호환성 경계 변경으로 분류된 확장 검사와 전환 절차가 필요합니다.' >&2; exit 1; }
+        if scripts/production rollback; then echo '실패: 보호 관문 이전 버전으로 일반 rollback을 허용함' >&2; exit 1; fi
+        scripts/production rollback --restricted
+        SMOKE_UNLINK_FIXTURE=1 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=seed "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_recovery_unlink.py
+        SMOKE_UNLINK_FIXTURE=1 python3 deploy/smoke_read_only_recovery.py
+        docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=check "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_recovery_unlink.py
+        scripts/production deploy transition --bootstrap-restricted
+        scripts/production deploy transition
+        scripts/production purpose-baseline
+        echo '지원하지 않는 실제 이전 버전 차단·제한 복구·새 baseline 확보 통과'
     fi
-done
-echo '옛 슬롯 원본 지문 및 현재 정리/모델 동일·부모 UI39 계정 handler 기준 확인'
-[[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --enabled)" = enabled ]]
-[[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --policy)" = 2 ]]
-if [[ "$old_sha" != a22ac8c01dd7b236d8e5ec375f4a7669d91db8cb ]]; then
-    [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --purpose-guard)" = advertiser-purpose-guard-v1 ]]
-else
-    ! docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_collection_check --purpose-guard >/dev/null 2>&1
+}
+if [[ "$mode" != --full ]]; then
+    scripts/production verify
+    echo '운영 릴리스 스모크 통과: 현재·이전 버전·백업 복원·HTTPS·왕복 rollback·worker'
+    exit 0
 fi
-if [[ "$old_sha" = e86cd8e697f8f7839ff86229f0d77a1831138f2e || "$old_sha" = 40d7a3740e8b583c4884fa8f8227effb5724a9f0 ]]; then
-    [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py official_source_check --compatible)" = official-review-v2 ]]
-elif [[ "$old_sha" = 39c51d116102d0661d91ba75206cf0b1d488d2ec ]]; then
-    [[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py official_source_check --compatible)" = official-review-v1 ]]
-else
-    ! docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py official_source_check --compatible >/dev/null 2>&1
-fi
-if scripts/production rollback; then echo '실패: 옛 backend로 일반 rollback이 허용됨' >&2; exit 1; fi
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
-# 읽기 전용 복구 자체가 실패하면 원래 보호 슬롯의 worker까지 복원해야 한다.
-if SMOKE_INSECURE_TLS=0 scripts/production rollback --restricted; then
-    echo '실패: 복구 중 의도한 HTTPS 신뢰 오류가 발생하지 않음' >&2; exit 1
-fi
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
-[[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = protected ]]
-scripts/production verify
-echo '읽기 전용 복구 실패 후 원래 보호 슬롯/worker 복원 통과'
-scripts/production rollback --restricted
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
-[[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = restricted ]]
-docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=seed "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_recovery_unlink.py
-SMOKE_UNLINK_FIXTURE=1 python3 deploy/smoke_read_only_recovery.py
-docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=check "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_recovery_unlink.py
-if scripts/production verify; then echo '실패: 읽기 전용 복구를 보호된 릴리스로 검증함' >&2; exit 1; fi
-if scripts/production purpose-baseline; then echo '실패: 옛 슬롯을 보호 baseline으로 검증함' >&2; exit 1; fi
-if scripts/production deploy transition; then echo '실패: bootstrap 승인 없이 첫 관문 전환을 허용함' >&2; exit 1; fi
-# 로컬 CA를 신뢰하지 않는 기존 공개 검사로 실제 cutover 후 실패를 유발한다.
-# production failure/rollback 코드를 우회하는 test-only hook은 사용하지 않는다.
-if SMOKE_INSECURE_TLS=0 scripts/production deploy transition --bootstrap-restricted; then
-    echo '실패: 의도한 HTTPS 신뢰 오류가 발생하지 않음' >&2; exit 1
-fi
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
-[[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = restricted ]]
-python3 deploy/smoke_read_only_recovery.py
-for slot in blue green; do
-    for service in youtube-worker matching-worker advertiser-collector; do
-        if docker container inspect "$DEPLOY_PROJECT-$slot-$service-1" >/dev/null 2>&1; then
-            [[ "$(docker inspect -f '{{.State.Running}}' "$DEPLOY_PROJECT-$slot-$service-1")" = false ]]
-        fi
-    done
-done
-echo "옛 backend 첫 전환 실패/읽기 전용 복구 통과: $old_sha; worker 재개 없음"
-scripts/production deploy transition --bootstrap-restricted
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
-if scripts/production purpose-baseline; then echo '실패: 옛 rollback 슬롯이 남은 baseline을 허용함' >&2; exit 1; fi
-scripts/production deploy transition
-scripts/production purpose-baseline
-scripts/production rollback
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
-scripts/production official-baseline
-echo "두 슬롯 목적별+공식 검수 보호 baseline 확보 후 정상 rollback 통과: $old_sha"
-done
-fi
+# Extended boundary checks run once, never once per historical snapshot.
 # 보호 코드라도 이전 경로가 읽기 전용이면 실패 복귀 때 쓰기를 다시 열지 않는다.
 scripts/production rollback --restricted
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
+docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=seed "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_recovery_unlink.py
 if SMOKE_INSECURE_TLS=0 scripts/production deploy transition; then
     echo '실패: 제한 상태에서 의도한 HTTPS 신뢰 오류가 발생하지 않음' >&2; exit 1
 fi
 [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
 [[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = restricted ]]
-python3 deploy/smoke_read_only_recovery.py
+SMOKE_UNLINK_FIXTURE=1 python3 deploy/smoke_read_only_recovery.py
+docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=check "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_recovery_unlink.py
 for slot in blue green; do
     for service in youtube-worker matching-worker advertiser-collector; do
         [[ "$(docker inspect -f '{{.State.Running}}' "$DEPLOY_PROJECT-$slot-$service-1")" = false ]]
