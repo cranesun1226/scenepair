@@ -163,6 +163,9 @@ for (const section of ["overview", "videos"] as const) {
       section === "overview" ? ".metric-grid:visible" : ".video-identity[href]:visible",
     );
     await expect(data.first()).toBeVisible();
+    // 성과 스켈레톤도 metric-grid를 쓴다. 초기 GET이 끝나기 전에 갱신을 유도하면
+    // 같은 URL의 진행 중 요청에 합쳐져 아래의 새 요청 관찰이 끝나지 않을 수 있다.
+    await expect(page.locator(".console-content:visible .console-skeleton:visible")).toHaveCount(0);
     await expect.poll(() => statuses).toBeGreaterThan(0);
     const baselineResponse = page.waitForResponse((response) =>
       /\/sync\/status\/$/.test(new URL(response.url()).pathname),
