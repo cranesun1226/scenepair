@@ -15,7 +15,10 @@ from automation.collector.youtube_client import build_client
 
 def save(path, value):
     path = Path(path)
-    if path.resolve().is_relative_to(Path(__file__).resolve().parents[3]):
+    repository = Path(__file__).resolve().parents[3]
+    if repository == Path(repository.anchor):
+        repository = Path(__file__).resolve().parents[2]
+    if path.resolve().is_relative_to(repository):
         raise ValueError("artifact_inside_repository")
     if path.exists():
         raise ValueError("artifact_exists")

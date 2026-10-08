@@ -44,3 +44,10 @@ def test_artifact_is_private_and_cannot_replace_previous_sample(tmp_path):
     assert path.stat().st_mode & 0o777 == 0o600
     with pytest.raises(ValueError, match="artifact_exists"):
         sample.save(path, {})
+
+
+def test_artifact_inside_source_is_rejected():
+    from pathlib import Path
+
+    with pytest.raises(ValueError, match="artifact_inside_repository"):
+        sample.save(Path(sample.__file__).parent / "synthetic-sample.json", {})
