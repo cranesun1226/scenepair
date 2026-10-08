@@ -15,7 +15,9 @@ for (const command of commands) {
     exit: status,
     started_at: startedAt,
     finished_at: new Date().toISOString(),
-    ...(process.env.PORTURUN_RUN_ID ? { run_id: process.env.PORTURUN_RUN_ID } : {}),
+    ...(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(process.env.PORTURUN_RUN_ID || "")
+      ? { run_id: process.env.PORTURUN_RUN_ID }
+      : {}),
   };
   console.error(`[timing] ${record.stage}: ${record.seconds}s (exit=${status})`);
   if (process.env.PORTURUN_TIMING_FILE) {
