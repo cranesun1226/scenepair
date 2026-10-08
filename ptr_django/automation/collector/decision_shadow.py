@@ -31,6 +31,7 @@ def algorithm_fingerprint():
     import automation.collector.automatic_llm
     import automation.collector.decision_llm
     import automation.collector.decision_review
+    import automation.collector.target_identity
     import automation.collector.video_evidence_link
     import automation.ppl_policy
     import automation.video_evidence
@@ -40,6 +41,7 @@ def algorithm_fingerprint():
         automation.ppl_policy,
         automation.video_evidence,
         automation.collector.decision_review,
+        automation.collector.target_identity,
         automation.collector.decision_llm,
         automation.collector.automatic_llm,
         automation.collector.video_evidence_link,
@@ -134,6 +136,9 @@ def summarize(rows):
         "decisions_advertiser_links": 0,
         "human_qa": "UNREVIEWED",
         "accuracy": "NOT_MEASURED",
+        "target_identity_failures": 0,
+        "baseline_entity_links": 0,
+        "decisions_entity_links": 0,
         "usage": {},
     }
     for row in rows:
@@ -153,6 +158,11 @@ def summarize(rows):
             summary["decisions_advertiser_links"] += len(names[1])
         for stage in ("baseline", "decisions"):
             item = row.get(stage, {})
+            identity_result = item.get("result", {})
+            summary["target_identity_failures"] += bool(
+                identity_result.get("target_identity_failed")
+            )
+            summary[stage + "_entity_links"] += len(identity_result.get("target_groups", []))
             summary["stage_failures"] += item.get("state") != "COMPLETE" or bool(
                 item.get("result", {}).get("classification_failed")
             )
@@ -205,9 +215,14 @@ def evaluate(
     transcript_directory=None,
     retry_failed=False,
     on_progress=None,
+    organize=False,
 ):
     results = []
-    algorithm = algorithm_fingerprint()
+    algorithm = (
+        fingerprint([algorithm_fingerprint(), "target_identity_v1"])
+        if organize
+        else algorithm_fingerprint()
+    )
     export_expiry = min(
         datetime.fromisoformat(row["fetched_at"]) + timedelta(days=30) for row in rows
     )
@@ -293,6 +308,10 @@ def evaluate(
                     if stage == "baseline"
                     else review_decisions(responses, decisions, record, transcript)
                 )
+                if organize and not incomplete(result):
+                    from automation.collector.target_identity import organize_targets
+
+                    result = organize_targets(responses, bundle, result)
                 saved = {
                     "state": "FAILED" if incomplete(result) else "COMPLETE",
                     "result": result,
@@ -332,6 +351,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--transcripts", type=Path)
     parser.add_argument("--collect-transcripts", action="store_true")
+    parser.add_argument("--organize-targets", action="store_true")
     parser.add_argument(
         "--execute",
         action="store_true",
@@ -353,7 +373,10 @@ def main():
         directory / "plan.json",
         {
             "sample_fingerprint": fingerprint(rows),
-            "algorithm_fingerprint": algorithm_fingerprint(),
+            "algorithm_fingerprint": fingerprint([algorithm_fingerprint(), "target_identity_v1"])
+            if args.organize_targets
+            else algorithm_fingerprint(),
+            "organize_targets": args.organize_targets,
             "videos": len(rows),
             "execute": args.execute,
             "shadow_only": True,
@@ -411,6 +434,7 @@ def main():
                     row["decisions"]["state"],
                     flush=True,
                 ),
+                organize=args.organize_targets,
             )
             print("COMPARISON_SAVED", len(results))
         finally:
