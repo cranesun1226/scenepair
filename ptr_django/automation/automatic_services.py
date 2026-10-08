@@ -271,6 +271,19 @@ def ingest(job, body):
                 CompanyDirectoryEntry.objects.select_for_update().filter(dedup_key=dedup).first()
             )
             if entry is None:
+                # 동일한 공식 법인·호스트는 홈페이지 경로가 달라도 같은 객체다.
+                # 유사 이름·공유 판매처 호스트로 합치지 않고 기존 사람 편집값은 보존한다.
+                entry = next(
+                    (
+                        existing
+                        for existing in CompanyDirectoryEntry.objects.select_for_update()
+                        .filter(name__iexact=result["legal_name"])
+                        .order_by("created_at", "pk")
+                        if identity(existing.name, existing.website) == company_key
+                    ),
+                    None,
+                )
+            if entry is None:
                 entry = CompanyDirectoryEntry(
                     name=result["legal_name"],
                     website=result["website"],

@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import uuid
+from copy import deepcopy
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
@@ -169,6 +170,47 @@ class AutomaticTests(TestCase):
         self.assertFalse(AutomaticEvidence.objects.get().active)
         self.assertEqual(AutomaticObservation.objects.get().state, "HELD")
 
+    def grouped_promotion_payload(self):
+        body = self.promotion_payload()
+        video = body["result"]["record"]
+        quote = "브랜드A의 공식 온라인몰 서비스B입니다."
+        video["description"] += "\n" + quote
+        finding = video["video_links"][0]
+        member = deepcopy(finding)
+        member["brand"] = "서비스B"
+        member["promotion_proof"]["excerpt"] = quote
+        member["identity_to_representative"] = {
+            "kind": "SERVICE_ALIAS",
+            "evidence": [{"source_field": "description", "excerpt": quote}],
+        }
+        finding["related_promotions"] = [member]
+        body["result"]["relations"][0]["relation"]["product"] = "서비스B"
+        return body
+
+    def test_grouped_service_is_one_private_video_with_original_names_and_logo(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        body = self.grouped_promotion_payload()
+        ingest(self.job, body)
+        self.assertEqual(AutomaticBrand.objects.count(), 1)
+        self.assertEqual(AutomaticEvidence.objects.count(), 1)
+        self.assertEqual(AutomaticEvidence.objects.get().product, "서비스B")
+        self.assertFalse(AutomaticEvidence.objects.get().active)
+        self.assertEqual(CompanyDirectoryLogo.objects.count(), 1)
+        self.assertEqual(CompanyDirectoryEntry.objects.get(name="법인A").status, "DRAFT")
+
+    def test_forged_group_member_is_rejected_before_company_and_evidence_writes(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        body = self.grouped_promotion_payload()
+        body["result"]["record"]["video_links"][0]["related_promotions"][0]["promotion_proof"][
+            "url"
+        ] = "https://other.example/buy"
+        with self.assertRaises(ValidationError):
+            ingest(self.job, body)
+        self.assertFalse(AutomaticBrand.objects.exists())
+        self.assertFalse(AutomaticEvidence.objects.exists())
+
     def test_old_job_cannot_accept_new_promotion_contract(self):
         self.job.options["video_links_version"] = 1
         self.job.save()
@@ -328,6 +370,33 @@ class AutomaticTests(TestCase):
         payload["result"]["relations"][0]["company"]["official_brand"] = "브이티코스메틱"
         with self.assertRaises(ValidationError):
             ingest(self.job, payload)
+
+    def test_same_legal_entity_and_official_host_accumulate_across_website_paths(self):
+        ingest(self.job, self.payload())
+        body = self.payload(video_id="LMNOPQRSTUV")
+        item = body["result"]["relations"][0]
+        body["result"]["record"]["description"] = "브랜드B의 유료광고를 포함합니다."
+        item["relation"].update(brand="브랜드B", excerpt=body["result"]["record"]["description"])
+        item["company"].update(
+            website="https://www.brand.example/shop",
+            brand_excerpt="브랜드B 운영 법인A",
+            proof_text="브랜드B 운영 법인A",
+        )
+        ingest(self.job, body)
+        self.assertEqual(CompanyDirectoryEntry.objects.filter(name="법인A").count(), 1)
+        self.assertEqual(AutomaticBrand.objects.count(), 2)
+        self.assertEqual(AutomaticEvidence.objects.count(), 2)
+
+    def test_same_legal_name_on_other_official_host_is_not_merged(self):
+        ingest(self.job, self.payload())
+        body = self.payload(video_id="LMNOPQRSTUV")
+        company = body["result"]["relations"][0]["company"]
+        company.update(website="https://other.example", source_url="https://other.example/about")
+        company["logo"].update(
+            url="https://other.example/logo.png", source_url="https://other.example"
+        )
+        ingest(self.job, body)
+        self.assertEqual(CompanyDirectoryEntry.objects.filter(name="법인A").count(), 2)
 
     def test_schedule_once_per_day_and_resume_partial(self):
         self.job.active_key = None

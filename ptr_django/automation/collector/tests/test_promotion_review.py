@@ -74,7 +74,7 @@ def test_paid_flag_promotion_link_needs_no_extra_disclosure_and_no_cash_claim():
         validate_relations(data, [{**relation, "kind": "PAID"}])
 
 
-@pytest.mark.parametrize("verdict", ["SELF_PROMO", "AFFILIATE", "DIFFERENT_TARGET", "UNRESOLVED"])
+@pytest.mark.parametrize("verdict", ["AFFILIATE", "DIFFERENT_TARGET", "UNRESOLVED"])
 def test_link_does_not_override_self_promotion_affiliate_or_wrong_target(verdict):
     result = review_promotions(llm(verdict), video())
     assert result["findings"] == []
@@ -171,11 +171,11 @@ def test_promotion_description_and_creator_link_can_be_separate_sources():
 
 
 def test_rejected_promotion_reason_survives_legacy_fallback():
-    model = llm("SELF_PROMO")
+    model = llm("AFFILIATE")
     model.ask.side_effect = list(model.ask.side_effect) + [({"findings": []}, set())]
     _, review = refine_relationships(video(), [], model, infer_promotions=True)
     assert (
-        review["promotion_review"]["unresolved_links"][0]["verification"]["verdict"] == "SELF_PROMO"
+        review["promotion_review"]["unresolved_links"][0]["verification"]["verdict"] == "AFFILIATE"
     )
 
 
@@ -193,7 +193,6 @@ def test_normalized_excerpt_returns_exact_original_text():
         "SALES_CHANNEL",
         "DISTRIBUTION_CHANNEL",
         "COMPONENT",
-        "SELF_PROMO",
         "AFFILIATE",
         "MENTION",
         "UNRESOLVED",

@@ -55,6 +55,7 @@ RELATION_GUIDANCE = (
     "이 예시는 표현 유형 설명이며 브랜드 목록이나 완전한 문구 목록이 아니다. 비슷한 표현에도 같은 원칙을 적용한다. "
     "유료 표시와 구체적인 브랜드 홍보·관련 링크가 있는 후보를 고지 문구가 없다는 이유로 누락하지 않는다. 현금 지급은 추정하지 않는다. "
     "브랜드가 여러 개면 각 브랜드의 근거를 분리한다. 상품·행사명과 비용 지급 주체를 구분한다. "
+    "제작자가 직접 운영·제작·출간·판매하는 자체 상품·서비스·회원권은 SELF_PROMO다. 카페 URL·1인칭·앰버서더만으로 자체 소유라고 판단하지 않으며 불명확하면 UNKNOWN 후보를 보존한다. "
     "광고 관계 자체가 불명확하면 UNKNOWN으로 보존하고, 확인되지 않은 사실을 덧붙이지 않는다. "
 )
 
@@ -63,6 +64,8 @@ def grounded_relation(record, item):
     """부분 발췌도 같은 실제 원문 문장의 유료 고지를 함께 검증한다."""
     candidate = {**item, "kind": "UNKNOWN"}
     validate_relations(record, [candidate])
+    if item.get("kind") == "SELF_PROMO":
+        return item
     source = relation_source(record, item.get("source_field", ""))
     excerpts = []
     if source:

@@ -72,6 +72,20 @@ def promotion_links(record):
     return links[:24]
 
 
+def brand_matches_excerpt(brand, excerpt):
+    if not isinstance(brand, str) or not isinstance(excerpt, str):
+        return False
+    return bool(
+        re.search(brand_boundary(brand), canonical(excerpt))
+        or re.search(
+            r"(?<!\w)"
+            + re.escape(canonical(brand))
+            + r"(?=(?:입니다|이에요|예요|이라고|이라는|이란|이다|으로부터|로부터|에서는|에서|에게|으로|부터|까지|은|는|이|가|을|를|의|와|과|로|도|만)(?:$|[^\w]))",
+            canonical(excerpt),
+        )
+    )
+
+
 def checked_promotion(record, finding, *, verified=True):
     """고지 문구를 요구하지 않는다. 영상 표시·실제 홍보 원문·링크를 재검증한다."""
     if record.get("paid_promotion") is not True or finding.get("link_basis") != BASIS:
@@ -104,15 +118,7 @@ def checked_promotion(record, finding, *, verified=True):
         or not 1 <= len(excerpt) <= 1000
         or not isinstance(brand, str)
         or not 1 <= len(brand) <= 120
-        or not (
-            re.search(brand_boundary(brand), canonical(excerpt))
-            or re.search(
-                r"(?<!\w)"
-                + re.escape(canonical(brand))
-                + r"(?=(?:으로부터|로부터|에서는|에서|에게|으로|부터|까지|은|는|이|가|을|를|의|와|과|로|도|만)(?:$|[^\w]))",
-                canonical(excerpt),
-            )
-        )
+        or not brand_matches_excerpt(brand, excerpt)
     ):
         raise ValueError("ungrounded_promotion")
     excerpt = resolve_excerpt(source, excerpt)
@@ -121,6 +127,9 @@ def checked_promotion(record, finding, *, verified=True):
         record
     ):
         raise ValueError("ungrounded_promotion_link")
+    from automation.promotion_identity import checked_related_promotions
+
+    checked_related_promotions(record, finding)
     return {
         **finding,
         "promotion_proof": proof,

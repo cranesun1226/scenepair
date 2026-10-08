@@ -27,8 +27,8 @@ from automation.collector.transcript_source import (
     fetch_transcript,
 )
 
-CACHE_VERSION = 16
-RELATION_VERSION = 6
+CACHE_VERSION = 17
+RELATION_VERSION = 7
 COMPANY_VERSION = 3
 
 
@@ -407,6 +407,14 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                             "title": record.get("title", "")[:500],
                                             "advertising_excerpt": relation["excerpt"],
                                         }
+                                        if relation["source_field"].startswith("video_link:"):
+                                            finding = record["video_links"][
+                                                int(relation["source_field"].split(":")[1])
+                                            ]
+                                            context["related_promotion_names"] = [
+                                                m["brand"]
+                                                for m in finding.get("related_promotions", [])
+                                            ]
                                         link_leads = company_link_leads(record, relation["brand"])
                                         if link_leads:
                                             context["video_link_leads"] = link_leads
