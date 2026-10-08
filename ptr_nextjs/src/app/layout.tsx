@@ -27,6 +27,7 @@ export const metadata: Metadata = {
     icon: { url: "/brand/favicon-porturun.png", sizes: "96x96", type: "image/png" },
     apple: "/apple-icon.png",
   },
+  verification: { other: { "msvalidate.01": "B932122A166C44487766D962897728EB" } },
   referrer: "same-origin",
 };
 

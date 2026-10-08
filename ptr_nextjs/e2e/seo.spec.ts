@@ -123,3 +123,17 @@ test("두 호스트의 검색 아이콘은 현재 브랜드의 정사각 PNG를 
     }
   }
 });
+
+test("검색엔진 소유 확인 자료를 익명으로 제공한다", async ({ page, request }) => {
+  for (const origin of [main, advertiser]) {
+    await page.goto(origin);
+    await expect(page.locator('head meta[name="msvalidate.01"]')).toHaveAttribute(
+      "content",
+      "B932122A166C44487766D962897728EB",
+    );
+    const file = "navera7790bbcb51aee17d9f6d7a5cdef0cc4.html";
+    const response = await request.get(`${origin}/${file}`, { maxRedirects: 0 });
+    expect(response.status()).toBe(200);
+    expect(await response.text()).toBe(`naver-site-verification: ${file}`);
+  }
+});
