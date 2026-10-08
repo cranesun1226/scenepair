@@ -133,6 +133,14 @@ def identity(legal_name, website):
 def relation_source(record, field):
     if field in {"title", "description"}:
         return record.get(field, "")
+    link = re.fullmatch(r"video_link:(\d+)", field)
+    if link:
+        from automation.video_link_contract import checked_link
+
+        try:
+            return checked_link(record, int(link[1]))[1]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None
     match = re.fullmatch(r"(creator_comment|linked_page):(\d+)", field)
     if not match:
         return None
@@ -166,6 +174,7 @@ def relation_source(record, field):
 def relationship_attributes(kind):
     return {
         "PAID": {"relation": "ADVERTISEMENT", "compensation": "UNSPECIFIED"},
+        "AD_LINK": {"relation": "ADVERTISEMENT_REVIEW", "compensation": "UNSPECIFIED"},
         "PRODUCT_GIFT": {"relation": "SUPPORT", "compensation": "PRODUCT"},
         "VENUE_GIFT": {"relation": "SUPPORT", "compensation": "SERVICE_OR_VENUE"},
         "SUPPORT": {"relation": "SUPPORT", "compensation": "UNSPECIFIED"},
@@ -199,6 +208,7 @@ def validate_relations(record, relations):
         seen.add(key)
         if item["kind"] not in {
             "PAID",
+            "AD_LINK",
             "PRODUCT_GIFT",
             "AFFILIATE",
             "SUPPORT",
@@ -213,6 +223,16 @@ def validate_relations(record, relations):
             raise ValueError("invalid_proof")
         if excerpt not in source or brand.casefold() not in excerpt.casefold():
             raise ValueError("ungrounded_relation")
+        if item["kind"] == "AD_LINK":
+            from automation.video_link_contract import checked_link
+
+            if not re.fullmatch(r"video_link:\d+", field):
+                raise ValueError("missing_video_link")
+            linked, exact = checked_link(record, int(field.split(":")[1]))
+            if linked["brand"].casefold() != brand.casefold() or excerpt != exact:
+                raise ValueError("ungrounded_video_link")
+        elif field.startswith("video_link:"):
+            raise ValueError("video_link_is_review_only")
         # 구매 링크·할인만으로 판매 수수료 지급 관계를 만들지 않는다.
         if item["kind"] == "AFFILIATE":
             # 임의 문장을 건너뛰지 않고 표준 제휴 고지 연결어만 허용한다.

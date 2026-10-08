@@ -87,6 +87,53 @@ class AutomaticTests(TestCase):
         }
         return {"key": str(uuid.uuid4()), "result": result}
 
+    def test_video_link_company_and_logo_stay_private_pending_review(self):
+        from automation.video_evidence import retrieve_evidence
+        from automation.video_link_contract import checked_link
+
+        self.job.options["video_links_version"] = 1
+        self.job.save()
+        body = self.payload()
+        video = body["result"]["record"]
+        video["description"] = "브랜드A의 유료 광고입니다."
+        bundle = retrieve_evidence(video)
+        source_id = bundle["chunks"][0]["id"]
+        quote = video["description"]
+        finding = {
+            "brand": "브랜드A",
+            "source_id": source_id,
+            "relation": "ADVERTISEMENT",
+            "reason": "직접 광고 고지",
+            "target_excerpt": "브랜드A",
+            "disclosure_source_id": source_id,
+            "disclosure_excerpt": quote,
+            "bridge_source_id": source_id,
+            "bridge_excerpt": quote,
+            "link_basis": "DIRECT",
+            "verification": {"verdict": "SUPPORTED"},
+        }
+        video["video_links"] = [finding]
+        _, excerpt = checked_link(video, 0)
+        item = body["result"]["relations"][0]
+        item["relation"].update(kind="AD_LINK", source_field="video_link:0", excerpt=excerpt)
+        counts = ingest(self.job, body)
+        self.assertEqual(counts["completed"], 0)
+        company = CompanyDirectoryEntry.objects.get(name="법인A")
+        self.assertEqual(company.status, "DRAFT")
+        self.assertTrue(CompanyDirectoryLogo.objects.filter(entry=company).exists())
+        self.assertFalse(AutomaticEvidence.objects.get().active)
+        observation = AutomaticObservation.objects.get()
+        self.assertEqual(observation.state, "HELD")
+        self.assertEqual(observation.reason, "relationship_review_required")
+        self.assertEqual(observation.payload["record"]["video_links"][0]["brand"], "브랜드A")
+
+    def test_video_link_cannot_be_smuggled_as_paid(self):
+        body = self.payload()
+        body["result"]["relations"][0]["relation"]["source_field"] = "video_link:0"
+        with self.assertRaises(ValidationError):
+            ingest(self.job, body)
+        self.assertFalse(CompanyDirectoryEntry.objects.filter(name="법인A").exists())
+
     def test_two_videos_accumulate_under_one_company_and_logo(self):
         self.assertEqual(ingest(self.job, self.payload())["completed"], 1)
         self.assertEqual(ingest(self.job, self.payload("LMNOPQRSTUV"))["completed"], 1)

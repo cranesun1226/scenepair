@@ -1,0 +1,222 @@
+"""공개 영상 기본 자막. 별도 키·예산·고정 API 호스트만 사용한다."""
+
+import math
+import re
+import time
+
+import httpx
+
+from automation.collector.research_store import stamp
+
+
+class TranscriptUnavailable(Exception):
+    pass
+
+
+def fetch_transcript(record, key, reserve, client=None):
+    video_id = record.get("video_id", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        raise TranscriptUnavailable("invalid_video_id")
+    if not key:
+        raise TranscriptUnavailable("transcript_not_configured")
+    owned = client is None
+    client = client or httpx.Client(timeout=30, trust_env=False, follow_redirects=False)
+    try:
+        reserve()
+        with client.stream(
+            "GET",
+            "https://api.supadata.ai/v1/transcript",
+            params={
+                "url": "https://www.youtube.com/watch?v=" + video_id,
+                "lang": "ko",
+                "text": "false",
+                "mode": "native",
+            },
+            headers={"x-api-key": key},
+        ) as response:
+            if response.status_code != 200:
+                raise TranscriptUnavailable("transcript_unavailable")
+            body = bytearray()
+            for chunk in response.iter_bytes():
+                body.extend(chunk)
+                if len(body) > 500000:
+                    raise TranscriptUnavailable("transcript_too_large")
+        import json
+
+        data = json.loads(body)
+        if not str(data.get("lang", "")).lower().startswith("ko"):
+            raise TranscriptUnavailable("transcript_outside_language")
+        segments = data.get("content")
+        if not isinstance(segments, list) or not 1 <= len(segments) <= 10000:
+            raise TranscriptUnavailable("invalid_transcript")
+        lines, previous = [], -1
+        for segment in segments:
+            text, offset = segment.get("text"), segment.get("offset")
+            if (
+                not isinstance(text, str)
+                or not text.strip()
+                or len(text) > 3000
+                or type(offset) not in {int, float}
+                or not math.isfinite(offset)
+                or not 0 <= offset <= 43200000
+                or offset < previous
+            ):
+                raise TranscriptUnavailable("invalid_transcript")
+            previous = offset
+            seconds = int(offset / 1000)
+            lines.append(f"[{seconds // 60}:{seconds % 60:02d}] " + text.replace("\n", " "))
+        text = (
+            f"YouTube transcript\nVideo ID: {video_id}\nLanguage: ko\nCaptions: native-origin-unknown\n\n"
+            + "\n".join(lines)
+        )
+        if len(text) > 150000:
+            raise TranscriptUnavailable("transcript_too_large")
+        return {
+            "provider": "supadata_native",
+            "video_id": video_id,
+            "checked_at": stamp(),
+            "text": text,
+        }
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+        raise TranscriptUnavailable("transcript_request_failed") from None
+    finally:
+        if owned:
+            client.close()
+
+
+def _fetch_free_transcript(record, reserve, api=None):
+    """공개 한국어 자막만 조회한다. 실패 시 유료 서비스로 전환하지 않는다."""
+    import requests
+    from youtube_transcript_api import YouTubeTranscriptApi
+    from youtube_transcript_api._errors import YouTubeTranscriptApiException
+
+    video_id = record.get("video_id", "")
+    if not isinstance(video_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        raise TranscriptUnavailable("invalid_video_id")
+
+    deadline = time.monotonic() + 60
+
+    class TimedSession(requests.Session):
+        def request(self, method, url, **kwargs):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TranscriptUnavailable("transcript_deadline")
+            kwargs["timeout"] = (min(10, remaining), min(20, remaining))
+            kwargs["stream"] = True
+            kwargs["allow_redirects"] = False
+            response = super().request(method, url, **kwargs)
+            try:
+                body = bytearray()
+                for chunk in response.iter_content(chunk_size=16384):
+                    if time.monotonic() > deadline:
+                        raise TranscriptUnavailable("transcript_deadline")
+                    body.extend(chunk)
+                    if len(body) > 2000000:
+                        raise TranscriptUnavailable("transcript_too_large")
+                response._content = bytes(body)
+                response._content_consumed = True
+                return response
+            finally:
+                response.close()
+
+    session = TimedSession() if api is None else None
+    if session is not None:
+        session.trust_env = False
+    try:
+        reserve()
+        fetched = (api or YouTubeTranscriptApi(http_client=session)).fetch(
+            video_id, languages=["ko"]
+        )
+        if fetched.video_id != video_id or fetched.language_code != "ko":
+            raise TranscriptUnavailable("invalid_transcript_source")
+        segments = fetched.to_raw_data()
+        if not isinstance(segments, list) or not 1 <= len(segments) <= 10000:
+            raise TranscriptUnavailable("invalid_transcript")
+        lines, previous = [], -1
+        for segment in segments:
+            text, start = segment.get("text"), segment.get("start")
+            if (
+                not isinstance(text, str)
+                or not text.strip()
+                or len(text) > 3000
+                or type(start) not in {int, float}
+                or not math.isfinite(start)
+                or not 0 <= start <= 43200
+                or start < previous
+            ):
+                raise TranscriptUnavailable("invalid_transcript")
+            previous = start
+            seconds = int(start)
+            lines.append(f"[{seconds // 60}:{seconds % 60:02d}] " + text.replace("\n", " "))
+        text = (
+            f"YouTube transcript\nVideo ID: {video_id}\nLanguage: ko\nCaptions: native-origin-unknown\n\n"
+            + "\n".join(lines)
+        )
+        if len(text) > 150000:
+            raise TranscriptUnavailable("transcript_too_large")
+        return {
+            "provider": "youtube_native",
+            "video_id": video_id,
+            "checked_at": stamp(),
+            "text": text,
+        }
+    except YouTubeTranscriptApiException as exc:
+        code = (
+            "transcript_ip_blocked"
+            if type(exc).__name__ in {"RequestBlocked", "IpBlocked"}
+            else "transcript_unavailable"
+        )
+        raise TranscriptUnavailable(code) from None
+    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+        raise TranscriptUnavailable("transcript_request_failed") from None
+    finally:
+        if session is not None:
+            session.close()
+
+
+_FREE_RUNNER = """
+import json, sys
+from automation.collector.transcript_source import _fetch_free_transcript, TranscriptUnavailable
+try:
+    result = _fetch_free_transcript(json.load(sys.stdin), lambda: None)
+except TranscriptUnavailable as exc:
+    result = {"error": str(exc)}
+print(json.dumps(result, ensure_ascii=False))
+"""
+
+
+def fetch_free_transcript(record, reserve, api=None):
+    """별도 프로세스로 무료 수집 전체 실행을 65초 이내 종료한다."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    if api is not None:
+        return _fetch_free_transcript(record, reserve, api=api)
+    video_id = record.get("video_id", "")
+    if not isinstance(video_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        raise TranscriptUnavailable("invalid_video_id")
+    reserve()
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", _FREE_RUNNER],
+            input=json.dumps({"video_id": video_id}),
+            capture_output=True,
+            text=True,
+            env={
+                name: os.environ[name]
+                for name in ("PATH", "PYTHONPATH", "LANG", "LC_ALL", "PYTHONDONTWRITEBYTECODE")
+                if name in os.environ
+            },
+            timeout=65,
+            check=True,
+        )
+        data = json.loads(result.stdout)
+        if "error" in data:
+            raise TranscriptUnavailable(data["error"])
+        return data
+    except subprocess.TimeoutExpired:
+        raise TranscriptUnavailable("transcript_deadline") from None
+    except (subprocess.CalledProcessError, ValueError, TypeError):
+        raise TranscriptUnavailable("transcript_request_failed") from None

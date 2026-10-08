@@ -78,6 +78,7 @@ def schedule_if_due():
     checkpoint = prior.checkpoint if prior and prior.status in {"PARTIAL", "FAILED"} else {}
     options = {
         "version": VERSION,
+        "video_links_version": 1,
         "days": settings.ADVERTISER_AUTOMATIC_LOOKBACK_DAYS,
         "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
         "target_language": settings.ADVERTISER_AUTOMATIC_TARGET_LANGUAGE,
@@ -174,6 +175,20 @@ def ingest(job, body):
             or relation_source(record, str(source.get("kind")) + ":" + str(index)) is None
         ):
             raise ValidationError("보완 원문 출처를 확인해 주세요.")
+    if "video_links" in record:
+        from .video_link_contract import checked_link
+
+        if (
+            job.options.get("video_links_version") != 1
+            or not isinstance(record["video_links"], list)
+            or len(record["video_links"]) > 6
+        ):
+            raise ValidationError("영상 연결 계약이 다릅니다.")
+        try:
+            for index in range(len(record["video_links"])):
+                checked_link(record, index)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise ValidationError("영상 연결 원문이 일치하지 않습니다.") from None
     relations = payload.get("relations", [])
     if not isinstance(relations, list) or not valid_video(record) and relations:
         raise ValidationError("유효하지 않은 영상에 광고주를 연결할 수 없습니다.")
@@ -225,7 +240,7 @@ def ingest(job, body):
         relation, result = item["relation"], item.get("company")
         if (
             candidate.status == AdvertisingCandidate.Status.IGNORED
-            or relation["kind"] != "PAID"
+            or relation["kind"] not in {"PAID", "AD_LINK"}
             or not result
             or record.get("views", 0) < job.options["min_views"]
             or job.options.get("target_language", "ko") == "ko"
@@ -296,13 +311,16 @@ def ingest(job, body):
                 "excerpt": relation["excerpt"],
                 "verified_at": fetched,
                 "expires_at": expires,
-                "active": True,
+                "active": relation["kind"] == "PAID",
             },
         )
-        if not CompanyDirectoryLogo.objects.filter(entry=entry).exists():
+        if (
+            relation["kind"] == "PAID" or entry.status == "DRAFT"
+        ) and not CompanyDirectoryLogo.objects.filter(entry=entry).exists():
             CompanyDirectoryLogo.objects.create(entry=entry, content=content)
         if (
-            settings.ADVERTISER_AUTOMATIC_PUBLISH_ENABLED
+            relation["kind"] == "PAID"
+            and settings.ADVERTISER_AUTOMATIC_PUBLISH_ENABLED
             and entry.status == "DRAFT"
             and not hasattr(entry, "official_source_candidate")
         ):
@@ -312,8 +330,10 @@ def ingest(job, body):
                 "publish",
                 reason="자동 PPL 공식 근거·로고 검증",
             )
-        completed += 1
+        completed += int(relation["kind"] == "PAID")
     reason = payload.get("reason", "")
+    if not completed and any(r["relation"]["kind"] == "AD_LINK" for r in relations):
+        reason = "relationship_review_required"
     if candidate.status == AdvertisingCandidate.Status.IGNORED:
         reason = "operator_ignored"
     if not isinstance(reason, str) or len(reason) > 64:

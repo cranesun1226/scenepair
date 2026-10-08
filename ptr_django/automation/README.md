@@ -76,7 +76,7 @@ PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m pytest ptr_
 PYTHONPATH=ptr_django python -m automation.collector.video_evidence_review /tmp/sample.json --transcripts /tmp/transcripts --output /tmp/review.json
 ```
 
-`RESEARCH_OPENAI_API_KEY` 환경변수를 사용하며 최대 영상당 두 번의 유료 API 요청을 한다.
+`RESEARCH_OPENAI_API_KEY` 환경변수를 사용하며 기본 영상당 두 번, 인용 보완이 필요한 경우 최대 세 번의 유료 API 요청을 한다.
 출력은 `REVIEW_PROPOSAL` 또는 `UNRESOLVED`, 사람 QA는 `UNREVIEWED`다.
 브랜드가 인용 구간에 존재하는지 검증하지만 관계 의미의 정답을 보장하지 않는다.
 광고 고지와 현금 수령은 별개이며 `PAID`의 기본 보상 형태는 `UNSPECIFIED`다.
@@ -91,3 +91,28 @@ PYTHONPATH=ptr_django python -m automation.collector.video_evidence_review /tmp/
 2차 반증 검수에서 모호한 연결은 `unresolved_links`에 보존한다.
 2차 응답 누락·API 오류가 발생해도 1차의 원문 검증된 근거를 `verification_failed`로 보존한다.
 현재 결과는 검수 제안이며 기존 서비스 후보 확정·공개 경로와 연결되지 않는다.
+
+
+### 보류 영상의 자동 보완
+
+서버가 발급한 `video_links_version=1` 작업에서 설명·제작자 댓글로 PAID를 확인하지 못한 영상만
+영상 내부 관계 검증을 추가로 실행한다. 명시적 공동 광고 제작 문장은 각 지원 주체를 검토한다.
+인용 검증 실패는 해당 후보만 분리하며 원문으로 확인 가능한 인용을 최대 한 번 보완한다.
+추가 검증은 설명·검증된 제작자 댓글을 먼저 사용하고, 광고 연결이 없을 때만 자막을 요청한다.
+
+자막 기본 경로는 무료 `youtube-transcript-api`이며 한국어 기존 자막만 조회한다.
+`RESEARCH_TRANSCRIPT_PROVIDER=youtube`가 기본이고 API 키·가입이 필요하지 않다.
+일일 요청 상한 `RESEARCH_TRANSCRIPT_DAILY_CALLS`와 요청 타임아웃·1일 캐시·원문 크기 제한을 적용한다.
+IP 차단·자막 없음·접근 실패는 미확정으로 남긴다. 유료 제공자나 AI 자막 생성으로 자동 전환하지 않는다.
+운영 서버 IP에서의 가용성은 별도 확인해야 한다. 기존 API 원문 보존 기간은 유지한다.
+Supadata는 `RESEARCH_TRANSCRIPT_PROVIDER=supadata`와 별도 키를 명시했을 때만 사용하는 선택 경로다.
+실제 제공자 연결 검증과 기존 Chrome 내보내기 자막을 사용한 LLM 검증은 별도로 기록한다.
+
+복구한 `AD_LINK`는 기업·공식 출처·실제 로고 조사로 전달된다. Django가 현재 설명·댓글·자막의
+대상/고지/연결 문맥과 수집 시각·영상 ID를 재검증하고 기존 감사·후보 등록 경로로 저장한다.
+연결 근거와 조사한 기업·로고는 검수 대기다. `AD_LINK`는 PAID로 바꿔 제출할 수 없으며,
+자동 공개 설정이 켜져도 기업 자동 공개·활성 광고 근거·기존 공개 기업의 새 로고 적용을 하지 않는다.
+원문·관계·기업·로고의 사람 검수 후 공개하는 기존 운영 절차를 따른다.
+
+새 서버만 작업 옵션을 발급하고 이전 작업에서는 추가 경로를 실행하지 않는다.
+관계 캐시 버전4/전체13으로 구버전 판정을 재사용하지 않는다. 스키마 마이그레이션은 없다.

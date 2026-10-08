@@ -16,13 +16,15 @@ from automation.automatic_contract import (
 )
 from automation.collector.automatic_company import AutomaticCompanyResearch
 from automation.collector.automatic_llm import LLMError, ResearchLLM, grounded_relation
+from automation.collector.relationship_fallback import refine_relationships
 from automation.collector.relationship_sources import supplement
 from automation.collector.research import APIError, details, execute
 from automation.collector.research_http import FetchError
 from automation.collector.research_store import stamp, utcnow
+from automation.collector.transcript_source import fetch_free_transcript, fetch_transcript
 
-CACHE_VERSION = 12
-RELATION_VERSION = 3
+CACHE_VERSION = 13
+RELATION_VERSION = 4
 COMPANY_VERSION = 3
 
 
@@ -137,6 +139,16 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         cache.set(day_key, daily, days=2)
         budget.stats["llm_calls"] += 1
         budget.stats["llm_search_calls"] += 2 if search else 0
+        heartbeat(budget.stats, {"run_id": run["id"]})
+
+    def reserve_transcript():
+        budget.check()
+        limit = max(0, min(1000, int(os.getenv("RESEARCH_TRANSCRIPT_DAILY_CALLS", "30"))))
+        if daily.get("transcripts", 0) >= limit:
+            raise AutomaticBudgetExceeded
+        daily["transcripts"] = daily.get("transcripts", 0) + 1
+        cache.set(day_key, daily, days=2)
+        budget.stats["transcript_calls"] = budget.stats.get("transcript_calls", 0) + 1
         heartbeat(budget.stats, {"run_id": run["id"]})
 
     llm = ResearchLLM(os.getenv("RESEARCH_OPENAI_API_KEY", ""), reserve)
@@ -324,6 +336,50 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                         else 30,
                                     ),
                                 )
+                            if options.get("video_links_version") == 1 and not any(
+                                r["kind"] == "PAID" for r in relations
+                            ):
+                                try:
+                                    transcript_fetch = None
+                                    key = os.getenv("RESEARCH_TRANSCRIPT_API_KEY", "")
+                                    provider = os.getenv("RESEARCH_TRANSCRIPT_PROVIDER", "youtube")
+                                    if provider == "youtube" or (provider == "supadata" and key):
+
+                                        def transcript_fetch(value):
+                                            source_key = "transcript:" + fingerprint(
+                                                [
+                                                    provider,
+                                                    value["video_id"],
+                                                    value.get("channel_id"),
+                                                ]
+                                            )
+                                            source = cache.get(source_key)
+                                            if source is None:
+                                                source = (
+                                                    fetch_free_transcript(value, reserve_transcript)
+                                                    if provider == "youtube"
+                                                    else fetch_transcript(
+                                                        value, key, reserve_transcript
+                                                    )
+                                                )
+                                                cache.set(
+                                                    source_key,
+                                                    source,
+                                                    days=min(1, relation_retention_days(value)),
+                                                )
+                                            return source
+
+                                    relations, link_review = refine_relationships(
+                                        record, relations, llm, transcript_fetch
+                                    )
+                                    result["video_link_review"] = link_review
+                                except (LLMError, ValueError) as exc:
+                                    result["video_link_review"] = {
+                                        "status": "UNRESOLVED",
+                                        "reason": str(exc)
+                                        if isinstance(exc, LLMError)
+                                        else "invalid_link_review",
+                                    }
                             if not relations:
                                 result["reason"] = "advertiser_unidentified"
                             elif not any(r["kind"] == "PAID" for r in relations):
@@ -335,7 +391,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                 }
                                 result["relations"].append(item)
                                 try:
-                                    if relation["kind"] == "PAID":
+                                    if relation["kind"] in {"PAID", "AD_LINK"}:
                                         context = {
                                             "title": record.get("title", "")[:500],
                                             "advertising_excerpt": relation["excerpt"],
@@ -388,7 +444,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                             item.update(cached)
                                 except (LLMError, FetchError) as exc:
                                     result["reason"] = str(exc)
-                                    if relation["kind"] == "PAID":
+                                    if relation["kind"] in {"PAID", "AD_LINK"}:
                                         cache.set(
                                             company_key,
                                             {"held_reason": str(exc)},

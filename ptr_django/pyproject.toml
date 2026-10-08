@@ -21,6 +21,7 @@ dependencies = [
   # automation.collector 수집기 전용. 웹 요청 경로에서는 가져오지 않는다.
   "google-api-python-client>=2.0.0,<3",
   "httpx>=0.28,<1",
+  "youtube-transcript-api>=1.2.3,<2",
   "beautifulsoup4>=4.13,<5",
   "playwright>=1.50,<2",
 ]

@@ -1,6 +1,6 @@
 """멀리 떨어진 고지·대상·연결 문맥을 출처별로 검수한다."""
 
-from automation.collector.automatic_llm import TEXT, LLMError, object_schema
+from automation.collector.automatic_llm import TEXT, LLMError, grounded_relation, object_schema
 from automation.collector.video_evidence import ground_review
 
 LINK_SCHEMA = object_schema(
@@ -48,7 +48,7 @@ GUIDANCE = (
     "대상의 소개와 제작 협업 설명은 앞에, 이 영상의 유료 홍보 고지는 뒤에 있을 수 있다. "
     "시간 차이 자체로 연결을 거부하지도, 같은 영상이라는 이유만으로 연결하지도 않는다. "
     "경품·비교 제품·장비·출연자·일반 광고 산업 이야기와 실제 홍보 대상을 구분한다. "
-    "공동 협찬이면 각 주체를 검토한다. 법인명은 추정하지 말고 대상의 원문 명칭을 쓴다. "
+    "공동 협찬이면 각 주체를 빠짐없이 검토한다. 지원이라는 단어만 보지 말고 같은 유료 광고 제작 문장에 연결된 주체인지 판단한다. candidate_brands는 확인할 후보 목록이며 광고주 정답 목록이 아니다. 법인명은 추정하지 말고 대상의 원문 명칭을 쓴다. "
     "관계는 ADVERTISEMENT/SUPPORT/AFFILIATE/COMMERCIAL_SEGMENT/UNRESOLVED 중 하나다. "
     "광고는 #광고 또는 유료 광고/홍보 고지가 있어야 하며 광고심의필만으로는 부족하다. "
     "link_basis는 직접 연결 DIRECT, 영상의 명시적 홍보 범위와 협업 문맥 연결 EXPLICIT_SCOPE, "
@@ -64,6 +64,7 @@ def review_links(llm, bundle):
     proposed, _ = llm.ask(GUIDANCE, bundle, LINK_SCHEMA)
     result = ground_review(bundle, {"findings": []})
     valid, rejected = [], []
+    invalid = []
     findings = proposed.get("findings")
     if not isinstance(findings, list) or len(findings) > 6:
         raise ValueError("invalid_link_proposals")
@@ -72,10 +73,80 @@ def review_links(llm, bundle):
             checked = ground_review(bundle, {"findings": [item]})
         except ValueError:
             rejected.append({"index": index, "status": "INVALID_SOURCE_PROOF"})
+            invalid.append(item)
             continue
         valid.append(item)
         result["findings"].extend(checked["findings"])
-    result.update(review_version=2, rejected_links=rejected)
+    # 잘못 베낀 인용만 한 번 보완하고 실제 원문 검증은 다시 수행한다.
+    invalid = [
+        item
+        for item in invalid
+        if not any(
+            item.get("brand") == existing.get("brand")
+            and item.get("relation") == existing.get("relation")
+            for existing in valid
+        )
+    ]
+    if invalid:
+        try:
+            repaired, _ = llm.ask(
+                "인용 보완이다. 아래 제안 중 원문으로 확인 가능한 것만 반환한다. "
+                "대상과 관계를 새로 추정하지 말고 각 source id와 정확한 짧은 발췌를 복사한다. "
+                "문장 재작성·말줄임표·인용 창작을 하지 않는다. 원문에 근거가 없으면 제외한다.",
+                {"bundle": bundle, "invalid_proposals": invalid},
+                LINK_SCHEMA,
+            )
+            for item in repaired.get("findings", [])[:6]:
+                if not any(
+                    item.get("brand") == old.get("brand")
+                    and item.get("relation") == old.get("relation")
+                    for old in invalid
+                ):
+                    continue
+                try:
+                    checked = ground_review(bundle, {"findings": [item]})
+                except ValueError:
+                    continue
+                if any(item["brand"].casefold() == old["brand"].casefold() for old in valid):
+                    continue
+                valid.append(item)
+                result["findings"].extend(checked["findings"])
+        except LLMError:
+            result["quote_repair_failed"] = True
+    # 같은 명시적 유료 광고 제작 문장의 공동 지원 주체도 함께 검증한다.
+    for index, item in enumerate(valid):
+        if item["relation"] not in {"SUPPORT", "UNRESOLVED"}:
+            continue
+        source = result["findings"][index]["evidence"]
+        candidate = {
+            "brand": item["brand"],
+            "product": "",
+            "kind": "UNKNOWN",
+            "source_field": "description",
+            "excerpt": item["target_excerpt"],
+        }
+        try:
+            direct = grounded_relation({"description": source["text"]}, candidate)
+        except ValueError:
+            continue
+        if direct["kind"] != "PAID":
+            continue
+        upgraded = {
+            **item,
+            "relation": "ADVERTISEMENT",
+            "link_basis": "DIRECT",
+            "disclosure_source_id": item["source_id"],
+            "bridge_source_id": item["source_id"],
+            "disclosure_excerpt": direct["excerpt"],
+            "bridge_excerpt": direct["excerpt"],
+        }
+        try:
+            checked = ground_review(bundle, {"findings": [upgraded]})
+        except ValueError:
+            continue
+        valid[index] = upgraded
+        result["findings"][index] = checked["findings"][0]
+    result.update(review_version=3, rejected_links=rejected)
     if not result["findings"]:
         return result
     try:
@@ -118,6 +189,6 @@ def review_links(llm, bundle):
         findings=accepted,
         unresolved_links=unresolved,
         status="REVIEW_PROPOSAL" if accepted else "UNRESOLVED",
-        review_version=2,
+        review_version=3,
     )
     return result
