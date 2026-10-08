@@ -18,6 +18,7 @@ class TranscriptUnavailable(Exception):
 TRANSCRIPT_REASONS = {
     "invalid_video_id",
     "transcript_not_configured",
+    "transcript_budget_exceeded",
     "transcript_unavailable",
     "transcript_not_found",
     "transcript_disabled",

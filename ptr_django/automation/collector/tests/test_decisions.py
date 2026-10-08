@@ -106,6 +106,7 @@ def fake_decisions(confidence=0.99):
 
 def test_low_screen_does_not_skip_brand_extraction_or_infer_cash():
     responses = Mock()
+    responses.candidates.return_value = []
     responses.ask.return_value = ({"candidates": [proposal()]}, set())
     result = review_decisions(responses, fake_decisions(), row())
     assert result["findings"][0]["brand"] == "브랜드A"
@@ -117,6 +118,7 @@ def test_low_screen_does_not_skip_brand_extraction_or_infer_cash():
 
 def test_uncertain_explicit_ad_runs_existing_model_fallback(monkeypatch):
     responses = Mock()
+    responses.candidates.return_value = []
     responses.ask.return_value = ({"candidates": [proposal()]}, set())
     fallback = Mock(return_value={"findings": [], "status": "UNRESOLVED"})
     monkeypatch.setattr("automation.collector.video_evidence_link.review_links", fallback)
@@ -133,6 +135,7 @@ def test_decision_cannot_promote_nonexistent_ad_disclosure():
         for key, value in proposal().items()
     }
     responses = Mock()
+    responses.candidates.return_value = []
     responses.ask.return_value = ({"candidates": [candidate]}, set())
     result = review_decisions(responses, fake_decisions(), record)
     assert result["findings"] == []
@@ -156,3 +159,83 @@ def test_distant_native_target_and_disclosure_preserved_in_full_input():
     assert "[0:00] 브랜드A" in data["documents"][1]["text"]
     assert "[20:00] 이 영상은 유료 광고" in data["documents"][1]["text"]
     assert windows[-1]["end_time"] == "20:00"
+
+
+def test_choice_conflicts_with_distribution_rejected():
+    answer = choice("a", "ADVERTISEMENT", ["ADVERTISEMENT", "UNRESOLVED"])
+    answer["probabilities"][0]["probability"] = 0.01
+    answer["probabilities"][1]["probability"] = 0.99
+    with pytest.raises(ValueError, match="contradictory_decision_choice"):
+        validate_answers(
+            {"answers": [answer]},
+            [
+                {
+                    "name": "a",
+                    "type": "choice",
+                    "choices": [{"value": "ADVERTISEMENT"}, {"value": "UNRESOLVED"}],
+                }
+            ],
+        )
+
+
+def test_oversize_line_is_recorded_as_extraction_gap():
+    data, windows = full_evidence({**row(), "description": "일반 문장" * 1000})
+    assert windows == []
+    assert data["extraction_oversize_lines"] == 1
+
+
+def test_classification_failure_preserves_grounded_candidates():
+    responses = Mock()
+    responses.candidates.return_value = []
+    responses.ask.return_value = ({"candidates": [proposal()]}, set())
+    decisions = fake_decisions()
+    decisions.classify.side_effect = LLMError("decision_request_failed")
+    result = review_decisions(responses, decisions, row())
+    assert result["classification_failed"] is True
+    assert result["unresolved_links"][0]["brand"] == "브랜드A"
+    assert result["unresolved_links"][0]["target_excerpt"] == row()["description"]
+
+
+def test_explicit_joint_disclosure_overrides_uncertainty_without_cash_claim():
+    record = {
+        **row(),
+        "description": "해당 영상은 '브랜드A'의 협찬과 '브랜드B'의 지원을 받아 제작된 유료 광고 영상입니다.",
+    }
+    candidate = {
+        key: (record["description"] if key.endswith("excerpt") else value)
+        for key, value in proposal().items()
+    }
+    responses = Mock()
+    responses.candidates.return_value = []
+    responses.ask.return_value = ({"candidates": [candidate]}, set())
+    decisions = fake_decisions(0.59)
+    decisions.classify.return_value["payment:0"]["confidence"] = 0.7
+    result = review_decisions(responses, decisions, record)
+    assert result["findings"][0]["reason"] == "explicit_brand_disclosure"
+    assert result["findings"][0]["compensation"] == "UNSPECIFIED"
+    assert result["findings"][0]["payment_unconfirmed"] is True
+    responses.ask.assert_called_once()
+
+
+def test_metadata_fast_path_does_not_send_full_native_to_decisions():
+    record = {**row(), "description": "#광고 #브랜드A"}
+    responses = Mock()
+    responses.candidates.return_value = [
+        {
+            "brand": "브랜드A",
+            "product": "",
+            "kind": "UNKNOWN",
+            "source_field": "description",
+            "excerpt": record["description"],
+        }
+    ]
+    decisions = fake_decisions()
+    transcript = "YouTube transcript\nVideo ID: abcdefghijk\n\n[0:00] 긴 자막 이야기"
+    result = review_decisions(responses, decisions, record, transcript)
+    assert result["metadata_fast_path"] is True
+    assert result["findings"][0]["brand"] == "브랜드A"
+    assert decisions.classify.call_args.args[0]["documents"] == [
+        {"source": "description", "text": "#광고 #브랜드A"}
+    ]
+    decisions.ask.assert_not_called()
+    responses.ask.assert_not_called()

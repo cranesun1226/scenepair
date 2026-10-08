@@ -70,6 +70,9 @@ def validate_answers(data, questions):
             total = sum(probability(row["probability"]) for row in rows)
             if abs(total - 1) > 0.02:
                 raise ValueError("invalid_decision_distribution")
+            selected = next(row["probability"] for row in rows if row["value"] == answer["choice"])
+            if selected + 1e-6 < max(row["probability"] for row in rows):
+                raise ValueError("contradictory_decision_choice")
         indexed[name] = answer
     return indexed
 

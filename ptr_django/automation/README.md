@@ -117,3 +117,21 @@ Supadata는 `RESEARCH_TRANSCRIPT_PROVIDER=supadata`와 별도 키를 명시했�
 ### 무료 자막 수집의 재개
 
 무료 기본 자막은 성공 결과를 하루 동안 재사용한다. 자막 비활성·한국어 자막 없음·영상 접근 불가는 `UNAVAILABLE`로 저장하고 하루 뒤 재확인한다. 통신 실패·시간 초과는 `RETRY_PENDING`으로 저장하며 60초부터 최대 30분까지 증가하는 대기 기한 이후 다음 실행에서 다시 시도한다. IP 차단은 무료 수집원 전체를 6시간 대기하며 접근 제한을 우회하거나 유료 수집원으로 자동 전환하지 않는다. 각 실제 시도는 일일 수집 예산에 포함된다. 실패·대기 상태는 광고주가 없다는 판정이 아니며 `video_link_review.transcript_collection`에 원인 코드와 재시도 시각을 기록한다.
+
+### Decisions 병렬 비교
+
+`automation.collector.decision_shadow`는 동일한 설명·제작자 댓글·기본 자막으로 기존 `review_links`와 새 분석을 비교하는 독립 도구다. 실제 서비스 작업의 결과·기업·로고·공개 상태를 변경하지 않는다. 최신 수집 시각이 있는 1~100개 `records` JSON을 받으며 같은 저장소 안에 출력할 수 없다. 기본 실행은 네트워크 요청 없이 계획만 저장한다.
+
+```sh
+PYTHONPATH=ptr_django python -m automation.collector.decision_shadow /tmp/sample.json --output /tmp/decision-comparison --collect-transcripts
+```
+
+`--execute`를 명시하고 `RESEARCH_LLM_APPROVED=true`, `RESEARCH_OPENAI_API_KEY`를 프로세스에 제공하면 무료 기본 자막과 유료 LLM을 호출한다. `--max-llm-calls`(기본 1000), `--max-transcript-calls`(기본 100)는 중단·재개에도 누적 예약된다. 이미 수집한 자막은 `--transcripts /tmp/transcripts`의 `<video_id>.json`으로 전달할 수 있다. `video_id`, `provider`, `checked_at`, `text`가 필요하며 같은 영상·보존 기한을 검증한다. 유료 자막 API로 자동 전환하지 않는다.
+
+새 경로는 먼저 기존 모델로 설명의 후보를 추출한다. 모든 후보가 원문 검증을 통과한 직접 광고 고지에 연결되면 짧은 메타데이터만 Decisions에 전달한다. 그 밖에는 Decisions가 자막 전체에서 관련 구간을 선택하고, Responses가 실제 브랜드명·대상/고지/연결 문맥 발췌를 추출한다. Decisions는 후보별 관계와 지급 형태를 서로 독립된 질문으로 분류한다. 설명의 원문으로 검증된 공동 광고는 지급 형태의 불확실성으로 누락하지 않는다. 광고 관계가 불확실하거나 답변이 거절되면 기존 모델로 보완한다. 자동 채택 임계값은 아직 정답 평가로 보정하지 않았으므로 비교 경로는 `shadow_only`이며 현금 지급을 추정하지 않는다. 공식 기업·홈페이지·로고 조사는 기존 경로를 유지한다.
+
+출력 `comparison.json`에는 영상별 두 결과, 단계 실패, 자막 상태, 원문 지문, 요청·토큰·시간·기본 단가 비용 추정이 담긴다. 양쪽 모두 정상 판정한 경우에만 광고주 연결을 비교하며 검증 API 실패를 광고주 없음으로 집계하지 않는다. 사용량이 없는 실패·응답 유실 요청의 실제 과금은 알 수 없으며 비용 추정은 청구 금액이 아니다. GPT-6 Luna Standard 토큰 단가는 2026-10-08 [공식 모델 문서](https://developers.openai.com/api/docs/models/gpt-6-luna), Decisions 단가는 [공식 안내](https://developers.openai.com/api/docs/guides/decisions)를 기준으로 한다. 지역·긴 문맥·cache write 할증은 추정에서 제외한다.
+
+같은 입력과 검증 코드 지문이면 완료 단계를 재사용한다. 공유 원문 검증 계약이나 분석 코드가 바뀌면 두 단계를 다시 평가한다. 실패·요청 중단 단계는 `--retry-failed`를 명시해야 재시도하며 이전 측정 호출 이력도 누적 보존한다. 응답 유실 요청을 재시도하면 중복 과금될 수 있다. 입력 스냅샷·결과·독립 체크포인트는 접근 제한된 외부 디렉터리에 저장하고, 원문 수집 시각부터 최대 30일의 만료를 독립 Store에 등록한다. 재실행 시 만료 자료를 정리한다. 사람 정답 검수 전에는 차이 건수·연결 제안을 정확도나 출시 근거로 해석하지 않는다.
+
+메타데이터의 모든 회수 후보가 직접 고지된 경우에도 자막에 추가 광고주가 있을 수 있다. 짧은 경로는 이 추가 대상의 완전 회수를 보장하지 않는다. 전체 자막 경로의 추가 회수 효과와 비용을 정답 표본으로 함께 평가한 뒤 기본 적용 범위를 결정한다.
