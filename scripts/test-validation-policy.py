@@ -35,6 +35,8 @@ class ValidationPolicyTests(unittest.TestCase):
             "ptr_django/matching/migrations/0999_schema.py",
             "ptr_django/accounts/views.py",
             "ptr_django/config/admin_mixins.py",
+            "ptr_django/config/admin_route.py",
+            "ptr_django/config/urls.py",
             "ptr_django/matching/middleware.py",
             "ptr_django/config/surfaces.py",
             "ptr_django/matching/workspace_api.py",

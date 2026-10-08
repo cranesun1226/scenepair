@@ -56,7 +56,15 @@ def sensitive(path):
         and not testing
         and (
             Path(path).name
-            in ("admin.py", "admin_mixins.py", "business_auth.py", "role_split.py")
+            in (
+                "admin.py",
+                "admin_mixins.py",
+                "admin_route.py",
+                "middleware.py",
+                "urls.py",
+                "business_auth.py",
+                "role_split.py",
+            )
             or path
             in (
                 "ptr_django/matching/workspace_api.py",
