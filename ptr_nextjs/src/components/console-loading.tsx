@@ -713,6 +713,31 @@ export function ChannelManagementLoading() {
   );
 }
 
+/** 홈의 머리말·카드 자리를 실제 화면과 같은 틀로 먼저 잡는다. */
+export function HomeLoading() {
+  return (
+    <Skeleton label="홈을 불러오고 있습니다…">
+      <section className="creator-home" aria-hidden="true">
+        <header className="home-header">
+          <h2>오늘의 PPL</h2>
+          <p className="home-status">
+            <LoadingCount />
+          </p>
+        </header>
+        <div className="home-feed">
+          {Array.from({ length: 3 }, (_, index) => (
+            <div className="home-card home-card--placeholder" key={index}>
+              <span className="advertiser-thumb" />
+              <Placeholder className="advertiser-placeholder-name" />
+              <Placeholder className="advertiser-placeholder-description" />
+            </div>
+          ))}
+        </div>
+      </section>
+    </Skeleton>
+  );
+}
+
 export function ConsolePanelLoading({
   side,
   tab,
@@ -727,6 +752,7 @@ export function ConsolePanelLoading({
   onCloseManage?: () => void;
 }) {
   if (tab === "workspace" || tab === "requests") return <ChatMainLoading />;
+  if (tab === "home") return <HomeLoading />;
   if (tab === "market") return <AdvertiserDiscoveryLoading />;
   if (tab === "creators") return <CreatorDiscoveryLoading />;
   if (tab === "settings") return <SettingsLoading />;

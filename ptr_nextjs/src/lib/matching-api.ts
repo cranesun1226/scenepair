@@ -454,6 +454,23 @@ export type Advertiser = {
   my_pitch?: DirectoryPitch | null;
   contact_thread?: ContactThread | null;
 };
+export type AdvertiserBrief = { id: string; name: string; logo_url: string | null };
+/** 인플루언서 홈. 모든 수치는 포투런이 확인한 시각 기준이다. */
+export type CreatorHomeData = {
+  updated_at: string | null;
+  window_days: number;
+  feed: {
+    new_24h: number;
+    items: (AdvertisingEvidence & { confirmed_at: string; advertiser: AdvertiserBrief })[];
+  };
+  brands: {
+    advertiser: AdvertiserBrief;
+    videos: number;
+    channels: number;
+    last_checked_on: string | null;
+  }[];
+  new_brands: { advertiser: AdvertiserBrief; first_checked_on: string }[];
+};
 export type CollaborationTerms = {
   product_name: string;
   product_url: string;

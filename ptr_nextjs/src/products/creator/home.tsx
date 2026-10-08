@@ -9,13 +9,13 @@ import { productSession } from "./session";
 export async function CreatorHome({ params }: { params: EntryParams }) {
   const me = await productSession();
   if (me?.user)
-    redirect(productTabPath("creator", params.tab || "workspace") + productQuery(params));
+    redirect(productTabPath("creator", params.tab || "home") + productQuery(params));
   return (
     <>
       {!me ? (
         <HomeSessionRecovery
           endpoint="auth/me/"
-          target={productTabPath("creator", params.tab || "workspace") + productQuery(params)}
+          target={productTabPath("creator", params.tab || "home") + productQuery(params)}
         />
       ) : null}
       <CreatorLanding notice={params.notice} />

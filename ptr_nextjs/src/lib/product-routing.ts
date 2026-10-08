@@ -13,7 +13,8 @@ export function productQuery(params: EntryParams) {
 
 const TABS = {
   creator: {
-    workspace: "/console",
+    home: "/console",
+    workspace: "/console/chat",
     market: "/console/discover",
     channel: "/console/channels",
     settings: "/settings",
@@ -38,6 +39,13 @@ export function productTabPath(product: Product, tab: string): string {
 
 export function productPathTab(product: Product, path: string): string | undefined {
   return Object.entries(TABS[product]).find(([, value]) => value === path)?.[0];
+}
+
+/** 홈 이전에 발송한 인플루언서 대화 링크(`/console?thread=`)는 계속 채팅으로 연다. */
+export function productLocationTab(product: Product, url: URL): string | undefined {
+  if (product === "creator" && url.pathname === "/console" && url.searchParams.has("thread"))
+    return "workspace";
+  return productPathTab(product, url.pathname);
 }
 
 /** 호스트마다 실페이지를 분리하고 공개 URL에는 내부 제품 경로를 노출하지 않는다. */

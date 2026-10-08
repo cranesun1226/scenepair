@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  productLocationTab,
   productTabPath,
   productPathTab,
   productPagePath,
@@ -16,7 +17,7 @@ test("두 제품은 자기 경로만 소유하고 인증 루프와 외부 복귀
   for (const product of ["creator", "advertiser"]) {
     assert.equal(productTabPath(product, "__proto__"), "/console");
     assert.equal(productTabPath(product, "settings"), "/settings");
-    assert.equal(productPathTab(product, "/console"), "workspace");
+    assert.equal(productPathTab(product, "/console"), product === "creator" ? "home" : "workspace");
     for (const path of [
       "//evil.test",
       "https://evil.test",
@@ -59,4 +60,28 @@ test("제품 안의 패널 전환은 복원 가능한 주소와 협업 선택을
     productQuery({ tab: "settings", auth: "continue", next: "/", thread: "synthetic" }),
     "?thread=synthetic",
   );
+});
+
+test("인플루언서 홈은 /console, 채팅은 /console/chat이며 이전 대화 링크는 채팅으로 연다", () => {
+  assert.equal(productTabPath("creator", "home"), "/console");
+  assert.equal(productTabPath("creator", "workspace"), "/console/chat");
+  assert.equal(productTabPath("advertiser", "workspace"), "/console");
+  assert.equal(productLocationTab("creator", new URL("https://local.test/console")), "home");
+  assert.equal(
+    productLocationTab("creator", new URL("https://local.test/console?thread=offer:synthetic")),
+    "workspace",
+  );
+  assert.equal(
+    productLocationTab("advertiser", new URL("https://local.test/console?thread=offer:synthetic")),
+    "workspace",
+  );
+  assert.equal(productReturnTarget("creator", "/console/chat?thread=x"), "/console/chat?thread=x");
+  assert.equal(
+    productPagePath("creator", "/console/chat"),
+    "/product-surfaces/creator/console/chat",
+  );
+  assert.equal(productPagePath("advertiser", "/console/chat"), null);
+  const url = new URL("https://local.test/console?advertiser=synthetic");
+  writeProductTab(url, "creator", "workspace");
+  assert.equal(url.pathname, "/console/chat");
 });

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { guardNavigation } from "./use-unsaved-changes";
 import { pruneSelectionsForTab, type ConsoleRole } from "@/lib/console-nav";
-import { productPathTab, writeProductTab, type Product } from "@/lib/product-routing";
+import { productLocationTab, writeProductTab, type Product } from "@/lib/product-routing";
 import { markPanelNavigation } from "@/lib/panel-performance";
 
 export const useIsomorphicLayoutEffect =
@@ -37,7 +37,7 @@ function readParameter(
   const url = new URL(window.location.href);
   const next =
     url.searchParams.get(parameter) ||
-    (product && productPathTab(product, url.pathname)) ||
+    (product && productLocationTab(product, url)) ||
     fallback;
   return allowed.includes(next) ? next : fallback;
 }

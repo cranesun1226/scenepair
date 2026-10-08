@@ -45,6 +45,7 @@ import {
   ChannelReportsLoading,
   CollaborationSettingsLoading,
   ConsolePanelLoading,
+  HomeLoading,
 } from "@/components/console-loading";
 // 기본 탭이 아닌 무거운 패널은 별도 청크로 나눠 초기 JS를 줄인다.
 const CompanyList = dynamic(
@@ -52,6 +53,10 @@ const CompanyList = dynamic(
   {
     loading: AdvertiserDiscoveryLoading,
   },
+);
+const CreatorHome = dynamic(
+  () => import("@/components/creator-home").then((module) => module.CreatorHome),
+  { loading: HomeLoading },
 );
 const CreatorMatching = dynamic(
   () => import("@/components/creator-matching").then((module) => module.CreatorMatching),
@@ -663,6 +668,17 @@ export function CreatorApp({
     setTab("workspace");
   }
 
+  /** 홈에서 고른 광고주를 탐색의 상세 패널로 넘긴다. propose면 제안 작성까지 바로 연다. */
+  function openAdvertiser(id: string, propose: boolean) {
+    guardNavigation(() => {
+      const url = new URL(window.location.href);
+      url.searchParams.set("advertiser", id);
+      if (propose) url.searchParams.set("propose", "1");
+      window.history.replaceState(window.history.state, "", url);
+      setTab("market");
+    });
+  }
+
   async function toggleEmail(enabled: boolean) {
     if (!session || emailBusy) return;
     setEmailBusy(true);
@@ -993,6 +1009,27 @@ export function CreatorApp({
               </EnrollmentLayout>
             ) : (
               <>
+                {tab === "home" ? (
+                  <CreatorHome
+                    key={session.csrf_token}
+                    csrf={session.csrf_token}
+                    channels={channels}
+                    channelsReady={channelsReady}
+                    chats={chatWorkspace.items}
+                    onOpenThread={openThread}
+                    onOpenAdvertiser={openAdvertiser}
+                    onMarket={() => setTab("market")}
+                    onConfigureChannel={(channelId) => {
+                      setSelected(channelId);
+                      setTab("channel");
+                      replaceSub("profile");
+                    }}
+                    onConnectChannel={() => {
+                      setTab("channel");
+                      replaceSub("manage");
+                    }}
+                  />
+                ) : null}
                 {tab === "workspace" ? (
                   <ChatMain
                     side="creator"

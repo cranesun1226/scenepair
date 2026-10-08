@@ -24,7 +24,15 @@ export async function businessLogin(page: Page, username = "qa-local-business-ma
   }
 }
 
-export async function creatorLogin(page: Page, username = "qa-local-creator-main") {
+/**
+ * 인플루언서 첫 화면은 홈이다. 기존 협업 시나리오는 채팅에서 시작하므로 기본값은 채팅으로 이동한다.
+ * 첫 화면 자체를 검사할 때는 landing: "home"을 넘긴다.
+ */
+export async function creatorLogin(
+  page: Page,
+  username = "qa-local-creator-main",
+  { landing = "chat" }: { landing?: "chat" | "home" } = {},
+) {
   await page.goto(`${creatorUrl}/api/qa/login/`);
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
@@ -32,6 +40,11 @@ export async function creatorLogin(page: Page, username = "qa-local-creator-main
   await expect(page).toHaveURL(`${creatorUrl}/`);
   if (username === "qa-local-creator-main") {
     await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
+    if (landing === "chat") {
+      await expect(page.getByRole("heading", { name: "오늘의 PPL" })).toBeVisible();
+      await page.goto(`${creatorUrl}/console/chat`);
+      await expect(page.locator(".chat-overview, .workspace-room").first()).toBeVisible();
+    }
   }
 }
 

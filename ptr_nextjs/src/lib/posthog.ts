@@ -36,6 +36,7 @@ export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult
       metric: ["LCP", "INP", "CLS"],
       surface: ["advertiser", "influencer"],
       panel: [
+        "home",
         "workspace",
         "company",
         "creators",

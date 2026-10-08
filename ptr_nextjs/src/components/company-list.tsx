@@ -3,15 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { usePanelPerformance } from "./use-panel-performance";
 import { channelTitle, dateLabel, number, type Channel } from "@/lib/creator-api";
-import { matchingApi, type Advertiser, type AdvertisingEvidence } from "@/lib/matching-api";
+import { matchingApi, type Advertiser } from "@/lib/matching-api";
 import {
   ADVERTISER_SORTS,
   readAdvertiserParams,
   writeAdvertiserParams,
   type AdvertiserFilters,
 } from "@/lib/advertiser-params";
-import { latestPplVideo, safeExternalUrl, youtubeThumbnail } from "@/lib/external-links";
-import { directoryExternalOpened } from "@/lib/directory-analytics";
+import { latestPplVideo } from "@/lib/external-links";
 import { EmptyState, InfoTip, Modal, Select } from "./ui";
 import {
   DiscoveryAvatar,
@@ -20,6 +19,7 @@ import {
   useDiscoveryPosition,
 } from "./discovery-shared";
 import { ContextPanel } from "./chat-detail-panel";
+import { AdvertiserDetail, EvidenceThumbnail, delivery } from "./advertiser-detail";
 import { ProposalForm } from "./proposal-form";
 import { guardNavigation } from "./use-unsaved-changes";
 import { LoadingCount } from "./loading-state";
@@ -49,51 +49,6 @@ function pplSignal(company: Advertiser) {
   ]
     .filter(Boolean)
     .join(" · ");
-}
-
-/** 행마다 다른 전달 방식만 보인다. 공개가 협업 의사를 뜻하지 않는다는 고지는 목록 위에 한 번 둔다. */
-function delivery(company: Advertiser) {
-  if (company.contact_thread) return { label: "진행 중", tone: "wait" as const };
-  if (!company.eligible) return { label: "지금은 전달할 수 없음", tone: "muted" as const };
-  if (company.account_linked && company.delivery_available)
-    return { label: "가입 · 바로 전달", tone: "ok" as const };
-  return { label: "포투런이 전달", tone: "muted" as const };
-}
-
-function deliverySentence(company: Advertiser) {
-  if (!company.eligible) return "지금은 이 기업에 제안을 전달할 수 없어요.";
-  if (company.account_linked && company.delivery_available)
-    return "가입한 기업이라 제안이 바로 전달돼요. 현재 협업 모집 여부는 따로 확인해 주세요.";
-  return "가입하지 않은 기업이라 포투런이 검토한 뒤 전달해요. 협업 의사나 모집 여부는 확인되지 않았어요.";
-}
-
-function EvidenceThumbnail({
-  item,
-  compact = false,
-}: {
-  item: AdvertisingEvidence;
-  compact?: boolean;
-}) {
-  const href = safeExternalUrl(item.url);
-  const src = youtubeThumbnail(item.url);
-  const [failed, setFailed] = useState(false);
-  if (!href || !src) return null;
-  const title = item.title.trim() || "YouTube 영상";
-  return (
-    <a
-      className={`advertiser-thumb${compact ? " advertiser-thumb--compact" : ""}`}
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`PPL 영상 보기: ${title}`}
-      title={title}
-      onClick={() => directoryExternalOpened("business")}
-    >
-      {failed ? null : (
-        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
-      )}
-    </a>
-  );
 }
 
 export function CompanyList({
@@ -310,6 +265,22 @@ export function CompanyList({
   const shown = detail ? { ...detail, contact_thread: listed?.contact_thread ?? null } : null;
   const disabled = (company: Advertiser) =>
     loading || !!error || (!company.contact_thread && (!activeChannel || !company.eligible));
+  // 홈의 "이 브랜드에 제안하기"로 들어오면 상세와 목록 상태를 확인한 뒤 바로 제안 작성을 연다.
+  const proposeIntent = useRef(
+    typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("propose") === "1",
+  );
+  useEffect(() => {
+    if (!proposeIntent.current || !shown || !currentResults || loading || channelsLoading) return;
+    proposeIntent.current = false;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("propose");
+    window.history.replaceState(window.history.state, "", url);
+    const target = shown;
+    queueMicrotask(() => {
+      if (!disabled(target)) act(target);
+    });
+  });
   return (
     <section
       className="creator-market discovery advertiser-discovery"
@@ -605,103 +576,5 @@ export function CompanyList({
         </Modal>
       ) : null}
     </section>
-  );
-}
-
-function AdvertiserDetail({
-  company,
-  disabled,
-  onAct,
-  onBack,
-}: {
-  company: Advertiser;
-  disabled: boolean;
-  onAct: () => void;
-  onBack: () => void;
-}) {
-  const website = safeExternalUrl(company.website);
-  const history = company.evidence.filter((item) => safeExternalUrl(item.url));
-  const ppl = history.filter((item) => item.source === "YOUTUBE").length;
-  return (
-    <div className="advertiser-detail">
-      <div className="advertiser-detail-identity">
-        <DiscoveryAvatar src={company.logo_url} name={company.name} company />
-        <div>
-          <strong>{company.name}</strong>
-          {website ? (
-            <a
-              href={website}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => directoryExternalOpened("business")}
-            >
-              공식 사이트 <span aria-hidden="true">↗</span>
-            </a>
-          ) : null}
-        </div>
-      </div>
-      {company.description ? <p>{company.description}</p> : null}
-      {company.products && company.products !== company.description ? (
-        <p className="small-muted">{company.products}</p>
-      ) : null}
-      <section aria-label="확인된 광고 이력" className="advertiser-history">
-        <h3>{ppl ? `확인된 PPL ${number(ppl)}편` : "확인된 광고 이력"}</h3>
-        {history.length ? (
-          <ul>
-            {history.map((item) => (
-              <li key={`${item.url}:${item.brand || ""}`}>
-                {item.source === "YOUTUBE" ? <EvidenceThumbnail item={item} compact /> : null}
-                <div>
-                  <a
-                    href={safeExternalUrl(item.url)!}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => directoryExternalOpened("business")}
-                  >
-                    {item.title || item.source_label} <span aria-hidden="true">↗</span>
-                  </a>
-                  <p className="small-muted">
-                    {[
-                      item.published_on ? `${dateLabel(item.published_on)} 게시` : "",
-                      item.channel_name,
-                      item.brand,
-                      item.product,
-                      `${dateLabel(item.checked_on)} 확인`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    {item.verification === "AUTOMATIC" ? " · 공개 근거 자동 확인" : ""}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="small-muted">
-            아직 확인된 PPL 영상이 없어요. 공식 자료로 공개한 기업이에요.
-          </p>
-        )}
-        <p className="small-muted">
-          포투런이 확인한 이력만 게시일순으로 보여 줘요. 전체 집행 내역이나 현재 모집을 뜻하지
-          않아요.
-        </p>
-      </section>
-      <section aria-label="전달 방식" className="advertiser-delivery">
-        <h3>전달 방식</h3>
-        <p>{deliverySentence(company)}</p>
-      </section>
-      <div className="advertiser-detail-actions">
-        <button
-          className={company.contact_thread ? "button quiet" : "button primary"}
-          disabled={disabled}
-          onClick={onAct}
-        >
-          {company.contact_thread ? "대화 이어가기" : "이 브랜드에 제안하기"}
-        </button>
-        <button type="button" className="inline-action" onClick={onBack}>
-          목록으로 돌아가기
-        </button>
-      </div>
-    </div>
   );
 }
