@@ -35,6 +35,7 @@ class ReleaseCheckTests(SimpleTestCase):
         order = [
             "check",
             "unified_auth_check",
+            "automatic_collection_check",
             "official_source_check",
         ]
         for index, name in enumerate(order):

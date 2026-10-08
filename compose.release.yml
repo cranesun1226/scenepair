@@ -59,8 +59,8 @@ services:
   advertiser-collector:
     <<: *runtime
     image: porturun-advertiser:${RELEASE_TAG}
-    # backend와 같은 빌드를 수집기 이름으로 태깅한다. 슬롯·rollback 검사는 이 이름을 확인한다.
-    build: {context: ./ptr_django, target: production}
+    # 수집기는 production 또는 browser target을 별도 태깅한다. 슬롯·rollback 검사는 이 이름을 확인한다.
+    build: {context: ./ptr_django, target: "${RESEARCH_IMAGE_TARGET:-production}"}
     profiles: [research]
     entrypoint: [python, -m, automation.collector.server_worker]
     # 같은 운영 환경 파일에서 수집 값과 후보 등록 토큰만 전달한다. DB·관리자·결제 값은 넘기지 않는다.

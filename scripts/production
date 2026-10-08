@@ -607,8 +607,8 @@ deploy() {
     [[ "$old_slot" = blue ]] && new_slot=green
     select_slot "$new_slot"
     "${release[@]}" config --quiet
-    # Django and collector have the same build target; one BuildKit invocation
-    # shares their work while preserving the distinct image contracts.
+    # Django and collector share the production stage; the optional browser
+    # target adds Chromium only to the collector while preserving its image contracts.
     scripts/time-step production.build "${release[@]}" --profile research build django next advertiser-collector
     "${release[@]}" run --rm --no-deps gateway nginx -t
     "${release[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING

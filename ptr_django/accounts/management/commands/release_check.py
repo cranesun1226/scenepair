@@ -23,6 +23,7 @@ class Command(BaseCommand):
         if options["phase"] == "preflight":
             call_command("check", deploy=True, fail_level="WARNING", stdout=self.stdout)
             call_command("unified_auth_check", stdout=self.stdout)
+            call_command("automatic_collection_check", stdout=self.stdout)
             self.contract("official_source_check", "official-review-v5", compatible=True)
         else:
             call_command("unified_auth_check", stdout=self.stdout)
