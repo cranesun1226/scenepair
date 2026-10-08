@@ -1,5 +1,6 @@
 """Choose reproducible validation scope from the complete Git change set."""
 
+import ast
 import re
 import subprocess
 from pathlib import Path
@@ -42,12 +43,31 @@ def changed_paths(root, base):
     return sorted(set(data.decode().split("\0")) - {""})
 
 
-def sensitive(path):
-    testing = (
-        Path(path).name.startswith("test_")
-        or Path(path).name == "tests.py"
-        or "/tests/" in path
+def test_file(path):
+    name = Path(path).name
+    return (
+        name.startswith(("test_", "tests_"))
+        or name == "tests.py"
+        or "tests" in Path(path).parts
     )
+
+
+def test_module(root, path):
+    if not test_file(path) or not (root / path).is_file():
+        return False
+    try:
+        tree = ast.parse((root / path).read_text())
+    except (SyntaxError, UnicodeError):
+        return False
+    return any(
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name.startswith("test_")
+        for node in ast.walk(tree)
+    )
+
+
+def sensitive(path):
+    testing = test_file(path)
     parts = Path(path).parts
     if "migrations" in parts or Path(path).name in ("models.py", "settings.py"):
         return True
@@ -128,7 +148,7 @@ SECURITY_MARKERS = re.compile(
     r"\b(?:PermissionDenied|has_perm|is_authenticated|is_superuser|is_staff|"
     r"require_[a-z_]*(?:access|permission|verified|auth)[a-z_]*|"
     r"[A-Z_]*(?:SESSION|CSRF)_COOKIE[A-Z_]*)\b|request\.user|"
-    r"(?i:csrf|session_cookie|entry_cookie)"
+    r"(?i:csrf|session_cookie|entry_cookie)|\bselect_for_update\b|transaction\.atomic|cache\.add"
 )
 
 
@@ -139,9 +159,7 @@ def source_security_boundary(root, base, paths):
             not name.startswith("ptr_django/")
             or name.startswith("ptr_django/automation/collector/")
             or path.suffix != ".py"
-            or path.name.startswith("test_")
-            or path.name == "tests.py"
-            or "tests" in path.parts
+            or test_file(name)
         ):
             continue
         current = root / path
@@ -164,14 +182,6 @@ def choose(paths):
     if any(sensitive(p) for p in paths):
         return "full", "full", "DB·인증·권한·금융·배포 호환성 경계 변경"
     code = [p for p in paths if not p.endswith(".md")]
-    if all(p.startswith("ptr_django/automation/collector/") for p in code):
-        return "automation", "none", "수집 보조 도구만 변경"
-    if all(p.startswith("ptr_nextjs/") for p in code):
-        return "frontend", "release", "일반 프런트엔드 변경"
-    if any(p.startswith("ptr_django/automation/") for p in code):
-        return "full", "release", "Django와 수집기가 공유하는 보조 도구 변경"
-    if all(p.startswith("ptr_django/") for p in code):
-        return "backend", "release", "일반 백엔드 변경"
     known = (
         "ptr_django/",
         "ptr_nextjs/",
@@ -181,9 +191,17 @@ def choose(paths):
         ".githooks/",
         ".gitignore",
     )
-    if all(p.startswith(known) for p in code):
-        return "full", "release", "일반 서비스·검사 도구 변경"
-    return "full", "full", "분류되지 않은 변경: 전체 서비스 검사와 확장 복구 검사"
+    if not all(p.startswith(known) for p in code):
+        return "full", "full", "분류되지 않은 변경: 전체 서비스 검사와 확장 복구 검사"
+    if all(p.startswith("ptr_django/automation/collector/") for p in code):
+        return "automation", "none", "수집 보조 도구만 변경"
+    if all(p.startswith("ptr_nextjs/") for p in code):
+        return "frontend", "release", "일반 프런트엔드 변경"
+    if any(p.startswith("ptr_django/automation/") for p in code):
+        return "full", "release", "Django와 수집기가 공유하는 보조 도구 변경"
+    if all(p.startswith("ptr_django/") for p in code):
+        return "backend", "release", "일반 백엔드 변경"
+    return "full", "release", "일반 서비스·검사 도구 변경"
 
 
 def plan(root=ROOT, base=None):
@@ -206,17 +224,30 @@ def plan(root=ROOT, base=None):
     }
     command = commands[check][:]
     if check == "backend":
-        areas = sorted(
-            {
-                Path(p).parts[1]
-                for p in paths
-                if p.startswith("ptr_django/") and not p.endswith(".md")
-            }
-        )
-        if set(areas).issubset(
+        code = [p for p in paths if not p.endswith(".md")]
+        areas = sorted({Path(p).parts[1] for p in code})
+        shared_worker = any("/management/commands/" in p for p in code)
+        if not shared_worker and set(areas).issubset(
             {"accounts", "billing", "compliance", "creators", "matching"}
         ):
-            command.extend(areas)
+            tests_only = all(test_module(root, p) for p in code)
+            if tests_only:
+                command.extend(
+                    ".".join(Path(p).with_suffix("").parts[1:]) for p in code
+                )
+            else:
+                command.extend(areas)
+                transaction_test_changed = any(
+                    test_file(p)
+                    and (
+                        not test_module(root, p)
+                        or "TransactionTestCase" in (root / p).read_text()
+                    )
+                    for p in code
+                )
+                if not transaction_test_changed:
+                    command.append("--regular-only")
+        # Shared commands also have cross-app worker progress regressions.
     if check == "full" and smoke != "none":
         command.append("--build-in-smoke")
     return {
