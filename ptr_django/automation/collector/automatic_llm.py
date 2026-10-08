@@ -48,13 +48,13 @@ COMPANY = object_schema(
 
 RELATION_GUIDANCE = (
     "관계는 특정 단어 하나가 아니라 지급 주체, 대가의 형태, 제작 목적을 함께 판단한다. "
-    "PAID는 해당 브랜드가 광고비·제작비·경제적 대가를 지급했다는 명시적 원문이 필요하다. "
-    "예를 들어 '가온 브랜드로부터 제품 및 경제적 대가를 지원받았다'는 금전 지급, "
+    "PAID는 해당 브랜드와 직접 연결된 명시적 광고 고지다. 브랜드에 붙은 #광고도 검토하되 경품·주제 브랜드와 구분한다. 광고 고지만으로 현금 지급을 추정하지 않는다. "
+    "예를 들어 '가온 브랜드로부터 제품 및 경제적 대가를 지원받았다'는 광고 관계이며 현금 지급 형태는 미확정, "
     "'나래 제품을 무상 제공받았다'는 제품 제공, 판매 수수료는 AFFILIATE다. "
     "이 예시는 표현 유형 설명이며 브랜드 목록이나 완전한 문구 목록이 아니다. 비슷한 표현에도 같은 원칙을 적용한다. "
     "영상 전체의 유료 표시, 할인·구매 링크, 장비 크레딧만으로 특정 브랜드를 PAID로 연결하지 않는다. "
     "브랜드가 여러 개면 각 브랜드의 근거를 분리한다. 상품·행사명과 비용 지급 주체를 구분한다. "
-    "관계가 유력하지만 지급 형태가 불명확하면 UNKNOWN으로 보존하고, 확인되지 않은 사실을 덧붙이지 않는다. "
+    "광고 관계 자체가 불명확하면 UNKNOWN으로 보존하고, 확인되지 않은 사실을 덧붙이지 않는다. "
 )
 
 
@@ -80,7 +80,10 @@ def grounded_relation(record, item):
         return paid
     if item.get("kind") == "PAID":
         return candidate
-    validate_relations(record, [item])
+    try:
+        validate_relations(record, [item])
+    except ValueError:
+        return candidate
     return item
 
 
@@ -210,7 +213,7 @@ class ResearchLLM:
         value, _ = self.ask(
             RELATION_GUIDANCE
             + "영상의 광고주 브랜드별 관계를 추출한다. kind는 PAID, PRODUCT_GIFT, AFFILIATE, SUPPORT, VENUE_GIFT, SELF_PROMO, UNKNOWN 중 하나다. 협찬·제작지원은 SUPPORT, 장소·서비스 제공은 VENUE_GIFT, 자체판매는 SELF_PROMO다. 소비자 혜택과 제작자 대가를 구분한다.  "
-            "PAID는 해당 브랜드에 대한 유료광고/유료협찬/제작비 지급이 명시된 경우만 쓴다. 유료 표시만으로 PAID를 추정하지 않는다. "
+            "PAID는 해당 브랜드에 대한 명시적 광고 고지(#광고 포함)가 있는 경우만 쓴다. 현금 수령은 별개의 사실이다. 유료 표시만으로 PAID를 추정하지 않는다. "
             "브랜드와 관계가 함께 있는 연속된 원문 excerpt를 반환한다. source_field는 title/description 또는 보완 원문의 creator_comment:N/linked_page:N이다. linked_page는 브랜드 식별용이며 PAID 근거로 쓰지 않는다. 원문의 줄바꿈·띄어쓰기·기호를 그대로 복사한다. brand도 excerpt 안에 실제 등장하는 표기를 그대로 사용하며 이름을 정규화하거나 번역하지 않는다. 브랜드당 한 관계만 반환한다. 제작비 지원 : 브랜드 같은 명시적 지원 표기도 PAID다. 일반 언급·후원 요청·개인 구매는 제외한다.",
             {
                 "title": record.get("title", ""),

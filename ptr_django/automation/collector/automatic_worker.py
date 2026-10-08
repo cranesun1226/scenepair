@@ -21,8 +21,8 @@ from automation.collector.research import APIError, details, execute
 from automation.collector.research_http import FetchError
 from automation.collector.research_store import stamp, utcnow
 
-CACHE_VERSION = 11
-RELATION_VERSION = 2
+CACHE_VERSION = 12
+RELATION_VERSION = 3
 COMPANY_VERSION = 3
 
 

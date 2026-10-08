@@ -165,7 +165,7 @@ def relation_source(record, field):
 
 def relationship_attributes(kind):
     return {
-        "PAID": {"relation": "ADVERTISEMENT", "compensation": "MONEY"},
+        "PAID": {"relation": "ADVERTISEMENT", "compensation": "UNSPECIFIED"},
         "PRODUCT_GIFT": {"relation": "SUPPORT", "compensation": "PRODUCT"},
         "VENUE_GIFT": {"relation": "SUPPORT", "compensation": "SERVICE_OR_VENUE"},
         "SUPPORT": {"relation": "SUPPORT", "compensation": "UNSPECIFIED"},
@@ -213,6 +213,25 @@ def validate_relations(record, relations):
             raise ValueError("invalid_proof")
         if excerpt not in source or brand.casefold() not in excerpt.casefold():
             raise ValueError("ungrounded_relation")
+        # 구매 링크·할인만으로 판매 수수료 지급 관계를 만들지 않는다.
+        if item["kind"] == "AFFILIATE":
+            # 임의 문장을 건너뛰지 않고 표준 제휴 고지 연결어만 허용한다.
+            affiliate = re.compile(
+                re.escape(brand)
+                + r"(?:(?:의|에서|를|으로|로|이|가|활동|파트너스|큐레이터|링크|구매|하면|시|발생|일환|아래|통해|통한|통하여|해당|일정액|일정|일부|소정|따른|따라|판매|및|참여|에|는|한|된|하는)|[\s,·:：])*"
+                + r"(?:수수료|커미션|commission)[^\n.!?。]{0,50}(?:받|지급|제공|발생|earn|receive)",
+                re.I,
+            )
+            offset = source.find(excerpt)
+            start = source.rfind("\n", 0, offset) + 1
+            end = source.find("\n", offset + len(excerpt))
+            context = source[start : end if end >= 0 else len(source)]
+            denial = re.compile(
+                r"(?:수수료|커미션|commission).{0,100}(?:않|못|없|아니|아닙|아닌|not|never)",
+                re.I,
+            )
+            if not affiliate.search(excerpt) or denial.search(context):
+                raise ValueError("missing_affiliate_proof")
         # API의 유료 표시만으로 제품 제공/언급을 유료 협찬으로 승격하지 않는다.
         if item["kind"] == "PAID":
             if field.startswith("linked_page:"):
@@ -233,7 +252,16 @@ def validate_relations(record, relations):
                 + r"(?:으로부터|로부터|에서|에게)\s*(?:제품\s*(?:및|과|와)\s*)?(?:광고비|제작비|(?:금전적|경제적)\s*대가)(?:를|을)?\s*(?:받|지원|제공)"
                 + r"|"
                 + reference
-                + r"의\s*지원을\s*받아\s*제작되(?:었으며|었고|어)\s*유료\s*광고"
+                + r"(?:의\s*)?(?:협찬과\s*)?지원을\s*받아\s*제작(?:된|되었으며|되었고|되어)\s*유료\s*광고"
+                + r"|"
+                + reference
+                + r"의\s*협찬과\s*[^\n.!?]{1,100}의\s*지원을\s*받아\s*제작된\s*유료\s*광고"
+                + r"|#광고\s+#"
+                + target
+                + r"(?=$|[\s#])"
+                + r"|#"
+                + target
+                + r"\s+#광고(?=$|[\s#])"
                 + r"|paid\s+(?:partnership|sponsorship|advertisement)\s+(?:with|by|from)\s+"
                 + target
                 + r"(?=$|[\s,.;!?])"

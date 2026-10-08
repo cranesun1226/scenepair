@@ -279,7 +279,7 @@ class AutomaticTests(TestCase):
         ingest(self.job, body)
         self.assertEqual(
             AutomaticObservation.objects.get().payload["relations"][0]["relationship"],
-            {"relation": "ADVERTISEMENT", "compensation": "MONEY"},
+            {"relation": "ADVERTISEMENT", "compensation": "UNSPECIFIED"},
         )
 
     def test_support_is_stored_without_company_promotion(self):
