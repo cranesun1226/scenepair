@@ -6,7 +6,19 @@ from datetime import timedelta
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Case, DateField, Exists, F, OuterRef, Prefetch, Q, Value, When
+from django.db.models import (
+    Case,
+    Count,
+    DateField,
+    Exists,
+    F,
+    Max,
+    OuterRef,
+    Prefetch,
+    Q,
+    Value,
+    When,
+)
 from django.db.models.fields.json import KT
 from django.db.models.functions import Cast, Substr
 from django.http import HttpResponse, JsonResponse
@@ -25,6 +37,27 @@ from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffe
 from .services import channel_participating, log
 from .validation import clean_application_pitch
 from .views import offer_data
+
+
+def visible_ppl_q(prefix="evidence__"):
+    """화면에 보일 수 있는 YouTube PPL 근거. 비활성·만료된 자동 근거는 집계하지 않는다."""
+    now = timezone.now()
+
+    def field(name):
+        return prefix + name
+
+    return Q(
+        **{field("source"): "YOUTUBE", field("url__iregex"): r"^https?://[^/?#@\s]+(?:[/?#]|$)"}
+    ) & (
+        Q(**{field("automatic_context__isnull"): True})
+        | Q(
+            **{
+                field("automatic_context__active"): True,
+                field("automatic_context__expires_at__gt"): now,
+                field("automatic_context__brand__expires_at__gt"): now,
+            }
+        )
+    )
 
 
 def visible_advertisers(*, summary=False):
@@ -216,6 +249,14 @@ def advertiser_data(entry, side="creator"):
         "account_linked": bool(entry.linked_business_id),
         "delivery_available": delivery_available,
         "eligible": not entry.linked_business_id or delivery_available,
+        **(
+            {
+                "ppl_videos": entry.ppl_videos,
+                "last_ppl_checked_on": entry.last_ppl_checked_on,
+            }
+            if hasattr(entry, "ppl_videos")
+            else {}
+        ),
         "evidence": [
             evidence_data(evidence)
             for evidence in (
@@ -262,8 +303,13 @@ def list_view(request):
             | Q(description__icontains=keyword)
             | Q(products__icontains=keyword)
         )
-    if request.GET.get("ordering", "recent") != "recent":
+    ordering = request.GET.get("ordering", "recent")
+    if ordering not in {"recent", "ppl"}:
         raise ValidationError("정렬 조건을 확인해 주세요.")
+    query = query.annotate(
+        ppl_videos=Count("evidence", filter=visible_ppl_q(), distinct=True),
+        last_ppl_checked_on=Max("evidence__checked_on", filter=visible_ppl_q()),
+    )
     if request.GET.get("hide_contacted") in {"1", "true"}:
         from .inquiries import active_q
         from .models import InquiryThread
@@ -282,7 +328,11 @@ def list_view(request):
             )
         )
     total = query.count()
-    entries = list(query.order_by("-published_at", "pk")[offset : offset + limit])
+    if ordering == "ppl":
+        order = (F("last_ppl_checked_on").desc(nulls_last=True), "-ppl_videos")
+    else:
+        order = ()
+    entries = list(query.order_by(*order, "-published_at", "pk")[offset : offset + limit])
     mine = mine_for(request.user, entries, request.GET.get("channel_id"))
     from .inquiries import directory_contacts
 
