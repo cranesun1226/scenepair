@@ -21,7 +21,8 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 | --- | --- |
 | `just check-fast` | 정책 동기화, Django 설정·마이그레이션·Ruff, 프런트엔드 lint·포맷·타입·단위 테스트 |
 | `just test-backend accounts.test_entry` | 지정한 Django 모듈·클래스·메서드만 검사 |
-| `just check-frontend-fast` | 프런트엔드 검사, production build 제외 |
+| `just check-frontend-fast` | 프런트엔드 검사, production build 제외. 다른 worktree의 무거운 검사와 실행 가능 |
+| `just check-backend-lint` | DB 없이 Ruff lint·포맷만 검사. 다른 worktree의 무거운 검사와 실행 가능 |
 | `just test-production-current` | 현재 코드의 배포·백업 복원·HTTPS·rollback·인증, 과거 버전 5개 제외 |
 | `just check`와 `scripts/test-production` | PR 전 필수 전체 검사와 과거 버전 복구 검증 |
 
@@ -29,7 +30,7 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 검사 이미지는 worktree별 고정 이름으로 재사용한다. 프런트엔드 검사들은 한 컨테이너에서 실행하며 `.next/cache`만 전용 외부 캐시 볼륨에 보존한다. 검사 DB·세션은 그 캐시에 보관하지 않는다. BuildKit은 pnpm·uv 다운로드와 production Next 빌드 캐시도 재사용한다. 슬롯별 API 주소·공개 주소·릴리스 값은 계속 빌드 계약에 포함되므로 운영 이미지를 임의로 다른 슬롯·환경에 재사용하지 않는다.
 
-검사와 배포 명령은 단계별 소요 시간과 종료 코드를 출력한다. `scripts/check`, `scripts/test-e2e`, `scripts/test-production`은 OS 임시 디렉터리에 `timings.jsonl`을 남기고 경로를 출력한다. 원본 명령 인자·환경 값은 시간 기록에 넣지 않는다. 개별 운영 명령의 시간 기록이 필요하면 저장소 밖의 절대 경로로 `PORTURUN_TIMING_FILE`을 지정한다.
+검사와 배포 명령은 단계별 소요 시간과 종료 코드를 출력한다. 각 검사 디렉터리의 `manifest.json`에는 시작·종료 SHA, 미커밋 여부, Git 관리 소스와 무시되지 않은 새 파일의 내용·실행 권한 지문, 검사 선택 범위·환경 지문, 도구 이미지 ID·아키텍처와 결과를 기록한다. 원문 인자·환경값은 기록하지 않는다. 검사 중 소스가 바뀌면 성공으로 인정하지 않는다. `image_identity_complete=false`인 기록은 이미지 동일성 근거로 재사용하지 않는다. 이 기록은 결과 식별용이며 검사 생략을 자동 승인하지 않는다. `scripts/check`, `scripts/test-e2e`, `scripts/test-production`은 OS 임시 디렉터리에 `timings.jsonl`을 남기고 경로를 출력한다. 원본 명령 인자·환경 값은 시간 기록에 넣지 않는다. 개별 운영 명령의 시간 기록이 필요하면 저장소 밖의 절대 경로로 `PORTURUN_TIMING_FILE`을 지정한다.
 
 `.env.example`에 항목이 추가되면 기존 `.env`의 값을 보존하며 누락된 항목만 반영한다. 운영 비밀값을 로컬로 복사하지 않는다. 환경 값을 수정한 뒤에는 `just up`으로 컨테이너를 다시 만들고 이미지를 빌드한다. `just restart`는 변경된 환경 값을 반영하지 않는다. 광고주 시청자 분석은 로컬도 `ADVERTISER_AUDIENCE_ENABLED=false`가 기본이며, 해당 기능을 검증할 때만 켠 뒤 검증 후 원래 값으로 돌린다.
 
@@ -51,7 +52,7 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 `E2E_SHARDS=2 just test-e2e core-flow.spec.ts creator-layout.spec.ts --project=desktop`처럼 실행하면 파일 단위로 테스트를 두 조각에 나눠 병렬 검증한다. 각 조각은 독립 DB·Redis·캐시·합성 계정·임시 포트를 쓰고 기본 브라우저 worker는 1개로 유지하므로 기존 시나리오가 공유 계정을 동시에 수정하지 않는다. 파일 내부의 실행 순서는 유지한다. 기본값은 1이며 최대 4개까지 지정할 수 있다. 여러 조각의 로그는 출력된 OS 임시 경로에 보관한다. 도구 이미지는 worktree별로 한 번 빌드하고 재사용하므로 실행마다 새 이미지 태그가 쌓이지 않는다.
 
-각 환경의 production build·시드는 순차 준비하고 브라우저 테스트만 병렬 실행해 동시 빌드의 메모리 경쟁을 줄인다. `.next/cache`의 컴파일 캐시는 worktree별 외부 볼륨에 재사용하지만 각 환경의 빌드 결과·DB·Redis·세션은 공유하지 않는다.
+각 환경의 새 `node_modules` 볼륨은 frozen lockfile로 빌드한 개발 이미지에서 채워지므로 런타임 설치를 반복하지 않는다. 각 환경의 production build·시드는 순차 준비하고 브라우저 테스트만 병렬 실행해 동시 빌드의 메모리 경쟁을 줄인다. `.next/cache`의 컴파일 캐시는 worktree별 외부 볼륨에 재사용하지만 각 환경의 빌드 결과·DB·Redis·세션은 공유하지 않는다.
 
 로그인·가입·필수 동의와 복구 범위는 [인증과 가입](unified-home-auth.md), 기업 검수·로고·공개는 [기업 디렉터리 운영](../deploy/advertisers.md)을 따른다.
 
@@ -72,9 +73,9 @@ PR 전에는 최종 변경 상태에서 다음 기준을 적용한다. 여러 �
 
 ## 테스트 자원 격리
 
-`scripts/check`, `just check-fast`, `just check-frontend-fast`, `just check`, `just check-backend`, `just test-backend`, `just check-frontend`, `just check-automation`, `just check-operations`, `scripts/test-e2e`, `scripts/test-production`은 같은 사용자·호스트의 공통 파일 잠금을 사용한다. 다른 검사가 실행 중이면 자원을 변경하기 전에 종료 코드 75로 중단하고 완료 후 재실행하도록 안내한다. 잠금은 검사 프로세스와 자식 프로세스가 종료하면 OS가 해제하며 파일을 수동 삭제해 우회하지 않는다.
+`scripts/check`의 실행 환경 검사, `just check-fast`, `just check`, `just check-backend`, `just test-backend`, `just check-frontend`, `just check-automation`, `just check-operations`, `scripts/test-e2e`, `scripts/test-production`은 같은 사용자·호스트의 공통 파일 잠금을 사용한다. 다른 검사가 실행 중이면 자원을 변경하기 전에 종료 코드 75로 중단하고 완료 후 재실행하도록 안내한다. 잠금은 검사 프로세스와 자식 프로세스가 종료하면 OS가 해제하며 파일을 수동 삭제해 우회하지 않는다.
 
-E2E와 운영 스모크는 독립 프로젝트·볼륨을 사용하지만 기본 포트와 일부 이미지 태그는 공유한다. worktree 사이의 전체 검사는 공통 잠금으로 순차 실행하고, 한 E2E 실행 안의 분할 환경은 위의 `E2E_SHARDS`로 격리해 병렬 처리한다. 직접 `docker compose`, `just up`, 포맷 명령을 실행하는 동안에도 검사와 같은 자원을 변경하지 않는다. 잠금 표식은 직접 설정하지 않는다.
+E2E와 운영 스모크는 독립 프로젝트·볼륨을 사용하지만 기본 포트와 일부 이미지 태그는 공유한다. worktree 사이의 전체 검사는 공통 잠금으로 순차 실행하고, 한 E2E 실행 안의 분할 환경은 위의 `E2E_SHARDS`로 격리해 병렬 처리한다. 직접 `docker compose`, `just up`, 포맷 명령을 실행하는 동안에도 검사와 같은 자원을 변경하지 않는다. 빠른 프런트엔드 검사와 `just check-backend-lint`만 worktree별 잠금을 사용한다. 이들은 공개 포트·DB·릴리스 이미지 태그를 쓰지 않으며 도구 이미지와 캐시는 checkout별로 분리한다. 전체 검사·E2E·스모크는 호스트 공통 잠금과 worktree 잠금을 모두 유지한다. 같은 worktree에서는 정적 검사와 전체 검사도 겹쳐 실행되지 않는다. 공통 BuildKit 다운로드 캐시는 잠금된 mount로 보호한다. 잠금 표식은 직접 설정하지 않는다.
 
 `just check`의 백엔드 단계는 격리 PostgreSQL·Redis와 Django 테스트 DB를 사용한다. 검사 전용 컨테이너는 메일·Slack·SMS 발송과 Sentry·제품 분석을 비활성화하고 외부 네트워크도 차단한다. 이미지·의존성 설치는 Docker 빌드 단계에서 네트워크를 사용할 수 있다. 동시 작업은 별도 worktree와 테스트 환경을 사용한다. 검사 통과 후에는 새 변경이나 실패가 있을 때 영향받는 검사를 다시 실행한다.
 
