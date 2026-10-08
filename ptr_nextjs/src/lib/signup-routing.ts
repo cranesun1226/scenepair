@@ -24,10 +24,27 @@ export function signupReturnTarget(value: string | null | undefined): string {
     value.startsWith("//")
   )
     return "/";
-  const url = new URL(value, "https://porturun.invalid");
+  let url: URL;
+  try {
+    url = new URL(value, "https://porturun.invalid");
+  } catch {
+    return "/";
+  }
   if (
     url.origin !== "https://porturun.invalid" ||
-    !["/", "/connect", "/payments/return"].includes(url.pathname)
+    ![
+      "/",
+      "/connect",
+      "/payments/return",
+      "/console",
+      "/console/discover",
+      "/console/channels",
+      "/console/company",
+      "/console/credits",
+      "/settings",
+      "/onboarding",
+      "/onboarding/channel",
+    ].includes(url.pathname)
   )
     return "/";
   url.searchParams.delete("notice");
