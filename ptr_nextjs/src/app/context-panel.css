@@ -289,14 +289,6 @@
   border: 0;
   padding: 0;
 }
-.advertiser-discovery .advertiser-placeholder-button {
-  width: 104px;
-}
-@container (max-width: 599px) {
-  .advertiser-discovery .advertiser-placeholder-button {
-    width: 100%;
-  }
-}
 @media (max-width: 640px) {
   .chat-detail-panel--modal {
     width: 100%;

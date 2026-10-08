@@ -8,17 +8,15 @@ import { LoadingCount } from "./loading-state";
 export function AdvertiserPlaceholderRows() {
   return Array.from({ length: 4 }, (_, index) => (
     <div className="discovery-row company-row advertiser-skeleton" aria-hidden="true" key={index}>
-      <div className="discovery-row-main">
-        <span className="discovery-avatar company advertiser-placeholder" />
-        <span className="discovery-name">
-          <span className="advertiser-placeholder advertiser-placeholder-name" />
-        </span>
-        <span className="discovery-description advertiser-placeholder advertiser-placeholder-description" />
+      <span className="discovery-avatar company advertiser-placeholder" />
+      <div className="advertiser-info">
+        <span className="advertiser-placeholder advertiser-placeholder-name" />
+        <span className="advertiser-placeholder advertiser-placeholder-description" />
       </div>
-      <div className="advertiser-links">
-        <span className="advertiser-placeholder advertiser-placeholder-link" />
-        <span className="advertiser-placeholder advertiser-placeholder-link" />
+      <div className="advertiser-media">
+        <span className="advertiser-thumb advertiser-placeholder" />
       </div>
+      <span className="advertiser-status" />
       <div className="discovery-actions">
         <span className="advertiser-placeholder advertiser-placeholder-button" />
       </div>
@@ -49,30 +47,41 @@ export function AdvertiserDiscoveryLoading() {
             <div className="market-keyword-search">
               <label className="filter-keyword">
                 <span className="sr-only">기업 검색</span>
-                <input disabled placeholder="기업명·사업·제품 검색" />
+                <input disabled placeholder="브랜드·제품 검색" />
               </label>
               <button className="button quiet" type="button" disabled>
                 검색
               </button>
             </div>
-            <div className="advertiser-contact-filter">
-              <label className="consent">
-                <input className="check" type="checkbox" disabled />
-                <span>진행 중 제외</span>
-              </label>
-            </div>
-            {proposalChannelPicker ? (
+            <div className="advertiser-filters">
               <Select
-                label="제안 채널"
+                label="정렬"
                 hideLabel
-                inlineLabel="제안 채널"
-                value=""
-                options={[]}
+                inlineLabel="정렬"
+                value="ppl"
+                options={[{ value: "ppl", label: "최근 PPL 확인순" }]}
                 onChange={() => {}}
                 disabled
-                placeholder=""
               />
-            ) : null}
+              <div className="advertiser-contact-filter">
+                <label className="consent">
+                  <input className="check" type="checkbox" disabled />
+                  <span>진행 중 제외</span>
+                </label>
+              </div>
+              {proposalChannelPicker ? (
+                <Select
+                  label="제안 채널"
+                  hideLabel
+                  inlineLabel="제안 채널"
+                  value=""
+                  options={[]}
+                  onChange={() => {}}
+                  disabled
+                  placeholder=""
+                />
+              ) : null}
+            </div>
           </div>
           <div className="discovery-list advertiser-list-loading">
             <AdvertiserPlaceholderRows />

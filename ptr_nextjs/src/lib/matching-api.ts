@@ -447,6 +447,9 @@ export type Advertiser = {
   account_linked?: boolean;
   delivery_available?: boolean;
   eligible: boolean;
+  /** 목록 응답에만 있다. 표시 가능한 YouTube PPL 근거 수와 최근 확인일. */
+  ppl_videos?: number;
+  last_ppl_checked_on?: string | null;
   evidence: AdvertisingEvidence[];
   my_pitch?: DirectoryPitch | null;
   contact_thread?: ContactThread | null;
