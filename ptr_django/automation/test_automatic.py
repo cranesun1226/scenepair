@@ -395,6 +395,26 @@ class AutomaticTests(TestCase):
         self.assertEqual(AutomaticBrand.objects.count(), 2)
         self.assertEqual(AutomaticEvidence.objects.count(), 2)
 
+    def test_company_not_duplicated_when_cold_worker_changes_corporate_designator(self):
+        first = self.payload()
+        company = first["result"]["relations"][0]["company"]
+        company.update(
+            legal_name="(주) 법인A",
+            legal_excerpt="(주) 법인A",
+            proof_text="브랜드A 운영 (주) 법인A",
+            brand_excerpt="브랜드A 운영 (주) 법인A",
+        )
+        ingest(self.job, first)
+        # Simulate an already stored key from before normalization. Preserve its row.
+        AutomaticBrand.objects.update(identity_key="a" * 64)
+        ingest(self.job, self.payload(video_id="LMNOPQRSTUV"))
+        entries = CompanyDirectoryEntry.objects.filter(name="(주) 법인A")
+        self.assertEqual(entries.count(), 1)
+        self.assertFalse(CompanyDirectoryEntry.objects.filter(name="법인A").exists())
+        self.assertEqual(entries.get().evidence.count(), 2)
+        self.assertEqual(CompanyDirectoryLogo.objects.filter(entry=entries.get()).count(), 1)
+        self.assertEqual(AutomaticBrand.objects.count(), 2)
+
     def test_same_named_shared_host_tenants_remain_separate(self):
         for video_id, tenant in (("ABCDEFGHIJK", "tenant-a"), ("LMNOPQRSTUV", "tenant-b")):
             body = self.payload(video_id=video_id)

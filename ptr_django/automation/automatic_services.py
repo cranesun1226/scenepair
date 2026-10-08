@@ -9,6 +9,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from compliance.advertiser_policy import advertiser_write
@@ -32,6 +33,7 @@ from .automatic_contract import (
     fingerprint,
     identity,
     korean_video,
+    legal_name_variants,
     official_host_matches,
     relationship_attributes,
     valid_video,
@@ -276,9 +278,12 @@ def ingest(job, body):
                 source_key = company_source_identity(result)
                 # 경로가 다른 공유 입점자를 host만으로 합치지 않는다. 새 승인·조회가
                 # 아니라 이미 검증·저장한 동일 운영 법인 출처로 재사용 여부만 판단한다.
+                names = Q()
+                for variant in legal_name_variants(result["legal_name"]):
+                    names |= Q(name__iexact=variant)
                 for existing in (
                     CompanyDirectoryEntry.objects.select_for_update()
-                    .filter(name__iexact=result["legal_name"])
+                    .filter(names)
                     .order_by("created_at", "pk")
                 ):
                     if (

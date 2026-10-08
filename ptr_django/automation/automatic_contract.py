@@ -125,12 +125,31 @@ def official_host_matches(url, website):
     return bool(root and "." in root and (host == root or host.endswith("." + root)))
 
 
+def legal_name_variants(value):
+    """공식 법인명 표시를 보존하면서 주식회사 표기 차이만 비교한다."""
+    value = unicodedata.normalize("NFKC", value).strip()
+    name = re.sub(r"^(?:주식회사|\(주\))\s*|\s*(?:주식회사|\(주\))$", "", value).strip()
+    if not name:
+        return [value]
+    return sorted(
+        {value, name}
+        | {prefix + gap + name for prefix in ("주식회사", "(주)", "㈜") for gap in ("", " ")}
+        | {name + gap + suffix for suffix in ("주식회사", "(주)", "㈜") for gap in ("", " ")}
+    )
+
+
+def legal_name_identity(value):
+    name = unicodedata.normalize("NFKC", value).strip()
+    plain = re.sub(r"^(?:주식회사|\(주\))\s*|\s*(?:주식회사|\(주\))$", "", name).strip()
+    return canonical(plain or name)
+
+
 def identity(legal_name, website):
     parsed = urlsplit(website)
     host = (parsed.hostname or "").lower().removeprefix("www.")
     # 경로는 공유 호스팅의 입점자 식별일 수 있다. 회사명·host만으로 버리지 않는다.
     scope = parsed.path.rstrip("/") + ("?" + parsed.query if parsed.query else "")
-    values = [canonical(legal_name), host]
+    values = [legal_name_identity(legal_name), host]
     if scope:
         values.append(scope)
     return fingerprint(values)
@@ -148,7 +167,7 @@ def company_source_identity(result):
     source_host = (source.hostname or "").lower().removeprefix("www.")
     return fingerprint(
         [
-            canonical(result["legal_name"]),
+            legal_name_identity(result["legal_name"]),
             site_host,
             source_host,
             source.path.rstrip("/"),
