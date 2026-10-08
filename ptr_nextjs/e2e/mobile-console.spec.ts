@@ -280,7 +280,8 @@ for (const role of ["business", "creator"] as const) {
     expect(rooms.length).toBeGreaterThanOrEqual(10);
     for (const { id, name } of rooms) {
       await test.step(name, async () => {
-        await page.goto(origin);
+        // 인플루언서 루트는 홈이므로 대화 보드가 있는 채팅 탭으로 들어간다.
+        await page.goto(role === "creator" ? `${origin}/?tab=workspace` : origin);
         await menu();
         await page.locator(`.console-sidebar .workspace-room-item[data-thread-id="${id}"]`).tap();
         await expect(page.locator(".chat-main-header")).toBeVisible();
