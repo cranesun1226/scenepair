@@ -24,8 +24,9 @@ ARG NEXT_PUBLIC_SITE_URL=http://localhost:3000
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL NEXT_TELEMETRY_DISABLED=1
 COPY next.config.ts tsconfig.json ./
 COPY src ./src
+COPY apps ./apps
 COPY public ./public
-COPY scripts/check-preload-manifest.mjs scripts/check-auth-contract.mjs ./scripts/
+COPY scripts/check-preload-manifest.mjs scripts/check-auth-contract.mjs scripts/product-app.mjs scripts/prepare-runtime.mjs ./scripts/
 
 # 같은 도구·보안 잠금을 사용하되 각 제품은 독립된 앱 산출물을 만든다.
 ARG WEB_PRODUCT=compat
