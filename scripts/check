@@ -76,7 +76,14 @@ def main():
         action="store_true",
         help="full checks in verify-release: production compilation follows in smoke",
     )
+    parser.add_argument(
+        "--regular-only",
+        action="store_true",
+        help="planned ordinary backend changes: schema/concurrency boundaries are unchanged",
+    )
     args = parser.parse_args()
+    if args.regular_only and args.mode != "backend":
+        parser.error("--regular-only is only supported with backend")
     if args.build_in_smoke and args.mode != "full":
         parser.error("--build-in-smoke is only supported with full")
     if args.labels and args.mode != "backend":
@@ -114,6 +121,7 @@ def main():
             ).hexdigest(),
             "lock_scope": scope,
             "build_in_smoke": args.build_in_smoke,
+            "regular_only": args.regular_only,
         },
     )
     compose = [
@@ -242,7 +250,20 @@ def main():
                 "--testrunner",
                 "config.test_runner.GroupedDiscoverRunner",
             ]
-            if processes == 1:
+            if args.regular_only:
+                container(
+                    "backend.test",
+                    "django-check",
+                    [
+                        *command,
+                        "--group",
+                        "regular",
+                        "--parallel",
+                        str(processes),
+                        *args.labels,
+                    ],
+                )
+            elif processes == 1:
                 container(
                     "backend.test",
                     "django-check",
