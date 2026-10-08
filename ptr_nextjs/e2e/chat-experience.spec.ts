@@ -4,7 +4,7 @@ import { businessLogin, creatorLogin, showCreatorChat } from "./qa";
 async function room(page: Page, title: string) {
   const back = page.getByRole("button", { name: "협업 현황으로" });
   if (await back.isVisible()) await back.click();
-  else if (await page.getByRole("region", { name: "홈" }).isVisible()) await showCreatorChat(page);
+  else if (await page.locator(".creator-home").first().isVisible()) await showCreatorChat(page);
   await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill(title);
   if (title.includes("정산 완료")) {
     const history = page.getByRole("tab", { name: /완료·종료/ });

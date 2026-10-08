@@ -37,6 +37,8 @@ export async function creatorLogin(
   await expect(page).toHaveURL(`${creatorUrl}/`);
   if (username === "qa-local-creator-main") {
     await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
+    // 로그인 직후 홈 틀이 그려진 뒤 다음 동작을 시작한다.
+    await expect(page.locator(".creator-home").first()).toBeVisible();
     if (landing === "chat") await showCreatorChat(page);
   }
 }
@@ -75,7 +77,6 @@ export async function operatorLogin(
 
 /** 문서를 다시 읽지 않고 사이드바에서 채팅 보드를 연다. 좁은 화면은 메뉴를 먼저 연다. */
 export async function showCreatorChat(page: Page) {
-  await expect(page.getByRole("heading", { name: "오늘의 PPL" })).toBeVisible();
   const chat = page.getByRole("navigation").getByRole("button", { name: "채팅", exact: true });
   if (!(await chat.isVisible()))
     await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
@@ -84,6 +85,8 @@ export async function showCreatorChat(page: Page) {
 }
 
 export async function openChat(page: Page, title: string) {
+  // 인플루언서 홈의 좁은 화면 메뉴에는 채팅 검색이 없으므로 채팅 보드로 먼저 이동한다.
+  if (await page.locator(".creator-home").first().isVisible()) await showCreatorChat(page);
   if (!(await page.locator(".chat-panel input[aria-label='채팅 검색']").count())) {
     const chat = page.getByRole("navigation").getByRole("button", { name: "채팅", exact: true });
     if (!(await chat.isVisible()))
