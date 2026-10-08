@@ -71,3 +71,34 @@ def test_missing_korean_transcript_is_unavailable_not_advertiser_absent():
 
 def test_error_is_allowlisted_without_provider_message():
     assert str(TranscriptUnavailable("secret upstream URL")) == "transcript_request_failed"
+
+
+def test_provider_pacing_applies_across_distinct_videos_not_cache_hits():
+    now = datetime(2026, 10, 8, tzinfo=timezone.utc)
+    clock = Mock(return_value=now)
+    sleep = Mock()
+    fetch = Mock(return_value={"text": "source"})
+    wrapped = CachedTranscript(Cache(), fetch, now=clock, sleep=sleep)
+    wrapped({"video_id": "abcdefghijk"})
+    wrapped({"video_id": "lmnopqrstuv"})
+    wrapped({"video_id": "lmnopqrstuv"})
+    sleep.assert_called_once_with(10)
+    assert fetch.call_count == 2
+
+
+def test_repeated_ip_blocks_increase_provider_cooldown_across_restart():
+    now = datetime(2026, 10, 8, tzinfo=timezone.utc)
+    clock = Mock(return_value=now)
+    cache = Cache()
+    fetch = Mock(side_effect=TranscriptUnavailable("transcript_ip_blocked"))
+    first = CachedTranscript(cache, fetch, now=clock, sleep=Mock())
+    with pytest.raises(TranscriptUnavailable):
+        first({"video_id": "abcdefghijk"})
+    assert first.last_status["retry_at"] == (now + timedelta(hours=6)).isoformat()
+    clock.return_value = now + timedelta(hours=6, seconds=1)
+    second = CachedTranscript(cache, fetch, now=clock, sleep=Mock())
+    with pytest.raises(TranscriptUnavailable):
+        second({"video_id": "lmnopqrstuv"})
+    assert second.last_status["provider_blocks"] == 2
+    assert second.last_status["retry_at"] == (clock.return_value + timedelta(hours=12)).isoformat()
+    assert fetch.call_count == 2

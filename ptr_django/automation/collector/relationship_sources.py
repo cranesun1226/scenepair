@@ -3,13 +3,14 @@
 import re
 import time
 from html import unescape
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
 from automation.collector.research import APIError, execute
 from automation.collector.research_http import FetchError, PublicHTTP
 from automation.collector.research_store import stamp
+from automation.video_evidence import CONTACT, SIGNAL
 
 
 def supplement(record, client, http=None):
@@ -64,26 +65,165 @@ def _supplement(record, client, http):
     # 2リンクまで、robotsと公開DNSの既存安全な取得経路を利用する。
     http.deadline = time.monotonic() + 30
     links = []
-    for url in re.findall(r"https?://[^\s<>]+", record.get("description", "")):
-        url = url.rstrip(").,。")
-        host = (urlsplit(url).hostname or "").lower()
-        if host.endswith(
-            ("youtube.com", "youtu.be", "instagram.com", "facebook.com", "google.com", "forms.gle")
-        ):
-            continue
-        if url not in links:
-            links.append(url)
-    for url in links[:2]:
+    texts = [("description", record.get("description", ""))]
+    texts.extend((f"creator_comment:{i}", source["text"]) for i, source in enumerate(sources))
+    excluded = {
+        "youtube.com",
+        "youtu.be",
+        "instagram.com",
+        "facebook.com",
+        "google.com",
+        "forms.gle",
+    }
+    seen = set()
+    for field, text in texts:
+        for match in re.finditer(r"https?://[^\s<>]+", text):
+            url = match[0].rstrip(").,。")
+            host = (urlsplit(url).hostname or "").lower()
+            if (
+                any(host == domain or host.endswith("." + domain) for domain in excluded)
+                or url in seen
+            ):
+                continue
+            seen.add(url)
+            context = text[max(0, match.start() - 160) : min(len(text), match.end() + 160)]
+            links.append(
+                {
+                    "url": url,
+                    "origin_field": field,
+                    "origin_excerpt": CONTACT.sub("[링크 생략]", context),
+                    "priority": (
+                        0 if SIGNAL.search(context) else 1,
+                        0 if field.startswith("creator_comment") else 1,
+                    ),
+                }
+            )
+    links.sort(key=lambda item: item["priority"])
+    record["link_candidates"] = [
+        {
+            **{key: value for key, value in link.items() if key != "priority"},
+            "resolution": "NOT_FETCHED",
+            "purpose": "IDENTITY_LEAD_ONLY",
+            "pinned_status": "UNKNOWN",
+        }
+        for link in links[:12]
+    ]
+    record["links_truncated"] = len(links) > 12
+    for link in record["link_candidates"][:2]:
+        url = link["url"]
         try:
             final, body = http.html(url)
+            link.update(
+                resolution="RESOLVED", destination=urlunsplit((*urlsplit(final)[:3], "", ""))
+            )
             soup = BeautifulSoup(body, "html.parser")
             for node in soup(["script", "style", "noscript"]):
                 node.decompose()
             text = soup.get_text(" ", strip=True)[:2000]
             if text:
                 sources.append(
-                    {"kind": "linked_page", "url": final, "text": text, "checked_at": stamp()}
+                    {
+                        "kind": "linked_page",
+                        "url": final,
+                        "text": text,
+                        "checked_at": stamp(),
+                        "requested_url": url,
+                        "origin_field": link["origin_field"],
+                        "origin_excerpt": link["origin_excerpt"],
+                        "destination": urlunsplit((*urlsplit(final)[:3], "", "")),
+                        "purpose": "IDENTITY_LEAD_ONLY",
+                        "pinned_status": "UNKNOWN",
+                    }
                 )
         except (FetchError, ValueError):
+            link["resolution"] = "ACCESS_UNAVAILABLE"
             errors.append("link_unavailable")
     return sources[:4], errors
+
+
+def nearby_link_context(text, url, brand):
+    """URL과 브랜드가 실제로 가까이 있는 원문만 반환한다."""
+    for match in re.finditer(r"https?://[^\s<>]+", text):
+        if match[0].rstrip(").,。") != url:
+            continue
+        context = text[max(0, match.start() - 160) : min(len(text), match.end() + 160)]
+        if brand.casefold() in context.casefold():
+            return CONTACT.sub("[링크 생략]", context)
+    return None
+
+
+def company_link_leads(record, brand):
+    """같은 영상의 링크 문맥만 회사 조사에 전달한다. 법인·공식 사이트 증명은 아니다."""
+    from automation.automatic_contract import relation_source
+
+    leads = []
+    for index, source in enumerate(record.get("supplemental_sources", [])[:4]):
+        if source.get("kind") != "linked_page":
+            continue
+        text = relation_source(record, f"linked_page:{index}")
+        origin = source.get("origin_field", "")
+        origin_text = relation_source(record, origin)
+        if not text or not origin_text:
+            continue
+        context = nearby_link_context(origin_text, source.get("requested_url", ""), brand)
+        if brand.casefold() not in text.casefold() and context is None:
+            continue
+        url = source.get("url", "")
+        try:
+            parts = urlsplit(url)
+            if (
+                parts.scheme not in {"http", "https"}
+                or not parts.hostname
+                or parts.username
+                or parts.password
+            ):
+                continue
+            destination = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+        except ValueError:
+            continue
+        leads.append(
+            {
+                "destination": destination,
+                "origin_field": origin,
+                "origin_excerpt": CONTACT.sub("[링크 생략]", source.get("origin_excerpt", ""))[
+                    :400
+                ],
+                "page_excerpt": CONTACT.sub("[링크 생략]", text)[:1000],
+                "purpose": "IDENTITY_LEAD_ONLY",
+                "official_company_verified": False,
+            }
+        )
+    # 열지 못한 링크도 원문에 실제 존재하면 조사 단서로 보존한다.
+    for candidate in record.get("link_candidates", [])[:12]:
+        field = candidate.get("origin_field", "")
+        original = relation_source(record, field)
+        url = candidate.get("url", "")
+        if not original or not isinstance(url, str):
+            continue
+        context = nearby_link_context(original, url, brand)
+        if context is None:
+            continue
+        try:
+            parts = urlsplit(url)
+            if (
+                parts.scheme not in {"http", "https"}
+                or not parts.hostname
+                or parts.username
+                or parts.password
+            ):
+                continue
+            destination = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+        except ValueError:
+            continue
+        if not any(item["destination"] == destination for item in leads):
+            leads.append(
+                {
+                    "destination": destination,
+                    "origin_field": field,
+                    "origin_excerpt": CONTACT.sub("[링크 생략]", context)[:400],
+                    "resolution": candidate.get("resolution", "NOT_FETCHED"),
+                    "purpose": "IDENTITY_LEAD_ONLY",
+                    "official_company_verified": False,
+                }
+            )
+    return leads[:4]

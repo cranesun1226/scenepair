@@ -164,3 +164,82 @@ def test_clipped_negative_context_cannot_be_promoted(kind):
     assert grounded_relation(video, item)["kind"] != "PAID"
     with pytest.raises(ValueError):
         validate_relations(video, [{**item, "kind": "PAID"}])
+
+
+def test_creator_comment_links_take_priority_and_keep_origin_without_paid_claim():
+    client, http = Mock(), Mock()
+    client.commentThreads().list().execute.return_value = {
+        "items": [
+            {
+                "snippet": {
+                    "topLevelComment": {
+                        "id": "owner-comment",
+                        "snippet": {
+                            "authorChannelId": {"value": "owner"},
+                            "textDisplay": "브랜드A의 광고 안내 https://short.example/campaign",
+                        },
+                    }
+                }
+            }
+        ]
+    }
+    http.html.return_value = (
+        "https://shop.example/product?tracking=secret",
+        "<title>브랜드A 공식 상품</title>",
+    )
+    video = {**record(), "channel_id": "owner", "description": "https://unrelated.example"}
+    sources, errors = supplement(video, client, http)
+    assert not errors
+    linked = next(source for source in sources if source["kind"] == "linked_page")
+    assert linked["origin_field"] == "creator_comment:0"
+    assert linked["destination"] == "https://shop.example/product"
+    assert linked["purpose"] == "IDENTITY_LEAD_ONLY"
+    assert linked["pinned_status"] == "UNKNOWN"
+    assert "https://" not in linked["origin_excerpt"]
+    assert http.html.call_args_list[0].args[0] == "https://short.example/campaign"
+
+
+def test_similar_domain_is_not_mistaken_for_excluded_social_host():
+    client, http = Mock(), Mock()
+    client.commentThreads().list().execute.return_value = {"items": []}
+    http.html.return_value = ("https://notyoutube.com", "<title>브랜드A</title>")
+    supplement({**record(), "description": "https://notyoutube.com"}, client, http)
+    http.html.assert_called_once()
+
+
+def test_unavailable_url_is_preserved_as_a_provenance_lead_not_company_proof():
+    from automation.collector.relationship_sources import company_link_leads
+    from automation.collector.research_http import FetchError
+
+    client, http = Mock(), Mock()
+    client.commentThreads().list().execute.return_value = {"items": []}
+    http.html.side_effect = FetchError("robots")
+    video = {
+        **record(),
+        "description": "브랜드A의 광고 제품 https://short.example/a?tracking=secret",
+    }
+    sources, errors = supplement(video, client, http)
+    video["supplemental_sources"] = sources
+    assert errors == ["link_unavailable"]
+    assert video["link_candidates"][0]["resolution"] == "ACCESS_UNAVAILABLE"
+    leads = company_link_leads(video, "브랜드A")
+    assert leads[0]["destination"] == "https://short.example/a"
+    assert leads[0]["official_company_verified"] is False
+    assert company_link_leads(video, "다른브랜드") == []
+
+
+def test_company_lead_cannot_use_fabricated_surrounding_brand_context():
+    from automation.collector.relationship_sources import company_link_leads
+
+    video = {
+        **record(),
+        "description": "다른 제품 https://short.example/a",
+        "link_candidates": [
+            {
+                "url": "https://short.example/a",
+                "origin_field": "description",
+                "origin_excerpt": "브랜드A [링크 생략]",
+            }
+        ],
+    }
+    assert company_link_leads(video, "브랜드A") == []

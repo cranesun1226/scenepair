@@ -17,7 +17,7 @@ from automation.automatic_contract import (
 from automation.collector.automatic_company import AutomaticCompanyResearch
 from automation.collector.automatic_llm import LLMError, ResearchLLM, grounded_relation
 from automation.collector.relationship_fallback import refine_relationships
-from automation.collector.relationship_sources import supplement
+from automation.collector.relationship_sources import company_link_leads, supplement
 from automation.collector.research import APIError, details, execute
 from automation.collector.research_http import FetchError
 from automation.collector.research_store import stamp, utcnow
@@ -396,6 +396,9 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                             "title": record.get("title", "")[:500],
                                             "advertising_excerpt": relation["excerpt"],
                                         }
+                                        link_leads = company_link_leads(record, relation["brand"])
+                                        if link_leads:
+                                            context["video_link_leads"] = link_leads
                                         company_key = "company:" + fingerprint(
                                             [
                                                 canonical(relation["brand"]),

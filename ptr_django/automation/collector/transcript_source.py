@@ -247,12 +247,16 @@ def fetch_free_transcript(record, reserve, api=None):
 class CachedTranscript:
     """성공·자막 미제공·일시 실패를 구분하고 재개 시 대기 기한 이후 재시도한다."""
 
-    def __init__(self, cache, fetch, provider="youtube", now=None):
+    def __init__(self, cache, fetch, provider="youtube", now=None, sleep=None, min_interval=10):
         from automation.collector.research_store import utcnow
 
         self.cache, self.fetch, self.provider = cache, fetch, provider
         self.now = now or utcnow
         self.last_status = {}
+        self.sleep = sleep or time.sleep
+        if type(min_interval) not in {int, float} or not 0 <= min_interval <= 30:
+            raise ValueError("invalid_transcript_interval")
+        self.min_interval = min_interval if provider == "youtube" else 0
 
     def __call__(self, record):
         from datetime import datetime, timedelta
@@ -273,6 +277,17 @@ class CachedTranscript:
         if hold.get("retry_at") and now < datetime.fromisoformat(hold["retry_at"]):
             self.last_status = {**hold, "cache_hit": True}
             raise TranscriptUnavailable(hold["reason"])
+        rate_key = "transcript-rate:" + self.provider
+        rate = self.cache.get(rate_key) or {}
+        if self.min_interval and rate.get("next_at"):
+            delay = (datetime.fromisoformat(rate["next_at"]) - now).total_seconds()
+            if delay > 0:
+                # 수집 요청 사이만 제한한다. 성공 캐시와 차단 대기는 추가 요청을 하지 않는다.
+                self.sleep(min(self.min_interval, delay))
+                now = self.now()
+        self.cache.set(
+            rate_key, {"next_at": (now + timedelta(seconds=self.min_interval)).isoformat()}, days=1
+        )
         attempts = min(10, entry.get("attempts", 0) + 1)
         try:
             source = self.fetch(record)
@@ -289,8 +304,14 @@ class CachedTranscript:
                 "invalid_video_id",
                 "transcript_not_configured",
             }
+            history_key = "transcript-block-history:" + self.provider
+            block_count = 0
+            if reason == "transcript_ip_blocked":
+                history = self.cache.get(history_key) or {}
+                block_count = min(5, history.get("blocks", 0) + 1)
+                self.cache.set(history_key, {"blocks": block_count}, days=7)
             seconds = (
-                21600
+                min(259200, 21600 * 2 ** (block_count - 1))
                 if reason == "transcript_ip_blocked"
                 else (86400 if permanent else min(1800, 60 * 2 ** (attempts - 1)))
             )
@@ -298,13 +319,14 @@ class CachedTranscript:
                 "state": "UNAVAILABLE" if permanent else "RETRY_PENDING",
                 "reason": reason,
                 "attempts": attempts,
+                "provider_blocks": block_count,
                 "retry_at": (now + timedelta(seconds=seconds)).isoformat(),
             }
-            self.cache.set(key, entry, days=2)
+            self.cache.set(key, entry, days=max(2, seconds / 86400 + 1))
             if reason == "transcript_ip_blocked":
                 self.cache.set("transcript-cooldown:" + self.provider, entry, days=seconds / 86400)
             self.last_status = {**entry, "cache_hit": False}
             raise
-        self.cache.set(key, {"state": "SUCCESS", "source": source}, days=1)
+        self.cache.set(key, {"state": "SUCCESS", "source": source}, days=7)
         self.last_status = {"state": "SUCCESS", "cache_hit": False}
         return source
