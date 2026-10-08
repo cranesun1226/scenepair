@@ -35,7 +35,7 @@ export function homeStructuredData(origin: string, mainOrigin: string, operatorN
         alternateName: "Porturun",
         legalName: operatorName,
         url: new URL("/", mainOrigin).toString(),
-        logo: new URL("/brand/porturun-logo.png", mainOrigin).toString(),
+        logo: new URL("/brand/logo-porturun.png", mainOrigin).toString(),
       },
       {
         "@type": "WebSite",

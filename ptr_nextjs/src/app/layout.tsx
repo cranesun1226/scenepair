@@ -23,7 +23,10 @@ export const metadata: Metadata = {
   metadataBase: SITE_ORIGIN,
   applicationName: `${SITE_NAME_KO} · ${SITE_NAME_LATIN}`,
   robots: { index: false, follow: false },
-  icons: { icon: "/favicon.ico", apple: "/apple-icon.png" },
+  icons: {
+    icon: { url: "/brand/favicon-porturun.png", sizes: "96x96", type: "image/png" },
+    apple: "/apple-icon.png",
+  },
   referrer: "same-origin",
 };
 

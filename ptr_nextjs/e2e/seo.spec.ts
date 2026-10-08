@@ -23,6 +23,9 @@ test("공개 랜딩은 JS 없이 검색 메타와 구조화 데이터를 제공�
     expect(
       data["@graph"].find((item: { "@type": string }) => item["@type"] === "Organization").url,
     ).toBe(`${main}/`);
+    expect(
+      data["@graph"].find((item: { "@type": string }) => item["@type"] === "Organization").logo,
+    ).toBe(`${main}/brand/logo-porturun.png`);
   }
 });
 
@@ -98,4 +101,25 @@ test("이전 호스트의 공개 문서와 인증 진입은 다른 이동 정책
   });
   expect(response.status()).toBe(307);
   expect(response.headers().location).toBe(`${main}/connect`);
+});
+
+test("두 호스트의 검색 아이콘은 현재 브랜드의 정사각 PNG를 공개한다", async ({ page, request }) => {
+  for (const origin of [main, advertiser]) {
+    await page.goto(`${origin}/pricing`);
+    const icon = page.locator('link[rel="icon"][href="/brand/favicon-porturun.png"]');
+    await expect(icon).toHaveAttribute("sizes", "96x96");
+    await expect(icon).toHaveAttribute("type", "image/png");
+    for (const [path, size] of [
+      ["/brand/favicon-porturun.png", 96],
+      ["/brand/logo-porturun.png", 512],
+    ] as const) {
+      const response = await request.get(origin + path);
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toContain("image/png");
+      const png = await response.body();
+      expect(png.subarray(1, 4).toString()).toBe("PNG");
+      expect(png.readUInt32BE(16)).toBe(size);
+      expect(png.readUInt32BE(20)).toBe(size);
+    }
+  }
 });
