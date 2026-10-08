@@ -210,7 +210,24 @@ test("가입 완료 전용 화면은 최신 동의로 새 문서 없이 복귀�
   });
   await page.locator('input[name="age_confirmed"]').check();
   await page.locator('input[name="terms_accepted"]').check();
-  await page.getByRole("button", { name: "확인하고 계속하기", exact: true }).click();
+  let release!: () => void, requested!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  const started = new Promise<void>((resolve) => (requested = resolve));
+  await page.route(`${creatorUrl}/?*`, async (route) => {
+    if (route.request().headers().rsc !== "1") return route.continue();
+    const response = await route.fetch();
+    requested();
+    await hold;
+    await route.fulfill({ response });
+  });
+  try {
+    await page.getByRole("button", { name: "확인하고 계속하기", exact: true }).click();
+    await started;
+    await expect(page.locator(".legal-required-form")).toHaveAttribute("aria-busy", "true");
+    await expect(page.getByRole("button", { name: "저장 중…", exact: true })).toBeDisabled();
+  } finally {
+    release();
+  }
   await expect(page).toHaveURL(`${creatorUrl}/`);
   await expect(
     page.getByRole("heading", { name: "내 YouTube 채널을 연결하세요", exact: true }),

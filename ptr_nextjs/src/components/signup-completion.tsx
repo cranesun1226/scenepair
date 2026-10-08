@@ -110,6 +110,7 @@ export function SignupCompletion({
             <RequiredLegalForm
               csrf={session.csrf_token}
               state={session.legal_state}
+              disabled={leaving}
               onChanged={async (state) => {
                 clearApiReads();
                 if (!state.required.length) {
