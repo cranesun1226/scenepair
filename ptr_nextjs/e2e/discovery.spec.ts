@@ -187,7 +187,8 @@ test("creator loading preserves the responsive frame and hides stale rows when f
     await route.fulfill({ response });
   });
   await page.goto(`${creatorUrl}/?tab=market`);
-  const market = page.locator(".advertiser-discovery");
+  // 스트리밍 중 숨겨진 서버 사본은 제외하고 실제로 보이는 탐색만 측정한다.
+  const market = page.locator(".advertiser-discovery:visible");
   const list = market.getByRole("group", { name: "광고주 목록" });
   await expect(market.getByRole("combobox", { name: /제안 채널/ })).toBeVisible();
   await expect(list.locator(".advertiser-skeleton")).toHaveCount(4);
