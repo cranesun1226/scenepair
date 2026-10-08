@@ -61,9 +61,14 @@ test("advertiser discovery shows external links without company expansion", asyn
   await expect.poll(() => new URL(page.url()).searchParams.has("budget_min")).toBe(false);
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
   await expect(row.getByRole("button", { name: /기업 보기|기업 접기/ })).toHaveCount(0);
-  await expect(row.getByRole("link", { name: /공식 사이트/ })).toHaveAttribute("target", "_blank");
-  // 격리 QA의 YouTube 목적별 공개 승인은 기본 off다. 공식 사이트는 보이고 PPL 링크는 숨긴다.
-  await expect(row.getByRole("link", { name: /최근 PPL/ })).toHaveCount(0);
+  // 공식 사이트는 행이 아니라 상세 패널에서 새 탭으로 연다.
+  await expect(row.getByRole("link", { name: /공식 사이트/ })).toHaveCount(0);
+  await row.getByRole("button", { name: /상세 보기/ }).click();
+  await expect(
+    page.getByRole("dialog", { name: "광고주 상세" }).getByRole("link", { name: /공식 사이트/ }),
+  ).toHaveAttribute("target", "_blank");
+  if (await page.getByRole("button", { name: "광고주 상세 닫기" }).isVisible())
+    await page.getByRole("button", { name: "광고주 상세 닫기" }).click();
   const filter = page.getByRole("button", { name: "필터", exact: true });
   if (await filter.isVisible()) await filter.click();
   await page.getByRole("button", { name: "진행 중 제외 안내" }).click();
