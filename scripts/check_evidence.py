@@ -57,7 +57,14 @@ class CheckEvidence:
             # Callers supply only bounded, non-secret execution options.
             "options": options or {},
             "environment_sha256": hashlib.sha256(
-                json.dumps(environment, sort_keys=True).encode()
+                json.dumps(
+                    {
+                        key: value
+                        for key, value in environment.items()
+                        if key not in ("PORTURUN_TIMING_FILE", "PORTURUN_RUN_ID")
+                    },
+                    sort_keys=True,
+                ).encode()
             ).hexdigest(),
             "images": {},
         }

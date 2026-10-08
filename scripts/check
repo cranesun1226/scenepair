@@ -276,7 +276,7 @@ def main():
         result = evidence_record.finish(result)
         print(f"Check metrics: {env['PORTURUN_TIMING_FILE']}", flush=True)
         elapsed = round(time.perf_counter() - started, 3)
-        record = {"stage": f"check.{args.mode}", "seconds": elapsed, "exit": result}
+        record = {"stage": f"check.{args.mode}", "seconds": elapsed, "exit": result, "run_id": env["PORTURUN_RUN_ID"], "started_at": evidence_record.document["started_at"], "finished_at": evidence_record.document["finished_at"]}
         try:
             with Path(env["PORTURUN_TIMING_FILE"]).open("a") as output:
                 output.write(json.dumps(record) + "\n")
