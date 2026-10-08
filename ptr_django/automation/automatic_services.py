@@ -344,15 +344,15 @@ def ingest(job, body):
                 "excerpt": relation["excerpt"],
                 "verified_at": fetched,
                 "expires_at": expires,
-                "active": relation["kind"] == "PAID",
+                "active": relation["kind"] in {"PAID", "AD_LINK"},
             },
         )
-        if (
-            relation["kind"] == "PAID" or entry.status == "DRAFT"
-        ) and not CompanyDirectoryLogo.objects.filter(entry=entry).exists():
+        if (relation["kind"] in {"PAID", "AD_LINK"}) and not CompanyDirectoryLogo.objects.filter(
+            entry=entry
+        ).exists():
             CompanyDirectoryLogo.objects.create(entry=entry, content=content)
         if (
-            relation["kind"] == "PAID"
+            relation["kind"] in {"PAID", "AD_LINK"}
             and settings.ADVERTISER_AUTOMATIC_PUBLISH_ENABLED
             and entry.status == "DRAFT"
             and not hasattr(entry, "official_source_candidate")
@@ -363,14 +363,23 @@ def ingest(job, body):
                 "publish",
                 reason="자동 PPL 공식 근거·로고 검증",
             )
-        completed += int(relation["kind"] == "PAID")
+        completed += int(relation["kind"] in {"PAID", "AD_LINK"})
     reason = payload.get("reason", "")
-    if not completed and any(r["relation"]["kind"] == "AD_LINK" for r in relations):
-        reason = "relationship_review_required"
-    if candidate.status == AdvertisingCandidate.Status.IGNORED:
-        reason = "operator_ignored"
     if not isinstance(reason, str) or len(reason) > 64:
         raise ValidationError("자동 보류 사유가 올바르지 않습니다.")
+    # 검증된 AD_LINK도 광고 근거다. 구 수집기의 관계 보류 표시는 완료 결과에서
+    # 제거하되 실제 기업 조사 오류는 보존한다.
+    if completed and reason in {"relationship_unconfirmed", "relationship_review_required"}:
+        reason = ""
+    elif not completed and reason in {
+        "",
+        "relationship_unconfirmed",
+        "relationship_review_required",
+    }:
+        if any(r["relation"]["kind"] in {"PAID", "AD_LINK"} for r in relations):
+            reason = "company_verification_incomplete"
+    if candidate.status == AdvertisingCandidate.Status.IGNORED:
+        reason = "operator_ignored"
     state = "VERIFIED" if completed else "HELD"
     clean_payload = {
         **payload,

@@ -88,7 +88,7 @@ class AutomaticTests(TestCase):
         }
         return {"key": str(uuid.uuid4()), "result": result}
 
-    def test_video_link_company_and_logo_stay_private_pending_review(self):
+    def test_verified_video_link_publishes_company_logo_and_advertising_history(self):
         from automation.video_evidence import retrieve_evidence
         from automation.video_link_contract import checked_link
 
@@ -118,14 +118,14 @@ class AutomaticTests(TestCase):
         item = body["result"]["relations"][0]
         item["relation"].update(kind="AD_LINK", source_field="video_link:0", excerpt=excerpt)
         counts = ingest(self.job, body)
-        self.assertEqual(counts["completed"], 0)
+        self.assertEqual(counts["completed"], 1)
         company = CompanyDirectoryEntry.objects.get(name="법인A")
-        self.assertEqual(company.status, "DRAFT")
+        self.assertEqual(company.status, "PUBLISHED")
         self.assertTrue(CompanyDirectoryLogo.objects.filter(entry=company).exists())
-        self.assertFalse(AutomaticEvidence.objects.get().active)
+        self.assertTrue(AutomaticEvidence.objects.get().active)
         observation = AutomaticObservation.objects.get()
-        self.assertEqual(observation.state, "HELD")
-        self.assertEqual(observation.reason, "relationship_review_required")
+        self.assertEqual(observation.state, "VERIFIED")
+        self.assertEqual(observation.reason, "")
         self.assertEqual(observation.payload["record"]["video_links"][0]["brand"], "브랜드A")
 
     def promotion_payload(self):
@@ -159,16 +159,165 @@ class AutomaticTests(TestCase):
         )
         return body
 
-    def test_paid_flag_promotion_candidate_saves_company_and_logo_without_extra_disclosure(self):
+    def test_paid_flag_promotion_publishes_without_extra_disclosure(self):
         self.job.options["video_links_version"] = 2
         self.job.save()
         counts = ingest(self.job, self.promotion_payload())
-        self.assertEqual(counts["completed"], 0)
+        self.assertEqual(counts["completed"], 1)
         company = CompanyDirectoryEntry.objects.get(name="법인A")
-        self.assertEqual(company.status, "DRAFT")
+        self.assertEqual(company.status, "PUBLISHED")
         self.assertTrue(CompanyDirectoryLogo.objects.filter(entry=company).exists())
-        self.assertFalse(AutomaticEvidence.objects.get().active)
-        self.assertEqual(AutomaticObservation.objects.get().state, "HELD")
+        self.assertTrue(AutomaticEvidence.objects.get().active)
+        observation = AutomaticObservation.objects.get()
+        self.assertEqual(observation.state, "VERIFIED")
+        self.assertEqual(observation.reason, "")
+        self.assertEqual(observation.payload["relations"][0]["relation"]["kind"], "AD_LINK")
+        self.assertEqual(
+            observation.payload["relations"][0]["relationship"]["relation"], "ADVERTISEMENT"
+        )
+        self.assertEqual(
+            observation.payload["relations"][0]["relationship"]["compensation"], "UNSPECIFIED"
+        )
+        self.assertEqual(
+            len(advertiser_data(visible_advertisers().get(pk=company.pk))["evidence"]), 1
+        )
+
+    @override_settings(ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=False)
+    def test_verified_promotion_stays_private_when_publication_disabled(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        counts = ingest(self.job, self.promotion_payload())
+        self.assertEqual(counts["completed"], 1)
+        self.assertEqual(CompanyDirectoryEntry.objects.get(name="법인A").status, "DRAFT")
+        self.assertTrue(AutomaticEvidence.objects.get().active)
+        self.assertFalse(visible_advertisers().filter(name="법인A").exists())
+
+    def test_promotion_company_errors_are_preserved_in_observation_and_audit(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        for reason in ("company_proof_mismatch", "uncited_company"):
+            with self.subTest(reason=reason):
+                body = self.promotion_payload()
+                body["result"]["relations"][0].pop("company")
+                body["result"]["relations"][0].pop("logo_base64")
+                body["result"]["reason"] = reason
+                self.assertEqual(ingest(self.job, body)["held"], 1)
+                self.assertEqual(AutomaticObservation.objects.get().reason, reason)
+                self.assertEqual(AutomaticDecision.objects.latest("pk").reason, reason)
+                self.assertFalse(CompanyDirectoryEntry.objects.filter(name="법인A").exists())
+
+    def test_promotion_requires_valid_official_company_and_actual_logo(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        for bad in ("company", "logo"):
+            with self.subTest(bad=bad):
+                body = self.promotion_payload()
+                item = body["result"]["relations"][0]
+                if bad == "company":
+                    item["company"]["legal_excerpt"] = "다른 법인"
+                else:
+                    item["logo_base64"] = base64.b64encode(b"not-an-image").decode()
+                with self.assertRaises(ValidationError):
+                    ingest(self.job, body)
+                self.assertFalse(AutomaticEvidence.objects.exists())
+                self.assertFalse(CompanyDirectoryEntry.objects.filter(name="법인A").exists())
+
+    def test_promotion_without_company_or_logo_is_held_for_actual_missing_verification(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        for missing in ("company", "logo_base64"):
+            with self.subTest(missing=missing):
+                body = self.promotion_payload()
+                body["result"]["relations"][0].pop(missing)
+                self.assertEqual(ingest(self.job, body)["held"], 1)
+                self.assertEqual(
+                    AutomaticObservation.objects.get().reason, "company_verification_incomplete"
+                )
+                self.assertFalse(AutomaticEvidence.objects.exists())
+
+    def test_old_relationship_hold_reason_is_cleared_for_verified_promotion(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        body = self.promotion_payload()
+        body["result"]["reason"] = "relationship_unconfirmed"
+        ingest(self.job, body)
+        self.assertEqual(AutomaticObservation.objects.get().reason, "")
+        self.assertEqual(AutomaticDecision.objects.get().state, "VERIFIED")
+
+    def test_promotion_receipt_replay_and_refresh_preserve_one_company_and_evidence(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        body = self.promotion_payload()
+        ingest(self.job, body)
+        ingest(self.job, body)
+        ingest(self.job, self.promotion_payload())
+        self.assertEqual(AutomaticEvidence.objects.count(), 1)
+        self.assertEqual(AutomaticDecision.objects.count(), 2)
+        self.assertEqual(CompanyDirectoryEntry.objects.filter(name="법인A").count(), 1)
+        self.assertTrue(AutomaticEvidence.objects.get().active)
+
+    def test_promotion_does_not_republish_operator_hidden_company(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        ingest(self.job, self.promotion_payload())
+        CompanyDirectoryEntry.objects.filter(name="법인A").update(status="HIDDEN")
+        ingest(self.job, self.promotion_payload())
+        self.assertEqual(CompanyDirectoryEntry.objects.get(name="법인A").status, "HIDDEN")
+        self.assertFalse(visible_advertisers().filter(name="법인A").exists())
+
+    def test_promotion_requires_video_paid_marker(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        body = self.promotion_payload()
+        body["result"]["record"]["paid_promotion"] = False
+        with self.assertRaises(ValidationError):
+            ingest(self.job, body)
+        self.assertFalse(AutomaticEvidence.objects.exists())
+
+    def test_self_promotion_and_unknown_do_not_activate_or_publish(self):
+        for kind in ("SELF_PROMO", "UNKNOWN"):
+            with self.subTest(kind=kind):
+                body = self.payload()
+                body["result"]["relations"][0]["relation"]["kind"] = kind
+                self.assertEqual(ingest(self.job, body)["held"], 1)
+                self.assertFalse(AutomaticEvidence.objects.exists())
+                self.assertFalse(CompanyDirectoryEntry.objects.filter(name="법인A").exists())
+
+    def test_promotion_rejects_self_or_unresolved_link_verification(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        for verdict in ("SELF_PROMO", "UNRESOLVED"):
+            with self.subTest(verdict=verdict):
+                body = self.promotion_payload()
+                body["result"]["record"]["video_links"][0]["verification"]["verdict"] = verdict
+                with self.assertRaises(ValidationError):
+                    ingest(self.job, body)
+                self.assertFalse(AutomaticEvidence.objects.exists())
+
+    def test_promotion_preserves_pending_official_source_review(self):
+        from .models import OfficialSourceCandidate
+
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        with override_settings(ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=False):
+            ingest(self.job, self.promotion_payload())
+        company = CompanyDirectoryEntry.objects.get(name="법인A")
+        OfficialSourceCandidate.objects.create(company=company, brand="브랜드A", digest="a" * 64)
+        ingest(self.job, self.promotion_payload())
+        company.refresh_from_db()
+        self.assertEqual(company.status, "DRAFT")
+        self.assertTrue(AutomaticEvidence.objects.get().active)
+        self.assertFalse(visible_advertisers().filter(pk=company.pk).exists())
+
+    def test_invalid_promotion_hold_reason_rolls_back_publication(self):
+        self.job.options["video_links_version"] = 2
+        self.job.save()
+        body = self.promotion_payload()
+        body["result"]["reason"] = []
+        with self.assertRaises(ValidationError):
+            ingest(self.job, body)
+        self.assertFalse(AutomaticEvidence.objects.exists())
+        self.assertFalse(CompanyDirectoryEntry.objects.filter(name="법인A").exists())
 
     def grouped_promotion_payload(self):
         body = self.promotion_payload()
@@ -187,7 +336,7 @@ class AutomaticTests(TestCase):
         body["result"]["relations"][0]["relation"]["product"] = "서비스B"
         return body
 
-    def test_grouped_service_is_one_private_video_with_original_names_and_logo(self):
+    def test_grouped_service_is_one_public_video_with_original_names_and_logo(self):
         self.job.options["video_links_version"] = 2
         self.job.save()
         body = self.grouped_promotion_payload()
@@ -195,9 +344,9 @@ class AutomaticTests(TestCase):
         self.assertEqual(AutomaticBrand.objects.count(), 1)
         self.assertEqual(AutomaticEvidence.objects.count(), 1)
         self.assertEqual(AutomaticEvidence.objects.get().product, "서비스B")
-        self.assertFalse(AutomaticEvidence.objects.get().active)
+        self.assertTrue(AutomaticEvidence.objects.get().active)
         self.assertEqual(CompanyDirectoryLogo.objects.count(), 1)
-        self.assertEqual(CompanyDirectoryEntry.objects.get(name="법인A").status, "DRAFT")
+        self.assertEqual(CompanyDirectoryEntry.objects.get(name="법인A").status, "PUBLISHED")
 
     def test_forged_group_member_is_rejected_before_company_and_evidence_writes(self):
         self.job.options["video_links_version"] = 2

@@ -221,7 +221,7 @@ def relation_source(record, field):
 def relationship_attributes(kind):
     return {
         "PAID": {"relation": "ADVERTISEMENT", "compensation": "UNSPECIFIED"},
-        "AD_LINK": {"relation": "ADVERTISEMENT_REVIEW", "compensation": "UNSPECIFIED"},
+        "AD_LINK": {"relation": "ADVERTISEMENT", "compensation": "UNSPECIFIED"},
         "PRODUCT_GIFT": {"relation": "SUPPORT", "compensation": "PRODUCT"},
         "VENUE_GIFT": {"relation": "SUPPORT", "compensation": "SERVICE_OR_VENUE"},
         "SUPPORT": {"relation": "SUPPORT", "compensation": "UNSPECIFIED"},
