@@ -1,11 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { hostMatchesUrl } from "@/lib/surface-host";
 
 import { STAMP_COOKIE, STAMP_MAX_AGE, applyStampAction, isStampTarget } from "@/lib/stamp";
-import { SURFACE_URLS, surfaceForHost } from "@/lib/surface";
+import { SURFACE_URLS } from "@/lib/surface";
 
 /** 메인 전용 역할 스탬프. 쿠키를 갱신하고 콘솔로 복귀한다. */
 export async function GET(request: NextRequest) {
-  if (surfaceForHost(request.headers.get("host"), SURFACE_URLS) !== "main") {
+  if (!hostMatchesUrl(request.headers.get("host"), SURFACE_URLS.main)) {
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   }
   const params = request.nextUrl.searchParams;

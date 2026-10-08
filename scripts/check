@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""Offline checks in a disposable Compose project, with reusable tool images."""
+
+import argparse
+import hashlib
+import json
+import os
+import secrets
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from check_environment import check_environment
+
+ROOT = Path(__file__).resolve().parent.parent
+MODES = (
+    "full",
+    "fast",
+    "backend",
+    "backend-static",
+    "frontend",
+    "frontend-fast",
+    "automation",
+    "operations",
+)
+
+
+def main():
+    if os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1":
+        os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/test-lock.py"), "--", sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+    interrupted = None
+    def terminate(signum, _frame):
+        nonlocal interrupted
+        interrupted = signum
+        raise KeyboardInterrupt
+    previous_int = signal.getsignal(signal.SIGINT)
+    previous = signal.signal(signal.SIGTERM, terminate)
+    started = time.perf_counter()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=MODES)
+    parser.add_argument(
+        "labels", nargs="*", help="Django test labels (backend mode only)"
+    )
+    args = parser.parse_args()
+    if args.labels and args.mode != "backend":
+        parser.error("Test labels are supported only in backend mode")
+    try:
+        processes = int(os.environ.get("CHECK_TEST_PROCESSES", "1"))
+        if not 1 <= processes <= 8:
+            raise ValueError
+    except ValueError:
+        parser.error("CHECK_TEST_PROCESSES must be an integer from 1 to 8")
+
+    fingerprint = hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
+    prefix = f"porturun-check-{fingerprint}"
+    project = f"{prefix}-{secrets.token_hex(4)}"
+    cache = f"{prefix}-next-cache"
+    evidence = Path(tempfile.mkdtemp(prefix="porturun-check-", dir="/tmp"))
+    (evidence / "empty.env").touch(mode=0o600)
+    # just loads .env. Do not forward those credentials to an isolated check.
+    env = check_environment()
+    env.update(
+        CHECK_IMAGE_PREFIX=prefix,
+        CHECK_CACHE_VOLUME=cache,
+        PORTURUN_TIMING_FILE=str(evidence / "timings.jsonl"),
+    )
+    compose = [
+        "docker",
+        "compose",
+        "--env-file",
+        str(evidence / "empty.env"),
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "compose.check.yml",
+        "-p",
+        project,
+        "--profile",
+        "tools",
+    ]
+    print(f"Check metrics: {env['PORTURUN_TIMING_FILE']}", flush=True)
+
+    def run(label, command):
+        process = subprocess.Popen(
+            [sys.executable, str(ROOT / "scripts/time-step"), label, *command],
+            cwd=ROOT,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            code = process.wait()
+        except KeyboardInterrupt:
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            if process.poll() is None:
+                os.killpg(process.pid, interrupted or signal.SIGINT)
+            process.wait()
+            raise
+        if code:
+            raise subprocess.CalledProcessError(code, command)
+
+    def container(label, service, command):
+        run(label, [*compose, "run", "--rm", "--no-deps", "-T", service, *command])
+
+    def shell(label, service, commands):
+        container(label, service, ["sh", "-ec", "\n".join(commands)])
+
+    backend = args.mode in ("full", "fast", "backend", "backend-static")
+    frontend = args.mode in ("full", "fast", "frontend", "frontend-fast")
+    automation = args.mode in ("full", "automation")
+    operations = args.mode in ("full", "operations")
+    images = []
+    if backend or automation:
+        images.append("django-check")
+    if frontend:
+        images.append("next-check")
+    if operations:
+        images.append("operations-check")
+    result = 0
+    try:
+        if args.mode in ("full", "fast"):
+            run("docs.links", [sys.executable, "scripts/check-docs.py"])
+            run(
+                "policy.legal",
+                [sys.executable, "scripts/sync-legal-content", "--check"],
+            )
+            run("policy.ppl", [sys.executable, "scripts/sync-ppl-policy", "--check"])
+        run("compose.config", [*compose, "config", "--quiet"])
+        if frontend:
+            run(
+                "frontend.cache",
+                [
+                    "docker",
+                    "volume",
+                    "create",
+                    "--label",
+                    "io.porturun.kind=check-cache",
+                    cache,
+                ],
+            )
+        # advertiser-check uses exactly the same source and target as django-check.
+        run("images.build", [*compose, "build", *images])
+        if backend:
+            run(
+                "database.start",
+                [
+                    *compose,
+                    "up",
+                    "-d",
+                    "--wait",
+                    "--wait-timeout",
+                    "120",
+                    "postgres",
+                    "redis",
+                ],
+            )
+        if backend and args.mode != "backend":
+            shell(
+                "backend.static",
+                "django-check",
+                [
+                    "python manage.py check",
+                    "python manage.py makemigrations --check --dry-run",
+                    "ruff check .",
+                    "ruff format --check .",
+                ],
+            )
+        if args.mode in ("full", "backend"):
+            command = [
+                "python",
+                "manage.py",
+                "test",
+                "--noinput",
+                "--timing",
+                "--keepdb",
+                "--testrunner",
+                "config.test_runner.GroupedDiscoverRunner",
+            ]
+            if processes == 1:
+                container(
+                    "backend.test",
+                    "django-check",
+                    [*command, "--group", "all", "--parallel", "1", *args.labels],
+                )
+            else:
+                container(
+                    "backend.regular",
+                    "django-check",
+                    [
+                        *command,
+                        "--group",
+                        "regular",
+                        "--parallel",
+                        str(processes),
+                        *args.labels,
+                    ],
+                )
+                container(
+                    "backend.transaction",
+                    "django-check",
+                    [*command, "--group", "transaction", "--parallel", "1", *args.labels],
+                )
+        if frontend:
+            command = ["node", "scripts/check.mjs"]
+            if args.mode in ("full", "frontend"):
+                command.append("--build")
+            # Type generation and compilation can reuse results in the same container.
+            run(
+                "frontend.check",
+                [
+                    *compose,
+                    "run",
+                    "--rm",
+                    "--no-deps",
+                    "-T",
+                    "--volume",
+                    f"{evidence}:/metrics",
+                    "-e",
+                    "PORTURUN_TIMING_FILE=/metrics/timings.jsonl",
+                    "next-check",
+                    *command,
+                ],
+            )
+        if automation:
+            container(
+                "automation.test",
+                "advertiser-check",
+                [
+                    "python",
+                    "-m",
+                    "pytest",
+                    "automation/collector/tests",
+                    "-q",
+                    "-p",
+                    "no:cacheprovider",
+                ],
+            )
+        if operations:
+            run(
+                "operations.routing",
+                [sys.executable, "scripts/test-production-routing.py"],
+            )
+            run("checks.lock", [sys.executable, "scripts/test-test-lock.py"])
+            run("checks.contracts", [sys.executable, "scripts/test-check-tools.py"])
+            container("operations.test", "operations-check", [])
+    except subprocess.CalledProcessError as error:
+        result = error.returncode if error.returncode > 0 else 128 - error.returncode
+    except KeyboardInterrupt:
+        result = 128 + (interrupted or signal.SIGINT)
+    finally:
+        # Only the disposable project's DB/Redis volumes are removed; the external
+        # Next cache and tool images are retained across checks in this worktree.
+        try:
+            run(
+                "environment.cleanup",
+                [*compose, "down", "--volumes", "--remove-orphans"],
+            )
+        except (subprocess.CalledProcessError, KeyboardInterrupt):
+            print(f"Cleanup failed; project: {project}", file=sys.stderr)
+            if result == 0:
+                result = 1
+        print(f"Check metrics: {env['PORTURUN_TIMING_FILE']}", flush=True)
+        elapsed = round(time.perf_counter() - started, 3)
+        record = {"stage": f"check.{args.mode}", "seconds": elapsed, "exit": result}
+        try:
+            with Path(env["PORTURUN_TIMING_FILE"]).open("a") as output:
+                output.write(json.dumps(record) + "\n")
+        except OSError:
+            print("[timing] Could not write metrics file", file=sys.stderr)
+        print(f"[timing] check.{args.mode}: {elapsed:.3f}s (exit={result})", flush=True)
+    signal.signal(signal.SIGTERM, previous)
+    signal.signal(signal.SIGINT, previous_int)
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

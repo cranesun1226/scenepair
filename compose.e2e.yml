@@ -7,11 +7,11 @@ services:
       - "127.0.0.1:${QA_API_PORT:-18100}:8000"
     environment:
       PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
-      INFLUENCER_SITE_URL: http://localhost:${QA_CREATOR_PORT:-3310}
+      INFLUENCER_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
       ADVERTISER_SITE_URL: http://localhost:${QA_BUSINESS_PORT:-3320}
-      CSRF_TRUSTED_ORIGINS: http://localhost:${QA_CREATOR_PORT:-3310},http://localhost:${QA_BUSINESS_PORT:-3320}
+      CSRF_TRUSTED_ORIGINS: http://localhost:${QA_SITE_PORT:-3300},http://localhost:${QA_BUSINESS_PORT:-3320}
       SMS_ENABLED: "False"
-      UNIFIED_AUTH_ENABLED: "False"
+      UNIFIED_AUTH_ENABLED: ${QA_UNIFIED_AUTH:-False}
       SENS_ACCESS_KEY: ""
       SENS_SECRET_KEY: ""
       KAKAO_REST_API_KEY: ""
@@ -20,21 +20,26 @@ services:
       GOOGLE_CLIENT_ID: ""
       GOOGLE_CLIENT_SECRET: ""
       MATCHING_EMAIL_ENABLED: "False"
+      # 모든 브라우저 검사가 같은 QA 인플루언서로 역제안하므로 하루 상한을 늘린다.
+      MATCHING_MAX_PITCHES_PER_DAY: "1000"
       SLACK_NOTIFICATIONS_ENABLED: "False"
       SLACK_PROPOSAL_NOTIFICATIONS_ENABLED: "False"
       ADVERTISER_AUDIENCE_ENABLED: "True"
       SENTRY_DSN: ""
       POSTHOG_PROJECT_API_KEY: ""
   next:
+    volumes:
+      - e2e_build_cache:/app/.next/cache
     command: sh -c "CI=true pnpm install --frozen-lockfile && pnpm build && pnpm exec next start --hostname 0.0.0.0 --port 3000"
     healthcheck:
       start_period: 90s
     environment:
-      UNIFIED_AUTH_ENABLED: "False"
+      UNIFIED_AUTH_ENABLED: ${QA_UNIFIED_AUTH:-False}
       NEXT_PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
       PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
-      INFLUENCER_SITE_URL: http://localhost:${QA_CREATOR_PORT:-3310}
+      INFLUENCER_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
       ADVERTISER_SITE_URL: http://localhost:${QA_BUSINESS_PORT:-3320}
+      LEGACY_INFLUENCER_SITE_URL: http://localhost:${QA_CREATOR_PORT:-3310}
       SENTRY_DSN: ""
       NEXT_PUBLIC_SENTRY_DSN: ""
       NEXT_PUBLIC_POSTHOG_KEY: ""
@@ -43,3 +48,8 @@ services:
       - "127.0.0.1:${QA_SITE_PORT:-3300}:3000"
       - "127.0.0.1:${QA_CREATOR_PORT:-3310}:3100"
       - "127.0.0.1:${QA_BUSINESS_PORT:-3320}:3200"
+
+volumes:
+  e2e_build_cache:
+    external: true
+    name: ${E2E_BUILD_CACHE_VOLUME:?E2E_BUILD_CACHE_VOLUME is set by scripts/test-e2e}

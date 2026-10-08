@@ -6,7 +6,7 @@ RUN pnpm config set store-dir /pnpm/store
 COPY package.json pnpm-lock.yaml ./
 # pnpm 잠금 설치에서 보안 패치도 반드시 적용한다.
 COPY patches ./patches
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=porturun-pnpm-store,target=/pnpm/store,sharing=locked pnpm install --frozen-lockfile
 
 FROM deps AS development
 
@@ -23,7 +23,7 @@ ARG API_ORIGIN=http://django:8000
 ENV API_ORIGIN=$API_ORIGIN
 # 정적 프리렌더가 로컬 주소를 굽지 않도록 공개 진입점도 빌드 시점에 주입한다.
 ARG PUBLIC_SITE_URL=http://localhost:3000
-ARG INFLUENCER_SITE_URL=http://localhost:3100
+ARG INFLUENCER_SITE_URL=http://localhost:3000
 ARG ADVERTISER_SITE_URL=http://localhost:3200
 ENV PUBLIC_SITE_URL=$PUBLIC_SITE_URL INFLUENCER_SITE_URL=$INFLUENCER_SITE_URL ADVERTISER_SITE_URL=$ADVERTISER_SITE_URL
 ARG NEXT_PUBLIC_SENTRY_DSN=""
@@ -45,7 +45,8 @@ ENV NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN \
     SENTRY_ORG=$SENTRY_ORG \
     SENTRY_PROJECT=$SENTRY_PROJECT
 # 업로드 토큰은 빌드 명령에만 전달하고 이미지 환경·레이어 메타데이터에는 저장하지 않는다.
-RUN --mount=type=secret,id=sentry_auth_token \
+RUN --mount=type=cache,id=porturun-next-build,target=/app/.next/cache,sharing=locked \
+    --mount=type=secret,id=sentry_auth_token \
     if [ -s /run/secrets/sentry_auth_token ]; then \
       export SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token)"; \
     fi; \

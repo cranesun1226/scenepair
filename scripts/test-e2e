@@ -2,13 +2,25 @@
 # 브라우저 검사는 항상 독립 DB·Redis·캐시·포트에서 실행한다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Serialize suites across worktrees before building or reserving ports.
+if [[ "${PORTURUN_TEST_LOCK_HELD:-}" != 1 ]]; then
+    exec python3 scripts/test-lock.py -- bash "$0" "$@"
+fi
+if [[ "${PORTURUN_E2E_SANITIZED:-0}" != 1 ]]; then
+  exec python3 scripts/e2e-runner.py "$@"
+fi
 workspace=$(mktemp -d)
-export COMPOSE_PROJECT_NAME="porturun-e2e-$(date +%s)-$$"
-export QA_ACCOUNT_PASSWORD="$(openssl rand -hex 24)"
-export QA_ADMIN_TOTP_SECRET="$(openssl rand -hex 32)"
+export COMPOSE_PROJECT_NAME="${PORTURUN_E2E_PROJECT:-porturun-e2e-$(date +%s)-$$}"
+export QA_ACCOUNT_PASSWORD="${QA_ACCOUNT_PASSWORD:-$(openssl rand -hex 24)}"
+export QA_ADMIN_TOTP_SECRET="${QA_ADMIN_TOTP_SECRET:-$(openssl rand -hex 32)}"
 export QA_SITE_URL="http://localhost:${QA_SITE_PORT:-3300}"
-export QA_CREATOR_URL="http://localhost:${QA_CREATOR_PORT:-3310}"
+export QA_CREATOR_URL="$QA_SITE_URL"
+export QA_LEGACY_CREATOR_URL="http://localhost:${QA_CREATOR_PORT:-3310}"
 export QA_BUSINESS_URL="http://localhost:${QA_BUSINESS_PORT:-3320}"
+if [[ "${QA_UNIFIED_AUTH:-False}" = True ]]; then
+    export QA_HOME_AUTH_URL="$QA_SITE_URL"
+    export QA_ADVERTISER_HOME_AUTH_URL="$QA_BUSINESS_URL"
+fi
 export QA_DJANGO_URL="http://localhost:${QA_API_PORT:-18100}"
 # 외부 API·메일 자격 증명이 없는 빈 환경 파일을 사용한다.
 touch "$workspace/empty.env"
@@ -16,6 +28,10 @@ compose=(docker compose --env-file "$workspace/empty.env" -f docker-compose.yml 
 cleanup() {
   status=$?
   trap - EXIT INT TERM
+  if [[ "${PORTURUN_E2E_PREPARE_ONLY:-0}" = 1 && "$status" = 0 ]]; then
+    rm -rf "$workspace"
+    exit 0
+  fi
   "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$workspace"
   exit "$status"
@@ -23,7 +39,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-"${compose[@]}" up -d --build --wait --wait-timeout 240 postgres redis django next gateway
-"${compose[@]}" exec -T -e QA_ACCOUNT_PASSWORD -e QA_ADMIN_TOTP_SECRET django python manage.py seed_local_qa
+if [[ "${PORTURUN_E2E_READY:-0}" != 1 ]]; then
+  build_flag=--build
+  [[ "${PORTURUN_E2E_PREBUILT:-0}" != 1 ]] || build_flag=--no-build
+  scripts/time-step e2e.environment "${compose[@]}" up -d "$build_flag" --wait --wait-timeout 240 postgres redis django next gateway
+  scripts/time-step e2e.seed "${compose[@]}" exec -T -e QA_ACCOUNT_PASSWORD -e QA_ADMIN_TOTP_SECRET django python manage.py seed_local_qa
+fi
+[[ "${PORTURUN_E2E_PREPARE_ONLY:-0}" != 1 ]] || exit 0
 cd ptr_nextjs
-pnpm test:e2e "$@"
+pnpm test:e2e --output "$workspace/browser-results" "$@"

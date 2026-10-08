@@ -340,6 +340,15 @@ class AdvertiserTests(TestCase):
             self.creator.get("/api/matching/advertisers/?hide_contacted=1").json()["total"], 0
         )
 
+    def test_pitch_daily_limit_comes_from_settings(self):
+        with override_settings(MATCHING_MAX_PITCHES_PER_DAY=0):
+            blocked = self.pitch()
+        self.assertEqual(blocked.status_code, 400, blocked.content)
+        self.assertIn("오늘 역제안 가능한 횟수를 초과했습니다", blocked.json()["detail"])
+        self.assertEqual(MatchOffer.objects.count(), 0)
+        with override_settings(MATCHING_MAX_PITCHES_PER_DAY=1):
+            self.assertEqual(self.pitch().status_code, 201)
+
     def test_pitch_without_analytics_preserves_previously_shared_offer(self):
         _, business = self.member()
         profile = self.channel.collaboration

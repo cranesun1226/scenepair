@@ -3,6 +3,7 @@
 import uuid
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, DateField, Exists, F, OuterRef, Prefetch, Q, Value, When
@@ -19,7 +20,6 @@ from creators.views import body, require_verified_creator
 
 from .advertiser_services import approved_business, deliver_to_member, expire_pending
 from .api import surface_api
-from .constants import MAX_PITCHES_PER_DAY
 from .discovery import open_offer_q, parse_page
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffer, OperationLog
 from .services import channel_participating, log
@@ -391,7 +391,7 @@ def pitch_view(request, advertiser_id):
             action="인플루언서 역제안 접수",
             created_at__gt=timezone.now() - timedelta(days=1),
         ).count()
-        >= MAX_PITCHES_PER_DAY
+        >= settings.MATCHING_MAX_PITCHES_PER_DAY
     ):
         raise ValidationError("오늘 역제안 가능한 횟수를 초과했습니다.")
     fee, code, idea, schedule, fields = clean_application_pitch(data)

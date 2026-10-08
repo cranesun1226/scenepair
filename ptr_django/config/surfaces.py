@@ -19,3 +19,37 @@ def host_matches_surface(request_host, surface_url):
         request_name == surface_name
         or (request_name in LOOPBACK_HOSTS and surface_name in LOOPBACK_HOSTS)
     )
+
+
+def influencer_main_enabled():
+    """기존 세 진입점 설정도 rollback 동안 계속 지원한다."""
+    from django.conf import settings
+
+    return host_matches_surface(
+        urlsplit(settings.PUBLIC_SITE_URL).netloc, settings.INFLUENCER_SITE_URL
+    )
+
+
+def entry_role(request):
+    from django.conf import settings
+
+    if not influencer_main_enabled():
+        return None
+    if host_matches_surface(request.get_host(), settings.PUBLIC_SITE_URL):
+        return "creator"
+    if host_matches_surface(request.get_host(), settings.ADVERTISER_SITE_URL):
+        return "business"
+    return None
+
+
+def entry_cookie_prefix(request):
+    """같은 도메인의 인증 대기와 콘솔을 서로 다른 세션으로 유지한다."""
+    from django.conf import settings
+
+    if influencer_main_enabled():
+        role = entry_role(request)
+        if role and request.path.startswith("/api/entry/"):
+            return "porturun_business_entry" if role == "business" else "porturun_entry"
+    elif host_matches_surface(request.get_host(), settings.PUBLIC_SITE_URL):
+        return "porturun_entry"
+    return None

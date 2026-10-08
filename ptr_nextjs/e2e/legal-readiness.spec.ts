@@ -20,15 +20,13 @@ test("public merchant and legal documents agree across entry points and screen s
     `${siteUrl}/pricing`,
   ]) {
     await page.goto(url);
-    await expect(page.locator(".business-identity")).toContainText("622-33-01831");
-    await expect(page.getByRole("link", { name: "010-5375-3595", exact: true })).toHaveAttribute(
-      "href",
-      "tel:010-5375-3595",
-    );
+    // 하단(약관 링크·사업자 정보) 또는 가입 화면의 사업자 정보 어느 쪽이든 같은 공개 원본을 쓴다.
+    await expect(page.getByText(/사업자등록번호 622-33-01831/).first()).toBeVisible();
     await expect(
-      page
-        .locator(".business-identity-contact")
-        .getByRole("link", { name: "leehaksun@porturun.com", exact: true }),
+      page.getByRole("link", { name: "010-5375-3595", exact: true }).first(),
+    ).toHaveAttribute("href", "tel:010-5375-3595");
+    await expect(
+      page.getByRole("link", { name: "leehaksun@porturun.com", exact: true }).first(),
     ).toHaveAttribute("href", "mailto:leehaksun@porturun.com");
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     for (const width of [320, 390, 768, 1440]) {

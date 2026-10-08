@@ -1,6 +1,6 @@
 # Advertiser — 유튜브 협찬·PPL 광고주 조사
 
-이 문서는 조사·검수 담당자의 실행 절차다. 개발 경계와 실행 모드 선택은 [보조 도구 안내](../README.md), 서버 설치는 [운영 배포](../../../deploy/README.md#admin-광고주-발굴-수집기)를 따른다.
+이 문서는 조사·검수 담당자의 실행 절차다. 개발 경계와 실행 모드 선택은 [보조 도구 안내](../README.md), 서버 설치는 [서버 설치와 슬롯 전환](#서버-설치와-슬롯-전환)를 따른다.
 
 - 평소 운영: [Admin 발굴](#운영-admin에서-광고주-발굴)
 - 수동 조사·복구: [독립 조사와 검수](#독립-조사와-admin-검수)
@@ -28,6 +28,44 @@
 `NAVER_SEARCH_APPROVED=false`이면 네이버 검색을 실행하지 않는다. 유료 고지 기반 브랜드 추출에는 별도 목적 승인 설정을 사용하지 않는다. 공식 사이트 지정 보완 조사는 네이버 없이 가능하다.
 수집을 하지 않는 동안에도 worker가 시간마다 API 원문·만료 ZIP·전송 대기 자료를 정리한다.
 기존 CLI·ZIP 가져오기는 수동 복구용으로 유지한다.
+
+## 서버 설치와 슬롯 전환
+
+`ADVERTISER_RESEARCH_ENABLED=False` 상태로 확장 스키마·검수 화면·내부 API를 먼저 배포한다.
+`ADVERTISER_RESEARCH_TOKEN`에는 새 수집 전용 무작위 인증값(32자 이상)을 설정한다. DB·관리자 비밀번호를 재사용하지 않는다.
+수집 값(별도의 YouTube 수집 키, 네이버 검색 키, 기존 정책 승인 옵션)은 `production.env`의 광고주 발굴 수집기 항목에 저장한다.
+`compose.release.yml`은 이 값과 `ADVERTISER_RESEARCH_TOKEN`만 수집기 컨테이너에 전달하며 DB·관리자·결제 값은 넘기지 않는다.
+이전 `/etc/porturun/advertiser-collector.env`를 쓰던 서버는 배포 전에 값을 `production.env`로 옮기고(`RESEARCH_API_TOKEN` 제외),
+`ADVERTISER_COLLECTOR_ENV_FILE` 항목을 지운다. 이전 파일은 rollback 기간 동안 권한 600으로 보관한다. 토큰·API 키는 로그·Git·채팅에 출력하지 않는다.
+
+검수 기능은 기존 관리자 MFA·운영 관리자 그룹을 사용한다. 기능 비활성 상태에서도 기존 후보 검수는 가능하다.
+내부 API `/internal/advertiser-research/v1/`은 전용 토큰을 요구하고 모든 공개 Nginx 경로에서 404로 차단된다.
+수집기는 해당 릴리스의 Django 내부 주소만 사용하며 기계 토큰으로 확정·제외·기업 공개를 실행할 수 없다.
+
+격리 검사 후 병합된 main의 전체 SHA로 배포한다. 설정과 공식 API 승인 범위를 확인한 뒤 기능을 true로 설정하고 같은 배포 절차를 실행한다.
+배포 스크립트는 이전 수집기를 중지한 후 새 슬롯의 수집기 이미지와 내부 API 인증을 확인하고 시작한다.
+일반 rollback은 복귀 슬롯의 [현재 보호 기준](../../../deploy/compatibility.md#보호된-슬롯-기준)을 검사한다. 수집기의 enabled/PPL 버전 2만으로 목적별 관문을 보장하지 않는다. 관문 없는 구버전은 일반 rollback에서 거부하며 [명시적 제한 복구](../../../deploy/compatibility.md#제한-복구와-실패-대응)만 가능하다.
+공유 이름의 `${DEPLOY_PROJECT}-advertiser-research` 볼륨은 슬롯 교체·rollback 중 삭제하지 않는다.
+`ADVERTISER_RESEARCH_ENABLED=False`로 다시 배포하면 새 수집을 끄고 기존 후보·검수 결과는 보존한다.
+
+수집기는 내부 claim/heartbeat에 판정 버전과 기존 `YOUTUBE_EXTRACTION_APPROVED` 상태를 보고한다.
+최근 240초 내 준비 보고·판정 버전 2·승인 true가 모두 확인되어야 새 수집/이어하기가 가능하다.
+기존 정책 승인 설정을 임의 변경하지 않는다. 구버전 작업·배치는 차단하고 새 작업만 수동 시작한다.
+상세 조회 수와 고지를 통과한 PPL 영상 수, 검수 후보 수, 확정 기업 수를 따로 확인한다.
+
+기존 자동 수집의 미검수 후보는 백업 후 아래 명령으로 먼저 사전 점검한다. 구버전의 `--legacy-job`은 자동 배치 수신 기록,
+요청자·생성 기간·수집 경로와 수동 가져오기 부재로 출처를 확인한다. 사람이 검수/수정했거나 기업·광고 근거에 연결된 자료와
+출처 불명 자료는 보호한다. 동일 점검 지문으로만 적용하며 후보·제안 잠금 후 상태를 다시 확인한다.
+
+```bash
+python manage.py clean_unreviewed_ppl --actor <운영자명> --legacy-job <기존-작업-UUID>
+python manage.py clean_unreviewed_ppl --actor <운영자명> --legacy-job <기존-작업-UUID> --apply --expected-digest <사전점검-digest>
+```
+
+삭제는 부적합 미검수 후보와 연결 원문·제안에 한정한다. 기업·사람의 기록·작업 체크포인트는 삭제하지 않는다.
+구버전 수집기 임시 자료는 기존 30일 만료를 유지하며 해당 작업을 재개하거나 배치를 재전송하지 않는다.
+
+운영에서는 새 수집·부분 완료·중단·수동 이어하기를 확인한다. 실제 품질 검수 기준은 아래 만료 정리와 품질 확인을 따른다. matching-worker는 시간 단위로 Django API 사본을 정리하고 수집기는 로컬 원문·ZIP·전송 대기 자료를 정리한다. 외부로 복사한 자료도 같은 기한에 정리한다.
 
 ## 독립 조사와 Admin 검수
 
@@ -57,7 +95,7 @@ API HUB는 `https://naverapihub.apigw.ntruss.com/search/v1/webkr`와 `X-NCP-APIG
 신·구 키는 서로 호환되지 않는다. [공식 이관 가이드](https://guide.ncloud-docs.com/docs/apihub-migration)
 
 **검색 데이터의 기업 조사 목적 이용 범위를 확인하기 전에는 `NAVER_SEARCH_APPROVED=false`를 유지한다.**
-인증값을 저장해도 자동 검색은 실행하지 않고 `naver_policy_review_required`를 보고한다.
+검색 목적 승인이 없으면 자동 검색을 실행하지 않고 `naver_policy_review_required`를 보고한다.
 개발자센터의 [2026-09-07 검색 API 약관 개정](https://developers.naver.com/notice/article/33400)은 검색결과 제공 목적,
 가공·저장·AI 입력·수익 활용을 제한한다. API HUB에 적용되는 조건과 우리 조사 방식의 허용 여부를 별도로 확인한 뒤에만 true로 설정한다.
 검색 결과 원문은 기업 근거로 저장하지 않으며 실제 공식 페이지에서 확인한 값과 출처를 사용한다.
@@ -124,12 +162,12 @@ Django Admin의 **브랜드 조사 후보 → 조사 ZIP 가져오기**에서 �
 API 원문은 마지막 조회 후 30일 내 갱신·삭제해야 한다. 수집기 실행 시작과 `--mode purge`가 SQLite 원문·제안·만료 ZIP을
 정리한다. 수집을 쉬는 동안에도 최소 일 단위로 purge와 Django 만료 명령을 수행한다. 수집 예약은 만들지 않는다.
 관리 폴더 밖으로 내려받거나 복사한 ZIP·보완 JSON·백업 사본도 운영자가 같은 기한에 삭제한다.
-Admin에서 가져온 원문은 `python manage.py expire_advertiser_research`로 외부 요청 없이 삭제한다.
+Admin에서 가져온 원문은 운영의 `scripts/production manage expire_advertiser_research`로 외부 요청 없이 삭제한다.
 공개 응답에서도 만료된 API 제목·채널명·게시일을 숨긴다. 운영자가 직접 확인한 근거와 독립 기업 공식 자료는 보존한다.
 이미 확정한 영상의 삭제·비공개를 확인하려면 `research` 갱신 ZIP을 다시 가져온다.
 
 실제 운영 시작 전에는 14개 업종에 걸친 영상 100건을 사람이 정상 재생으로 확인하고, 검색·채널 발견 경로별 누락,
-브랜드 제안 오판, 공식 사이트·법인·업무 문의·로고 확보율, 미확인 건수와 검수 소요 시간을 각각 기록한다.
+브랜드 제안 오판, 공식 사이트·법인·업무 문의·로고 확보율, 미확인 건수와 영상별 실제 검수 시간을 각각 기록한다. 영상은 중복 집계하지 않고 확정 기업 UUID의 고유 개수는 별도로 보고한다.
 검색 기간·작업 완료 여부·부분 수집 범위를 함께 보고하고 전수 수집으로 표현하지 않는다.
 자동 테스트의 합성 표본은 이 실제 검증을 대신하지 않는다.
 

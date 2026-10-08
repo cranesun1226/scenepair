@@ -20,7 +20,7 @@ test("첫 협업 조건 저장 후에는 작성 보호창 없이 광고주 탐�
   await page.setViewportSize(phones[0]);
   await creatorLogin(page, `qa-local-creator-onboarding-${browser}`);
   await expect(
-    page.getByRole("heading", { name: "협업 조건을 등록해 주세요", exact: true }),
+    page.getByRole("heading", { name: "PPL 형식별 단가를 정해 주세요", exact: true }),
   ).toBeVisible();
   let sessionReads = 0,
     channelReads = 0;
@@ -30,7 +30,7 @@ test("첫 협업 조건 저장 후에는 작성 보호창 없이 광고주 탐�
     if (path === "/api/auth/me/") sessionReads++;
     if (path === "/api/channels/") channelReads++;
   });
-  const save = page.getByRole("button", { name: "조건 저장하고 광고주 둘러보기", exact: true });
+  const save = page.getByRole("button", { name: "저장하고 광고주 둘러보기", exact: true });
   await save.tap();
   await expect(page.locator(".enrollment [role=alert]")).toContainText("1개 이상");
   await page.getByRole("checkbox", { name: "기획 PPL", exact: true }).check();
@@ -385,12 +385,31 @@ for (const role of ["business", "creator"] as const) {
     await expect(retry).toHaveCount(0);
     await expect(page.locator(".discovery .empty-state")).toBeVisible();
     if (role === "creator") return;
-    await page.getByRole("button", { name: /^필터/ }).tap();
+    // Touching retry may scroll it into view. The sheet must preserve that position.
+    const filter = page.getByRole("button", { name: /^필터/ });
+    await filter.scrollIntoViewIfNeeded();
+    await settleLayout(page);
+    // WebKit may finish scrolling the touch target immediately before pointerdown.
+    // Capture the user's actual tap position before the handler opens the modal.
+    await filter.evaluate((button) => {
+      button.addEventListener(
+        "pointerdown",
+        () => button.setAttribute("data-qa-tap-scroll", String(scrollY)),
+        { once: true },
+      );
+    });
+    await filter.tap();
+    const tapScroll = await filter.getAttribute("data-qa-tap-scroll");
+    expect(tapScroll).not.toBeNull();
+    const top = Number(tapScroll);
     await expect(page.locator(".fee-range input").first()).toBeInViewport();
-    await expectPosition(page, 0);
+    await expectPosition(page, top);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThanOrEqual(1);
+    await page.getByRole("button", { name: "탐색 조건 닫기", exact: true }).tap();
+    await expect(filter).toBeFocused();
+    await expectPosition(page, top);
   });
 
   test(`${role} 대화 입력은 화면이 짧아지거나 회전해도 전송 버튼과 함께 보인다`, async ({

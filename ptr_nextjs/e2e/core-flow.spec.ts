@@ -142,7 +142,9 @@ test("advertiser website changes wait for review before the directory link chang
 test("pending advertiser and empty creator see their gates", async ({ browser }) => {
   const business = await browser.newPage();
   await businessLogin(business, "qa-local-business-pending");
-  await expect(business.getByRole("heading", { name: "신청이 잘 접수됐어요" })).toBeVisible();
+  await expect(
+    business.getByRole("heading", { name: "운영진 연락을 기다려 주세요" }),
+  ).toBeVisible();
   await expect(business.getByRole("navigation", { name: "광고주 메뉴" })).toHaveCount(0);
   await business.close();
 

@@ -5,9 +5,12 @@ const home = process.env.QA_HOME_AUTH_URL;
 test.skip(!home, "QA_HOME_AUTH_URL requires a runtime with UNIFIED_AUTH_ENABLED=true");
 for (const provider of ["email", "kakao"] as const) {
   for (const role of ["creator", "business"] as const) {
+    if ((role === "creator") !== (provider === "kakao")) continue;
     for (const width of [390, 1440]) {
       test(`${provider} ${role} signup completes without SMS at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 1000 });
+        const target = role === "business" ? process.env.QA_ADVERTISER_HOME_AUTH_URL : home;
+        test.skip(!target, "역할별 통합 인증 런타임이 필요합니다.");
         let completions = 0;
         let phoneRequests = 0;
         await page.route("**/api/entry/**", async (route) => {
@@ -19,14 +22,14 @@ for (const provider of ["email", "kakao"] as const) {
               csrf_token: "synthetic-csrf",
               sms_configured: false,
               kakao_configured: true,
-              pending: provider === "kakao" ? { step: "role" } : null,
+              pending: provider === "kakao" ? { step: "signup", role } : null,
             };
           } else if (path.endsWith("/email/start/")) {
             response = { step: "email_code", email: "member@example.com", email_expires_in: 300 };
           } else if (path.endsWith("/email/verify/")) {
             response = { step: "create_password" };
           } else if (path.endsWith("/email/password/")) {
-            response = { step: "role" };
+            response = { step: "signup", role };
           } else if (path.endsWith("/role/")) {
             response = { step: "signup", role };
           } else if (path.endsWith("/complete/")) {
@@ -38,7 +41,7 @@ for (const provider of ["email", "kakao"] as const) {
           }
           await route.fulfill({ json: response });
         });
-        await page.goto(home!);
+        await page.goto(target!);
         if (provider === "email") {
           await page.getByLabel("이메일 주소", { exact: true }).fill("member@example.com");
           await page.getByRole("button", { name: "이메일로 계속하기", exact: true }).click();
@@ -47,10 +50,17 @@ for (const provider of ["email", "kakao"] as const) {
           await page.getByLabel("새 비밀번호", { exact: true }).fill("Synthetic!Password123");
           await page.getByRole("button", { name: "계속하기", exact: true }).click();
         }
-        await page
-          .getByRole("radio", { name: role === "creator" ? /^인플루언서/ : /^광고주/ })
-          .check();
-        await page.getByRole("button", { name: "계속하기", exact: true }).click();
+        // 역할은 도메인으로 고정된다. 홈 단가 데모의 형식 선택은 가입 패널 밖에 있다.
+        await expect(page.locator(".home-auth").getByRole("radio")).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "역할 변경" })).toHaveCount(0);
+        await expect(
+          page.getByRole("link", {
+            name: role === "creator" ? /광고주 서비스를/ : /인플루언서 서비스로/,
+          }),
+        ).toHaveAttribute(
+          "href",
+          role === "creator" ? process.env.QA_ADVERTISER_HOME_AUTH_URL! : home!,
+        );
         await expect(page.getByRole("heading", { name: "가입을 마무리해 주세요" })).toBeVisible();
         await expect(page.getByRole("textbox", { name: "휴대폰 번호" })).toHaveCount(0);
         await expect(page.getByText("휴대폰 인증을 준비 중입니다.", { exact: false })).toHaveCount(
@@ -66,7 +76,29 @@ for (const provider of ["email", "kakao"] as const) {
         await expect(page.getByRole("heading", { name: "콘솔로 이동합니다" })).toBeVisible();
         expect(completions).toBe(1);
         expect(phoneRequests).toBe(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
       });
     }
   }
+}
+
+for (const role of ["creator", "business"] as const) {
+  test(`${role} exposes only its login method`, async ({ page }) => {
+    const target = role === "business" ? process.env.QA_ADVERTISER_HOME_AUTH_URL : home;
+    test.skip(!target, "역할별 통합 인증 런타임이 필요합니다.");
+    await page.goto(target!);
+    await expect(
+      page.getByRole("heading", {
+        name: role === "creator" ? "인플루언서로 시작하기" : "광고주로 시작하기",
+      }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "카카오 로그인", exact: true })).toHaveCount(
+      role === "creator" ? 1 : 0,
+    );
+    await expect(page.getByLabel("이메일 주소", { exact: true })).toHaveCount(
+      role === "business" ? 1 : 0,
+    );
+  });
 }

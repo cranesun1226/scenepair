@@ -9,9 +9,8 @@ import {
   signupReturnTarget,
 } from "@/lib/signup-routing";
 import { clearApiReads } from "@/lib/api-read";
-import { Brand } from "./brand";
 import { SessionLoading } from "./app-shell";
-import { BusinessIdentity } from "./business-identity";
+import { EnrollmentLayout } from "./enrollment-layout";
 import { RequiredLegalForm } from "./legal-required";
 import { LoadingBlock } from "./ui";
 
@@ -82,57 +81,60 @@ export function SignupCompletion({
     }
   }
   return (
-    <main id="main" className="entry-page">
-      <section
-        className="enrollment-panel signup-completion-panel"
-        aria-labelledby="signup-completion-title"
-      >
-        <Brand variant="combined" className="entry-logo" priority />
-        <h1 id="signup-completion-title">가입 확인 마무리</h1>
-        <p>
-          필수 가입 확인을 마치면 {role === "business" ? "광고주" : "인플루언서"} 서비스를 이용할 수
-          있습니다.
-        </p>
-        {error ? (
-          <p role="alert" className="notice">
-            {error}
-            <button
-              type="button"
-              className="inline-action"
-              onClick={() => setRetry((value) => value + 1)}
-            >
-              다시 확인하기
-            </button>
+    <main id="main" className="console-entry">
+      <div className="console-entry-body">
+        <EnrollmentLayout
+          role={role}
+          step={0}
+          accountCreated={role === "business"}
+          headline={["거의 다 왔어요,", "약관만 확인해 주세요"]}
+          lead="확인을 마치면 바로 이어서 시작해요."
+        >
+          <h1 id="signup-completion-title">가입 확인 마무리</h1>
+          <p className="enrollment-description">
+            필수 가입 확인을 마치면 {role === "business" ? "광고주" : "인플루언서"} 서비스를 이용할
+            수 있어요.
           </p>
-        ) : null}
-        {session?.user && session.legal_state?.required.length ? (
-          <RequiredLegalForm
-            csrf={session.csrf_token}
-            state={session.legal_state}
-            onChanged={(state) => {
-              clearApiReads();
-              setSession({ ...session, legal_state: state });
-              if (!state.required.length) window.location.replace(target);
-            }}
-          />
-        ) : error ? null : (
-          <LoadingBlock label="가입 정보를 확인하고 있습니다…" />
-        )}
-        {session?.user ? (
-          <button
-            className="enrollment-link"
-            type="button"
-            disabled={leaving}
-            onClick={() => void logout()}
-          >
-            로그아웃
-          </button>
-        ) : null}
-        <p className="enrollment-legal">
-          <a href="/terms">이용약관</a> · <a href="/privacy">개인정보처리방침·계정 문의</a>
-        </p>
-        <BusinessIdentity />
-      </section>
+          {error ? (
+            <p role="alert" className="notice">
+              {error}
+              <button
+                type="button"
+                className="inline-action"
+                onClick={() => setRetry((value) => value + 1)}
+              >
+                다시 확인하기
+              </button>
+            </p>
+          ) : null}
+          {session?.user && session.legal_state?.required.length ? (
+            <RequiredLegalForm
+              csrf={session.csrf_token}
+              state={session.legal_state}
+              onChanged={(state) => {
+                clearApiReads();
+                setSession({ ...session, legal_state: state });
+                if (!state.required.length) window.location.replace(target);
+              }}
+            />
+          ) : error ? null : (
+            <LoadingBlock label="가입 정보를 확인하고 있습니다…" />
+          )}
+          {session?.user ? (
+            <button
+              className="enrollment-link"
+              type="button"
+              disabled={leaving}
+              onClick={() => void logout()}
+            >
+              로그아웃
+            </button>
+          ) : null}
+          <p className="enrollment-legal">
+            <a href="/terms">이용약관</a> · <a href="/privacy">개인정보처리방침·계정 문의</a>
+          </p>
+        </EnrollmentLayout>
+      </div>
     </main>
   );
 }

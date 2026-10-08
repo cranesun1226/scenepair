@@ -70,10 +70,10 @@ if ADVERTISER_RESEARCH_ENABLED and len(ADVERTISER_RESEARCH_TOKEN) < 32:
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list(
     "CSRF_TRUSTED_ORIGINS",
-    default=["http://localhost:3100"],
+    default=["http://localhost:3000", "http://localhost:3200"],
 )
 PUBLIC_SITE_URL = env("PUBLIC_SITE_URL", default="http://localhost:3000").rstrip("/")
-INFLUENCER_SITE_URL = env("INFLUENCER_SITE_URL", default="http://localhost:3100").rstrip("/")
+INFLUENCER_SITE_URL = env("INFLUENCER_SITE_URL", default=PUBLIC_SITE_URL).rstrip("/")
 ADVERTISER_SITE_URL = env("ADVERTISER_SITE_URL", default="http://localhost:3200").rstrip("/")
 KAKAO_APP_ID = env("KAKAO_APP_ID", default="")
 KAKAO_REST_API_KEY = env("KAKAO_REST_API_KEY", default="")
@@ -95,6 +95,8 @@ PAYMENT_TOKEN_ENCRYPTION_KEY = env("PAYMENT_TOKEN_ENCRYPTION_KEY", default="")
 TOSS_CONTRACT_APPROVED = env.bool("TOSS_CONTRACT_APPROVED", default=False)
 YOUTUBE_DERIVED_TERMS_ACCEPTED = env.bool("YOUTUBE_DERIVED_TERMS_ACCEPTED", default=False)
 YOUTUBE_PAID_SHARING_APPROVED = env.bool("YOUTUBE_PAID_SHARING_APPROVED", default=False)
+# 인플루언서 한 명의 24시간 역제안 상한. 격리 E2E처럼 같은 계정을 반복 사용하는 검사만 늘린다.
+MATCHING_MAX_PITCHES_PER_DAY = env.int("MATCHING_MAX_PITCHES_PER_DAY", default=10)
 DISCOVERY_ACCOUNT_RATE = env.int("DISCOVERY_ACCOUNT_RATE", default=60)
 DISCOVERY_IP_RATE = env.int("DISCOVERY_IP_RATE", default=240)
 DISCOVERY_REPEAT_RATE = env.int("DISCOVERY_REPEAT_RATE", default=20)
@@ -144,16 +146,11 @@ if not DEBUG:
         if not role_url.startswith("https://"):
             raise ImproperlyConfigured("운영 역할별 진입점에는 HTTPS가 필요합니다.")
 
-if (
-    len(
-        {
-            urlsplit(url).netloc
-            for url in [PUBLIC_SITE_URL, INFLUENCER_SITE_URL, ADVERTISER_SITE_URL]
-        }
-    )
-    != 3
-):
-    raise ImproperlyConfigured("메인·인플루언서·광고주 진입점을 서로 다르게 설정하세요.")
+if urlsplit(ADVERTISER_SITE_URL).netloc in {
+    urlsplit(PUBLIC_SITE_URL).netloc,
+    urlsplit(INFLUENCER_SITE_URL).netloc,
+}:
+    raise ImproperlyConfigured("광고주 진입점은 메인·인플루언서와 다르게 설정하세요.")
 
 INSTALLED_APPS = [
     "config.apps.OperationsAdminConfig",
@@ -340,6 +337,7 @@ LOGGING = {
     "filters": {"remove_query": {"()": "creators.logging.RemoveQueryString"}},
     "handlers": {"safe_console": {"class": "logging.StreamHandler", "filters": ["remove_query"]}},
     "loggers": {
+        "uvicorn.access": {"handlers": ["safe_console"], "level": "INFO", "propagate": False},
         "django.server": {"handlers": ["safe_console"], "level": "INFO", "propagate": False},
         "django.request": {"handlers": ["safe_console"], "level": "WARNING", "propagate": False},
         "django.security": {"handlers": ["safe_console"], "level": "WARNING", "propagate": False},

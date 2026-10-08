@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { entryNotice } from "@/lib/entry-notice";
 import { signupAcceptances } from "@/lib/legal";
+import { KakaoSymbol } from "./kakao-symbol";
 import { LegalSignup } from "./legal-signup";
 import { enrollmentValidation } from "@/lib/enrollment-validation";
 
@@ -44,7 +46,18 @@ const secondsLeft = (deadline: number, now: number) =>
 const codeTime = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-export function HomeAuth({ notice }: { notice?: string }) {
+export function HomeAuth({
+  notice,
+  fixedRole,
+  alternateServiceUrl,
+  variant,
+}: {
+  notice?: string;
+  fixedRole?: "creator" | "business";
+  alternateServiceUrl?: string;
+  /** 홈 소개 화면은 첫 단계의 제목·설명을 화면 문구로 대신하고 시작 버튼만 보인다. */
+  variant?: "landing";
+}) {
   const [step, setStep] = useState<Stage>("entry");
   const [csrf, setCsrf] = useState("");
   const [kakao, setKakao] = useState(false);
@@ -52,18 +65,17 @@ export function HomeAuth({ notice }: { notice?: string }) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState("");
-  const [role, setRole] = useState("");
+  const [role, setRole] = useState(fixedRole || "");
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
-  const [error, setError] = useState(
-    notice ? "로그인을 완료하지 못했습니다. 다시 시도해 주세요." : "",
-  );
+  const [error, setError] = useState(entryNotice(notice, fixedRole));
   const [info, setInfo] = useState("");
   const [timers, setTimers] = useState(EMPTY_TIMERS);
   const [now, setNow] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef<Stage>("entry");
   const running = useRef(false);
 
   function apply(state: AuthState) {
@@ -147,6 +159,22 @@ export function HomeAuth({ notice }: { notice?: string }) {
     };
   }, [retry]);
   useEffect(() => {
+    // 카카오 등 외부로 이동했다가 뒤로 가기로 돌아오면 브라우저가 이동 직전의 처리 중 상태를
+    // 그대로 복원한다(bfcache). 버튼을 다시 쓸 수 있게 풀고 로그인 상태를 새로 확인한다.
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      running.current = false;
+      setBusy(false);
+      setError("");
+      setLoading(true);
+      setRetry((value) => value + 1);
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
+  useEffect(() => {
+    if (previousStep.current === step) return;
+    previousStep.current = step;
     heading.current?.focus();
   }, [step]);
   useEffect(() => {
@@ -176,7 +204,7 @@ export function HomeAuth({ notice }: { notice?: string }) {
       setStep("entry");
       setPassword("");
       setCode("");
-      setRole("");
+      setRole(fixedRole || "");
       setTimers(EMPTY_TIMERS);
     });
   }
@@ -202,12 +230,17 @@ export function HomeAuth({ notice }: { notice?: string }) {
     });
   }
   const disabled = busy || loading || !csrf;
+  const landingEntry = variant === "landing" && step === "entry";
   const passwordStep = ["password", "create_password", "new_password"].includes(step);
   const emailRetry = secondsLeft(timers.emailRetry, now);
   const emailExpiry = secondsLeft(timers.emailExpiry, now);
   const description =
     step === "entry"
-      ? "로그인과 회원가입을 한 번에"
+      ? fixedRole === "creator"
+        ? "카카오 계정으로 가입과 로그인을 함께 해요."
+        : fixedRole === "business"
+          ? "이메일 주소로 가입하거나 로그인해요."
+          : "가입한 방식으로 로그인하거나 새 계정을 만들어요."
       : step === "password"
         ? "가입한 계정의 비밀번호를 입력해 주세요."
         : step === "create_password" || step === "new_password"
@@ -226,16 +259,28 @@ export function HomeAuth({ notice }: { notice?: string }) {
       className="home-auth enrollment-panel ph-no-capture"
       aria-labelledby="home-auth-title"
       aria-busy={busy || loading}
+      data-step={step}
     >
-      {step === "role" || step === "signup" ? (
+      {!fixedRole && (step === "role" || step === "signup") ? (
         <p className="enrollment-eyebrow">
           {step === "role" ? "1 / 2 · 역할 선택" : "2 / 2 · 가입 확인"}
         </p>
       ) : null}
-      <h2 id="home-auth-title" ref={heading} tabIndex={-1}>
-        {TITLES[step]}
+      <h2
+        id="home-auth-title"
+        ref={heading}
+        tabIndex={-1}
+        className={landingEntry ? "visually-hidden" : undefined}
+      >
+        {step === "entry" && fixedRole
+          ? `${fixedRole === "creator" ? "인플루언서" : "광고주"}로 시작하기`
+          : step === "role" && fixedRole
+            ? "가입할 서비스를 확인해 주세요"
+            : TITLES[step]}
       </h2>
-      <p className="enrollment-description">{description}</p>
+      <p className={`enrollment-description${landingEntry ? " visually-hidden" : ""}`}>
+        {description}
+      </p>
       {passwordStep || step === "email_code" ? (
         <p className="home-auth-identity">
           <span>{email}</span>
@@ -253,6 +298,11 @@ export function HomeAuth({ notice }: { notice?: string }) {
         <p className="notice" role="alert">
           {error}
         </p>
+      ) : null}
+      {error && notice === "ENTRY_ROLE_MISMATCH" && alternateServiceUrl ? (
+        <a className="enrollment-link" href={alternateServiceUrl}>
+          {fixedRole === "business" ? "인플루언서 서비스로 이동" : "광고주 서비스로 이동"}
+        </a>
       ) : null}
       {info ? (
         <p className="success-notice" role="status">
@@ -274,7 +324,7 @@ export function HomeAuth({ notice }: { notice?: string }) {
           다시 불러오기
         </button>
       ) : null}
-      {step === "entry" ? (
+      {step === "entry" && fixedRole !== "business" ? (
         <>
           <form
             method="post"
@@ -290,16 +340,17 @@ export function HomeAuth({ notice }: { notice?: string }) {
           >
             <input type="hidden" name="csrfmiddlewaretoken" value={csrf} />
             <button className="button kakao-button" type="submit" disabled={disabled || !kakao}>
-              카카오로 계속하기
+              <KakaoSymbol />
+              카카오 로그인
             </button>
             {!loading && !kakao ? (
               <p className="field-hint">카카오 로그인을 준비 중입니다.</p>
             ) : null}
           </form>
-          <p className="home-auth-divider">또는</p>
+          {!fixedRole ? <p className="home-auth-divider">또는</p> : null}
         </>
       ) : null}
-      {step !== "authenticated" ? (
+      {step !== "authenticated" && !(step === "entry" && fixedRole === "creator") ? (
         <form
           className="matching-form enrollment-form"
           onSubmit={(event) => void submit(event)}
@@ -391,7 +442,9 @@ export function HomeAuth({ notice }: { notice?: string }) {
               </p>
             </>
           ) : null}
-          {step === "role" ? (
+          {step === "role" && fixedRole ? (
+            <p>{fixedRole === "creator" ? "인플루언서" : "광고주"}로 가입합니다.</p>
+          ) : step === "role" ? (
             <fieldset className="enrollment-fieldset">
               <legend className="visually-hidden">이용할 역할</legend>
               <div className="home-auth-roles">
@@ -424,18 +477,20 @@ export function HomeAuth({ notice }: { notice?: string }) {
             <>
               <p className="home-auth-identity">
                 <span>{role === "creator" ? "인플루언서" : "광고주"}로 가입</span>
-                <button
-                  className="enrollment-link"
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => {
-                    setStep("role");
-                    setError("");
-                    setInfo("");
-                  }}
-                >
-                  역할 변경
-                </button>
+                {!fixedRole ? (
+                  <button
+                    className="enrollment-link"
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      setStep("role");
+                      setError("");
+                      setInfo("");
+                    }}
+                  >
+                    역할 변경
+                  </button>
+                ) : null}
               </p>
               <LegalSignup />
               <p className="field-hint">
@@ -515,9 +570,13 @@ export function HomeAuth({ notice }: { notice?: string }) {
           처음으로 돌아가기
         </button>
       ) : null}
-      <p className="enrollment-legal">
-        <a href="/terms">이용약관</a> · <a href="/privacy">개인정보처리방침</a>
-      </p>
+      {landingEntry ? null : step === "entry" && fixedRole ? (
+        <p className="enrollment-legal">새 계정은 가입 단계에서 필수 약관을 확인하고 동의해요.</p>
+      ) : (
+        <p className="enrollment-legal">
+          <a href="/terms">이용약관</a> · <a href="/privacy">개인정보처리방침</a>
+        </p>
+      )}
     </section>
   );
 }

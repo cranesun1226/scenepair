@@ -22,13 +22,13 @@
 | 수동 조사·보완·복구 | CLI `research`·`enrich` | 외부 조회 후 독립 SQLite와 검수 ZIP 생성 |
 | 개발 검증 | `--help`·`just check-automation` | 외부 조회·후보 등록 없이 확인 |
 
-기본 `just up`에는 수집기가 포함되지 않는다. 수동 CLI는 요청 시 실행·종료하고, 서버 수집기는 운영 기능이 활성화된 경우 대기하며 Admin 요청과 만료 정리를 처리한다. 새 수집을 자동 예약하지 않는다. 서버 설치·중지·슬롯 전환은 [배포 안내](../../deploy/README.md#admin-광고주-발굴-수집기), 인증·검수·보관은 [수집기 안내](collector/README.md)를 따른다.
+기본 `just up`에는 수집기가 포함되지 않는다. 수동 CLI는 요청 시 실행·종료하고, 서버 수집기는 운영 기능이 활성화된 경우 대기하며 Admin 요청과 만료 정리를 처리한다. 새 수집을 자동 예약하지 않는다. 서버 설치·중지·슬롯 전환은 [수집기 운영](collector/README.md#서버-설치와-슬롯-전환), 인증·검수·보관은 [수집기 안내](collector/README.md)를 따른다.
 
 기존 `just setup-manage`·`just check-manage`도 새 명령의 호환 별칭으로 유지한다.
 
 ## 로컬 준비
 
-저장소 루트에서 실행한다. 도구별 Python 의존성과 `uv.lock`을 관리하고 `--frozen`으로 실행·검증한다. 기존 `.env`는 덮어쓰지 않는다.
+저장소 루트에서 실행한다. `ptr_django`의 공통 Python 의존성과 `uv.lock`을 사용하고 `--frozen`으로 실행·검증한다. 기존 `.env`는 덮어쓰지 않는다.
 
 ```bash
 just setup-automation
@@ -53,10 +53,7 @@ Django 개발 이미지에서 모의 외부 API·합성 토큰으로 검사한�
 PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m pytest ptr_django/automation/collector/tests -q
 ```
 
-
-
 수집값은 검수 후보이며 사람이 확인한 값을 재실행으로 덮어쓰지 않는다. 도구가 Django 모듈을 가져와 서비스 DB를 직접 수정하거나 후보를 자동 공개하지 않는다. 공개·권한·검수의 의미는 [서비스 판단 기준](../../docs/product.md)을 따른다.
-
 
 ### 수집기 실행 경계
 
