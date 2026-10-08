@@ -209,22 +209,6 @@ class CompanyDirectoryEntry(models.Model):
     def save(self, *args, **kwargs):
         from .directory_validation import company_dedup_key
 
-        if self.status == self.Status.PUBLISHED and not self._state.adding:
-            previous_status = (
-                type(self)
-                .objects.select_for_update()
-                .filter(pk=self.pk)
-                .values_list("status", flat=True)
-                .first()
-            )
-            if previous_status != self.Status.PUBLISHED:
-                from compliance.advertiser_policy import (
-                    api_derived_entry,
-                    require_advertiser_derivation,
-                )
-
-                if api_derived_entry(self):
-                    require_advertiser_derivation()
         self.name = self.name.strip()
         self.dedup_key = company_dedup_key(self.name, self.website)
         if self.status == self.Status.PUBLISHED and (
@@ -249,9 +233,6 @@ class CompanyDirectoryEntry(models.Model):
 class CompanyAdvertisingEvidence(models.Model):
     @advertiser_write()
     def save(self, *args, **kwargs):
-        from compliance.advertiser_policy import require_evidence_write
-
-        require_evidence_write(self)
         from compliance.advertiser_policy import remember_youtube_origin, youtube_evidence
 
         previous = type(self).objects.filter(pk=self.pk).first() if self.pk else None

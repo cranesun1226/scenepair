@@ -273,12 +273,11 @@ class CollectionTests(TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json(), {"error": "invalid_or_expired"})
 
-    def test_unapproved_stale_or_old_worker_blocks_start_and_resume(self):
+    def test_stale_or_old_worker_blocks_start_and_resume(self):
         from .collection import collector_readiness
         from .models import CollectorState
 
         for values in (
-            {"extraction_approved": False},
             {"policy_version": 1},
             {"seen_at": timezone.now() - timedelta(seconds=241)},
         ):

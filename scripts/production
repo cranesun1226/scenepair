@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 # Keep timing outside the recovery traps and never print command arguments.
 if [[ "${PORTURUN_PRODUCTION_TIMED:-0}" != 1 ]]; then
     action="${1:-usage}"
-    case "$action" in expand|deploy|rollback|purpose-baseline|official-baseline|backup|check|status|verify|logs|manage) ;; *) action=usage ;; esac
+    case "$action" in expand|deploy|rollback|official-baseline|backup|check|status|verify|logs|manage) ;; *) action=usage ;; esac
     exec scripts/time-step "production.$action" env PORTURUN_PRODUCTION_TIMED=1 bash scripts/production "$@"
 fi
 
@@ -88,31 +88,19 @@ require_auth_compatible_slot() {
     }
 }
 
-purpose_protected() {
-    local slot="$1" name="$DEPLOY_PROJECT-$1-django-1"
-    [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
-    [[ "$(docker exec "$name" python manage.py advertiser_collection_check --purpose-guard 2>/dev/null || true)" = advertiser-purpose-guard-v1 ]]
-}
-
-require_purpose_protected() {
-    purpose_protected "$1" || { echo '목적별 광고주 관문을 지원하지 않는 슬롯입니다. 일반 배포/rollback 대상으로 사용할 수 없습니다.' >&2; return 1; }
-}
-
-# Both are code contracts, not owner permission or provider approval. A purpose-only
-# predecessor cannot enforce official snapshots, so use the existing restricted
-# recovery boundary until both deployment slots support this floor.
+# Official review code and schema contracts protect both deployment slots.
+# Incompatible predecessors use the restricted recovery boundary.
 official_protected() {
     local slot="$1" name="$DEPLOY_PROJECT-$1-django-1"
     [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
-    [[ "$(docker exec "$name" python manage.py official_source_check --compatible 2>/dev/null || true)" = official-review-v4 ]]
+    [[ "$(docker exec "$name" python manage.py official_source_check --compatible 2>/dev/null || true)" = official-review-v5 ]]
 }
 
 protected_slot() {
-    purpose_protected "$1" && official_protected "$1" && require_official_schema "$1"
+    official_protected "$1" && require_official_schema "$1"
 }
 
 require_protected_slot() {
-    require_purpose_protected "$1" || return 1
     official_protected "$1" || { echo '공식 자료 검수 관문을 지원하지 않는 슬롯입니다. 일반 배포/rollback 대상으로 사용할 수 없습니다.' >&2; return 1; }
     require_official_schema "$1" || return 1
 }
@@ -120,7 +108,7 @@ require_protected_slot() {
 require_official_schema() {
     local slot="$1" name="$DEPLOY_PROJECT-$1-django-1"
     [[ "$slot" != legacy ]] || name="$DEPLOY_PROJECT-django-1"
-    [[ "$(docker exec "$name" python manage.py official_source_check --schema-compatible 2>/dev/null || true)" = official-review-schema-v2 ]] || { echo '공식 검수 스키마를 확인할 수 없습니다.' >&2; return 1; }
+    [[ "$(docker exec "$name" python manage.py official_source_check --schema-compatible 2>/dev/null || true)" = official-review-schema-v3 ]] || { echo '공식 검수 스키마를 확인할 수 없습니다.' >&2; return 1; }
 }
 
 publish_route() {
@@ -546,7 +534,7 @@ require_collector_image() {
     fi
 }
 
-purpose_baseline() {
+official_baseline() {
     local slot image tag
     [[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = protected ]] || { echo '읽기 전용/점검 복구는 보호된 baseline 완료가 아닙니다.' >&2; return 1; }
     for slot in blue green; do
@@ -557,7 +545,7 @@ purpose_baseline() {
         image=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1") || return 1
         tag="${image#porturun-django:}"
         [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || return 1
-        echo "보호 baseline: $slot $tag advertiser-purpose-guard-v1 official-review-v4 official-review-schema-v2"
+        echo "보호 baseline: $slot $tag official-review-v5 official-review-schema-v3"
     done
 }
 
@@ -606,7 +594,7 @@ deploy() {
         [[ "$old_slot" != legacy ]] || old_app="$DEPLOY_PROJECT-django-1"
         if container_present "$old_app"; then
             if [[ "$bootstrap" != --bootstrap-restricted ]]; then
-                echo '기존 슬롯에 목적별/공식 검수 관문이 모두 있지 않습니다. 첫 전환의 제한 복구를 승인한 경우에만 deploy transition --bootstrap-restricted를 사용하세요.' >&2
+                echo '기존 슬롯에 공식 검수 관문이 없습니다. 첫 전환의 제한 복구를 승인한 경우에만 deploy transition --bootstrap-restricted를 사용하세요.' >&2
                 return 1
             fi
         else
@@ -619,9 +607,13 @@ deploy() {
     [[ "$old_slot" = blue ]] && new_slot=green
     select_slot "$new_slot"
     "${release[@]}" config --quiet
-    # Django and collector have the same build target; one BuildKit invocation
-    # shares their work while preserving the distinct image contracts.
+    # Django and collector share the production stage; the optional browser
+    # target adds Chromium only to the collector while preserving its image contracts.
     scripts/time-step production.build "${release[@]}" --profile research build django next advertiser-collector
+    "${release[@]}" run --rm --no-deps gateway nginx -t
+    "${release[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
+    "${release[@]}" run --rm --no-deps django python manage.py unified_auth_check
+    "${release[@]}" run --rm --no-deps django python manage.py official_source_check --compatible | grep -qx official-review-v5
     scripts/time-step production.gateway-check "${release[@]}" run --rm --no-deps gateway nginx -t
     scripts/time-step production.preflight "${release[@]}" run --rm --no-deps django python manage.py release_check preflight
     backup
@@ -631,6 +623,9 @@ deploy() {
     quiesce_legacy_writer
     scripts/time-step production.legacy-check "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --check-legacy-empty
     scripts/time-step production.migrate "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --migrate-stage "$stage" --check-legacy-empty
+    "${release[@]}" run --rm --no-deps django python manage.py unified_auth_check
+    "${release[@]}" run --rm --no-deps django python manage.py official_source_check --schema-compatible | grep -qx official-review-schema-v3
+    "${release[@]}" run --rm --no-deps django python manage.py business_readiness_check --gate-if-live --record-advertising
     scripts/time-step production.post-migration "${release[@]}" run --rm --no-deps django python manage.py release_check migrated
     scripts/time-step production.start "${release[@]}" up -d --wait --wait-timeout 180 django next gateway
     require_auth_compatible_slot "$new_slot" "$new_slot" || return 1
@@ -741,7 +736,7 @@ rollback() {
         for service in youtube-worker matching-worker; do
             docker start "$(new_worker_name "$service")" >/dev/null
         done
-        # 목적별 관문을 검사한 슬롯의 worker만 재개한다.
+        # 공식 검수 관문을 검사한 슬롯의 worker만 재개한다.
         local restored_collector="$DEPLOY_PROJECT-$new_slot-advertiser-collector-1"
         if docker container inspect "$restored_collector" >/dev/null 2>&1 && [[ "$(docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_collection_check --enabled 2>/dev/null || true)" = enabled && "$(docker exec "$DEPLOY_PROJECT-$new_slot-django-1" python manage.py advertiser_collection_check --policy 2>/dev/null || true)" = 2 ]]; then
             docker start "$restored_collector" >/dev/null
@@ -761,9 +756,9 @@ case "${1:-help}" in
     backup) "${base[@]}" up -d --wait postgres; backup ;;
     check) "${base[@]}" config --quiet; select_slot blue; "${release[@]}" config --quiet ;;
     status) "${base[@]}" ps; slot=$(active_slot); if [[ "$slot" = blue || "$slot" = green ]]; then select_slot "$slot"; "${release[@]}" --profile workers ps; fi ;;
-    purpose-baseline|official-baseline) purpose_baseline ;;
+    official-baseline) official_baseline ;;
     verify) slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 슬롯이 없습니다.' >&2; exit 1; }; tag=$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-$slot-django-1"); tag="${tag#porturun-django:}"; verify_release "$slot" "$tag"; host_values=$("${base[@]}" config --format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["services"]["caddy"]["environment"]; print("\t".join((e["SITE_HOST"], e["INFLUENCER_HOST"], e["ADVERTISER_HOST"])))'); IFS=$'\t' read -r site_host influencer_host advertiser_host <<< "$host_values"; RELEASE_TAG="$tag" public_check ;;
     logs) shift; if [[ "${1:-}" = caddy || "${1:-}" = postgres ]]; then "${base[@]}" logs --tail=100 "$@"; else slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" --profile workers logs --tail=100 "$@"; fi ;;
     manage) shift; slot=$(active_slot); [[ "$slot" = blue || "$slot" = green ]] || { echo '활성 릴리스가 없습니다.' >&2; exit 1; }; select_slot "$slot"; "${release[@]}" exec django python manage.py "$@" ;;
-    *) echo '사용법: scripts/production {expand|deploy [transition|contract] [--bootstrap-restricted]|rollback [--restricted]|purpose-baseline|official-baseline|backup|check|status|verify|logs [서비스]|manage 명령}' >&2; exit 1 ;;
+    *) echo '사용법: scripts/production {expand|deploy [transition|contract] [--bootstrap-restricted]|rollback [--restricted]|official-baseline|backup|check|status|verify|logs [서비스]|manage 명령}' >&2; exit 1 ;;
 esac

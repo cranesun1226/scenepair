@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import threading
 import time
 import uuid
 import zipfile
@@ -17,7 +18,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from automation.collector import advertiser_policy, config
+from automation.collector import config
 from automation.collector.company_research import CompanyResearch
 from automation.collector.research import APIError, details, execute, start_jobs
 from automation.collector.research_bundle import export_bundle
@@ -36,6 +37,40 @@ class RemoteFailure(Exception):
 
 class Stopped(Exception):
     pass
+
+
+class LeaseHeartbeat:
+    """긴 외부 요청 중에도 임대를 갱신한다. 저장소는 주 스레드만 접근한다."""
+
+    def __init__(self, callback, stats, interval=30):
+        self.callback, self.stats, self.interval = callback, stats, interval
+        self.lock = threading.Lock()
+        self.stopped = threading.Event()
+        self.failure = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self.stopped.set()
+        # 진행 중인 내부 요청을 finish보다 먼저 끝낸다. 요청 자체는 제한 시간이 있다.
+        self.thread.join()
+
+    def __call__(self, stats, checkpoint=None):
+        with self.lock:
+            if self.failure is not None:
+                raise self.failure
+            self.callback(dict(stats), checkpoint)
+
+    def _run(self):
+        while not self.stopped.wait(self.interval):
+            try:
+                self(self.stats)
+            except Exception as exc:
+                self.failure = exc
+                return
 
 
 class Remote:
@@ -148,11 +183,8 @@ class LimitedClient:
         return resource
 
 
-def collect(store, run, client, researcher, budget, emit, extraction=False):
+def collect(store, run, client, researcher, budget, emit):
     """페이지별 작업을 순환하며 완료 페이지를 즉시 전달한다."""
-    advertiser_policy.require_server_approval()
-    if not extraction:
-        return "FAILED", "extraction_not_approved"
     if run.get("policy_version") != POLICY_VERSION:
         return "FAILED", "policy_changed"
     run["complete"] = False
@@ -248,7 +280,7 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
                         value == reason for value in run["screened"].values()
                     )
                 store.save_run(run)
-                detected = suggestions(record, extraction)
+                detected = suggestions(record, True)
                 if not detected:
                     store.forget_video(record["video_id"])
                 else:
@@ -300,25 +332,61 @@ def collect(store, run, client, researcher, budget, emit, extraction=False):
 def capabilities():
     return {
         "policy_version": POLICY_VERSION,
-        "extraction_approved": os.getenv("YOUTUBE_EXTRACTION_APPROVED", "false").lower() == "true",
+        "video_links_version": 2,
+        "refresh_feed_version": 1,
+        "automatic_ready": bool(os.getenv("RESEARCH_OPENAI_API_KEY", ""))
+        and os.getenv("RESEARCH_LLM_APPROVED", "false").lower() == "true",
     }
 
 
 def process(remote, job, directory, settings, client_factory=build_client):
-    advertiser_policy.require_server_approval(remote)
-    if job["kind"] == "research" and (
-        job["options"].get("policy_version") != POLICY_VERSION
-        or not capabilities()["extraction_approved"]
-    ):
+    if job["kind"] == "automatic":
+        from automation.collector.automatic_worker import run_automatic
+
+        credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
+        checkpoint = job.get("checkpoint", {})
+
+        def heartbeat(stats, value=None):
+            if value:
+                checkpoint.update(value)
+            response = remote.post(
+                "heartbeat",
+                {**credentials, **capabilities(), "checkpoint": checkpoint, "stats": stats},
+            )
+            Path("/tmp/collector-progress").write_text(str(time.time()))
+            if response.get("stop"):
+                raise Stopped()
+
+        budget = Budget(heartbeat)
+        with Store(Path(directory) / "automatic") as store, store.locked():
+            with LeaseHeartbeat(heartbeat, budget.stats) as pulse:
+                budget.heartbeat = pulse
+                try:
+                    status, reason = run_automatic(
+                        remote,
+                        job,
+                        store,
+                        LimitedClient(client_factory(settings.youtube_api_key), budget),
+                        budget,
+                        pulse,
+                    )
+                    pulse(budget.stats)
+                except Stopped:
+                    status, reason = "STOPPED", "operator_stopped"
+                except APIError as exc:
+                    status, reason = _api_failure_outcome(exc)
+            remote.post(
+                "finish", {**credentials, "status": status, "reason": reason, "stats": budget.stats}
+            )
+        return
+    if job["kind"] == "research" and (job["options"].get("policy_version") != POLICY_VERSION):
         remote.post(
             "finish",
             {
                 "job_id": job["id"],
                 "lease_token": job["lease_token"],
                 "status": "FAILED",
-                "reason": "policy_changed"
-                if job["options"].get("policy_version") != POLICY_VERSION
-                else "extraction_not_approved",
+                "reason": "policy_changed",
             },
         )
         return
@@ -453,7 +521,6 @@ def _process_store(remote, job, store, settings, client_factory):
                     researcher,
                     budget,
                     emit,
-                    os.getenv("YOUTUBE_EXTRACTION_APPROVED", "false").lower() == "true",
                 )
         except Stopped:
             status, reason = "STOPPED", "operator_stopped"

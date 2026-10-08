@@ -16,10 +16,9 @@ class ReleaseCheckTests(SimpleTestCase):
             if name == fail:
                 raise CommandError("synthetic gate failure")
             expected = {
-                "advertiser_collection_check": "advertiser-purpose-guard-v1",
-                "official_source_check": "official-review-schema-v2"
+                "official_source_check": "official-review-schema-v3"
                 if phase == "migrated"
-                else "official-review-v4",
+                else "official-review-v5",
             }.get(name)
             if expected:
                 options["stdout"].write(contract if contract is not None else expected)
@@ -36,7 +35,7 @@ class ReleaseCheckTests(SimpleTestCase):
         order = [
             "check",
             "unified_auth_check",
-            "advertiser_collection_check",
+            "automatic_collection_check",
             "official_source_check",
         ]
         for index, name in enumerate(order):
@@ -49,7 +48,7 @@ class ReleaseCheckTests(SimpleTestCase):
 
     def test_unknown_contracts_are_rejected_before_advertising_history_is_written(self):
         for phase in ("preflight", "migrated"):
-            for output in ("official-review-v1", "", "official-review-schema-v2\nextra"):
+            for output in ("official-review-v1", "", "official-review-schema-v3\nextra"):
                 with self.subTest(phase=phase, output=output):
                     seen = self.invoke(phase, contract=output)
                     self.assertNotIn("business_readiness_check", [name for name, _ in seen])

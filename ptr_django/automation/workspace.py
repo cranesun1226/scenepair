@@ -13,7 +13,7 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils import timezone
 
-from compliance.advertiser_policy import advertiser_write, require_advertiser_derivation
+from compliance.advertiser_policy import advertiser_write
 from matching.models import AdvertisingCandidate, CompanyDirectoryEntry
 
 from .collection import TERMS, collector_readiness, control_job, require_manager, start_job
@@ -81,7 +81,6 @@ def workspace_view(request):
                     control_job(request.user, request.POST.get("job"), action)
                     return HttpResponseRedirect(reverse("admin:advertiser_discovery"))
                 elif selected and action == "add_brand":
-                    require_advertiser_derivation()
                     brand = request.POST.get("new_brand", "").strip()
                     if not brand or len(brand) > 120:
                         raise ValidationError("추가할 브랜드명을 입력해 주세요.")

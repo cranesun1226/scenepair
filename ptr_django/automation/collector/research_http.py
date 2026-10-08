@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import ipaddress
+import json
+import os
+import signal
 import socket
+import subprocess
+import sys
 import time
 from queue import Empty, Queue
 from threading import BoundedSemaphore, Thread
@@ -195,7 +200,7 @@ class PublicHTTP:
     def html(self, url):
         if not self.allowed(url):
             raise FetchError("robots_disallowed")
-        final, response = self.fetch(url, check_robots=True)
+        final, response = self.fetch(url, limit=4 * 1024 * 1024, check_robots=True)
         if not self.allowed(final):
             raise FetchError("robots_disallowed")
         if "html" not in response.headers.get("content-type", ""):
@@ -203,7 +208,63 @@ class PublicHTTP:
         return final, response.text
 
     def rendered(self, url):
+        final, html, _ = self.rendered_assets(url)
+        return final, html
+
+    def rendered_assets(self, url):
+        """브라우저 라이브러리 내부 대기도 별도 프로세스에서 제한한다."""
+        from pathlib import Path
+
+        budget = min(90, max(0, self.deadline - time.monotonic())) if self.deadline else 90
+        if budget <= 0:
+            raise FetchError("company_time_limit")
+        env = {
+            key: os.environ[key]
+            for key in ("PATH", "HOME", "PLAYWRIGHT_BROWSERS_PATH")
+            if key in os.environ
+        }
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        process = subprocess.Popen(
+            [sys.executable, "-m", "automation.collector.browser_capture"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            output, _ = process.communicate(
+                json.dumps({"url": url, "seconds": budget, "parent_pid": os.getpid()}).encode(),
+                timeout=budget,
+            )
+        except subprocess.TimeoutExpired:
+            raise FetchError("browser_time_limit") from None
+        finally:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=5)
+        try:
+            import base64
+
+            if process.returncode or len(output) > 16 * 1024 * 1024:
+                raise ValueError
+            result = json.loads(output)
+            if result.get("error"):
+                raise FetchError(result["error"])
+            return (
+                result["url"],
+                result["html"],
+                [base64.b64decode(x, validate=True) for x in result["images"]],
+            )
+        except (ValueError, KeyError, TypeError):
+            raise FetchError("browser_failed") from None
+
+    def _rendered_assets(self, url):
         """브라우저의 모든 요청도 DNS 고정 HTTP로 중계한다. POST/WS는 차단한다."""
+        from playwright.sync_api import TimeoutError as BrowserTimeout
         from playwright.sync_api import sync_playwright
 
         if not self.allowed(url):
@@ -219,17 +280,26 @@ class PublicHTTP:
                 )
                 context = browser.new_context(service_workers="block")
                 requests = 0
+                transferred = 0
 
                 def route_request(route):
-                    nonlocal requests
+                    nonlocal requests, transferred
                     requests += 1
-                    if route.request.method != "GET" or requests > 40:
+                    if (
+                        route.request.method != "GET"
+                        or requests > 120
+                        or transferred >= 32 * 1024 * 1024
+                    ):
                         route.abort()
                         return
                     try:
                         if not self.allowed(route.request.url):
                             raise FetchError("robots_disallowed")
                         _, response = self.fetch(route.request.url, check_robots=True)
+                        transferred += len(response.content)
+                        if transferred > 32 * 1024 * 1024:
+                            route.abort()
+                            return
                         # 압축 해제된 body에 원래 압축/길이 헤더를 붙이지 않는다.
                         headers = {
                             k: v
@@ -247,13 +317,47 @@ class PublicHTTP:
                 context.route("**/*", route_request)
                 context.route_web_socket("**/*", lambda websocket: websocket.close())
                 page = context.new_page()
-                page.goto(url, wait_until="networkidle", timeout=self.remaining() * 1000)
+                page.goto(url, wait_until="domcontentloaded", timeout=self.remaining() * 1000)
+                try:
+                    page.locator(
+                        '[class*="logo" i]:visible:not([class*="logoff" i]), [id*="logo" i]:visible, img[alt*="logo" i]:visible'
+                    ).first.wait_for(state="visible", timeout=min(3, self.remaining()) * 1000)
+                except BrowserTimeout:
+                    pass
                 text = page.content()
                 final = page.url
+                assets = []
+                # URL만 있는 SVG, inline SVG, CSS/텍스트 로고도 실제 렌더링한 요소를 확보한다.
+                primary = page.locator(
+                    '[class*="logo" i]:not([class*="logoff" i]), [id*="logo" i], [df-banner-code="logo"], img[alt*="logo" i], img[alt*="로고"]'
+                ).all()[:24]
+                secondary = page.locator("header img, header svg").all()[:8]
+                seen = set()
+                for element in primary + secondary:
+                    self.remaining()
+                    if not element.is_visible():
+                        continue
+                    box = element.bounding_box()
+                    if (
+                        not box
+                        or box["width"] < 8
+                        or box["height"] < 8
+                        or box["width"] > 1200
+                        or box["height"] > 400
+                    ):
+                        continue
+                    blob = element.screenshot(type="png", timeout=self.remaining() * 1000)
+                    if len(blob) <= 2 * 1024 * 1024:
+                        if blob in seen:
+                            continue
+                        seen.add(blob)
+                        assets.append(blob)
+                    if len(assets) >= 5:
+                        break
                 browser.close()
                 if len(text.encode()) > 2 * 1024 * 1024:
                     raise FetchError("response_too_large")
-                return final, text
+                return final, text, assets
         except FetchError:
             raise
         except Exception:

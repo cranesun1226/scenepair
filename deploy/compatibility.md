@@ -20,14 +20,13 @@
 
 ## 보호된 슬롯 기준
 
-배포·일반 rollback·worker 복원·verify·contract는 실행 중인 이미지와 실제 스키마를 확인한다. 기능 OFF 상태에서도 목적별 관문과 공식 자료 보호 검사는 생략하지 않는다.
+배포·일반 rollback·worker 복원·verify·contract는 실행 중인 이미지와 실제 스키마를 확인한다. 기능 OFF 상태에서도 공식 자료와 자동 광고 근거 보호 검사는 생략하지 않는다.
 
 | 경계 | 확인 |
 | --- | --- |
 | 광고주 전환 | `advertiser-compatible-v1` 코드 계약 |
-| API 파생 목적 | `advertiser_collection_check --purpose-guard` → `advertiser-purpose-guard-v1` |
-| 공식 자료 검수 | `official_source_check --compatible` → `official-review-v4` |
-| 공식 자료·로고 스키마 | `official_source_check --schema-compatible` → `official-review-schema-v2` |
+| 공식 자료 검수 | `official_source_check --compatible` → `official-review-v5` |
+| 공식 자료·로고 스키마 | `official_source_check --schema-compatible` → `official-review-schema-v3` |
 | 로고 검증 키·제약 | `advertiser_logo_check --schema-compatible`, `--backfill-status` |
 | 관리자·과금·통합 인증 | 해당 check 명령과 `scripts/production`의 현재 데이터·활성화 조건 |
 
@@ -52,7 +51,7 @@ scripts/production official-baseline
 scripts/production verify
 ```
 
-`purpose-baseline`은 같은 강화된 baseline 검사의 별칭이다. baseline은 두 슬롯의 전체 SHA·backend/worker 이미지·코드/스키마·gateway 건강 상태와 `protected` 경로를 검사한다. 같은 SHA 두 슬롯 준비는 첫 복구 기준이며, 후속 호환 릴리스에서 서로 다른 보호 SHA로 복귀할 수 있는지도 검증한다.
+`official-baseline`은 두 슬롯의 전체 SHA·backend/worker 이미지·코드/스키마·gateway 건강 상태와 `protected` 경로를 검사한다. 같은 SHA 두 슬롯 준비는 첫 복구 기준이며, 후속 호환 릴리스에서 서로 다른 보호 SHA로 복귀할 수 있는지도 검증한다.
 
 ## 제한 복구와 실패 대응
 
@@ -76,3 +75,8 @@ Caddy의 `/data/advertiser-route-mode`는 `protected`, `restricted`, `maintenanc
 제한 설치·backend 경로 확인이 실패하면 점검 503을 설치한다. worker 중지가 확인되지 않거나 점검 설치도 실패하면 Caddy·양 backend·worker를 중지하므로 연결 실패가 발생할 수 있다. Docker 제어 자체가 실패하면 즉시 운영자가 실제 프로세스·외부 접근 상태를 확인한다. Caddy만 차단해서 내부 수집기 쓰기를 막았다고 판단하지 않는다.
 
 고정 제한 시간이나 자동 해제는 없다. backend 건강 검사와 슬롯 준비의 개별 대기 한도는 전체 중단 시간 보장이 아니다. 점검 경로·컨테이너 상태를 확인하고 검토한 병합 main을 정방향 배포한 뒤 verify 성공까지 제한을 유지한다. DB 복원은 [별도 복구 절차](recovery.md)에서 유실 범위를 판단한다.
+
+
+자동 PPL 수집의 보호 기준은 자동 광고 근거의 활성·만료 처리와
+`advertiser_research.0007_automatic_decision_audit` 및 자동화 테이블의 실제 컬럼을 포함한다.
+자동 수집이 꺼져 있어도 이미 저장한 자동 근거의 보호 검사는 유지한다.

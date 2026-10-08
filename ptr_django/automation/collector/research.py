@@ -10,7 +10,6 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from automation.collector import advertiser_policy
 from automation.collector.company_research import CompanyResearch
 from automation.collector.research_bundle import export_bundle
 from automation.collector.research_detector import suggestions
@@ -87,19 +86,22 @@ def video_record(item, discovery):
         "channel_name": snippet.get("channelTitle", ""),
         "title": snippet.get("title", ""),
         "description": snippet.get("description", ""),
+        "default_audio_language": snippet.get("defaultAudioLanguage", ""),
+        "default_language": snippet.get("defaultLanguage", ""),
         "published_on": snippet.get("publishedAt", "")[:10],
         "published_at": snippet.get("publishedAt", ""),
         "paid_promotion": paid if isinstance(paid, bool) else None,
         "fetched_at": stamp(),
         "discovery": discovery,
         "available": True,
+        "views": int((item.get("statistics") or {}).get("viewCount", 0)),
     }
 
 
 def details(client, ids, discovery):
     response = execute(
         client.videos().list(
-            part="snippet,contentDetails,paidProductPlacementDetails", id=",".join(ids)
+            part="snippet,contentDetails,paidProductPlacementDetails,statistics", id=",".join(ids)
         )
     )
     records = [
@@ -151,10 +153,7 @@ def start_jobs(store, run, terms):
         until = beginning
 
 
-def perform(store, run, client, researcher, budget=80, extraction=False):
-    advertiser_policy.require_server_approval()
-    if not extraction:
-        raise ValueError("유료 PPL 고지 자동 판정이 미승인 상태입니다.")
+def perform(store, run, client, researcher, budget=80):
     from automation.ppl_policy import POLICY_VERSION
 
     if run.get("policy_version") != POLICY_VERSION:
@@ -343,7 +342,7 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
         if not record.get("available"):
             candidates.append(record)
             continue
-        detected = suggestions(record, extraction)
+        detected = suggestions(record, True)
         if not detected and not record.get("candidate_exported"):
             continue
         record["candidate_exported"] = True
@@ -386,10 +385,7 @@ def perform(store, run, client, researcher, budget=80, extraction=False):
 
 def main(args, settings):
     directory = Path(os.getenv("RESEARCH_DATA_DIR") or Path(__file__).parent / "research-data")
-    if args.mode != "purge":
-        advertiser_policy.require_server_approval()
     store = Store(directory)
-    extraction = os.getenv("YOUTUBE_EXTRACTION_APPROVED", "false").lower() == "true"
     browser = os.getenv("RESEARCH_BROWSER", "false").lower() == "true"
     researcher = CompanyResearch(
         os.getenv("NAVER_SEARCH_CLIENT_ID", ""),
@@ -482,7 +478,6 @@ def main(args, settings):
                 build_client(settings.youtube_api_key),
                 researcher,
                 args.search_call_budget,
-                extraction,
             )
         print(
             json.dumps(

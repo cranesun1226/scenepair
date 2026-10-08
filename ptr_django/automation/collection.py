@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import re
 import secrets
 import uuid
 from datetime import timedelta
@@ -14,7 +15,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from compliance.advertiser_policy import advertiser_write, require_advertiser_derivation
+from compliance.advertiser_policy import advertiser_write
 from matching.directory_services import require_directory_manager
 from matching.models import OperationLog
 
@@ -41,7 +42,6 @@ REASONS = {
     "worker_error",
     "operator_stopped",
     "policy_changed",
-    "extraction_not_approved",
 }
 
 
@@ -57,29 +57,34 @@ def require_manager(actor):
 
 
 def collector_readiness():
-    from compliance.advertiser_policy import HOLD_REASON, advertiser_derivation_allowed
-
-    if not advertiser_derivation_allowed():
-        return False, HOLD_REASON
     state = CollectorState.objects.filter(pk=1).first()
     if not state or state.seen_at <= timezone.now() - timedelta(seconds=240):
         return False, "수집기의 준비 상태를 확인할 수 없습니다. 잠시 후 다시 확인해 주세요."
     if state.policy_version != POLICY_VERSION:
         return False, "수집기를 새 유료 PPL 판정 버전으로 갱신해 주세요."
-    if not state.extraction_approved:
-        return False, "유료 PPL 고지 자동 판정이 미승인 상태입니다. 기존 승인 설정을 확인해 주세요."
     return True, ""
 
 
+def supports_automatic(body):
+    return (
+        isinstance(body, dict)
+        and body.get("automatic_ready") is True
+        and type(body.get("video_links_version")) is int
+        and body["video_links_version"] == 2
+        and type(body.get("refresh_feed_version")) is int
+        and body["refresh_feed_version"] == 1
+    )
+
+
 def report_capabilities(body):
-    version, approved = body.get("policy_version"), body.get("extraction_approved")
-    if type(version) is not int or not 0 <= version <= 10000 or type(approved) is not bool:
+    version = body.get("policy_version")
+    if type(version) is not int or not 0 <= version <= 10000:
         raise ValidationError("수집기 준비 상태를 확인해 주세요.")
     CollectorState.objects.update_or_create(
         pk=1,
         defaults={
             "policy_version": version,
-            "extraction_approved": approved,
+            "automatic_ready": supports_automatic(body),
             "seen_at": timezone.now(),
         },
     )
@@ -90,7 +95,6 @@ def start_job(actor, days=30, terms=None, suggestion=None):
     require_manager(actor)
     if not settings.ADVERTISER_RESEARCH_ENABLED:
         raise ValidationError("운영 수집 기능이 비활성 상태입니다.")
-    require_advertiser_derivation()
     terms = TERMS if terms is None else terms
     if (
         type(days) is not int
@@ -139,7 +143,6 @@ def control_job(actor, job_id, action):
         else:
             raise ValidationError("진행 중인 작업만 중단할 수 있습니다.")
     elif action == "resume":
-        require_advertiser_derivation()
         if not settings.ADVERTISER_RESEARCH_ENABLED or job.status not in {
             "PARTIAL",
             "STOPPED",
@@ -180,11 +183,7 @@ def public_job(job):
 
 @transaction.atomic
 @advertiser_write()
-def claim():
-    from compliance.advertiser_policy import advertiser_derivation_allowed
-
-    if not advertiser_derivation_allowed():
-        return None
+def claim(automatic_capabilities=None):
     now = timezone.now()
     job = CollectionJob.objects.select_for_update(skip_locked=True).filter(active_key=1).first()
     if not job or job.status == "RUNNING" and job.lease_until and job.lease_until > now:
@@ -196,6 +195,22 @@ def claim():
         return None
     if job.kind == "research" and not collector_readiness()[0]:
         return None
+    if job.kind == "automatic":
+        from .automatic_contract import VERSION
+        from .automatic_services import enabled
+
+        if (
+            not supports_automatic(automatic_capabilities)
+            or not enabled()
+            or not CollectorState.objects.filter(
+                pk=1, automatic_ready=True, seen_at__gt=now - timedelta(seconds=240)
+            ).exists()
+        ):
+            return None
+        if job.options.get("version") != VERSION:
+            job.status, job.reason, job.active_key = "FAILED", "policy_changed", None
+            job.save()
+            return None
     try:
         require_manager(job.requested_by)
     except PermissionDenied:
@@ -206,7 +221,8 @@ def claim():
         job.status, job.active_key, job.reason = "STOPPED", None, "operator_stopped"
         job.save()
         return None
-    require_advertiser_derivation()
+    if job.kind == "automatic":
+        job.options.update(video_links_version=2, refresh_feed_version=1)
     job.status, job.lease_token = "RUNNING", uuid.uuid4()
     job.lease_until = now + timedelta(seconds=LEASE_SECONDS)
     job.save()
@@ -258,6 +274,11 @@ def owned_job(body):
     ):
         raise ValidationError("작업 점유가 만료되었습니다.")
     require_manager(job.requested_by)
+    if job.kind == "automatic":
+        from .automatic_services import enabled
+
+        if not enabled():
+            raise ValidationError("자동 수집이 중지되었습니다.")
     return job
 
 
@@ -272,6 +293,10 @@ def clean_stats(value):
         "finished_jobs",
         "channels",
         "ppl_videos",
+        "llm_calls",
+        "llm_search_calls",
+        "completed",
+        "held",
         *("rejected_" + reason for reason in FILTER_REASONS),
     }
     if not isinstance(value, dict) or any(
@@ -283,6 +308,16 @@ def clean_stats(value):
 
 @csrf_exempt
 def internal_view(request, operation):
+    if operation not in {
+        "ready",
+        "claim",
+        "heartbeat",
+        "batches",
+        "automatic-results",
+        "refresh-videos",
+        "finish",
+    }:
+        return JsonResponse({"error": "not_found"}, status=404)
     token = settings.ADVERTISER_RESEARCH_TOKEN
     if not settings.ADVERTISER_RESEARCH_ENABLED or len(token) < 32:
         return JsonResponse({"error": "disabled"}, status=404)
@@ -301,25 +336,45 @@ def internal_view(request, operation):
             if body:
                 report_capabilities(body)
             return JsonResponse({"ready": True})
-        if operation == "approval":
-            if body:
-                raise ValidationError("승인 조회는 빈 요청으로 보내 주세요.")
-            from compliance.advertiser_policy import ADVERTISER_SCOPE, advertiser_derivation_allowed
-
-            return JsonResponse(
-                {
-                    "advertiser_derivation": {
-                        "approved": advertiser_derivation_allowed(),
-                        "scope": ADVERTISER_SCOPE,
-                    }
-                }
-            )
         if operation == "claim":
             report_capabilities(body)
-            value = claim()
+            import io
+
+            from django.core.cache import cache
+            from django.core.management import call_command
+
+            if cache.add("automatic-ppl:expiry", True, timeout=3600):
+                call_command("expire_advertiser_research", stdout=io.StringIO())
+            from .automatic_services import schedule_if_due
+
+            schedule_if_due()
+            value = claim(body)
             return JsonResponse(value or {}, status=200 if value else 204)
         with advertiser_write():
             job = owned_job(body)
+            if operation == "refresh-videos":
+                if job.kind != "automatic":
+                    raise ValidationError("자동 갱신 작업을 확인해 주세요.")
+                cursor = body.get("cursor", "")
+                if (
+                    not isinstance(cursor, str)
+                    or cursor
+                    and not re.fullmatch(r"[A-Za-z0-9_-]{11}", cursor)
+                ):
+                    raise ValidationError("갱신 커서를 확인해 주세요.")
+                from matching.models import AdvertisingCandidate
+
+                query = AdvertisingCandidate.objects.filter(automatic_observation__isnull=False)
+                if cursor:
+                    query = query.filter(video_id__gt=cursor)
+                ids = list(query.order_by("video_id").values_list("video_id", flat=True)[:51])
+                return JsonResponse(
+                    {"video_ids": ids[:50], "next_cursor": ids[49] if len(ids) > 50 else ""}
+                )
+            if operation == "automatic-results":
+                from .automatic_services import ingest
+
+                return JsonResponse(ingest(job, body))
             if operation == "heartbeat":
                 report_capabilities(body)
                 checkpoint = body.get("checkpoint", job.checkpoint)
@@ -331,12 +386,10 @@ def internal_view(request, operation):
                     uuid.UUID(checkpoint["run_id"])
                 job.checkpoint = checkpoint
                 job.stats = {**job.stats, **clean_stats(body.get("stats", {}))}
-                require_advertiser_derivation()
                 job.lease_until = timezone.now() + timedelta(seconds=LEASE_SECONDS)
                 job.save()
                 return JsonResponse({"stop": job.stop_requested})
             if operation == "batches":
-                require_advertiser_derivation()
                 if job.kind == "research" and (
                     job.options.get("policy_version") != POLICY_VERSION
                     or body.get("policy_version") != POLICY_VERSION
@@ -386,5 +439,6 @@ def internal_view(request, operation):
         TypeError,
         KeyError,
         CollectionJob.DoesNotExist,
+        IntegrityError,
     ):
         return JsonResponse({"error": "invalid_or_expired"}, status=409)

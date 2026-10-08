@@ -324,6 +324,9 @@ export type AdvertisingEvidence = {
   channel_name: string;
   published_on: string | null;
   checked_on: string;
+  brand?: string;
+  product?: string;
+  verification?: "AUTOMATIC" | "REVIEWED";
 };
 export type MatchingNotification = {
   id: number;

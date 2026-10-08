@@ -166,7 +166,7 @@ class Command(BaseCommand):
                         actor, candidate.pk, expected_revision=candidate.revision
                     )
                     # Even an idempotent already-public row must satisfy current freshness,
-                    # evidence, image-absence and purpose guards before reporting success.
+                    # evidence and image-absence guards before reporting success.
                     validate_publication(entry)
                     transition_entries(
                         actor,

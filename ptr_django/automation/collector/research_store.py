@@ -129,6 +129,10 @@ class Store:
 
     def purge(self):
         cutoff = (utcnow() - timedelta(days=30)).isoformat()
+        if self.connection.execute(
+            "SELECT name FROM sqlite_master WHERE name='automatic_cache'"
+        ).fetchone():
+            self.connection.execute("DELETE FROM automatic_cache WHERE expires<=?", (stamp(),))
         self.connection.execute("DELETE FROM videos WHERE fetched_at<=?", (cutoff,))
         self.connection.execute("DELETE FROM proposals WHERE expires_at<=?", (stamp(),))
         stale_runs = [
@@ -159,9 +163,7 @@ class Store:
         return (json.loads(row[0]), row[1]) if row else None
 
     def save_proposal(self, result, fingerprint, logo, fetched_at):
-        from automation.collector import advertiser_policy
 
-        advertiser_policy.require_server_approval()
         expires = (datetime.fromisoformat(fetched_at) + timedelta(days=30)).isoformat()
         self.connection.execute(
             "INSERT OR REPLACE INTO proposals VALUES (?,?,?,?,?)",

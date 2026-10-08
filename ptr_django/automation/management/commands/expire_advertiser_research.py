@@ -5,7 +5,14 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from automation.models import BrandSuggestion, EvidenceContext, VideoSnapshot
+from automation.models import (
+    AutomaticBrand,
+    AutomaticEvidence,
+    AutomaticObservation,
+    BrandSuggestion,
+    EvidenceContext,
+    VideoSnapshot,
+)
 from matching.models import AdvertisingCandidate, CompanyAdvertisingEvidence
 
 
@@ -83,4 +90,9 @@ class Command(BaseCommand):
             Q(candidate_id__in=expired_ids) | Q(pk__in=evidence_ids)
         ).update(title="", channel_name="", published_on=None)
         stale.update(api_metadata_expires_at=None)
+        AutomaticObservation.objects.filter(expires_at__lte=now).update(payload={})
+        AutomaticEvidence.objects.filter(expires_at__lte=now).update(
+            active=False, excerpt="", product=""
+        )
+        AutomaticBrand.objects.filter(expires_at__lte=now).update(payload={}, logo=b"")
         self.stdout.write(f"YouTube 원문 만료 처리: 영상 {len(expired_ids)}건")

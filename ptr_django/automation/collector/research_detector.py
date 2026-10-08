@@ -2,14 +2,12 @@
 
 import uuid
 
-from automation.collector import advertiser_policy
 from automation.ppl_policy import POLICY_VERSION, classify
 
 
 def suggestions(record, enabled=False):
     if not enabled:
         return []
-    advertiser_policy.require_server_approval()
     decision = classify(record)
     result = []
     seen = set()

@@ -13,14 +13,20 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
-from compliance.advertiser_policy import advertiser_write, require_advertiser_derivation
+from compliance.advertiser_policy import advertiser_write
 from config.admin_mixins import ProtectedAdmin, ReadOnlyAdmin
 from matching.directory_services import require_directory_manager
 from matching.models import CompanyDirectoryEntry
 
 from . import official_admin  # noqa: F401
 from .bundles import import_bundle, read_bundle
-from .models import BrandSuggestion, CollectionJob
+from .models import (
+    AutomaticBrand,
+    AutomaticDecision,
+    AutomaticObservation,
+    BrandSuggestion,
+    CollectionJob,
+)
 from .services import review_brand
 
 
@@ -345,7 +351,6 @@ class BrandSuggestionAdmin(ProtectedAdmin):
     @advertiser_write()
     def save_model(self, request, obj, form, change):
         require_directory_manager(request.user)
-        require_advertiser_derivation()
         if not change:
             obj.fetched_at = timezone.now()
             # 새 수동 후보도 기존 영상 검수 흐름으로 처리한다.
@@ -467,7 +472,6 @@ class BrandSuggestionAdmin(ProtectedAdmin):
             return None
 
     def enrichment_response(self, request, queryset):
-        require_advertiser_derivation()
         rows = []
         size = 100
         for obj in queryset.select_related("candidate", "candidate__research_snapshot")[:500]:
@@ -526,3 +530,25 @@ class CollectionJobAdmin(ReadOnlyAdmin):
     list_display = ["id", "kind", "status", "requested_by", "created_at", "updated_at"]
     list_filter = ["status", "kind"]
     exclude = ["lease_token"]
+
+
+@admin.register(AutomaticDecision)
+class AutomaticDecisionAdmin(ReadOnlyAdmin):
+    list_display = ["candidate", "state", "reason", "model", "policy_version", "checked_at"]
+    list_filter = ["state", "reason", "policy_version"]
+    list_select_related = ["candidate"]
+
+
+@admin.register(AutomaticObservation)
+class AutomaticObservationAdmin(ReadOnlyAdmin):
+    list_display = ["candidate", "state", "reason", "checked_at", "expires_at"]
+    list_filter = ["state", "reason"]
+    list_select_related = ["candidate"]
+
+
+@admin.register(AutomaticBrand)
+class AutomaticBrandAdmin(ReadOnlyAdmin):
+    list_display = ["brand", "company", "website", "verified_at", "expires_at"]
+    search_fields = ["brand", "company__name"]
+    list_select_related = ["company"]
+    exclude = ["logo"]

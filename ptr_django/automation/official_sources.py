@@ -13,11 +13,7 @@ from django.db import connection
 from django.db.models import F
 from django.utils import timezone
 
-from compliance.advertiser_policy import (
-    advertiser_write,
-    api_derived_entry,
-    require_advertiser_derivation,
-)
+from compliance.advertiser_policy import advertiser_write
 from matching.directory_services import require_directory_manager
 from matching.directory_validation import normalized_url
 from matching.logos import normalize_logo
@@ -410,8 +406,6 @@ def save_candidate(actor, payload, *, expected_revision, upload=None, reason="�
     current = OfficialSourceCandidate.objects.filter(pk=payload["candidate_id"]).first()
     if current and current.company_id:
         CompanyDirectoryEntry.objects.select_for_update().get(pk=current.company_id)
-    if current and current.company_id and api_derived_entry(current.company):
-        require_advertiser_derivation()
     if current is None and not actor.has_perm("advertiser_research.add_officialsourcecandidate"):
         raise PermissionDenied
     candidate, created = OfficialSourceCandidate.objects.select_for_update().get_or_create(
@@ -463,8 +457,6 @@ def review_candidate(
     if not reason.strip() or len(reason) > 2000:
         raise ValidationError("검수 사유를 2000자 이내로 입력해 주세요.")
     candidate = lock_candidate(candidate_id)
-    if candidate.company_id and api_derived_entry(candidate.company):
-        require_advertiser_derivation()
     if candidate.revision != expected_revision:
         raise ValidationError("후보 상태가 바뀌었습니다. 새로 열어 주세요.")
     holds = (
@@ -493,8 +485,6 @@ def register_draft(actor, candidate_id, *, expected_revision):
         permissions.append("matching.add_companylogocandidate")
     if not all(actor.has_perm(permission) for permission in permissions):
         raise PermissionDenied
-    if candidate.company_id and api_derived_entry(candidate.company):
-        require_advertiser_derivation()
     if candidate.revision != expected_revision:
         raise ValidationError("후보가 변경되었습니다. 다시 검수해 주세요.")
     if candidate.company_id and candidate.status == "REGISTERED":
@@ -580,8 +570,6 @@ def validate_official_publication(entry):
     )
     if not candidate:
         return
-    if api_derived_entry(entry):
-        require_advertiser_derivation()
     review = candidate.approved_review
     if (
         not review

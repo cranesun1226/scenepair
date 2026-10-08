@@ -13,11 +13,9 @@ from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from compliance.test_factories import advertiser_derivation
 from matching.advertisers import advertiser_data
 from matching.directory_services import transition_entries
 from matching.models import (
-    CompanyAdvertisingEvidence,
     CompanyDirectoryEntry,
     CompanyDirectoryLogo,
     CompanyLogoCandidate,
@@ -55,7 +53,6 @@ def profile(brand="사실 검증 브랜드", operator="검증 법인", website="
 @override_settings(
     ADVERTISER_RESEARCH_ENABLED=False,
     YOUTUBE_DERIVED_TERMS_ACCEPTED=False,
-    YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False,
     YOUTUBE_PAID_SHARING_APPROVED=False,
 )
 class TextProfileTests(TestCase):
@@ -344,25 +341,6 @@ class TextProfileTests(TestCase):
         self.actor = actor
         self.publish()
         self.assertFalse(CompanyLogoCandidate.objects.exists())
-
-    def test_mixed_origin_cannot_use_text_profile_to_bypass_revoked_purpose(self):
-        payload = profile()
-        candidate, entry = self.publish(payload)
-        advertiser_derivation(self)
-        evidence = CompanyAdvertisingEvidence.objects.create(
-            entry=entry, source="YOUTUBE", url="https://youtu.be/ABCDEFGHIJK"
-        )
-        evidence.delete()
-        with (
-            override_settings(YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False),
-            self.assertRaises(CommandError),
-        ):
-            self.batch(
-                [payload],
-                publish_reviewed_text=True,
-                actor_id=self.actor.pk,
-                review_reason="목적 OFF 재공개 차단",
-            )
 
     def test_corrupted_review_or_empty_retained_logo_cannot_republish(self):
         candidate, entry = self.publish()

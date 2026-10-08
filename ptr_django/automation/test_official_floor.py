@@ -10,8 +10,6 @@ from django.test import TestCase, override_settings
 
 @override_settings(
     ADVERTISER_RESEARCH_ENABLED=False,
-    YOUTUBE_DERIVED_TERMS_ACCEPTED=False,
-    YOUTUBE_ADVERTISER_DERIVATION_APPROVED=False,
 )
 class OfficialFloorTests(TestCase):
     def check(self, **mode):
@@ -19,16 +17,16 @@ class OfficialFloorTests(TestCase):
         call_command("official_source_check", stdout=output, **mode)
         return output.getvalue().strip()
 
-    def test_code_and_schema_contracts_remain_required_with_collection_and_approval_off(self):
-        self.assertEqual(self.check(compatible=True), "official-review-v4")
-        self.assertEqual(self.check(schema_compatible=True), "official-review-schema-v2")
+    def test_code_and_schema_contracts_remain_required_with_collection_off(self):
+        self.assertEqual(self.check(compatible=True), "official-review-v5")
+        self.assertEqual(self.check(schema_compatible=True), "official-review-schema-v3")
 
     def test_code_contract_is_available_before_migration_but_schema_contract_fails(self):
         MigrationRecorder(connection).migration_qs.filter(
             app="advertiser_research",
             name="0004_officialsourcecandidate_officialsourcereview_and_more",
         ).delete()
-        self.assertEqual(self.check(compatible=True), "official-review-v4")
+        self.assertEqual(self.check(compatible=True), "official-review-v5")
         with self.assertRaises(CommandError):
             self.check(schema_compatible=True)
 
@@ -41,3 +39,11 @@ class OfficialFloorTests(TestCase):
         with patch.object(connection.introspection, "get_table_description", return_value=[]):
             with self.assertRaises(CommandError):
                 self.check(schema_compatible=True)
+
+    def test_automatic_evidence_schema_is_required_even_when_collection_is_off(self):
+        MigrationRecorder(connection).migration_qs.filter(
+            app="advertiser_research", name="0007_automatic_decision_audit"
+        ).delete()
+        self.assertEqual(self.check(compatible=True), "official-review-v5")
+        with self.assertRaises(CommandError):
+            self.check(schema_compatible=True)

@@ -21,7 +21,6 @@ from automation.collector.server_worker import (
 
 
 def collect(*args, **kwargs):
-    kwargs.setdefault("extraction", True)
     return collect_real(*args, **kwargs)
 
 
@@ -174,7 +173,6 @@ def test_stopped_collection_preserves_jobs(tmp_path):
 
 
 def test_outbox_replays_unacknowledged_batch_before_more_requests(tmp_path, monkeypatch):
-    monkeypatch.setenv("YOUTUBE_EXTRACTION_APPROVED", "true")
     monkeypatch.delenv("NAVER_SEARCH_CLIENT_ID", raising=False)
     monkeypatch.delenv("NAVER_SEARCH_CLIENT_SECRET", raising=False)
     import uuid
@@ -319,19 +317,7 @@ def test_partial_supplementary_research_streams_discovered_brand_and_resumes(tmp
     assert len([name for name, _ in api.calls if name == "videos"]) == calls_before
 
 
-def test_disabled_filter_makes_no_external_calls(tmp_path):
-    api = API()
-    store = Store(tmp_path)
-    value = run(store)
-    budget = Budget(lambda _: None)
-    assert collect_real(
-        store, value, LimitedClient(api, budget), researcher(), budget, lambda _: None, False
-    ) == ("FAILED", "extraction_not_approved")
-    assert api.calls == []
-
-
 def test_legacy_outbox_is_not_replayed(tmp_path, monkeypatch):
-    monkeypatch.setenv("YOUTUBE_EXTRACTION_APPROVED", "true")
     import uuid
 
     remote = Remote()
@@ -356,7 +342,6 @@ def test_legacy_outbox_is_not_replayed(tmp_path, monkeypatch):
 def test_old_checkpoint_cannot_flush_outbox_even_if_job_options_are_new(tmp_path, monkeypatch):
     import uuid
 
-    monkeypatch.setenv("YOUTUBE_EXTRACTION_APPROVED", "true")
     job_id = str(uuid.uuid4())
     store = Store(tmp_path / job_id)
     value = run(store)
@@ -446,7 +431,6 @@ def test_worker_closes_store_after_success_or_transport_failure(tmp_path, monkey
         return store
 
     monkeypatch.setattr(server_worker, "Store", open_store)
-    monkeypatch.setenv("YOUTUBE_EXTRACTION_APPROVED", "true")
     remote = Remote()
     remote.fail_batch = fail_batch
     job = {
