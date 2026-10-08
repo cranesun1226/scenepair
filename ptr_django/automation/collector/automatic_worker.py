@@ -27,8 +27,8 @@ from automation.collector.transcript_source import (
     fetch_transcript,
 )
 
-CACHE_VERSION = 14
-RELATION_VERSION = 4
+CACHE_VERSION = 15
+RELATION_VERSION = 5
 COMPANY_VERSION = 3
 
 
@@ -249,6 +249,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                     MODEL,
                                     VERSION,
                                     RELATION_VERSION,
+                                    os.getenv("RESEARCH_BROWSER", "false").lower() == "true",
                                 ]
                             )
                             supplemental_queried = False
@@ -258,6 +259,9 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                 relations = cached_relations["relations"]
                                 record["supplemental_sources"] = cached_relations.get(
                                     "supplemental_sources", []
+                                )
+                                record["link_candidates"] = cached_relations.get(
+                                    "link_candidates", []
                                 )
                                 result.update(cached_relations.get("diagnostics", {}))
                                 if record["supplemental_sources"]:
@@ -274,6 +278,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                         relations = None
                                     record["supplemental_sources"] = current
                                     result["supplemental_diagnostics"] = {
+                                        "browser": record.get("browser_diagnostics"),
                                         "sources": len(current),
                                         "errors": errors,
                                     }
@@ -291,6 +296,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                 ):
                                     sources, errors = supplement(record, client)
                                     result["supplemental_diagnostics"] = {
+                                        "browser": record.get("browser_diagnostics"),
                                         "sources": len(sources),
                                         "errors": errors,
                                     }
@@ -322,6 +328,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                         "supplemental_sources": record.get(
                                             "supplemental_sources", []
                                         ),
+                                        "link_candidates": record.get("link_candidates", []),
                                         "diagnostics": {
                                             k: result[k]
                                             for k in (

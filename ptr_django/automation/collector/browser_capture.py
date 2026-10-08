@@ -27,14 +27,19 @@ def main():
                     os._exit(1)
 
         Thread(target=watch_parent, daemon=True).start()
-        url, html, images = http._rendered_assets(request["url"])
-        result = {
-            "url": url,
-            "html": html,
-            "images": [base64.b64encode(x).decode() for x in images],
-        }
+        if request.get("mode") == "youtube_comments":
+            from automation.collector.youtube_browser import render
+
+            result = render(request["video_id"], http.deadline)
+        else:
+            url, html, images = http._rendered_assets(request["url"])
+            result = {
+                "url": url,
+                "html": html,
+                "images": [base64.b64encode(x).decode() for x in images],
+            }
     except FetchError as exc:
-        result = {"error": str(exc)}
+        result = {"error": str(exc), "diagnostics": getattr(exc, "diagnostics", {})}
     except Exception:
         result = {"error": "browser_failed"}
     finally:

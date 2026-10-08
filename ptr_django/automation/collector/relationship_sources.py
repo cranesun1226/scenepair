@@ -1,5 +1,6 @@
 """보류 사례만 보완한다. 링크는 식별용이며 제작자 댓글만 관계 근거가 된다."""
 
+import os
 import re
 import time
 from html import unescape
@@ -13,17 +14,17 @@ from automation.collector.research_store import stamp
 from automation.video_evidence import CONTACT, SIGNAL
 
 
-def supplement(record, client, http=None):
+def supplement(record, client, http=None, browser=None):
     owned = http is None
     http = http or PublicHTTP()
     try:
-        return _supplement(record, client, http)
+        return _supplement(record, client, http, browser)
     finally:
         if owned:
             http.client.close()
 
 
-def _supplement(record, client, http):
+def _supplement(record, client, http, browser=None):
     sources, errors = [], []
     # 제작자 댓글은 작성 채널 ID로 확인한다. 고정 댓글 여부를 추정하지 않는다.
     try:
@@ -56,13 +57,53 @@ def _supplement(record, client, http):
                     "checked_at": stamp(),
                 }
             )
-            if len(sources) == 2:
-                break
     except APIError as exc:
         if exc.reason in {"budget_exhausted", "quotaExceeded", "dailyLimitExceeded"}:
             raise
         errors.append("comments_unavailable")
     # 2リンクまで、robotsと公開DNSの既存安全な取得経路を利用する。
+    if browser is not None or os.getenv("RESEARCH_BROWSER", "false").lower() == "true":
+        from automation.collector.youtube_browser import capture, creator_sources
+
+        try:
+            snapshot = (browser or capture)(record)
+            current = creator_sources(record, snapshot, sources)
+            ids = {source["comment_id"] for source in current if source.get("comment_id")}
+            sources = current + [
+                source for source in sources if source.get("comment_id") not in ids
+            ]
+            record["browser_diagnostics"] = {
+                "status": "COMPLETE",
+                "network": snapshot.get("diagnostics", {}),
+                "comments_scanned": snapshot.get("comments_scanned", 0),
+                "creator_comments": len(current),
+                "pinned_creator_comments": sum(
+                    source["pinned_status"] == "CONFIRMED" for source in current
+                ),
+            }
+        except FetchError as exc:
+            reason = str(exc)
+            reason = (
+                reason
+                if reason
+                in {
+                    "browser_video_mismatch",
+                    "browser_invalid_video",
+                    "browser_time_limit",
+                    "browser_access_blocked",
+                    "browser_failed",
+                    "browser_start_failed",
+                    "browser_comments_unavailable",
+                }
+                else "browser_failed"
+            )
+            errors.append(reason)
+            record["browser_diagnostics"] = {
+                "status": "UNAVAILABLE",
+                "reason": reason,
+                "network": getattr(exc, "diagnostics", {}),
+            }
+    sources = sources[:2]
     http.deadline = time.monotonic() + 30
     links = []
     texts = [("description", record.get("description", ""))]
@@ -93,6 +134,10 @@ def _supplement(record, client, http):
                     "origin_field": field,
                     "origin_excerpt": CONTACT.sub("[링크 생략]", context),
                     "priority": (
+                        0
+                        if field.startswith("creator_comment:")
+                        and sources[int(field.split(":")[1])].get("pinned_status") == "CONFIRMED"
+                        else 1,
                         0 if SIGNAL.search(context) else 1,
                         0 if field.startswith("creator_comment") else 1,
                     ),
@@ -104,7 +149,11 @@ def _supplement(record, client, http):
             **{key: value for key, value in link.items() if key != "priority"},
             "resolution": "NOT_FETCHED",
             "purpose": "IDENTITY_LEAD_ONLY",
-            "pinned_status": "UNKNOWN",
+            "pinned_status": (
+                sources[int(link["origin_field"].split(":")[1])].get("pinned_status", "UNKNOWN")
+                if link["origin_field"].startswith("creator_comment:")
+                else "UNKNOWN"
+            ),
         }
         for link in links[:12]
     ]
@@ -132,7 +181,7 @@ def _supplement(record, client, http):
                         "origin_excerpt": link["origin_excerpt"],
                         "destination": urlunsplit((*urlsplit(final)[:3], "", "")),
                         "purpose": "IDENTITY_LEAD_ONLY",
-                        "pinned_status": "UNKNOWN",
+                        "pinned_status": link["pinned_status"],
                     }
                 )
         except (FetchError, ValueError):
