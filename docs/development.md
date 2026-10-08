@@ -75,6 +75,8 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 
 로그인·가입·필수 동의와 복구 범위는 [인증과 가입](unified-home-auth.md), 기업 검수·로고·공개는 [기업 디렉터리 운영](../deploy/advertisers.md)을 따른다.
 
+공개 페이지의 검색 허용·canonical·사이트맵과 검색엔진 등록 확인은 [검색 노출 관리](seo.md)를 따른다.
+
 ## 변경에 맞는 검증
 
 PR과 운영 릴리스는 같은 변경별 기준을 사용한다. 모든 운영 릴리스에 `just check`와 확장 운영 스모크를 일괄 요구하지 않는다. `scripts/validation-plan --base <전체 SHA>`로 범위·이유를 확인하고 `scripts/verify-release --base <전체 SHA>`로 선택된 검사를 한 번 실행한다. 판별은 파일 경로와 변경된 백엔드 모듈의 현재·이전 권한/세션/잠금 코드를 함께 확인한다. 삭제한 접근 검사도 고위험 변경으로 취급한다. 판별은 기준 SHA부터 현재 작업 트리까지의 전체 변경, 삭제·이름 변경·무시되지 않은 새 파일을 포함한다.
