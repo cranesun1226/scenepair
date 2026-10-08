@@ -31,6 +31,9 @@ DIAGNOSTICS = {
     "blocked_requests",
     "blocked_scripts",
     "transport_errors",
+    "http_400",
+    "http_401",
+    "http_errors",
     "http_403",
     "http_429",
     "post_requests",
@@ -194,18 +197,32 @@ def read_page(page, video_id):
         content = node.locator(CONTENT).first
         if not content.count() or not content.is_visible():
             continue
-        # 앵커 표시가 축약되어도 실제 href를 원래 위치에 넣어 문맥을 보존한다.
-        data = content.evaluate(
+        # 해시태그·타임스탬프의 표시 문구와 이미지 이모지는 원문으로 보존한다.
+        tokens = content.evaluate(
             """el => {
-                const clone = el.cloneNode(true);
-                const links = Array.from(clone.querySelectorAll('a[href]')).map(a => a.href);
-                clone.querySelectorAll('a[href]').forEach(a => a.replaceWith(' ' + a.href + ' '));
-                return {text: clone.textContent, links};
+                const tokens = [];
+                const visit = node => {
+                    if (node.nodeType === Node.TEXT_NODE) tokens.push({text: node.textContent});
+                    else if (node.nodeName === 'A') tokens.push({text: node.textContent, href: node.href});
+                    else if (node.nodeName === 'IMG') tokens.push({text: node.getAttribute('alt') || ''});
+                    else if (node.nodeName === 'BR') tokens.push({text: String.fromCharCode(10)});
+                    else node.childNodes.forEach(visit);
+                };
+                el.childNodes.forEach(visit);
+                return tokens;
             }"""
         )
-        text = data["text"]
-        for href in data["links"]:
-            text = text.replace(href, destination(href) or "[링크 생략]")
+        chunks = []
+        for token in tokens:
+            label = token["text"]
+            if "href" not in token:
+                chunks.append(label)
+                continue
+            target = destination(token["href"])
+            host = (urlsplit(target).hostname or "").lower() if target else ""
+            internal = host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+            chunks.append(label if internal else target or "[링크 생략]")
+        text = "".join(chunks)
         badge = node.locator(PIN).first
         pinned = bool(badge.count() and badge.is_visible())
         author = node.locator(AUTHOR).first
@@ -315,6 +332,7 @@ def render(video_id, deadline):
                     # Account cookies and Authorization are never forwarded.
                     for key in (
                         "content-type",
+                        "content-encoding",
                         "x-youtube-client-name",
                         "x-youtube-client-version",
                         "x-goog-visitor-id",
@@ -355,8 +373,12 @@ def render(video_id, deadline):
                             if time.monotonic() >= deadline:
                                 diagnostics["deadline_hits"] += 1
                                 raise FetchError("browser_time_limit")
-                        if response.status_code in {403, 429}:
+                        if response.status_code >= 400:
+                            diagnostics["http_errors"] += 1
+                        if response.status_code in {400, 401, 403, 429}:
                             diagnostics["http_" + str(response.status_code)] += 1
+                        if response.status_code == 400:
+                            raise FetchError("browser_request_rejected")
                         if response.status_code in {401, 403, 429}:
                             raise FetchError("browser_access_blocked")
                         if parts.hostname == "www.youtube.com":
@@ -413,6 +435,8 @@ def render(video_id, deadline):
                     raise FetchError("browser_access_blocked")
                 try:
                     result = read_page(page, video_id)
+                    diagnostics["comments_container"] = page.locator("#comments").count()
+                    diagnostics["comment_threads"] = page.locator(COMMENTS).count()
                     result["diagnostics"] = diagnostics
                     return result
                 except BrowserTimeout:
@@ -420,7 +444,11 @@ def render(video_id, deadline):
                     diagnostics["comment_threads"] = page.locator(COMMENTS).count()
                     reason = (
                         "browser_access_blocked"
-                        if diagnostics["http_403"] or diagnostics["http_429"]
+                        if diagnostics["http_401"]
+                        or diagnostics["http_403"]
+                        or diagnostics["http_429"]
+                        else "browser_request_rejected"
+                        if diagnostics["http_400"]
                         else "browser_comments_unavailable"
                     )
                     raise unavailable(reason, diagnostics) from None

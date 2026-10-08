@@ -92,6 +92,7 @@ def _supplement(record, client, http, browser=None):
                     "browser_time_limit",
                     "browser_access_blocked",
                     "browser_failed",
+                    "browser_request_rejected",
                     "browser_start_failed",
                     "browser_comments_unavailable",
                 }
@@ -116,17 +117,12 @@ def _supplement(record, client, http, browser=None):
         "google.com",
         "forms.gle",
     }
-    seen = set()
     for field, text in texts:
         for match in re.finditer(r"https?://[^\s<>]+", text):
             url = match[0].rstrip(").,。")
             host = (urlsplit(url).hostname or "").lower()
-            if (
-                any(host == domain or host.endswith("." + domain) for domain in excluded)
-                or url in seen
-            ):
+            if any(host == domain or host.endswith("." + domain) for domain in excluded):
                 continue
-            seen.add(url)
             context = text[max(0, match.start() - 160) : min(len(text), match.end() + 160)]
             links.append(
                 {
@@ -144,6 +140,13 @@ def _supplement(record, client, http, browser=None):
                 }
             )
     links.sort(key=lambda item: item["priority"])
+    # 같은 URL이 설명에도 있으면 더 높은 우선순위의 고정댓글 문맥을 보존한다.
+    unique, seen = [], set()
+    for link in links:
+        if link["url"] not in seen:
+            seen.add(link["url"])
+            unique.append(link)
+    links = unique
     record["link_candidates"] = [
         {
             **{key: value for key, value in link.items() if key != "priority"},

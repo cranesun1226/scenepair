@@ -111,9 +111,9 @@ def test_actual_dom_pins_and_anchor_context_without_external_network():
             page.set_content("""<div id="comments">
             <ytd-comment-thread-renderer style="display:block">
               <ytd-pinned-comment-badge-renderer>제작자가 고정함</ytd-pinned-comment-badge-renderer>
-              <a id="author-text" href="/channel/UCaaaaaaaaaaaaaaaaaaaaaa">제작자</a>
+              <a id="author-text" href="/@creator">제작자</a>
               <a id="published-time-text" href="https://www.youtube.com/watch?v=ABCDEFGHIJK&amp;lc=comment1">1일 전</a>
-              <div id="content-text">브랜드A 광고 제품 <a href="https://www.youtube.com/redirect?q=https%3A%2F%2Fshop.example%2Fproduct&amp;redir_token=private">shop.ex...</a> 확인하세요</div>
+              <div id="content-text">브랜드A 광고 제품 <a href="https://www.youtube.com/redirect?q=https%3A%2F%2Fshop.example%2Fproduct&amp;redir_token=private">shop.ex...</a> 확인하세요 <a href="https://www.youtube.com/hashtag/ad">#광고</a><img alt="🥹"></div>
             </ytd-comment-thread-renderer>
             <ytd-comment-thread-renderer style="display:block">
               <ytd-pinned-comment-badge-renderer hidden>고정함</ytd-pinned-comment-badge-renderer>
@@ -123,11 +123,23 @@ def test_actual_dom_pins_and_anchor_context_without_external_network():
             assert found["comments_scanned"] == 2
             first, second = found["comments"]
             assert first["pin_badge"] is True
-            assert first["author_channel_id"] == CHANNEL
+            assert first["author_channel_id"] == ""
             assert first["comment_id"] == "comment1"
             assert "브랜드A 광고 제품" in first["text"]
             assert "https://shop.example/product" in first["text"]
             assert "redir_token" not in first["text"]
+            assert "#광고🥹" in first["text"]
+            assert "/hashtag/" not in first["text"]
+            api = [
+                {
+                    "comment_id": "comment1",
+                    "author_channel_id": CHANNEL,
+                    "text": "브랜드A 광고 제품 https://shop.example/product 확인하세요 #광고🥹",
+                }
+            ]
+            verified = creator_sources({**record(), "channel_id": CHANNEL}, found, api)
+            assert len(verified) == 1
+            assert verified[0]["pinned_status"] == "CONFIRMED"
             assert second["pin_badge"] is False
         finally:
             browser.close()
@@ -169,7 +181,7 @@ def test_pinned_creator_link_prioritized_and_propagated():
     client, http = Mock(), Mock()
     client.commentThreads().list().execute.return_value = {"items": []}
     http.html.return_value = ("https://shop.example", "<title>브랜드A</title>")
-    video = {**record(), "channel_id": CHANNEL, "description": "광고 제품 https://other.example"}
+    video = {**record(), "channel_id": CHANNEL, "description": "광고 제품 https://shop.example"}
     data = snapshot(
         [{"text": "브랜드A https://shop.example", "author_channel_id": CHANNEL, "pin_badge": True}]
     )
@@ -177,6 +189,8 @@ def test_pinned_creator_link_prioritized_and_propagated():
     assert not errors
     assert video["link_candidates"][0]["url"] == "https://shop.example"
     assert video["link_candidates"][0]["pinned_status"] == "CONFIRMED"
+    assert video["link_candidates"][0]["origin_field"] == "creator_comment:0"
+    assert http.html.call_count == 1
     assert sources[1]["pinned_status"] == "CONFIRMED"
     assert sources[1]["purpose"] == "IDENTITY_LEAD_ONLY"
     assert video["browser_diagnostics"]["pinned_creator_comments"] == 1
@@ -222,7 +236,9 @@ def test_body_permalink_cannot_supply_comment_id():
             browser.close()
 
 
-def test_blocked_assets_do_not_exhaust_public_read_budget(monkeypatch):
+@pytest.mark.parametrize("compressed", [False, True])
+@pytest.mark.parametrize("status", [200, 400])
+def test_blocked_assets_do_not_exhaust_public_read_budget(monkeypatch, compressed, status):
     import time
 
     from playwright import sync_api
@@ -245,17 +261,31 @@ def test_blocked_assets_do_not_exhaust_public_read_budget(monkeypatch):
     monkeypatch.setattr(module.httpx, "Client", lambda **kwargs: client_context)
     import httpx
 
-    stream = Mock(status_code=200, headers=httpx.Headers({}))
+    stream = Mock(status_code=status, headers=httpx.Headers({}))
     stream.iter_bytes.return_value = [b"{}"]
     http.stream.return_value.__enter__ = Mock(return_value=stream)
     http.stream.return_value.__exit__ = Mock(return_value=False)
     monkeypatch.setattr(module, "resolve_addresses", lambda *args, **kwargs: {"8.8.8.8"})
-    monkeypatch.setattr(
-        module, "read_page", lambda *args: {"comments": [], "video_id": "ABCDEFGHIJK"}
-    )
+
+    def read(*args):
+        if status == 400:
+            raise sync_api.TimeoutError("synthetic")
+        return {"comments": [], "video_id": "ABCDEFGHIJK"}
+
+    monkeypatch.setattr(module, "read_page", read)
     callbacks = []
     context.route.side_effect = lambda pattern, callback: callbacks.append(callback)
     reads = []
+    import gzip
+
+    payload = (
+        gzip.compress(b'{"continuation":"synthetic"}')
+        if compressed
+        else b'{"continuation":"synthetic"}'
+    )
+    headers = {"authorization": "secret", "cookie": "secret", "content-type": "application/json"}
+    if compressed:
+        headers["content-encoding"] = "gzip"
 
     def goto(*args, **kwargs):
         for _ in range(150):
@@ -271,8 +301,8 @@ def test_blocked_assets_do_not_exhaust_public_read_budget(monkeypatch):
                 url="https://www.youtube.com/youtubei/v1/next",
                 method="POST",
                 resource_type="xhr",
-                post_data_buffer=b"{}",
-                headers={"authorization": "secret", "cookie": "secret"},
+                post_data_buffer=payload,
+                headers=headers,
             )
             route.request.all_headers.return_value = {
                 "cookie": "SAPISID=secret; SID=secret",
@@ -283,7 +313,14 @@ def test_blocked_assets_do_not_exhaust_public_read_budget(monkeypatch):
         return Mock(status=200)
 
     page.goto.side_effect = goto
-    found = module.render("ABCDEFGHIJK", time.monotonic() + 45)
+    if status == 400:
+        with pytest.raises(FetchError, match="browser_request_rejected") as error:
+            module.render("ABCDEFGHIJK", time.monotonic() + 45)
+        found = {"diagnostics": error.value.diagnostics}
+        assert found["diagnostics"]["http_400"] == 100
+        assert found["diagnostics"]["http_errors"] == 100
+    else:
+        found = module.render("ABCDEFGHIJK", time.monotonic() + 45)
     assert found["diagnostics"]["requests"] == 100
     assert found["diagnostics"]["intercepted_requests"] == 251
     assert http.stream.call_count == 100
@@ -292,6 +329,8 @@ def test_blocked_assets_do_not_exhaust_public_read_budget(monkeypatch):
         assert "authorization" not in item.kwargs["headers"]
         assert "cookie" not in item.kwargs["headers"]
         assert item.kwargs["headers"]["Origin"] == "https://www.youtube.com"
+        assert item.kwargs["content"] == payload
+        assert item.kwargs["headers"].get("content-encoding") == ("gzip" if compressed else None)
 
 
 def test_only_fresh_public_cookie_names_can_be_forwarded():
