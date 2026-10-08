@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { matchingApi } from "@/lib/matching-api";
 import type { LegalState } from "@/lib/legal";
 import { needsSignupCompletion, signupReturnTarget } from "@/lib/signup-routing";
@@ -28,6 +29,7 @@ export function SignupCompletion({
   /** 콘솔 내부의 동의 복구는 같은 앱에서 최신 세션을 확인하고 계속한다. */
   onCompleted?: () => Promise<void>;
 }) {
+  const router = useRouter();
   const [session, setSession] = useState(initialSession);
   const hasInitialRequirements = useRef(
     Boolean(initialSession?.user && initialSession.legal_state?.required.length),
@@ -50,7 +52,8 @@ export function SignupCompletion({
           return;
         }
         if (!needsSignupCompletion(me)) {
-          return onCompleted ? onCompleted() : enterConsole(target);
+          if (onCompleted) return onCompleted();
+          return enterConsole(target).then((path) => router.replace(path));
         }
         setSession(me);
         setError("");
@@ -59,7 +62,7 @@ export function SignupCompletion({
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [endpoint, target, retry, onCompleted]);
+  }, [endpoint, target, retry, onCompleted, router]);
   async function logout() {
     if (!session || leaving) return;
     setLeaving(true);
@@ -113,7 +116,7 @@ export function SignupCompletion({
                   setLeaving(true);
                   try {
                     if (onCompleted) await onCompleted();
-                    else await enterConsole(target);
+                    else router.replace(await enterConsole(target));
                   } catch (e) {
                     setLeaving(false);
                     throw e;

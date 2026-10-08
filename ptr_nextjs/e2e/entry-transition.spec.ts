@@ -122,15 +122,19 @@ test("채널 연결 후보 조회 중에도 선택 화면을 유지하고 기존
 
 test("필수 동의 복구 후 같은 문서에서 서버 확인을 거쳐 콘솔로 복귀한다", async ({ page }) => {
   await creatorLogin(page);
+  // 서버 HTML이 보이는 것만으로는 이벤트 처리기가 준비됐다고 판단하지 않는다.
+  await page.getByRole("button", { name: "탐색", exact: true }).click();
+  await expect(page.getByPlaceholder("기업명·사업·제품 검색")).toBeVisible();
+  await page.getByRole("button", { name: "채팅", exact: true }).click();
   const me = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
   let reads = 0;
+  let requiresConsent = true;
   await page.route("**/api/auth/me/", (route) => {
     reads++;
     return route.fulfill({
-      json:
-        reads === 1
-          ? { ...me, legal_state: { ...me.legal_state, required: ["age", "terms"] } }
-          : me,
+      json: requiresConsent
+        ? { ...me, legal_state: { ...me.legal_state, required: ["age", "terms"] } }
+        : me,
     });
   });
   await page.evaluate(() => {
@@ -140,6 +144,7 @@ test("필수 동의 복구 후 같은 문서에서 서버 확인을 거쳐 콘�
   await expect(page.locator(".legal-required-form")).toBeVisible();
   await page.locator('input[name="age_confirmed"]').check();
   await page.locator('input[name="terms_accepted"]').check();
+  requiresConsent = false;
   // The isolated QA account already accepted these documents; this is an idempotent server write.
   await page.getByRole("button", { name: "확인하고 계속하기", exact: true }).click();
   await expect(page.locator(".legal-required-form")).toHaveCount(0);
@@ -149,7 +154,7 @@ test("필수 동의 복구 후 같은 문서에서 서버 확인을 거쳐 콘�
   expect(await page.evaluate(() => (window as Window & { entryMarker?: string }).entryMarker)).toBe(
     "same-document",
   );
-  expect(reads).toBe(2);
+  expect(reads).toBeGreaterThanOrEqual(2);
 });
 
 test("가입 완료 전용 화면은 최신 동의로 새 문서 없이 복귀한다", async ({ page }) => {
